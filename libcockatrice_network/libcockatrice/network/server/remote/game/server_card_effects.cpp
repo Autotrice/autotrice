@@ -3707,14 +3707,16 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                     : QStringLiteral("Pay %1, or the effect of %2 happens?").arg(raw, nameOf(card));
                             whole.options = {{QStringLiteral("pay"), QStringLiteral("Pay %1").arg(raw)},
                                              {QStringLiteral("decline"), QStringLiteral("Don't pay")}};
-                            if (!ask(whole, keys)) {
+                            if (unless.mandatory) {
+                                keys = QStringList{QStringLiteral("pay")}; // G9b: a payable Mandatory cost isn't asked
+                            } else if (!ask(whole, keys)) {
                                 return;
                             }
                             if (keys.first() == QLatin1String("pay")) {
                                 PromptSpec number;
                                 number.kind = PromptSpec::PickAmounts;
                                 number.responderId = payer->getPlayerId();
-                                number.min = 0;
+                                number.min = unless.mandatory ? 1 : 0;
                                 number.max = capacity;
                                 number.text =
                                     QStringLiteral("Choose X for %1 (at most %2)").arg(nameOf(card)).arg(capacity);

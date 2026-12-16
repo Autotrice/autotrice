@@ -135,6 +135,7 @@ const char *kScripts[][2] = {
     COST_WATCHER_X("xlife", "Test Xlife", "PayLife<X>", "Count$xPaid"),
     COST_WATCHER_X("xdisc", "Test Xdisc", "Discard<X/Card>", "Count$xPaid"),
     COST_WATCHER_X("xmana", "Test Xmana", "X", "Count$xPaid"),
+    COST_WATCHER_X("xmand", "Test Xmand", "Mandatory Discard<X/Card>", "Count$xPaid"),
     COST_WATCHER_X("clife", "Test Clife", "PayLife<X>", "Number$2"),
     COST_WATCHER_X("csac", "Test Csac", "Sac<X/Creature/creature>", "Number$2"),
     COST_WATCHER("mdisc", "Test Mdisc", "1 Discard<1/Card>", ""),
@@ -149,10 +150,10 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Mana",  "Test Sac",  "Test Disc",    "Test Life",   "Test Exile", "Test Sub",
-                             "Test Ret",   "Test Both", "Test Selfsac", "Test Energy", "Test Free",  "Test Draw",
-                             "Test Mand",  "Test Nick", "Test Xenergy", "Test Xlife",  "Test Xdisc", "Test Xmana",
-                             "Test Clife", "Test Csac", "Test Mdisc",   "Test Mtwo",   "Test Saga"}) {
+    for (const char *name : {"Test Mana",  "Test Sac",   "Test Disc",    "Test Life",   "Test Exile", "Test Sub",
+                             "Test Ret",   "Test Both",  "Test Selfsac", "Test Energy", "Test Free",  "Test Draw",
+                             "Test Mand",  "Test Nick",  "Test Xenergy", "Test Xlife",  "Test Xdisc", "Test Xmana",
+                             "Test Xmand", "Test Clife", "Test Csac",    "Test Mdisc",  "Test Mtwo",  "Test Saga"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -935,6 +936,26 @@ TEST_F(TriggerCostTest, PaidXDiscardIsLimitedToTheHandAndDiscards)
     ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
     ASSERT_EQ(answer({0}), Response::RespOk);
     EXPECT_X_PROMPT_MAX(hand);
+    ASSERT_EQ(answerAmount(1), Response::RespOk);
+    finish();
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand - 1);
+    EXPECT_EQ(lifeOf(players[0]), life + 1 + 2);
+    undoOne();
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand);
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(TriggerCostTest, AMandatoryPaidXIsNotAskedToPayOnlyForTheNumber)
+{
+    startGame();
+    place(players[0], QStringLiteral("Test Bear"), ZoneNames::HAND);
+    place(players[0], QStringLiteral("Test Bear"), ZoneNames::HAND);
+    watcher(QStringLiteral("Test Xmand"));
+    const int hand = zone(players[0], ZoneNames::HAND)->getCards().size();
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    EXPECT_X_PROMPT_MAX(hand); // straight to the number: no pay/decline question
     ASSERT_EQ(answerAmount(1), Response::RespOk);
     finish();
     EXPECT_EQ(game->getPendingResolve(), nullptr);
