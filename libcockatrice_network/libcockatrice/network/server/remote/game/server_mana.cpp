@@ -2891,9 +2891,9 @@ CostChanges costChanges(Server_Game *game,
     return out;
 }
 
-/// COST-DISCARD-EXILE: where a card discarded as a cost goes. Only "exile it instead" is applied (CR 118.11: the cost is
-/// still paid); any other replacement leaves the payment by hand. A card redirecting itself to exile (madness, CR 702.35a)
-/// is exiled too; with @p madness set it reports that and is not blocked.
+/// COST-DISCARD-EXILE: where a card discarded as a cost goes. Only "exile it instead" is applied (CR 118.11: the cost
+/// is still paid); any other replacement leaves the payment by hand. A card redirecting itself to exile (madness, CR
+/// 702.35a) is exiled too; with @p madness set it reports that and is not blocked.
 bool discardCostBlocked(Server_Game *game,
                         Server_Player *player,
                         const rules::CardScriptLibrary &library,
