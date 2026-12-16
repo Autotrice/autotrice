@@ -18,6 +18,7 @@ class Command_DeclareAttacker;
 class Command_DealCombatDamage;
 class Command_DeclareBlocker;
 class GameEventStorage;
+class PromptCursor;
 class Response_CombatDamagePlan;
 class Server_Game;
 class Server_Player;
@@ -368,6 +369,15 @@ public:
     /// the question with nothing dealt.
     static Response::ResponseCode
     answerDeal(Server_Game *game, const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges);
+
+    /// I4: asks each blocked attacker's controller whether it assigns its combat damage as though unblocked (an
+    /// `Optional$ True` AssignCombatDamageAsUnblocked static), recording the yes answers in `unblockedChosen` for
+    /// plan(). Returns a refusal when a stored answer is stale; with cursor.needed.valid there is a question to ask
+    /// first.
+    QString askUnblocked(const Command_DealCombatDamage &cmd, PromptCursor &cursor);
+
+    /// Attackers (player id, card id) whose controller chose to assign as though unblocked (see askUnblocked).
+    QSet<QPair<int, int>> unblockedChosen;
 
     /// Reverses a CombatDamage record; checks everything first, so a refusal changes nothing.
     static QString undo(Server_Game *game, const ResolveRecord &record, GameEventStorage &ges);

@@ -297,9 +297,10 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
     } else if (mode == QLatin1String("AssignCombatDamageAsUnblocked")) {
         result.kind = AssignUnblocked;
         attackerKey = QStringLiteral("ValidCard");
-        // Only mandatory AssignCombatDamageAsUnblocked is applied automatically; `Optional$ True` ("you may")
-        // stays manual until combat damage resolution prompts for an explicit choice.
+        // `Optional$ True` ("you may"): the attacker's controller chooses at combat damage (the server asks).
         allowed.insert(QStringLiteral("ValidCard"));
+        allowed.insert(QStringLiteral("Optional"));
+        result.optional = ability.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True");
     } else {
         return result;
     }

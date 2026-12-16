@@ -50,6 +50,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -114,8 +115,9 @@ const char *kScripts[][2] = {
               "S:Mode$ AssignCombatDamageAsUnblocked | ValidCard$ Card.Self | Optional$ True\n"},
     {"slip", "Name:Test Slip\nManaCost:1 G\nTypes:Creature Elemental\nPT:2/2\n"
              "S:Mode$ AssignCombatDamageAsUnblocked | ValidCard$ Card.Self\n"},
-    {"behemoth", "Name:Test Behemoth\nManaCost:5 G G\nTypes:Creature Beast\nPT:4/4\n"
-                 "S:Mode$ AssignCombatDamageAsUnblocked | IsPresent$ Card.Self+attacking | ValidCard$ Creature.YouCtrl\n"},
+    {"behemoth",
+     "Name:Test Behemoth\nManaCost:5 G G\nTypes:Creature Beast\nPT:4/4\n"
+     "S:Mode$ AssignCombatDamageAsUnblocked | IsPresent$ Card.Self+attacking | ValidCard$ Creature.YouCtrl\n"},
     {"gated", "Name:Test Gated\nManaCost:1 G\nTypes:Creature Elemental\nPT:2/2\n"
               "S:Mode$ AssignCombatDamageAsUnblocked | ValidCard$ Card.Self | Condition$ Bogus\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
@@ -232,11 +234,12 @@ protected:
                         if (!before.contains(moved)) {
                             // The server only knows P/T from the client's card database; tests set it.
                             static const QMap<QString, QString> pts = {
-                                {"Test Bear", "2/2"},    {"Test Ogre", "3/3"},     {"Test Striker", "2/2"},
-                                {"Test Duelist", "3/1"}, {"Test Vampire", "2/3"},  {"Test Plague Rat", "2/2"},
-                                {"Test Toxic", "1/1"},   {"Test Star", "*/2"},     {"Test Wall", "0/4"},     {"Test Thorn", "2/2"},
-                                {"Test Slip", "2/2"},    {"Test Behemoth", "4/4"}, {"Test Gated", "2/2"},    {"Test Spider", "1/3"},  {"Test Trampler", "4/4"}, {"Test Assassin", "1/1"},
-                                {"Test Golem", "3/3"}};
+                                {"Test Bear", "2/2"},     {"Test Ogre", "3/3"},    {"Test Striker", "2/2"},
+                                {"Test Duelist", "3/1"},  {"Test Vampire", "2/3"}, {"Test Plague Rat", "2/2"},
+                                {"Test Toxic", "1/1"},    {"Test Star", "*/2"},    {"Test Wall", "0/4"},
+                                {"Test Thorn", "2/2"},    {"Test Slip", "2/2"},    {"Test Behemoth", "4/4"},
+                                {"Test Gated", "2/2"},    {"Test Spider", "1/3"},  {"Test Trampler", "4/4"},
+                                {"Test Assassin", "1/1"}, {"Test Golem", "3/3"}};
                             moved->setPT(pts.value(name));
                             return moved;
                         }
@@ -323,7 +326,6 @@ protected:
         GameEventStorage ges;
         ASSERT_EQ(declare(players[0], card, defender, ges, defenderCard), Response::RespOk);
     }
-
 };
 
 static Response::ResponseCode dealDamage(Server_Player *player)
@@ -351,7 +353,7 @@ TEST_F(AssignUnblockedTest, MandatoryStaticSendsBlockedDamageToThePlayer)
     EXPECT_EQ(slip->getDamage(), 1); // the blocker still deals its damage
 }
 
-TEST_F(AssignUnblockedTest, OptionalStaticKeepsTheBlockedDefault)
+TEST_F(AssignUnblockedTest, OptionalStaticIsAskedNotAppliedByDefault)
 {
     startGame();
     Server_Card *thorn = put(players[0], "Test Thorn");
@@ -360,22 +362,13 @@ TEST_F(AssignUnblockedTest, OptionalStaticKeepsTheBlockedDefault)
     GameEventStorage b;
     ASSERT_EQ(block(players[1], spider, 0, thorn->getId(), b), Response::RespOk);
     ASSERT_EQ(confirmBlocks(players[1], b), Response::RespOk);
-    ASSERT_EQ(dealDamage(players[0]), Response::RespOk);
+    EXPECT_FALSE(combatAssignsAsUnblocked(game, server.library, thorn, 0)); // mandatory only
+    bool optional = false;
+    EXPECT_TRUE(combatAssignsAsUnblocked(game, server.library, thorn, 0, &optional));
+    EXPECT_TRUE(optional);
+    EXPECT_NE(dealDamage(players[0]), Response::RespOk); // the controller is asked first
     EXPECT_EQ(players[1]->getLifeTotal(), 40);
-    EXPECT_EQ(spider->getDamage(), 2);
-}
-
-TEST_F(AssignUnblockedTest, OptionalStaticIsNotApplied)
-{
-    startGame();
-    Server_Card *thorn = put(players[0], "Test Thorn");
-    Server_Card *spider = put(players[1], "Test Spider");
-    attackAndAdvance({thorn});
-    GameEventStorage b;
-    ASSERT_EQ(block(players[1], spider, 0, thorn->getId(), b), Response::RespOk);
-    ASSERT_EQ(confirmBlocks(players[1], b), Response::RespOk);
-    EXPECT_FALSE(combatAssignsAsUnblocked(game, server.library, thorn, 0));
-    EXPECT_FALSE(combatAssignsAsUnblocked(game, server.library, thorn, 0));
+    EXPECT_EQ(spider->getDamage(), 0);
 }
 
 TEST_F(AssignUnblockedTest, IsPresentAttackingConditionAppliesToAllOwnAttackers)
