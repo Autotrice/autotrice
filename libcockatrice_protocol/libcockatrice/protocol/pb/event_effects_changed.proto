@@ -1,0 +1,13 @@
+syntax = "proto2";
+import "game_event.proto";
+
+// Automated card effects: the lasting effects in force changed (cockatrice-commander#1225). Carries the whole list
+// after the change, one display line each ("Emblem — Elspeth, Sun's Champion: Creatures you control get +2/+2 ...",
+// end-of-turn and delayed effects too), the same lines as Event_GameStateChanged.effect_statics. Empty: none.
+message Event_EffectsChanged {
+    extend GameEvent {
+        optional Event_EffectsChanged ext = 2031;
+    }
+
+    repeated string effects = 1;
+}
