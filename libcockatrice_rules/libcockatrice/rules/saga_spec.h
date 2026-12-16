@@ -33,8 +33,9 @@ struct SagaSpec
         return present && unsupported.isEmpty() && chapterCount > 0 && chapterSVars.size() == chapterCount;
     }
 
-    /// Parses the face's `K:` lines; SVars are checked against the face's own.
-    static SagaSpec parse(const CardFace &face);
+    /// Parses the face's `K:` lines; SVars are checked against the face's own. @p grantedKeywords are keywords the
+    /// permanent has from statics (`AddKeyword$ Read ahead`); only Read ahead is read from them.
+    static SagaSpec parse(const CardFace &face, const QStringList &grantedKeywords = {});
 };
 
 } // namespace rules

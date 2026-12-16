@@ -8,6 +8,7 @@
 #include "server_etb_counters.h"
 #include "server_game.h"
 #include "server_gap_recorder.h"
+#include "server_keyword_statics.h"
 #include "server_mutators.h"
 #include "server_player.h"
 #include "server_rules_support.h"
@@ -64,7 +65,8 @@ struct Batch
     bool offer(Server_Player *controller, Server_Card *saga, int index, const QString &annotation)
     {
         Server_CardZone *stack = controller->getZones().value(ZoneNames::STACK);
-        if (!stack || ((index == rules::kLoreOffer || index == rules::kReadAheadOffer) && pending(stack, saga, index))) {
+        if (!stack ||
+            ((index == rules::kLoreOffer || index == rules::kReadAheadOffer) && pending(stack, saga, index))) {
             return false;
         }
         Server_Room *room = game->getRoom();
@@ -78,10 +80,10 @@ struct Batch
             firstCapped = firstCapped ? firstCapped : controller;
             return false;
         }
-        Server_Card *token = controller->createTokenCard(stack, {saga->getName(), saga->getProviderId()},
-                                                         stack->getCards().size(), 0, annotation.left(MAX_TEXT_LENGTH),
-                                                         true, *ges, false, QString(), QString(),
-                                                         AbilityTokenMark{saga, -1, index});
+        Server_Card *token =
+            controller->createTokenCard(stack, {saga->getName(), saga->getProviderId()}, stack->getCards().size(), 0,
+                                        annotation.left(MAX_TEXT_LENGTH), true, *ges, false, QString(), QString(),
+                                        AbilityTokenMark{saga, -1, index});
         ++created;
         if (made) {
             made->append({controller->getPlayerId(), token->getId()});
@@ -100,14 +102,18 @@ struct Batch
             Event_GameLogNotice notice;
             notice.set_notice_type(Event_GameLogNotice::TRIGGER_FLOOD_CAPPED);
             notice.set_value(omitted);
-            notice.set_reason(QStringLiteral("%1 additional triggers omitted; resolve manually").arg(omitted).toStdString());
+            notice.set_reason(
+                QStringLiteral("%1 additional triggers omitted; resolve manually").arg(omitted).toStdString());
             ges->enqueueGameEvent(notice, firstCapped->getPlayerId());
         }
     }
 };
 
 /// A face-up permanent of @p controller whose face is a Saga with a supported chapter list.
-bool isSaga(const rules::CardScriptLibrary &library, const Server_Card *card, rules::SagaSpec *spec)
+bool isSaga(const rules::CardScriptLibrary &library,
+            const Server_Card *card,
+            rules::SagaSpec *spec,
+            Server_Game *grantsGame = nullptr)
 {
     if (card->getFaceDown() || card->isOfferedTrigger()) {
         return false;
@@ -120,7 +126,9 @@ bool isSaga(const rules::CardScriptLibrary &library, const Server_Card *card, ru
     if (!face) {
         return false;
     }
-    *spec = rules::SagaSpec::parse(*face);
+    // Read ahead can be granted (`AddKeyword$ Read ahead`); only an entering Saga needs that, so only it asks.
+    *spec = rules::SagaSpec::parse(*face,
+                                   grantsGame ? grantedKeywordsOf(grantsGame, library, card).keywords : QStringList());
     return spec->isSupported();
 }
 
@@ -140,7 +148,10 @@ void addLoreCounters(Server_Player *controller, Server_Card *saga, int amount, G
 }
 
 /// What a Saga's controller does as it enters: pick a chapter (Read ahead, an offer) or put a lore counter on it.
-void enterSaga(Batch &batch, Server_Player *controller, Server_Card *saga, const rules::SagaSpec &spec,
+void enterSaga(Batch &batch,
+               Server_Player *controller,
+               Server_Card *saga,
+               const rules::SagaSpec &spec,
                const QString &name)
 {
     if (spec.readAhead) {
@@ -322,7 +333,7 @@ void offerSagaEntry(Server_Game *game,
         auto *controller = table ? qobject_cast<Server_Player *>(table->getPlayer()) : nullptr;
         rules::SagaSpec spec;
         if (!controller || controller->getConceded() || table->getName() != QLatin1String(ZoneNames::TABLE) ||
-            !isSaga(*library, card, &spec) || card->getCounter(loreCounterId()) >= spec.chapterCount) {
+            !isSaga(*library, card, &spec, game) || card->getCounter(loreCounterId()) >= spec.chapterCount) {
             continue;
         }
         if (held && spec.readAhead) {
@@ -337,7 +348,8 @@ void offerSagaEntry(Server_Game *game,
 void offerSagaDrawLore(Server_Game *game, int turnPlayerId, GameEventStorage &ges)
 {
     const rules::CardScriptLibrary *library = libraryOf(game);
-    auto *controller = library ? qobject_cast<Server_Player *>(game->getPlayers().value(turnPlayerId, nullptr)) : nullptr;
+    auto *controller =
+        library ? qobject_cast<Server_Player *>(game->getPlayers().value(turnPlayerId, nullptr)) : nullptr;
     Server_CardZone *table = controller ? controller->getZones().value(ZoneNames::TABLE) : nullptr;
     if (!table || controller->getConceded()) {
         return;

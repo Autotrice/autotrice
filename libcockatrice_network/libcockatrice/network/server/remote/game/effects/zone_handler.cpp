@@ -1219,6 +1219,7 @@ public:
                     }
                     rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, player == ctx.caster, false);
                     if (zoneName != QLatin1String(ZoneNames::TABLE)) {
+                        facts.offBattlefield = true; // `Permanent` must not match an instant or sorcery
                         facts.ownerKnown = true; // a graveyard is its owner's
                         facts.youOwn = player == ctx.caster;
                     }
@@ -2363,6 +2364,7 @@ private:
             stackAlternatives(link.param(QStringLiteral("ValidTgts")).trimmed(), zones.contains(ZoneNames::TABLE)),
             false);
         rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, holder == ctx.caster, false);
+        facts.offBattlefield = true; // a spell on the stack is not a permanent
         facts.ownerKnown = true;
         facts.youOwn = holder == ctx.caster;
         if (!stackSpec.isSupported() || stackSpec.cards.matches(facts) != rules::Match::Yes) {
@@ -2575,6 +2577,7 @@ private:
             const bool yours = holderOf(card) == caster;
             rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, yours, false);
             facts.xValue = selectorX;
+            facts.offBattlefield = originOf(card) != QLatin1String(ZoneNames::TABLE); // `Permanent`: no instants
             facts.ownerKnown = true; // a hand or graveyard holds its owner's cards
             facts.youOwn = yours;
             facts.rememberedKnown = ctx.remembered && ctx.remembered->produced;
