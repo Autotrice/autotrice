@@ -2625,8 +2625,15 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
     const bool leftCardGate = linkGate.defined.kind == DefinedSpec::Triggered && triggerScope.hasTriggeredNewCard &&
                               triggerScope.hasTriggeredCardFacts && !linkGate.stateDependent &&
                               !linkGate.controlDependent;
+    // H8: an event that hands over the card's last-known facts and its controller (a counter put on it, a land
+    // played) is judged on those: "if the creature you control", even when the counters killed it. A test of live
+    // state (tapped, counters) is not in the record.
+    const bool lastKnownGate = linkGate.defined.kind == DefinedSpec::Triggered && triggerScope.hasTriggeredCardFacts &&
+                               !triggerScope.hasTriggeredNewCard &&
+                               (triggerScope.hasTriggeredCardController || triggerScope.hasTriggeredActivator) &&
+                               !linkGate.stateDependent;
     if (linkGate.present && !linkGate.onBattlefield && linkGate.defined.usesTriggered() &&
-        !triggerScope.hasTriggeredCard && !leftCardGate) {
+        !triggerScope.hasTriggeredCard && !leftCardGate && !lastKnownGate) {
         reasons.append(QStringLiteral("param:%1.ConditionDefined").arg(ability.api));
     }
     // DEFINED-MORE: the triggering card exists only where the trigger's event hands one over.
