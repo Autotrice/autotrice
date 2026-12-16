@@ -9,6 +9,7 @@ set(MOVECARD_STANDARD_TESTS
   activation_once_boast_test
   activation_word_gate_test
   activation_zone_test
+  activator_forms_test
   active_face_test
   add_phase_condition_phases_test
   add_phase_test
