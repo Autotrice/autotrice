@@ -156,6 +156,59 @@ bool hasEvokedCondition(const ScriptAbility &link)
     return link.isValid() && link.param(QStringLiteral("Condition")).trimmed() == QLatin1String("Evoked");
 }
 
+OptionalPaidGate optionalPaidGateOf(const ScriptAbility &link)
+{
+    if (!link.isValid() || link.param(QStringLiteral("Condition")).trimmed() != QLatin1String("OptionalCost")) {
+        return OptionalPaidGate::None;
+    }
+    const QString paid = link.param(QStringLiteral("ConditionOptionalPaid")).trimmed();
+    if (paid == QLatin1String("True")) {
+        return OptionalPaidGate::IfPaid;
+    }
+    return paid == QLatin1String("False") ? OptionalPaidGate::IfNotPaid : OptionalPaidGate::Unreadable;
+}
+
+ScriptAbility withoutOptionalPaidGate(const ScriptAbility &link)
+{
+    ScriptAbility result = link;
+    result.params.clear();
+    for (const auto &pair : link.params) {
+        if (pair.first != QLatin1String("Condition") && pair.first != QLatin1String("ConditionOptionalPaid")) {
+            result.params.append(pair);
+        }
+    }
+    return result;
+}
+
+bool readsOptionalCostPaid(const CardFace &face)
+{
+    bool ownCost = false;
+    for (const ScriptAbility &s : face.statics) {
+        ownCost = ownCost || (s.api == QLatin1String("OptionalCost") &&
+                              s.param(QStringLiteral("ValidCard")).trimmed() == QLatin1String("Card.Self"));
+    }
+    if (!ownCost) {
+        return false;
+    }
+    const auto reads = [](const QString &text) {
+        return text.contains(QLatin1String("Condition$ OptionalCost")) ||
+               text.contains(QLatin1String("OptionalGenericCostPaid"));
+    };
+    for (const ScriptAbility &a : face.abilities) {
+        for (const auto &pair : a.params) {
+            if (reads(pair.first + QLatin1String("$ ") + pair.second)) {
+                return true;
+            }
+        }
+    }
+    for (const QString &svar : face.svars) {
+        if (reads(svar)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool hasGiftKeyword(const CardFace &face)
 {
     return face.keywords.contains(QStringLiteral("Gift")) && face.svars.contains(QStringLiteral("GiftAbility"));

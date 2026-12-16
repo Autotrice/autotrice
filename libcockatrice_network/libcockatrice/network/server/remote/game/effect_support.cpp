@@ -367,6 +367,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary)
     if (ctx.spell && ctx.spell->getTimesKicked() >= 0) {
         board.timesKicked = ctx.spell->getTimesKicked(); // recorded by CostPayer; a manual cast leaves it unknown
     }
+    if (ctx.spell && ctx.spell->getOptionalCostPaid() >= 0) {
+        board.optionalCostPaid = ctx.spell->getOptionalCostPaid() > 0; // the caster's answer as it resolves
+    }
     if (ctx.spell && ctx.spell->getZone()) {
         // KW-ETBCOUNTER: where the spell was cast from (on the stack) or the permanent it became was (on the
         // battlefield).

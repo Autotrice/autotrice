@@ -657,4 +657,28 @@ TEST_F(ControlChangePreserveTest, EotBuffsFollowControlChangeWithoutDepartedTrig
     EXPECT_EQ(bear->getPT(), QStringLiteral("2/2"));
 }
 
+// G14: undo finds the stolen permanent by object, not by the table slot it was put in, so it still works after the
+// card changed hands again by hand.
+TEST_F(ControlChangePreserveTest, UndoFindsTheStolenCardAfterItChangedHandsAgain)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *steal = put(players[0], "Test Steal", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], steal, bear), Response::RespOk);
+    GameEventStorage stealGes;
+    ASSERT_EQ(resolve(players[0], steal, stealGes), Response::RespOk);
+    ASSERT_EQ(bear->getZone(), zone(players[0], ZoneNames::TABLE));
+
+    // The thief hands it on by hand: it now stands on a third table under another id.
+    GameEventStorage moveGes;
+    ASSERT_EQ(moveCmd(players[0], bear, players[2], ZoneNames::TABLE, 0, 0, moveGes), Response::RespOk);
+    ASSERT_EQ(bear->getZone(), zone(players[2], ZoneNames::TABLE));
+
+    GameEventStorage undoGes;
+    EXPECT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    // The control effect is gone; the hand-made move stays as it is, and the spell is back on the stack.
+    EXPECT_EQ(bear->getZone(), zone(players[2], ZoneNames::TABLE));
+    EXPECT_EQ(steal->getZone(), zone(players[0], ZoneNames::STACK));
+}
+
 } // namespace

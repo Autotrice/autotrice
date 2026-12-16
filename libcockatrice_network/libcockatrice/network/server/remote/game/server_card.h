@@ -336,6 +336,9 @@ struct CardRulesState
     /// ALT-S3, server-only: times CostPayer charged the kicker (-1: unknown) and whether it charged Buyback. Z, R, U
     /// as xPaid.
     int timesKicked = -1;
+    /// STATIC-OPTIONAL-COST, server-only: the caster's answer, asked as the spell resolves, to whether its optional
+    /// additional cost was paid (-1: not asked, 0: no, 1: yes). Z, R as timesKicked; U: whole-struct snapshot.
+    int optionalCostPaid = -1;
     /// GIFT, server-only: who the caster promised the gift to when CostPayer asked (-2: unknown, a manual cast; -1: no
     /// gift; otherwise the opponent's player id). Z, R, U as timesKicked; copied by a copied spell (707.10).
     int giftPromisedTo = -2;
@@ -966,6 +969,14 @@ public:
     void setGiftPromisedTo(int playerId)
     {
         rules.giftPromisedTo = playerId;
+    }
+    int getOptionalCostPaid() const
+    {
+        return rules.optionalCostPaid;
+    }
+    void setOptionalCostPaid(int paid)
+    {
+        rules.optionalCostPaid = paid;
     }
     void setKickerPaid(int kicks, bool buyback)
     {

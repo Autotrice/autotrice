@@ -2767,6 +2767,23 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             self(self, rules::withoutGiftGate(rawLink), depth);
             return;
         }
+        // STATIC-OPTIONAL-COST: `Condition$ OptionalCost | ConditionOptionalPaid$ True|False` runs the link by the
+        // answer the caster gave as the spell resolved; an unanswered one is manual.
+        if (const rules::OptionalPaidGate paidGate = rules::optionalPaidGateOf(rawLink);
+            paidGate != rules::OptionalPaidGate::None) {
+            if (paidGate == rules::OptionalPaidGate::Unreadable || card->getOptionalCostPaid() < 0) {
+                halted = true;
+                prompts.refusal = QStringLiteral("whether this spell's additional cost was paid isn't known "
+                                                 "(optionalcost:unknown); resolve it by hand");
+                return;
+            }
+            if ((card->getOptionalCostPaid() > 0) != (paidGate == rules::OptionalPaidGate::IfPaid)) {
+                followSubAbility(rawLink);
+                return;
+            }
+            self(self, rules::withoutOptionalPaidGate(rawLink), depth);
+            return;
+        }
         // ALT-S3: `Condition$ Kicked` runs the link only when the server recorded a kick; an unknown count is manual.
         const bool kickedGate = rules::hasKickedCondition(rawLink);
         const rules::ScriptAbility link =
@@ -4016,6 +4033,21 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
     }
     if (!(wardOffer && choiceResolvedToNoOp)) {
+        // STATIC-OPTIONAL-COST: the payer paid an optional additional cost by hand, so the server asks whether it was
+        // as the spell resolves; the links read the answer (rules::optionalPaidGateOf, Count$OptionalGenericCostPaid).
+        if (!card->isOfferedAbility() && !card->isOfferedTrigger() && !prompts.castProbe &&
+            rules::readsOptionalCostPaid(face)) {
+            PromptSpec spec;
+            spec.kind = PromptSpec::PickMode;
+            spec.text = QStringLiteral("Was the additional cost of %1 paid?").arg(nameOf(card));
+            spec.options = {{QStringLiteral("paid"), QStringLiteral("Paid")},
+                            {QStringLiteral("unpaid"), QStringLiteral("Not paid")}};
+            QStringList keys;
+            if (!ask(spec, keys)) {
+                return prompts.refusal;
+            }
+            card->setOptionalCostPaid(keys.first() == QLatin1String("paid") ? 1 : 0);
+        }
         // GIFT: the promise CostPayer recorded as the spell was cast. The gift happens first, to the promised opponent,
         // and the spell's own links read the answer through their gift gates (rules::giftGateOf).
         if (!card->isOfferedAbility() && !card->isOfferedTrigger() && rules::hasGiftKeyword(face)) {
@@ -5982,7 +6014,7 @@ QString runResolveSegment(SegmentContext &seg,
                 onlyPlayer = allTargets.first().player;
             }
             const QString valid = link.param(QStringLiteral("ValidCards"));
-            rules::ValidSelector selector = rules::ValidSelector::parse(valid, true, false, false, true);
+            rules::ValidSelector selector = rules::ValidSelector::parse(valid, true, true, false, true);
             if (const QString why = effectsupport::bindSelectorX(selector, valid, handlerContext); !why.isEmpty()) {
                 return why;
             }
