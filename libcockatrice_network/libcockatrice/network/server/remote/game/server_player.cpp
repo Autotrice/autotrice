@@ -2249,7 +2249,7 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
             }
             keys.append(pending.spec.options[index].key);
         }
-        if (keys.size() < pending.spec.min || keys.size() > pending.spec.max) {
+        if (keys.size() < pending.spec.min || keys.size() > pending.spec.max || !pending.spec.withinBudget(keys)) {
             return Response::RespContextError;
         }
     }

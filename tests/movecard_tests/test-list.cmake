@@ -97,6 +97,7 @@ set(MOVECARD_STANDARD_TESTS
   changezone_duration_test
   changezone_exiled_with_test
   changezone_none_noreveal_test
+  changezone_stack_parent_test
   choices_namecard_test
   choose_color_spell_test
   choosesource_prevention_test
@@ -541,6 +542,7 @@ set(MOVECARD_STANDARD_TESTS
   sick_state_test
   skip_phase_test
   soulbond_banding_test
+  soulbond_pairing_test
   special_cost_mana_test
   spell_cast_triggers_test
   spellcast_orderduplicates_test
@@ -579,6 +581,7 @@ set(MOVECARD_STANDARD_TESTS
   targeted_player_count_test
   targets_each_test
   targets_many_manifest_test
+  targets_many_pawprint_test
   targets_many_test
   targets_many_zone_all_test
   targets_none_attach_test

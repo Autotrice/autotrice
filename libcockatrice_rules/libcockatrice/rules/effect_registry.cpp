@@ -131,6 +131,7 @@ void registerDebuffChecks(EffectRegistry &registry);
 void registerFlashbackGrantChecks(EffectRegistry &registry);
 void registerFogChecks(EffectRegistry &registry);
 void registerGoadChecks(EffectRegistry &registry);
+void registerSoulbondChecks(EffectRegistry &registry);
 void registerCharmMemoryChecks(EffectRegistry &registry);    // CHARM-CHOICE-TAIL
 void registerAlterAttributeChecks(EffectRegistry &registry); // ALTER-ATTRIBUTE
 void registerMustBlockChecks(EffectRegistry &registry);
@@ -203,6 +204,7 @@ EffectRegistry::EffectRegistry()
     registerDebuffChecks(*this);
     registerFogChecks(*this);
     registerGoadChecks(*this);
+    registerSoulbondChecks(*this);
     registerCharmMemoryChecks(*this);
     registerExtraTurnChecks(*this);
     registerAlterAttributeChecks(*this); // ALTER-ATTRIBUTE
