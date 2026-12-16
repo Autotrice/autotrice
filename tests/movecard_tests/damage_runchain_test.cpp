@@ -99,6 +99,14 @@ const char *kScripts[][2] = {
                 "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ Hit | "
                 "PreventionEffect$ True\n"
                 "SVar:Hit:DB$ GainLife | Defined$ ReplacedTarget | LifeAmount$ X\nSVar:X:ReplaceCount$DamageAmount\n"},
+    {"bubble", "Name:Test Bubble\nManaCost:1\nTypes:Enchantment\n"
+               "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ Hit\n"
+               "SVar:Hit:DB$ PutCounter | Defined$ Self | CounterType$ DEPLETION | CounterNum$ X\n"
+               "SVar:X:ReplaceCount$DamageAmount\n"},
+    {"lives", "Name:Test Lives\nManaCost:1\nTypes:Enchantment\n"
+              "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ Hit | "
+              "PreventionEffect$ True | AlwaysReplace$ True | ExecuteMode$ PerSource\n"
+              "SVar:Hit:DB$ PutCounter | Defined$ Self | CounterType$ INCARNATION | CounterNum$ 1\n"},
     {"chain", "Name:Test Chain\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n"
               "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidSource$ Card.YouCtrl | ValidTarget$ Opponent | "
               "ReplaceWith$ Hit | AlwaysReplace$ True | PreventionEffect$ True\n"
@@ -109,10 +117,10 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Mind", "Test Soother", "Test Chain"}) {
+    for (const char *name : {"Test Mind", "Test Soother", "Test Chain", "Test Bubble", "Test Lives"}) {
         deck.addCard(name, "main");
     }
-    for (int i = 0; i < 27; ++i) {
+    for (int i = 0; i < 25; ++i) {
         deck.addCard("Test Bear", "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -316,6 +324,41 @@ TEST_F(DamageRunchainTest, LifeIsNotLostAndTheVictimGainsInstead)
     EXPECT_EQ(lifeOf(players[1]), before + 2);
     ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
     EXPECT_EQ(lifeOf(players[1]), before);
+}
+
+int countersOn(Server_Card *card, const QString &type)
+{
+    return card->getCounter(card->counterIdForType(type));
+}
+
+TEST_F(DamageRunchainTest, DamageToYouPutsThatManyCountersOnTheHolderAndUndoes)
+{
+    startGame();
+    Server_Card *bubble = put(players[1], "Test Bubble");
+    Server_Card *bear = put(players[0], "Test Bear");
+    bear->setPT("3/3");
+    auto lifeOf = [](Server_Player *p) { return p->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount(); };
+    const int before = lifeOf(players[1]);
+    GameEventStorage ges;
+    ASSERT_EQ(fight(game, players[0], players[1], {bear}, ges), Response::RespOk);
+    EXPECT_EQ(lifeOf(players[1]), before); // "instead": the damage is not dealt
+    EXPECT_EQ(countersOn(bubble, QStringLiteral("depletion")), 3);
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(lifeOf(players[1]), before);
+    EXPECT_EQ(countersOn(bubble, QStringLiteral("depletion")), 0);
+}
+
+TEST_F(DamageRunchainTest, OneCounterPerSourceNoMatterTheDamage)
+{
+    startGame();
+    Server_Card *lives = put(players[1], "Test Lives");
+    Server_Card *bear = put(players[0], "Test Bear");
+    bear->setPT("5/5");
+    GameEventStorage ges;
+    ASSERT_EQ(fight(game, players[0], players[1], {bear}, ges), Response::RespOk);
+    EXPECT_EQ(countersOn(lives, QStringLiteral("incarnation")), 1);
+    EXPECT_EQ(players[1]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount(), 40);
 }
 
 TEST_F(DamageRunchainTest, BodyWithAFurtherLinkStaysRefused)

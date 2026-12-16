@@ -2244,7 +2244,7 @@ QString CombatResolver::deal(Server_Player *dealer,
                                   .arg(hit.holder->getName()));
             }
             BodyPlan body;
-            body.amount = a.amount() * hit.body.multiplier;
+            body.amount = hit.body.fixedCount > 0 ? hit.body.fixedCount : a.amount() * hit.body.multiplier;
             using Who = rules::ReplacementSpec::DamageBody;
             if (hit.body.who == Who::Victim) {
                 body.targets.append(victim);
@@ -2258,6 +2258,9 @@ QString CombatResolver::deal(Server_Player *dealer,
                 }
             }
             for (Server_Player *p : body.targets) {
+                if (hit.body.api == rules::ReplacementSpec::DamageBody::PutCounter) {
+                    continue; // the holder gets the counters; checked when they land
+                }
                 if (hit.body.api == rules::ReplacementSpec::DamageBody::GainLife) {
                     if (!p->hasLifeCounter()) {
                         return refuse(QStringLiteral("%1 has no life counter").arg(p->getPlayerName()));
@@ -2440,6 +2443,32 @@ QString CombatResolver::deal(Server_Player *dealer,
             using Body = rules::ReplacementSpec::DamageBody;
             QStringList told;
             for (Server_Player *p : body->targets) {
+                if (body->hit.body.api == Body::PutCounter) {
+                    // The counters go on the holder; "that many plus one" / doubling lines apply (CR 614.5).
+                    Server_Card *holder = body->hit.holder;
+                    Server_CardZone *holderTable = p->getZones().value(ZoneNames::TABLE);
+                    const QString kind = Server_Card::normalizeCounterType(body->hit.body.counterType);
+                    QList<Server_Player *> livePlayers;
+                    for (Server_AbstractPlayer *each : game->getPlayers()) {
+                        if (auto *live = qobject_cast<Server_Player *>(each)) {
+                            livePlayers.append(live);
+                        }
+                    }
+                    const int landing =
+                        effectsupport::replacedCounterCount(library, livePlayers, holder, p, kind, body->amount, p);
+                    const int before = holder->getCounter(holder->counterIdForType(kind));
+                    ResolveUndoStep counterStep;
+                    counterStep.kind = ResolveUndoStep::CardCounter;
+                    counterStep.playerId = p->getPlayerId();
+                    if (holderTable && landing > 0 &&
+                        mutators::setCardCounterByType(ges, p->getPlayerId(), holderTable, holder, kind,
+                                                       before + landing, &counterStep)) {
+                        record.steps.append(counterStep);
+                        told.append(
+                            QStringLiteral("%1 gets %2 %3 counter(s)").arg(nameOf(holder)).arg(landing).arg(kind));
+                    }
+                    continue;
+                }
                 if (body->hit.body.api == Body::GainLife) {
                     ResolveUndoStep gain;
                     mutators::changeLife(p, ges, body->amount, &gain);

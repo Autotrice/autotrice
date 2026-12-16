@@ -84,3 +84,53 @@ TEST(DamageRunchainSpecTest, UnsupportedBodiesStayUnsupported)
         parseLine(QStringLiteral("Event$ DamageDone | ValidTarget$ Creature | ReplaceWith$ Hit"), kMillSvars).kind,
         ReplacementSpec::Unsupported);
 }
+
+TEST(DamageRunchainSpecTest, PutCountersOnTheHolderForTheAmountIsApplied)
+{
+    const ReplacementSpec spec =
+        parseLine(QStringLiteral("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ Hit"),
+                  QStringLiteral("SVar:Hit:DB$ PutCounter | Defined$ Self | CounterType$ DEPLETION | CounterNum$ X\n"
+                                 "SVar:X:ReplaceCount$DamageAmount"));
+    EXPECT_EQ(spec.kind, ReplacementSpec::DamageBodyLine);
+    EXPECT_TRUE(spec.isApplied());
+    EXPECT_EQ(spec.damageBody.api, ReplacementSpec::DamageBody::PutCounter);
+    EXPECT_EQ(spec.damageBody.counterType, QStringLiteral("DEPLETION"));
+    EXPECT_EQ(spec.damageBody.fixedCount, 0);
+    EXPECT_EQ(spec.damageBody.multiplier, 1);
+    EXPECT_FALSE(spec.damageBody.prevention);
+}
+
+TEST(DamageRunchainSpecTest, PutOneCounterPerHitIsApplied)
+{
+    const ReplacementSpec spec =
+        parseLine(QStringLiteral("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ Hit | "
+                                 "PreventionEffect$ True | AlwaysReplace$ True | ExecuteMode$ PerSource"),
+                  QStringLiteral("SVar:Hit:DB$ PutCounter | Defined$ Self | CounterType$ INCARNATION | CounterNum$ 1"));
+    EXPECT_EQ(spec.kind, ReplacementSpec::DamageBodyLine);
+    EXPECT_EQ(spec.damageBody.api, ReplacementSpec::DamageBody::PutCounter);
+    EXPECT_EQ(spec.damageBody.fixedCount, 1);
+    EXPECT_TRUE(spec.damageBody.prevention);
+}
+
+TEST(DamageRunchainSpecTest, PutCounterUnsupportedForms)
+{
+    const QString line =
+        QStringLiteral("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ Hit");
+    // Counters on someone else, or on a chosen permanent.
+    EXPECT_EQ(parseLine(line, QStringLiteral("SVar:Hit:DB$ PutCounter | Defined$ You | CounterType$ OIL | "
+                                             "CounterNum$ 1"))
+                  .kind,
+              ReplacementSpec::Unsupported);
+    // A further link.
+    EXPECT_EQ(parseLine(line, QStringLiteral("SVar:Hit:DB$ PutCounter | Defined$ Self | CounterType$ OIL | "
+                                             "CounterNum$ 1 | SubAbility$ Next\nSVar:Next:DB$ Draw"))
+                  .kind,
+              ReplacementSpec::Unsupported);
+    // No counter type, or zero counters.
+    EXPECT_EQ(parseLine(line, QStringLiteral("SVar:Hit:DB$ PutCounter | Defined$ Self | CounterNum$ 1")).kind,
+              ReplacementSpec::Unsupported);
+    EXPECT_EQ(parseLine(line, QStringLiteral("SVar:Hit:DB$ PutCounter | Defined$ Self | CounterType$ OIL | "
+                                             "CounterNum$ 0"))
+                  .kind,
+              ReplacementSpec::Unsupported);
+}

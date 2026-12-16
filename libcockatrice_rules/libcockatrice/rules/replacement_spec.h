@@ -347,7 +347,8 @@ struct ReplacementSpec
         enum Api
         {
             Mill,
-            GainLife
+            GainLife,
+            PutCounter ///< `DB$ PutCounter | Defined$ Self`: counters on the holder (Force Bubble, Nine Lives style)
         };
         enum Who
         {
@@ -357,7 +358,9 @@ struct ReplacementSpec
         };
         Api api = Mill;
         Who who = Victim;
-        int multiplier = 1;         ///< `ReplaceCount$DamageAmount` (1) or `/Twice` (2)
+        int multiplier = 1;  ///< `ReplaceCount$DamageAmount` (1) or `/Twice` (2)
+        QString counterType; ///< PutCounter: Forge's name (`DEPLETION`, `P1P1`)
+        int fixedCount = 0;  ///< PutCounter: a literal `CounterNum$ N` (then `multiplier` is unused); 0 = the amount
         bool prevention = false;    ///< `PreventionEffect$ True`: the damage is prevented (else "instead")
         bool alwaysReplace = false; ///< `AlwaysReplace$ True`: the body runs even when nothing could be prevented
         Prevention filter;
