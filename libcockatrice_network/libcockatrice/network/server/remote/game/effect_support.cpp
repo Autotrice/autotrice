@@ -1140,6 +1140,7 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
                     spec.kind == rules::ReplacementSpec::Unsupported ||
                     (!appliesPrevention && spec.kind == rules::ReplacementSpec::DamagePrevention) ||
                     (!appliesDamageAmount && (spec.kind == rules::ReplacementSpec::DamageAmountLine ||
+                                              spec.kind == rules::ReplacementSpec::DamageRedirectLine ||
                                               spec.kind == rules::ReplacementSpec::DamageCounterRemovalLine)) ||
                     (redirectsBlock && spec.kind == rules::ReplacementSpec::GraveyardRedirect);
                 if (blocks && (spec.events & events) && (!spec.selfOnly || permanent == affected) &&
@@ -2321,6 +2322,95 @@ int replacedDamageAmount(Server_Game *game,
         *preventedBy = by;
     }
     return result;
+}
+
+DamageRedirect damageRedirect(Server_Game *game,
+                              const rules::CardScriptLibrary &library,
+                              const Server_Card *source,
+                              int sourceControllerId,
+                              const Server_Player *victim,
+                              const Server_Card *victimCard,
+                              int amount,
+                              bool combat)
+{
+    DamageRedirect out;
+    if (amount <= 0 || !victim || !game->getAutomateCardEffects()) {
+        return out;
+    }
+    serverrules::BoardEvalScope evalScope(game, library);
+    if (serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library)) {
+        serverrules::ensureReplacementIndex(*cache);
+        if ((cache->replacementEventsMask & rules::ReplacementSpec::DamageEvent) == 0) {
+            return out;
+        }
+    }
+    const auto refuse = [&](const Server_Card *holder, const QString &reason) {
+        gaplog::recordGap(game, QStringLiteral("refused:damage-redirect"), holder ? holder->getName() : QString(), {},
+                          QStringLiteral("DamageDone"), reason, QStringLiteral("resolve"));
+        out.refusal = reason;
+    };
+    int hits = 0;
+    for (Server_AbstractPlayer *each : game->getPlayers()) {
+        auto *holderPlayer = qobject_cast<Server_Player *>(each);
+        Server_CardZone *table =
+            (holderPlayer && !holderPlayer->getConceded()) ? holderPlayer->getZones().value(ZoneNames::TABLE) : nullptr;
+        for (Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
+            const rules::CardFace *printed = serverrules::printedFaceOf(library, holder);
+            if (!printed || printed->replacements.isEmpty() || holder->getFaceDown() || holder->isOfferedTrigger() ||
+                !serverrules::exists(holder)) {
+                continue;
+            }
+            const rules::CardFace *face = faceOf(library, holder);
+            for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
+                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
+                if (spec.kind != rules::ReplacementSpec::DamageRedirectLine ||
+                    !damageLineHits(library, spec.damageRedirect.filter, holder, holderPlayer->getPlayerId(), source,
+                                    sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),
+                                    game->getCombat())) {
+                    continue;
+                }
+                ++hits;
+                out.holder = holder;
+                out.holderController = holderPlayer;
+            }
+        }
+    }
+    if (hits == 0) {
+        return out;
+    }
+    if (hits > 1) {
+        const QString holderName = out.holder->getName();
+        out = {};
+        refuse(nullptr, QStringLiteral("several permanents would redirect this damage (%1 and another); "
+                                       "the damaged player picks the order, so deal it by hand")
+                            .arg(holderName));
+        return out;
+    }
+    const rules::CardFacts facts = serverrules::factsOf(library, out.holder, true, true);
+    if (!facts.typesKnown || !facts.types.contains(QStringLiteral("Creature"))) {
+        const Server_Card *holder = out.holder;
+        out = {};
+        refuse(
+            holder,
+            QStringLiteral("%1 is not a creature, so the redirected damage is dealt by hand").arg(holder->getName()));
+        return out;
+    }
+    // Prevention, protection, shields and amount lines on the original victim are ordered with the redirect by the
+    // damaged player (CR 616.1), so the server only redirects damage nothing else would change.
+    int stopped = 0;
+    int shieldUsed = 0;
+    const int shield = game->preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1, source);
+    if (effectPreventsDamage(game, library, source, sourceControllerId, victim, victimCard, amount, combat, nullptr) ||
+        replacedDamageAmount(game, library, source, sourceControllerId, victim, victimCard, amount, combat, &stopped,
+                             nullptr, nullptr, nullptr, shield, &shieldUsed) != amount ||
+        stopped > 0 || shieldUsed > 0) {
+        const Server_Card *holder = out.holder;
+        out = {};
+        refuse(holder, QStringLiteral("%1 redirects this damage and another effect also changes it; "
+                                      "the damaged player picks the order, so deal it by hand")
+                           .arg(holder->getName()));
+    }
+    return out;
 }
 
 QList<std::pair<int, int>>

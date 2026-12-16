@@ -4753,7 +4753,7 @@ QString runResolveSegment(SegmentContext &seg,
         }
         return true;
     };
-    auto damageCard = [&](Server_Card *permanent, Server_Player *battlefield, int amount) {
+    auto damageCardDirect = [&](Server_Card *permanent, Server_Player *battlefield, int amount) {
         if (leaving.contains(permanent)) {
             return QStringLiteral("%1 would be damaged after leaving the battlefield; resolve it by hand")
                 .arg(nameOf(permanent));
@@ -4834,6 +4834,21 @@ QString runResolveSegment(SegmentContext &seg,
         }
         return QStringLiteral("%1 is not a creature, planeswalker or battle; resolve it by hand")
             .arg(nameOf(permanent));
+    };
+    // C3a: "damage that would be dealt to you is dealt to CARDNAME instead" is applied before anything else on the
+    // victim; the holder then takes it like any other damage to a permanent.
+    auto damageCard = [&](Server_Card *permanent, Server_Player *battlefield, int amount) {
+        if (amount > 0) {
+            const effectsupport::DamageRedirect redirect = effectsupport::damageRedirect(
+                game, library, effectDamageSource, effectDamageSourceController, battlefield, permanent, amount, false);
+            if (!redirect.refusal.isEmpty()) {
+                return redirect.refusal;
+            }
+            if (redirect.holder) {
+                return damageCardDirect(redirect.holder, redirect.holderController, amount);
+            }
+        }
+        return damageCardDirect(permanent, battlefield, amount);
     };
     int tokensPlanned = 0;
     int nextTokenGroup =
@@ -6148,6 +6163,18 @@ QString runResolveSegment(SegmentContext &seg,
                 }
                 QList<Server_Player *> hurtNow;
                 for (Server_Player *p : affected) {
+                    const effectsupport::DamageRedirect redirect = effectsupport::damageRedirect(
+                        game, library, effectDamageSource, effectDamageSourceController, p, nullptr, amount, false);
+                    if (!redirect.refusal.isEmpty()) {
+                        return redirect.refusal;
+                    }
+                    if (redirect.holder) {
+                        const QString reason = damageCardDirect(redirect.holder, redirect.holderController, amount);
+                        if (!reason.isEmpty()) {
+                            return reason;
+                        }
+                        continue;
+                    }
                     // FX-PREVENT: a resolved Effect that prevents all of this damage.
                     if (preventedByEffect(p, nullptr, amount)) {
                         continue;
@@ -6235,6 +6262,19 @@ QString runResolveSegment(SegmentContext &seg,
                     } else if (split[i] > 0) {
                         if (!hit[i].player->hasLifeCounter()) {
                             return QStringLiteral("%1 has no life counter").arg(hit[i].player->getPlayerName());
+                        }
+                        const effectsupport::DamageRedirect redirect = effectsupport::damageRedirect(
+                            game, library, effectDamageSource, effectDamageSourceController, hit[i].player, nullptr,
+                            split[i], false);
+                        if (!redirect.refusal.isEmpty()) {
+                            return redirect.refusal;
+                        }
+                        if (redirect.holder) {
+                            reason = damageCardDirect(redirect.holder, redirect.holderController, split[i]);
+                            if (!reason.isEmpty()) {
+                                return halted ? prompts.refusal : reason;
+                            }
+                            continue;
                         }
                         if (preventedByEffect(hit[i].player, nullptr, split[i])) {
                             continue;

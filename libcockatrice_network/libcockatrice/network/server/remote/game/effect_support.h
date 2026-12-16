@@ -413,6 +413,28 @@ int replacedDamageAmount(Server_Game *game,
                          int shield = 0,
                          int *shieldUsed = nullptr);
 
+/// C3a: the permanent whose supported `DamageDone | DamageTarget$ Self` line (rules::ReplacementSpec::
+/// DamageRedirectLine) takes this damage instead of @p victim / @p victimCard ("all damage that would be dealt to you
+/// is dealt to CARDNAME instead"). `holder` is null when nothing redirects it. `refusal` (already in the gap log) is
+/// set when the server can't tell what happens: several permanents redirect it, the holder is not a creature, or
+/// another effect (prevention, protection, a shield, an amount line) also changes the original damage, which the
+/// damaged player would order. The caller then deals the damage to `holder` as a fresh event, so the redirect is not
+/// applied twice. Nothing changes.
+struct DamageRedirect
+{
+    Server_Card *holder = nullptr;
+    Server_Player *holderController = nullptr;
+    QString refusal;
+};
+DamageRedirect damageRedirect(Server_Game *game,
+                              const rules::CardScriptLibrary &library,
+                              const Server_Card *source,
+                              int sourceControllerId,
+                              const Server_Player *victim,
+                              const Server_Card *victimCard,
+                              int amount,
+                              bool combat);
+
 /// REPL-UNTAP: the tapped permanents (player id, card id) of @p activePlayerId that a face-up permanent's supported
 /// `Event$ Untap | Layer$ CantHappen` line (rules::ReplacementSpec::UntapPrevention) keeps from untapping in that
 /// player's untap step. Empty with card effects off.
