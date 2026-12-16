@@ -195,7 +195,8 @@ struct LinkGate
     {
         static const QRegularExpression lost(
             QStringLiteral("Ctrl|[Cc]ontroll|counters_|[Pp]ower|[Tt]oughness|[Tt]apped|[Aa]ttacking|[Bb]locking|"
-                           "[Dd]amaged|[Aa]ttached|[Ee]nchanted|[Ee]quipped|inZone|[Ss]ick|[Tt]oken|[Ff]aceDown"));
+                           "[Bb]locked|[Uu]nblocked|[Dd]amaged|[Aa]ttached|[Ee]nchanted|[Ee]quipped|inZone|[Ss]ick|"
+                           "[Tt]oken|[Ff]aceDown"));
         return !lost.match(present).hasMatch();
     }
 

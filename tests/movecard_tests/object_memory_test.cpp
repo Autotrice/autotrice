@@ -1222,6 +1222,21 @@ TEST_F(ObjectMemoryTest, ConditionDefinedRememberedLKIOnControlStaysManual)
     EXPECT_EQ(life(players[0]), before);
 }
 
+TEST_F(ObjectMemoryTest, ConditionDefinedRememberedLKICombatStateSelectorsAreUnsupported)
+{
+    // A departed card's blocked flag is not kept, so Blocked / Unblocked refuse like Attacking / Blocking.
+    for (const char *selector : {"Creature.Blocked", "Creature.Unblocked", "Creature.Attacking", "Creature.Blocking"}) {
+        const QByteArray script = QByteArray("Name:Test Blk\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n"
+                                             "A:AB$ Draw | Cost$ 0 | NumCards$ 1 | RememberDrawn$ True\n"
+                                             "A:AB$ GainLife | Cost$ 0 | LifeAmount$ 3 | "
+                                             "ConditionDefined$ RememberedLKI | ConditionPresent$ ") +
+                                  selector + "\n";
+        const rules::FaceSupport support = supportOfScript(script.constData());
+        ASSERT_EQ(support.abilities.size(), 2) << selector;
+        EXPECT_FALSE(support.abilities[1].supported) << selector;
+    }
+}
+
 TEST_F(ObjectMemoryTest, ConditionDefinedRememberedLKIOnUnknownMemoryRefuses)
 {
     startGame();
