@@ -1646,6 +1646,21 @@ void Server_Game::recordTurnHistory(const TriggerEvent &event)
     }
 }
 
+void Server_Game::noteTargetedPlayer(int playerId, int sourceControllerId, QObject *sourceCard)
+{
+    if (!automateCardEffects || playerId < 0) {
+        return;
+    }
+    TriggerEvent event;
+    event.kind = rules::TriggerSpec::Event::BecomesTarget;
+    event.playerSubject = true;
+    event.controllerId = playerId;
+    event.sourceControllerId = sourceControllerId;
+    event.sourceCard = sourceCard;
+    event.turnPlayerId = activePlayer;
+    noteTriggerEvent(event);
+}
+
 void Server_Game::notePlayerEvent(rules::TriggerSpec::Event kind, int playerId, int amount)
 {
     if (!automateCardEffects) {

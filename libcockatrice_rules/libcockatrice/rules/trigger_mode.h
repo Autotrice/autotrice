@@ -14,56 +14,60 @@ namespace rules
 /// What the server knows about one occurrence of an event when it asks whether a parsed trigger waits for it.
 struct TriggerContext
 {
-    int phase = -1;                         ///< Phase events: Cockatrice phase number that began
-    int phaseCount = -1;                    ///< Phase events: this is the Nth time this phase began this turn; -1 unknown
-    int mainPhaseCount = -1;                ///< Phase events: the Nth main phase (either one) this turn; -1 unknown
-    bool controllerIsTurnPlayer = false;    ///< Phase events: the watcher's controller is the turn player
-    bool turnPlayerIsMonarch = false;       ///< Phase events: the turn player holds the monarch designation
-    bool turnPlayerIsEnchanted = false;     ///< Phase events: the watcher enchants the turn player
+    int phase = -1;                      ///< Phase events: Cockatrice phase number that began
+    int phaseCount = -1;                 ///< Phase events: this is the Nth time this phase began this turn; -1 unknown
+    int mainPhaseCount = -1;             ///< Phase events: the Nth main phase (either one) this turn; -1 unknown
+    bool controllerIsTurnPlayer = false; ///< Phase events: the watcher's controller is the turn player
+    bool turnPlayerIsMonarch = false;    ///< Phase events: the turn player holds the monarch designation
+    bool turnPlayerIsEnchanted = false;  ///< Phase events: the watcher enchants the turn player
     bool turnPlayerControlsEnchanted = false; ///< Phase events: the turn player controls what the watcher enchants
-    CardFacts facts;                        ///< Entered / Dies / Attacks events: the card as the watcher sees it
-    SpellFacts spell;                       ///< SpellCast events: the spell, with youControl set for the watcher
-    bool casterIsController = false;        ///< SpellCast events: the watcher's controller cast the spell
-    bool casterIsTurnPlayer = false;        ///< SpellCast events: the caster is the player whose turn it is
-    bool turnPlayerKnown = false;           ///< SpellCast events: whose turn it is is known (casterIsTurnPlayer is meaningful)
-    QList<SpellFacts> castHistory;          ///< SpellCast events: spells the caster cast this turn up to this one
-    bool spellTargetEvent = false;          ///< SpellCast events: a target of the spell was just chosen (TargetsValid$ triggers only)
-    SpellTargetFacts spellTarget;           ///< SpellCast target events: that target, as the watcher sees it
-    bool spellOnlyTarget = false;           ///< SpellCast target events: the spell has this target and can have no other
-    QList<SpellTargetFacts> priorTargets;   ///< SpellCast target events: the spell's earlier targets
-    bool subjectIsController = false;       ///< Drawn / LifeGained events: the player it happened to is the watcher's controller
-    int drawNumber = -1;                    ///< Drawn events: this card is the Nth its drawer drew this turn; -1 unknown
-    bool sourceKnown = false;               ///< BecomesTarget events: the targeting spell or ability's controller is known
-    bool sourceIsController = false;        ///< BecomesTarget events: the watcher's controller controls that source
-    bool sourceIsSpell = false;             ///< BecomesTarget events: that source is a spell on the stack, not an ability
+    CardFacts facts;                          ///< Entered / Dies / Attacks events: the card as the watcher sees it
+    SpellFacts spell;                         ///< SpellCast events: the spell, with youControl set for the watcher
+    bool casterIsController = false;          ///< SpellCast events: the watcher's controller cast the spell
+    bool casterIsTurnPlayer = false;          ///< SpellCast events: the caster is the player whose turn it is
+    bool turnPlayerKnown = false;  ///< SpellCast events: whose turn it is is known (casterIsTurnPlayer is meaningful)
+    QList<SpellFacts> castHistory; ///< SpellCast events: spells the caster cast this turn up to this one
+    bool spellTargetEvent =
+        false; ///< SpellCast events: a target of the spell was just chosen (TargetsValid$ triggers only)
+    SpellTargetFacts spellTarget;         ///< SpellCast target events: that target, as the watcher sees it
+    bool spellOnlyTarget = false;         ///< SpellCast target events: the spell has this target and can have no other
+    QList<SpellTargetFacts> priorTargets; ///< SpellCast target events: the spell's earlier targets
+    bool subjectIsController =
+        false;                ///< Drawn / LifeGained events: the player it happened to is the watcher's controller
+    int drawNumber = -1;      ///< Drawn events: this card is the Nth its drawer drew this turn; -1 unknown
+    bool sourceKnown = false; ///< BecomesTarget events: the targeting spell or ability's controller is known
+    bool sourceIsController = false; ///< BecomesTarget events: the watcher's controller controls that source
+    bool sourceIsSpell = false;      ///< BecomesTarget events: that source is a spell on the stack, not an ability
+    bool targetIsPlayer = false;     ///< BecomesTarget events: the thing targeted is a player, not a permanent
+    bool targetPlayerIsYou = false;  ///< BecomesTarget events: that targeted player is the watcher's controller
     // ChangesZoneAll events: one batch of cards moved together from one zone to another.
-    QString originZone;                     ///< zone name the batch left ("table", "grave", ...)
-    QString destinationZone;                ///< zone name it arrived in
-    QList<CardFacts> batch;                 ///< each card as the watcher sees it (youControl, youOwn, isSource set)
+    QString originZone;      ///< zone name the batch left ("table", "grave", ...)
+    QString destinationZone; ///< zone name it arrived in
+    QList<CardFacts> batch;  ///< each card as the watcher sees it (youControl, youOwn, isSource set)
     // Attacks events: what the attacker attacked, as the watcher's controller sees it.
-    bool attackedKnown = false;             ///< the attacked player or planeswalker is known (a battle is not)
-    bool attackedIsPlaneswalker = false;    ///< a planeswalker, otherwise a player
-    bool attackedYours = false;             ///< the attacked player is the watcher's controller, or controls the planeswalker
-    bool attackAlone = false;               ///< the attacker is the only creature declared
+    bool attackedKnown = false;          ///< the attacked player or planeswalker is known (a battle is not)
+    bool attackedIsPlaneswalker = false; ///< a planeswalker, otherwise a player
+    bool attackedYours = false; ///< the attacked player is the watcher's controller, or controls the planeswalker
+    bool attackAlone = false;   ///< the attacker is the only creature declared
     /// AttackersDeclared / AttackersDeclaredOneTarget: every attacker of the same declaration (OneTarget: of the same
     /// attacked target), as the watcher sees them. ValidAttackersAmount$ counts the ones passing ValidAttackers$.
     QList<CardFacts> declared;
     // AttackerBlocked / AttackerBlockedByCreature events: `facts` is the attacker; this is the blocker.
-    CardFacts blocker;                      ///< the blocker, with youControl / isSource set for the watcher
+    CardFacts blocker; ///< the blocker, with youControl / isSource set for the watcher
     // Blocks events: `facts` is the blocker and `blocker` holds the attacker it blocks (the other party of the pair).
-    QString produced;                       ///< TapsForMana events: the mana letters the tap added
+    QString produced; ///< TapsForMana events: the mana letters the tap added
     // DamageDone events: `facts` is the damage source; these describe what it hit.
-    bool damageToPlayer = false;            ///< the damaged thing is a player (otherwise a card, `damageTarget`)
-    bool damageTargetYours = false;         ///< damaged player is the watcher's controller
-    CardFacts damageTarget;                 ///< damaged card, youControl / isSource set for the watcher
-    bool damageCombat = false;              ///< combat damage
-    int damageAmount = 0;                   ///< how much was dealt (DamageAmount$)
-    bool damagedBySource = false;           ///< Dies events: the watcher dealt damage to the dead card this turn
-    int counterTotal = 0; ///< CounterAdded events: counters of that kind on the permanent with this one on
+    bool damageToPlayer = false;    ///< the damaged thing is a player (otherwise a card, `damageTarget`)
+    bool damageTargetYours = false; ///< damaged player is the watcher's controller
+    CardFacts damageTarget;         ///< damaged card, youControl / isSource set for the watcher
+    bool damageCombat = false;      ///< combat damage
+    int damageAmount = 0;           ///< how much was dealt (DamageAmount$)
+    bool damagedBySource = false;   ///< Dies events: the watcher dealt damage to the dead card this turn
+    int counterTotal = 0;           ///< CounterAdded events: counters of that kind on the permanent with this one on
     QString counterType; ///< CounterAddedOnce / CounterAdded events: the kind of counter put on, as the server names it
-    QStringList activationKinds; ///< AbilityActivated events: what the ability is ("Loyalty", "Boast", "PowerUp")
-    int rolledResult = -1; ///< RolledDie events: the number rolled
-    bool clashWon = false; ///< Clashed events: whether the player this event is about won the clash
+    QStringList activationKinds;  ///< AbilityActivated events: what the ability is ("Loyalty", "Boast", "PowerUp")
+    int rolledResult = -1;        ///< RolledDie events: the number rolled
+    bool clashWon = false;        ///< Clashed events: whether the player this event is about won the clash
     bool firstTokenBatch = false; ///< TokenCreatedOnce: true for the creating player's first token batch this turn
     int expendBefore = 0;         ///< ManaExpend: mana spent casting spells this turn before paying this cost
     int expendAfter = 0;          ///< ManaExpend: mana spent casting spells this turn after paying this cost
@@ -76,7 +80,7 @@ struct TriggerEventRule
     TriggerSpec::Event event = TriggerSpec::Event::None;
     /// True when the spec, which already matches `event` and is otherwise supported, also accepts this occurrence.
     bool (*matches)(const TriggerSpec &spec, const TriggerContext &context) = nullptr;
-    bool subjectless = false;     ///< no card moved (a phase began): only the context's phase fields are set
+    bool subjectless = false; ///< no card moved (a phase began): only the context's phase fields are set
     /// How often one watcher's trigger is offered within one command's events.
     enum class Once
     {
@@ -87,24 +91,30 @@ struct TriggerEventRule
         PerTokenBatch ///< once per (watcher, trigger, token-creation batch, creator) for TokenCreatedOnce
     };
     Once once = Once::Never;
-    bool subjectIsBlocker = false;  ///< the subject is a declared blocker (live); the event's blocker slot holds the attacker it blocks
-    bool subjectHasBlocker = false; ///< the event carries a blocker (TriggerEvent blocker fields) judged as TriggerContext::blocker
-    bool subjectIsAttacker = false; ///< the subject is a declared attacker (live) and the context carries what it attacked
-    bool subjectIsSpell = false;  ///< the subject is a spell just put on a stack: the context carries its SpellFacts
-    bool subjectIsBatch = false;  ///< the subject is a batch of cards moved together: the context carries the batch
-    bool subjectIsPlayer = false; ///< the subject is a player (drew, gained life): the context carries subjectIsController
-    bool subjectIsLive = false;   ///< the subject is a card still on a battlefield, read when the offer is made
-    bool subjectIsDamage = false; ///< the subject is the source of damage; the event carries what it hit (TriggerEvent damage fields)
-    bool subjectOwnedByController = false; ///< the subject card was in its controller's hand or library: its owner is its controller (a cycled card)
-    bool watchesLeavers = false;  ///< cards that left in the same command are watchers too
-    QString defaultText;          ///< offer annotation when the T: line has no TriggerDescription$
+    bool subjectIsBlocker =
+        false; ///< the subject is a declared blocker (live); the event's blocker slot holds the attacker it blocks
+    bool subjectHasBlocker =
+        false; ///< the event carries a blocker (TriggerEvent blocker fields) judged as TriggerContext::blocker
+    bool subjectIsAttacker =
+        false;                   ///< the subject is a declared attacker (live) and the context carries what it attacked
+    bool subjectIsSpell = false; ///< the subject is a spell just put on a stack: the context carries its SpellFacts
+    bool subjectIsBatch = false; ///< the subject is a batch of cards moved together: the context carries the batch
+    bool subjectIsPlayer =
+        false; ///< the subject is a player (drew, gained life): the context carries subjectIsController
+    bool subjectIsLive = false; ///< the subject is a card still on a battlefield, read when the offer is made
+    bool subjectIsDamage =
+        false; ///< the subject is the source of damage; the event carries what it hit (TriggerEvent damage fields)
+    bool subjectOwnedByController = false; ///< the subject card was in its controller's hand or library: its owner is
+                                           ///< its controller (a cycled card)
+    bool watchesLeavers = false;           ///< cards that left in the same command are watchers too
+    QString defaultText;                   ///< offer annotation when the T: line has no TriggerDescription$
 };
 
 /// One `Mode$` of a Forge `T:` line: how TriggerSpec::parse reads it and which events it listens for. Each lives in
 /// its own file under triggers/ and is registered with one line in TriggerModeRegistry's constructor.
 struct TriggerMode
 {
-    QString name;    ///< stable id, normally the Mode$ value
+    QString name;     ///< stable id, normally the Mode$ value
     QStringList apis; ///< every Mode$ value this entry parses
     /// Fills @p spec from @p trigger. TriggerSpec::parse has already set `spec.mode`.
     void (*parse)(const ScriptAbility &trigger, TriggerSpec &spec) = nullptr;

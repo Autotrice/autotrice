@@ -25,7 +25,9 @@
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_shuffle.pb.h>
+#include <libcockatrice/protocol/pb/event_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
@@ -93,11 +95,13 @@ public:
                         QStringList _alsoFrom = {},
                         QHash<int, QString> _manualTableReasons = {},
                         Server_Card *_attachHost = nullptr,
-                        Server_Player *_hostController = nullptr)
+                        Server_Player *_hostController = nullptr,
+                        Server_Player *_attachPlayer = nullptr)
         : game(_game), player(_player), cardIds(std::move(_cardIds)), destination(std::move(_destination)),
           tapped(_tapped), reveal(_reveal), source(std::move(_source)), mode(_mode), shuffle(_shuffle),
           libraryX(_libraryX), announceEmpty(_announceEmpty), alsoFrom(std::move(_alsoFrom)),
-          manualTableReasons(std::move(_manualTableReasons)), attachHost(_attachHost), hostController(_hostController)
+          manualTableReasons(std::move(_manualTableReasons)), attachHost(_attachHost), hostController(_hostController),
+          attachPlayer(_attachPlayer)
     {
     }
 
@@ -156,6 +160,22 @@ public:
                     // step of its own: the card leaving the battlefield detaches it.
                     effecthandlers::attachEnteredCard(ges, player, player, const_cast<Server_Card *>(entered),
                                                       attachHost, hostController);
+                }
+                if (entered && attachPlayer) {
+                    // B5 `AttachedToPlayer$`: a Curse enters, then is attached to the player. Leaving the battlefield
+                    // clears the attachment, so undo needs no step of its own.
+                    const_cast<Server_Card *>(entered)->setEnchantedPlayerId(attachPlayer->getPlayerId());
+                    Event_AttachCard attach;
+                    attach.set_start_zone(ZoneNames::TABLE);
+                    attach.set_card_id(cardId);
+                    attach.set_target_player_id(attachPlayer->getPlayerId());
+                    ges.enqueueGameEvent(attach, player->getPlayerId());
+                    Event_GameLogNotice attached;
+                    attached.set_notice_type(Event_GameLogNotice::AURA_ATTACHED);
+                    attached.set_card_id(cardId);
+                    attached.set_card_name(nameOf(entered).toStdString());
+                    attached.set_reason(attachPlayer->getPlayerName().toStdString());
+                    ges.enqueueGameEvent(attached, player->getPlayerId());
                 }
                 if (entered) {
                     if (const QString reason = manualTableReasons.value(cardId); !reason.isEmpty()) {
@@ -220,6 +240,7 @@ private:
     QHash<int, QString> manualTableReasons; ///< card id -> manual follow-up notice after entering the battlefield
     Server_Card *attachHost;                ///< B3 `AttachedTo$`: the permanent the pick is attached to, or null
     Server_Player *hostController;          ///< whose battlefield attachHost is on
+    Server_Player *attachPlayer;            ///< B5 `AttachedToPlayer$`: the player the Curse is attached to, or null
 };
 
 /// `DB$ Shuffle`: the caster shuffles their library.
@@ -335,6 +356,21 @@ QString planSearchBy(const rules::ScriptAbility &link,
             return QStringLiteral("the permanent to attach to is gone or can't be told; resolve it by hand");
         }
     }
+    // B5 `AttachedToPlayer$ Targeted`: the player the parent link targeted. Every card the search can find must be a
+    // Curse that can enchant them (checked against the candidates below).
+    Server_Player *attachPlayer = nullptr;
+    if (!spec.attachedToPlayer.isEmpty()) {
+        if (spec.destination != Zone::Battlefield || otherChooser || !spec.originAlternatives.isEmpty() ||
+            wanted != 1 || !spec.attachedTo.isEmpty() || spec.attachedToPlayer != QLatin1String("Targeted")) {
+            return manual;
+        }
+        if (ctx.parentTargets.size() == 1) {
+            attachPlayer = ctx.parentTargets.first().player;
+        }
+        if (!attachPlayer || ctx.parentTargets.first().card) {
+            return QStringLiteral("the player to attach to is gone or can't be told; resolve it by hand");
+        }
+    }
     const QString valid = spec.changeType.isEmpty() ? QStringLiteral("Card") : spec.changeType;
     // ORIGIN-ALT: the library first, then the other zones the search may take from.
     QList<Server_CardZone *> sources{deck};
@@ -421,6 +457,22 @@ QString planSearchBy(const rules::ScriptAbility &link,
                     !effecthandlers::attachedToRefusal(ctx, candidate, searcher, attachHost, attachController)
                          .isEmpty()) {
                     return QStringLiteral("a card this search can find can't be attached to the permanent, or the "
+                                          "server can't tell; search by hand");
+                }
+            }
+        }
+        if (attachPlayer) {
+            for (Server_Card *candidate : candidates) {
+                const rules::CardFace *face =
+                    unchecked.contains(candidate) ? nullptr : serverrules::faceOf(*ctx.library, candidate);
+                bool curse = false;
+                if (face && face->types.contains(QLatin1String("Aura"))) {
+                    const rules::AttachSpec attach = rules::AttachSpec::parse(*face);
+                    curse = attach.enchants.size() == 1 && attach.enchants.first().playerTarget &&
+                            !(attach.enchants.first().opponentOnly && attachPlayer == searcher);
+                }
+                if (!curse) {
+                    return QStringLiteral("a card this search can find can't be attached to the player, or the "
                                           "server can't tell; search by hand");
                 }
             }
@@ -615,7 +667,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
     out.effects.append(std::make_shared<LibrarySearchEffect>(
         ctx.game, searcher, chosenIds, destination, spec.tapped, reveal, nameOf(ctx.spell), mode, shuffle,
         spec.libraryPosition == -1 ? -1 : 0, !fromRemembered, alsoFrom, std::move(manualTableReasons), attachHost,
-        attachController));
+        attachController, attachPlayer));
     return {};
 }
 
