@@ -541,6 +541,19 @@ public:
                 return QStringLiteral("the spell this effect remembers is no longer on the stack; apply it by hand");
             }
             cards.append(spell);
+        } else if (spec.remembersTriggeredAttacker) {
+            // The creature the attack trigger was about, while it is still on the battlefield.
+            Server_Card *attacker =
+                ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().attackerPtr() : nullptr;
+            if (!attacker || !attacker->getZone() ||
+                attacker->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell), {},
+                                  link.api, QStringLiteral("param:Effect.RememberObjects.TriggeredAttackerLKICopy"),
+                                  QStringLiteral("resolve"));
+                return QStringLiteral("the attacker this effect remembers is not known or has left the battlefield; "
+                                      "apply it by hand");
+            }
+            cards.append(attacker);
         } else if (spec.rememberObjects == QLatin1String("Self")) {
             Server_Card *self = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
             if (!self || !self->getZone() || self->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
