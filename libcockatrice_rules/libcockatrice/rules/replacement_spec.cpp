@@ -242,6 +242,15 @@ classifyApplied(const CardFace &face, const ScriptAbility &r, ReplacementSpec::E
         }
         return ReplacementSpec::Unsupported;
     }
+    static const QSet<QString> turnTapKeys = {"Defined", "ETB", "ConditionPlayerTurn"};
+    if (tap.has(QStringLiteral("ConditionPlayerTurn")) && onlyKeys(tap, turnTapKeys)) {
+        // "enters tapped if it's not your turn"; the `True` form ("only on your turn") has no card and stays manual.
+        if (tap.param(QStringLiteral("ConditionPlayerTurn")).trimmed() == QLatin1String("False")) {
+            enterTapped.mode = ReplacementSpec::EnterTapped::ConditionNotYourTurn;
+            return ReplacementSpec::SelfEntersTapped;
+        }
+        return ReplacementSpec::Unsupported;
+    }
     static const QSet<QString> svarTapKeys = {"Defined", "ETB", "ConditionCheckSVar", "ConditionSVarCompare"};
     if (tap.has(QStringLiteral("ConditionCheckSVar")) && tap.has(QStringLiteral("ConditionSVarCompare")) &&
         onlyKeys(tap, svarTapKeys)) {
@@ -299,16 +308,32 @@ classifyApplied(const CardFace &face, const ScriptAbility &r, ReplacementSpec::E
 /// `Event$ Moved | ValidCard$ <selector> | Destination$ Battlefield | ReplaceWith$ <DB$ Tap | Defined$ ReplacedCard |
 /// ETB$ True>` on a permanent: everything matching enters tapped (Kismet, Orb of Dreams, Thalia). ValidCause$ / Origin$
 /// forms stay unsupported.
-bool parseEntersTappedLine(const CardFace &face, const ScriptAbility &r, ValidSelector &out, bool &untaps)
+bool parseEntersTappedLine(const CardFace &face,
+                           const ScriptAbility &r,
+                           ValidSelector &out,
+                           bool &untaps,
+                           ReplacementSpec::HolderState &holder)
 {
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Moved")) {
         return false;
     }
-    static const QSet<QString> keys = {"ValidCard", "Destination", "ReplacementResult", "ReplaceWith", "ActiveZones"};
+    static const QSet<QString> keys = {"ValidCard",   "Destination", "ReplacementResult",
+                                       "ReplaceWith", "ActiveZones", "IsPresent"};
     if (!onlyKeys(r, keys) || r.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield") ||
         r.param(QStringLiteral("ReplacementResult"), QStringLiteral("Updated")).trimmed() != QLatin1String("Updated") ||
         r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield")) {
         return false;
+    }
+    holder = ReplacementSpec::HolderState::Any;
+    if (r.has(QStringLiteral("IsPresent"))) {
+        const QString present = r.param(QStringLiteral("IsPresent")).trimmed();
+        if (present == QLatin1String("Card.Self+tapped")) {
+            holder = ReplacementSpec::HolderState::Tapped;
+        } else if (present == QLatin1String("Card.Self+untapped")) {
+            holder = ReplacementSpec::HolderState::Untapped;
+        } else {
+            return false;
+        }
     }
     const ScriptAbility tap = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
     static const QSet<QString> tapKeys = {"Defined", "ETB"};
@@ -1441,7 +1466,7 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
     }
 
     bool untaps = false;
-    if (parseEntersTappedLine(face, line, spec.entersTappedValid, untaps)) {
+    if (parseEntersTappedLine(face, line, spec.entersTappedValid, untaps, spec.entersTappedHolder)) {
         spec.kind = untaps ? EntersUntappedLine : EntersTappedLine;
         return spec;
     }
