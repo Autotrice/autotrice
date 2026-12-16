@@ -1989,7 +1989,8 @@ void checkChain(const CardFace &face,
         }
     }
     if (ability.api == QLatin1String("ImmediateTrigger")) {
-        if (ability.param(QStringLiteral("ConditionDefined")).trimmed() == QLatin1String("Remembered") &&
+        const QString condDefined = ability.param(QStringLiteral("ConditionDefined")).trimmed();
+        if ((condDefined == QLatin1String("Remembered") || condDefined == QLatin1String("RememberedLKI")) &&
             !flow.remembers && !readsStoredMemory(face)) {
             reasons.append(QStringLiteral("param:ImmediateTrigger.ConditionDefined"));
         }
