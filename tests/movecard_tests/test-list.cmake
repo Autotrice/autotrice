@@ -101,6 +101,7 @@ set(MOVECARD_STANDARD_TESTS
   changezone_stack_parent_test
   choices_namecard_test
   choose_color_spell_test
+  choose_number_bounds_test
   choosesource_prevention_test
   combat_static_forms_test
   clone_target_test

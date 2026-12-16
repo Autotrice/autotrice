@@ -7,6 +7,7 @@
 // longer on offer) refuses the resolve. One undo step restores the previous value and annotation.
 
 #include "../effect_handler.h"
+#include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_eval_cache.h"
@@ -240,7 +241,30 @@ public:
             !ctx.remembered) {
             return QStringLiteral("choose a number by hand");
         }
-        const rules::ChooseNumberSpec spec = rules::ChooseNumberSpec::parse(link);
+        rules::ChooseNumberSpec spec = rules::ChooseNumberSpec::parse(link, svars);
+        // J3: a bound that is an SVar, a count or X is read now, when the choice is made.
+        const auto refuseBounds = [&](const QString &why) {
+            const QString reason = QStringLiteral("choose a number by hand (%1)").arg(why);
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                              QStringLiteral("resolve"));
+            return reason;
+        };
+        if (!spec.minExpr.isEmpty() && !effectsupport::evalAmount(spec.minExpr, ctx, &spec.min)) {
+            return refuseBounds(QStringLiteral("can't work out the lowest number"));
+        }
+        if (!spec.maxExpr.isEmpty() && !effectsupport::evalAmount(spec.maxExpr, ctx, &spec.max)) {
+            return refuseBounds(QStringLiteral("can't work out the highest number"));
+        }
+        if (!spec.minExpr.isEmpty() || !spec.maxExpr.isEmpty()) {
+            if (spec.min < 0 || spec.max < 0 || spec.max < spec.min) {
+                // Nothing to pay and nothing to choose from (a count of 0 gives max 0 = min 0 and is fine).
+                return refuseBounds(QStringLiteral("the range %1 to %2 is empty").arg(spec.min).arg(spec.max));
+            }
+            if (spec.max - spec.min + 1 > rules::ChooseNumberSpec::kMaxOptions) {
+                return refuseBounds(
+                    QStringLiteral("the range %1 to %2 is too long to list").arg(spec.min).arg(spec.max));
+            }
+        }
         int value = spec.min;
         if (spec.max > spec.min) {
             PromptSpec prompt;
