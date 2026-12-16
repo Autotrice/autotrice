@@ -3833,7 +3833,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     // UNLESS-COSTS: each part is paid through its own effect link, first; G9c: all of them, so the
                     // whole cost is undone as one unit with the effect. L1a: a Defined payer names the one who paid, so
                     // they pick and pay only their own cards.
-                    const int named = unless.payer == rules::UnlessSpec::Payer::Defined ? paidBy : -1;
+                    const int named = unless.payer == rules::UnlessSpec::Payer::Defined ||
+                                              unless.payer == rules::UnlessSpec::Payer::Any
+                                          ? paidBy
+                                          : -1;
                     for (const rules::ScriptAbility &payment : unless.paymentLinks(named)) {
                         chain.append(payment);
                     }
@@ -4364,12 +4367,24 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             spec.options = {{QStringLiteral("pay"), QStringLiteral("Pay %1").arg(costText)},
                             {QStringLiteral("decline"), QStringLiteral("Don't pay")}};
             QStringList keys;
-            if (owedFree) {
+            if (owedFree || (unless.hasPart && !unless.hasMana && unless.paymentLinks().isEmpty())) {
                 keys = QStringList{QStringLiteral("pay")}; // nothing is owed: no question, the payer has paid
+                owedFree = true;
+            } else if (unless.hasPart && !unlessPartPayable(unless, library, payer, caster, sourcePermanent)) {
+                keys = QStringList{QStringLiteral("decline")}; // L1c: they can't pay it (rule 118.3): nothing asked
             } else if (!ask(spec, keys)) {
                 return prompts.refusal; // empty when cursor->needed holds the question to ask
             }
             paid = keys.first() == QLatin1String("pay");
+            if (paid && unless.hasPart) {
+                // L1c: the targeted payer's own sacrifices, picked by them, run as links after the planned ones so
+                // the whole cost undoes with the effect.
+                for (const rules::ScriptAbility &payment : unless.paymentLinks(payer->getPlayerId())) {
+                    skippedTargetedBefore.append(false);
+                    linkGates.append(payment);
+                    supportedLinks.append(payment);
+                }
+            }
             if (paid && !owedFree) {
                 if (!unlessPoolLeft.contains(payer->getPlayerId())) {
                     unlessPoolLeft.insert(payer->getPlayerId(), CostPayer::poolOf(payer));
