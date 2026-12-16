@@ -10,6 +10,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_mana.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -17,46 +18,47 @@
 #include "server_test_helpers.h"
 
 #include <QList>
-#include <iostream>
 #include <QString>
 #include <gtest/gtest.h>
+#include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
-#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
-#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
-#include <libcockatrice/rules/unless_spec.h>
-#include "game/server_mana.h"
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
+#include <libcockatrice/protocol/pb/event_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_move_card.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
-#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
-#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/unless_spec.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
-#include <libcockatrice/rules/script_support.h>
-
+#include <vector>
 
 namespace
 {
@@ -98,8 +100,10 @@ public:
                 notices.append(event.GetExtension(Event_GameLogNotice::ext).notice_type());
             }
         }
+        received.push_back(container);
     }
     QList<int> notices;
+    std::vector<GameEventContainer> received; ///< every game event container this player was sent
     void sendProtocolItem(const RoomEvent &) override
     {
     }
@@ -372,6 +376,103 @@ TEST_F(WheelsTest, EveryoneDiscardsTheirHandAndDrawsSeven)
         EXPECT_EQ(handSize(players[i]), 7) << i;
         EXPECT_GE(graveSize(players[i]), graves[i] + before[i]) << i;
     }
+}
+
+/// Casts the wheel from player 0 and returns it on the stack, ready to resolve.
+#define CAST_WHEEL(wheelVar)                                                                                           \
+    startGame();                                                                                                       \
+    Server_Card *wheelVar = place(players[0], "Test Wheel", ZoneNames::HAND);                                          \
+    ASSERT_NE(wheelVar, nullptr);                                                                                      \
+    ASSERT_EQ(moveCmd(players[0], {wheelVar}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk)
+
+TEST_F(WheelsTest, EachPlayerGetsTheirOwnDrawnCardsAndOnlyACountOfTheOthers)
+{
+    CAST_WHEEL(wheel);
+    for (auto *ui : uis) {
+        ui->received.clear();
+    }
+    ASSERT_EQ(resolveCmd(players[0], wheel), Response::RespOk);
+    for (int viewer = 0; viewer < 3; ++viewer) {
+        int draws[3] = {};
+        for (const GameEventContainer &container : uis[viewer]->received) {
+            for (const GameEvent &event : container.event_list()) {
+                if (!event.HasExtension(Event_DrawCards::ext)) {
+                    continue;
+                }
+                const Event_DrawCards &draw = event.GetExtension(Event_DrawCards::ext);
+                const int drawer = event.player_id();
+                ++draws[drawer];
+                EXPECT_EQ(draw.number(), 7) << viewer << " sees player " << drawer;
+                if (drawer == viewer) {
+                    ASSERT_EQ(draw.cards_size(), 7) << viewer;
+                    for (const ServerInfo_Card &card : draw.cards()) {
+                        EXPECT_FALSE(card.name().empty()) << viewer;
+                    }
+                } else {
+                    EXPECT_EQ(draw.cards_size(), 0) << viewer << " must not see player " << drawer << "'s cards";
+                }
+            }
+        }
+        for (int drawer = 0; drawer < 3; ++drawer) {
+            EXPECT_EQ(draws[drawer], 1) << viewer << " sees player " << drawer << " draw once";
+        }
+    }
+}
+
+TEST_F(WheelsTest, UndoingTheWheelShowsEachPlayerTheirOwnCardsGoingBack)
+{
+    CAST_WHEEL(wheel);
+    ASSERT_EQ(resolveCmd(players[0], wheel), Response::RespOk);
+    for (auto *ui : uis) {
+        ui->received.clear();
+    }
+    GameCommand command;
+    command.MutableExtension(Command_UndoResolve::ext);
+    ASSERT_EQ(send(players[0], command), Response::RespOk);
+    for (int viewer = 0; viewer < 3; ++viewer) {
+        int back[3] = {};
+        for (const GameEventContainer &container : uis[viewer]->received) {
+            for (const GameEvent &event : container.event_list()) {
+                if (!event.HasExtension(Event_MoveCard::ext)) {
+                    continue;
+                }
+                const Event_MoveCard &move = event.GetExtension(Event_MoveCard::ext);
+                if (move.start_zone() != ZoneNames::HAND || move.target_zone() != ZoneNames::DECK) {
+                    continue;
+                }
+                const int mover = event.player_id();
+                ++back[mover];
+                if (mover == viewer) {
+                    EXPECT_NE(move.card_id(), -1) << viewer << " needs the card id of their own card";
+                } else {
+                    EXPECT_EQ(move.card_id(), -1) << viewer << " must not see player " << mover << "'s card id";
+                    EXPECT_TRUE(move.card_name().empty()) << viewer << " must not see player " << mover << "'s card";
+                }
+            }
+        }
+        for (int mover = 0; mover < 3; ++mover) {
+            EXPECT_GE(back[mover], 1) << viewer << " sees player " << mover << " put cards back";
+        }
+    }
+}
+
+TEST_F(WheelsTest, AJudgeActingForAPlayerStillGetsEveryPrivateEventInOneBatch)
+{
+    startGame();
+    for (auto *ui : uis) {
+        ui->received.clear();
+    }
+    GameEventStorage ges;
+    ges.setForcedByJudge(2);
+    ges.setOverwriteOwnership(true);
+    for (int owner = 0; owner < 2; ++owner) {
+        Event_DrawCards draw;
+        draw.set_number(1);
+        ges.enqueueGameEvent(draw, owner, GameEventStorageItem::SendToPrivate, owner);
+    }
+    ges.sendToGame(game);
+    ASSERT_EQ(uis[2]->received.size(), 1u) << "the judge gets one batch";
+    EXPECT_EQ(uis[2]->received[0].event_list_size(), 2);
 }
 
 TEST_F(WheelsTest, WindfallDrawsTheLargestDiscard)

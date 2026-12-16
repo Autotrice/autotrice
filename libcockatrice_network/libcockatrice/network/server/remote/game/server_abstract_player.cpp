@@ -1264,7 +1264,7 @@ void Server_AbstractPlayer::revealTopCardIfNeeded(Server_CardZone *zone, GameEve
         dumpEvent.set_zone_owner_id(playerId);
         dumpEvent.set_zone_name(zone->getName().toStdString());
         dumpEvent.set_number_cards(1);
-        ges.enqueueGameEvent(dumpEvent, playerId, GameEventStorageItem::SendToOthers);
+        ges.enqueueGameEvent(dumpEvent, playerId, GameEventStorageItem::SendToOthers, playerId);
 
         Event_RevealCards revealEvent;
         revealEvent.set_zone_name(zone->getName().toStdString());
@@ -2454,7 +2454,7 @@ void Server_AbstractPlayer::sendCreateTokenEvents(Server_CardZone *zone,
 
     // Token is face-down. We have to send different info to each player
     auto eventOthers = makeCreateTokenEvent(zone, card, xCoord, yCoord, false);
-    ges.enqueueGameEvent(eventOthers, playerId, GameEventStorageItem::SendToOthers);
+    ges.enqueueGameEvent(eventOthers, playerId, GameEventStorageItem::SendToOthers, playerId);
 
     auto eventPrivate = makeCreateTokenEvent(zone, card, xCoord, yCoord, true);
     ges.enqueueGameEvent(eventPrivate, playerId, GameEventStorageItem::SendToPrivate, playerId);
