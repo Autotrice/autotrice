@@ -18,7 +18,9 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
@@ -28,6 +30,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -90,13 +93,25 @@ const char *kScripts[][2] = {
              "A:SP$ Token | TokenAmount$ Count$Valid Creature.YouCtrl | TokenScript$ w_1_1_herd\n"},
     {"wake", "Name:Test Wake\nManaCost:2 B\nTypes:Sorcery\n"
              "A:SP$ Token | TokenAmount$ X | TokenScript$ w_1_1_herd\nSVar:X:Count$YouDescendedThisTurn\n"},
+    {"rouse", "Name:Test Rouse\nManaCost:4 W\nTypes:Enchantment\n"
+              "T:Mode$ AttackersDeclared | ValidAttackers$ Creature.YouCtrl | TriggerZones$ Battlefield | "
+              "Execute$ TrigToken\nSVar:TrigToken:DB$ Token | TokenAmount$ X | TokenScript$ w_1_1_herd\n"
+              "SVar:X:TriggerObjectsAttackers$Amount\n"},
+    {"filter", "Name:Test Filter\nManaCost:4 W\nTypes:Enchantment\n"
+               "T:Mode$ AttackersDeclared | ValidAttackers$ Creature.YouCtrl | TriggerZones$ Battlefield | "
+               "Execute$ TrigToken\nSVar:TrigToken:DB$ Token | TokenAmount$ X | TokenScript$ w_1_1_herd\n"
+               "SVar:X:TriggerObjectsAttackers$Valid Creature.!token\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 30; ++i) {
-        deck.addCard(i % 3 == 0 ? "Test Wake" : (i % 2 ? "Test Bear" : "Test Herd"), "main");
+        deck.addCard(i % 3 == 0   ? "Test Wake"
+                     : i % 5 == 1 ? "Test Rouse"
+                     : i % 7 == 2 ? "Test Filter"
+                                  : (i % 2 ? "Test Bear" : "Test Herd"),
+                     "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -211,6 +226,30 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
+    Response::ResponseCode declare(Server_Player *player, const Server_Card *card)
+    {
+        Command_DeclareAttacker cmd;
+        cmd.set_card_id(card->getId());
+        cmd.set_defender_player_id(1);
+        cmd.set_defender_card_id(-1);
+        GameEventStorage ges;
+        ResponseContainer rc(0);
+        const Response::ResponseCode code = player->cmdDeclareAttacker(cmd, rc, ges);
+        ges.sendToGame(game);
+        return code;
+    }
+
+    Response::ResponseCode confirmAttackers(Server_Player *player)
+    {
+        Command_ConfirmCombat cmd;
+        cmd.set_step(Command_ConfirmCombat::ATTACKERS);
+        GameEventStorage ges;
+        ResponseContainer rc(0);
+        const Response::ResponseCode code = player->cmdConfirmCombat(cmd, rc, ges);
+        ges.sendToGame(game);
+        return code;
+    }
+
     static Response::ResponseCode undoResolve(Server_Player *player, GameEventStorage &ges)
     {
         Command_UndoResolve cmd;
@@ -274,6 +313,42 @@ TEST_F(TokenAmountExprTest, DescendedCountIsZeroWhenNothingWentToTheGraveyard)
     const Response::ResponseCode code = resolve(players[0], spell, ges);
     EXPECT_TRUE(code == Response::RespOk || code == Response::RespFunctionNotAllowed);
     EXPECT_EQ(herdTokens(players[0]), 0);
+}
+
+TEST_F(TokenAmountExprTest, AttackersDeclaredTriggerMakesOneTokenPerMatchedAttackerAndUndoes)
+{
+    startGame();
+    put(players[0], "Test Rouse");
+    Server_Card *a = put(players[0], "Test Bear");
+    Server_Card *b = put(players[0], "Test Bear");
+    game->setActivePhase(5);
+    ASSERT_EQ(declare(players[0], a), Response::RespOk);
+    ASSERT_EQ(declare(players[0], b), Response::RespOk);
+    ASSERT_EQ(confirmAttackers(players[0]), Response::RespOk);
+    Server_Card *offer = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+        if (card->isOfferedTrigger()) {
+            offer = card;
+        }
+    }
+    ASSERT_NE(offer, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk);
+    EXPECT_EQ(herdTokens(players[0]), 2);
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_EQ(herdTokens(players[0]), 0);
+}
+
+TEST_F(TokenAmountExprTest, AttackerCountWithAValidFilterStaysManualWithAReason)
+{
+    startGame();
+    const rules::FaceSupport support = rules::checkSupport(server.library.find("Test Filter").script->faces[0]);
+    bool refused = false;
+    for (const auto &line : support.abilities) {
+        refused |= !line.supported && line.reasons.join(", ").contains("expr:Token.TokenAmount");
+    }
+    EXPECT_TRUE(refused);
 }
 
 TEST_F(TokenAmountExprTest, AutomationOffMakesNoTokens)
