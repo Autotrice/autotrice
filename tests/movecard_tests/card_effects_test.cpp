@@ -5916,6 +5916,34 @@ TEST_F(PtStaticsTest, ManualEditUnderAnAnthemCountsFromWhatWasShown)
     EXPECT_EQ(pt(bear), "4/2");
 }
 
+// A number typed where no number was showing can't be counted from: it locks, and drops any earlier adjustment.
+TEST_F(PtStaticsTest, ALockedEditDropsAnEarlierAdjustment)
+{
+    startGame();
+    Server_Card *bear = enter(players[0], "Test Bear");
+    ASSERT_EQ(setPT(players[0], bear, "3/3"), Response::RespOk);
+    ASSERT_TRUE(bear->hasManualPtDelta());
+    ASSERT_EQ(setPT(players[0], bear, "*/2"), Response::RespOk);
+    EXPECT_TRUE(bear->getPtOverride());
+    EXPECT_FALSE(bear->hasManualPtDelta());
+    ASSERT_EQ(setPT(players[0], bear, "4/4"), Response::RespOk); // over "*/2": nothing to count from
+    EXPECT_TRUE(bear->getPtOverride());
+    EXPECT_FALSE(bear->hasManualPtDelta());
+    ASSERT_EQ(setPT(players[0], bear, ""), Response::RespOk);
+    EXPECT_EQ(pt(bear), "2/2") << "cleared: no old +1/+1 comes back";
+}
+
+// #1212: while the server can't work a counting card out, an adjusted card keeps the number the player sees.
+TEST_F(PtStaticsTest, AnAdjustedCdaCardKeepsItsNumberWhileUncertain)
+{
+    startGame();
+    Server_Card *swarm = enter(players[0], "Test Swarm");
+    ASSERT_EQ(setPT(players[0], swarm, "5/5"), Response::RespOk);
+    ASSERT_TRUE(swarm->hasManualPtDelta());
+    enter(players[0], "Mystery Card"); // unscripted, under the same controller: the count is unknown
+    EXPECT_EQ(pt(swarm), "5/5");
+}
+
 // A P/T that isn't plain numbers can't be added on top: it stays the player's number until cleared, as before.
 TEST_F(PtStaticsTest, ANonNumericManualPtStillSticks)
 {

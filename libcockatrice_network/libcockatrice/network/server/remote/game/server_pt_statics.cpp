@@ -387,8 +387,8 @@ void recomputePtStatics(Server_Game *game,
                     if (uncertain) {
                         uncertain->insert(card);
                     }
-                    const QString restore = printedPtToRestore(card, *printed);
-                    if (!restore.isEmpty()) {
+                    const QString restore = card->hasManualPtDelta() ? QString() : printedPtToRestore(card, *printed);
+                    if (!restore.isEmpty()) { // #1212: an adjusted card keeps the player's number
                         updates.append({player, card, restore});
                     }
                     continue;
@@ -461,8 +461,10 @@ void recomputePtStatics(Server_Game *game,
                             if (uncertain) {
                                 uncertain->insert(card);
                             }
-                            // Don't leave a stale number on a card the server can no longer work out.
-                            const QString printed = printedPtToRestore(card, *face);
+                            // Don't leave a stale number on a card the server can no longer work out, unless the player
+                            // adjusted it by hand (#1212): then their number stands.
+                            const QString printed =
+                                card->hasManualPtDelta() ? QString() : printedPtToRestore(card, *face);
                             if (!printed.isEmpty()) {
                                 updates.append({player, card, printed});
                             }
