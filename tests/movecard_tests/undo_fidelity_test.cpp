@@ -44,6 +44,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -114,7 +115,7 @@ const char *kRealScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Murder", "Elvish Visionary"}) {
+    for (const char *name : {"Murder", "Elvish Visionary", "Test Bolt", "Test Watcher"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -143,6 +144,12 @@ protected:
                 server.library.addScript(name, text);
             }
         }
+        server.library.addScript("bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ GainLife | LifeAmount$ 2\n");
+        server.library.addScript(
+            "watcher", "Name:Test Watcher\nManaCost:1\nTypes:Creature Test\nPT:1/1\n"
+                       "T:Mode$ SpellCast | ValidCard$ Instant | ValidActivatingPlayer$ You | TriggerZones$ "
+                       "Battlefield | Execute$ TrigGain | TriggerDescription$ Whenever you cast an instant, gain 1.\n"
+                       "SVar:TrigGain:DB$ GainLife | LifeAmount$ 1\n");
         for (int i = 0; i < 2; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -450,6 +457,30 @@ TEST_F(UndoFidelityTest, UndoOfCombatDamageGivesEveryCreatureItsSlotBack)
     }
     EXPECT_EQ(zoneOf(players[0], ZoneNames::TABLE)->getCards().size(), 3);
     EXPECT_EQ(zoneOf(players[1], ZoneNames::TABLE)->getCards().size(), 2);
+}
+
+TEST_F(UndoFidelityTest, UndoOfAResolvedSpellDoesNotCountAsAnotherCast)
+{
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_NE(put(p, "Test Watcher", ZoneNames::TABLE), nullptr);
+    Server_Card *bolt = put(p, "Test Bolt", ZoneNames::STACK);
+    ASSERT_NE(bolt, nullptr);
+    game->clearEntered(); // the cast itself is not what this test is about
+    const size_t casts = game->getTurnHistory()->casts.size();
+    ASSERT_GE(casts, size_t(1)) << "putting it on the stack is a cast";
+    game->markCommandStart(); // the resolve below is its own command: undo gives back the history from before it
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, bolt, ges), Response::RespOk);
+    ASSERT_EQ(zoneOf(p, ZoneNames::GRAVE)->getCards().size(), 1);
+    ASSERT_EQ(undoResolve(p), Response::RespOk);
+    EXPECT_EQ(game->getTurnHistory()->casts.size(), casts) << "undo is not a second cast";
+    GameEventStorage offers;
+    game->offerTriggers(offers);
+    EXPECT_EQ(zoneOf(p, ZoneNames::STACK)->getCards().size(), 1);
+    EXPECT_TRUE(stackTokens(p).isEmpty()) << "no cast trigger is offered by the undo";
+    GameEventStorage again;
+    EXPECT_EQ(resolve(p, zoneOf(p, ZoneNames::STACK)->getCards().first(), again), Response::RespOk);
 }
 
 } // namespace

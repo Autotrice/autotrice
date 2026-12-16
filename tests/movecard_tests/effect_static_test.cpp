@@ -165,6 +165,10 @@ const char *kScripts[][2] = {
     {"imprint", "Name:Test Imprint\nManaCost:1 G\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Creature | ImprintCards$ "
                 "ThisTargetedCard | StaticAbilities$ Big\n"
                 "SVar:Big:Mode$ Continuous | Affected$ Card.IsImprinted | AddPower$ 2 | AddToughness$ 2\n"},
+    // F3-12: a Moved line that judges the moving card against the effect's remembered set.
+    {"ward", "Name:Test Ward\nManaCost:1 B\nTypes:Sorcery\nA:SP$ Effect | ReplacementEffects$ Void | Duration$ EOT\n"
+             "SVar:Void:Event$ Moved | ValidCard$ Card.IsRemembered | Destination$ Graveyard | ReplaceWith$ Exiled\n"
+             "SVar:Exiled:DB$ ChangeZone | Origin$ All | Destination$ Exile | Defined$ ReplacedCard\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -204,8 +208,8 @@ std::string makeDeck()
          {"Test Rally", "Test Rally", "Test Rally", "Test Bond",  "Test Bond",  "Test Charter", "Test Vow",
           "Test Seal",  "Test Odd",   "Test Smoke", "Test Junk",  "Test Gust",  "Test Boon",    "Test Gift",
           "Test Pall",  "Test Twin",  "Test Hush",  "Test Lend",  "Test Mark",  "Test Link",    "Test Imprint",
-          "Test Pack",  "Test Pack",  "Test Spark", "Test Spark", "Test Spark", "Test Spark",   "Test Spark",
-          "Test Spark", "Test Roam",  "Test Muzzle"}) {
+          "Test Pack",  "Test Pack",  "Test Ward",  "Test Spark", "Test Spark", "Test Spark",   "Test Spark",
+          "Test Spark", "Test Spark", "Test Roam",  "Test Muzzle"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -1203,4 +1207,89 @@ TEST(EffectStaticImprintForms, ParseSupportsTheBoundedFormsAndRefusesTheRest)
     EXPECT_TRUE(
         parse("SP$ Effect | ImprintCards$ Self | ReplacementEffects$ Pre").reasons.contains("replacement:imprinted"));
     EXPECT_FALSE(parse("DB$ Effect | Triggers$ Trig").supported());
+}
+
+TEST_F(EffectStaticTest, ReplacementSourceCarriesTheRememberedCardsPlayersAndMovedCardNeed)
+{
+    startGame();
+    Server_Card *host = put(players[0], "Test Ward", ZoneNames::GRAVE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    EffectStatic entry;
+    entry.controllerId = players[0]->getPlayerId();
+    entry.sourcePlayerId = players[0]->getPlayerId();
+    entry.sourceCardId = host->getId();
+    entry.sourceCard = host;
+    entry.replacements = {"Void"};
+    entry.remembers = true;
+    entry.remembered.append({bear, bear->getId(), ZoneNames::TABLE, bear->getZoneChanges()});
+    entry.rememberedPlayers = {players[1]->getPlayerId()};
+    game->addEffectStatic(entry);
+
+    const auto sources = serverrules::effectReplacementSources(game, server.library);
+    ASSERT_EQ(sources.size(), 1);
+    ASSERT_EQ(sources[0].needsRememberedCard.size(), 1);
+    EXPECT_TRUE(sources[0].needsRememberedCard[0]);
+    EXPECT_FALSE(sources[0].needsRemembered[0].first);
+    EXPECT_EQ(sources[0].remembered, QList<const Server_Card *>{bear});
+    EXPECT_EQ(sources[0].rememberedPlayers, QList<int>{players[1]->getPlayerId()});
+}
+
+TEST_F(EffectStaticTest, AnUnconditionalMovedLineNeedsNoRememberedCard)
+{
+    startGame();
+    Server_Card *host = put(players[0], "Test Pall", ZoneNames::GRAVE);
+    EffectStatic entry;
+    entry.controllerId = players[0]->getPlayerId();
+    entry.sourcePlayerId = players[0]->getPlayerId();
+    entry.sourceCardId = host->getId();
+    entry.sourceCard = host;
+    entry.replacements = {"Void"};
+    game->addEffectStatic(entry);
+    const auto sources = serverrules::effectReplacementSources(game, server.library);
+    ASSERT_EQ(sources.size(), 1);
+    EXPECT_FALSE(sources[0].needsRememberedCard[0]);
+    EXPECT_TRUE(sources[0].rememberedPlayers.isEmpty());
+}
+
+TEST_F(EffectStaticTest, AConcededRememberedPlayerIsDroppedFromTheReplacementSource)
+{
+    startGame();
+    Server_Card *host = put(players[0], "Test Ward", ZoneNames::GRAVE);
+    EffectStatic entry;
+    entry.controllerId = players[0]->getPlayerId();
+    entry.sourcePlayerId = players[0]->getPlayerId();
+    entry.sourceCardId = host->getId();
+    entry.sourceCard = host;
+    entry.replacements = {"Void"};
+    entry.remembersPlayer = true;
+    entry.rememberedPlayers = {players[1]->getPlayerId()};
+    game->addEffectStatic(entry);
+    players[1]->setConceded(true);
+    const auto sources = serverrules::effectReplacementSources(game, server.library);
+    ASSERT_EQ(sources.size(), 1);
+    EXPECT_TRUE(sources[0].rememberedPlayers.isEmpty());
+}
+
+TEST_F(EffectStaticTest, PermanentMemoryIsUnknownUntilWrittenAndThenReturnsItsCards)
+{
+    startGame();
+    Server_Card *holder = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *other = put(players[0], "Test Bear", ZoneNames::TABLE);
+    // Nothing automated wrote it: unknown, which is not the empty set.
+    EXPECT_FALSE(serverrules::permanentMemoryOf(holder).known);
+    EXPECT_FALSE(serverrules::permanentMemoryOf(nullptr).known);
+
+    holder->setRemembered({}, {}, true); // known and empty
+    serverrules::PermanentMemory empty = serverrules::permanentMemoryOf(holder);
+    EXPECT_TRUE(empty.known);
+    EXPECT_TRUE(empty.cards.isEmpty());
+
+    holder->setRemembered({other}, {players[1]->getPlayerId()}, true);
+    serverrules::PermanentMemory memory = serverrules::permanentMemoryOf(holder);
+    EXPECT_TRUE(memory.known);
+    EXPECT_EQ(memory.cards, QList<const Server_Card *>{other});
+    EXPECT_EQ(memory.players, QList<int>{players[1]->getPlayerId()});
+
+    holder->markRememberedMissed(); // a write was missed: unknown again
+    EXPECT_FALSE(serverrules::permanentMemoryOf(holder).known);
 }

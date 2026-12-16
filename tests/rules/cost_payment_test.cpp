@@ -167,6 +167,19 @@ TEST(PlanPayment, PayLifeSetsLife)
     EXPECT_EQ(choice.payment.life, 2);
 }
 
+TEST(PlanPayment, PayLifeXIsUnsupportedUntilXIsChosenThenPaysThatMuchLife)
+{
+    const Cost c = cost("2 B PayLife<X>");
+    EXPECT_EQ(c.lifeXCount(), 1);
+    EXPECT_FALSE(c.isSupported());
+    const Cost priced = c.withX(4);
+    EXPECT_EQ(priced.lifeXCount(), 0);
+    const PaymentPlan plan = planPayment(priced, pool(0, 0, 2, 0, 1, 0), 0);
+    ASSERT_EQ(plan.status, PaymentPlan::Forced);
+    EXPECT_EQ(plan.payment.life, 4);
+    EXPECT_EQ(planPayment(c.withX(0), pool(0, 0, 1, 0, 2, 0), 0).payment.life, 0);
+}
+
 TEST(PlanPayment, UnsupportedCosts)
 {
     const PaymentPlan x = planPayment(cost("X R"), pool(0, 0, 0, 5, 0, 0), 0);
@@ -188,8 +201,8 @@ TEST(PlanPayment, UnsupportedCosts)
 
 TEST(PlanPayment, ReduceModifierLowersGeneric)
 {
-    const CostModifier one = CostModifier::parse(
-        ScriptAbility::parse("Mode$ ReduceCost | Type$ Spell | Activator$ You | Amount$ 1"));
+    const CostModifier one =
+        CostModifier::parse(ScriptAbility::parse("Mode$ ReduceCost | Type$ Spell | Activator$ You | Amount$ 1"));
     ASSERT_TRUE(one.isSupported());
     const PaymentPlan plan = planPayment(cost("2 U"), pool(0, 2, 0, 0, 0, 0), 0, {one});
     ASSERT_EQ(plan.status, PaymentPlan::Forced);
@@ -226,7 +239,8 @@ TEST(CheckPayment, NamesTheProblem)
     EXPECT_TRUE(checkPayment(c, p, pay(pool(1, 0, 0, 0, 0, 0))).startsWith("underpaid"));
     EXPECT_TRUE(checkPayment(c, pool(0, 2, 0, 0, 0, 0), pay(pool(0, 2, 0, 0, 0, 0))).startsWith("wrong colour"));
     EXPECT_TRUE(checkPayment(c, p, pay(pool(0, 0, 0, 2, 0, 0))).startsWith("not in pool"));
-    EXPECT_TRUE(checkPayment(cost("C"), pool(1, 0, 0, 0, 0, 1), pay(pool(1, 0, 0, 0, 0, 0))).startsWith("wrong colour"));
+    EXPECT_TRUE(
+        checkPayment(cost("C"), pool(1, 0, 0, 0, 0, 1), pay(pool(1, 0, 0, 0, 0, 0))).startsWith("wrong colour"));
     EXPECT_TRUE(checkPayment(cost("PayLife<2>"), ManaPool(), pay(ManaPool(), 1)).startsWith("wrong life"));
     EXPECT_TRUE(checkPayment(cost("X"), pool(3, 0, 0, 0, 0, 0), pay(pool(3, 0, 0, 0, 0, 0))).contains("cost:X"));
 }

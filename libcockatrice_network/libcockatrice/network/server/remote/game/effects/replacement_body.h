@@ -9,6 +9,7 @@
 
 #include <QList>
 #include <QString>
+#include <functional>
 #include <memory>
 
 namespace rules
@@ -16,6 +17,11 @@ namespace rules
 struct CardFace;
 struct ReplacementSpec;
 } // namespace rules
+
+namespace effectsupport
+{
+struct DrawReplacementPlan;
+}
 
 namespace effecthandlers
 {
@@ -47,6 +53,19 @@ struct ReplacementBodyRequest
 /// effects planned so far, like a handler's plan(), and the resolver reports the question.
 /// Every returned effect clears the active evaluation cache around its run.
 QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::shared_ptr<PlannedEffect>> &out);
+
+/// C1-10: turns the outcomes of a replaced draw (planDrawReplacement with DrawBodies::Allow) into planned effects, for
+/// a handler that plans its own draw. A plain outcome becomes @p makeDraw(who, amount); a body outcome asks "may" first
+/// when its line is optional, then plans the body. Bodies run in outcome order. Changes nothing. Returns the refusal
+/// (the gap is recorded), or an empty string with @p out filled; when a question is not answered yet it returns an
+/// empty string with what was planned so far, and the resolver reports the question.
+/// A handler cannot see the other links of its chain, so a Dig body is always refused here (the library it reads might
+/// be changed by another link).
+QString planDrawOutcomes(const EffectPlanContext &ctx,
+                         Server_Player *drawer,
+                         const effectsupport::DrawReplacementPlan &plan,
+                         const std::function<std::shared_ptr<PlannedEffect>(Server_Player *who, int amount)> &makeDraw,
+                         QList<std::shared_ptr<PlannedEffect>> &out);
 
 } // namespace effecthandlers
 

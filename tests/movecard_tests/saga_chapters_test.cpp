@@ -61,6 +61,8 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/triggers/chapter.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
+
 /// The real Forge script, from FORGE_CARDSFOLDER (empty when it is unset; the OfferTarget tests then skip).
 static std::string bindingPath()
 {
@@ -159,7 +161,8 @@ const char *kScripts[][2] = {
               "K:Chapter:1:DBOne\nSVar:DBOne:DB$ Bogus\n"},
     {"watcher", "Name:Test Chapter Watcher\nManaCost:2\nTypes:Enchantment\n"
                 "T:Mode$ AbilityResolves | ValidSource$ Saga.YouCtrl | ValidSpellAbility$ Ability.LastChapter | "
-                "TriggerZones$ Battlefield | ActivationLimit$ 1 | Execute$ TrigGain | TriggerDescription$ Final chapter resolved.\n"
+                "TriggerZones$ Battlefield | ActivationLimit$ 1 | Execute$ TrigGain | TriggerDescription$ Final "
+                "chapter resolved.\n"
                 "SVar:TrigGain:DB$ GainLife | LifeAmount$ 5\n"},
     {"twatcher", "Name:Test Chapter Trigger Watcher\nManaCost:2\nTypes:Enchantment\n"
                  "T:Mode$ AbilityTriggered | ValidMode$ CounterAdded | ValidSource$ Saga.YouCtrl | "
@@ -169,44 +172,56 @@ const char *kScripts[][2] = {
               "A:SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Saga | ChangeNum$ 1 | "
               "Optional$ You\n"},
     {"turning", "Name:Test Turning Saga\n"
-             "ManaCost:2 G\n"
-             "Types:Enchantment Saga\n"
-             "K:Chapter:2:DBOne,DBTurn\n"
-             "SVar:DBOne:DB$ GainLife | LifeAmount$ 1\n"
-             "SVar:DBTurn:DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | RememberChanged$ True | SubAbility$ DBReturn\n"
-             "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield | Transformed$ True | GainControl$ True | SubAbility$ DBCleanup\n"
-             "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
-             "AlternateMode:DoubleFaced\n"
-             "\n"
-             "ALTERNATE\n"
-             "\n"
-             "Name:Test Turned Beast\n"
-             "ManaCost:no cost\n"
-             "Colors:green\n"
-             "Types:Enchantment Creature Beast\n"
-             "PT:3/3\n"},
+                "ManaCost:2 G\n"
+                "Types:Enchantment Saga\n"
+                "K:Chapter:2:DBOne,DBTurn\n"
+                "SVar:DBOne:DB$ GainLife | LifeAmount$ 1\n"
+                "SVar:DBTurn:DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | RememberChanged$ True | "
+                "SubAbility$ DBReturn\n"
+                "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield | "
+                "Transformed$ True | GainControl$ True | SubAbility$ DBCleanup\n"
+                "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+                "AlternateMode:DoubleFaced\n"
+                "\n"
+                "ALTERNATE\n"
+                "\n"
+                "Name:Test Turned Beast\n"
+                "ManaCost:no cost\n"
+                "Colors:green\n"
+                "Types:Enchantment Creature Beast\n"
+                "PT:3/3\n"},
     {"exiling", "Name:Test Exiling Saga\n"
-             "ManaCost:2 G\n"
-             "Types:Enchantment Saga\n"
-             "K:Chapter:2:DBOne,DBTurn\n"
-             "SVar:DBOne:DB$ GainLife | LifeAmount$ 1\n"
-             "SVar:DBTurn:DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | RememberChanged$ True | SubAbility$ DBReturn\n"
-             "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield | SubAbility$ DBCleanup\n"
-             "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+                "ManaCost:2 G\n"
+                "Types:Enchantment Saga\n"
+                "K:Chapter:2:DBOne,DBTurn\n"
+                "SVar:DBOne:DB$ GainLife | LifeAmount$ 1\n"
+                "SVar:DBTurn:DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | RememberChanged$ True | "
+                "SubAbility$ DBReturn\n"
+                "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield | "
+                "SubAbility$ DBCleanup\n"
+                "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
     {"hollow", "Name:Test Hollow Saga\n"
-             "ManaCost:2 G\n"
-             "Types:Enchantment Saga\n"
-             "K:Chapter:2:DBOne,DBTurn\n"
-             "SVar:DBOne:DB$ GainLife | LifeAmount$ 1\n"
-             "SVar:DBTurn:DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | RememberChanged$ True | SubAbility$ DBReturn\n"
-             "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield | Transformed$ True | GainControl$ True | SubAbility$ DBCleanup\n"
-             "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
-    {"binding", "Name:Test Binding Saga\nManaCost:2 B G\nTypes:Enchantment Saga\n"
-                "K:Chapter:3:DBDestroy,DBFetch,DBPump\n"
-                "SVar:DBDestroy:DB$ Destroy | ValidTgts$ Permanent.OppCtrl+nonLand | TgtPrompt$ Select target nonland permanent an opponent controls | SpellDescription$ Destroy target.\n"
-                "SVar:DBFetch:DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Forest | Tapped$ True | ChangeNum$ 1 | SpellDescription$ Search your library for a Forest card, put it onto the battlefield tapped, then shuffle.\n"
-                "SVar:DBPump:DB$ PumpAll | ValidCards$ Creature.YouCtrl | KW$ Deathtouch | SpellDescription$ Deathtouch.\n"},
+               "ManaCost:2 G\n"
+               "Types:Enchantment Saga\n"
+               "K:Chapter:2:DBOne,DBTurn\n"
+               "SVar:DBOne:DB$ GainLife | LifeAmount$ 1\n"
+               "SVar:DBTurn:DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | RememberChanged$ True | "
+               "SubAbility$ DBReturn\n"
+               "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield | "
+               "Transformed$ True | GainControl$ True | SubAbility$ DBCleanup\n"
+               "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"binding",
+     "Name:Test Binding Saga\nManaCost:2 B G\nTypes:Enchantment Saga\n"
+     "K:Chapter:3:DBDestroy,DBFetch,DBPump\n"
+     "SVar:DBDestroy:DB$ Destroy | ValidTgts$ Permanent.OppCtrl+nonLand | TgtPrompt$ Select target nonland permanent "
+     "an opponent controls | SpellDescription$ Destroy target.\n"
+     "SVar:DBFetch:DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Forest | Tapped$ True | "
+     "ChangeNum$ 1 | SpellDescription$ Search your library for a Forest card, put it onto the battlefield tapped, then "
+     "shuffle.\n"
+     "SVar:DBPump:DB$ PumpAll | ValidCards$ Creature.YouCtrl | KW$ Deathtouch | SpellDescription$ Deathtouch.\n"},
     {"plain", "Name:Test Plain\nManaCost:2\nTypes:Artifact\n"},
+    {"barbara", "Name:Test Barbara\nManaCost:1 W\nTypes:Legendary Creature Human\nPT:1/3\n"
+                "S:Mode$ Continuous | Affected$ Saga.YouCtrl | AddKeyword$ Read ahead | Description$ x\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -215,8 +230,10 @@ const char *kScripts[][2] = {
 std::string makeDeck(bool withBinding)
 {
     DeckList deck;
-    for (const char *name : {"Test Saga", "Test Saga", "Test Saga B", "Test Saga C", "Test Short Saga", "Test Ahead Saga", "Test Bogus Saga",
-                             "Test Plain", "Test Turning Saga", "Test Exiling Saga", "Test Hollow Saga", "Test Chapter Watcher", "Test Chapter Trigger Watcher", "Test Fetch", "Test Binding Saga"}) {
+    for (const char *name :
+         {"Test Saga", "Test Saga", "Test Saga B", "Test Saga C", "Test Short Saga", "Test Ahead Saga",
+          "Test Bogus Saga", "Test Plain", "Test Turning Saga", "Test Exiling Saga", "Test Hollow Saga",
+          "Test Chapter Watcher", "Test Chapter Trigger Watcher", "Test Fetch", "Test Binding Saga", "Test Barbara"}) {
         deck.addCard(name, "main");
     }
     if (withBinding) {
@@ -711,6 +728,50 @@ TEST_F(SagaChaptersTest, TheFirstChapterCanBeChosenToo)
     ASSERT_EQ(answer(players[0], id, 0), Response::RespOk);
     EXPECT_EQ(lore(saga), 1);
     EXPECT_EQ(indexes(players[0]), (QList<int>{rules::kChapterOfferBase}));
+}
+
+TEST_F(SagaChaptersTest, ASagaGrantedReadAheadByAStaticOffersAChapterChoiceOnEntry)
+{
+    startGame();
+    ASSERT_NE(enter(players[0], "Test Barbara"), nullptr);
+    Server_Card *saga = enter(players[0], "Test Saga");
+    ASSERT_NE(saga, nullptr);
+    EXPECT_EQ(indexes(players[0]), (QList<int>{rules::kReadAheadOffer}));
+    EXPECT_EQ(lore(saga), 0);
+}
+
+TEST_F(SagaChaptersTest, TheGrantedReadAheadOfferStartsOnTheChosenChapter)
+{
+    startGame();
+    ASSERT_NE(enter(players[0], "Test Barbara"), nullptr);
+    Server_Card *saga = enter(players[0], "Test Saga");
+    ASSERT_NE(saga, nullptr);
+    int options = 0;
+    const unsigned id = resolveAsking(players[0], offers(players[0])[0], &options);
+    ASSERT_NE(id, 0u);
+    EXPECT_EQ(options, 3);
+    ASSERT_EQ(answer(players[0], id, 2), Response::RespOk); // chapter III
+    EXPECT_EQ(lore(saga), 3);
+    EXPECT_EQ(indexes(players[0]), (QList<int>{rules::kChapterOfferBase + 2}));
+}
+
+TEST_F(SagaChaptersTest, WithoutTheGrantASagaStillEntersWithALoreCounter)
+{
+    startGame();
+    Server_Card *saga = enter(players[0], "Test Saga");
+    ASSERT_NE(saga, nullptr);
+    EXPECT_EQ(lore(saga), 1);
+    EXPECT_EQ(indexes(players[0]), (QList<int>{rules::kChapterOfferBase}));
+}
+
+TEST_F(SagaChaptersTest, AGrantOnlyReachesTheSagasItsControllerHas)
+{
+    startGame();
+    ASSERT_NE(enter(players[0], "Test Barbara"), nullptr);
+    Server_Card *theirs = enter(players[1], "Test Saga");
+    ASSERT_NE(theirs, nullptr);
+    EXPECT_EQ(lore(theirs), 1);
+    EXPECT_EQ(indexes(players[1]), (QList<int>{rules::kChapterOfferBase}));
 }
 
 TEST_F(SagaChaptersTest, DrawingIntoTheMainPhaseAddsTheLoreCounterAndOffersTheChapterOnce)

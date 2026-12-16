@@ -76,12 +76,20 @@ public:
     void sendProtocolItem(const SessionEvent &) override
     {
     }
-    void sendProtocolItem(const GameEventContainer &) override
+    void sendProtocolItem(const GameEventContainer &container) override
     {
+        for (const GameEvent &event : container.event_list()) {
+            if (event.HasExtension(Event_PromptRequest::ext) &&
+                event.GetExtension(Event_PromptRequest::ext).prompt().options_size() > 0) {
+                lastPrompt = event.GetExtension(Event_PromptRequest::ext).prompt();
+            }
+        }
     }
     void sendProtocolItem(const RoomEvent &) override
     {
     }
+
+    ServerInfo_Prompt lastPrompt; ///< the last prompt with options sent to this user
 };
 
 class ScriptedServer : public FakeServer
@@ -119,6 +127,10 @@ const char *kScripts[][2] = {
                    "RevealedDestination$ Library | RevealedLibraryPosition$ -1 | SpellDescription$ Creature\n"
                    "SVar:DigEnchant:DB$ DigUntil | Valid$ Card.Enchantment | FoundDestination$ Hand | "
                    "RevealedDestination$ Library | RevealedLibraryPosition$ -1 | SpellDescription$ Enchantment\n"},
+    {"optcards", "Name:Test Optional Cards\nManaCost:1 U\nTypes:Enchantment\n"
+                 "R:Event$ DrawCards | ActiveZones$ Battlefield | ValidPlayer$ You | Optional$ True | "
+                 "ReplaceWith$ Body\n"
+                 "SVar:Body:DB$ BodyProbe\n"},
     {"optother", "Name:Test Optional Other\nManaCost:1 U\nTypes:Enchantment\n"
                  "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | Optional$ True | "
                  "OptionalDecider$ Opponent | ReplaceWith$ Body\n"
@@ -142,6 +154,10 @@ const char *kScripts[][2] = {
                 "ReplaceWith$ Plus\n"
                 "SVar:Plus:DB$ Draw | NumCards$ ReplaceCount$Number/Plus.1\n"
                 "SVar:X:Count$ValidHand Card.YouOwn\n"},
+    {"learn", "Name:Test Learn Spell\nManaCost:1\nTypes:Sorcery\nA:SP$ Learn\n"},
+    {"remembered", "Name:Test Remember Draw\nManaCost:1\nTypes:Sorcery\n"
+                   "A:SP$ Draw | Defined$ You | NumCards$ 1 | RememberDrawn$ True\n"},
+    {"lesson", "Name:Test Lesson\nManaCost:2\nTypes:Sorcery Lesson\nA:SP$ GainLife | Defined$ You | LifeAmount$ 1\n"},
     {"doubler", "Name:Test Doubler\nManaCost:4 U\nTypes:Enchantment\n"
                 "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ DrawTwo\n"
                 "SVar:DrawTwo:DB$ Draw | Defined$ You | NumCards$ 2\n"},
@@ -150,11 +166,13 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Body A", "Test Body B", "Test Empty Body", "Test Doubler", "Test Dig Body",
-                             "Test Optional Dig", "Test Optional Other", "Test Choice Body", "Test Seq Shuffle",
-                             "Test Seq Life", "Test Thief", "Test Sharer", "Test Riddler"}) {
+    for (const char *name :
+         {"Test Body A", "Test Body B", "Test Empty Body", "Test Doubler", "Test Dig Body", "Test Optional Dig",
+          "Test Optional Other", "Test Optional Cards", "Test Choice Body", "Test Seq Shuffle", "Test Seq Life",
+          "Test Thief", "Test Sharer", "Test Riddler", "Test Learn Spell", "Test Remember Draw"}) {
         deck.addCard(name, "main");
     }
+    deck.addCard("Test Lesson", "side");
     for (int i = 0; i < 20; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -1388,4 +1406,196 @@ TEST_F(OtherPlayerDrawTest, ResolvingASpellMakesTheThiefsControllerDrawAndUndoPu
     EXPECT_EQ(handOf(1), hand1);
     EXPECT_EQ(libraryOf(0), lib0);
     EXPECT_EQ(libraryOf(1), lib1);
+}
+
+// C1-10: learn's rummage and a Draw taken by the life/end handler plan a replaced draw as separate effects.
+class DrawCallerTest : public OptionalDrawTest
+{
+protected:
+    ProbeLog probeLog;
+
+    void SetUp() override
+    {
+        OptionalDrawTest::SetUp();
+        EffectHandlerRegistry::instance().add(std::make_shared<ProbeHandler>(&probeLog));
+        effectsupport::setDrawBodiesTrustedForTest(true);
+    }
+    void TearDown() override
+    {
+        EffectHandlerRegistry::instance().remove(QStringLiteral("BodyProbe"));
+        OptionalDrawTest::TearDown();
+    }
+    int graveyard()
+    {
+        return zone(players[0], ZoneNames::GRAVE)->getCards().size();
+    }
+    static ServerInfo_Prompt lastPromptOf(const GameEventStorage &ges)
+    {
+        ServerInfo_Prompt found;
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_PromptRequest::ext) &&
+                event.GetExtension(Event_PromptRequest::ext).prompt().options_size() > 0) {
+                found = event.GetExtension(Event_PromptRequest::ext).prompt();
+            }
+        }
+        return found;
+    }
+    /// Casts a Learn and answers it: rummage, then the first card of the hand.
+    Response::ResponseCode learnRummage(Server_Card *spell)
+    {
+        GameEventStorage ges;
+        EXPECT_EQ(resolveSpell(spell, ges), Response::RespOk);
+        const ServerInfo_Prompt mode = lastPromptOf(ges);
+        if (mode.options_size() == 0) {
+            return Response::RespInvalidCommand;
+        }
+        unsigned rummage = 0;
+        for (int i = 0; i < mode.options_size(); ++i) {
+            if (mode.options(i).label().rfind("Discard a card", 0) == 0) {
+                rummage = unsigned(i);
+            }
+        }
+        GameEventStorage second;
+        EXPECT_EQ(answer(mode, rummage, second), Response::RespOk);
+        ServerInfo_Prompt pick = lastPromptOf(second);
+        if (pick.options_size() == 0) {
+            pick = uis[0]->lastPrompt;
+        }
+        if (pick.options_size() == 0) {
+            return Response::RespInvalidCommand;
+        }
+        GameEventStorage done;
+        return answer(pick, 0, done);
+    }
+};
+
+TEST_F(DrawCallerTest, LearnRummageRunsTheBodyInsteadOfTheDrawAndUndoPutsItBack)
+{
+    put(players[0], "Test Body A");
+    put(players[0], "Test Bear", ZoneNames::HAND); // something to discard
+    Server_Card *spell = put(players[0], "Test Learn Spell", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const QList<int> before = libraryIds();
+    const int handBefore = hand();
+    const int graveBefore = graveyard();
+    learnRummage(spell);
+    EXPECT_EQ(probeLog.executed, 1);
+    EXPECT_EQ(hand(), handBefore - 1); // the discard; the body drew nothing
+    EXPECT_EQ(libraryIds(), before);
+    ASSERT_EQ(undo(), Response::RespOk);
+    EXPECT_EQ(hand(), handBefore);
+    EXPECT_EQ(graveyard(), graveBefore);
+    EXPECT_EQ(libraryIds(), before);
+}
+
+TEST_F(DrawCallerTest, LearnRummageWithADrawBodyDrawsTheBodysCards)
+{
+    put(players[0], "Test Doubler");
+    put(players[0], "Test Bear", ZoneNames::HAND); // something to discard
+    Server_Card *spell = put(players[0], "Test Learn Spell", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const QList<int> before = libraryIds();
+    const int handBefore = hand();
+    learnRummage(spell);
+    EXPECT_EQ(hand(), handBefore - 1 + 2);
+    EXPECT_EQ(libraryIds().size(), before.size() - 2);
+    ASSERT_EQ(undo(), Response::RespOk);
+    EXPECT_EQ(hand(), handBefore);
+    EXPECT_EQ(libraryIds(), before);
+}
+
+TEST_F(DrawCallerTest, LearnRummageWithoutAReplacementStillDrawsOne)
+{
+    put(players[0], "Test Bear", ZoneNames::HAND); // something to discard
+    Server_Card *spell = put(players[0], "Test Learn Spell", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const int handBefore = hand();
+    const int libraryBefore = libraryIds().size();
+    learnRummage(spell);
+    EXPECT_EQ(hand(), handBefore); // discard one, draw one
+    EXPECT_EQ(libraryIds().size(), libraryBefore - 1);
+}
+
+TEST_F(DrawCallerTest, LearnRummageWithABodyTheServerCannotRunIsRefusedAndNothingMoves)
+{
+    effectsupport::setDrawBodiesTrustedForTest(false); // BodyProbe is not on the production allow-list
+    put(players[0], "Test Body A");
+    put(players[0], "Test Bear", ZoneNames::HAND); // something to discard
+    Server_Card *spell = put(players[0], "Test Learn Spell", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const QList<int> before = libraryIds();
+    const int handBefore = hand();
+    learnRummage(spell);
+    EXPECT_EQ(probeLog.executed, 0);
+    EXPECT_EQ(hand(), handBefore);
+    EXPECT_EQ(libraryIds(), before);
+}
+
+TEST_F(DrawCallerTest, ADigBodyIsRefusedFromLearnBecauseItsLibraryCannotBeChecked)
+{
+    effectsupport::setDrawBodiesTrustedForTest(false);
+    put(players[0], "Test Dig Body");
+    put(players[0], "Test Bear", ZoneNames::HAND); // something to discard
+    Server_Card *spell = put(players[0], "Test Learn Spell", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const QList<int> before = libraryIds();
+    const int handBefore = hand();
+    learnRummage(spell);
+    EXPECT_EQ(hand(), handBefore);
+    EXPECT_EQ(libraryIds(), before);
+}
+
+TEST_F(DrawCallerTest, ARememberedDrawReplacedByABodyIsRefusedAndNothingMoves)
+{
+    put(players[0], "Test Body A");
+    Server_Card *spell = put(players[0], "Test Remember Draw", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const QList<int> before = libraryIds();
+    const int handBefore = hand();
+    GameEventStorage ges;
+    resolveSpell(spell, ges);
+    EXPECT_EQ(probeLog.executed, 0);
+    EXPECT_EQ(hand(), handBefore);
+    EXPECT_EQ(libraryIds(), before);
+}
+
+TEST_F(DrawCallerTest, ARememberedDrawWithNoReplacementStillDraws)
+{
+    Server_Card *spell = put(players[0], "Test Remember Draw", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const int handBefore = hand();
+    GameEventStorage ges;
+    ASSERT_EQ(resolveSpell(spell, ges), Response::RespOk);
+    EXPECT_EQ(hand(), handBefore + 1);
+}
+
+// C1-10: declining an optional body draws what the replaced draw would have drawn, not a fixed one card.
+TEST_F(DrawCallerTest, DecliningAnOptionalBodyOnAWholeDrawCardsInstructionDrawsAllItsCards)
+{
+    put(players[0], "Test Optional Cards");
+    const auto plan = effectsupport::planDrawReplacement(game, server.library, players[0], 3, {}, DrawBodies::Allow);
+    ASSERT_EQ(plan.refusedBy, nullptr);
+    ASSERT_EQ(plan.outcomes.size(), 1); // one body run stands for the whole instruction
+    EXPECT_EQ(plan.outcomes[0].replacedDraws, 3);
+    EffectPlanContext ctx;
+    ctx.game = game;
+    ctx.library = &server.library;
+    ctx.players = {players[0], players[1], players[2]};
+    ctx.ask = [](const PromptSpec &, QStringList &keys) {
+        keys = {QStringLiteral("no")};
+        return true;
+    };
+    QList<int> amounts;
+    QList<std::shared_ptr<PlannedEffect>> out;
+    const QString reason = effecthandlers::planDrawOutcomes(
+        ctx, players[0], plan,
+        [&](Server_Player *, int amount) -> std::shared_ptr<PlannedEffect> {
+            amounts.append(amount);
+            return std::make_shared<ProbeEffect>(&probeLog);
+        },
+        out);
+    EXPECT_EQ(reason, QString());
+    EXPECT_EQ(amounts, QList<int>({3}));
+    EXPECT_EQ(out.size(), 1);
 }
