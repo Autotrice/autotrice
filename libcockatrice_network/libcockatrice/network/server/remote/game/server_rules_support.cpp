@@ -1410,6 +1410,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             card->getZone()->getPlayer()->getGame()->getAutomateCardEffects()) {
             const auto history = card->getZone()->getPlayer()->getGame()->getTurnHistory();
             facts.enteredKnown = true;
+            facts.drawnKnown = true; // J5d
+            facts.drawnThisTurn = history && history->drawnCards.contains(reinterpret_cast<quintptr>(card));
             if (history && history->entered.contains(reinterpret_cast<quintptr>(card))) {
                 facts.enteredThisTurn = true;
                 facts.enteredFromZone = history->entered.value(reinterpret_cast<quintptr>(card));

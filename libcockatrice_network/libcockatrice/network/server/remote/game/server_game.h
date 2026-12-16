@@ -500,6 +500,8 @@ public:
     /// Life @p playerId gained where no LifeGained event is noted (an effect's gain); the history counts it.
     void noteLifeGained(int playerId, int amount);
     void noteCardsDrawn(int playerId, int count, bool undo = false);
+    /// J5d: @p card was drawn this turn (@p undo: the draw was taken back). Read by the `DrawnThisTurn` selector.
+    void noteCardDrawn(const QObject *card, bool undo = false);
     /// Automated sacrifice of a permanent by @p playerId (with last-known @p facts and @p ownerId).
     void noteSacrificed(int playerId, int ownerId, const rules::CardFacts &facts);
     /// THIS-TURN-ENTERED: @p card entered its zone this turn, from zone @p from (empty: from no zone, as a token).

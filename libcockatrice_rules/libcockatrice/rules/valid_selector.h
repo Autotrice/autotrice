@@ -218,6 +218,10 @@ struct CardFacts
     /// the server doesn't read it.
     bool faceDownKnown = false;
     bool faceDown = false;
+    /// J5d: `DrawnThisTurn`: the card was drawn this turn and has not changed zone since. drawnKnown is false where the
+    /// server doesn't read the turn history (automation off).
+    bool drawnKnown = false;
+    bool drawnThisTurn = false;
     bool enteredThisTurn = false;
     QString enteredFromZone;
     /// CARDFACTS-NAME-MANACOST: the card's name (`Count$Valid ...$DifferentCardNames`) and printed mana cost as written
