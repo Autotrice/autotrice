@@ -14,6 +14,12 @@ namespace rules
 namespace
 {
 
+/// J5a: `Targeted` / `TargetedCard` as a base word names the effect's target card itself.
+bool isTargetedBase(const QString &word)
+{
+    return word == QLatin1String("Targeted") || word == QLatin1String("TargetedCard");
+}
+
 bool isTypeWord(const QString &word)
 {
     // Card types, supertypes and subtypes are single capitalised words. Words that name players,
@@ -801,6 +807,10 @@ ValidSelector::parse(const QString &text, bool allowX, bool allowY, bool allowCo
                                         "Permanent",
                                         "nonPermanent",
                                         "ControlledBy TargetedController",
+                                        "ControlledBy TargetedOrController",
+                                        "NotDefinedTargeted",
+                                        "targetedBy",
+                                        "TargetedPlayerOwn",
                                         "ControlledBy ChosenPlayer",
                                         "ControlledBy ParentTarget",
                                         "ControlledBy TriggeredTarget",
@@ -846,7 +856,7 @@ ValidSelector::parse(const QString &text, bool allowX, bool allowY, bool allowCo
         if (dot >= 0) {
             term.props = part.mid(dot + 1).split(QLatin1Char('+'));
         }
-        if (term.base != QLatin1String("Emblem") && !isTypeWord(term.base)) {
+        if (term.base != QLatin1String("Emblem") && !isTargetedBase(term.base) && !isTypeWord(term.base)) {
             selector.unsupported.append(term.base.isEmpty() ? QStringLiteral("(empty)") : term.base);
         }
         for (const QString &prop : term.props) {
@@ -928,6 +938,8 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card, const st
     Match result = Match::No;
     if (term.base == QLatin1String("Emblem")) {
         result = card.isEmblem ? Match::Yes : Match::No;
+    } else if (isTargetedBase(term.base)) {
+        result = !card.targetedCardKnown ? Match::Unknown : card.isTargetedCard ? Match::Yes : Match::No;
     } else if (!card.isEmblem) {
         // On the battlefield every card is a permanent, so Card and Permanent match anything.
         // A spell on the stack is a permanent spell only with a permanent type (an instant or sorcery spell is not).
@@ -972,6 +984,16 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
             m = !card.targetedControllerKnown         ? Match::Unknown
                 : card.controlledByTargetedController ? Match::Yes
                                                       : Match::No;
+        } else if (prop == QLatin1String("ControlledBy TargetedOrController")) {
+            m = !card.targetedOrControllerKnown         ? Match::Unknown
+                : card.controlledByTargetedOrController ? Match::Yes
+                                                        : Match::No;
+        } else if (prop == QLatin1String("NotDefinedTargeted")) {
+            m = !card.targetedCardKnown ? Match::Unknown : card.isTargetedCard ? Match::No : Match::Yes;
+        } else if (prop == QLatin1String("targetedBy")) {
+            m = !card.targetedCardKnown ? Match::Unknown : card.isTargetedCard ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("TargetedPlayerOwn")) {
+            m = !card.ownedByTargetKnown ? Match::Unknown : card.ownedByTarget ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("ControlledBy ChosenPlayer")) {
             m = !card.chosenPlayerKnown ? Match::Unknown : card.controlledByChosenPlayer ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("ControlledBy ParentTarget")) {
