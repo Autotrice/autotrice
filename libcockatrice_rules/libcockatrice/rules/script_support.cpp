@@ -460,9 +460,11 @@ bool isCounterApi(const QString &api)
 /// resolver, so only a link (`DB$`/`SP$`) counts for those two.
 static bool hasRegisteredCondition(const ScriptAbility &ability)
 {
-    static const QSet<QString> apis = {"Mana",          "MultiplyCounter", "MakeCard",  "Investigate",
-                                       "UntapAll",      "TapAll",          "DigUntil",  "CopySpellAbility",
-                                       "CopyPermanent", "ChangeZone",      "StoreSVar", "WinsGame"};
+    static const QSet<QString> apis = {
+        "Mana",       "MultiplyCounter",  "MakeCard",         "Investigate", "UntapAll",      "TapAll",
+        "DigUntil",   "CopySpellAbility", "CopyPermanent",    "ChangeZone",  "StoreSVar",     "WinsGame",
+        "Effect",     "ChangeZoneAll",    "ImmediateTrigger", "Scry",        "GenericChoice", "Dig",
+        "RepeatEach", "ChooseCard"};
     return apis.contains(ability.api) && ability.has(QStringLiteral("ConditionCheckSVar")) &&
            !((ability.api == QLatin1String("Mana") || ability.api == QLatin1String("ChangeZone")) &&
              ability.kind == QLatin1String("AB"));
@@ -800,11 +802,11 @@ void checkParams(const ScriptAbility &ability,
         if (isIgnoredParam(key)) {
             continue;
         }
+        // H4a: the resolver measures a GenericChoice's own ConditionCheckSVar$ before it asks (the splicer gate in
+        // server_card_effects), so only Optional$ stays refused here.
         if (ability.api == QLatin1String("GenericChoice") &&
-            (key == QLatin1String("Optional") || key == QLatin1String("OptionalDecider") ||
-             key == QLatin1String("ConditionCheckSVar") || key == QLatin1String("ConditionSVarCompare"))) {
-            reasons.append(QStringLiteral("param:GenericChoice.") +
-                           key); // the planner runs no gate in front of a choice
+            (key == QLatin1String("Optional") || key == QLatin1String("OptionalDecider"))) {
+            reasons.append(QStringLiteral("param:GenericChoice.") + key);
             continue;
         }
         if (ability.api == QLatin1String("DamageResolve")) {
@@ -1709,6 +1711,17 @@ void checkChain(const CardFace &face,
         }
         if (ability.has(QStringLiteral("Optional"))) {
             reasons.append(QStringLiteral("condition:Optional"));
+        }
+        // H4a: a RepeatEach / GenericChoice measures its gate while the chain is expanded, where no trigger event,
+        // target or remembered card is in hand yet; it reads the board alone.
+        if (ability.api == QLatin1String("RepeatEach") || ability.api == QLatin1String("GenericChoice")) {
+            for (const QString &text : {count, operand}) {
+                if (text.contains(QLatin1String("Trigger")) || text.contains(QLatin1String("Targeted")) ||
+                    text.contains(QLatin1String("Remembered")) || text.contains(QLatin1String("Parent"))) {
+                    reasons.append(QStringLiteral("condition:splice-reads-event"));
+                    break;
+                }
+            }
         }
         if (!flow.earlier.isEmpty()) {
             const auto stable = [&](const QString &text) {

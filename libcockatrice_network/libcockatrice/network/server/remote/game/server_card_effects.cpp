@@ -2798,6 +2798,40 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             followSubAbility(link);
             return;
         }
+        // H4a: a RepeatEach or GenericChoice splices other links in (and a GenericChoice asks first), so its own
+        // ConditionCheckSVar$ is measured here, before either happens; a condition that fails runs nothing of it.
+        if ((link.api == QLatin1String("RepeatEach") || link.api == QLatin1String("GenericChoice")) &&
+            link.has(QStringLiteral("ConditionCheckSVar"))) {
+            EffectPlanContext gateContext;
+            gateContext.game = game;
+            gateContext.caster = caster;
+            gateContext.library = &library;
+            gateContext.spell = card;
+            gateContext.svars = &expandedSvars;
+            gateContext.sourcePermanent = sourcePermanent;
+            gateContext.players = players;
+            rules::ConditionCompare cmp; // Forge default: GE 1
+            int left = 0;
+            int right = 0;
+            if ((link.has(QStringLiteral("ConditionSVarCompare")) &&
+                 !rules::ConditionCompare::parse(link.param(QStringLiteral("ConditionSVarCompare")), cmp)) ||
+                !effectsupport::amountOf(link, QStringLiteral("ConditionCheckSVar"), gateContext, &left) ||
+                (right = cmp.value,
+                 !cmp.operandSVar.isEmpty() && !effectsupport::evalAmount(cmp.operandSVar, gateContext, &right))) {
+                halted = true;
+                prompts.refusal = QStringLiteral("this effect's condition can't be counted; resolve it by hand");
+                return;
+            }
+            if (!cmp.test(left, right)) {
+                // The failed link does nothing, but the spell still counts as automated; its SubAbility$ goes on.
+                rules::ScriptAbility nothing = rules::ScriptAbility::parse(QStringLiteral("DB$ Nothing"));
+                if (link.has(QStringLiteral("SubAbility"))) {
+                    nothing.params.append({QStringLiteral("SubAbility"), link.param(QStringLiteral("SubAbility"))});
+                }
+                self(self, nothing, depth + 1);
+                return;
+            }
+        }
         if (link.api == QLatin1String("RepeatEach") && linkCheck.isEmpty()) {
             // REPEAT-EACH: the sub-ability chain once for each player, the player standing in for Player.IsRemembered.
             const rules::RepeatEachPlan plan = rules::RepeatEachPlan::parse(link, face.svars);
