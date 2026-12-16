@@ -22,25 +22,28 @@ struct UnlessSpec
 {
     enum class Payer
     {
-        You,       ///< the caster (UnlessPayer$ You, or none given)
+        You,        ///< the caster (UnlessPayer$ You, or none given)
         Triggering, ///< the player the trigger event is about (TriggeredCardController, TriggeredPlayer)
         Targeted,   ///< the controller of the link's own target (UnlessPayer$ TargetedController; Counter's default)
         Any         ///< UnlessPayer$ Player: any player may pay, asked in turn order; mana costs only
     };
 
-    bool present = false;        ///< the link has UnlessCost$
-    Cost cost;                   ///< the mana cost offered (a literal cost; empty when variable)
+    bool present = false; ///< the link has UnlessCost$
+    Cost cost;            ///< the mana cost offered (a literal cost; empty when variable)
     /// UNLESS-VARIABLE-MANA: `UnlessCost$ X` / `Y` with an SVar CountExpr reads. The generic mana amount is worked out
     /// from amountText when the unless is planned; cost stays empty.
     bool variable = false;
     QString amountText;
     Payer payer = Payer::You;
-    bool activator = false;      ///< UnlessPayer$ TriggeredActivator: only a SpellCast trigger knows the caster
-    bool switched = false;       ///< UnlessSwitched$ True: the effect happens only when the payer pays
+    bool activator = false; ///< UnlessPayer$ TriggeredActivator: only a SpellCast trigger knows the caster
+    bool switched = false;  ///< UnlessSwitched$ True: the effect happens only when the payer pays
+    /// G9a: the link came from fromTriggerCost(): a trigger's or chapter's own `Cost$`. Declining stops the whole
+    /// chain, SubAbility links included.
+    bool stopsChain = false;
     /// KW-CUMULATIVE-UPKEEP: `UnlessPerCounter$ AGE`, only synthesised by the keyword expansion. The mana cost is owed
     /// once for each counter of that type on the source (including PutCounter links earlier in the same resolve).
     QString perCounter;
-    QStringList unsupported;     ///< why the server does not automate it, as `unless:...` reasons
+    QStringList unsupported; ///< why the server does not automate it, as `unless:...` reasons
     /// UNLESS-COSTS: UnlessPayer$ as written (`You` when none), the Defined$ of paymentLink().
     QString payerText;
     /// UNLESS-COSTS: the cost is one non-mana part (`Discard<N/V>`, `Sac<N/V>`, `PayLife<N>`, `DamageYou<N>`, and for
@@ -74,6 +77,13 @@ struct UnlessSpec
 
     /// @p link without UnlessCost$, UnlessPayer$ and UnlessSwitched$.
     static ScriptAbility stripped(const ScriptAbility &link);
+
+    /// G9a: Forge's "you may pay <cost>. If you do, <the whole chain>" for the root link of a trigger or Saga chapter
+    /// (`AB$ <api> | Cost$ <cost> | ...`). Returns the link without Cost$ and with `UnlessCost$ <cost> | UnlessPayer$
+    /// You | UnlessSwitched$ True | UnlessTriggerCost$ <cost>`, so the Unless prompt, pool payment, paymentLink() and
+    /// undo charge it. A link that is not `AB$`, or has no cost (or `0`), comes back unchanged apart from a dropped
+    /// `Cost$ 0`. Never apply it to an activated ability offer: the activation already charged its cost.
+    static ScriptAbility fromTriggerCost(const ScriptAbility &link);
 };
 
 } // namespace rules
