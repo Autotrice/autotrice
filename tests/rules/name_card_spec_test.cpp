@@ -118,11 +118,44 @@ TEST(NameCardSpecTest, AChainThatReadsTheNameAsAValueStaysRefused)
                              "SVar:DBR:DB$ Pump | ValidTgts$ Card | NumAtt$ +1 | KW$ ChosenName"));
 }
 
-TEST(NameCardSpecTest, ASpellHasNowhereToKeepTheName)
+namespace
 {
-    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\n"
-                                        "A:SP$ NameCard | Defined$ You | ChooseFromList$ A,B\n");
+bool spellSupported(const char *ability, const char *svars = "")
+{
+    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nA:SP$ ") + QString::fromLatin1(ability) +
+                         QLatin1Char('\n') + QString::fromLatin1(svars);
     const FaceSupport s = checkSupport(CardScript::parse(text).faces[0]);
-    ASSERT_EQ(s.abilities.size(), 1);
-    EXPECT_FALSE(s.abilities[0].supported);
+    return s.abilities.size() == 1 && s.abilities[0].supported;
+}
+} // namespace
+
+TEST(NameCardSpecTest, ASpellKeepsTheNameForItsResolveAndTheMassLinksMayReadIt)
+{
+    EXPECT_TRUE(spellSupported("NameCard | Defined$ You | ChooseFromList$ A,B"));
+    EXPECT_TRUE(spellSupported("NameCard | Defined$ You | ValidCards$ Card.nonLand | SubAbility$ DBD",
+                               "SVar:DBD:DB$ DestroyAll | ValidCards$ Card.NamedCard"));
+    EXPECT_TRUE(spellSupported("NameCard | Defined$ You | ChooseFromList$ A,B | SubAbility$ DBD",
+                               "SVar:DBD:DB$ ChangeZoneAll | ChangeType$ Card.NamedCard | Origin$ Battlefield | "
+                               "Destination$ Hand"));
+}
+
+TEST(NameCardSpecTest, ASpellLinkTheServerCannotHandTheNameToIsRefused)
+{
+    EXPECT_FALSE(spellSupported("NameCard | Defined$ You | ValidCards$ Card.nonLand | SubAbility$ DBD",
+                                "SVar:DBD:DB$ GainLife | LifeAmount$ X\nSVar:X:Count$Valid Card.NamedCard"));
+    EXPECT_FALSE(spellSupported("NameCard | Defined$ You | ValidCards$ Card.nonLand | SubAbility$ DBD",
+                                "SVar:DBD:DB$ Pump | ValidTgts$ Card | NumAtt$ +1 | KW$ ChosenName"));
+    const CardFace face =
+        CardScript::parse(QStringLiteral("Name:T\nSVar:DBD:DB$ Draw | NumCards$ Count$Valid Card.NamedCard\n"))
+            .faces[0];
+    EXPECT_TRUE(chosenNameSpellReaderReasons(ScriptAbility::parse(QStringLiteral("SP$ NameCard | SubAbility$ DBD")),
+                                             &face.svars)
+                    .contains("choose:spell-reader"));
+}
+
+TEST(NameCardSpecTest, SpellShapesOutsideTheSliceStayRefused)
+{
+    EXPECT_FALSE(spellSupported("NameCard | Defined$ You | ValidCards$ Card | AtRandom$ True"));
+    EXPECT_FALSE(spellSupported("NameCard | Defined$ Opponent | ValidCards$ Card.nonLand"));
+    EXPECT_FALSE(spellSupported("NameCard | Defined$ You | ValidCards$ Card.cmcEQ3"));
 }

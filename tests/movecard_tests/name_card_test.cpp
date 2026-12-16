@@ -31,6 +31,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -98,6 +99,18 @@ const char *kScripts[][2] = {
               "A:AB$ NameCard | Cost$ T | Defined$ You | ValidCards$ Card.cmcEQ3\n"
               "A:AB$ NameCard | Cost$ T | Defined$ You | ValidCards$ Card.nonLand | SubAbility$ DBP\n"
               "SVar:DBP:DB$ GainLife | LifeAmount$ 1\n"},
+    {"wolf", "Name:Test Wolf\nManaCost:1 G\nTypes:Creature Wolf\nPT:2/2\n"},
+    // N2: spells that name a card; the name lasts for the resolve only.
+    {"cleanse", "Name:Test Cleanse\nManaCost:2\nTypes:Sorcery\n"
+                "A:SP$ NameCard | Defined$ You | ValidCards$ Card.nonLand | SubAbility$ DBD\n"
+                "SVar:DBD:DB$ DestroyAll | ValidCards$ Card.NamedCard | SubAbility$ DBC\n"
+                "SVar:DBC:DB$ Cleanup | ClearNamedCard$ True\n"},
+    {"picker", "Name:Test Picker\nManaCost:2\nTypes:Sorcery\n"
+               "A:SP$ NameCard | Defined$ You | ChooseFromList$ Test Bear,Test Wolf | SubAbility$ DBD\n"
+               "SVar:DBD:DB$ DestroyAll | ValidCards$ Card.NamedCard\n"},
+    {"late", "Name:Test Late\nManaCost:2\nTypes:Sorcery\n"
+             "A:SP$ NameCard | Defined$ You | ValidCards$ Card.nonLand | SubAbility$ DBL\n"
+             "SVar:DBL:DB$ GainLife | LifeAmount$ X\nSVar:X:Count$Valid Card.NamedCard\n"},
     {"forest", "Name:Test Forest\nManaCost:\nTypes:Basic Land Forest\n"},
     {"fire", "Name:Test Fire\nManaCost:1 R\nTypes:Instant\nAlternateMode:Split\n"
              "ALTERNATE\nName:Test Ice\nManaCost:1 U\nTypes:Land\n"},
@@ -112,7 +125,15 @@ std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 30; ++i) {
-        deck.addCard(i < 2 ? "Test Namer" : i < 4 ? "Test Badnamer" : i < 6 ? "Test Typer" : "Test Bear", "main");
+        deck.addCard(i < 2    ? "Test Namer"
+                     : i < 4  ? "Test Badnamer"
+                     : i < 6  ? "Test Typer"
+                     : i < 8  ? "Test Cleanse"
+                     : i < 10 ? "Test Picker"
+                     : i < 12 ? "Test Late"
+                     : i < 14 ? "Test Wolf"
+                              : "Test Bear",
+                     "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -465,3 +486,77 @@ TEST_F(NameCardTest, AFilterTheServerCannotReadStaysManual)
 }
 
 } // namespace
+
+TEST_F(NameCardTest, ASpellNamesATypedCardAndTheChainReadsItThenUndoForgetsIt)
+{
+    startGame();
+    put(players[1], "Test Bear");
+    put(players[1], "Test Wolf");
+    Server_Card *spell = put(players[0], "Test Cleanse", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(pendingId(), 0u);
+    const PromptSpec &prompt = game->getPendingResolve()->spec;
+    EXPECT_EQ(prompt.kind, PromptSpec::PickText);
+    EXPECT_TRUE(prompt.options.isEmpty());
+    EXPECT_EQ(prompt.nameFilter, QStringLiteral("Card.nonLand"));
+    GameEventStorage done;
+    ASSERT_EQ(answerText("tEsT bEaR", done), Response::RespOk);
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1); // only the wolf is left
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().first()->getName(), QStringLiteral("Test Wolf"));
+    EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 1);
+    EXPECT_TRUE(spell->getChosenName().isEmpty()) << "a spell keeps no name";
+
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 2);
+    EXPECT_TRUE(zone(players[1], ZoneNames::GRAVE)->getCards().isEmpty());
+}
+
+TEST_F(NameCardTest, ASpellsBadTypedNameLeavesThePromptOpenAndChangesNothing)
+{
+    startGame();
+    put(players[1], "Test Bear");
+    Server_Card *spell = put(players[0], "Test Cleanse", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const unsigned id = pendingId();
+    ASSERT_NE(id, 0u);
+    GameEventStorage bad;
+    EXPECT_NE(answerText("Nobody Home", bad), Response::RespOk);
+    EXPECT_NE(answerText("Test Forest", bad), Response::RespOk); // a land: forbidden by the filter
+    EXPECT_EQ(pendingId(), id);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1);
+}
+
+TEST_F(NameCardTest, ASpellNamesFromAListWithAPromptAndReadsIt)
+{
+    startGame();
+    put(players[1], "Test Bear");
+    put(players[1], "Test Wolf");
+    Server_Card *spell = put(players[0], "Test Picker", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(pendingId(), 0u);
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::PickMode);
+    GameEventStorage done;
+    ASSERT_EQ(answer(1, done), Response::RespOk); // Test Wolf
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().first()->getName(), QStringLiteral("Test Bear"));
+}
+
+TEST_F(NameCardTest, ASpellWhoseChainReadsTheNameWhereTheServerCannotIsRefusedBeforeAsking)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Late", ZoneNames::STACK);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(pendingId(), 0u);
+    const auto late = server.library.find("Test Late");
+    EXPECT_TRUE(
+        rules::checkSupport(late.script->faces.first()).abilities.first().reasons.contains("choose:spell-reader"));
+    const auto cleanse = server.library.find("Test Cleanse");
+    EXPECT_TRUE(rules::checkSupport(cleanse.script->faces.first()).abilities.first().reasons.isEmpty());
+}

@@ -142,15 +142,25 @@ public:
         const bool isName = spec.kind == rules::ChooseSpec::Name;
         // CHOOSE-TYPE-SPELLS: an instant or sorcery has no permanent to keep the choice on. The type lasts for this
         // resolve (RememberedCards::spellChosenType) and the later links read it as they are planned.
-        const bool spellChoice = !isName && !ctx.sourcePermanent && ctx.spell && ctx.remembered && ctx.caster &&
+        // N2: a spell that names a card keeps the name the same way (plannedChosenName).
+        const bool spellChoice = !ctx.sourcePermanent && ctx.spell && ctx.remembered && ctx.caster &&
                                  !ctx.spell->isOfferedTrigger() && ctx.spell->getZone() &&
                                  ctx.spell->getZone()->getName() == ZoneNames::STACK;
         if (spellChoice) {
-            const QStringList readers = rules::chosenTypeSpellReaderReasons(link, svars);
+            const QStringList readers = isName ? rules::chosenNameSpellReaderReasons(link, svars)
+                                               : rules::chosenTypeSpellReaderReasons(link, svars);
             if (!readers.isEmpty()) {
-                return QStringLiteral("a later part of this spell reads the chosen %1 in a way the server can't "
-                                      "give it to; choose by hand")
-                    .arg(spec.kind == rules::ChooseSpec::Color ? QStringLiteral("color") : QStringLiteral("type"));
+                const QString reason =
+                    QStringLiteral("a later part of this spell reads the chosen %1 in a way the server can't "
+                                   "give it to; choose by hand")
+                        .arg(isName                                  ? QStringLiteral("name")
+                             : spec.kind == rules::ChooseSpec::Color ? QStringLiteral("color")
+                                                                     : QStringLiteral("type"));
+                if (isName) {
+                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                      reason, QStringLiteral("resolve"));
+                }
+                return reason;
             }
         }
         Server_Card *source = spellChoice ? ctx.spell : ctx.sourcePermanent;
@@ -227,6 +237,14 @@ public:
             }
         }
         if (spellChoice) {
+            if (isName) {
+                if (!spec.open && !spec.options.contains(value)) {
+                    return QStringLiteral("the name chosen is not on offer; choose by hand");
+                }
+                ctx.remembered->plannedChosenName = value; // nothing on the board changes and nothing outlives this
+                out.counts = false;
+                return {};
+            }
             if (!spec.options.contains(value)) {
                 return QStringLiteral("the %1 chosen is not on offer; choose by hand")
                     .arg(isColor ? QStringLiteral("color") : QStringLiteral("type"));
