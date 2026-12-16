@@ -28,6 +28,7 @@ cockatrice_add_test(NAME forge_coverage_test SOURCES forge_coverage_test.cpp LIB
 cockatrice_add_test(NAME live_animate_pt_spec_test SOURCES live_animate_pt_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME memory_spec_test SOURCES memory_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME name_card_spec_test SOURCES name_card_spec_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME picks_attaching_spec_test SOURCES picks_attaching_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME soulbond_spec_test SOURCES soulbond_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME targets_many_spec_test SOURCES targets_many_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME targets_none_attach_spec_test SOURCES targets_none_attach_spec_test.cpp LIBS libcockatrice_rules)

@@ -422,6 +422,7 @@ set(MOVECARD_STANDARD_TESTS
   peek_reveal_kinship_test
   phasevalidplayer_test
   phasing_imprint_test
+  picks_attaching_test
   player_leave_control_test
   prepared_cast_copy_test
   prepared_designation_test
