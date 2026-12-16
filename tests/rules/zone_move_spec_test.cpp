@@ -290,3 +290,72 @@ TEST(ZoneMoveSupport, ChosenPlayerPicksFromTheirOwnGraveyard)
     EXPECT_TRUE(chainReasons((QByteArray("A:SP$ Draw | NumCards$ 1 | SubAbility$ Put\n") + put).constData())
                     .contains(kDefinedPlayer));
 }
+
+// J4d: ChangeZone conditions on a library search, counters on an Origin$ All return, and what stays manual.
+namespace
+{
+struct J4dCase
+{
+    const char *script;
+    const char *refusedFor; // empty: the whole chain is automated
+};
+} // namespace
+
+TEST(ZoneMoveJ4d, ConditionedSearchAndAllOriginCountersAreAutomated)
+{
+    const J4dCase supported[] = {
+        // a gated library search reads the generic ConditionPresent/ConditionCompare gate
+        {"A:SP$ ChangeZone | ConditionPresent$ Land.YouCtrl | ConditionCompare$ LTX | Origin$ Library | Destination$ "
+         "Hand | ChangeType$ Plains | ChangeNum$ 3\nSVar:X:Count$Valid Land.OppCtrl\n",
+         ""},
+        {"A:SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Land.Basic | Tapped$ True | "
+         "ChangeNum$ 1 | ConditionPresent$ Land.YouCtrl | ConditionCompare$ LE4\n",
+         ""},
+        {"A:SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Land.Basic+Forest | ChangeNum$ 2 | "
+         "ConditionPresent$ Planeswalker.Nissa+YouCtrl | ConditionCompare$ EQ0\n",
+         ""},
+        // the blink return from any zone with counters
+        {"A:SP$ ChangeZone | ValidTgts$ Creature.YouCtrl | Origin$ Battlefield | Destination$ Exile | "
+         "RememberChanged$ True | SubAbility$ R\nSVar:R:DB$ ChangeZone | Defined$ Remembered | Origin$ All | "
+         "Destination$ Battlefield | WithCountersType$ P1P1 | SubAbility$ C\nSVar:C:DB$ Cleanup | ClearRemembered$ "
+         "True\n",
+         ""},
+        // already worked before J4d: the other condition readers and the commander moves
+        {"A:SP$ ChangeZone | ValidTgts$ Permanent | Origin$ Battlefield | Destination$ Hand | ConditionDefined$ "
+         "Targeted | ConditionPresent$ Card.Green,Card.Red | ConditionCompare$ EQ0\n",
+         ""},
+        {"A:AB$ ChangeZone | Cost$ 1 | ChangeType$ Card.IsCommander+YouOwn | ChangeNum$ 1 | Mandatory$ True | "
+         "Origin$ Command | Destination$ Battlefield | Hidden$ True | RememberChanged$ True\n",
+         ""},
+    };
+    for (const auto &c : supported) {
+        EXPECT_TRUE(chainReasons(c.script).isEmpty())
+            << c.script << " -> " << chainReasons(c.script).join(", ").toStdString();
+    }
+}
+
+TEST(ZoneMoveJ4d, FormsThatStayManualKeepTheirReason)
+{
+    const J4dCase refused[] = {
+        {"A:SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Land.Basic | Tapped$ True | "
+         "WithCountersType$ STUN\n",
+         "WithCountersType"},
+        {"A:SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ValidTgts$ Opponent | ChangeType$ Creature | "
+         "GainControl$ True | RememberChanged$ True\n",
+         "GainControl"},
+        {"A:SP$ TargetOnly | ValidTgts$ Player | SubAbility$ D\nSVar:D:DB$ ChangeZone | Origin$ Library | "
+         "Destination$ Battlefield | ChangeType$ Forest | ChangeNum$ 1 | GainControl$ Targeted | Tapped$ True\n",
+         "GainControl"},
+        {"A:AB$ ChangeZoneAll | Cost$ 2 T | ChangeType$ Card.IsCommander+YouOwn | Origin$ Command,Graveyard | "
+         "Destination$ Hand\n",
+         "ChangeZoneAll.Origin.Command"},
+        {"A:AB$ ChangeZone | Cost$ T | Defined$ Imprinted | Origin$ Command | Destination$ Exile\n",
+         "ChangeZone.Origin.Command"},
+    };
+    for (const auto &c : refused) {
+        const QStringList r = chainReasons(c.script);
+        EXPECT_FALSE(r.isEmpty()) << c.script;
+        EXPECT_TRUE(r.join(QLatin1Char(' ')).contains(QLatin1String(c.refusedFor)))
+            << c.script << " -> " << r.join(", ").toStdString();
+    }
+}
