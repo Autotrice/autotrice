@@ -23,6 +23,7 @@
 #include "link_condition.h"
 #include "link_facts.h"
 #include "mana_ability.h"
+#include "memory_spec.h"
 #include "optional_attack_cost.h"
 #include "panharmonicon_static.h"
 #include "paused_pick.h"
@@ -1629,7 +1630,7 @@ void checkChain(const CardFace &face,
             if (gate.sacrificed && !flow.sacRecorded) {
                 reasons.append(QStringLiteral("defined:Sacrificed"));
             }
-            if (!gate.onBattlefield && gate.defined.needsRemembered() && !flow.remembers) {
+            if (!gate.onBattlefield && gate.defined.needsRemembered() && !flow.remembers && !readsStoredMemory(face)) {
                 reasons.append(QStringLiteral("condition:Remembered-without-producer"));
             }
             const bool ownTarget = ability.has(QStringLiteral("ValidTgts")) && !gate.parentTarget;
@@ -2006,7 +2007,9 @@ void checkChain(const CardFace &face,
             reasons.append(QStringLiteral("defined:%1.%2-without-target").arg(ability.api, defined.form));
         }
         // ChangeZone keeps its own Remembered handling (checkChangeZoneRemembered, refusing at resolve time).
-        if (defined.needsRemembered() && !flow.remembers && ability.api != QLatin1String("ChangeZone")) {
+        // F3-5: a chain of another ability remembered it onto this permanent: the resolver reads the stored cards.
+        if (defined.needsRemembered() && !flow.remembers && ability.api != QLatin1String("ChangeZone") &&
+            !readsStoredMemory(face)) {
             reasons.append(QStringLiteral("defined:%1.Remembered-without-producer").arg(ability.api));
         }
     }
@@ -2017,7 +2020,7 @@ void checkChain(const CardFace &face,
     }
     if (ability.api == QLatin1String("Draw") &&
         PlayerSpec::parse(ability.param(QStringLiteral("Defined"))).kind == PlayerSpec::Kind::RememberedPlayers &&
-        !flow.remembersPlayers) {
+        !flow.remembersPlayers && !readsStoredMemory(face)) {
         reasons.append(QStringLiteral("defined:Draw.Remembered-without-producer"));
     }
     if (ability.api == QLatin1String("Discard") &&
@@ -3168,6 +3171,10 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             if (!AttachSpec::isStation(line)) {
                 entry.reasons.append(QStringLiteral("keyword:Station.shape"));
             }
+        } else if (line.trimmed() == QLatin1String("Soulbond")) {
+            // E5 KW-SOULBOND: CardScript::parse expands the bare keyword into its two pairing triggers
+            // (`DB$ Soulbond`), which the `T:` and effect checks judge. Any parameter is another shape.
+            entry.recognised = true;
         } else if (line.trimmed() == QLatin1String("Cascade")) {
             // KW-CASCADE: CardScript::parse expands the keyword into a synthetic SpellCast trigger (Card.Self) running
             // `DB$ Cascade`, which the `T:` and effect checks judge like any other trigger.
@@ -3346,7 +3353,7 @@ FaceSupport checkSupport(const CardFace &face)
 {
     {
         QReadLocker locker(&supportCacheLock());
-        if (const auto &cached = face.specCache.support; cached && cached->matches(face)) {
+        if (const auto &cached = face.specCache.support; cached && !memoryProbeActive() && cached->matches(face)) {
             return cached->result;
         }
     }
@@ -3484,7 +3491,7 @@ FaceSupport checkSupport(const CardFace &face)
         face.prepareSpell,
         registryGeneration,
     });
-    {
+    if (!memoryProbeActive()) {
         QWriteLocker locker(&supportCacheLock());
         face.specCache.support = std::move(cached);
     }
