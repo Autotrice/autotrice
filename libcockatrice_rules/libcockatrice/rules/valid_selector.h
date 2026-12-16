@@ -39,6 +39,16 @@ struct CardFacts
     bool controlledByChosenPlayer = false;
     bool parentTargetKnown = false;
     bool controlledByParentTarget = false;
+    /// J5a: the card the effect targets. `NotDefinedTargeted` / `targetedBy` / a `Targeted` base read isTargetedCard;
+    /// unknown unless the caller that resolves the effect supplies it.
+    bool targetedCardKnown = false;
+    bool isTargetedCard = false;
+    /// J5a: `ControlledBy TargetedOrController`: the targeted player, or else the targeted card's controller.
+    bool targetedOrControllerKnown = false;
+    bool controlledByTargetedOrController = false;
+    /// J5a: `TargetedPlayerOwn`: owned by the effect's targeted player (a card's owner, unlike its controller).
+    bool ownedByTargetKnown = false;
+    bool ownedByTarget = false;
     bool triggeredTargetKnown =
         false; ///< controlledByTriggeredTarget is meaningful (a DamageDone trigger that damaged a player)
     bool controlledByTriggeredTarget =
