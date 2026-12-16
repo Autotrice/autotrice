@@ -2400,9 +2400,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         // Ward {N} is paid from the mana pool; PayLife, Discard, Sac and Blight go through the ordinary Unless payment
         // links (UnlessSpec::paymentLinks). Anything else, or a cost mixing mana with those, stays by hand.
         if (!wardSpec.isSupported() || (!wardSpec.manaOnly() && (wardSpec.hasMana || wardSpec.variable))) {
-            gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(sourcePermanent), QStringLiteral("K:Ward"),
-                              QStringLiteral("Ward"), QStringLiteral("Ward cost %1").arg(wardCost),
-                              QStringLiteral("resolve"));
+            gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(sourcePermanent),
+                              QStringLiteral("K:Ward"), QStringLiteral("Ward"),
+                              QStringLiteral("Ward cost %1").arg(wardCost), QStringLiteral("resolve"));
             return QStringLiteral("Ward %1 is not a cost the server pays; the controller of %2 pays it or %2 is "
                                   "countered by hand")
                 .arg(wardCost, nameOf(warded));

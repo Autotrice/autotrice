@@ -10,6 +10,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_mana.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -22,42 +23,40 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
-#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
-#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
-#include <libcockatrice/rules/unless_spec.h>
-#include <libcockatrice/rules/trigger_spec.h>
-#include "game/server_mana.h"
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
-#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
-#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/trigger_spec.h>
+#include <libcockatrice/rules/unless_spec.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
-#include <libcockatrice/rules/script_support.h>
-
-#include <libcockatrice/rules/card_script.h>
 
 namespace
 {
@@ -117,7 +116,6 @@ public:
     }
 };
 
-
 const char *kScripts[][2] = {
     {"lifeward", "Name:Test Lifeward\nManaCost:2\nTypes:Creature Bear\nPT:2/2\nK:Ward:PayLife<3>\n"},
     {"discardward", "Name:Test Discardward\nManaCost:2\nTypes:Creature Bear\nPT:2/2\nK:Ward:Discard<1/Card>\n"},
@@ -130,7 +128,8 @@ const char *kScripts[][2] = {
                 "T:Mode$ CounterAddedOnce | ValidCard$ Creature.inRealZoneBattlefield | CounterType$ M1M1 | "
                 "TriggerZones$ Battlefield | Execute$ TrigLife\n"
                 "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
-    {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature | TgtPrompt$ Choose a creature\n"},
+    {"bolt",
+     "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature | TgtPrompt$ Choose a creature\n"},
     {"proofbolt", "Name:Test Proof Bolt\nManaCost:R\nTypes:Instant\nK:CantBeCountered\n"
                   "A:SP$ Destroy | ValidTgts$ Creature | TgtPrompt$ Choose a creature\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
@@ -139,8 +138,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Lifeward", "Test Discardward", "Test Sacward", "Test Blightward", "Test Waterward",
-                             "Test Plain", "Test Plain", "Test Big", "Test Big", "Test Watcher", "Test Bolt", "Test Bolt", "Test Proof Bolt"}) {
+    for (const char *name :
+         {"Test Lifeward", "Test Discardward", "Test Sacward", "Test Blightward", "Test Waterward", "Test Plain",
+          "Test Plain", "Test Big", "Test Big", "Test Watcher", "Test Bolt", "Test Bolt", "Test Proof Bolt"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -532,18 +532,18 @@ TEST(WardCostsParseTest, TheWardFormsAreReadAsPayableParts)
     for (const char *cost : {"PayLife<3>", "Discard<1/Card>", "Sac<1/Creature>", "Sac<2/Permanent>", "Blight<2>",
                              "Discard<1/Enchantment;Instant;Sorcery/enchantment, instant or sorcery card>",
                              "Sac<1/Artifact.Legendary;Creature.Legendary/legendary artifact or legendary creature>"}) {
-        const rules::UnlessSpec spec = rules::UnlessSpec::parse(rules::ScriptAbility::parse(
-            QStringLiteral("DB$ GainLife | UnlessCost$ %1").arg(QString::fromUtf8(cost))));
+        const rules::UnlessSpec spec = rules::UnlessSpec::parse(
+            rules::ScriptAbility::parse(QStringLiteral("DB$ GainLife | UnlessCost$ %1").arg(QString::fromUtf8(cost))));
         EXPECT_TRUE(spec.isSupported() && spec.hasPart && !spec.hasMana) << cost;
         EXPECT_EQ(spec.paymentLinks(2).size(), 1) << cost;
     }
-    const rules::UnlessSpec blight = rules::UnlessSpec::parse(
-        rules::ScriptAbility::parse(QStringLiteral("DB$ GainLife | UnlessCost$ Blight<2>")));
+    const rules::UnlessSpec blight =
+        rules::UnlessSpec::parse(rules::ScriptAbility::parse(QStringLiteral("DB$ GainLife | UnlessCost$ Blight<2>")));
     EXPECT_EQ(blight.paymentLinks(2).first().api, QStringLiteral("Blight"));
     for (const char *cost : {"Waterbend<4>", "CollectEvidence<4>", "AddCounterYou<5/POISON>", "Discard<1/Card>:2",
                              "PayLife<X/life equal to power>"}) {
-        const rules::UnlessSpec spec = rules::UnlessSpec::parse(rules::ScriptAbility::parse(
-            QStringLiteral("DB$ GainLife | UnlessCost$ %1").arg(QString::fromUtf8(cost))));
+        const rules::UnlessSpec spec = rules::UnlessSpec::parse(
+            rules::ScriptAbility::parse(QStringLiteral("DB$ GainLife | UnlessCost$ %1").arg(QString::fromUtf8(cost))));
         EXPECT_FALSE(spec.isSupported() && !spec.manaOnly() == false) << cost;
         EXPECT_FALSE(spec.isSupported() && spec.hasPart) << cost;
     }
