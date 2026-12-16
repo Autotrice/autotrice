@@ -38,6 +38,19 @@ void repeatPasses(const rules::ScriptAbility &link,
         *refusal = QStringLiteral("this repeats too many effects to plan; resolve it by hand");
         return;
     }
+    if (link.has(QStringLiteral("ValidTgts"))) {
+        // the Repeat's own targets are picked once, ahead of every pass
+        QString line = QStringLiteral("DB$ TargetOnly");
+        for (const char *key : {"ValidTgts", "TargetMin", "TargetMax", "TgtPrompt"}) {
+            if (link.has(QString::fromLatin1(key))) {
+                line += QStringLiteral(" | ") + QString::fromLatin1(key) + QStringLiteral("$ ") +
+                        link.param(QString::fromLatin1(key));
+            }
+        }
+        if (times > 0) {
+            pass(rules::ScriptAbility::parse(line));
+        }
+    }
     for (int i = 0; i < times && !*halted; ++i) {
         pass(first);
     }
