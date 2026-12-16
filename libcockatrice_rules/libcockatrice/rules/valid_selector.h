@@ -123,6 +123,9 @@ struct CardFacts
     bool sourceChosenKnown = false;
     QString sourceChosenType;
     QString sourceChosenColor;
+    /// E7: the card name the source stored (NameCard, `Server_Card::chosenName`), for `NamedCard`. Read with
+    /// sourceChosenKnown; an empty name (nothing named yet) matches nothing.
+    QString sourceChosenName;
     /// E3: `ChosenMode<Name>`: the mode the source recorded (GenericChoice `SetChosenMode$ True`);
     /// sourceChosenModeKnown is false when the facts were built without a source.
     bool sourceChosenModeKnown = false;

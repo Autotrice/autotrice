@@ -2583,8 +2583,10 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
         }
         // F1: an Effect that remembers `Targeted` with no ValidTgts of its own keeps the parent link's target (the
         // handler reads the parent's targets); with no earlier target there is nothing to keep.
+        // F3-7: `ParentTarget` names the same parent target.
+        const QString keptForm = ability.param(QStringLiteral("RememberObjects")).trimmed();
         if (ability.api == QLatin1String("Effect") && hasTarget && !ability.has(QStringLiteral("ValidTgts")) &&
-            ability.param(QStringLiteral("RememberObjects")).trimmed() == QLatin1String("Targeted")) {
+            (keptForm == QLatin1String("Targeted") || keptForm == QLatin1String("ParentTarget"))) {
             registeredReasons.removeAll(QStringLiteral("targets:none"));
         }
         // GAINCONTROL-TRIGGERED: `NewController$ TriggeredPlayer / TriggeredTarget / TriggeredSourceController` is read
