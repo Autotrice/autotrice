@@ -360,7 +360,9 @@ QStringList chooserReasons(const ScriptAbility &ability, bool ownOnly)
     const bool you = chooser == QLatin1String("You");
     const bool targeted = chooser == QLatin1String("Targeted") || chooser == QLatin1String("TargetedPlayer");
     // J4b: "target player searches their library": the targeted player is the searcher and the chooser.
-    const bool targetSearches = targeted && owner.isEmpty() && targetsPlayersOnly(ability);
+    // Only the library search: the server reads it for a library origin only (planLibrarySearch).
+    const bool targetSearches = targeted && owner.isEmpty() && targetsPlayersOnly(ability) &&
+                                ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library");
     const bool same = chooser == owner || (you && owner.isEmpty() && !targetsPlayersOnly(ability)) || targetSearches;
     // W21-9 ZONE-CHOOSER: a chooser who is exactly one player the link already knows: one of the trigger's players, or
     // the player the source is attached to. `DefendingPlayer` is Forge's spelling of the attacked player, read only

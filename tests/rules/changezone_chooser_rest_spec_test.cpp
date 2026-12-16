@@ -39,6 +39,14 @@ TEST(ChangezoneChooserRestSpecTest, CasterSearchKeepsItsNarrowShapes)
     EXPECT_TRUE(reasons(kBase + QStringLiteral("Destination$ Battlefield | Chooser$ You")).contains(kPlayer));
 }
 
+TEST(ChangezoneChooserRestSpecTest, NonLibraryTargetedChooserIsNotReadAsASearch)
+{
+    // The library-search reading of `Chooser$ Targeted` (target player is the searcher) is for a library origin only.
+    const QString tail = QStringLiteral(" | Destination$ Exile | ChangeType$ Card | Chooser$ Targeted");
+    EXPECT_FALSE(reasons(QStringLiteral("ValidTgts$ Player | Origin$ Graveyard") + tail).isEmpty());
+    EXPECT_FALSE(reasons(QStringLiteral("ValidTgts$ Player | Origin$ Battlefield") + tail).isEmpty());
+}
+
 TEST(ChangezoneChooserRestSpecTest, OtherFormsStayManual)
 {
     EXPECT_TRUE(reasons(kBase + QStringLiteral("Destination$ Battlefield | Chooser$ ChosenPlayer")).contains(kChooser));
