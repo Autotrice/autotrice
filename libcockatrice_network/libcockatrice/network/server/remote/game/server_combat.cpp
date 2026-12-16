@@ -2013,9 +2013,8 @@ void makeOwedTokens(Server_Game *game,
         const rules::TokenAppearance look = rules::tokenAppearance(library.findToken(name)->faces[0]);
         for (int i = 0; i < count; ++i) {
             const int x = qMax(0, table->getFreeGridColumn(-1, look.row, look.name, false));
-            Server_Card *token = owner->createTokenCard(table, {look.name, QString()}, x, look.row, look.annotation,
-                                                        true, ges, false, look.color, look.pt);
-            token->setTokenScript(name);
+            Server_Card *token = owner->createTokenCard(table, {look.name, QString(), name, look.types}, x, look.row,
+                                                        look.annotation, true, ges, false, look.color, look.pt);
             step.createdTokenIds.append(token->getId());
             game->noteEntered(token);
         }

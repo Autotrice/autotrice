@@ -778,6 +778,7 @@ snapshotCard(const Server_Card *card, int controllerId, int ownerId, const QStri
     snap.counters = card->getCounters();
     snap.counterTypes = card->getCounterTypes();
     snap.tokenScript = card->getTokenScript();
+    snap.tokenTypes = card->getTokenTypes();
     if (Server_Card *parent = card->getParentCard()) {
         if (parent->getZone() && parent->getZone()->getPlayer()) {
             snap.attachPlayerId = parent->getZone()->getPlayer()->getPlayerId();
@@ -909,6 +910,7 @@ recreateToken(Server_Player *owner, const QString &zoneName, const ResolveSnapsh
     for (Server_Card *c : zone->getCards()) {
         if (!beforeIds.contains(c->getId())) {
             c->setTokenScript(snap.tokenScript);
+            c->setTokenTypes(snap.tokenTypes);
             c->restoreRules(snap.rules);
             if (snap.offeredTrigger >= 0 || snap.offeredAbility >= 0) {
                 Server_Card *source = markSource;

@@ -118,4 +118,9 @@ message ServerInfo_Card {
     // PREPARED-2 (CR 723): true for a permanent with the prepared designation (its prepare spell may be cast); omitted
     // otherwise. Reported even when card effects are not automated.
     optional bool prepared = 47;
+
+    // TOKEN-IDENTITY: the token script (file name) a token was made from and its type line. Set only for a face-up card
+    // that has a token script, so a reconnect matches Event_CreateToken.
+    optional string token_script = 48;
+    optional string types = 49;
 }

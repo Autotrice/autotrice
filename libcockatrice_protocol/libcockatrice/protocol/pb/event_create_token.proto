@@ -20,4 +20,8 @@ message Event_CreateToken {
     optional bool ability_token = 12;
     optional sint32 ability_source_id = 13;
     optional sint32 ability_index = 14;
+    // The token script (file name) the token was made from and its type line, for a token made by a script.
+    // Never set for a face-down token. See ServerInfo_Card.token_script.
+    optional string token_script = 15;
+    optional string types = 16;
 }

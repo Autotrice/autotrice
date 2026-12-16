@@ -54,9 +54,8 @@ public:
             }
         } else {
             const int x = qMax(0, table->getFreeGridColumn(-1, look.row, look.name, false));
-            walker = caster->createTokenCard(table, {look.name, QString()}, x, look.row, look.annotation, true, ges,
-                                             false, look.color, look.pt);
-            walker->setTokenScript(script);
+            walker = caster->createTokenCard(table, {look.name, QString(), script, look.types}, x, look.row, look.annotation,
+                                             true, ges, false, look.color, look.pt);
             created = true;
             ResolveUndoStep tokenStep;
             tokenStep.kind = ResolveUndoStep::CreateTokens;

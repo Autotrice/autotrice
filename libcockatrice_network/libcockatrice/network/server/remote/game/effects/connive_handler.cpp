@@ -160,8 +160,8 @@ public:
             for (int i = 0; i < tokens; ++i) {
                 const int x = qMax(0, table->getFreeGridColumn(-1, look.row, look.name, false));
                 Server_Card *token = controller->createTokenCard(
-                    table, {look.name, QString()}, x, look.row, look.annotation, true, ges, false, look.color, look.pt);
-                token->setTokenScript(kSoldierScript);
+                    table, {look.name, QString(), kSoldierScript, look.types}, x, look.row, look.annotation, true, ges,
+                    false, look.color, look.pt);
                 step.createdTokenIds.append(token->getId());
             }
             undoSteps.append(step);

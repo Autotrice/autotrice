@@ -485,6 +485,7 @@ private:
     QString annotation;
     bool destroyOnZoneChange;
     QString tokenScript;     ///< Token script file name this card was made from (server-only); empty otherwise.
+    QString tokenTypes;      ///< Type line of the token script face, sent with tokenScript (server-only).
     QStringList manualTypes; ///< Explicit/agreed types for a manual token without a unique tokenScript (server-only);
                              ///< empty otherwise.
     bool doesntUntap;
@@ -1313,6 +1314,14 @@ public:
     void setTokenScript(const QString &_tokenScript)
     {
         tokenScript = _tokenScript;
+    }
+    const QString &getTokenTypes() const
+    {
+        return tokenTypes;
+    }
+    void setTokenTypes(const QString &_tokenTypes)
+    {
+        tokenTypes = _tokenTypes;
     }
     const QStringList &getManualTypes() const
     {
