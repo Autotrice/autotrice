@@ -2132,6 +2132,10 @@ void checkChain(const CardFace &face,
                 spec.kind == PlayerSpec::Kind::OppNonTriggeredTarget) { // several players: the move wants one
                 reasons.append(QStringLiteral("param:ChangeZone.") + key);
             }
+            // J4c: `DefinedPlayer$ ChosenPlayer` is the player an earlier ChoosePlayer link of the chain picked.
+            if (spec.kind == PlayerSpec::Kind::ChosenPlayer && !playerChosen) {
+                reasons.append(QStringLiteral("param:ChangeZone.") + key);
+            }
         }
     }
     if (ability.api == QLatin1String("Animate") &&
