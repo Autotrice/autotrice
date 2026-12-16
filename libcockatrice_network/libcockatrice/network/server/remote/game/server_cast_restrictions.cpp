@@ -337,6 +337,14 @@ QString castRestriction(Server_Game *game,
             !casterHasMore(game, library, p, casterId)) {
             return false;
         }
+        if (p.spec.casterAttackedThisTurn) {
+            // I1: only a caster who declared an attack with a creature this turn (a record is kept per attacking
+            // player).
+            const auto history = game->getTurnHistory();
+            if (!history || history->attackedOpponentsByPlayer.value(casterId).isEmpty()) {
+                return false;
+            }
+        }
         if (p.spec.combatOnly && (game->getActivePhase() < 4 || game->getActivePhase() > 8)) {
             return false;
         }
