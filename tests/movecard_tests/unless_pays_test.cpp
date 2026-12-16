@@ -143,6 +143,14 @@ const char *kScripts[][2] = {
      "Name:Test Snubsac\nManaCost:1 U\nTypes:Instant\n"
      "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ Sac<1/Creature;Land/creature or land> "
      "| UnlessPayer$ Targeted\n"},
+    // L1d: the targeted spell's controller takes damage from the source instead of paying mana; X is counted.
+    {"snubdmg",
+     "Name:Test Snubdmg\nManaCost:1 U\nTypes:Instant\n"
+     "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ DamageYou<4> | UnlessPayer$ Targeted\n"},
+    {"snubdx",
+     "Name:Test Snubdx\nManaCost:1 U\nTypes:Instant\n"
+     "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ DamageYou<X> | UnlessPayer$ Targeted\n"
+     "SVar:X:Count$Valid Creature.YouCtrl\n"},
     {"sink", "Name:Test Sink\nManaCost:X U\nTypes:Instant\n"
              "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ X\nSVar:X:Count$xPaid\n"},
     {"tariff", "Name:Test Tariff\nManaCost:X\nTypes:Sorcery\n"
@@ -169,9 +177,11 @@ QString cardsFolder()
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Tithe", "Test Levy", "Test Toll", "Test Tax", "Test Hard", "Test Leak", "Test Snub",
-                             "Test Snubsac", "Test Sink", "Test Tariff", "Test Pick", "Test Insight", "Test Energy",
-                             "Test Bear", "Abandon Attachments", "Crypt Lurker"}) {
+    for (const char *name :
+         {"Test Tithe",          "Test Levy",    "Test Toll",    "Test Tax",    "Test Hard", "Test Leak",
+          "Test Snub",           "Test Snubsac", "Test Snubdmg", "Test Snubdx", "Test Sink", "Test Tariff",
+          "Test Pick",           "Test Insight", "Test Energy",  "Test Bear",   "Test Bear", "Test Bear",
+          "Abandon Attachments", "Crypt Lurker"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -1107,6 +1117,59 @@ TEST_F(UnlessPaysTest, CounterUnlessTargetedPayerDecliningSacrificesNothingAndCo
     payOrDecline(1);
     EXPECT_EQ(countIn(players[1], ZoneNames::TABLE, "Test Bear"), 1);
     EXPECT_EQ(countIn(players[1], ZoneNames::GRAVE, "Test Insight"), 1) << "declined: countered";
+}
+
+TEST_F(UnlessPaysTest, CounterUnlessTargetedPayerTakesTheDamageAndKeepsTheSpell)
+{
+    startGame();
+    Server_Card *victim = place(players[1], "Test Insight", ZoneNames::STACK);
+    Server_Card *snub = place(players[0], "Test Snubdmg", ZoneNames::STACK);
+    const int life = lifeOf(players[1]);
+    const int casterLife = lifeOf(players[0]);
+    ASSERT_EQ(stackArrowCmd(players[0], snub, players[1], victim), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], snub), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
+    payOrDecline(0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(countIn(players[1], ZoneNames::STACK, "Test Insight"), 1) << "paid: not countered";
+    EXPECT_EQ(lifeOf(players[1]), life - 4);
+    EXPECT_EQ(lifeOf(players[0]), casterLife);
+
+    Command_UndoResolve undo;
+    GameEventStorage undoGes;
+    ResponseContainer rc2(0);
+    EXPECT_EQ(players[0]->cmdUndoResolve(undo, rc2, undoGes), Response::RespOk);
+    EXPECT_EQ(lifeOf(players[1]), life) << "one undo unit";
+}
+
+TEST_F(UnlessPaysTest, CounterUnlessTargetedPayerDecliningTheDamageCountersTheSpell)
+{
+    startGame();
+    Server_Card *victim = place(players[1], "Test Insight", ZoneNames::STACK);
+    Server_Card *snub = place(players[0], "Test Snubdmg", ZoneNames::STACK);
+    const int life = lifeOf(players[1]);
+    ASSERT_EQ(stackArrowCmd(players[0], snub, players[1], victim), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], snub), Response::RespOk);
+    payOrDecline(1);
+    EXPECT_EQ(lifeOf(players[1]), life);
+    EXPECT_EQ(countIn(players[1], ZoneNames::GRAVE, "Test Insight"), 1) << "declined: countered";
+}
+
+TEST_F(UnlessPaysTest, CounterUnlessTargetedPayerTakesDamageEqualToACountedX)
+{
+    startGame();
+    Server_Card *victim = place(players[1], "Test Insight", ZoneNames::STACK);
+    Server_Card *snub = place(players[0], "Test Snubdx", ZoneNames::STACK);
+    ASSERT_NE(place(players[0], "Test Bear", ZoneNames::TABLE), nullptr);
+    ASSERT_NE(place(players[0], "Test Bear", ZoneNames::TABLE), nullptr);
+    ASSERT_NE(place(players[0], "Test Bear", ZoneNames::TABLE), nullptr);
+    const int life = lifeOf(players[1]);
+    ASSERT_EQ(stackArrowCmd(players[0], snub, players[1], victim), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], snub), Response::RespOk);
+    payOrDecline(0);
+    EXPECT_EQ(countIn(players[1], ZoneNames::STACK, "Test Insight"), 1) << "paid: not countered";
+    EXPECT_EQ(lifeOf(players[1]), life - 3) << "X is the caster's three creatures";
 }
 
 TEST_F(UnlessPaysTest, CounterUnlessTargetedPayerWithNothingToSacrificeIsNotAsked)
