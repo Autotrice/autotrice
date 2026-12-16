@@ -270,6 +270,44 @@ void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec)
     spec.execute = trigger.param(QStringLiteral("Execute")).trimmed();
 }
 
+void parseSpellAbilityCast(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    static const QSet<QString> known = {"ValidActivatingPlayer", "ValidSA",      "Execute",
+                                        "TriggerZones",          "HasXManaCost", "OptionalDecider"};
+    ScriptAbility asSpellCast;
+    asSpellCast.kind = trigger.kind;
+    asSpellCast.api = QStringLiteral("SpellCast");
+    for (const auto &param : trigger.params) {
+        const QString &key = param.first;
+        if (isIgnoredParam(key)) {
+            continue;
+        }
+        if (!known.contains(key)) {
+            spec.unsupported.append(QStringLiteral("trigger-param:SpellAbilityCast.") + key);
+        } else if (key != QLatin1String("ValidSA") && key != QLatin1String("HasXManaCost")) {
+            asSpellCast.params.append(param);
+        }
+    }
+    parseSpellCast(asSpellCast, spec);
+    // Only "a spell cast or an ability activated" and only the ones with {X}: any other mix would copy the wrong thing.
+    QStringList sa = trigger.param(QStringLiteral("ValidSA")).split(QLatin1Char(','));
+    for (QString &part : sa) {
+        part = part.trimmed();
+    }
+    sa.sort();
+    if (sa != QStringList{QStringLiteral("Activated"), QStringLiteral("Spell")}) {
+        spec.unsupported.append(QStringLiteral("trigger-param:SpellAbilityCast.ValidSA"));
+    }
+    if (trigger.param(QStringLiteral("HasXManaCost")).trimmed() != QLatin1String("True")) {
+        spec.unsupported.append(QStringLiteral("trigger-param:SpellAbilityCast.HasXManaCost"));
+    }
+    spec.requiresXCost = true;
+    spec.alsoEvent = TriggerSpec::Event::AbilityActivated;
+    spec.player = spec.activator; // an activation is judged against the activating player
+    spec.validCard = ValidSelector::parse(QStringLiteral("Card"));
+    spec.unsupported.removeDuplicates();
+}
+
 TriggerSpec parseSpellCastTrigger(const CardFace &face, const ScriptAbility &trigger)
 {
     TriggerSpec spec = TriggerSpec::parse(trigger);
