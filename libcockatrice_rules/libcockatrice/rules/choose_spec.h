@@ -159,6 +159,10 @@ QStringList checkChooseLink(const ScriptAbility &link);
 /// spell's choice to.
 QStringList chosenTypeSpellReaderReasons(const ScriptAbility &choose, const QMap<QString, QString> *svars);
 
+/// N2: for a `SP$ NameCard`, `choose:spell-reader` for each later link of its chain that reads `NamedCard` where the
+/// server can't hand it the name (it lasts for the resolve only). Empty for anything else, or without SVars.
+QStringList chosenNameSpellReaderReasons(const ScriptAbility &choose, const QMap<QString, QString> *svars);
+
 /**
  * "As CARDNAME enters, choose a creature type / a color" (PROMPT-S4b): `K:ETBReplacement:Other:<SVar>` where the SVar
  * is a plain `DB$ ChooseType` or `DB$ ChooseColor` that @ref ChooseSpec reads. Other `ETBReplacement:Other` lines

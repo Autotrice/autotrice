@@ -441,6 +441,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
             facts.youOwn = true;
             facts.rememberedKnown = ctx.remembered != nullptr;
             facts.isRemembered = ctx.remembered && ctx.remembered->cards.contains(card);
+            effectsupport::applySpellChosenType(facts, ctx.remembered); // N2: `Card.NamedCard` from a spell's name
             const rules::Match m = selector.matches(facts);
             ++considered;
             if (m == rules::Match::Unknown) {

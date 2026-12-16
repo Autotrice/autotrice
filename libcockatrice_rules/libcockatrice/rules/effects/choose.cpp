@@ -258,6 +258,43 @@ QStringList chosenTypeSpellReaderReasons(const ScriptAbility &choose, const QMap
     return reasons;
 }
 
+QStringList chosenNameSpellReaderReasons(const ScriptAbility &choose, const QMap<QString, QString> *svars)
+{
+    // N2: the name a spell chooses lasts for its resolve (RememberedCards::plannedChosenName). Only the links that are
+    // handed it while planned can read `NamedCard`: the mass destroy, mass move, mass pump and the hidden-zone move
+    // (hand, graveyard, library, battlefield pick).
+    static const QSet<QString> readers = {"DestroyAll", "ChangeZoneAll", "PumpAll", "ChangeZone"};
+    QStringList reasons;
+    if (choose.api != QLatin1String("NameCard") || !svars) {
+        return reasons;
+    }
+    const auto reads = [](const QString &text) {
+        return text.contains(QLatin1String("NamedCard")) || text.contains(QLatin1String("NamedSpell"));
+    };
+    QSet<QString> seen;
+    ScriptAbility link = choose;
+    for (int depth = 0; depth < 24; ++depth) {
+        const QString next = link.param(QStringLiteral("SubAbility")).trimmed();
+        if (next.isEmpty() || seen.contains(next) || !svars->contains(next)) {
+            break;
+        }
+        seen.insert(next);
+        link = ScriptAbility::parse(svars->value(next));
+        if (!link.isValid()) {
+            break;
+        }
+        bool reading = false;
+        for (const auto &param : link.params) {
+            const QString value = param.second.trimmed();
+            reading = reading || reads(value) || (svars->contains(value) && reads(svars->value(value)));
+        }
+        if (reading && !readers.contains(link.api)) {
+            reasons.append(QStringLiteral("choose:spell-reader"));
+        }
+    }
+    return reasons;
+}
+
 namespace
 {
 
@@ -288,7 +325,8 @@ QStringList checkChoose(const ScriptAbility &ability, bool playerChosen, const Q
     }
     reasons.append(ChooseSpec::parse(ability, nullptr, svars).reasons);
     if (name && ability.kind == QLatin1String("SP")) {
-        reasons.append(QStringLiteral("choose:name-spell")); // a spell has no permanent to keep the name on
+        // N2: a spell has no permanent to keep the name on; it lasts for the resolve and only some links are given it.
+        reasons.append(chosenNameSpellReaderReasons(ability, svars));
     }
     if (!name && ability.kind == QLatin1String("SP")) {
         reasons.append(chosenTypeSpellReaderReasons(ability, svars));
