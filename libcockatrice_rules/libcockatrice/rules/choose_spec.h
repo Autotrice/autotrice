@@ -100,18 +100,25 @@ struct ChooseDirectionSpec
 /**
  * W19-14: `ChooseNumber`: the player who controls the source picks one whole number from `Min$` (default 0) to `Max$`.
  * The number lasts for the rest of the resolve, where a later link reads it as `Count$ChosenNumber` (the SVar `X`).
- * Both bounds must be integers and the range short enough to list in a prompt; `Random$`, `ChooseAnyNumber$`,
- * `ExcludeNumbers$`, another player choosing and a number that no later link reads leave @ref reasons filled.
+ * Both bounds are integers or (J3) expressions read when the choice is made, and the range is short enough to list in a
+ * prompt; `Random$`, `ChooseAnyNumber$`, `ExcludeNumbers$`, another player choosing and a number that no later link
+ * reads leave @ref reasons filled.
  */
 struct ChooseNumberSpec
 {
     static constexpr int kMaxOptions = 50; ///< most numbers one prompt lists
     int min = 0;
     int max = 0;
+    /// J3: a bound that is an SVar, a `Count$...` or X rather than an integer; the server reads it when the choice is
+    /// made. Empty when the bound is an integer (then @ref min / @ref max hold it).
+    QString minExpr;
+    QString maxExpr;
     QStringList
         reasons; ///< why the choice can't be automated (`choosenumber:<why>` or `param:<key>`); empty when it can
 
-    static ChooseNumberSpec parse(const ScriptAbility &link);
+    /// With @p svars (the face's SVars) a bound that is not an integer is accepted when the expression is one the
+    /// server evaluates and reads no target; without them it is refused as `choosenumber:bounds`.
+    static ChooseNumberSpec parse(const ScriptAbility &link, const QMap<QString, QString> *svars = nullptr);
 };
 
 /// The reasons the registered check gives for a ChooseType / ChooseColor @p link (parameters, who chooses, the list).

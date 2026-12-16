@@ -107,6 +107,13 @@ struct CopySpec
     /// `CloneTarget$`: which card becomes the copy; empty = the source card. `Targeted`: this link's own target becomes
     /// a copy of what `Choices$` picks.
     QString cloneTarget;
+    /// `CloneTarget$ Valid <selector>`: every battlefield permanent the selector names becomes the copy. The
+    /// selector is kept without a `NotDefinedTargeted` property, which is `cloneExcludesTarget` ("each other ...").
+    ValidSelector cloneTargetSelector;
+    bool cloneTargetIsValid = false;
+    bool cloneExcludesTarget = false;
+    /// `TargetUnique$ True`: this link's target can't be a target of an earlier link ("another target").
+    bool targetUnique = false;
     /// Clone `ChoiceZone$ Graveyard`: the copied card is chosen from graveyards, not the battlefield (empty =
     /// battlefield)
     QString choiceZone;

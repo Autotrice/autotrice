@@ -1085,6 +1085,36 @@ static bool parseDrawAmount(const CardFace &face, const ScriptAbility &r, Replac
     return true;
 }
 
+/// C3a: a permanent's `Event$ DamageDone | ValidTarget$ <selector> | DamageTarget$ Self | ReplaceWith$ <SVar>` line
+/// whose body is `DB$ ReplaceEffect | VarName$ Affected | VarValue$ Self | VarType$ Card`: the damage goes to the
+/// holder instead. A sub-ability, another `VarValue$` (an Effect's `Remembered` / `EffectSource` / `You`) or a
+/// condition leaves the line unsupported.
+static bool parseDamageRedirect(const CardFace &face, const ScriptAbility &r, ReplacementSpec::DamageRedirect &out)
+{
+    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("DamageDone") ||
+        r.param(QStringLiteral("DamageTarget")).trimmed() != QLatin1String("Self") ||
+        r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield") ||
+        !r.has(QStringLiteral("ValidTarget"))) {
+        return false;
+    }
+    ScriptAbility filterLine = r;
+    for (int i = filterLine.params.size() - 1; i >= 0; --i) {
+        if (filterLine.params[i].first == QLatin1String("DamageTarget")) {
+            filterLine.params.removeAt(i);
+        }
+    }
+    out.filter = parsePrevention(filterLine, true);
+    if (!out.filter.permanentSupported() || out.filter.anyTarget) {
+        return false;
+    }
+    const ScriptAbility body = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
+    static const QSet<QString> bodyKeys = {"VarName", "VarValue", "VarType"};
+    return body.isValid() && body.kind == QLatin1String("DB") && body.api == QLatin1String("ReplaceEffect") &&
+           onlyKeys(body, bodyKeys) && body.param(QStringLiteral("VarName")).trimmed() == QLatin1String("Affected") &&
+           body.param(QStringLiteral("VarValue")).trimmed() == QLatin1String("Self") &&
+           body.param(QStringLiteral("VarType")).trimmed() == QLatin1String("Card");
+}
+
 /// F2-7: "If damage would be dealt to CARDNAME (while it has a +1/+1 counter on it), prevent that damage and remove a /
 /// that many +1/+1 counter(s) from it." Nothing but these parameters: a source filter or another part of the body
 /// leaves the line unsupported.
@@ -1493,6 +1523,11 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
 
     if (parseDamageCounterRemoval(face, line, spec.damageRemoval)) {
         spec.kind = DamageCounterRemovalLine;
+        return spec;
+    }
+
+    if (parseDamageRedirect(face, line, spec.damageRedirect)) {
+        spec.kind = DamageRedirectLine;
         return spec;
     }
 

@@ -2165,6 +2165,37 @@ QString CombatResolver::deal(Server_Player *dealer,
             .arg(chooser ? chooser->getPlayerName() : QStringLiteral("a player"));
     }
 
+    // C3a: assignments whose damage a permanent redirects to itself, found before anything changes.
+    QMap<int, effectsupport::DamageRedirect> redirects;
+    for (int i = 0; i < plan.assignment_size(); ++i) {
+        const CombatAssignment &a = plan.assignment(i);
+        Server_Player *victim = findLivePlayer(game, a.target_player_id());
+        Server_Player *controller = findLivePlayer(game, a.source_player_id());
+        const Server_Card *source = tableCard(game, a.source_player_id(), a.source_card_id());
+        Server_Card *victimCard =
+            a.target_card_id() != -1 ? tableCard(game, a.target_player_id(), a.target_card_id()) : nullptr;
+        if (a.amount() <= 0 || !victim || !controller || !source || (a.target_card_id() != -1 && !victimCard)) {
+            continue;
+        }
+        effectsupport::DamageRedirect redirect = effectsupport::damageRedirect(
+            game, library, source, controller->getPlayerId(), victim, victimCard, a.amount(), true);
+        if (redirect.refusal.isEmpty() && redirect.holder &&
+            (damagecounters::lineActive(library, redirect.holder) ||
+             (victimCard && removals.contains({victim->getPlayerId(), victimCard->getId()})))) {
+            redirect.refusal = QStringLiteral("%1 redirects this damage and a counter-removal line also applies; "
+                                              "send the damage by hand")
+                                   .arg(redirect.holder->getName());
+            gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), redirect.holder->getName(), {},
+                              QStringLiteral("DamageDone"), redirect.refusal, QStringLiteral("combat"));
+        }
+        if (!redirect.refusal.isEmpty()) {
+            return redirect.refusal;
+        }
+        if (redirect.holder) {
+            redirects.insert(i, redirect);
+        }
+    }
+
     CombatState &state = game->getCombat();
     const StepInfo info = stepOf(game, library);
     // Said before anything moves, so creatures that die are still named.
@@ -2194,11 +2225,17 @@ QString CombatResolver::deal(Server_Player *dealer,
     int preventedTotal = 0;
     // PREVENT-TOKEN: tokens owed for prevented damage, per (player, script); made once all the damage is dealt.
     QMap<QPair<int, QString>, int> tokensOwed;
-    for (const CombatAssignment &a : plan.assignment()) {
+    for (int assignmentIndex = 0; assignmentIndex < plan.assignment_size(); ++assignmentIndex) {
+        const CombatAssignment &a = plan.assignment(assignmentIndex);
         if (a.amount() <= 0) {
             continue;
         }
-        Server_Player *victim = findLivePlayer(game, a.target_player_id());
+        // C3a: "damage dealt to you is dealt to CARDNAME instead" (planned above): the holder takes it as a creature.
+        const auto redirect = redirects.constFind(assignmentIndex);
+        const int targetPlayerId =
+            redirect != redirects.cend() ? redirect->holderController->getPlayerId() : a.target_player_id();
+        const int targetCardId = redirect != redirects.cend() ? redirect->holder->getId() : a.target_card_id();
+        Server_Player *victim = findLivePlayer(game, targetPlayerId);
         Server_Player *controller = findLivePlayer(game, a.source_player_id());
         const Server_Card *source = tableCard(game, a.source_player_id(), a.source_card_id());
         if (!victim || !controller || !source) {
@@ -2208,9 +2245,8 @@ QString CombatResolver::deal(Server_Player *dealer,
         int dealtAmount = amount;
         {
             // FX-PREVENT: a resolved Effect that prevents this damage (all of it).
-            Server_Card *victimCard =
-                a.target_card_id() != -1 ? tableCard(game, a.target_player_id(), a.target_card_id()) : nullptr;
-            if (a.target_card_id() != -1 && !victimCard) {
+            Server_Card *victimCard = targetCardId != -1 ? tableCard(game, targetPlayerId, targetCardId) : nullptr;
+            if (targetCardId != -1 && !victimCard) {
                 continue;
             }
             // PREVENT-TOKEN: applied ahead of any other prevention or amount change (rule 616.1: the damaged side
@@ -2306,8 +2342,8 @@ QString CombatResolver::deal(Server_Player *dealer,
                 continue;
             }
         }
-        if (a.target_card_id() != -1) {
-            Server_Card *target = tableCard(game, a.target_player_id(), a.target_card_id());
+        if (targetCardId != -1) {
+            Server_Card *target = tableCard(game, targetPlayerId, targetCardId);
             if (!target) {
                 continue;
             }

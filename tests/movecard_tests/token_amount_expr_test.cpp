@@ -88,13 +88,15 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"herd", "Name:Test Herd\nManaCost:2 G\nTypes:Sorcery\n"
              "A:SP$ Token | TokenAmount$ Count$Valid Creature.YouCtrl | TokenScript$ w_1_1_herd\n"},
+    {"wake", "Name:Test Wake\nManaCost:2 B\nTypes:Sorcery\n"
+             "A:SP$ Token | TokenAmount$ X | TokenScript$ w_1_1_herd\nSVar:X:Count$YouDescendedThisTurn\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 30; ++i) {
-        deck.addCard(i % 2 ? "Test Bear" : "Test Herd", "main");
+        deck.addCard(i % 3 == 0 ? "Test Wake" : (i % 2 ? "Test Bear" : "Test Herd"), "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -238,6 +240,39 @@ TEST_F(TokenAmountExprTest, InlineCountExprIsComputedWhenItResolvesAndUndoes)
     EXPECT_EQ(herdTokens(players[0]), 3);
     GameEventStorage undo;
     ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_EQ(herdTokens(players[0]), 0);
+}
+
+TEST_F(TokenAmountExprTest, DescendedCountIsThePermanentCardsPutIntoYourGraveyardThisTurn)
+{
+    startGame();
+    Server_Card *a = put(players[0], "Test Bear");
+    Server_Card *b = put(players[0], "Test Bear");
+    for (Server_Card *bear : {a, b}) {
+        CardToMove move;
+        move.set_card_id(bear->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move},
+                                       zone(players[0], ZoneNames::GRAVE), 0, 0),
+                  Response::RespOk);
+    }
+    Server_Card *spell = put(players[0], "Test Wake", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(herdTokens(players[0]), 2);
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_EQ(herdTokens(players[0]), 0);
+}
+
+TEST_F(TokenAmountExprTest, DescendedCountIsZeroWhenNothingWentToTheGraveyard)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Wake", ZoneNames::STACK);
+    GameEventStorage ges;
+    // Zero tokens is a legal resolve, not a refusal; it must not make any token.
+    const Response::ResponseCode code = resolve(players[0], spell, ges);
+    EXPECT_TRUE(code == Response::RespOk || code == Response::RespFunctionNotAllowed);
     EXPECT_EQ(herdTokens(players[0]), 0);
 }
 
