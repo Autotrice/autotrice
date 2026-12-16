@@ -63,6 +63,9 @@ struct CastRestrictionStatic
         MoreEnchantments,
     };
     CasterQualifier qualifier = CasterQualifier::None;
+    /// I1: `Caster$ Opponent.attackedWithCreaturesThisTurn` / `You.attackedWithCreaturesThisTurn` (CantBeCast): only a
+    /// caster who has declared an attack with a creature this turn is restricted.
+    bool casterAttackedThisTurn = false;
     /// W23-1: NumLoyaltyAct. `Twice$ True` lets a matching planeswalker activate loyalty abilities twice a turn;
     /// `Additional$ N` adds N more activations. Both are 0 for any other kind.
     bool loyaltyTwice = false;

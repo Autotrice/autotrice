@@ -64,6 +64,7 @@
 #include <libcockatrice/rules/script_support.h>
 
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 namespace
 {
 
@@ -128,6 +129,8 @@ const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"silence", "Name:Combat Silence\nManaCost:2\nTypes:Enchantment\n"
                 "S:Mode$ CantBeCast | ValidCard$ Card | Caster$ Opponent | Phases$ BeginCombat->EndCombat | Description$ Your opponents can't cast spells during combat.\n"},
+    {"arbiter", "Name:Attack Arbiter\nManaCost:2\nTypes:Enchantment\n"
+                "S:Mode$ CantBeCast | ValidCard$ Card | Caster$ Opponent.attackedWithCreaturesThisTurn | Description$ Each opponent who attacked with a creature this turn can't cast spells.\n"},
     {"teferi", "Name:Sorcery Lock\nManaCost:2\nTypes:Enchantment\n"
                "S:Mode$ CantBeCast | ValidCard$ Card | OnlySorcerySpeed$ True | Caster$ Opponent | Description$ Each opponent can cast spells only any time they could cast a sorcery.\n"},
 };
@@ -135,7 +138,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Combat Silence", "Sorcery Lock"}) {
+    for (const char *name : {"Test Bear", "Test Bear", "Combat Silence", "Sorcery Lock", "Attack Arbiter"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 8; ++i) {
@@ -358,4 +361,31 @@ TEST_F(CastPhaseTest, SorcerySpeedOnlyAdvisesOutsideTheCastersMainPhase)
     EXPECT_EQ(castNotices(uis[p->getPlayerId()]), 0);
     EXPECT_EQ(play(opp, ZoneNames::HAND, theirs, ZoneNames::STACK), Response::RespOk);
     EXPECT_EQ(castNotices(uis[opp->getPlayerId()]), 1);
+}
+
+TEST_F(CastPhaseTest, AttackedWithCreaturesRefusesOnlyACasterWhoAttackedThisTurn)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    Server_Player *opp = players[1 - p->getPlayerId()];
+    ASSERT_NE(place(p, "Attack Arbiter", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
+    Server_Card *spell = place(opp, "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
+    ASSERT_NE(spell, nullptr);
+    setPhaseOf(p, rc, 3);
+    // No attack on record: the cast is fine.
+    EXPECT_EQ(play(opp, ZoneNames::HAND, spell, ZoneNames::STACK), Response::RespOk);
+    EXPECT_EQ(castNotices(uis[opp->getPlayerId()]), 0);
+    ASSERT_EQ(play(opp, ZoneNames::STACK, spell, ZoneNames::HAND), Response::RespOk);
+    // The opponent declared an attack on the controller this turn.
+    game->noteAttackedPlayer({quintptr(spell), 0}, p->getPlayerId(), true, opp->getPlayerId());
+    EXPECT_EQ(play(opp, ZoneNames::HAND, spell, ZoneNames::STACK), Response::RespOk);
+    EXPECT_EQ(castNotices(uis[opp->getPlayerId()]), 1);
+    // The controller (Caster$ Opponent) is never restricted, even after attacking.
+    ASSERT_EQ(play(opp, ZoneNames::STACK, spell, ZoneNames::HAND), Response::RespOk);
+    Server_Card *mine = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
+    ASSERT_NE(mine, nullptr);
+    const int before = castNotices(uis[p->getPlayerId()]); // the opponent's refusal is broadcast to every player
+    game->noteAttackedPlayer({quintptr(mine), 0}, opp->getPlayerId(), true, p->getPlayerId());
+    EXPECT_EQ(play(p, ZoneNames::HAND, mine, ZoneNames::STACK), Response::RespOk);
+    EXPECT_EQ(castNotices(uis[p->getPlayerId()]), before);
 }
