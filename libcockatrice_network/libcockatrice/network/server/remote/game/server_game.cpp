@@ -3909,17 +3909,87 @@ bool Server_Game::passTurn()
             }
             return false;
         };
+        // G3: a phase trigger due in a phase the pass would skip stops it there too, so the offer is dealt with in that
+        // phase. Only phases a Forge Phase$ can name, and only while automation offers them.
+        const auto offeredTriggers = [&players]() {
+            int count = 0;
+            for (const Server_AbstractPlayer *player : players) {
+                if (const Server_CardZone *stack = player ? player->getZones().value(ZoneNames::STACK) : nullptr) {
+                    for (const Server_Card *card : stack->getCards()) {
+                        count += card->isOfferedTrigger() ? 1 : 0;
+                    }
+                }
+            }
+            return count;
+        };
+        // The phases a face-up permanent's printed Phase trigger names, read once per pass so that a large board with
+        // no phase trigger costs one scan and no hops. A trigger a static grants is not seen here (it stays offered
+        // when the phase is reached, as before).
+        quint32 phaseTriggerMask = 0;
+        if (automateCardEffects) {
+            const rules::CardScriptLibrary *library =
+                room && room->getServer() ? room->getServer()->getCardScriptLibrary() : nullptr;
+            const auto addSpec = [&phaseTriggerMask](const rules::TriggerSpec &spec) {
+                if (spec.event != rules::TriggerSpec::Event::Phase) {
+                    return;
+                }
+                for (const int named : {spec.phase, spec.secondPhase}) {
+                    if (named >= 0 && named < 32) {
+                        phaseTriggerMask |= 1u << named;
+                    }
+                }
+                if (spec.phase < 0) {
+                    phaseTriggerMask = ~0u;
+                }
+            };
+            for (const Server_AbstractPlayer *player : players) {
+                const Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+                if (!library || !table || player->getConceded()) {
+                    continue;
+                }
+                for (const Server_Card *card : table->getCards()) {
+                    if (card->getFaceDown()) {
+                        continue;
+                    }
+                    const auto lookup =
+                        library->find(card->getCopyOf().isEmpty() ? card->getName() : card->getCopyOf());
+                    if (!lookup) {
+                        continue;
+                    }
+                    for (const rules::CardFace &face : lookup.script->faces) { // either half of a double-faced card
+                        for (const rules::ScriptAbility &line : face.triggers) {
+                            addSpec(rules::cachedTriggerSpec(face, line));
+                        }
+                    }
+                }
+            }
+            if (!getEotBuffs().isEmpty()) {
+                phaseTriggerMask = ~0u; // an Animate may have granted one
+            }
+        }
+        const auto offersTriggersAt = [this, phaseTriggerMask](int phase) {
+            static constexpr int phases[] = {1, 2, 3, 4, 8, 9, END_PHASE};
+            if (!(phaseTriggerMask & (1u << phase)) || (rules->offeredPhasesThisTurn & (1 << phase))) {
+                return false;
+            }
+            return std::find(std::begin(phases), std::end(phases), phase) != std::end(phases);
+        };
         if (outgoing && !outgoing->getConceded()) {
             for (int phase = activePhase + 1; phase <= END_PHASE; ++phase) {
-                if ((rules->stopsNotifiedThisTurn & (1 << phase)) || !othersStopAt(phase)) {
+                const bool stopHere = !(rules->stopsNotifiedThisTurn & (1 << phase)) && othersStopAt(phase);
+                if (!stopHere && !offersTriggersAt(phase)) {
                     continue;
                 }
+                const int offersBefore = offeredTriggers();
                 setActivePhase(phase);
-                if (activePhase > phase && !othersStopAt(activePhase)) {
-                    phase = activePhase; // SKIP-PHASE: the phase with the stop is skipped, so the pass goes on
-                    continue;
+                const bool redirected = activePhase > phase;
+                const bool stops = stopHere && !(redirected && !othersStopAt(activePhase));
+                if (stops || offeredTriggers() > offersBefore) {
+                    return true;
                 }
-                return true;
+                if (redirected) {
+                    phase = activePhase; // SKIP-PHASE: the phase with the stop is skipped, so the pass goes on
+                }
             }
         }
     }
