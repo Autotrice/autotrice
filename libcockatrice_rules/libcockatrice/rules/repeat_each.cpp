@@ -430,8 +430,12 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
             } else if (sub.api == QLatin1String("ChooseCard") && key == QLatin1String("RememberChosen")) {
                 // the chosen cards collect across the iterations for the links after the RepeatEach
             } else if ((key == QLatin1String("Defined") ||
-                        (sub.api == QLatin1String("Token") && key == QLatin1String("TokenOwner"))) &&
+                        (sub.api == QLatin1String("Token") && key == QLatin1String("TokenOwner")) ||
+                        (sub.api == QLatin1String("ChangeZone") &&
+                         (key == QLatin1String("DefinedPlayer") || key == QLatin1String("Chooser")))) &&
                        isRememberedForm(value)) {
+                // J4c: a ChangeZone's `DefinedPlayer$ Remembered` / `Chooser$ Player.IsRemembered` is the iteration's
+                // player too: that player's zone, picked by them
                 // (a Token's TokenOwner$ is the iteration's player: the tokens are owned by that player)
                 value = QString::fromLatin1(kRememberedPlayer);
             } else if (sub.api == QLatin1String("Token") && key == QLatin1String("TokenAttacking") &&
@@ -543,7 +547,8 @@ QList<ScriptAbility> RepeatEachPlan::instantiate(int playerId, const std::functi
         for (ScriptAbility &sub : out) {
             for (auto &pair : sub.params) {
                 if ((pair.first == QLatin1String("Defined") || pair.first == QLatin1String("ChoiceController") ||
-                     pair.first == QLatin1String("TokenOwner")) &&
+                     pair.first == QLatin1String("TokenOwner") || pair.first == QLatin1String("DefinedPlayer") ||
+                     pair.first == QLatin1String("Chooser")) &&
                     pair.second == QLatin1String(kRememberedPlayer)) {
                     pair.second = QStringLiteral("%1:%2").arg(QLatin1String(kRememberedPlayer)).arg(playerId);
                 } else if (pair.first == QLatin1String("TokenAttacking") &&

@@ -225,3 +225,68 @@ TEST(ZoneMoveSupport, EachTargetedPlayerSearchShapesStayManual)
                              "ChangeType$ Card")
                      .isEmpty());
 }
+
+namespace
+{
+/// The reasons the first ability of a made-up sorcery is refused for; empty when it is automated.
+QStringList chainReasons(const char *script)
+{
+    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\n") + QString::fromLatin1(script);
+    const FaceSupport s = checkSupport(CardScript::parse(text).faces[0]);
+    return s.abilities.isEmpty() ? QStringList{QStringLiteral("no ability")} : s.abilities[0].reasons;
+}
+
+QStringList eachPlayer(const char *put)
+{
+    return chainReasons((QByteArray("A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ Put\nSVar:Put:") + put +
+                         "\n")
+                            .constData());
+}
+} // namespace
+
+// J4c: inside a RepeatEach over players the remembered player is the iteration's player: each of them picks from their
+// own hand or library.
+TEST(ZoneMoveSupport, EachPlayerPutsFromTheirOwnHand)
+{
+    EXPECT_TRUE(eachPlayer("DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature | "
+                           "DefinedPlayer$ Remembered | ChangeNum$ 1")
+                    .isEmpty());
+    EXPECT_TRUE(eachPlayer("DB$ ChangeZone | DefinedPlayer$ Player.IsRemembered | Origin$ Hand | "
+                           "Destination$ Battlefield | ChangeType$ Permanent | ChangeNum$ 1")
+                    .isEmpty());
+}
+
+TEST(ZoneMoveSupport, EachPlayerSearchesTheirOwnLibraryWithTheSameChooser)
+{
+    EXPECT_TRUE(eachPlayer("DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | Tapped$ True | "
+                           "ChangeType$ Land.Basic | ChangeNum$ 1 | DefinedPlayer$ Player.IsRemembered | "
+                           "Chooser$ Player.IsRemembered")
+                    .isEmpty());
+}
+
+TEST(ZoneMoveSupport, RememberedPlayerOutsideARepeatStaysManual)
+{
+    // Positive control above: the same link is automated in the loop; alone, nobody is remembered.
+    EXPECT_FALSE(chainReasons("A:SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature | "
+                              "DefinedPlayer$ Remembered | ChangeNum$ 1\n")
+                     .isEmpty());
+    EXPECT_FALSE(chainReasons("A:SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature | "
+                              "DefinedPlayer$ Player.IsRemembered | ChangeNum$ 1\n")
+                     .isEmpty());
+    // A card's owner or controller is not the iteration's player.
+    EXPECT_FALSE(eachPlayer("DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Land.Basic | "
+                            "DefinedPlayer$ RememberedOwner")
+                     .isEmpty());
+}
+
+// J4c: `DefinedPlayer$ ChosenPlayer` names the player an earlier ChoosePlayer link picked.
+TEST(ZoneMoveSupport, ChosenPlayerPicksFromTheirOwnGraveyard)
+{
+    const char *choose = "A:SP$ ChoosePlayer | Defined$ You | Choices$ Player.Opponent | SubAbility$ Put\n";
+    const QByteArray put = "SVar:Put:DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ChangeType$ "
+                           "Creature | Hidden$ True | DefinedPlayer$ ChosenPlayer | Chooser$ You | ChangeNum$ 1\n";
+    EXPECT_TRUE(chainReasons((QByteArray(choose) + put).constData()).isEmpty());
+    // Nothing chose a player: the form stays manual.
+    EXPECT_TRUE(chainReasons((QByteArray("A:SP$ Draw | NumCards$ 1 | SubAbility$ Put\n") + put).constData())
+                    .contains(kDefinedPlayer));
+}

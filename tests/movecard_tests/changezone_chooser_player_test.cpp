@@ -105,6 +105,15 @@ const char *kScripts[][2] = {
     {"fieldsnatch", "Name:Test Fieldsnatch\nManaCost:1 B\nTypes:Sorcery\n"
                     "A:SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Creature | "
                     "ChangeNum$ 1 | DefinedPlayer$ Opponent | Chooser$ You | Shuffle$ True\n"},
+    {"elf", "Name:Test Elf\nManaCost:G\nTypes:Creature Elf\nPT:1/1\n"},
+    {"each", "Name:Test Each\nManaCost:1 B\nTypes:Sorcery\n"
+             "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ Put\n"
+             "SVar:Put:DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature.Elf | "
+             "Mandatory$ True | DefinedPlayer$ Player.IsRemembered | Chooser$ Player.IsRemembered | ChangeNum$ 1\n"},
+    {"chosen", "Name:Test Chosen\nManaCost:1 B\nTypes:Sorcery\n"
+               "A:SP$ ChoosePlayer | Defined$ You | Choices$ Player.Opponent | SubAbility$ Put\n"
+               "SVar:Put:DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Creature.Elf | "
+               "Hidden$ True | Mandatory$ True | DefinedPlayer$ ChosenPlayer | Chooser$ You | ChangeNum$ 1\n"},
     {"topdeck", "Name:Test Topdeck\nManaCost:1 B\nTypes:Sorcery\n"
                 "A:SP$ ChangeZone | Origin$ Library | Destination$ Library | LibraryPosition$ 0 | ChangeType$ Card | "
                 "ChangeNum$ 2 | Reorder$ True | DefinedPlayer$ Opponent | Chooser$ You | Shuffle$ True\n"},
@@ -114,14 +123,16 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Raise", "Test Other", "Test Snatch", "Test Askopp", "Test Topdeck", "Test Fieldsnatch"}) {
+         {"Test Raise", "Test Other", "Test Snatch", "Test Askopp", "Test Topdeck", "Test Fieldsnatch", "Test Each",
+          "Test Chosen"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
     }
-    for (int i = 0; i < 30; ++i) {
+    for (int i = 0; i < 28; ++i) {
         deck.addCard("Test Bear", "main");
     }
+    deck.addCard("Test Elf", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -460,3 +471,74 @@ TEST_F(ChangezoneChooserPlayerTest, CasterPicksACreatureOntoEachOpponentsBattlef
 }
 
 } // namespace
+
+/// A Test Elf in @p player's hand, drawn out of the library when the opening hand has none.
+static Server_Card *elfInHand(Server_Player *player)
+{
+    for (Server_Card *card : player->getZones().value(ZoneNames::HAND)->getCards()) {
+        if (card->getName() == QLatin1String("Test Elf")) {
+            return card;
+        }
+    }
+    return nullptr;
+}
+
+// J4c: inside a RepeatEach over players, `DefinedPlayer$ Player.IsRemembered` is the iteration's player: each player
+// puts a creature from their own hand onto the battlefield, and one undo takes it all back.
+TEST_F(ChangezoneChooserPlayerTest, EachPlayerPutsACreatureFromTheirOwnHandAndUndoes)
+{
+    startGame();
+    for (Server_Player *p : players) {
+        if (!elfInHand(p)) {
+            put(p, "Test Elf", ZoneNames::HAND);
+        }
+        ASSERT_NE(elfInHand(p), nullptr);
+    }
+    Server_Card *spell = put(players[0], "Test Each", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    for (Server_Player *p : players) {
+        EXPECT_EQ(count(p, ZoneNames::TABLE, "Test Elf"), 1) << "each player's own elf";
+        EXPECT_EQ(count(p, ZoneNames::HAND, "Test Elf"), 0);
+    }
+
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    for (Server_Player *p : players) {
+        EXPECT_EQ(count(p, ZoneNames::TABLE, "Test Elf"), 0);
+        EXPECT_EQ(count(p, ZoneNames::HAND, "Test Elf"), 1);
+    }
+}
+
+// J4c: `DefinedPlayer$ ChosenPlayer` is the opponent the ChoosePlayer link picked: the caster takes a creature out of
+// that player's graveyard.
+TEST_F(ChangezoneChooserPlayerTest, TheChosenPlayersGraveyardIsTheOneSearched)
+{
+    startGame();
+    Server_Card *elf1 = put(players[1], "Test Elf", ZoneNames::GRAVE);
+    Server_Card *elf2 = put(players[2], "Test Elf", ZoneNames::GRAVE);
+    ASSERT_NE(elf1, nullptr);
+    ASSERT_NE(elf2, nullptr);
+    Server_Card *spell = put(players[0], "Test Chosen", ZoneNames::STACK);
+    const int handBefore = count(players[0], ZoneNames::HAND, "Test Elf") + count(players[2], ZoneNames::HAND, "Test Elf");
+    ResponseContainer rc(0);
+    GameEventStorage asked;
+    ASSERT_EQ(resolve(players[0], spell, asked), Response::RespOk);
+    const Event_PromptRequest who = requestOf(asked);
+    ASSERT_EQ(who.prompt().options_size(), 2) << "one option per opponent";
+    Command_PromptResponse pick;
+    pick.set_prompt_id(who.prompt().prompt_id());
+    pick.add_option(1); // the second opponent
+    GameEventStorage chosen;
+    ASSERT_EQ(players[0]->cmdPromptResponse(pick, rc, chosen), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Elf"), 1) << "the other opponent's graveyard is untouched";
+    EXPECT_EQ(count(players[2], ZoneNames::GRAVE, "Test Elf"), 0) << "the chosen player's elf was taken";
+    EXPECT_EQ(count(players[0], ZoneNames::HAND, "Test Elf") + count(players[2], ZoneNames::HAND, "Test Elf"),
+              handBefore + 1)
+        << "the elf went to a hand";
+
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_EQ(count(players[2], ZoneNames::GRAVE, "Test Elf"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Elf"), 1);
+}
