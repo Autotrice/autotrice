@@ -19,7 +19,9 @@ struct SpellFacts
 {
     CardFacts card;
     bool colorsKnown = false;
-    QStringList colors; ///< "White", "Blue", "Black", "Red", "Green"; empty means colorless
+    QStringList colors;      ///< "White", "Blue", "Black", "Red", "Green"; empty means colorless
+    bool xKnown = false;     ///< the mana cost was read, so @c hasXInCost is an answer
+    bool hasXInCost = false; ///< the mana cost has {X} (`HasXManaCost$ True`)
 };
 
 /// A SpellCast `ValidCard$`: comma-separated alternatives, each a ValidSelector plus colour props
@@ -71,17 +73,22 @@ public:
     [[nodiscard]] Match matches(const SpellTargetFacts &target) const;
 
 private:
-    ValidSelector cards;       ///< the permanent alternatives
+    ValidSelector cards; ///< the permanent alternatives
     bool hasCards = false;
-    bool anyPlayer = false;    ///< `Player`
-    bool you = false;          ///< `You`
-    bool opponent = false;     ///< `Opponent`
+    bool anyPlayer = false; ///< `Player`
+    bool you = false;       ///< `You`
+    bool opponent = false;  ///< `Opponent`
 };
 
 /// Fills the SpellCast half of @p spec from @p trigger (Mode$ SpellCast): ValidCard$, ValidActivatingPlayer$,
 /// TriggerZones$, OptionalDecider$ and the name in Execute$. Called by TriggerSpec::parse. Anything the server cannot
 /// judge is a reason in `unsupported`; with none, the trigger is offered when a matching spell is cast.
 void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec);
+
+/// `Mode$ SpellAbilityCast` as the Magus Lucea Kane effect writes it (`ValidSA$ Activated,Spell | HasXManaCost$ True`):
+/// a SpellCast trigger that also listens for activated abilities, with {X} in the spell's mana cost or the ability's
+/// cost. Any other shape is a reason in `unsupported`.
+void parseSpellAbilityCast(const ScriptAbility &trigger, TriggerSpec &spec);
 
 /// parseSpellCast plus the Execute$ lookup in @p face's SVars: sets executeAbility, or adds `svar-missing:<name>`.
 TriggerSpec parseSpellCastTrigger(const CardFace &face, const ScriptAbility &trigger);

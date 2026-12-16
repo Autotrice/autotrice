@@ -30,6 +30,9 @@ bool spellMatches(const TriggerSpec &spec, const TriggerContext &context)
     if (spec.spellFilter.matches(context.spell) != Match::Yes) {
         return false;
     }
+    if (spec.requiresXCost && !(context.spell.xKnown && context.spell.hasXInCost)) {
+        return false;
+    }
     if (spec.hasSpellAbilityFilter && spec.spellAbilityFilter.matches(context.spell) != Match::Yes) {
         return false;
     }
@@ -41,7 +44,8 @@ bool spellMatches(const TriggerSpec &spec, const TriggerContext &context)
         if (spec.targetsValid.matches(context.spellTarget) != Match::Yes) {
             return false;
         }
-        // IsSingleTarget$ True: targets are chosen one at a time, so a spell that could still take another stays manual.
+        // IsSingleTarget$ True: targets are chosen one at a time, so a spell that could still take another stays
+        // manual.
         if (spec.singleTarget && !context.spellOnlyTarget) {
             return false;
         }
@@ -102,6 +106,15 @@ void registerSpellCastTrigger(TriggerModeRegistry &registry)
     mode.events.append(cast);
 
     registry.add(mode);
+
+    // Mode$ SpellAbilityCast: parsed into a SpellCast spec that also listens for AbilityActivated (see
+    // triggers/ability_cast.cpp); it has no events of its own.
+    TriggerMode abilityCast;
+    abilityCast.name = QStringLiteral("SpellAbilityCast");
+    abilityCast.apis = {QStringLiteral("SpellAbilityCast")};
+    abilityCast.parse = parseSpellAbilityCast;
+    abilityCast.checksChain = true;
+    registry.add(abilityCast);
 }
 
 } // namespace rules
