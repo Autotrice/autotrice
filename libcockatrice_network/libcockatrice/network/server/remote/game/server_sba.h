@@ -89,6 +89,10 @@ struct SbaState
     QHash<const Server_Card *, QPair<int, int>> damageSeen;
     /// A print of the newest resolve record the last pass saw, so its damage steps count as new only once.
     QString recordSeen;
+    /// Battlefield cards that had a loyalty counter above 0 when the last pass ended (compared by address, never read).
+    /// A planeswalker is put into the graveyard for 0 loyalty only when it is listed here, so one whose loyalty
+    /// the server never tracked (a manual card, or one a player placed without counters) is left alone.
+    QSet<const Server_Card *> loyaltySeen;
 };
 
 /**
@@ -111,6 +115,8 @@ QString ptUntrustedReason(const rules::CardScriptLibrary &library, const Server_
  * Lethal damage: a creature the server can trust whose toughness dropped to at or below its unchanged marked damage
  * is destroyed through creaturedamage::applyLethal (indestructible, regeneration and the other refusals keep their
  * LETHAL_DAMAGE notice, once), in the same undo unit as the zero-toughness moves.
+ * Zero loyalty (CR 704.5i): a face-up planeswalker that had loyalty counters last pass (SbaState::loyaltySeen) and has
+ * none now, however they were lost, goes to its owner's graveyard in the same undo unit, with one LOYALTY_ZERO notice.
  */
 void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage &ges, bool afterUndo);
 
