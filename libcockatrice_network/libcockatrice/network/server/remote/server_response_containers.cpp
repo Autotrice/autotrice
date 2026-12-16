@@ -11,8 +11,9 @@
 
 GameEventStorageItem::GameEventStorageItem(const ::google::protobuf::Message &_event,
                                            int _playerId,
-                                           EventRecipients _recipients)
-    : event(new GameEvent), recipients(_recipients)
+                                           EventRecipients _recipients,
+                                           int _privatePlayerId)
+    : event(new GameEvent), recipients(_recipients), privatePlayerId(_privatePlayerId)
 {
     event->GetReflection()->MutableMessage(event, _event.GetDescriptor()->FindExtensionByName("ext"))->CopyFrom(_event);
     event->set_player_id(_playerId);
@@ -49,7 +50,7 @@ void GameEventStorage::enqueueGameEvent(const ::google::protobuf::Message &event
                                         GameEventStorageItem::EventRecipients recipients,
                                         int _privatePlayerId)
 {
-    gameEventList.append(new GameEventStorageItem(event, playerId, recipients));
+    gameEventList.append(new GameEventStorageItem(event, playerId, recipients, _privatePlayerId));
     if (_privatePlayerId != -1) {
         privatePlayerId = _privatePlayerId;
     }
@@ -61,19 +62,45 @@ void GameEventStorage::sendToGame(Server_Game *game)
         return;
     }
 
-    auto *contPrivate = new GameEventContainer;
-    auto *contOthers = new GameEventContainer;
-    int id = privatePlayerId;
-    if (forcedByJudge != -1) {
-        contPrivate->set_forced_by_judge(forcedByJudge);
-        contOthers->set_forced_by_judge(forcedByJudge);
-        if (overwriteOwnership) {
-            id = forcedByJudge;
-            setOverwriteOwnership(false);
-        }
+    // A judge acting for a player takes every private event of the command.
+    const bool judgeOwnsAll = forcedByJudge != -1 && overwriteOwnership;
+    if (judgeOwnsAll) {
+        setOverwriteOwnership(false);
     }
 
+    GameEventContainer *contPrivate = nullptr;
+    GameEventContainer *contOthers = nullptr;
+    int recipient = -1;
+
+    const auto startBatch = [&] {
+        contPrivate = new GameEventContainer;
+        contOthers = new GameEventContainer;
+        recipient = -1;
+        if (forcedByJudge != -1) {
+            contPrivate->set_forced_by_judge(forcedByJudge);
+            contOthers->set_forced_by_judge(forcedByJudge);
+        }
+        if (gameEventContext) {
+            contPrivate->mutable_context()->CopyFrom(*gameEventContext);
+            contOthers->mutable_context()->CopyFrom(*gameEventContext);
+        }
+    };
+    const auto sendBatch = [&] {
+        const int id = judgeOwnsAll ? forcedByJudge : recipient != -1 ? recipient : privatePlayerId;
+        game->sendGameEventContainer(contPrivate, GameEventStorageItem::SendToPrivate, id);
+        game->sendGameEventContainer(contOthers, GameEventStorageItem::SendToOthers, id);
+    };
+
+    startBatch();
     for (const auto &i : gameEventList) {
+        const int itemRecipient = i->getPrivatePlayerId();
+        if (itemRecipient != -1 && !judgeOwnsAll) {
+            if (recipient != -1 && recipient != itemRecipient) {
+                sendBatch();
+                startBatch();
+            }
+            recipient = itemRecipient;
+        }
         const GameEvent &event = i->getGameEvent();
         const GameEventStorageItem::EventRecipients recipients = i->getRecipients();
         if (recipients.testFlag(GameEventStorageItem::SendToPrivate)) {
@@ -83,12 +110,7 @@ void GameEventStorage::sendToGame(Server_Game *game)
             contOthers->add_event_list()->CopyFrom(event);
         }
     }
-    if (gameEventContext) {
-        contPrivate->mutable_context()->CopyFrom(*gameEventContext);
-        contOthers->mutable_context()->CopyFrom(*gameEventContext);
-    }
-    game->sendGameEventContainer(contPrivate, GameEventStorageItem::SendToPrivate, id);
-    game->sendGameEventContainer(contOthers, GameEventStorageItem::SendToOthers, id);
+    sendBatch();
 }
 
 void GameEventStorage::flushToGame(Server_Game *game)
