@@ -80,10 +80,12 @@ bool combatAssignsNone(Server_Game *game,
                        int playerId);
 
 /// Whether a `Mode$ AssignCombatDamageAsUnblocked` static makes blocked @p card, controlled by @p playerId, assign its
-/// combat damage as though it weren't blocked (rule 510.1c).
+/// combat damage as though it weren't blocked (rule 510.1c). An `Optional$ True` static ("you may") counts only when
+/// @p optionalOut is given: it then returns true and sets it when only optional statics apply (the controller chooses).
 bool combatAssignsAsUnblocked(Server_Game *game,
                               const rules::CardScriptLibrary &library,
                               const Server_Card *card,
-                              int playerId);
+                              int playerId,
+                              bool *optionalOut = nullptr);
 
 #endif

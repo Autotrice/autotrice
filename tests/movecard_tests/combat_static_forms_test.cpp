@@ -7,6 +7,7 @@
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_combat.h"
 #include "game/server_combat_restrictions.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
@@ -19,8 +20,13 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
+#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
@@ -98,6 +104,12 @@ const char *kScripts[][2] = {
               "S:Mode$ CantBlock | ValidCard$ Creature.powerLE2 | Description$ x\n"},
     {"hellbent", "Name:Test Hellbent\nManaCost:3\nTypes:Artifact\n"
                  "S:Mode$ CantAttack | ValidCard$ Creature | Condition$ Hellbent | Description$ x\n"},
+    {"thorn", "Name:Test Thorn\nManaCost:1 G\nTypes:Creature Elemental\nPT:2/2\n"
+              "S:Mode$ AssignCombatDamageAsUnblocked | ValidCard$ Card.Self | Optional$ True\n"},
+    {"spider", "Name:Test Spider\nManaCost:2 G\nTypes:Creature Spider\nPT:1/3\n"},
+    {"gatedthorn",
+     "Name:Test Gated Thorn\nManaCost:1 G\nTypes:Creature Elemental\nPT:2/2\n"
+     "S:Mode$ AssignCombatDamageAsUnblocked | ValidCard$ Card.Self | Optional$ True | Condition$ Bogus\n"},
     {"fury", "Name:Test Fury\nManaCost:3\nTypes:Creature Fury\nPT:3/3\n"
              "S:Mode$ MustAttack | ValidCreature$ Creature.Self | Description$ x\n"},
 };
@@ -105,11 +117,11 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Brute", "Test Hawk", "Test Edict", "Test Skyward", "Test Dread", "Test Hellbent", "Test Fury"}) {
+    for (const char *name : {"Test Brute", "Test Hawk", "Test Edict", "Test Skyward", "Test Dread", "Test Hellbent",
+                             "Test Fury", "Test Thorn", "Test Spider", "Test Gated Thorn"}) {
         deck.addCard(name, "main");
     }
-    for (int i = 0; i < 23; ++i) {
+    for (int i = 0; i < 20; ++i) {
         deck.addCard("Test Bear", "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -205,6 +217,14 @@ protected:
                               Response::RespOk);
                     for (Server_Card *moved : zone(player, to)->getCards()) {
                         if (!before.contains(moved)) {
+                            // The server only knows P/T from the client's card database; tests set it.
+                            static const QMap<QString, QString> pts = {{"Test Thorn", "2/2"},
+                                                                       {"Test Spider", "1/3"},
+                                                                       {"Test Gated Thorn", "2/2"},
+                                                                       {"Test Bear", "2/2"}};
+                            if (pts.contains(name)) {
+                                moved->setPT(pts.value(name));
+                            }
                             return moved;
                         }
                     }
@@ -243,6 +263,58 @@ protected:
             result.blockers.append({player, card->getId()});
         }
         return result;
+    }
+
+    /// Declares @p attacker at player 1, then blocks it with @p blocker and moves to the damage step.
+    void blockedCombat(Server_Card *attacker, Server_Card *blocker)
+    {
+        game->setActivePhase(5);
+        GameEventStorage ges;
+        ResponseContainer rc(0);
+        Command_DeclareAttacker declare;
+        declare.set_card_id(attacker->getId());
+        declare.set_defender_player_id(1);
+        declare.set_defender_card_id(-1);
+        ASSERT_EQ(players[0]->cmdDeclareAttacker(declare, rc, ges), Response::RespOk);
+        Command_ConfirmCombat confirm;
+        confirm.set_step(Command_ConfirmCombat::ATTACKERS);
+        ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
+        game->setActivePhase(6);
+        Command_DeclareBlocker blockCmd;
+        blockCmd.set_card_id(blocker->getId());
+        blockCmd.set_attacker_player_id(0);
+        blockCmd.set_attacker_card_id(attacker->getId());
+        ASSERT_EQ(players[1]->cmdDeclareBlocker(blockCmd, rc, ges), Response::RespOk);
+        Command_ConfirmCombat confirmBlocks;
+        confirmBlocks.set_step(Command_ConfirmCombat::BLOCKERS);
+        ASSERT_EQ(players[1]->cmdConfirmCombat(confirmBlocks, rc, ges), Response::RespOk);
+    }
+
+    Response::ResponseCode dealDamage(GameEventStorage &ges)
+    {
+        ResponseContainer rc(0);
+        Command_DealCombatDamage cmd;
+        return players[0]->cmdDealCombatDamage(cmd, rc, ges);
+    }
+
+    /// Answers the open question as @p player with the option whose key starts with @p prefix.
+    Response::ResponseCode answer(int player, const QString &prefix)
+    {
+        const PendingResolve *pending = game->getPendingResolve();
+        if (!pending) {
+            ADD_FAILURE() << "no question is open";
+            return Response::RespInternalError;
+        }
+        Command_PromptResponse cmd;
+        cmd.set_prompt_id(pending->promptId);
+        for (int i = 0; i < pending->spec.options.size(); ++i) {
+            if (pending->spec.options.at(i).key.startsWith(prefix)) {
+                cmd.add_option(i);
+            }
+        }
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return players[player]->cmdPromptResponse(cmd, rc, ges);
     }
 
     QList<CombatIssue> issues(const QList<CombatAttack> &attacks)
@@ -321,6 +393,81 @@ TEST_F(CombatStaticFormsTest, MustAttackNamesTheCreatureThatStayedHome)
     ASSERT_EQ(result.size(), 1);
     EXPECT_TRUE(result[0].reason.contains("Test Fury must attack if able because of Test Fury"));
     EXPECT_TRUE(issues({attack(fury, 0, 1)}).isEmpty());
+}
+
+// I4: an optional "assign as though it weren't blocked" static asks the attacker's controller at damage.
+TEST_F(CombatStaticFormsTest, OptionalAssignUnblockedSendsDamageToThePlayerWhenChosen)
+{
+    startGame();
+    Server_Card *thorn = put(players[0], "Test Thorn");
+    Server_Card *spider = put(players[1], "Test Spider");
+    blockedCombat(thorn, spider);
+    GameEventStorage ges;
+    EXPECT_NE(dealDamage(ges), Response::RespOk); // asks first; nothing dealt
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, 0);
+    EXPECT_EQ(game->getCombat().getDamageStep(), 0);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    EXPECT_EQ(spider->getDamage(), 0);
+    ASSERT_EQ(answer(0, "unblocked"), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40 - 2);
+    EXPECT_EQ(spider->getDamage(), 0);
+    EXPECT_EQ(thorn->getDamage(), 1); // the blocker still deals its damage
+    // One undo unit.
+    ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    EXPECT_EQ(thorn->getDamage(), 0);
+}
+
+TEST_F(CombatStaticFormsTest, OptionalAssignUnblockedDeclinedKeepsTheBlockedDamage)
+{
+    startGame();
+    Server_Card *thorn = put(players[0], "Test Thorn");
+    Server_Card *spider = put(players[1], "Test Spider");
+    blockedCombat(thorn, spider);
+    GameEventStorage ges;
+    EXPECT_NE(dealDamage(ges), Response::RespOk);
+    ASSERT_EQ(answer(0, "blocked"), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    EXPECT_EQ(spider->getDamage(), 2);
+}
+
+TEST_F(CombatStaticFormsTest, OptionalAssignUnblockedIsNotAskedWhenUnblocked)
+{
+    startGame();
+    Server_Card *thorn = put(players[0], "Test Thorn");
+    game->setActivePhase(5);
+    GameEventStorage ges;
+    ResponseContainer rc(0);
+    Command_DeclareAttacker declare;
+    declare.set_card_id(thorn->getId());
+    declare.set_defender_player_id(1);
+    declare.set_defender_card_id(-1);
+    ASSERT_EQ(players[0]->cmdDeclareAttacker(declare, rc, ges), Response::RespOk);
+    Command_ConfirmCombat confirm;
+    confirm.set_step(Command_ConfirmCombat::ATTACKERS);
+    ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
+    game->setActivePhase(6);
+    Command_ConfirmCombat confirmBlocks;
+    confirmBlocks.set_step(Command_ConfirmCombat::BLOCKERS);
+    ASSERT_EQ(players[1]->cmdConfirmCombat(confirmBlocks, rc, ges), Response::RespOk);
+    ASSERT_EQ(dealDamage(ges), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40 - 2);
+}
+
+TEST_F(CombatStaticFormsTest, OptionalAssignUnblockedWithAnUnsupportedConditionStaysManual)
+{
+    startGame();
+    Server_Card *thorn = put(players[0], "Test Gated Thorn");
+    Server_Card *spider = put(players[1], "Test Spider");
+    blockedCombat(thorn, spider);
+    GameEventStorage ges;
+    ASSERT_EQ(dealDamage(ges), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    EXPECT_EQ(spider->getDamage(), 2);
 }
 
 } // namespace

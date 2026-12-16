@@ -1754,8 +1754,11 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
         // each in the order they blocked and the rest to the last one, or with trample to the player.
         int toDefender = qMax(0, power);
         // AssignCombatDamageAsUnblocked: a supported mandatory static sends all of the attacker's combat damage to the
-        // defender (while blockers still deal their combat damage to the attacker). `Optional$ True` stays manual.
-        const bool asUnblocked = attack.blocked && power > 0 && combatAssignsAsUnblocked(game, library, card, pid);
+        // defender (while blockers still deal their combat damage to the attacker). An `Optional$ True` one applies
+        // when its controller chose it (askUnblocked).
+        const bool asUnblocked =
+            attack.blocked && power > 0 &&
+            (combatAssignsAsUnblocked(game, library, card, pid) || unblockedChosen.contains(QPair<int, int>(pid, cid)));
         if (attack.blocked && !asUnblocked) {
             toDefender = 0;
             if (blockers.isEmpty()) {
@@ -2116,6 +2119,55 @@ QString planRemovals(Server_Game *game,
 }
 } // namespace
 
+QString CombatResolver::askUnblocked(const Command_DealCombatDamage &cmd, PromptCursor &cursor)
+{
+    unblockedChosen.clear();
+    if (cmd.assignments_size() > 0) {
+        return {}; // the dealer sent the numbers
+    }
+    const CombatState &state = game->getCombat();
+    const StepInfo info = stepOf(game, library);
+    for (const CombatAttack &attack : state.getAttacks()) {
+        const int pid = attack.attackerPlayerId;
+        const Server_Card *card = tableCard(game, pid, attack.attackerCardId);
+        bool optional = false;
+        int power = 0;
+        if (!card || !attack.blocked || !combatAssignsAsUnblocked(game, library, card, pid, &optional) || !optional ||
+            !dealsInStep(combatKeywordsOf(library, card), info.step, state.getDamageStep(), state.getDealtFirstStrike(),
+                         {pid, attack.attackerCardId}) ||
+            !combatDamageOf(game, library, card, pid, power) || power <= 0) {
+            continue;
+        }
+        const QString id = QStringLiteral(":%1:%2").arg(pid).arg(card->getId());
+        PromptSpec spec;
+        spec.kind = PromptSpec::PickMode;
+        spec.responderId = pid;
+        spec.min = 1;
+        spec.max = 1;
+        spec.text = QStringLiteral("Assign %1's combat damage as though it weren't blocked?").arg(nameOf(card));
+        PromptOption yes;
+        yes.key = QStringLiteral("unblocked") + id;
+        yes.label = QStringLiteral("Assign it as though %1 weren't blocked").arg(nameOf(card));
+        PromptOption no;
+        no.key = QStringLiteral("blocked") + id;
+        no.label = QStringLiteral("Assign it among its blockers as usual");
+        for (PromptOption *option : {&yes, &no}) {
+            option->playerId = pid;
+            option->zoneName = ZoneNames::TABLE;
+            option->cardId = card->getId();
+            spec.options.append(*option);
+        }
+        QStringList keys;
+        if (!cursor.ask(spec, keys)) {
+            return cursor.needed.valid ? QString() : cursor.refusal;
+        }
+        if (keys.value(0) == yes.key) {
+            unblockedChosen.insert({pid, card->getId()});
+        }
+    }
+    return {};
+}
+
 QString CombatResolver::deal(Server_Player *dealer,
                              const Command_DealCombatDamage &cmd,
                              GameEventStorage &ges,
@@ -2135,14 +2187,26 @@ QString CombatResolver::deal(Server_Player *dealer,
     // F2-7: every choice is made before the first change.
     PromptCursor cursor(answers);
     Removals removals;
-    if (const QString problem = planRemovals(game, library, plan, cursor, removals); !problem.isEmpty()) {
+    QString problem = askUnblocked(cmd, cursor);
+    if (problem.isEmpty() && !cursor.needed.valid) {
+        if (!unblockedChosen.isEmpty()) {
+            plan.Clear();
+            this->plan(cmd, plan);
+            problem = refusalOf(plan);
+        }
+        if (problem.isEmpty()) {
+            problem = planRemovals(game, library, plan, cursor, removals);
+        }
+    }
+    if (!problem.isEmpty()) {
         gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), QStringLiteral("Combat damage"), {}, {},
                           problem, QStringLiteral("combat"));
         return problem;
     }
     if (cursor.needed.valid) {
         if (game->getPendingResolve()) {
-            return QStringLiteral("a player has to choose what prevents the damage, and another question is open");
+            return QStringLiteral(
+                "a player has to choose how the combat damage is dealt, and another question is open");
         }
         PendingResolve pending;
         pending.promptId = game->newPromptId();
@@ -2672,12 +2736,23 @@ Response::ResponseCode CombatResolver::answerDeal(Server_Game *game,
         reason = QStringLiteral("the turn has moved on since the question was asked");
     } else {
         Plan plan;
-        CombatResolver(game, *library).plan(*cmd, plan);
+        CombatResolver resolver(game, *library);
+        resolver.plan(*cmd, plan);
         reason = refusalOf(plan);
         if (reason.isEmpty()) {
             PromptCursor cursor(answers);
             Removals removals;
-            reason = planRemovals(game, *library, plan, cursor, removals);
+            reason = resolver.askUnblocked(*cmd, cursor);
+            if (reason.isEmpty() && !cursor.needed.valid) {
+                if (!resolver.unblockedChosen.isEmpty()) {
+                    plan.Clear();
+                    resolver.plan(*cmd, plan);
+                    reason = refusalOf(plan);
+                }
+                if (reason.isEmpty()) {
+                    reason = planRemovals(game, *library, plan, cursor, removals);
+                }
+            }
         }
     }
     if (!reason.isEmpty()) {

@@ -949,7 +949,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                     }
                     costText = amount ? QStringLiteral("{%1}").arg(*amount) : QStringLiteral("the cost");
                 }
-                QSet<QPair<int, int>> charged; // one payment per blocking creature, however many it blocks
+                QSet<QPair<int, int>> charged;           // one payment per blocking creature, however many it blocks
                 QSet<QPair<int, int>> declaredAttackers; // distinct creatures attacking, for "can only attack alone"
                 for (const CombatAttack &attack : attacks) {
                     declaredAttackers.insert({attack.attackerPlayerId, attack.attackerCardId});
@@ -1476,11 +1476,31 @@ bool staticAppliesTo(Server_Game *game,
                      const rules::CardScriptLibrary &library,
                      rules::CombatRestriction::Kind kind,
                      const Server_Card *card,
-                     int cardPlayerId)
+                     int cardPlayerId,
+                     bool *optionalOut = nullptr)
 {
     if (!game->getAutomateCardEffects()) {
         return false;
     }
+    // A mandatory static wins; an `Optional$ True` one counts only when the caller asks for it (optionalOut).
+    bool found = false;
+    if (optionalOut) {
+        *optionalOut = false;
+    }
+    auto take = [&](const rules::CombatRestriction &restriction) {
+        if (restriction.optional) {
+            if (!optionalOut) {
+                return false;
+            }
+            *optionalOut = true;
+            found = true;
+            return false; // keep looking for a mandatory one
+        }
+        if (optionalOut) {
+            *optionalOut = false;
+        }
+        return true;
+    };
     Context ctx{game, library, {}, 0};
     const QList<Server_Player *> livePlayers = serverrules::livePlayers(game);
     std::optional<bool> typesMutable;
@@ -1490,7 +1510,7 @@ bool staticAppliesTo(Server_Game *game,
         if (restriction.kind == kind && restriction.isSupported() && !restriction.condition.conditional &&
             matches(ctx, restriction.attacker, card, effect.card, cardPlayerId, effect.controller->getPlayerId(),
                     &effect) &&
-            passesCardTests(ctx, restriction.cardTests, card, effect.controller->getPlayerId())) {
+            passesCardTests(ctx, restriction.cardTests, card, effect.controller->getPlayerId()) && take(restriction)) {
             return true;
         }
     }
@@ -1518,13 +1538,13 @@ bool staticAppliesTo(Server_Game *game,
                     }
                 }
                 if (matches(ctx, restriction.attacker, card, source, cardPlayerId, controller->getPlayerId()) &&
-                    passesCardTests(ctx, restriction.cardTests, card, controller->getPlayerId())) {
+                    passesCardTests(ctx, restriction.cardTests, card, controller->getPlayerId()) && take(restriction)) {
                     return true;
                 }
             }
         }
     }
-    return false;
+    return found;
 }
 
 } // namespace
@@ -1556,7 +1576,8 @@ bool combatAssignsNone(Server_Game *game,
 bool combatAssignsAsUnblocked(Server_Game *game,
                               const rules::CardScriptLibrary &library,
                               const Server_Card *card,
-                              int playerId)
+                              int playerId,
+                              bool *optionalOut)
 {
-    return staticAppliesTo(game, library, rules::CombatRestriction::AssignUnblocked, card, playerId);
+    return staticAppliesTo(game, library, rules::CombatRestriction::AssignUnblocked, card, playerId, optionalOut);
 }
