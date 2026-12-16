@@ -4,6 +4,7 @@
 
 #include <QHash>
 #include <QRegularExpression>
+#include <functional>
 #include <optional>
 
 namespace rules
@@ -1465,10 +1466,21 @@ bool ReplacementSpec::bodySupported(const CardFace &face) const
     }
     // C1-5: WinsGame. The handler never ends the game: it offers each other player a concede.
     // C1-6: Dig, in the forms below (the library top is read at plan time, so the planner guards the order).
-    static const QSet<QString> allowed = {"WinsGame", "Dig"};
+    // C1-8: DigUntil in the forms below, and a GenericChoice between supported branches (Abundance).
+    static const QSet<QString> allowed = {"WinsGame", "Dig", "DigUntil", "GenericChoice"};
     static const QSet<QString> digKeys = {"DigNum",           "ChangeNum",       "ChangeValid",      "Reveal",
                                           "NoReveal",         "Defined",         "DestinationZone2", "LibraryPosition2",
                                           "SpellDescription", "StackDescription"};
+    static const QSet<QString> digUntilKeys = {"Valid",
+                                               "ValidDescription",
+                                               "FoundDestination",
+                                               "Defined",
+                                               "RevealedDestination",
+                                               "RevealedLibraryPosition",
+                                               "SpellDescription",
+                                               "StackDescription"};
+    static const QSet<QString> choiceKeys = {"Choices", "Defined", "ChoicePrompt", "SpellDescription",
+                                             "StackDescription"};
     // C1-7: "may" is asked of the replacing permanent's controller; another decider stays manual.
     if (!runChain->optionalDecider.isEmpty() &&
         (!runChain->optional || runChain->optionalDecider != QLatin1String("You"))) {
@@ -1477,10 +1489,10 @@ bool ReplacementSpec::bodySupported(const CardFace &face) const
     TriggerScope scope;
     scope.replacementBody = true;
     QSet<QString> seen;
-    ScriptAbility link = runChain->body;
-    while (link.isValid()) {
+    std::function<bool(const ScriptAbility &, bool)> linkOk = [&](const ScriptAbility &link, bool inChoice) {
         const QString who = link.param(QStringLiteral("Defined")).trimmed();
-        if (link.kind != QLatin1String("DB") || !allowed.contains(link.api) || link.has(QStringLiteral("ValidTgts")) ||
+        if (link.kind != QLatin1String("DB") || !allowed.contains(link.api) ||
+            (inChoice && link.api == QLatin1String("GenericChoice")) || link.has(QStringLiteral("ValidTgts")) ||
             (!who.isEmpty() && who != QLatin1String("You") && who != QLatin1String("ReplacedPlayer")) ||
             !checkAbilityLink(link, false, &face.svars, scope).isEmpty()) {
             return false;
@@ -1499,6 +1511,45 @@ bool ReplacementSpec::bodySupported(const CardFace &face) const
                 !link.param(QStringLiteral("SubAbility")).trimmed().isEmpty()) {
                 return false;
             }
+        }
+        if (link.api == QLatin1String("DigUntil")) {
+            // The first card of the kind goes to the hand; every card revealed before it goes to the library bottom.
+            if (!onlyKeys(link, digUntilKeys) || !link.has(QStringLiteral("Valid")) ||
+                link.param(QStringLiteral("FoundDestination")).trimmed() != QLatin1String("Hand") ||
+                link.param(QStringLiteral("RevealedDestination")).trimmed() != QLatin1String("Library") ||
+                link.param(QStringLiteral("RevealedLibraryPosition")).trimmed() != QLatin1String("-1") ||
+                !link.param(QStringLiteral("SubAbility")).trimmed().isEmpty()) {
+                return false;
+            }
+        }
+        if (link.api == QLatin1String("GenericChoice")) {
+            // The controller picks one branch; each branch is a single supported link (no chains inside a choice).
+            if (!onlyKeys(link, choiceKeys) || !link.param(QStringLiteral("SubAbility")).trimmed().isEmpty() ||
+                (!who.isEmpty() && who != QLatin1String("You"))) {
+                return false;
+            }
+            const QStringList names = link.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts);
+            if (names.size() < 2) {
+                return false;
+            }
+            QSet<QString> branches;
+            for (const QString &raw : names) {
+                const QString name = raw.trimmed();
+                const ScriptAbility branch = ScriptAbility::parse(face.svars.value(name));
+                if (name.isEmpty() || branches.contains(name) || !branch.isValid() ||
+                    !branch.param(QStringLiteral("SubAbility")).trimmed().isEmpty() ||
+                    branch.param(QStringLiteral("SpellDescription")).trimmed().isEmpty() || !linkOk(branch, true)) {
+                    return false;
+                }
+                branches.insert(name);
+            }
+        }
+        return true;
+    };
+    ScriptAbility link = runChain->body;
+    while (link.isValid()) {
+        if (!linkOk(link, false)) {
+            return false;
         }
         const QString next = link.param(QStringLiteral("SubAbility")).trimmed();
         if (next.isEmpty()) {

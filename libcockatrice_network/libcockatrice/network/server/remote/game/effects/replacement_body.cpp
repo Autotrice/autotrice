@@ -7,6 +7,7 @@
 #include "../server_player.h"
 
 #include <QSet>
+#include <algorithm>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/replacement_spec.h>
 
@@ -130,12 +131,56 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
                 request, link.api,
                 QStringLiteral("%1 in a replacement body can't choose a target; resolve it by hand").arg(link.api));
         }
+        if (link.api == QLatin1String("GenericChoice")) {
+            // C1-8: the controller picks one branch (a PickMode prompt of the branch descriptions); only that branch
+            // is planned. Nothing has changed on the board yet, so an unanswered or cancelled prompt needs no cleanup.
+            const QStringList names = link.param(QStringLiteral("Choices")).split(QLatin1Char(','), Qt::SkipEmptyParts);
+            PromptSpec prompt;
+            prompt.kind = PromptSpec::PickMode;
+            prompt.responderId = request.controller->getPlayerId();
+            prompt.text = link.param(QStringLiteral("ChoicePrompt"),
+                                     QStringLiteral("Choose one for %1").arg(nameOf(request.source)));
+            for (const QString &raw : names) {
+                const QString key = raw.trimmed();
+                const rules::ScriptAbility branch = rules::ScriptAbility::parse(request.face.svars.value(key));
+                if (!branch.isValid() || branch.kind != QLatin1String("DB")) {
+                    return refuse(request, link.api,
+                                  QStringLiteral("this replacement's choices can't be read; resolve it by hand"));
+                }
+                prompt.options.append({key, branch.param(QStringLiteral("SpellDescription"), key)});
+            }
+            if (prompt.options.size() < 2 || !ctx.ask) {
+                return refuse(request, link.api,
+                              QStringLiteral("this replacement's choices can't be read; resolve it by hand"));
+            }
+            prompt.min = 1;
+            prompt.max = 1;
+            QStringList keys;
+            if (!ctx.ask(prompt, keys)) {
+                break; // the resolver reports the question; this plan is redone with the answer
+            }
+            const auto offered = [&](const QString &key) {
+                return std::any_of(prompt.options.begin(), prompt.options.end(),
+                                   [&](const PromptOption &o) { return o.key == key; });
+            };
+            if (keys.size() != 1 || !offered(keys.first())) {
+                return refuse(request, link.api, QStringLiteral("that choice isn't one of this replacement's"));
+            }
+            const QString chosen = keys.first();
+            if (seen.contains(chosen)) {
+                return refuse(request, link.api, QStringLiteral("this replacement's body loops; resolve it by hand"));
+            }
+            seen.insert(chosen);
+            link = rules::ScriptAbility::parse(request.face.svars.value(chosen));
+            continue;
+        }
         const EffectHandler *handler = EffectHandlerRegistry::instance().find(link.api);
         if (!handler || !handler->handles(link)) {
             return refuse(request, link.api,
                           QStringLiteral("%1 can't run inside a replacement body; resolve it by hand").arg(link.api));
         }
-        if (link.api == QLatin1String("Dig") && (request.libraryChangedBefore || request.libraryTouchedLater)) {
+        if ((link.api == QLatin1String("Dig") || link.api == QLatin1String("DigUntil")) &&
+            (request.libraryChangedBefore || request.libraryTouchedLater)) {
             return refuse(request, link.api,
                           QStringLiteral("%1 would look at a library another part of this resolve also changes; "
                                          "resolve it by hand")
