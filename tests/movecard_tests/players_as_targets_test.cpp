@@ -100,6 +100,12 @@ const char *kScripts[][2] = {
             "T:Mode$ BecomesTarget | ValidTarget$ Opponent | TriggerZones$ Battlefield | Execute$ TrigLife\n"
             "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\n"},
+    {"venom", "Name:Test Venom\nManaCost:B\nTypes:Sorcery\n"
+              "A:SP$ PutCounter | ValidTgts$ Player | CounterType$ POISON | CounterNum$ 2\n"},
+    {"rot", "Name:Test Rot\nManaCost:B\nTypes:Sorcery\n"
+            "A:SP$ PutCounter | ValidTgts$ Opponent | CounterType$ POISON | CounterNum$ 1\n"},
+    {"spark", "Name:Test Spark\nManaCost:R\nTypes:Sorcery\n"
+              "A:SP$ PutCounter | ValidTgts$ Player | CounterType$ ENERGY | CounterNum$ 3\n"},
 };
 
 std::string makeDeck()
@@ -110,6 +116,9 @@ std::string makeDeck()
                      : i < 8  ? "Test Either"
                      : i < 12 ? "Test Foe"
                      : i < 16 ? "Test Bear"
+                     : i < 20 ? "Test Venom"
+                     : i < 22 ? "Test Rot"
+                     : i < 24 ? "Test Spark"
                               : "Test Bolt",
                      "main");
     }
@@ -373,6 +382,82 @@ TEST_F(PlayersAsTargetsTest, AutomationOffMakesNoOffer)
     Server_Card *theirs = put(players[1], "Test Bolt", ZoneNames::STACK);
     ASSERT_EQ(arrowToPlayer(game, players[1], theirs, players[0]), Response::RespOk);
     EXPECT_EQ(offerCount(players[0]), 0);
+}
+
+int counterOf(Server_Player *p, const QString &name)
+{
+    for (const Server_Counter *c : p->getCounters()) {
+        if (c->getName().compare(name, Qt::CaseInsensitive) == 0) {
+            return c->getCount();
+        }
+    }
+    return 0;
+}
+
+TEST_F(PlayersAsTargetsTest, PutCounterOnATargetedPlayerAndUndo)
+{
+    startGame(true);
+    Server_Card *spell = put(players[0], "Test Venom", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(arrowToPlayer(game, players[0], spell, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(counterOf(players[1], QStringLiteral("poison")), 2);
+    EXPECT_EQ(counterOf(players[0], QStringLiteral("poison")), 0);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(counterOf(players[1], QStringLiteral("poison")), 0);
+}
+
+TEST_F(PlayersAsTargetsTest, PutCounterCanTargetYourself)
+{
+    startGame(true);
+    Server_Card *spell = put(players[0], "Test Venom", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(arrowToPlayer(game, players[0], spell, players[0]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(counterOf(players[0], QStringLiteral("poison")), 2);
+}
+
+TEST_F(PlayersAsTargetsTest, OpponentOnlyTargetTakesAnOpponentNotYou)
+{
+    startGame(true);
+    Server_Card *spell = put(players[0], "Test Rot", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    arrowToPlayer(game, players[0], spell, players[0]);
+    GameEventStorage ges;
+    resolve(players[0], spell, ges);
+    EXPECT_EQ(counterOf(players[0], QStringLiteral("poison")), 0);
+    Server_Card *second = put(players[0], "Test Rot", ZoneNames::STACK);
+    ASSERT_NE(second, nullptr);
+    ASSERT_EQ(arrowToPlayer(game, players[0], second, players[2]), Response::RespOk);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], second, ges2), Response::RespOk);
+    EXPECT_EQ(counterOf(players[2], QStringLiteral("poison")), 1);
+}
+
+TEST_F(PlayersAsTargetsTest, EnergyCounterIsCreatedOnTheTargetedPlayer)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Spark", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(arrowToPlayer(game, players[0], spell, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(counterOf(players[1], QStringLiteral("energy")), 3);
+}
+
+TEST_F(PlayersAsTargetsTest, PlayerCounterSpellWithoutATargetChangesNothing)
+{
+    startGame(true);
+    Server_Card *spell = put(players[0], "Test Venom", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    resolve(players[0], spell, ges);
+    for (Server_Player *p : players) {
+        EXPECT_EQ(counterOf(p, QStringLiteral("poison")), 0);
+    }
 }
 
 } // namespace

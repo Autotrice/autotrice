@@ -160,14 +160,25 @@ const char *kReadScripts[][2] = {
     // nothing on the face remembers
     {"reader", "Name:Test Reader\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n"
                "A:AB$ GainLife | Cost$ 0 | LifeAmount$ 3 | ConditionDefined$ Remembered | ConditionPresent$ Card\n"},
+    // F3-6: ability 0 remembers the token it makes; the leaves-the-battlefield trigger taps it
+    {"leaver", "Name:Test Leaver\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n"
+               "A:AB$ Token | Cost$ 0 | TokenScript$ w_1_1_test | RememberTokens$ True\n"
+               "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.Self | "
+               "Execute$ TrigBin | TriggerDescription$ When it leaves.\n"
+               "SVar:TrigBin:DB$ Tap | Defined$ Remembered\n"},
+    // F3-6: the leaves-the-battlefield trigger moves the card imprinted on it
+    {"imprinter", "Name:Test Imprinter\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n"
+                  "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.Self | "
+                  "Execute$ TrigBin | TriggerDescription$ When it leaves.\n"
+                  "SVar:TrigBin:DB$ ChangeZone | Defined$ Imprinted | Origin$ Exile | Destination$ Graveyard\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Keeper", "Test Sweeper", "Test Refuser", "Test Loner", "Test Tokener", "Test Reflexer", "Test Warden",
-          "Test Gater", "Test Gater", "Test Mixer", "Test Reader", "Test Binner", "Test Recaller", "Test Echoer"}) {
+    for (const char *name : {"Test Keeper", "Test Sweeper", "Test Refuser", "Test Loner", "Test Tokener",
+                             "Test Reflexer", "Test Warden", "Test Gater", "Test Gater", "Test Mixer", "Test Reader",
+                             "Test Binner", "Test Recaller", "Test Echoer", "Test Leaver", "Test Imprinter"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 26; ++i) {
@@ -337,6 +348,18 @@ protected:
             n += card->isOfferedTrigger() && card->getOfferedTrigger() == rules::kImmediateTriggerOffer ? 1 : 0;
         }
         return n;
+    }
+
+    /// The offered triggers on the stack of player 0, oldest first.
+    QList<Server_Card *> offeredTriggers() const
+    {
+        QList<Server_Card *> out;
+        for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger()) {
+                out.append(card);
+            }
+        }
+        return out;
     }
 
     static Response::ResponseCode undoResolve(Server_Player *player, GameEventStorage &ges)
@@ -1023,6 +1046,119 @@ TEST_F(ObjectMemoryTest, ImmediateTriggerGateWithUnknownMemoryIsRefused)
     ASSERT_NE(source, nullptr);
     GameEventStorage ges;
     EXPECT_EQ(activateAndResolve(source, 1, ges), Response::RespContextError);
+}
+
+// A move as a client sends it, so triggers the move sets off are offered (a bare moveCard() offers none).
+static void moveByCommand(Server_Player *player, Server_Card *card, const char *to)
+{
+    GameCommand command;
+    auto *move = command.MutableExtension(Command_MoveCard::ext);
+    move->set_start_player_id(player->getPlayerId());
+    move->set_start_zone(card->getZone()->getName().toStdString());
+    move->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+    move->set_target_player_id(player->getPlayerId());
+    move->set_target_zone(to);
+    move->set_x(0);
+    move->set_y(0);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
+}
+
+TEST_F(ObjectMemoryTest, LeaveTriggerReadsWhatThePermanentRememberedAsItLeft)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Leaver");
+    ASSERT_NE(source, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(activateAndResolve(source, 0, ges), Response::RespOk);
+    ASSERT_EQ(source->getRememberedCards().size(), 1);
+    Server_Card *token = source->getRememberedCards().first();
+    moveByCommand(players[0], source, ZoneNames::GRAVE);
+    ASSERT_TRUE(source->getRememberedCards().isEmpty()); // the reset ran
+    const QList<Server_Card *> offers = offeredTriggers();
+    ASSERT_EQ(offers.size(), 1);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], offers.first(), ges2), Response::RespOk) << refusalOf(ges2).toStdString();
+    EXPECT_TRUE(token->getTapped());
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_FALSE(token->getTapped());
+}
+
+TEST_F(ObjectMemoryTest, EachLeaveTriggerReadsTheMemoryOfItsOwnLeaving)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Leaver");
+    ASSERT_NE(source, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(activateAndResolve(source, 0, ges), Response::RespOk);
+    Server_Card *first = source->getRememberedCards().first();
+    moveByCommand(players[0], source, ZoneNames::GRAVE);
+    moveByCommand(players[0], source, ZoneNames::TABLE); // returns before the first trigger resolves
+    ASSERT_TRUE(source->getRememberedCards().isEmpty());
+    GameEventStorage ges2;
+    ASSERT_EQ(activateAndResolve(source, 0, ges2), Response::RespOk);
+    ASSERT_EQ(source->getRememberedCards().size(), 1);
+    Server_Card *second = source->getRememberedCards().first();
+    ASSERT_NE(first, second);
+    moveByCommand(players[0], source, ZoneNames::GRAVE);
+    const QList<Server_Card *> offers = offeredTriggers();
+    ASSERT_EQ(offers.size(), 2);
+    GameEventStorage ges3;
+    ASSERT_EQ(resolve(players[0], offers[1], ges3), Response::RespOk) << refusalOf(ges3).toStdString();
+    EXPECT_TRUE(second->getTapped());
+    EXPECT_FALSE(first->getTapped());
+    GameEventStorage ges4;
+    ASSERT_EQ(resolve(players[0], offers[0], ges4), Response::RespOk) << refusalOf(ges4).toStdString();
+    EXPECT_TRUE(first->getTapped());
+}
+
+TEST_F(ObjectMemoryTest, LeaveTriggerWithUnknownMemoryIsRefused)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Leaver");
+    ASSERT_NE(source, nullptr);
+    moveByCommand(players[0], source, ZoneNames::GRAVE);
+    const QList<Server_Card *> offers = offeredTriggers();
+    ASSERT_EQ(offers.size(), 1);
+    const int graveBefore = zone(players[0], ZoneNames::GRAVE)->getCards().size();
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], offers.first(), ges), Response::RespContextError);
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), graveBefore);
+}
+
+TEST_F(ObjectMemoryTest, LeaveTriggerReadsTheCardImprintedAsItLeft)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Imprinter");
+    Server_Card *kept = put(players[0], "Test Bear", ZoneNames::EXILE);
+    ASSERT_NE(source, nullptr);
+    ASSERT_NE(kept, nullptr);
+    source->setImprintedCards({kept});
+    moveByCommand(players[0], source, ZoneNames::GRAVE);
+    const QList<Server_Card *> offers = offeredTriggers();
+    ASSERT_EQ(offers.size(), 1);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offers.first(), ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(kept->getZone()->getName(), QString(ZoneNames::GRAVE));
+}
+
+TEST_F(ObjectMemoryTest, DepartedMemoryIsOnlyReadAtTheCountOfItsOwnLeaving)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Leaver");
+    ASSERT_NE(source, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(activateAndResolve(source, 0, ges), Response::RespOk);
+    const int leavingCount = source->getZoneChanges();
+    moveByCommand(players[0], source, ZoneNames::GRAVE);
+    const auto view = source->departedMemoryAt(leavingCount);
+    ASSERT_TRUE(view.has_value());
+    EXPECT_TRUE(view->known);
+    EXPECT_EQ(view->cards.size(), 1);
+    EXPECT_FALSE(source->departedMemoryAt(leavingCount + 1).has_value());
+    EXPECT_FALSE(source->departedMemoryAt(-1).has_value());
 }
 
 } // namespace
