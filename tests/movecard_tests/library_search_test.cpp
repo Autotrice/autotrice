@@ -38,6 +38,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// The global `RNG_Abstract *rng` is defined by movecard_rng.cpp, which this grouped test links.
 namespace
 {
 
