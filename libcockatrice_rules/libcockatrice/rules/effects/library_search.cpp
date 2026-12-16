@@ -180,6 +180,9 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
     // ORIGIN-ALT: "search your library and/or graveyard". `Optional$` is covered by picking nothing.
     const bool alternatives = ability.has(QStringLiteral("OriginAlternative"));
     QSet<QString> allowed = base;
+    if (ability.has(QStringLiteral("ValidTgts"))) {
+        allowed.unite({QStringLiteral("ValidTgts"), QStringLiteral("TargetMin"), QStringLiteral("TargetMax")});
+    }
     if (alternatives) {
         allowed.insert(QStringLiteral("OriginAlternative"));
         allowed.insert(QStringLiteral("Optional"));

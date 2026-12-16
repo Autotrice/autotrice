@@ -1370,6 +1370,7 @@ public:
             const rules::ZoneMoveSpec::Zone from = spec.origins.first();
             playerPick = aimed.players != rules::TargetSpec::None && !aimed.hasCards &&
                          (from == rules::ZoneMoveSpec::Zone::Hand || from == rules::ZoneMoveSpec::Zone::Graveyard ||
+                          from == rules::ZoneMoveSpec::Zone::Library || // J4a: the caster searches that player's library
                           (from == rules::ZoneMoveSpec::Zone::Battlefield && !spec.changeType.isEmpty()));
         }
         const bool picking = !ctx.targeted || playerPick;
@@ -1742,7 +1743,7 @@ public:
             spec.hidden && spec.chooser.isEmpty() && !link.has(QStringLiteral("DefinedPlayer"))) {
             return planChosen(link, spec, ctx, origin, destination, libraryX(spec), out);
         }
-        if (!useDefined && !ctx.targeted && origin == QLatin1String(ZoneNames::DECK)) {
+        if (!useDefined && (!ctx.targeted || playerPick) && origin == QLatin1String(ZoneNames::DECK)) {
             return effecthandlers::planLibrarySearch(link, spec, ctx, out);
         }
         if (!ctx.targeted && !useDefined) {
