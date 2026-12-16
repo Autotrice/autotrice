@@ -465,6 +465,10 @@ public:
             entry.duration = serverrules::Duration::untilTurnOf(entry.controllerId);
         } else if (spec.untilEndOfCombat) {
             entry.duration = serverrules::Duration::endOfCombat();
+        } else if (spec.untilEndOfNextUntap) {
+            // C4: an Untap hold only matters in the untap step, so ending with that turn is the same as ending with the
+            // step.
+            entry.duration = serverrules::Duration::untilEndOfTurnOf(entry.controllerId, ctx.game->getTurnNumber());
         }
         entry.oneOff = spec.oneOff;
         // F3-9: `ImprintCards$` keeps its cards the way `RememberObjects$` does, read as `IsImprinted` (the spec
