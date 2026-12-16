@@ -5406,7 +5406,8 @@ QString runResolveSegment(SegmentContext &seg,
                     effecthandlers::ReplacementBodyRequest request{handlerContext, bodyCard, bodyController, p,
                                                                    *bodyFace,      bodySpec};
                     // C1-6: a Dig body reads the real top of the library, so it needs the plan to leave it alone.
-                    request.libraryChangedBefore = milledSoFar.value(p) > 0 || libraryBodyRan.contains(p);
+                    request.libraryChangedBefore = milledSoFar.value(p) > 0 || !plannedDrawn.value(p).isEmpty() ||
+                                                   libraryBodyRan.contains(p);
                     for (int later = linkIndex + 1; later < supportedLinks.size(); ++later) {
                         const rules::ScriptAbility &next = supportedLinks.at(later);
                         static const QSet<QString> libraryApis = {
