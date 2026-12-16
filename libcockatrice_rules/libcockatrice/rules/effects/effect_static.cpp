@@ -195,10 +195,12 @@ bool chainMentionsRemembered(const ScriptAbility &trigger,
 }
 
 /// EFFECT-REMEMBERED: the modes whose `ValidCard$` is judged against the event's card, so the server can mark it as
-/// remembered. Spell, land and damage events judge other facts and stay manual.
+/// remembered. F3-10: SpellCast (the cast spell) and LandPlayed (the land) join them. Damage events judge other facts
+/// and stay manual.
 bool marksRememberedSubject(const QString &mode)
 {
-    static const QSet<QString> modes = {"Attacks", "AttackerBlocked", "AttackerUnblocked", "Blocks", "ChangesZone"};
+    static const QSet<QString> modes = {"Attacks",     "AttackerBlocked", "AttackerUnblocked", "Blocks",
+                                        "ChangesZone", "SpellCast",       "LandPlayed"};
     return modes.contains(mode);
 }
 

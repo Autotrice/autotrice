@@ -882,6 +882,13 @@ void offerTriggers(Server_Game *game,
                 context.turnPlayerKnown = event.turnPlayerId >= 0;
                 context.casterIsTurnPlayer = event.turnPlayerId >= 0 && event.controllerId == event.turnPlayerId;
                 context.spell.card.youControl = context.casterIsController;
+                // F3-10: "whenever you cast one of those cards": only an effect's own watcher knows the set.
+                context.spell.card.rememberedKnown = context.spell.card.imprintedKnown = false;
+                context.spell.card.isRemembered = context.spell.card.isImprinted = false;
+                if (watcher.effectId >= 0) {
+                    serverrules::markTriggerRemembered(context.spell.card, game, watcher.effectId, subject,
+                                                       event.originZone);
+                }
                 context.controllerIsTurnPlayer = watcher.controller->getPlayerId() == event.turnPlayerId;
                 context.castHistory = event.castHistory;
                 if (event.spellTargetEvent) {
