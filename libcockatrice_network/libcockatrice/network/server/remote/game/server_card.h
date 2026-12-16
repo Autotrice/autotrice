@@ -271,6 +271,19 @@ struct CardRulesState
     /// F3-4: a chain that remembers was refused (a player resolved it by hand) since this permanent entered, so what it
     /// remembers can never be known again. Z: any reset; R: no; U: yes (whole struct).
     bool rememberedMissed = false;
+    /// F3-6: what this permanent remembered and imprinted when it left the battlefield, one record per leaving (the
+    /// zoneChanges the leaving event ran at), newest last, so a leaves-the-battlefield trigger reads the memory of
+    /// its own leaving even after the card returned and left again. Only a leaving with something to read, or a known
+    /// empty memory, is kept. Z: appended by the reset, never cleared by it; R: no; U: yes (whole struct).
+    struct DepartedMemory
+    {
+        int zoneChanges = -1;
+        QList<RememberedObject> cards;
+        QList<RememberedObject> imprinted;
+        QList<int> players;
+        bool known = false;
+    };
+    QList<DepartedMemory> departedMemory;
     /// NOTED-CARD: the names (and printings) an Animate's RememberObjects$ noted on this permanent, flattened
     /// {name, providerId, ...}. Names, not objects: the noted card is the name, wherever the card went.
     /// Z: any reset; R: no; U: yes.
@@ -1168,6 +1181,16 @@ public:
         return rules.rememberedKnown;
     }
     void setRemembered(const QList<Server_Card *> &cards, const QList<int> &players, bool known);
+    /// F3-6: what this card remembered and imprinted when it left the battlefield at zone-change count
+    /// @p zoneChangesThen (the count its leaving event recorded); nullopt when that leaving kept nothing.
+    struct DepartedView
+    {
+        QList<Server_Card *> cards; ///< the remembered cards that are still the objects remembered
+        QList<Server_Card *> imprinted;
+        QList<int> players;
+        bool known = false; ///< false: the memory was unknown when it left (an automated write was missed)
+    };
+    std::optional<DepartedView> departedMemoryAt(int zoneChangesThen) const;
     /// F3-4: true once a chain that remembers was refused since this permanent entered.
     bool isRememberedMissed() const
     {
