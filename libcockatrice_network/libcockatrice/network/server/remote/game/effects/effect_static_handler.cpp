@@ -16,6 +16,7 @@
 #include "../server_player.h"
 #include "../server_rules_support.h"
 
+#include <algorithm>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cost_modifier.h>
@@ -355,7 +356,16 @@ public:
         if (!svars) {
             return QStringLiteral("this effect's script is not known; apply it by hand");
         }
-        const rules::EffectStaticSpec spec = rules::EffectStaticSpec::parse(link, *svars);
+        // H4a: ConditionCheckSVar$ / ConditionSVarCompare$ were measured by the resolver's generic gate before this
+        // plan.
+        rules::ScriptAbility gated = link;
+        gated.params.erase(std::remove_if(gated.params.begin(), gated.params.end(),
+                                          [](const auto &pair) {
+                                              return pair.first == QLatin1String("ConditionCheckSVar") ||
+                                                     pair.first == QLatin1String("ConditionSVarCompare");
+                                          }),
+                           gated.params.end());
+        const rules::EffectStaticSpec spec = rules::EffectStaticSpec::parse(gated, *svars);
         if (!spec.supported()) {
             return QStringLiteral("this effect's static ability is applied by hand");
         }
