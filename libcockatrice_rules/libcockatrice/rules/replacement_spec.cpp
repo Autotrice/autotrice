@@ -108,6 +108,7 @@ std::optional<ReplacementSpec::RunChain> parseRunChain(const CardFace &face, con
     out.svar = svar;
     out.body = body;
     out.optional = line.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True");
+    out.optionalDecider = line.param(QStringLiteral("OptionalDecider")).trimmed();
     return out;
 }
 
@@ -1468,6 +1469,11 @@ bool ReplacementSpec::bodySupported(const CardFace &face) const
     static const QSet<QString> digKeys = {"DigNum",           "ChangeNum",       "ChangeValid",      "Reveal",
                                           "NoReveal",         "Defined",         "DestinationZone2", "LibraryPosition2",
                                           "SpellDescription", "StackDescription"};
+    // C1-7: "may" is asked of the replacing permanent's controller; another decider stays manual.
+    if (!runChain->optionalDecider.isEmpty() &&
+        (!runChain->optional || runChain->optionalDecider != QLatin1String("You"))) {
+        return false;
+    }
     TriggerScope scope;
     scope.replacementBody = true;
     QSet<QString> seen;
