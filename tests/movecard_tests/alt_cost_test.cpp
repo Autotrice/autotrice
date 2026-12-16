@@ -106,14 +106,21 @@ const char *kScripts[][2] = {
                "Creature | NumAtt$ -X | NumDef$ -X | SpellDescription$ All creatures get -X/-X until end of turn.\n"
                "SVar:X:Count$xPaid\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    {"life", "Name:Test Life\nManaCost:2 G\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ All | Cost$ PayLife<3> | IsPresent$ Forest.YouCtrl\nA:SP$ Draw | NumCards$ 1\n"},
-    {"night", "Name:Test Night\nManaCost:2 U\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ All | Cost$ 0 | Condition$ NotPlayerTurn\nA:SP$ Draw | NumCards$ 1\n"},
-    {"oddly", "Name:Test Odd\nManaCost:2 U\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ All | Cost$ 0 | ManaRestriction$ Treasure\nA:SP$ Draw | NumCards$ 1\n"},
+    {"life", "Name:Test Life\nManaCost:2 G\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ "
+             "All | Cost$ PayLife<3> | IsPresent$ Forest.YouCtrl\nA:SP$ Draw | NumCards$ 1\n"},
+    {"night", "Name:Test Night\nManaCost:2 U\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | "
+              "EffectZone$ All | Cost$ 0 | Condition$ NotPlayerTurn\nA:SP$ Draw | NumCards$ 1\n"},
+    {"oddly", "Name:Test Odd\nManaCost:2 U\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ "
+              "All | Cost$ 0 | ManaRestriction$ Treasure\nA:SP$ Draw | NumCards$ 1\n"},
     {"blue", "Name:Test Blue Card\nManaCost:U\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\n"},
-    {"sacalt", "Name:Test Sac\nManaCost:2 R\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ All | Cost$ Sac<1/Creature> | Description$ x\nA:SP$ Draw | NumCards$ 1\n"},
-    {"retalt", "Name:Test Return\nManaCost:2 R\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ All | Cost$ R Return<1/Creature> | Description$ x\nA:SP$ Draw | NumCards$ 1\n"},
-    {"revealalt", "Name:Test Reveal Alt\nManaCost:2 R\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ All | Cost$ Reveal<1/Creature> | Description$ x\nA:SP$ Draw | NumCards$ 1\n"},
-    {"kick", "Name:Test Kick\nManaCost:2 G\nTypes:Instant\nK:Kicker:1\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ All | Cost$ G\nA:SP$ Draw | NumCards$ 1\n"},
+    {"sacalt", "Name:Test Sac\nManaCost:2 R\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | "
+               "EffectZone$ All | Cost$ Sac<1/Creature> | Description$ x\nA:SP$ Draw | NumCards$ 1\n"},
+    {"retalt", "Name:Test Return\nManaCost:2 R\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | "
+               "EffectZone$ All | Cost$ R Return<1/Creature> | Description$ x\nA:SP$ Draw | NumCards$ 1\n"},
+    {"revealalt", "Name:Test Reveal Alt\nManaCost:2 R\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | "
+                  "EffectZone$ All | Cost$ Reveal<1/Creature> | Description$ x\nA:SP$ Draw | NumCards$ 1\n"},
+    {"kick", "Name:Test Kick\nManaCost:2 G\nTypes:Instant\nK:Kicker:1\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | "
+             "EffectZone$ All | Cost$ G\nA:SP$ Draw | NumCards$ 1\n"},
 };
 
 /// The real script of @p file ("f/fierce_guardianship.txt"), or an empty string.
@@ -137,7 +144,10 @@ const char *kRealScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Deluge", "Test Life", "Test Night", "Test Odd", "Test Kick", "Test Blue Card", "Test Sac", "Test Return", "Test Reveal Alt", "Force of Vigor", "Fierce Guardianship", "Deadly Rollick", "Force of Negation", "Invigorate", "Refreshing Rain", "Massacre"}) {
+    for (const char *name :
+         {"Test Bear", "Test Deluge", "Test Life", "Test Night", "Test Odd", "Test Kick", "Test Blue Card", "Test Sac",
+          "Test Return", "Test Reveal Alt", "Force of Vigor", "Fierce Guardianship", "Deadly Rollick",
+          "Force of Negation", "Invigorate", "Refreshing Rain", "Massacre"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
