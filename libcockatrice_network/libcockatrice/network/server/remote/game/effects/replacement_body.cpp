@@ -1,14 +1,18 @@
 #include "replacement_body.h"
 
+#include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_eval_cache.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
 #include "../server_player.h"
+#include "../server_prompt.h"
+#include "../server_rules_support.h"
 
 #include <QSet>
 #include <algorithm>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
 
 namespace effecthandlers
@@ -209,6 +213,79 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
         link = rules::ScriptAbility::parse(request.face.svars.value(next));
     }
     out = planned;
+    return {};
+}
+
+QString planDrawOutcomes(const EffectPlanContext &ctx,
+                         Server_Player *drawer,
+                         const effectsupport::DrawReplacementPlan &plan,
+                         const std::function<std::shared_ptr<PlannedEffect>(Server_Player *who, int amount)> &makeDraw,
+                         QList<std::shared_ptr<PlannedEffect>> &out)
+{
+    const auto refuseDraw = [&](const QString &name, const QString &reason) {
+        gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), name, {}, QStringLiteral("Draw"), reason,
+                          QStringLiteral("resolve"));
+        return reason;
+    };
+    const auto playerNamed = [&](const Server_Player *wanted) -> Server_Player * {
+        for (Server_Player *candidate : ctx.players) {
+            if (candidate == wanted) {
+                return candidate;
+            }
+        }
+        return nullptr;
+    };
+    QList<std::shared_ptr<PlannedEffect>> planned;
+    for (const effectsupport::DrawOutcome &outcome : plan.outcomes) {
+        if (!outcome.body) {
+            Server_Player *who = outcome.drawer ? playerNamed(outcome.drawer) : drawer;
+            if (!who) {
+                return refuseDraw({}, QStringLiteral("this draw is replaced by a player the server can't find; "
+                                                     "draw by hand"));
+            }
+            if (outcome.draws > 0) {
+                planned.append(makeDraw(who, outcome.draws));
+            }
+            continue;
+        }
+        Server_Card *bodyCard = const_cast<Server_Card *>(outcome.body);
+        Server_Player *bodyController = playerNamed(outcome.bodyController);
+        const rules::CardFace *bodyFace = ctx.library ? serverrules::faceOf(*ctx.library, bodyCard) : nullptr;
+        if (!bodyController || !bodyFace || outcome.lineIndex < 0 ||
+            outcome.lineIndex >= bodyFace->replacements.size()) {
+            return refuseDraw(nameOf(bodyCard),
+                              QStringLiteral("%1 may change this draw; draw by hand").arg(nameOf(bodyCard)));
+        }
+        if (outcome.optional) {
+            PromptSpec may;
+            may.kind = PromptSpec::Confirm;
+            may.responderId = bodyController->getPlayerId();
+            may.text = QStringLiteral("Apply %1 to this draw instead of drawing normally?").arg(nameOf(bodyCard));
+            may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
+                           {QStringLiteral("no"), QStringLiteral("No")}};
+            QStringList mayKeys;
+            if (!ctx.ask || !ctx.ask(may, mayKeys)) {
+                out.append(planned);
+                return {}; // the resolver reports the question
+            }
+            if (mayKeys.value(0) != QLatin1String("yes")) {
+                planned.append(makeDraw(drawer, std::max(1, outcome.replacedDraws)));
+                continue;
+            }
+        }
+        const rules::ReplacementSpec bodySpec =
+            rules::cachedReplacementSpec(*bodyFace, bodyFace->replacements.at(outcome.lineIndex));
+        ReplacementBodyRequest request{ctx, bodyCard, bodyController, drawer, *bodyFace, bodySpec};
+        request.enforceAllowList = false;    // planDrawReplacement already checked the body against the allow-list
+        request.libraryChangedBefore = true; // see the header: other links of the chain are invisible from here
+        request.libraryTouchedLater = true;
+        QList<std::shared_ptr<PlannedEffect>> bodyEffects;
+        if (const QString reason = planReplacementBody(request, bodyEffects); !reason.isEmpty()) {
+            return reason; // planReplacementBody recorded the gap
+        }
+        planned.append(bodyEffects);
+    }
+    out.append(planned);
     return {};
 }
 

@@ -24,6 +24,7 @@
 #include "../server_player.h"
 #include "../server_prompt.h"
 #include "../server_rules_support.h"
+#include "replacement_body.h"
 
 #include <QMutexLocker>
 #include <QTimer>
@@ -643,13 +644,40 @@ private:
         amount = qMax(0, amount); // "A minus B" below zero draws nothing
         QList<int> drawCounts;
         QList<int> lifeLosses;
-        for (const Server_Player *p : drawers) {
-            const effectsupport::DrawReplacementPlan drawPlan =
-                effectsupport::planDrawReplacement(ctx.game, *ctx.library, p, amount);
+        for (Server_Player *p : drawers) {
+            const effectsupport::DrawReplacementPlan drawPlan = effectsupport::planDrawReplacement(
+                ctx.game, *ctx.library, p, amount, {}, effectsupport::DrawBodies::Allow);
             if (drawPlan.refusedBy) {
                 gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, drawPlan.gapApi,
                                   drawPlan.refusalReason, QStringLiteral("resolve"));
                 return drawPlan.refusalReason;
+            }
+            if (!drawPlan.outcomes.isEmpty()) {
+                // C1-10: a body replaced this draw. Only one drawer is planned that way, and not when the cards are
+                // remembered, because which cards the body moves is not known until it runs.
+                if (drawers.size() != 1 || link.has(QStringLiteral("RememberDrawn"))) {
+                    const QString reason = QStringLiteral("a draw replacement changes this draw in a way the server "
+                                                          "can't follow here; draw by hand");
+                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                      reason, QStringLiteral("resolve"));
+                    return reason;
+                }
+                if (const QString reason = effecthandlers::planDrawOutcomes(
+                        ctx, p, drawPlan,
+                        [](Server_Player *who, int count) -> std::shared_ptr<PlannedEffect> {
+                            return std::make_shared<RememberedDrawEffect>(QList<Server_Player *>{who},
+                                                                          QList<int>{count}, QList<int>{0});
+                        },
+                        out.effects);
+                    !reason.isEmpty()) {
+                    out.effects.clear();
+                    return reason;
+                }
+                if (drawPlan.loseLife > 0) {
+                    out.effects.append(std::make_shared<RememberedDrawEffect>(QList<Server_Player *>{p}, QList<int>{0},
+                                                                              QList<int>{drawPlan.loseLife}));
+                }
+                return {};
             }
             drawCounts.append(drawPlan.draws);
             lifeLosses.append(drawPlan.loseLife);

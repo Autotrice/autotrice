@@ -96,6 +96,7 @@ protected:
     bool sideboardLocked;
     bool freeformBattlefield = false;
     bool crossOwnerMoves = false; ///< see CrossOwnerMoves
+    bool restoringSpell = false;  ///< see RestoringSpell
     QMap<QString, Server_CardZone *> zones;
     bool readyStart;
     int nextCardId;
@@ -219,6 +220,27 @@ public:
         }
         CrossOwnerMoves(const CrossOwnerMoves &) = delete;
         CrossOwnerMoves &operator=(const CrossOwnerMoves &) = delete;
+
+    private:
+        Server_AbstractPlayer *player;
+        bool previous;
+    };
+
+    /// While alive, a card moved onto the stack is a restore (an undo putting a resolved spell back), not a cast: no
+    /// cast count, cast trigger or mode question.
+    class RestoringSpell
+    {
+    public:
+        explicit RestoringSpell(Server_AbstractPlayer *_player) : player(_player), previous(_player->restoringSpell)
+        {
+            player->restoringSpell = true;
+        }
+        ~RestoringSpell()
+        {
+            player->restoringSpell = previous;
+        }
+        RestoringSpell(const RestoringSpell &) = delete;
+        RestoringSpell &operator=(const RestoringSpell &) = delete;
 
     private:
         Server_AbstractPlayer *player;

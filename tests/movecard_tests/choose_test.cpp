@@ -63,6 +63,7 @@
 namespace
 {
 
+// RNG_Abstract *rng is defined by the grouped test suite this file links with.
 class LowestRng : public RNG_Abstract
 {
 public:
@@ -158,6 +159,13 @@ const char *kScripts[][2] = {
      "SVar:TrigChooseType:DB$ ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBDraw\n"
      "SVar:DBDraw:DB$ Draw | NumCards$ X\nSVar:X:Count$Valid Creature.ChosenType+YouCtrl\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\n"},
+    // G10: untargeted ChangeZone picks of `Permanent` from the hand and the graveyard.
+    {"handputter", "Name:Test Handputter\nManaCost:2\nTypes:Artifact\n"
+                   "A:AB$ ChangeZone | Cost$ T | Origin$ Hand | Destination$ Battlefield | ChangeType$ Permanent | "
+                   "ChangeNum$ 1 | Mandatory$ True\n"},
+    {"graveback", "Name:Test Graveback\nManaCost:2\nTypes:Artifact\n"
+                  "A:AB$ ChangeZone | Cost$ T | Origin$ Graveyard | Destination$ Hand | ChangeType$ Permanent | "
+                  "Hidden$ True | ChangeNum$ 1 | Mandatory$ True\n"},
     {"bouncer", "Name:Test Bouncer\nManaCost:2\nTypes:Artifact\n"
                 "A:AB$ ChooseCard | Cost$ T | Choices$ Creature.YouCtrl | Mandatory$ True | SubAbility$ DBBounce\n"
                 "SVar:DBBounce:DB$ ChangeZone | Origin$ Battlefield | Destination$ Hand | Defined$ ChosenCard\n"},
@@ -169,9 +177,10 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Cave", "Test Elf", "Test Bear", "Test Adaptive", "Test Hue", "Test Solo",
-                             "Test Fancy", "Test Player", "Test Goblin", "Test Mox", "Test Picker", "Test Handpicker",
-                             "Test Bouncer", "Test Banner", "Test Permpicker", "Test Bolt", "Test Pol"}) {
+    for (const char *name :
+         {"Test Cave", "Test Elf", "Test Bear", "Test Adaptive", "Test Hue", "Test Solo", "Test Fancy", "Test Player",
+          "Test Goblin", "Test Mox", "Test Picker", "Test Handpicker", "Test Bouncer", "Test Banner", "Test Permpicker",
+          "Test Bolt", "Test Pol", "Test Handputter", "Test Graveback"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -944,6 +953,53 @@ TEST_F(ChosenStateTest, PermanentChoiceInHandExcludesNonPermanents)
     // The instant is not a permanent, so the elf is the only candidate and is chosen without a prompt.
     ASSERT_EQ(picker->getChosenCards().size(), 1);
     EXPECT_EQ(picker->getChosenCards().first(), elf);
+}
+
+// G10 (player report #1215): `ChangeType$ Permanent` outside the battlefield must not offer an instant.
+TEST_F(ChosenStateTest, ChangeZonePermanentFromHandSkipsInstants)
+{
+    startGame();
+    Server_Card *putter = put(players[0], QStringLiteral("Test Handputter"));
+    Server_Card *elf = toHand(players[0], QStringLiteral("Test Elf"));
+    Server_Card *bolt = toHand(players[0], QStringLiteral("Test Bolt"));
+    ASSERT_TRUE(putter && elf && bolt);
+    GameEventStorage ges;
+    ASSERT_EQ(run(putter, 0, ges), Response::RespOk)
+        << reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).toStdString();
+    EXPECT_EQ(pendingId(), 0u) << "the elf is the only permanent card in hand";
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(elf->getId()), elf);
+    bool boltInHand = false;
+    for (const Server_Card *card : zone(players[0], ZoneNames::HAND)->getCards()) {
+        boltInHand = boltInHand || card->getName() == QStringLiteral("Test Bolt");
+    }
+    EXPECT_TRUE(boltInHand);
+}
+
+TEST_F(ChosenStateTest, ChangeZonePermanentFromGraveyardSkipsInstants)
+{
+    startGame();
+    Server_Card *backer = put(players[0], QStringLiteral("Test Graveback"));
+    Server_Card *elf = toHand(players[0], QStringLiteral("Test Elf"));
+    Server_Card *bolt = toHand(players[0], QStringLiteral("Test Bolt"));
+    ASSERT_TRUE(backer && elf && bolt);
+    for (const QString &name : {QStringLiteral("Test Elf"), QStringLiteral("Test Bolt")}) {
+        CardToMove cardMove;
+        for (const Server_Card *card : zone(players[0], ZoneNames::HAND)->getCards()) {
+            if (card->getName() == name) {
+                cardMove.set_card_id(card->getId());
+            }
+        }
+        GameEventStorage moved;
+        ASSERT_EQ(players[0]->moveCard(moved, zone(players[0], ZoneNames::HAND), {&cardMove},
+                                       zone(players[0], ZoneNames::GRAVE), 0, 0),
+                  Response::RespOk);
+    }
+    GameEventStorage ges;
+    ASSERT_EQ(run(backer, 0, ges), Response::RespOk)
+        << reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).toStdString();
+    EXPECT_EQ(pendingId(), 0u) << "the elf is the only permanent card in the graveyard";
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1);
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().first()->getName(), QStringLiteral("Test Bolt"));
 }
 
 TEST_F(ChosenStateTest, ChooseCardFromLibraryStaysManual)

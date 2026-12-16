@@ -2762,6 +2762,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             }
         }
         QStringList keys;
+        bool stopChain = false; // G9a: a trigger's own cost was declined: the SubAbility links don't run either
         const QStringList linkCheck =
             rules::checkAbilityLink(link, playerWasChosen, &face.svars, triggerScope, expandedHasTarget);
         if (!linkCheck.isEmpty()) {
@@ -3413,6 +3414,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                  link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library") &&
                  !link.has(QStringLiteral("ValidTgts")));
             if (linkCheck.isEmpty() && link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True") &&
+                // G9a: a trigger's own cost is the one question ("you may pay ..."), not asked twice.
+                !link.has(QStringLiteral("UnlessTriggerCost")) &&
                 !(link.api == QLatin1String("Sacrifice") && link.has(QStringLiteral("SacValid"))) && !askedByHandler &&
                 // An Optional$ Dig's "may" is its pick, which can take none; declining must not drop the rest.
                 !(link.api == QLatin1String("Dig") &&
@@ -3665,6 +3668,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 run = unless.switched ? paid : !paid;
                 if (!run) {
                     choiceResolvedToNoOp = true;
+                    stopChain = unless.stopsChain;
                 }
             }
             if (run) {
@@ -3674,7 +3678,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
             }
         }
-        followSubAbility(link);
+        if (!stopChain) {
+            followSubAbility(link);
+        }
     };
     // A Read ahead Saga's entry offer: the caster picks the chapter to start on, and that many lore counters go on.
     int readAheadChapter = 0; // 1-based, 0 when this is not a read ahead offer
@@ -3699,6 +3705,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         firstLink = rules::ScriptAbility::parse(
             QStringLiteral("DB$ PutCounter | Defined$ Self | CounterType$ LORE | CounterNum$ %1")
                 .arg(readAheadChapter));
+    }
+    // G9a: a trigger's or chapter's own `Cost$` is "you may pay it; if you do, the whole chain": charged through the
+    // Unless prompt and payment. An activated ability offer was charged when it was activated, so it is left alone.
+    if (card->isOfferedTrigger() && !card->isOfferedAbility() && !grantedLine.face && !wardOffer) {
+        firstLink = rules::UnlessSpec::fromTriggerCost(firstLink);
     }
     Server_Card *wardedSpell = wardOffer ? card->getOfferedEventCard() : nullptr;
     if (wardOffer) {
@@ -8764,6 +8775,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
         Server_Card *returning = casterGrave->getCard(spellNowId);
         {
             const Server_AbstractPlayer::CrossOwnerMoves cross(caster);
+            const Server_AbstractPlayer::RestoringSpell restoring(caster); // G6: an undo is not a second cast
             mutators::moveCard(caster, ges, casterGrave, {&spellReturn}, casterStack, stackPos, 0, false);
         }
         // Coming back from another player's zone gives the card a new id.

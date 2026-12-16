@@ -282,6 +282,8 @@ public:
                               QStringLiteral("resolve"));
             return reason;
         }
+        // C1-10: stays DrawBodies::Refuse. The discard prompt below is built from the hand the draw leaves, which a
+        // replacing body (cards it moves, or none) changes in ways that are not known while planning.
         const effectsupport::DrawReplacementPlan drawPlan =
             effectsupport::planDrawReplacement(ctx.game, *ctx.library, controller, num);
         if (drawPlan.refusedBy) {
