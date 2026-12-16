@@ -60,4 +60,17 @@ message Response_CardSupport {
     // multi-face card queried without a face or a card with none. Answered whether or not the game automates card
     // effects (the client decides whether to offer them).
     repeated AltCost alt_costs = 6;
+
+    // A token the face's scripts can make (a `TokenScript$` of an ability, trigger or SVar).
+    message Token {
+        optional string script = 1; // pass as Command_CreateToken.token_script
+        optional string name = 2;
+        optional string color = 3; // w/u/b/r/g, m for several, empty for colourless
+        optional string pt = 4;
+        optional string annotation = 5;
+        optional string types = 6; // the type line, e.g. "Creature Plant Defender"
+    }
+    // The tokens the queried script can make, in first-seen order, without repeats. Empty when it has none or the
+    // server cannot tell (e.g. Investigate, amass).
+    repeated Token tokens = 7;
 }

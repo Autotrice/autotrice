@@ -3552,8 +3552,16 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         const QString earlierRefusal = definedRefusal;
                         definedRefusal.clear();
                         named = definedPlayers(unless.payerText);
-                        const QString payerRefusal = definedRefusal;
+                        QString payerRefusal = definedRefusal;
                         definedRefusal = earlierRefusal;
+                        if (payerRefusal.isEmpty() &&
+                            rules::PlayerSpec::parse(unless.payerText).kind ==
+                                rules::PlayerSpec::Kind::RememberedPlayer &&
+                            rules::PlayerSpec::parse(unless.payerText).rememberedId < 0) {
+                            // L1a: a RepeatEach card whose controller the server never worked out names no payer.
+                            payerRefusal = QStringLiteral("can't tell who controls the card this effect is on; "
+                                                          "resolve it by hand");
+                        }
                         if (!payerRefusal.isEmpty()) {
                             // A payer that can't be worked out is a refusal, never a skipped question.
                             halted = true;
@@ -4753,7 +4761,7 @@ QString runResolveSegment(SegmentContext &seg,
         }
         return true;
     };
-    auto damageCard = [&](Server_Card *permanent, Server_Player *battlefield, int amount) {
+    auto damageCardDirect = [&](Server_Card *permanent, Server_Player *battlefield, int amount) {
         if (leaving.contains(permanent)) {
             return QStringLiteral("%1 would be damaged after leaving the battlefield; resolve it by hand")
                 .arg(nameOf(permanent));
@@ -4834,6 +4842,21 @@ QString runResolveSegment(SegmentContext &seg,
         }
         return QStringLiteral("%1 is not a creature, planeswalker or battle; resolve it by hand")
             .arg(nameOf(permanent));
+    };
+    // C3a: "damage that would be dealt to you is dealt to CARDNAME instead" is applied before anything else on the
+    // victim; the holder then takes it like any other damage to a permanent.
+    auto damageCard = [&](Server_Card *permanent, Server_Player *battlefield, int amount) {
+        if (amount > 0) {
+            const effectsupport::DamageRedirect redirect = effectsupport::damageRedirect(
+                game, library, effectDamageSource, effectDamageSourceController, battlefield, permanent, amount, false);
+            if (!redirect.refusal.isEmpty()) {
+                return redirect.refusal;
+            }
+            if (redirect.holder) {
+                return damageCardDirect(redirect.holder, redirect.holderController, amount);
+            }
+        }
+        return damageCardDirect(permanent, battlefield, amount);
     };
     int tokensPlanned = 0;
     int nextTokenGroup =
@@ -6148,6 +6171,18 @@ QString runResolveSegment(SegmentContext &seg,
                 }
                 QList<Server_Player *> hurtNow;
                 for (Server_Player *p : affected) {
+                    const effectsupport::DamageRedirect redirect = effectsupport::damageRedirect(
+                        game, library, effectDamageSource, effectDamageSourceController, p, nullptr, amount, false);
+                    if (!redirect.refusal.isEmpty()) {
+                        return redirect.refusal;
+                    }
+                    if (redirect.holder) {
+                        const QString reason = damageCardDirect(redirect.holder, redirect.holderController, amount);
+                        if (!reason.isEmpty()) {
+                            return reason;
+                        }
+                        continue;
+                    }
                     // FX-PREVENT: a resolved Effect that prevents all of this damage.
                     if (preventedByEffect(p, nullptr, amount)) {
                         continue;
@@ -6235,6 +6270,19 @@ QString runResolveSegment(SegmentContext &seg,
                     } else if (split[i] > 0) {
                         if (!hit[i].player->hasLifeCounter()) {
                             return QStringLiteral("%1 has no life counter").arg(hit[i].player->getPlayerName());
+                        }
+                        const effectsupport::DamageRedirect redirect = effectsupport::damageRedirect(
+                            game, library, effectDamageSource, effectDamageSourceController, hit[i].player, nullptr,
+                            split[i], false);
+                        if (!redirect.refusal.isEmpty()) {
+                            return redirect.refusal;
+                        }
+                        if (redirect.holder) {
+                            reason = damageCardDirect(redirect.holder, redirect.holderController, split[i]);
+                            if (!reason.isEmpty()) {
+                                return halted ? prompts.refusal : reason;
+                            }
+                            continue;
                         }
                         if (preventedByEffect(hit[i].player, nullptr, split[i])) {
                             continue;
@@ -7506,10 +7554,9 @@ QString runResolveSegment(SegmentContext &seg,
                     for (int i = 0; i < amount; ++i) {
                         int x = table->getFreeGridColumn(-1, look.row, look.name, false);
                         x = qMax(0, x);
-                        Server_Card *token = owner->createTokenCard(table, {look.name, QString()}, x, look.row,
-                                                                    look.annotation, true, ges, false, look.color,
-                                                                    step.tokenPt.isEmpty() ? look.pt : step.tokenPt);
-                        token->setTokenScript(name);
+                        Server_Card *token = owner->createTokenCard(
+                            table, {look.name, QString(), name, look.types}, x, look.row, look.annotation, true, ges,
+                            false, look.color, step.tokenPt.isEmpty() ? look.pt : step.tokenPt);
                         if (step.tapped) {
                             mutators::setCardTapped(owner, ges, token->getId(), true, false);
                         }

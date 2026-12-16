@@ -8,6 +8,7 @@
 // ChooseDirectionHandler in the same network file. A choice made by another player stays manual.
 
 #include "../choose_spec.h"
+#include "../count_expr.h"
 #include "../effect_registry.h"
 #include "../repeat_each.h"
 #include "../valid_selector.h"
@@ -504,24 +505,48 @@ QStringList checkChooseDirection(const ScriptAbility &ability, bool playerChosen
 
 } // namespace
 
-ChooseNumberSpec ChooseNumberSpec::parse(const ScriptAbility &link)
+ChooseNumberSpec ChooseNumberSpec::parse(const ScriptAbility &link, const QMap<QString, QString> *svars)
 {
     ChooseNumberSpec spec;
     const QString defined = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
     if (defined != QLatin1String("You")) {
         spec.reasons.append(QStringLiteral("choosenumber:defined"));
     }
+    // J3: a bound that is not an integer is an expression the server reads when the choice is made.
+    const auto computed = [&](const QString &text) {
+        if (!svars || text.isEmpty()) {
+            return false;
+        }
+        const CountExpr expr = CountExpr::parseAmount(text, *svars);
+        return expr.isSupported() && !expr.usesTarget() && !expr.usesParentTarget();
+    };
+    bool boundsOk = true;
+    bool computedBound = false;
     bool minOk = true;
     bool maxOk = false;
     if (link.has(QStringLiteral("Min"))) {
-        spec.min = link.param(QStringLiteral("Min")).trimmed().toInt(&minOk);
+        const QString text = link.param(QStringLiteral("Min")).trimmed();
+        spec.min = text.toInt(&minOk);
+        if (!minOk && computed(text)) {
+            spec.minExpr = text;
+            spec.min = 0;
+            minOk = true;
+            computedBound = true;
+        }
     }
     if (link.has(QStringLiteral("Max"))) {
-        spec.max = link.param(QStringLiteral("Max")).trimmed().toInt(&maxOk);
+        const QString text = link.param(QStringLiteral("Max")).trimmed();
+        spec.max = text.toInt(&maxOk);
+        if (!maxOk && computed(text)) {
+            spec.maxExpr = text;
+            maxOk = true;
+            computedBound = true;
+        }
     }
-    if (!minOk || !maxOk || spec.min < 0) {
-        spec.reasons.append(QStringLiteral("choosenumber:bounds")); // missing, computed or negative bounds
-    } else if (spec.max < spec.min || spec.max - spec.min + 1 > kMaxOptions) {
+    boundsOk = minOk && maxOk && spec.min >= 0;
+    if (!boundsOk) {
+        spec.reasons.append(QStringLiteral("choosenumber:bounds")); // missing, unreadable or negative bounds
+    } else if (!computedBound && (spec.max < spec.min || spec.max - spec.min + 1 > kMaxOptions)) {
         spec.reasons.append(QStringLiteral("choosenumber:range"));
     }
     return spec;
@@ -534,7 +559,7 @@ QStringList checkChooseNumber(const ScriptAbility &ability, bool playerChosen, c
 {
     static const QSet<QString> keys = {"Defined", "Min", "Max", "ListTitle"};
     QStringList reasons = checkLinkParams(ability, keys, playerChosen);
-    reasons.append(ChooseNumberSpec::parse(ability).reasons);
+    reasons.append(ChooseNumberSpec::parse(ability, svars).reasons);
     // The number is only kept for the rest of this resolve, so a later link of the chain must read it.
     bool read = !ability.param(QStringLiteral("SubAbility")).trimmed().isEmpty();
     if (read && svars) {

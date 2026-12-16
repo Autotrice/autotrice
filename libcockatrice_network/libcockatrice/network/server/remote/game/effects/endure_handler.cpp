@@ -58,9 +58,9 @@ public:
         if (!script.isEmpty()) {
             const int x = qMax(0, table->getFreeGridColumn(-1, look.row, look.name, false));
             const QString pt = QStringLiteral("%1/%1").arg(amount);
-            Server_Card *token = controller->createTokenCard(table, {look.name, QString()}, x, look.row,
-                                                             look.annotation, true, ges, false, look.color, pt);
-            token->setTokenScript(script);
+            Server_Card *token =
+                controller->createTokenCard(table, {look.name, QString(), script, look.types}, x, look.row,
+                                            look.annotation, true, ges, false, look.color, pt);
             ResolveUndoStep step;
             step.kind = ResolveUndoStep::CreateTokens;
             step.playerId = controller->getPlayerId();
