@@ -87,9 +87,10 @@ struct TriggerSpec
         You,
         Opponent,
         Monarch, ///< Phase triggers: `Player.isMonarch`, the player whose phase it is holds the monarch designation
-        EnchantedPlayer,    ///< Phase triggers: `Player.EnchantedBy`, the player the source enchants
-        EnchantedOpponent,  ///< Phase triggers: `Opponent.EnchantedBy`, that player when an opponent of the controller
-        EnchantedController ///< Phase triggers: `Player.EnchantedController`, who controls the enchanted permanent
+        EnchantedPlayer,     ///< Phase triggers: `Player.EnchantedBy`, the player the source enchants
+        EnchantedOpponent,   ///< Phase triggers: `Opponent.EnchantedBy`, that player when an opponent of the controller
+        EnchantedController, ///< Phase triggers: `Player.EnchantedController`, who controls the enchanted permanent
+        Remembered ///< Phase triggers of an Effect: `Player.IsRemembered`, a player the effect remembered (F3-10)
     };
 
     Event event = Event::None;

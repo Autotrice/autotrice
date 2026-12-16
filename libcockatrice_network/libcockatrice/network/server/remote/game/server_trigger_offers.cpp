@@ -952,6 +952,17 @@ void offerTriggers(Server_Game *game,
                     source && event.turnPlayerId >= 0 && source->getEnchantedPlayerId() == event.turnPlayerId;
                 context.turnPlayerControlsEnchanted = host && host->getZone() && host->getZone()->getPlayer() &&
                                                       host->getZone()->getPlayer()->getPlayerId() == event.turnPlayerId;
+                // F3-10: "at the beginning of that player's untap step": the player an effect remembered.
+                context.turnPlayerIsRemembered = false;
+                if (watcher.effectId >= 0 && event.turnPlayerId >= 0) {
+                    for (const EffectStatic &entry : game->getEffectStatics()) {
+                        if (entry.id == watcher.effectId) {
+                            context.turnPlayerIsRemembered =
+                                entry.remembersPlayer && entry.rememberedPlayers.contains(event.turnPlayerId);
+                            break;
+                        }
+                    }
+                }
             } else {
                 const bool isSource = watcher.effectId >= 0
                                           ? false // an effect is not a permanent: nothing is its "Self"
@@ -1005,6 +1016,14 @@ void offerTriggers(Server_Game *game,
                     context.damageTarget.youControl = context.damageTargetYours;
                     context.damageTarget.sourceAttachedTo = attachedToWatcher(event.damagedFacts);
                     context.damageTarget.isSource = watcher.card && watcher.card.data() == event.damagedCard.data();
+                    // F3-10: "whenever that creature is dealt damage": an effect's own watcher knows the set.
+                    context.damageTarget.rememberedKnown = context.damageTarget.imprintedKnown = false;
+                    context.damageTarget.isRemembered = context.damageTarget.isImprinted = false;
+                    if (watcher.effectId >= 0) {
+                        serverrules::markTriggerRemembered(context.damageTarget, game, watcher.effectId,
+                                                           qobject_cast<const Server_Card *>(event.damagedCard.data()),
+                                                           QString());
+                    }
                     context.controllerIsTurnPlayer = watcherId == game->getActivePlayer();
                 }
                 if (event.kind != rules::TriggerSpec::Event::CounterAddedOnce &&

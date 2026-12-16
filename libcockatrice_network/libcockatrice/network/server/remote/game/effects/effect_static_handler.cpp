@@ -479,13 +479,31 @@ public:
         }
         if (spec.remembersPlayer) {
             // FX-S4-PLAYER: the effect remembers the triggering event's player (no card list to carry).
-            const int playerId = ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEventPlayer() : -1;
-            if (playerId < 0) {
-                return QStringLiteral(
-                    "this effect remembers the triggering player, which is not known here; apply it by hand");
+            QList<int> playerIds;
+            if (form == QLatin1String("Targeted")) {
+                // F3-10: the player the link targets.
+                for (const EffectTarget &target : ctx.targets) {
+                    if (target.player && !target.card) {
+                        playerIds.append(target.player->getPlayerId());
+                    }
+                }
+                if (playerIds.isEmpty()) {
+                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell),
+                                      {}, link.api, QStringLiteral("targets:none"), QStringLiteral("resolve"));
+                    return QStringLiteral("this effect remembers a targeted player, but there is none; apply it by "
+                                          "hand");
+                }
+            } else {
+                const int playerId =
+                    ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEventPlayer() : -1;
+                if (playerId < 0) {
+                    return QStringLiteral(
+                        "this effect remembers the triggering player, which is not known here; apply it by hand");
+                }
+                playerIds = {playerId};
             }
             entry.remembersPlayer = true;
-            entry.rememberedPlayers = {playerId};
+            entry.rememberedPlayers = playerIds;
             out.effects.append(std::make_shared<EffectStaticEffect>(ctx.game, entry));
             return {};
         }

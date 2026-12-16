@@ -21,6 +21,7 @@ struct TriggerContext
     bool turnPlayerIsMonarch = false;    ///< Phase events: the turn player holds the monarch designation
     bool turnPlayerIsEnchanted = false;  ///< Phase events: the watcher enchants the turn player
     bool turnPlayerControlsEnchanted = false; ///< Phase events: the turn player controls what the watcher enchants
+    bool turnPlayerIsRemembered = false;      ///< Phase events: the turn player is a player the effect remembered
     CardFacts facts;                          ///< Entered / Dies / Attacks events: the card as the watcher sees it
     SpellFacts spell;                         ///< SpellCast events: the spell, with youControl set for the watcher
     bool casterIsController = false;          ///< SpellCast events: the watcher's controller cast the spell
