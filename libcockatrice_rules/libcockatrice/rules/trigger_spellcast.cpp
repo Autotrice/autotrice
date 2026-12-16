@@ -23,11 +23,19 @@ bool isColorWord(const QString &word)
 bool isColorProp(const QString &prop)
 {
     return isColorWord(prop) || (prop.startsWith(QLatin1String("non")) && isColorWord(prop.mid(3))) ||
-           prop == QLatin1String("Colorless") || prop == QLatin1String("MultiColor");
+           prop == QLatin1String("Colorless") || prop == QLatin1String("MultiColor") ||
+           prop == QLatin1String("singleTarget");
 }
 
 Match colorMatch(const SpellFacts &spell, const QString &prop)
 {
+    if (prop == QLatin1String("singleTarget")) {
+        if (!spell.singleKnown) {
+            reportGap(QStringLiteral("trigger:spell-single-target-unknown"), prop);
+            return Match::Unknown;
+        }
+        return spell.takesOneTarget ? Match::Yes : Match::No;
+    }
     if (!spell.colorsKnown) {
         reportGap(QStringLiteral("trigger:spell-colors-unknown"), prop); // GAP-LOG-2
         return Match::Unknown;
@@ -178,23 +186,29 @@ void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec)
     const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
     spec.selfOnly = valid == QLatin1String("Card.Self");
     spec.spellFilter = SpellFilter::parse(valid.isEmpty() ? QStringLiteral("Card") : valid);
-    // The spell is not a permanent: attachment props mean nothing, and cast-from zones are not tracked.
+    // The spell is not a permanent: attachment props mean nothing. Cast-from zones (`wasCastFromExile`) are judged
+    // from where the server saw the spell cast.
     static const QRegularExpression attachment(QStringLiteral("EquippedBy|EnchantedBy|AttachedBy"));
     if (!spec.spellFilter.isSupported() || (!valid.isEmpty() && attachment.match(valid).hasMatch())) {
         spec.unsupported.append(QStringLiteral("trigger-valid:") + valid);
     }
     // ValidSA$ Spell / Spell.<props>: every cast is a spell, so the bare word filters nothing; the props are judged
-    // against the spell as ValidCard$ is. Anything not starting with `Spell` (Activated, SpellAbility, ...) stays
-    // manual.
+    // against the spell as ValidCard$ is. `Instant` / `Sorcery` bases work the same way. Anything else (Activated,
+    // SpellAbility, ...) stays manual.
     if (trigger.has(QStringLiteral("ValidSA"))) {
         QStringList cardParts;
         bool ok = true;
         for (const QString &raw : trigger.param(QStringLiteral("ValidSA")).split(QLatin1Char(','))) {
             const QString part = raw.trimmed();
+            // A cast is always a spell, so a card type reads as the spell's own type (`Instant.singleTarget`).
+            const QString base =
+                part.left(part.indexOf(QLatin1Char('.')) < 0 ? part.size() : part.indexOf(QLatin1Char('.')));
             if (part == QLatin1String("Spell")) {
                 cardParts.append(QStringLiteral("Card"));
             } else if (part.startsWith(QLatin1String("Spell.")) && part.size() > 6) {
                 cardParts.append(QStringLiteral("Card") + part.mid(5));
+            } else if (base == QLatin1String("Instant") || base == QLatin1String("Sorcery")) {
+                cardParts.append(part);
             } else {
                 ok = false;
             }

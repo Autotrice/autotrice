@@ -19,9 +19,11 @@ struct SpellFacts
 {
     CardFacts card;
     bool colorsKnown = false;
-    QStringList colors;      ///< "White", "Blue", "Black", "Red", "Green"; empty means colorless
-    bool xKnown = false;     ///< the mana cost was read, so @c hasXInCost is an answer
-    bool hasXInCost = false; ///< the mana cost has {X} (`HasXManaCost$ True`)
+    QStringList colors;          ///< "White", "Blue", "Black", "Red", "Green"; empty means colorless
+    bool xKnown = false;         ///< the mana cost was read, so @c hasXInCost is an answer
+    bool hasXInCost = false;     ///< the mana cost has {X} (`HasXManaCost$ True`)
+    bool singleKnown = false;    ///< the script was read, so @c takesOneTarget is an answer
+    bool takesOneTarget = false; ///< the spell takes at most one target (the `singleTarget` prop)
 };
 
 /// A SpellCast `ValidCard$`: comma-separated alternatives, each a ValidSelector plus colour props
