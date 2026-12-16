@@ -65,7 +65,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"GainLife", {"LifeAmount", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         {"LoseLife", {"LifeAmount", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         // NoRegen ("can't be regenerated") is honoured by the resolver: such a creature is destroyed through a shield.
-        {"DestroyAll", {"ValidCards", "NoRegen", "RememberDestroyed"}},
+        {"DestroyAll", {"ValidCards", "ValidTgts", "NoRegen", "RememberDestroyed"}},
         {"Destroy", {"ValidTgts", "Defined", "NoRegen", "TargetMin", "TargetMax", "RememberDestroyed"}},
         {"ChangeZone", {"ValidTgts", "Origin", "Destination", "LibraryPosition", "TargetMin", "TargetMax"}},
         // Damage prevention is not modelled, so "can't be prevented" changes nothing.
@@ -74,8 +74,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
          {"ValidTgts", "Defined", "NumDmg", "NoPrevention", "TargetMin", "TargetMax", "DividedAsYouChoose",
           "DamageSource", "DamageMap", "ReplaceDyingDefined", "RememberDamaged"}},
         {"DamageAll",
-         {"ValidCards", "ValidPlayers", "NumDmg", "NoPrevention", "DamageSource", "DamageMap", "ReplaceDyingDefined",
-          "RememberDamaged"}},
+         {"ValidCards", "ValidPlayers", "ValidTgts", "NumDmg", "NoPrevention", "DamageSource", "DamageMap",
+          "ReplaceDyingDefined", "RememberDamaged"}},
         // DAMAGE-MAP: DamageMap$ True batches the chain's damage until a DamageResolve link. The server deals each
         // link's damage in order inside one resolve, and state-based actions and triggers wait for the resolve to end,
         // so the batch is unobservable and DamageResolve is a no-op (like Cleanup).
@@ -111,7 +111,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // Prompts (docs/forge-rules.md, step 4): the caster picks modes or a player.
         {"Charm", {"Choices", "CharmNum", "MinCharmNum", "ChoiceRestriction", "CanRepeatModes", "Pawprint"}},
         // GENERIC-CHOICE: the chooser picks one Choices$ SVar; Defined$ names the chooser (You, Opponent, Player).
-        {"GenericChoice", {"Choices", "Defined", "ShowChoice", "ChoicePrompt", "SetChosenMode"}},
+        {"GenericChoice", {"Choices", "Defined", "ShowChoice", "ChoicePrompt", "SetChosenMode", "ValidTgts"}},
         {"ChoosePlayer", {"Defined", "Choices", "ChoiceTitle"}},
         // MINIGAMES: each player votes for one Choices$ SVar, starting with the caster; the most-voted one runs (ties
         // run VoteTiedAbility$, or each tied one). StoreVoteNum$ True lets each Choices$ branch read its own vote
@@ -757,6 +757,9 @@ void checkParams(const ScriptAbility &ability,
                  ability.api == QLatin1String("DealDamage"))) ||
                (who == QLatin1String("Targeted") && targetAvailable &&
                 ability.api == QLatin1String("TakeInitiative")) ||
+               // L6a: DamageAll's own player target ("target player and each creature that player controls").
+               (who == QLatin1String("Targeted") && ability.api == QLatin1String("DamageAll") &&
+                ability.has(QStringLiteral("ValidTgts"))) ||
                // D4: "the player with the highest life total" (`Player.lifeEQX`, X = the highest life total).
                (who == QLatin1String("Player.lifeEQX") && ability.api == QLatin1String("WinsGame") && svars &&
                 svars->value(QStringLiteral("X")).trimmed() == QLatin1String("PlayerCountPlayers$HighestLifeTotal")) ||
@@ -1318,11 +1321,24 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
     const bool damages = api == QLatin1String("DealDamage");
     // W20: "<all> target player controls": ValidTgts$ names a player, and ValidCards$ is limited to that player's
     // permanents. A card target (Creature.attacking...) keeps the link manual.
-    if ((api == QLatin1String("PumpAll") || api == QLatin1String("PutCounterAll")) &&
+    // L6a: DamageAll and DestroyAll take the same player target ("each creature target player controls").
+    if ((api == QLatin1String("PumpAll") || api == QLatin1String("PutCounterAll") ||
+         api == QLatin1String("DamageAll") || api == QLatin1String("DestroyAll")) &&
         ability.has(QStringLiteral("ValidTgts"))) {
         const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
         if (spec.players == TargetSpec::None || !spec.cardTerms.isEmpty() || spec.activeOnly || !spec.isSupported()) {
             reasons.append(QStringLiteral("targets:%1").arg(api));
+        }
+    }
+    if (api == QLatin1String("GenericChoice") && ability.has(QStringLiteral("ValidTgts"))) {
+        // L6a: "target opponent chooses" (no Defined$: the targeted player picks) or "target creature ..." (Defined$
+        // names the chooser, the picked choice reads Defined$ Targeted). Mixed or unreadable targets stay manual.
+        const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+        const bool playerForm = spec.players != TargetSpec::None;
+        if (!spec.isSupported() ||
+            (playerForm && (spec.hasCards || spec.activeOnly || ability.has(QStringLiteral("Defined")))) ||
+            (!playerForm && !spec.hasCards)) {
+            reasons.append(QStringLiteral("targets:GenericChoice"));
         }
     }
     if (isCounterApi(api)) {
@@ -1943,7 +1959,9 @@ void checkChain(const CardFace &face,
                 reasons.append(QStringLiteral("svar-missing:") + name);
                 continue;
             }
-            int modeTargeted = 0;
+            // L6a: a GenericChoice with its own target hands it to the picked choice (Defined$ Targeted).
+            int modeTargeted =
+                ability.api == QLatin1String("GenericChoice") && ability.has(QStringLiteral("ValidTgts")) ? 1 : 0;
             bool modeChosen = playerChosen;
             ChainFlow modeFlow = oneMode ? before : flow;
             ScriptAbility modeLink = ScriptAbility::parse(face.svars.value(name));
@@ -1981,7 +1999,8 @@ void checkChain(const CardFace &face,
                 reasons.append(QStringLiteral("svar-missing:") + name);
                 continue;
             }
-            int branchTargeted = 0;
+            // L6a: a branch reads the flip's own target through Defined$ Targeted.
+            int branchTargeted = ability.has(QStringLiteral("ValidTgts")) ? 1 : 0;
             bool branchChosen = playerChosen;
             ChainFlow branchFlow = before;
             checkChain(face, ScriptAbility::parse(face.svars.value(name)), reasons, branchTargeted, branchChosen,
