@@ -12,6 +12,8 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effects/effect_static.h>
+#include <libcockatrice/rules/keyword_grant.h>
+#include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -52,6 +54,39 @@ const Server_Card *memoryHolder(const EffectPlanContext &ctx)
         return nullptr;
     }
     return source;
+}
+
+/// F3-6: what the permanent that set off the offered leaves-the-battlefield trigger now resolving knew as it left. The
+/// offer has no source then (the card is a leaver), so the card and the count of its leaving come from the event
+/// record. Only a `ValidCard$ Card.Self` Dies / ChangesZone trigger qualifies: for any other the event card is not
+/// the trigger's own source. Nullopt when anything here does not hold; the caller refuses then.
+std::optional<Server_Card::DepartedView> departedMemoryOf(const EffectPlanContext &ctx)
+{
+    if (ctx.sourcePermanent || !ctx.library || !ctx.spell || !ctx.spell->isOfferedTrigger()) {
+        return std::nullopt;
+    }
+    const int index = ctx.spell->getOfferedTrigger();
+    if (rules::isEffectTriggerOffer(index) || rules::isWardOffer(index)) {
+        return std::nullopt;
+    }
+    const serverrules::FaceChoice choice = serverrules::chooseFace(*ctx.library, ctx.spell);
+    if (!choice || index < 0 || index >= choice.script->faces[choice.face].triggers.size()) {
+        return std::nullopt;
+    }
+    const rules::CardFace &face = choice.script->faces[choice.face];
+    const rules::TriggerSpec trigger = rules::cachedTriggerSpec(face, face.triggers[index]);
+    if (!trigger.selfOnly ||
+        (trigger.event != rules::TriggerSpec::Event::Dies && trigger.event != rules::TriggerSpec::Event::ZoneChanged)) {
+        return std::nullopt;
+    }
+    // The record keeps the card as it was one zone change after the event (LKI-TRIGGERED): the leaving was the one
+    // before.
+    const TriggerEventRecord &record = ctx.spell->getOfferedEvent();
+    const auto *left = qobject_cast<const Server_Card *>(record.newCard.data());
+    if (!left || record.newCardZoneChanges < 1) {
+        return std::nullopt;
+    }
+    return left->departedMemoryAt(record.newCardZoneChanges - 1);
 }
 } // namespace
 
@@ -206,6 +241,8 @@ QString resolveCards(const rules::DefinedSpec &spec,
                 remembered = ctx.remembered->cards;
             } else if (const Server_Card *holder = memoryHolder(ctx)) {
                 remembered = holder->getRememberedCards();
+            } else if (const auto departed = departedMemoryOf(ctx); departed && departed->known) {
+                remembered = departed->cards; // F3-6: what it remembered as it left the battlefield
             } else {
                 return QStringLiteral(
                     "this effect reads cards remembered by another resolve, which the server does not "
@@ -238,6 +275,9 @@ QString resolveCards(const rules::DefinedSpec &spec,
                         }
                     }
                 }
+            } else if (const auto departed =
+                           chosen ? std::optional<Server_Card::DepartedView>() : departedMemoryOf(ctx)) {
+                cards = departed->imprinted; // F3-6: what it had imprinted as it left the battlefield
             } else {
                 return QStringLiteral("this effect reads the %1 card of a permanent that is not on the battlefield; "
                                       "resolve it by hand")

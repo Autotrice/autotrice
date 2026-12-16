@@ -93,6 +93,14 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
         chosenName.clear();
         chosenMode.clear();
     }
+    // F3-6: a leaves-the-battlefield trigger reads what the permanent knew as it left; keep it before it is cleared.
+    if (rememberedKnown || !rememberedCards.isEmpty() || !rememberedPlayers.isEmpty() || !imprintedCards.isEmpty()) {
+        constexpr int kKeptDepartures = 4;
+        departedMemory.append({zoneChanges, rememberedCards, imprintedCards, rememberedPlayers, rememberedKnown});
+        while (departedMemory.size() > kKeptDepartures) {
+            departedMemory.removeFirst();
+        }
+    }
     chosenCards.clear();             // CHOSEN-STATE: a new object as far as the rules are concerned
     pairedWith = RememberedObject{}; // E3: a new object is paired with nothing
     charmPicks.clear();              // CHARM-CHOICE-TAIL
@@ -399,6 +407,19 @@ void Server_Card::setImprintedCards(const QList<Server_Card *> &cards)
 QList<Server_Card *> Server_Card::getRememberedCards() const
 {
     return sameCards(rules.rememberedCards);
+}
+
+std::optional<Server_Card::DepartedView> Server_Card::departedMemoryAt(int zoneChangesThen) const
+{
+    if (zoneChangesThen < 0) {
+        return std::nullopt;
+    }
+    for (const CardRulesState::DepartedMemory &entry : rules.departedMemory) {
+        if (entry.zoneChanges == zoneChangesThen) {
+            return DepartedView{sameCards(entry.cards), sameCards(entry.imprinted), entry.players, entry.known};
+        }
+    }
+    return std::nullopt;
 }
 
 void Server_Card::setRemembered(const QList<Server_Card *> &cards, const QList<int> &players, bool known)
