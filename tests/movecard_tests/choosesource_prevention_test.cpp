@@ -98,13 +98,20 @@ const char *kScripts[][2] = {
                  "SVar:RPrevent:Event$ DamageDone | ValidSource$ Card.ChosenCardStrict,Emblem.ChosenCard | "
                  "ValidTarget$ You | ReplaceWith$ Exile | PreventionEffect$ True | Description$ Prevent it.\n"
                  "SVar:Exile:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"},
-    // The same with a narrowed source and with a target other than You: these stay manual.
+    {"bluebolt", "Name:Test Blue Bolt\nManaCost:U\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\n"},
+    // Narrowed to a red source: the colour is judged when the shield is made, against the chosen card.
     {"redsentinel", "Name:Test Red Sentinel\nManaCost:W\nTypes:Instant\n"
                     "A:SP$ ChooseSource | Defined$ You | Choices$ Card | SubAbility$ DBShield\n"
                     "SVar:DBShield:DB$ Effect | Name$ Test Red Shield | ReplacementEffects$ RPrevent\n"
                     "SVar:RPrevent:Event$ DamageDone | ValidSource$ Card.ChosenCardStrict+RedSource | "
                     "ValidTarget$ You | ReplaceWith$ Exile | PreventionEffect$ True | Description$ Prevent it.\n"
                     "SVar:Exile:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"},
+    // Not once only: every damage from the chosen source to you this turn is prevented.
+    {"plainsentinel", "Name:Test Plain Sentinel\nManaCost:W\nTypes:Instant\n"
+                      "A:SP$ ChooseSource | Defined$ You | Choices$ Card | SubAbility$ DBShield\n"
+                      "SVar:DBShield:DB$ Effect | Name$ Test Plain Shield | ReplacementEffects$ RPrevent\n"
+                      "SVar:RPrevent:Event$ DamageDone | ValidSource$ Card.ChosenCard | ValidTarget$ You | "
+                      "Prevent$ True | Description$ Prevent it.\n"},
 };
 
 std::string makeDeck()
@@ -114,6 +121,8 @@ std::string makeDeck()
         deck.addCard(i % 3 == 0 ? "Test Bear" : i % 3 == 1 ? "Test Bolt" : "Test Sentinel", "main");
     }
     deck.addCard("Test Red Sentinel", "main");
+    deck.addCard("Test Blue Bolt", "main");
+    deck.addCard("Test Plain Sentinel", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -358,18 +367,64 @@ TEST_F(ChoosesourcePreventionTest, StalePickChangesNothing)
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
 }
 
-TEST_F(ChoosesourcePreventionTest, NarrowedSourceStaysManual)
+// "A red source of your choice": a red pick gets a shield, a blue pick gets none (judged when it is made).
+TEST_F(ChoosesourcePreventionTest, ColourNarrowedSourceShieldsOnlyMatchingPick)
 {
     startGame();
-    Server_Card *boltA = put(players[1], "Test Bolt", ZoneNames::STACK);
-    put(players[1], "Test Bolt", ZoneNames::STACK);
+    Server_Card *red = put(players[1], "Test Bolt", ZoneNames::STACK);
+    Server_Card *blue = put(players[1], "Test Blue Bolt", ZoneNames::STACK);
     Server_Card *sentinel = put(players[0], "Test Red Sentinel", ZoneNames::STACK);
-    ASSERT_TRUE(boltA && sentinel);
+    ASSERT_TRUE(red && blue && sentinel);
     GameEventStorage ges;
-    const Response::ResponseCode code = resolve(players[0], sentinel, ges);
-    EXPECT_EQ(game->preventShieldOf(0, -1, boltA), 0);
+    ASSERT_EQ(resolve(players[0], sentinel, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    GameEventStorage done;
+    ASSERT_EQ(pick(game, players[0], blue, done), Response::RespOk);
+    EXPECT_EQ(game->preventShieldOf(0, -1, blue), 0);
+    EXPECT_EQ(game->preventShieldOf(0, -1, red), 0);
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
-    (void)code;
+}
+
+TEST_F(ChoosesourcePreventionTest, ColourNarrowedSourceShieldsMatchingPickOnce)
+{
+    startGame();
+    Server_Card *red = put(players[1], "Test Bolt", ZoneNames::STACK);
+    Server_Card *sentinel = put(players[0], "Test Red Sentinel", ZoneNames::STACK);
+    ASSERT_TRUE(red && sentinel);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], sentinel, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    GameEventStorage done;
+    ASSERT_EQ(pick(game, players[0], red, done), Response::RespOk);
+    EXPECT_GT(game->preventShieldOf(0, -1, red), 0);
+    ASSERT_EQ(arrow(red, players[0]), Response::RespOk);
+    GameEventStorage g2;
+    ASSERT_EQ(resolve(players[1], red, g2), Response::RespOk);
+    EXPECT_EQ(life(players[0]), 40);
+    EXPECT_EQ(game->preventShieldOf(0, -1, red), 0);
+}
+
+// Prevent$ True without the exile body is not once only: the shield stays after it has stopped damage.
+TEST_F(ChoosesourcePreventionTest, PlainPreventShieldIsNotConsumed)
+{
+    startGame();
+    Server_Card *bolt = put(players[1], "Test Bolt", ZoneNames::STACK);
+    Server_Card *sentinel = put(players[0], "Test Plain Sentinel", ZoneNames::STACK);
+    ASSERT_TRUE(bolt && sentinel);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], sentinel, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    GameEventStorage done;
+    ASSERT_EQ(pick(game, players[0], bolt, done), Response::RespOk);
+    EXPECT_GT(game->preventShieldOf(0, -1, bolt), 0);
+    ASSERT_EQ(arrow(bolt, players[0]), Response::RespOk);
+    GameEventStorage g2;
+    ASSERT_EQ(resolve(players[1], bolt, g2), Response::RespOk);
+    EXPECT_EQ(life(players[0]), 40);
+    // The bolt left the stack (a new object), but the shield itself is still there, not consumed.
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_GT(game->getEotBuffs().first().preventAmount, 0);
+    EXPECT_FALSE(game->getEotBuffs().first().preventOnce);
 }
 
 TEST_F(ChoosesourcePreventionTest, AutomationOffMakesNoShield)

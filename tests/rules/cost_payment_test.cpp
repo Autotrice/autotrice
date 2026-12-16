@@ -5,6 +5,7 @@
 #include <libcockatrice/rules/cost.h>
 #include <libcockatrice/rules/cost_modifier.h>
 #include <libcockatrice/rules/cost_payment.h>
+#include <libcockatrice/rules/mana_ability.h>
 
 using namespace rules;
 
@@ -324,4 +325,42 @@ TEST(CostPaymentTest, BeholdExileIsTakenOutOfTheModifiers)
     QList<CostModifier> twice{raise, raise};
     EXPECT_FALSE(takeBeholdExile(twice).has_value());
     EXPECT_EQ(twice.first().extraParts.size(), 1) << "left in the cost: paid by hand";
+}
+
+namespace
+{
+QStringList manaReasons(const char *cost)
+{
+    const auto script = CardScript::parse(QStringLiteral("Name:N\nTypes:Artifact\nA:AB$ Mana | Cost$ ") +
+                                          QString::fromLatin1(cost) + QStringLiteral(" | Produced$ G\n"));
+    return manaAbilityReasons(script.faces[0], 0);
+}
+
+ManaAbility manaOf(const char *cost)
+{
+    const auto script = CardScript::parse(QStringLiteral("Name:N\nTypes:Artifact\nA:AB$ Mana | Cost$ ") +
+                                          QString::fromLatin1(cost) + QStringLiteral(" | Produced$ G\n"));
+    return manaAbilities(script.faces[0]).value(0);
+}
+} // namespace
+
+TEST(ManaCostSelfLeaves, ExileAndReturnOfTheSourceAreRun)
+{
+    EXPECT_TRUE(manaReasons("T Exile<1/CARDNAME>").isEmpty());
+    EXPECT_TRUE(manaReasons("T Exile<1/CARDNAME/this artifact>").isEmpty());
+    EXPECT_TRUE(manaReasons("2 Return<1/CARDNAME>").isEmpty());
+    const ManaAbility exile = manaOf("T Exile<1/CARDNAME>");
+    EXPECT_TRUE(exile.sacrificesSelf);
+    EXPECT_EQ(exile.selfDestination, QStringLiteral("Exile"));
+    EXPECT_EQ(manaOf("T Return<1/CARDNAME>").selfDestination, QStringLiteral("Hand"));
+    EXPECT_TRUE(manaOf("T Sac<1/CARDNAME>").selfDestination.isEmpty()) << "a sacrifice goes to the graveyard";
+}
+
+TEST(ManaCostSelfLeaves, OtherFormsStayManualWithTheirPartNamed)
+{
+    EXPECT_EQ(manaReasons("T Exile<1/Creature>"), QStringList{QStringLiteral("mana-cost:Exile<1/Creature>")});
+    EXPECT_EQ(manaReasons("T Exile<2/CARDNAME>"), QStringList{QStringLiteral("mana-cost:Exile<2/CARDNAME>")});
+    EXPECT_FALSE(manaReasons("T Exile<X/CARDNAME>").isEmpty());
+    EXPECT_FALSE(manaReasons("T Exile<1/CARDNAME> Sac<1/CARDNAME>").isEmpty()) << "two self-leaving parts";
+    EXPECT_FALSE(manaReasons("T ExileFromGrave<1/Card>").isEmpty());
 }

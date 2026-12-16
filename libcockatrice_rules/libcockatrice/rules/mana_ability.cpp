@@ -173,6 +173,9 @@ struct CostShape
     bool tap = false;
     int life = 0;
     bool sacSelf = false;
+    /// `Exile<1/CARDNAME>` (`Exile`) or `Return<1/CARDNAME>` (`Hand`): the same self-leaving cost as sacSelf (which is
+    /// also set), but the permanent goes there instead of the graveyard and is not sacrificed. Empty: a sacrifice.
+    QString selfDestination;
     bool exert = false; ///< MANA-EXERT: `Exert<1/CARDNAME>` with `T`: the permanent skips its controller's next untap
     /// MANA-SAC: `Sac<1/Valid>` of another permanent the player picks (Ashnod's Altar, Phyrexian Tower).
     QString sacValid;
@@ -250,6 +253,12 @@ CostShape costShape(const ScriptAbility &ability)
         } else if (part.kind == QLatin1String("Sac") && !shape.sacSelf && !part.amountIsX && part.amount == 1 &&
                    part.targetsSelf()) {
             shape.sacSelf = true;
+        } else if ((part.kind == QLatin1String("Exile") || part.kind == QLatin1String("Return")) && !shape.sacSelf &&
+                   !part.amountIsX && part.amount == 1 && part.amountText.trimmed() == QLatin1String("1") &&
+                   part.targetsSelf()) {
+            shape.sacSelf = true;
+            shape.selfDestination =
+                part.kind == QLatin1String("Exile") ? QStringLiteral("Exile") : QStringLiteral("Hand");
         } else if (part.kind == QLatin1String("Sac") && !shape.sacSelf && shape.sacValid.isEmpty() && !part.amountIsX &&
                    part.amount == 1 && !part.selector.isEmpty() && ValidSelector::parse(part.selector).isSupported()) {
             shape.sacValid = part.selector;
@@ -576,6 +585,7 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
     mana.lifeCost = shape.life;
     mana.taps = shape.tap;
     mana.sacrificesSelf = shape.sacSelf;
+    mana.selfDestination = shape.selfDestination;
     mana.exerts = shape.exert;
     if (shape.exert && ability.has(QStringLiteral("AddsKeywords"))) {
         // The keyword rider on the spell the mana pays for is not read: the mana would be added without it. (Lines

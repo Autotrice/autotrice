@@ -274,6 +274,9 @@ struct ReplacementSpec
         /// CHOOSESOURCE-PREVENT: `ValidSource$ Card.ChosenCardStrict,Emblem.ChosenCard`: the source a ChooseSource link
         /// of the same resolve chose (@ref source then holds only the extra colour / type words, if any).
         bool chosenSource = false;
+        /// With @ref chosenSource: @ref source holds colour / type words the chosen source must fit (judged by the
+        /// server when the shield is made).
+        bool narrowsSource = false;
         /// `PreventionEffect$ True | ReplaceWith$ <exile the Effect>`: prevents one damage event, then the Effect ends.
         bool nextOnly = false;
         bool combatOnly = false;      ///< `IsCombat$ True`

@@ -14,6 +14,7 @@
 #include "../repeat_each.h"
 #include "../valid_selector.h"
 
+#include <QRegularExpression>
 #include <QSet>
 
 namespace rules
@@ -577,8 +578,7 @@ QStringList checkChooseCard(const ScriptAbility &ability, bool playerChosen)
     return reasons;
 }
 
-/// CHOOSESOURCE-PREVENT: `ChooseSource | Defined$ You | Choices$ Card[.props],Emblem`: the chooser picks a card (a
-/// permanent or a spell on the stack); emblems are never damage sources here, so an `Emblem` alternative adds nothing.
+/// CHOOSESOURCE-PREVENT: `ChooseSource | Defined$ You | Choices$ ...`: see ChooseSourceSpec.
 QStringList checkChooseSource(const ScriptAbility &ability, bool playerChosen)
 {
     static const QSet<QString> keys = {"Defined", "Choices", "ChoiceTitle", "AILogic"};
@@ -586,25 +586,42 @@ QStringList checkChooseSource(const ScriptAbility &ability, bool playerChosen)
     if (ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You")) {
         reasons.append(QStringLiteral("choosesource:defined"));
     }
-    QStringList cards;
-    for (const QString &raw : ability.param(QStringLiteral("Choices")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-        const QString alt = raw.trimmed();
-        if (alt == QLatin1String("Emblem")) {
-            continue;
-        }
-        if (alt != QLatin1String("Card") && !alt.startsWith(QLatin1String("Card."))) {
-            reasons.append(QStringLiteral("choosesource:choices"));
-            return reasons;
-        }
-        cards.append(alt);
-    }
-    if (cards.isEmpty() || !ValidSelector::parse(cards.join(QLatin1Char(','))).isSupported()) {
-        reasons.append(QStringLiteral("choosesource:choices"));
-    }
+    reasons.append(ChooseSourceSpec::parse(ability).reasons);
     return reasons;
 }
 
 } // namespace
+
+ChooseSourceSpec ChooseSourceSpec::parse(const ScriptAbility &link)
+{
+    ChooseSourceSpec spec;
+    static const QRegularExpression colorSource(
+        QStringLiteral("(?<=^|[.+])(White|Blue|Black|Red|Green|Colorless)Source(?=\\+|$)"));
+    static const QRegularExpression chosenColorSource(QStringLiteral("(?<=^|[.+])ChosenColorSource(?=\\+|$)"));
+    QStringList cards;
+    for (const QString &raw : link.param(QStringLiteral("Choices")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        QString alt = raw.trimmed();
+        if (alt == QLatin1String("Emblem") || alt.startsWith(QLatin1String("Emblem."))) {
+            continue;
+        }
+        if (kCardTypes.contains(alt)) {
+            alt = QStringLiteral("Card.") + alt; // "Artifact" / "Land" as a source
+        }
+        if (alt != QLatin1String("Card") && !alt.startsWith(QLatin1String("Card."))) {
+            spec.reasons.append(QStringLiteral("choosesource:choices"));
+            return spec;
+        }
+        alt.replace(colorSource, QStringLiteral("\\1"));
+        alt.replace(chosenColorSource, QStringLiteral("ChosenColor"));
+        cards.append(alt);
+    }
+    spec.selector = cards.join(QLatin1Char(','));
+    if (cards.isEmpty() || !ValidSelector::parse(spec.selector).isSupported()) {
+        spec.selector.clear();
+        spec.reasons.append(QStringLiteral("choosesource:choices"));
+    }
+    return spec;
+}
 
 ChooseDirectionSpec ChooseDirectionSpec::parse(const ScriptAbility &link)
 {
