@@ -170,6 +170,9 @@ struct TriggerSpec
     {
         return watchZones.isEmpty() ? zone == QLatin1String("table") : watchZones.contains(zone);
     }
+    /// SpellAbilityCast: the trigger is also set off by an activated ability (`event` stays SpellCast for the spell).
+    Event alsoEvent = Event::None;
+    bool requiresXCost = false; ///< `HasXManaCost$ True`: only a spell or ability with {X} in its cost counts
     bool selfOnly = false;      ///< `ValidCard$ Card.Self` exactly: only the card itself can set it off
     ValidSelector validCard;    ///< `ValidCard$`, judged against the card that entered or died
     TriggerSelfState selfState; ///< ChangesZone: `IsSaddled` / `wasCastByYou` lifted out of `ValidCard$`
@@ -279,7 +282,7 @@ struct TriggerSpec
     /// True when this trigger waits for @p what and nothing else about it keeps it manual.
     [[nodiscard]] bool matches(Event what) const
     {
-        return supported() && !staticCleanup && event == what;
+        return supported() && !staticCleanup && (event == what || (alsoEvent != Event::None && alsoEvent == what));
     }
 
     static TriggerSpec parse(const ScriptAbility &trigger);
