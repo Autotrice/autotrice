@@ -78,6 +78,8 @@ struct ResolveSnapshotCard
     QString pt;
     QString basePT;          ///< the base automated P/T computes from (Server_Card::getBasePT)
     bool ptOverride = false; ///< the player set P/T by hand, so the server leaves it alone
+    int manualPowerDelta = 0; ///< #1212: the player's P/T edits on top of the automated P/T
+    int manualToughnessDelta = 0;
     QString annotation;
     QMap<int, int> counters;
     QMap<int, QString> counterTypes; ///< names of the named counters, by id

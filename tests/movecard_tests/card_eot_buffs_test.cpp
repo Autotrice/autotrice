@@ -530,7 +530,7 @@ TEST_F(EotBuffsTest, ManualPlayStillWorksWithABuffActive)
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     GameEventStorage ges;
     ASSERT_EQ(cast(players[0], "Test Giant", bear, ges), Response::RespOk);
-    // A manual P/T edit is left alone (the card turns manual) and keeps the player's number.
+    // #1212: a hand edit is kept on top of the automated P/T: 9/9 typed over the 5/5 shown is +4/+4.
     GameCommand command;
     auto *cmd = command.MutableExtension(Command_SetCardAttr::ext);
     cmd->set_zone(ZoneNames::TABLE);
@@ -541,7 +541,7 @@ TEST_F(EotBuffsTest, ManualPlayStillWorksWithABuffActive)
     ASSERT_EQ(send(players[0], command, editGes), Response::RespOk);
     EXPECT_EQ(pt(bear), "9/9");
     game->setActivePlayer(1);
-    EXPECT_EQ(pt(bear), "9/9");
+    EXPECT_EQ(pt(bear), "6/6") << "the +3/+3 ended; the player's +4/+4 stays";
 }
 
 TEST_F(EotBuffsTest, SimpleCasesAreSupportedAndVariableOnesAreNot)

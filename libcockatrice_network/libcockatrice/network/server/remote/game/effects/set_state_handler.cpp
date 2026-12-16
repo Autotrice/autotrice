@@ -34,6 +34,8 @@ const QString kFamily = QStringLiteral("SetState");
 const QString kTurnedDown = QStringLiteral("turnedDown");
 const QString kTurnedUp = QStringLiteral("turnedUp");
 const QString kPtOverride = QStringLiteral("ptOverride");
+const QString kManualPower = QStringLiteral("manualPowerDelta");
+const QString kManualToughness = QStringLiteral("manualToughnessDelta");
 
 /// Shows the other face of the permanent. The face is worked out when this runs, so two links that name the same
 /// permanent turn it twice. Undo restores the face that was up, and is refused once the face has changed again.
@@ -107,6 +109,10 @@ public:
         if (card->getPtOverride()) {
             undoStep.data.insert(kPtOverride, card->getPT());
         }
+        if (card->hasManualPtDelta()) {
+            undoStep.data.insert(kManualPower, card->getManualPowerDelta());
+            undoStep.data.insert(kManualToughness, card->getManualToughnessDelta());
+        }
         Command_FlipCard cmd;
         cmd.set_zone(ZoneNames::TABLE);
         cmd.set_card_id(card->getId());
@@ -147,6 +153,10 @@ public:
         undoStep.data.insert(kTurnedUp, true);
         if (card->getPtOverride()) {
             undoStep.data.insert(kPtOverride, card->getPT());
+        }
+        if (card->hasManualPtDelta()) {
+            undoStep.data.insert(kManualPower, card->getManualPowerDelta());
+            undoStep.data.insert(kManualToughness, card->getManualToughnessDelta());
         }
         Command_FlipCard cmd;
         cmd.set_zone(ZoneNames::TABLE);
@@ -326,6 +336,9 @@ private:
                                  step.data.value(kPtOverride).toString());
             card->setPtOverride(true);
         }
+        if (step.data.contains(kManualPower)) {
+            card->setManualPtDelta(step.data.value(kManualPower).toInt(), step.data.value(kManualToughness).toInt());
+        }
     }
 
     /// Shows the face again as if it had never been hidden. Not through cmdFlipCard: that is a permanent being turned
@@ -352,6 +365,9 @@ private:
             p->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrPT,
                                  step.data.value(kPtOverride).toString());
             card->setPtOverride(true);
+        }
+        if (step.data.contains(kManualPower)) {
+            card->setManualPtDelta(step.data.value(kManualPower).toInt(), step.data.value(kManualToughness).toInt());
         }
     }
 };

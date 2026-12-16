@@ -133,13 +133,21 @@ const char *kScripts[][2] = {
     {"deny", "Name:Test Deny\nManaCost:U\nTypes:Instant\nA:SP$ Counter | TargetType$ Spell | ValidTgts$ Card\n"},
     {"slay", "Name:Test Slay\nManaCost:B\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"gainer",
+     "Name:Test Gainer\nManaCost:1 W\nTypes:Enchantment\n"
+     "T:Mode$ SpellCast | ValidCard$ Instant,Sorcery | ValidActivatingPlayer$ You | TriggerZones$ Battlefield | "
+     "Execute$ TrigLife\n"
+     "SVar:TrigLife:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"vault", "Name:Test Vault\nManaCost:2\nTypes:Artifact\n"
+              "S:Mode$ Continuous | Affected$ Card.nonLand | AffectedZone$ Exile | EffectZone$ Battlefield | "
+              "MayPlay$ True | MayPlayLimit$ 1 | Description$ x\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Strategy", "Test Hostage", "Test Bear", "Test Bear", "Test Study", "Test Study",
-                             "Test Deny", "Test Slay"}) {
+                             "Test Deny", "Test Slay", "Test Gainer", "Test Vault"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 12; ++i) {
@@ -686,6 +694,98 @@ TEST_F(CastOthersCardsTest, ALandPlayedByPermissionIsTheirsAndCountsAsTheirLandP
     ASSERT_EQ(move(a, b, ZoneNames::EXILE, second, a, ZoneNames::TABLE), Response::RespOk); // advisory, never refused
     EXPECT_EQ(game->getTurnHistory()->landPlays.value(a->getPlayerId(), 0), 2);
     EXPECT_TRUE(uis[0]->notices.contains(Event_GameLogNotice::LAND_PLAY_LIMIT));
+}
+
+TEST_F(CastOthersCardsTest, CastingAnothersCardCountsAsACastAndSetsOffCastTriggers)
+{
+    startGame();
+    place(a, "Test Gainer", ZoneNames::TABLE);
+    Server_Card *study = place(b, "Test Study", ZoneNames::EXILE);
+    grant(a, study);
+    const auto offers = [&]() {
+        int n = 0;
+        for (const Server_Card *card : zone(a, ZoneNames::STACK)->getCards()) {
+            n += card->isOfferedTrigger();
+        }
+        return n;
+    };
+    ASSERT_TRUE(game->getTurnHistory()->casts.isEmpty());
+    ASSERT_EQ(cast(a, b, study), Response::RespOk);
+    ASSERT_EQ(game->getTurnHistory()->casts.size(), 1) << "the cast is in the history (and counts for storm)";
+    EXPECT_EQ(game->getTurnHistory()->casts.first().casterId, a->getPlayerId());
+    EXPECT_EQ(offers(), 1) << "whenever you cast fires for the caster";
+}
+
+TEST_F(CastOthersCardsTest, TakingTheCastBackWithdrawsItsTriggersAndHistory)
+{
+    startGame();
+    place(a, "Test Gainer", ZoneNames::TABLE);
+    Server_Card *study = place(b, "Test Study", ZoneNames::EXILE);
+    grant(a, study);
+    ASSERT_EQ(cast(a, b, study), Response::RespOk);
+    ASSERT_EQ(move(a, a, ZoneNames::STACK, study, b, ZoneNames::EXILE), Response::RespOk);
+    EXPECT_TRUE(game->getTurnHistory()->casts.isEmpty());
+    for (const Server_Card *card : zone(a, ZoneNames::STACK)->getCards()) {
+        EXPECT_FALSE(card->isOfferedTrigger());
+    }
+    expectStackIs({});
+}
+
+TEST_F(CastOthersCardsTest, APermanentStaticsLimitStaysSpentAfterTheTakeBack)
+{
+    startGame();
+    place(a, "Test Vault", ZoneNames::TABLE);
+    Server_Card *study = place(b, "Test Study", ZoneNames::EXILE);
+    Server_Card *bear = place(b, "Test Bear", ZoneNames::EXILE);
+    ASSERT_EQ(permitted(a).size(), 2);
+    ASSERT_EQ(cast(a, b, study), Response::RespOk);
+    EXPECT_TRUE(permitted(a).isEmpty());
+    ASSERT_EQ(move(a, a, ZoneNames::STACK, study, b, ZoneNames::EXILE), Response::RespOk);
+    EXPECT_EQ(permitted(a).size(), 2) << "the take-back also gives the limit back";
+    ASSERT_EQ(cast(a, b, bear), Response::RespOk);
+}
+
+TEST_F(CastOthersCardsTest, ACastThatAnotherCastCameAfterIsNotTakenBack)
+{
+    startGame();
+    Server_Card *study = place(b, "Test Study", ZoneNames::EXILE);
+    grant(a, study);
+    Server_Card *own = place(a, "Test Study", ZoneNames::HAND);
+    ASSERT_EQ(cast(a, b, study), Response::RespOk);
+    ASSERT_EQ(move(a, a, ZoneNames::HAND, own, a, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(game->getTurnHistory()->casts.size(), 2);
+    expectRefused(a, moveCommand(a, ZoneNames::STACK, {study}, b, ZoneNames::EXILE)); // its storm count was read
+    ASSERT_EQ(move(a, a, ZoneNames::STACK, own, a, ZoneNames::HAND), Response::RespOk);
+}
+
+TEST_F(CastOthersCardsTest, ALandPlayCanBeTakenBackOrIsRefusedWholly)
+{
+    startGame();
+    Server_Card *first = place(b, "Forest", ZoneNames::EXILE);
+    grant(a, first);
+    ASSERT_EQ(move(a, b, ZoneNames::EXILE, first, a, ZoneNames::TABLE), Response::RespOk);
+    ASSERT_EQ(game->getTurnHistory()->landPlays.value(a->getPlayerId(), 0), 1);
+    const Response::ResponseCode back = move(a, a, ZoneNames::TABLE, first, b, ZoneNames::EXILE);
+    if (back == Response::RespOk) {
+        EXPECT_EQ(first->getZone(), zone(b, ZoneNames::EXILE));
+        EXPECT_EQ(game->getTurnHistory()->landPlays.value(a->getPlayerId(), 0), 0) << "the land play is given back";
+        EXPECT_TRUE(permitted(a).contains(first->getId()));
+    } else {
+        EXPECT_EQ(first->getZone(), zone(a, ZoneNames::TABLE));
+    }
+}
+
+TEST_F(CastOthersCardsTest, ACastFromAnEarlierTurnIsNotTakenBack)
+{
+    startGame();
+    Server_Card *study = place(b, "Test Study", ZoneNames::EXILE);
+    grant(a, study);
+    ASSERT_EQ(cast(a, b, study), Response::RespOk);
+    GameCommand next;
+    next.MutableExtension(Command_NextTurn::ext);
+    ASSERT_EQ(send(a, next), Response::RespOk);
+    ASSERT_EQ(study->getZone(), zone(a, ZoneNames::STACK));
+    expectRefused(a, moveCommand(a, ZoneNames::STACK, {study}, b, ZoneNames::EXILE));
 }
 
 int main(int argc, char **argv)
