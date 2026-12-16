@@ -113,12 +113,21 @@ const char *kScripts[][2] = {
      "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.Self | Execute$ TrigReturn\n"
      "SVar:TrigReturn:DB$ ChangeZoneAll | Origin$ Exile | Destination$ Battlefield | ChangeType$ "
      "Card.ExiledWithSource\n"},
+    // J4d: the same exile, but the return is a hidden pick that takes control of what it brings back.
+    {"thief",
+     "Name:Test Thief\nManaCost:1 W\nTypes:Creature Human\nPT:2/2\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigExile\n"
+     "SVar:TrigExile:DB$ ChangeZoneAll | Origin$ Battlefield | Destination$ Exile | ChangeType$ Creature.OppCtrl\n"
+     "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.Self | Execute$ TrigReturn\n"
+     "SVar:TrigReturn:DB$ ChangeZone | Origin$ Exile | Destination$ Battlefield | Hidden$ True | "
+     "ChangeType$ Creature.ExiledWithSource | GainControl$ True | Mandatory$ True | ChangeNum$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Homecoming", "Test Flicker All", "Test Sink", "Test Gravesink", "Test Bfsink", "Test Handsink", "Test Keeper", "Test Rock"}) {
+    for (const char *name : {"Test Homecoming", "Test Flicker All", "Test Sink", "Test Gravesink", "Test Bfsink",
+                             "Test Handsink", "Test Keeper", "Test Thief", "Test Rock"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -417,6 +426,28 @@ TEST_F(ZoneAllExileTest, OnlyTheCardsExiledWithTheSourceReturn)
     EXPECT_EQ(count(1, ZoneNames::EXILE), 1);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(count(1, ZoneNames::TABLE), 0);
+    EXPECT_EQ(count(1, ZoneNames::EXILE), 2);
+}
+
+TEST_F(ZoneAllExileTest, PickWithGainControlTakesTheCardExiledWithTheSourceFromAnotherPlayersExile)
+{
+    startGame();
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Test Bear", ZoneNames::EXILE); // exiled by something else: not this source's
+    Server_Card *thief = enter(players[0], "Test Thief");
+    Server_Card *entry = offerOn(players[0]);
+    ASSERT_NE(entry, nullptr);
+    ASSERT_EQ(resolve(players[0], entry), Response::RespOk);
+    ASSERT_EQ(count(1, ZoneNames::EXILE), 2);
+    die(players[0], thief);
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr);
+    ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
+    EXPECT_EQ(count(0, ZoneNames::TABLE), 1); // under the caster's control
+    EXPECT_EQ(count(1, ZoneNames::TABLE), 0);
+    EXPECT_EQ(count(1, ZoneNames::EXILE), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(0, ZoneNames::TABLE), 0);
     EXPECT_EQ(count(1, ZoneNames::EXILE), 2);
 }
 

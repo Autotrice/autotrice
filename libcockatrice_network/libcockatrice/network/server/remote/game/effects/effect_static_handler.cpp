@@ -293,8 +293,12 @@ private:
 class ChosenSourceShieldEffect : public PlannedEffect
 {
 public:
-    ChosenSourceShieldEffect(Server_Game *_game, Server_Player *_player, Server_Card *_source, const QString &_name)
-        : game(_game), player(_player), source(_source), name(_name)
+    ChosenSourceShieldEffect(Server_Game *_game,
+                             Server_Player *_player,
+                             Server_Card *_source,
+                             const QString &_name,
+                             bool _once)
+        : game(_game), player(_player), source(_source), name(_name), once(_once)
     {
     }
 
@@ -305,7 +309,7 @@ public:
         shield.targetCardId = -1; // a shield on the player himself
         shield.sourceName = name;
         shield.preventAmount = EndOfTurnBuff::kPreventAll;
-        shield.preventOnce = true;
+        shield.preventOnce = once;
         shield.preventSourcePlayerId = source->getZone() ? source->getZone()->getPlayer()->getPlayerId() : -1;
         shield.preventSourceCardId = source->getId();
         shield.preventSourceZoneChanges = source->getZoneChanges();
@@ -325,6 +329,7 @@ private:
     Server_Player *player;
     Server_Card *source;
     QString name;
+    bool once;
 };
 
 class EffectStaticHandler : public EffectHandler
@@ -382,9 +387,30 @@ public:
                                       {}, link.api, QStringLiteral("chosen-source:none"), QStringLiteral("resolve"));
                     return QStringLiteral("no source was chosen for this effect; apply it by hand");
                 }
+                Server_Card *const chosenCard = ctx.remembered->chosen.first();
+                // "A red source of your choice": the colour / type words narrow the choice, so they are judged now,
+                // against the source just chosen (CR 609.7). A source that doesn't fit gets no shield.
+                if (line.prevention.narrowsSource) {
+                    const Server_Player *owner =
+                        qobject_cast<const Server_Player *>(chosenCard->getZone()->getPlayer());
+                    const rules::CardFacts facts =
+                        serverrules::factsOf(*ctx.library, chosenCard, owner == ctx.caster,
+                                             chosenCard == ctx.sourcePermanent, false, ctx.sourcePermanent);
+                    const rules::Match m = line.prevention.source.matches(facts);
+                    if (m == rules::Match::Unknown) {
+                        gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"),
+                                          effecthandlers::nameOf(ctx.spell), {}, link.api,
+                                          QStringLiteral("chosen-source:narrowing"), QStringLiteral("resolve"));
+                        return QStringLiteral("can't tell whether %1 fits the choice; apply it by hand")
+                            .arg(effecthandlers::nameOf(chosenCard));
+                    }
+                    if (m == rules::Match::No) {
+                        return {};
+                    }
+                }
                 const QString by = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
-                out.effects.append(std::make_shared<ChosenSourceShieldEffect>(ctx.game, ctx.caster,
-                                                                              ctx.remembered->chosen.first(), by));
+                out.effects.append(std::make_shared<ChosenSourceShieldEffect>(ctx.game, ctx.caster, chosenCard, by,
+                                                                              line.prevention.nextOnly));
                 return {};
             }
         }

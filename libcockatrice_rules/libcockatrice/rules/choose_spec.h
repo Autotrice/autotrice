@@ -91,6 +91,22 @@ struct ChooseCardSpec
 };
 
 /**
+ * CHOOSESOURCE-PREVENT: the `Choices$` of a `ChooseSource` link. The caster picks a card (a permanent or a spell on the
+ * stack); emblems are never damage sources here, so an `Emblem[.props]` alternative adds nothing. A card alternative is
+ * `Card[.props]` or a bare card type (`Artifact`, `Land`); `<Color>Source` reads as the colour and `ChosenColorSource`
+ * as the colour the holder chose. Any other alternative (`SharesColorWith ...`) is not read.
+ */
+struct ChooseSourceSpec
+{
+    /// The selector text of the card alternatives (`Card.Red,Card.Black`); empty with @ref reasons filled when the
+    /// choices can't be read. The support check and the server's picker both read it.
+    QString selector;
+    QStringList reasons;
+
+    static ChooseSourceSpec parse(const ScriptAbility &link);
+};
+
+/**
  * `ChooseDirection`: the player who controls the source chooses left or right. Turn order is not changed; a later
  * link of the same resolve (`ChangeController$ NextPlayerInChosenDirection`) reads the direction.
  */
