@@ -86,7 +86,7 @@ struct Parser
         static const QSet<QString> clone = {"Choices",        "CloneTarget",      "Duration",        "AddTypes",
                                             "SetPower",       "SetToughness",     "AddKeywords",     "NonLegendary",
                                             "SetColor",       "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes",
-                                            "IntoPlayTapped", "ChoiceZone",       "NewName"};
+                                            "IntoPlayTapped", "ChoiceZone",       "NewName",         "TargetUnique"};
         static const QSet<QString> spell = {"Amount", "MayChooseTarget", "TargetType"};
         if (common.contains(key)) {
             return true;
@@ -114,8 +114,8 @@ struct Parser
     void defined(const QString &value)
     {
         spec.defined = value;
-        static const QSet<QString> permanent = {"Self", "Targeted", "TriggeredCard", "TriggeredCardLKICopy",
-                                                  "TriggeredCards", "Remembered"};
+        static const QSet<QString> permanent = {"Self",           "Targeted",  "TriggeredCard", "TriggeredCardLKICopy",
+                                                "TriggeredCards", "Remembered"};
         static const QSet<QString> spell = {"TriggeredSpellAbility", "Targeted"};
         const bool ok = spec.api == CopySpec::Api::CopySpellAbility ? spell.contains(value) : permanent.contains(value);
         if (!ok) {
@@ -127,8 +127,8 @@ struct Parser
     /// (`Targeted`, `ChosenCard`, ...), which names a card of the game rather than a card name: those stay manual.
     void definedName(const QString &value)
     {
-        static const QStringList words = {"Targeted",      "Remembered", "Imprinted", "ChosenCard", "ChosenName",
-                                          "ThisTargetedCard", "Self",     "Enchanted", "Exiled",     "Revealed"};
+        static const QStringList words = {"Targeted",         "Remembered", "Imprinted", "ChosenCard", "ChosenName",
+                                          "ThisTargetedCard", "Self",       "Enchanted", "Exiled",     "Revealed"};
         const bool word = value.isEmpty() || words.contains(value) || value.startsWith(QLatin1String("Triggered")) ||
                           value.startsWith(QLatin1String("Valid")) || value.contains(QLatin1Char('$'));
         if (word || !spec.defined.isEmpty()) {
@@ -196,7 +196,21 @@ struct Parser
     {
         spec.cloneTarget = value;
         static const QSet<QString> known = {"Self", "ParentTarget", "ReplacedCard", "Targeted"};
-        if (!known.contains(value)) {
+        if (value.startsWith(QLatin1String("Valid "))) {
+            // "each <selector> becomes a copy": `NotDefinedTargeted` ("other than the target") is read here, as it
+            // needs the link's target; the rest is an ordinary selector.
+            QString text = value.mid(6).trimmed();
+            const QString flag = QStringLiteral("NotDefinedTargeted");
+            for (const QString &glue : {QStringLiteral("+"), QStringLiteral(".")}) {
+                if (text.endsWith(glue + flag)) {
+                    text.chop(flag.size() + 1);
+                    spec.cloneExcludesTarget = true;
+                    break;
+                }
+            }
+            spec.cloneTargetIsValid = true;
+            validOf(text, spec.cloneTargetSelector);
+        } else if (!known.contains(value)) {
             refuse(QStringLiteral("clonetarget:") + value.section(QLatin1Char(' '), 0, 0));
         }
     }
@@ -389,7 +403,8 @@ struct Parser
         } else if (key == QLatin1String("SetCreatureTypes")) {
             // Literal creature type words only (`Zombie`, `Zombie & Horror`); a chosen or computed type stays manual.
             static const QRegularExpression word(QStringLiteral("^[A-Z][A-Za-z'-]*$"));
-            static const QRegularExpression computed(QStringLiteral("^(Chosen|Imprinted|Remembered|Targeted|Triggered|Count|Defined)"));
+            static const QRegularExpression computed(
+                QStringLiteral("^(Chosen|Imprinted|Remembered|Targeted|Triggered|Count|Defined)"));
             spec.setsCreatureTypes = true;
             spec.setCreatureTypes = splitList(value);
             for (const QString &t : spec.setCreatureTypes) {
@@ -420,6 +435,8 @@ struct Parser
             validOf(value, spec.choicesSelector);
         } else if (key == QLatin1String("CloneTarget")) {
             cloneTarget(value);
+        } else if (key == QLatin1String("TargetUnique")) {
+            boolFlag(key, value, spec.targetUnique);
         }
     }
 };
