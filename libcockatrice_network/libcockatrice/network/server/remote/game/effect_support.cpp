@@ -634,8 +634,10 @@ QString bindSelectorX(rules::ValidSelector &selector, const QString &valid, cons
         return {};
     }
     int value = 0;
-    if (!evalAmount(QStringLiteral("X"), ctx, &value)) {
-        return QStringLiteral("can't work out X for %1; resolve it by hand").arg(valid);
+    // D4: the SVar the selector names (`cmcLEFoo` reads Foo); a selector parsed without allowNamedVar only names X.
+    const QString var = selector.xVar.isEmpty() ? QStringLiteral("X") : selector.xVar;
+    if (!evalAmount(var, ctx, &value)) {
+        return QStringLiteral("can't work out %1 for %2; resolve it by hand").arg(var, valid);
     }
     selector.bindX(value);
     return {};

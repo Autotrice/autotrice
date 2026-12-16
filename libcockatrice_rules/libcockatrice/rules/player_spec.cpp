@@ -64,6 +64,8 @@ PlayerSpec PlayerSpec::parse(const QString &value)
         spec.kind = K::EquippedController;
     } else if (f == QLatin1String("EquippedOwner")) {
         spec.kind = K::EquippedOwner;
+    } else if (f == QLatin1String("Player.lifeEQX")) {
+        spec.kind = K::HighestLife;
     }
     return spec;
 }
