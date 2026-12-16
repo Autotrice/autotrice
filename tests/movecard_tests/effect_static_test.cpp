@@ -154,8 +154,10 @@ const char *kScripts[][2] = {
     {"mark", "Name:Test Mark\nManaCost:1 G\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Creature | RememberObjects$ "
              "ThisTargetedCard | StaticAbilities$ Big\n"
              "SVar:Big:Mode$ Continuous | Affected$ Card.IsRemembered | AddPower$ 2 | AddToughness$ 2\n"},
-    {"link", "Name:Test Link\nManaCost:1 G\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | NumAtt$ 1 | NumDef$ 1 | SubAbility$ DBFx\n"
-             "SVar:DBFx:DB$ Effect | RememberObjects$ ParentTarget | StaticAbilities$ Big | ForgetOnMoved$ Battlefield | Duration$ EndOfTurn\n"
+    {"link", "Name:Test Link\nManaCost:1 G\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | NumAtt$ 1 | NumDef$ 1 | "
+             "SubAbility$ DBFx\n"
+             "SVar:DBFx:DB$ Effect | RememberObjects$ ParentTarget | StaticAbilities$ Big | ForgetOnMoved$ Battlefield "
+             "| Duration$ EndOfTurn\n"
              "SVar:Big:Mode$ Continuous | Affected$ Card.IsRemembered | AddPower$ 2 | AddToughness$ 2\n"},
     {"pack", "Name:Test Pack\nManaCost:1 W\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Pump | ConditionPresent$ "
              "Creature.YouCtrl | ConditionCompare$ GE2\n"
@@ -198,8 +200,8 @@ std::string makeDeck()
     for (const char *name : {"Test Rally", "Test Rally", "Test Rally", "Test Bond",  "Test Bond",  "Test Charter",
                              "Test Vow",   "Test Seal",  "Test Odd",   "Test Smoke", "Test Junk",  "Test Gust",
                              "Test Boon",  "Test Gift",  "Test Pall",  "Test Twin",  "Test Hush",  "Test Lend",
-                             "Test Mark",  "Test Link",  "Test Pack",  "Test Pack",  "Test Spark", "Test Spark", "Test Spark",
-                             "Test Spark", "Test Spark", "Test Spark", "Test Roam",  "Test Muzzle"}) {
+                             "Test Mark",  "Test Link",  "Test Pack",  "Test Pack",  "Test Spark", "Test Spark",
+                             "Test Spark", "Test Spark", "Test Spark", "Test Spark", "Test Roam",  "Test Muzzle"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
