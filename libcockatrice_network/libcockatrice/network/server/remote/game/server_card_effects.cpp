@@ -6014,7 +6014,7 @@ QString runResolveSegment(SegmentContext &seg,
                 onlyPlayer = allTargets.first().player;
             }
             const QString valid = link.param(QStringLiteral("ValidCards"));
-            rules::ValidSelector selector = rules::ValidSelector::parse(valid, true, false, false, true);
+            rules::ValidSelector selector = rules::ValidSelector::parse(valid, true, true, false, true);
             if (const QString why = effectsupport::bindSelectorX(selector, valid, handlerContext); !why.isEmpty()) {
                 return why;
             }

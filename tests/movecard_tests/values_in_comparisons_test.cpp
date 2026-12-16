@@ -95,6 +95,14 @@ const char *kScripts[][2] = {
     // creatures).
     {"melt", "Name:Test Melt\nManaCost:R\nTypes:Sorcery\nA:SP$ DestroyAll | ValidCards$ Creature.cmcLEFoo\n"
              "SVar:Foo:Count$ValidBattlefield Creature.YouCtrl\n"},
+    // J5b: the same count read through SVar Y (cmcLEY / cmcEQY) and SVar X (cmcEQX).
+    {"yle", "Name:Test Yle\nManaCost:R\nTypes:Sorcery\nA:SP$ DestroyAll | ValidCards$ Creature.cmcLEY\n"
+            "SVar:Y:Count$ValidBattlefield Creature.YouCtrl\n"},
+    {"yeq", "Name:Test Yeq\nManaCost:R\nTypes:Sorcery\nA:SP$ DestroyAll | ValidCards$ Creature.cmcEQY\n"
+            "SVar:Y:Count$ValidBattlefield Creature.YouCtrl\n"},
+    {"xeq", "Name:Test Xeq\nManaCost:R\nTypes:Sorcery\nA:SP$ DestroyAll | ValidCards$ Creature.cmcEQX\n"
+            "SVar:X:Count$ValidBattlefield Creature.YouCtrl\n"},
+    {"noy", "Name:Test Noy\nManaCost:R\nTypes:Sorcery\nA:SP$ DestroyAll | ValidCards$ Creature.cmcLEY\n"},
     // Celestial Convergence shaped: the player with the highest life total wins.
     {"champion", "Name:Test Champion\nManaCost:U\nTypes:Sorcery\nA:SP$ WinsGame | Defined$ Player.lifeEQX\n"
                  "SVar:X:PlayerCountPlayers$HighestLifeTotal\n"},
@@ -103,7 +111,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Ogre", "Test Melt", "Test Champion"}) {
+    for (const char *name :
+         {"Test Bear", "Test Ogre", "Test Melt", "Test Yle", "Test Yeq", "Test Xeq", "Test Noy", "Test Champion"}) {
         for (int i = 0; i < 5; ++i) {
             deck.addCard(name, "main");
         }
@@ -290,6 +299,48 @@ TEST_F(ValuesInComparisonsTest, DestroyAllReadsANamedSVarAndUndoes)
     EXPECT_EQ(countIn(players[0], ZoneNames::TABLE, "Test Bear"), 2);
     EXPECT_EQ(countIn(players[1], ZoneNames::TABLE, "Test Bear"), 1);
     EXPECT_EQ(countIn(players[0], ZoneNames::GRAVE, "Test Bear"), 0);
+}
+
+// Bears are mana value 2, the Ogre 4; the caster controls two creatures, so the value read is 2.
+TEST_F(ValuesInComparisonsTest, CmcLeYReadsSVarYAndUndoes)
+{
+    startGame();
+    put(players[0], "Test Bear");
+    put(players[0], "Test Bear");
+    put(players[1], "Test Ogre");
+    Server_Card *spell = put(players[0], "Test Yle", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(countIn(players[0], ZoneNames::GRAVE, "Test Bear"), 2);
+    EXPECT_EQ(countIn(players[1], ZoneNames::TABLE, "Test Ogre"), 1);
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(countIn(players[0], ZoneNames::TABLE, "Test Bear"), 2);
+}
+
+TEST_F(ValuesInComparisonsTest, CmcEqYAndCmcEqXDestroyOnlyAnExactMatch)
+{
+    for (const char *name : {"Test Yeq", "Test Xeq"}) {
+        startGame();
+        put(players[0], "Test Bear");
+        put(players[0], "Test Bear");
+        put(players[1], "Test Ogre");
+        Server_Card *spell = put(players[0], name, ZoneNames::STACK);
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << name;
+        EXPECT_EQ(countIn(players[0], ZoneNames::GRAVE, "Test Bear"), 2) << name;
+        EXPECT_EQ(countIn(players[1], ZoneNames::TABLE, "Test Ogre"), 1) << name;
+    }
+}
+
+TEST_F(ValuesInComparisonsTest, UndefinedYStaysManualAndChangesNothing)
+{
+    startGame();
+    put(players[0], "Test Bear");
+    Server_Card *spell = put(players[0], "Test Noy", ZoneNames::STACK);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(countIn(players[0], ZoneNames::TABLE, "Test Bear"), 1);
 }
 
 TEST_F(ValuesInComparisonsTest, NamedSVarStaysManualWhenAutomationIsOff)

@@ -78,6 +78,14 @@ bool delayedOnlyKey(const QString &key)
 ScriptAbility effectStaticLine(const QString &svarValue)
 {
     ScriptAbility line = ScriptAbility::parse(svarValue);
+    // I5a: `RememberedPlayerCtrl` is Forge's spelling of "controlled by the player this effect remembered", which the
+    // selector reads as `ControlledBy Remembered` (the same facts, set while the effect's own static is judged).
+    static const QRegularExpression rememberedPlayerCtrl(QStringLiteral("\\bRememberedPlayerCtrl\\b"));
+    for (auto &[key, value] : line.params) {
+        if (key == QLatin1String("Affected") || key.startsWith(QLatin1String("Valid"))) {
+            value.replace(rememberedPlayerCtrl, QStringLiteral("ControlledBy Remembered"));
+        }
+    }
     // Only combat statics: `EffectSource` is the card that made the effect, which the combat computes already call
     // `Self` (they judge an effect static with that card as its source).
     static const QRegularExpression effectSource(QStringLiteral("\\bEffectSource\\b"));
@@ -869,7 +877,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             (spec.imprintObjects.isEmpty() || !onlyIsRemembered(staticSvar, QStringLiteral("Imprinted")))) {
             spec.reasons.append(QStringLiteral("static:imprinted")); // reads an imprint this link never made
         }
-        if (staticSvar.contains(QLatin1String("ControlledBy Remembered")) && !spec.remembersPlayer) {
+        if ((staticSvar.contains(QLatin1String("ControlledBy Remembered")) ||
+             staticSvar.contains(QLatin1String("RememberedPlayerCtrl"))) &&
+            !spec.remembersPlayer) {
             spec.reasons.append(QStringLiteral("static:remembered")); // reads a remembered player this link never made
         }
         // IMPULSE: `MayPlay$ True` on the remembered cards (impulse draw). Advisory: it becomes a stored play
