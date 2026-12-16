@@ -871,14 +871,9 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        QStringList cardAlternatives;
-        for (const QString &raw : link.param(QStringLiteral("Choices")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-            if (raw.trimmed() != QLatin1String("Emblem")) {
-                cardAlternatives.append(raw.trimmed());
-            }
-        }
-        const rules::ValidSelector selector = rules::ValidSelector::parse(cardAlternatives.join(QLatin1Char(',')));
-        if (cardAlternatives.isEmpty() || !selector.isSupported() || !ctx.library || !ctx.caster || !ctx.remembered ||
+        const rules::ChooseSourceSpec choices = rules::ChooseSourceSpec::parse(link);
+        const rules::ValidSelector selector = rules::ValidSelector::parse(choices.selector);
+        if (!choices.reasons.isEmpty() || !selector.isSupported() || !ctx.library || !ctx.caster || !ctx.remembered ||
             link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You")) {
             return QStringLiteral("this ChooseSource can't be done by the server; choose by hand");
         }
