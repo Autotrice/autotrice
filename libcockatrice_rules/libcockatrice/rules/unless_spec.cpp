@@ -86,6 +86,10 @@ bool payablePart(const CostPart &part, const QMap<QString, QString> *svars = nul
         part.kind == QLatin1String("PayEnergy")) {
         return part.selector.isEmpty();
     }
+    if (part.kind == QLatin1String("Blight")) {
+        // `Blight<N>`: the payer puts N -1/-1 counters on one creature they control (the Blight link, Defined$ payer).
+        return part.selector.isEmpty() && part.description.isEmpty();
+    }
     if (part.kind == QLatin1String("Draw")) {
         // G9b: `Draw<N/You>` (or `Draw<N>`): the payer draws N cards.
         return (part.selector.isEmpty() || part.selector == QLatin1String("You")) && part.description.isEmpty();
@@ -122,7 +126,13 @@ bool payablePart(const CostPart &part, const QMap<QString, QString> *svars = nul
         }
         return true;
     }
-    return ValidSelector::parse(part.selector).isSupported();
+    // `Discard<1/Enchantment;Instant;Sorcery>`: alternatives with `;`, as for Sac and Return.
+    for (const QString &each : part.selector.split(QLatin1Char(';'))) {
+        if (each.isEmpty() || !ValidSelector::parse(each).isSupported()) {
+            return false;
+        }
+    }
+    return true;
 }
 
 /// L1c: a cost of only `Sac<N/V>` parts of cards the payer picks (no source, no SVar amount): the payer's own cards are
@@ -193,7 +203,10 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
     for (const CostPart &each : partCost.parts) {
         partsPayable = partsPayable && payablePart(each, svars) && !kinds.contains(each.kind);
         kinds.append(each.kind);
-        pickers += each.kind == QLatin1String("Sac") || each.kind == QLatin1String("Return") ? 1 : 0;
+        pickers += each.kind == QLatin1String("Sac") || each.kind == QLatin1String("Return") ||
+                           each.kind == QLatin1String("Blight")
+                       ? 1
+                       : 0;
     }
     const bool several = partCost.parts.size() > 1 || manaWithParts;
     QString freeX;
@@ -308,6 +321,8 @@ ScriptAbility linkOf(const CostPart &part, const QString &payerText)
         // G9b: the PutCounter handler's player form, Subtract$ True taking the counters off.
         text = QStringLiteral("DB$ PutCounter | Defined$ %1 | CounterType$ ENERGY | CounterNum$ %2 | Subtract$ True")
                    .arg(who, amount);
+    } else if (part.kind == QLatin1String("Blight")) {
+        text = QStringLiteral("DB$ Blight | Defined$ %1 | Num$ %2").arg(who, amount);
     } else if (part.kind == QLatin1String("Draw")) {
         text = QStringLiteral("DB$ Draw | Defined$ %1 | NumCards$ %2").arg(who, amount);
     } else if (part.kind == QLatin1String("Sac") && isSourceSelector(part.selector)) {
@@ -336,8 +351,10 @@ ScriptAbility linkOf(const CostPart &part, const QString &payerText)
     } else if (part.selector == QLatin1String("Random")) {
         text = QStringLiteral("DB$ Discard | Defined$ %1 | NumCards$ %2 | Mode$ Random").arg(who, amount);
     } else {
+        QString valid = part.selector;
+        valid.replace(QLatin1Char(';'), QLatin1Char(','));
         text = QStringLiteral("DB$ Discard | Defined$ %1 | NumCards$ %2 | Mode$ TgtChoose | DiscardValid$ %3")
-                   .arg(who, amount, part.selector);
+                   .arg(who, amount, valid);
     }
     return ScriptAbility::parse(text);
 }
@@ -387,6 +404,9 @@ QString textOf(const CostPart &part)
     }
     if (part.kind == QLatin1String("PayEnergy")) {
         return QStringLiteral("pay %1 energy").arg(part.amount);
+    }
+    if (part.kind == QLatin1String("Blight")) {
+        return QStringLiteral("blight %1").arg(part.amount);
     }
     if (part.kind == QLatin1String("Draw")) {
         return QStringLiteral("draw %1 card(s)").arg(part.amount);

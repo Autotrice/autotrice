@@ -2,6 +2,7 @@
 
 #include "../count_expr.h"
 #include "../effect_registry.h"
+#include "../repeat_each.h"
 
 namespace rules
 {
@@ -58,7 +59,8 @@ QStringList checkBlight(const ScriptAbility &ability, bool playerChosen, const Q
         reasons.append(QStringLiteral("targets:%1").arg(ability.api));
     }
     const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
-    if (defined != QLatin1String("You") && defined != QLatin1String("Opponent")) {
+    // A Ward or Unless cost names the one payer as a remembered player (UnlessSpec::paymentLinks).
+    if (defined != QLatin1String("You") && defined != QLatin1String("Opponent") && !isRememberedPlayer(defined)) {
         reasons.append(QStringLiteral("defined:%1").arg(ability.api));
     }
     if (!isComputedAmount(ability, QStringLiteral("Num"), svars)) {
