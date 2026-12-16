@@ -18,46 +18,47 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QDir>
+#include <QFile>
 #include <QList>
 #include <QString>
+#include <QTemporaryDir>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
-#include <QDir>
-#include <QFile>
-#include <QTemporaryDir>
-#include <libcockatrice/rules/choose_spec.h>
-#include <libcockatrice/rules/effect_registry.h>
-#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/event_set_counter.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
-#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/response_card_support.pb.h>
 #include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/response_tap_for_mana.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/choose_spec.h>
+#include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/mana_ability.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -142,12 +143,20 @@ const char *kScripts[][2] = {
                "A:AB$ ChooseCard | Cost$ T | Choices$ Creature.YouCtrl | Mandatory$ True | SubAbility$ DBDestroy\n"
                "SVar:DBDestroy:DB$ Destroy | Defined$ ChosenCard\n"
                "A:AB$ ChooseCard | Cost$ T | Defined$ You | Choices$ Creature | ChoiceZone$ Library\n"},
-    {"handpicker", "Name:Test Handpicker\nManaCost:2\nTypes:Artifact\n"
-                   "A:AB$ ChooseCard | Cost$ T | Choices$ Creature | ChoiceZone$ Hand | Mandatory$ True | SubAbility$ DBLife\n"
-                   "SVar:DBLife:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
-    {"permpicker", "Name:Test Permpicker\nManaCost:2\nTypes:Artifact\n"
-                   "A:AB$ ChooseCard | Cost$ T | Choices$ Permanent | ChoiceZone$ Hand | Mandatory$ True | SubAbility$ DBLife\n"
-                   "SVar:DBLife:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"handpicker",
+     "Name:Test Handpicker\nManaCost:2\nTypes:Artifact\n"
+     "A:AB$ ChooseCard | Cost$ T | Choices$ Creature | ChoiceZone$ Hand | Mandatory$ True | SubAbility$ DBLife\n"
+     "SVar:DBLife:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"permpicker",
+     "Name:Test Permpicker\nManaCost:2\nTypes:Artifact\n"
+     "A:AB$ ChooseCard | Cost$ T | Choices$ Permanent | ChoiceZone$ Hand | Mandatory$ True | SubAbility$ DBLife\n"
+     "SVar:DBLife:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"pol",
+     "Name:Test Pol\nManaCost:4 U U\nTypes:Legendary Creature Elf Illusion Wizard\nPT:4/5\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigChooseType | "
+     "TriggerDescription$ choose a creature type. Draw a card for each creature you control of that type.\n"
+     "SVar:TrigChooseType:DB$ ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBDraw\n"
+     "SVar:DBDraw:DB$ Draw | NumCards$ X\nSVar:X:Count$Valid Creature.ChosenType+YouCtrl\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\n"},
     {"bouncer", "Name:Test Bouncer\nManaCost:2\nTypes:Artifact\n"
                 "A:AB$ ChooseCard | Cost$ T | Choices$ Creature.YouCtrl | Mandatory$ True | SubAbility$ DBBounce\n"
@@ -160,10 +169,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Cave", "Test Elf", "Test Bear", "Test Adaptive", "Test Hue", "Test Solo", "Test Fancy", "Test Player",
-          "Test Goblin", "Test Mox", "Test Picker", "Test Handpicker", "Test Bouncer", "Test Banner",
-          "Test Permpicker", "Test Bolt"}) {
+    for (const char *name : {"Test Cave", "Test Elf", "Test Bear", "Test Adaptive", "Test Hue", "Test Solo",
+                             "Test Fancy", "Test Player", "Test Goblin", "Test Mox", "Test Picker", "Test Handpicker",
+                             "Test Bouncer", "Test Banner", "Test Permpicker", "Test Bolt", "Test Pol"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -348,9 +356,6 @@ protected:
     }
 };
 
-
-
-
 class ChooseTest : public ActivateAbilityTest
 {
 protected:
@@ -444,7 +449,8 @@ TEST_F(ChooseTest, SupportCheck)
     using rules::ScriptAbility;
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChooseType | Defined$ You | Type$ Creature | AILogic$ Foo")),
               QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChooseType | Type$ Card | InvalidTypes$ Creature")), QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChooseType | Type$ Card | InvalidTypes$ Creature")),
+              QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChooseType | Type$ Basic Land")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChooseColor | Defined$ You | Exclude$ black")), QStringList{});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChooseType | Type$ Creature | AtRandom$ True")).isEmpty());
@@ -672,10 +678,12 @@ TEST_F(ChooseTest, CreatureTypesComeFromTheCardScripts)
     // Without the list a creature-type choice is not offered; the other lists are fixed.
     const rules::ScriptAbility link = rules::ScriptAbility::parse("DB$ ChooseType | Type$ Creature");
     const QStringList none;
-    EXPECT_EQ(rules::ChooseSpec::parse(link, &none).reasons, QStringList{QStringLiteral("choose:creature-types-unavailable")});
+    EXPECT_EQ(rules::ChooseSpec::parse(link, &none).reasons,
+              QStringList{QStringLiteral("choose:creature-types-unavailable")});
     const QStringList some = library.creatureTypes();
     EXPECT_EQ(rules::ChooseSpec::parse(link, &some).options, some);
-    EXPECT_FALSE(rules::ChooseSpec::parse(rules::ScriptAbility::parse("DB$ ChooseType | Type$ Card"), &none).options.isEmpty());
+    EXPECT_FALSE(
+        rules::ChooseSpec::parse(rules::ScriptAbility::parse("DB$ ChooseType | Type$ Card"), &none).options.isEmpty());
 }
 
 // --- CHOSEN-STATE -----------------------------------------------------------------------------------------------
@@ -781,19 +789,23 @@ TEST_F(ChosenStateTest, RulesReadTheNewForms)
     using rules::ScriptAbility;
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ ChooseCard | Choices$ Creature.YouCtrl | Mandatory$ True"))
                     .isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChooseCard | Choices$ Creature | ChoiceZone$ Library")).isEmpty());
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ ChooseCard | Choices$ Creature | ChoiceZone$ Hand")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(
-                                      "DB$ ChooseCard | Choices$ Creature | ChoiceZone$ Hand | ChoiceController$ Opponent"))
-                     .isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChooseCard | Defined$ Player | Choices$ Creature")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("DB$ ChooseCard | Choices$ Creature | ChoiceZone$ Library")).isEmpty());
+    EXPECT_TRUE(
+        checkAbilityLink(ScriptAbility::parse("DB$ ChooseCard | Choices$ Creature | ChoiceZone$ Hand")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(
+            ScriptAbility::parse("DB$ ChooseCard | Choices$ Creature | ChoiceZone$ Hand | ChoiceController$ Opponent"))
+            .isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("DB$ ChooseCard | Defined$ Player | Choices$ Creature")).isEmpty());
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ Destroy | Defined$ ChosenCard")).isEmpty());
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Hand | Destination$ Exile | "
                                                       "ChangeType$ Creature | ChangeNum$ 1 | Imprint$ True"))
                     .isEmpty());
-    EXPECT_TRUE(
-        checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ Imprinted | Origin$ Exile | Destination$ Hand"))
-            .isEmpty());
+    EXPECT_TRUE(checkAbilityLink(
+                    ScriptAbility::parse("DB$ ChangeZone | Defined$ Imprinted | Origin$ Exile | Destination$ Hand"))
+                    .isEmpty());
 
     rules::CardFacts green;
     green.types = {QStringLiteral("Creature")};
@@ -857,7 +869,8 @@ TEST_F(ChosenStateTest, ChosenCardIsReadByTheNextLinkAndUndone)
     Server_Card *picker = put(players[0], QStringLiteral("Test Picker"));
     ASSERT_TRUE(elf && bear && picker);
     GameEventStorage ges;
-    ASSERT_EQ(run(picker, 0, ges), Response::RespOk) << reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).toStdString();
+    ASSERT_EQ(run(picker, 0, ges), Response::RespOk)
+        << reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).toStdString();
     ASSERT_NE(pendingId(), 0u);
     EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::PickCards);
     EXPECT_EQ(game->getPendingResolve()->spec.options.size(), 2);
@@ -926,7 +939,8 @@ TEST_F(ChosenStateTest, PermanentChoiceInHandExcludesNonPermanents)
     Server_Card *bolt = toHand(players[0], QStringLiteral("Test Bolt"));
     ASSERT_TRUE(picker && elf && bolt);
     GameEventStorage ges;
-    ASSERT_EQ(run(picker, 0, ges), Response::RespOk) << reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).toStdString();
+    ASSERT_EQ(run(picker, 0, ges), Response::RespOk)
+        << reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).toStdString();
     // The instant is not a permanent, so the elf is the only candidate and is chosen without a prompt.
     ASSERT_EQ(picker->getChosenCards().size(), 1);
     EXPECT_EQ(picker->getChosenCards().first(), elf);
@@ -964,6 +978,51 @@ TEST_F(ChosenStateTest, ChosenColorAnthem)
     recomputePtStatics(game, server.library, recompute);
     EXPECT_EQ(goblin->getPT(), QStringLiteral("2/2"));
     EXPECT_NE(elf->getPT(), QStringLiteral("2/2"));
+}
+
+/// Pol Jamaar's shape. The type is asked once, and the draw counts the creatures of that type.
+TEST_F(ChooseTest, EntersTriggerChoosesATypeOnceThenDrawsForEachCreatureOfIt)
+{
+    startGame();
+    Server_Card *elf = enter(players[0], QStringLiteral("Test Elf"));
+    Server_Card *bear = enter(players[0], QStringLiteral("Test Bear"));
+    ASSERT_TRUE(elf && bear);
+    Server_Card *pol = enter(players[0], QStringLiteral("Test Pol"));
+    ASSERT_NE(pol, nullptr);
+    Server_Card *offer = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+        if (card->isOfferedTrigger()) {
+            offer = card;
+        }
+    }
+    ASSERT_NE(offer, nullptr) << "the enters trigger is offered";
+    const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
+    Command_ResolveCard resolveCmd;
+    resolveCmd.set_card_id(offer->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdResolveCard(resolveCmd, rc, ges), Response::RespOk);
+    ASSERT_NE(pendingId(), 0u) << "the type is asked";
+    int elfIndex = -1;
+    const auto &options = game->getPendingResolve()->spec.options;
+    for (int i = 0; i < options.size(); ++i) {
+        elfIndex = options[i].key == QStringLiteral("Elf") ? i : elfIndex;
+    }
+    ASSERT_GE(elfIndex, 0);
+    GameEventStorage done;
+    const Response::ResponseCode code = answer(unsigned(elfIndex), done);
+    ASSERT_EQ(code, Response::RespOk);
+    EXPECT_EQ(pendingId(), 0u) << "the type prompt is not asked again";
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore + 2)
+        << "the Elf and Pol itself are two creatures of the chosen type";
+    EXPECT_EQ(pol->getChosenType(), QStringLiteral("Elf")) << "the type is still stored on the source";
+    // Undo takes back the draw and the stored type as one unit.
+    Command_UndoResolve undoCmd;
+    ResponseContainer urc(0);
+    GameEventStorage uges;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undoCmd, urc, uges), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore);
+    EXPECT_TRUE(pol->getChosenType().isEmpty());
 }
 
 } // namespace
