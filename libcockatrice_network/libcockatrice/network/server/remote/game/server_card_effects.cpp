@@ -5408,17 +5408,25 @@ QString runResolveSegment(SegmentContext &seg,
                     // C1-6: a Dig body reads the real top of the library, so it needs the plan to leave it alone.
                     request.libraryChangedBefore = milledSoFar.value(p) > 0 || !plannedDrawn.value(p).isEmpty() ||
                                                    libraryBodyRan.contains(p);
+                    static const QSet<QString> libraryApis = {
+                        "Draw",          "Mill",          "Dig",
+                        "DigUntil",      "DigMultiple",   "Scry",
+                        "Surveil",       "Shuffle",       "RearrangeTopOfLibrary",
+                        "ChangeZoneAll", "PeekAndReveal", "RevealHand"};
+                    const auto touchesLibrary = [&](const rules::ScriptAbility &other) {
+                        return libraryApis.contains(other.api) ||
+                               other.param(QStringLiteral("Origin")).contains(QLatin1String("Library")) ||
+                               other.param(QStringLiteral("Destination")).contains(QLatin1String("Library"));
+                    };
+                    // Earlier links are only planned (steps queued), not run, so a library change by one is invisible
+                    // to the body's read of the real top cards: refuse rather than plan from stale cards.
+                    for (int earlier = 0; earlier < linkIndex && earlier < supportedLinks.size(); ++earlier) {
+                        if (touchesLibrary(supportedLinks.at(earlier))) {
+                            request.libraryChangedBefore = true;
+                        }
+                    }
                     for (int later = linkIndex + 1; later < supportedLinks.size(); ++later) {
-                        const rules::ScriptAbility &next = supportedLinks.at(later);
-                        static const QSet<QString> libraryApis = {
-                            "Draw",          "Mill",          "Dig",
-                            "DigUntil",      "DigMultiple",   "Scry",
-                            "Surveil",       "Shuffle",       "RearrangeTopOfLibrary",
-                            "ChangeZoneAll", "PeekAndReveal", "RevealHand"};
-                        const QString origin = next.param(QStringLiteral("Origin"));
-                        const QString destination = next.param(QStringLiteral("Destination"));
-                        if (libraryApis.contains(next.api) || origin.contains(QLatin1String("Library")) ||
-                            destination.contains(QLatin1String("Library"))) {
+                        if (touchesLibrary(supportedLinks.at(later))) {
                             request.libraryTouchedLater = true;
                         }
                     }

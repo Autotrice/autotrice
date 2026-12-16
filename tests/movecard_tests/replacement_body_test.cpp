@@ -8,6 +8,7 @@
 #include "game/effect_support.h"
 #include "game/effects/replacement_body.h"
 #include "game/game_config.h"
+#include "game/server_counter.h"
 #include "game/server_card.h"
 #include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
@@ -102,6 +103,14 @@ const char *kScripts[][2] = {
                   "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | IsPresent$ Card.YouOwn | "
                   "PresentZone$ Library | PresentCompare$ EQ0 | ReplaceWith$ Body\n"
                   "SVar:Body:DB$ BodyProbe\n"},
+    {"digbody", "Name:Test Dig Body\nManaCost:1 U\nTypes:Enchantment\n"
+                "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ Body\n"
+                "SVar:Body:DB$ Dig | DigNum$ 2 | ChangeNum$ All | ChangeValid$ Creature\n"},
+    {"seqshuffle", "Name:Test Seq Shuffle\nManaCost:1\nTypes:Sorcery\n"
+                   "A:SP$ Shuffle | Defined$ You | SubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"},
+    {"seqlife", "Name:Test Seq Life\nManaCost:1\nTypes:Sorcery\n"
+                "A:SP$ GainLife | Defined$ You | LifeAmount$ 3 | SubAbility$ DBDraw\n"
+                "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"},
     {"doubler", "Name:Test Doubler\nManaCost:4 U\nTypes:Enchantment\n"
                 "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ DrawTwo\n"
                 "SVar:DrawTwo:DB$ Draw | Defined$ You | NumCards$ 2\n"},
@@ -110,10 +119,11 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Body A", "Test Body B", "Test Empty Body", "Test Doubler"}) {
+    for (const char *name : {"Test Body A", "Test Body B", "Test Empty Body", "Test Doubler", "Test Dig Body", "Test Seq Shuffle",
+                                  "Test Seq Life"}) {
         deck.addCard(name, "main");
     }
-    for (int i = 0; i < 26; ++i) {
+    for (int i = 0; i < 23; ++i) {
         deck.addCard("Test Bear", "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -828,6 +838,74 @@ TEST_F(DrawOutcomeTest, ABodyThatDrawsDoesNotTriggerItself)
     const auto done = planDraw(1, DrawBodies::Allow, ctx);
     EXPECT_TRUE(done.outcomes.isEmpty());
     EXPECT_EQ(done.draws, 1);
+}
+
+// C1-6: an earlier link of the same chain that changes the library is only planned, not run, when a replaced draw's
+// Dig body is planned, so the body must be refused rather than planned from the old top cards.
+class ChainDigTest : public ReplacementBodyTest
+{
+protected:
+    void SetUp() override
+    {
+        ReplacementBodyTest::SetUp();
+        startGame();
+        effectsupport::setDrawBodiesTrustedForTest(true);
+    }
+    void TearDown() override
+    {
+        effectsupport::setDrawBodiesTrustedForTest(false);
+        ReplacementBodyTest::TearDown();
+    }
+    QList<int> libraryIds()
+    {
+        QList<int> ids;
+        for (const Server_Card *c : zone(players[0], ZoneNames::DECK)->getCards()) {
+            ids.append(c->getId());
+        }
+        return ids;
+    }
+    int hand()
+    {
+        return zone(players[0], ZoneNames::HAND)->getCards().size();
+    }
+    int life()
+    {
+        return players[0]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
+    }
+};
+
+TEST_F(ChainDigTest, ShuffleThenAReplacedDrawWithADigBodyIsRefusedAndNothingMoves)
+{
+    put(players[0], "Test Dig Body");
+    Server_Card *spell = put(players[0], "Test Seq Shuffle", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const QList<int> before = libraryIds();
+    const int handWithSpell = hand();
+    const int lifeBefore = life();
+    Command_ResolveCard cmd;
+    cmd.set_card_id(spell->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    players[0]->cmdResolveCard(cmd, rc, ges);
+    EXPECT_EQ(libraryIds(), before);
+    EXPECT_EQ(hand(), handWithSpell);
+    EXPECT_EQ(life(), lifeBefore);
+}
+
+TEST_F(ChainDigTest, AHarmlessEarlierLinkStillRunsTheDigBody)
+{
+    put(players[0], "Test Dig Body");
+    Server_Card *spell = put(players[0], "Test Seq Life", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const QList<int> before = libraryIds();
+    const int lifeBefore = life();
+    Command_ResolveCard cmd;
+    cmd.set_card_id(spell->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    players[0]->cmdResolveCard(cmd, rc, ges);
+    EXPECT_EQ(life(), lifeBefore + 3);
+    EXPECT_NE(libraryIds(), before);
 }
 
 } // namespace
