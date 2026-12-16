@@ -2494,6 +2494,15 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
         reasons.append(QStringLiteral("unless:payer:TriggeredActivator"));
         return reasons;
     }
+    if (unless.present && unless.payer == UnlessSpec::Payer::Defined &&
+        !(PlayerSpec::parse(unless.payerText).kind == PlayerSpec::Kind::ChosenPlayer
+              ? playerChosen
+              : PlayerSpec::parse(unless.payerText).kind == PlayerSpec::Kind::RememberedPlayers ||
+                    definedPlayerSupported(unless.payerText, triggerScope))) {
+        // L1a: the trigger doesn't record who this payer form names.
+        reasons.append(QStringLiteral("unless:payer:") + unless.payerText);
+        return reasons;
+    }
     if (unless.present && unless.payer == UnlessSpec::Payer::Targeted && !withUnless.has(QStringLiteral("ValidTgts"))) {
         // COUNTER-UNLESS: the payer is read from this link's own target; an earlier link's target is not.
         reasons.append(QStringLiteral("unless:payer:") + unless.payerText);

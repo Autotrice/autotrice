@@ -9,6 +9,7 @@
 #include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../player_spec.h"
+#include "../repeat_each.h"
 #include "../static_condition.h"
 #include "../target_spec.h"
 #include "../valid_selector.h"
@@ -300,7 +301,8 @@ QStringList definedPlayerReasons(const ScriptAbility &ability)
         "Targeted", "TargetedPlayer", "ParentTarget"};
     const bool others = who != QLatin1String("You");
     // CHANGEZONE-V6: a Triggered* form; checkChain keeps them to the chains that have one.
-    const bool chained = PlayerSpec::parse(who).usesTriggered() || attachedPlayerForm(who);
+    // L1a: `RepeatEachPlayer:<id>` is how an unless cost names the one player who paid it (UnlessSpec::paymentLinks).
+    const bool chained = PlayerSpec::parse(who).usesTriggered() || attachedPlayerForm(who) || isRememberedPlayer(who);
     if (!(forms.contains(who) || chained) ||
         (others && (ability.has(QStringLiteral("Imprint")) ||
                     (!publicPick(ability) && ability.has(QStringLiteral("RememberChanged")))))) {
