@@ -105,7 +105,8 @@ ChooseSpec::parse(const ScriptAbility &link, const QStringList *creatureTypes, c
         spec.kind = Name;
         spec.options = splitList(link.param(QStringLiteral("ChooseFromList")));
         // N1: `ValidCards$` with no list is typed by the player; the filter must be one nameFilterMatches reads.
-        spec.open = link.has(QStringLiteral("ValidCards")) && !link.has(QStringLiteral("ChooseFromList"));
+        // N3: with neither (Pithing Needle: "choose a card name") any card may be named.
+        spec.open = !link.has(QStringLiteral("ChooseFromList"));
         for (const QString &key :
              {QStringLiteral("AtRandom"), QStringLiteral("ValidCards"), QStringLiteral("ChooseFromDefinedCards"),
               QStringLiteral("ExcludeChosen"), QStringLiteral("ValidDescription"), QStringLiteral("SelectPrompt")}) {
@@ -120,14 +121,14 @@ ChooseSpec::parse(const ScriptAbility &link, const QStringList *creatureTypes, c
             }
         }
         if (spec.open) {
-            spec.validCards = link.param(QStringLiteral("ValidCards")).trimmed();
+            spec.validCards = link.has(QStringLiteral("ValidCards"))
+                                  ? link.param(QStringLiteral("ValidCards")).trimmed()
+                                  : QStringLiteral("Card");
             spec.validDescription = link.param(QStringLiteral("ValidDescription")).trimmed();
             spec.promptText = link.param(QStringLiteral("SelectPrompt")).trimmed();
             if (!nameFilterSupported(spec.validCards)) {
                 spec.reasons.append(QStringLiteral("choose:name-validcards"));
             }
-        } else if (!link.has(QStringLiteral("ChooseFromList"))) {
-            spec.reasons.append(QStringLiteral("choose:name-open-list"));
         }
         if (svars) {
             for (const QString &text : *svars) {
@@ -427,7 +428,8 @@ EtbChooseSpec EtbChooseSpec::parseLine(const QString &line, const CardFace &face
     }
     const ScriptAbility link = ScriptAbility::parse(face.svars.value(parts.value(2).trimmed()));
     if (!link.isValid() || link.kind != QLatin1String("DB") ||
-        (link.api != QLatin1String("ChooseType") && link.api != QLatin1String("ChooseColor"))) {
+        (link.api != QLatin1String("ChooseType") && link.api != QLatin1String("ChooseColor") &&
+         link.api != QLatin1String("NameCard"))) {
         return out; // some other "as it enters" choice: not this spec
     }
     out.present = true;
@@ -436,7 +438,8 @@ EtbChooseSpec EtbChooseSpec::parseLine(const QString &line, const CardFace &face
     if (parts.size() != 3) {
         out.unsupported.append(QStringLiteral("etbchoose:variant"));
     }
-    for (const QString &reason : checkChooseLink(link)) {
+    // N3: a NameCard line is read with the face's SVars, so a `ChosenName` value reader is refused like elsewhere.
+    for (const QString &reason : checkChoose(link, false, &face.svars)) {
         out.unsupported.append(QStringLiteral("etbchoose:%1").arg(reason));
     }
     return out;

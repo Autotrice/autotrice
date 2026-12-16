@@ -371,6 +371,13 @@ void applyChoice(Server_Card *card,
                  GameEventStorage &ges,
                  QList<ResolveUndoStep> &undoSteps);
 
+/// N3: stores a NameCard answer (@p value is the card's own name) on @p card and appends the undo step.
+void applyCardName(Server_Card *card,
+                   Server_Player *controller,
+                   const QString &value,
+                   GameEventStorage &ges,
+                   QList<ResolveUndoStep> &undoSteps);
+
 /// Resolve on a permanent spell: moves @p spell from @p caster's stack to their battlefield and appends the undo
 /// step. Returns false, having changed nothing, when the spell is no longer on the stack
 /// (effects/permanent_handler.cpp).
@@ -476,7 +483,7 @@ std::shared_ptr<const EffectHandler> makeMustBlockHandler();
 /// API-SMALL-2: Learn, EachDamage and RemoveFromCombat (effects/learn_handler.cpp, each_damage_handler.cpp,
 /// remove_from_combat_handler.cpp).
 std::shared_ptr<const EffectHandler> makeLearnHandler();
-std::shared_ptr<const EffectHandler> makeConniveHandler();       // API-SMALL-3
+std::shared_ptr<const EffectHandler> makeConniveHandler(); // API-SMALL-3
 /// E5: Soulbond pairing (effects/soulbond_handler.cpp).
 std::shared_ptr<const EffectHandler> makeSoulbondHandler();
 std::shared_ptr<const EffectHandler> makeDetainHandler();        // API-SMALL-4
