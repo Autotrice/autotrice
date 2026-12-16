@@ -49,6 +49,8 @@ struct EffectStatic
     bool exileOnMoved = false;          ///< FX-S4: the effect ends when a remembered card leaves its zone
     bool forgetOnMoved = false;         ///< FX-S4: a remembered card that leaves its zone is dropped from the set
     bool remembers = false;             ///< the effect has a remembered set (it may have emptied)
+    /// F3-9: `ImprintCards$`. The set in @ref remembered is read as `IsImprinted`, not `IsRemembered`.
+    bool imprints = false;
     /// `DelayedTrigger | RememberNumber$ True`: the number the setting-up resolve remembered (a countered spell's mana
     /// value), read by the trigger's chain as `Count$RememberedNumber`.
     std::optional<int> rememberedNumber;
@@ -122,6 +124,7 @@ struct EffectStaticSource
         false; ///< FX-S4-PLAYER: the static reads `ControlledBy Remembered` from @ref rememberedPlayers
     QList<int> rememberedPlayers = {}; ///< the remembered players still in the game
     quint64 timestamp = 0;             ///< TIMESTAMPS (CR 613.7): from EffectStatic::timestamp
+    bool imprints = false;             ///< F3-9: @ref remembered is read as `IsImprinted`
 };
 
 /// Records the live cards @p entry names by identity (sourceObject, RememberedObject::object) and the zone-change count

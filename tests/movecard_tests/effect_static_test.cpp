@@ -162,6 +162,9 @@ const char *kScripts[][2] = {
     {"pack", "Name:Test Pack\nManaCost:1 W\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Pump | ConditionPresent$ "
              "Creature.YouCtrl | ConditionCompare$ GE2\n"
              "SVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
+    {"imprint", "Name:Test Imprint\nManaCost:1 G\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Creature | ImprintCards$ "
+                "ThisTargetedCard | StaticAbilities$ Big\n"
+                "SVar:Big:Mode$ Continuous | Affected$ Card.IsImprinted | AddPower$ 2 | AddToughness$ 2\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -200,7 +203,7 @@ std::string makeDeck()
     for (const char *name : {"Test Rally", "Test Rally", "Test Rally", "Test Bond",  "Test Bond",  "Test Charter",
                              "Test Vow",   "Test Seal",  "Test Odd",   "Test Smoke", "Test Junk",  "Test Gust",
                              "Test Boon",  "Test Gift",  "Test Pall",  "Test Twin",  "Test Hush",  "Test Lend",
-                             "Test Mark",  "Test Link",  "Test Pack",  "Test Pack",  "Test Spark", "Test Spark",
+                             "Test Mark",  "Test Link",  "Test Imprint",  "Test Pack",  "Test Pack",  "Test Spark", "Test Spark",
                              "Test Spark", "Test Spark", "Test Spark", "Test Spark", "Test Roam",  "Test Muzzle"}) {
         deck.addCard(name, "main");
     }
@@ -1150,4 +1153,53 @@ TEST(EffectStaticRememberForms, ParentTargetAndTriggeredAttackerLKICopyParse)
     EXPECT_TRUE(attacker.remembersTriggeredAttacker);
     EXPECT_TRUE(parse("DB$ Effect | RememberObjects$ Targeted & Self | StaticAbilities$ Big")
                     .reasons.contains("param:Effect.RememberObjects.Targeted & Self"));
+}
+
+TEST_F(EffectStaticTest, ImprintedTargetIsReadAsIsImprinted)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *other = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Imprint", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, mine), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    GameEventStorage ges2;
+    game->recomputeStatics(ges2);
+    EXPECT_EQ(mine->getPT(), QString("4/4"));
+    EXPECT_EQ(other->getPT(), QString("2/2"));
+}
+
+TEST(EffectStaticImprintForms, ParseSupportsTheBoundedFormsAndRefusesTheRest)
+{
+    const QMap<QString, QString> svars = {
+        {"Big", "Mode$ Continuous | Affected$ Card.IsImprinted | AddPower$ 1"},
+        {"Rem", "Mode$ Continuous | Affected$ Card.IsRemembered | AddPower$ 1"},
+        {"Trig", "Mode$ Attacks | ValidCard$ Card.IsImprinted | Execute$ Go | TriggerZones$ Battlefield"},
+        {"Go", "DB$ Draw | Defined$ You"},
+        {"Pre", "Event$ DamageDone | Prevent$ True | ValidSource$ Card.IsImprinted | ActiveZones$ Command"}};
+    auto parse = [&](const char *text) {
+        return rules::EffectStaticSpec::parse(rules::ScriptAbility::parse(text), svars);
+    };
+    const auto self = parse("SP$ Effect | ImprintCards$ Self | StaticAbilities$ Big");
+    EXPECT_TRUE(self.supported()) << self.reasons.join(",").toStdString();
+    EXPECT_EQ(self.imprintObjects, QString("Self"));
+    const auto parent = parse("DB$ Effect | ImprintCards$ ParentTarget | StaticAbilities$ Big");
+    EXPECT_TRUE(parent.supported()) << parent.reasons.join(",").toStdString();
+    EXPECT_EQ(parent.imprintObjects, QString("Targeted"));
+    EXPECT_TRUE(parent.remembersParentTarget);
+    EXPECT_TRUE(
+        parse("SP$ Effect | ValidTgts$ Creature | ImprintCards$ ThisTargetedCard | StaticAbilities$ Big").supported());
+    EXPECT_TRUE(parse("DB$ Effect | ImprintCards$ Imprinted | StaticAbilities$ Big").supported());
+    EXPECT_TRUE(parse("SP$ Effect | ImprintCards$ Self | Triggers$ Trig").supported());
+    // Other forms, a second memory on the same link, and readers of an imprint the link never made stay manual.
+    EXPECT_TRUE(parse("DB$ Effect | ImprintCards$ Enchanted | StaticAbilities$ Big")
+                    .reasons.contains("param:Effect.ImprintCards.Enchanted"));
+    EXPECT_TRUE(parse("DB$ Effect | ImprintCards$ Self | RememberObjects$ Self | StaticAbilities$ Big")
+                    .reasons.contains("param:Effect.ImprintCards.remembers"));
+    EXPECT_TRUE(parse("DB$ Effect | StaticAbilities$ Big").reasons.contains("static:imprinted"));
+    EXPECT_TRUE(parse("DB$ Effect | ImprintCards$ Self | StaticAbilities$ Rem").reasons.contains("static:remembered"));
+    EXPECT_TRUE(
+        parse("SP$ Effect | ImprintCards$ Self | ReplacementEffects$ Pre").reasons.contains("replacement:imprinted"));
+    EXPECT_FALSE(parse("DB$ Effect | Triggers$ Trig").supported());
 }

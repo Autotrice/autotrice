@@ -162,14 +162,16 @@ bool stripRemembered(QString &value)
 }
 
 /// EFFECT-REMEMBERED: whether @p value reads the remembered set only as the `IsRemembered` card property.
-bool onlyIsRemembered(const QString &value)
+bool onlyIsRemembered(const QString &value, const QString &word = QStringLiteral("Remembered"))
 {
-    return value.contains(QLatin1String("IsRemembered")) &&
-           !QString(value).remove(QStringLiteral("IsRemembered")).contains(QLatin1String("Remembered"));
+    const QString prop = QStringLiteral("Is") + word;
+    return value.contains(prop) && !QString(value).remove(prop).contains(word);
 }
 
 /// Whether anything the `Execute$` chain of @p trigger names mentions the remembered set.
-bool chainMentionsRemembered(const ScriptAbility &trigger, const QMap<QString, QString> &svars)
+bool chainMentionsRemembered(const ScriptAbility &trigger,
+                             const QMap<QString, QString> &svars,
+                             const QString &word = QStringLiteral("Remembered"))
 {
     QStringList pending{trigger.param(QStringLiteral("Execute")).trimmed()};
     QSet<QString> seen;
@@ -180,7 +182,7 @@ bool chainMentionsRemembered(const ScriptAbility &trigger, const QMap<QString, Q
         }
         seen.insert(name);
         const QString value = svars.value(name);
-        if (value.contains(QLatin1String("Remembered"))) {
+        if (value.contains(word)) {
             return true;
         }
         for (const auto &pair : ScriptAbility::parse(value).params) {
@@ -236,7 +238,9 @@ bool effectTriggerRemembers(const QString &svarValue)
     if (isDelayedLine(line)) {
         return line.has(QStringLiteral("RememberObjects")) || line.has(QStringLiteral("RememberNumber"));
     }
-    return marksRememberedSubject(line.api) && onlyIsRemembered(line.param(QStringLiteral("ValidCard")));
+    const QString subject = line.param(QStringLiteral("ValidCard"));
+    return marksRememberedSubject(line.api) &&
+           (onlyIsRemembered(subject) || onlyIsRemembered(subject, QStringLiteral("Imprinted")));
 }
 
 bool effectTriggerOneOff(const QString &svarValue)
@@ -454,7 +458,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     static const QSet<QString> allowed = {
         "StaticAbilities", "Triggers",  "ReplacementEffects", "IsCurse",      "Duration",      "Name",
         "Defined",         "Image",     "RememberObjects",    "ExileOnMoved", "ForgetOnMoved", "ValidTgts",
-        "TargetMin",       "TargetMax", "EffectOwner",        "Stackable",    "TgtZone"};
+        "TargetMin",       "TargetMax", "EffectOwner",        "Stackable",    "TgtZone",       "ImprintCards"};
     spec.reasons = checkLinkParams(link, allowed, false);
     // `TgtZone$ Graveyard`: the remembered target is a card in a graveyard (EffectStaticHandler::targetZonesFor).
     if (link.has(QStringLiteral("TgtZone")) &&
@@ -494,6 +498,22 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         spec.rememberObjects = QStringLiteral("Targeted");
     }
     spec.remembersTriggeredAttacker = spec.rememberObjects == QLatin1String("TriggeredAttackerLKICopy");
+    // F3-9: `ImprintCards$` keeps the cards as `IsImprinted`: the handler stores them the way `RememberObjects$` does,
+    // so the same forms (and the same single-set limit) apply. The other forms stay manual.
+    spec.imprintObjects = link.param(QStringLiteral("ImprintCards")).trimmed();
+    if (spec.imprintObjects == QLatin1String("ThisTargetedCard") ||
+        (spec.imprintObjects == QLatin1String("ParentTarget") && !link.has(QStringLiteral("ValidTgts")))) {
+        spec.imprintObjects = QStringLiteral("Targeted");
+    }
+    if (link.has(QStringLiteral("ImprintCards"))) {
+        static const QSet<QString> imprintForms = {"Targeted", "Self", "Imprinted"};
+        if (!imprintForms.contains(spec.imprintObjects)) {
+            spec.reasons.append(QStringLiteral("param:Effect.ImprintCards.") + spec.imprintObjects);
+        } else if (link.has(QStringLiteral("RememberObjects"))) {
+            spec.reasons.append(QStringLiteral("param:Effect.ImprintCards.remembers"));
+        }
+    }
+    const bool imprintsTargeted = spec.imprintObjects == QLatin1String("Targeted");
     static const QSet<QString> rememberForms = {
         "Targeted",      "Self",       "Remembered", "RememberedCard",          "TriggeredPlayer",
         "TriggeredCard", "ChosenCard", "Imprinted",  "TriggeredAttackerLKICopy"};
@@ -516,7 +536,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         (link.has(QStringLiteral("ExileOnMoved")) || link.has(QStringLiteral("ForgetOnMoved")))) {
         spec.reasons.append(QStringLiteral("param:Effect.ExileOnMoved.remembers-player"));
     }
-    if (spec.rememberObjects == QLatin1String("Targeted")) {
+    if (spec.rememberObjects == QLatin1String("Targeted") || imprintsTargeted) {
         if (!link.has(QStringLiteral("ValidTgts"))) {
             spec.remembersParentTarget = true; // the parent link's target is kept; the chain check needs one
         } else if (TargetSpec::parse(link.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
@@ -541,7 +561,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         }
     }
     // A remembered set differs per resolve, so "the same effect" is not decidable: stay manual.
-    if (!spec.stackable && link.has(QStringLiteral("RememberObjects"))) {
+    if (!spec.stackable && (link.has(QStringLiteral("RememberObjects")) || link.has(QStringLiteral("ImprintCards")))) {
         spec.reasons.append(QStringLiteral("param:Effect.Stackable.False.remembers"));
     }
     for (const auto &[key, zone] : {std::pair<QString, QString>{QStringLiteral("ExileOnMoved"), spec.exileOnMoved},
@@ -591,21 +611,27 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 }
                 // EFFECT-REMEMBERED: a trigger may read the set as `ValidCard$ ...IsRemembered`; its chain may not, as
                 // the offer doesn't carry the cards.
-                const bool linkRemembers = link.has(QStringLiteral("RememberObjects"));
-                const bool mentions = std::any_of(trigger.params.cbegin(), trigger.params.cend(), [](const auto &pair) {
-                    return pair.first != QLatin1String("TriggerDescription") &&
-                           pair.second.contains(QLatin1String("Remembered"));
-                });
-                bool refused = linkRemembers && chainMentionsRemembered(trigger, svars);
+                // F3-9: the same for `IsImprinted` on a link that imprints; each kind refuses the other's word.
+                const bool linkImprints = !spec.imprintObjects.isEmpty();
+                const QString held = linkImprints ? QStringLiteral("Imprinted") : QStringLiteral("Remembered");
+                const QString other = linkImprints ? QStringLiteral("Remembered") : QStringLiteral("Imprinted");
+                const bool linkRemembers = link.has(QStringLiteral("RememberObjects")) || linkImprints;
+                const bool mentions =
+                    std::any_of(trigger.params.cbegin(), trigger.params.cend(), [&](const auto &pair) {
+                        return pair.first != QLatin1String("TriggerDescription") && pair.second.contains(held);
+                    });
+                bool refused = linkRemembers && chainMentionsRemembered(trigger, svars, held);
+                refused = refused || std::any_of(trigger.params.cbegin(), trigger.params.cend(), [&](const auto &pair) {
+                              return pair.first != QLatin1String("TriggerDescription") && pair.second.contains(other);
+                          });
                 if (mentions) {
-                    refused = refused || !linkRemembers || spec.remembersPlayer ||
-                              !marksRememberedSubject(trigger.api) ||
-                              !onlyIsRemembered(trigger.param(QStringLiteral("ValidCard"))) ||
-                              std::any_of(trigger.params.cbegin(), trigger.params.cend(), [](const auto &pair) {
-                                  return pair.first != QLatin1String("ValidCard") &&
-                                         pair.first != QLatin1String("TriggerDescription") &&
-                                         pair.second.contains(QLatin1String("Remembered"));
-                              });
+                    refused =
+                        refused || !linkRemembers || spec.remembersPlayer || !marksRememberedSubject(trigger.api) ||
+                        !onlyIsRemembered(trigger.param(QStringLiteral("ValidCard")), held) ||
+                        std::any_of(trigger.params.cbegin(), trigger.params.cend(), [&](const auto &pair) {
+                            return pair.first != QLatin1String("ValidCard") &&
+                                   pair.first != QLatin1String("TriggerDescription") && pair.second.contains(held);
+                        });
                     if (trigger.api == QLatin1String("ChangesZone")) {
                         // Only leaving the battlefield. A remembered source would take the effect with it, and a
                         // static or replacement would need the set pruned as the card leaves.
@@ -613,6 +639,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                             refused ||
                             trigger.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Battlefield") ||
                             spec.rememberObjects == QLatin1String("Self") ||
+                            spec.imprintObjects == QLatin1String("Self") ||
                             ((link.has(QStringLiteral("ExileOnMoved")) || link.has(QStringLiteral("ForgetOnMoved"))) &&
                              (link.has(QStringLiteral("StaticAbilities")) ||
                               link.has(QStringLiteral("ReplacementEffects"))));
@@ -673,6 +700,10 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 return pair.first != QLatin1String("Description") && pair.first != QLatin1String("ValidCard") &&
                        pair.second.contains(QLatin1String("Remembered"));
             });
+            // F3-9: no replacement or prevention line reads `Imprinted` yet, nor does an imprinting link carry one.
+            if (!spec.imprintObjects.isEmpty() || svars.value(name).contains(QLatin1String("Imprinted"))) {
+                spec.reasons.append(QStringLiteral("replacement:imprinted"));
+            }
             const bool hasCards = link.has(QStringLiteral("RememberObjects")) && !spec.remembersPlayer;
             if (otherRemembered || (readsRemembered ? !hasCards : link.has(QStringLiteral("RememberObjects")))) {
                 spec.reasons.append(QStringLiteral("replacement:remembered"));
@@ -774,6 +805,10 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
              staticSvar.contains(QLatin1String("ExiledWithSource"))) &&
             (spec.rememberObjects.isEmpty() || spec.remembersPlayer)) {
             spec.reasons.append(QStringLiteral("static:remembered")); // reads a remembered card this link never made
+        }
+        if (staticSvar.contains(QLatin1String("Imprinted")) &&
+            (spec.imprintObjects.isEmpty() || !onlyIsRemembered(staticSvar, QStringLiteral("Imprinted")))) {
+            spec.reasons.append(QStringLiteral("static:imprinted")); // reads an imprint this link never made
         }
         if (staticSvar.contains(QLatin1String("ControlledBy Remembered")) && !spec.remembersPlayer) {
             spec.reasons.append(QStringLiteral("static:remembered")); // reads a remembered player this link never made
