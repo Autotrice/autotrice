@@ -3,6 +3,7 @@
 // that resolves Execute$ on its own (letting the controller choose targets after the first half of the ability ran).
 
 #include "../effect_registry.h"
+#include "../link_condition.h"
 #include "../static_condition.h"
 #include "../valid_selector.h"
 
@@ -66,7 +67,11 @@ QStringList checkImmediateTrigger(const ScriptAbility &ability, bool playerChose
     const bool hasCondPres = ability.has(QStringLiteral("ConditionPresent"));
     const bool hasCondCmp = ability.has(QStringLiteral("ConditionCompare"));
     if (hasCondDef || hasCondPres || hasCondCmp) {
-        if (ability.param(QStringLiteral("ConditionDefined")).trimmed() != QLatin1String("Remembered")) {
+        const QString defined = ability.param(QStringLiteral("ConditionDefined")).trimmed();
+        // F3-11: RememberedLKI reads the same cards, when the selector reads nothing a departed card loses.
+        const bool lki = defined == QLatin1String("RememberedLKI") &&
+                         LinkGate::lkiSelectorReadable(ability.param(QStringLiteral("ConditionPresent")).trimmed());
+        if (defined != QLatin1String("Remembered") && !lki) {
             reasons.append(QStringLiteral("param:ImmediateTrigger.ConditionDefined"));
         }
         const QString present = ability.param(QStringLiteral("ConditionPresent")).trimmed();
