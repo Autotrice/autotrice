@@ -164,6 +164,10 @@ struct EffectStaticSpec
     /// `RememberObjects$ Targeted` with no ValidTgts: the effect keeps the parent link's targets, so it is supported
     /// only behind a targeted link (the chain check adds `targets:none` when there is none).
     bool remembersParentTarget = false;
+    /// F3-9: `ImprintCards$` (Self, Targeted, Imprinted; `ThisTargetedCard` and a `ParentTarget` with no ValidTgts of
+    /// its own read as Targeted): the cards the effect's statics and triggers read as `IsImprinted`. Empty when the
+    /// link imprints nothing.
+    QString imprintObjects;
     /// `OneOff$ True` on the single trigger this link adds: the effect's trigger offers once, then is spent.
     bool oneOff = false;
     /// EFFECT-REMEMBERED: a trigger fires as a remembered card leaves the battlefield, so the set is not pruned by
