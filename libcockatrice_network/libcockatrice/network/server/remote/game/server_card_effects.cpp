@@ -2397,8 +2397,13 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
         const rules::UnlessSpec wardSpec = rules::UnlessSpec::parse(
             rules::ScriptAbility::parse(QStringLiteral("DB$ GainLife | UnlessCost$ %1").arg(wardCost)));
-        if (!wardSpec.isSupported() || !wardSpec.manaOnly()) {
-            return QStringLiteral("Ward %1 is not a mana cost the server pays; the controller of %2 pays it or %2 is "
+        // Ward {N} is paid from the mana pool; PayLife, Discard, Sac and Blight go through the ordinary Unless payment
+        // links (UnlessSpec::paymentLinks). Anything else, or a cost mixing mana with those, stays by hand.
+        if (!wardSpec.isSupported() || (!wardSpec.manaOnly() && (wardSpec.hasMana || wardSpec.variable))) {
+            gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(sourcePermanent),
+                              QStringLiteral("K:Ward"), QStringLiteral("Ward"),
+                              QStringLiteral("Ward cost %1").arg(wardCost), QStringLiteral("resolve"));
+            return QStringLiteral("Ward %1 is not a cost the server pays; the controller of %2 pays it or %2 is "
                                   "countered by hand")
                 .arg(wardCost, nameOf(warded));
         }
@@ -3981,18 +3986,30 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             PromptSpec spec;
             spec.kind = PromptSpec::UnlessPay;
             spec.responderId = payer->getPlayerId();
+            const QString costWords = wardSpec.manaOnly() ? wardCost : wardSpec.partText();
             spec.text = QStringLiteral("Pay %1, or %2 is countered (Ward of %3)?")
-                            .arg(wardCost, nameOf(wardedSpell), nameOf(sourcePermanent));
-            spec.options = {{QStringLiteral("pay"), QStringLiteral("Pay %1").arg(wardCost)},
+                            .arg(costWords, nameOf(wardedSpell), nameOf(sourcePermanent));
+            spec.options = {{QStringLiteral("pay"), QStringLiteral("Pay %1").arg(costWords)},
                             {QStringLiteral("decline"), QStringLiteral("Don't pay")}};
-            if (!ask(spec, keys)) {
+            // The payer is the spell's controller: "you" in the cost is them, so their own cards are counted.
+            if (!wardSpec.manaOnly() && !unlessPartPayable(wardSpec, library, payer, payer, sourcePermanent)) {
+                keys = QStringList{QStringLiteral("decline")}; // rule 118.3: they can't pay, so nothing is asked
+            } else if (!ask(spec, keys)) {
                 return prompts.refusal;
             }
             if (keys.first() == QLatin1String("pay")) {
-                rules::ManaPool pool = CostPayer::poolOf(payer);
-                const rules::ManaPool spend = unlessPayment(wardSpec.cost, pool);
-                if (!spend.isEmpty()) {
-                    unlessPayments.append({payer, spend});
+                if (wardSpec.manaOnly()) {
+                    rules::ManaPool pool = CostPayer::poolOf(payer);
+                    const rules::ManaPool spend = unlessPayment(wardSpec.cost, pool);
+                    if (!spend.isEmpty()) {
+                        unlessPayments.append({payer, spend});
+                    }
+                } else {
+                    // The payer's own picks and moves, as links in this resolve, so one undo reverses them with the
+                    // outcome. Paying means the spell is not countered, so no Counter link follows.
+                    for (const rules::ScriptAbility &payment : wardSpec.paymentLinks(payer->getPlayerId())) {
+                        chain.append(payment);
+                    }
                 }
                 choiceResolvedToNoOp = true; // paid: the spell is not countered
             }
