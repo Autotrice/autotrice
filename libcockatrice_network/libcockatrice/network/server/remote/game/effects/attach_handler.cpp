@@ -1219,9 +1219,9 @@ public:
             for (int i = 0; i < batch.amount; ++i) {
                 const rules::TokenAppearance &look = batch.look;
                 const int x = qMax(0, table->getFreeGridColumn(-1, look.row, look.name, false));
-                Server_Card *token = owner->createTokenCard(table, {look.name, QString()}, x, look.row, look.annotation,
-                                                            true, ges, false, look.color, pt.isEmpty() ? look.pt : pt);
-                token->setTokenScript(batch.script);
+                Server_Card *token =
+                    owner->createTokenCard(table, {look.name, QString(), batch.script, look.types}, x, look.row,
+                                           look.annotation, true, ges, false, look.color, pt.isEmpty() ? look.pt : pt);
                 undoStep.createdTokenIds.append(token->getId());
                 if (hostTable->getCard(host->getId()) != host) {
                     continue; // the host left the battlefield first: the token stays unattached

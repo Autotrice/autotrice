@@ -22,6 +22,28 @@ struct AbilityTokenMark
     int abilityIndex = -1;
     int triggerIndex = -1;
 };
+/// What createTokenCard makes a token from: the card ref plus, for a token made from a token script, the script (file
+/// name) and the face's type line. Both are set before the create event goes out; a face-down token gets neither.
+struct TokenCardRef
+{
+    QString name;
+    QString providerId = QString();
+    QString tokenScript = QString();
+    QString types = QString();
+
+    TokenCardRef() = default;
+    TokenCardRef(QString _name,
+                 QString _providerId = QString(),
+                 QString _tokenScript = QString(),
+                 QString _types = QString())
+        : name(std::move(_name)), providerId(std::move(_providerId)), tokenScript(std::move(_tokenScript)),
+          types(std::move(_types))
+    {
+    }
+    TokenCardRef(const CardRef &ref) : name(ref.name), providerId(ref.providerId) // NOLINT: a plain card is a ref
+    {
+    }
+};
 class DeckList;
 class Server_Arrow;
 class Server_Card;
@@ -185,7 +207,7 @@ public:
     /// Creates a token in @p zone and sends the events for it. Returns the token. Color and P/T are ignored
     /// for a face-down token.
     Server_Card *createTokenCard(Server_CardZone *zone,
-                                 const CardRef &cardRef,
+                                 const TokenCardRef &cardRef,
                                  int xCoord,
                                  int yCoord,
                                  const QString &annotation,

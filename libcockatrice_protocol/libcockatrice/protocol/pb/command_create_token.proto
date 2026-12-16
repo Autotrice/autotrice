@@ -33,4 +33,9 @@ message Command_CreateToken {
     // or "Enchantment Creature — Soldier") for a manually created token. Used to disambiguate
     // matching token scripts and to give custom/unscripted tokens known types on the rules engine.
     optional string types = 14;
+
+    // The token script (file name, as listed in Response_CardSupport.tokens) to make the token from. When the server
+    // has it, its name, colour, P/T, annotation and types are used instead of the fields above. Ignored for a
+    // face-down token, TRANSFORM_INTO, or a script the server does not know.
+    optional string token_script = 15;
 }

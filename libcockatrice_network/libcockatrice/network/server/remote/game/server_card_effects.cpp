@@ -7554,10 +7554,9 @@ QString runResolveSegment(SegmentContext &seg,
                     for (int i = 0; i < amount; ++i) {
                         int x = table->getFreeGridColumn(-1, look.row, look.name, false);
                         x = qMax(0, x);
-                        Server_Card *token = owner->createTokenCard(table, {look.name, QString()}, x, look.row,
-                                                                    look.annotation, true, ges, false, look.color,
-                                                                    step.tokenPt.isEmpty() ? look.pt : step.tokenPt);
-                        token->setTokenScript(name);
+                        Server_Card *token = owner->createTokenCard(
+                            table, {look.name, QString(), name, look.types}, x, look.row, look.annotation, true, ges,
+                            false, look.color, step.tokenPt.isEmpty() ? look.pt : step.tokenPt);
                         if (step.tapped) {
                             mutators::setCardTapped(owner, ges, token->getId(), true, false);
                         }

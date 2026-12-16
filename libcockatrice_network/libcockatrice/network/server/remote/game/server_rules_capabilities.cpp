@@ -9,6 +9,7 @@
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/utility/string_limits.h>
 
 namespace serverrules
@@ -293,6 +294,46 @@ bool describeCardSupport(const rules::CardScriptLibrary *library,
     }
     if (faces.size() == 1) {
         listAbilities(script.faces[faces.first()], out);
+    }
+    // TOKEN-IDENTITY: the tokens the queried face(s) can make, from every TokenScript$ in first-seen order.
+    {
+        QSet<QString> seenTokens;
+        const auto addScripts = [&](const rules::ScriptAbility &ability) {
+            if (!ability.isValid() || !ability.has(QStringLiteral("TokenScript"))) {
+                return;
+            }
+            for (const QString &part : ability.param(QStringLiteral("TokenScript")).split(QLatin1Char(','))) {
+                const QString key = part.trimmed();
+                if (key.isEmpty() || seenTokens.contains(key)) {
+                    continue;
+                }
+                const auto token = library->findToken(key);
+                if (!token || token->faces.isEmpty()) {
+                    continue;
+                }
+                seenTokens.insert(key);
+                const rules::TokenAppearance look = rules::tokenAppearance(token->faces[0]);
+                auto *entry = out.add_tokens();
+                entry->set_script(key.toStdString());
+                entry->set_name(look.name.toStdString());
+                entry->set_color(look.color.toStdString());
+                entry->set_pt(look.pt.toStdString());
+                entry->set_annotation(look.annotation.toStdString());
+                entry->set_types(look.types.toStdString());
+            }
+        };
+        for (int index : faces) {
+            const rules::CardFace &face = script.faces[index];
+            for (const rules::ScriptAbility &ability : face.abilities) {
+                addScripts(ability);
+            }
+            for (const rules::ScriptAbility &trigger : face.triggers) {
+                addScripts(trigger);
+            }
+            for (const QString &value : face.svars) {
+                addScripts(rules::ScriptAbility::parse(value));
+            }
+        }
     }
     out.set_status(combined.status);
     for (const QString &reason : combined.reasons) {

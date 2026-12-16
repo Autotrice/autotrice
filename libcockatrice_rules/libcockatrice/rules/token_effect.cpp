@@ -350,6 +350,7 @@ TokenAppearance tokenAppearance(const CardFace &face)
     look.annotation = parts.join(QLatin1Char('\n')).left(kMaxAnnotation);
 
     const QStringList types = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    look.types = face.types;
     look.row = tableGridRow(types);
     return look;
 }

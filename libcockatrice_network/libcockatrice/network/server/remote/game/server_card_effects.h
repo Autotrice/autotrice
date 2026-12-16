@@ -82,6 +82,7 @@ struct ResolveSnapshotCard
     QMap<int, int> counters;
     QMap<int, QString> counterTypes; ///< names of the named counters, by id
     QString tokenScript;             ///< token script the token was made from, so it stays typed
+    QString tokenTypes;              ///< its type line, sent with tokenScript
     int attachPlayerId = -1;
     QString attachZone;
     int attachCardId = -1;

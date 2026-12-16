@@ -84,6 +84,7 @@ struct TokenAppearance
     QString color;      ///< w/u/b/r/g, `m` for two or more colours, empty for colourless.
     QString pt;
     QString annotation; ///< Keywords, then the oracle text.
+    QString types;      ///< The face's type line as one string, the format parseTypeLine reads.
     int row = 1;        ///< Table grid row (the y the client uses): 0 creatures, 2 lands, 1 everything else.
 };
 

@@ -826,6 +826,12 @@ void Server_Card::getInfo(ServerInfo_Card *info)
     if (doesntUntap) {
         info->set_doesnt_untap(true);
     }
+    if (!facedown && !tokenScript.isEmpty()) {
+        info->set_token_script(tokenScript.toStdString());
+        if (!tokenTypes.isEmpty()) {
+            info->set_types(tokenTypes.toStdString());
+        }
+    }
     rules.fillInfo(info, facedown, zone && zone->getName() == ZoneNames::TABLE);
 
     QMapIterator<int, int> cardCounterIterator(counters);
