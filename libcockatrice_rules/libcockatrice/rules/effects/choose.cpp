@@ -630,14 +630,38 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
         spec.chooserId = rememberedPlayerId(defined);
     } else if (defined != QLatin1String("You")) {
         const PlayerSpec::Kind kind = PlayerSpec::parse(defined).kind;
+        // Q3b2: the player a trigger names, or the controller of the targeted cards, chooses too.
         if (kind == PlayerSpec::Kind::Each || kind == PlayerSpec::Kind::Opponents ||
-            kind == PlayerSpec::Kind::ChosenPlayer) {
+            kind == PlayerSpec::Kind::ChosenPlayer || kind == PlayerSpec::Kind::TargetedController ||
+            kind == PlayerSpec::Kind::TriggeredPlayer || kind == PlayerSpec::Kind::TriggeredDefendingPlayer) {
             spec.chooserDefined = defined;
         } else {
             spec.reasons.append(QStringLiteral("choosecard:defined"));
         }
     }
-    if (link.has(QStringLiteral("ValidTgts"))) {
+    // Q3b2: `DefinedCards$ Targeted` chooses among the cards the link (or its parent) targeted; no `Choices$` is read.
+    if (link.has(QStringLiteral("DefinedCards"))) {
+        const QString cards = link.param(QStringLiteral("DefinedCards")).trimmed();
+        if (cards == QLatin1String("Targeted") || cards == QLatin1String("TargetedCard")) {
+            spec.definedCards = QStringLiteral("Targeted");
+        } else if (cards == QLatin1String("ParentTarget")) {
+            spec.definedCards = cards;
+        } else {
+            spec.reasons.append(QStringLiteral("choosecard:definedcards.") + cards);
+        }
+    }
+    const bool fromDefined = !spec.definedCards.isEmpty();
+    if (link.has(QStringLiteral("ValidTgts")) && fromDefined) {
+        // the link's own card targets are the pool ("choose two target creatures"); a player target stays manual
+        const TargetSpec target = TargetSpec::parse(link.param(QStringLiteral("ValidTgts")));
+        if (spec.definedCards == QLatin1String("Targeted") && target.isSupported() && target.hasCards &&
+            target.players == TargetSpec::None && !target.activeOnly && spec.chooserId < 0 &&
+            spec.chooserDefined.isEmpty() && !link.has(QStringLiteral("ChoiceController"))) {
+            spec.ownTargets = true;
+        } else {
+            spec.reasons.append(QStringLiteral("choosecard:validtgts"));
+        }
+    } else if (link.has(QStringLiteral("ValidTgts"))) {
         // J6a: "target opponent chooses ...": the targeted player is asked. A card target, a target count and a
         // chooser named twice (`Defined$` too) stay manual.
         const TargetSpec target = TargetSpec::parse(link.param(QStringLiteral("ValidTgts")));
@@ -689,7 +713,15 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
         spec.reasons.append(QStringLiteral("choosecard:zone.") + zone);
     }
     spec.choices = link.param(QStringLiteral("Choices")).trimmed();
-    if (spec.choices.isEmpty()) {
+    if (fromDefined) {
+        // the pool is the targeted cards, on the battlefield, chosen by the caster or the one `Defined$` names
+        if (!spec.choices.isEmpty() || link.has(QStringLiteral("ChooseEach")) || !spec.greatest.isEmpty() ||
+            spec.hand || spec.exile || spec.library || zone != QLatin1String("Battlefield") ||
+            link.has(QStringLiteral("ControlledByPlayer")) || !of.isEmpty() || spec.fromRemembered) {
+            spec.reasons.append(QStringLiteral("choosecard:definedcards-shape"));
+        }
+        spec.graveyard = false;
+    } else if (spec.choices.isEmpty()) {
         spec.reasons.append(QStringLiteral("choosecard:no-choices"));
     } else {
         for (const QString &part : ValidSelector::parse(spec.choices).unsupported) {
@@ -795,9 +827,17 @@ QStringList checkChooseCard(const ScriptAbility &ability, bool playerChosen, con
                                        "ForgetOtherRemembered",
                                        "ControlledByPlayer",
                                        "AtRandom"};
-    QStringList reasons = checkLinkParams(ability, keys, playerChosen, svars);
     const ChooseCardSpec spec = ChooseCardSpec::parse(ability, svars);
+    QSet<QString> allowed = keys;
+    if (!spec.definedCards.isEmpty()) {
+        allowed.unite({"DefinedCards", "TargetMin", "TargetMax", "TgtPrompt"});
+    }
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     reasons.append(spec.reasons);
+    if (spec.definedCards.isEmpty() &&
+        (ability.has(QStringLiteral("TargetMax")) || ability.has(QStringLiteral("TargetMin")))) {
+        reasons.append(QStringLiteral("choosecard:targets")); // a target count is read only for DefinedCards$ Targeted
+    }
     if ((spec.hand || spec.library) && ability.param(QStringLiteral("Reveal")).trimmed() == QLatin1String("True")) {
         reasons.append(QStringLiteral("choosecard:reveal")); // a hidden-zone choice emits no reveal
     }
@@ -919,6 +959,15 @@ ChooseNumberSpec ChooseNumberSpec::parse(const ScriptAbility &link, const QMap<Q
             computedBound = true;
         }
     }
+    // Q3b2: no bounds at all (`ChooseAnyNumber$ True`, or neither `Min$` nor `Max$`): any non-negative whole number,
+    // asked as a free number. A lone `Min$` or a range with `ChooseAnyNumber$` stays manual.
+    const bool anyNumber = link.param(QStringLiteral("ChooseAnyNumber")).trimmed() == QLatin1String("True");
+    if (!link.has(QStringLiteral("Min")) && !link.has(QStringLiteral("Max")) &&
+        (anyNumber || !link.has(QStringLiteral("ChooseAnyNumber")))) {
+        spec.unbounded = true;
+        spec.max = kMaxFree;
+        return spec;
+    }
     boundsOk = minOk && maxOk && spec.min >= 0;
     if (!boundsOk) {
         spec.reasons.append(QStringLiteral("choosenumber:bounds")); // missing, unreadable or negative bounds
@@ -934,7 +983,11 @@ namespace
 QStringList checkChooseNumber(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> keys = {"Defined", "Min", "Max", "ListTitle"};
-    QStringList reasons = checkLinkParams(ability, keys, playerChosen);
+    QSet<QString> allowed = keys;
+    if (!ability.has(QStringLiteral("Min")) && !ability.has(QStringLiteral("Max"))) {
+        allowed.insert(QStringLiteral("ChooseAnyNumber"));
+    }
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     reasons.append(ChooseNumberSpec::parse(ability, svars).reasons);
     // The number is only kept for the rest of this resolve, so a later link of the chain must read it.
     bool read = !ability.param(QStringLiteral("SubAbility")).trimmed().isEmpty();

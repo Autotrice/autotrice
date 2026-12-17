@@ -1,9 +1,11 @@
 // M3-1: ChooseCard AtRandom and TgtZone (40 cards): M3-1: ChooseCard AtRandom and TgtZone (40 cards)
 // Scripts are made-up cards.
 
+#include <algorithm>
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/choose_spec.h>
+#include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/script_support.h>
 
 using namespace rules;
@@ -113,7 +115,65 @@ TEST(ChooseCardRandomSpecTest, OtherGraveyardChoosersStayManual)
     };
     // several choosers each reading the whole graveyard, and a chooser the script does not name
     EXPECT_FALSE(graveyard("DB$ ChooseCard | Defined$ Player | Choices$ Card | ChoiceZone$ Graveyard"));
-    EXPECT_FALSE(graveyard("DB$ ChooseCard | Defined$ TriggeredPlayer | Choices$ Card | ChoiceZone$ Graveyard"));
+    EXPECT_FALSE(graveyard("DB$ ChooseCard | Defined$ Opponent | Choices$ Card | ChoiceZone$ Graveyard"));
     EXPECT_FALSE(supported("ChooseCard | DefinedCards$ Targeted | Choices$ Card | ChoiceZone$ Graveyard"));
     EXPECT_FALSE(supported("ChooseCard | Choices$ Card | ChoiceZone$ Graveyard,Exile"));
+}
+
+TEST(ChooseCardRandomSpecTest, DefinedCardsFromTargetsAreSupported)
+{
+    // Q3b2: the pool is the cards a link (or the parent link) targeted, with no Choices$
+    EXPECT_TRUE(supported("ChooseCard | DefinedCards$ Targeted | Mandatory$ True | Amount$ 1"));
+    EXPECT_TRUE(supported("ChooseCard | DefinedCards$ ParentTarget | Mandatory$ True"));
+    EXPECT_TRUE(supported("ChooseCard | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | DefinedCards$ Targeted | "
+                          "Mandatory$ True"));
+    // a pool this slice doesn't read, and one that also names Choices$, stay manual
+    EXPECT_FALSE(supported("ChooseCard | DefinedCards$ TriggeredSources | Mandatory$ True"));
+    EXPECT_FALSE(supported("ChooseCard | DefinedCards$ RememberedLKI.ControlledBy ChosenPlayer"));
+    EXPECT_FALSE(supported("ChooseCard | DefinedCards$ Targeted | Choices$ Creature"));
+    const ChooseCardSpec spec = ChooseCardSpec::parse(ScriptAbility::parse("DB$ ChooseCard | DefinedCards$ Targeted"));
+    EXPECT_EQ(spec.definedCards, QStringLiteral("Targeted"));
+    EXPECT_TRUE(spec.reasons.isEmpty());
+    EXPECT_FALSE(ChooseCardSpec::parse(ScriptAbility::parse("DB$ ChooseCard | Mandatory$ True")).reasons.isEmpty());
+}
+
+TEST(ChooseCardRandomSpecTest, ATriggersOrTargetsPlayerCanBeTheChooser)
+{
+    const auto cardSupported = [](const char *text) {
+        const FaceSupport s = checkSupport(CardScript::parse(QString::fromLatin1(text)).faces[0]);
+        return !s.abilities.isEmpty() &&
+               std::all_of(s.abilities.begin(), s.abilities.end(), [](const auto &a) { return a.supported; });
+    };
+    // the controller of the targeted card chooses among the parent's targets
+    EXPECT_TRUE(cardSupported("Name:Test\nManaCost:1\nTypes:Sorcery\n"
+                              "A:SP$ TargetOnly | ValidTgts$ Creature | SubAbility$ DBPick\n"
+                              "SVar:DBPick:DB$ ChooseCard | Defined$ TargetedController | DefinedCards$ ParentTarget | "
+                              "Mandatory$ True\n"));
+    // with nothing targeted there is no controller to ask
+    EXPECT_FALSE(supported("ChooseCard | Defined$ TargetedController | Choices$ Creature | Mandatory$ True"));
+    // a trigger's player chooses where the trigger names one
+    const CardScript trig = CardScript::parse(
+        QStringLiteral("Name:Test\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n"
+                       "T:Mode$ LifeGained | ValidPlayer$ Opponent | Execute$ TrigPick | "
+                       "TriggerZones$ Battlefield\n"
+                       "SVar:TrigPick:DB$ ChooseCard | Defined$ TriggeredPlayer | Choices$ Creature.YouCtrl | "
+                       "Mandatory$ True\n"));
+    ASSERT_FALSE(trig.faces[0].triggers.isEmpty());
+    const QStringList reasons = checkTriggerLine(trig.faces[0], trig.faces[0].triggers[0]);
+    EXPECT_TRUE(reasons.isEmpty());
+    EXPECT_FALSE(supported("ChooseCard | Defined$ Remembered | Choices$ Creature"));
+    // a player chooser with several targets stays manual
+    EXPECT_FALSE(supported("ChooseCard | ValidTgts$ Opponent | TargetMin$ 2 | TargetMax$ 2 | Choices$ Creature"));
+}
+
+TEST(ChooseNumberSpecTest, NoBoundsMeansAnyNonNegativeNumber)
+{
+    const auto spec = [](const char *text) {
+        return ChooseNumberSpec::parse(ScriptAbility::parse(QString::fromLatin1(text)));
+    };
+    EXPECT_TRUE(spec("SP$ ChooseNumber").reasons.isEmpty());
+    EXPECT_TRUE(spec("SP$ ChooseNumber").unbounded);
+    EXPECT_TRUE(spec("SP$ ChooseNumber | ChooseAnyNumber$ True").unbounded);
+    EXPECT_FALSE(spec("SP$ ChooseNumber | Max$ 3").unbounded);
+    EXPECT_FALSE(spec("SP$ ChooseNumber | Min$ 2").reasons.isEmpty()) << "a lone Min stays manual";
 }
