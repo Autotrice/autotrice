@@ -25,6 +25,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -34,6 +35,8 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -96,6 +99,7 @@ const char *kScripts[][2] = {
     {"countx", "Name:Test Count X\nManaCost:2 U\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | TargetMax$ X | NumAtt$ 1\nSVar:X:Count$Valid Creature.YouCtrl\n"},
     {"strike", "Name:Test Strike\nManaCost:1 R\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature.YouDontCtrl | SubAbility$ DBHit\nSVar:DBHit:DB$ DealDamage | ValidTgts$ Player | NumDmg$ 3\n"},
     {"flex", "Name:Test Flex\nManaCost:1 R\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 2 | NumAtt$ 1 | SubAbility$ DBHit\nSVar:DBHit:DB$ DealDamage | ValidTgts$ Player | NumDmg$ 3\n"},
+    {"crown", "Name:Test Crown\nManaCost:1 W\nTypes:Instant\nA:SP$ BecomeMonarch | ValidTgts$ Opponent\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"golem", "Name:Test Golem\nManaCost:4\nTypes:Creature Golem\nPT:4/4\n"},
 };
@@ -103,7 +107,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Volley", "Test Pair", "Test Split", "Test X Targets", "Test Tapper", "Test Same Controller", "Test Count X", "Test Strike", "Test Flex"}) {
+    for (const char *name : {"Test Volley", "Test Pair", "Test Split", "Test X Targets", "Test Tapper", "Test Same Controller", "Test Count X", "Test Strike", "Test Flex", "Test Crown"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -163,7 +167,7 @@ protected:
                           .startingLifeTotal = 40,
                           .shareDecklistsOnLoad = false,
                           .shufflePlayers = false,
-                          .commanderRules = false,
+                          .commanderRules = true,
                           .automateCardEffects = true};
         game = new Server_Game(config, &room);
         ResponseContainer rc(0);
@@ -504,5 +508,16 @@ TEST_F(MultiTargetsTest, AnOpenSplitAsksWhichArrowsGoToTheFirstLink)
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Flex"), 1);
 }
 
+TEST_F(MultiTargetsTest, BecomeMonarchGivesTheCrownToTheTargetedPlayerAndUndoes)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Crown", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, players[2]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(game->getDesignationHolder(Command_SetDesignation::MONARCH), players[2]->getPlayerId());
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(game->getDesignationHolder(Command_SetDesignation::MONARCH), -1);
+}
 
 } // namespace
