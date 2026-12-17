@@ -189,11 +189,12 @@ const QSet<QString> &subtypeProps()
     return words;
 }
 
-/// `counters_GE1_P1P1`: at least / at most / exactly N counters of one kind on the card. The kind is as Forge writes it
+/// `counters_GE1_P1P1`: at least / at most / exactly / fewer than / more than / not N counters of one kind on the card.
+/// The kind is as Forge writes it
 /// (`P1P1`, `LORE`, `Flying`); the card's counters are keyed in upper case, so @p kind is returned upper-cased.
 bool parseCounterProp(const QString &prop, QString &op, int &value, QString &kind)
 {
-    static const QRegularExpression shape(QStringLiteral("^counters_(GE|LE|EQ)([0-9]+)_([A-Za-z0-9]+)$"));
+    static const QRegularExpression shape(QStringLiteral("^counters_(GE|LE|EQ|LT|GT|NE)([0-9]+)_([A-Za-z0-9]+)$"));
     const QRegularExpressionMatch m = shape.match(prop);
     if (!m.hasMatch()) {
         return false;
@@ -773,6 +774,7 @@ ValidSelector ValidSelector::parse(const QString &text,
                                    bool allowSpellBase)
 {
     static const QSet<QString> props = {"YouCtrl",
+                                        "YourTeamCtrl",
                                         "OppCtrl",
                                         "YouDontCtrl",
                                         "Other",
@@ -1013,7 +1015,8 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
         Match m = Match::Yes;
         bool enteredNegated = false;
         QString chosenMode;
-        if (prop == QLatin1String("YouCtrl")) {
+        // Games here have no teams: your team is you (Forge's `YourTeamCtrl`).
+        if (prop == QLatin1String("YouCtrl") || prop == QLatin1String("YourTeamCtrl")) {
             m = card.youControl ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("ControlledBy TriggeredDefendingPlayer")) {
             // Controlled by the player (or planeswalker controller) the trigger's attacker is attacking.
@@ -1366,6 +1369,9 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
                 const int have = card.counters.value(kind, 0);
                 const bool holds = op == QLatin1String("GE")   ? have >= number
                                    : op == QLatin1String("LE") ? have <= number
+                                   : op == QLatin1String("LT") ? have < number
+                                   : op == QLatin1String("GT") ? have > number
+                                   : op == QLatin1String("NE") ? have != number
                                                                : have == number;
                 // A counter the server does not track by name may be on the card: without the full picture only a
                 // "has at least" that already holds is certain.
