@@ -3901,7 +3901,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             const bool askedByHandler =
                 (link.api == QLatin1String("Play") &&
                  (link.has(QStringLiteral("ConditionCheckSVar")) || link.has(QStringLiteral("ForgetPlayed")) ||
-                  link.has(QStringLiteral("RememberPlayed")))) ||
+                  link.has(QStringLiteral("RememberPlayed")) ||
+                  // PLAY-CONTROLLER: the player who casts it is the one asked, in PlayHandler::plan.
+                  (link.has(QStringLiteral("Controller")) &&
+                   link.param(QStringLiteral("Controller")).trimmed() != QLatin1String("You")))) ||
                 (link.api == QLatin1String("ChangeZone") && link.has(QStringLiteral("ConditionPresent")) &&
                  link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered") &&
                  link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library") &&

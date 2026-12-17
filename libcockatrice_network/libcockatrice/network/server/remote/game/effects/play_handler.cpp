@@ -20,6 +20,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <utility>
@@ -306,13 +307,20 @@ public:
         const bool playSelf = link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Self");
         // REMEMBERED-PLAY: a Valid$ without IsRemembered picks from the caster's own ValidZone$ (Baral's Expertise:
         // "cast a spell with mana value 4 or less from your hand"); it reads no remembering.
-        const bool zonePool = !playSelf && link.has(QStringLiteral("Valid")) && link.has(QStringLiteral("ValidZone")) &&
+        // PLAY-IMPRINTED: `Valid$ ...IsImprinted` with no Defined$ picks from the cards imprinted on the source or by
+        // an earlier link of this resolve, like `Defined$ Imprinted` does, then keeps the ones the selector accepts.
+        const bool imprintedPool = !playSelf && !link.has(QStringLiteral("Defined")) &&
+                                   link.has(QStringLiteral("Valid")) &&
+                                   link.param(QStringLiteral("Valid")).contains(QLatin1String("IsImprinted")) &&
+                                   !link.param(QStringLiteral("Valid")).contains(QLatin1String("!IsImprinted"));
+        const bool zonePool = !playSelf && !imprintedPool && link.has(QStringLiteral("Valid")) &&
+                              link.has(QStringLiteral("ValidZone")) &&
                               !link.param(QStringLiteral("Valid")).contains(QLatin1String("IsRemembered"));
         // PLAY-EXILE: `Defined$ ChosenCard` / `Imprinted` / `ExiledWith` name cards kept by an earlier link or resolve.
         const QString defined = link.param(QStringLiteral("Defined")).trimmed();
         const bool chosenCard = defined == QLatin1String("ChosenCard");
-        const bool stored =
-            chosenCard || defined == QLatin1String("Imprinted") || defined == QLatin1String("ExiledWith");
+        const bool stored = chosenCard || imprintedPool || defined == QLatin1String("Imprinted") ||
+                            defined == QLatin1String("ExiledWith");
         // NOTED-PLAY: no remembering in this resolve, so `RememberedLKI` is the card noted on the source permanent.
         if (defined == QLatin1String("RememberedLKI") && (!ctx.remembered || !ctx.remembered->produced)) {
             return planNoted(link, ctx, out);
@@ -324,6 +332,27 @@ public:
         // PLAY-PAY: without WithoutManaCost$ True the caster pays the cost by hand; a copy is always free.
         const bool payCost =
             !copyCard && link.param(QStringLiteral("WithoutManaCost")).trimmed() != QLatin1String("True");
+        // PLAY-CONTROLLER: `Controller$` names the player who casts it (and decides whether to): one player, found from
+        // the chain's chosen player or the offered trigger. Only a remembered card is read this way (the rules side
+        // refuses the other shapes).
+        Server_Player *player = ctx.caster;
+        const QString controllerParam = link.param(QStringLiteral("Controller")).trimmed();
+        if (!controllerParam.isEmpty() && controllerParam != QLatin1String("You")) {
+            QList<Server_Player *> who;
+            if (const QString reason =
+                    definedresolver::resolvePlayers(rules::PlayerSpec::parse(controllerParam), ctx, who);
+                !reason.isEmpty()) {
+                return reason;
+            }
+            if (who.size() != 1 || !who.first()) {
+                return QStringLiteral("can't tell who casts this Play; resolve it by hand");
+            }
+            player = who.first();
+            if (zonePool || playSelf || stored || targetedPlay || copyCard) {
+                return QStringLiteral("this Play by another player is not automated; resolve it by hand");
+            }
+        }
+        const bool otherController = player != ctx.caster;
         const bool hasValid = link.has(QStringLiteral("Valid"));
         const rules::ValidSelector validSel =
             hasValid ? rules::ValidSelector::parse(link.param(QStringLiteral("Valid")), true) : rules::ValidSelector{};
@@ -458,7 +487,7 @@ public:
                     return reason;
                 }
             }
-            const bool mine = owner == ctx.caster;
+            const bool mine = owner == player;
             rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, mine, false);
             facts.ownerKnown = true;
             facts.youOwn = mine;
@@ -469,6 +498,10 @@ public:
                                  : stored     ? facts.rememberedKnown && ctx.remembered->cards.contains(card)
                                               : !zonePool;
             facts.xValue = xValue;
+            if (imprintedPool) {
+                facts.imprintedKnown = true;
+                facts.isImprinted = true; // every source is one the source (or an earlier link) imprinted
+            }
             // `Permanent` must not match an instant or sorcery sitting in exile, hand or a graveyard.
             facts.offBattlefield = zone && zone->getName() != QLatin1String(ZoneNames::TABLE) &&
                                    zone->getName() != QLatin1String(ZoneNames::STACK);
@@ -523,6 +556,7 @@ public:
         } else {
             PromptSpec spec;
             spec.kind = PromptSpec::PickCards;
+            spec.responderId = otherController ? player->getPlayerId() : -1;
             const QString free = payCost ? QString() : QStringLiteral(" without paying");
             spec.text = anyNumber     ? QStringLiteral("Choose any number of cards to cast%1").arg(free)
                         : amount == 1 ? QStringLiteral("Choose a card to cast%1").arg(free)
@@ -553,10 +587,11 @@ public:
         // there is a card to cast (the generic Optional$ confirm skips it). "No" casts and forgets nothing.
         if (link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True") &&
             (link.has(QStringLiteral("ConditionCheckSVar")) || link.has(QStringLiteral("ForgetPlayed")) ||
-             link.has(QStringLiteral("RememberPlayed"))) &&
+             link.has(QStringLiteral("RememberPlayed")) || otherController) &&
             !anyNumber && !chosen.isEmpty()) {
             PromptSpec spec;
             spec.kind = PromptSpec::Confirm;
+            spec.responderId = otherController ? player->getPlayerId() : -1;
             QStringList names;
             for (const Candidate &cand : chosen) {
                 names.append(cand.card->getName());
@@ -597,14 +632,14 @@ public:
             const QString at = cand.card->getZone() ? cand.card->getZone()->getName() : QString();
             const bool crossOwnerOk = at == QLatin1String(ZoneNames::EXILE) || at == QLatin1String(ZoneNames::DECK) ||
                                       (targetedPlay && at == QLatin1String(ZoneNames::GRAVE));
-            if (!copyCard && cand.owner != ctx.caster && !crossOwnerOk) {
+            if (!copyCard && cand.owner != player && !crossOwnerOk) {
                 return QStringLiteral("casting another player's card (%1) from there is resolved by hand")
                     .arg(nameOf(cand.card));
             }
             if (copyCard) {
-                out.effects.append(std::make_shared<PlayCopyEffect>(ctx.caster, cand.card, allowedZones));
+                out.effects.append(std::make_shared<PlayCopyEffect>(player, cand.card, allowedZones));
             } else {
-                out.effects.append(std::make_shared<PlayCardEffect>(ctx.caster, cand.card, allowedZones, suspendCast,
+                out.effects.append(std::make_shared<PlayCardEffect>(player, cand.card, allowedZones, suspendCast,
                                                                     replaceGraveyard, targetedPlay, !payCost));
             }
             // PLAY-REMEMBER: a cast card (never a copy: the token does not exist yet) stays remembered.

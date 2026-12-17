@@ -4,6 +4,7 @@
 
 #include "../count_expr.h"
 #include "../effect_registry.h"
+#include "../player_spec.h"
 #include "../valid_selector.h"
 
 #include <QRegularExpression>
@@ -122,9 +123,25 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
             reasons.append(QStringLiteral("param:Play.WithoutManaCost"));
         }
     }
+    // PLAY-CONTROLLER: another player casts the remembered card(s): the player an earlier ChoosePlayer picked or one
+    // the offered trigger names (script_support.cpp checks the chain has them). Copies, arrowed, suspended and pool
+    // casts, and any other form of player, stay manual.
     if (ability.has(QStringLiteral("Controller")) &&
         ability.param(QStringLiteral("Controller")).trimmed() != QLatin1String("You")) {
-        reasons.append(QStringLiteral("param:Play.Controller"));
+        const PlayerSpec who = PlayerSpec::parse(ability.param(QStringLiteral("Controller")).trimmed());
+        const bool kindOk = (who.kind == PlayerSpec::Kind::ChosenPlayer && playerChosen) ||
+                            who.kind == PlayerSpec::Kind::TriggeredPlayer ||
+                            who.kind == PlayerSpec::Kind::TriggeredActivator ||
+                            who.kind == PlayerSpec::Kind::TriggeredCardController;
+        const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
+        const bool remembered =
+            defined == QLatin1String("Remembered") ||
+            (defined.isEmpty() && ability.param(QStringLiteral("Valid")).contains(QLatin1String("IsRemembered")));
+        if (!kindOk || !remembered || ability.has(QStringLiteral("ValidTgts")) ||
+            ability.has(QStringLiteral("SuspendCast")) ||
+            ability.param(QStringLiteral("CopyCard")).trimmed() == QLatin1String("True")) {
+            reasons.append(QStringLiteral("param:Play.Controller"));
+        }
     }
     // KW-SUSPEND: the synthetic flag CardScript::parse writes on the suspend cast; it marks the card for haste.
     if (ability.has(QStringLiteral("SuspendCast")) &&
@@ -187,7 +204,18 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
     if (targetedPlay) {
         // the target is the source
     } else if (hasDefined && hasValid) {
-        reasons.append(QStringLiteral("param:Play.source"));
+        // PLAY-REMEMBERED-VALID: `Defined$ Remembered` with a `Valid$ ...IsRemembered` filter casts the remembered
+        // cards that match (the filter only narrows them), so the pair reads like the remembered cards alone.
+        const QString valid = ability.param(QStringLiteral("Valid")).trimmed();
+        const ValidSelector sel = ValidSelector::parse(valid, true);
+        const bool badX = sel.isSupported() && sel.usesX() &&
+                          (!svars || sel.xVar != QLatin1String("X") || !svars->contains(QStringLiteral("X")) ||
+                           !CountExpr::parseAmount(QStringLiteral("X"), *svars).isSupported());
+        if (ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Remembered") ||
+            !valid.contains(QLatin1String("IsRemembered")) || valid.contains(QLatin1String("!IsRemembered")) ||
+            !sel.isSupported() || badX) {
+            reasons.append(QStringLiteral("param:Play.source"));
+        }
     } else if (hasDefined) {
         const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
         // PLAY-SELF: the source card, wherever it sits. PLAY-EXILE: the cards kept on the source or chosen earlier.
@@ -206,6 +234,19 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
                            !CountExpr::parseAmount(QStringLiteral("X"), *svars).isSupported());
         if (!sel.isSupported() || badX) {
             reasons.append(QStringLiteral("param:Play.Valid"));
+        } else if (valid.contains(QLatin1String("IsImprinted")) && !valid.contains(QLatin1String("!IsImprinted"))) {
+            // PLAY-IMPRINTED: the cards kept (imprinted) on the source or by this resolve's earlier link, still in the
+            // named zone. The ValidZone$ is required (a bare form would search every zone) and ExiledWithSource, which
+            // the server does not read for them, stays manual.
+            static const QSet<QString> imprintZones = {"Hand", "Graveyard", "Exile"};
+            const QStringList zones = ability.param(QStringLiteral("ValidZone")).split(QLatin1Char(','));
+            const bool zonesOk = ability.has(QStringLiteral("ValidZone")) &&
+                                 std::all_of(zones.begin(), zones.end(),
+                                             [](const QString &z) { return imprintZones.contains(z.trimmed()); });
+            if (!zonesOk || valid.contains(QLatin1String("ExiledWithSource")) ||
+                valid.contains(QLatin1String("IsRemembered"))) {
+                reasons.append(QStringLiteral("param:Play.Valid"));
+            }
         } else if (!valid.contains(QLatin1String("IsRemembered"))) {
             // REMEMBERED-PLAY: a zone pool (Baral's Expertise). Only the caster's own hand, graveyard or face-up exile
             // is searched, so the selector (or every ValidSA$ alternative) has to say the card is theirs. Library pools

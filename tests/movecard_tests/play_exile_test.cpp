@@ -42,6 +42,8 @@
 #include <libcockatrice/utility/zone_names.h>
 
 
+// RNG_Abstract *rng = nullptr; is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
+
 namespace
 {
 
@@ -114,6 +116,11 @@ const char *const kScripts[][2] = {
      "Name:Test Vessel\nManaCost:2\nTypes:Creature Golem\nPT:1/1\n"
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigPlay\n"
      "SVar:TrigPlay:DB$ Play | Defined$ Imprinted | ValidSA$ Spell | WithoutManaCost$ True\n"},
+    {"pooler",
+     "Name:Test Pooler\nManaCost:2\nTypes:Creature Golem\nPT:1/1\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigPlay\n"
+     "SVar:TrigPlay:DB$ Play | Valid$ Card.IsImprinted+YouOwn | ValidZone$ Exile | ValidSA$ Spell | "
+     "WithoutManaCost$ True\n"},
     {"keeper",
      "Name:Test Keeper\nManaCost:2\nTypes:Creature Golem\nPT:1/1\n"
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigExile\n"
@@ -148,7 +155,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Exile Choose", "Test Exile Pool", "Test Three Drop", "Test Five Drop",
-                             "Test Forget Others", "Test Vessel", "Test Keeper", "Test Two Drop", "Test Digger", "Test Digger Zero"}) {
+                             "Test Forget Others", "Test Vessel", "Test Keeper", "Test Two Drop", "Test Digger", "Test Digger Zero", "Test Pooler"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -416,6 +423,24 @@ TEST_F(PlayExileTest, CastsAnImprintedCardOnlyWhileItIsExiled)
     ASSERT_NE(offer, nullptr);
     resolveAndPick(offer);
     EXPECT_TRUE(inZone(me, ZoneNames::GRAVE, "Test Two Drop"));
+    ASSERT_EQ(undoResolve(me), Response::RespOk);
+    EXPECT_TRUE(inZone(me, ZoneNames::EXILE, "Test Three Drop"));
+    EXPECT_TRUE(inZone(me, ZoneNames::EXILE, "Test Five Drop"));
+}
+
+TEST_F(PlayExileTest, ImprintedValidPoolCastsOnlyImprintedCardsStillInExile)
+{
+    startGame(true);
+    Server_Player *me = players[0];
+    Server_Card *three = moveFromDeck(me, "Test Three Drop", ZoneNames::EXILE);
+    Server_Card *five = moveFromDeck(me, "Test Five Drop", ZoneNames::EXILE);
+    moveFromDeck(me, "Test Two Drop", ZoneNames::EXILE); // exiled but never imprinted
+    Server_Card *pooler = enter("Test Pooler");
+    pooler->setImprintedCards({three, five});
+    Server_Card *offer = offeredTrigger();
+    ASSERT_NE(offer, nullptr);
+    resolveAndPick(offer);
+    EXPECT_TRUE(inZone(me, ZoneNames::EXILE, "Test Two Drop"));
     ASSERT_EQ(undoResolve(me), Response::RespOk);
     EXPECT_TRUE(inZone(me, ZoneNames::EXILE, "Test Three Drop"));
     EXPECT_TRUE(inZone(me, ZoneNames::EXILE, "Test Five Drop"));

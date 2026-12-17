@@ -2391,6 +2391,14 @@ void checkChain(const CardFace &face,
         !playKept.contains(ability.param(QStringLiteral("Defined")).trimmed())) {
         reasons.append(QStringLiteral("param:Play.nothing-remembered"));
     }
+    // PLAY-CONTROLLER: a trigger-named caster needs the trigger to record that player (the chosen-player form is
+    // judged in play.cpp).
+    if (ability.api == QLatin1String("Play") && ability.has(QStringLiteral("Controller"))) {
+        const QString who = ability.param(QStringLiteral("Controller")).trimmed();
+        if (PlayerSpec::parse(who).usesTriggered() && !definedPlayerSupported(who, triggerScope)) {
+            reasons.append(QStringLiteral("param:Play.Controller"));
+        }
+    }
     if (ability.api == QLatin1String("CopyPermanent") && !flow.remembers &&
         ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered")) {
         reasons.append(QStringLiteral("defined:CopyPermanent.Remembered-without-producer"));
