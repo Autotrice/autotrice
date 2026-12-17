@@ -2911,6 +2911,33 @@ CostChanges costChanges(Server_Game *game,
             }
         }
     }
+    // GRANT-COST: the cost statics other permanents grant (`AddStaticAbility$ ReduceCost`/`RaiseCost`). Each is the
+    // receiver's own: "Self" and "You" in the line mean the receiver and its controller, the names and SVars the
+    // grantor's.
+    {
+        serverrules::BoardEvalScope scope(game, library);
+        const StaticGrants grants(game, library, true);
+        if (!grants.empty()) {
+            for (Server_Player *other : serverrules::livePlayers(game)) {
+                const Server_CardZone *table = other->getZones().value(ZoneNames::TABLE, nullptr);
+                if (!table) {
+                    continue;
+                }
+                for (const Server_Card *card : table->getCards()) {
+                    if (card->getFaceDown() || card == spell) {
+                        continue;
+                    }
+                    for (const GrantedStatic &entry : grants.of(card)) {
+                        considerCostStatic(out, game, forAbility, library, entry.ability, *entry.face, card,
+                                           ZoneNames::TABLE, other, subject, caster);
+                        if (entry.uncertain && out.vetoer.isEmpty()) {
+                            out.vetoer = card->getName();
+                        }
+                    }
+                }
+            }
+        }
+    }
     // COST-EFFECT: the cost statics a running `DB$ Effect` hosts (its card is not on the battlefield). Each is read
     // from its controller's side, as a printed one is; the effect's own undo and expiry remove it.
     for (const serverrules::EffectStaticSource &effect : serverrules::effectStaticSources(game, library)) {
