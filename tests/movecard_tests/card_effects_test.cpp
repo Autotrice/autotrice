@@ -4125,6 +4125,16 @@ protected:
         return offers(player).size();
     }
 
+    /// G1a: triggers the offers on @p player's stack stand for (identical ones from one move share a token).
+    static int memberCount(Server_Player *player)
+    {
+        int members = 0;
+        for (const Server_Card *offer : offers(player)) {
+            members += offer->getOfferCount();
+        }
+        return members;
+    }
+
     static int handSize(Server_Player *player)
     {
         return zone(player, ZoneNames::HAND)->getCards().size();
@@ -4775,8 +4785,12 @@ TEST_F(OfferedTriggersTest, TwoTriggersOnOneCardAndTwoCardsInOneMoveGetAnOfferEa
     GameEventStorage ges2;
     ASSERT_EQ(move(players[0], players[0], ZoneNames::HAND, chimes, players[0], ZoneNames::TABLE, ges2),
               Response::RespOk);
-    EXPECT_EQ(offerCount(players[0]), 3) << "one left from the twin, one per chime";
-    EXPECT_EQ(noticesOf(ges2, Event_GameLogNotice::TRIGGER_OFFERED).size(), 2);
+    // G1a: the two chimes' identical triggers share one offer token that stands for both (one member per resolve).
+    ASSERT_EQ(offerCount(players[0]), 2) << "the twin's leftover, and one grouped token for the chimes";
+    EXPECT_EQ(memberCount(players[0]), 3) << "one left from the twin, one per chime";
+    const auto notices = noticesOf(ges2, Event_GameLogNotice::TRIGGER_OFFERED);
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_EQ(notices[0].value(), 2) << "the notice carries the group's size";
 }
 
 TEST_F(OfferedTriggersTest, ResolvesAndUndosThatMoveCardsNeverOffer)
@@ -5158,8 +5172,13 @@ TEST_F(DiesTriggersTest, SimultaneousDeathsOfferOnceEachAndOnlyForThoseWithTrigg
     GameEventStorage ges;
     ASSERT_EQ(move(players[0], players[0], ZoneNames::TABLE, all, players[0], ZoneNames::GRAVE, ges),
               Response::RespOk);
-    EXPECT_EQ(offerCount(players[0]), 2);
-    EXPECT_EQ(noticesOf(ges, Event_GameLogNotice::TRIGGER_OFFERED).size(), 2);
+    // G1a: the two dirges' identical dies triggers share one token with two members; the bear adds none.
+    const QList<Server_Card *> now = offers(players[0]);
+    ASSERT_EQ(now.size(), 1);
+    EXPECT_EQ(now[0]->getOfferCount(), 2);
+    const auto notices = noticesOf(ges, Event_GameLogNotice::TRIGGER_OFFERED);
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_EQ(notices[0].value(), 2);
 }
 
 TEST_F(DiesTriggersTest, AResolverDestroyDoesNotOfferYet)
@@ -5376,7 +5395,7 @@ TEST_F(WatcherTriggersTest, WatchersThatLeaveInTheSameMoveStillSeeTheOthersDie)
     ASSERT_EQ(move(players[0], players[0], ZoneNames::TABLE, all, players[0], ZoneNames::GRAVE, ges),
               Response::RespOk);
     // Each Artist sees the Bear and the other Artist; neither sees itself.
-    EXPECT_EQ(offerCount(players[0]), 4);
+    EXPECT_EQ(memberCount(players[0]), 4) << "G1a: the identical triggers share a token";
     for (const Server_Card *offer : offers(players[0])) {
         EXPECT_EQ(offer->getOfferedTriggerSource(), nullptr) << "both watchers are gone";
     }
