@@ -3,6 +3,7 @@
 #include "count_expr.h"
 
 #include <QRegularExpression>
+#include <algorithm>
 
 namespace rules
 {
@@ -33,6 +34,21 @@ TargetSpec TargetSpec::parse(const QString &text, bool allowX, bool allowCombatR
             spec.players = Any;
             spec.cardTerms.append(part);
             cardParts << QStringLiteral("Creature") << QStringLiteral("Planeswalker") << QStringLiteral("Battle");
+        } else if (part.startsWith(QLatin1String("Any."))) {
+            // J5e: `Any.!Dinosaur`: players plus a creature, planeswalker or battle that has the properties. A property
+            // only a card can answer (`wasDealtDamageThisTurn`) would silently drop the players, so it is refused.
+            const QStringList props = part.mid(4).split(QLatin1Char('+'));
+            const bool playersToo = std::all_of(props.cbegin(), props.cend(), ValidSelector::isPlayerNeutralProp);
+            if (!playersToo) {
+                spec.unsupported.append(part);
+                continue;
+            }
+            anyTurnPlayerTerm = true;
+            spec.players = Any;
+            spec.cardTerms.append(part);
+            for (const char *type : {"Creature", "Planeswalker", "Battle"}) {
+                cardParts << QString::fromLatin1(type) + QLatin1Char('.') + part.mid(4);
+            }
         } else if (part.startsWith(QLatin1String("Player.")) || part.startsWith(QLatin1String("Opponent."))) {
             spec.unsupported.append(part);
         } else {
