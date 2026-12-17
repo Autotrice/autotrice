@@ -123,6 +123,14 @@ const char *kScripts[][2] = {
     {"addremove",
      "Name:Test Add Remove\nManaCost:B\nTypes:Sorcery\n"
      "A:SP$ AddOrRemoveCounter | ValidTgts$ Creature | TgtZone$ Graveyard | CounterType$ P1P1 | CounterNum$ 1\n"},
+    // S1a1: TargetOnly with TgtZone$ Stack / Exile (made-up cards).
+    {"pickspell",
+     "Name:Test Pick Spell\nManaCost:U\nTypes:Instant\n"
+     "A:SP$ TargetOnly | ValidTgts$ Card | TgtZone$ Stack | RememberObjects$ Targeted | SubAbility$ DBDraw\n"
+     "SVar:DBDraw:DB$ Draw | NumCards$ 1\n"},
+    {"pickexile", "Name:Test Pick Exile\nManaCost:U\nTypes:Instant\n"
+                  "A:SP$ TargetOnly | ValidTgts$ Card | TgtZone$ Exile | SubAbility$ DBDraw\n"
+                  "SVar:DBDraw:DB$ Draw | NumCards$ 1\n"},
     {"insight", "Name:Test Insight\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 2\n"},
     {"decay", "Name:Test Decay\nManaCost:B G\nTypes:Instant\nK:CantBeCountered\nA:SP$ Draw | NumCards$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
@@ -135,7 +143,7 @@ std::string makeDeck()
     for (const char *name :
          {"Reprieve", "Sink into Stupor", "Test Banish", "Test Tuck", "Test Topdeck", "Test Second", "Test Insight",
           "Test Insight", "Test Decay", "Test Waste", "Sink into Stupor", "Test Grave Counter", "Test Exile Counter",
-          "Test Both Counter", "Test Remove Counter", "Test Add Remove"}) {
+          "Test Both Counter", "Test Remove Counter", "Test Add Remove", "Test Pick Spell", "Test Pick Exile"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 60; ++i) {
@@ -683,6 +691,71 @@ TEST_F(TgtZoneStackTest, AddOrRemoveCounterOnAGraveyardCard)
     Server_Card *spell = put(players[0], "Test Add Remove", ZoneNames::STACK);
     ASSERT_EQ(query(players[0], spell, listed), Response::RespOk);
     EXPECT_TRUE(hasCard(listed.legal_cards(), players[0], dead));
+}
+
+// ---- S1a1: TargetOnly with TgtZone$ Stack / Exile ----
+
+TEST_F(TgtZoneStackTest, TargetOnlyPicksAnotherSpellOnTheStack)
+{
+    startGame();
+    Server_Card *victim = put(players[1], "Test Insight", ZoneNames::STACK);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Pick Spell", ZoneNames::STACK);
+    Response_ValidTargets listed;
+    ASSERT_EQ(query(players[0], spell, listed), Response::RespOk);
+    EXPECT_TRUE(hasCard(listed.legal_cards(), players[1], victim));
+    EXPECT_FALSE(hasCard(listed.legal_cards(), players[0], spell)) << "a spell never targets itself";
+    EXPECT_FALSE(hasCard(listed.legal_cards(), players[0], bear)) << "a Stack link does not take the battlefield";
+    const int handBefore = count(players[0], ZoneNames::HAND);
+    ASSERT_EQ(arrow(players[0], spell, victim), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), handBefore + 1) << "the next link ran";
+    EXPECT_EQ(count(players[1], ZoneNames::STACK, "Test Insight"), 1) << "TargetOnly moves nothing";
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), handBefore);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Pick Spell"), 1);
+}
+
+TEST_F(TgtZoneStackTest, TargetOnlyStackTargetThatLeftIsIllegal)
+{
+    startGame();
+    Server_Card *victim = put(players[1], "Test Insight", ZoneNames::STACK);
+    Server_Card *spell = put(players[0], "Test Pick Spell", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, victim), Response::RespOk);
+    // CR 608.2b: the target spell leaves the stack before this one resolves.
+    CardToMove move;
+    move.set_card_id(victim->getId());
+    GameEventStorage manual;
+    ASSERT_EQ(players[1]->moveCard(manual, zone(players[1], ZoneNames::STACK), {&move},
+                                   zone(players[1], ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
+    const int handBefore = count(players[0], ZoneNames::HAND);
+    GameEventStorage ges;
+    resolve(players[0], spell, ges);
+    // The only target is illegal, so the spell fizzles: none of its links run and it goes to the graveyard.
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), handBefore);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Pick Spell"), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Pick Spell"), 1);
+}
+
+TEST_F(TgtZoneStackTest, TargetOnlyExileTargetIsListedAndChosen)
+{
+    startGame();
+    Server_Card *exiled = put(players[1], "Test Insight", ZoneNames::EXILE);
+    Server_Card *victim = put(players[1], "Test Insight", ZoneNames::STACK);
+    Server_Card *spell = put(players[0], "Test Pick Exile", ZoneNames::STACK);
+    Response_ValidTargets listed;
+    ASSERT_EQ(query(players[0], spell, listed), Response::RespOk);
+    EXPECT_TRUE(hasCard(listed.legal_cards(), players[1], exiled));
+    EXPECT_FALSE(hasCard(listed.legal_cards(), players[1], victim)) << "an Exile link does not take the stack";
+    ASSERT_EQ(arrow(players[0], spell, exiled), Response::RespOk);
+    const int handBefore = count(players[0], ZoneNames::HAND);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), handBefore + 1);
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Insight"), 1);
 }
 
 } // namespace

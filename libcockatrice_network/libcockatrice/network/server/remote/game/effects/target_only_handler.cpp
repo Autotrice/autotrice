@@ -15,6 +15,12 @@
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
+namespace effecthandlers
+{
+QStringList counterTargetZones(const rules::ScriptAbility &link,
+                               const QStringList &fallback); // counter_defined_handler.cpp
+} // namespace effecthandlers
+
 namespace
 {
 
@@ -33,13 +39,11 @@ public:
         return {QStringLiteral("TargetOnly")};
     }
 
-    /// TGTZONE: `TgtZone$ Graveyard` picks the target in any player's graveyard instead of on a battlefield.
+    /// TGTZONE / S1a1: `TgtZone$` (Battlefield, Graveyard, Exile, Stack, comma separated) picks the target in those
+    /// zones instead of only on a battlefield.
     QStringList targetZonesFor(const rules::ScriptAbility &link) const override
     {
-        if (link.param(QStringLiteral("TgtZone")).trimmed() == QLatin1String("Graveyard")) {
-            return {QString::fromLatin1(ZoneNames::GRAVE)};
-        }
-        return targetZones();
+        return effecthandlers::counterTargetZones(link, targetZones());
     }
 
     bool multipleTargets() const override
