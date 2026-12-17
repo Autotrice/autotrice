@@ -1577,6 +1577,11 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             facts.manaCost = face->manaCost;
             facts.keywordsKnown = true;
             facts.keywords = face->keywords;
+            if (int bp = 0, bt = 0; basePtOf(library, card, bp, bt)) {
+                facts.basePowerKnown = true; // Q1a: the printed P/T, for `basePowerEQ1`
+                facts.basePower = bp;
+                facts.baseToughness = bt;
+            }
             for (const QString &keyword : card->getCopyMods().addKeywords) { // ETB-CLONE-MODS
                 if (!facts.keywords.contains(keyword)) {
                     facts.keywords.append(keyword);

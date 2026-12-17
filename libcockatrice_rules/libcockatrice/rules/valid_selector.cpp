@@ -229,8 +229,8 @@ bool parseNumeric(const QString &prop,
                   bool allowNamed = false,
                   QString *var = nullptr)
 {
-    static const QRegularExpression shape(
-        QStringLiteral("^(power|toughness|cmc)(GE|LE|EQ|LT|GT)([0-9]+|[A-Z][A-Za-z0-9_]*)$"));
+    static const QRegularExpression shape(QStringLiteral(
+        "^(power|toughness|cmc|basePower|baseToughness|numColors)(GE|LE|EQ|LT|GT)([0-9]+|[A-Z][A-Za-z0-9_]*)$"));
     const QRegularExpressionMatch m = shape.match(prop);
     if (!m.hasMatch()) {
         return false;
@@ -1383,11 +1383,23 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
                 m = colorPropMatch(prop, card);
             } else if (parseNumeric(prop, stat, numOp, number, isX, true, true, true)) {
                 const std::optional<int> xValue = card.xValue ? card.xValue : boundX;
-                const bool known =
-                    (stat == QLatin1String("cmc") ? card.cmcKnown : card.powerKnown) && (!isX || xValue.has_value());
-                const int have = stat == QLatin1String("cmc")     ? card.cmc
-                                 : stat == QLatin1String("power") ? card.power
-                                                                  : card.toughness;
+                // Q1a: `basePower` / `baseToughness` are the printed P/T (no counters or pumps); `numColors` counts the
+                // card's colours.
+                bool statKnown = card.powerKnown;
+                int have = card.toughness;
+                if (stat == QLatin1String("cmc")) {
+                    statKnown = card.cmcKnown;
+                    have = card.cmc;
+                } else if (stat == QLatin1String("power")) {
+                    have = card.power;
+                } else if (stat == QLatin1String("basePower") || stat == QLatin1String("baseToughness")) {
+                    statKnown = card.basePowerKnown;
+                    have = stat == QLatin1String("basePower") ? card.basePower : card.baseToughness;
+                } else if (stat == QLatin1String("numColors")) {
+                    statKnown = card.colorsKnown;
+                    have = static_cast<int>(card.colors.size());
+                }
+                const bool known = statKnown && (!isX || xValue.has_value());
                 if (!known) {
                     m = Match::Unknown;
                 } else {

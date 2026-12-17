@@ -433,8 +433,12 @@ public:
             return QStringLiteral("the library is unavailable");
         }
         const QString valid = link.param(QStringLiteral("Valid"), QStringLiteral("Card")).trimmed();
-        const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
+        rules::ValidSelector selector = rules::ValidSelector::parse(valid, true, true, false, true);
         if (!selector.isSupported()) {
+            return manual;
+        }
+        // Q1a: `cmcEQX` style tests read X from the ability's SVar when the dig resolves.
+        if (!effectsupport::bindSelectorX(selector, valid, ctx).isEmpty()) {
             return manual;
         }
         const QString foundForge = link.param(QStringLiteral("FoundDestination"), QStringLiteral("Hand")).trimmed();

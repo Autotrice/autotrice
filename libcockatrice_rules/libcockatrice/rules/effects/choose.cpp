@@ -725,7 +725,8 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
     } else if (spec.choices.isEmpty()) {
         spec.reasons.append(QStringLiteral("choosecard:no-choices"));
     } else {
-        for (const QString &part : ValidSelector::parse(spec.choices).unsupported) {
+        // Q1a: `cmcEQX` and kin read an SVar X the resolve can compute (xPaid, the source's power, ...).
+        for (const QString &part : ValidSelector::unsupportedWithSVars(spec.choices, svars)) {
             spec.reasons.append(QStringLiteral("valid:") + part);
         }
     }
