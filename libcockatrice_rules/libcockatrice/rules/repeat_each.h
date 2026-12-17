@@ -90,6 +90,13 @@ struct RepeatEachPlan
     /// A link says `DamageSource$ Remembered`: the card the iteration is on deals the damage. The parameter is dropped
     /// from the chain; the server refuses an iteration whose card has a keyword that changes damage.
     bool damageFromCard = false;
+    /// `DefinedCards$ Targeted | DirectRemembered`: the cards are the legal targets of the nearest earlier targeted
+    /// link, known only once the resolver has read the arrows. The resolver keeps the link as a marker and splices
+    /// the instantiated chain in (one pass per target) after the targets are read.
+    bool deferred = false;
+    bool directRemembered = false; ///< `DirectRemembered`: the earlier link must be a ChangeZone that remembers
+    /// `UseImprinted$ True`: `ImprintedController` names the iteration card's controller, as `RememberedController`.
+    bool useImprinted = false;
     QList<ScriptAbility> chain; ///< SubAbility$ removed, Defined$ rewritten
     QList<Amount> amounts;
     QStringList reasons; ///< why the ability can't be automated; empty when it can
@@ -101,12 +108,14 @@ struct RepeatEachPlan
     /// Reads a `RepeatEach` link (its `SubAbility$` is not part of the plan: the caller follows it afterwards).
     static RepeatEachPlan parse(const ScriptAbility &link, const QMap<QString, QString> &svars);
     /// The chain for one iteration. @p playerId is -1 for the support check; @p stat reads a player stat by name.
-    [[nodiscard]] QList<ScriptAbility> instantiate(int playerId, const std::function<int(const QString &stat)> &stat) const;
+    [[nodiscard]] QList<ScriptAbility> instantiate(int playerId,
+                                                   const std::function<int(const QString &stat)> &stat) const;
     /// The chain for one iteration over cards: `Defined$ RememberedController` names @p controllerId (-1 for the
     /// support check).
-    /// @p cardStat reads `CardPower`, `CardToughness` or `CardManaCost` of the iteration's card (null: 1, for the check).
-    [[nodiscard]] QList<ScriptAbility> instantiateCard(int controllerId,
-                                                       const std::function<int(const QString &stat)> &cardStat = {}) const;
+    /// @p cardStat reads `CardPower`, `CardToughness` or `CardManaCost` of the iteration's card (null: 1, for the
+    /// check).
+    [[nodiscard]] QList<ScriptAbility>
+    instantiateCard(int controllerId, const std::function<int(const QString &stat)> &cardStat = {}) const;
     /// True when a count amount (Amount::count) may no longer be what the board says now once @p earlier has run: the
     /// links of this resolve that come before the RepeatEach.
     [[nodiscard]] bool countsDisturbedBy(const QList<ScriptAbility> &earlier) const;
