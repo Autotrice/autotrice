@@ -790,6 +790,8 @@ ValidSelector ValidSelector::parse(const QString &text,
                                         "YouOwn",
                                         "OppOwn",
                                         "attacking",
+                                        "attackedThisCombat",
+                                        "blockedThisCombat",
                                         "blocking",
                                         "unblocked",
                                         "blocked",
@@ -1181,6 +1183,11 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
             m = !card.defenderKnown ? Match::Unknown : card.defenderCtrl ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("attacking")) {
             m = card.attacking ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("attackedThisCombat")) {
+            // The combat state still lists the attacker through the end of combat step (before it is reset).
+            m = card.attacking ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("blockedThisCombat")) {
+            m = !card.blockingKnown ? Match::Unknown : card.blocking ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("unblocked")) {
             m = !card.unblockedKnown ? Match::Unknown : card.unblocked ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("blocked")) {
