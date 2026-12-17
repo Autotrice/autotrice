@@ -1803,6 +1803,14 @@ int usePreventShields(Server_Game *game,
         undoStep.delta = left; // what the shield had left; the step's buff is the shield as it was
         undoStep.addedBuffs = {buff};
         record.steps.append(undoStep);
+        // RX2: "you gain life equal to the damage prevented this way".
+        if (buff.preventGainLifePlayerId >= 0 && taken > 0) {
+            if (auto *gainer = qobject_cast<Server_Player *>(game->getPlayers().value(buff.preventGainLifePlayerId))) {
+                ResolveUndoStep lifeStep;
+                mutators::changeLife(gainer, ges, taken, &lifeStep);
+                record.steps.append(lifeStep);
+            }
+        }
         if (!buff.sourceName.isEmpty() && !sources.contains(buff.sourceName)) {
             sources.append(buff.sourceName);
         }
@@ -2067,6 +2075,7 @@ bool effectPreventsDamage(Server_Game *game,
     int retiringId = -1;
     int retiringHits = 0;
     QString retiringName;
+    int retiringGainer = -1;
     for (const serverrules::EffectReplacementSource &entry : serverrules::effectReplacementSources(game, library)) {
         for (int i = 0; i < entry.lines.size(); ++i) {
             const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*entry.face, entry.lines[i]);
@@ -2092,6 +2101,8 @@ bool effectPreventsDamage(Server_Game *game,
             if (++retiringHits == 1) {
                 retiringId = entry.effectId;
                 retiringName = entry.card->getName();
+                retiringGainer =
+                    i < entry.gainsLife.size() && entry.gainsLife[i] ? entry.controller->getPlayerId() : -1;
             }
         }
     }
@@ -2130,6 +2141,7 @@ bool effectPreventsDamage(Server_Game *game,
     }
     if (retiringHits > 0) {
         by->effectId = retiringId;
+        by->gainLifePlayerId = retiringGainer;
         by->contested = retiringHits > 1 ||
                         game->preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1, source) > 0;
         if (effectName) {

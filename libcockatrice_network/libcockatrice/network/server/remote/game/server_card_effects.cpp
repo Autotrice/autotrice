@@ -150,6 +150,30 @@ private:
     int effectId;
 };
 
+/// RX2: "you gain life equal to the damage prevented this way", for a once-only Effect line. Undone as a life step.
+class GainPreventedLifeEffect : public PlannedEffect
+{
+public:
+    GainPreventedLifeEffect(Server_Game *_game, int _playerId, int _amount)
+        : game(_game), playerId(_playerId), amount(_amount)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        if (auto *gainer = qobject_cast<Server_Player *>(game->getPlayers().value(playerId))) {
+            ResolveUndoStep step;
+            mutators::changeLife(gainer, ges, amount, &step);
+            undoSteps.append(step);
+        }
+    }
+
+private:
+    Server_Game *game;
+    int playerId;
+    int amount;
+};
+
 /// The mana a payer chose to pay for an UnlessCost$ link (PROMPT-S6), taken from their pool when the resolve runs.
 /// Undone through the resolver's own Counter steps.
 class UnlessPaymentEffect : public PlannedEffect
@@ -5329,6 +5353,11 @@ QString runResolveSegment(SegmentContext &seg,
             Step retire{Step::Handler, {}, 0};
             retire.effect = std::make_shared<RetireEffectEffect>(game, once.effectId);
             steps.append(retire);
+            if (once.gainLifePlayerId >= 0) {
+                Step gain{Step::Handler, {}, 0};
+                gain.effect = std::make_shared<GainPreventedLifeEffect>(game, once.gainLifePlayerId, amount);
+                steps.append(gain);
+            }
         }
         effectPrevented.append({victimCard, amount, by});
         return true;

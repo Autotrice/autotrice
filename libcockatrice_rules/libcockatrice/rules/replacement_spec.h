@@ -287,6 +287,8 @@ struct ReplacementSpec
         /// RX1: the Effect's line ended with the self-exile tail (`effectReplacementLine` dropped it): the Effect is
         /// used up once the line prevented a damage event. For a chosen-source shield it only means @ref nextOnly.
         bool retiresEffect = false;
+        /// RX2: with @ref retiresEffect: the Effect's controller also gains life equal to the damage prevented.
+        bool gainsLife = false;
         bool combatOnly = false;      ///< `IsCombat$ True`
         bool nonCombatOnly = false;   ///< `IsCombat$ False`
         bool anySource = true;        ///< no ValidSource$

@@ -291,6 +291,7 @@ QList<EffectReplacementSource> effectReplacementSources(Server_Game *game, const
                 source.needsRememberedCard.append(read.cardRemembered);
                 source.needsImprinted.append({read.sourceImprinted, read.targetImprinted});
                 source.retiresEffect.append(read.retiresEffect);
+                source.gainsLife.append(read.gainsLife);
             }
         }
         for (const RememberedObject &object : entry.remembered) {
