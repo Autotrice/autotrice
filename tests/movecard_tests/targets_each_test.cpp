@@ -435,25 +435,11 @@ QStringList reasonsOf(const rules::CardScriptLibrary &library, const char *name)
 TEST_F(TargetsEachTest, TheRealCardsAreAutomated)
 {
     NEED_SCRIPTS();
-    for (const char *name : {"Anthousa, Setessan Hero",
-                             "Cyclopean Titan",
-                             "Dwarven Song",
-                             "Fendeep Summoner",
-                             "Heaven's Gate",
-                             "Kamahl's Will",
-                             "Launch the Fleet",
-                             "Phantasmal Form",
-                             "Sea Kings' Blessing",
-                             "Sparkshaper Visionary",
-                             "Sylvan Paradise",
-                             "Touch of Darkness",
-                             "Warriors' Lesson",
-                             "Death Kiss",
-                             "Sifa Grent",
-                             "Drake Stone",
-                             "Jace, Ingenious Mind-Mage",
-                             "Hate Mirage",
-                             "Prismatic Boon"}) {
+    for (const char *name :
+         {"Anthousa, Setessan Hero", "Cyclopean Titan", "Dwarven Song", "Fendeep Summoner", "Heaven's Gate",
+          "Kamahl's Will", "Launch the Fleet", "Phantasmal Form", "Sea Kings' Blessing", "Sparkshaper Visionary",
+          "Sylvan Paradise", "Touch of Darkness", "Warriors' Lesson", "Death Kiss", "Sifa Grent", "Drake Stone",
+          "Jace, Ingenious Mind-Mage", "Hate Mirage", "Prismatic Boon"}) {
         EXPECT_EQ(reasonsOf(server.library, name).join(',').toStdString(), "") << name;
     }
     // Already blocked by another form before J5e; the test expected a different set.
