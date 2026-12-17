@@ -124,7 +124,8 @@ struct TargetZones
 /**
  * Whether @p ability's `TgtZone$` is one the shared reader and the server's resolve understand for its API: the counter
  * families (PutCounter, RemoveCounter, AddOrRemoveCounter) take any of Battlefield / Graveyard / Exile, and Counter
- * takes `Stack` beside its `TargetType$`. Other APIs keep their own check, so this says no for them.
+ * takes `Stack` beside its `TargetType$`, and TargetOnly takes any of the four. Other APIs keep their own check, so
+ * this says no for them.
  */
 bool targetZonesSupported(const ScriptAbility &ability);
 
