@@ -156,13 +156,16 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
 /// COMBAT-SELECTOR-PROPS: fills `blockingSource`, `blockedBySource` (from @p source) and `blockingTriggeredAttacker`
 /// (from @p triggerAttacker, the attacker of an offered attack or block trigger) on the facts of battlefield card
 /// @p card. Each stays unknown unless its reference is a permanent on a battlefield, has a combat entry (the attacker)
-/// and the blocks are settled. Only boards built for ValidSelector::parse(..., allowCombatRefs) call it.
+/// and the blocks are settled. @p remembered (the cards an Effect remembered) fills `blockingRemembered`,
+/// `blockedRemembered` and `blockedByRemembered`; `blockedThisTurn` reads the current combat. Only boards built for
+/// ValidSelector::parse(..., allowCombatRefs) call it.
 void fillCombatRelations(rules::CardFacts &facts,
                          const Server_Card *card,
                          const Server_Card *source,
                          const Server_Card *triggerAttacker,
                          const CombatState &combat,
-                         const Server_Player *you = nullptr);
+                         const Server_Player *you = nullptr,
+                         const QList<Server_Card *> *remembered = nullptr);
 
 /// What a `Mode$ SpellCast` trigger sees of @p card just cast: factsOf plus its colours (the script's `Colors:` line,
 /// else those of its mana cost; a `Colors:colorless` card has none). Colours are unknown for a card with no script.

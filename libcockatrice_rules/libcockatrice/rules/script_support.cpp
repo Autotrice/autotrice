@@ -1315,9 +1315,18 @@ void checkParams(const ScriptAbility &ability,
             // J5c: DestroyAll fills `blockingSource` / `blockedBySource` for every permanent it scans.
             // Q3c: a NameCard filter names cards, not permanents; ChooseSpec judges it (nameFilterSupported*).
             const bool nameFilter = ability.api == QLatin1String("NameCard");
-            const QStringList badParts = nameFilter   ? QStringList()
-                                         : destroyAll ? ValidSelector::unsupportedWithSVars(value, svars, true)
-                                                      : ValidSelector::parse(value, false).unsupported;
+            // Q1c: these group APIs fill the combat relations for every permanent they scan (the server resolve calls
+            // fillCombatRelations and refuses an Unknown answer). A cost that sacrifices the source leaves no combat
+            // entry to read at resolve, so that keeps the refusal.
+            static const QSet<QString> combatGroups = {"PumpAll", "DamageAll", "PutCounterAll", "TapAll", "UntapAll"};
+            const QString allCost = ability.param(QStringLiteral("Cost"));
+            const bool allSacSource =
+                allCost.contains(QStringLiteral("Sac<")) && allCost.contains(QStringLiteral("CARDNAME"));
+            const bool groupCombat = combatGroups.contains(ability.api) && !allSacSource;
+            const QStringList badParts = nameFilter ? QStringList()
+                                         : destroyAll
+                                             ? ValidSelector::unsupportedWithSVars(value, svars, true)
+                                             : ValidSelector::parse(value, false, false, groupCombat).unsupported;
             for (const QString &part : badParts) {
                 reasons.append(QStringLiteral("valid:") + part);
             }

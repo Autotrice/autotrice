@@ -1,18 +1,18 @@
 // TapAll and UntapAll: the resolve side. The support side is libcockatrice/rules/effects/tap_untap_all.cpp.
 
+#include "../../server_response_containers.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
-#include <libcockatrice/rules/gap_report.h>
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
-#include "../../server_response_containers.h"
 
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -140,11 +140,19 @@ public:
                 if (permanent->getFaceDown()) {
                     continue; // a face-down permanent never matches
                 }
-                const rules::Match m = selector.matches(serverrules::factsOf(
+                rules::CardFacts facts = serverrules::factsOf(
                     *ctx.library, permanent, p == ctx.caster, ctx.sourcePermanent && permanent == ctx.sourcePermanent,
-                        ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent));
+                    ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent);
+                if (ctx.caster && ctx.caster->getGame()) {
+                    // Q1c: `blockingSource` / `blockedBySource` read the source's combat entry.
+                    serverrules::fillCombatRelations(facts, permanent, ctx.sourcePermanent, nullptr,
+                                                     ctx.caster->getGame()->getCombat(), ctx.caster,
+                                                     ctx.remembered ? &ctx.remembered->cards : nullptr);
+                }
+                const rules::Match m = selector.matches(facts);
                 if (m == rules::Match::Unknown) {
-                    return QStringLiteral("can't tell whether %1 is %2; resolve it by hand").arg(nameOf(permanent), valid);
+                    return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
+                        .arg(nameOf(permanent), valid);
                 }
                 if (m != rules::Match::Yes || permanent->getTapped() == tap) {
                     continue;
