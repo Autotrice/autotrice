@@ -354,6 +354,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             break;
         case TriggerSpec::Event::TapsForMana:
             scope.hasTriggeredCardFacts = true;
+            scope.hasTriggeredCard = true;      // DR2d: the permanent tapped for mana (the offer's record.card)
             scope.hasTriggeredActivator = true; // the player who tapped it
             scope.hasTriggeredCardController = true;
             break;
@@ -1074,6 +1075,19 @@ void checkParams(const ScriptAbility &ability,
             // name one.
             if (ability.has(QStringLiteral("ValidTgts"))) {
                 reasons.append(QStringLiteral("defined:Destroy.with-ValidTgts"));
+            }
+            continue;
+        }
+        // DR2d: the permanent whose entering (or tapping for mana) set the trigger off. The four effects read it from
+        // the offer's record through definedresolver, so only a trigger whose event fills that record names it.
+        if (key == QLatin1String("Defined") && allowed.contains(key) &&
+            DefinedSpec::parse(value).kind == DefinedSpec::Triggered &&
+            (ability.api == QLatin1String("Animate") || ability.api == QLatin1String("GainControl") ||
+             ability.api == QLatin1String("Connive") || ability.api == QLatin1String("Endure"))) {
+            if (!triggerScope.hasTriggeredCard) {
+                reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, value.trimmed()));
+            } else if (ability.has(QStringLiteral("ValidTgts"))) {
+                reasons.append(QStringLiteral("defined:%1.with-ValidTgts").arg(ability.api));
             }
             continue;
         }
@@ -3040,6 +3054,14 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
             !ability.has(QStringLiteral("ValidTgts")) &&
             ability.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("TargetedController")) {
             registeredReasons.removeAll(QStringLiteral("param:%1.DefinedPlayer").arg(ability.api));
+        }
+        // DR2d: Connive / Endure read `Defined$ TriggeredCard[LKICopy]` from the offer's record. The family check ran
+        // without the trigger, so it refused the form; it stands when this trigger's event fills the triggering card.
+        if ((ability.api == QLatin1String("Connive") || ability.api == QLatin1String("Endure")) &&
+            triggerScope.hasTriggeredCard && !ability.has(QStringLiteral("ValidTgts")) &&
+            DefinedSpec::parse(ability.param(QStringLiteral("Defined"))).kind == DefinedSpec::Triggered) {
+            registeredReasons.removeAll(
+                QStringLiteral("defined:%1.%2").arg(ability.api, ability.param(QStringLiteral("Defined")).trimmed()));
         }
         // DR2c: a registered effect in playerDefinedApis reads the player an earlier targeting link chose, by
         // `Targeted` / `ParentTarget`, or that link's card's controller by `TargetedController`, the same way the

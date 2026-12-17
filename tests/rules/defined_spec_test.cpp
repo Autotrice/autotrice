@@ -286,3 +286,63 @@ TEST(DefinedSpecTest, PlayerFormsOnOtherEffectsStayManualWithAReason)
     EXPECT_TRUE(reasonsOf(kPlayerParent, "SVar:D:DB$ Mana | Produced$ C | Defined$ Targeted")
                     .contains(QStringLiteral("defined:Mana.Targeted")));
 }
+
+// DR2d: Defined$ TriggeredCard[LKICopy] on an Entered / TapsForMana trigger.
+namespace
+{
+const char *kEntered = "Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature.YouCtrl";
+const char *kTapsForMana = "Mode$ TapsForMana | ValidCard$ Land.YouCtrl";
+
+struct TriggeredForm
+{
+    const char *api;
+    const char *params;
+};
+const TriggeredForm kTriggeredForms[] = {
+    {"Animate", "Types$ Creature | Power$ 2 | Toughness$ 2 | Duration$ Permanent"},
+    {"GainControl", "NewController$ You"},
+    {"Connive", "ConniveNum$ 1"},
+    {"Endure", "Num$ 2"},
+    {"PutCounter", "CounterType$ P1P1 | CounterNum$ 1"},
+};
+
+QByteArray triggeredLink(const TriggeredForm &form, const char *defined)
+{
+    return QByteArray("DB$ ") + form.api + " | Defined$ " + defined + " | " + form.params;
+}
+} // namespace
+
+TEST(DefinedSpecTest, TriggeredCardFormsAreReadOnEnteredAndTapsForMana)
+{
+    for (const char *trigger : {kEntered, kTapsForMana}) {
+        for (const TriggeredForm &form : kTriggeredForms) {
+            for (const char *defined : {"TriggeredCard", "TriggeredCardLKICopy"}) {
+                const QByteArray link = triggeredLink(form, defined);
+                EXPECT_TRUE(triggerReasons(trigger, link.constData()).isEmpty())
+                    << trigger << " " << link.constData() << " "
+                    << triggerReasons(trigger, link.constData()).join(",").toStdString();
+            }
+        }
+    }
+}
+
+TEST(DefinedSpecTest, TriggeredCardFormsNeedATriggerThatNamesACard)
+{
+    // A life-gain trigger names no card; a spell trigger names a spell, not a permanent.
+    for (const char *trigger : {"Mode$ LifeGained | ValidPlayer$ You", "Mode$ SpellCast | ValidCard$ Card"}) {
+        for (const TriggeredForm &form : kTriggeredForms) {
+            const QByteArray link = triggeredLink(form, "TriggeredCardLKICopy");
+            EXPECT_FALSE(triggerReasons(trigger, link.constData()).isEmpty()) << trigger << " " << form.api;
+        }
+    }
+    // Outside a trigger at all (a spell) the card is nowhere.
+    EXPECT_FALSE(supported("Connive | Defined$ TriggeredCardLKICopy"));
+    EXPECT_FALSE(supported("Endure | Defined$ TriggeredCardLKICopy | Num$ 1"));
+}
+
+TEST(DefinedSpecTest, TriggeredCardReasonNamesTheForm)
+{
+    const QStringList reasons =
+        triggerReasons("Mode$ LifeGained | ValidPlayer$ You", "DB$ Connive | Defined$ TriggeredCardLKICopy");
+    EXPECT_TRUE(reasons.join(",").contains(QStringLiteral("TriggeredCardLKICopy"))) << reasons.join(",").toStdString();
+}

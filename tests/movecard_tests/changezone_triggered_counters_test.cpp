@@ -32,9 +32,10 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 namespace
 {
+
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 class LowestRng : public RNG_Abstract
 {
@@ -86,18 +87,29 @@ public:
 
 // Luminous Broodmoth: "Whenever a creature you control without flying dies, return it to the battlefield under its
 // owner's control with a flying counter on it."
-const char *kMoth =
-    "Name:Test Moth\nManaCost:1 G\nTypes:Creature Insect\nPT:1/1\n"
-    "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
-    "Execute$ TrigReturn\n"
-    "SVar:TrigReturn:DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | "
-    "Defined$ TriggeredNewCardLKICopy | WithCountersType$ Flying\n";
+const char *kMoth = "Name:Test Moth\nManaCost:1 G\nTypes:Creature Insect\nPT:1/1\n"
+                    "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
+                    "Execute$ TrigReturn\n"
+                    "SVar:TrigReturn:DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | "
+                    "Defined$ TriggeredNewCardLKICopy | WithCountersType$ Flying\n";
 
-const char *kXRise =
-    "Name:Test X Rise\nManaCost:1 B\nTypes:Sorcery\n"
-    "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature | "
-    "WithCountersType$ P1P1 | WithCountersAmount$ X\n"
-    "SVar:X:Count$ValidGraveyard Card.Land+YouOwn\n";
+// DR2d: a creature you control entering is read as TriggeredCardLKICopy by the greeter's counter / animate effect.
+const char *kBear = "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n";
+const char *kCounterGreeter =
+    "Name:Test Counter Greeter\nManaCost:2 G\nTypes:Creature Elf\nPT:1/1\n"
+    "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.Other+YouCtrl | "
+    "TriggerZones$ Battlefield | Execute$ TrigCounter\n"
+    "SVar:TrigCounter:DB$ PutCounter | Defined$ TriggeredCardLKICopy | CounterType$ P1P1 | CounterNum$ 2\n";
+const char *kAnimateGreeter =
+    "Name:Test Animate Greeter\nManaCost:2 G\nTypes:Creature Elf\nPT:1/1\n"
+    "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.Other+YouCtrl | "
+    "TriggerZones$ Battlefield | Execute$ TrigAnimate\n"
+    "SVar:TrigAnimate:DB$ Animate | Defined$ TriggeredCardLKICopy | Power$ 7 | Toughness$ 7 | Duration$ Permanent\n";
+
+const char *kXRise = "Name:Test X Rise\nManaCost:1 B\nTypes:Sorcery\n"
+                     "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature | "
+                     "WithCountersType$ P1P1 | WithCountersAmount$ X\n"
+                     "SVar:X:Count$ValidGraveyard Card.Land+YouOwn\n";
 
 const char *kHandPickCounters =
     "Name:Test Hand Pick\nManaCost:1 G\nTypes:Sorcery\n"
@@ -112,7 +124,8 @@ const char *kCommaCountersRise =
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Moth", "Test Moth", "Test X Rise", "Test Hand Pick", "Test Comma Rise"}) {
+    for (const char *name : {"Test Moth", "Test Moth", "Test X Rise", "Test Hand Pick", "Test Comma Rise", "Test Bear",
+                             "Test Counter Greeter", "Test Animate Greeter"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -136,6 +149,9 @@ protected:
     {
         rng = &testRng;
         server.library.addScript("moth", kMoth);
+        server.library.addScript("bear", kBear);
+        server.library.addScript("countergreeter", kCounterGreeter);
+        server.library.addScript("animategreeter", kAnimateGreeter);
         server.library.addScript("xrise", kXRise);
         server.library.addScript("handpick", kHandPickCounters);
         server.library.addScript("commarise", kCommaCountersRise);
@@ -251,6 +267,43 @@ protected:
         return nullptr;
     }
 
+    /// Puts @p name onto the battlefield by a move command (so its enters triggers are offered); returns the offer.
+    Server_Card *enter(const QString &name)
+    {
+        Server_Card *card = put(players[0], name, ZoneNames::HAND);
+        if (!card) {
+            return nullptr;
+        }
+        CommandContainer container;
+        container.set_game_id(1);
+        Command_MoveCard *cmd = container.add_game_command()->MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(players[0]->getPlayerId());
+        cmd->set_start_zone(ZoneNames::HAND);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        cmd->set_target_player_id(players[0]->getPlayerId());
+        cmd->set_target_zone(ZoneNames::TABLE);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(players[0]->processGameCommand(container.game_command(0), rc, ges), Response::RespOk);
+        ges.sendToGame(game);
+        for (Server_Card *offer : zone(players[0], ZoneNames::STACK)->getCards()) {
+            if (offer->isOfferedTrigger()) {
+                return offer;
+            }
+        }
+        return nullptr;
+    }
+
+    static Server_Card *onTable(Server_Player *p, const QString &name)
+    {
+        for (Server_Card *c : zone(p, ZoneNames::TABLE)->getCards()) {
+            if (c->getName() == name) {
+                return c;
+            }
+        }
+        return nullptr;
+    }
+
     static Response::ResponseCode resolve(Server_Player *player, Server_Card *card)
     {
         Command_ResolveCard cmd;
@@ -269,28 +322,28 @@ TEST_F(ChangeZoneTriggeredCountersTest, SupportCheckAllowsTheTriggeredReturnWith
     TriggerScope newCardScope;
     newCardScope.hasTriggeredNewCard = true;
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield "
-                                                     "| Defined$ TriggeredNewCardLKICopy | WithCountersType$ Flying"),
-                                false, nullptr, newCardScope),
+                                                    "| Defined$ TriggeredNewCardLKICopy | WithCountersType$ Flying"),
+                               false, nullptr, newCardScope),
               QStringList{});
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(
-                    "DB$ ChangeZone | Origin$ Hand,Graveyard | Destination$ Battlefield | "
-                    "ChangeType$ Creature.Bird+YouOwn | WithCountersType$ FINALITY | Optional$ You"))
+                                     "DB$ ChangeZone | Origin$ Hand,Graveyard | Destination$ Battlefield | "
+                                     "ChangeType$ Creature.Bird+YouOwn | WithCountersType$ FINALITY | Optional$ You"))
                     .isEmpty() == false); // the Hand/Graveyard pick shape stays manual
     {
         TriggerScope cardScope;
         cardScope.hasTriggeredCard = true;
         const QStringList reasons =
             checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ TriggeredCard | Origin$ Graveyard | "
-                                                   "Destination$ Battlefield | Transformed$ True | Tapped$ True "
-                                                   "| WithCountersType$ TIME | WithCountersAmount$ 3"),
-                              false, nullptr, cardScope);
+                                                  "Destination$ Battlefield | Transformed$ True | Tapped$ True "
+                                                  "| WithCountersType$ TIME | WithCountersAmount$ 3"),
+                             false, nullptr, cardScope);
         EXPECT_EQ(reasons, QStringList{});
     }
     // A comma list of counter types is supported, as elsewhere.
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield "
-                                                        "| Defined$ TriggeredNewCardLKICopy | WithCountersType$ "
-                                                        "P1P1,FLYING"),
-                                  false, nullptr, newCardScope)
+                                                      "| Defined$ TriggeredNewCardLKICopy | WithCountersType$ "
+                                                      "P1P1,FLYING"),
+                                 false, nullptr, newCardScope)
                     .isEmpty());
 }
 
@@ -400,6 +453,67 @@ TEST_F(ChangeZoneTriggeredCountersTest, CommaCountersPlaceMultipleTypesGrantKeyw
     EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().isEmpty());
     ASSERT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1);
     EXPECT_TRUE(zone(players[0], ZoneNames::GRAVE)->getCards().first()->getCounters().isEmpty());
+}
+
+TEST_F(ChangeZoneTriggeredCountersTest, GreeterCountersTheCreatureThatEnteredAndUndoes)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Counter Greeter", ZoneNames::TABLE), nullptr);
+    Server_Card *offer = enter("Test Bear");
+    ASSERT_NE(offer, nullptr);
+    ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
+    Server_Card *bear = onTable(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    EXPECT_EQ(bear->getCounter(bear->counterIdForType(QStringLiteral("P1P1"))), 2);
+    EXPECT_TRUE(onTable(players[0], "Test Counter Greeter")->getCounters().isEmpty());
+    Command_UndoResolve undoCmd;
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undoCmd, rc, ges), Response::RespOk);
+    bear = onTable(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    EXPECT_TRUE(bear->getCounters().isEmpty());
+}
+
+TEST_F(ChangeZoneTriggeredCountersTest, GreeterAnimatesTheCreatureThatEnteredAndUndoes)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Animate Greeter", ZoneNames::TABLE), nullptr);
+    Server_Card *offer = enter("Test Bear");
+    ASSERT_NE(offer, nullptr);
+    ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
+    Server_Card *bear = onTable(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    {
+        GameEventStorage ges;
+        game->recomputeStatics(ges);
+    }
+    EXPECT_EQ(bear->getPT(), QStringLiteral("7/7"));
+    EXPECT_EQ(onTable(players[0], "Test Animate Greeter")->getPT(), QStringLiteral("1/1"));
+    Command_UndoResolve undoCmd;
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undoCmd, rc, ges), Response::RespOk);
+    bear = onTable(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    game->recomputeStatics(ges);
+    EXPECT_EQ(bear->getPT(), QStringLiteral("2/2"));
+}
+
+TEST_F(ChangeZoneTriggeredCountersTest, TriggeredCardFormsAreSupportedWhereTheScopeNamesACard)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    rules::TriggerScope tapsScope;
+    tapsScope.hasTriggeredCard = true; // what a TapsForMana trigger's scope now sets (script_support.cpp)
+    for (const char *link :
+         {"DB$ Animate | Defined$ TriggeredCardLKICopy | Types$ Creature | Duration$ Permanent",
+          "DB$ Connive | Defined$ TriggeredCard | ConniveNum$ 1", "DB$ Endure | Defined$ TriggeredCardLKICopy | Num$ 2",
+          "DB$ PutCounter | Defined$ TriggeredCard | CounterType$ P1P1 | CounterNum$ 1"}) {
+        EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(QString::fromLatin1(link)), false, nullptr, tapsScope),
+                  QStringList{})
+            << link;
+    }
 }
 
 } // namespace

@@ -1561,6 +1561,7 @@ void Server_Game::noteTappedForMana(QObject *card, int playerId, const QString &
     TriggerEvent event;
     event.kind = rules::TriggerSpec::Event::TapsForMana;
     event.subject = card;
+    event.subjectZoneChanges = c->getZoneChanges(); // DR2d: Defined$ TriggeredCard is this object while it stays put
     event.name = c->getName();
     event.activeFace = c->getActiveFace();
     event.providerId = c->getProviderId();
