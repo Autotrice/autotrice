@@ -301,7 +301,8 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
             events.insert(int(rule.event));
         }
     }
-    EXPECT_EQ(names, (QSet<QString>{"ChangesZone",
+    EXPECT_EQ(names, (QSet<QString>{"SpellAbilityCast",
+                                    "ChangesZone",
                                     "Phase",
                                     "Attacks",
                                     "AttackersDeclared",
@@ -348,7 +349,8 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                     "TokenCreated",
                                     "TokenCreatedOnce",
                                     "ManaExpend"}));
-    EXPECT_EQ(apis, (QSet<QString>{"ChangesZone",
+    EXPECT_EQ(apis, (QSet<QString>{"SpellAbilityCast",
+                                   "ChangesZone",
                                    "Phase",
                                    "Attacks",
                                    "AttackersDeclared",
@@ -658,7 +660,7 @@ TEST(TriggerModeTable, BecomesTargetValiantTrueIsOncePerTurnOtherValuesStayManua
     EXPECT_TRUE(odd.unsupported.contains("trigger-param:BecomesTarget.Valiant"));
     EXPECT_EQ(odd.activationLimit, 0);
     const TriggerSpec first = specOf("Mode$ BecomesTarget | ValidTarget$ Card.Self | FirstTime$ True | Execute$ X");
-    EXPECT_TRUE(first.unsupported.contains("trigger-param:BecomesTarget.FirstTime"));
+    EXPECT_FALSE(first.unsupported.contains("trigger-param:BecomesTarget.FirstTime")); // supported since H9b
 }
 
 // M1-3: Phase$ Untap and Phase$ Cleanup are read only on `Static$ True` lines (and an Effect's own ending line).
