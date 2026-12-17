@@ -1,5 +1,6 @@
 #include "replacement_spec.h"
 
+#include "count_expr.h"
 #include "script_support.h"
 
 #include <QHash>
@@ -726,7 +727,9 @@ static void applyPreventionCondition(const CardFace &face, const ScriptAbility &
 /// `Event$ DamageDone | Prevent$ True` with filters the selector code reads.
 /// With @p amountForm the line is a `ReplaceWith$` damage amount change (DamageAmountLine) instead: no `Prevent$`, and
 /// `ReplaceWith$` / `PreventionEffect$` are allowed keys. Only the filters are read; the caller reads the body.
-static ReplacementSpec::Prevention parsePrevention(const ScriptAbility &r, bool amountForm = false)
+/// With @p allowGate an amount-form line may carry `IsPresent$` / `CheckSVar$` keys; the caller then reads them.
+static ReplacementSpec::Prevention
+parsePrevention(const ScriptAbility &r, bool amountForm = false, bool allowGate = false)
 {
     ReplacementSpec::Prevention out;
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("DamageDone")) {
@@ -745,7 +748,7 @@ static ReplacementSpec::Prevention parsePrevention(const ScriptAbility &r, bool 
                                        "ValidSource", "ValidTarget",  "Description", "Secondary",
                                        "PlayerTurn",  "DamageAmount", "Hellbent"};
     for (const auto &[key, value] : r.params) {
-        if (!keys.contains(key) && !(!amountForm && StaticCondition::isGateKey(key)) &&
+        if (!keys.contains(key) && !((!amountForm || allowGate) && StaticCondition::isGateKey(key)) &&
             !(amountForm && (key == QLatin1String("ReplaceWith") || key == QLatin1String("PreventionEffect")))) {
             reasons.append(QStringLiteral("prevent:") + key);
             perm.append(QStringLiteral("prevent:") + key);
@@ -1190,9 +1193,17 @@ parseDamageCounterRemoval(const CardFace &face, const ScriptAbility &r, Replacem
 /// only when the filters and the body are understood.
 static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, ReplacementSpec::DamageAmount &out)
 {
-    out.filter = parsePrevention(r, true);
+    out.filter = parsePrevention(r, true, true);
     if (!out.filter.present) {
         return false;
+    }
+    // `IsPresent$` / `CheckSVar$` ("as long as CARDNAME is untapped"): measured from the holder's side by the server.
+    const StaticCondition gate = StaticCondition::parseParams(r);
+    if (gate.conditional) {
+        if (!gate.isSupported() || !gate.unmeasurable(face.svars).isEmpty()) {
+            return false;
+        }
+        out.filter.condition = gate;
     }
     const QString body = face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed());
     if (body.isEmpty()) {
@@ -1303,6 +1314,13 @@ static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, Repl
         }
         bool ok = false;
         const int n = amountText.toInt(&ok);
+        if (!ok && !amountText.contains(QLatin1String("ReplaceCount$")) &&
+            CountExpr::parseAmount(amountText, face.svars).isSupported()) {
+            // "prevent X of that damage": X counted from the holder's side when the damage is dealt.
+            out.mode = ReplacementSpec::DamageAmount::PreventN;
+            out.amountVar = amountText;
+            return true;
+        }
         if (!ok || n <= 0) {
             return false;
         }

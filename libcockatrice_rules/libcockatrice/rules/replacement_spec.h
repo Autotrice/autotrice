@@ -337,7 +337,10 @@ struct ReplacementSpec
         int amount = 0;      ///< PreventN: how much of the damage is prevented; Plus: how much is added;
                              ///< Minus: how much is taken off; PreventAllButN: how much still gets through
         QString counterType; ///< ToCounters: `+1/+1` or `-1/-1`
-        Prevention filter;
+        /// PreventN: a count (`Amount$ X` with `SVar:X:Count$...`) the server evaluates from the holder's side each
+        /// time instead of `amount`; empty for a literal. A count that can't be worked out prevents nothing.
+        QString amountVar;
+        Prevention filter; ///< `filter.condition` holds an `IsPresent$` / `CheckSVar$` gate, measured by the server
     } damageAmount;
 
     /// C3a: a `DamageRedirectLine`: the damage that matches `filter` is dealt to the holder instead. The filters
