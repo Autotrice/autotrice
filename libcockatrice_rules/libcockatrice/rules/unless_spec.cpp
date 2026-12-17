@@ -261,7 +261,15 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
     // "Counter target spell unless its controller pays": Forge's Counter defaults the payer to the target's controller.
     const QString fallback =
         link.api == QLatin1String("Counter") ? QStringLiteral("TargetedController") : QStringLiteral("You");
-    const QString payer = link.param(QStringLiteral("UnlessPayer"), fallback).trimmed();
+    QString payer = link.param(QStringLiteral("UnlessPayer"), fallback).trimmed();
+    // S3a1: Forge's other spellings of payers the server already reads. `ThisTargetedController` and
+    // `TargetedOrController` are the link's own target's controller (or the targeted player); `DefendingPlayer` is the
+    // attacked player of an attack trigger.
+    if (payer == QLatin1String("ThisTargetedController") || payer == QLatin1String("TargetedOrController")) {
+        payer = QStringLiteral("TargetedController");
+    } else if (payer == QLatin1String("DefendingPlayer")) {
+        payer = QStringLiteral("TriggeredDefendingPlayer");
+    }
     spec.payerText = payer;
     const QList<CostPart> everyPart = spec.allParts();
     const bool sacksSource = std::any_of(everyPart.cbegin(), everyPart.cend(), [](const CostPart &each) {
@@ -311,7 +319,12 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
     spec.stopsChain = link.has(QStringLiteral("UnlessTriggerCost"));
     if (link.has(QStringLiteral("UnlessPerCounter"))) {
         spec.perCounter = link.param(QStringLiteral("UnlessPerCounter")).trimmed();
-        if (spec.perCounter.isEmpty() || spec.variable || spec.hasPart || spec.payer != Payer::You || spec.switched) {
+        // S3a1: a life cost per counter (`Cumulative upkeep: PayLife<N>`) is one PayLife part owed once per counter.
+        const bool lifePerCounter = spec.hasPart && spec.part.kind == QLatin1String("PayLife") &&
+                                    spec.extraParts.isEmpty() && !spec.hasMana && !spec.variable &&
+                                    !UnlessSpec::isVariableAmount(spec.part);
+        if (spec.perCounter.isEmpty() || spec.variable || (spec.hasPart && !lifePerCounter) ||
+            spec.payer != Payer::You || spec.switched) {
             spec.unsupported.append(QStringLiteral("unless:per-counter"));
         }
     }

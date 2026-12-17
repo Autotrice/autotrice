@@ -209,7 +209,7 @@ bool unlessOwed(const rules::UnlessSpec &unless,
                 int times = 0)
 {
     free = false;
-    if (!unless.perCounter.isEmpty()) {
+    if (!unless.perCounter.isEmpty() && !unless.hasPart) {
         // KW-CUMULATIVE-UPKEEP: the literal mana cost is owed once per counter (@p times, worked out by the caller).
         free = times <= 0;
         cost = rules::Cost().plus(unless.cost, qMax(0, times));
@@ -3152,7 +3152,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 guardedBranch = branch.reasons.isEmpty() && !branch.links.isEmpty() &&
                                 !chainState.match(face.svars.value(checkName, checkName)).hasMatch();
                 for (const rules::ScriptAbility &sideLink : branch.links) {
-                    guardedBranch = guardedBranch && guardedeffect::canGuardBuiltIn(sideLink, &face.svars);
+                    guardedBranch = guardedBranch && guardedeffect::canGuardArm(sideLink, &face.svars);
                 }
                 QString nextName = link.param(QStringLiteral("SubAbility")).trimmed();
                 for (int hops = 0; hops < 16 && guardedBranch && !nextName.isEmpty(); ++hops) {
@@ -3999,6 +3999,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                             }
                             amountsKnown = others;
                         }
+                    }
+                    if (!unless.perCounter.isEmpty() && unless.hasPart) {
+                        // S3a1: a life cost per counter (`PayLife<N>`) is owed once for each counter; none owes
+                        // nothing.
+                        unless.part.amount = qMax(0, unless.part.amount) * perCounterTimes;
                     }
                     if (amountsKnown && !unless.xText.isEmpty()) {
                         if (!unlessPoolLeft.contains(payer->getPlayerId())) {
@@ -5858,7 +5863,7 @@ QString runResolveSegment(SegmentContext &seg,
         guardedeffect::Reader armGuard;
         if (const auto tagIt = branchTags.constFind(linkIndex); tagIt != branchTags.constEnd()) {
             const std::shared_ptr<guardedeffect::BranchGate> &gate = branchGates.at(tagIt->group);
-            if (!guardedeffect::canGuardBuiltIn(link, &face.svars)) {
+            if (!guardedeffect::canGuardArm(link, &face.svars)) {
                 return QStringLiteral(
                            "this condition depends on what the spell did first (branch:after-%1); resolve it "
                            "by hand")

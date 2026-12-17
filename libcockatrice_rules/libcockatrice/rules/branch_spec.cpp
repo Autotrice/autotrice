@@ -98,8 +98,19 @@ QStringList BranchPlan::check(const ScriptAbility &ability,
     QStringList reasons = plan.reasons;
     if (reasons.isEmpty()) {
         const bool targeted = hasTarget || ability.has(QStringLiteral("ValidTgts"));
+        // P1c: a ChoosePlayer inside an arm names the player for the arm's later links (as in a plain chain).
+        bool chosen = playerChosen;
+        QString chosenSide;
         for (const ScriptAbility &link : plan.links) {
-            reasons.append(checkAbilityLink(link, playerChosen, svars, scope, targeted));
+            const QString side = link.param(sideKey());
+            if (side != chosenSide) {
+                chosen = playerChosen;
+                chosenSide = side;
+            }
+            reasons.append(checkAbilityLink(link, chosen, svars, scope, targeted));
+            if (link.api == QLatin1String("ChoosePlayer")) {
+                chosen = true;
+            }
         }
     }
     reasons.removeDuplicates();
