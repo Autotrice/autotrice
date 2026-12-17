@@ -395,6 +395,8 @@ ScriptAbility effectTriggerLine(const QString &svarValue, bool oneOffOk)
             // DELAYED-TRIGGER: the cards the delayed trigger carries are what `IsRemembered` means for its watcher.
             if (pair.first == QLatin1String("ValidCard")) {
                 value.replace(QLatin1String("IsTriggerRemembered"), QLatin1String("IsRemembered"));
+                // A delayed trigger's `Self` is the card that registered it, which is also what StrictlySelf names.
+                value.replace(QLatin1String("StrictlySelf"), QLatin1String("Self"));
             }
             trigger.params.append({pair.first, value});
         }
@@ -609,8 +611,13 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
     } else if (mode == QLatin1String("ChangesZone")) {
         // DELAYED-TRIGGER: "when that creature dies / leaves the battlefield this turn". Only the cards the link
         // remembers can set it off, and only as they leave the battlefield they were remembered on.
+        // The watched card may instead be the link's own source ("when this Aura leaves the battlefield, destroy that
+        // creature"): `Card.Self` / `Card.StrictlySelf` fire on the source leaving, and the carried cards are acted on.
+        const QString watched = link.param(QStringLiteral("ValidCard")).trimmed();
+        const bool sourceLeaves =
+            watched == QLatin1String("Card.Self") || watched == QLatin1String("Card.StrictlySelf");
         if (!link.has(QStringLiteral("RememberObjects")) ||
-            !link.param(QStringLiteral("ValidCard")).trimmed().startsWith(QLatin1String("Card.IsTriggerRemembered"))) {
+            !(sourceLeaves || watched.startsWith(QLatin1String("Card.IsTriggerRemembered")))) {
             r << QStringLiteral("delayed:ChangesZone.ValidCard");
         }
         // The remembered cards are matched against the zone they were in when remembered, so any single named zone
@@ -672,13 +679,19 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
         // selector when the link resolves, at least one of them (`ConditionCompare$ GE1`, the default).
         const ValidSelector selector = ValidSelector::parse(present);
         const bool compareOk = compare.isEmpty() || compare == QLatin1String("GE1");
-        if (present.isEmpty() || defined != spec.rememberObjects || spec.rememberObjects.isEmpty() || !compareOk ||
-            link.has(QStringLiteral("ConditionZone")) ||
+        // `RememberedLKI` carried beside `ConditionDefined$ Remembered` is the same set, read when the link resolves;
+        // with no `RememberObjects$` the condition reads the chain's own remembered cards and the trigger carries none.
+        const bool chainOnly = defined == QLatin1String("Remembered") && spec.rememberObjects.isEmpty();
+        const bool sameSet =
+            defined == spec.rememberObjects ||
+            (defined == QLatin1String("Remembered") && spec.rememberObjects == QLatin1String("RememberedLKI"));
+        if (present.isEmpty() || !(sameSet || chainOnly) || !compareOk || link.has(QStringLiteral("ConditionZone")) ||
             (present != QLatin1String("Card") && !selector.isSupported())) {
             r << QStringLiteral("delayed:Condition");
         } else if (present != QLatin1String("Card")) {
             spec.conditionSelector = present;
         }
+        spec.conditionOnChain = chainOnly;
         spec.onlyIfRemembered = true;
     }
     if (runsTrigger && link.param(QStringLiteral("Execute")).trimmed().isEmpty()) {

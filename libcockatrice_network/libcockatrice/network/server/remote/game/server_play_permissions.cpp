@@ -204,7 +204,7 @@ void collectCandidates(Server_Game *game,
             if (spec.affected.matches(facts) != rules::Match::Yes) {
                 continue;
             }
-            if (spec.flashback && !canFlashbackForManaCost(library, card)) {
+            if (spec.flashback && spec.altCost.isEmpty() && !canFlashbackForManaCost(library, card)) {
                 continue;
             }
             PlayPermission p;

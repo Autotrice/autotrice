@@ -1,5 +1,6 @@
 #include "play_permission_static.h"
 
+#include "cost.h"
 #include "script_support.h"
 
 #include <QRegularExpression>
@@ -33,10 +34,20 @@ PlayPermissionStatic parseFlashbackStatic(const ScriptAbility &ability)
     static const QSet<QString> gates = {"Condition",         "CheckSVar", "SVarCompare",    "CheckSecondSVar",
                                         "SecondSVarCompare", "IsPresent", "PresentCompare", "PresentZone"};
     PlayPermissionStatic result;
-    if (ability.param(QStringLiteral("AddKeyword")).trimmed() != QLatin1String("Flashback") ||
-        ability.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Graveyard") ||
-        ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed() !=
-            QLatin1String("Battlefield")) {
+    const QString keyword = ability.param(QStringLiteral("AddKeyword")).trimmed();
+    QString costed; // `Flashback:<plain mana>`: the granted flashback cost replaces the card's mana cost
+    if (keyword.startsWith(QLatin1String("Flashback:"))) {
+        costed = keyword.mid(10).trimmed();
+        const ManaCost cost = ManaCost::parse(costed);
+        if (!cost.valid || cost.noCost || cost.isEmpty() || cost.xCount() != 0) {
+            return result;
+        }
+    } else if (keyword != QLatin1String("Flashback")) {
+        return result;
+    }
+    const QString effectZone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
+    if (ability.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Graveyard") ||
+        (effectZone != QLatin1String("Battlefield") && effectZone != QLatin1String("Graveyard"))) {
         return result;
     }
     bool gated = false;
@@ -55,7 +66,8 @@ PlayPermissionStatic parseFlashbackStatic(const ScriptAbility &ability)
         return PlayPermissionStatic();
     }
     result.zone = QStringLiteral("Graveyard");
-    result.effectZone = QStringLiteral("Battlefield");
+    result.effectZone = effectZone;
+    result.altCost = costed;
     result.exileAfter = true;
     result.flashback = true;
     result.present = true;

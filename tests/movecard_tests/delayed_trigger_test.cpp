@@ -4,17 +4,17 @@
  *  @ingroup Tests
  */
 
-#include "game/server_effect_statics.h"
 #include "game/effect_handler.h"
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
-#include "game/server_counter.h"
-#include "game/server_game.h"
-#include "game/server_player.h"
 #include "game/server_combat_restrictions.h"
+#include "game/server_counter.h"
+#include "game/server_effect_statics.h"
+#include "game/server_game.h"
 #include "game/server_keyword_statics.h"
+#include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -24,10 +24,10 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -37,6 +37,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -139,18 +140,36 @@ const char *kScripts[][2] = {
     // DELAYED-ORIGIN: the remembered card is watched from a zone other than the battlefield.
     {"grave mark",
      "Name:Grave Mark\nManaCost:B\nTypes:Instant\n"
-     "A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | SubAbility$ DBDelayedTrigger\n"
+     "A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | SubAbility$ "
+     "DBDelayedTrigger\n"
      "SVar:DBDelayedTrigger:DB$ DelayedTrigger | Mode$ ChangesZone | RememberObjects$ Targeted | ValidCard$ "
      "Card.IsTriggerRemembered | Origin$ Exile | Destination$ Hand | ThisTurn$ True | Execute$ TrigDraw\n"
      "SVar:TrigDraw:DB$ Draw\n"},
+    // P3c: the condition reads the cards the chain remembered; the trigger itself carries none.
+    // P3c: the watched card is the link's own source ("when this leaves the battlefield, destroy that creature").
+    {"leash",
+     "Name:Test Leash\nManaCost:2 B\nTypes:Sorcery\n"
+     "A:SP$ Tap | ValidTgts$ Creature | SubAbility$ Delay\n"
+     "SVar:Delay:DB$ DelayedTrigger | Mode$ ChangesZone | ValidCard$ Card.Self | Origin$ Graveyard | Destination$ "
+     "Any | Execute$ Kill | RememberObjects$ Targeted | ThisTurn$ True\n"
+     "SVar:Kill:DB$ Destroy | Defined$ DelayTriggerRememberedLKI\n"},
+    {"bounce then heal",
+     "Name:Bounce Then Heal\nManaCost:1 U\nTypes:Sorcery\n"
+     "A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Hand | RememberChanged$ True | "
+     "SubAbility$ Delay\n"
+     "SVar:Delay:DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | Execute$ Heal | ConditionDefined$ Remembered "
+     "| "
+     "ConditionPresent$ Card | SubAbility$ Clean\n"
+     "SVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"
+     "SVar:Clean:DB$ Cleanup | ClearRemembered$ True\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Tide", "Test Tide", "Test Lull", "Test Later", "Test Doom", "Test Odd", "A Good Day to Die",
-          "A Good Day to Die", "Searing Blood", "Desperate Measures", "Desperate Measures", "Grave Mark"}) {
+    for (const char *name : {"Test Tide", "Test Tide", "Test Lull", "Test Later", "Test Doom", "Test Odd",
+                             "A Good Day to Die", "A Good Day to Die", "Searing Blood", "Desperate Measures",
+                             "Desperate Measures", "Grave Mark", "Bounce Then Heal", "Test Leash"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -310,7 +329,6 @@ protected:
     }
 };
 
-
 int offersOn(Server_Player *player)
 {
     int n = 0;
@@ -338,13 +356,16 @@ TEST_F(DelayedTriggerTest, SupportCheck)
         {"Ok", "DB$ DelayedTrigger | Mode$ Phase | Phase$ End Of Turn | Execute$ Heal"},
         {"Carry", "DB$ DelayedTrigger | Mode$ Phase | Phase$ Upkeep | RememberObjects$ Remembered | Execute$ Kill"},
         {"Odd", "DB$ DelayedTrigger | Mode$ ChangesZone | Execute$ Heal"},
-        {"Triggered", "DB$ DelayedTrigger | Mode$ Phase | Phase$ Upkeep | RememberObjects$ TriggeredCardLKICopy | Execute$ Kill"},
+        {"Triggered",
+         "DB$ DelayedTrigger | Mode$ Phase | Phase$ Upkeep | RememberObjects$ TriggeredCardLKICopy | Execute$ Kill"},
         {"Clean", "DB$ DelayedTrigger | Mode$ Phase | Phase$ Cleanup | Execute$ Heal"},
         {"Param", "DB$ DelayedTrigger | Mode$ Phase | Phase$ Upkeep | Bogus$ X | Execute$ Heal"},
         {"Heal", "DB$ GainLife | Defined$ You | LifeAmount$ 2"},
         {"Kill", "DB$ Destroy | Defined$ Remembered"},
     };
-    auto parse = [&](const char *name) { return DelayedTriggerSpec::parse(ScriptAbility::parse(svars.value(name)), svars); };
+    auto parse = [&](const char *name) {
+        return DelayedTriggerSpec::parse(ScriptAbility::parse(svars.value(name)), svars);
+    };
     const DelayedTriggerSpec ok = parse("Ok");
     EXPECT_TRUE(ok.supported()) << ok.reasons.join(",").toStdString();
     EXPECT_EQ(ok.svar, QString("Ok"));
@@ -355,7 +376,8 @@ TEST_F(DelayedTriggerTest, SupportCheck)
     EXPECT_FALSE(parse("Clean").supported());
     EXPECT_TRUE(parse("Param").reasons.contains("param:DelayedTrigger.Bogus"));
     // A link that is not an SVar (an A: line) names its reason.
-    EXPECT_TRUE(DelayedTriggerSpec::parse(ScriptAbility::parse("SP$ DelayedTrigger | Mode$ Phase | Phase$ Upkeep | Execute$ Heal"), svars)
+    EXPECT_TRUE(DelayedTriggerSpec::parse(
+                    ScriptAbility::parse("SP$ DelayedTrigger | Mode$ Phase | Phase$ Upkeep | Execute$ Heal"), svars)
                     .reasons.contains("delayed:ability-line"));
 }
 
@@ -653,3 +675,52 @@ TEST_F(DelayedTriggerTest, DesperateMeasuresNeedsItToDieUnderYourControl)
 }
 
 } // namespace
+
+TEST_F(DelayedTriggerTest, ConditionOnTheChainsRememberedCardsRegistersOnlyWhenSomethingMoved)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Bounce Then Heal", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(game->getEffectStatics().size(), 1) << "a card was put in hand: the trigger is registered";
+    EXPECT_TRUE(game->getEffectStatics()[0].remembered.isEmpty()) << "it carries nothing";
+    game->setActivePhase(10);
+    ASSERT_EQ(offersOn(players[0]), 1);
+    const int before = life(players[0]);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], firstOffer(players[0]), ges2), Response::RespOk) << refusalOf(ges2).toStdString();
+    EXPECT_EQ(life(players[0]), before + 2);
+}
+
+TEST_F(DelayedTriggerTest, ConditionOnTheChainUndoneRegistersNothing)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Bounce Then Heal", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+TEST_F(DelayedTriggerTest, TheSourceLeavingTheBattlefieldSetsOffTheCarryingTrigger)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Leash", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    Server_Card *host = game->getEffectStatics()[0].sourceCard
+                            ? const_cast<Server_Card *>(game->getEffectStatics()[0].sourceCard)
+                            : nullptr;
+    ASSERT_NE(host, nullptr);
+    EXPECT_EQ(offersOn(players[0]), 0) << "the carried creature has not moved; only the source leaving counts";
+    ASSERT_EQ(host->getZone()->getName(), QString(ZoneNames::GRAVE));
+    moveTo(game, players[0], host, ZoneNames::EXILE);
+    ASSERT_EQ(offersOn(players[0]), 1) << "the source left the zone it was watched in";
+}

@@ -1080,10 +1080,20 @@ void offerTriggers(Server_Game *game,
                     }
                 }
             } else {
-                const bool isSource = watcher.effectId >= 0
-                                          ? false // an effect is not a permanent: nothing is its "Self"
-                                      : watcher.card ? (subject && watcher.card.data() == subject)
-                                                     : watcher.leaverEvent == e;
+                // An effect is not a permanent: nothing is its "Self". A delayed trigger is the exception: its `Self`
+                // is the card that registered it ("when this Aura leaves the battlefield").
+                bool delayedHostMoved = false;
+                if (watcher.effectId >= 0 && subject) {
+                    for (const EffectStatic &entry : game->getEffectStatics()) {
+                        if (entry.id == watcher.effectId) {
+                            delayedHostMoved = entry.delayed && entry.sourceCard == subject;
+                            break;
+                        }
+                    }
+                }
+                const bool isSource = watcher.effectId >= 0 ? delayedHostMoved
+                                      : watcher.card        ? (subject && watcher.card.data() == subject)
+                                                            : watcher.leaverEvent == e;
                 context.destinationZone = event.destinationZone;
                 // DAMAGED-BY: the watcher as it is now, or as it left in this command.
                 context.damagedBySource =
