@@ -58,6 +58,9 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
         spec.kind = Buyback;
     } else if (name == QLatin1String("Morph")) {
         spec.kind = Morph;
+    } else if (name == QLatin1String("Megamorph")) {
+        spec.kind = Morph; // CR 702.37b: Morph, plus a +1/+1 counter when turned face up
+        spec.megamorph = true;
     } else if (name == QLatin1String("Disguise")) {
         spec.kind = Disguise;
     } else if (name == QLatin1String("Madness")) {
@@ -93,9 +96,15 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
         spec.reasons.append(QStringLiteral("field:extra"));
     }
 
-    // KW-MORPH: the turn-face-up cost is paid from the pool; other parts (Reveal, PayLife, Discard...) stay manual.
-    if ((spec.kind == Morph || spec.kind == Disguise) && !spec.cost.parts.isEmpty()) {
-        spec.reasons.append(QStringLiteral("morph:cost:") + spec.cost.parts.first().kind);
+    // KW-MORPH: the turn-face-up cost is paid from the pool and life (PayLife); other parts (Reveal, Discard...) stay
+    // manual.
+    if (spec.kind == Morph || spec.kind == Disguise) {
+        for (const CostPart &part : spec.cost.parts) {
+            if (part.kind != QLatin1String("PayLife")) {
+                spec.reasons.append(QStringLiteral("morph:cost:") + part.kind);
+                break;
+            }
+        }
     }
 
     // KW-PROWL: only a mana cost; the condition is read from the turn's combat damage.

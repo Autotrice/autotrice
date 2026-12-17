@@ -47,7 +47,8 @@ struct AltCastSpec
         Multikicker, ///< `Multikicker:<cost>`: optional additional cost, any number of times
         Buyback,     ///< `Buyback:<cost>`: optional additional cost; returns to hand
         Madness,     ///< `Madness:<cost>`: discarded, it is exiled and may be cast from exile for the cost
-        Morph,       ///< `Morph:<cost>`: cast face down for {3}; turned face up any time for the cost (KW-MORPH)
+        Morph,       ///< `Morph:<cost>`: cast face down for {3}; turned face up any time for the cost (KW-MORPH);
+                     ///< `Megamorph:<cost>` is this kind with `megamorph` set
         Disguise,    ///< `Disguise:<cost>`: Morph, and the face-down permanent has ward {2} (KW-MORPH)
         Foretell,    ///< `Foretell:<cost>`: exiled face down from hand; cast from exile on a later turn for this cost
         Miracle,     ///< `Miracle:<cost>`: the first card drawn this turn may be revealed and cast for the cost
@@ -69,6 +70,8 @@ struct AltCastSpec
     /// (`Card.Other`), and whether the amount is `X` (then exileCount is 0 and the line is unsupported).
     int exileCount = 0;
     QString exileSelector;
+    /// Morph: written `Megamorph:<cost>` (CR 702.37b): turned face up for the cost, it gets a +1/+1 counter.
+    bool megamorph = false;
     /// Why the server can't use it (`cost:unknown`, `field:extra`, `escape:noexile`), for the coverage report.
     QStringList reasons;
 

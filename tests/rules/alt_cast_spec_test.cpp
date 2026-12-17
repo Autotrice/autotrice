@@ -178,6 +178,32 @@ TEST(AltCastSpec, EmptyCostIsUnsupported)
     EXPECT_FALSE(parse("Cycling").isSupported());
 }
 
+TEST(AltCastSpec, MegamorphIsMorphWithTheFlag)
+{
+    const AltCastSpec s = parse("Megamorph:2 G");
+    EXPECT_EQ(s.kind, AltCastSpec::Morph);
+    EXPECT_TRUE(s.megamorph);
+    EXPECT_TRUE(s.isSupported());
+    EXPECT_EQ(s.cost.mana.manaValue(), 3);
+    EXPECT_FALSE(parse("Morph:2 G").megamorph);
+    EXPECT_FALSE(parse("Megamorph").isSupported());
+}
+
+TEST(AltCastSpec, MorphPayLifeIsSupportedOtherPartsAreNot)
+{
+    const AltCastSpec life = parse("Morph:PayLife<5>");
+    EXPECT_TRUE(life.isSupported());
+    EXPECT_NE(life.cost.part("PayLife"), nullptr);
+    EXPECT_TRUE(parse("Megamorph:PayLife<2>").isSupported());
+    for (const char *line : {"Morph:Discard<1/Card|Zombie>", "Morph:Return<1/Bird|2/Island>", "Morph:Sac<1/Creature.Other>",
+                             "Morph:Reveal<1/Card.Red>", "Disguise:Sac<1/Land>"}) {
+        const AltCastSpec s = parse(line);
+        EXPECT_FALSE(s.isSupported()) << line;
+        ASSERT_FALSE(s.reasons.isEmpty()) << line;
+        EXPECT_TRUE(s.reasons.first().startsWith("morph:cost:")) << line;
+    }
+}
+
 // Real-script census. Skipped unless FORGE_CARDSFOLDER is set.
 TEST(AltCastSpec, RealScriptCensus)
 {
