@@ -585,6 +585,15 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary)
             board.targetPlayerGraveyardCards = cards;
         }
     }
+    if (ctx.targetedController) {
+        const auto sizeOf = [&](const QString &zone) -> std::optional<int> {
+            const Server_CardZone *z = ctx.targetedController->getZones().value(zone);
+            return z ? std::optional<int>(static_cast<int>(z->getCards().size())) : std::nullopt;
+        };
+        board.targetedControllerHand = sizeOf(ZoneNames::HAND);
+        board.targetedControllerLibrary = sizeOf(ZoneNames::DECK);
+        board.targetedControllerGraveyard = sizeOf(ZoneNames::GRAVE);
+    }
     if (ctx.spell && ctx.spell->isOfferedTrigger()) {
         const int defender = ctx.spell->getOfferedEvent().defendingPlayer;
         for (const Server_Player *p : ctx.players) {

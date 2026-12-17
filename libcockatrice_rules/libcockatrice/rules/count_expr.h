@@ -188,6 +188,11 @@ struct BoardView
     /// `TargetedPlayer$CardsInGraveyard`); unset without a player target.
     std::optional<int> targetPlayerLibrary;
     std::optional<int> targetPlayerGraveyard;
+    /// The hand, library and graveyard sizes of the controller of the effect's targeted card
+    /// (`TargetedController$CardsInHand`, `$CardsInLibrary`, `$CardsInGraveyard`); unset without a card target.
+    std::optional<int> targetedControllerHand;
+    std::optional<int> targetedControllerLibrary;
+    std::optional<int> targetedControllerGraveyard;
     /// The targeted player's life total (`TargetedPlayer$LifeTotal`), id (`TargetedPlayer$LifeLostThisTurn`,
     /// `$Valid <selector>`) and graveyard cards (`$ValidGraveyard`); unset without a player target.
     std::optional<int> targetPlayerLife;
@@ -268,6 +273,9 @@ public:
     static CountExpr parseAmount(const QString &text, const QMap<QString, QString> &svars);
     /// The expression reads the targeted card (`Targeted$CardPower`), so it needs the effect to have a target.
     [[nodiscard]] bool usesTarget() const;
+    /// True when the amount reads a target other than the controller of the targeted card
+    /// (`TargetedController$CardsIn...`, which `ChangeNum$` takes: the earlier link's target is read when it resolves).
+    [[nodiscard]] bool usesTargetBeyondController() const;
     /// The expression reads a value chosen or paid while casting (`xPaid`, or a `Number$0` placeholder that an
     /// `Announce$` fills in), anywhere in the tree: referenced SVars, operands, Compare results, a negation.
     [[nodiscard]] bool usesCastTimeValue() const;
