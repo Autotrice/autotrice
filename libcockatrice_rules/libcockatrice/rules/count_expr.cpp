@@ -119,22 +119,22 @@ struct CountExpr::Node
                                 ///< controls
         HighestOppLifeLost,     ///< PlayerCount*Opponents$HighestLifeLostThisTurn
         HighestAnyLifeLost,     ///< PlayerCountDefinedRegistered$HighestLifeLostThisTurn (any player, incl. eliminated)
-        HighestLifeTotal,       ///< PlayerCountPlayers$HighestLifeTotal: the biggest life total among players in the game
-        TiedForHighestLife,     ///< PlayerCountPlayers$TiedForHighestLife: how many players share that life total
-        PlayersLostLife,        ///< PlayerCount*$HasPropertyLostLifeThisTurn: `listName` players who lost life
-        Devotion,               ///< Count$Devotion.<Color>, Count$DevotionDual.<Color>.<Color>: coloured symbols in the
-                                ///< mana costs of permanents you control
-        HandCards,              ///< Count$ValidHand <sel>: the cards of your hand matching the selector
-        LibraryCards,           ///< Count$ValidLibrary <sel>: the cards of your library matching the selector
-        PlayersMoreLands, ///< PlayerCountPropertywithAtLeastNMoreLandsThanYou$Amount: players with N+ more lands than
-                          ///< you
-        PlayerStat,       ///< the highest or lowest of one public number (`listProp`) among `listName` players
-        PlayersStatTest,  ///< PlayerCount*$HasProperty<stat><op><n>: `listName` players whose `listProp` passes `cmpOp`
-        PlayersControl,   ///< PlayerCountOpponents$HasPropertycontrols<sel>: opponents controlling a match
-        OppPoison,        ///< Count$TotalOppPoisonCounters
-        Monarch,          ///< Count$Monarch.A.B
-        Blessing,         ///< Count$Blessing.A.B
-        DefenderHand,     ///< TriggeredDefendingPlayer$CardsInHand
+        HighestLifeTotal,   ///< PlayerCountPlayers$HighestLifeTotal: the biggest life total among players in the game
+        TiedForHighestLife, ///< PlayerCountPlayers$TiedForHighestLife: how many players share that life total
+        PlayersLostLife,    ///< PlayerCount*$HasPropertyLostLifeThisTurn: `listName` players who lost life
+        Devotion,           ///< Count$Devotion.<Color>, Count$DevotionDual.<Color>.<Color>: coloured symbols in the
+                            ///< mana costs of permanents you control
+        HandCards,          ///< Count$ValidHand <sel>: the cards of your hand matching the selector
+        LibraryCards,       ///< Count$ValidLibrary <sel>: the cards of your library matching the selector
+        PlayersMoreLands,   ///< PlayerCountPropertywithAtLeastNMoreLandsThanYou$Amount: players with N+ more lands than
+                            ///< you
+        PlayerStat,         ///< the highest or lowest of one public number (`listProp`) among `listName` players
+        PlayersStatTest, ///< PlayerCount*$HasProperty<stat><op><n>: `listName` players whose `listProp` passes `cmpOp`
+        PlayersControl,  ///< PlayerCountOpponents$HasPropertycontrols<sel>: opponents controlling a match
+        OppPoison,       ///< Count$TotalOppPoisonCounters
+        Monarch,         ///< Count$Monarch.A.B
+        Blessing,        ///< Count$Blessing.A.B
+        DefenderHand,    ///< TriggeredDefendingPlayer$CardsInHand
         TriggeredTargetStat,   ///< TriggeredTarget$LifeTotal / $CardsInHand: the player a DamageDone trigger hit
                                ///< (listProp)
         TriggeredPlayerStat,   ///< TriggeredPlayer$CardsInHand / $LifeTotal: the player whose phase began (listProp)
