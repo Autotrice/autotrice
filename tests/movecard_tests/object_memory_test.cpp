@@ -104,7 +104,8 @@ const char *kScripts[][2] = {
                 "A:AB$ Draw | Cost$ 0 | NumCards$ 1 | RememberDrawn$ True | SubAbility$ DBClean\n"
                 "SVar:DBClean:DB$ Cleanup | ClearRemembered$ True\n"
                 "A:AB$ Draw | Cost$ 0 | NumCards$ 1 | Defined$ Remembered\n"},
-    // F3-4: ability 0 draws and remembers; ability 1 remembers too but a random discard (not served after a remembered draw) refuses it.
+    // F3-4: ability 0 draws and remembers; ability 1 remembers too but a random discard (not served after a remembered
+    // draw) refuses it.
     {"refuser", "Name:Test Refuser\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n"
                 "A:AB$ Draw | Cost$ 0 | NumCards$ 1 | RememberDrawn$ True\n"
                 "A:AB$ Draw | Cost$ 0 | NumCards$ 1 | RememberDrawn$ True | SubAbility$ DBDiscard\n"
