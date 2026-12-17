@@ -1,0 +1,16 @@
+syntax = "proto2";
+import "game_commands.proto";
+
+// Automated card effects (L1): repeat one command from the sender's own journal. The server replays it through the
+// normal command path, stops at the first repeat that differs from the recorded one, and keeps the whole run as one
+// undo unit. A span of more than one command is refused.
+message Command_ProposeShortcut {
+    extend GameCommand {
+        optional Command_ProposeShortcut ext = 1366;
+    }
+    // Journal indexes (0 = the oldest command of this turn). L1 takes a span of exactly one: first equals last.
+    optional sint32 first_journal_index = 1 [default = -1];
+    optional sint32 last_journal_index = 2 [default = -1];
+    // How many more times to run it; capped by the server's shortcut_iteration_limit.
+    optional uint32 iterations = 3;
+}

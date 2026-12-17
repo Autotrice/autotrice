@@ -86,7 +86,9 @@ set(PROTO_FILES
     command_tap_for_mana.proto
     command_undo_mana.proto
     command_set_phase_stops.proto
+    command_stop_shortcut.proto
     command_pay_cost.proto
+    command_propose_shortcut.proto
     command_query_card_support.proto
     command_query_card_support_batch.proto
     command_undo_resolve.proto

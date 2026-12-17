@@ -240,6 +240,11 @@ public:
     {
         return 1000;
     }
+    /// L1: the most repeats one Command_ProposeShortcut may run.
+    virtual int getShortcutIterationLimit() const
+    {
+        return 1000;
+    }
     /// Called once per actual game start with how long bringing every player's
     /// zones online took, so servers can spot deck sizes that wedge threads.
     virtual void observeGameStartDurationMs(qint64 /* elapsedMs */)

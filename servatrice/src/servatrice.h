@@ -179,6 +179,7 @@ private:
     int triggerCapPerCommand = 25;
     int triggerCapPerPlayer = 50;
     int triggerMemberLimit = 1000;
+    int shortcutIterationLimit = 1000;
     enum DatabaseType
     {
         DatabaseNone,
@@ -405,6 +406,10 @@ public:
     int getTriggerOfferMemberLimit() const override
     {
         return triggerMemberLimit;
+    }
+    int getShortcutIterationLimit() const override
+    {
+        return shortcutIterationLimit;
     }
     int getMaxTcpUserLimit() const;
     int getMaxWebSocketUserLimit() const;

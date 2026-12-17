@@ -562,6 +562,7 @@ set(MOVECARD_STANDARD_TESTS
   set_state_test
   setlife_redistribute_test
   shockland_fetch_test
+  shortcut_test
   sick_state_test
   skip_phase_test
   soulbond_banding_test

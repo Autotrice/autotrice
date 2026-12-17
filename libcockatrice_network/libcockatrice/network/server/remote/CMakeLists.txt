@@ -21,6 +21,8 @@ set(HEADERS
     game/server_deck_validation_strategy.h
     game/server_game.h
     game/server_game_lifecycle_strategy.h
+    game/server_journal.h
+    game/server_shortcut.h
     game/server_match_result_strategy.h
     game/server_abilities.h
     game/server_mana.h
@@ -59,6 +61,8 @@ add_library(
   libcockatrice_network_server_remote STATIC
   ${HEADERS}
   game/dump_zone_range.cpp
+  game/server_journal.cpp
+  game/server_shortcut.cpp
   game/effect_handler.cpp
   game/defined_resolver.cpp
   game/effect_support.cpp
