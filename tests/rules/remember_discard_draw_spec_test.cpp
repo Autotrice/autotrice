@@ -133,3 +133,30 @@ TEST(RememberDiscardDrawSpecTest, OtherDeciderNamesAndApisStayManual)
     EXPECT_FALSE(supported("A:SP$ Draw | Defined$ Player | OptionalDecider$ TargetedController | NumCards$ 1\n"));
     EXPECT_FALSE(supported("A:SP$ GainLife | Defined$ Player | OptionalDecider$ True | LifeAmount$ 1\n"));
 }
+
+namespace
+{
+const char *kKwain =
+    "A:SP$ Draw | Defined$ Player | OptionalDecider$ True | RememberDrawn$ AllReplaced | SubAbility$ DBGain\n"
+    "SVar:DBGain:DB$ GainLife | Defined$ RememberedController | LifeAmount$ 1 | SubAbility$ DBCleanup\n"
+    "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n";
+} // namespace
+
+TEST(RememberDiscardDrawSpecTest, GainLifeForEachPlayerWhoDrewAfterARememberedDrawIsSupported)
+{
+    EXPECT_TRUE(supported(kKwain));
+}
+
+TEST(RememberDiscardDrawSpecTest, RememberedControllerWithoutARememberedDrawStaysManual)
+{
+    EXPECT_FALSE(supported("A:SP$ GainLife | Defined$ RememberedController | LifeAmount$ 1\n"));
+    EXPECT_FALSE(supported("A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ValidTgts$ Card | "
+                           "RememberChanged$ True | SubAbility$ DBGain\n"
+                           "SVar:DBGain:DB$ GainLife | Defined$ RememberedController | LifeAmount$ 1\n"));
+}
+
+TEST(RememberDiscardDrawSpecTest, RememberedControllerLosesLifeStaysManual)
+{
+    EXPECT_FALSE(supported("A:SP$ Draw | Defined$ Player | RememberDrawn$ True | SubAbility$ DBLose\n"
+                           "SVar:DBLose:DB$ LoseLife | Defined$ RememberedController | LifeAmount$ 1\n"));
+}

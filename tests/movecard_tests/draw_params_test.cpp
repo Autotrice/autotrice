@@ -138,6 +138,10 @@ const char *kScripts[][2] = {
                  "True\nSVar:Y:Remembered$Amount\n"},
     {"maybe", "Name:Test Each May Draw\nManaCost:1\nTypes:Sorcery\nA:SP$ Draw | Defined$ Player | NumCards$ 1 | "
               "OptionalDecider$ True\n"},
+    {"meddler", "Name:Test Meddler\nManaCost:1\nTypes:Sorcery\nA:SP$ Draw | Defined$ Player | OptionalDecider$ True | "
+                "RememberDrawn$ AllReplaced | SubAbility$ DBGain\nSVar:DBGain:DB$ GainLife | Defined$ "
+                "RememberedController | LifeAmount$ 1 | SubAbility$ DBClean\nSVar:DBClean:DB$ Cleanup | "
+                "ClearRemembered$ True\n"},
     {"tome", "Name:Test Gated Tome\nManaCost:1\nTypes:Artifact\nA:AB$ Draw | Cost$ T | CheckSVar$ X | SVarCompare$ GE2 "
              "| SpellDescription$ Draw a card.\nSVar:X:Count$Valid Creature.YouCtrl\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:3/2\n"},
@@ -152,6 +156,7 @@ std::string makeDeck()
     deck.addCard("Test Sift Drawn", "main");
     deck.addCard("Test Excavate", "main");
     deck.addCard("Test Each May Draw", "main");
+    deck.addCard("Test Meddler", "main");
     for (int i = 0; i < 3; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -478,6 +483,57 @@ TEST_F(DrawParamsTest, OptionalDeciderAsksEachDrawerAndOnlyYesDraws)
     ASSERT_EQ(send(players[0], undo), Response::RespOk);
     for (int i = 0; i < 3; ++i) {
         EXPECT_EQ(handSize(players[i]), hand[i]);
+        EXPECT_EQ(topCards(players[i], 1), top[i]);
+    }
+}
+
+TEST_F(DrawParamsTest, OnlyPlayersWhoChoseToDrawGainLifeFromRememberedController)
+{
+    startGame();
+    Server_Card *spell = place(players[0], "Test Meddler", ZoneNames::HAND);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(moveCmd(players[0], {spell}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    int hand[3];
+    int life[3];
+    QList<Server_Card *> top[3];
+    for (int i = 0; i < 3; ++i) {
+        hand[i] = handSize(players[i]);
+        life[i] = players[i]->getLifeTotal();
+        top[i] = topCards(players[i], 1);
+    }
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    int asked = 0;
+    while (const PendingResolve *prompt = game->getPendingResolve()) {
+        ASSERT_LT(++asked, 10) << "one question per player";
+        Server_Player *answerer = nullptr;
+        int index = -1;
+        for (int i = 0; i < 3; ++i) {
+            if (players[i]->getPlayerId() == prompt->spec.responderId) {
+                answerer = players[i];
+                index = i;
+            }
+        }
+        ASSERT_NE(answerer, nullptr);
+        Command_PromptResponse answer;
+        answer.set_prompt_id(prompt->promptId);
+        answer.add_option(index == 1 ? 1 : 0); // the second player declines
+        GameEventStorage answerEvents;
+        ASSERT_EQ(answerer->cmdPromptResponse(answer, rc, answerEvents), Response::RespOk);
+        answerEvents.sendToGame(game);
+    }
+    EXPECT_EQ(asked, 3);
+    EXPECT_EQ(handSize(players[0]), hand[0] + 1);
+    EXPECT_EQ(handSize(players[1]), hand[1]) << "declined";
+    EXPECT_EQ(handSize(players[2]), hand[2] + 1);
+    EXPECT_EQ(players[0]->getLifeTotal(), life[0] + 1);
+    EXPECT_EQ(players[1]->getLifeTotal(), life[1]) << "drew nothing, gains nothing";
+    EXPECT_EQ(players[2]->getLifeTotal(), life[2] + 1);
+    GameCommand undo;
+    undo.MutableExtension(Command_UndoResolve::ext);
+    ASSERT_EQ(send(players[0], undo), Response::RespOk);
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_EQ(handSize(players[i]), hand[i]);
+        EXPECT_EQ(players[i]->getLifeTotal(), life[i]);
         EXPECT_EQ(topCards(players[i], 1), top[i]);
     }
 }
