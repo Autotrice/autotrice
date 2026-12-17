@@ -63,18 +63,26 @@ bool readOnlyByAnimate(const ScriptAbility &link, const QMap<QString, QString> &
  * them on the source. Hidden zones, random choices, another player choosing and the rest leave @ref reasons filled.
  * Inside a RepeatEach over players (repeat_each.h) the iteration's player may be the chooser, and the cards may be
  * limited to that player's battlefield or graveyard, optionally to those with the greatest power or mana value.
+ * `Defined$ Player` (or `Opponent`, `ChosenPlayer`) makes every player it names choose in turn, each answering their
+ * own prompt; the chosen cards of all of them are what later links read.
  */
 struct ChooseCardSpec
 {
     /// `ChooseEach$ A & B & C`: one card for each entry, among the `Choices$` cards that also match it.
     QStringList each;
-    QString choices;    ///< the `Choices$` selector
-    int amount = 1;     ///< most cards chosen
+    QString choices; ///< the `Choices$` selector
+    int amount = 1;  ///< most cards chosen
+    /// `Amount$ X`: a count the server works out when the choice is made (an SVar or `Count$` form, no target). Empty
+    /// for a whole number; @ref amount is then 1 until the server fills it in.
+    QString amountExpr;
     int minAmount = -1; ///< fewest cards chosen; -1 when the script doesn't say (then `Mandatory$` decides)
     bool mandatory = false;
     bool rememberChosen = false;
     bool imprintChosen = false;
-    int chooserId = -1;              ///< the RepeatEach player who chooses; -1 is the caster
+    int chooserId = -1; ///< the RepeatEach player who chooses; -1 is the caster
+    /// `Defined$ Player` / `Opponent` / `ChosenPlayer`: each player it names chooses in turn, from their own cards when
+    /// `ControlledByPlayer$ Chooser` says so. Empty when the caster (or the RepeatEach player) is the only chooser.
+    QString chooserDefined;
     bool ofRememberedPlayer = false; ///< only the iteration player's cards are candidates
     int controllerId = -1;           ///< that player; -1 in the support check
     bool chooserCards = false; ///< `ControlledByPlayer$ Chooser`/`You`: only the chooser's own cards are candidates
@@ -87,7 +95,7 @@ struct ChooseCardSpec
     bool forgetOthers = false; ///< `ForgetOtherRemembered$`: only the chosen cards stay remembered
     QStringList reasons;       ///< why the choice can't be automated; empty when it can
 
-    static ChooseCardSpec parse(const ScriptAbility &link);
+    static ChooseCardSpec parse(const ScriptAbility &link, const QMap<QString, QString> *svars = nullptr);
 };
 
 /**

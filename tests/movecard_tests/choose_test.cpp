@@ -169,6 +169,21 @@ const char *kScripts[][2] = {
     {"bouncer", "Name:Test Bouncer\nManaCost:2\nTypes:Artifact\n"
                 "A:AB$ ChooseCard | Cost$ T | Choices$ Creature.YouCtrl | Mandatory$ True | SubAbility$ DBBounce\n"
                 "SVar:DBBounce:DB$ ChangeZone | Origin$ Battlefield | Destination$ Hand | Defined$ ChosenCard\n"},
+    // J6a: every player (or every opponent) chooses among their own creatures; the rest are sacrificed.
+    {"sweep", "Name:Test Sweep\nManaCost:2\nTypes:Artifact\n"
+              "A:AB$ ChooseCard | Cost$ T | Defined$ Player | Choices$ Creature | ControlledByPlayer$ Chooser | "
+              "Mandatory$ True | SubAbility$ DBSac\n"
+              "SVar:DBSac:DB$ SacrificeAll | ValidCards$ Creature.nonChosenCard\n"},
+    {"purge", "Name:Test Purge\nManaCost:2\nTypes:Artifact\n"
+              "A:AB$ ChooseCard | Cost$ T | Defined$ Opponent | Choices$ Creature | ControlledByPlayer$ Chooser | "
+              "Mandatory$ True | SubAbility$ DBSac\n"
+              "SVar:DBSac:DB$ SacrificeAll | ValidCards$ Creature.nonChosenCard+OppCtrl\n"},
+    // J6a: how many to choose is counted when it resolves (the opponents' creatures).
+    {"culler", "Name:Test Culler\nManaCost:2\nTypes:Artifact\n"
+               "A:AB$ ChooseCard | Cost$ T | Choices$ Creature.YouCtrl | Amount$ X | Mandatory$ True | "
+               "SubAbility$ DBSac\n"
+               "SVar:DBSac:DB$ SacrificeAll | ValidCards$ Creature.YouCtrl+nonChosenCard\n"
+               "SVar:X:Count$Valid Creature.OppCtrl\n"},
     {"banner", "Name:Test Banner\nManaCost:2\nTypes:Artifact\n"
                "A:AB$ ChooseColor | Cost$ T | Defined$ You\n"
                "S:Mode$ Continuous | Affected$ Creature.ChosenColor+YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
@@ -178,9 +193,10 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Cave", "Test Elf", "Test Bear", "Test Adaptive", "Test Hue", "Test Solo", "Test Fancy", "Test Player",
-          "Test Goblin", "Test Mox", "Test Picker", "Test Handpicker", "Test Bouncer", "Test Banner", "Test Permpicker",
-          "Test Bolt", "Test Pol", "Test Handputter", "Test Graveback"}) {
+         {"Test Cave",       "Test Elf",       "Test Bear",   "Test Adaptive",   "Test Hue",  "Test Solo",
+          "Test Culler",     "Test Fancy",     "Test Player", "Test Goblin",     "Test Mox",  "Test Picker",
+          "Test Handpicker", "Test Bouncer",   "Test Banner", "Test Permpicker", "Test Bolt", "Test Pol",
+          "Test Handputter", "Test Graveback", "Test Sweep",  "Test Purge"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -376,7 +392,8 @@ protected:
         cmd.set_ability_index(index);
         ResponseContainer rc(0);
         GameEventStorage activated;
-        EXPECT_EQ(players[0]->cmdActivateAbility(cmd, rc, activated), Response::RespOk);
+        const auto rcAct = players[0]->cmdActivateAbility(cmd, rc, activated);
+        EXPECT_EQ(rcAct, Response::RespOk) << reasonOf(activated, Event_GameLogNotice::RESOLVE_REFUSED).toStdString();
         Server_Card *token = zone(players[0], ZoneNames::STACK)->getCards().last();
         Command_ResolveCard resolveCmd;
         resolveCmd.set_card_id(token->getId());
@@ -806,8 +823,17 @@ TEST_F(ChosenStateTest, RulesReadTheNewForms)
         checkAbilityLink(
             ScriptAbility::parse("DB$ ChooseCard | Choices$ Creature | ChoiceZone$ Hand | ChoiceController$ Opponent"))
             .isEmpty());
-    EXPECT_FALSE(
+    // J6a: every player (or opponent) may choose in turn; other player words stay manual
+    EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse("DB$ ChooseCard | Defined$ Player | Choices$ Creature")).isEmpty());
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ ChooseCard | Defined$ Opponent | Choices$ Creature | "
+                                                      "ControlledByPlayer$ Chooser | Mandatory$ True"))
+                    .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChooseCard | Defined$ TriggeredPlayer | Choices$ Creature"))
+                     .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChooseCard | Defined$ Player | Choices$ Creature | "
+                                                       "ControlledByPlayer$ You"))
+                     .isEmpty());
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ Destroy | Defined$ ChosenCard")).isEmpty());
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Hand | Destination$ Exile | "
                                                       "ChangeType$ Creature | ChangeNum$ 1 | Imprint$ True"))
@@ -903,6 +929,169 @@ TEST_F(ChosenStateTest, UndoRestoresTheFullRulesStateAfterDestroy)
 TEST_F(ChosenStateTest, UndoRestoresTheFullRulesStateAfterBounce)
 {
     checkUndoRestoresRules(QStringLiteral("Test Bouncer"));
+}
+
+::testing::AssertionResult passes(const char *, const ::testing::AssertionResult &result)
+{
+    return result;
+}
+
+/// Answers the pending prompt as the player it is addressed to with the option for @p card.
+Response::ResponseCode
+pickAsResponder(Server_Game *game, Server_Player *const *players, const Server_Card *card, GameEventStorage &ges)
+{
+    const auto *pending = game->getPendingResolve();
+    for (int i = 0; i < pending->spec.options.size(); ++i) {
+        if (pending->spec.options[i].cardId == card->getId() &&
+            pending->spec.options[i].playerId == card->getZone()->getPlayer()->getPlayerId()) {
+            Command_PromptResponse cmd;
+            cmd.set_prompt_id(pending->promptId);
+            cmd.add_option(unsigned(i));
+            ResponseContainer rc(0);
+            for (int p = 0; p < 2; ++p) {
+                if (players[p]->getPlayerId() == pending->responderId) {
+                    return players[p]->cmdPromptResponse(cmd, rc, ges);
+                }
+            }
+        }
+    }
+    ADD_FAILURE() << "no option for " << card->getName().toStdString();
+    return Response::RespContextError;
+}
+
+::testing::AssertionResult pickedOk(Server_Game *game, Server_Player *const *players, const Server_Card *card)
+{
+    GameEventStorage ges;
+    const Response::ResponseCode code = pickAsResponder(game, players, card, ges);
+    if (code == Response::RespOk) {
+        return ::testing::AssertionSuccess();
+    }
+    const auto notices = noticesOf(ges, Event_GameLogNotice::RESOLVE_REFUSED);
+    return ::testing::AssertionFailure() << "pick refused (" << int(code)
+                                         << "): " << (notices.isEmpty() ? std::string() : notices.first().reason());
+}
+
+TEST_F(ChosenStateTest, EveryPlayerChoosesTheirOwnCreatureInTurnOrder)
+{
+    startGame();
+    Server_Card *sweep = put(players[0], QStringLiteral("Test Sweep"));
+    Server_Card *elf0 = put(players[0], QStringLiteral("Test Elf"));
+    Server_Card *bear0 = put(players[0], QStringLiteral("Test Bear"));
+    Server_Card *elf1 = put(players[1], QStringLiteral("Test Elf"));
+    Server_Card *bear1 = put(players[1], QStringLiteral("Test Bear"));
+    ASSERT_TRUE(sweep && elf0 && bear0 && elf1 && bear1);
+    GameEventStorage ges;
+    ASSERT_EQ(run(sweep, 0, ges), Response::RespOk)
+        << reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).toStdString();
+    ASSERT_NE(pendingId(), 0u);
+    // the first chooser is the active player and sees only their own creatures
+    const int first = game->getActivePlayer();
+    EXPECT_EQ(game->getPendingResolve()->responderId, first);
+    ASSERT_EQ(game->getPendingResolve()->spec.options.size(), 2);
+    for (const auto &option : game->getPendingResolve()->spec.options) {
+        EXPECT_EQ(option.playerId, first);
+    }
+    Server_Player *firstPlayer = players[0]->getPlayerId() == first ? players[0] : players[1];
+    Server_Player *secondPlayer = firstPlayer == players[0] ? players[1] : players[0];
+    const auto cardOf = [&](Server_Player *owner, const QString &name) {
+        for (Server_Card *card : zone(owner, ZoneNames::TABLE)->getCards()) {
+            if (card->getName() == name) {
+                return card;
+            }
+        }
+        return static_cast<Server_Card *>(nullptr);
+    };
+    ASSERT_PRED_FORMAT1(passes, pickedOk(game, players, cardOf(firstPlayer, QStringLiteral("Test Elf"))));
+    // then the next player answers their own prompt
+    ASSERT_NE(pendingId(), 0u);
+    EXPECT_EQ(game->getPendingResolve()->responderId, secondPlayer->getPlayerId());
+    for (const auto &option : game->getPendingResolve()->spec.options) {
+        EXPECT_EQ(option.playerId, secondPlayer->getPlayerId());
+    }
+    ASSERT_PRED_FORMAT1(passes, pickedOk(game, players, cardOf(secondPlayer, QStringLiteral("Test Bear"))));
+    ASSERT_EQ(pendingId(), 0u);
+    // each player kept only the creature they chose
+    EXPECT_NE(cardOf(firstPlayer, QStringLiteral("Test Elf")), nullptr);
+    EXPECT_EQ(cardOf(firstPlayer, QStringLiteral("Test Bear")), nullptr);
+    EXPECT_NE(cardOf(secondPlayer, QStringLiteral("Test Bear")), nullptr);
+    EXPECT_EQ(cardOf(secondPlayer, QStringLiteral("Test Elf")), nullptr);
+    EXPECT_EQ(sweep->getChosenCards().size(), 2);
+
+    // the whole resolve undoes as one unit
+    ASSERT_EQ(undoResolve(), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 3);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 2);
+    EXPECT_TRUE(sweep->getChosenCards().isEmpty());
+}
+
+TEST_F(ChosenStateTest, OnlyOpponentsChooseWhenDefinedIsOpponent)
+{
+    startGame();
+    Server_Card *purge = put(players[0], QStringLiteral("Test Purge"));
+    Server_Card *elf0 = put(players[0], QStringLiteral("Test Elf"));
+    Server_Card *bear0 = put(players[0], QStringLiteral("Test Bear"));
+    Server_Card *elf1 = put(players[1], QStringLiteral("Test Elf"));
+    Server_Card *bear1 = put(players[1], QStringLiteral("Test Bear"));
+    ASSERT_TRUE(purge && elf0 && bear0 && elf1 && bear1);
+    GameEventStorage ges;
+    ASSERT_EQ(run(purge, 0, ges), Response::RespOk)
+        << reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).toStdString();
+    ASSERT_NE(pendingId(), 0u);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
+    ASSERT_PRED_FORMAT1(passes, pickedOk(game, players, elf1));
+    ASSERT_EQ(pendingId(), 0u);
+    // the caster's own creatures are untouched, the opponent keeps only the chosen one
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 3);
+    EXPECT_NE(zone(players[1], ZoneNames::TABLE)->getCard(elf1->getId()), nullptr);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCard(bear1->getId()), nullptr);
+}
+
+TEST_F(ChosenStateTest, AChooserWithOneCreatureIsNotAsked)
+{
+    startGame();
+    Server_Card *sweep = put(players[0], QStringLiteral("Test Sweep"));
+    Server_Card *elf0 = put(players[0], QStringLiteral("Test Elf"));
+    Server_Card *elf1 = put(players[1], QStringLiteral("Test Elf"));
+    Server_Card *bear1 = put(players[1], QStringLiteral("Test Bear"));
+    ASSERT_TRUE(sweep && elf0 && elf1 && bear1);
+    GameEventStorage ges;
+    ASSERT_EQ(run(sweep, 0, ges), Response::RespOk)
+        << reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).toStdString();
+    ASSERT_NE(pendingId(), 0u); // only the player with two creatures is asked
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
+    ASSERT_PRED_FORMAT1(passes, pickedOk(game, players, bear1));
+    ASSERT_EQ(pendingId(), 0u);
+    EXPECT_NE(zone(players[0], ZoneNames::TABLE)->getCard(elf0->getId()), nullptr);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCard(elf1->getId()), nullptr);
+}
+
+TEST_F(ChosenStateTest, ChooseCardAmountIsCountedWhenItResolves)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    QMap<QString, QString> svars{{QStringLiteral("X"), QStringLiteral("Count$Valid Creature.OppCtrl")}};
+    const ScriptAbility amountX = ScriptAbility::parse("DB$ ChooseCard | Choices$ Creature | Amount$ X");
+    EXPECT_FALSE(rules::ChooseCardSpec::parse(amountX, &svars).amountExpr.isEmpty());
+    EXPECT_TRUE(rules::ChooseCardSpec::parse(amountX, &svars).reasons.isEmpty());
+    EXPECT_FALSE(rules::ChooseCardSpec::parse(amountX).reasons.isEmpty()); // no SVars to read X from
+
+    startGame();
+    Server_Card *culler = put(players[0], QStringLiteral("Test Culler"));
+    Server_Card *elf0 = put(players[0], QStringLiteral("Test Elf"));
+    Server_Card *bear0 = put(players[0], QStringLiteral("Test Bear"));
+    put(players[1], QStringLiteral("Test Goblin"));
+    ASSERT_TRUE(culler && elf0 && bear0);
+    GameEventStorage ges;
+    ASSERT_EQ(run(culler, 0, ges), Response::RespOk)
+        << reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).toStdString();
+    ASSERT_NE(pendingId(), 0u);
+    // one opposing creature: choose exactly one of the two
+    const auto &spec = game->getPendingResolve()->spec;
+    EXPECT_EQ(spec.options.size(), 2);
+    EXPECT_EQ(spec.max, 1);
+    ASSERT_PRED_FORMAT1(passes, pickedOk(game, players, bear0));
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(elf0->getId()), nullptr);
+    EXPECT_NE(zone(players[0], ZoneNames::TABLE)->getCard(bear0->getId()), nullptr);
 }
 
 TEST_F(ChosenStateTest, ChooseCardFromHandOffersOnlyTheChoosersHand)

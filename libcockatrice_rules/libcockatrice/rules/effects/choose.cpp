@@ -11,6 +11,7 @@
 #include "../choose_spec.h"
 #include "../count_expr.h"
 #include "../effect_registry.h"
+#include "../player_spec.h"
 #include "../repeat_each.h"
 #include "../valid_selector.h"
 
@@ -463,23 +464,32 @@ EtbChooseSpec EtbChooseSpec::parse(const CardFace &face)
     return out;
 }
 
-ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link)
+ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QString, QString> *svars)
 {
     ChooseCardSpec spec;
     const QString defined = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
     if (isRememberedPlayer(defined)) {
         spec.chooserId = rememberedPlayerId(defined);
     } else if (defined != QLatin1String("You")) {
-        spec.reasons.append(QStringLiteral("choosecard:defined"));
+        const PlayerSpec::Kind kind = PlayerSpec::parse(defined).kind;
+        if (kind == PlayerSpec::Kind::Each || kind == PlayerSpec::Kind::Opponents ||
+            kind == PlayerSpec::Kind::ChosenPlayer) {
+            spec.chooserDefined = defined;
+        } else {
+            spec.reasons.append(QStringLiteral("choosecard:defined"));
+        }
     }
     const QString of = link.param(QStringLiteral("ChoiceController")).trimmed();
     spec.ofRememberedPlayer = isRememberedPlayer(of);
     spec.controllerId = rememberedPlayerId(of);
+    if (!spec.chooserDefined.isEmpty() && !of.isEmpty()) {
+        spec.reasons.append(QStringLiteral("choosecard:defined")); // one chooser's pool can't also be a named player's
+    }
     const QString controlledBy = link.param(QStringLiteral("ControlledByPlayer")).trimmed();
     if (link.has(QStringLiteral("ControlledByPlayer"))) {
         // "a permanent the chooser controls"; Left, Right, Remembered and several choosers stay by hand
         const bool chooser = controlledBy == QLatin1String("Chooser");
-        const bool you = controlledBy == QLatin1String("You") && spec.chooserId < 0;
+        const bool you = controlledBy == QLatin1String("You") && spec.chooserId < 0 && spec.chooserDefined.isEmpty();
         if ((!chooser && !you) || !of.isEmpty()) {
             spec.reasons.append(QStringLiteral("choosecard:controlledby"));
         }
@@ -531,14 +541,26 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link)
     spec.forgetOthers = link.param(QStringLiteral("ForgetOtherRemembered")).trimmed() == QLatin1String("True");
     bool ok = true;
     if (link.has(QStringLiteral("Amount"))) {
-        spec.amount = link.param(QStringLiteral("Amount")).trimmed().toInt(&ok);
-        if (!ok || spec.amount < 1) {
+        const QString text = link.param(QStringLiteral("Amount")).trimmed();
+        spec.amount = text.toInt(&ok);
+        if (!ok && svars) {
+            // J6a: a count worked out when the choice is made, like ChooseNumber's bounds.
+            const CountExpr expr = CountExpr::parseAmount(text, *svars);
+            if (expr.isSupported() && !expr.usesTarget() && !expr.usesParentTarget()) {
+                spec.amountExpr = text;
+                spec.amount = 1;
+                ok = true;
+            }
+        } else if (ok && spec.amount < 1) {
+            ok = false;
+        }
+        if (!ok) {
             spec.reasons.append(QStringLiteral("choosecard:amount"));
         }
     }
     if (link.has(QStringLiteral("MinAmount"))) {
         spec.minAmount = link.param(QStringLiteral("MinAmount")).trimmed().toInt(&ok);
-        if (!ok || spec.minAmount < 0 || spec.minAmount > spec.amount) {
+        if (!ok || spec.minAmount < 0 || (spec.amountExpr.isEmpty() && spec.minAmount > spec.amount)) {
             spec.reasons.append(QStringLiteral("choosecard:amount"));
         }
     }
@@ -551,7 +573,7 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link)
 namespace
 {
 
-QStringList checkChooseCard(const ScriptAbility &ability, bool playerChosen)
+QStringList checkChooseCard(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> keys = {"Defined",
                                        "ChoiceZone",
@@ -569,8 +591,8 @@ QStringList checkChooseCard(const ScriptAbility &ability, bool playerChosen)
                                        "AILogic",
                                        "ForgetOtherRemembered",
                                        "ControlledByPlayer"};
-    QStringList reasons = checkLinkParams(ability, keys, playerChosen);
-    const ChooseCardSpec spec = ChooseCardSpec::parse(ability);
+    QStringList reasons = checkLinkParams(ability, keys, playerChosen, svars);
+    const ChooseCardSpec spec = ChooseCardSpec::parse(ability, svars);
     reasons.append(spec.reasons);
     if (spec.hand && ability.param(QStringLiteral("Reveal")).trimmed() == QLatin1String("True")) {
         reasons.append(QStringLiteral("choosecard:reveal")); // a hidden-hand choice emits no reveal
@@ -729,7 +751,10 @@ QStringList checkChooseNumber(const ScriptAbility &ability, bool playerChosen, c
 void registerChooseChecks(EffectRegistry &registry)
 {
     EffectCheck card;
-    card.check = checkChooseCard;
+    card.check = [](const ScriptAbility &ability, bool playerChosen) {
+        return checkChooseCard(ability, playerChosen, nullptr);
+    };
+    card.checkWithSvars = checkChooseCard;
     registry.add(QStringLiteral("ChooseCard"), card);
     EffectCheck source;
     source.check = checkChooseSource;

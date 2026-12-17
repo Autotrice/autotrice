@@ -16,12 +16,14 @@
 #include "../server_player.h"
 #include "../server_rules_support.h"
 
+#include <algorithm>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/choose_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -573,10 +575,29 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        const rules::ChooseCardSpec spec = rules::ChooseCardSpec::parse(link);
+        const rules::CardFace *spellFace =
+            ctx.spell && ctx.library ? serverrules::faceOf(*ctx.library, ctx.spell) : nullptr;
+        const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
+        rules::ChooseCardSpec spec = rules::ChooseCardSpec::parse(link, svars);
         const rules::ValidSelector selector = rules::ValidSelector::parse(spec.choices);
         if (!spec.reasons.isEmpty() || !selector.isSupported() || !ctx.library || !ctx.caster || !ctx.remembered) {
             return QStringLiteral("this ChooseCard can't be done by the server; choose by hand");
+        }
+        if (!spec.amountExpr.isEmpty()) {
+            int amount = 0;
+            if (!effectsupport::evalAmount(spec.amountExpr, ctx, &amount)) {
+                const QString reason = QStringLiteral("can't work out how many cards to choose; choose by hand");
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                  {});
+                return reason;
+            }
+            spec.amount = qMax(amount, 0);
+            if (spec.amount == 0) {
+                return {}; // choose none: nothing is remembered
+            }
+            if (spec.minAmount > spec.amount) {
+                spec.minAmount = spec.amount;
+            }
         }
         Server_Card *source = ctx.sourcePermanent;
         const bool sourceOnTable =
@@ -584,212 +605,245 @@ public:
         if (spec.imprintChosen && !sourceOnTable) {
             return QStringLiteral("the permanent to imprint on is not on the battlefield; choose by hand");
         }
-        QList<Server_Card *> candidates;
-        QList<rules::ValidSelector> categories; // `ChooseEach$`
-        for (const QString &category : spec.each) {
-            categories.append(rules::ValidSelector::parse(category));
-        }
-        QList<QList<Server_Card *>> byCategory(categories.size());
-        // PLAY-EXILE: `ChoiceZone$ Exile` reads face-up exiled cards, or the cards this resolve remembered. Those may
-        // still be where an earlier link is about to exile them from, since nothing has moved while the plan is made.
-        QList<Server_Card *> pool;
-        if (spec.fromRemembered || spec.forgetOthers) {
-            if (!ctx.remembered->produced) {
-                return QStringLiteral("this choice reads cards remembered by another resolve; choose by hand");
+        // Who chooses: the caster, the RepeatEach player, or every player `Defined$` names, each in turn order from
+        // the active player and each answering their own prompt.
+        QList<Server_Player *> choosers;
+        if (!spec.chooserDefined.isEmpty()) {
+            if (!ctx.definedPlayers || !ctx.game) {
+                return QStringLiteral("this ChooseCard can't be done by the server; choose by hand");
             }
+            choosers = ctx.definedPlayers(spec.chooserDefined);
+            if (choosers.isEmpty() &&
+                rules::PlayerSpec::parse(spec.chooserDefined).kind == rules::PlayerSpec::Kind::ChosenPlayer) {
+                const QString reason = QStringLiteral("no player was chosen to choose a card; choose by hand");
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                  QStringLiteral("resolve"));
+                return reason;
+            }
+            for (int i = 0; i < choosers.size(); ++i) {
+                if (choosers.at(i)->getPlayerId() == ctx.game->getActivePlayer()) {
+                    std::rotate(choosers.begin(), choosers.begin() + i, choosers.end());
+                    break;
+                }
+            }
+        } else {
+            choosers.append(nullptr);
         }
-        if (spec.fromRemembered) {
-            pool = ctx.remembered->cards;
-        } else if (spec.hand) {
-            // the chooser's own hand (the caster, or the RepeatEach player who chooses)
-            Server_Player *chooser = ctx.caster;
-            if (spec.chooserId >= 0) {
-                chooser = nullptr;
-                for (Server_Player *player : ctx.players) {
-                    if (player->getPlayerId() == spec.chooserId) {
-                        chooser = player;
+        QList<Server_Card *> chosen;
+        for (Server_Player *chooserPlayer : choosers) {
+            const int chooserId = chooserPlayer ? chooserPlayer->getPlayerId() : spec.chooserId;
+            QList<Server_Card *> candidates;
+            QList<rules::ValidSelector> categories; // `ChooseEach$`
+            for (const QString &category : spec.each) {
+                categories.append(rules::ValidSelector::parse(category));
+            }
+            QList<QList<Server_Card *>> byCategory(categories.size());
+            // PLAY-EXILE: `ChoiceZone$ Exile` reads face-up exiled cards, or the cards this resolve remembered. Those
+            // may still be where an earlier link is about to exile them from, since nothing has moved while the plan is
+            // made.
+            QList<Server_Card *> pool;
+            if (spec.fromRemembered || spec.forgetOthers) {
+                if (!ctx.remembered->produced) {
+                    return QStringLiteral("this choice reads cards remembered by another resolve; choose by hand");
+                }
+            }
+            if (spec.fromRemembered) {
+                pool = ctx.remembered->cards;
+            } else if (spec.hand) {
+                // the chooser's own hand (the caster, or the RepeatEach player who chooses)
+                Server_Player *chooser = ctx.caster;
+                if (chooserId >= 0) {
+                    chooser = nullptr;
+                    for (Server_Player *player : ctx.players) {
+                        if (player->getPlayerId() == chooserId) {
+                            chooser = player;
+                        }
                     }
                 }
-            }
-            Server_CardZone *zone = chooser ? chooser->getZones().value(ZoneNames::HAND) : nullptr;
-            if (!zone) {
-                return QStringLiteral("the chooser's hand can't be found; choose by hand");
-            }
-            pool = zone->getCards();
-        } else {
-            const QString zoneName = spec.exile       ? QString(ZoneNames::EXILE)
-                                     : spec.graveyard ? QString(ZoneNames::GRAVE)
-                                                      : QString(ZoneNames::TABLE);
-            for (Server_Player *player : ctx.players) {
-                if (spec.ofRememberedPlayer && player->getPlayerId() != spec.controllerId) {
-                    continue;
+                Server_CardZone *zone = chooser ? chooser->getZones().value(ZoneNames::HAND) : nullptr;
+                if (!zone) {
+                    return QStringLiteral("the chooser's hand can't be found; choose by hand");
                 }
-                if (spec.chooserCards &&
-                    player->getPlayerId() != (spec.chooserId >= 0 ? spec.chooserId : ctx.caster->getPlayerId())) {
-                    continue;
-                }
-                if (Server_CardZone *zone = player->getZones().value(zoneName)) {
-                    for (Server_Card *card : zone->getCards()) {
-                        if (!spec.exile || !card->getFaceDown()) {
-                            pool.append(card);
+                pool = zone->getCards();
+            } else {
+                const QString zoneName = spec.exile       ? QString(ZoneNames::EXILE)
+                                         : spec.graveyard ? QString(ZoneNames::GRAVE)
+                                                          : QString(ZoneNames::TABLE);
+                for (Server_Player *player : ctx.players) {
+                    if (spec.ofRememberedPlayer && player->getPlayerId() != spec.controllerId) {
+                        continue;
+                    }
+                    if (spec.chooserCards &&
+                        player->getPlayerId() != (chooserId >= 0 ? chooserId : ctx.caster->getPlayerId())) {
+                        continue;
+                    }
+                    if (Server_CardZone *zone = player->getZones().value(zoneName)) {
+                        for (Server_Card *card : zone->getCards()) {
+                            if (!spec.exile || !card->getFaceDown()) {
+                                pool.append(card);
+                            }
                         }
                     }
                 }
             }
-        }
-        for (Server_Card *card : pool) {
-            Server_CardZone *zone = card ? card->getZone() : nullptr;
-            auto *player = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
-            if (!player || zone->getName() == QLatin1String(ZoneNames::STACK)) {
-                continue;
-            }
-            if (!spec.exile && ctx.isLeaving && ctx.isLeaving(card)) {
-                continue;
-            }
-            if (spec.exile && card->getFaceDown()) {
-                return QStringLiteral("a face-down card can't be chosen automatically; choose by hand");
-            }
-            const bool attachedTo = source && source->getParentCard() == card;
-            rules::CardFacts facts =
-                serverrules::factsOf(*ctx.library, card, player == ctx.caster, card == source, attachedTo, source);
-            if (spec.exile || spec.graveyard || spec.hand) {
-                facts.offBattlefield = true; // `Permanent` must not match an instant in hand
-                facts.ownerKnown = true;     // outside the battlefield the zone's player owns the card
-                facts.youOwn = player == ctx.caster;
-                facts.rememberedKnown = ctx.remembered->produced;
-                facts.isRemembered = ctx.remembered->cards.contains(card);
-            }
-            const rules::Match m = selector.matches(facts);
-            if (m == rules::Match::Unknown) {
-                return QStringLiteral("can't tell whether %1 is %2; choose by hand").arg(nameOf(card), spec.choices);
-            }
-            if (m == rules::Match::Yes) {
-                candidates.append(card);
-                for (int i = 0; i < categories.size(); ++i) {
-                    const rules::Match in = categories.at(i).matches(facts);
-                    if (in == rules::Match::Unknown) {
-                        return QStringLiteral("can't tell whether %1 is %2; choose by hand")
-                            .arg(nameOf(card), spec.each.at(i));
+            for (Server_Card *card : pool) {
+                Server_CardZone *zone = card ? card->getZone() : nullptr;
+                auto *player = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+                if (!player || zone->getName() == QLatin1String(ZoneNames::STACK)) {
+                    continue;
+                }
+                if (!spec.exile && ctx.isLeaving && ctx.isLeaving(card)) {
+                    continue;
+                }
+                if (spec.exile && card->getFaceDown()) {
+                    return QStringLiteral("a face-down card can't be chosen automatically; choose by hand");
+                }
+                const bool attachedTo = source && source->getParentCard() == card;
+                rules::CardFacts facts =
+                    serverrules::factsOf(*ctx.library, card, player == ctx.caster, card == source, attachedTo, source);
+                if (spec.exile || spec.graveyard || spec.hand) {
+                    facts.offBattlefield = true; // `Permanent` must not match an instant in hand
+                    facts.ownerKnown = true;     // outside the battlefield the zone's player owns the card
+                    facts.youOwn = player == ctx.caster;
+                    facts.rememberedKnown = ctx.remembered->produced;
+                    facts.isRemembered = ctx.remembered->cards.contains(card);
+                }
+                const rules::Match m = selector.matches(facts);
+                if (m == rules::Match::Unknown) {
+                    return QStringLiteral("can't tell whether %1 is %2; choose by hand")
+                        .arg(nameOf(card), spec.choices);
+                }
+                if (m == rules::Match::Yes) {
+                    candidates.append(card);
+                    for (int i = 0; i < categories.size(); ++i) {
+                        const rules::Match in = categories.at(i).matches(facts);
+                        if (in == rules::Match::Unknown) {
+                            return QStringLiteral("can't tell whether %1 is %2; choose by hand")
+                                .arg(nameOf(card), spec.each.at(i));
+                        }
+                        if (in == rules::Match::Yes) {
+                            byCategory[i].append(card);
+                        }
                     }
-                    if (in == rules::Match::Yes) {
-                        byCategory[i].append(card);
+                }
+            }
+            if (!spec.greatest.isEmpty()) {
+                const bool power = spec.greatest == QLatin1String("Power");
+                QList<Server_Card *> best;
+                int top = 0;
+                for (Server_Card *card : candidates) {
+                    auto *player = qobject_cast<Server_Player *>(card->getZone()->getPlayer());
+                    const rules::CardFacts facts =
+                        serverrules::factsOf(*ctx.library, card, player == ctx.caster, card == source, false, source);
+                    if (power ? !facts.powerKnown : !facts.cmcKnown) {
+                        return QStringLiteral("can't tell the %1 of %2; choose by hand")
+                            .arg(power ? QStringLiteral("power") : QStringLiteral("mana value"), nameOf(card));
+                    }
+                    const int value = power ? facts.power : facts.cmc;
+                    if (best.isEmpty() || value > top) {
+                        best.clear();
+                        top = value;
+                    }
+                    if (value == top) {
+                        best.append(card);
                     }
                 }
+                candidates = best;
             }
-        }
-        if (!spec.greatest.isEmpty()) {
-            const bool power = spec.greatest == QLatin1String("Power");
-            QList<Server_Card *> best;
-            int top = 0;
-            for (Server_Card *card : candidates) {
-                auto *player = qobject_cast<Server_Player *>(card->getZone()->getPlayer());
-                const rules::CardFacts facts =
-                    serverrules::factsOf(*ctx.library, card, player == ctx.caster, card == source, false, source);
-                if (power ? !facts.powerKnown : !facts.cmcKnown) {
-                    return QStringLiteral("can't tell the %1 of %2; choose by hand")
-                        .arg(power ? QStringLiteral("power") : QStringLiteral("mana value"), nameOf(card));
-                }
-                const int value = power ? facts.power : facts.cmc;
-                if (best.isEmpty() || value > top) {
-                    best.clear();
-                    top = value;
-                }
-                if (value == top) {
-                    best.append(card);
-                }
-            }
-            candidates = best;
-        }
-        // Asks for @p least to @p most of @p from into @p picks. False while the answer is still awaited.
-        QString failure;
-        const auto choose = [&](const QList<Server_Card *> &from, int least, int most, const QString &fallback,
-                                QList<Server_Card *> &picks) {
-            PromptSpec prompt;
-            prompt.kind = PromptSpec::PickCards;
-            prompt.responderId = spec.chooserId;
-            prompt.min = least;
-            prompt.max = most;
-            const QString title = link.param(QStringLiteral("ChoiceTitle")).trimmed();
-            prompt.text = !title.isEmpty() ? title : fallback;
-            for (const Server_Card *card : from) {
-                auto *holder = qobject_cast<Server_Player *>(card->getZone()->getPlayer());
-                PromptOption o;
-                o.key = QStringLiteral("%1:%2").arg(holder->getPlayerId()).arg(card->getId());
-                o.label = card->getName();
-                o.playerId = holder->getPlayerId();
-                o.zoneName = card->getZone()->getName();
-                o.cardId = card->getId();
-                prompt.options.append(o);
-            }
-            QStringList keys;
-            if (!ctx.ask(prompt, keys)) {
-                return false;
-            }
-            QList<Server_Card *> answered;
-            for (const QString &key : keys) {
-                Server_Card *picked = nullptr;
-                for (Server_Card *card : from) {
+            // Asks for @p least to @p most of @p from into @p picks. False while the answer is still awaited.
+            QString failure;
+            const auto choose = [&](const QList<Server_Card *> &from, int least, int most, const QString &fallback,
+                                    QList<Server_Card *> &picks) {
+                PromptSpec prompt;
+                prompt.kind = PromptSpec::PickCards;
+                prompt.responderId = chooserId;
+                prompt.min = least;
+                prompt.max = most;
+                const QString title = link.param(QStringLiteral("ChoiceTitle")).trimmed();
+                prompt.text = !title.isEmpty() ? title : fallback;
+                for (const Server_Card *card : from) {
                     auto *holder = qobject_cast<Server_Player *>(card->getZone()->getPlayer());
-                    if (key == QStringLiteral("%1:%2").arg(holder->getPlayerId()).arg(card->getId())) {
-                        picked = card;
+                    PromptOption o;
+                    o.key = QStringLiteral("%1:%2").arg(holder->getPlayerId()).arg(card->getId());
+                    o.label = card->getName();
+                    o.playerId = holder->getPlayerId();
+                    o.zoneName = card->getZone()->getName();
+                    o.cardId = card->getId();
+                    prompt.options.append(o);
+                }
+                QStringList keys;
+                if (!ctx.ask(prompt, keys)) {
+                    return false;
+                }
+                QList<Server_Card *> answered;
+                for (const QString &key : keys) {
+                    Server_Card *picked = nullptr;
+                    for (Server_Card *card : from) {
+                        auto *holder = qobject_cast<Server_Player *>(card->getZone()->getPlayer());
+                        if (key == QStringLiteral("%1:%2").arg(holder->getPlayerId()).arg(card->getId())) {
+                            picked = card;
+                        }
+                    }
+                    if (!picked) {
+                        failure = QStringLiteral("the chosen permanent is no longer there");
+                        return true;
+                    }
+                    if (!answered.contains(picked)) {
+                        answered.append(picked);
                     }
                 }
-                if (!picked) {
-                    failure = QStringLiteral("the chosen permanent is no longer there");
+                if (answered.size() < least || answered.size() > most) {
+                    failure = QStringLiteral("the wrong number of permanents was chosen");
                     return true;
                 }
-                if (!answered.contains(picked)) {
-                    answered.append(picked);
-                }
-            }
-            if (answered.size() < least || answered.size() > most) {
-                failure = QStringLiteral("the wrong number of permanents was chosen");
-                return true;
-            }
-            for (Server_Card *card : answered) {
-                if (!picks.contains(card)) { // an artifact creature may be the choice for both
-                    picks.append(card);
-                }
-            }
-            return true;
-        };
-        QList<Server_Card *> chosen;
-        if (!spec.each.isEmpty()) {
-            for (int i = 0; i < spec.each.size(); ++i) {
-                const QList<Server_Card *> &from = byCategory.at(i);
-                if (from.isEmpty()) {
-                    continue;
-                }
-                if (spec.mandatory && from.size() == 1) {
-                    if (!chosen.contains(from.first())) {
-                        chosen.append(from.first());
+                for (Server_Card *card : answered) {
+                    if (!picks.contains(card)) { // an artifact creature may be the choice for both
+                        picks.append(card);
                     }
-                    continue;
                 }
-                const QString fallback = QStringLiteral("Choose one (%1)").arg(spec.each.at(i));
-                if (!choose(from, spec.mandatory ? 1 : 0, 1, fallback, chosen)) {
-                    return {};
+                return true;
+            };
+            if (!spec.each.isEmpty()) {
+                for (int i = 0; i < spec.each.size(); ++i) {
+                    const QList<Server_Card *> &from = byCategory.at(i);
+                    if (from.isEmpty()) {
+                        continue;
+                    }
+                    if (spec.mandatory && from.size() == 1) {
+                        if (!chosen.contains(from.first())) {
+                            chosen.append(from.first());
+                        }
+                        continue;
+                    }
+                    const QString fallback = QStringLiteral("Choose one (%1)").arg(spec.each.at(i));
+                    if (!choose(from, spec.mandatory ? 1 : 0, 1, fallback, chosen)) {
+                        return {};
+                    }
+                    if (!failure.isEmpty()) {
+                        return failure;
+                    }
                 }
-                if (!failure.isEmpty()) {
-                    return failure;
-                }
-            }
-        } else {
-            const int most = qMin(spec.amount, int(candidates.size()));
-            const int least = qMin(spec.minAmount >= 0 ? spec.minAmount : (spec.mandatory ? spec.amount : 0), most);
-            if (least == most && most == int(candidates.size())) {
-                chosen = candidates; // forced: every candidate, or none
-            } else if (most > 0) {
-                const QString fallback =
-                    spec.exile  ? QStringLiteral("Choose from exile (%1)").arg(spec.choices)
-                    : spec.hand ? QStringLiteral("Choose a card from your hand (%1)").arg(spec.choices)
-                    : most == 1 ? QStringLiteral("Choose a permanent (%1)").arg(spec.choices)
-                                : QStringLiteral("Choose up to %1 permanents (%2)").arg(most).arg(spec.choices);
-                if (!choose(candidates, least, most, fallback, chosen)) {
-                    return {};
-                }
-                if (!failure.isEmpty()) {
-                    return failure;
+            } else {
+                const int most = qMin(spec.amount, int(candidates.size()));
+                const int least = qMin(spec.minAmount >= 0 ? spec.minAmount : (spec.mandatory ? spec.amount : 0), most);
+                if (least == most && most == int(candidates.size())) {
+                    for (Server_Card *card : candidates) { // forced: every candidate, or none
+                        if (!chosen.contains(card)) {
+                            chosen.append(card);
+                        }
+                    }
+                } else if (most > 0) {
+                    const QString fallback =
+                        spec.exile  ? QStringLiteral("Choose from exile (%1)").arg(spec.choices)
+                        : spec.hand ? QStringLiteral("Choose a card from your hand (%1)").arg(spec.choices)
+                        : most == 1 ? QStringLiteral("Choose a permanent (%1)").arg(spec.choices)
+                                    : QStringLiteral("Choose up to %1 permanents (%2)").arg(most).arg(spec.choices);
+                    if (!choose(candidates, least, most, fallback, chosen)) {
+                        return {};
+                    }
+                    if (!failure.isEmpty()) {
+                        return failure;
+                    }
                 }
             }
         }
