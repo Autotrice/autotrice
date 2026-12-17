@@ -492,8 +492,15 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     static const QSet<QString> allowed = {
         "StaticAbilities", "Triggers",  "ReplacementEffects", "IsCurse",      "Duration",      "Name",
         "Defined",         "Image",     "RememberObjects",    "ExileOnMoved", "ForgetOnMoved", "ValidTgts",
-        "TargetMin",       "TargetMax", "EffectOwner",        "Stackable",    "TgtZone",       "ImprintCards"};
+        "TargetMin",       "TargetMax", "EffectOwner",        "Stackable",    "TgtZone",       "ImprintCards",
+        "ForgetOnCast"};
     spec.reasons = checkLinkParams(link, allowed, false);
+    // `ForgetOnCast$ False` is Forge's default (the effect is not dropped when a spell is cast); any selector asks for
+    // a one-shot "next spell you cast" effect, which the server does not model.
+    if (link.has(QStringLiteral("ForgetOnCast")) &&
+        link.param(QStringLiteral("ForgetOnCast")).trimmed() != QLatin1String("False")) {
+        spec.reasons.append(QStringLiteral("param:Effect.ForgetOnCast"));
+    }
     // `TgtZone$ Graveyard`: the remembered target is a card in a graveyard (EffectStaticHandler::targetZonesFor).
     if (link.has(QStringLiteral("TgtZone")) &&
         (link.param(QStringLiteral("TgtZone")).trimmed() != QLatin1String("Graveyard") ||
@@ -525,6 +532,16 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     // `ThisTargetedCard` is this link's own target, which is what `Targeted` means on a link with ValidTgts.
     if (spec.rememberObjects == QLatin1String("ThisTargetedCard")) {
         spec.rememberObjects = QStringLiteral("Targeted");
+    }
+    // `TargetedPlayer` / `ThisTargetedPlayer`: the same word for a link whose only target is a player (the player
+    // branch below remembers it). On a card target the word stays refused.
+    if (spec.rememberObjects == QLatin1String("TargetedPlayer") ||
+        spec.rememberObjects == QLatin1String("ThisTargetedPlayer")) {
+        const TargetSpec playerTarget = TargetSpec::parse(link.param(QStringLiteral("ValidTgts")));
+        if (link.has(QStringLiteral("ValidTgts")) && playerTarget.players != TargetSpec::None &&
+            !playerTarget.hasCards && playerTarget.unsupported.isEmpty()) {
+            spec.rememberObjects = QStringLiteral("Targeted");
+        }
     }
     // F3-7: `ParentTarget` is the parent link's target, which `Targeted` already means on a link with no ValidTgts of
     // its own. With its own ValidTgts it stays refused (the link's target is a different object from the parent's).
@@ -591,7 +608,8 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     if (link.has(QStringLiteral("EffectOwner")) && !ownerYou) {
         const QString length = link.param(QStringLiteral("Duration")).trimmed();
         const TargetSpec target = TargetSpec::parse(link.param(QStringLiteral("ValidTgts")));
-        spec.ownedByTarget = link.param(QStringLiteral("EffectOwner")).trimmed() == QLatin1String("Targeted") &&
+        const QString ownerWord = link.param(QStringLiteral("EffectOwner")).trimmed();
+        spec.ownedByTarget = (ownerWord == QLatin1String("Targeted") || ownerWord == QLatin1String("TargetedPlayer")) &&
                              link.has(QStringLiteral("ValidTgts")) && target.players != TargetSpec::None &&
                              !target.hasCards && target.unsupported.isEmpty() &&
                              !link.has(QStringLiteral("TargetMin")) && !link.has(QStringLiteral("TargetMax")) &&
