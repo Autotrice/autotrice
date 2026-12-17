@@ -55,7 +55,7 @@ TEST(ChooseColorSpellSpecTest, AnAmountThatCountsTheChosenColourIsRead)
 TEST(ChooseColorSpellSpecTest, ALinkTheServerCannotHandTheColourToIsFlagged)
 {
     EXPECT_FALSE(readerReasons("ChooseColor | Defined$ You | SubAbility$ DBNext",
-                               "SVar:DBNext:DB$ Animate | ValidTgts$ Creature | Colors$ ChosenColor")
+                               "SVar:DBNext:DB$ Counter | TargetType$ Spell | Valid$ Card.ChosenColor")
                      .isEmpty());
     EXPECT_FALSE(readerReasons("ChooseColor | Defined$ You | SubAbility$ DBNext",
                                "SVar:DBNext:DB$ Draw | NumCards$ X\nSVar:X:Count$Devotion.Chosen")
@@ -70,9 +70,7 @@ TEST(ChooseColorSpellSpecTest, TheSupportCheckFollowsTheReaders)
     EXPECT_TRUE(supported("ChooseColor | Defined$ You | SubAbility$ DBNext",
                           "SVar:DBNext:DB$ DestroyAll | ValidCards$ Creature.ChosenColor"));
     EXPECT_FALSE(supported("ChooseColor | Defined$ You | SubAbility$ DBNext",
-                           "SVar:DBNext:DB$ Discard | Mode$ RevealDiscardAll | DiscardValid$ Creature.ChosenColor"));
-    EXPECT_FALSE(supported("ChooseColor | Defined$ You | SubAbility$ DBNext",
-                           "SVar:DBNext:DB$ Animate | ValidTgts$ Creature | Colors$ ChosenColor"));
+                           "SVar:DBNext:DB$ Play | Valid$ Card.ChosenColor | Amount$ 1"));
 }
 
 TEST(ChooseColorSpellSpecTest, OutOfScopeShapesStayRefused)
@@ -96,8 +94,31 @@ TEST(ChooseColorSpellSpecTest, AChooseTypeChainReadsTheMassDestroyAndStaysRefuse
                     .isEmpty());
     // A link that still can't be handed the type stays refused.
     EXPECT_FALSE(readerReasons("ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBNext",
-                               "SVar:DBNext:DB$ Discard | Mode$ RevealDiscardAll | DiscardValid$ Creature.ChosenType")
+                               "SVar:DBNext:DB$ Play | Valid$ Card.ChosenType | Amount$ 1")
                      .isEmpty());
+}
+
+TEST(ChooseColorSpellSpecTest, DigDigUntilDiscardAndAnimateReadTheChoice)
+{
+    // Q3a: dig / dig-until / discard pick / animate build their facts through applySpellChosenType.
+    EXPECT_TRUE(supported("ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBDig",
+                          "SVar:DBDig:DB$ Dig | DigNum$ 4 | ChangeNum$ All | ChangeValid$ Creature.ChosenType | "
+                          "DestinationZone$ Hand"));
+    EXPECT_TRUE(supported("ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBDig",
+                          "SVar:DBDig:DB$ DigUntil | Valid$ Creature.ChosenType | ValidDescription$ creature | "
+                          "FoundDestination$ Hand | RevealedDestination$ Graveyard"));
+    EXPECT_TRUE(supported("NameCard | Defined$ You | ValidCards$ Card.nonLand | SubAbility$ DBDig",
+                          "SVar:DBDig:DB$ DigUntil | Valid$ Card.NamedCard | ValidDescription$ card | "
+                          "FoundDestination$ Hand | RevealedDestination$ Graveyard"));
+    EXPECT_TRUE(supported("NameCard | Defined$ You | ValidCards$ Card.nonLand | SubAbility$ DBD",
+                          "SVar:DBD:DB$ Discard | ValidTgts$ Player | Mode$ RevealYouChoose | "
+                          "DiscardValid$ Card.NamedCard | NumCards$ 1"));
+    EXPECT_TRUE(supported("NameCard | Defined$ You | ValidCards$ Card.nonLand | SubAbility$ DBD",
+                          "SVar:DBD:DB$ Draw | NumCards$ X\nSVar:X:Count$Valid Card.YouCtrl+NamedCard"));
+    EXPECT_TRUE(supported("ChooseColor | Defined$ You | SubAbility$ DBA",
+                          "SVar:DBA:DB$ Animate | ValidTgts$ Creature | Colors$ ChosenColor | Duration$ Permanent"));
+    EXPECT_TRUE(supported("ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBA",
+                          "SVar:DBA:DB$ Animate | ValidTgts$ Creature | Types$ ChosenType"));
 }
 
 TEST(ChooseColorSpellSpecTest, ADestroyAllZoneIsTheBattlefieldOnly)

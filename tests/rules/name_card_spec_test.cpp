@@ -154,7 +154,7 @@ TEST(NameCardSpecTest, ASpellLinkTheServerCannotHandTheNameToIsRefused)
     EXPECT_FALSE(spellSupported("NameCard | Defined$ You | ValidCards$ Card.nonLand | SubAbility$ DBD",
                                 "SVar:DBD:DB$ Pump | ValidTgts$ Card | NumAtt$ +1 | KW$ ChosenName"));
     const CardFace face =
-        CardScript::parse(QStringLiteral("Name:T\nSVar:DBD:DB$ Draw | NumCards$ Count$Valid Card.NamedCard\n"))
+        CardScript::parse(QStringLiteral("Name:T\nSVar:DBD:DB$ GainLife | LifeAmount$ Count$Valid Card.NamedCard\n"))
             .faces[0];
     EXPECT_TRUE(chosenNameSpellReaderReasons(ScriptAbility::parse(QStringLiteral("SP$ NameCard | SubAbility$ DBD")),
                                              &face.svars)
