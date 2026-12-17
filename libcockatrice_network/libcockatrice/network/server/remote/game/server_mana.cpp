@@ -1097,6 +1097,9 @@ void ManaTapper::apply(const ManaTapResult &checked, GameEventStorage &ges) cons
     for (const rules::ManaLot &lot : checked.record.lotsAdded) {
         player->restrictedMana().add(lot);
     }
+    for (const rules::ProvenanceLot &lot : checked.record.provAdded) {
+        player->restrictedMana().addProvenance(lot);
+    }
     if (checked.record.lifePaid > 0) {
         mutators::changeLife(player, ges, -checked.record.lifePaid);
     }
@@ -1736,6 +1739,33 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
             return refused(QStringLiteral("this player has no %1 mana counter").arg(letter));
         }
         record.counterDeltas[id] += 1;
+    }
+    {
+        // CS8: where this mana came from, copied now: the permanent may be sacrificed (a Treasure) or change later. A
+        // bonus another permanent adds is of unknown origin; so is everything when the types can't be read.
+        const rules::CardFacts own = serverrules::factsOf(library, card, true);
+        const int ownCount = static_cast<int>(produced.size() - bonus.size());
+        if (own.typesKnown && ownCount > 0) {
+            int facts = 0;
+            static const QStringList words = {"Treasure", "Artifact", "Creature", "Snow", "Cave", "Desert"};
+            for (int f = 0; f < words.size(); ++f) {
+                if (own.types.contains(words.at(f))) {
+                    facts |= rules::ManaOrigin::bitOf(f);
+                }
+            }
+            const QString ownLetters = produced.left(ownCount);
+            for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
+                rules::ProvenanceLot lot;
+                lot.type = i;
+                lot.count = static_cast<int>(ownLetters.count(rules::ManaPool::letter(i)));
+                lot.facts = facts;
+                lot.sourceId = card->getId();
+                lot.sourceZoneChanges = card->getZoneChanges();
+                if (lot.count > 0) {
+                    record.provAdded.append(lot);
+                }
+            }
+        }
     }
     if (ability.restricted) {
         // F4-S3: the ability's own mana floats as a lot (a bonus another permanent adds is plain mana). The source's
@@ -2383,6 +2413,11 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
         player->restrictedMana().add(lot);
     }
     player->restrictedMana().remove(record.lotsAdded); // checked above
+    // CS8: the spent provenance goes back first, then the taps' own come out (best effort: the counters win).
+    for (const rules::ProvenanceLot &lot : record.provSpent) {
+        player->restrictedMana().addProvenance(lot);
+    }
+    player->restrictedMana().removeProvenance(record.provAdded);
     player->syncRestrictedMana();
     if (record.persistentEpoch == game->getTurnEpoch()) {
         for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
@@ -2449,6 +2484,7 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
                 }
                 if (record.manaSpentRecorded) {
                     spell->setManaSpent({});
+                    spell->setSpentFrom({});
                 }
                 if (record.altCostRecorded) {
                     spell->setAltCostPaid(-1);
@@ -4666,10 +4702,16 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
     }
     player->syncRestrictedMana();
-    record.lotsSpent = player->restrictedMana().take(result.spend.spend, countersOf(player), purpose);
+    const rules::ManaPool poolBeforeSpend = countersOf(player);
+    record.lotsSpent = player->restrictedMana().take(result.spend.spend, poolBeforeSpend, purpose);
     for (const ManaTapResult &tap : taps) {
         record.lotsAdded += tap.record.lotsAdded;
+        record.provAdded += tap.record.provAdded;
     }
+    // CS8: which mana the payment spent, by origin (tapped for this payment: exact; floating before: a range).
+    rules::SpentProvenance spentFrom;
+    record.provSpent =
+        player->restrictedMana().takeProvenance(result.spend.spend, poolBeforeSpend, record.provAdded, spentFrom);
     for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
         const int amount = result.spend.spend.at(i);
         if (amount == 0) {
@@ -4703,6 +4745,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             spent << result.spend.spend.at(i);
         }
         spell->setManaSpent(spent);
+        spell->setSpentFrom(spentFrom);
         record.manaSpentRecorded = true;
         spell->setAltCostPaid(result.altCharged ? 1 : 0); // CS3: Count$AltCost.A.B
         record.altCostRecorded = true;

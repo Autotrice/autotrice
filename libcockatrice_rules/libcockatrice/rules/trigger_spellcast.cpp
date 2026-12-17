@@ -28,9 +28,40 @@ bool isCostProp(const QString &prop)
     return prop == QLatin1String("Kicked") || spent.match(prop).hasMatch();
 }
 
+/// CS8 mana provenance: `ManaFromTreasure|Artifact|Creature[_N]` (at least N mana, default 1, from a permanent of that
+/// kind), `ManaFromCard.StrictlySelf` (from the watcher's own permanent). `CastSa Spell.<prop>` is the same on a
+/// ValidCard$. Returns the fact index (ManaOrigin), -2 for StrictlySelf, -1 when not one.
+int provenanceProp(const QString &raw, int &atLeast)
+{
+    QString prop = raw;
+    atLeast = 1;
+    if (prop.startsWith(QLatin1String("CastSa Spell."))) {
+        prop = prop.mid(13);
+    }
+    if (prop == QLatin1String("ManaFromCard.StrictlySelf")) {
+        return -2;
+    }
+    static const QRegularExpression form(QStringLiteral("^ManaFrom(Treasure|Artifact|Creature)(?:_(\\d+))?$"));
+    const QRegularExpressionMatch m = form.match(prop);
+    if (!m.hasMatch()) {
+        return -1;
+    }
+    if (!m.captured(2).isEmpty()) {
+        atLeast = m.captured(2).toInt();
+    }
+    const QString word = m.captured(1);
+    return word == QLatin1String("Treasure") ? 0 : word == QLatin1String("Artifact") ? 1 : 2;
+}
+
+bool isProvenanceProp(const QString &prop)
+{
+    int n = 0;
+    return provenanceProp(prop, n) != -1 && !prop.endsWith(QLatin1String("_0"));
+}
+
 bool isColorProp(const QString &prop)
 {
-    return isCostProp(prop) || isColorWord(prop) ||
+    return isCostProp(prop) || isProvenanceProp(prop) || isColorWord(prop) ||
            (prop.startsWith(QLatin1String("non")) && isColorWord(prop.mid(3))) || prop == QLatin1String("Colorless") ||
            prop == QLatin1String("MultiColor") || prop == QLatin1String("singleTarget");
 }
@@ -52,6 +83,22 @@ Match colorMatch(const SpellFacts &spell, const QString &prop)
             return Match::Unknown;
         }
         return spell.takesOneTarget ? Match::Yes : Match::No;
+    }
+    int atLeast = 1;
+    if (const int origin = provenanceProp(prop, atLeast); origin != -1) {
+        if (!spell.paidKnown || !spell.spentFrom.known) {
+            reportGap(QStringLiteral("trigger:spell-provenance-unknown"), prop);
+            return Match::Unknown;
+        }
+        if (origin == -2) {
+            if (!spell.hostKnown) {
+                reportGap(QStringLiteral("trigger:spell-provenance-unknown"), prop);
+                return Match::Unknown;
+            }
+            return spell.spentFrom.atLeastFromSource(spell.hostId, spell.hostZoneChanges, 1);
+        }
+        // Treasure = bit 0, Artifact = 1, Creature = 2 in ManaOrigin.
+        return spell.spentFrom.atLeastFrom(origin, atLeast);
     }
     if (isCostProp(prop)) {
         if (!spell.paidKnown) {
@@ -278,7 +325,7 @@ void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec)
             spec.spellAbilityFilter = SpellFilter::parse(cardParts.join(QLatin1Char(',')));
             spec.hasSpellAbilityFilter = true;
             // `ManaSpent` / `Kicked` are known once the cost is paid: the trigger is judged on that event instead.
-            static const QRegularExpression costProp(QStringLiteral("[.+](Kicked|ManaSpent )"));
+            static const QRegularExpression costProp(QStringLiteral("[.+](Kicked|ManaSpent |ManaFrom)"));
             spec.needsCostFacts = costProp.match(cardParts.join(QLatin1Char(','))).hasMatch();
             // The paid event carries no target, and a TargetsValid$ trigger waits for one: the two cannot meet. A
             // compare that 0 satisfies is a free cast: Play / cascade / discover raise the paid event with zero spent.
@@ -288,6 +335,13 @@ void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec)
         }
         if (!ok || !spec.spellAbilityFilter.isSupported() || attachment.match(trigger.param(saKey)).hasMatch()) {
             spec.unsupported.append(QStringLiteral("trigger-param:SpellCast.ValidSA"));
+        }
+    }
+    // CS8: `ValidCard$ Card.CastSa Spell.ManaFromArtifact` reads the mana spent too, so it waits for the paid event.
+    if (valid.contains(QLatin1String("ManaFrom"))) {
+        spec.needsCostFacts = true;
+        if (trigger.has(QStringLiteral("TargetsValid"))) {
+            spec.unsupported.append(QStringLiteral("trigger-valid:") + valid);
         }
     }
     // TargetsValid$: judged when a target is chosen (an arrow from the spell), not when the spell is put on the stack.

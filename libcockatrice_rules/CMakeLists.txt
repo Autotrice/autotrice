@@ -11,7 +11,7 @@ set(HEADERS libcockatrice/rules/class_spec.h libcockatrice/rules/alt_cast_spec.h
             libcockatrice/rules/trigger_attacks.h libcockatrice/rules/trigger_mode.h libcockatrice/rules/trigger_spec.h libcockatrice/rules/trigger_spellcast.h
             libcockatrice/rules/triggers/chapter.h libcockatrice/rules/triggers/damage_done.h
             libcockatrice/rules/triggers/event_params.h libcockatrice/rules/triggers/blocks.h
-            libcockatrice/rules/restricted_mana.h libcockatrice/rules/turn_history.h libcockatrice/rules/unless_spec.h libcockatrice/rules/gap_report.h libcockatrice/rules/valid_selector.h libcockatrice/rules/zone_move_spec.h
+            libcockatrice/rules/mana_provenance.h libcockatrice/rules/restricted_mana.h libcockatrice/rules/turn_history.h libcockatrice/rules/unless_spec.h libcockatrice/rules/gap_report.h libcockatrice/rules/valid_selector.h libcockatrice/rules/zone_move_spec.h
 )
 
 add_library(

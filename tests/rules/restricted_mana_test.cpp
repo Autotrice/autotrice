@@ -4,6 +4,8 @@
  */
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/restricted_mana.h>
+#include <libcockatrice/rules/trigger_spec.h>
+#include <libcockatrice/rules/trigger_spellcast.h>
 
 using namespace rules;
 
@@ -83,8 +85,8 @@ TEST(RestrictedMana, CommaMeansAnyTerm)
 
 TEST(RestrictedMana, UnreadableTermIsUnknownNotNo)
 {
-    for (const char *text : {"Static.Equip", "Spell.YouDontOwn", "", "Spell.Equip", "Spell.YouCtrl",
-                             "Spell.Other", "Spell.Creature+powerGE4X", "Activated.Creature+Foo bar"}) {
+    for (const char *text : {"Static.Equip", "Spell.YouDontOwn", "", "Spell.Equip", "Spell.YouCtrl", "Spell.Other",
+                             "Spell.Creature+powerGE4X", "Activated.Creature+Foo bar"}) {
         EXPECT_FALSE(ManaRestriction::parse(text).isReadable()) << text;
         EXPECT_EQ(allows(text, spell({"Creature"})), Match::Unknown) << text;
         EXPECT_EQ(allows(text, spell({"Instant"})), Match::Unknown) << text;
@@ -385,8 +387,7 @@ TEST(RestrictedManaFacts, DescribeSaysTheNewTermsInWords)
     EXPECT_EQ(ManaRestriction::parse("Spell.hasXCost").describe(), "spells with X in their cost");
     EXPECT_EQ(ManaRestriction::parse("Spell.wasCastFromYourGraveyard").describe(), "spells cast from your graveyard");
     EXPECT_EQ(ManaRestriction::parse("CantCastSpellFromHand").describe(), "anything except a spell cast from hand");
-    EXPECT_EQ(ManaRestriction::parse("CantCastNonArtifactSpells").describe(),
-              "anything except a nonartifact spell");
+    EXPECT_EQ(ManaRestriction::parse("CantCastNonArtifactSpells").describe(), "anything except a nonartifact spell");
     EXPECT_EQ(ManaRestriction::parse("nonSpell").describe(), "anything but a spell");
     EXPECT_EQ(ManaRestriction::parse("CostContainsX").describe(), "a cost that contains {X}");
     EXPECT_EQ(ManaRestriction::parse("Spell.Creature+hasXCost").describe(), "creature spells with X in their cost");
@@ -400,4 +401,153 @@ TEST(RestrictedManaFacts, LeftUnreadable)
         EXPECT_FALSE(ManaRestriction::parse(text).isReadable()) << text;
         EXPECT_EQ(allows(text, spell({"Creature"})), Match::Unknown) << text;
     }
+}
+
+// CS8: mana provenance.
+namespace
+{
+ProvenanceLot lotOf(int type, int count, int facts, int id)
+{
+    ProvenanceLot lot;
+    lot.type = type;
+    lot.count = count;
+    lot.facts = facts;
+    lot.sourceId = id;
+    return lot;
+}
+ManaPool poolOf(int index, int n)
+{
+    ManaPool p;
+    p.at(index) = n;
+    return p;
+}
+} // namespace
+
+TEST(ManaProvenance, MixedFloatingManaIsARange)
+{
+    RestrictedMana ledger;
+    ledger.addProvenance(lotOf(2, 1, ManaOrigin::Treasure | ManaOrigin::Artifact, 7));
+    ledger.addProvenance(lotOf(2, 1, 0, 8));
+    SpentProvenance out;
+    const QList<ProvenanceLot> taken = ledger.takeProvenance(poolOf(2, 1), poolOf(2, 2), {}, out);
+    EXPECT_EQ(out.low[0], 0);
+    EXPECT_EQ(out.high[0], 1);
+    EXPECT_EQ(out.atLeastFrom(0, 1), Match::Unknown);
+    EXPECT_EQ(out.atLeastFrom(2, 1), Match::No); // no creature mana in the pool
+    EXPECT_EQ(taken.size(), 1);
+    EXPECT_EQ(ledger.provenance().size(), 1);
+}
+
+TEST(ManaProvenance, SpendingEveryTreasureManaIsExact)
+{
+    RestrictedMana ledger;
+    ledger.addProvenance(lotOf(2, 2, ManaOrigin::Treasure, 7));
+    ledger.addProvenance(lotOf(2, 1, 0, 8));
+    SpentProvenance out;
+    ledger.takeProvenance(poolOf(2, 3), poolOf(2, 3), {}, out);
+    EXPECT_EQ(out.atLeastFrom(0, 2), Match::Yes);
+    EXPECT_EQ(out.atLeastFrom(0, 3), Match::No);
+    EXPECT_TRUE(ledger.provenance().isEmpty());
+}
+
+TEST(ManaProvenance, ManaTappedForThePaymentIsCountedFirst)
+{
+    RestrictedMana ledger;
+    ledger.addProvenance(lotOf(2, 1, 0, 8)); // floating before
+    const ProvenanceLot tapped = lotOf(2, 1, ManaOrigin::Treasure, 7);
+    ledger.addProvenance(tapped);
+    SpentProvenance out;
+    ledger.takeProvenance(poolOf(2, 1), poolOf(2, 2), {tapped}, out);
+    EXPECT_EQ(out.low[0], 1);
+    EXPECT_EQ(out.high[0], 1);
+    ASSERT_EQ(ledger.provenance().size(), 1);
+    EXPECT_EQ(ledger.provenance().first().sourceId, 8);
+}
+
+TEST(ManaProvenance, ManaOfUnknownOriginWidensTheRange)
+{
+    RestrictedMana ledger; // the counter holds 1 but nothing was tapped for it
+    SpentProvenance out;
+    ledger.takeProvenance(poolOf(0, 1), poolOf(0, 1), {}, out);
+    EXPECT_EQ(out.low[0], 0);
+    EXPECT_EQ(out.high[0], 1);
+    EXPECT_EQ(out.atLeastFrom(0, 1), Match::Unknown);
+}
+
+TEST(ManaProvenance, RemoveAndClampKeepTheLedgerInStep)
+{
+    RestrictedMana ledger;
+    const ProvenanceLot lot = lotOf(1, 2, ManaOrigin::Snow, 3);
+    ledger.addProvenance(lot);
+    ledger.addProvenance(lot);
+    ASSERT_EQ(ledger.provenance().size(), 1);
+    EXPECT_EQ(ledger.provenance().first().count, 4);
+    ledger.clamp(1, 3);
+    EXPECT_EQ(ledger.provenance().first().count, 3);
+    ledger.removeProvenance({lotOf(1, 3, ManaOrigin::Snow, 3)});
+    EXPECT_TRUE(ledger.provenance().isEmpty());
+}
+
+namespace
+{
+SpellFacts paidSpell(int treasure, int creature)
+{
+    SpellFacts spell;
+    spell.card.typesKnown = true;
+    spell.card.types = {"Creature"};
+    spell.paidKnown = true;
+    spell.spentFrom.known = true;
+    spell.spentFrom.low[0] = spell.spentFrom.high[0] = treasure;
+    spell.spentFrom.low[2] = spell.spentFrom.high[2] = creature;
+    spell.spentFrom.sources.append({5, 0, 1, 1});
+    return spell;
+}
+} // namespace
+
+TEST(ManaProvenanceFilter, TreasureAndCreatureCounts)
+{
+    const SpellFilter treasure = SpellFilter::parse("Card.ManaFromTreasure");
+    EXPECT_TRUE(treasure.isSupported());
+    EXPECT_EQ(treasure.matches(paidSpell(1, 0)), Match::Yes);
+    EXPECT_EQ(treasure.matches(paidSpell(0, 0)), Match::No);
+    const SpellFilter three = SpellFilter::parse("Card.ManaFromCreature_3");
+    EXPECT_TRUE(three.isSupported());
+    EXPECT_EQ(three.matches(paidSpell(0, 3)), Match::Yes);
+    EXPECT_EQ(three.matches(paidSpell(0, 2)), Match::No);
+    SpellFacts range = paidSpell(0, 0);
+    range.spentFrom.high[2] = 3;
+    EXPECT_EQ(three.matches(range), Match::Unknown);
+    SpellFacts unpaid = paidSpell(1, 0);
+    unpaid.spentFrom.known = false;
+    EXPECT_EQ(treasure.matches(unpaid), Match::Unknown);
+}
+
+TEST(ManaProvenanceFilter, StrictlySelfReadsTheWatchersPermanent)
+{
+    const SpellFilter self = SpellFilter::parse("Card.ManaFromCard.StrictlySelf");
+    EXPECT_TRUE(self.isSupported());
+    SpellFacts spell = paidSpell(0, 0);
+    EXPECT_EQ(self.matches(spell), Match::Unknown) << "no watcher said";
+    spell.hostKnown = true;
+    spell.hostId = 5;
+    EXPECT_EQ(self.matches(spell), Match::Yes);
+    spell.hostId = 6;
+    EXPECT_EQ(self.matches(spell), Match::No);
+}
+
+TEST(ManaProvenanceFilter, TriggersWaitForThePaidEvent)
+{
+    const auto spec = [](const QString &params) { return TriggerSpec::parse(ScriptAbility::parse(params)); };
+    const TriggerSpec valid = spec("Mode$ SpellCast | ValidCard$ Card | ValidSA$ Spell.ManaFromTreasure | Execute$ X");
+    EXPECT_TRUE(valid.needsCostFacts);
+    EXPECT_EQ(valid.unsupported, QStringList{});
+    const TriggerSpec castSa = spec("Mode$ SpellCast | ValidCard$ Card.CastSa Spell.ManaFromArtifact | Execute$ X");
+    EXPECT_TRUE(castSa.needsCostFacts);
+    EXPECT_EQ(castSa.unsupported, QStringList{});
+    const TriggerSpec creature =
+        spec("Mode$ SpellCast | ValidCard$ Card | ValidSA$ Spell.ManaFromCreature_3 | Execute$ X");
+    EXPECT_TRUE(creature.needsCostFacts);
+    EXPECT_EQ(creature.unsupported, QStringList{});
+    const TriggerSpec bad = spec("Mode$ SpellCast | ValidCard$ Card | ValidSA$ Spell.ManaFromGoblin | Execute$ X");
+    EXPECT_FALSE(bad.unsupported.isEmpty());
 }

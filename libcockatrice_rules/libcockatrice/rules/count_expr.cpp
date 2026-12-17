@@ -57,6 +57,7 @@ struct CountExpr::Node
         TimesKicked,
         ManaSpentColors,
         ManaSpentTotal,
+        ManaSpentFrom, ///< CS9: Count$CastTotalManaSpent <Snow|Treasure|...>: `number` is the ManaOrigin fact index
         TriggeredSpellManaSpent, ///< TriggeredCard$CastTotalManaSpent: mana spent on the triggering spell
         PromisedGift,
         Kicked,
@@ -1447,6 +1448,13 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 value = n;
             }
             break;
+        case Node::ManaSpentFrom:
+            // A range that does not settle the count (floating mana of mixed origin) stays unknown.
+            if (board.spentFrom && board.spentFrom->known && node.number >= 0 && node.number < ManaOrigin::FactCount &&
+                board.spentFrom->low[node.number] == board.spentFrom->high[node.number]) {
+                value = board.spentFrom->low[node.number];
+            }
+            break;
         case Node::TriggeredSpellManaSpent:
             if (board.triggeredSpellManaSpent) {
                 value = *board.triggeredSpellManaSpent;
@@ -2354,6 +2362,19 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (keyword == QLatin1String("ManaColorsPaid") && arg.isEmpty()) {
         node->kind = Node::ManaSpentColors; // CS3: how many colours of mana were spent, as Converge counts them
+        return node;
+    }
+    if ((keyword == QLatin1String("CastTotalManaSpent") || keyword == QLatin1String("TotalManaSpent")) &&
+        !arg.isEmpty()) {
+        // CS9: the mana of one source kind spent to cast it, read from the provenance record (CS8).
+        static const QStringList kinds = {"Treasure", "Artifact", "Creature", "Snow", "Cave", "Desert"};
+        const int fact = kinds.indexOf(arg);
+        if (fact < 0) {
+            reasons.append(QStringLiteral("count:CastTotalManaSpent.") + arg);
+            return nullptr;
+        }
+        node->kind = Node::ManaSpentFrom;
+        node->number = fact;
         return node;
     }
     if ((keyword == QLatin1String("Converge") || keyword == QLatin1String("CastTotalManaSpent")) && arg.isEmpty()) {
