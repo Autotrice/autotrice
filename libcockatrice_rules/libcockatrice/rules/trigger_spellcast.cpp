@@ -246,9 +246,15 @@ void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec)
             spec.needsCostFacts = costProp.match(cardParts.join(QLatin1Char(','))).hasMatch();
             // A compare that 0 satisfies ("no mana was spent") is about free casts, which never pay: they stay manual.
             // The paid event carries no target, and a TargetsValid$ trigger waits for one: the two cannot meet.
-            static const QRegularExpression zeroSpent(QStringLiteral("[.+]ManaSpent (EQ0|LE|LT)"));
-            if (spec.needsCostFacts && (trigger.has(QStringLiteral("TargetsValid")) ||
-                                        zeroSpent.match(cardParts.join(QLatin1Char(','))).hasMatch())) {
+            static const QRegularExpression spentCompare(QStringLiteral("[.+]ManaSpent ([A-Z]{2}\\d+)"));
+            bool zeroSatisfies = false;
+            for (auto it = spentCompare.globalMatch(cardParts.join(QLatin1Char(','))); it.hasNext();) {
+                ConditionCompare compare;
+                if (parseLiteralCompare(it.next().captured(1), compare) && compare.test(0, compare.value)) {
+                    zeroSatisfies = true;
+                }
+            }
+            if (spec.needsCostFacts && (trigger.has(QStringLiteral("TargetsValid")) || zeroSatisfies)) {
                 spec.unsupported.append(QStringLiteral("trigger-param:SpellCast.ValidSA"));
             }
         }
