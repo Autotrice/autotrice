@@ -460,8 +460,7 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
     if (loss.kind != AbilityLossKind::None && card->getZone() && card->getZone()->getPlayer()) {
         const int playerId = card->getZone()->getPlayer()->getPlayerId();
         for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-            if (!buff.addKeywords.isEmpty() && buff.targetPlayerId == playerId &&
-                buff.targetCardId == card->getId() &&
+            if (!buff.addKeywords.isEmpty() && buff.targetPlayerId == playerId && buff.targetCardId == card->getId() &&
                 grantedSurvives(loss, buff.timestamp) == GrantedSurvival::Unknown) {
                 result.unknown = true;
                 addUncertain(buff.addKeywords);
@@ -587,7 +586,9 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
     const auto visitParsed = [&](const ContinuousStatic &line, const rules::KeywordGrant &grant,
                                  const QStringList &selectorReads, const QStringList &gateReads, bool reader,
                                  bool secondPass, bool precollected) {
-        const GrantedSurvival survival = grantedSurvives(loss, line.timestamp);
+        // R2c2: a keyword on a `RemoveAllAbilities$` line is granted after that line's own removal.
+        const bool sameLine = !line.effect && line.ability && line.ability->has(QStringLiteral("RemoveAllAbilities"));
+        const GrantedSurvival survival = grantedSurvives(loss, line.timestamp, sameLine);
         if (!grant.supported()) {
             result.unknown = true;
             if (!secondPass && !grant.keywords.isEmpty() && survival != GrantedSurvival::Lost) {
@@ -733,14 +734,14 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
                         continue;
                     }
                 }
-                const ContinuousStatic line{
-                    entry.player,
-                    entry.source,
-                    entry.face,
-                    &entry.ability,
-                    entry.effectIndex >= 0 ? &cachedGrants->effectSources[entry.effectIndex] : nullptr,
-                    entry.uncertain,
-                    entry.timestamp};
+                const ContinuousStatic line{entry.player,
+                                            entry.source,
+                                            entry.face,
+                                            &entry.ability,
+                                            entry.effectIndex >= 0 ? &cachedGrants->effectSources[entry.effectIndex]
+                                                                   : nullptr,
+                                            entry.uncertain,
+                                            entry.timestamp};
                 visitParsed(line, entry.grant, entry.selectorReads, entry.gateReads, entry.reader, secondPass, true);
             }
         };
