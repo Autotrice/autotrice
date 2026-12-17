@@ -104,6 +104,15 @@ const char *kScripts[][2] = {
      "Name:Test Nightmares\nManaCost:2 B B\nTypes:Instant\n"
      "A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | SubAbility$ DBScry\n"
      "SVar:DBScry:DB$ Scry | ConditionPresent$ Enchantment.YouCtrl | ScryNum$ 2\n"},
+    {"recoil", "Name:Test Recoil\nManaCost:1 U\nTypes:Instant\n"
+               "A:SP$ ChangeZone | ValidTgts$ Permanent.nonLand | Origin$ Battlefield | Destination$ Hand | "
+               "SubAbility$ DBScry\n"
+               "SVar:DBScry:DB$ Scry | ScryNum$ 1 | ConditionDefined$ Targeted | ConditionPresent$ Card.cmcLE2\n"},
+    {"recoiluntap",
+     "Name:Test Recoil Untapped\nManaCost:1 U\nTypes:Instant\n"
+     "A:SP$ ChangeZone | ValidTgts$ Permanent.nonLand | Origin$ Battlefield | Destination$ Hand | "
+     "SubAbility$ DBScry\n"
+     "SVar:DBScry:DB$ Scry | ScryNum$ 1 | ConditionDefined$ Targeted | ConditionPresent$ Card.untapped\n"},
     {"fording", "Name:Test Fording\nManaCost:1 U\nTypes:Instant\n"
                 "A:SP$ ChangeZone | ValidTgts$ Permanent.nonLand | Origin$ Battlefield | Destination$ Hand | "
                 "SubAbility$ DBSurveil\n"
@@ -170,12 +179,19 @@ std::string makeDeck()
     for (const auto &[path, _text] : kScripts) {
         (void)path;
     }
-    for (const char *name :
-         {"Test Bear",          "Test Rock",          "Test Leaf",           "Test Enchantment", "Test Ench Bear",
-          "Test Desert",        "Test Forest",        "Test Dryad",          "Test Walker",      "Test Serum",
-          "Test Nightmares",    "Test Fording",       "Test Smallpox",       "Test Death Cloud", "Test Blightning",
-          "Test Trailing Life", "Test Draw Dis Gain", "Test Token Sac Scry", "Test Witness",     "Test Watcher",
-          "Test Scry Dmg",      "Test Rem Grave",     "Test Rem Steal"}) {
+    for (const char *name : {"Test Bear",           "Test Rock",
+                             "Test Leaf",           "Test Enchantment",
+                             "Test Ench Bear",      "Test Desert",
+                             "Test Forest",         "Test Dryad",
+                             "Test Walker",         "Test Serum",
+                             "Test Nightmares",     "Test Recoil",
+                             "Test Fording",        "Test Smallpox",
+                             "Test Death Cloud",    "Test Blightning",
+                             "Test Trailing Life",  "Test Draw Dis Gain",
+                             "Test Token Sac Scry", "Test Witness",
+                             "Test Watcher",        "Test Recoil Untapped",
+                             "Test Scry Dmg",       "Test Rem Grave",
+                             "Test Rem Steal"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -561,6 +577,68 @@ TEST_F(F17PauseMultiTest, TakenByNightmaresWithAnotherEnchantmentPromptsScryAndU
     EXPECT_EQ(ids(players[0], ZoneNames::DECK), beforeDeck);
     EXPECT_EQ(names(players[1], ZoneNames::TABLE), QStringList{"Test Bear"});
     EXPECT_EQ(names(players[0], ZoneNames::STACK), QStringList{"Test Nightmares"});
+}
+
+TEST_F(F17PauseMultiTest, RecoilScryGateOnBouncedTargetHoldsPromptsAndUndoes)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Recoil", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    const QList<int> beforeDeck = ids(players[0], ZoneNames::DECK);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    // The gate reads the target (mana value 2) as the pause is planned, so the bounce ran and Scry is asked.
+    EXPECT_EQ(names(players[1], ZoneNames::HAND), QStringList{"Test Bear"});
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], {}, done), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(ids(players[0], ZoneNames::DECK), beforeDeck);
+    EXPECT_EQ(names(players[1], ZoneNames::TABLE), QStringList{"Test Bear"});
+    EXPECT_EQ(names(players[0], ZoneNames::STACK), QStringList{"Test Recoil"});
+}
+
+TEST_F(F17PauseMultiTest, RecoilScryGateOnBouncedTargetFailsSkipsPromptButBounces)
+{
+    startGame();
+    Server_Card *walker = put(players[1], "Test Walker", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Recoil", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, walker), Response::RespOk);
+    const QList<int> beforeDeck = ids(players[0], ZoneNames::DECK);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    // Mana value 3 fails the gate: no Scry prompt, the bounce still happened.
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(names(players[1], ZoneNames::HAND), QStringList{"Test Walker"});
+    EXPECT_EQ(ids(players[0], ZoneNames::DECK), beforeDeck);
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(names(players[1], ZoneNames::TABLE), QStringList{"Test Walker"});
+}
+
+TEST_F(F17PauseMultiTest, RecoilUntappedGateFailsOnTappedTargetEvenThoughItIsUntappedInHand)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    bear->setTapped(true);
+    Server_Card *spell = put(players[0], "Test Recoil Untapped", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    const QList<int> beforeDeck = ids(players[0], ZoneNames::DECK);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    // The target was tapped when the spell resolved; it reads untapped once in hand, which must not let Scry run.
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(names(players[1], ZoneNames::HAND), QStringList{"Test Bear"});
+    EXPECT_EQ(ids(players[0], ZoneNames::DECK), beforeDeck);
 }
 
 TEST_F(F17PauseMultiTest, FailedFordingConditionalSurveilAndUndo)
