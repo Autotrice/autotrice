@@ -159,6 +159,19 @@ const char *kScripts[][2] = {
              "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ Y | UnlessPayer$ You\nSVar:Y:Count$ChosenNumber\n"},
     {"energy", "Name:Test Energy\nManaCost:1\nTypes:Sorcery\n"
                "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ PayEnergy<X> | UnlessPayer$ You\n"},
+    // S3a2: UnlessResolveSubs$ gates the SubAbility$ chain on the payer's answer.
+    {"subsa", "Name:Test Subsa\nManaCost:1\nTypes:Sorcery\n"
+              "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ 1 W | UnlessPayer$ You | UnlessResolveSubs$ WhenNotPaid | "
+              "SubAbility$ DBGain\nSVar:DBGain:DB$ GainLife | LifeAmount$ 5\n"},
+    {"subsb", "Name:Test Subsb\nManaCost:1\nTypes:Sorcery\n"
+              "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ 1 W | UnlessPayer$ You | UnlessResolveSubs$ WhenPaid | "
+              "SubAbility$ DBGain\nSVar:DBGain:DB$ GainLife | LifeAmount$ 5\n"},
+    {"subsc", "Name:Test Subsc\nManaCost:1 U\nTypes:Instant\n"
+              "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ 3 | UnlessPayer$ Targeted | "
+              "UnlessResolveSubs$ WhenNotPaid | SubAbility$ DBGain\nSVar:DBGain:DB$ GainLife | LifeAmount$ 4\n"},
+    {"subsd", "Name:Test Subsd\nManaCost:1 U\nTypes:Instant\n"
+              "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ 3 | UnlessPayer$ Targeted | "
+              "UnlessResolveSubs$ WhenPaid | SubAbility$ DBGain\nSVar:DBGain:DB$ GainLife | LifeAmount$ 4\n"},
     {"bear", "Name:Test Bear\nManaCost:1\nTypes:Creature Bear\nPT:2/2\n"},
     {"insight", "Name:Test Insight\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
@@ -178,10 +191,11 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Tithe",          "Test Levy",    "Test Toll",    "Test Tax",    "Test Hard", "Test Leak",
-          "Test Snub",           "Test Snubsac", "Test Snubdmg", "Test Snubdx", "Test Sink", "Test Tariff",
-          "Test Pick",           "Test Insight", "Test Energy",  "Test Bear",   "Test Bear", "Test Bear",
-          "Abandon Attachments", "Crypt Lurker"}) {
+         {"Test Tithe",          "Test Levy",    "Test Toll",    "Test Tax",    "Test Hard",  "Test Leak",
+          "Test Snub",           "Test Snubsac", "Test Snubdmg", "Test Snubdx", "Test Sink",  "Test Tariff",
+          "Test Pick",           "Test Insight", "Test Energy",  "Test Bear",   "Test Bear",  "Test Bear",
+          "Abandon Attachments", "Crypt Lurker", "Test Subsa",   "Test Subsb",  "Test Subsc", "Test Subsd",
+          "Test Subsb",          "Test Subsd",   "Test Insight"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -1370,4 +1384,96 @@ TEST_F(CryptLurkerTest, DecliningSacrificesNothingAndDrawsNothing)
     payOrDecline(1);
     EXPECT_EQ(creaturesInPlay(), 2);
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand);
+}
+
+// S3a2: UnlessResolveSubs$ keeps or drops the SubAbility$ chain by the payer's answer.
+TEST_F(UnlessPaysTest, ResolveSubsWhenNotPaidRunsTheSubsWhenDeclined)
+{
+    startGame();
+    Server_Card *spell = place(players[0], "Test Subsa", ZoneNames::STACK);
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    answer(1);
+    EXPECT_EQ(lifeOf(players[0]), life + 7) << "declined: the effect and the SubAbility$ happen";
+}
+
+TEST_F(UnlessPaysTest, ResolveSubsWhenNotPaidSkipsTheSubsWhenPaid)
+{
+    startGame();
+    Server_Card *spell = place(players[0], "Test Subsa", ZoneNames::STACK);
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    answer(0);
+    EXPECT_EQ(lifeOf(players[0]), life) << "paid: neither the effect nor the SubAbility$ happens";
+}
+
+TEST_F(UnlessPaysTest, ResolveSubsWhenPaidRunsTheSubsOnlyWhenPaid)
+{
+    startGame();
+    Server_Card *paidSpell = place(players[0], "Test Subsb", ZoneNames::STACK);
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], paidSpell), Response::RespOk);
+    answer(0);
+    EXPECT_EQ(lifeOf(players[0]), life + 5) << "paid: the effect is dropped but the SubAbility$ happens";
+
+    Server_Card *declined = place(players[0], "Test Subsb", ZoneNames::STACK);
+    ASSERT_EQ(resolveCmd(players[0], declined), Response::RespOk);
+    answer(1);
+    EXPECT_EQ(lifeOf(players[0]), life + 7) << "declined: the effect happens, the SubAbility$ does not";
+}
+
+TEST_F(UnlessPaysTest, ResolveSubsOnCounterWithTargetedPayerDeclinedRunsTheSubs)
+{
+    startGame();
+    Server_Card *victim = place(players[1], "Test Insight", ZoneNames::STACK);
+    Server_Card *counter = place(players[0], "Test Subsc", ZoneNames::STACK);
+    ASSERT_EQ(stackArrowCmd(players[0], counter, players[1], victim), Response::RespOk);
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], counter), Response::RespOk);
+    answer(1);
+    EXPECT_EQ(countIn(players[1], ZoneNames::GRAVE, "Test Insight"), 1) << "declined: countered";
+    EXPECT_EQ(lifeOf(players[0]), life + 4) << "declined: WhenNotPaid subs run";
+}
+
+TEST_F(UnlessPaysTest, ResolveSubsOnCounterWithTargetedPayerPaidSkipsTheSubsAndUndoRestores)
+{
+    startGame();
+    Server_Card *victim = place(players[1], "Test Insight", ZoneNames::STACK);
+    Server_Card *counter = place(players[0], "Test Subsc", ZoneNames::STACK);
+    ASSERT_EQ(stackArrowCmd(players[0], counter, players[1], victim), Response::RespOk);
+    const int green = ManaTapper::counterIdFor(players[1], QLatin1Char('G'));
+    EXPECT_TRUE(players[1]->getCounters().value(green)->setCount(4));
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], counter), Response::RespOk);
+    answer(0);
+    EXPECT_EQ(countIn(players[1], ZoneNames::STACK, "Test Insight"), 1) << "paid: not countered";
+    EXPECT_EQ(lifeOf(players[0]), life) << "paid: WhenNotPaid subs are dropped";
+    EXPECT_EQ(players[1]->getCounters().value(green)->getCount(), 1);
+
+    Command_UndoResolve undo;
+    GameEventStorage undoGes;
+    ResponseContainer rc2(0);
+    EXPECT_EQ(players[0]->cmdUndoResolve(undo, rc2, undoGes), Response::RespOk);
+    EXPECT_EQ(players[1]->getCounters().value(green)->getCount(), 4);
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(UnlessPaysTest, ResolveSubsWhenPaidOnCounterRunsTheSubsOnlyWhenPaid)
+{
+    startGame();
+    Server_Card *victim = place(players[1], "Test Insight", ZoneNames::STACK);
+    Server_Card *counter = place(players[0], "Test Subsd", ZoneNames::STACK);
+    ASSERT_EQ(stackArrowCmd(players[0], counter, players[1], victim), Response::RespOk);
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], counter), Response::RespOk);
+    answer(1);
+    EXPECT_EQ(countIn(players[1], ZoneNames::GRAVE, "Test Insight"), 1) << "declined: countered";
+    EXPECT_EQ(lifeOf(players[0]), life) << "declined: WhenPaid subs are dropped";
+
+    Server_Card *victim2 = place(players[1], "Test Insight", ZoneNames::STACK);
+    Server_Card *counter2 = place(players[0], "Test Subsd", ZoneNames::STACK);
+    ASSERT_EQ(stackArrowCmd(players[0], counter2, players[1], victim2), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], counter2), Response::RespOk);
+    answer(0);
+    EXPECT_EQ(lifeOf(players[0]), life + 4) << "paid: WhenPaid subs run";
 }

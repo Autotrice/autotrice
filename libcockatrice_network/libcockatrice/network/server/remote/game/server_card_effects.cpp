@@ -2729,6 +2729,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     PromptCursor noPrompts;
     PromptCursor &prompts = cursor ? *cursor : noPrompts;
     QList<rules::ScriptAbility> chain;
+    // S3a2: `UnlessResolveSubs$` on a link whose payer answers after the targets are read (UnlessPayer$
+    // TargetedController): the chain indexes {link, first sub, sub count} of its SubAbility$ links, which the answer
+    // then keeps or drops.
+    QList<std::tuple<int, int, int>> unlessSubRanges;
     bool halted = false;
     bool stoppedExpand = false;
     bool playerWasChosen = false;
@@ -2855,6 +2859,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
         QStringList keys;
         bool stopChain = false; // G9a: a trigger's own cost was declined: the SubAbility links don't run either
+        bool deferSubs = false; // S3a2: UnlessResolveSubs$ decided once the targeted payer answers
         const QStringList linkCheck =
             rules::checkAbilityLink(link, playerWasChosen, &face.svars, triggerScope, expandedHasTarget);
         if (!linkCheck.isEmpty()) {
@@ -4156,6 +4161,13 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     choiceResolvedToNoOp = true;
                     stopChain = unless.stopsChain;
                 }
+                // S3a2: UnlessResolveSubs$ WhenPaid / WhenNotPaid: the SubAbility$ links follow only that answer.
+                stopChain = stopChain || !unless.subsRunWhen(paid);
+            }
+            if (run && linkCheck.isEmpty() && unless.isSupported() &&
+                unless.payer == rules::UnlessSpec::Payer::Targeted &&
+                unless.resolveSubs != rules::UnlessSpec::SubsRun::Always) {
+                deferSubs = true;
             }
             if (run) {
                 chain.append(toRun);
@@ -4165,7 +4177,12 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             }
         }
         if (!stopChain) {
+            const int owner = int(chain.size()) - 1;
+            const int firstSub = int(chain.size());
             followSubAbility(link);
+            if (deferSubs && chain.size() > firstSub) {
+                unlessSubRanges.append({owner, firstSub, int(chain.size()) - firstSub});
+            }
         }
     };
     // A Read ahead Saga's entry offer: the caster picks the chapter to start on, and that many lore counters go on.
@@ -4746,6 +4763,14 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             newTargeted.append(moved(index));
         }
         targetedIdx = newTargeted;
+        for (auto &range : unlessSubRanges) {
+            // S3a2: a splice at the marker grows the sub range it sits in and moves the ones after it.
+            auto &[owner, first, count] = range;
+            const int last = first + count - 1;
+            owner = owner == marker ? -1 : moved(owner);
+            first = moved(first);
+            count = (last == marker ? last + shift : moved(last)) - first + 1;
+        }
         QHash<int, QList<Target>> newTargets;
         for (auto it = linkTargets.cbegin(); it != linkTargets.cend(); ++it) {
             newTargets.insert(moved(it.key()), it.value());
@@ -4779,6 +4804,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     // TargetedController): the controller of the link's own target answers an UNLESS_PAY prompt now that the targets
     // are read. Paying drops the link (UnlessSwitched$: declining does); the rest of the spell still happens. A payer
     // who has left the game never pays.
+    QList<int> droppedSubIdx; // S3a2: UnlessResolveSubs$ links dropped; leave targetedIdx once its loop is done
     for (const int index : targetedIdx) {
         if (fizzled || wardOffer) {
             break;
@@ -4903,6 +4929,22 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             linkTargets[index].clear(); // the link is skipped like one whose targets all became illegal
             choiceResolvedToNoOp = true;
         }
+        if (!unless.subsRunWhen(paid)) {
+            // S3a2: UnlessResolveSubs$: the SubAbility$ links planned behind this link do not happen after this answer.
+            for (const auto &[owner, first, count] : std::as_const(unlessSubRanges)) {
+                for (int sub = first; owner == index && sub < first + count && sub < int(supportedLinks.size());
+                     ++sub) {
+                    const rules::ScriptAbility none = rules::ScriptAbility::parse(QStringLiteral("DB$ Nothing"));
+                    supportedLinks[sub] = none;
+                    linkGates[sub] = none;
+                    linkTargets.remove(sub);
+                    droppedSubIdx.append(sub);
+                }
+            }
+        }
+    }
+    for (const int sub : std::as_const(droppedSubIdx)) {
+        targetedIdx.removeAll(sub);
     }
 
     SegmentContext seg{game,
