@@ -14,8 +14,8 @@ FaceSupport check(const char *ability, const char *types = "Sorcery")
 {
     const QString body = QString::fromLatin1(ability);
     const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:%1\n%2%3\n")
-                             .arg(QString::fromLatin1(types), body.startsWith(QLatin1String("T:")) ? QString() : QStringLiteral("A:"),
-                                  body);
+                             .arg(QString::fromLatin1(types),
+                                  body.startsWith(QLatin1String("T:")) ? QString() : QStringLiteral("A:"), body);
     return checkSupport(CardScript::parse(text).faces[0]);
 }
 
@@ -33,8 +33,8 @@ UnlessSpec parse(const char *link)
 
 TEST(UnlessPayerSpec, ThisTargetedControllerReadsTheTargetsController)
 {
-    const UnlessSpec spec =
-        parse("DB$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ 3 | UnlessPayer$ ThisTargetedController");
+    const UnlessSpec spec = parse(
+        "DB$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ 3 | UnlessPayer$ ThisTargetedController");
     EXPECT_TRUE(spec.isSupported());
     EXPECT_EQ(spec.payer, UnlessSpec::Payer::Targeted);
     EXPECT_TRUE(supported("SP$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ 2 | "
@@ -80,9 +80,10 @@ TEST(UnlessPayerSpec, LifeCostPerCounterIsOneLifePartOwedPerCounter)
 TEST(UnlessPayerSpec, OtherCostsPerCounterStayManual)
 {
     // Mana plus life, a sacrifice, a variable amount, or someone else paying is not scaled.
-    EXPECT_FALSE(parse("DB$ Sacrifice | Defined$ Self | UnlessCost$ 1 PayLife<1> | UnlessPerCounter$ AGE").isSupported());
-    EXPECT_FALSE(parse("DB$ Sacrifice | Defined$ Self | UnlessCost$ Sac<1/Creature> | UnlessPerCounter$ AGE")
-                     .isSupported());
+    EXPECT_FALSE(
+        parse("DB$ Sacrifice | Defined$ Self | UnlessCost$ 1 PayLife<1> | UnlessPerCounter$ AGE").isSupported());
+    EXPECT_FALSE(
+        parse("DB$ Sacrifice | Defined$ Self | UnlessCost$ Sac<1/Creature> | UnlessPerCounter$ AGE").isSupported());
     EXPECT_FALSE(parse("DB$ Sacrifice | Defined$ Self | UnlessCost$ PayLife<1> | UnlessPayer$ TriggeredPlayer | "
                        "UnlessPerCounter$ AGE")
                      .isSupported());

@@ -4001,7 +4001,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         }
                     }
                     if (!unless.perCounter.isEmpty() && unless.hasPart) {
-                        // S3a1: a life cost per counter (`PayLife<N>`) is owed once for each counter; none owes nothing.
+                        // S3a1: a life cost per counter (`PayLife<N>`) is owed once for each counter; none owes
+                        // nothing.
                         unless.part.amount = qMax(0, unless.part.amount) * perCounterTimes;
                     }
                     if (amountsKnown && !unless.xText.isEmpty()) {
