@@ -37,7 +37,8 @@ message Event_GameLogNotice {
         CARD_PARTIALLY_RESOLVED = 13;
         // Automated card effects: card_name has a trigger waiting; card_id is the token on the controller's stack.
         // Resolve the token to run it, or move it away to decline.
-        // value is how many triggers a grouped offer stands for (absent or 1: one trigger); see ServerInfo_Card.offer_count.
+        // value is how many triggers a grouped offer stands for (absent or 1: one trigger); see
+        // ServerInfo_Card.offer_count.
         TRIGGER_OFFERED = 14;
         // Prompts: 15-19 are reserved for the prompt protocol (15 is used below; 16-19 are still free).
         // Automated card effects: a player looked at the top cards of their own library (Scry, Surveil, Dig). card_name
