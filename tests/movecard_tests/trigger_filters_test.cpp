@@ -569,14 +569,15 @@ TEST(TriggerFiltersParse, PhasePresentZoneFormsAlreadyParseAndTheRestStayRefused
 TEST(TriggerFiltersParse, CostPropsWaitForThePaidEvent)
 {
     for (const char *sa :
-         {"Spell.ManaSpent GE4", "Spell.ManaSpent EQ0", "Spell.Kicked", "Spell.Kicked+ManaSpent GE2"}) {
+         {"Spell.ManaSpent GE4", "Spell.ManaSpent GT3", "Spell.Kicked", "Spell.Kicked+ManaSpent GE2"}) {
         const rules::TriggerSpec spec =
             specOf(QStringLiteral("Mode$ SpellCast | ValidCard$ Card | ValidSA$ %1 | Execute$ X").arg(sa));
         EXPECT_TRUE(spec.unsupported.isEmpty()) << sa;
         EXPECT_TRUE(spec.needsCostFacts) << sa;
     }
     EXPECT_FALSE(specOf("Mode$ SpellCast | ValidCard$ Card | ValidSA$ Spell.Creature | Execute$ X").needsCostFacts);
-    for (const char *sa : {"Spell.ManaSpent GTX", "Spell.ManaSpent", "Spell.ManaFromTreasure", "Spell.Modal"}) {
+    for (const char *sa : {"Spell.ManaSpent GTX", "Spell.ManaSpent EQ0", "Spell.ManaSpent LE2", "Spell.ManaSpent",
+                           "Spell.ManaFromTreasure", "Spell.Modal"}) {
         const rules::TriggerSpec spec =
             specOf(QStringLiteral("Mode$ SpellCast | ValidCard$ Card | ValidSA$ %1 | Execute$ X").arg(sa));
         EXPECT_TRUE(spec.unsupported.contains("trigger-param:SpellCast.ValidSA")) << sa;
