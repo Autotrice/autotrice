@@ -65,7 +65,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"GainLife", {"LifeAmount", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         {"LoseLife", {"LifeAmount", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         // NoRegen ("can't be regenerated") is honoured by the resolver: such a creature is destroyed through a shield.
-        {"DestroyAll", {"ValidCards", "ValidTgts", "NoRegen", "RememberDestroyed"}},
+        {"DestroyAll", {"ValidCards", "ValidTgts", "NoRegen", "RememberDestroyed", "Zone"}},
         {"Destroy", {"ValidTgts", "Defined", "NoRegen", "TargetMin", "TargetMax", "RememberDestroyed"}},
         {"ChangeZone", {"ValidTgts", "Origin", "Destination", "LibraryPosition", "TargetMin", "TargetMax"}},
         // Damage prevention is not modelled, so "can't be prevented" changes nothing.
@@ -1007,6 +1007,13 @@ void checkParams(const ScriptAbility &ability,
             value.trimmed() == QLatin1String("ChosenPlayer")) {
             if (!playerChosen) {
                 reasons.append(QStringLiteral("defined:%1.ChosenPlayer").arg(ability.api));
+            }
+            continue;
+        }
+        if (ability.api == QLatin1String("DestroyAll") && key == QLatin1String("Zone")) {
+            // J8: `Zone$ Battlefield` is what the mass destroy scans anyway; any other zone stays manual.
+            if (value.trimmed() != QLatin1String("Battlefield")) {
+                reasons.append(QStringLiteral("param:DestroyAll.Zone"));
             }
             continue;
         }

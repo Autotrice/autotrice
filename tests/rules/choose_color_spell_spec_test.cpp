@@ -33,7 +33,8 @@ TEST(ChooseColorSpellSpecTest, MassMovePumpAndProtectionMayReadTheChosenColour)
     for (const char *reader :
          {"ChangeZoneAll | ChangeType$ Creature.ChosenColor | Origin$ Battlefield | Destination$ Hand",
           "PumpAll | ValidCards$ Creature.ChosenColor | NumAtt$ +1 | NumDef$ +1",
-          "ProtectionAll | ValidCards$ Creature.YouCtrl | Gains$ ChosenColor"}) {
+          "ProtectionAll | ValidCards$ Creature.YouCtrl | Gains$ ChosenColor",
+          "DestroyAll | ValidCards$ Creature.ChosenColor"}) {
         const QByteArray svar = QByteArray("SVar:DBNext:DB$ ") + reader;
         EXPECT_TRUE(readerReasons("ChooseColor | Defined$ You | SubAbility$ DBNext", svar.constData()).isEmpty())
             << reader;
@@ -66,8 +67,10 @@ TEST(ChooseColorSpellSpecTest, TheSupportCheckFollowsTheReaders)
     EXPECT_TRUE(supported("ChooseColor | Defined$ You | SubAbility$ DBNext",
                           "SVar:DBNext:DB$ ChangeZoneAll | ChangeType$ Creature.ChosenColor | Origin$ Battlefield | "
                           "Destination$ Hand"));
+    EXPECT_TRUE(supported("ChooseColor | Defined$ You | SubAbility$ DBNext",
+                          "SVar:DBNext:DB$ DestroyAll | ValidCards$ Creature.ChosenColor"));
     EXPECT_FALSE(supported("ChooseColor | Defined$ You | SubAbility$ DBNext",
-                           "SVar:DBNext:DB$ DestroyAll | ValidCards$ Creature.ChosenColor"));
+                           "SVar:DBNext:DB$ Discard | Mode$ RevealDiscardAll | DiscardValid$ Creature.ChosenColor"));
     EXPECT_FALSE(supported("ChooseColor | Defined$ You | SubAbility$ DBNext",
                            "SVar:DBNext:DB$ Animate | ValidTgts$ Creature | Colors$ ChosenColor"));
 }
@@ -82,10 +85,25 @@ TEST(ChooseColorSpellSpecTest, OutOfScopeShapesStayRefused)
                            "SVar:DBNext:DB$ DestroyAll | ValidCards$ Creature.ChosenColor"));
 }
 
-TEST(ChooseColorSpellSpecTest, AChooseTypeChainKeepsItsOwnReaderList)
+TEST(ChooseColorSpellSpecTest, AChooseTypeChainReadsTheMassDestroyAndStaysRefusedForOthers)
 {
-    // DestroyAll reads a chosen colour, not (yet) a chosen type.
+    // J8: DestroyAll reads a chosen type (Extinction, Kindred Dominance) as well as a colour.
+    EXPECT_TRUE(readerReasons("ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBNext",
+                              "SVar:DBNext:DB$ DestroyAll | ValidCards$ Creature.IsNotChosenType")
+                    .isEmpty());
+    EXPECT_TRUE(readerReasons("ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBNext",
+                              "SVar:DBNext:DB$ DestroyAll | ValidCards$ Creature.ChosenType")
+                    .isEmpty());
+    // A link that still can't be handed the type stays refused.
     EXPECT_FALSE(readerReasons("ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBNext",
-                               "SVar:DBNext:DB$ DestroyAll | ValidCards$ Creature.IsNotChosenType")
+                               "SVar:DBNext:DB$ Discard | Mode$ RevealDiscardAll | DiscardValid$ Creature.ChosenType")
                      .isEmpty());
+}
+
+TEST(ChooseColorSpellSpecTest, ADestroyAllZoneIsTheBattlefieldOnly)
+{
+    EXPECT_TRUE(supported("ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBNext",
+                          "SVar:DBNext:DB$ DestroyAll | ValidCards$ Creature.IsNotChosenType | Zone$ Battlefield"));
+    EXPECT_FALSE(supported("ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBNext",
+                           "SVar:DBNext:DB$ DestroyAll | ValidCards$ Creature.IsNotChosenType | Zone$ Graveyard"));
 }
