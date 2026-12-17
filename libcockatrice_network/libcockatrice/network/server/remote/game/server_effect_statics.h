@@ -51,8 +51,12 @@ struct EffectStatic
     bool forgetOnMoved = false;         ///< FX-S4: a remembered card that leaves its zone is dropped from the set
     QString forgetCounter;  ///< `ForgetCounter$`: a remembered card with none of this counter type left is dropped
     bool remembers = false; ///< the effect has a remembered set (it may have emptied)
-    /// F3-9: `ImprintCards$`. The set in @ref remembered is read as `IsImprinted`, not `IsRemembered`.
+    /// F3-9: `ImprintCards$`: the effect keeps an imprinted set (@ref imprinted), read as `IsImprinted`.
     bool imprints = false;
+    /// CE5: `ImprintCards$`, kept apart from @ref remembered so one effect can hold both
+    /// (`Card.IsImprinted+IsRemembered` reads the cards in both). ForgetOnMoved$/ExileOnMoved$ watch @ref remembered
+    /// only.
+    QList<RememberedObject> imprinted;
     /// `DelayedTrigger | RememberNumber$ True`: the number the setting-up resolve remembered (a countered spell's mana
     /// value), read by the trigger's chain as `Count$RememberedNumber`.
     std::optional<int> rememberedNumber;
@@ -127,9 +131,10 @@ struct EffectStaticSource
     QList<const Server_Card *> remembered = {}; ///< the remembered cards still in their zones
     bool remembersPlayer =
         false; ///< FX-S4-PLAYER: the static reads `ControlledBy Remembered` from @ref rememberedPlayers
-    QList<int> rememberedPlayers = {}; ///< the remembered players still in the game
-    quint64 timestamp = 0;             ///< TIMESTAMPS (CR 613.7): from EffectStatic::timestamp
-    bool imprints = false;             ///< F3-9: @ref remembered is read as `IsImprinted`
+    QList<int> rememberedPlayers = {};         ///< the remembered players still in the game
+    quint64 timestamp = 0;                     ///< TIMESTAMPS (CR 613.7): from EffectStatic::timestamp
+    bool imprints = false;                     ///< F3-9/CE5: the static reads `IsImprinted` from @ref imprinted
+    QList<const Server_Card *> imprinted = {}; ///< CE5: the imprinted cards still in their zones
 };
 
 /// Records the live cards @p entry names by identity (sourceObject, RememberedObject::object) and the zone-change count

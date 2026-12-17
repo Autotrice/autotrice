@@ -613,7 +613,8 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         static const QSet<QString> imprintForms = {"Targeted", "Self", "Imprinted"};
         if (!imprintForms.contains(spec.imprintObjects)) {
             spec.reasons.append(QStringLiteral("param:Effect.ImprintCards.") + spec.imprintObjects);
-        } else if (link.has(QStringLiteral("RememberObjects"))) {
+        } else if (link.has(QStringLiteral("RememberObjects")) && spec.imprintObjects == QLatin1String("Imprinted")) {
+            // CE5: both links together keep two sets; an imprint read from an earlier link is only judged alone.
             spec.reasons.append(QStringLiteral("param:Effect.ImprintCards.remembers"));
         }
     }
@@ -787,28 +788,40 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 // the offer doesn't carry the cards.
                 // F3-9: the same for `IsImprinted` on a link that imprints; each kind refuses the other's word.
                 const bool linkImprints = !spec.imprintObjects.isEmpty();
-                const QString held = linkImprints ? QStringLiteral("Imprinted") : QStringLiteral("Remembered");
-                const QString other = linkImprints ? QStringLiteral("Remembered") : QStringLiteral("Imprinted");
-                const bool linkRemembers = link.has(QStringLiteral("RememberObjects")) || linkImprints;
-                const bool mentions =
-                    std::any_of(trigger.params.cbegin(), trigger.params.cend(), [&](const auto &pair) {
-                        return pair.first != QLatin1String("TriggerDescription") && pair.second.contains(held);
-                    });
-                bool refused = linkRemembers && chainMentionsRemembered(trigger, svars, held);
-                refused = refused || std::any_of(trigger.params.cbegin(), trigger.params.cend(), [&](const auto &pair) {
-                              return pair.first != QLatin1String("TriggerDescription") && pair.second.contains(other);
-                          });
-                if (mentions) {
+                // CE5: a link with both `RememberObjects$` and `ImprintCards$` keeps two sets, and a trigger may read
+                // either word; a word the link keeps no set for is refused.
+                const bool linkRemembers = link.has(QStringLiteral("RememberObjects"));
+                const bool linkKeeps = linkRemembers || linkImprints;
+                bool refused = false;
+                bool mentions = false;
+                bool badMention = false;
+                const QStringList keys = rememberedKeys(trigger.api);
+                for (const QString &word : {QStringLiteral("Remembered"), QStringLiteral("Imprinted")}) {
+                    const bool kept = word == QLatin1String("Remembered") ? linkRemembers : linkImprints;
+                    const bool named =
+                        std::any_of(trigger.params.cbegin(), trigger.params.cend(), [&](const auto &pair) {
+                            return pair.first != QLatin1String("TriggerDescription") && pair.second.contains(word);
+                        });
+                    if (!kept) {
+                        refused = refused || named;
+                        continue;
+                    }
+                    refused = refused || (linkKeeps && chainMentionsRemembered(trigger, svars, word));
+                    if (!named) {
+                        continue;
+                    }
                     // Every param that names the set must be one the event's subject is judged by, and say it only
                     // as `IsRemembered`. A Phase trigger reads a remembered player, any other trigger a card.
-                    const QStringList keys = rememberedKeys(trigger.api);
-                    const bool badMention =
-                        std::any_of(trigger.params.cbegin(), trigger.params.cend(), [&](const auto &pair) {
-                            return pair.first != QLatin1String("TriggerDescription") && pair.second.contains(held) &&
-                                   (!keys.contains(pair.first) || !onlyIsRemembered(pair.second, held));
-                        });
-                    refused = refused || !linkRemembers ||
-                              spec.remembersPlayer != (trigger.api == QLatin1String("Phase")) ||
+                    mentions = true;
+                    badMention = badMention ||
+                                 std::any_of(trigger.params.cbegin(), trigger.params.cend(), [&](const auto &pair) {
+                                     return pair.first != QLatin1String("TriggerDescription") &&
+                                            pair.second.contains(word) &&
+                                            (!keys.contains(pair.first) || !onlyIsRemembered(pair.second, word));
+                                 });
+                }
+                if (mentions) {
+                    refused = refused || spec.remembersPlayer != (trigger.api == QLatin1String("Phase")) ||
                               !marksRememberedSubject(trigger.api) || badMention;
                     if (trigger.api == QLatin1String("ChangesZone")) {
                         // Only leaving the battlefield. A remembered source would take the effect with it, and a
