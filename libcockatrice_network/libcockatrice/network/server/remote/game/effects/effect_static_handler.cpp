@@ -23,6 +23,7 @@
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/play_permission_static.h>
+#include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -31,6 +32,31 @@ namespace
 {
 
 const QString kFamily = QStringLiteral("EffectStatic");
+
+/// CE7: the players an `EffectOwner$` word names (a rules::PlayerSpec), conceded players dropped. A word that names
+/// nobody here (no target, no trigger event, nobody left) is a refusal with a gap record; nothing has changed.
+QString resolveOwners(const QString &word,
+                      const EffectPlanContext &ctx,
+                      const rules::ScriptAbility &link,
+                      QList<Server_Player *> &owners)
+{
+    QList<Server_Player *> named;
+    QString reason = definedresolver::resolvePlayers(rules::PlayerSpec::parse(word), ctx, named);
+    for (Server_Player *p : named) {
+        if (p && !p->getConceded() && !owners.contains(p)) {
+            owners.append(p);
+        }
+    }
+    if (reason.isEmpty() && owners.isEmpty()) {
+        reason =
+            QStringLiteral("the player this effect belongs to (%1) is not known; apply this effect by hand").arg(word);
+    }
+    if (!reason.isEmpty()) {
+        gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell), {}, link.api,
+                          QStringLiteral("param:Effect.EffectOwner"), QStringLiteral("resolve"));
+    }
+    return reason;
+}
 
 EffectStatic entryOf(const ResolveUndoStep &step)
 {
@@ -499,6 +525,7 @@ public:
             return QStringLiteral("nobody controls this effect; apply it by hand");
         }
         EffectStatic entry;
+        QList<Server_Player *> owners;
         entry.controllerId = ctx.caster->getPlayerId();
         entry.forgetOnCast = spec.forgetOnCast; // CS6: bound to the next spell cast (bindForgetOnCast)
         if (spec.ownedByTarget) {
@@ -507,29 +534,13 @@ public:
                 return QStringLiteral("the player this effect belongs to is not known; apply it by hand");
             }
             entry.controllerId = owner->getPlayerId();
-        } else if (spec.ownerWord == QLatin1String("TargetedOwner")) {
-            if (!ctx.targetedOwner) {
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell), {},
-                                  link.api, QStringLiteral("param:Effect.EffectOwner"), QStringLiteral("resolve"));
-                return QStringLiteral("the owner of the target is not known; apply this effect by hand");
+        } else if (!spec.ownerWord.isEmpty()) {
+            // CE7: the owner word is a player reference; one entry per player it names (`Opponent`: each opponent).
+            const QString refuse = resolveOwners(spec.ownerWord, ctx, link, owners);
+            if (!refuse.isEmpty()) {
+                return refuse;
             }
-            entry.controllerId = ctx.targetedOwner->getPlayerId();
-        } else if (spec.ownerWord == QLatin1String("Opponent")) {
-            Server_Player *opponent = nullptr;
-            int others = 0;
-            for (Server_Player *candidate : ctx.players) {
-                if (candidate != ctx.caster && !candidate->getConceded()) {
-                    opponent = candidate;
-                    ++others;
-                }
-            }
-            if (others != 1) {
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell), {},
-                                  link.api, QStringLiteral("param:Effect.EffectOwner"), QStringLiteral("resolve"));
-                return QStringLiteral("this effect belongs to \"the opponent\", and there is not exactly one; apply it "
-                                      "by hand");
-            }
-            entry.controllerId = opponent->getPlayerId();
+            entry.controllerId = owners.first()->getPlayerId();
         }
         entry.sourcePlayerId = source->getZone()->getPlayer()->getPlayerId();
         entry.sourceCardId = source->getId();
@@ -579,27 +590,33 @@ public:
         entry.triggers = spec.triggers;
         // A permission-only effect keeps no entry of its own, so the lapse flags belong to the stored grants.
         const bool permissionsOnly = entry.statics.isEmpty() && spec.triggers.isEmpty() && spec.replacements.isEmpty();
-        if (spec.permanent && !permissionsOnly) {
-            entry.duration = serverrules::Duration::permanent();
-        } else if (spec.untilNextTurn && !permissionsOnly) {
-            entry.duration = serverrules::Duration::untilTurnOf(entry.controllerId);
-        } else if (tiedEntry && !permissionsOnly) {
-            // AsLongAsControl / UntilUntaps / AsLongAsInPlay: kept while the source holds (effectSourceCard).
-            entry.duration =
-                serverrules::Duration::whileSource(spec.whileControlled ? entry.sourcePlayerId : -1, spec.untilUntaps);
-        } else if (spec.untilEndOfCombat) {
-            entry.duration = serverrules::Duration::endOfCombat();
-        } else if (spec.untilEndOfNextUntap) {
-            // C4: an Untap hold only matters in the untap step, so ending with that turn is the same as ending with the
-            // step.
-            entry.duration = serverrules::Duration::untilEndOfTurnOf(entry.controllerId, ctx.game->getTurnNumber());
-        }
+        const auto applyDuration = [&](EffectStatic &e) {
+            if (spec.permanent && !permissionsOnly) {
+                e.duration = serverrules::Duration::permanent();
+            } else if (spec.untilNextTurn && !permissionsOnly) {
+                e.duration = serverrules::Duration::untilTurnOf(e.controllerId);
+            } else if (tiedEntry && !permissionsOnly) {
+                // AsLongAsControl / UntilUntaps / AsLongAsInPlay: kept while the source holds (effectSourceCard).
+                e.duration =
+                    serverrules::Duration::whileSource(spec.whileControlled ? e.sourcePlayerId : -1, spec.untilUntaps);
+            } else if (spec.untilEndOfCombat) {
+                e.duration = serverrules::Duration::endOfCombat();
+            } else if (spec.untilEndOfNextUntap) {
+                // C4: an Untap hold only matters in the untap step, so ending with that turn is the same as ending with
+                // the step.
+                e.duration = serverrules::Duration::untilEndOfTurnOf(e.controllerId, ctx.game->getTurnNumber());
+            }
+        };
+        applyDuration(entry);
         entry.oneOff = spec.oneOff;
         // F3-9/CE5: `ImprintCards$` keeps its cards in the imprinted set, read as `IsImprinted`, beside the remembered
         // set `RememberObjects$` makes (a link may do both).
         const QString form = spec.rememberObjects;
         const QString imprintForm = spec.imprintObjects;
         entry.imprints = !imprintForm.isEmpty();
+        if (owners.size() > 1 && (!form.isEmpty() || entry.imprints)) {
+            return QStringLiteral("this effect belongs to several players and remembers cards; apply it by hand");
+        }
         QString emblemName;
         QString emblemText;
         if (entry.isPermanent()) {
@@ -626,6 +643,16 @@ public:
             plain->setStackable(spec.stackable);
             plain->setEmblemCard(emblemName, emblemText);
             out.effects.append(plain);
+            // CE7: one entry per further player the owner word names; each is its own effect, so undo takes all.
+            for (int i = 1; i < owners.size(); ++i) {
+                EffectStatic other = entry;
+                other.controllerId = owners[i]->getPlayerId();
+                applyDuration(other);
+                auto more = std::make_shared<EffectStaticEffect>(ctx.game, other);
+                more->setStackable(spec.stackable);
+                more->setEmblemCard(emblemName, emblemText);
+                out.effects.append(more);
+            }
             return {};
         }
         // M2-1: `ValidTgts$ Any` + `RememberObjects$ Targeted` remembers a targeted player as it would for a
@@ -811,9 +838,14 @@ public:
         entry.forgetCounter = spec.forgetCounter;
         // EFFECT-REMEMBERED: a "when it leaves" trigger must still see the card after it moved, so the set is not
         // pruned; the zone-change count keeps a card that came back from counting.
-        entry.exileOnMoved = !spec.exileOnMoved.isEmpty() && !spec.watchesLeaving;
+        entry.exileOnMoved = (!spec.exileOnMoved.isEmpty() && !spec.watchesLeaving) || spec.endsWhenRememberedLeave;
+        // CE6: an end trigger on `IsImprinted` cards leaving the battlefield: the imprinted set is watched too.
+        entry.exileOnImprintedMoved = spec.endsWhenImprintedLeave;
         entry.forgetOnMoved = !spec.forgetOnMoved.isEmpty() && !spec.watchesLeaving;
-        const QString moved = !spec.exileOnMoved.isEmpty() ? spec.exileOnMoved : spec.forgetOnMoved;
+        QString moved = !spec.exileOnMoved.isEmpty() ? spec.exileOnMoved : spec.forgetOnMoved;
+        if (moved.isEmpty() && (spec.endsWhenRememberedLeave || spec.endsWhenImprintedLeave)) {
+            moved = QStringLiteral("Battlefield");
+        }
         QString zone;
         if (moved == QLatin1String("Battlefield")) {
             zone = ZoneNames::TABLE;

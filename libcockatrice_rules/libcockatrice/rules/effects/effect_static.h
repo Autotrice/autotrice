@@ -49,6 +49,20 @@ constexpr int kGrantedTriggerOffer = 92001;
 /// `DB$ ChangeZone | Origin$ Command | Destination$ Exile` (the Effect exiling itself). A match ends the Effect in the
 /// same command, with nothing offered or put on the stack.
 [[nodiscard]] bool effectTriggerEndsEffect(const QMap<QString, QString> &svars, const QString &name);
+/// CE6: which sets an Effect's end trigger watches leaving the battlefield (`Mode$ ChangesZone | Origin$ Battlefield |
+/// Destination$ Any | ValidCard$ <Type>.IsRemembered / <Type>.IsImprinted | Static$ True` whose chain is the Effect
+/// exiling itself). Both false when @p name is not such a line. It is a lapse condition, like `ExileOnMoved$`: nothing
+/// is offered, the Effect ends in the command that moved the card.
+struct EffectLeaveEnd
+{
+    bool remembered = false;
+    bool imprinted = false;
+    [[nodiscard]] bool any() const
+    {
+        return remembered || imprinted;
+    }
+};
+[[nodiscard]] EffectLeaveEnd effectTriggerEndsOnLeave(const QMap<QString, QString> &svars, const QString &name);
 /// The trigger line of such a trigger without `Static$` and with its Execute replaced by a harmless no-op SVar, so the
 /// mode's own checks read it as an ordinary watcher.
 [[nodiscard]] ScriptAbility effectEndsTriggerLine(const QString &svarValue);
@@ -135,7 +149,9 @@ struct EffectStaticSpec
     /// controller is still active makes no second copy.
     bool stackable = true;
     bool ownedByTarget = false; ///< `EffectOwner$ Targeted`: the targeted player controls the effect
-    /// `EffectOwner$ TargetedOwner` (the owner of the targeted card) or `Opponent` (the one opponent); empty otherwise.
+    /// CE7: any other `EffectOwner$` word the server reads as a player reference (rules::PlayerSpec: `TargetedOwner`,
+    /// `TargetedController`, `Opponent` / `Player.Opponent` (one entry per opponent), the `Triggered*` players); empty
+    /// otherwise.
     QString ownerWord;
     /// `RememberObjects$ Targeted & Self`: @ref rememberObjects reads Targeted and the source joins the set.
     bool remembersSelfToo = false;
@@ -203,6 +219,10 @@ struct EffectStaticSpec
     /// EFFECT-REMEMBERED: a trigger fires as a remembered card leaves the battlefield, so the set is not pruned by
     /// moves.
     bool watchesLeaving = false;
+    /// CE6: an end trigger (see effectTriggerEndsOnLeave) names the remembered and/or imprinted cards leaving the
+    /// battlefield: the effect ends when one does, as `ExileOnMoved$ Battlefield` does for the remembered set.
+    bool endsWhenRememberedLeave = false;
+    bool endsWhenImprintedLeave = false;
     /// `ExileOnMoved$ Zone`: the effect ends when a remembered card leaves that zone. `ForgetOnMoved$ Zone`: that card
     /// is dropped from the remembered set instead. Zone is Battlefield, Exile or Graveyard; empty when absent.
     QString exileOnMoved;

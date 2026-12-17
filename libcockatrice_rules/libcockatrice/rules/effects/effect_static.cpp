@@ -19,6 +19,7 @@
 #include "../life_static.h"
 #include "../mana_convert_spec.h"
 #include "../play_permission_static.h"
+#include "../player_spec.h"
 #include "../pt_static.h"
 #include "../replacement_spec.h"
 #include "../script_support.h"
@@ -329,15 +330,11 @@ ScriptAbility effectTriggerLine(const QString &svarValue, bool oneOffOk)
     return line;
 }
 
-bool effectTriggerEndsEffect(const QMap<QString, QString> &svars, const QString &name)
+namespace
 {
-    const ScriptAbility line = ScriptAbility::parse(svars.value(name));
-    if (!line.isValid() || line.kind != QLatin1String("Mode") ||
-        line.param(QStringLiteral("Static")).trimmed() != QLatin1String("True") ||
-        line.param(QStringLiteral("TriggerZones")).trimmed() != QLatin1String("Command")) {
-        return false;
-    }
-    const QString execute = line.param(QStringLiteral("Execute")).trimmed();
+/// Whether the Execute chain @p execute of an Effect's trigger is only "the Effect exiles itself".
+bool executeExilesEffect(const QMap<QString, QString> &svars, const QString &execute)
+{
     if (execute.isEmpty() || !svars.contains(execute)) {
         return false;
     }
@@ -360,6 +357,62 @@ bool effectTriggerEndsEffect(const QMap<QString, QString> &svars, const QString 
         return false; // a SubAbility, a target, a choice: not a plain "the effect exiles itself"
     }
     return true;
+}
+} // namespace
+
+bool effectTriggerEndsEffect(const QMap<QString, QString> &svars, const QString &name)
+{
+    const ScriptAbility line = ScriptAbility::parse(svars.value(name));
+    if (!line.isValid() || line.kind != QLatin1String("Mode") ||
+        line.param(QStringLiteral("Static")).trimmed() != QLatin1String("True") ||
+        line.param(QStringLiteral("TriggerZones")).trimmed() != QLatin1String("Command")) {
+        return false;
+    }
+    return executeExilesEffect(svars, line.param(QStringLiteral("Execute")).trimmed());
+}
+
+EffectLeaveEnd effectTriggerEndsOnLeave(const QMap<QString, QString> &svars, const QString &name)
+{
+    EffectLeaveEnd end;
+    const ScriptAbility line = ScriptAbility::parse(svars.value(name));
+    if (!line.isValid() || line.kind != QLatin1String("Mode") || line.api != QLatin1String("ChangesZone") ||
+        line.param(QStringLiteral("Static")).trimmed() != QLatin1String("True") ||
+        line.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Battlefield") ||
+        (line.has(QStringLiteral("Destination")) &&
+         line.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Any")) ||
+        (line.has(QStringLiteral("TriggerZones")) &&
+         line.param(QStringLiteral("TriggerZones")).trimmed() != QLatin1String("Command")) ||
+        !executeExilesEffect(svars, line.param(QStringLiteral("Execute")).trimmed())) {
+        return end;
+    }
+    // Nothing but the keys this form is read by: any other filter (ExcludedDestinations, a count, a condition) is not
+    // "the card left the battlefield" and keeps the trigger on the event matcher.
+    for (const auto &pair : line.params) {
+        const QString &key = pair.first;
+        if (key != QLatin1String("Mode") && key != QLatin1String("Origin") && key != QLatin1String("Destination") &&
+            key != QLatin1String("ValidCard") && key != QLatin1String("Execute") && key != QLatin1String("Static") &&
+            key != QLatin1String("TriggerZones") && key != QLatin1String("TriggerDescription")) {
+            return end;
+        }
+    }
+    // `<Type>.IsRemembered` / `<Type>.IsImprinted` alternatives, with nothing else on the selector.
+    static const QSet<QString> types = {"Card", "Creature", "Permanent", "Artifact", "Enchantment", "Land"};
+    bool any = false;
+    for (const QString &raw : line.param(QStringLiteral("ValidCard")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QStringList parts = raw.trimmed().split(QLatin1Char('.'));
+        if (parts.size() != 2 || !types.contains(parts[0])) {
+            return EffectLeaveEnd{};
+        }
+        if (parts[1] == QLatin1String("IsRemembered")) {
+            end.remembered = true;
+        } else if (parts[1] == QLatin1String("IsImprinted")) {
+            end.imprinted = true;
+        } else {
+            return EffectLeaveEnd{};
+        }
+        any = true;
+    }
+    return any ? end : EffectLeaveEnd{};
 }
 
 ScriptAbility effectEndsTriggerLine(const QString &svarValue)
@@ -695,36 +748,53 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     } else if (link.has(QStringLiteral("ValidTgts")) && !link.has(QStringLiteral("EffectOwner"))) {
         spec.reasons.append(QStringLiteral("param:Effect.ValidTgts")); // a target nothing reads
     }
-    // `EffectOwner$ Targeted`: the one targeted player is the effect's "you". Only durations that mean the same for
-    // either player are run: "until your next turn" would have to pick between the activator and the owner.
+    // CE7: `EffectOwner$` is a player reference (PlayerSpec), resolved by the server with
+    // definedresolver::resolvePlayers. `Targeted` / `TargetedPlayer`: the one targeted player is the effect's "you".
+    // The word's own player is the controller, so "until your next turn" reads for that player.
     if (link.has(QStringLiteral("EffectOwner")) && !ownerYou) {
         const QString length = link.param(QStringLiteral("Duration")).trimmed();
         const TargetSpec target = TargetSpec::parse(link.param(QStringLiteral("ValidTgts")));
         const QString ownerWord = link.param(QStringLiteral("EffectOwner")).trimmed();
-        spec.ownedByTarget = (ownerWord == QLatin1String("Targeted") || ownerWord == QLatin1String("TargetedPlayer")) &&
-                             link.has(QStringLiteral("ValidTgts")) && target.players != TargetSpec::None &&
-                             !target.hasCards && target.unsupported.isEmpty() &&
-                             !link.has(QStringLiteral("TargetMin")) && !link.has(QStringLiteral("TargetMax")) &&
-                             !link.has(QStringLiteral("RememberObjects")) &&
-                             (length == QLatin1String("Permanent") || endOfTurnDuration(length));
-        // `TargetedOwner`: the owner of the one targeted card. `Opponent`: the one opponent (the server refuses when
-        // there are several). Both only for the durations that read the same for either player.
-        const bool plainLength = length == QLatin1String("Permanent") || endOfTurnDuration(length);
-        if (ownerWord == QLatin1String("TargetedOwner")) {
-            spec.ownerWord = ownerWord;
-        } else if (ownerWord == QLatin1String("Opponent")) {
+        const PlayerSpec ownerSpec = PlayerSpec::parse(ownerWord);
+        using Kind = PlayerSpec::Kind;
+        const bool plainLength = length == QLatin1String("Permanent") || endOfTurnDuration(length) ||
+                                 length == QLatin1String("UntilYourNextTurn");
+        const bool noCounts = !link.has(QStringLiteral("TargetMin")) && !link.has(QStringLiteral("TargetMax"));
+        const bool hasTarget = link.has(QStringLiteral("ValidTgts"));
+        spec.ownedByTarget = ownerSpec.kind == Kind::TargetedPlayer && hasTarget &&
+                             target.players != TargetSpec::None && !target.hasCards && target.unsupported.isEmpty() &&
+                             noCounts && !link.has(QStringLiteral("RememberObjects")) && plainLength;
+        bool ownerWordOk = false;
+        switch (ownerSpec.kind) {
+            case Kind::TargetedOwner:
+            case Kind::TargetedController:
+                // The owner / controller of the one targeted card, or of the parent link's target (no target of its
+                // own; the server refuses when it has none).
+                ownerWordOk = plainLength && noCounts &&
+                              (!hasTarget ||
+                               (target.hasCards && target.players == TargetSpec::None && target.unsupported.isEmpty()));
+                break;
+            case Kind::Opponents:
+                // One entry per opponent; a remembered set would differ per entry, so that stays manual.
+                ownerWordOk = plainLength && !hasTarget && !link.has(QStringLiteral("RememberObjects")) &&
+                              !link.has(QStringLiteral("ImprintCards"));
+                break;
+            case Kind::TriggeredPlayer:
+            case Kind::TriggeredActivator:
+            case Kind::TriggeredTarget:
+            case Kind::TriggeredDefendingPlayer:
+            case Kind::TriggeredCardController:
+            case Kind::TriggeredAttackerController:
+                // The offered trigger's player; the server refuses when the link is not run from an offered trigger.
+                ownerWordOk = plainLength && !hasTarget;
+                break;
+            default:
+                break;
+        }
+        if (ownerWordOk) {
             spec.ownerWord = ownerWord;
         }
-        const bool ownerWordOk =
-            plainLength && !link.has(QStringLiteral("TargetMin")) && !link.has(QStringLiteral("TargetMax")) &&
-            (spec.ownerWord == QLatin1String("TargetedOwner")
-                 ? link.has(QStringLiteral("ValidTgts")) && target.hasCards && target.players == TargetSpec::None &&
-                       target.unsupported.isEmpty()
-             : spec.ownerWord == QLatin1String("Opponent")
-                 ? !link.has(QStringLiteral("ValidTgts")) && !link.has(QStringLiteral("RememberObjects"))
-                 : false);
         if (!spec.ownedByTarget && !ownerWordOk) {
-            spec.ownerWord.clear();
             spec.reasons.append(QStringLiteral("param:Effect.EffectOwner"));
         }
     }
@@ -784,6 +854,19 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 }
                 if (!svars.contains(triggerName)) {
                     spec.reasons.append(QStringLiteral("svar-missing:") + triggerName);
+                    continue;
+                }
+                // CE6: "when the remembered / imprinted card leaves the battlefield, exile this Effect" is a lapse
+                // condition of the entry (the set is watched like `ExileOnMoved$`), not a trigger the server offers.
+                // Anything the watch can't read (a Self set, a player, a set the link keeps none of) is judged below
+                // as an ordinary trigger, which refuses it.
+                const EffectLeaveEnd leaveEnd = effectTriggerEndsOnLeave(svars, triggerName);
+                if (leaveEnd.any() && !spec.remembersPlayer && !link.has(QStringLiteral("ForgetOnMoved")) &&
+                    spec.rememberObjects != QLatin1String("Self") && spec.imprintObjects != QLatin1String("Self") &&
+                    (!leaveEnd.remembered || link.has(QStringLiteral("RememberObjects"))) &&
+                    (!leaveEnd.imprinted || !spec.imprintObjects.isEmpty())) {
+                    spec.endsWhenRememberedLeave = spec.endsWhenRememberedLeave || leaveEnd.remembered;
+                    spec.endsWhenImprintedLeave = spec.endsWhenImprintedLeave || leaveEnd.imprinted;
                     continue;
                 }
                 const bool endsEffect = effectTriggerEndsEffect(svars, triggerName);

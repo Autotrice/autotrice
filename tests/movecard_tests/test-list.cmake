@@ -146,8 +146,10 @@ set(MOVECARD_STANDARD_TESTS
   draw_replace_test
   dredgekw_test
   each_damage_players_test
+  effect_end_trigger_test
   effect_forget_on_cast_test
   effect_imprint_remember_test
+  effect_owner_test
   effect_remember_valid_test
   emblem_card_test
   endturn_test
