@@ -345,6 +345,11 @@ public:
         attackCardId = _defenderCardId;
     }
 
+    [[nodiscard]] QList<Server_Card *> madeTokens() const override
+    {
+        return made;
+    }
+
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         Server_CardZone *table = caster->getZones().value(ZoneNames::TABLE);
@@ -364,6 +369,7 @@ public:
                 mutators::setCardTapped(caster, ges, token->getId(), true, false);
             }
             undoStep.createdTokenIds.append(token->getId());
+            made.append(token);
             if (game && attackPlayerId >= 0) {
                 combat::enterAttacking(game, ges, caster, token, attackPlayerId, attackCardId);
             }
@@ -405,6 +411,7 @@ private:
     QString copyOf;      ///< the card the new tokens are copies of, when no tokenScript
     QString annotation;
     CardRulesState::CopyMods mods; ///< copy exceptions (CR 707.9) of the new tokens
+    QList<Server_Card *> made;     ///< the tokens execute() made, for a later link that reads them (RememberTokens$)
     Server_Game *game = nullptr;
     int attackPlayerId = -1;
     int attackCardId = -1;
@@ -1144,6 +1151,33 @@ public:
     }
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
+    {
+        const qsizetype before = out.effects.size();
+        const QString reason = planLink(link, ctx, out);
+        if (!reason.isEmpty() || link.param(QStringLiteral("RememberTokens")).trimmed() != QLatin1String("True") ||
+            !ctx.remembered || !ctx.nextTokenGroup) {
+            return reason;
+        }
+        // Q5b: a later link puts counters on the tokens (CopySpec::tokensReadLater): file them under a token group the
+        // later links find, as a Token link's tokens are. With no such link nothing reads them.
+        const rules::CardFace *spellFace =
+            ctx.spell && ctx.library ? serverrules::printedFaceOf(*ctx.library, ctx.spell) : nullptr;
+        const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
+        static const QMap<QString, QString> none;
+        rules::CopySpec spec;
+        if (!rules::CopySpec::parse(link, svars ? *svars : none, spec) || !spec.tokensReadLater) {
+            return reason;
+        }
+        for (qsizetype i = before; i < out.effects.size(); ++i) {
+            if (dynamic_cast<CopyTokensEffect *>(out.effects[i].get()) && out.effects[i]->tokenGroup < 0) {
+                out.effects[i]->tokenGroup = (*ctx.nextTokenGroup)++;
+                ctx.remembered->pendingTokenGroups.append(out.effects[i]->tokenGroup);
+            }
+        }
+        return reason;
+    }
+
+    QString planLink(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
     {
         const rules::CardFace *spellFace =
             ctx.spell && ctx.library ? serverrules::printedFaceOf(*ctx.library, ctx.spell) : nullptr;
