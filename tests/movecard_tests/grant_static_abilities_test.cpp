@@ -98,8 +98,8 @@ const char *kScripts[][2] = {
      "Types$ Creature | staticAbilities$ StBig\nSVar:StBig:Mode$ Continuous | Affected$ Card.Self | "
      "AddPower$ 2\n"},
     {"pin", "Name:Test Pin\nManaCost:1 G\nTypes:Instant\nA:SP$ Animate | ValidTgts$ Land | Power$ 3 | Toughness$ 3 | "
-            "Types$ Creature | staticAbilities$ StPin\nSVar:StPin:Mode$ CantAttack | ValidCard$ Card.Self | "
-            "Description$ This creature can't attack.\n"},
+            "Types$ Creature | staticAbilities$ StPin\nSVar:StPin:Mode$ CantSacrifice | ValidCard$ Card.Self | "
+            "Description$ This creature can't be sacrificed.\n"},
 };
 
 std::string makeDeck()

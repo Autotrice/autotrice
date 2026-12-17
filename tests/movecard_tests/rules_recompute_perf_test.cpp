@@ -11,6 +11,7 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_combat.h"
+#include "game/server_combat_restrictions.h"
 #include "game/server_counter.h"
 #include "game/server_eval_cache.h"
 #include "game/server_game.h"
@@ -31,6 +32,7 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_game_say.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -179,24 +181,28 @@ const char *kScripts[][2] = {
      "Name:Test Avernus Chain\nManaCost:3 R\nTypes:Sorcery\n"
      "A:SP$ Token | TokenOwner$ Player | TokenAmount$ 10 | TokenScript$ w_1_1_test | SubAbility$ DBDmg\n"
      "SVar:DBDmg:DB$ DealDamage | Defined$ Player | NumDmg$ 3\n"},
-    {"test_crescendo",
-     "Name:Test Crescendo\nManaCost:X W W\nTypes:Instant\n"
-     "A:SP$ Token | TokenAmount$ X | TokenScript$ w_1_1_test | SubAbility$ DBPumpAll\n"
-     "SVar:DBPumpAll:DB$ PumpAll | ValidCards$ Creature.YouCtrl | KW$ Indestructible\n"
-     "SVar:X:Count$xPaid\n"},
+    {"test_crescendo", "Name:Test Crescendo\nManaCost:X W W\nTypes:Instant\n"
+                       "A:SP$ Token | TokenAmount$ X | TokenScript$ w_1_1_test | SubAbility$ DBPumpAll\n"
+                       "SVar:DBPumpAll:DB$ PumpAll | ValidCards$ Creature.YouCtrl | KW$ Indestructible\n"
+                       "SVar:X:Count$xPaid\n"},
     {"test_token_doubler",
      "Name:Test Token Doubler\nManaCost:3 W W\nTypes:Enchantment\n"
      "R:Event$ CreateToken | ActiveZones$ Battlefield | ValidToken$ Card.YouCtrl | ReplaceWith$ DoubleToken\n"
      "SVar:DoubleToken:DB$ ReplaceToken | Type$ Amount\n"},
-    {"test_dies_watcher",
-     "Name:Test Dies Watcher\nManaCost:1 B\nTypes:Creature Vampire\nPT:1/1\n"
-     "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature | "
-     "TriggerZones$ Battlefield | Execute$ TrigGain\n"
-     "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"test_dies_watcher", "Name:Test Dies Watcher\nManaCost:1 B\nTypes:Creature Vampire\nPT:1/1\n"
+                          "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature | "
+                          "TriggerZones$ Battlefield | Execute$ TrigGain\n"
+                          "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
     // C1-1: made-up replacement carriers the server can't apply (a draw body and a move body, on a card or an Effect).
     {"test_draw_stopper", "Name:Test Draw Stopper\nManaCost:2 U\nTypes:Enchantment\n"
                           "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ Mystery\n"
                           "SVar:Mystery:DB$ Dig | DigNum$ 1\n"},
+    {"test_ag2_marshal", "Name:Test Ag2 Marshal\nManaCost:1 R\nTypes:Enchantment\n"
+                         "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddStaticAbility$ AgMust\n"
+                         "SVar:AgMust:Mode$ MustAttack | ValidCreature$ Card.Self\n"},
+    {"test_ag2_compel", "Name:Test Ag2 Compel\nManaCost:1 R\nTypes:Instant\n"
+                        "A:SP$ Animate | ValidTgts$ Creature | staticAbilities$ AgMust\n"
+                        "SVar:AgMust:Mode$ MustAttack | ValidCreature$ Card.Self\n"},
     {"test_move_stopper", "Name:Test Move Stopper\nManaCost:2 B\nTypes:Enchantment\n"
                           "R:Event$ Moved | ValidCard$ Creature | Destination$ Graveyard | ReplaceWith$ Mystery\n"
                           "SVar:Mystery:DB$ Dig | DigNum$ 1\n"},
@@ -251,6 +257,8 @@ std::string makeDeck()
         deck.addCard("Test Move Stopper", "main");
     }
     deck.addCard("Test Move Effect", "main");
+    deck.addCard("Test Ag2 Marshal", "main");
+    deck.addCard("Test Ag2 Compel", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -1366,8 +1374,64 @@ TEST_F(RulesRecomputePerfTest, ReplacementIndexParity)
     EXPECT_EQ(refusing.size(), 4) << refusing.join(QLatin1Char(';')).toStdString();
 }
 
-// C1-1: a replacement permanent entering and leaving inside one scope reads the same cached or not (the real enter and leave
-// paths must drop the cache themselves; the test never invalidates by hand).
+// AG2: combat statics granted by a Continuous `AddStaticAbility$` and by an Animate's `staticAbilities$` are read the
+// same with the evaluation cache on and off.
+TEST_F(RulesRecomputePerfTest, GrantedCombatStaticsParity)
+{
+    const auto run = [&](bool cacheEnabled, bool animated) {
+        struct ResetGuard
+        {
+            ~ResetGuard()
+            {
+                serverrules::setEvalCacheEnabledForTest(true);
+            }
+        } guard;
+        serverrules::setEvalCacheEnabledForTest(cacheEnabled);
+        TearDown();
+        SetUp();
+        Server_Card *home = putQuiet(players[0], QStringLiteral("Test Bear"));
+        Server_Card *other = putQuiet(players[0], QStringLiteral("Test Bear"));
+        EXPECT_NE(home, nullptr);
+        if (animated) {
+            Server_Card *spell = putQuiet(players[0], QStringLiteral("Test Ag2 Compel"), ZoneNames::STACK);
+            EXPECT_NE(spell, nullptr);
+            Command_CreateArrow arrow;
+            arrow.set_start_player_id(0);
+            arrow.set_start_zone(ZoneNames::STACK);
+            arrow.set_start_card_id(spell->getId());
+            arrow.set_target_player_id(0);
+            arrow.set_target_zone(ZoneNames::TABLE);
+            arrow.set_target_card_id(home->getId());
+            GameCommand arrowCmd;
+            *arrowCmd.MutableExtension(Command_CreateArrow::ext) = arrow;
+            EXPECT_EQ(send(players[0], arrowCmd), Response::RespOk);
+            GameCommand cmd;
+            cmd.MutableExtension(Command_ResolveCard::ext)->set_card_id(spell->getId());
+            EXPECT_EQ(send(players[0], cmd), Response::RespOk);
+        } else {
+            EXPECT_NE(putQuiet(players[0], QStringLiteral("Test Ag2 Marshal")), nullptr);
+        }
+        CombatAttack attack;
+        attack.attackerPlayerId = 0;
+        attack.attackerCardId = other->getId();
+        attack.defenderPlayerId = 1;
+        serverrules::BoardEvalScope scope(game, server.library);
+        QStringList result;
+        for (const CombatIssue &issue : combatRestrictionIssues(game, server.library, {attack}, false)) {
+            result.append(QStringLiteral("%1:%2").arg(issue.cardId).arg(issue.reason));
+        }
+        return result;
+    };
+    for (const bool animated : {false, true}) {
+        const QStringList cached = run(true, animated);
+        const QStringList uncached = run(false, animated);
+        EXPECT_EQ(cached, uncached) << "animated=" << animated;
+        EXPECT_EQ(cached.size(), 1) << "the compelled creature that stayed home";
+    }
+}
+
+// C1-1: a replacement permanent entering and leaving inside one scope reads the same cached or not (the real enter and
+// leave paths must drop the cache themselves; the test never invalidates by hand).
 TEST_F(RulesRecomputePerfTest, ReplacementIndexParityAcrossEnterAndLeave)
 {
     const auto run = [&](bool cacheEnabled) {

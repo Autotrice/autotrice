@@ -205,6 +205,10 @@ struct EndOfTurnBuff
     /// CONT-GRANTS-5: an Animate with `Abilities$`: the SVars of the activated lines (held by the face named
     /// `sourceName`) the permanent has until the buff ends; grantedAbilitiesOf reads them while the buff stands.
     QStringList addAbilities;
+    /// AG2: an Animate with a combat-mode or CantRegenerate `staticAbilities$` line: the SVars (held by the face named
+    /// `sourceName`) of the statics the permanent has until the buff ends. The combat readers take them through
+    /// StaticGrants::of, so undoing the resolve (which removes the buff) removes them too.
+    QStringList addStatics;
     QString grantProviderId;
     /// TIMESTAMPS (CR 613.7): game timestamp when this buff was created (excluded from operator== so undo removes
     /// buffs by value).
@@ -245,10 +249,11 @@ struct EndOfTurnBuff
                livePower == o.livePower && liveToughness == o.liveToughness && liveCda == o.liveCda &&
                livePowerExpr == o.livePowerExpr && liveToughnessExpr == o.liveToughnessExpr && addTypes == o.addTypes &&
                duration == o.duration && addTriggers == o.addTriggers && addAbilities == o.addAbilities &&
-               grantProviderId == o.grantProviderId && removeCardTypes == o.removeCardTypes &&
-               removeSubTypes == o.removeSubTypes && removeCreatureTypes == o.removeCreatureTypes &&
-               removeLandTypes == o.removeLandTypes && allCreatureTypes == o.allCreatureTypes &&
-               changesColors == o.changesColors && overwriteColors == o.overwriteColors && colors == o.colors;
+               addStatics == o.addStatics && grantProviderId == o.grantProviderId &&
+               removeCardTypes == o.removeCardTypes && removeSubTypes == o.removeSubTypes &&
+               removeCreatureTypes == o.removeCreatureTypes && removeLandTypes == o.removeLandTypes &&
+               allCreatureTypes == o.allCreatureTypes && changesColors == o.changesColors &&
+               overwriteColors == o.overwriteColors && colors == o.colors;
     }
 };
 

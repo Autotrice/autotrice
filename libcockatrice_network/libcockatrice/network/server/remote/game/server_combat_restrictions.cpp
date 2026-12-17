@@ -12,6 +12,7 @@
 #include "server_rules_support.h"
 
 #include <QSet>
+#include <algorithm>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/rules/attack_restrict.h>
 #include <libcockatrice/rules/block_restrict.h>
@@ -753,21 +754,42 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
         QList<rules::ScriptAbility> statics;
         bool fromEffect;
         const serverrules::EffectStaticSource *effect = nullptr; ///< FX-S4: what `IsRemembered` reads
+        /// AG2: the face whose SVars the lines name. A granted line holds its grantor's, not the receiver's.
+        const rules::CardFace *face = nullptr;
     };
     QList<Holder> holders;
     const QList<Server_Player *> livePlayers = serverrules::livePlayers(game);
     std::optional<bool> typesMutable;
+    // AG2: combat statics granted to a permanent (Continuous `AddStaticAbility$`, an Animate's `staticAbilities$`).
+    const StaticGrants grantedStatics(game, library, false, true);
     for (Server_Player *controller : livePlayers) {
         for (const Server_Card *source : serverrules::permanentsOf(controller)) {
             const rules::CardFace *face = source->getFaceDown() ? nullptr : serverrules::faceOf(library, source);
             if (face) {
-                holders.append({controller, source, face->statics, false});
+                holders.append({controller, source, face->statics, false, nullptr, face});
+            }
+            if (!grantedStatics.empty()) {
+                // One holder per grantor face: the lines' SVars come from it, "Self" is the receiver.
+                QList<Holder> byFace;
+                for (const GrantedStatic &granted : grantedStatics.of(source)) {
+                    if (granted.uncertain) {
+                        continue;
+                    }
+                    auto it = std::find_if(byFace.begin(), byFace.end(),
+                                           [&](const Holder &h) { return h.face == granted.face; });
+                    if (it == byFace.end()) {
+                        byFace.append({controller, source, {}, false, nullptr, granted.face});
+                        it = byFace.end() - 1;
+                    }
+                    it->statics.append(granted.ability);
+                }
+                holders += byFace;
             }
         }
     }
     const QList<serverrules::EffectStaticSource> effectSources = serverrules::effectStaticSources(game, library);
     for (const serverrules::EffectStaticSource &effect : effectSources) {
-        holders.append({effect.controller, effect.card, {effect.ability}, true, &effect});
+        holders.append({effect.controller, effect.card, {effect.ability}, true, &effect, nullptr});
     }
     // "No more than N creatures can block each combat": how many more creatures the tightest such static lets block.
     // A creature that already blocks keeps its own place.
@@ -843,7 +865,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                     }
                     continue;
                 }
-                const rules::CardFace *costFace = holder.fromEffect ? nullptr : serverrules::faceOf(library, source);
+                const rules::CardFace *costFace = holder.fromEffect ? nullptr : holder.face;
                 const rules::CombatRestriction restriction =
                     costFace ? rules::CombatRestriction::parse(ability, costFace->svars)
                              : rules::CombatRestriction::parse(ability);
@@ -874,7 +896,8 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                                            restriction.condition.hasPresence &&
                                            restriction.condition.presentSelector.usesDefender();
                 if (restriction.condition.conditional && !perAttackGate) {
-                    const rules::CardFace *sourceFace = serverrules::faceOf(library, source);
+                    const rules::CardFace *sourceFace =
+                        holder.face ? holder.face : serverrules::faceOf(library, source);
                     if (!typesMutable) {
                         typesMutable = serverrules::anyTypeChangingStatic(livePlayers, library);
                     }
@@ -900,13 +923,13 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                 ctx.xValue.reset();
                 const rules::CardFace *relativeFace = nullptr;
                 if (!restriction.relativeVar.isEmpty()) {
-                    relativeFace = serverrules::faceOf(library, source);
+                    relativeFace = holder.face ? holder.face : serverrules::faceOf(library, source);
                     if (!relativeFace || !restriction.unreadableX(relativeFace->svars).isEmpty()) {
                         continue;
                     }
                 }
                 if (restriction.attacker.usesX() || restriction.blocker.usesX()) {
-                    const rules::CardFace *xFace = serverrules::faceOf(library, source);
+                    const rules::CardFace *xFace = holder.face ? holder.face : serverrules::faceOf(library, source);
                     if (!xFace || !restriction.unreadableX(xFace->svars).isEmpty()) {
                         continue;
                     }
@@ -1041,7 +1064,8 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                                     board.battlefield[i].defenderCtrl =
                                         board.battlefieldControllers.value(i) == attack.defenderPlayerId;
                                 }
-                                const rules::CardFace *gateFace = serverrules::faceOf(library, source);
+                                const rules::CardFace *gateFace =
+                                    holder.face ? holder.face : serverrules::faceOf(library, source);
                                 const rules::Match gate = restriction.condition.evaluate(restriction.condition.measure(
                                     board, gateFace ? gateFace->svars : QMap<QString, QString>()));
                                 ctx.unsure = ctx.unsure || gate == rules::Match::Unknown;
@@ -1514,13 +1538,35 @@ bool staticAppliesTo(Server_Game *game,
             return true;
         }
     }
+    const StaticGrants grantedStatics(game, library, false, true);
     for (Server_Player *controller : livePlayers) {
         for (const Server_Card *source : serverrules::permanentsOf(controller)) {
-            const rules::CardFace *face = source->getFaceDown() ? nullptr : serverrules::faceOf(library, source);
-            if (!face) {
+            const rules::CardFace *printed = source->getFaceDown() ? nullptr : serverrules::faceOf(library, source);
+            if (!printed) {
                 continue;
             }
-            for (const rules::ScriptAbility &ability : face->statics) {
+            // AG2: the printed lines, then those granted to this permanent (with their grantor's SVars).
+            struct Line
+            {
+                const rules::ScriptAbility *ability;
+                const rules::CardFace *face;
+            };
+            QList<Line> lines;
+            for (const rules::ScriptAbility &ability : printed->statics) {
+                lines.append({&ability, printed});
+            }
+            QList<GrantedStatic> granted;
+            if (!grantedStatics.empty()) {
+                granted = grantedStatics.of(source);
+                for (const GrantedStatic &g : granted) {
+                    if (!g.uncertain) {
+                        lines.append({&g.ability, g.face});
+                    }
+                }
+            }
+            for (const Line &entry : lines) {
+                const rules::ScriptAbility &ability = *entry.ability;
+                const rules::CardFace *face = entry.face;
                 const rules::CombatRestriction restriction = rules::CombatRestriction::parse(ability);
                 if (restriction.kind != kind || !restriction.isSupported() ||
                     !restriction.condition.unmeasurable(face->svars).isEmpty()) {

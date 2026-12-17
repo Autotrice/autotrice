@@ -64,11 +64,17 @@ class StaticGrants
 public:
     /// GRANT-COST: with @p costLines the grantors are the `AddStaticAbility$` lines of cost modes (`costStatics`),
     /// read only by the cost reader; otherwise the keyword and P/T ones (`otherStatics`).
-    StaticGrants(Server_Game *game, const rules::CardScriptLibrary &library, bool costLines = false);
+    /// AG2: with @p combatLines the grantors are the combat-mode ones (`combatStatics`), and `of` also returns the
+    /// receiver's live Animate `staticAbilities$` lines (an `EndOfTurnBuff::addStatics`, read only for combat modes and
+    /// CantRegenerate).
+    StaticGrants(Server_Game *game,
+                 const rules::CardScriptLibrary &library,
+                 bool costLines = false,
+                 bool combatLines = false);
 
     [[nodiscard]] bool empty() const
     {
-        return grantors.isEmpty();
+        return grantors.isEmpty() && !anyAnimated;
     }
     /// The lines granted to @p receiver. The outer gate and selector are judged with the grantor as the source (a No
     /// drops the line, an Unknown keeps it with `uncertain`). A face-down or phased-out receiver gets nothing.
@@ -87,6 +93,8 @@ private:
     Server_Game *game;
     const rules::CardScriptLibrary &library;
     QList<Grantor> grantors;
+    bool combatLines = false;
+    bool anyAnimated = false; ///< some live buff carries `addStatics` (only looked for with combatLines)
 };
 
 /**

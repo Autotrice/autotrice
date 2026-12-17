@@ -234,6 +234,42 @@ void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QS
             continue;
         }
         const ScriptAbility line = ScriptAbility::parse(svars.value(name));
+        // AG2: a combat mode, or CantRegenerate, is the receiver's own static for the animation's duration: the
+        // server keeps the SVar name on the buff and the combat readers take the line from the grantor's face.
+        if (line.isValid() && line.kind == QLatin1String("Mode") &&
+            (isGrantedCombatMode(line.api) || line.api == QLatin1String("CantRegenerate"))) {
+            CardFace scratch; // the checks read only the SVars of the face the line came from
+            scratch.svars = svars;
+            const QStringList why = checkStaticLine(scratch, line);
+            if (!why.isEmpty()) {
+                refuse(spec, QStringLiteral("grants:staticAbilities.") + line.api);
+                for (const QString &reason : why) {
+                    refuse(spec, QStringLiteral("granted:") + reason);
+                }
+                continue;
+            }
+            // Two faces' SVars are never merged: a line naming an SVar is only read from the animating card's own
+            // face, so it needs the animation on that card (checked once the target is known).
+            for (const auto &param : line.params) {
+                if (isIgnoredParam(param.first)) {
+                    continue;
+                }
+                static const QRegularExpression word(QStringLiteral("[A-Za-z_][A-Za-z0-9_]*"));
+                for (auto it = word.globalMatch(param.second); it.hasNext();) {
+                    const QString token = it.next().captured();
+                    // `Creature.powerGTX` names X as a suffix; reading too much only refuses more.
+                    for (auto svar = svars.constBegin(); svar != svars.constEnd(); ++svar) {
+                        if (svar.key() != name && token.endsWith(svar.key())) {
+                            spec.staticsNameSvars = true;
+                        }
+                    }
+                }
+            }
+            if (!spec.statics.contains(name)) {
+                spec.statics.append(name);
+            }
+            continue;
+        }
         const bool setsPt = line.has(QStringLiteral("SetPower")) || line.has(QStringLiteral("SetToughness"));
         const bool addsPt = line.has(QStringLiteral("AddPower")) || line.has(QStringLiteral("AddToughness"));
         bool selfKeywordsOnly = line.isValid() && line.kind == QLatin1String("Mode") &&
@@ -273,7 +309,10 @@ void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QS
         // A characteristic-defining line has no Affected$: it is the permanent's own.
         namesSelf = namesSelf || (cda && !anyAffected);
         if (!selfKeywordsOnly || !namesSelf) {
-            refuse(spec, QStringLiteral("grants:staticAbilities"));
+            // AG2: a mode no reader takes names itself, so the coverage dump shows what is left per mode.
+            refuse(spec, line.isValid() && line.kind == QLatin1String("Mode") && line.api != QLatin1String("Continuous")
+                             ? QStringLiteral("grants:staticAbilities.") + line.api
+                             : QStringLiteral("grants:staticAbilities"));
             continue;
         }
         if (addsPt) {
@@ -631,8 +670,8 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
     }
 
     // Abilities granted by the same line would have to outlast the removal (same timestamp); that stays manual.
-    if (spec.removeAllAbilities &&
-        (!spec.keywords.isEmpty() || !spec.triggers.isEmpty() || !spec.abilities.isEmpty() || spec.exileIfLeaves)) {
+    if (spec.removeAllAbilities && (!spec.keywords.isEmpty() || !spec.triggers.isEmpty() || !spec.abilities.isEmpty() ||
+                                    !spec.statics.isEmpty() || spec.exileIfLeaves)) {
         refuse(spec, QStringLiteral("param:RemoveAllAbilities+grants"));
     }
 
@@ -645,6 +684,9 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
         refuse(spec, QStringLiteral("param:AtEOT")); // only an animation that lasts, on named permanents
     }
 
+    if (isAnimateAll && spec.staticsNameSvars) {
+        refuse(spec, QStringLiteral("grants:staticAbilities.svars"));
+    }
     if (isAnimateAll) {
         if (!hasValidCards) {
             refuse(spec, QStringLiteral("target:missing"));
@@ -664,6 +706,9 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
             refuse(spec, QStringLiteral("target:ambiguous"));
         } else if (!hasDefined && !hasValidTgts) {
             spec.defineSelf = true; // Forge defaults to the host card
+        }
+        if (spec.staticsNameSvars && !spec.defineSelf) {
+            refuse(spec, QStringLiteral("grants:staticAbilities.svars"));
         }
         for (const QString &reason : targetCountReasons(ability, svars)) {
             refuse(spec, reason);
