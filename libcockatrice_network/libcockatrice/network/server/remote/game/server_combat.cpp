@@ -2225,6 +2225,7 @@ QString CombatResolver::deal(Server_Player *dealer,
 
     // C3a: assignments whose damage a permanent redirects to itself, found before anything changes.
     QMap<int, effectsupport::DamageRedirect> redirects;
+    QList<int> redirectingEffects; // RX3: once-only Effect lines that send one assignment's damage elsewhere
     for (int i = 0; i < plan.assignment_size(); ++i) {
         const CombatAssignment &a = plan.assignment(i);
         Server_Player *victim = findLivePlayer(game, a.target_player_id());
@@ -2237,6 +2238,20 @@ QString CombatResolver::deal(Server_Player *dealer,
         }
         effectsupport::DamageRedirect redirect = effectsupport::damageRedirect(
             game, library, source, controller->getPlayerId(), victim, victimCard, a.amount(), true);
+        if (redirect.refusal.isEmpty() && redirect.effectId >= 0) {
+            // RX3: all the damage of the step is one event, so a once-only line two assignments would both hit is the
+            // player's to order.
+            if (redirectingEffects.contains(redirect.effectId)) {
+                redirect.refusal = QStringLiteral("%1 would redirect the damage of more than one source at once; "
+                                                  "send the damage by hand")
+                                       .arg(redirect.name);
+                gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), redirect.name, {},
+                                  QStringLiteral("DamageDone"), QStringLiteral("once-effect:order"),
+                                  QStringLiteral("combat"));
+            } else {
+                redirectingEffects.append(redirect.effectId);
+            }
+        }
         if (redirect.refusal.isEmpty() && redirect.holder &&
             (damagecounters::lineActive(library, redirect.holder) ||
              (victimCard && removals.contains({victim->getPlayerId(), victimCard->getId()})))) {
@@ -2249,7 +2264,7 @@ QString CombatResolver::deal(Server_Player *dealer,
         if (!redirect.refusal.isEmpty()) {
             return redirect.refusal;
         }
-        if (redirect.holder) {
+        if (redirect.applies()) {
             redirects.insert(i, redirect);
         }
     }
@@ -2427,9 +2442,21 @@ QString CombatResolver::deal(Server_Player *dealer,
         }
         // C3a: "damage dealt to you is dealt to CARDNAME instead" (planned above): the holder takes it as a creature.
         const auto redirect = redirects.constFind(assignmentIndex);
-        const int targetPlayerId =
-            redirect != redirects.cend() ? redirect->holderController->getPlayerId() : a.target_player_id();
-        const int targetCardId = redirect != redirects.cend() ? redirect->holder->getId() : a.target_card_id();
+        const bool toCard = redirect != redirects.cend() && redirect->holder;
+        const int targetPlayerId = redirect == redirects.cend() ? a.target_player_id()
+                                   : toCard                     ? redirect->holderController->getPlayerId()
+                                                                : redirect->player->getPlayerId();
+        const int targetCardId = toCard                         ? redirect->holder->getId()
+                                 : redirect != redirects.cend() ? -1
+                                                                : a.target_card_id();
+        if (redirect != redirects.cend() && redirect->effectId >= 0 && findLivePlayer(game, targetPlayerId) &&
+            tableCard(game, a.source_player_id(), a.source_card_id())) {
+            // RX3: the once-only Effect line is used up by the damage it redirected.
+            ResolveUndoStep retired;
+            if (effectsupport::retireEffectStatic(game, redirect->effectId, retired)) {
+                record.steps.append(retired);
+            }
+        }
         Server_Player *victim = findLivePlayer(game, targetPlayerId);
         Server_Player *controller = findLivePlayer(game, a.source_player_id());
         const Server_Card *source = tableCard(game, a.source_player_id(), a.source_card_id());
