@@ -411,7 +411,11 @@ public:
             }
             affected.append(ctx.targetPlayer);
         } else if (ctx.definedPlayers && !drawsAbstainers(link)) {
-            affected = ctx.definedPlayers(link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed());
+            QString defined = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
+            if (defined == QLatin1String("ParentTarget")) {
+                defined = QStringLiteral("Targeted"); // H10a: the lone targeting parent is the chain's target
+            }
+            affected = ctx.definedPlayers(defined);
         }
         if (link.api == QLatin1String("Draw") && drawsAbstainers(link)) {
             // "each opponent who didn't": the opponents who own none of the remembered cards.

@@ -554,6 +554,12 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
             return {};
         }
         case Kind::Unsupported:
+            // H10a: `ParentTarget` read as the chain's targeted player. The rules check lets it through only behind a
+            // lone targeting parent link, where that player is the parent's own target.
+            if (spec.form == QLatin1String("ParentTarget") && ctx.targetPlayer) {
+                one(ctx.targetPlayer);
+                return {};
+            }
             break;
     }
     return QStringLiteral("Defined$ %1 names players the server does not read; resolve it by hand").arg(spec.form);

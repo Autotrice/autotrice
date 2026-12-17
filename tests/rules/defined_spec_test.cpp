@@ -61,3 +61,57 @@ TEST(DefinedSpecTest, ReadsTriggeredAndCombinedForms)
     EXPECT_FALSE(withPlayer.reasons("Destroy", true).isEmpty());
     EXPECT_FALSE(DefinedSpec::parse("You & Mystery").isSupported());
 }
+
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/script_support.h>
+
+using namespace rules;
+
+namespace
+{
+QStringList reasonsOf(const char *ability, const char *extra = "")
+{
+    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nA:SP$ ") + QString::fromLatin1(ability) +
+                         QLatin1Char('\n') + QString::fromLatin1(extra);
+    const FaceSupport s = checkSupport(CardScript::parse(text).faces[0]);
+    QStringList out;
+    for (const AbilitySupport &a : s.abilities) {
+        if (!a.supported) {
+            out << a.reasons;
+        }
+    }
+    return out;
+}
+bool supported(const char *ability, const char *extra = "")
+{
+    return reasonsOf(ability, extra).isEmpty();
+}
+} // namespace
+
+// H10a: a Draw naming the chain's targeted player reads the same target the life links do.
+TEST(DefinedSpecTest, TargetedPlayerDrawFollowsAnEarlierTarget)
+{
+    EXPECT_TRUE(supported("GainLife | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ D",
+                          "SVar:D:DB$ Draw | Defined$ Targeted | NumCards$ 1"));
+    // Targeted-without-target stays refused: nothing supplies the player.
+    EXPECT_FALSE(supported("Draw | Defined$ Targeted | NumCards$ 1"));
+    EXPECT_FALSE(supported("Draw | Defined$ Targeted | ValidTgts$ Player | NumCards$ 1 | SubAbility$ D",
+                           "SVar:D:DB$ Draw | Defined$ Targeted"));
+}
+
+TEST(DefinedSpecTest, ParentTargetPlayerNeedsALoneTargetingParent)
+{
+    for (const char *api : {"LoseLife | LifeAmount$ 2", "GainLife | LifeAmount$ 2", "Draw | NumCards$ 1"}) {
+        const QByteArray sub = QByteArray("SVar:D:DB$ ") + api + " | Defined$ ParentTarget";
+        EXPECT_TRUE(supported("GainLife | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ D", sub.constData())) << api;
+        // No earlier target at all.
+        EXPECT_FALSE(supported("Draw | NumCards$ 1 | SubAbility$ D", sub.constData())) << api;
+        // The targeting link is two links back: ParentTarget would not name it.
+        EXPECT_FALSE(supported("GainLife | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ M",
+                               (QByteArray("SVar:M:DB$ Draw | NumCards$ 1 | SubAbility$ D\n") + sub).constData()))
+            << api;
+    }
+    // Reason names the form.
+    EXPECT_TRUE(reasonsOf("Draw | NumCards$ 1 | SubAbility$ D", "SVar:D:DB$ LoseLife | Defined$ ParentTarget")
+                    .contains(QStringLiteral("defined:LoseLife.ParentTarget")));
+}
