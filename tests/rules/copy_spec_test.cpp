@@ -111,7 +111,7 @@ TEST(CopyPermanent, ReasonsForEverythingElse)
     EXPECT_EQ(longPump.duration, CopySpec::Duration::Other);
     EXPECT_EQ(longPump.durationText, "UntilYourNextTurn");
     EXPECT_EQ(longPump.unsupported, (QStringList{"duration:UntilYourNextTurn"}));
-    const CopySpec protection = parseLine("DB$ CopyPermanent | Defined$ Self | PumpKeywords$ Protection from red");
+    const CopySpec protection = parseLine("DB$ CopyPermanent | Defined$ Self | PumpKeywords$ Frobnicate");
     EXPECT_FALSE(protection.isSupported());
     const CopySpec colorSelector = parseLine("SP$ CopyPermanent | ValidTgts$ Creature.Unreadable");
     EXPECT_FALSE(colorSelector.isSupported());
