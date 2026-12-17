@@ -429,12 +429,15 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
     }
     Server_Game *game = zone->getPlayer()->getGame();
     BoardEvalCache *cache = activeEvalCache(game, library);
+    // EFFECT-TYPES: the active effects whose static line changes types (an Effect's `AddType$`).
+    QList<EffectStaticSource> effectTypeSources = effectStaticSources(game, library);
+    effectTypeSources.removeIf([](const EffectStaticSource &e) { return !rules::changesTypes(e.ability); });
     const bool canCacheResult = cache && !abilityLossWalkActive();
     QHash<const Server_Card *, QList<TypeGrantStep>> *typeCache =
         canCacheResult ? (keywordWalkActive() ? &cache->typeGrantsPrintedKw : &cache->typeGrants) : nullptr;
     if (cache) {
         ensureStaticIndex(*cache);
-        if (cache->typeGrantCards.isEmpty()) {
+        if (cache->typeGrantCards.isEmpty() && effectTypeSources.isEmpty()) {
             return granted;
         }
         if (typeCache) {
@@ -444,38 +447,47 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
         }
     }
     grantingTypes = true;
-    auto visitSource = [&](const Server_Player *player, const Server_Card *source, const rules::CardFace *face) {
-        for (const rules::ScriptAbility &ability : face->statics) {
+    // EFFECT-TYPES: @p effect is set when the line is an Effect's static (read from the card that made it).
+    auto visitAbility = [&](const Server_Player *player, const Server_Card *source, const rules::CardFace *face,
+                            const rules::ScriptAbility &ability, const EffectStaticSource *effect) {
+        {
             if (ability.api != QLatin1String("Continuous") ||
                 !(ability.has(QStringLiteral("AddType")) || rules::TypeRemoval::isOn(ability))) {
-                continue;
+                return;
             }
             const QString affectedDef = ability.param(QStringLiteral("AffectedDefined")).trimmed();
+            if (effect && !affectedDef.isEmpty()) {
+                return; // the parser keeps these manual; defensive
+            }
             if (affectedDef == QLatin1String("Self") && source != card) {
-                continue;
+                return;
             }
             if ((affectedDef == QLatin1String("Enchanted") || affectedDef == QLatin1String("Equipped")) &&
                 source->getParentCard() != card) {
-                continue;
+                return;
             }
             bool removesLand = false;
-            const rules::TypeGrant grant = typeGrantOf(*face, ability, &removesLand);
+            const rules::TypeGrant grant =
+                effect ? typeGrantOf(ability, face->svars, &removesLand) : typeGrantOf(*face, ability, &removesLand);
             if (!grant.supported()) {
-                continue;
+                return;
             }
             // SET-PT-STATION: `Station$ N` grants only while the source has N or more charge counters.
             if (grant.station > 0 &&
                 source->getCounter(source->counterIdForType(QStringLiteral("CHARGE"))) < grant.station) {
-                continue;
+                return;
             }
             const bool needKeywords = !grant.affected.keywordsRead().isEmpty();
             rules::CardFacts facts = factsOf(library, card, zone->getPlayer() == player, source == card,
                                              source->getParentCard() == card, source, needKeywords);
             // A selector sees the types the grants before this one gave (Conversion's `Affected$ Mountain` meets
             // a land an earlier grant made a Mountain). Later grants stay hidden, so the read cannot cycle.
+            if (effect) {
+                markRemembered(facts, *effect, card);
+            }
             applyTypeGrantsTo(facts, granted);
             if (grant.affected.matches(facts) != rules::Match::Yes) {
-                continue;
+                return;
             }
             // Read on every call, after the selector so only affected cards pay for a board. A gate that fails or
             // can't be decided grants nothing. It sees printed types only (grantingTypes is set).
@@ -486,7 +498,7 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
                 const std::shared_ptr<const rules::BoardView> board = buildBoardShared(
                     players, library, player, boardSource, anyTypeChangingStatic(players, library), boardKeywords);
                 if (grant.condition.evaluate(grant.condition.measure(*board, face->svars)) != rules::Match::Yes) {
-                    continue;
+                    return;
                 }
             }
             QStringList types = grant.types;
@@ -497,9 +509,14 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
                 !cardTypes.contains(source->getChosenType())) {
                 types.append(source->getChosenType());
             } else if (grant.chosenType && grant.removal.any()) {
-                continue; // nothing chosen to become yet: it keeps its types
+                return; // nothing chosen to become yet: it keeps its types
             }
             granted.append({types, removesLand, grant.removal});
+        }
+    };
+    auto visitSource = [&](const Server_Player *player, const Server_Card *source, const rules::CardFace *face) {
+        for (const rules::ScriptAbility &ability : face->statics) {
+            visitAbility(player, source, face, ability, nullptr);
         }
     };
     if (cache) {
@@ -519,6 +536,11 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
                     visitSource(player, source, face);
                 }
             }
+        }
+    }
+    for (const EffectStaticSource &effect : effectTypeSources) {
+        if (effect.controller && effect.card && effect.face) {
+            visitAbility(effect.controller, effect.card, effect.face, effect.ability, &effect);
         }
     }
     grantingTypes = false;
@@ -2537,13 +2559,13 @@ bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::C
         }
         return found;
     };
-    auto checkFace = [&library](const rules::CardFace *face) {
-        for (const rules::ScriptAbility &ability : face->statics) {
+    auto checkAbility = [](const rules::ScriptAbility &ability, const QMap<QString, QString> &svars) {
+        {
             // A plain AddType$ of subtypes only (a land type, Angel) is read by grantedTypesOf, which feeds
             // factsOf, so it leaves card-type tests (Creature, Land ...) answerable. A card type, or anything else,
             // does not. A removal never does either: whether it applies now can be unknown (its gate).
             if (rules::changesTypes(ability)) {
-                const rules::TypeGrant grant = typeGrantOf(ability, face->svars);
+                const rules::TypeGrant grant = typeGrantOf(ability, svars);
                 static const QStringList cardTypes = {"Artifact", "Battle", "Creature",     "Enchantment", "Instant",
                                                       "Kindred",  "Land",   "Planeswalker", "Sorcery",     "Tribal"};
                 bool subtypesOnly = grant.supported() && !grant.removal.any();
@@ -2551,18 +2573,35 @@ bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::C
                     subtypesOnly = subtypesOnly && !cardTypes.contains(type);
                 }
                 if (subtypesOnly) {
-                    continue;
+                    return false;
                 }
                 // J2d: typeGrantsOf applies a supported, ungated line whose selector reads no type exactly, in
                 // layer order, so factsOf already holds the changed types and the type tests stay answerable.
                 if (grant.decidedInLayerOrder(ability)) {
-                    continue;
+                    return false;
                 }
                 return true;
             }
         }
         return false;
     };
+    auto checkFace = [&](const rules::CardFace *face) {
+        for (const rules::ScriptAbility &ability : face->statics) {
+            if (checkAbility(ability, face->svars)) {
+                return true;
+            }
+        }
+        return false;
+    };
+    // EFFECT-TYPES: an Effect's `AddType$` line counts the same as a permanent's.
+    if (!players.isEmpty() && players.first()->getGame()) {
+        const QList<EffectStaticSource> effects = effectStaticSources(players.first()->getGame(), library);
+        if (std::any_of(effects.cbegin(), effects.cend(), [&](const EffectStaticSource &e) {
+                return e.face && checkAbility(e.ability, e.face->svars);
+            })) {
+            return finish(true);
+        }
+    }
     if (cache) {
         ensureStaticIndex(*cache);
         for (const BoardEvalCache::StaticCardRef &ref : cache->cardsWithStatics) {

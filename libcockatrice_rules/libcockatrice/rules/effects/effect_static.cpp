@@ -17,6 +17,7 @@
 #include "../keyword_grant.h"
 #include "../land_play_static.h"
 #include "../life_static.h"
+#include "../mana_ability.h"
 #include "../mana_convert_spec.h"
 #include "../play_permission_static.h"
 #include "../player_spec.h"
@@ -1340,6 +1341,23 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         } else if (pt.kind != PtStatic::None) {
             spec.reasons.append(QStringLiteral("static:pt"));
             anyReason = true;
+        }
+        // EFFECT-TYPES: `AddType$` (with `RemoveLandTypes$ True`) hosted by an effect. Read by
+        // serverrules::typeGrantsOf beside the printed type grants. A gate, a chosen type, a station count or a
+        // source-relative selector would read the effect's source card rather than a permanent, so those stay manual.
+        if (ability.has(QStringLiteral("AddType")) || TypeRemoval::isOn(ability)) {
+            TypeGrant types = TypeGrant::parse(ability, svars);
+            if (types.present && TypeGrant::removesLandTypesOf(ability)) {
+                types.unsupported.removeAll(
+                    QStringLiteral("param:RemoveLandTypes")); // the server runs it beside AddType
+            }
+            if (types.supported() && !types.chosenType && types.station == 0 && !types.condition.conditional &&
+                !ability.has(QStringLiteral("AffectedDefined"))) {
+                usable = true;
+            } else {
+                spec.reasons.append(QStringLiteral("static:types"));
+                anyReason = true;
+            }
         }
         const KeywordGrant grant = KeywordGrant::parse(ability, svars);
         if (grant.present) {

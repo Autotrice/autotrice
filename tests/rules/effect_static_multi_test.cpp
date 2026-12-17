@@ -132,3 +132,52 @@ TEST(EffectStaticMultiTest, EffectOwnerFormsTheServerCannotReadStayManual)
         EXPECT_TRUE(parse(text).reasons.contains("param:Effect.EffectOwner")) << text;
     }
 }
+
+namespace
+{
+EffectStaticSpec parseWith(const QString &line)
+{
+    return EffectStaticSpec::parse(ScriptAbility::parse("DB$ Effect | StaticAbilities$ Grant"),
+                                   QMap<QString, QString>{{"Grant", line}});
+}
+} // namespace
+
+TEST(EffectStaticContinuousGrants, AddKeywordIsSupported)
+{
+    const EffectStaticSpec spec = parseWith("Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying");
+    EXPECT_EQ(spec.reasons, QStringList{});
+}
+
+TEST(EffectStaticContinuousGrants, AddPowerToughnessIsSupported)
+{
+    const EffectStaticSpec spec =
+        parseWith("Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 2 | AddToughness$ 2");
+    EXPECT_EQ(spec.reasons, QStringList{});
+}
+
+TEST(EffectStaticContinuousGrants, AddTypeIsSupported)
+{
+    const EffectStaticSpec spec = parseWith("Mode$ Continuous | Affected$ Land.YouCtrl | AddType$ Artifact");
+    EXPECT_EQ(spec.reasons, QStringList{});
+}
+
+TEST(EffectStaticContinuousGrants, AddTypeWithRemoveLandTypesIsSupported)
+{
+    const EffectStaticSpec spec =
+        parseWith("Mode$ Continuous | Affected$ Land.YouCtrl | AddType$ Swamp | RemoveLandTypes$ True");
+    EXPECT_EQ(spec.reasons, QStringList{});
+}
+
+TEST(EffectStaticContinuousGrants, AddHiddenKeywordCombatIsSupported)
+{
+    const EffectStaticSpec spec =
+        parseWith("Mode$ Continuous | Affected$ Creature.YouCtrl | AddHiddenKeyword$ CARDNAME can't block.");
+    EXPECT_EQ(spec.reasons, QStringList{});
+}
+
+TEST(EffectStaticContinuousGrants, UnknownHiddenKeywordStaysManual)
+{
+    const EffectStaticSpec spec =
+        parseWith("Mode$ Continuous | Affected$ Creature.YouCtrl | AddHiddenKeyword$ Something odd");
+    EXPECT_FALSE(spec.supported());
+}

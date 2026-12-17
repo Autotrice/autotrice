@@ -12,10 +12,12 @@
 #include "game/server_combat_restrictions.h"
 #include "game/server_counter.h"
 #include "game/server_effect_statics.h"
+#include "game/server_eval_cache.h"
 #include "game/server_game.h"
 #include "game/server_keyword_statics.h"
 #include "game/server_play_permissions.h"
 #include "game/server_player.h"
+#include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -176,6 +178,12 @@ const char *kScripts[][2] = {
               "Permanent | StaticAbilities$ Pump\n"
               "SVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    // EFFECT-TYPES: an Effect whose static adds a type (and drops the land subtypes) until end of turn.
+    {"mire", "Name:Test Mire\nManaCost:1 B\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Bog\nSVar:Bog:Mode$ "
+             "Continuous | Affected$ Land.YouCtrl | AddType$ Swamp | RemoveLandTypes$ True\n"},
+    {"relic", "Name:Test Relic\nManaCost:1\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Gear\nSVar:Gear:Mode$ "
+              "Continuous | Affected$ Land.YouCtrl | AddType$ Artifact\n"},
+    {"meadow", "Name:Test Meadow\nTypes:Land Forest\n"},
 };
 
 /// IMPULSE: the real Forge scripts the tests read (FORGE_CARDSFOLDER); the tests skip when the folder is not set.
@@ -220,6 +228,9 @@ std::string makeDeck()
     }
     for (int i = 0; i < 6; ++i) {
         deck.addCard("Test Bear", "main");
+    }
+    for (const char *name : {"Test Mire", "Test Relic", "Test Mire", "Test Meadow", "Test Meadow"}) {
+        deck.addCard(name, "main"); // EFFECT-TYPES
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -1442,4 +1453,71 @@ TEST(EffectStaticParamForms, ForgetOnCastFalseIsTheDefaultAndARememberedSelector
                      .reasons.contains("param:Effect.ForgetOnCast"));
     EXPECT_TRUE(parse("SP$ Effect | StaticAbilities$ Pump | ForgetOnCast$ Card.IsRemembered")
                     .reasons.contains("param:Effect.ForgetOnCast.IsRemembered"));
+}
+
+TEST_F(EffectStaticTest, AnAddTypeEffectChangesMyLandsUntilTheTurnEndsAndUndoTakesItBack)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Meadow", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Meadow", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Mire", ZoneNames::STACK);
+    const auto typesOf = [&](const Server_Card *c) { return serverrules::factsOf(server.library, c, true).types; };
+    EXPECT_TRUE(typesOf(mine).contains("Forest"));
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(game->getEffectStatics().size(), 1);
+    EXPECT_TRUE(typesOf(mine).contains("Swamp"));
+    EXPECT_FALSE(typesOf(mine).contains("Forest"));
+    EXPECT_TRUE(typesOf(mine).contains("Land"));
+    EXPECT_TRUE(typesOf(theirs).contains("Forest"));
+    EXPECT_FALSE(typesOf(theirs).contains("Swamp"));
+    {
+        // Cached and uncached reads agree.
+        serverrules::BoardEvalScope evalScope(game, server.library);
+        const QStringList cached = typesOf(mine);
+        serverrules::setEvalCacheEnabledForTest(false);
+        const QStringList uncached = typesOf(mine);
+        serverrules::setEvalCacheEnabledForTest(true);
+        EXPECT_EQ(cached, uncached);
+    }
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(typesOf(mine).contains("Forest"));
+    EXPECT_FALSE(typesOf(mine).contains("Swamp"));
+
+    Server_Card *spell2 = put(players[0], "Test Mire", ZoneNames::STACK);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], spell2, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
+    EXPECT_TRUE(typesOf(mine).contains("Swamp"));
+    game->setActivePlayer(1);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+    EXPECT_TRUE(typesOf(mine).contains("Forest"));
+    EXPECT_FALSE(typesOf(mine).contains("Swamp"));
+}
+
+TEST_F(EffectStaticTest, AnAddCardTypeEffectKeepsCardTypeTestsHonest)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Meadow", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Relic", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    const QStringList types = serverrules::factsOf(server.library, mine, true).types;
+    EXPECT_TRUE(types.contains("Artifact"));
+    EXPECT_TRUE(types.contains("Land"));
+    EXPECT_TRUE(types.contains("Forest"));
+}
+
+TEST(EffectStaticTypeForms, ParseSupportsPlainTypeLinesAndRefusesTheRest)
+{
+    const auto reasons = [](const QString &line) {
+        return rules::EffectStaticSpec::parse(rules::ScriptAbility::parse("DB$ Effect | StaticAbilities$ G"),
+                                              QMap<QString, QString>{{"G", line}})
+            .reasons;
+    };
+    EXPECT_TRUE(
+        reasons("Mode$ Continuous | Affected$ Land.YouCtrl | AddType$ Swamp | RemoveLandTypes$ True").isEmpty());
+    EXPECT_FALSE(reasons("Mode$ Continuous | Affected$ Land.YouCtrl | AddType$ ChosenType").isEmpty());
+    EXPECT_FALSE(reasons("Mode$ Continuous | AffectedDefined$ Self | AddType$ Artifact").isEmpty());
+    EXPECT_FALSE(
+        reasons("Mode$ Continuous | Affected$ Land.YouCtrl | AddType$ Artifact | Condition$ PlayerTurn").isEmpty());
 }
