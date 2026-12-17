@@ -156,6 +156,14 @@ S:Mode$ Continuous | Affected$ Creature.Sliver | IsPresent$ Creature.YouCtrl | P
 SVar:MarkedST:Mode$ Continuous | Secondary$ True | AffectedDefined$ Self | AddPower$ 1 | AddToughness$ 2
 SVar:MarkedKW:Mode$ Continuous | Secondary$ True | AffectedDefined$ Self | AddKeyword$ Deathtouch
 )";
+// AG1: `Secondary$ True` on the outer line and an AI-hint AddSVar$ beside the grant: both are inert, the grant runs.
+const char *kOuterMarkedHive =
+    R"(Name:Test Outer Marked Hive
+ManaCost:2
+Types:Enchantment
+S:Mode$ Continuous | Secondary$ True | Affected$ Creature.Sliver | AddStaticAbility$ OuterST | AddSVar$ NoSuchHint
+SVar:OuterST:Mode$ Continuous | AffectedDefined$ Self | AddPower$ 2 | AddToughness$ 1
+)";
 const char *kMutator =
     R"(Name:Test Mutator
 ManaCost:2
@@ -168,7 +176,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Bear", "Test Sliver", "Test Sliver", "Test Blade", "Test Rune",
                              "Test Standard", "Test Hive", "Test Swamp Hive", "Test Gate Hive", "Test Fly Hive",
-                             "Test Marked Hive", "Test Mutator", "Swamp", "Swamp"}) {
+                             "Test Marked Hive", "Test Outer Marked Hive", "Test Mutator", "Swamp", "Swamp"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -201,6 +209,7 @@ protected:
         server.library.addScript("gatehive", kGateHive);
         server.library.addScript("flyhive", kFlyHive);
         server.library.addScript("markedhive", kMarkedHive);
+        server.library.addScript("outermarkedhive", kOuterMarkedHive);
         server.library.addScript("mutator", kMutator);
         server.library.addScript("forest", "Name:Forest\nTypes:Basic Land Forest\n");
         server.library.addScript("swamp", "Name:Swamp\nTypes:Basic Land Swamp\n");
@@ -454,5 +463,17 @@ TEST_F(GrantStaticServerTest, SecondaryMarkedGrantedStaticsRunAndEndWithTheGate)
     EXPECT_FALSE(has(bear, "Deathtouch"));
     EXPECT_TRUE(recompute().isEmpty());
     EXPECT_EQ(sliver->getPT(), QStringLiteral("3/4"));
+    EXPECT_EQ(bear->getPT(), QStringLiteral("2/2"));
+}
+
+TEST_F(GrantStaticServerTest, SecondaryMarkedOuterLineRuns)
+{
+    startGame();
+    Server_Card *sliver = put(players[1], "Test Sliver", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_TRUE(sliver && bear);
+    ASSERT_TRUE(put(players[0], "Test Outer Marked Hive", ZoneNames::TABLE));
+    EXPECT_TRUE(recompute().isEmpty());
+    EXPECT_EQ(sliver->getPT(), QStringLiteral("4/3"));
     EXPECT_EQ(bear->getPT(), QStringLiteral("2/2"));
 }
