@@ -98,12 +98,17 @@ const char *kScripts[][2] = {
     {"give", "Name:Test Give\nManaCost:1 B\nTypes:Sorcery\n"
              "A:SP$ ChangeZone | ValidTgts$ Opponent | Origin$ Hand | Destination$ Exile | Chooser$ Targeted | "
              "ChangeType$ Zombie | ChangeNum$ 1 | Mandatory$ True\n"},
+    // #1381: Summon: Esper Valigarmanda's chapter I, as a sorcery: the caster exiles an instant or sorcery card from
+    // each graveyard.
+    {"valig", "Name:Test Valig\nManaCost:3 R\nTypes:Sorcery\n"
+              "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | Hidden$ True | Mandatory$ True | "
+              "DefinedPlayer$ Player | Chooser$ You | ChangeType$ Instant,Sorcery\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Take", "Test Give", "Test Zombie"}) {
+    for (const char *name : {"Test Take", "Test Give", "Test Zombie", "Test Valig"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -317,4 +322,42 @@ TEST_F(ChangeZoneChooserTest, CasterPicksFromTheTargetPlayersHand)
 TEST_F(ChangeZoneChooserTest, TargetOpponentPicksFromTheirOwnHand)
 {
     pickAndUndo(QStringLiteral("Test Give"), 1);
+}
+
+// #1381: "exile an instant or sorcery card from each graveyard" (DefinedPlayer$ Player, Chooser$ You): the caster picks
+// from every player's graveyard, one card each, and is asked once per graveyard that offers a choice.
+TEST_F(ChangeZoneChooserTest, CasterPicksFromEachGraveyard)
+{
+    startGame();
+    for (Server_Player *p : players) {
+        put(p, QStringLiteral("Test Take"), ZoneNames::GRAVE);
+        put(p, QStringLiteral("Test Give"), ZoneNames::GRAVE);
+    }
+    Server_Player *caster = players[0];
+    Server_Card *spell = put(caster, QStringLiteral("Test Valig"), ZoneNames::STACK);
+    Command_ResolveCard cmd;
+    cmd.set_card_id(spell->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(caster->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+    int asked = 0;
+    for (Event_PromptRequest request = requestOf(ges); request.has_prompt() && asked < 5; ++asked) {
+        EXPECT_EQ(request.prompt().responder_player_id(), caster->getPlayerId()) << "the caster chooses (Chooser$ You)";
+        ASSERT_GE(request.prompt().options_size(), 2);
+        Command_PromptResponse reply;
+        reply.set_prompt_id(request.prompt().prompt_id());
+        reply.add_option(0);
+        GameEventStorage next;
+        ASSERT_EQ(caster->cmdPromptResponse(reply, rc, next), Response::RespOk);
+        request = requestOf(next);
+    }
+    EXPECT_EQ(asked, 3) << "one question per graveyard";
+    for (Server_Player *p : players) {
+        int left = 0; // the resolved sorcery itself joins the caster's graveyard
+        for (const Server_Card *card : p->getZones().value(ZoneNames::GRAVE)->getCards()) {
+            left += card->getName() != QLatin1String("Test Valig");
+        }
+        EXPECT_EQ(left, 1) << "player " << p->getPlayerId();
+        EXPECT_EQ(p->getZones().value(ZoneNames::EXILE)->getCards().size(), 1) << "player " << p->getPlayerId();
+    }
 }
