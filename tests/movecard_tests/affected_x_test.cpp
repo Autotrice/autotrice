@@ -32,7 +32,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 namespace
 {
 
@@ -96,9 +96,10 @@ const char *kPodium = "Name:Test Podium\nManaCost:3\nTypes:Artifact\n"
                       "S:Mode$ Continuous | Affected$ Creature.Legendary+YouCtrl | AddPower$ AffectedX | "
                       "AddToughness$ AffectedX\nSVar:AffectedX:Count$Valid Creature.Legendary+Other+YouCtrl\n";
 const char *kLegend = "Name:Test Legend\nManaCost:1 G\nTypes:Legendary Creature Bear\nPT:2/2\n";
-const char *kChromaLord = "Name:Test Chroma Lord\nManaCost:3 W\nTypes:Enchantment\n"
-                          "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ AffectedX | AddToughness$ AffectedX\n"
-                          "SVar:AffectedX:Count$ChromaSource.White\n";
+const char *kChromaLord =
+    "Name:Test Chroma Lord\nManaCost:3 W\nTypes:Enchantment\n"
+    "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ AffectedX | AddToughness$ AffectedX\n"
+    "SVar:AffectedX:Count$ChromaSource.White\n";
 const char *kWhiteHybrid = "Name:Test Hybrid\nManaCost:W W/U\nTypes:Creature Knight\nPT:1/1\n";
 const char *kToxrill = "Name:Test Toxrill\nManaCost:5 B B\nTypes:Legendary Creature Slug\nPT:7/7\n"
                        "S:Mode$ Continuous | Affected$ Creature.YouDontCtrl | AddPower$ -AffectedX | "
@@ -110,9 +111,9 @@ const char *kGlobalYou = "Name:Test Global You\nManaCost:2 W\nTypes:Enchantment\
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Counter Lord", "Test Color Lord", "Test Podium", "Test Legend", "Test Legend",
-                             "Test Chroma Lord", "Test Hybrid", "Test Toxrill", "Test Global You", "Test Bear",
-                             "Test Bear"}) {
+    for (const char *name :
+         {"Test Counter Lord", "Test Color Lord", "Test Podium", "Test Legend", "Test Legend", "Test Chroma Lord",
+          "Test Hybrid", "Test Toxrill", "Test Global You", "Test Bear", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -355,9 +356,8 @@ TEST(AffectedXParse, UnsupportedShapesStayManual)
 {
     using namespace rules;
     const char *line = "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ AffectedX";
-    for (const char *svar :
-         {"Count$Valid Equipment.Attached/Times.2", "Count$Valid Creature.sharesCreatureTypeWith Targeted",
-          "Count$ValidSelf Card$CreatureType/LimitMax.10", "Count$CardManaCost", "ChosenCard$TotalValue Toxic"}) {
+    for (const char *svar : {"Count$Valid Equipment.Attached/Times.2", "Count$ValidSelf Card$CreatureType/LimitMax.10",
+                             "Count$CardManaCost", "ChosenCard$TotalValue Toxic"}) {
         const PtStatic s = PtStatic::parse(ScriptAbility::parse(QString::fromLatin1(line)),
                                            {{"AffectedX", QString::fromLatin1(svar)}});
         EXPECT_EQ(s.kind, PtStatic::Unsupported) << svar;

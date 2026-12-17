@@ -293,7 +293,8 @@ static bool triggerValuesAvailable(const CountExpr &expr, const TriggerScope &sc
            (!expr.usesTriggeredAttacker() || scope.hasTriggeredAttacker) &&
            (!expr.usesTriggeredSpell() || scope.hasTriggeredSpell) &&
            (!expr.usesTriggeredDefendingPlayer() || scope.hasTriggeredDefendingPlayer) &&
-           (!expr.usesTriggeredPlayer() || scope.hasTriggeredPlayer);
+           (!expr.usesTriggeredPlayerNamed() || scope.hasTriggeredPlayer) &&
+           (!expr.usesTriggeredTargetPlayer() || scope.hasTriggeredTarget);
 }
 
 TriggerScope triggerScopeForEvent(TriggerSpec::Event event)

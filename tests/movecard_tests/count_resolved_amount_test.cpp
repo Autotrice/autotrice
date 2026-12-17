@@ -69,7 +69,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 namespace
 {
 
@@ -508,6 +508,18 @@ TEST(CountResolvedAmountSupport, TriggerAmountNeedsAModeThatFillsIt)
     ASSERT_TRUE(expr.isSupported());
     EXPECT_TRUE(rules::triggerValuesReadable(expr, rules::triggerScopeFor(rules::TriggerSpec::Event::ChangesZoneAll)));
     EXPECT_FALSE(rules::triggerValuesReadable(expr, rules::triggerScopeFor(rules::TriggerSpec::Event::Attacks)));
+}
+
+TEST(CountResolvedAmountSupport, TriggeredTargetPlayerStatNeedsADamageTrigger)
+{
+    const QMap<QString, QString> svars{{"X", "TriggeredTarget$LifeTotal/HalfUp"}};
+    const rules::CountExpr expr = rules::CountExpr::parseAmount("X", svars);
+    ASSERT_TRUE(expr.isSupported());
+    EXPECT_TRUE(rules::triggerValuesReadable(expr, rules::triggerScopeFor(rules::TriggerSpec::Event::DamageDone)));
+    EXPECT_FALSE(rules::triggerValuesReadable(expr, rules::triggerScopeFor(rules::TriggerSpec::Event::Attacks)));
+    // The phase player's own stats are a different gate.
+    const rules::CountExpr phase = rules::CountExpr::parseAmount("TriggeredPlayer$LifeTotal", {});
+    EXPECT_FALSE(rules::triggerValuesReadable(phase, rules::triggerScopeFor(rules::TriggerSpec::Event::DamageDone)));
 }
 
 } // namespace
