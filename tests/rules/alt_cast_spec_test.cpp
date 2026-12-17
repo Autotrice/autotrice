@@ -195,8 +195,8 @@ TEST(AltCastSpec, MorphPayLifeIsSupportedOtherPartsAreNot)
     EXPECT_TRUE(life.isSupported());
     EXPECT_NE(life.cost.part("PayLife"), nullptr);
     EXPECT_TRUE(parse("Megamorph:PayLife<2>").isSupported());
-    for (const char *line : {"Morph:Discard<1/Card|Zombie>", "Morph:Return<1/Bird|2/Island>", "Morph:Sac<1/Creature.Other>",
-                             "Morph:Reveal<1/Card.Red>", "Disguise:Sac<1/Land>"}) {
+    for (const char *line : {"Morph:Discard<1/Card|Zombie>", "Morph:Return<1/Bird|2/Island>",
+                             "Morph:Sac<1/Creature.Other>", "Morph:Reveal<1/Card.Red>", "Disguise:Sac<1/Land>"}) {
         const AltCastSpec s = parse(line);
         EXPECT_FALSE(s.isSupported()) << line;
         ASSERT_FALSE(s.reasons.isEmpty()) << line;

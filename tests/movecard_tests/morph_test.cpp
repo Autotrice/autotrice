@@ -123,7 +123,8 @@ const char *kRealScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Life Morph", "Test Mega Morph", "Test Discard Morph", "Exalted Angel", "Alley Assailant"}) {
+    for (const char *name : {"Test Bear", "Test Life Morph", "Test Mega Morph", "Test Discard Morph", "Exalted Angel",
+                             "Alley Assailant"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
