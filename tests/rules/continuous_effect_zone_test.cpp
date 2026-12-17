@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/control_spec.h>
+#include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/play_permission_static.h>
 #include <libcockatrice/rules/pt_static.h>
 #include <libcockatrice/rules/script_support.h>
@@ -125,4 +126,41 @@ TEST(ContinuousEffectZone, GainControlStatic)
     const ControlSpec off = ControlSpec::parse(ScriptAbility::parse(
         QStringLiteral("Mode$ Continuous | Affected$ Creature.Other | GainControl$ You | EffectZone$ Graveyard")));
     EXPECT_FALSE(off.isSupported());
+}
+
+// R2b: a TypeCycling a battlefield static gives to cards in hand is read by the server's cycling check.
+TEST(ContinuousEffectZone, TypeCyclingHandGrantIsRead)
+{
+    const char *line = "Mode$ Continuous | Affected$ Sliver | EffectZone$ Battlefield | AffectedZone$ Hand | "
+                       "AddKeyword$ TypeCycling:Sliver:3";
+    const ZoneKeywordGrant grant = ZoneKeywordGrant::parse(ScriptAbility::parse(QString::fromLatin1(line)));
+    EXPECT_TRUE(grant.supported()) << grant.unsupported.join(',').toStdString();
+    EXPECT_EQ(grant.keywords, QStringList({"TypeCycling:Sliver:3"}));
+    EXPECT_TRUE(vetoOf(QString::fromLatin1(line)).isEmpty())
+        << vetoOf(QString::fromLatin1(line)).join(',').toStdString();
+}
+
+TEST(ContinuousEffectZone, HandGrantsWithoutAReaderStayManual)
+{
+    for (const char *keyword :
+         {"Ninjutsu:2 U B", "Evoke:4", "Warp:3", "Foretell", "Madness:ManaCost", "TypeCycling:Basic"}) {
+        const QString line =
+            QStringLiteral("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Hand | AddKeyword$ ") +
+            QString::fromLatin1(keyword);
+        const QStringList veto = vetoOf(line);
+        EXPECT_TRUE(veto.contains(QStringLiteral("zone-keyword:") + QString::fromLatin1(keyword).section(':', 0, 0)))
+            << keyword << ": " << veto.join(',').toStdString();
+    }
+}
+
+TEST(ContinuousEffectZone, GraveyardActivatedGrantAndNameCopyStayManual)
+{
+    EXPECT_FALSE(vetoOf(QStringLiteral("Mode$ Continuous | EffectZone$ Graveyard | AffectedZone$ Graveyard | "
+                                       "Affected$ Card.Self | Condition$ MaxSpeed | AddAbility$ ABDraw\n"
+                                       "SVar:ABDraw:AB$ Draw | Cost$ 3 ExileFromGrave<1/CARDNAME> | "
+                                       "ActivationZone$ Graveyard | NumCards$ 1"))
+                     .isEmpty());
+    EXPECT_FALSE(vetoOf(QStringLiteral("Mode$ Continuous | Affected$ Card.Self | EffectZone$ Graveyard | "
+                                       "AffectedZone$ Graveyard | AddHiddenKeyword$ CARDNAME count as Muscle Burst."))
+                     .isEmpty());
 }

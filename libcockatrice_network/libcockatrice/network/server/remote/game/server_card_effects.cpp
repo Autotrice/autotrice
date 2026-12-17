@@ -2531,7 +2531,15 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         typeCyclingOffer = true;
         int ordinal = card->getOfferedTrigger() - rules::kTypeCyclingOfferBase;
         rules::AltCastSpec found;
+        // A TypeCycling a static gave the card in hand is carried on the offer: the card has left the hand by now.
+        const QString carried = card->getOfferedTriggerSvar().trimmed();
+        if (!carried.isEmpty()) {
+            found = rules::AltCastSpec::parse(carried);
+        }
         for (const QString &keyword : face.keywords) {
+            if (!carried.isEmpty()) {
+                break;
+            }
             const rules::AltCastSpec spec = rules::AltCastSpec::parse(keyword);
             if (spec.kind == rules::AltCastSpec::TypeCycling && ordinal-- == 0) {
                 found = spec;

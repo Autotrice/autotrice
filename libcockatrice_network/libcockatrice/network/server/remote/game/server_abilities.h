@@ -124,6 +124,9 @@ struct CyclingCheck
     bool search = false;
     int searchIndex = 0;
     QString cardType;
+    /// The TypeCycling line a static gave the card (empty for a printed one): the search still needs it after the card
+    /// has left the hand.
+    QString grantedLine;
 };
 
 /// Looks for a `Cycling` or `TypeCycling` keyword on @p card (in hand) that the server can pay. @p typeChoice 0 takes

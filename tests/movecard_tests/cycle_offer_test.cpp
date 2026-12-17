@@ -1,17 +1,16 @@
 /** @file zone_keyword_grant_resolve_test.cpp
- *  @brief CYCLE-OFFER: Command_QueryCardSupport with a card id lists the Cycling a battlefield static gives a card in the
- *         asker's own hand, and nothing about anyone else's.
- *         Scripts are made-up cards.
+ *  @brief CYCLE-OFFER: Command_QueryCardSupport with a card id lists the Cycling a battlefield static gives a card in
+ * the asker's own hand, and nothing about anyone else's. Scripts are made-up cards.
  *  @ingroup Tests
  */
 
 #include "game/game_config.h"
+#include "game/server_abilities.h"
+#include "game/server_abstract_participant.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
-#include "game/server_abstract_participant.h"
 #include "game/server_game.h"
-#include "game/server_abilities.h"
 #include "game/server_player.h"
 #include "game/server_rules_capabilities.h"
 #include "server_abstractuserinterface.h"
@@ -24,35 +23,33 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_query_card_support.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
-#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/event_set_counter.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/response_card_support.pb.h>
-#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
-#include <libcockatrice/protocol/pb/command_query_card_support.pb.h>
-#include <libcockatrice/protocol/pb/response_card_support.pb.h>
 #include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/response_tap_for_mana.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {
@@ -109,9 +106,12 @@ public:
 const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"plain", "Name:Test Plain\nManaCost:1\nTypes:Artifact\n"},
-    {"own", "Name:Test Own Grant\nManaCost:2\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Hand | AddKeyword$ Cycling:2 | Description$ Cards in your hand have cycling {2}.\n"},
-    {"typeg", "Name:Test Type Grant\nManaCost:2\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Hand | AddKeyword$ TypeCycling:Basic:1 | Description$ x\n"},
-    {"gated", "Name:Test Gated Grant\nManaCost:2\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Hand | AddKeyword$ Cycling:2 | Condition$ PlayerTurn | Description$ x\n"},
+    {"own", "Name:Test Own Grant\nManaCost:2\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Card.YouOwn | "
+            "AffectedZone$ Hand | AddKeyword$ Cycling:2 | Description$ Cards in your hand have cycling {2}.\n"},
+    {"typeg", "Name:Test Type Grant\nManaCost:2\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Card.YouOwn | "
+              "AffectedZone$ Hand | AddKeyword$ TypeCycling:Basic:1 | Description$ x\n"},
+    {"gated", "Name:Test Gated Grant\nManaCost:2\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Card.YouOwn | "
+              "AffectedZone$ Hand | AddKeyword$ Cycling:2 | Condition$ PlayerTurn | Description$ x\n"},
     {"cycler", "Name:Test Cycler\nManaCost:3 G\nTypes:Creature Beast\nPT:3/3\nK:Cycling:2\n"},
 };
 
@@ -333,7 +333,8 @@ TEST_F(CycleOfferTest, TheEntryGoesWhenTheSourceLeavesTheBattlefield)
     CardToMove move;
     move.set_card_id(source->getId());
     GameEventStorage ges;
-    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE), 0, 0),
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE),
+                                   0, 0),
               Response::RespOk);
     EXPECT_EQ(cyclingEntries(query(players[0], QStringLiteral("Test Plain"), card->getId()).response), 0);
 }
@@ -402,14 +403,20 @@ TEST_F(CycleOfferTest, ASpectatorWithAnIdGetsTheByNameAnswer)
     EXPECT_EQ(dump(query(spectator, QStringLiteral("Test Plain"), card->getId())), byName);
 }
 
-TEST_F(CycleOfferTest, ATypeCyclingGrantAddsNoPlainEntry)
+TEST_F(CycleOfferTest, ATypeCyclingGrantListsOneNumberedEntryAndNoPlainOne)
 {
     startGame();
-    // A TypeCycling grant is not plain Cycling, so it adds no plain Cycling entry at index 0.
+    // R2b: a TypeCycling grant is its own line (index 1, after the printed ones), not plain Cycling at index 0.
     ASSERT_NE(put(players[0], QStringLiteral("Test Type Grant")), nullptr);
     Server_Card *card = inHand(players[0], QStringLiteral("Test Plain"));
     ASSERT_NE(card, nullptr);
-    EXPECT_EQ(cyclingEntries(query(players[0], QStringLiteral("Test Plain"), card->getId()).response), 0);
+    const Answer answer = query(players[0], QStringLiteral("Test Plain"), card->getId());
+    EXPECT_EQ(cyclingEntries(answer.response), 1);
+    for (const auto &entry : answer.response.abilities()) {
+        if (entry.is_cycling()) {
+            EXPECT_EQ(entry.ability_index(), 1u);
+        }
+    }
 }
 
 TEST_F(CycleOfferTest, TheListedEntryCanBeActivated)
