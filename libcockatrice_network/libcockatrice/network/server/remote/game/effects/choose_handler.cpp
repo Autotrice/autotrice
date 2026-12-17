@@ -626,6 +626,15 @@ public:
                     break;
                 }
             }
+        } else if (spec.targetedChooser) {
+            // "target opponent chooses": the player the caster's arrow names answers.
+            if (!ctx.targeted || !ctx.targetPlayer) {
+                const QString reason = QStringLiteral("no player was targeted to choose a card; choose by hand");
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                  QStringLiteral("resolve"));
+                return reason;
+            }
+            choosers.append(ctx.targetPlayer);
         } else {
             choosers.append(nullptr);
         }
@@ -701,6 +710,8 @@ public:
                 const bool attachedTo = source && source->getParentCard() == card;
                 rules::CardFacts facts =
                     serverrules::factsOf(*ctx.library, card, player == ctx.caster, card == source, attachedTo, source);
+                facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
+                facts.controlledByTarget = ctx.targetPlayer == player;
                 if (spec.exile || spec.graveyard || spec.hand) {
                     facts.offBattlefield = true; // `Permanent` must not match an instant in hand
                     facts.ownerKnown = true;     // outside the battlefield the zone's player owns the card
