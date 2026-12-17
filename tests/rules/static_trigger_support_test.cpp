@@ -249,7 +249,8 @@ TEST(StaticTriggerSupport, OtherModesKeepTheirReason)
     EXPECT_TRUE(reasonsFor("Mode$ Drawn | ValidCard$ Card.YouCtrl | Static$ True | Execute$ DBRun",
                            {"DBRun:DB$ Draw | Defined$ You | NumCards$ 1"})
                     .contains(kStaticReason.arg("Drawn")));
-    EXPECT_FALSE(reasonsFor("Mode$ Phase | Phase$ Untap | ValidPlayer$ You | Static$ True | Execute$ DBRun",
+    // Static$ True Phase triggers run since M1-2 (#1568).
+    EXPECT_TRUE(reasonsFor("Mode$ Phase | Phase$ Untap | ValidPlayer$ You | Static$ True | Execute$ DBRun",
                             {"DBRun:DB$ Draw | Defined$ You | NumCards$ 1"})
                      .isEmpty());
 }

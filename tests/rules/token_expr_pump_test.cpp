@@ -22,7 +22,8 @@ TEST(TokenExprPump, KeywordsAndDurations)
     EXPECT_EQ(eot.pumpKeywords, QStringList({"Menace", "Haste"}));
     EXPECT_TRUE(eot.pumpUntilEndOfTurn);
     EXPECT_FALSE(token("PumpKeywords$ Haste").pumpUntilEndOfTurn);
-    EXPECT_FALSE(token("PumpKeywords$ Banding").unsupported.isEmpty());
+    // PumpKeywords Banding is supported since L7 (#1553).
+    EXPECT_TRUE(token("PumpKeywords$ Banding").unsupported.isEmpty());
     EXPECT_FALSE(token("PumpKeywords$ HIDDEN CARDNAME can't block.").unsupported.isEmpty());
     EXPECT_FALSE(token("PumpDuration$ EOT").unsupported.isEmpty());
     EXPECT_FALSE(token("PumpKeywords$ Haste | PumpDuration$ UntilYourNextTurn").unsupported.isEmpty());

@@ -111,7 +111,8 @@ TEST(ValidPlayerYouSpecTest, SpawnerAndPlayerTargetHandlersStayRefused)
     {
         const FaceSupport s = supportOf("A:SP$ Destroy | ValidTgts$ Creature.ControlledBy Spawner>TriggeredTarget");
         ASSERT_EQ(s.abilities.size(), 1u);
-        EXPECT_FALSE(s.abilities[0].supported);
+        // ControlledBy Spawner>TriggeredTarget is read since A5 (#1432).
+        EXPECT_TRUE(s.abilities[0].supported);
     }
     const FaceSupport pump = supportOf("A:SP$ Pump | ValidTgts$ Player | KW$ Hexproof");
     ASSERT_EQ(pump.abilities.size(), 1u);
