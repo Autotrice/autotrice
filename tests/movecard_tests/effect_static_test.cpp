@@ -1305,8 +1305,9 @@ TEST(EffectStaticImprintForms, ParseSupportsTheBoundedFormsAndRefusesTheRest)
                     .reasons.contains("param:Effect.ImprintCards.remembers"));
     EXPECT_TRUE(parse("DB$ Effect | StaticAbilities$ Big").reasons.contains("static:imprinted"));
     EXPECT_TRUE(parse("DB$ Effect | ImprintCards$ Self | StaticAbilities$ Rem").reasons.contains("static:remembered"));
-    EXPECT_TRUE(
-        parse("SP$ Effect | ImprintCards$ Self | ReplacementEffects$ Pre").reasons.contains("replacement:imprinted"));
+    // CE5: a `Prevent$ True` line reading `IsImprinted` runs now, but only on a link that keeps an imprinted set.
+    EXPECT_TRUE(parse("SP$ Effect | ImprintCards$ Self | ReplacementEffects$ Pre").supported());
+    EXPECT_TRUE(parse("SP$ Effect | ReplacementEffects$ Pre").reasons.contains("replacement:imprinted"));
     EXPECT_FALSE(parse("DB$ Effect | Triggers$ Trig").supported());
 }
 
