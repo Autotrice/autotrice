@@ -9,8 +9,8 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
-#include "game/server_mana.h"
 #include "game/server_gap_recorder.h"
+#include "game/server_mana.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -102,6 +102,8 @@ const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"walker", "Name:Test Walker\nManaCost:2 G\nTypes:Planeswalker Test\nLoyalty:3\n"
                "A:AB$ Mana | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | Produced$ G\n"},
+    {"minusWalker", "Name:Test Minus Walker\nManaCost:2 R\nTypes:Planeswalker Test\nLoyalty:3\n"
+                    "A:AB$ Mana | Cost$ SubCounter<2/LOYALTY> | Planeswalker$ True | Produced$ R\n"},
     {"energy", "Name:Test Energy Land\nTypes:Land\nA:AB$ Mana | Cost$ T PayEnergy<2> | Produced$ R\n"},
     {"miller", "Name:Test Miller\nTypes:Land\nA:AB$ Mana | Cost$ T Mill<2> | Produced$ U\n"},
     {"dualMiller", "Name:Test Dual Miller\nTypes:Land\nA:AB$ Mana | Cost$ T Mill<1> | Produced$ U\n"
@@ -114,7 +116,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Walker", "Test Energy Land", "Test Miller", "Test Rider Miller", "Test Dual Miller"}) {
+    for (const char *name : {"Test Walker", "Test Minus Walker", "Test Energy Land", "Test Miller", "Test Rider Miller",
+                             "Test Dual Miller"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -328,6 +331,9 @@ TEST(ManaCostLoyaltyMillParseTest, FixedFormsAreRunAndTheRestStayManual)
     EXPECT_FALSE(reasons("T PayEnergy<X>").isEmpty());
     EXPECT_FALSE(reasons("AddCounter<1/CHARGE>").isEmpty());
     EXPECT_FALSE(reasons("AddCounter<X/LOYALTY>").isEmpty());
+    EXPECT_TRUE(reasons("SubCounter<2/LOYALTY> | Planeswalker$ True").isEmpty());
+    EXPECT_FALSE(reasons("SubCounter<X/LOYALTY>").isEmpty());
+    EXPECT_FALSE(reasons("SubCounter<1/LOYALTY> Sac<1/CARDNAME>").isEmpty());
     EXPECT_FALSE(reasons("T Mill<1> Sac<1/CARDNAME>").isEmpty());
     EXPECT_FALSE(reasons("AddCounter<1/LOYALTY> SubCounter<1/CHARGE>").isEmpty());
 }
@@ -356,6 +362,29 @@ TEST_F(ManaCostLoyaltyMillTest, LoyaltyGainIsPaidOncePerTurnAndUndoes)
     GameEventStorage redo;
     EXPECT_EQ(tap(players[0], walker, redo).code, Response::RespOk) << "undo gave the turn's activation back";
     EXPECT_EQ(loyalty(walker), 4);
+}
+
+TEST_F(ManaCostLoyaltyMillTest, LoyaltyLossIsPaidRefusedWhenItWouldEmptyAndUndoes)
+{
+    startGame();
+    Server_Card *walker = put(players[0], "Test Minus Walker");
+    ASSERT_TRUE(walker->setCounterByType(QStringLiteral("loyalty"), 3, nullptr));
+    GameEventStorage ges;
+    ASSERT_EQ(tap(players[0], walker, ges).code, Response::RespOk);
+    EXPECT_EQ(loyalty(walker), 1);
+    EXPECT_EQ(pool(players[0], "r"), 1);
+
+    GameEventStorage undo;
+    ASSERT_EQ(undoMana(players[0], undo), Response::RespOk);
+    EXPECT_EQ(loyalty(walker), 3);
+    EXPECT_EQ(pool(players[0], "r"), 0);
+
+    ASSERT_TRUE(walker->setCounterByType(QStringLiteral("loyalty"), 2, nullptr));
+    GameEventStorage empty;
+    EXPECT_EQ(tap(players[0], walker, empty).code, Response::RespContextError);
+    EXPECT_TRUE(reasonOf(empty, Event_GameLogNotice::MANA_REFUSED).contains(QStringLiteral("2 loyalty")));
+    EXPECT_EQ(loyalty(walker), 2) << "a refusal changes nothing";
+    EXPECT_EQ(pool(players[0], "r"), 0);
 }
 
 TEST_F(ManaCostLoyaltyMillTest, EnergyIsPaidAndRefusedWhenShort)
@@ -479,7 +508,6 @@ TEST_F(ManaCostLoyaltyMillTest, AutoPayerNeverOffersASourceWithAnExtraCost)
         sawForest = sawForest || source.cardId == forest->getId();
     }
     EXPECT_TRUE(sawForest) << "a plain tap source is still offered";
-
 }
 
 TEST_F(ManaCostLoyaltyMillTest, TapAnyPrefersThePlainAbilityOverOneWithAnExtraCost)

@@ -769,7 +769,7 @@ struct NonManaCost
     int energy = 0;
     [[nodiscard]] bool any() const
     {
-        return loyalty > 0 || mill > 0 || energy > 0;
+        return loyalty != 0 || mill > 0 || energy > 0;
     }
 };
 
@@ -786,8 +786,8 @@ NonManaCost nonManaCostOf(const rules::CardFace &face, const rules::ManaAbility 
     }
     const rules::Cost cost = rules::Cost::parse(face.abilities[index].param(QStringLiteral("Cost")));
     for (const rules::CostPart &part : cost.parts) {
-        if (part.kind == QLatin1String("AddCounter")) {
-            out.loyalty += part.loyaltyDelta().value_or(0);
+        if (part.kind == QLatin1String("AddCounter") || part.kind == QLatin1String("SubCounter")) {
+            out.loyalty += part.loyaltyDelta().value_or(0); // negative: a minus loyalty ability
         } else if (part.kind == QLatin1String("Mill")) {
             out.mill += part.amount;
         } else if (part.kind == QLatin1String("PayEnergy")) {
@@ -1104,9 +1104,10 @@ void ManaTapper::apply(const ManaTapResult &checked, GameEventStorage &ges) cons
     if (checked.record.lifePaid > 0) {
         mutators::changeLife(player, ges, -checked.record.lifePaid);
     }
-    // CS10: a mana ability is an activated ability too (CR 605.1a). Watchers that name no ValidSA$, or only hasTapCost / !hasTapCost
-    // (Artifact Possession, Haunting Wind, Powerleech: "without {T} in its activation cost"), hear it; the TapCost kind
-    // keeps a land's {T} ability out of !hasTapCost and a mana ability with no {T} cost (a Treasure) in it.
+    // CS10: a mana ability is an activated ability too (CR 605.1a). Watchers that name no ValidSA$, or only hasTapCost
+    // / !hasTapCost (Artifact Possession, Haunting Wind, Powerleech: "without {T} in its activation cost"), hear it;
+    // the TapCost kind keeps a land's {T} ability out of !hasTapCost and a mana ability with no {T} cost (a Treasure)
+    // in it.
     if (!checked.convoke) {
         Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
         if (Server_Card *source = table ? table->getCard(checked.record.cardId) : nullptr) {
@@ -1352,11 +1353,17 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
                                .arg(extra.energy));
         }
     }
-    if (extra.loyalty > 0) {
+    if (extra.loyalty != 0) {
         // PW-LOYALTY: the same once-a-turn limit a loyalty ability paid through PayCost has.
         if (card->getLoyaltyActCount(game->getTurnEpoch()) >=
             serverrules::loyaltyActivationLimit(game, library, card)) {
             return refused(QStringLiteral("%1 already used a loyalty ability this turn").arg(card->getName()));
+        }
+        const int have = card->getCounters().value(card->counterIdForType(QStringLiteral("loyalty")), 0);
+        if (have + extra.loyalty <= 0) {
+            // a minus ability that would empty the planeswalker is the state-based death the mana path does not run
+            return refused(
+                QStringLiteral("%1 has %2 loyalty and it costs %3").arg(card->getName()).arg(have).arg(-extra.loyalty));
         }
     }
     if (extra.mill > 0) {
@@ -1711,7 +1718,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     if (extra.energy > 0) {
         record.counterDeltas[energyCounterId(player)] -= extra.energy;
     }
-    if (extra.loyalty > 0) {
+    if (extra.loyalty != 0) {
         record.loyaltyRecorded = true;
         record.loyaltySourceId = card->getId();
         record.loyaltySourceName = card->getName();
