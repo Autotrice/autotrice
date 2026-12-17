@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace effectsupport
@@ -19,14 +20,21 @@ void repeatPasses(const rules::ScriptAbility &link,
                   const QList<Server_Player *> &players,
                   bool *halted,
                   QString *refusal,
-                  const std::function<void(const rules::ScriptAbility &pass)> &pass)
+                  const std::function<void(const rules::ScriptAbility &pass)> &pass,
+                  bool *lazy)
 {
     ctx.players = players;
+    const bool stops = hasRepeatStop(link);
+    if (lazy) {
+        *lazy = stops;
+    }
     const QString head = link.param(QStringLiteral("RepeatSubAbility")).trimmed();
     const rules::ScriptAbility first =
         ctx.svars ? rules::ScriptAbility::parse(ctx.svars->value(head)) : rules::ScriptAbility();
     int times = 0;
-    if (!first.isValid() || !amountOf(link, QStringLiteral("MaxRepeat"), ctx, &times)) {
+    if (stops && first.isValid() && !link.has(QStringLiteral("MaxRepeat"))) {
+        times = 1; // RP1: do-while, the first pass always runs; the marker measures whether another follows
+    } else if (!first.isValid() || !amountOf(link, QStringLiteral("MaxRepeat"), ctx, &times)) {
         *halted = true;
         *refusal = QStringLiteral("can't work out how many times to repeat (MaxRepeat$ %1); resolve it by hand")
                        .arg(link.param(QStringLiteral("MaxRepeat")).trimmed());
@@ -54,9 +62,80 @@ void repeatPasses(const rules::ScriptAbility &link,
             pass(rules::ScriptAbility::parse(line));
         }
     }
+    if (stops && times > 1) {
+        times = 1; // MaxRepeat caps the marker's passes; only the first is planned here
+    }
     for (int i = 0; i < times && !*halted; ++i) {
         pass(first);
     }
+}
+
+bool hasRepeatStop(const rules::ScriptAbility &link)
+{
+    return link.has(QStringLiteral("RepeatCheckSVar")) || link.has(QStringLiteral("RepeatDefined")) ||
+           link.has(QStringLiteral("RepeatPresent"));
+}
+
+RepeatVerdict repeatVerdict(const rules::ScriptAbility &marker, EffectPlanContext ctx, int passes, QString *why)
+{
+    const QString head = marker.param(QStringLiteral("RepeatSubAbility")).trimmed();
+    if (!ctx.svars || !rules::ScriptAbility::parse(ctx.svars->value(head)).isValid()) {
+        *why = QStringLiteral("repeat:Repeat.unspliced");
+        return RepeatVerdict::Refuse;
+    }
+    if (marker.has(QStringLiteral("MaxRepeat"))) {
+        int max = 0;
+        if (!amountOf(marker, QStringLiteral("MaxRepeat"), ctx, &max)) {
+            *why = QStringLiteral("repeat:Repeat.MaxRepeat");
+            return RepeatVerdict::Refuse;
+        }
+        if (passes >= max) {
+            return RepeatVerdict::Stop;
+        }
+    }
+    const QString svarKey = marker.param(QStringLiteral("RepeatCheckSVar")).trimmed();
+    const QString defined = marker.param(QStringLiteral("RepeatDefined")).trimmed();
+    const QString present = marker.param(QStringLiteral("RepeatPresent")).trimmed();
+    const QString compareKey = (svarKey.isEmpty() && marker.has(QStringLiteral("RepeatCompare")))
+                                   ? QStringLiteral("RepeatCompare")
+                                   : QStringLiteral("RepeatSVarCompare");
+    rules::ConditionCompare cmp; // Forge default: GE 1
+    if (marker.has(compareKey) && !rules::ConditionCompare::parse(marker.param(compareKey), cmp)) {
+        *why = QStringLiteral("repeat:check:compare");
+        return RepeatVerdict::Refuse;
+    }
+    int left = 0;
+    int right = cmp.value;
+    bool ok = true;
+    RememberedCards view;
+    if (!svarKey.isEmpty()) {
+        ok = amountOf(marker, QStringLiteral("RepeatCheckSVar"), ctx, &left);
+    } else if (!defined.isEmpty()) {
+        if (!ctx.remembered || (defined != QLatin1String("Remembered") && defined != QLatin1String("Imprinted"))) {
+            ok = false;
+        } else {
+            view = *ctx.remembered;
+            if (defined == QLatin1String("Imprinted")) {
+                view.cards = ctx.remembered->imprinted;
+            }
+            view.produced = true;
+            view.amount.reset();
+            ctx.remembered = &view;
+            ok = evalAmount(present.isEmpty() ? QStringLiteral("Remembered$Amount")
+                                              : QStringLiteral("Remembered$Valid ") + present,
+                            ctx, &left);
+        }
+    } else {
+        ok = evalAmount(QStringLiteral("Count$Valid ") + present, ctx, &left);
+    }
+    if (ok && !cmp.operandSVar.isEmpty()) {
+        ok = evalAmount(cmp.operandSVar, ctx, &right);
+    }
+    if (!ok) {
+        *why = QStringLiteral("repeat:check:unreadable");
+        return RepeatVerdict::Refuse;
+    }
+    return cmp.test(left, right) ? RepeatVerdict::Again : RepeatVerdict::Stop;
 }
 
 QString rememberedRepeatBlocker(const QList<rules::ScriptAbility> &links, int marker, const QList<Server_Card *> &cards)

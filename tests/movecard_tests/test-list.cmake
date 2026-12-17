@@ -537,6 +537,7 @@ set(MOVECARD_STANDARD_TESTS
   repeat_each_player_counts_test
   repeat_each_test
   repeat_starting_with_test
+  repeat_until_test
   repl_moved_2_test
   repl_untap_prevent_test
   replace_qw_test

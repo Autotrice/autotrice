@@ -426,6 +426,8 @@ TEST_F(AlterRepeatTest, UndoPutsEverythingBack)
 TEST_F(AlterRepeatTest, ConditionalAndTargetedShapesStayManual)
 {
     startGame();
+    // RP1: with a creature out, Test Check's count never changes (LoseLife doesn't touch it), so the loop would run
+    // for ever and the planner refuses it at the link cap; Test Optional and Test Inner stay manual outright.
     ASSERT_NE(put(players[0], "Test Bear"), nullptr);
     for (const char *name : {"Test Check", "Test Optional", "Test Inner"}) {
         Server_Card *spell = put(players[0], name, ZoneNames::STACK);
@@ -462,15 +464,23 @@ TEST_F(AlterRepeatTest, TheRepeatsOwnTargetIsPickedOnceAndEveryPassUsesIt)
     EXPECT_EQ(counters(), 0);
 }
 
-TEST_F(AlterRepeatTest, StopConditionsStayManualWithAReason)
+TEST_F(AlterRepeatTest, OptionalRepeatStaysManualWithAReason)
 {
     startGame();
-    for (const char *name : {"Test Check", "Test Optional"}) {
-        Server_Card *spell = put(players[0], name, ZoneNames::STACK);
-        ASSERT_NE(spell, nullptr);
-        GameEventStorage ges;
-        EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk) << name;
-    }
+    Server_Card *spell = put(players[0], "Test Optional", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+}
+
+TEST_F(AlterRepeatTest, ALiveCheckThatFailsAtOnceRunsTheFirstPassOnly)
+{
+    // RP1: the check counts creatures; with none out it fails after the first (always-run) pass.
+    startGame();
+    CAST(spell, "Test Check", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 39);
 }
 
 TEST_F(AlterRepeatTest, AutomationOffAutomatesNothing)
