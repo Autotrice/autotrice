@@ -734,9 +734,16 @@ void checkParams(const ScriptAbility &ability,
     if (ability.api == QLatin1String("Token")) {
         const TokenEffect token = TokenEffect::parse(ability, svars);
         reasons.append(token.unsupported);
-        if (token.owner.kind == PlayerSpec::Kind::TargetedPlayer) {
-            if (!ability.has(QStringLiteral("ValidTgts"))) {
-                reasons.append(QStringLiteral("token-owner:Targeted"));
+        if (token.owner.kind == PlayerSpec::Kind::TargetedPlayer ||
+            token.owner.kind == PlayerSpec::Kind::TargetedAndYou) {
+            // An earlier link's target also serves (`Targeted` / `ParentTarget` with no ValidTgts of its own).
+            if (!ability.has(QStringLiteral("ValidTgts")) &&
+                (!hasTarget || token.owner.kind == PlayerSpec::Kind::TargetedAndYou)) {
+                reasons.append(QStringLiteral("token-owner:") + token.owner.form);
+            }
+        } else if (token.owner.kind == PlayerSpec::Kind::ChosenAndYou) {
+            if (!playerChosen) {
+                reasons.append(QStringLiteral("token-owner:ChosenPlayer"));
             }
         } else if (token.owner.kind == PlayerSpec::Kind::TargetedController) {
             if (!hasTarget) {
@@ -2250,6 +2257,11 @@ void checkChain(const CardFace &face,
                 reasons.append(QStringLiteral("param:ChangeZone.") + key);
             }
         }
+    }
+    if (ability.api == QLatin1String("Token") &&
+        ability.param(QStringLiteral("TokenOwner")).trimmed() == QLatin1String("ParentTarget") &&
+        (!flow.parentTargets || targeted != 1 || ability.has(QStringLiteral("ValidTgts")))) {
+        reasons.append(QStringLiteral("token-owner:ParentTarget")); // only a lone parent target
     }
     if (parentTargetPlayerApi(ability.api) &&
         ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ParentTarget") &&

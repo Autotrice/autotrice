@@ -16,16 +16,20 @@ struct PlayerSpec
     enum class Kind
     {
         Unsupported,
-        You,                         ///< `You`
-        Each,                        ///< `Player`
-        Opponents,                   ///< `Opponent`, `Player.Opponent`, `Player.Other`: every player but the caster
-        ChosenPlayer,                ///< the player an earlier ChoosePlayer picked
-        Promised,                    ///< `Promised`: the opponent the caster promised the gift to (gift_spec.h)
-        RememberedPlayer,            ///< the player this RepeatEach iteration is on (repeat_each.h)
-        RememberedPlayers,           ///< `Remembered`: players a RememberDiscardingPlayers$ Discard saw discard (Draw)
-        TargetedController,          ///< whose zone the link's single target is in
-        TargetedOwner,               ///< `TargetedOwner`: the owner of the link's single targeted card
-        TargetedPlayer,              ///< `Targeted` / `TargetedPlayer`: the earlier link's single targeted player
+        You,                ///< `You`
+        Each,               ///< `Player`
+        Opponents,          ///< `Opponent`, `Player.Opponent`, `Player.Other`: every player but the caster
+        ChosenPlayer,       ///< the player an earlier ChoosePlayer picked
+        Promised,           ///< `Promised`: the opponent the caster promised the gift to (gift_spec.h)
+        RememberedPlayer,   ///< the player this RepeatEach iteration is on (repeat_each.h)
+        RememberedPlayers,  ///< `Remembered`: players a RememberDiscardingPlayers$ Discard saw discard (Draw)
+        TargetedController, ///< whose zone the link's single target is in
+        TargetedOwner,      ///< `TargetedOwner`: the owner of the link's single targeted card
+        TargetedPlayer,     ///< `Targeted` / `TargetedPlayer`: the earlier link's single targeted player
+        /// `TargetedAndYou`: the link's targeted player, then the caster ("you and target opponent each create").
+        TargetedAndYou,
+        /// `.Chosen,You`: the player an earlier ChoosePlayer picked, then the caster ("you and that player each").
+        ChosenAndYou,
         TargetedOrController,        ///< `TargetedOrController`: the targeted player, or the targeted card's controller
         TriggeredPlayer,             ///< the offered trigger's event player
         TriggeredActivator,          ///< the player who cast the spell or activated the ability

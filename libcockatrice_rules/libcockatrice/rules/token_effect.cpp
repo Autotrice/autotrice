@@ -138,7 +138,10 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
         } else if (key == QLatin1String("TokenOwner")) {
             // `Targeted` and `TargetedPlayer` both parse to Kind::TargetedPlayer now (PlayerSpec::parse);
             // the ValidTgts gate above still decides whether this link's own target is actually available.
-            const PlayerSpec parsed = PlayerSpec::parse(value);
+            // `ParentTarget`: the player the lone targeting link before this one took (checkChain judges the chain).
+            PlayerSpec parsed =
+                PlayerSpec::parse(value == QLatin1String("ParentTarget") ? QStringLiteral("Targeted") : value);
+            parsed.form = value;
             if (parsed.kind == PlayerSpec::Kind::Unsupported) {
                 refuse(QStringLiteral("token-owner:") + value);
             } else {
@@ -261,6 +264,12 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
             }
         } else if (key == QLatin1String("ValidTgts")) {
             sawValidTgts = true; // judged below: only AttachedTo$ Targeted reads the target
+        } else if (key == QLatin1String("TargetUnique")) {
+            // "Each mode must target a different player": the resolver leaves out what an earlier link already
+            // targets (wantsUniqueTargets), as for every other targeting link.
+            if (value != QLatin1String("True") || !ability.has(QStringLiteral("ValidTgts"))) {
+                refuse(QStringLiteral("token-param:") + key);
+            }
         } else if (key == QLatin1String("TargetMin") || key == QLatin1String("TargetMax")) {
             if (key == QLatin1String("TargetMax") ? value != QLatin1String("1")
                                                   : (value != QLatin1String("0") && value != QLatin1String("1"))) {
@@ -297,7 +306,8 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
         refuse(QStringLiteral("token-script:"));
     }
     if (sawValidTgts && effect.attachedTo != QLatin1String("Targeted") &&
-        effect.owner.kind != PlayerSpec::Kind::TargetedPlayer) {
+        effect.owner.kind != PlayerSpec::Kind::TargetedPlayer &&
+        effect.owner.kind != PlayerSpec::Kind::TargetedAndYou) {
         refuse(QStringLiteral("token-param:ValidTgts"));
     }
     if (effect.pumpKeywords.isEmpty() && ability.has(QStringLiteral("PumpDuration"))) {
