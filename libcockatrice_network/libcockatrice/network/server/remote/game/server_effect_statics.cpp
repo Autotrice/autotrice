@@ -9,6 +9,7 @@
 #include "server_response_containers.h"
 #include "server_rules_support.h"
 
+#include <algorithm>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effects/effect_static.h>
@@ -46,15 +47,17 @@ void recordObjects(Server_Game *game, EffectStatic &entry)
             entry.sourceRecorded = true;
         }
     }
-    for (RememberedObject &object : entry.remembered) {
-        Server_Card *card = object.recorded ? nullptr : findCardByObject(game, object.card);
-        if (!card) {
-            continue;
-        }
-        object.object = card;
-        object.recorded = true;
-        if (object.zoneChanges < 0 && card->getId() == object.cardId && card->getZone()->getName() == object.zone) {
-            object.zoneChanges = card->getZoneChanges();
+    for (QList<RememberedObject> *list : {&entry.remembered, &entry.imprinted}) {
+        for (RememberedObject &object : *list) {
+            Server_Card *card = object.recorded ? nullptr : findCardByObject(game, object.card);
+            if (!card) {
+                continue;
+            }
+            object.object = card;
+            object.recorded = true;
+            if (object.zoneChanges < 0 && card->getId() == object.cardId && card->getZone()->getName() == object.zone) {
+                object.zoneChanges = card->getZoneChanges();
+            }
         }
     }
 }
@@ -89,12 +92,13 @@ bool rememberedSpellEntered(Server_Game *game, const RememberedObject &object)
 
 void markRemembered(rules::CardFacts &facts, const EffectStaticSource &source, const Server_Card *card)
 {
-    if (source.remembers && source.imprints) {
-        facts.imprintedKnown = true;
-        facts.isImprinted = source.remembered.contains(card);
-    } else if (source.remembers) {
+    if (source.remembers) {
         facts.rememberedKnown = true;
         facts.isRemembered = source.remembered.contains(card);
+    }
+    if (source.imprints) {
+        facts.imprintedKnown = true;
+        facts.isImprinted = source.imprinted.contains(card);
     }
     if (source.remembersPlayer) {
         const Server_CardZone *zone = card ? card->getZone() : nullptr;
@@ -111,22 +115,28 @@ void markTriggerRemembered(rules::CardFacts &facts,
                            const QString &originZone)
 {
     for (const EffectStatic &entry : game->getEffectStatics()) {
-        if (entry.id != effectId || !entry.remembers) {
+        if (entry.id != effectId || (!entry.remembers && !entry.imprints)) {
             continue;
         }
-        bool &known = entry.imprints ? facts.imprintedKnown : facts.rememberedKnown;
-        bool &is = entry.imprints ? facts.isImprinted : facts.isRemembered;
-        known = true;
-        is = false;
-        for (const RememberedObject &object : entry.remembered) {
-            // One zone change since it was remembered: this move (a token is destroyed before its count moves on).
-            // An event that moves nothing (an attack, a block) names no origin: the card is where it is now.
-            const QString zone = !originZone.isEmpty()           ? originZone
-                                 : subject && subject->getZone() ? subject->getZone()->getName()
-                                                                 : QString();
-            is = is || (subject && object.card == subject && !(object.recorded && object.object.isNull()) &&
-                        object.zone == zone &&
-                        (object.zoneChanges < 0 || subject->getZoneChanges() - object.zoneChanges <= 1));
+        // One zone change since it was remembered: this move (a token is destroyed before its count moves on).
+        // An event that moves nothing (an attack, a block) names no origin: the card is where it is now.
+        const QString zone = !originZone.isEmpty()           ? originZone
+                             : subject && subject->getZone() ? subject->getZone()->getName()
+                                                             : QString();
+        const auto holds = [&](const QList<RememberedObject> &list) {
+            return std::any_of(list.cbegin(), list.cend(), [&](const RememberedObject &object) {
+                return subject && object.card == subject && !(object.recorded && object.object.isNull()) &&
+                       object.zone == zone &&
+                       (object.zoneChanges < 0 || subject->getZoneChanges() - object.zoneChanges <= 1);
+            });
+        };
+        if (entry.remembers) {
+            facts.rememberedKnown = true;
+            facts.isRemembered = holds(entry.remembered);
+        }
+        if (entry.imprints) {
+            facts.imprintedKnown = true;
+            facts.isImprinted = holds(entry.imprinted);
         }
         return;
     }
@@ -192,6 +202,11 @@ QList<EffectStaticSource> effectStaticSources(Server_Game *game, const rules::Ca
                 }
             }
             source.imprints = entry.imprints;
+            for (const RememberedObject &object : entry.imprinted) {
+                if (rememberedObjectPresent(game, object)) {
+                    source.imprinted.append(object.card);
+                }
+            }
             sources.append(source);
         }
     }

@@ -140,6 +140,7 @@ set(MOVECARD_STANDARD_TESTS
   draw_replace_test
   dredgekw_test
   each_damage_players_test
+  effect_imprint_remember_test
   effect_remember_valid_test
   emblem_card_test
   endturn_test
@@ -577,6 +578,7 @@ set(MOVECARD_STANDARD_TESTS
   state_trigger_test
   static_effect_ends_test
   static_optional_cost_test
+  static_phase_untap_cleanup_test
   static_trigger_run_test
   statics_set_pt_color_test
   station_test

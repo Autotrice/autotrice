@@ -177,7 +177,8 @@ void parseGate(const ScriptAbility &trigger, TriggerSpec &spec)
     }
     // `Delirium$ True` on a Phase trigger is the Delirium condition; a trigger that already has a Condition$ keeps it
     // manual (the gate holds one condition).
-    if (spec.event == TriggerSpec::Event::Phase && trigger.param(QStringLiteral("Delirium")).trimmed() == QLatin1String("True") &&
+    if (spec.event == TriggerSpec::Event::Phase &&
+        trigger.param(QStringLiteral("Delirium")).trimmed() == QLatin1String("True") &&
         !trigger.has(QStringLiteral("Condition"))) {
         copy.params.append({QStringLiteral("Condition"), QStringLiteral("Delirium")});
         present.append(QStringLiteral("Delirium"));
@@ -285,7 +286,7 @@ TriggerSpec TriggerSpec::parse(const ScriptAbility &trigger)
         if (spec.staticCleanup) {
             switch (spec.event) {
                 case TriggerSpec::Event::Phase:
-                    spec.staticRuns = spec.phase >= 1;
+                    spec.staticRuns = spec.phase >= 0; // Untap 0 and Cleanup 11 included (M1-3)
                     break;
                 case TriggerSpec::Event::SpellCast:
                 case TriggerSpec::Event::LandPlayed:

@@ -55,7 +55,7 @@ TEST(ContinuousKeywordZonesSpecTest, AffinityOnAnUnreadableSelectorStaysManual)
 
 TEST(ContinuousKeywordZonesSpecTest, OtherStackKeywordsStayManual)
 {
-    for (const char *keyword : {"Replicate:1 R", "Replicate"}) {
+    for (const char *keyword : {"Flashback", "Ninjutsu:1 U", "Deathtouch"}) {
         const QStringList veto = vetoOf(stackLine(keyword));
         const QString name = QString::fromLatin1(keyword).section(QLatin1Char(':'), 0, 0);
         EXPECT_TRUE(veto.contains(QStringLiteral("zone-keyword:") + name))
@@ -68,7 +68,8 @@ TEST(ContinuousKeywordZonesSpecTest, LifelinkOnTheStackIsRead)
     const ZoneKeywordGrant g = ZoneKeywordGrant::parse(ScriptAbility::parse(stackLine("Lifelink")));
     EXPECT_TRUE(g.supported()) << g.unsupported.join(',').toStdString();
     EXPECT_TRUE(vetoOf(stackLine("Lifelink")).isEmpty());
-    EXPECT_FALSE(vetoOf(stackLine("Lifelink & Replicate:1")).isEmpty());
+    EXPECT_TRUE(vetoOf(stackLine("Lifelink & Replicate:1")).isEmpty());
+    EXPECT_FALSE(vetoOf(stackLine("Lifelink & Flashback")).isEmpty());
 }
 
 TEST(ContinuousKeywordZonesSpecTest, CascadeOnTheStackIsRead)
@@ -99,13 +100,13 @@ TEST(ContinuousKeywordZonesSpecTest, CascadeGrantorFaceCarriesTheTrigger)
 
 TEST(ContinuousKeywordZonesSpecTest, CascadeBesideAnUnreadKeywordStaysManual)
 {
-    const QStringList veto = vetoOf(stackLine("Cascade & Replicate:1 R"));
-    EXPECT_TRUE(veto.contains(QStringLiteral("zone-keyword:Replicate"))) << veto.join(',').toStdString();
+    const QStringList veto = vetoOf(stackLine("Cascade & Ninjutsu:1 U"));
+    EXPECT_TRUE(veto.contains(QStringLiteral("zone-keyword:Ninjutsu"))) << veto.join(',').toStdString();
 }
 
 TEST(ContinuousKeywordZonesSpecTest, AffinityMixedWithAnUnreadKeywordStaysManual)
 {
-    EXPECT_FALSE(vetoOf(stackLine("Affinity:Artifact & Replicate:1")).isEmpty());
+    EXPECT_FALSE(vetoOf(stackLine("Affinity:Artifact & Ninjutsu:1")).isEmpty());
 }
 
 TEST(ContinuousKeywordZonesSpecTest, GraveyardStaysManual)
