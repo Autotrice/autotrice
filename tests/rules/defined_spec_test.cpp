@@ -573,3 +573,15 @@ TEST(DefinedSpecTest, ChangeZoneValidGraveyardSupportCheck)
     EXPECT_FALSE(supported("Pump | NumAtt$ 1 | Defined$ ValidGraveyard Creature"));
     EXPECT_FALSE(supported("Destroy | Defined$ ValidGraveyard Creature"));
 }
+
+// P4b: CopyPermanent `Defined$ Valid <selector>` copies every battlefield permanent the selector names.
+TEST(DefinedSpecTest, CopyPermanentValidSelectorSupportCheck)
+{
+    EXPECT_TRUE(supported("CopyPermanent | Defined$ Valid Creature.YouCtrl+token+ThisTurnEntered"));
+    EXPECT_TRUE(supported("CopyPermanent | Defined$ Valid Artifact.YouCtrl | TokenTapped$ True"));
+    EXPECT_FALSE(supported("CopyPermanent | Defined$ Valid Creature.Bogus$Prop"));
+    EXPECT_FALSE(supported("CopyPermanent | Defined$ Valid Creature.YouCtrl | TokenAttacking$ True"));
+    EXPECT_FALSE(supported("CopyPermanent | Defined$ Valid Creature.YouCtrl | Controller$ Opponent"));
+    EXPECT_FALSE(supported("CopyPermanent | Defined$ ValidExile Card.YouOwn"));
+    EXPECT_FALSE(supported("Clone | Defined$ Valid Creature.YouCtrl"));
+}

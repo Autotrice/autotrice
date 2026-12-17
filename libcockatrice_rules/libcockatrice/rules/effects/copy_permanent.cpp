@@ -28,6 +28,7 @@
 // or not on the battlefield.
 
 #include "../copy_spec.h"
+#include "../defined_spec.h"
 #include "../effect_registry.h"
 
 namespace rules
@@ -90,8 +91,12 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
             reasons.append(QStringLiteral("param:CopyPermanent.Populate"));
         } else if ((!targeted || spec.targetsController()) && spec.defined != QLatin1String("Self") && !spec.populate &&
                    spec.definedName.isEmpty() && !spec.defined.startsWith(QLatin1String("TriggeredCard")) &&
-                   spec.defined != QLatin1String("Remembered")) {
+                   spec.defined != QLatin1String("Remembered") &&
+                   DefinedSpec::parse(spec.defined).kind != DefinedSpec::ValidCards) {
             reasons.append(QStringLiteral("defined:CopyPermanent.%1").arg(spec.defined));
+        }
+        if (!targeted && DefinedSpec::parse(spec.defined).kind == DefinedSpec::ValidCards) {
+            reasons.append(DefinedSpec::parse(spec.defined).reasons(ability.api, true)); // P4b: selector parts
         }
         if (spec.numCopiesIsExpr ? !countIsComputable(spec) : spec.numCopies > 20) {
             reasons.append(QStringLiteral("expr:CopyPermanent.NumCopies"));
@@ -101,7 +106,8 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
         if (spec.attacking &&
             (spec.populate || (spec.defined == QLatin1String("Targeted") && !targeted) || !spec.definedName.isEmpty() ||
              spec.defined == QLatin1String("TriggeredCards") || spec.defined == QLatin1String("Remembered") ||
-             spec.targetsController() || (!spec.controller.isEmpty() && spec.controller != QLatin1String("You")))) {
+             spec.defined.startsWith(QLatin1String("Valid ")) || spec.targetsController() ||
+             (!spec.controller.isEmpty() && spec.controller != QLatin1String("You")))) {
             reasons.append(QStringLiteral("param:CopyPermanent.TokenAttacking"));
         }
         // PumpKeywords$ without AtEOT$ is not a copy exception; a lone SetPower$/SetToughness$ and a populate with
