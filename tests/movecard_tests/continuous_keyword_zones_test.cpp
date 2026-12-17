@@ -102,13 +102,18 @@ const char *kLifelinkScripts[][2] = {
               "S:Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ Stack | AddKeyword$ Cascade\n"},
     {"leech", "Name:Test Leech\nManaCost:1\nTypes:Enchantment\n"
               "S:Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ Stack | AddKeyword$ Lifelink\n"},
+    // STACK-GATE: the grant holds only while its controller has no artifact.
+    {"gatetorch",
+     "Name:Test Gate Torch\nManaCost:1\nTypes:Enchantment\n"
+     "S:Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ Stack | CheckSVar$ X | SVarCompare$ EQ0 | "
+     "AddKeyword$ Cascade\nSVar:X:Count$Valid Artifact.YouCtrl\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Bear", "Test Gizmo", "Test Spell", "Test Banner", "Test Zap", "Test Leech", "Test Torch"}) {
+    for (const char *name : {"Test Bear", "Test Gizmo", "Test Spell", "Test Banner", "Test Zap", "Test Leech",
+                             "Test Torch", "Test Gate Torch"}) {
         for (int i = 0; i < 6; ++i) {
             deck.addCard(name, "main");
         }
@@ -460,3 +465,22 @@ TEST_F(ContinuousKeywordZonesTest, AutomationOffLeavesItManual)
 }
 
 } // namespace
+
+TEST_F(ContinuousKeywordZonesTest, AGatedCascadeGrantHoldsWhileItsGateDoes)
+{
+    startGame();
+    put(players[0], "Test Gate Torch");
+    handOf(players[0], "Test Spell");
+    castSpell(game, players[0], "Test Spell");
+    EXPECT_EQ(cascadeOffers(players[0], "Test Gate Torch"), 1) << "no artifact: the gate holds";
+}
+
+TEST_F(ContinuousKeywordZonesTest, AGatedCascadeGrantGivesNothingWhileItsGateFails)
+{
+    startGame();
+    put(players[0], "Test Gate Torch");
+    put(players[0], "Test Gizmo");
+    handOf(players[0], "Test Spell");
+    castSpell(game, players[0], "Test Spell");
+    EXPECT_EQ(cascadeOffers(players[0], "Test Gate Torch"), 0) << "an artifact: the gate fails";
+}
