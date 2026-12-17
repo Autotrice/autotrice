@@ -61,7 +61,9 @@ struct CountExpr::Node
         PromisedGift,
         Kicked,
         OptionalCostPaid,
-        Adamant, ///< Count$Adamant.<Color>.A.B: `number` is the colour's index in `manaSpent`
+        AltCostPaid,     ///< Count$AltCost.A.B
+        EachSpentToCast, ///< Count$EachSpentToCast.<colour>: `number` is the colour's index in `manaSpent`
+        Adamant,         ///< Count$Adamant.<Color>.A.B: `number` is the colour's index in `manaSpent`
         TriggerRememberedCmc,
         TriggerLifeAmount,
         TriggerDamageAmount,
@@ -1437,6 +1439,16 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 value = branch(node, *board.timesKicked > 0, board);
             }
             break;
+        case Node::AltCostPaid:
+            if (board.altCostPaid) {
+                value = branch(node, *board.altCostPaid, board);
+            }
+            break;
+        case Node::EachSpentToCast:
+            if (board.manaSpent && node.number < board.manaSpent->size()) {
+                value = board.manaSpent->at(node.number);
+            }
+            break;
         case Node::OptionalCostPaid:
             if (board.optionalCostPaid) {
                 value = branch(node, *board.optionalCostPaid, board);
@@ -2301,6 +2313,29 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (keyword == QLatin1String("TimesKicked") && arg.isEmpty()) {
         node->kind = Node::TimesKicked;
+        return node;
+    }
+    if (keyword.startsWith(QLatin1String("AltCost.")) && arg.isEmpty()) {
+        // CS3: Count$AltCost.<if an alternative cost was paid>.<if not>
+        if (!parseResults(keyword.mid(8).split(QLatin1Char('.')), "AltCost", svars, depth, reasons, *node)) {
+            return nullptr;
+        }
+        node->kind = Node::AltCostPaid;
+        return node;
+    }
+    if (keyword.startsWith(QLatin1String("EachSpentToCast.")) && arg.isEmpty()) {
+        // CS3: Count$EachSpentToCast.<W|U|B|R|G|C>: how much mana of that type was spent to cast it
+        const int color = QStringLiteral("WUBRGC").indexOf(keyword.mid(16));
+        if (keyword.mid(16).size() != 1 || color < 0) {
+            reasons.append(QStringLiteral("count:EachSpentToCast"));
+            return nullptr;
+        }
+        node->kind = Node::EachSpentToCast;
+        node->number = color;
+        return node;
+    }
+    if (keyword == QLatin1String("ManaColorsPaid") && arg.isEmpty()) {
+        node->kind = Node::ManaSpentColors; // CS3: how many colours of mana were spent, as Converge counts them
         return node;
     }
     if ((keyword == QLatin1String("Converge") || keyword == QLatin1String("CastTotalManaSpent")) && arg.isEmpty()) {

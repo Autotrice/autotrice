@@ -13,14 +13,13 @@
 // the Discover handler (discover_handler.cpp, owned by open PRs), kept separate so that file isn't touched.
 
 #include "../effect_handler.h"
-#include <libcockatrice/rules/gap_report.h>
 #include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
+#include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
-#include "../server_mutators.h"
 
 #include <QVariant>
 #include <algorithm>
@@ -29,6 +28,7 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -121,7 +121,7 @@ struct CascadeResult
     QStringList revealedNames; ///< their names, for the public notice
     int foundId = -1;
     QString foundName;
-    bool cast = false;         ///< the found card is cast (onto the stack) rather than put on the bottom
+    bool cast = false; ///< the found card is cast (onto the stack) rather than put on the bottom
 };
 
 class CascadeEffect : public PlannedEffect
@@ -147,9 +147,10 @@ public:
             rules::reportGap(QStringLiteral("manual:library-changed"), spellName); // GAP-LOG-2
             notice.set_value(0);
             notice.set_card_id(-1);
-            notice.set_reason(QStringLiteral("the cascade was skipped because the top of %1's library changed; do it by hand")
-                                  .arg(player->getPlayerName())
-                                  .toStdString());
+            notice.set_reason(
+                QStringLiteral("the cascade was skipped because the top of %1's library changed; do it by hand")
+                    .arg(player->getPlayerName())
+                    .toStdString());
             ges.enqueueGameEvent(notice, caster->getPlayerId());
             return;
         }
@@ -166,6 +167,13 @@ public:
             if (Server_Card *card = exile->getCard(result.foundId)) {
                 moveCards(ges, player, exile, {card}, foundTo, int(foundTo->getCards().size()));
                 found = true;
+                if (card->getZone() == foundTo) {
+                    // CS3: the free cast pays nothing, so the paid event fires now with zero mana spent.
+                    card->setManaSpent(QList<int>(6, 0));
+                    if (Server_Game *game = player->getGame()) {
+                        game->noteSpellCostPaid(card);
+                    }
+                }
             }
         }
         for (int i = 0; i < rest.size() - 1; ++i) {
@@ -254,7 +262,8 @@ public:
             }
             const rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, true, false);
             if (!facts.typesKnown || !facts.cmcKnown) {
-                return QStringLiteral("the server can't read %1 to see whether it can be cascaded into; resolve it by hand")
+                return QStringLiteral(
+                           "the server can't read %1 to see whether it can be cascaded into; resolve it by hand")
                     .arg(nameOf(card));
             }
             revealed.append(card);
@@ -267,9 +276,9 @@ public:
             return {}; // an empty library exiles nothing
         }
         for (const Server_Card *card : revealed) {
-            if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                    *ctx.library, ctx.players, rules::ReplacementSpec::MoveEvent, card, QStringLiteral("Library"),
-                    QStringLiteral("Exile"))) {
+            if (const Server_Card *replacer =
+                    effectsupport::blockingReplacer(*ctx.library, ctx.players, rules::ReplacementSpec::MoveEvent, card,
+                                                    QStringLiteral("Library"), QStringLiteral("Exile"))) {
                 return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
             }
         }

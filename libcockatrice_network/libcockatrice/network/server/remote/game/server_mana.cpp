@@ -2429,7 +2429,7 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
         }
     }
     if ((record.xRecorded || record.evokeRecorded || record.overloadRecorded || record.kickRecorded ||
-         record.paidRecorded || record.giftRecorded || record.manaSpentRecorded) &&
+         record.paidRecorded || record.giftRecorded || record.manaSpentRecorded || record.altCostRecorded) &&
         record.kind == ManaRecord::PayCost) {
         if (Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr)) {
             if (Server_Card *spell = stack->getCard(record.cardId)) {
@@ -2441,6 +2441,9 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
                 }
                 if (record.manaSpentRecorded) {
                     spell->setManaSpent({});
+                }
+                if (record.altCostRecorded) {
+                    spell->setAltCostPaid(-1);
                 }
                 if (record.evokeRecorded) {
                     spell->setEvoked(false);
@@ -4648,6 +4651,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
         spell->setManaSpent(spent);
         record.manaSpentRecorded = true;
+        spell->setAltCostPaid(result.altCharged ? 1 : 0); // CS3: Count$AltCost.A.B
+        record.altCostRecorded = true;
         const int manaSpent = result.spend.spend.total() - convokeCount;
         if (!spell->isOfferedAbility() && !spell->isOfferedTrigger() && !request.hasCost && manaSpent > 0) {
             if (!record.turnHistoryBefore) {

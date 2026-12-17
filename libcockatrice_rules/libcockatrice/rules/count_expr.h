@@ -64,6 +64,9 @@ struct BoardView
     /// STATIC-OPTIONAL-COST: whether the spell being resolved had its optional additional cost paid
     /// (`Count$OptionalGenericCostPaid.A.B`); unset when nobody has said, so the amount stays manual.
     std::optional<bool> optionalCostPaid;
+    /// CS3: whether the spell being resolved was cast for an alternative cost (`Count$AltCost.A.B`: A if so, else B);
+    /// unset when the server did not charge the cost (a manual cast), so the amount stays manual.
+    std::optional<bool> altCostPaid;
     /// `Count$Devotion.Chosen`: the one colour letter (`WUBRG`) the source permanent chose; empty when not chosen yet,
     /// so the amount stays unknown.
     QString chosenColor;

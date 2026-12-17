@@ -10,14 +10,13 @@
 // replacement that changes where the cards go and a reveal over kMaxRevealed cards stay manual.
 
 #include "../effect_handler.h"
-#include <libcockatrice/rules/gap_report.h>
 #include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
+#include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
-#include "../server_mutators.h"
 
 #include <QVariant>
 #include <algorithm>
@@ -26,6 +25,7 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -89,7 +89,9 @@ bool moveFromLibrary(Server_Player *player, GameEventStorage &ges, int cardId, S
     }
     CardToMove move;
     move.set_card_id(pos); // the library addresses cards by position
-    return mutators::moveCard(player, ges, deck, {&move}, target, x, target->getName() == QLatin1String(ZoneNames::TABLE) ? kAutoTableRow : 0) == Response::RespOk;
+    return mutators::moveCard(player, ges, deck, {&move}, target, x,
+                              target->getName() == QLatin1String(ZoneNames::TABLE) ? kAutoTableRow : 0) ==
+           Response::RespOk;
 }
 
 bool moveToLibrary(Server_Player *player, GameEventStorage &ges, Server_CardZone *from, int cardId, int x)
@@ -118,7 +120,7 @@ struct DiscoverResult
     QStringList revealedNames; ///< their names, for the public notice
     int foundId = -1;
     QString foundName;
-    bool cast = false;         ///< the found card is cast (onto the stack) rather than put into the hand
+    bool cast = false; ///< the found card is cast (onto the stack) rather than put into the hand
 };
 
 class DiscoverEffect : public PlannedEffect
@@ -134,7 +136,8 @@ public:
         Server_Player *player = result.player;
         Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
         Server_CardZone *exile = player->getZones().value(ZoneNames::EXILE);
-        const QString foundZone = result.cast ? QString::fromLatin1(ZoneNames::STACK) : QString::fromLatin1(ZoneNames::HAND);
+        const QString foundZone =
+            result.cast ? QString::fromLatin1(ZoneNames::STACK) : QString::fromLatin1(ZoneNames::HAND);
         Server_CardZone *foundTo = player->getZones().value(foundZone);
         Event_GameLogNotice notice;
         notice.set_notice_type(Event_GameLogNotice::DIG_UNTIL);
@@ -144,9 +147,10 @@ public:
             rules::reportGap(QStringLiteral("manual:library-changed"), spellName); // GAP-LOG-2
             notice.set_value(0);
             notice.set_card_id(-1);
-            notice.set_reason(QStringLiteral("the discover was skipped because the top of %1's library changed; do it by hand")
-                                  .arg(player->getPlayerName())
-                                  .toStdString());
+            notice.set_reason(
+                QStringLiteral("the discover was skipped because the top of %1's library changed; do it by hand")
+                    .arg(player->getPlayerName())
+                    .toStdString());
             ges.enqueueGameEvent(notice, caster->getPlayerId());
             return;
         }
@@ -164,6 +168,13 @@ public:
                 const int x = result.cast ? int(foundTo->getCards().size()) : 0;
                 moveCards(ges, player, exile, {card}, foundTo, x);
                 found = true;
+                if (result.cast && card->getZone() == foundTo) {
+                    // CS3: the free cast pays nothing, so the paid event fires now with zero mana spent.
+                    card->setManaSpent(QList<int>(6, 0));
+                    if (Server_Game *game = player->getGame()) {
+                        game->noteSpellCostPaid(card);
+                    }
+                }
             }
         }
         for (int i = 0; i < rest.size() - 1; ++i) {
@@ -242,7 +253,8 @@ public:
             }
             const rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, true, false);
             if (!facts.typesKnown || !facts.cmcKnown) {
-                return QStringLiteral("the server can't read %1 to see whether it can be discovered; resolve it by hand")
+                return QStringLiteral(
+                           "the server can't read %1 to see whether it can be discovered; resolve it by hand")
                     .arg(nameOf(card));
             }
             revealed.append(card);
@@ -255,9 +267,9 @@ public:
             return {}; // an empty library exiles nothing
         }
         for (const Server_Card *card : revealed) {
-            if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                    *ctx.library, ctx.players, rules::ReplacementSpec::MoveEvent, card, QStringLiteral("Library"),
-                    QStringLiteral("Exile"))) {
+            if (const Server_Card *replacer =
+                    effectsupport::blockingReplacer(*ctx.library, ctx.players, rules::ReplacementSpec::MoveEvent, card,
+                                                    QStringLiteral("Library"), QStringLiteral("Exile"))) {
                 return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
             }
         }

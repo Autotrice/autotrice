@@ -78,6 +78,7 @@ set(MOVECARD_STANDARD_TESTS
   cast_loyalty_flash_test
   cast_modes_test
   cast_others_cards_test
+  cast_paid_facts_test
   cast_phase_restrict_test
   cast_restrict_forms_test
   cast_restrict_test

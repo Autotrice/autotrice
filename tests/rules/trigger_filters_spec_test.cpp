@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/trigger_mode.h>
@@ -129,4 +130,113 @@ TEST(TriggerFiltersSpecTest, AbilityCastValidSaNamedFormsAreSupportedOthersManua
               QStringList{});
     EXPECT_EQ(specOf("Mode$ AbilityCast | ValidSA$ Activated.Foo | ValidCard$ Card | Execute$ X").unsupported,
               (QStringList{"trigger-param:AbilityCast.ValidSA"}));
+}
+
+// CS3: cost-paid facts on the paid event.
+
+TEST(TriggerFiltersSpecTest, FreeCastCompareIsSupportedOnThePaidEvent)
+{
+    for (const char *sa : {"Spell.ManaSpent EQ0", "Spell.ManaSpent LT1", "Spell.ManaSpent LE0"}) {
+        const TriggerSpec s =
+            specOf((std::string("Mode$ SpellCast | ValidCard$ Card | ValidSA$ ") + sa + " | Execute$ X").c_str());
+        EXPECT_EQ(s.unsupported, QStringList{}) << sa;
+        EXPECT_TRUE(s.needsCostFacts) << sa;
+    }
+    // The paid event carries no target: a TargetsValid$ trigger cannot meet it.
+    EXPECT_EQ(
+        specOf("Mode$ SpellCast | ValidSA$ Spell.ManaSpent EQ0 | TargetsValid$ Creature | Execute$ X").unsupported,
+        (QStringList{"trigger-param:SpellCast.ValidSA"}));
+}
+
+TEST(TriggerFiltersSpecTest, FreeCastCompareIsJudgedOnZeroSpent)
+{
+    const TriggerSpec s = specOf("Mode$ SpellCast | ValidCard$ Card | ValidSA$ Spell.ManaSpent EQ0 | Execute$ X");
+    const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::SpellCast);
+    ASSERT_NE(rule, nullptr);
+    TriggerContext ctx;
+    ctx.casterIsController = true;
+    ctx.spellPaidEvent = true;
+    ctx.spell.card.typesKnown = true;
+    ctx.spell.card.types = {"Creature"};
+    ctx.spell.paidKnown = true;
+    ctx.spell.manaSpent = 0;
+    EXPECT_TRUE(rule->matches(s, ctx));
+    ctx.spell.manaSpent = 2;
+    EXPECT_FALSE(rule->matches(s, ctx));
+}
+
+TEST(TriggerFiltersSpecTest, ValidSaOnCardIsReadLikeValidSa)
+{
+    const TriggerSpec s = specOf("Mode$ SpellCast | ValidCard$ Card | ValidSAonCard$ Spell.ManaSpent GE4 | Execute$ X");
+    EXPECT_EQ(s.unsupported, QStringList{});
+    EXPECT_TRUE(s.hasSpellAbilityFilter);
+    EXPECT_TRUE(s.needsCostFacts);
+    const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::SpellCast);
+    ASSERT_NE(rule, nullptr);
+    TriggerContext ctx;
+    ctx.casterIsController = true;
+    ctx.spellPaidEvent = true;
+    ctx.spell.card.typesKnown = true;
+    ctx.spell.card.types = {"Instant"};
+    ctx.spell.paidKnown = true;
+    ctx.spell.manaSpent = 4;
+    EXPECT_TRUE(rule->matches(s, ctx));
+    ctx.spell.manaSpent = 3;
+    EXPECT_FALSE(rule->matches(s, ctx));
+    EXPECT_EQ(specOf("Mode$ SpellCast | ValidSAonCard$ Activated | Execute$ X").unsupported,
+              (QStringList{"trigger-param:SpellCast.ValidSA"}));
+    EXPECT_FALSE(specOf("Mode$ SpellCast | ValidSA$ Spell | ValidSAonCard$ Spell | Execute$ X").unsupported.isEmpty());
+}
+
+TEST(TriggerFiltersSpecTest, ChangesZoneManaSpentColourReadsTheEnteringPermanent)
+{
+    const TriggerSpec s = specOf("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                                 "ManaSpent$ R | Execute$ X");
+    EXPECT_EQ(s.unsupported, QStringList{});
+    const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Entered);
+    ASSERT_NE(rule, nullptr);
+    TriggerContext ctx;
+    ctx.facts.typesKnown = true;
+    ctx.facts.types = {"Creature"};
+    ctx.facts.isSource = true;
+    EXPECT_FALSE(rule->matches(s, ctx)); // no record of any mana spent
+    ctx.facts.manaSpent = {0, 0, 0, 2, 0, 0};
+    EXPECT_TRUE(rule->matches(s, ctx));
+    ctx.facts.manaSpent = {2, 0, 0, 0, 0, 0};
+    EXPECT_FALSE(rule->matches(s, ctx));
+    // A colour word the server cannot index, or a leaver (the mana record is gone), stays manual.
+    EXPECT_EQ(
+        specOf("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | ManaSpent$ R G | "
+               "Execute$ X")
+            .unsupported,
+        (QStringList{"trigger-param:ChangesZone.ManaSpent"}));
+    EXPECT_FALSE(specOf("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
+                        "ManaSpent$ R | Execute$ X")
+                     .unsupported.isEmpty());
+}
+
+TEST(TriggerFiltersSpecTest, CastCostCountsAreEvaluatedFromTheRecord)
+{
+    const QMap<QString, QString> svars;
+    const CountExpr alt = CountExpr::parseAmount("Count$AltCost.5.2", svars);
+    ASSERT_TRUE(alt.isSupported());
+    BoardView board;
+    EXPECT_FALSE(alt.evaluate(board).has_value()); // a manual cast: unknown
+    board.altCostPaid = true;
+    EXPECT_EQ(alt.evaluate(board), 5);
+    board.altCostPaid = false;
+    EXPECT_EQ(alt.evaluate(board), 2);
+
+    const CountExpr red = CountExpr::parseAmount("Count$EachSpentToCast.R", svars);
+    const CountExpr halfBlack = CountExpr::parseAmount("Count$EachSpentToCast.B/HalfDown", svars);
+    const CountExpr colours = CountExpr::parseAmount("Count$ManaColorsPaid", svars);
+    ASSERT_TRUE(red.isSupported());
+    ASSERT_TRUE(halfBlack.isSupported());
+    ASSERT_TRUE(colours.isSupported());
+    EXPECT_FALSE(red.evaluate(board).has_value());
+    board.manaSpent = QList<int>({1, 0, 3, 2, 0, 1});
+    EXPECT_EQ(red.evaluate(board), 2);
+    EXPECT_EQ(halfBlack.evaluate(board), 1);
+    EXPECT_EQ(colours.evaluate(board), 3);
+    EXPECT_FALSE(CountExpr::parseAmount("Count$EachSpentToCast.Q", svars).isSupported());
 }

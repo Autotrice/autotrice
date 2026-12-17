@@ -335,6 +335,10 @@ struct CardRulesState
     /// a manual cast or no cast). Read by Converge, CastTotalManaSpent and Adamant. Z, R as xPaid; U: yes (whole-struct
     /// snapshot, and undoing the PayCost clears it).
     QList<int> manaSpent;
+    /// CS3, server-only: whether CostPayer charged the spell's alternative cost (`Count$AltCost.A.B`): -1 unknown (a
+    /// manual cast), 0 the printed cost was paid, 1 an alternative cost was. Z, R as xPaid; U: yes (whole-struct
+    /// snapshot, and undoing the PayCost clears it).
+    int altCostPaid = -1;
     /// ALT-S3, server-only: times CostPayer charged the kicker (-1: unknown) and whether it charged Buyback. Z, R, U
     /// as xPaid.
     int timesKicked = -1;
@@ -815,6 +819,14 @@ public:
     void setManaSpent(const QList<int> &spent)
     {
         rules.manaSpent = spent;
+    }
+    int getAltCostPaid() const
+    {
+        return rules.altCostPaid;
+    }
+    void setAltCostPaid(int value)
+    {
+        rules.altCostPaid = value;
     }
     int getLoyaltyPaidEpoch() const
     {

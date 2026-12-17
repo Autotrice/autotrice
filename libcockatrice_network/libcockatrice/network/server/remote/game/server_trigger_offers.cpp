@@ -1911,6 +1911,11 @@ bool offeredByAutomation(const TriggerEvent &event)
         Event::TokenCreated, Event::TokenCreatedOnce,
         // ETB: a token an effect created, or a card an effect moved there, entered the battlefield.
         Event::Entered};
+    // CS3: the cost-paid event of a free cast an effect made (`Spell.ManaSpent EQ0`). The cast event itself stays
+    // manual here: only the paid event is raised by the resolve.
+    if (event.kind == Event::SpellCast && event.spellPaidEvent) {
+        return true;
+    }
     return kinds.contains(event.kind);
 }
 
