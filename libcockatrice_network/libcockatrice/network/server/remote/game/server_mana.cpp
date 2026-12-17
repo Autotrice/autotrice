@@ -3019,6 +3019,17 @@ CostChanges costChanges(Server_Game *game,
         considerCostStatic(out, game, forAbility, library, effect.ability, *effect.face, effect.card,
                            ZoneNames::COMMAND, effect.controller, subject, caster, true);
     }
+    // CS6: the cost statics of an effect bound to a spell (`ForgetOnCast$`) price that spell only.
+    if (!forAbility) {
+        for (const serverrules::EffectStaticSource &effect : serverrules::scopedEffectStaticSources(game, library)) {
+            if (effect.scopedTo != spell || !rules::CostModifier::isCostModifier(effect.ability) || !effect.card ||
+                !effect.face || !effect.controller) {
+                continue;
+            }
+            considerCostStatic(out, game, forAbility, library, effect.ability, *effect.face, effect.card,
+                               ZoneNames::COMMAND, effect.controller, subject, caster, true);
+        }
+    }
     return out;
 }
 

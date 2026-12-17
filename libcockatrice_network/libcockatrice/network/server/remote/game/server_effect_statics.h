@@ -49,6 +49,12 @@ struct EffectStatic
     QList<RememberedObject> remembered; ///< FX-S4: `RememberObjects$`, what `IsRemembered` in the static means
     bool exileOnMoved = false;          ///< FX-S4: the effect ends when a remembered card leaves its zone
     bool forgetOnMoved = false;         ///< FX-S4: a remembered card that leaves its zone is dropped from the set
+    /// CS6: `ForgetOnCast$ <selector>`: the effect waits for the next spell its controller casts that the selector
+    /// matches, then is bound to it (@ref boundSpell): its statics apply to that spell only, and it ends when the spell
+    /// leaves the stack. Unbound, its statics apply to nothing.
+    QString forgetOnCast;
+    bool castBound = false;
+    RememberedObject boundSpell; ///< the spell (object, zone, zone-change count at the cast) once @ref castBound
     QString forgetCounter;  ///< `ForgetCounter$`: a remembered card with none of this counter type left is dropped
     bool remembers = false; ///< the effect has a remembered set (it may have emptied)
     /// F3-9: `ImprintCards$`: the effect keeps an imprinted set (@ref imprinted), read as `IsImprinted`.
@@ -133,8 +139,45 @@ struct EffectStaticSource
         false; ///< FX-S4-PLAYER: the static reads `ControlledBy Remembered` from @ref rememberedPlayers
     QList<int> rememberedPlayers = {};         ///< the remembered players still in the game
     quint64 timestamp = 0;                     ///< TIMESTAMPS (CR 613.7): from EffectStatic::timestamp
+    /// CS6: a `ForgetOnCast$` effect bound to a spell: its statics apply to that card only (null for any other effect).
+    const Server_Card *scopedTo = nullptr;
     bool imprints = false;                     ///< F3-9/CE5: the static reads `IsImprinted` from @ref imprinted
     QList<const Server_Card *> imprinted = {}; ///< CE5: the imprinted cards still in their zones
+};
+
+/// CS6: the sources of the `ForgetOnCast$` effects that are bound to a spell on the stack (effectStaticSources leaves
+/// every `ForgetOnCast$` effect out). Each has @ref EffectStaticSource::scopedTo set; a reader applies it to that card
+/// only. An effect still waiting for its spell has no source.
+QList<EffectStaticSource> scopedEffectStaticSources(Server_Game *game, const rules::CardScriptLibrary &library);
+
+/// CS6: binds each unbound `ForgetOnCast$` effect that @p caster controls and whose selector matches @p spell (just put
+/// on the stack by @p caster) to it.
+void bindForgetOnCast(Server_Game *game,
+                      const rules::CardScriptLibrary &library,
+                      const Server_Player *caster,
+                      Server_Card *spell);
+
+/// CS6: unbinds the effects bound to @p spell (a borrowed cast taken back): they wait for the next spell again.
+void unbindForgetOnCast(Server_Game *game, const Server_Card *spell);
+
+/// CS6: ends every bound `ForgetOnCast$` effect whose spell has left the stack. When this command recorded a resolve,
+/// the ending is a step of that resolve's undo unit (undoResolve brings the effect back, bound to the spell once it is
+/// on the stack again).
+void endSpentForgetOnCast(Server_Game *game);
+
+/// CS6: runs endSpentForgetOnCast when the command that made it returns (after the resolve record is pushed).
+struct ForgetOnCastSweep
+{
+    explicit ForgetOnCastSweep(Server_Game *_game) : game(_game)
+    {
+    }
+    ForgetOnCastSweep(const ForgetOnCastSweep &) = delete;
+    ForgetOnCastSweep &operator=(const ForgetOnCastSweep &) = delete;
+    ~ForgetOnCastSweep()
+    {
+        endSpentForgetOnCast(game);
+    }
+    Server_Game *game;
 };
 
 /// Records the live cards @p entry names by identity (sourceObject, RememberedObject::object) and the zone-change count

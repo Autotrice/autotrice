@@ -144,6 +144,7 @@ const char *kScripts[][2] = {
     // P3d1: the cost parts the Unless payment learned: the event card out of a graveyard, an opponent's exiled card
     // into its owner's graveyard, and a drawn-X cost.
     COST_WATCHER_X("xdraw", "Test Xdraw", "Draw<X/You>", "Count$xPaid"),
+    COST_WATCHER("mover", "Test Mover", "ExiledMoveToGrave<1/Card.OppOwn/card an opponent owns>", ""),
     {"rector", "Name:Test Rector\nManaCost:3 W\nTypes:Creature Cleric\nPT:1/2\n"
                "T:Mode$ ChangesZone | ValidCard$ Card.Self | Origin$ Battlefield | Destination$ Graveyard | "
                "Execute$ TrigA\n"
@@ -160,10 +161,10 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Mana",    "Test Sac",     "Test Disc",   "Test Life",  "Test Exile", "Test Sub",   "Test Ret",
-          "Test Both",    "Test Selfsac", "Test Energy", "Test Free",  "Test Draw",  "Test Mand",  "Test Nick",
-          "Test Xenergy", "Test Xlife",   "Test Xdisc",  "Test Xmana", "Test Xmand", "Test Clife", "Test Csac",
-          "Test Mdisc",   "Test Mtwo",    "Test Saga",   "Test Xdraw", "Test Rector"}) {
+         {"Test Mana",    "Test Sac",     "Test Disc",   "Test Life",  "Test Exile",  "Test Sub",   "Test Ret",
+          "Test Both",    "Test Selfsac", "Test Energy", "Test Free",  "Test Draw",   "Test Mand",  "Test Nick",
+          "Test Xenergy", "Test Xlife",   "Test Xdisc",  "Test Xmana", "Test Xmand",  "Test Clife", "Test Csac",
+          "Test Mdisc",   "Test Mtwo",    "Test Saga",   "Test Xdraw", "Test Rector", "Test Mover"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -961,6 +962,48 @@ TEST_F(TriggerCostTest, DecliningExileAnyGraveLeavesTheCardAndTheEffect)
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE, QStringLiteral("Test Rector")), 1);
     EXPECT_EQ(count(players[0], ZoneNames::EXILE, QStringLiteral("Test Rector")), 0);
     EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(TriggerCostTest, ExiledMoveToGravePicksAnOpponentsExileCardAndUndoesWithTheChain)
+{
+    startGame();
+    place(players[0], QStringLiteral("Test Bear"), ZoneNames::EXILE); // the payer's own: not a candidate
+    place(players[1], QStringLiteral("Test Bear"), ZoneNames::EXILE);
+    watcher(QStringLiteral("Test Mover"));
+    const int life = lifeOf(players[0]);
+    RESOLVE_PAYING();
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE, QStringLiteral("Test Bear")), 0);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, QStringLiteral("Test Bear")), 1) << "into its owner's graveyard";
+    EXPECT_EQ(count(players[0], ZoneNames::EXILE, QStringLiteral("Test Bear")), 1) << "the payer's own exile untouched";
+    EXPECT_EQ(lifeOf(players[0]), life + 5);
+    undoOne();
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE, QStringLiteral("Test Bear")), 1) << "cost and effect undo as one";
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, QStringLiteral("Test Bear")), 0);
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(TriggerCostTest, DecliningExiledMoveToGravePaysNothing)
+{
+    startGame();
+    place(players[2], QStringLiteral("Test Bear"), ZoneNames::EXILE);
+    watcher(QStringLiteral("Test Mover"));
+    const int life = lifeOf(players[0]);
+    RESOLVE_DECLINING();
+    EXPECT_EQ(count(players[2], ZoneNames::EXILE, QStringLiteral("Test Bear")), 1);
+    EXPECT_EQ(count(players[2], ZoneNames::GRAVE, QStringLiteral("Test Bear")), 0);
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(TriggerCostTest, ExiledMoveToGraveWithNoOpponentCardIsNotAsked)
+{
+    startGame();
+    place(players[0], QStringLiteral("Test Bear"), ZoneNames::EXILE); // only the payer's own exile
+    watcher(QStringLiteral("Test Mover"));
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "nothing to pay with: no question, no effect";
+    EXPECT_EQ(lifeOf(players[0]), life);
+    EXPECT_EQ(count(players[0], ZoneNames::EXILE, QStringLiteral("Test Bear")), 1);
 }
 
 TEST_F(TriggerCostTest, PaidXDrawIsLimitedToTheLibraryAndDrawsThatMany)

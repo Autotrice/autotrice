@@ -210,6 +210,9 @@ struct EffectStaticSpec
     /// `ForgetCounter$ Type`: a remembered card is dropped from the set once it has no counter of that type left
     /// (normalized name). Needs `RememberObjects$` cards; empty when absent.
     QString forgetCounter;
+    /// `ForgetOnCast$ <selector>`: the effect binds to the next spell its controller casts that the selector matches,
+    /// applies to that spell only, and ends when the spell leaves the stack (CS6). Empty when absent or `False`.
+    QString forgetOnCast;
     QStringList reasons; ///< why the link can't be run; empty when it can
 
     [[nodiscard]] bool supported() const

@@ -45,6 +45,7 @@ TriggerModeRegistry::TriggerModeRegistry()
     registerCounterAddedTrigger(*this);
     registerClashedTrigger(*this);
     registerRolledDieTrigger(*this);
+    registerFlippedCoinTrigger(*this);
     registerExploitedTrigger(*this);
     registerTokenCreatedTriggers(*this);
     registerManaExpendTrigger(*this);

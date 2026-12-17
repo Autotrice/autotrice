@@ -376,6 +376,8 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         case TriggerSpec::Event::Surveil:
         case TriggerSpec::Event::Clashed:
         case TriggerSpec::Event::RolledDie:
+        case TriggerSpec::Event::RolledDieOnce:
+        case TriggerSpec::Event::FlippedCoin:
         case TriggerSpec::Event::ManaExpend:
         case TriggerSpec::Event::Phase: // the turn player whose phase began (controllerId of the phase event)
             scope.hasTriggeredPlayer = true;
@@ -732,9 +734,16 @@ void checkParams(const ScriptAbility &ability,
     if (ability.api == QLatin1String("Token")) {
         const TokenEffect token = TokenEffect::parse(ability, svars);
         reasons.append(token.unsupported);
-        if (token.owner.kind == PlayerSpec::Kind::TargetedPlayer) {
-            if (!ability.has(QStringLiteral("ValidTgts"))) {
-                reasons.append(QStringLiteral("token-owner:Targeted"));
+        if (token.owner.kind == PlayerSpec::Kind::TargetedPlayer ||
+            token.owner.kind == PlayerSpec::Kind::TargetedAndYou) {
+            // An earlier link's target also serves (`Targeted` / `ParentTarget` with no ValidTgts of its own).
+            if (!ability.has(QStringLiteral("ValidTgts")) &&
+                (!hasTarget || token.owner.kind == PlayerSpec::Kind::TargetedAndYou)) {
+                reasons.append(QStringLiteral("token-owner:") + token.owner.form);
+            }
+        } else if (token.owner.kind == PlayerSpec::Kind::ChosenAndYou) {
+            if (!playerChosen) {
+                reasons.append(QStringLiteral("token-owner:ChosenPlayer"));
             }
         } else if (token.owner.kind == PlayerSpec::Kind::TargetedController) {
             if (!hasTarget) {
@@ -1789,7 +1798,8 @@ void checkChain(const CardFace &face,
         // F1-3: the resolver reads it again when the step runs, except a Remembered count (the guard is handed the
         // cards as planned).
         const bool reread = guardedWhenReached(face, ability) && !count.contains(QLatin1String("Remembered"));
-        if (!reread && (!count.startsWith(QLatin1String("Count$Valid ")) || !flow.earlierNotToken.isEmpty())) {
+        if (!reread && !linkfacts::svarStableAfter(count, flow.writes) &&
+            (!count.startsWith(QLatin1String("Count$Valid ")) || !flow.earlierNotToken.isEmpty())) {
             reasons.append(QStringLiteral("condition:after-") + flow.earlier);
         }
     }
@@ -1843,6 +1853,7 @@ void checkChain(const CardFace &face,
                        // (effect_support board.timesKicked), so an earlier link cannot change it.
                        text.startsWith(QLatin1String("Count$TimesKicked")) ||
                        text.startsWith(QLatin1String("TriggerCount$")) ||
+                       linkfacts::svarStableAfter(text, flow.writes) ||
                        text.startsWith(QLatin1String("TriggeredCard$CastTotalManaSpent"));
             };
             const QString amountKey = ability.api == QLatin1String("Mana")          ? QStringLiteral("Amount")
@@ -2248,6 +2259,11 @@ void checkChain(const CardFace &face,
                 reasons.append(QStringLiteral("param:ChangeZone.") + key);
             }
         }
+    }
+    if (ability.api == QLatin1String("Token") &&
+        ability.param(QStringLiteral("TokenOwner")).trimmed() == QLatin1String("ParentTarget") &&
+        (!flow.parentTargets || targeted != 1 || ability.has(QStringLiteral("ValidTgts")))) {
+        reasons.append(QStringLiteral("token-owner:ParentTarget")); // only a lone parent target
     }
     if (parentTargetPlayerApi(ability.api) &&
         ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ParentTarget") &&

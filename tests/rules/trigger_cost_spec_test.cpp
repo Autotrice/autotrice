@@ -1,5 +1,5 @@
-// P3d1: trigger costs the Unless payment can make: ExileAnyGrave<1/Card.TriggeredNewCard> and Draw<X/You>. The rest
-// stay refused. Scripts are made-up cards.
+// P3d1: trigger costs the Unless payment can make: ExileAnyGrave<1/Card.TriggeredNewCard>, Draw<X/You> and
+// ExiledMoveToGrave<N/Card.OppOwn>. The rest stay refused. Scripts are made-up cards.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
@@ -70,11 +70,37 @@ TEST(TriggerCostSpec, ExileAnyGraveNeedsAnEventCard)
     EXPECT_FALSE(triggerSupported(kDies, "AB$ Draw | Cost$ ExileAnyGrave<2/Card.TriggeredNewCard> | NumCards$ 1"));
 }
 
-TEST(TriggerCostSpec, ExiledMoveToGraveStaysRefused)
+TEST(TriggerCostSpec, ExiledMoveToGravePicksAcrossOpponentsExile)
 {
-    // Moving other players' exiled cards to their graveyard needs a hidden pick from exile: not resolved yet.
-    EXPECT_FALSE(specOf("ExiledMoveToGrave<1/Card.OppOwn/card an opponent owns>").isSupported());
-    EXPECT_FALSE(triggerSupported(kEnters, "AB$ Draw | NumCards$ 1 | Cost$ ExiledMoveToGrave<1/Card.OppOwn/card>"));
+    // "Put a card an opponent owns from exile into its owner's graveyard": a hidden exile pick to the graveyard.
+    const UnlessSpec spec = specOf("ExiledMoveToGrave<1/Card.OppOwn/card an opponent owns>");
+    EXPECT_TRUE(spec.isSupported()) << spec.unsupported.join(",").toStdString();
+    ASSERT_TRUE(spec.hasPart);
+    const ScriptAbility pay = spec.paymentLink();
+    EXPECT_EQ(pay.api, QStringLiteral("ChangeZone"));
+    EXPECT_EQ(pay.param(QStringLiteral("Origin")), QStringLiteral("Exile"));
+    EXPECT_EQ(pay.param(QStringLiteral("Destination")), QStringLiteral("Graveyard"));
+    EXPECT_EQ(pay.param(QStringLiteral("ChangeType")), QStringLiteral("Card.OppOwn"));
+    EXPECT_TRUE(checkAbilityLink(pay).isEmpty()) << checkAbilityLink(pay).join(",").toStdString();
+    EXPECT_TRUE(triggerSupported(kEnters, "AB$ Draw | NumCards$ 1 | Cost$ ExiledMoveToGrave<1/Card.OppOwn/card>"));
+    EXPECT_TRUE(triggerSupported(kEnters, "AB$ Draw | NumCards$ 1 | Cost$ ExiledMoveToGrave<2/Card.OppOwn/card>"));
+}
+
+TEST(TriggerCostSpec, ExiledMoveToGraveOtherShapesStayRefused)
+{
+    // Another selector, a variable amount, or another payer is not this form.
+    EXPECT_FALSE(specOf("ExiledMoveToGrave<1/Card.YouOwn/card>").isSupported());
+    EXPECT_FALSE(triggerSupported(kEnters, "AB$ Draw | NumCards$ 1 | Cost$ ExiledMoveToGrave<1/Card/card>"));
+    EXPECT_FALSE(triggerSupported(kEnters, "AB$ Draw | NumCards$ 1 | Cost$ ExiledMoveToGrave<X/Card.OppOwn/card>",
+                                  "SVar:X:Count$Valid Artifact.YouCtrl\n"));
+    // The pick itself stays refused when it keeps the cards exiled, takes them for itself or isn't opponent-only.
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Exile | Destination$ Graveyard | "
+                                                       "Hidden$ True | ChangeType$ Card | ChangeNum$ 1"))
+                     .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Exile | Destination$ Graveyard | "
+                                                       "Hidden$ True | ChangeType$ Card.OppOwn | ChangeNum$ 1 | "
+                                                       "GainControl$ True"))
+                     .isEmpty());
 }
 
 TEST(TriggerCostSpec, DrawVariableAmount)
