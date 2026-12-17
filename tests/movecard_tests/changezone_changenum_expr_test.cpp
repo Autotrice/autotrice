@@ -18,6 +18,7 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -93,6 +94,12 @@ const char *kScripts[][2] = {
     {"pick", "Name:Test Pick\nManaCost:1 G\nTypes:Sorcery\n"
              "A:SP$ ChangeZone | Hidden$ True | Origin$ Hand | Destination$ Exile | ChangeType$ Creature | "
              "ChangeNum$ X\nSVar:X:Count$Valid Creature.YouCtrl\n"},
+    // P2a: the number of cards to pick is the size of the targeted creature's controller's hand.
+    {"banish", "Name:Test Banish\nManaCost:1 B\nTypes:Sorcery\n"
+               "A:SP$ Destroy | ValidTgts$ Creature | SubAbility$ DBHand\n"
+               "SVar:DBHand:DB$ ChangeZone | Origin$ Hand | Destination$ Exile | DefinedPlayer$ TargetedController | "
+               "ChangeType$ Card | ChangeNum$ N | Chooser$ You | StackDescription$ None\n"
+               "SVar:N:TargetedController$CardsInHand\n"},
 };
 
 std::string makeDeck()
@@ -103,6 +110,7 @@ std::string makeDeck()
     }
     deck.addCard("Test Search", "main");
     deck.addCard("Test Pick", "main");
+    deck.addCard("Test Banish", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -268,6 +276,47 @@ TEST_F(ChangezoneChangenumExprTest, HandPickWithCountOfZeroMovesNothing)
     EXPECT_FALSE(onStack(spell));
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand);
     EXPECT_TRUE(zone(players[0], ZoneNames::EXILE)->getCards().isEmpty());
+}
+
+// The amount reads the controller of the card an earlier link targeted, not the caster.
+TEST_F(ChangezoneChangenumExprTest, TargetedControllersHandSizeSetsHowManyToPick)
+{
+    for (const bool emptyHand : {false, true}) {
+        SCOPED_TRACE(emptyHand ? "empty hand" : "two cards");
+        startGame();
+        Server_Player *victim = players[1];
+        Server_Card *bear = put(victim, "Test Bear");
+        ASSERT_NE(bear, nullptr);
+        if (!emptyHand) {
+            put(victim, "Test Bear", ZoneNames::HAND);
+            put(victim, "Test Bear", ZoneNames::HAND);
+        }
+        const int hand = zone(victim, ZoneNames::HAND)->getCards().size();
+        Server_Card *spell = put(players[0], "Test Banish", ZoneNames::STACK);
+        ASSERT_NE(spell, nullptr);
+        Command_CreateArrow arrow;
+        arrow.set_start_player_id(players[0]->getPlayerId());
+        arrow.set_start_zone(ZoneNames::STACK);
+        arrow.set_start_card_id(spell->getId());
+        arrow.set_target_player_id(victim->getPlayerId());
+        arrow.set_target_zone(ZoneNames::TABLE);
+        arrow.set_target_card_id(bear->getId());
+        ResponseContainer rc(0);
+        GameEventStorage arrowEvents;
+        ASSERT_EQ(players[0]->cmdCreateArrow(arrow, rc, arrowEvents), Response::RespOk);
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+        EXPECT_EQ(zone(victim, ZoneNames::HAND)->getCards().size(), hand) << "nothing moves until picked";
+        if (emptyHand) {
+            EXPECT_EQ(game->getPendingResolve(), nullptr); // X = 0: nothing to pick
+            EXPECT_FALSE(onStack(spell));
+        } else {
+            EXPECT_GT(hand, 0);
+            EXPECT_NE(game->getPendingResolve(), nullptr); // the caster picks up to that many from the victim's hand
+        }
+        delete game;
+        game = nullptr;
+    }
 }
 
 } // namespace
