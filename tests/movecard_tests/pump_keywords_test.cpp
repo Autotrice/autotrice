@@ -57,7 +57,6 @@
 #include <libcockatrice/utility/zone_names.h>
 // The global RNG_Abstract *rng these tests set is defined once in movecard_rng.cpp (grouped target).
 
-
 namespace
 {
 
@@ -452,10 +451,18 @@ TEST_F(PumpKeywordsTest, SupportCheckAcceptsTheCombatKeywordsAndKeepsTheParamete
 
 TEST_F(PumpKeywordsTest, SupportCheckRefusesWhatCombatDoesNotUnderstand)
 {
-    for (const char *kw : {"Landwalk:Snow", "Landwalk:Legendary", "Landwalk:", "Landwalk", "Toxic", "Toxic:x",
-                           "Toxic:0", "Toxic:-1", "Persist", "Undying", "Myriad", "Melee", "Suspend", "Infect:1",
-                           "Protection from everything", "Protection from red and from blue"}) {
+    for (const char *kw :
+         {"Landwalk:Snow", "Landwalk:Legendary", "Landwalk:", "Landwalk", "Toxic", "Toxic:x", "Toxic:0", "Toxic:-1",
+          "Melee", "Suspend", "Infect:1", "Protection from everything", "Protection from red and from blue"}) {
         EXPECT_FALSE(kwReasons(kw).isEmpty()) << kw;
+    }
+}
+
+TEST_F(PumpKeywordsTest, SupportCheckAcceptsGrantedPersistUndyingMyriad)
+{
+    // S4a: shown on the card like the static grants; their triggers stay manual.
+    for (const char *kw : {"Persist", "Undying", "Myriad", "Flying & Persist"}) {
+        EXPECT_TRUE(kwReasons(kw).isEmpty()) << kw;
     }
 }
 
