@@ -27,6 +27,10 @@ bool spellMatches(const TriggerSpec &spec, const TriggerContext &context)
         (spec.turn == TriggerSpec::TurnFilter::OpponentTurn && context.controllerIsTurnPlayer)) {
         return false;
     }
+    // Cost-dependent ValidSA$ props wait for the paid event; every other trigger judges the cast itself.
+    if (spec.needsCostFacts != context.spellPaidEvent) {
+        return false;
+    }
     if (spec.spellFilter.matches(context.spell) != Match::Yes) {
         return false;
     }

@@ -7,6 +7,7 @@
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
@@ -21,7 +22,9 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
@@ -104,6 +107,16 @@ const char *kScripts[][2] = {
                    "T:Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ You | IsPresent$ Creature.YouCtrl | "
                    "TriggerZones$ Battlefield | Execute$ TrigDraw\n"
                    "SVar:TrigDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"},
+    {"watch_spent", "Name:Test Watch Spent\nManaCost:1\nTypes:Artifact\n"
+                    "T:Mode$ SpellCast | ValidCard$ Card | ValidSA$ Spell.ManaSpent GE2 | ValidActivatingPlayer$ You | "
+                    "TriggerZones$ Battlefield | Execute$ TrigDraw\n"
+                    "SVar:TrigDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"},
+    {"watch_kicked", "Name:Test Watch Kicked\nManaCost:1\nTypes:Artifact\n"
+                     "T:Mode$ SpellCast | ValidCard$ Card | ValidSA$ Spell.Kicked | ValidActivatingPlayer$ You | "
+                     "TriggerZones$ Battlefield | Execute$ TrigDraw\n"
+                     "SVar:TrigDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"},
+    {"big_bolt", "Name:Test Big Bolt\nManaCost:1 R\nTypes:Instant\n"},
+    {"kick_bolt", "Name:Test Kick Bolt\nManaCost:R\nTypes:Instant\nK:Kicker:1\n"},
     {"watch_static", "Name:Test Watch Static\nManaCost:1\nTypes:Artifact\n"
                      "T:Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ You | Static$ True | "
                      "TriggerZones$ Battlefield | Execute$ TrigDraw\n"
@@ -113,11 +126,11 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Watch Life", "Test Watch Creature", "Test Watch Gate", "Test Watch Static", "Test Bolt"}) {
+    for (const char *name : {"Test Watch Life", "Test Watch Creature", "Test Watch Gate", "Test Watch Static",
+                             "Test Bolt", "Test Watch Spent", "Test Watch Kicked", "Test Big Bolt", "Test Kick Bolt"}) {
         deck.addCard(name, "main");
     }
-    for (int i = 0; i < 26; ++i) {
+    for (int i = 0; i < 22; ++i) {
         deck.addCard("Test Bear", "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -283,6 +296,38 @@ protected:
             }
         }
         return result;
+    }
+
+    static void setPool(Server_Player *player, const QString &name, int value)
+    {
+        Server_Counter *found = nullptr;
+        for (Server_Counter *c : player->getCounters()) {
+            if (c->getName() == name) {
+                found = c;
+            }
+        }
+        ASSERT_NE(found, nullptr);
+        ASSERT_TRUE(found->setCount(value) || found->getCount() == value);
+    }
+
+    /// Command_PayCost for @p spell paying @p red red mana from the pool (`kicks` < 0 sends none).
+    Response::ResponseCode payCmd(Server_Player *player, Server_Card *spell, int red, int kicks = -1)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_PayCost::ext);
+        cmd->set_card_id(spell->getId());
+        if (kicks >= 0) {
+            cmd->set_kicks(kicks);
+        }
+        cmd->mutable_payment()->set_r(red);
+        return send(player, command);
+    }
+
+    Response::ResponseCode undoManaCmd(Server_Player *player)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_UndoMana::ext);
+        return send(player, command);
     }
 
     static int handSize(Server_Player *player)
@@ -451,6 +496,116 @@ TEST_F(TriggerFiltersTest, LifeGainedFirstTimeOffersOnlyTheFirstGainOfTheTurn)
     EXPECT_TRUE(offers(players[0]).isEmpty()) << "a second gain the same turn is not the first time";
     ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
     EXPECT_EQ(handSize(players[0]), hand) << "one undo unit";
+}
+
+TEST_F(TriggerFiltersTest, ManaSpentValidSaIsOfferedOncePaidAndOnlyAtTheThreshold)
+{
+    startGame();
+    place(players[0], "Test Watch Spent");
+    Server_Card *bolt = put(players[0], "Test Bolt", ZoneNames::HAND);
+    Server_Card *big = put(players[0], "Test Big Bolt", ZoneNames::HAND);
+    ASSERT_NE(bolt, nullptr);
+    ASSERT_NE(big, nullptr);
+
+    ASSERT_EQ(moveCmd(players[0], bolt, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    setPool(players[0], "r", 1);
+    ASSERT_EQ(payCmd(players[0], bolt, 1), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "one mana is below GE2";
+
+    ASSERT_EQ(moveCmd(players[0], big, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "nothing is known to be spent when the spell is cast";
+    setPool(players[0], "r", 2);
+    ASSERT_EQ(payCmd(players[0], big, 2), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    EXPECT_EQ(offers(players[0])[0]->getName(), "Test Watch Spent");
+
+    ASSERT_EQ(undoManaCmd(players[0]), Response::RespOk) << "paying is one undo unit";
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "the offer goes with the payment";
+}
+
+TEST_F(TriggerFiltersTest, KickedValidSaIsOfferedForAKickedSpell)
+{
+    startGame();
+    place(players[0], "Test Watch Kicked");
+    Server_Card *spell = put(players[0], "Test Kick Bolt", ZoneNames::HAND);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(moveCmd(players[0], spell, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    setPool(players[0], "r", 2);
+    ASSERT_EQ(payCmd(players[0], spell, 2, 1), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    EXPECT_EQ(offers(players[0])[0]->getName(), "Test Watch Kicked");
+}
+
+TEST_F(TriggerFiltersTest, KickedValidSaIsNotOfferedWhenTheKickerIsSkipped)
+{
+    startGame();
+    place(players[0], "Test Watch Kicked");
+    Server_Card *spell = put(players[0], "Test Kick Bolt", ZoneNames::HAND);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(moveCmd(players[0], spell, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    setPool(players[0], "r", 1);
+    ASSERT_EQ(payCmd(players[0], spell, 1, 0), Response::RespOk);
+    EXPECT_EQ(spell->getManaSpent().value(3), 1) << "the spell was paid";
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "paid without the kicker";
+}
+
+TEST(TriggerFiltersParse, PhasePresentZoneFormsAlreadyParseAndTheRestStayRefused)
+{
+    // Hand, graveyard, library and a self-card in command / exile were already supported; nothing to add for them.
+    for (const char *form :
+         {"IsPresent$ Card.YouCtrl | PresentZone$ Hand | PresentCompare$ EQ0",
+          "IsPresent$ Creature.YouOwn | PresentZone$ Graveyard | PresentCompare$ GE3",
+          "IsPresent$ Card.Self | PresentZone$ Command", "IsPresent$ Card.Self | PresentZone$ Exile"}) {
+        const rules::TriggerSpec spec =
+            specOf(QStringLiteral("Mode$ Phase | Phase$ Upkeep | %1 | Execute$ X").arg(form));
+        EXPECT_TRUE(spec.unsupported.isEmpty()) << form;
+    }
+    // A counter test on the exiled self card still has no gate board to read it from.
+    EXPECT_FALSE(
+        specOf("Mode$ Phase | Phase$ Upkeep | IsPresent$ Card.Self+counters_GE1_TIME | PresentZone$ Exile | Execute$ X")
+            .unsupported.isEmpty());
+}
+
+TEST(TriggerFiltersParse, CostPropsWaitForThePaidEvent)
+{
+    for (const char *sa :
+         {"Spell.ManaSpent GE4", "Spell.ManaSpent EQ0", "Spell.Kicked", "Spell.Kicked+ManaSpent GE2"}) {
+        const rules::TriggerSpec spec =
+            specOf(QStringLiteral("Mode$ SpellCast | ValidCard$ Card | ValidSA$ %1 | Execute$ X").arg(sa));
+        EXPECT_TRUE(spec.unsupported.isEmpty()) << sa;
+        EXPECT_TRUE(spec.needsCostFacts) << sa;
+    }
+    EXPECT_FALSE(specOf("Mode$ SpellCast | ValidCard$ Card | ValidSA$ Spell.Creature | Execute$ X").needsCostFacts);
+    for (const char *sa : {"Spell.ManaSpent GTX", "Spell.ManaSpent", "Spell.ManaFromTreasure", "Spell.Modal"}) {
+        const rules::TriggerSpec spec =
+            specOf(QStringLiteral("Mode$ SpellCast | ValidCard$ Card | ValidSA$ %1 | Execute$ X").arg(sa));
+        EXPECT_TRUE(spec.unsupported.contains("trigger-param:SpellCast.ValidSA")) << sa;
+    }
+    const rules::TriggerSpec targeted =
+        specOf("Mode$ SpellCast | ValidCard$ Card | ValidSA$ Spell.Kicked | TargetsValid$ Creature | Execute$ X");
+    EXPECT_TRUE(targeted.unsupported.contains("trigger-param:SpellCast.ValidSA"));
+}
+
+TEST(TriggerFiltersParse, CostPropsAreJudgedOnlyOnThePaidEvent)
+{
+    const rules::TriggerSpec spec =
+        specOf("Mode$ SpellCast | ValidCard$ Card | ValidSA$ Spell.ManaSpent GE4 | Execute$ X");
+    const rules::TriggerEventRule *rule =
+        rules::TriggerModeRegistry::instance().ruleFor(rules::TriggerSpec::Event::SpellCast);
+    ASSERT_NE(rule, nullptr);
+    rules::TriggerContext context;
+    context.casterIsController = true;
+    context.spell.card.typesKnown = true;
+    context.spell.paidKnown = true;
+    context.spell.manaSpent = 4;
+    EXPECT_FALSE(rule->matches(spec, context)) << "the cast event never carries the cost";
+    context.spellPaidEvent = true;
+    EXPECT_TRUE(rule->matches(spec, context));
+    context.spell.manaSpent = 3;
+    EXPECT_FALSE(rule->matches(spec, context));
+    context.spell.manaSpent = 4;
+    context.spell.paidKnown = false;
+    EXPECT_FALSE(rule->matches(spec, context)) << "an unknown cost never matches";
 }
 
 } // namespace

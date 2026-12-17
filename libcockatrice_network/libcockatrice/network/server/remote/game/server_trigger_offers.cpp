@@ -901,6 +901,7 @@ void offerTriggers(Server_Game *game,
                 }
                 context.controllerIsTurnPlayer = watcher.controller->getPlayerId() == event.turnPlayerId;
                 context.castHistory = event.castHistory;
+                context.spellPaidEvent = event.spellPaidEvent;
                 if (event.spellTargetEvent) {
                     const int watcherId = watcher.controller->getPlayerId();
                     auto toFacts = [&](const SpellTargetRecord &record) {
@@ -1399,8 +1400,9 @@ void offerTriggers(Server_Game *game,
         const TriggerEvent &event = events[e];
         auto *caster = qobject_cast<Server_Player *>(game->getPlayers().value(event.controllerId));
         const rules::TriggerEventRule *rule = rules::TriggerModeRegistry::instance().ruleFor(event.kind);
-        if (event.kind != rules::TriggerSpec::Event::SpellCast || event.spellTargetEvent || !rule || !caster ||
-            caster->getConceded() || !caster->getZones().value(ZoneNames::STACK) || event.faceDown) {
+        if (event.kind != rules::TriggerSpec::Event::SpellCast || event.spellTargetEvent || event.spellPaidEvent ||
+            !rule || !caster || caster->getConceded() || !caster->getZones().value(ZoneNames::STACK) ||
+            event.faceDown) {
             continue;
         }
         // STACK-CASCADE: an `AffectedZone$ Stack | AddKeyword$ Cascade` static gives the spell the cast trigger. One

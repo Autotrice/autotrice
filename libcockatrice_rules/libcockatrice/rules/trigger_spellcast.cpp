@@ -20,12 +20,22 @@ bool isColorWord(const QString &word)
     return words.contains(word);
 }
 
+/// `ManaSpent <op><N>` (a literal compare only; `GTX` and the like stay unsupported) and `Kicked`: props of a cast
+/// spell the server knows once its cost is paid.
+bool isCostProp(const QString &prop)
+{
+    static const QRegularExpression spent(QStringLiteral("^ManaSpent (GE|GT|LE|LT|EQ|NE)\\d+$"));
+    return prop == QLatin1String("Kicked") || spent.match(prop).hasMatch();
+}
+
 bool isColorProp(const QString &prop)
 {
-    return isColorWord(prop) || (prop.startsWith(QLatin1String("non")) && isColorWord(prop.mid(3))) ||
-           prop == QLatin1String("Colorless") || prop == QLatin1String("MultiColor") ||
-           prop == QLatin1String("singleTarget");
+    return isCostProp(prop) || isColorWord(prop) ||
+           (prop.startsWith(QLatin1String("non")) && isColorWord(prop.mid(3))) || prop == QLatin1String("Colorless") ||
+           prop == QLatin1String("MultiColor") || prop == QLatin1String("singleTarget");
 }
+
+bool parseLiteralCompare(const QString &text, ConditionCompare &out);
 
 Match colorMatch(const SpellFacts &spell, const QString &prop)
 {
@@ -35,6 +45,21 @@ Match colorMatch(const SpellFacts &spell, const QString &prop)
             return Match::Unknown;
         }
         return spell.takesOneTarget ? Match::Yes : Match::No;
+    }
+    if (isCostProp(prop)) {
+        if (!spell.paidKnown) {
+            reportGap(QStringLiteral("trigger:spell-cost-unknown"), prop);
+            return Match::Unknown;
+        }
+        if (prop == QLatin1String("Kicked")) {
+            return spell.timesKicked > 0 ? Match::Yes : Match::No;
+        }
+        ConditionCompare compare;
+        if (!parseLiteralCompare(prop.mid(10), compare)) {
+            reportGap("trigger:spell-cost-unknown", prop);
+            return Match::Unknown;
+        }
+        return compare.test(spell.manaSpent, compare.value) ? Match::Yes : Match::No;
     }
     if (!spell.colorsKnown) {
         reportGap(QStringLiteral("trigger:spell-colors-unknown"), prop); // GAP-LOG-2
@@ -216,6 +241,13 @@ void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec)
         if (ok) {
             spec.spellAbilityFilter = SpellFilter::parse(cardParts.join(QLatin1Char(',')));
             spec.hasSpellAbilityFilter = true;
+            // `ManaSpent` / `Kicked` are known once the cost is paid: the trigger is judged on that event instead.
+            static const QRegularExpression costProp(QStringLiteral("[.+](Kicked|ManaSpent )"));
+            spec.needsCostFacts = costProp.match(cardParts.join(QLatin1Char(','))).hasMatch();
+            // The paid event carries no target, and a TargetsValid$ trigger waits for one: the two cannot meet.
+            if (spec.needsCostFacts && trigger.has(QStringLiteral("TargetsValid"))) {
+                spec.unsupported.append(QStringLiteral("trigger-param:SpellCast.ValidSA"));
+            }
         }
         if (!ok || !spec.spellAbilityFilter.isSupported() ||
             attachment.match(trigger.param(QStringLiteral("ValidSA"))).hasMatch()) {
