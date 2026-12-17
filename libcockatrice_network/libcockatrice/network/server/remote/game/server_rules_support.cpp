@@ -1101,7 +1101,8 @@ void fillCombatRelations(rules::CardFacts &facts,
                          const Server_Card *source,
                          const Server_Card *triggerAttacker,
                          const CombatState &combat,
-                         const Server_Player *you)
+                         const Server_Player *you,
+                         const QList<Server_Card *> *remembered)
 {
     auto onBattlefield = [](const Server_Card *c) {
         return c && c->getZone() && c->getZone()->getPlayer() &&
@@ -1131,6 +1132,38 @@ void fillCombatRelations(rules::CardFacts &facts,
         const CombatAttack *cardAttack = combat.findAttack(keyOf(card).first, keyOf(card).second);
         facts.blockedBySourceKnown = true;
         facts.blockedBySource = cardAttack && cardAttack->blockers.contains(keyOf(source));
+    }
+    // Q1c: `blockedThisTurn` reads the current combat's blockers; the server keeps no block record past the combat, so
+    // outside one it stays unknown.
+    const bool inCombat = !combat.getAttacks().isEmpty();
+    if (inCombat) {
+        facts.blockedThisTurnKnown = true;
+        for (const CombatAttack &attack : combat.getAttacks()) {
+            facts.blockedThisTurn = facts.blockedThisTurn || attack.blockers.contains(keyOf(card));
+        }
+    }
+    // Q1c: the combat forms that name the cards an Effect remembered. A match is settled at once; a "no" needs every
+    // remembered card to be on a battlefield so its combat entry can be read.
+    if (remembered && !remembered->isEmpty()) {
+        bool allReadable = true;
+        bool blockingR = false;
+        bool blockedByR = false;
+        const CombatAttack *cardAttack = combat.findAttack(keyOf(card).first, keyOf(card).second);
+        for (const Server_Card *r : *remembered) {
+            if (!onBattlefield(r)) {
+                allReadable = false;
+                continue;
+            }
+            const CombatAttack *rAttack = combat.findAttack(keyOf(r).first, keyOf(r).second);
+            blockingR = blockingR || (rAttack && rAttack->blockers.contains(keyOf(card)));
+            blockedByR = blockedByR || (cardAttack && cardAttack->blockers.contains(keyOf(r)));
+        }
+        facts.blockingRememberedKnown = blockingR || allReadable;
+        facts.blockingRemembered = blockingR;
+        facts.blockedRememberedKnown = inCombat && (blockingR || allReadable);
+        facts.blockedRemembered = blockingR;
+        facts.blockedByRememberedKnown = inCombat && (blockedByR || allReadable);
+        facts.blockedByRemembered = blockedByR;
     }
     if (onBattlefield(triggerAttacker)) {
         // An attacker that has left combat has no entry: unknown rather than "nothing blocks it".
@@ -1418,6 +1451,9 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 facts.blockedKnown = true;
                 facts.blocked = own->blocked;
             }
+        }
+        if (card->getZone()) {
+            facts.zoneName = card->getZone()->getName(); // Q1c: `inZoneHand` / `inZoneGraveyard` / `inZoneExile`
         }
         // CARDFACTS-NAME-MANACOST: a face-down card has no name, and a copy's name isn't tracked here.
         facts.nameless = card->getFaceDown(); // CR 708.2: a face-down card has no name, so it is named nothing

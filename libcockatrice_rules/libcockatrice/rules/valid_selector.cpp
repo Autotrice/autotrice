@@ -830,6 +830,9 @@ ValidSelector ValidSelector::parse(const QString &text,
                                         "ChosenCtrl",
                                         "DrawnThisTurn",
                                         "inZoneBattlefield",
+                                        "inZoneHand",
+                                        "inZoneGraveyard",
+                                        "inZoneExile",
                                         "IsImprinted",
                                         "!IsImprinted",
                                         "ExiledWithSource",
@@ -919,8 +922,10 @@ ValidSelector ValidSelector::parse(const QString &text,
                     selector.unsupported.append(prop); // X and Y in one selector: only one value is read
                 }
             }
-            if (prop == QLatin1String("blockingSource") || prop == QLatin1String("blockedBySource") ||
-                prop == QLatin1String("blockingTriggeredAttacker")) {
+            static const QSet<QString> combatRefProps = {
+                "blockingSource",  "blockedBySource",    "blockedBySourceLKI", "blockingTriggeredAttacker",
+                "blockedThisTurn", "blockingRemembered", "blockedRemembered",  "blockedByRemembered"};
+            if (combatRefProps.contains(prop)) {
                 if (!allowCombatRefs) {
                     selector.unsupported.append(prop);
                 }
@@ -1211,8 +1216,17 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
             m = !card.blockedKnown ? Match::Unknown : card.blocked ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("blockingSource")) {
             m = !card.blockingSourceKnown ? Match::Unknown : card.blockingSource ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("blockedBySource")) {
+        } else if (prop == QLatin1String("blockedBySource") || prop == QLatin1String("blockedBySourceLKI")) {
+            // The LKI form reads the same combat entry; a source that left the battlefield leaves it unknown.
             m = !card.blockedBySourceKnown ? Match::Unknown : card.blockedBySource ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("blockedThisTurn")) {
+            m = !card.blockedThisTurnKnown ? Match::Unknown : card.blockedThisTurn ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("blockingRemembered")) {
+            m = !card.blockingRememberedKnown ? Match::Unknown : card.blockingRemembered ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("blockedRemembered")) {
+            m = !card.blockedRememberedKnown ? Match::Unknown : card.blockedRemembered ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("blockedByRemembered")) {
+            m = !card.blockedByRememberedKnown ? Match::Unknown : card.blockedByRemembered ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("blockingTriggeredAttacker")) {
             m = !card.blockingTriggeredAttackerKnown ? Match::Unknown
                 : card.blockingTriggeredAttacker     ? Match::Yes
@@ -1264,6 +1278,13 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
             m = !card.chosenPlayerKnown ? Match::Unknown : card.controlledByChosenPlayer ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("DrawnThisTurn")) {
             m = !card.drawnKnown ? Match::Unknown : card.drawnThisTurn ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("inZoneHand") || prop == QLatin1String("inZoneGraveyard") ||
+                   prop == QLatin1String("inZoneExile")) {
+            // Q1c: the zone the caller read for the card (`hand`, `grave`, `rfg`); unknown where it was not read.
+            const QString want = prop == QLatin1String("inZoneHand")        ? QStringLiteral("hand")
+                                 : prop == QLatin1String("inZoneGraveyard") ? QStringLiteral("grave")
+                                                                            : QStringLiteral("rfg");
+            m = card.zoneName.isEmpty() ? Match::Unknown : card.zoneName == want ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("inZoneBattlefield")) {
             // On the battlefield: neither on the stack nor counted from a graveyard / hand (see `Permanent`).
             m = (!card.onStackZone && !card.offBattlefield) ? Match::Yes : Match::No;
