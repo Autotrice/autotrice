@@ -112,7 +112,9 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // Prompts (docs/forge-rules.md, step 4): the caster picks modes or a player.
         {"Charm", {"Choices", "CharmNum", "MinCharmNum", "ChoiceRestriction", "CanRepeatModes", "Pawprint"}},
         // GENERIC-CHOICE: the chooser picks one Choices$ SVar; Defined$ names the chooser (You, Opponent, Player).
-        {"GenericChoice", {"Choices", "Defined", "ShowChoice", "ChoicePrompt", "SetChosenMode", "ValidTgts"}},
+        {"GenericChoice",
+         {"Choices", "Defined", "ShowChoice", "ChoicePrompt", "SetChosenMode", "ValidTgts", "TempRemember",
+          "FallbackAbility"}},
         {"ChoosePlayer", {"Defined", "Choices", "ChoiceTitle"}},
         // MINIGAMES: each player votes for one Choices$ SVar, starting with the caster; the most-voted one runs (ties
         // run VoteTiedAbility$, or each tied one). StoreVoteNum$ True lets each Choices$ branch read its own vote
@@ -903,6 +905,21 @@ void checkParams(const ScriptAbility &ability,
         if (ability.api == QLatin1String("GenericChoice") &&
             (key == QLatin1String("Optional") || key == QLatin1String("OptionalDecider"))) {
             reasons.append(QStringLiteral("param:GenericChoice.") + key);
+            continue;
+        }
+        if (ability.api == QLatin1String("GenericChoice") && key == QLatin1String("TempRemember")) {
+            // DR2h: only the chooser is remembered (for the picked branch's `Defined$ Remembered`).
+            if (value.trimmed() != QLatin1String("Chooser")) {
+                reasons.append(QStringLiteral("param:GenericChoice.TempRemember"));
+            }
+            continue;
+        }
+        if (ability.api == QLatin1String("GenericChoice") && key == QLatin1String("FallbackAbility")) {
+            // DR2h: the fallback runs for the remembered chooser when no choice can be done; it is checked as a chain
+            // where the choices are (checkChain), and needs the chooser to be remembered.
+            if (!ability.has(QStringLiteral("TempRemember"))) {
+                reasons.append(QStringLiteral("param:GenericChoice.FallbackAbility"));
+            }
             continue;
         }
         if (ability.api == QLatin1String("DamageResolve")) {
@@ -2190,6 +2207,9 @@ void checkChain(const CardFace &face,
             bool modeChosen = playerChosen;
             ChainFlow modeFlow = oneMode ? before : flow;
             ScriptAbility modeLink = ScriptAbility::parse(face.svars.value(name));
+            if (ability.api == QLatin1String("GenericChoice") && ability.has(QStringLiteral("TempRemember"))) {
+                modeLink = bindTempRememberedChooser(modeLink);
+            }
             if (ability.api == QLatin1String("Charm") && ability.kind == QLatin1String("SP") &&
                 modeLink.has(QStringLiteral("ModeCost"))) {
                 const ModeCostSpec modeCost = ModeCostSpec::parse(modeLink);
@@ -2212,6 +2232,20 @@ void checkChain(const CardFace &face,
                 flow.board = modeFlow.board;
             }
             flow.writes.merge(modeFlow.writes);
+        }
+    }
+    if (ability.api == QLatin1String("GenericChoice") && ability.has(QStringLiteral("FallbackAbility")) &&
+        ability.has(QStringLiteral("TempRemember"))) {
+        // DR2h: the fallback is one more branch, run for the chooser when no choice can be done.
+        const QString fallback = ability.param(QStringLiteral("FallbackAbility")).trimmed();
+        if (!face.svars.contains(fallback)) {
+            reasons.append(QStringLiteral("svar-missing:") + fallback);
+        } else {
+            int fallbackTargeted = ability.has(QStringLiteral("ValidTgts")) ? 1 : 0;
+            bool fallbackChosen = playerChosen;
+            ChainFlow fallbackFlow = flow;
+            checkChain(face, bindTempRememberedChooser(ScriptAbility::parse(face.svars.value(fallback))), reasons,
+                       fallbackTargeted, fallbackChosen, fallbackFlow, depth + 1, triggerScope);
         }
     }
     if (ability.api == QLatin1String("RollDice") || ability.api == QLatin1String("FlipCoin")) {
@@ -3570,6 +3604,20 @@ bool ActivationRestriction::activatorAllows(bool isController, bool isActivePlay
             break;
     }
     return isController;
+}
+
+ScriptAbility bindTempRememberedChooser(const ScriptAbility &branch, int playerId)
+{
+    ScriptAbility bound = branch;
+    const QString player = playerId >= 0 ? QStringLiteral("%1:%2").arg(QLatin1String(kRememberedPlayer)).arg(playerId)
+                                         : QString::fromLatin1(kRememberedPlayer);
+    for (auto &pair : bound.params) {
+        if ((pair.first == QLatin1String("Defined") || pair.first == QLatin1String("UnlessPayer")) &&
+            pair.second.trimmed() == QLatin1String("Remembered")) {
+            pair.second = player;
+        }
+    }
+    return bound;
 }
 
 bool isIgnoredParam(const QString &key)

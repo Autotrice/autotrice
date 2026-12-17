@@ -166,6 +166,11 @@ const QSet<QString> &playerDefinedApis();
 /// Parameter keys that never change what a card does (AI hints, display text).
 bool isIgnoredParam(const QString &key);
 
+/// DR2h: a GenericChoice with `TempRemember$ Chooser` remembers the chooser for the picked branch. The branch's
+/// `Defined$ Remembered` and `UnlessPayer$ Remembered` become that player (the RepeatEach player word, with
+/// @p playerId when it is known; -1 for the support check). Nothing else in the branch changes.
+ScriptAbility bindTempRememberedChooser(const ScriptAbility &branch, int playerId = -1);
+
 /// ACTIVATION-LIMIT: the generic timing params of an activated ability, read the same for every API.
 /// `SorcerySpeed$ True` = own main phase with an empty stack; `ActivationLimit$ N` = at most N activations of this
 /// ability of this card per turn; `Exhaust$ True` = once per object, ever; `PowerUp$ True` = once per object, ever,
