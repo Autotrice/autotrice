@@ -114,3 +114,52 @@ TEST(ImprintEffectSpecTest, ATriggerMayReadBothSetsAtOnce)
     EXPECT_TRUE(parseLink("DB$ Effect | RememberObjects$ Self | StaticAbilities$ OnlyRem | Triggers$ Cast", kSvars)
                     .reasons.contains("trigger:remembered"));
 }
+
+namespace
+{
+const QMap<QString, QString> kPrevent = {
+    {"ToImp", "Event$ DamageDone | Prevent$ True | ValidTarget$ Card.IsImprinted"},
+    {"FromRemToImp",
+     "Event$ DamageDone | Prevent$ True | ValidTarget$ Card.IsImprinted | ValidSource$ Creature.IsRemembered"},
+    {"Both", "Event$ DamageDone | Prevent$ True | ValidTarget$ Creature.IsImprinted+IsRemembered"},
+    {"MixedAlt", "Event$ DamageDone | Prevent$ True | ValidTarget$ Card.IsImprinted,Card.IsRemembered"},
+    {"Redirect", "Event$ DamageDone | ValidTarget$ Card.IsImprinted | ReplaceWith$ Go | DamageTarget$ Imprinted"},
+    {"Other", "Event$ DamageDone | Prevent$ True | ValidTarget$ Card.IsImprinted | IsPresent$ Card.IsImprinted"}};
+} // namespace
+
+TEST(ImprintEffectSpecTest, PreventLineMayReadTheImprintedSet)
+{
+    const EffectReplacementLine to = effectReplacementLine(kPrevent.value("ToImp"));
+    EXPECT_TRUE(to.targetImprinted);
+    EXPECT_FALSE(to.targetRemembered);
+    EXPECT_EQ(to.line.param("ValidTarget"), QString("Card"));
+    EXPECT_TRUE(parseLink("DB$ Effect | ImprintCards$ Self | ReplacementEffects$ ToImp", kPrevent).reasons.isEmpty());
+    // Both sets on one link, each line side reading its own.
+    const auto mixed = parseLink("DB$ Effect | ValidTgts$ Creature | RememberObjects$ Targeted | ImprintCards$ Self | "
+                                 "ReplacementEffects$ FromRemToImp",
+                                 kPrevent);
+    EXPECT_EQ(mixed.reasons, QStringList{}) << mixed.reasons.join(",").toStdString();
+    const EffectReplacementLine from = effectReplacementLine(kPrevent.value("FromRemToImp"));
+    EXPECT_TRUE(from.targetImprinted);
+    EXPECT_TRUE(from.sourceRemembered);
+    // A card in both sets: the property pair is read as both flags.
+    const EffectReplacementLine both = effectReplacementLine(kPrevent.value("Both"));
+    EXPECT_TRUE(both.targetImprinted);
+    EXPECT_TRUE(both.targetRemembered);
+}
+
+TEST(ImprintEffectSpecTest, PreventLineReadingAnUnkeptOrOddImprintStaysManual)
+{
+    // The link keeps no imprinted set.
+    EXPECT_TRUE(
+        parseLink("DB$ Effect | ReplacementEffects$ ToImp", kPrevent).reasons.contains("replacement:imprinted"));
+    // A redirect target and any other mention of `Imprinted` stay manual.
+    EXPECT_TRUE(parseLink("DB$ Effect | ImprintCards$ Self | ReplacementEffects$ Redirect", kPrevent)
+                    .reasons.contains("replacement:imprinted"));
+    EXPECT_TRUE(parseLink("DB$ Effect | ImprintCards$ Self | ReplacementEffects$ Other", kPrevent)
+                    .reasons.contains("replacement:imprinted"));
+    // Alternatives that read different sets are not one flag.
+    EXPECT_FALSE(
+        parseLink("DB$ Effect | ImprintCards$ Self | RememberObjects$ Self | ReplacementEffects$ MixedAlt", kPrevent)
+            .reasons.isEmpty());
+}
