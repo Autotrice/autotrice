@@ -133,6 +133,19 @@ const char *kScripts[][2] = {
     {"villager", "Name:Test Villager\nManaCost:1 G\nTypes:Creature Human\nPT:1/1\n"
                  "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Wolf\nTypes:Creature Werewolf\nPT:3/3\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    // H10a: `Defined$ Targeted` / `ParentTarget` naming the player an earlier link targeted.
+    {"playerdraw", "Name:Test Player Drawer\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+                   "A:AB$ GainLife | Cost$ 0 | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ DBDraw\n"
+                   "SVar:DBDraw:DB$ Draw | Defined$ Targeted | NumCards$ 2\n"},
+    {"parentdrain", "Name:Test Parent Drainer\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+                    "A:AB$ GainLife | Cost$ 0 | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ DBLose\n"
+                    "SVar:DBLose:DB$ LoseLife | Defined$ ParentTarget | LifeAmount$ 3\n"},
+    {"parentdraw", "Name:Test Parent Drawer\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+                   "A:AB$ GainLife | Cost$ 0 | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ DBDraw\n"
+                   "SVar:DBDraw:DB$ Draw | Defined$ ParentTarget | NumCards$ 2\n"},
+    {"cardparent", "Name:Test Card Parent Drainer\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+                   "A:AB$ Pump | Cost$ 0 | ValidTgts$ Creature | NumAtt$ 1 | SubAbility$ DBLose\n"
+                   "SVar:DBLose:DB$ LoseLife | Defined$ ParentTarget | LifeAmount$ 3\n"},
 };
 
 std::string makeDeck()
@@ -140,7 +153,8 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name : {"Test Self Pumper", "Test Lord", "Test Pump Aura", "Test Self Bouncer", "Test Self Grave",
                              "Test Self Destroyer", "Test Implicit Bouncer", "Test Chainer", "Test Rememberer", "Test Trigger Pumper",
-                             "Test Fight Watcher", "Test Steal Watcher", "Test Turn Watcher", "Test Villager"}) {
+                             "Test Fight Watcher", "Test Steal Watcher", "Test Turn Watcher", "Test Villager",
+                             "Test Player Drawer", "Test Parent Drawer", "Test Parent Drainer", "Test Card Parent Drainer"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -391,6 +405,23 @@ protected:
         return player->cmdCreateArrow(cmd, rc, ges);
     }
 
+    static Response::ResponseCode arrowAtPlayer(Server_Player *player, const Server_Card *from, Server_Player *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(from->getZone()->getPlayer()->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(from->getId());
+        cmd.set_target_player_id(target->getPlayerId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdCreateArrow(cmd, rc, ges);
+    }
+
+    static int lifeOf(Server_Player *player)
+    {
+        return player->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
+    }
+
     static QString refusalOf(const GameEventStorage &ges)
     {
         const QList<Event_GameLogNotice> refused = noticesOf(ges, Event_GameLogNotice::RESOLVE_REFUSED);
@@ -489,7 +520,8 @@ TEST(DefinedSpecSupport, AChangeZoneWithoutADefinedReadsAsSelf)
     EXPECT_FALSE(ScriptAbility::parse("AB$ ChangeZone | Origin$ Stack | Destination$ Exile").has("Defined"));
     EXPECT_FALSE(ScriptAbility::parse("AB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | RememberChanged$ True")
                      .has("Defined"));
-    EXPECT_TRUE(reasons("AB$ Destroy | Cost$ 0").contains("targets:none"));
+    // A Destroy with neither ValidTgts$ nor Defined$ acts on its own permanent (A1), so it no longer lacks a target.
+    EXPECT_FALSE(reasons("AB$ Destroy | Cost$ 0").contains("targets:none"));
 }
 
 TEST(DefinedSpecSupport, ChainsNeedTheirProducers)
@@ -640,6 +672,70 @@ TEST_F(DefinedResolverTest, ACardThatLeavesInAnEarlierLinkIsNotPumpedAfterwards)
     GameEventStorage ges;
     EXPECT_EQ(resolve(players[0], token, ges), Response::RespContextError); // refused as a whole
     EXPECT_TRUE(inZone(players[1], ZoneNames::TABLE, "Test Bear"));
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+// H10a: `Defined$ Targeted` on Draw reads the player an earlier link targeted; undo gives the cards back.
+TEST_F(DefinedResolverTest, DrawTargetedDrawsForTheEarlierPlayerTargetAndUndoRestores)
+{
+    startGame();
+    Server_Card *drawer = put(players[0], "Test Player Drawer", ZoneNames::TABLE);
+    Server_Card *token = activate(players[0], drawer, 0);
+    ASSERT_EQ(arrowAtPlayer(players[0], token, players[1]), Response::RespOk);
+    const int handBefore = zone(players[1], ZoneNames::HAND)->getCards().size();
+    const int ownHand = zone(players[0], ZoneNames::HAND)->getCards().size();
+    const int lifeBefore = lifeOf(players[1]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), handBefore + 2);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), ownHand);
+    EXPECT_EQ(lifeOf(players[1]), lifeBefore + 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), handBefore);
+    EXPECT_EQ(lifeOf(players[1]), lifeBefore);
+}
+
+// H10a: `Defined$ ParentTarget` is the parent link's target player.
+TEST_F(DefinedResolverTest, ParentTargetLosesLifeForThePlayerTheParentTargetedAndUndoRestores)
+{
+    startGame();
+    Server_Card *drainer = put(players[0], "Test Parent Drainer", ZoneNames::TABLE);
+    Server_Card *token = activate(players[0], drainer, 0);
+    ASSERT_EQ(arrowAtPlayer(players[0], token, players[1]), Response::RespOk);
+    const int before = lifeOf(players[1]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(lifeOf(players[1]), before + 1 - 3);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(lifeOf(players[1]), before);
+}
+
+TEST_F(DefinedResolverTest, ParentTargetDrawsForThePlayerTheParentTargeted)
+{
+    startGame();
+    Server_Card *drawer = put(players[0], "Test Parent Drawer", ZoneNames::TABLE);
+    Server_Card *token = activate(players[0], drawer, 0);
+    ASSERT_EQ(arrowAtPlayer(players[0], token, players[2]), Response::RespOk);
+    const int before = zone(players[2], ZoneNames::HAND)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(zone(players[2], ZoneNames::HAND)->getCards().size(), before + 2);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(zone(players[2], ZoneNames::HAND)->getCards().size(), before);
+}
+
+// A parent that targeted a card names no player: the resolve refuses as a whole and changes nothing.
+TEST_F(DefinedResolverTest, ParentTargetNamingACardRefusesAndChangesNothing)
+{
+    startGame();
+    Server_Card *drainer = put(players[0], "Test Card Parent Drainer", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *token = activate(players[0], drainer, 0);
+    ASSERT_EQ(arrow(players[0], token, bear), Response::RespOk);
+    const int before = lifeOf(players[1]);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], token, ges), Response::RespOk);
+    EXPECT_EQ(lifeOf(players[1]), before);
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
 }
 
