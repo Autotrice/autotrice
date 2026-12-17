@@ -6996,7 +6996,7 @@ QString runResolveSegment(SegmentContext &seg,
                     }
                     effectsupport::applySpellChosenType(facts, &remembered); // E7: a name chosen earlier in this chain
                     serverrules::fillCombatRelations(facts, permanent, sourcePermanent, nullptr, game->getCombat(),
-                                                     caster);
+                                                     caster, &remembered.cards);
                     if (!remembered.pendingTokenGroups.isEmpty()) {
                         // W16-REMEMBER-TOKENS: the remembered tokens aren't made yet, so nothing here is one of them.
                         facts.rememberedKnown = true;
@@ -7381,6 +7381,12 @@ QString runResolveSegment(SegmentContext &seg,
                                 permanentFacts.targetPlayerKnown = true;
                                 permanentFacts.controlledByTarget = true;
                             }
+                            if (caster && caster->getGame()) {
+                                // Q1c: `blockingSource` / `blockedBySource` read the source's combat entry.
+                                serverrules::fillCombatRelations(permanentFacts, permanent, sourcePermanent, nullptr,
+                                                                 caster->getGame()->getCombat(), caster,
+                                                                 &remembered.cards);
+                            }
                             const rules::Match m = selector.matches(permanentFacts);
                             if (m == rules::Match::Unknown) {
                                 return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
@@ -7569,6 +7575,11 @@ QString runResolveSegment(SegmentContext &seg,
                         }
                         rules::CardFacts facts =
                             factsOf(library, permanent, p == caster, sourcePermanent && permanent == sourcePermanent);
+                        if (caster && caster->getGame()) {
+                            // Q1c: `blockingSource` / `blockedBySource` read the source's combat entry.
+                            serverrules::fillCombatRelations(facts, permanent, sourcePermanent, nullptr,
+                                                             caster->getGame()->getCombat(), caster, &remembered.cards);
+                        }
                         if (!remembered.pendingTokenGroups.isEmpty()) {
                             // W16-REMEMBER-TOKENS: the remembered tokens aren't made yet, so nothing here is one of
                             // them.

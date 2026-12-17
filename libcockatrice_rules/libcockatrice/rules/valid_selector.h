@@ -123,6 +123,21 @@ struct CardFacts
     bool blockedBySource = false;
     bool blockingTriggeredAttackerKnown = false;
     bool blockingTriggeredAttacker = false;
+    /// Q1c: `blockedThisTurn`: the card is among the blockers of the current combat (the server keeps no block record
+    /// past the combat, so it is unknown outside one). `blockingRemembered`: the card blocks a card the effect
+    /// remembered; `blockedRemembered`: it blocked one this combat; `blockedByRemembered`: a remembered card blocked
+    /// it. Each Known flag is set only by a caller that has the remembered cards and can read the combat state.
+    bool blockedThisTurnKnown = false;
+    bool blockedThisTurn = false;
+    bool blockingRememberedKnown = false;
+    bool blockingRemembered = false;
+    bool blockedRememberedKnown = false;
+    bool blockedRemembered = false;
+    bool blockedByRememberedKnown = false;
+    bool blockedByRemembered = false;
+    /// Q1c: `inZoneHand`, `inZoneGraveyard`, `inZoneExile`: the zone the card is in (`hand`, `grave`, `rfg`, ...);
+    /// empty (unknown) where the caller did not read it.
+    QString zoneName;
     /// `attackingYou`: the card attacks the resolving player or a planeswalker/battle that player controls.
     bool attackingYouKnown = false;
     bool attackingYou = false;
@@ -320,9 +335,10 @@ class ValidSelector
 {
 public:
     /// @p allowY also accepts `powerLTY`-style tests (CANT-BLOCK-BY); other X readers compute SVar X only.
-    /// @p allowCombatRefs accepts `blockingSource`, `blockedBySource` and `blockingTriggeredAttacker`: only a caller
-    /// whose facts come from a board that fills them (serverrules::fillCombatRelations) and that refuses an Unknown
-    /// answer may pass it; everywhere else they stay unsupported, so the ability is reported manual.
+    /// @p allowCombatRefs accepts `blockingSource`, `blockedBySource`, `blockedBySourceLKI`,
+    /// `blockingTriggeredAttacker`, `blockedThisTurn` and the `*Remembered` combat forms: only a caller whose facts
+    /// come from a board that fills them (serverrules::fillCombatRelations) and that refuses an Unknown answer may pass
+    /// it; everywhere else they stay unsupported, so the ability is reported manual.
     /// @p allowNamedVar also accepts a stat test against any SVar name (`cmcLEFoo`); xVar then names that SVar. Only a
     /// caller that evaluates xVar (not a hardcoded `X`) may pass it.
     /// @p allowSpellBase accepts the `Spell` base (a card spell on the stack): only a caller whose facts are built for

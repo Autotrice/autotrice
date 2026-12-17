@@ -37,3 +37,54 @@ TEST(ValidSelectorAttacked, Negated)
     EXPECT_EQ(s.matches(creature(true, false)), Match::Yes);
     EXPECT_EQ(s.matches(creature(false, false)), Match::Unknown);
 }
+
+// Q1c: source-relative combat and zone qualifiers.
+TEST(ValidSelectorCombatZone, CombatRefsNeedTheCaller)
+{
+    for (const char *form : {"Creature.blockedThisTurn", "Creature.blockingRemembered", "Creature.blockedRemembered",
+                             "Creature.blockedByRemembered", "Creature.blockedBySourceLKI"}) {
+        EXPECT_FALSE(ValidSelector::parse(form).isSupported()) << form;
+        EXPECT_TRUE(ValidSelector::parse(form, false, false, true).isSupported()) << form;
+    }
+}
+
+TEST(ValidSelectorCombatZone, RememberedCombatMatches)
+{
+    CardFacts f;
+    f.typesKnown = true;
+    f.types = {"Creature"};
+    EXPECT_EQ(ValidSelector::parse("Creature.blockingRemembered", false, false, true).matches(f), Match::Unknown);
+    f.blockingRememberedKnown = true;
+    EXPECT_EQ(ValidSelector::parse("Creature.blockingRemembered", false, false, true).matches(f), Match::No);
+    f.blockingRemembered = true;
+    EXPECT_EQ(ValidSelector::parse("Creature.blockingRemembered", false, false, true).matches(f), Match::Yes);
+    f.blockedByRememberedKnown = true;
+    f.blockedByRemembered = true;
+    EXPECT_EQ(ValidSelector::parse("Creature.blockedByRemembered", false, false, true).matches(f), Match::Yes);
+    f.blockedRememberedKnown = true;
+    EXPECT_EQ(ValidSelector::parse("Creature.blockedRemembered", false, false, true).matches(f), Match::No);
+    f.blockedThisTurnKnown = true;
+    f.blockedThisTurn = true;
+    EXPECT_EQ(ValidSelector::parse("Creature.blockedThisTurn", false, false, true).matches(f), Match::Yes);
+    f.blockedBySourceKnown = true;
+    EXPECT_EQ(ValidSelector::parse("Creature.blockedBySourceLKI", false, false, true).matches(f), Match::No);
+}
+
+TEST(ValidSelectorCombatZone, ZoneQualifiers)
+{
+    for (const char *form : {"Card.inZoneHand", "Card.inZoneGraveyard", "Card.inZoneExile"}) {
+        EXPECT_TRUE(ValidSelector::parse(form).isSupported()) << form;
+    }
+    CardFacts f;
+    f.typesKnown = true;
+    f.types = {"Creature"};
+    EXPECT_EQ(ValidSelector::parse("Card.inZoneHand").matches(f), Match::Unknown);
+    f.zoneName = "hand";
+    EXPECT_EQ(ValidSelector::parse("Card.inZoneHand").matches(f), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Card.inZoneGraveyard").matches(f), Match::No);
+    f.zoneName = "grave";
+    EXPECT_EQ(ValidSelector::parse("Card.inZoneGraveyard").matches(f), Match::Yes);
+    f.zoneName = "rfg";
+    EXPECT_EQ(ValidSelector::parse("Card.inZoneExile").matches(f), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Card.inZoneHand").matches(f), Match::No);
+}
