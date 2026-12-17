@@ -2625,6 +2625,7 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
                 AbilityTokenMark{source && source->getName() == cardName ? source : nullptr, -1,
                                  rules::kTypeCyclingOfferBase + check.searchIndex});
             token->setActiveFace(activeFace);
+            token->setOfferedTriggerSvar(check.grantedLine);
         }
     } else {
         int draws = 1;

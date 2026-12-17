@@ -8,11 +8,13 @@
 
 #include "effect_static.h"
 
+#include "../ability_grant.h"
 #include "../cant_prevent_static.h"
 #include "../cast_restriction.h"
 #include "../combat_restriction.h"
 #include "../cost_modifier.h"
 #include "../effect_registry.h"
+#include "../goad_static.h"
 #include "../hand_size_static.h"
 #include "../keyword_grant.h"
 #include "../land_play_static.h"
@@ -1032,6 +1034,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 bool refused = false;
                 bool mentions = false;
                 bool badMention = false;
+                bool chainReadsRemembered = false;
                 const QStringList keys = rememberedKeys(trigger.api);
                 for (const QString &word : {QStringLiteral("Remembered"), QStringLiteral("Imprinted")}) {
                     const bool kept = word == QLatin1String("Remembered") ? linkRemembers : linkImprints;
@@ -1043,7 +1046,13 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                         refused = refused || named;
                         continue;
                     }
-                    refused = refused || (linkKeeps && chainMentionsRemembered(trigger, svars, word));
+                    // P3c: a link that remembers cards seeds its trigger's chain with them as `Remembered` (the server
+                    // reads the entry's set when the offer resolves), so only the other word, or a remembered player,
+                    // stays refused when the chain names the set.
+                    const bool chainNames = linkKeeps && chainMentionsRemembered(trigger, svars, word);
+                    const bool chainReads = chainNames && word == QLatin1String("Remembered") && !spec.remembersPlayer;
+                    chainReadsRemembered = chainReadsRemembered || chainReads;
+                    refused = refused || (chainNames && !chainReads);
                     if (!named) {
                         continue;
                     }
@@ -1090,8 +1099,8 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                         spec.reasons.append(QStringLiteral("trigger-zone:TriggerZones.") + zone.trimmed());
                     }
                 }
-                spec.reasons.append(
-                    checkTriggerLine(scratch, trigger, effectTriggerRemembers(svars.value(triggerName))));
+                spec.reasons.append(checkTriggerLine(
+                    scratch, trigger, effectTriggerRemembers(svars.value(triggerName)) || chainReadsRemembered));
                 spec.triggers.append(triggerName);
             }
             --depth;
@@ -1429,6 +1438,39 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         } else if (ability.has(QStringLiteral("SetMaxHandSize")) || ability.has(QStringLiteral("RaiseMaxHandSize"))) {
             spec.reasons.append(QStringLiteral("static:handsize")); // some part of it isn't handled: all stays manual
             anyReason = true;
+        }
+        // EFFECT-GRANTS: `AddAbility$` / `AddTrigger$` hosted by an effect ("target land gains {T}: add ..."). Read by
+        // the grantedAbilitiesOf / grantedManaOf / grantedTriggersOf walks beside the printed grants, keyed by the
+        // effect. The named SVars are on the effect's source face. A gate, a source-relative selector, a station or
+        // a granted static (AddStaticAbility$) would read the effect's source card rather than a permanent: manual.
+        if (ability.has(QStringLiteral("AddAbility")) || ability.has(QStringLiteral("AddTrigger")) ||
+            ability.has(QStringLiteral("AddStaticAbility"))) {
+            CardFace grantor;
+            grantor.svars = svars;
+            const AbilityGrant grant = AbilityGrant::parse(ability, grantor);
+            if (grant.supported() && grant.runs && grant.statics.isEmpty() && !grant.condition.conditional &&
+                !ability.has(QStringLiteral("AffectedDefined")) && !ability.has(QStringLiteral("Station"))) {
+                usable = true;
+            } else {
+                spec.reasons.append(QStringLiteral("static:grant"));
+                for (const QString &why : grant.unsupported) {
+                    spec.reasons.append(QStringLiteral("static:grant:") + why);
+                }
+                anyReason = true;
+            }
+        }
+        // EFFECT-GOAD: `Goad$ True` on remembered creatures; goadedCreatures walks effect sources beside printed ones.
+        if (ability.has(QStringLiteral("Goad"))) {
+            const GoadStatic goad = GoadStatic::parse(ability, svars);
+            if (goad.supported() && !goad.condition.conditional) {
+                usable = true;
+            } else {
+                spec.reasons.append(QStringLiteral("static:goad"));
+                for (const QString &why : goad.unsupported) {
+                    spec.reasons.append(QStringLiteral("static:goad:") + why);
+                }
+                anyReason = true;
+            }
         }
         if (!usable && !anyReason) {
             spec.reasons.append(QStringLiteral("static:mode.") + ability.api);

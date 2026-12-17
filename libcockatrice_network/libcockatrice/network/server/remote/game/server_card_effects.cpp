@@ -2532,7 +2532,15 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         typeCyclingOffer = true;
         int ordinal = card->getOfferedTrigger() - rules::kTypeCyclingOfferBase;
         rules::AltCastSpec found;
+        // A TypeCycling a static gave the card in hand is carried on the offer: the card has left the hand by now.
+        const QString carried = card->getOfferedTriggerSvar().trimmed();
+        if (!carried.isEmpty()) {
+            found = rules::AltCastSpec::parse(carried);
+        }
         for (const QString &keyword : face.keywords) {
+            if (!carried.isEmpty()) {
+                break;
+            }
             const rules::AltCastSpec spec = rules::AltCastSpec::parse(keyword);
             if (spec.kind == rules::AltCastSpec::TypeCycling && ordinal-- == 0) {
                 found = spec;
@@ -2620,7 +2628,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 delayedRemembers = true; // RememberNumber$: the number the setting-up resolve recorded
                 delayedAmount = *entry->rememberedNumber;
             }
-            if (entry->delayed && entry->remembers) {
+            // P3c: a resolved Effect's own trigger reads the cards the Effect remembers the same way.
+            if (entry->remembers) {
                 delayedRemembers = true;
                 for (const RememberedObject &object : entry->remembered) {
                     Server_Card *live = serverrules::rememberedCard(game, object);
