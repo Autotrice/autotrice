@@ -1457,8 +1457,8 @@ bool onlyUnpromptedParams(const rules::ScriptAbility &link)
         }
         return false;
     }
-    return !discard ||
-           (link.has(QStringLiteral("Defined")) && (mode == QLatin1String("Hand") || mode == QLatin1String("Random")));
+    // A missing Defined$ is the effect's controller, as the resolver reads it.
+    return !discard || mode == QLatin1String("Hand") || mode == QLatin1String("Random");
 }
 
 } // namespace
@@ -6209,6 +6209,7 @@ QString runResolveSegment(SegmentContext &seg,
             }
             handlerContext.libraryChangedBefore = libraryMovedAlready;
             handlerContext.libraryTouchedLater = false;
+            handlerContext.canPauseAfter = allowPause && !guardCheckSvar && !guardGate && seg.repeatPass.isEmpty();
             for (int earlier = 0; earlier < linkIndex && earlier < supportedLinks.size(); ++earlier) {
                 handlerContext.libraryChangedBefore =
                     handlerContext.libraryChangedBefore || linkTouchesLibrary(supportedLinks.at(earlier));

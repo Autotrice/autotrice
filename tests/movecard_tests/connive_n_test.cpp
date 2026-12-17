@@ -257,6 +257,35 @@ static Event_PromptRequest lastPrompt(const GameEventStorage &ges)
     return request;
 }
 
+/// Answers the open question choosing the options that offer the cards with @p ids.
+bool answerPendingIds(const PendingResolve *pending,
+                      Server_Player *player,
+                      ResponseContainer &rc,
+                      const QList<int> &ids)
+{
+    if (!pending) {
+        ADD_FAILURE() << "no question is open";
+        return false;
+    }
+    Command_PromptResponse response;
+    response.set_prompt_id(pending->promptId);
+    for (int id : ids) {
+        bool found = false;
+        for (int i = 0; i < pending->spec.options.size() && !found; ++i) {
+            if (pending->spec.options[i].cardId == id) {
+                response.add_option(i);
+                found = true;
+            }
+        }
+        if (!found) {
+            ADD_FAILURE() << "no option for card " << id;
+            return false;
+        }
+    }
+    GameEventStorage next;
+    return player->cmdPromptResponse(response, rc, next) == Response::RespOk;
+}
+
 class ConniveNFlowTest : public ConniveNTest
 {
 protected:
@@ -377,25 +406,28 @@ protected:
     }
 };
 
-/// Connive 2 choosing two cards from the hand: one counter per nonland card discarded; undo puts it all back.
+/// P1b: connive 2 draws first, then asks the discard against the real hand (the two drawn cards included). One
+/// counter per nonland card; undo puts it all back.
 TEST_F(ConniveNFlowTest, ConniveTwoDiscardingHandCardsCountsNonlands)
 {
     Server_Card *bear = startWithBear();
-    put(players[0], "Forest", ZoneNames::HAND);
-    put(players[0], "Test Ogre", ZoneNames::HAND);
+    Server_Card *forest = put(players[0], "Forest", ZoneNames::HAND);
+    Server_Card *ogre = put(players[0], "Test Ogre", ZoneNames::HAND);
     Server_Card *spell = stackSpell("Test Connive Two");
     const QSet<int> handBefore = idsIn(players[0], ZoneNames::HAND);
     const int deckBefore = zone(players[0], ZoneNames::DECK)->getCards().size();
 
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
-    const Event_PromptRequest request = lastPrompt(ges);
-    EXPECT_EQ(request.prompt().min(), 2);
-    EXPECT_EQ(request.prompt().max(), 2);
-    ASSERT_TRUE(answer(ges, {"Forest", "Test Ogre"}));
+    const PendingResolve *pending = pendingQuestion();
+    ASSERT_NE(pending, nullptr) << "the discard is asked after the draw";
+    EXPECT_EQ(pending->spec.min, 2);
+    EXPECT_EQ(pending->spec.max, 2);
+    EXPECT_EQ(pending->spec.options.size(), handBefore.size() + 2) << "the hand and both drawn cards, no blind slots";
+    EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), deckBefore - 2) << "the draw already happened";
+    ASSERT_TRUE(answerPendingIds(pending, players[0], rc, {forest->getId(), ogre->getId()}));
 
     EXPECT_EQ(plusCounters(bear), 1) << "the Forest gives none, the Ogre one";
-    EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), deckBefore - 2);
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore.size()) << "drew two, discarded two";
     ASSERT_EQ(undo(), Response::RespOk);
     EXPECT_EQ(idsIn(players[0], ZoneNames::HAND), handBefore);
@@ -403,7 +435,7 @@ TEST_F(ConniveNFlowTest, ConniveTwoDiscardingHandCardsCountsNonlands)
     EXPECT_EQ(plusCounters(bear), 0);
 }
 
-/// Both drawn cards can be the discards, chosen before the draw happened; the hand is untouched.
+/// Both drawn cards can be the discards; they are real hand cards by then, so the hand is untouched.
 TEST_F(ConniveNFlowTest, ConniveTwoCanDiscardBothDrawnCards)
 {
     Server_Card *bear = startWithBear();
@@ -414,7 +446,14 @@ TEST_F(ConniveNFlowTest, ConniveTwoCanDiscardBothDrawnCards)
 
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
-    ASSERT_TRUE(answer(ges, {"Drawn card 1", "Drawn card 2"}));
+    QList<int> drawn;
+    for (int id : idsIn(players[0], ZoneNames::HAND)) {
+        if (!handBefore.contains(id)) {
+            drawn.append(id);
+        }
+    }
+    ASSERT_EQ(drawn.size(), 2);
+    ASSERT_TRUE(answerPendingIds(pendingQuestion(), players[0], rc, drawn));
 
     EXPECT_EQ(idsIn(players[0], ZoneNames::HAND), handBefore) << "only the drawn cards left";
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), graveBefore.size() + 3) << "spell and two";
@@ -430,18 +469,27 @@ TEST_F(ConniveNFlowTest, ConniveTwoMixesHandAndDrawnCard)
     Server_Card *bear = startWithBear();
     Server_Card *forest = put(players[0], "Forest", ZoneNames::HAND);
     Server_Card *spell = stackSpell("Test Connive Two");
-    const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
+    const QSet<int> handBefore = idsIn(players[0], ZoneNames::HAND);
+    const int handCount = handBefore.size();
     const QSet<int> graveBefore = idsIn(players[0], ZoneNames::GRAVE);
 
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
-    ASSERT_TRUE(answer(ges, {"Forest", "Drawn card 2"}));
-    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore);
+    int drawnId = -1;
+    for (int id : idsIn(players[0], ZoneNames::HAND)) {
+        if (!handBefore.contains(id)) {
+            drawnId = id;
+            break;
+        }
+    }
+    ASSERT_NE(drawnId, -1);
+    ASSERT_TRUE(answerPendingIds(pendingQuestion(), players[0], rc, {forest->getId(), drawnId}));
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handCount);
     EXPECT_EQ(forest->getZone()->getName(), QString(ZoneNames::GRAVE));
     EXPECT_EQ(plusCounters(bear), nonlandIn(players[0], ZoneNames::GRAVE, graveBefore));
 }
 
-/// An empty hand leaves only drawn cards, so nothing is asked and both go.
+/// An empty hand leaves only the drawn cards, so nothing is chosen and both go.
 TEST_F(ConniveNFlowTest, ConniveTwoWithEmptyHandAsksNothing)
 {
     Server_Card *bear = startWithBear();
@@ -451,7 +499,7 @@ TEST_F(ConniveNFlowTest, ConniveTwoWithEmptyHandAsksNothing)
 
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
-    EXPECT_EQ(lastPrompt(ges).prompt().options_size(), 0);
+    EXPECT_EQ(pendingQuestion(), nullptr);
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), 0);
     EXPECT_EQ(plusCounters(bear), nonlandIn(players[0], ZoneNames::GRAVE, graveBefore));
     ASSERT_EQ(undo(), Response::RespOk);
@@ -481,7 +529,7 @@ TEST_F(ConniveNFlowTest, ConniveTwoWithAOneCardLibraryStaysManual)
     EXPECT_EQ(plusCounters(bear), 0);
 }
 
-/// Draw-first for a plain connive: the drawn card can be chosen from the same prompt that lists the hand.
+/// P1b: a plain connive draws first, so the card drawn is an ordinary hand option and can be the one discarded.
 TEST_F(ConniveNFlowTest, PlainConniveCanDiscardTheDrawnCard)
 {
     Server_Card *bear = startWithBear();
@@ -492,9 +540,24 @@ TEST_F(ConniveNFlowTest, PlainConniveCanDiscardTheDrawnCard)
 
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
-    ASSERT_TRUE(answer(ges, {"The card you draw"}));
+    const PendingResolve *pending = pendingQuestion();
+    ASSERT_NE(pending, nullptr);
+    for (const auto &option : pending->spec.options) {
+        EXPECT_NE(option.label, QStringLiteral("The card you draw")) << "no blind slot";
+    }
+    int drawnId = -1;
+    for (int id : idsIn(players[0], ZoneNames::HAND)) {
+        if (!handBefore.contains(id)) {
+            drawnId = id;
+        }
+    }
+    ASSERT_NE(drawnId, -1);
+    ASSERT_TRUE(answerPendingIds(pending, players[0], rc, {drawnId}));
     EXPECT_EQ(idsIn(players[0], ZoneNames::HAND), handBefore);
     EXPECT_EQ(plusCounters(bear), nonlandIn(players[0], ZoneNames::GRAVE, graveBefore));
+    ASSERT_EQ(undo(), Response::RespOk);
+    EXPECT_EQ(idsIn(players[0], ZoneNames::HAND), handBefore);
+    EXPECT_EQ(plusCounters(bear), 0);
 }
 
 /// CY3: a Dig body replaces the connive's draw. The discard is asked afterwards, against the hand the body left, and

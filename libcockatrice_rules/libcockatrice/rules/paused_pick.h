@@ -40,8 +40,9 @@ inline bool pausedPick(const ScriptAbility &ability, const QMap<QString, QString
     }
     const QString validKey = discard ? QStringLiteral("DiscardValid") : QStringLiteral("SacValid");
     const QString amountKey = discard ? QStringLiteral("NumCards") : QStringLiteral("Amount");
-    static const QSet<QString> ignored = {"StackDescription", "SpellDescription",   "AILogic",
-                                          "SubAbility",       "ConditionCheckSVar", "ConditionSVarCompare"};
+    // TgtPrompt$ and SacMessage$ only word the question the client shows.
+    static const QSet<QString> ignored = {"StackDescription",   "SpellDescription",     "AILogic",   "SubAbility",
+                                          "ConditionCheckSVar", "ConditionSVarCompare", "TgtPrompt", "SacMessage"};
     for (const auto &pair : clean.params) {
         const QString value = pair.second.trimmed();
         if (ignored.contains(pair.first)) {

@@ -1722,8 +1722,9 @@ static bool unpromptedPick(const ScriptAbility &ability)
     if (ability.api == QLatin1String("Sacrifice")) {
         return true;
     }
+    // A missing Defined$ is the effect's controller (Forge's default), as in the resolver.
     const QString mode = ability.param(QStringLiteral("Mode")).trimmed();
-    return ability.has(QStringLiteral("Defined")) && (mode == QLatin1String("Hand") || mode == QLatin1String("Random"));
+    return mode == QLatin1String("Hand") || mode == QLatin1String("Random");
 }
 
 /// DRAW-REMEMBER: the drawn cards are still in the library while the rest of the chain is planned, and the later
