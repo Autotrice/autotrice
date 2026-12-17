@@ -392,3 +392,68 @@ TEST(ZoneMoveJ4d, HandPickNoRevealAndExiledWithGainControlAreAutomated)
             << c.script << " -> " << r.join(", ").toStdString();
     }
 }
+
+// R1b: `Duration$ UntilHostLeavesPlay` beyond the targeted battlefield-to-exile move. Faces below are made up.
+namespace
+{
+QStringList linkReasons(const char *text)
+{
+    return checkAbilityLink(ScriptAbility::parse(QString::fromLatin1(text)));
+}
+} // namespace
+
+TEST(ZoneMoveHostLeaves, ChangeZoneAllExileCarriesTheDuration)
+{
+    const auto s =
+        parseLine("DB$ ChangeZoneAll | Origin$ Battlefield | Destination$ Exile | ChangeType$ Artifact.OppCtrl | "
+                  "Duration$ UntilHostLeavesPlay");
+    EXPECT_TRUE(s.all);
+    EXPECT_TRUE(s.untilHostLeaves);
+    EXPECT_TRUE(
+        linkReasons("DB$ ChangeZoneAll | Origin$ Battlefield | Destination$ Exile | ChangeType$ Artifact.OppCtrl | "
+                    "Duration$ UntilHostLeavesPlay")
+            .isEmpty());
+    // From a graveyard with the moved cards remembered.
+    EXPECT_TRUE(linkReasons("DB$ ChangeZoneAll | ChangeType$ Creature.cmcLE3+YouOwn | Origin$ Graveyard | "
+                            "Destination$ Exile | RememberChanged$ True | Duration$ UntilHostLeavesPlay")
+                    .isEmpty());
+}
+
+TEST(ZoneMoveHostLeaves, ChangeZoneAllOtherMovesAndDurationsStayManual)
+{
+    for (const char *text :
+         {"DB$ ChangeZoneAll | Origin$ Battlefield | Destination$ Graveyard | ChangeType$ Artifact | "
+          "Duration$ UntilHostLeavesPlay",
+          "DB$ ChangeZoneAll | Origin$ Hand | Destination$ Exile | ChangeType$ Card | Duration$ UntilHostLeavesPlay",
+          "DB$ ChangeZoneAll | Origin$ Battlefield | Destination$ Exile | ChangeType$ Artifact | "
+          "Duration$ UntilYourNextTurn"}) {
+        EXPECT_TRUE(linkReasons(text).contains(QStringLiteral("param:ChangeZoneAll.Duration"))) << text;
+    }
+}
+
+TEST(ZoneMoveHostLeaves, ChangeZoneBattlefieldPicksAndDefinedAreSupported)
+{
+    EXPECT_EQ(linkReasons("DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | Hidden$ True | "
+                          "ChangeType$ Creature.YouCtrl | ChangeNum$ 2 | Duration$ UntilHostLeavesPlay"),
+              QStringList{});
+    EXPECT_EQ(linkReasons("DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | Defined$ Self | "
+                          "Duration$ UntilHostLeavesPlay"),
+              QStringList{});
+}
+
+TEST(ZoneMoveHostLeaves, ChangeZoneHandPickIntoExileIsSupported)
+{
+    EXPECT_EQ(linkReasons("DB$ ChangeZone | Origin$ Hand | Destination$ Exile | DefinedPlayer$ Targeted | "
+                          "Chooser$ You | ChangeType$ Card.nonLand | ChangeNum$ 1 | Duration$ UntilHostLeavesPlay"),
+              QStringList{});
+    // A hand move with no ChangeType$ pick, a graveyard move or another duration keeps its reason.
+    EXPECT_TRUE(linkReasons("DB$ ChangeZone | Origin$ Hand | Destination$ Exile | Defined$ Self | "
+                            "Duration$ UntilHostLeavesPlay")
+                    .contains(QStringLiteral("param:ChangeZone.Duration")));
+    EXPECT_TRUE(linkReasons("DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Card | "
+                            "Duration$ UntilHostLeavesPlay")
+                    .contains(QStringLiteral("param:ChangeZone.Duration")));
+    EXPECT_TRUE(linkReasons("DB$ ChangeZone | Origin$ Hand | Destination$ Exile | ChangeType$ Card | "
+                            "Duration$ UntilYourNextTurn")
+                    .contains(QStringLiteral("param:ChangeZone.Duration")));
+}

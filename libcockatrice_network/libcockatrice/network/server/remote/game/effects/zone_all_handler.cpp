@@ -10,6 +10,7 @@
 #include "../server_card.h"
 #include "../server_card_effects.h"
 #include "../server_cardzone.h"
+#include "../server_exile_links.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
 #include "../server_mutators.h"
@@ -172,8 +173,8 @@ private:
             Server_Player *owner = m.owner;
             Server_Card *permanent = m.card;
             if (battlefield != owner) {
-                effectsupport::moveCards(ges, battlefield, battlefield->getZones().value(ZoneNames::TABLE),
-                                         {permanent}, owner->getZones().value(ZoneNames::TABLE), 0);
+                effectsupport::moveCards(ges, battlefield, battlefield->getZones().value(ZoneNames::TABLE), {permanent},
+                                         owner->getZones().value(ZoneNames::TABLE), 0);
             }
             effectsupport::moveCards(ges, owner, owner->getZones().value(ZoneNames::TABLE), {permanent},
                                      owner->getZones().value(destination),
@@ -439,12 +440,12 @@ public:
         const bool singleOrigin = link.api == QLatin1String("ChangeZoneAll") &&
                                   link.param(QStringLiteral("UseAllOriginZones")).trimmed() == QLatin1String("True") &&
                                   !link.param(QStringLiteral("Origin")).contains(QLatin1Char(','));
-        if (link.api != QLatin1String("ChangeZoneAll") || !link.has(QStringLiteral("UseAllOriginZones")) || singleOrigin) {
+        if (link.api != QLatin1String("ChangeZoneAll") || !link.has(QStringLiteral("UseAllOriginZones")) ||
+            singleOrigin) {
             rules::ScriptAbility stripped = link;
             if (singleOrigin) {
-                stripped.params.removeIf([](const QPair<QString, QString> &p) {
-                    return p.first == QLatin1String("UseAllOriginZones");
-                });
+                stripped.params.removeIf(
+                    [](const QPair<QString, QString> &p) { return p.first == QLatin1String("UseAllOriginZones"); });
             }
             return recordRefusal(effecthandlers::planRecordingExile(stripped, ctx, out,
                                                                     [&] { return planMoveAll(stripped, ctx, out); }));
@@ -479,9 +480,8 @@ public:
                         param.second = origin.trimmed();
                     }
                 }
-                one.params.removeIf([](const QPair<QString, QString> &p) {
-                    return p.first == QLatin1String("UseAllOriginZones");
-                });
+                one.params.removeIf(
+                    [](const QPair<QString, QString> &p) { return p.first == QLatin1String("UseAllOriginZones"); });
                 if (const QString why = planMoveAll(one, ctx, out, &shuffled); !why.isEmpty()) {
                     return why;
                 }
@@ -683,7 +683,8 @@ public:
                 }
             } else {
                 // Targeted / TargetedPlayer / TargetedController / TriggeredPlayer: the player the earlier link or the
-                // trigger named. Nobody named (no target, or a card where a player is wanted) is a refusal, never a no-op.
+                // trigger named. Nobody named (no target, or a card where a player is wanted) is a refusal, never a
+                // no-op.
                 const rules::PlayerSpec who = rules::PlayerSpec::parse(definedWho);
                 if (who.kind != rules::PlayerSpec::Kind::TargetedPlayer &&
                     who.kind != rules::PlayerSpec::Kind::TargetedController &&
@@ -858,7 +859,7 @@ public:
             }
         }
         const QString rememberKey = link.api == QLatin1String("ChangeZoneAll") ? QStringLiteral("RememberChanged")
-                                                                              : QStringLiteral("RememberSacrificed");
+                                                                               : QStringLiteral("RememberSacrificed");
         if (ctx.remembered && link.param(rememberKey).trimmed() == QLatin1String("True")) {
             // RememberChanged$ / RememberSacrificed$: the cards this link moves (not the capped or Aura ones left
             // behind), even if none.
@@ -936,9 +937,28 @@ public:
             }
         }
         const bool isSacrifice = link.api == QLatin1String("SacrificeAll");
+        // R1b: `Duration$ UntilHostLeavesPlay` into exile: the cards come back when the source leaves the battlefield.
+        const bool untilHost = link.param(QStringLiteral("Duration")).trimmed() == QLatin1String("UntilHostLeavesPlay");
+        Server_Card *host = ctx.sourcePermanent;
+        if (untilHost) {
+            if (destination != ZoneNames::EXILE || (!fromBattlefield && originZone != ZoneNames::GRAVE)) {
+                return QStringLiteral("this ChangeZoneAll duration is not resolved by the server yet");
+            }
+            if (!host || !host->getZone() || host->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
+                return QStringLiteral("the source has left the battlefield, so nothing is exiled (it would never "
+                                      "return); resolve it by hand");
+            }
+        }
         out.effects.append(std::make_shared<ZoneAllEffect>(
             moves, originZone, gainControl, isSacrifice, destination, omitted, auras, ctx.game, ctx.library, ctx.caster,
             ctx.spell ? ctx.spell->getName() : QString(), tapped, libraryX));
+        if (untilHost) {
+            for (const Move &m : moves) {
+                if (m.card != host) {
+                    out.effects.append(exilelinks::makeLink(ctx.game, host, m.card));
+                }
+            }
+        }
         if ((destination == ZoneNames::DECK && !bottomRandom && shuffle) || (fromLibrary && shuffle)) {
             // Each owner of a moved card shuffles once, as do the targeted player and a caster moving their own.
             QList<Server_Player *> shuffled;

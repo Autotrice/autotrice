@@ -1,7 +1,11 @@
 #ifndef SERVER_EXILE_LINKS_H
 #define SERVER_EXILE_LINKS_H
 
+#include <memory>
+
 class GameEventStorage;
+class PlannedEffect;
+class Server_Card;
 class Server_Game;
 
 /// CHANGEZONE-DURATION: cards exiled with `Duration$ UntilHostLeavesPlay` (an O-Ring). The link is an EffectStatic
@@ -13,6 +17,11 @@ namespace exilelinks
 /// new object, in one undoable record (a "state-based action" record, like the zero-toughness moves). Offers the
 /// returned cards' enter triggers. Does nothing unless the game automates card effects. Called after each command.
 void returnOrphaned(Server_Game *game, GameEventStorage &ges);
+
+/// R1b: a planned step that, once @p card has reached exile, links it to @p host so it returns when the host leaves the
+/// battlefield (the same link a targeted exile makes). Skipped at execute time when the card is not in exile or the
+/// host has left; its undo drops the link. Used by every move that carries `Duration$ UntilHostLeavesPlay`.
+std::shared_ptr<PlannedEffect> makeLink(Server_Game *game, Server_Card *host, Server_Card *card);
 
 } // namespace exilelinks
 
