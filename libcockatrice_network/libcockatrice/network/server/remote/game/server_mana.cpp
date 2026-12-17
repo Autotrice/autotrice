@@ -1104,7 +1104,9 @@ void ManaTapper::apply(const ManaTapResult &checked, GameEventStorage &ges) cons
     if (checked.record.lifePaid > 0) {
         mutators::changeLife(player, ges, -checked.record.lifePaid);
     }
-    // CS10: a mana ability is an activated ability too; only a watcher that names no ValidSA$ hears it (AbilityCast).
+    // CS10: a mana ability is an activated ability too (CR 605.1a). Watchers that name no ValidSA$, or only hasTapCost / !hasTapCost
+    // (Artifact Possession, Haunting Wind, Powerleech: "without {T} in its activation cost"), hear it; the TapCost kind
+    // keeps a land's {T} ability out of !hasTapCost and a mana ability with no {T} cost (a Treasure) in it.
     if (!checked.convoke) {
         Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
         if (Server_Card *source = table ? table->getCard(checked.record.cardId) : nullptr) {

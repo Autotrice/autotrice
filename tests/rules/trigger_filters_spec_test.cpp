@@ -297,6 +297,13 @@ TEST(TriggerFiltersSpecTest, AbilityCastTapCostKinds)
     EXPECT_TRUE(activationMatches(with, {"TapCost"}));
     EXPECT_TRUE(activationMatches(with, {"ManaAbility", "TapCost"})) << "a mana ability with a tap cost counts";
     EXPECT_FALSE(activationMatches(with, {}));
+    // Artifact Possession / Haunting Wind: a mana ability is an activated ability (CR 605.1a), so only one without {T}
+    // in its cost (a Treasure) is "without {T}"; a land's tap ability is not.
+    const TriggerSpec noTap = specOf("Mode$ AbilityCast | ValidSA$ Activated.!hasTapCost | Execute$ X");
+    EXPECT_EQ(noTap.unsupported, QStringList{});
+    EXPECT_TRUE(activationMatches(noTap, {"ManaAbility"}));
+    EXPECT_FALSE(activationMatches(noTap, {"ManaAbility", "TapCost"}));
+    EXPECT_TRUE(activationMatches(noTap, {}));
     const TriggerSpec without = specOf("Mode$ AbilityCast | ValidSA$ Activated.!hasTapCost+!ManaAbility | Execute$ X");
     EXPECT_EQ(without.unsupported, QStringList{});
     EXPECT_TRUE(activationMatches(without, {}));
