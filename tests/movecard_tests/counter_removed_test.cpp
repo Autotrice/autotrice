@@ -357,6 +357,16 @@ protected:
         return result;
     }
 
+    /// G1a: how many triggers @p player's offers stand for (identical ones from one event share a token).
+    static int memberCount(Server_Player *player)
+    {
+        int members = 0;
+        for (const Server_Card *offer : offers(player)) {
+            members += offer->getOfferCount();
+        }
+        return members;
+    }
+
     /// Resolves @p card on the stack and answers an open pick prompt (the scry or surveil) with nothing chosen.
     void resolveAndAnswerLook(Server_Player *player, Server_Card *card)
     {
@@ -444,7 +454,7 @@ TEST_F(CounterRemovedTest, ThreeRemovedAtOnceOnceFiresOncePerEventAndEachFiresPe
     ASSERT_TRUE(each->setCounterByType("+1/+1", 5, nullptr));
     activateAndResolve(players[1], each, 1);
     EXPECT_EQ(counterOf(each, "+1/+1"), 2);
-    EXPECT_EQ(offers(players[1]).size(), 3) << "CounterRemoved: one trigger per counter";
+    EXPECT_EQ(memberCount(players[1]), 3) << "CounterRemoved: one trigger per counter";
 }
 
 TEST_F(CounterRemovedTest, KindFilterIgnoresOtherCounters)
@@ -489,7 +499,7 @@ TEST_F(CounterRemovedTest, RemovalPaidAsACostCounts)
     ASSERT_TRUE(cell->setCounterByType("charge", 3, nullptr));
     ASSERT_EQ(tapCmd(players[0], cell), Response::RespOk);
     EXPECT_EQ(counterOf(cell, "charge"), 1);
-    EXPECT_EQ(offers(players[0]).size(), 3) << "one trigger for the two together, one for each of the two";
+    EXPECT_EQ(memberCount(players[0]), 3) << "one trigger for the two together, one for each of the two";
 }
 
 TEST_F(CounterRemovedTest, LeavingTheBattlefieldFiresNothing)

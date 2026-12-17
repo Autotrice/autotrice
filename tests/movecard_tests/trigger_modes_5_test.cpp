@@ -355,6 +355,16 @@ protected:
         return result;
     }
 
+    /// G1a: how many triggers @p player's offers stand for (identical ones from one event share a token).
+    static int memberCount(Server_Player *player)
+    {
+        int members = 0;
+        for (const Server_Card *offer : offers(player)) {
+            members += offer->getOfferCount();
+        }
+        return members;
+    }
+
     /// Resolves @p card on the stack and answers an open pick prompt (the scry or surveil) with nothing chosen.
     void resolveAndAnswerLook(Server_Player *player, Server_Card *card)
     {
@@ -488,7 +498,7 @@ TEST_F(TriggerModes5Test, CounterAddedOffersOncePerCounter)
     Server_Card *grower = place(players[0], "Test Grower", ZoneNames::TABLE);
     activateAndResolve(players[0], grower, 0);
     EXPECT_EQ(grower->getCounter(Server_Card::canonicalCounterId("+1/+1")), 3);
-    EXPECT_EQ(offers(players[0]).size(), 3) << "three counters, three triggers";
+    EXPECT_EQ(memberCount(players[0]), 3) << "three counters, three triggers";
 }
 
 TEST_F(TriggerModes5Test, CounterAmountIsTheRunningTotal)
@@ -512,7 +522,7 @@ TEST_F(TriggerModes5Test, UndoingTheCounterPutRestoresTheCount)
     startGame();
     Server_Card *grower = place(players[0], "Test Grower", ZoneNames::TABLE);
     activateAndResolve(players[0], grower, 0);
-    ASSERT_EQ(offers(players[0]).size(), 3);
+    ASSERT_EQ(memberCount(players[0]), 3);
     GameCommand command;
     command.MutableExtension(Command_UndoResolve::ext);
     ASSERT_EQ(send(players[0], command), Response::RespOk);
