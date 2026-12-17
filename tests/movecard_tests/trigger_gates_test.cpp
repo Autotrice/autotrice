@@ -589,8 +589,13 @@ TEST_F(TriggerGatesTest, YourTeamCtrlReadsAsYourOwnCreatures)
     Server_Card *ally = put(players[0], "Test Squire");
     ASSERT_NE(ally, nullptr);
     toNextUpkeepOfPlayerZero();
+    // G1a: both Warriors' triggers share one grouped token (its source is the first), with a member each.
     EXPECT_EQ(offerCount(players[0], squire), 1) << "another Warrior you control";
-    EXPECT_EQ(offerCount(players[0], ally), 1);
+    int members = 0;
+    for (Server_Card *offer : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+        members += offer->isOfferedTrigger() && offer->getOfferedTriggerSource() == squire ? offer->getOfferCount() : 0;
+    }
+    EXPECT_EQ(members, 2) << "the ally's trigger is the second member";
 }
 
 TEST_F(TriggerGatesTest, AttackedOrBlockedThisCombatGatesTheEndOfCombatOffer)
