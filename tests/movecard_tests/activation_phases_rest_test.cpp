@@ -326,6 +326,25 @@ TEST_F(ActivationPhasesRestTest, FirstCombatOnlyBlocksAfterAnEarlierAttack)
     EXPECT_FALSE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), rush).isEmpty());
 }
 
+TEST_F(ActivationPhasesRestTest, FirstCombatRefusesOnceASecondCombatBeginsEvenWithNoAttackers)
+{
+    startGame();
+    Server_Player *p = players[0];
+    game->setActivePlayer(p->getPlayerId());
+    Server_Card *rush = put(p, "Test Rush", ZoneNames::STACK);
+    ASSERT_NE(rush, nullptr);
+    game->setActivePhase(4); // first combat, nobody attacks
+    game->setActivePhase(5);
+    EXPECT_TRUE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), rush).isEmpty());
+    game->setActivePhase(8);
+    game->setActivePhase(9);
+    game->setActivePhase(4); // an extra combat begins
+    EXPECT_FALSE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), rush).isEmpty());
+    game->setActivePhase(5);
+    EXPECT_FALSE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), rush).isEmpty());
+    EXPECT_EQ(game->getTurnHistory()->combatsBegun, 2);
+}
+
 TEST_F(ActivationPhasesRestTest, AutomationOffNeverRefuses)
 {
     startGame(false, false);

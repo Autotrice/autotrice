@@ -124,6 +124,9 @@ struct TurnHistory
     /// Distinct opponent player ids each player declared an attack against this turn (persists if attackers die or
     /// change controllers, cleared if undeclared; `PlayerCountPropertyYou$OpponentsAttackedThisTurn`).
     QHash<int, QHash<int, QSet<QPair<quintptr, int>>>> attackedOpponentsByPlayer;
+    /// Combat phases begun this turn (a beginning of combat step, or a jump into the combat steps), so a second combat
+    /// can be told from the first (ActivationFirstCombat$).
+    int combatsBegun = 0;
     bool movesTruncated = false;
     bool castsTruncated = false;
     bool sacrificesTruncated = false;
