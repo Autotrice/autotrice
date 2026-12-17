@@ -595,3 +595,90 @@ TEST(ValidSelectorJ5d, DrawnThisTurnReadsTheTurnHistoryFact)
     EXPECT_EQ(test("Card.OppOwn+DrawnThisTurn", c), Match::Yes);
     EXPECT_EQ(test("Card.YouOwn+DrawnThisTurn", c), Match::No);
 }
+
+// J5e: `Spell` and `Any` as bases. Cards are made up.
+namespace
+{
+/// `Spell` is read only by a link's ConditionPresent$ gate, which passes allowSpellBase.
+Match gate(const QString &selector, const CardFacts &card)
+{
+    const ValidSelector s = ValidSelector::parse(selector, true, false, false, false, true);
+    EXPECT_TRUE(s.isSupported()) << selector.toStdString();
+    return s.matches(card);
+}
+} // namespace
+
+TEST(ValidSelectorJ5e, SpellBaseIsOnlyReadWhereTheCallerAsksForIt)
+{
+    // A cost modifier or static judges a card that may still be in hand, so it keeps refusing `Spell`.
+    EXPECT_FALSE(ValidSelector::parse("Spell.Blue").isSupported());
+    EXPECT_TRUE(ValidSelector::parse("Spell.Blue", true, false, false, false, true).isSupported());
+}
+
+TEST(ValidSelectorJ5e, SpellBaseIsACardSpellOnTheStackNotAnAbilityToken)
+{
+    CardFacts spell = creature(2, 2, 3);
+    spell.types = {"Legendary", "Creature"};
+    spell.colorsKnown = true;
+    spell.colors = {"Blue"};
+    EXPECT_EQ(gate("Spell.Blue", spell), Match::No); // on the battlefield: not a spell
+    spell.onStackZone = true;
+    EXPECT_EQ(gate("Spell", spell), Match::Yes);
+    EXPECT_EQ(gate("Spell.Blue", spell), Match::Yes);
+    EXPECT_EQ(gate("Spell.Red", spell), Match::No);
+    EXPECT_EQ(gate("Spell.Legendary", spell), Match::Yes);
+    EXPECT_EQ(gate("Spell.Instant", spell), Match::No);
+    EXPECT_EQ(gate("Spell.nonCreature", spell), Match::No);
+    spell.abilityOnStack = true;
+    EXPECT_EQ(gate("Spell", spell), Match::No);
+    spell.abilityOnStack = false;
+    spell.kickedKnown = true;
+    spell.kicked = true;
+    EXPECT_EQ(gate("Spell.kicked", spell), Match::Yes);
+    spell.kicked = false;
+    EXPECT_EQ(gate("Spell.kicked", spell), Match::No);
+    CardFacts emblem;
+    emblem.isEmblem = true;
+    emblem.onStackZone = true;
+    EXPECT_EQ(gate("Spell", emblem), Match::No);
+}
+
+TEST(ValidSelectorJ5e, AnyBaseMatchesEveryCard)
+{
+    CardFacts c = creature(1, 1, 1);
+    EXPECT_EQ(test("Any", c), Match::Yes);
+    c.onStackZone = true;
+    EXPECT_EQ(test("Any", c), Match::Yes);
+    CardFacts emblem;
+    emblem.isEmblem = true;
+    EXPECT_EQ(test("Any", emblem), Match::No);
+    EXPECT_FALSE(ValidSelector::parse("Any.bogusWord").isSupported());
+}
+
+TEST(ValidSelectorJ5e, AnyTargetsWithNegatedTypeKeepPlayersAndFilterCards)
+{
+    const TargetSpec spec = TargetSpec::parse("Any.!Dinosaur");
+    EXPECT_TRUE(spec.isSupported());
+    EXPECT_EQ(spec.players, TargetSpec::Any);
+    CardFacts dino = creature(3, 3, 3);
+    dino.types = {"Creature", "Dinosaur"};
+    EXPECT_EQ(spec.cards.matches(dino), Match::No);
+    CardFacts cat = creature(1, 1, 1);
+    cat.types = {"Creature", "Cat"};
+    EXPECT_EQ(spec.cards.matches(cat), Match::Yes);
+    CardFacts land;
+    land.typesKnown = true;
+    land.types = {"Land"};
+    EXPECT_EQ(spec.cards.matches(land), Match::No); // not a creature, planeswalker or battle
+    EXPECT_TRUE(TargetSpec::parse("Any.!EnchantedBy").isSupported());
+    EXPECT_EQ(TargetSpec::parse("Any.!EnchantedBy").players, TargetSpec::Any);
+}
+
+TEST(ValidSelectorJ5e, AnyTargetsWithACardOnlyPropertyStayManual)
+{
+    // Players can't be asked "was dealt damage this turn", so keeping them would silently drop them.
+    const TargetSpec spec = TargetSpec::parse("Any.wasDealtDamageThisTurn");
+    EXPECT_FALSE(spec.isSupported());
+    EXPECT_EQ(spec.unsupported, QStringList{"Any.wasDealtDamageThisTurn"});
+    EXPECT_FALSE(TargetSpec::parse("Any.bogus").isSupported());
+}
