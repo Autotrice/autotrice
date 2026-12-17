@@ -222,10 +222,11 @@ bool definedAllowsValid(const QString &api)
 }
 
 /// H10a: the effects whose handler reads the chain's one targeted player for `Defined$ ParentTarget`
-/// (life_end_handler).
+/// (life_end_handler, the DealDamage arm's earliertargets and the Discard/Sacrifice arm's Targeted mapping).
 bool parentTargetPlayerApi(const QString &api)
 {
-    return api == QLatin1String("LoseLife") || api == QLatin1String("GainLife") || api == QLatin1String("Draw");
+    return api == QLatin1String("LoseLife") || api == QLatin1String("GainLife") || api == QLatin1String("Draw") ||
+           api == QLatin1String("DealDamage") || api == QLatin1String("Discard") || api == QLatin1String("Sacrifice");
 }
 
 /// Players a non-targeted effect may name with Defined$.

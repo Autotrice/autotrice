@@ -145,6 +145,9 @@ const char *kScripts[][2] = {
     {"parentdraw", "Name:Test Parent Drawer\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
                    "A:AB$ GainLife | Cost$ 0 | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ DBDraw\n"
                    "SVar:DBDraw:DB$ Draw | Defined$ ParentTarget | NumCards$ 2\n"},
+    {"parentbolt", "Name:Test Parent Bolt\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+                   "A:AB$ GainLife | Cost$ 0 | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ DBHit\n"
+                   "SVar:DBHit:DB$ DealDamage | Defined$ ParentTarget | NumDmg$ 3\n"},
     {"cardparent", "Name:Test Card Parent Drainer\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
                    "A:AB$ Pump | Cost$ 0 | ValidTgts$ Creature | NumAtt$ 1 | SubAbility$ DBLose\n"
                    "SVar:DBLose:DB$ LoseLife | Defined$ ParentTarget | LifeAmount$ 3\n"},
@@ -157,7 +160,7 @@ std::string makeDeck()
          {"Test Self Pumper", "Test Lord", "Test Pump Aura", "Test Self Bouncer", "Test Self Grave",
           "Test Self Destroyer", "Test Implicit Bouncer", "Test Chainer", "Test Rememberer", "Test Trigger Pumper",
           "Test Fight Watcher", "Test Steal Watcher", "Test Turn Watcher", "Test Villager", "Test Player Drawer",
-          "Test Parent Drawer", "Test Parent Drainer", "Test Card Parent Drainer"}) {
+          "Test Parent Drawer", "Test Parent Bolt", "Test Parent Drainer", "Test Card Parent Drainer"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -712,6 +715,21 @@ TEST_F(DefinedResolverTest, ParentTargetLosesLifeForThePlayerTheParentTargetedAn
     startGame();
     Server_Card *drainer = put(players[0], "Test Parent Drainer", ZoneNames::TABLE);
     Server_Card *token = activate(players[0], drainer, 0);
+    ASSERT_EQ(arrowAtPlayer(players[0], token, players[1]), Response::RespOk);
+    const int before = lifeOf(players[1]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(lifeOf(players[1]), before + 1 - 3);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(lifeOf(players[1]), before);
+}
+
+// H10a: DealDamage `ParentTarget` hurts the parent's target player.
+TEST_F(DefinedResolverTest, ParentTargetDamagesThePlayerTheParentTargetedAndUndoRestores)
+{
+    startGame();
+    Server_Card *bolt = put(players[0], "Test Parent Bolt", ZoneNames::TABLE);
+    Server_Card *token = activate(players[0], bolt, 0);
     ASSERT_EQ(arrowAtPlayer(players[0], token, players[1]), Response::RespOk);
     const int before = lifeOf(players[1]);
     GameEventStorage ges;
