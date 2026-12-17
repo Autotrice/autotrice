@@ -3730,6 +3730,7 @@ void Server_Game::offerPhaseTriggers(int fromPhase, int toPhase, int turnPlayerI
     }
     GameEventStorage ges;
     ::offerTriggers(this, events, ges);
+    runStaticOffers(ges, false); // M1-2: phase offers are made outside any command's own resolve
     for (const TriggerEvent &event : events) {
         if (event.phase == 1 && commanderRules && rules->initiativeId == turnPlayerId) {
             if (auto *holder = qobject_cast<Server_Player *>(getPlayers().value(turnPlayerId, nullptr));
@@ -5298,6 +5299,23 @@ void Server_Game::addOffersToLastResolve(const QList<QPair<int, int>> &offers)
     }
 }
 
+void Server_Game::queueStaticOffer(int playerId, int cardId)
+{
+    staticOfferQueue.append({playerId, cardId});
+}
+
+void Server_Game::joinToLastResolve(const ResolveRecord &extra)
+{
+    if (rules->resolveHistory.isEmpty()) {
+        return;
+    }
+    ResolveRecord &last = rules->resolveHistory.last();
+    last.steps.append(extra.steps);
+    last.offeredTokens.append(extra.offeredTokens);
+    last.resolvedLimitUses.append(extra.resolvedLimitUses);
+    last.citysBlessingGrantedTo.append(extra.citysBlessingGrantedTo);
+}
+
 int Server_Game::getResolveDepth() const
 {
     return rules->resolveDepth;
@@ -5540,6 +5558,7 @@ void Server_Game::clearTriggerEvents()
     pendingTriggerEvents.clear();
     rules->manualTappedOnMove.clear();
     rules->enterPrompts.clearRefusedPlans();
+    staticOfferQueue.clear();
 }
 
 QList<TriggerEvent> Server_Game::takeTriggerEvents()

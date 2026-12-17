@@ -2458,9 +2458,78 @@ bool staticTriggerIsNoop(const CardFace &face, const ScriptAbility &trigger)
     return false;
 }
 
+/// M1-2: a `Static$ True` chain the server can run at the end of the command with nobody to ask: every link is one of a
+/// small set of effects, and none targets, chooses, is optional, or charges a cost. Anything else stays an ordinary
+/// (or manual) trigger.
+bool staticChainAsksNothing(const CardFace &face, const ScriptAbility &trigger)
+{
+    static const QSet<QString> apis = {"Effect",  "Animate",   "Pump",     "Draw", "Intensify", "PutCounter",
+                                       "Token",   "ChangeZone", "Sacrifice", "Phases", "Cleanup"};
+    static const QSet<QString> asks = {"OptionalDecider", "Optional",     "UnlessCost",  "UnlessPayer", "Cost",
+                                       "ValidTgts",       "TargetMin",    "TargetMax",   "Choices",     "ChoiceZone",
+                                       "Chooser",         "Hidden",       "Reveal",      "SacValid",    "Defined",
+                                       "TgtPrompt",       "TargetsWithDefinedController"};
+    ScriptAbility link = ScriptAbility::parse(face.svars.value(trigger.param(QStringLiteral("Execute")).trimmed()));
+    bool doesSomething = false; // a Cleanup-only chain is bookkeeping with nothing to run
+    for (int depth = 0; depth < 8 && link.isValid(); ++depth) {
+        if (!apis.contains(link.api)) {
+            return false;
+        }
+        doesSomething = doesSomething || link.api != QLatin1String("Cleanup");
+        for (const auto &param : link.params) {
+            // Defined$ names who or what is acted on; only the printed player words are decided without asking.
+            if (param.first == QLatin1String("Defined")) {
+                const QString v = param.second.trimmed();
+                if (v != QLatin1String("You") && v != QLatin1String("Self") && v != QLatin1String("TriggeredCard") &&
+                    v != QLatin1String("TriggeredCardLKICopy") && v != QLatin1String("TriggeredSource") &&
+                    v != QLatin1String("TriggeredSourceLKICopy") && v != QLatin1String("TriggeredPlayer") &&
+                    v != QLatin1String("TriggeredTarget") && v != QLatin1String("Player")) {
+                    return false;
+                }
+                continue;
+            }
+            if (asks.contains(param.first) ||
+                (param.first.contains(QLatin1String("Ability")) && param.first != QLatin1String("SubAbility"))) {
+                return false;
+            }
+        }
+        const QString next = link.param(QStringLiteral("SubAbility")).trimmed();
+        if (next.isEmpty()) {
+            return doesSomething;
+        }
+        link = ScriptAbility::parse(face.svars.value(next));
+    }
+    return false;
+}
+
+/// The chain of a spec.staticRuns line as the server would run it: no other blocker on the line, the chain supported
+/// and asking nothing.
+bool staticLineRuns(const CardFace &face, const ScriptAbility &trigger, const TriggerSpec &spec)
+{
+    if (!spec.staticRuns || !spec.unsupported.isEmpty() || staticTriggerIsNoop(face, trigger)) {
+        return false;
+    }
+    const QString execute = trigger.param(QStringLiteral("Execute")).trimmed();
+    if (execute.isEmpty() || !face.svars.contains(execute) || !staticChainAsksNothing(face, trigger)) {
+        return false;
+    }
+    QStringList chainReasons;
+    int targeted = 0;
+    bool playerChosen = false;
+    ChainFlow flow;
+    flow.insideSpellCast = spec.event == TriggerSpec::Event::SpellCast;
+    checkChain(face, UnlessSpec::fromTriggerCost(ScriptAbility::parse(face.svars.value(execute))), chainReasons,
+               targeted, playerChosen, flow, 0, triggerScopeForSpec(spec));
+    return chainReasons.isEmpty() && targeted == 0 && !playerChosen;
+}
+
 /// A trigger the server can offer: an ETB or dies trigger on its own card or a watcher (see TriggerSpec) whose Execute$
 /// chain the resolver supports. Anything else about the trigger is a reason it stays manual.
-void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringList &reasons, bool remembers = false)
+void checkTrigger(const CardFace &face,
+                  const ScriptAbility &trigger,
+                  QStringList &reasons,
+                  bool remembers = false,
+                  bool allowStaticRun = true)
 {
     if (staticTriggerIsNoop(face, trigger)) {
         return;
@@ -2553,9 +2622,12 @@ void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringLis
             }
             link = ScriptAbility::parse(face.svars.value(next));
         }
-        // The static reason stays, and the chain is still judged so the dump shows its real blockers.
+        // M1-2: a line the server runs at the end of the command (staticLineRuns) is supported; a chain that asks a
+        // question, or an event the runner doesn't cover, keeps the reason. Lines carried by an effect or granted to
+        // a card (allowStaticRun false) are never run.
         const QString staticReason = QStringLiteral("trigger-param:") + trigger.api + QStringLiteral(".Static");
-        if (!reasons.contains(staticReason)) {
+        if (!(allowStaticRun && staticLineRuns(face, trigger, spec)) && !reasons.contains(staticReason)) {
+            // The static reason stays, and the chain is still judged so the dump shows its real blockers.
             reasons.append(staticReason);
         }
     }
@@ -2965,8 +3037,13 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
 QStringList checkTriggerLine(const CardFace &face, const ScriptAbility &trigger, bool remembers)
 {
     QStringList reasons;
-    checkTrigger(face, trigger, reasons, remembers);
+    checkTrigger(face, trigger, reasons, remembers, false);
     return reasons;
+}
+
+bool staticTriggerRuns(const CardFace &face, const ScriptAbility &trigger)
+{
+    return staticLineRuns(face, trigger, TriggerSpec::parse(trigger));
 }
 
 QStringList checkAbilityChain(const CardFace &face, const ScriptAbility &ability)

@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/script_support.h>
 
@@ -180,4 +181,93 @@ TEST(StaticTriggerSupport, NearMissEndsStayRefused)
     const EffectStaticSpec noPermission = parseEnds("DB$ Effect | Triggers$ Play1 | RememberObjects$ Remembered");
     EXPECT_FALSE(noPermission.playLimitOne);
     EXPECT_EQ(noPermission.triggers, QStringList{"Play1"});
+}
+
+// ---- M1-2: static lines the runner resolves at the end of the command --------------------------------------------
+
+namespace
+{
+const QString kPhaseLine = "Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | Static$ True | Execute$ DBRun";
+const QString kStaticReason = "trigger-param:%1.Static";
+} // namespace
+
+TEST(StaticTriggerSupport, PhaseChainThatAsksNothingIsSupported)
+{
+    EXPECT_EQ(reasonsFor(kPhaseLine, {"DBRun:DB$ Draw | Defined$ You | NumCards$ 1"}), QStringList{});
+    EXPECT_EQ(reasonsFor(kPhaseLine, {"DBRun:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1"}),
+              QStringList{});
+}
+
+TEST(StaticTriggerSupport, SpellCastAndLandPlayedChainsAreSupported)
+{
+    const QString cast = "Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ You | Static$ True | Execute$ DBRun";
+    const QString land = "Mode$ LandPlayed | ValidCard$ Land.YouCtrl | Static$ True | Execute$ DBRun";
+    const QStringList svars = {"DBRun:DB$ Pump | Defined$ Self | NumAtt$ +1"};
+    EXPECT_EQ(reasonsFor(cast, svars), QStringList{});
+    EXPECT_EQ(reasonsFor(land, svars), QStringList{});
+}
+
+TEST(StaticTriggerSupport, ZoneAndDamageAndCounterChainsAreSupported)
+{
+    const QStringList svars = {"DBRun:DB$ Draw | Defined$ You | NumCards$ 1"};
+    EXPECT_EQ(reasonsFor("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
+                         "Static$ True | Execute$ DBRun",
+                         svars),
+              QStringList{});
+    EXPECT_EQ(reasonsFor("Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | Static$ True | "
+                         "Execute$ DBRun",
+                         svars),
+              QStringList{});
+    EXPECT_EQ(reasonsFor("Mode$ CounterAddedOnce | ValidCard$ Card.Self | CounterType$ P1P1 | Static$ True | "
+                         "Execute$ DBRun",
+                         svars),
+              QStringList{});
+}
+
+TEST(StaticTriggerSupport, OptionalStaticStaysManual)
+{
+    const QStringList reasons = reasonsFor(kPhaseLine, {"DBRun:DB$ Draw | Defined$ You | NumCards$ 1 | Optional$ True"});
+    EXPECT_TRUE(reasons.contains(kStaticReason.arg("Phase")));
+    EXPECT_TRUE(reasonsFor(kPhaseLine, {"DBRun:DB$ Draw | Defined$ You | NumCards$ 1 | OptionalDecider$ You"})
+                    .contains(kStaticReason.arg("Phase")));
+}
+
+TEST(StaticTriggerSupport, TargetedOrChosenStaticStaysManual)
+{
+    EXPECT_TRUE(reasonsFor(kPhaseLine, {"DBRun:DB$ Pump | ValidTgts$ Creature | NumAtt$ +1"})
+                    .contains(kStaticReason.arg("Phase")));
+    EXPECT_TRUE(reasonsFor(kPhaseLine, {"DBRun:DB$ Draw | Defined$ You | NumCards$ 1 | UnlessCost$ 2 | "
+                                        "UnlessPayer$ You"})
+                    .contains(kStaticReason.arg("Phase")));
+}
+
+TEST(StaticTriggerSupport, OtherModesKeepTheirReason)
+{
+    // A mode the runner does not cover, and the phases it never runs (untap, cleanup), keep the static reason.
+    EXPECT_TRUE(reasonsFor("Mode$ Drawn | ValidCard$ Card.YouCtrl | Static$ True | Execute$ DBRun",
+                           {"DBRun:DB$ Draw | Defined$ You | NumCards$ 1"})
+                    .contains(kStaticReason.arg("Drawn")));
+    EXPECT_FALSE(reasonsFor("Mode$ Phase | Phase$ Untap | ValidPlayer$ You | Static$ True | Execute$ DBRun",
+                            {"DBRun:DB$ Draw | Defined$ You | NumCards$ 1"})
+                     .isEmpty());
+}
+
+TEST(StaticTriggerSupport, RunnableLineIsRecognizedOnlyForRunnableChains)
+{
+    CardFace face;
+    face.triggers.append(ScriptAbility::parse(kPhaseLine));
+    face.svars.insert("DBRun", "DB$ Draw | Defined$ You | NumCards$ 1");
+    EXPECT_TRUE(staticTriggerRuns(face, face.triggers[0]));
+    face.svars.insert("DBRun", "DB$ Cleanup | ClearRemembered$ True");
+    EXPECT_FALSE(staticTriggerRuns(face, face.triggers[0])); // bookkeeping only: nothing to run
+    face.svars.insert("DBRun", "DB$ Draw | Defined$ You | NumCards$ 1 | Optional$ True");
+    EXPECT_FALSE(staticTriggerRuns(face, face.triggers[0]));
+}
+
+TEST(StaticTriggerSupport, EffectBorneStaticLineIsStillRefused)
+{
+    CardFace face;
+    face.svars.insert("DBRun", "DB$ Draw | Defined$ You | NumCards$ 1");
+    const ScriptAbility line = ScriptAbility::parse(kPhaseLine);
+    EXPECT_FALSE(checkTriggerLine(face, line, false).isEmpty());
 }

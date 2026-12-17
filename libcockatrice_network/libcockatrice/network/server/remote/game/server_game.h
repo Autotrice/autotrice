@@ -230,6 +230,9 @@ private:
     /// Events of the command being processed that may trigger cards; offerTriggers() turns them into trigger
     /// offers once the command is finished. Kept on Server_Game for friend class EnterBatch.
     QList<TriggerEvent> pendingTriggerEvents;
+    /// M1-2: offers of `Static$ True` triggers (player id, stack card id) made by the command being processed; the
+    /// runner resolves each at the end of it. Cleared with the trigger events at the start of a command.
+    QList<QPair<int, int>> staticOfferQueue;
     friend class EnterBatch;
     rules::TurnHistory &editTurnHistory();
     static constexpr int MAX_TURN_CAST_HISTORY = 200;
@@ -437,6 +440,16 @@ public:
     int getResolvesRecorded() const;
     /// Adds stack offers (player id, stack card id) made right after a resolve to its record, so undo withdraws them.
     void addOffersToLastResolve(const QList<QPair<int, int>> &offers);
+    /// M1-2: joins what a resolve recorded (steps, offers, resolve-limit uses, city's blessing) to the last record, so
+    /// one undo takes back both. Does nothing when there is no record.
+    void joinToLastResolve(const ResolveRecord &extra);
+    /// M1-2: queues the offer of a `Static$ True` trigger for runStaticOffers.
+    void queueStaticOffer(int playerId, int cardId);
+    /// M1-2: resolves the queued `Static$ True` offers with no stack and no questions (at most 8 passes), at the end
+    /// of a command. A resolve that needs an answer or is refused leaves its offer as an ordinary one. @p joinCause:
+    /// the command made a spell or ability resolve record, which the static steps join; otherwise they get a record of
+    /// their own (noSpell). Offers made outside a command pass false.
+    void runStaticOffers(GameEventStorage &ges, bool joinCause);
     /// The number of the last resolve record; undoing it gives the number back.
     int getResolveDepth() const;
     /// The number of the record the command being processed made, 0 when it made none.
