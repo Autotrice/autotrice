@@ -251,11 +251,17 @@ QList<EffectReplacementSource> effectReplacementSources(Server_Game *game, const
                 source.lines.append(read.line);
                 source.needsRemembered.append({read.sourceRemembered, read.targetRemembered});
                 source.needsRememberedCard.append(read.cardRemembered);
+                source.needsImprinted.append({read.sourceImprinted, read.targetImprinted});
             }
         }
         for (const RememberedObject &object : entry.remembered) {
             if (rememberedObjectPresent(game, object) || rememberedSpellEntered(game, object)) {
                 source.remembered.append(object.card);
+            }
+        }
+        for (const RememberedObject &object : entry.imprinted) {
+            if (rememberedObjectPresent(game, object)) {
+                source.imprinted.append(object.card);
             }
         }
         for (int playerId : entry.rememberedPlayers) {

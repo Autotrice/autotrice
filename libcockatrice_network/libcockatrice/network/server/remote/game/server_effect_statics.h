@@ -192,6 +192,9 @@ struct EffectReplacementSource
     /// Parallel to @ref lines: whether the damage source / damaged card must be one of @ref remembered.
     QList<QPair<bool, bool>> needsRemembered;
     QList<const Server_Card *> remembered; ///< the remembered cards still where they were
+    /// CE5: parallel to @ref lines: whether the damage source / damaged card must be one of @ref imprinted.
+    QList<QPair<bool, bool>> needsImprinted;
+    QList<const Server_Card *> imprinted; ///< the imprinted cards still where they were
     /// F3-12: parallel to @ref lines: a `Moved` line whose `ValidCard$` is `.IsRemembered` (the moving card is judged
     /// against @ref remembered).
     QList<bool> needsRememberedCard;

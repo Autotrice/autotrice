@@ -265,7 +265,8 @@ bool publicPick(const ScriptAbility &ability)
 {
     const QString origin = ability.param(QStringLiteral("Origin")).trimmed();
     const QString destination = ability.param(QStringLiteral("Destination")).trimmed();
-    return (origin == QLatin1String("Hand") || origin == QLatin1String("Graveyard")) &&
+    return (origin == QLatin1String("Hand") || origin == QLatin1String("Graveyard") ||
+            origin == QLatin1String("Hand,Graveyard") || origin == QLatin1String("Graveyard,Hand")) &&
            (destination == QLatin1String("Battlefield") || destination == QLatin1String("Exile"));
 }
 
@@ -501,6 +502,20 @@ QStringList atRandomReasons(const ScriptAbility &ability)
         return {QStringLiteral("param:ChangeZone.AtRandom")};
     }
     return {};
+}
+
+/// M2-1: `Origin$ Hand,Graveyard` aimed at a target player ("you choose a nonland card from that player's graveyard or
+/// hand and exile it"): one card from the two zones of the targeted player, to exile. The server reads the same shape
+/// in planChosen.
+bool handOrGravePlayerPick(const ScriptAbility &ability)
+{
+    QStringList zones = ability.param(QStringLiteral("Origin")).split(QLatin1Char(','));
+    for (QString &zone : zones) {
+        zone = zone.trimmed();
+    }
+    zones.sort();
+    return zones == QStringList{QStringLiteral("Graveyard"), QStringLiteral("Hand")} && targetsPlayersOnly(ability) &&
+           !ability.has(QStringLiteral("Defined"));
 }
 
 /// The untargeted hand-origin move: one card of a hand (the caster's, or DefinedPlayer$'s), picked by it or by
@@ -1194,6 +1209,23 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
         return checkChangeZoneRemembered(ability, playerChosen, svars);
     }
     const bool picks = !ability.has(QStringLiteral("ValidTgts")) || targetsPlayersOnly(ability); // W13-CHOOSER
+    if (handOrGravePlayerPick(ability)) {
+        // M2-1: the pick spans two zones, so only a plain move to exile (nothing about how it enters or in what order).
+        QStringList reasons = checkChangeZoneFromHand(ability, playerChosen, svars);
+        for (const char *key : {"Tapped", "Attacking", "LibraryPosition", "Reorder", "Shuffle", "WithCountersType",
+                                "WithCountersAmount", "AtRandom", "AttachedTo", "Imprint", "ForgetOtherRemembered"}) {
+            if (ability.has(QLatin1String(key))) {
+                reasons.append(QStringLiteral("zone:ChangeZone.Origin.") +
+                               ability.param(QStringLiteral("Origin")).trimmed());
+            }
+        }
+        if (ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile")) {
+            reasons.append(QStringLiteral("zone:ChangeZone.Origin.") +
+                           ability.param(QStringLiteral("Origin")).trimmed());
+        }
+        reasons.removeDuplicates();
+        return reasons;
+    }
     if (picks && !ability.has(QStringLiteral("Defined")) &&
         ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Hand")) {
         return checkChangeZoneFromHand(ability, playerChosen, svars);

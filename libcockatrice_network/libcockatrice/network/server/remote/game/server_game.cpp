@@ -3707,9 +3707,10 @@ void Server_Game::offerPhaseTriggers(int fromPhase, int toPhase, int turnPlayerI
     if (!automateCardEffects || !gameStarted || turnPlayerId == -1) {
         return;
     }
-    // The phases a Forge Phase$ can name (Untap and Cleanup stay manual). A judge can send any number, so the
-    // list is walked rather than shifting by it.
-    static constexpr int phases[] = {1, 2, 3, 4, 8, 9, END_PHASE};
+    // The phases a Forge Phase$ can name. Untap (0) and Cleanup (CLEANUP_PHASE) have no priority, so only a `Static$
+    // True` line or an Effect that ends itself reads them (M1-3). A judge can send any number, so the list is walked
+    // rather than shifting by it.
+    static constexpr int phases[] = {0, 1, 2, 3, 4, 8, 9, END_PHASE, CLEANUP_PHASE};
     QList<TriggerEvent> events;
     for (const int phase : phases) {
         // Skipping ahead still passes through the phases in between (0 to 3 is upkeep, draw and main).
@@ -3920,6 +3921,8 @@ void Server_Game::runCleanupHooks(GameEventStorage &ges)
     if (!player || player->getConceded()) {
         return;
     }
+    // M1-3: the cleanup step began; `Static$ True` lines of Phase$ Cleanup run (their own undo record) before it acts.
+    offerPhaseTriggers(END_PHASE, CLEANUP_PHASE, activePlayer);
     int maxHandSize = MAXIMUM_HAND_SIZE;
     bool unlimitedHandSize = false;
     if (automateCardEffects) {

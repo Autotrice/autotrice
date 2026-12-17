@@ -442,6 +442,7 @@ set(MOVECARD_STANDARD_TESTS
   phasing_imprint_test
   picks_attaching_test
   player_leave_control_test
+  player_target_zone_effect_test
   players_as_targets_test
   prepared_cast_copy_test
   prepared_designation_test
@@ -578,6 +579,7 @@ set(MOVECARD_STANDARD_TESTS
   state_trigger_test
   static_effect_ends_test
   static_optional_cost_test
+  static_phase_untap_cleanup_test
   static_trigger_run_test
   statics_set_pt_color_test
   station_test

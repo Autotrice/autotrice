@@ -2052,8 +2052,11 @@ bool effectPreventsDamage(Server_Game *game,
         for (int i = 0; i < entry.lines.size(); ++i) {
             const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*entry.face, entry.lines[i]);
             const auto &[bySource, byTarget] = entry.needsRemembered[i];
+            const auto &[impSource, impTarget] = entry.needsImprinted[i];
             if ((bySource && !entry.remembered.contains(source)) ||
-                (byTarget && !entry.remembered.contains(victimCard)) || !spec.prevention.supported() ||
+                (byTarget && !entry.remembered.contains(victimCard)) ||
+                (impSource && !entry.imprinted.contains(source)) ||
+                (impTarget && !entry.imprinted.contains(victimCard)) || !spec.prevention.supported() ||
                 !lineHits(spec.prevention, nullptr, entry.controller->getPlayerId())) {
                 continue;
             }
@@ -2119,9 +2122,12 @@ DamageTokenPrevention tokenPreventionLine(Server_Game *game,
         for (int i = 0; i < entry.lines.size(); ++i) {
             const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*entry.face, entry.lines[i]);
             const auto &[bySource, byTarget] = entry.needsRemembered[i];
+            const auto &[impSource, impTarget] = entry.needsImprinted[i];
             if (spec.prevention.tokenScript.isEmpty() || !spec.prevention.supported() ||
                 (bySource && !entry.remembered.contains(source)) ||
                 (byTarget && !entry.remembered.contains(victimCard)) ||
+                (impSource && !entry.imprinted.contains(source)) ||
+                (impTarget && !entry.imprinted.contains(victimCard)) ||
                 !damageLineHits(library, spec.prevention, nullptr, entry.controller->getPlayerId(), source,
                                 sourceControllerId, victim, victimCard, true, amount, game->getActivePlayer(),
                                 game->getCombat())) {

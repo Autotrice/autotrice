@@ -411,6 +411,12 @@ void offerTriggers(Server_Game *game,
                             spec.staticRuns = false;
                         }
                     }
+                    // M1-3: Untap and Cleanup have no priority, so a line there that the runner cannot run is never an
+                    // ordinary offer either.
+                    if (spec.event == rules::TriggerSpec::Event::Phase && (spec.phase == 0 || spec.phase == 11) &&
+                        !spec.staticRuns) {
+                        spec.unsupported.append(QStringLiteral("chain"));
+                    }
                     // GAP-LOG: a trigger the server offers only as a manual reminder, or not at all.
                     if (!stateCheck && (!supported || !spec.unsupported.isEmpty())) {
                         reasons += spec.unsupported;
