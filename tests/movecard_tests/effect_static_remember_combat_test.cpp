@@ -442,8 +442,10 @@ TEST_F(EffectStaticRememberPlayerTest, SupportCheckForAPhaseTriggerOnARemembered
                     .contains("trigger:remembered"));
     EXPECT_TRUE(reasons("DB$ Effect | Triggers$ T | RememberObjects$ Self").contains("trigger:remembered"));
     EXPECT_TRUE(reasons("DB$ Effect | Triggers$ T").contains("trigger:remembered"));
+    // `Any` may be a card or a player since M2-1; with a card-leaves follow-up it can't mean a player.
     EXPECT_TRUE(
-        reasons("DB$ Effect | Triggers$ T | ValidTgts$ Any | RememberObjects$ Targeted").contains("valid:Player"));
+        reasons("DB$ Effect | Triggers$ T | ValidTgts$ Any | RememberObjects$ Targeted | ExileOnMoved$ Battlefield")
+            .contains("valid:Player"));
     // A printed card, a delayed trigger and a player-only form carrying cards do not know a remembered player.
     EXPECT_TRUE(rules::checkTriggerLine(rules::CardFace(), rules::ScriptAbility::parse(svars.value("T")), false)
                     .contains("trigger:remembered"));

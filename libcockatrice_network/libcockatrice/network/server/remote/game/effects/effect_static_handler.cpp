@@ -811,9 +811,14 @@ public:
         entry.forgetCounter = spec.forgetCounter;
         // EFFECT-REMEMBERED: a "when it leaves" trigger must still see the card after it moved, so the set is not
         // pruned; the zone-change count keeps a card that came back from counting.
-        entry.exileOnMoved = !spec.exileOnMoved.isEmpty() && !spec.watchesLeaving;
+        entry.exileOnMoved = (!spec.exileOnMoved.isEmpty() && !spec.watchesLeaving) || spec.endsWhenRememberedLeave;
+        // CE6: an end trigger on `IsImprinted` cards leaving the battlefield: the imprinted set is watched too.
+        entry.exileOnImprintedMoved = spec.endsWhenImprintedLeave;
         entry.forgetOnMoved = !spec.forgetOnMoved.isEmpty() && !spec.watchesLeaving;
-        const QString moved = !spec.exileOnMoved.isEmpty() ? spec.exileOnMoved : spec.forgetOnMoved;
+        QString moved = !spec.exileOnMoved.isEmpty() ? spec.exileOnMoved : spec.forgetOnMoved;
+        if (moved.isEmpty() && (spec.endsWhenRememberedLeave || spec.endsWhenImprintedLeave)) {
+            moved = QStringLiteral("Battlefield");
+        }
         QString zone;
         if (moved == QLatin1String("Battlefield")) {
             zone = ZoneNames::TABLE;
