@@ -108,7 +108,9 @@ struct DelayedTriggerSpec
     /// trigger. Only a Phase trigger carries it.
     bool rememberNumber = false;
     bool onlyIfRemembered =
-        false;           ///< `ConditionPresent$ Card` on the remembered cards: nothing is registered without them
+        false; ///< `ConditionPresent$ Card` on the remembered cards: nothing is registered without them
+    /// `ConditionPresent$ <selector>` on the carried cards: registered only when one of them matches it.
+    QString conditionSelector;
     QStringList reasons; ///< why the link can't be run; empty when it can
 
     [[nodiscard]] bool supported() const
