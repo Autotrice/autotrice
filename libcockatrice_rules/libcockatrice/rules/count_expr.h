@@ -88,6 +88,9 @@ struct BoardView
     std::optional<bool> giftPromised;
     /// Mana value of the triggering spell/card carried by an ImmediateTrigger (`TriggerRemembered$CardManaCost`).
     std::optional<int> triggerRememberedCmc;
+    /// The cards a reflexive trigger carried, as facts (`TriggerRemembered$CardPower`, `$CardToughness`, `$Amount`);
+    /// unset outside such a trigger, so those amounts stay manual.
+    std::optional<QList<CardFacts>> triggerRememberedCards;
     /// Whether it is the controller's turn (`Condition$ PlayerTurn`); unset when the server did not say.
     std::optional<bool> yourTurn;
     /// The life gained or lost in the LifeGained / LifeLost event (`TriggerCount$LifeAmount`); unset outside those
@@ -254,7 +257,8 @@ public:
     /// The expression reads the card an earlier targeted link chose (`ParentTargeted$CardPower`,
     /// `ParentTargeted$CardManaCost`); its own arrow does not count. Also reported by usesTarget().
     [[nodiscard]] bool usesParentTarget() const;
-    /// The expression reads `TriggerRemembered$CardManaCost` from a reflexive trigger's remembered triggering spell.
+    /// The expression reads `TriggerRemembered$CardManaCost` (a reflexive trigger's remembered triggering spell) or the
+    /// carried cards' `$CardPower` / `$CardToughness` / `$Amount`.
     [[nodiscard]] bool usesTriggerRememberedCmc() const;
     /// The expression reads the life gained or lost in a trigger event (`TriggerCount$LifeAmount`).
     [[nodiscard]] bool usesTriggerLifeAmount() const;

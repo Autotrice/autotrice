@@ -85,3 +85,41 @@ TEST(CountTriggerRememberedSpecTest, UnsupportedTriggeredTargetPropertiesStayRef
     EXPECT_FALSE(parse("TriggeredTarget$Counters.Poison").isSupported());
     EXPECT_FALSE(parse("TriggeredTarget$LifeLostThisTurn").isSupported());
 }
+
+namespace
+{
+rules::CardFacts creatureFacts(int power, int toughness)
+{
+    rules::CardFacts card;
+    card.powerKnown = true;
+    card.power = power;
+    card.toughness = toughness;
+    return card;
+}
+} // namespace
+
+TEST(CountTriggerRememberedSpecTest, CarriedCardsSumPowerToughnessAndCount)
+{
+    const CountExpr power = parse("TriggerRemembered$CardPower");
+    const CountExpr toughness = parse("TriggerRemembered$CardToughness");
+    const CountExpr amount = parse("TriggerRemembered$Amount");
+    ASSERT_TRUE(power.isSupported() && toughness.isSupported() && amount.isSupported());
+    EXPECT_TRUE(power.usesTriggerRememberedCmc()); // excluded wherever no reflexive trigger is in scope
+    BoardView board;
+    EXPECT_EQ(power.evaluate(board), std::nullopt); // no reflexive trigger: stays manual
+    EXPECT_EQ(amount.evaluate(board), std::nullopt);
+    board.remembered = QList<rules::CardFacts>{creatureFacts(9, 9)}; // the chain's own memory is a different list
+    EXPECT_EQ(power.evaluate(board), std::nullopt);
+    board.triggerRememberedCards = QList<rules::CardFacts>{creatureFacts(2, 3), creatureFacts(4, 1)};
+    EXPECT_EQ(power.evaluate(board), 6);
+    EXPECT_EQ(toughness.evaluate(board), 4);
+    EXPECT_EQ(amount.evaluate(board), 2);
+}
+
+TEST(CountTriggerRememberedSpecTest, CarriedCardWithUnknownPowerStaysManual)
+{
+    const CountExpr power = parse("TriggerRemembered$CardPower");
+    BoardView board;
+    board.triggerRememberedCards = QList<rules::CardFacts>{rules::CardFacts{}};
+    EXPECT_EQ(power.evaluate(board), std::nullopt);
+}

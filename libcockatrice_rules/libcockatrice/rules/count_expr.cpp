@@ -952,6 +952,12 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 } else if (board.remembered) {
                     value = listProp(*board.remembered, node);
                 }
+            } else if (node.listName == QLatin1String("TriggerRemembered")) {
+                // The cards a reflexive trigger carried (ImmediateTrigger RememberObjects$ Remembered); unset
+                // elsewhere.
+                if (board.triggerRememberedCards) {
+                    value = listProp(*board.triggerRememberedCards, node);
+                }
             } else if (node.listName == QLatin1String("TriggeredCard")) {
                 if (board.triggeredCard) {
                     value = listProp(QList<CardFacts>{*board.triggeredCard}, node);
@@ -1828,9 +1834,9 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         // REANIMATE-LKI: the remembered list holds plan-time (last-known) values
         return parseHead(QStringLiteral("Remembered$") + head.mid(14), svars, depth, reasons);
     }
-    if (head.startsWith(QLatin1String("Remembered$")) || head.startsWith(QLatin1String("Targeted$")) ||
-        head.startsWith(QLatin1String("ParentTargeted$")) || head.startsWith(QLatin1String("Sacrificed$")) ||
-        head.startsWith(QLatin1String("Discarded$"))) {
+    if (head.startsWith(QLatin1String("Remembered$")) || head.startsWith(QLatin1String("TriggerRemembered$")) ||
+        head.startsWith(QLatin1String("Targeted$")) || head.startsWith(QLatin1String("ParentTargeted$")) ||
+        head.startsWith(QLatin1String("Sacrificed$")) || head.startsWith(QLatin1String("Discarded$"))) {
         // `Remembered$CardPower`, `Targeted$CardManaCost`, `Remembered$Valid Card.nonLand`: one value summed over the
         // cards of the list.
         node->kind = Node::ListProp;
@@ -3002,7 +3008,10 @@ bool nodeUsesParentTarget(const Node &root)
 }
 bool nodeUsesTriggerRememberedCmc(const Node &root)
 {
-    return anyNode(root, [](const Node &node) { return node.kind == Node::TriggerRememberedCmc; });
+    return anyNode(root, [](const Node &node) {
+        return node.kind == Node::TriggerRememberedCmc ||
+               (node.kind == Node::ListProp && node.listName == QLatin1String("TriggerRemembered"));
+    });
 }
 bool nodeUsesTriggerLifeAmount(const Node &root)
 {

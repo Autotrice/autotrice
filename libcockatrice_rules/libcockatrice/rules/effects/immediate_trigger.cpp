@@ -24,8 +24,8 @@ bool validLiteralCompare(const QString &text)
 
 /// Whether the Execute$ chain, or any SVar it names, reads the objects RememberObjects$ would carry into it
 /// (`Remembered`, `TriggerRemembered$`, `IsTriggerRemembered`, `DelayTrigger...`). A `Cleanup` link only forgets.
-/// With @p allowCmc, the one read `TriggerRemembered$CardManaCost` is not counted: the reflexive trigger carries the
-/// remembered cards' mana value for it (RememberObjects$ Remembered|RememberedCard).
+/// With @p allowCmc, the reads `TriggerRemembered$CardManaCost|CardPower|CardToughness|Amount` are not counted: the
+/// reflexive trigger carries the remembered cards themselves for them (RememberObjects$ Remembered|RememberedCard).
 /// With @p allowPlain, a bare `Remembered` word (`Defined$ Remembered`) is not counted either: the reflexive trigger
 /// carries the remembered cards themselves (RememberObjects$ Remembered|RememberedCard), read through Defined$.
 bool readsCarriedObjects(const QString &execute,
@@ -41,6 +41,10 @@ bool readsCarriedObjects(const QString &execute,
         QString text = svars.value(queue.takeFirst());
         if (allowCmc) {
             text.remove(QLatin1String("TriggerRemembered$CardManaCost"));
+            // The carried cards' own facts (their summed power or toughness, how many there are) ride along too.
+            text.remove(QLatin1String("TriggerRemembered$CardPower"));
+            text.remove(QLatin1String("TriggerRemembered$CardToughness"));
+            text.remove(QLatin1String("TriggerRemembered$Amount"));
         }
         if (allowPlain) {
             text.remove(plainRemembered);
