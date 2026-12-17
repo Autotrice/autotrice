@@ -131,7 +131,18 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
     // RevealDiscardAll: the hand is shown to all and every card matching DiscardValid$ goes, nothing to choose.
     const bool wholeHand =
         discard && (link.param(QStringLiteral("Mode")).trimmed() == QLatin1String("Hand") || revealDiscardAll);
-    const rules::ValidSelector selector = rules::ValidSelector::parse(valid.isEmpty() ? QStringLiteral("Card") : valid);
+    // S4c2: `DiscardValid$ Card.IsRemembered` offers only the remembered cards; it needs a remembering earlier in
+    // this resolve, otherwise the pick is refused.
+    const bool rememberedOnly = discard && valid == QLatin1String("Card.IsRemembered");
+    if (rememberedOnly && !remembered.produced) {
+        const QString why = QStringLiteral("this discard picks among cards an earlier effect remembered, which the "
+                                           "server doesn't have; resolve it by hand");
+        gaplog::recordGap(handlerContext.game, QStringLiteral("refused:resolve"), nameOf(handlerContext.spell), {}, api,
+                          why, QStringLiteral("resolve"));
+        return why;
+    }
+    const rules::ValidSelector selector =
+        rules::ValidSelector::parse(valid.isEmpty() || rememberedOnly ? QStringLiteral("Card") : valid);
     // AnyNumber$ True (Mode$ TgtChoose): the player picks none up to all of the matching cards; NumCards$ is not read.
     const bool anyNumber = discard && link.param(QStringLiteral("AnyNumber")).trimmed() == QLatin1String("True");
     int amount = 0;
@@ -171,6 +182,16 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
         QList<Server_Card *> pool = zone ? zone->getCards() : QList<Server_Card *>();
         if (discard) {
             pool.append(plannedDrawn.value(p)); // PROMPT-AFTER: cards an earlier Draw link will have put here
+        }
+        if (rememberedOnly) {
+            // S4c2: "discard one of them": only the cards an earlier link remembered (the drawn cards) are on offer.
+            QList<Server_Card *> kept;
+            for (Server_Card *c : pool) {
+                if (remembered.cards.contains(c)) {
+                    kept.append(c);
+                }
+            }
+            pool = kept;
         }
         QList<int> shownIds; // empty: the whole hand
         if (revealNumber >= 0 && pool.size() > revealNumber) {

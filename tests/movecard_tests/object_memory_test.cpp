@@ -104,11 +104,11 @@ const char *kScripts[][2] = {
                 "A:AB$ Draw | Cost$ 0 | NumCards$ 1 | RememberDrawn$ True | SubAbility$ DBClean\n"
                 "SVar:DBClean:DB$ Cleanup | ClearRemembered$ True\n"
                 "A:AB$ Draw | Cost$ 0 | NumCards$ 1 | Defined$ Remembered\n"},
-    // F3-4: ability 0 draws and remembers; ability 1 remembers too but a discard it cannot choose refuses it.
+    // F3-4: ability 0 draws and remembers; ability 1 remembers too but a random discard (not served after a remembered draw) refuses it.
     {"refuser", "Name:Test Refuser\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n"
                 "A:AB$ Draw | Cost$ 0 | NumCards$ 1 | RememberDrawn$ True\n"
                 "A:AB$ Draw | Cost$ 0 | NumCards$ 1 | RememberDrawn$ True | SubAbility$ DBDiscard\n"
-                "SVar:DBDiscard:DB$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose\n"
+                "SVar:DBDiscard:DB$ Discard | Defined$ You | NumCards$ 1 | Mode$ Random\n"
                 "A:AB$ GainLife | Cost$ 0 | LifeAmount$ X\n"
                 "SVar:X:Remembered$Amount\n"},
     // F3-4: remembers, but nothing else reads it: the permanent keeps nothing.
@@ -141,7 +141,7 @@ const char *kReadScripts[][2] = {
     // the writer is manual (a discard the server cannot choose), so the reader is manual too
     {"mixer", "Name:Test Mixer\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n"
               "A:AB$ Draw | Cost$ 0 | NumCards$ 1 | RememberDrawn$ True | SubAbility$ DBDiscard\n"
-              "SVar:DBDiscard:DB$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose\n"
+              "SVar:DBDiscard:DB$ Discard | Defined$ You | NumCards$ 1 | Mode$ Random\n"
               "A:AB$ GainLife | Cost$ 0 | LifeAmount$ 3 | ConditionDefined$ Remembered | ConditionPresent$ Card\n"},
     // ability 1 moves the card ability 0 drew from the hand to the graveyard
     {"binner", "Name:Test Binner\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n"

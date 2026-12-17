@@ -1834,6 +1834,13 @@ resolvepause::SavedCardRef resolveMovedSnap(Server_Game *game,
                     break;
                 }
             }
+        } else if (undoStep.kind == ResolveUndoStep::Draw) {
+            // S4c2: a remembered drawn card, noted in the library when the draw was planned, is in the hand now.
+            if (undoStep.playerId == cur.playerId && cur.zone == ZoneNames::DECK &&
+                undoStep.drawnCardIds.contains(cur.cardId)) {
+                cur.zone = ZoneNames::HAND;
+                moved = true;
+            }
         } else if (undoStep.kind == ResolveUndoStep::Handler) {
             const QString destZone = undoStep.data.value(QStringLiteral("zone")).toString();
             if (destZone.isEmpty()) {
@@ -6085,6 +6092,7 @@ QString runResolveSegment(SegmentContext &seg,
             EffectPlan plan;
             bool askedAnyway = false;
             QString planReason;
+            const int rememberedBefore = int(remembered.cards.size());
             if (expectedToFail && guardCheckSvar) {
                 // The step is expected to be skipped: plan with a copy whose questions are only noted, so nothing is
                 // asked, queued or halted. The shared context keeps its normal callbacks for later links.
@@ -6128,6 +6136,24 @@ QString runResolveSegment(SegmentContext &seg,
             if (halted) {
                 return prompts.refusal; // the handler asked a question; empty when cursor->needed holds it
             }
+            if (api == QLatin1String("Draw") && link.has(QStringLiteral("RememberDrawn"))) {
+                // S4c2: a handler's remembered draw puts those cards into the hand like a built-in Draw does, so a
+                // later hand pick (the discard of the drawn cards) is asked against the hand as the draw leaves it.
+                QHash<const Server_Player *, int> drawnFrom;
+                for (int i = rememberedBefore; i < remembered.cards.size(); ++i) {
+                    Server_Card *drawnCard = remembered.cards.at(i);
+                    const Server_CardZone *from = drawnCard ? drawnCard->getZone() : nullptr;
+                    const Server_Player *owner =
+                        from ? qobject_cast<const Server_Player *>(from->getPlayer()) : nullptr;
+                    if (owner && from->getName() == ZoneNames::DECK) {
+                        plannedDrawn[owner].append(drawnCard);
+                        ++drawnFrom[owner];
+                    }
+                }
+                for (auto it = drawnFrom.constBegin(); it != drawnFrom.constEnd(); ++it) {
+                    milledSoFar[it.key()] += it.value();
+                }
+            }
             if (!plan.effects.isEmpty() && (guardCheckSvar || guardGate)) {
                 const QString what = QStringLiteral("the %1 step").arg(api);
                 if (guardCheckSvar) {
@@ -6169,8 +6195,32 @@ QString runResolveSegment(SegmentContext &seg,
                 drawers.prepend(caster); // "you and target opponent each draw"
             }
             const bool drawUpto = link.param(QStringLiteral("Upto")).trimmed() == QLatin1String("True");
+            // S4c2: OptionalDecider$ True / Opponent: each drawer answers its own "may draw", one answer per player.
+            const QString mayDrawDecider = link.param(QStringLiteral("OptionalDecider")).trimmed();
             for (Server_Player *p : drawers) {
                 int drawnHere = drawn;
+                if (!mayDrawDecider.isEmpty()) {
+                    if (mayDrawDecider == QLatin1String("Opponent") && p == caster) {
+                        const QString why = QStringLiteral("this draw is up to an opponent, but you would draw; draw "
+                                                           "by hand");
+                        gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api, why,
+                                          QStringLiteral("resolve"));
+                        return why;
+                    }
+                    PromptSpec may;
+                    may.kind = PromptSpec::Confirm;
+                    may.responderId = p->getPlayerId();
+                    may.text = QStringLiteral("Do you want to draw a card for %1?").arg(nameOf(card));
+                    may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
+                                   {QStringLiteral("no"), QStringLiteral("No")}};
+                    QStringList mayKeys;
+                    if (!handlerContext.ask(may, mayKeys)) {
+                        return prompts.refusal; // empty when the cursor holds the question
+                    }
+                    if (mayKeys.value(0) != QLatin1String("yes")) {
+                        continue; // declined: this player draws nothing, no step
+                    }
+                }
                 if (drawUpto) {
                     // DRAW-UPTO: the drawer picks how many of the NumCards$ cards to draw, 0 included.
                     PromptSpec howMany;
