@@ -2,6 +2,7 @@
 #define COCKATRICE_RULES_RESTRICTED_MANA_H
 
 #include "cost_payment.h"
+#include "mana_provenance.h"
 #include "valid_selector.h"
 
 #include <QList>
@@ -34,7 +35,8 @@ struct SpendPurpose
     /// `Static.MorphUp` is Yes only for Morph. Never the card's name or any other part of its hidden face.
     QString turnUpKeyword;
     /// MANA-FACTS: the cost being paid (before X is chosen). Each Known flag is false where the server can't say, which
-    /// makes `CostContainsX` / `CostContainsC` Unknown. Having an X cost is about the cost, not the value: X = 0 counts.
+    /// makes `CostContainsX` / `CostContainsC` Unknown. Having an X cost is about the cost, not the value: X = 0
+    /// counts.
     bool costKnown = false;
     bool costHasX = false;
     bool costColorlessKnown = false;
@@ -157,10 +159,27 @@ public:
     }
     [[nodiscard]] int total(int type) const;
 
+    /// CS8 provenance (kept in step with the lots: clamp() and clear() cover it too).
+    void addProvenance(const ProvenanceLot &lot); ///< merges with an identical lot
+    /// Undo of a tap or a spend: removes these lots as far as they are there (the counters win; never refuses).
+    void removeProvenance(const QList<ProvenanceLot> &lots);
+    /// Spends @p spend: first the mana tapped for this payment (@p tapped, counted exactly), then unknown-origin mana,
+    /// then the oldest lots. Fills @p out and returns the lots taken (to put back on undo). @p counters is the pool
+    /// before the spend, with the tapped mana in it.
+    QList<ProvenanceLot> takeProvenance(const ManaPool &spend,
+                                        const ManaPool &counters,
+                                        const QList<ProvenanceLot> &tapped,
+                                        SpentProvenance &out);
+    [[nodiscard]] const QList<ProvenanceLot> &provenance() const
+    {
+        return origins;
+    }
+
     static Match lotAllows(const ManaLot &lot, const SpendPurpose &purpose);
 
 private:
     QList<ManaLot> held;
+    QList<ProvenanceLot> origins;
 };
 
 } // namespace rules

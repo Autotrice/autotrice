@@ -31,6 +31,7 @@
 #include <QStringList>
 #include <QtGlobal>
 #include <libcockatrice/rules/animate_spec.h>
+#include <libcockatrice/rules/restricted_mana.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/card_ref.h>
 #include <optional>
@@ -340,6 +341,9 @@ struct CardRulesState
     /// a manual cast or no cast). Read by Converge, CastTotalManaSpent and Adamant. Z, R as xPaid; U: yes (whole-struct
     /// snapshot, and undoing the PayCost clears it).
     QList<int> manaSpent;
+    /// CS8, server-only: where the mana CostPayer spent came from (Treasure, creature, ...) as a range per fact. Z, R,
+    /// U: as manaSpent.
+    rules::SpentProvenance spentFrom;
     /// CS3, server-only: whether CostPayer charged the spell's alternative cost (`Count$AltCost.A.B`): -1 unknown (a
     /// manual cast), 0 the printed cost was paid, 1 an alternative cost was. Z, R as xPaid; U: yes (whole-struct
     /// snapshot, and undoing the PayCost clears it).
@@ -824,6 +828,14 @@ public:
     void setManaSpent(const QList<int> &spent)
     {
         rules.manaSpent = spent;
+    }
+    const rules::SpentProvenance &getSpentFrom() const
+    {
+        return rules.spentFrom;
+    }
+    void setSpentFrom(const rules::SpentProvenance &from)
+    {
+        rules.spentFrom = from;
     }
     int getAltCostPaid() const
     {

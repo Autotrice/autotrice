@@ -972,6 +972,10 @@ void offerTriggers(Server_Game *game,
                 // CS7: two permissions covering the cast leave the answer Unknown for each of them (CR 601.2: the
                 // player picks); `castSources` lists them, so a watcher not in it is a plain No.
                 setThroughSource(context.spell, subject, castSources, watcher.card.data());
+                // CS8: `ManaFromCard.StrictlySelf` asks about the watcher's own permanent.
+                context.spell.hostKnown = watcher.card && watcher.effectId < 0;
+                context.spell.hostId = watcher.card ? watcher.card->getId() : -1;
+                context.spell.hostZoneChanges = watcher.card ? watcher.card->getZoneChanges() : 0;
                 // F3-10: "whenever you cast one of those cards": only an effect's own watcher knows the set.
                 context.spell.card.rememberedKnown = context.spell.card.imprintedKnown = false;
                 context.spell.card.isRemembered = context.spell.card.isImprinted = false;
