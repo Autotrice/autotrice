@@ -5485,7 +5485,7 @@ QString runResolveSegment(SegmentContext &seg,
                    gate == linkgate::skip()) {
             ++supportedEffects; // CONDITION-GATE: the condition fails, so the link does nothing
             continue;
-        } else if (gate == linkgate::dependsOnEarlier() && guardedeffect::canGuard(link, &face.svars) &&
+        } else if (gate == linkgate::dependsOnEarlier() && guardedeffect::canGuard(link, &face.svars, true) &&
                    guardedeffect::laterLinksAgree(linkGates, linkIndex, &face.svars,
                                                   true)) { // H8: the gates as written; H6: Remembered ones too
             // F1-3: the gate reads what an earlier link changes. It must be readable at all; it is measured when the
