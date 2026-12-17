@@ -196,9 +196,9 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Scry Watcher", "Test Scry Num Watcher", "Test Surveil Watcher", "Test Opp Scry Watcher", "Test Scry", "Test Surveil",
-          "Test Land Watcher", "Test Exile Land Watcher", "Test SA Land Watcher", "Test Grower", "Test Putter",
-          "Test Any Counter", "Test You Counter Watcher", "Test Opp Counter Watcher", "Test Bear",
+         {"Test Scry Watcher", "Test Scry Num Watcher", "Test Surveil Watcher", "Test Opp Scry Watcher", "Test Scry",
+          "Test Surveil", "Test Land Watcher", "Test Exile Land Watcher", "Test SA Land Watcher", "Test Grower",
+          "Test Putter", "Test Any Counter", "Test You Counter Watcher", "Test Opp Counter Watcher", "Test Bear",
           "Flamespeaker Adept", "Dimir Spybug", "Dirtcowl Wurm", "Basking Broodscale"}) {
         deck.addCard(name, "main");
     }
