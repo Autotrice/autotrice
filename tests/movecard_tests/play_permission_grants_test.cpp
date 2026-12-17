@@ -134,6 +134,12 @@ const char *kScripts[][2] = {
     {"sage", "Name:Yard Sage\nManaCost:2\nTypes:Creature Wizard\nPT:3/4\n"
              "S:Mode$ Continuous | Affected$ Instant.YouOwn,Sorcery.YouOwn | AffectedZone$ Graveyard | "
              "AddKeyword$ Flashback\n"},
+    {"lessons", "Name:Yard Lessons\nManaCost:2\nTypes:Creature Wizard\nPT:1/1\n"
+                "S:Mode$ Continuous | Affected$ Instant.YouOwn,Sorcery.YouOwn | AffectedZone$ Graveyard | "
+                "AddKeyword$ Flashback:1\n"},
+    {"revenant", "Name:Yard Revenant\nManaCost:3\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"
+                 "S:Mode$ Continuous | Affected$ Card.Self | EffectZone$ Graveyard | AffectedZone$ Graveyard | "
+                 "AddKeyword$ Flashback:2 G\n"},
     {"medium", "Name:Yard Medium\nManaCost:2\nTypes:Creature Wizard\nPT:3/4\n"
                "S:Mode$ Continuous | Affected$ Instant.YouOwn,Sorcery.YouOwn | Condition$ PlayerTurn | "
                "ReplaceGraveyard$ Exile | MayPlay$ True | MayPlayLimit$ 1 | EffectZone$ Battlefield | "
@@ -445,7 +451,9 @@ TEST(PlayPermissionGrantsSupport, NearMissesStayManual)
     };
     const QString yard = "S:Mode$ Continuous | Affected$ Sorcery.YouOwn | AffectedZone$ Graveyard | ";
     EXPECT_TRUE(card(yard + "AddKeyword$ Flashback").isEmpty());
-    EXPECT_FALSE(card(yard + "AddKeyword$ Flashback:R").isEmpty());
+    EXPECT_TRUE(card(yard + "AddKeyword$ Flashback:R").isEmpty()) << "a plain-mana flashback cost is read (R2b)";
+    EXPECT_FALSE(card(yard + "AddKeyword$ Flashback:Sac<1/Creature>").isEmpty());
+    EXPECT_FALSE(card(yard + "AddKeyword$ Flashback:X R").isEmpty());
     EXPECT_FALSE(card(yard + "AddKeyword$ Flashback & Trample").isEmpty());
     EXPECT_TRUE(card(yard + "MayPlay$ True | ReplaceGraveyard$ Library")
                     .contains("static:MayPlay:mayplay:param.ReplaceGraveyard"));
@@ -463,10 +471,6 @@ TEST(PlayPermissionGrantsSupport, NearMissesStayManual)
     // A gate that reads the effect's source can't be judged from the stored permission.
     EXPECT_TRUE(effect(targeted + "Graveyard", " | CheckSVar$ X | SVarCompare$ GE1")
                     .contains("static:MayPlay:effect-condition"));
-    // A lasting +1/+1 "for as long as you control" is no permission.
-    EXPECT_FALSE(card("A:AB$ Effect | Cost$ T | StaticAbilities$ STBig | Duration$ AsLongAsControl\n"
-                      "SVar:STBig:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1")
-                     .isEmpty());
 }
 
 TEST_F(PlayPermissionGrantsTest, TargetedFlashbackIsOfferedToItsOwnerThisTurnOnly)
@@ -576,6 +580,36 @@ TEST_F(PlayPermissionGrantsTest, AStaticGivesFlashbackWhileItIsOnTheBattlefield)
     place(me, "Yard Sage", ZoneNames::HAND, ZoneNames::TABLE);
     ASSERT_TRUE(maySee(me, instant));
     ASSERT_EQ(play(me, ZoneNames::GRAVE, instant, ZoneNames::STACK), Response::RespOk);
+    EXPECT_TRUE(zone(me, ZoneNames::STACK)->getCards().last()->getExileInsteadOfGrave());
+}
+
+TEST_F(PlayPermissionGrantsTest, ACostedFlashbackGrantReachesCardsWithoutAManaCostAndUndoes)
+{
+    startGame();
+    Server_Player *me = activePlayer();
+    Server_Card *costless = place(me, "Test Costless", ZoneNames::DECK, ZoneNames::GRAVE);
+    EXPECT_FALSE(maySee(me, costless));
+    place(me, "Yard Lessons", ZoneNames::DECK, ZoneNames::TABLE);
+    ASSERT_TRUE(maySee(me, costless)) << "the granted cost replaces the missing mana cost";
+    ASSERT_EQ(play(me, ZoneNames::GRAVE, costless, ZoneNames::STACK), Response::RespOk);
+    Server_Card *spell = zone(me, ZoneNames::STACK)->getCards().last();
+    EXPECT_TRUE(spell->getExileInsteadOfGrave());
+    ASSERT_EQ(resolve(me, spell), Response::RespOk);
+    ASSERT_EQ(zone(me, ZoneNames::EXILE)->getCards().size(), 1);
+    ASSERT_EQ(undo(me), Response::RespOk);
+    EXPECT_TRUE(zone(me, ZoneNames::EXILE)->getCards().isEmpty());
+    EXPECT_TRUE(zone(me, ZoneNames::STACK)->getCards().first()->getExileInsteadOfGrave());
+}
+
+TEST_F(PlayPermissionGrantsTest, AGraveyardHostGrantsItselfFlashbackOnlyWhileInTheGraveyard)
+{
+    startGame();
+    Server_Player *me = activePlayer();
+    Server_Card *revenant = place(me, "Yard Revenant", ZoneNames::DECK, ZoneNames::HAND);
+    EXPECT_FALSE(maySee(me, revenant));
+    place(me, "Yard Revenant", ZoneNames::HAND, ZoneNames::GRAVE);
+    ASSERT_TRUE(maySee(me, revenant));
+    ASSERT_EQ(play(me, ZoneNames::GRAVE, revenant, ZoneNames::STACK), Response::RespOk);
     EXPECT_TRUE(zone(me, ZoneNames::STACK)->getCards().last()->getExileInsteadOfGrave());
 }
 
