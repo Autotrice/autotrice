@@ -724,10 +724,10 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
 {
     EffectStaticSpec spec;
     static const QSet<QString> allowed = {
-        "StaticAbilities", "Triggers",     "ReplacementEffects", "IsCurse",      "Duration",      "Name",
-        "Defined",         "Image",        "RememberObjects",    "ExileOnMoved", "ForgetOnMoved", "ValidTgts",
-        "TargetMin",       "TargetMax",    "EffectOwner",        "Stackable",    "TgtZone",       "ImprintCards",
-        "ForgetOnCast",    "ForgetCounter",   "SetChosenNumber"};
+        "StaticAbilities", "Triggers",      "ReplacementEffects", "IsCurse",      "Duration",      "Name",
+        "Defined",         "Image",         "RememberObjects",    "ExileOnMoved", "ForgetOnMoved", "ValidTgts",
+        "TargetMin",       "TargetMax",     "EffectOwner",        "Stackable",    "TgtZone",       "ImprintCards",
+        "ForgetOnCast",    "ForgetCounter", "SetChosenNumber"};
     spec.reasons = checkLinkParams(link, allowed, false);
     // `ForgetOnCast$ False` is Forge's default (the effect is not dropped when a spell is cast). A selector asks for a
     // "next spell you cast" effect: it binds to the first spell its controller casts that the selector matches (CS6).
@@ -961,7 +961,8 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         bool read = false;
         for (const QString &name : link.param(QStringLiteral("StaticAbilities")).split(QLatin1Char(','))) {
             const QString line = svars.value(name.trimmed());
-            const bool mentions = line.contains(QLatin1String("ChosenNumber")) || line.contains(QLatin1String("Chosen"));
+            const bool mentions =
+                line.contains(QLatin1String("ChosenNumber")) || line.contains(QLatin1String("Chosen"));
             if (mentions && !CostModifier::isCostModifier(ScriptAbility::parse(line))) {
                 readerOk = false;
             }

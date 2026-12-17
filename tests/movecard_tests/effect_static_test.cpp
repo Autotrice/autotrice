@@ -237,12 +237,13 @@ std::string makeDeck()
         deck.addCard(forge[1], "main");
         deck.addCard(forge[1], "main");
     }
-    for (const char *name : {"Test Rally", "Test Rally",  "Test Rally",   "Test Bond",  "Test Bond",  "Test Charter",
-                             "Test Vow",   "Test Seal",   "Test Odd",     "Test Smoke", "Test Junk",  "Test Gust",
-                             "Test Boon",  "Test Gift",   "Test Pall",    "Test Twin",  "Test Hush",  "Test Lend",
-                             "Test Mark",  "Test Link",   "Test Imprint", "Test Pack",  "Test Pack",  "Test Ward",
-                             "Test Spark", "Test Spark",  "Test Spark",   "Test Spark", "Test Spark", "Test Spark",
-                             "Test Toll",  "Test Heft",  "Test Roam",  "Test Muzzle", "Test Loan",    "Test Tithe", "Test Lode",  "Test Taunt"}) {
+    for (const char *name :
+         {"Test Rally", "Test Rally", "Test Rally", "Test Bond",  "Test Bond",  "Test Charter", "Test Vow",
+          "Test Seal",  "Test Odd",   "Test Smoke", "Test Junk",  "Test Gust",  "Test Boon",    "Test Gift",
+          "Test Pall",  "Test Twin",  "Test Hush",  "Test Lend",  "Test Mark",  "Test Link",    "Test Imprint",
+          "Test Pack",  "Test Pack",  "Test Ward",  "Test Spark", "Test Spark", "Test Spark",   "Test Spark",
+          "Test Spark", "Test Spark", "Test Toll",  "Test Heft",  "Test Roam",  "Test Muzzle",  "Test Loan",
+          "Test Tithe", "Test Lode",  "Test Taunt"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {

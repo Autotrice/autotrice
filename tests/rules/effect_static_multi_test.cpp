@@ -76,7 +76,8 @@ TEST(EffectStaticMultiTest, ForgetOnCastSelectorsParseAndKeepTheSelector)
 
 TEST(EffectStaticMultiTest, SetChosenNumberFeedsACostReduction)
 {
-    const EffectStaticSpec spec = parse("DB$ Effect | SetChosenNumber$ X | StaticAbilities$ ByChosen | Duration$ Permanent");
+    const EffectStaticSpec spec =
+        parse("DB$ Effect | SetChosenNumber$ X | StaticAbilities$ ByChosen | Duration$ Permanent");
     EXPECT_EQ(spec.reasons, QStringList{});
     EXPECT_EQ(spec.chosenNumber, QString("X"));
     EXPECT_EQ(parse("DB$ Effect | SetChosenNumber$ 3 | StaticAbilities$ ByChosen").reasons, QStringList{});
