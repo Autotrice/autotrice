@@ -86,7 +86,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // RememberMilled: the cards stay remembered for the later links of the same resolve (FLOW-R1).
         {"Mill", {"NumCards", "Defined", "ValidTgts", "TargetMin", "TargetMax", "RememberMilled"}},
         // Designations the server already tracks for Commander games (monarch, the initiative).
-        {"BecomeMonarch", {"Defined"}},
+        {"BecomeMonarch", {"Defined", "ValidTgts"}},
         {"TakeInitiative", {"Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         // Counters a spell, activated ability or triggered ability on the stack (TargetType$ words Spell, Activated,
         // Triggered); remembered counters and so on are refused.
@@ -187,6 +187,7 @@ bool takesSeveralTargets(const QString &api)
            api == QLatin1String("Phases") || api == QLatin1String("Detain") || api == QLatin1String("ExchangeLife") ||
            api == QLatin1String("Goad") || api == QLatin1String("Protection") ||
            api == QLatin1String("ChangeZoneAll") || api == QLatin1String("Manifest") ||
+           api == QLatin1String("Counter") ||  // S1b: counters every arrowed spell
            api == QLatin1String("ChooseCard"); // Q3b2: `DefinedCards$ Targeted` over several targeted cards
 }
 
@@ -1582,12 +1583,15 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
         if (moves && spec.players != TargetSpec::None) {
             reasons.append(QStringLiteral("valid:Player"));
         }
+        if (api == QLatin1String("BecomeMonarch") && spec.players == TargetSpec::None) {
+            reasons.append(QStringLiteral("valid:") + ability.param(QStringLiteral("ValidTgts")).trimmed());
+        }
         if (damages && !ability.has(QStringLiteral("NumDmg"))) {
             reasons.append(QStringLiteral("expr:DealDamage.NumDmg"));
         }
         if (api == QLatin1String("GainLife") || api == QLatin1String("LoseLife") || api == QLatin1String("Mill") ||
             api == QLatin1String("Draw") || api == QLatin1String("Discard") || api == QLatin1String("Sacrifice") ||
-            api == QLatin1String("TakeInitiative")) {
+            api == QLatin1String("TakeInitiative") || api == QLatin1String("BecomeMonarch")) {
             for (const QString &term : spec.cardTerms) {
                 reasons.append(QStringLiteral("valid:") + term);
             }
