@@ -217,14 +217,21 @@ ControlSpec parseGainControlMassTake(const ScriptAbility &line)
     s.kind = line.kind;
     flagUnknownParams(line,
                       {QStringLiteral("AllValid"), QStringLiteral("NewController"), QStringLiteral("LoseControl"),
-                       QStringLiteral("Untap"), QStringLiteral("AddKWs")},
+                       QStringLiteral("Untap"), QStringLiteral("AddKWs"), QStringLiteral("ValidTgts")},
                       s);
     s.allValid = line.param(QStringLiteral("AllValid")).trimmed();
     s.allSelector = ValidSelector::parse(s.allValid);
     for (const QString &u : s.allSelector.unsupported) {
         addReason(s, QStringLiteral("valid:") + u);
     }
-    if (s.allValid.contains(QStringLiteral("Targeted")) || s.allValid.contains(QStringLiteral("Triggered"))) {
+    // M2-2: `ValidTgts$ Player|Opponent | AllValid$ Creature.TargetedPlayerCtrl`: the caster takes every match that the
+    // targeted player controls. Only a plain player target can name that player; any other target stays manual.
+    readValidTgts(line, s);
+    if (line.has(QStringLiteral("ValidTgts")) && !s.targetsPlayer) {
+        addReason(s, QStringLiteral("shape:massTakeCardTarget"));
+    }
+    if (s.allValid.contains(QStringLiteral("Triggered")) ||
+        (s.allValid.contains(QStringLiteral("Targeted")) && !s.targetsPlayer)) {
         addReason(s, QStringLiteral("valid:") + s.allValid); // names a player no one has chosen here
     }
     s.newController = line.param(QStringLiteral("NewController"), QStringLiteral("You")).trimmed();
@@ -380,8 +387,7 @@ ControlSpec ControlSpec::parse(const ScriptAbility &line, bool allowX)
         return {};
     }
     if (line.api == QLatin1String("GainControl")) {
-        if (line.has(QStringLiteral("AllValid")) && !line.has(QStringLiteral("ValidTgts")) &&
-            !line.has(QStringLiteral("Defined"))) {
+        if (line.has(QStringLiteral("AllValid")) && !line.has(QStringLiteral("Defined"))) {
             return parseGainControlMassTake(line);
         }
         return parseGainControl(line, allowX);
