@@ -220,11 +220,11 @@ QStringList chosenTypeSpellReaderReasons(const ScriptAbility &choose, const QMap
 {
     // CHOOSE-TYPE-SPELLS: the type or colour a spell chooses lasts for its resolve and is read by the links planned
     // after it. A type goes to the mass move, the mass pump and the amounts of the life and card links; a colour
-    // also to ProtectionAll (`Gains$ ChosenColor`). DestroyAll is not handed it yet (its resolver is not
-    // given the spell's choice), so it stays manual.
-    static const QSet<QString> typeReaders = {"ChangeZoneAll", "PumpAll", "GainLife", "LoseLife", "Draw"};
-    static const QSet<QString> colorReaders = {"ChangeZoneAll", "PumpAll", "GainLife",
-                                               "LoseLife",      "Draw",    "ProtectionAll"};
+    // also to ProtectionAll (`Gains$ ChosenColor`). J8: the mass destroy reads it too (its planner applies the
+    // spell's choice to each permanent's facts, like the mass move).
+    static const QSet<QString> typeReaders = {"ChangeZoneAll", "PumpAll", "GainLife", "LoseLife", "Draw", "DestroyAll"};
+    static const QSet<QString> colorReaders = {"ChangeZoneAll", "PumpAll",       "GainLife",  "LoseLife",
+                                               "Draw",          "ProtectionAll", "DestroyAll"};
     QStringList reasons;
     const bool color = choose.api == QLatin1String("ChooseColor");
     if ((!color && choose.api != QLatin1String("ChooseType")) || !svars) {

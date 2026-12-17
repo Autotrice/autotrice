@@ -368,15 +368,22 @@ TEST_F(ChooseColorSpellTest, AMassBounceOfTheChosenColourReachesEveryPlayerAndUn
     EXPECT_EQ(handSize(players[1]), hands[1]);
 }
 
-TEST_F(ChooseColorSpellTest, ADestroyAllReaderStaysManualBeforeAnythingIsAsked)
+TEST_F(ChooseColorSpellTest, AMassDestroyOfTheChosenColourReachesEveryPlayerAndUndoes)
 {
     startGame();
+    put(players[0], "Test Bear", ZoneNames::TABLE);
     put(players[1], "Test Wisp", ZoneNames::TABLE);
+    put(players[2], "Test Wisp", ZoneNames::TABLE);
+    put(players[2], "Test Golem", ZoneNames::TABLE);
     Server_Card *spell = put(players[0], "Test Wipe", ZoneNames::STACK);
-    GameEventStorage ges;
-    resolve(players[0], spell, ges);
-    EXPECT_EQ(pendingId(), 0u) << "nothing is asked";
+    ASSERT_NO_FATAL_FAILURE(resolveChoosing(spell, "Blue"));
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Wisp"), 0);
+    EXPECT_EQ(count(players[2], ZoneNames::TABLE, "Test Wisp"), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1) << "a green creature stays";
+    EXPECT_EQ(count(players[2], ZoneNames::TABLE, "Test Golem"), 1) << "a colourless creature stays";
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Wisp"), 1);
+    EXPECT_EQ(count(players[2], ZoneNames::TABLE, "Test Wisp"), 1);
 }
 
 TEST_F(ChooseColorSpellTest, AnExcludedColourIsNotOffered)
