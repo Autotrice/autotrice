@@ -441,6 +441,7 @@ set(MOVECARD_STANDARD_TESTS
   phasing_imprint_test
   picks_attaching_test
   player_leave_control_test
+  player_target_zone_effect_test
   players_as_targets_test
   prepared_cast_copy_test
   prepared_designation_test
