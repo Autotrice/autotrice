@@ -122,7 +122,7 @@ const char *kScripts[][2] = {
     {"vigil", "Name:Test Vigil\nManaCost:G\nTypes:Instant\n"
               "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ 1 | Duration$ UntilHostLeavesPlay\n"},
     {"ward", "Name:Test Warding\nManaCost:W\nTypes:Instant\n"
-             "A:SP$ Pump | ValidTgts$ Creature | KW$ Protection from red\n"},
+             "A:SP$ Pump | ValidTgts$ Creature | KW$ Protection from everything\n"},
     {"ogre", "Name:Test Ogre\nManaCost:2 R\nTypes:Creature Ogre\nPT:3/1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"banner", "Name:Test Banner\nManaCost:2 W\nTypes:Enchantment\n"
@@ -555,8 +555,8 @@ TEST_F(EotBuffsTest, SimpleCasesAreSupportedAndVariableOnesAreNot)
                     .contains("count:ChromaInGrave"));
     EXPECT_TRUE(reasons("A:SP$ Pump | ValidTgts$ Creature | NumAtt$ 1 | Duration$ UntilHostLeavesPlay\n")
                     .contains("param:Pump.Duration"));
-    EXPECT_TRUE(reasons("A:SP$ Pump | ValidTgts$ Creature | KW$ Protection from red\n")
-                    .contains("pump-param:KW.Protection from red"));
+    EXPECT_TRUE(reasons("A:SP$ Pump | ValidTgts$ Creature | KW$ Protection from everything\n")
+                    .contains("pump-param:KW.Protection from everything"));
     EXPECT_TRUE(reasons("A:SP$ Pump | Defined$ TriggeredCard | NumAtt$ 1\n").contains("defined:Pump.TriggeredCard"));
     EXPECT_TRUE(reasons("A:SP$ Pump | NumAtt$ 1\n").isEmpty()) << "no Defined$ and no arrow: Forge defaults to Self";
 }
