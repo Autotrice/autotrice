@@ -201,6 +201,12 @@ struct TriggerSpec
     QString
         activationKind; ///< AbilityActivated: `ValidSA$ Activated.<kind>` ("Loyalty", "Boast", "PowerUp"); empty: any
     bool activationFromBattlefield = false; ///< AbilityActivated: only an ability of a permanent counts
+    /// AbilityActivated: mana abilities count too (CS10: no `ValidSA$`, or `Activated` without `!ManaAbility`); the
+    /// server raises the event for them from the tap, with the kind "ManaAbility".
+    bool activationIncludesMana = false;
+    int activationTapCost = 0; ///< AbilityActivated: 1 `hasTapCost`, -1 `!hasTapCost`, 0 either
+    /// AbilityActivated: further kinds the ability must have ("Exhaust", "SacrificedToPay", "CountersRemovedToPay2").
+    QStringList activationAlsoKinds;
     SpellFilter spellFilter; ///< SpellCast triggers: `ValidCard$`, judged against the spell (colours included)
     /// SpellCast triggers: `ValidSA$ Spell` / `Spell.<props>`, the props judged against the spell like `ValidCard$`.
     SpellFilter spellAbilityFilter;
