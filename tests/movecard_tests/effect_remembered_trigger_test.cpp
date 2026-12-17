@@ -99,6 +99,10 @@ const char *kScripts[][2] = {
     {"test song", "Name:Test Song\nManaCost:1 W\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Creature | Triggers$ Sung | "
                   "RememberObjects$ Targeted\nSVar:Sung:Mode$ Attacks | ValidCard$ Creature.IsRemembered | Execute$ "
                   "Heal\nSVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
+    {"test growth",
+     "Name:Test Growth\nManaCost:1 G\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Creature | Triggers$ Swing | "
+     "RememberObjects$ Targeted\nSVar:Swing:Mode$ Attacks | ValidCard$ Creature.IsRemembered | Execute$ "
+     "Grow\nSVar:Grow:DB$ PutCounter | Defined$ Remembered | CounterType$ P1P1 | CounterNum$ 2\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -107,6 +111,7 @@ std::string makeDeck()
     DeckList deck;
     deck.addCard("Test Guard", "main");
     deck.addCard("Test Song", "main");
+    deck.addCard("Test Growth", "main");
     for (int i = 0; i < 8; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -318,7 +323,9 @@ TEST_F(EffectRememberedTriggerTest, SupportCheck)
                          "Graveyard | Execute$ ";
     EXPECT_TRUE(reasons(dies + "Heal").isEmpty()) << reasons(dies + "Heal").join(' ').toStdString();
     EXPECT_TRUE(reasons("Mode$ Attacks | ValidCard$ Creature.IsRemembered | Execute$ Heal").isEmpty());
-    EXPECT_TRUE(reasons(dies + "Mine").contains("trigger:remembered")) << "the chain can't read the set";
+    // P3c: the chain reads the set too (the server seeds the offer with it as `Remembered`).
+    EXPECT_FALSE(reasons(dies + "Mine").contains("trigger:remembered"))
+        << reasons(dies + "Mine").join(' ').toStdString();
     // F3-10: SpellCast and LandPlayed judge the remembered card now; damage events judge it as well (F3-10).
     EXPECT_TRUE(reasons("Mode$ SpellCast | ValidCard$ Card.IsRemembered | Execute$ Heal").isEmpty());
     EXPECT_TRUE(reasons("Mode$ DamageDone | ValidSource$ Creature.IsRemembered | Execute$ Heal").isEmpty());
@@ -374,6 +381,41 @@ TEST_F(EffectRememberedTriggerTest, AttackTriggerSeesOnlyTheRememberedCreature)
     ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, events), Response::RespOk);
     events.sendToGame(game);
     EXPECT_EQ(offersOn(players[0]), 1) << "only the remembered attacker";
+}
+
+TEST_F(EffectRememberedTriggerTest, AttackTriggerChainReadsTheRememberedCreature)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *other = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Growth", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    game->setActivePhase(5);
+    ResponseContainer rc(0);
+    for (Server_Card *card : {bear, other}) {
+        Command_DeclareAttacker cmd;
+        cmd.set_card_id(card->getId());
+        cmd.set_defender_player_id(players[1]->getPlayerId());
+        cmd.set_defender_card_id(-1);
+        GameEventStorage events;
+        ASSERT_EQ(players[0]->cmdDeclareAttacker(cmd, rc, events), Response::RespOk);
+        events.sendToGame(game);
+    }
+    Command_ConfirmCombat confirm;
+    confirm.set_step(Command_ConfirmCombat::ATTACKERS);
+    GameEventStorage events;
+    ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, events), Response::RespOk);
+    events.sendToGame(game);
+    ASSERT_EQ(offersOn(players[0]), 1) << "only the remembered attacker";
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], firstOffer(players[0]), ges2), Response::RespOk) << refusalOf(ges2).toStdString();
+    EXPECT_EQ(bear->getCounter(bear->counterIdForType("+1/+1")), 2);
+    EXPECT_EQ(other->getCounter(other->counterIdForType("+1/+1")), 0);
+    // Undo takes the counters back.
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(bear->getCounter(bear->counterIdForType("+1/+1")), 0);
 }
 
 } // namespace

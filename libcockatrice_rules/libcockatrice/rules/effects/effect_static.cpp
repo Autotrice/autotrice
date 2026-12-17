@@ -1032,6 +1032,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 bool refused = false;
                 bool mentions = false;
                 bool badMention = false;
+                bool chainReadsRemembered = false;
                 const QStringList keys = rememberedKeys(trigger.api);
                 for (const QString &word : {QStringLiteral("Remembered"), QStringLiteral("Imprinted")}) {
                     const bool kept = word == QLatin1String("Remembered") ? linkRemembers : linkImprints;
@@ -1043,7 +1044,13 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                         refused = refused || named;
                         continue;
                     }
-                    refused = refused || (linkKeeps && chainMentionsRemembered(trigger, svars, word));
+                    // P3c: a link that remembers cards seeds its trigger's chain with them as `Remembered` (the server
+                    // reads the entry's set when the offer resolves), so only the other word, or a remembered player,
+                    // stays refused when the chain names the set.
+                    const bool chainNames = linkKeeps && chainMentionsRemembered(trigger, svars, word);
+                    const bool chainReads = chainNames && word == QLatin1String("Remembered") && !spec.remembersPlayer;
+                    chainReadsRemembered = chainReadsRemembered || chainReads;
+                    refused = refused || (chainNames && !chainReads);
                     if (!named) {
                         continue;
                     }
@@ -1090,8 +1097,8 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                         spec.reasons.append(QStringLiteral("trigger-zone:TriggerZones.") + zone.trimmed());
                     }
                 }
-                spec.reasons.append(
-                    checkTriggerLine(scratch, trigger, effectTriggerRemembers(svars.value(triggerName))));
+                spec.reasons.append(checkTriggerLine(
+                    scratch, trigger, effectTriggerRemembers(svars.value(triggerName)) || chainReadsRemembered));
                 spec.triggers.append(triggerName);
             }
             --depth;

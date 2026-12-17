@@ -182,11 +182,12 @@ TEST(ChangezoneChangenumExprSpecTest, TestCounterAndSameNameExile)
         "None\n"
         "SVar:NumInHand:TargetedController$CardsInHand\n"
         "SVar:NumInLib:TargetedController$CardsInLibrary\n");
-    // Stays manual: the ChangeNum$ values read the targeted spell's controller (TargetedController$CardsInHand), which
-    // a count expression cannot use, and the chain uses ChangeZoneAll Defined$ TargetedController.
     ASSERT_EQ(s.abilities.size(), 1);
     EXPECT_FALSE(s.abilities[0].supported);
-    EXPECT_TRUE(allReasons(s).contains(QStringLiteral("expr:ChangeZone.ChangeNum")));
+    // The ChangeNum$ amounts are read now; only the P4b ChangeZoneAll Defined$ TargetedController link stays manual.
+    const QStringList all = allReasons(s);
+    EXPECT_FALSE(all.contains(QStringLiteral("expr:ChangeZone.ChangeNum")));
+    EXPECT_TRUE(all.contains(QStringLiteral("defined:ChangeZoneAll.TargetedController")));
 }
 
 TEST(ChangezoneChangenumExprSpecTest, OutOfScopeShapesStayManual)
@@ -270,4 +271,60 @@ TEST(ChangezoneChangenumExprSpecTest, TargetedPlayerZoneSizedPick)
         all += a.reasons;
     }
     EXPECT_TRUE(all.contains(QStringLiteral("expr:ChangeZone.ChangeNum")));
+}
+
+CountExpr term(const QString &text)
+{
+    return CountExpr::parseAmount(QStringLiteral("X"), {{QStringLiteral("X"), text}});
+}
+
+// P2a: `TargetedController$CardsIn<Zone>` counts the zone of the controller of the card an earlier link targeted.
+TEST(ChangezoneChangenumExprSpecTest, TargetedControllerZoneCounts)
+{
+    for (const char *zone : {"Hand", "Library", "Graveyard"}) {
+        const CountExpr expr = term(QStringLiteral("TargetedController$CardsIn%1").arg(zone));
+        ASSERT_TRUE(expr.isSupported()) << zone;
+        EXPECT_TRUE(expr.usesTarget()) << zone;
+        EXPECT_FALSE(expr.usesTargetBeyondController()) << zone;
+        BoardView board;
+        EXPECT_EQ(expr.evaluate(board), std::nullopt) << zone; // no target card: stays manual
+        board.targetedControllerHand = 3;
+        board.targetedControllerLibrary = 40;
+        board.targetedControllerGraveyard = 7;
+        const int want = QLatin1String(zone) == QLatin1String("Hand")      ? 3
+                         : QLatin1String(zone) == QLatin1String("Library") ? 40
+                                                                           : 7;
+        EXPECT_EQ(expr.evaluate(board), want) << zone;
+    }
+    EXPECT_FALSE(term(QStringLiteral("TargetedController$CardsInExile")).isSupported());
+    // The targeted player's own number is a different term and still reads this link's own target.
+    EXPECT_TRUE(term(QStringLiteral("TargetedPlayer$CardsInHand")).usesTargetBeyondController());
+}
+
+// The one-card-at-a-time ChangeZone chain ("search its controller's graveyard, hand and library for any number of
+// cards with the same name"): each ChangeNum$ names the controller's zone size.
+TEST(ChangezoneChangenumExprSpecTest, SameNameSearchChainReadsTargetedController)
+{
+    const FaceSupport s = testCard(
+        "Name:Test Same Name Exile\n"
+        "ManaCost:1 B\n"
+        "Types:Instant\n"
+        "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | SubAbility$ ExileHand\n"
+        "SVar:ExileHand:DB$ ChangeZone | Origin$ Hand | Destination$ Exile | DefinedPlayer$ TargetedController | "
+        "ChangeType$ TargetedCard.sameName | ChangeNum$ NumInHand | Chooser$ You | SubAbility$ ExileLib | "
+        "StackDescription$ None\n"
+        "SVar:ExileLib:DB$ ChangeZone | Origin$ Library | Destination$ Exile | DefinedPlayer$ TargetedController | "
+        "ChangeType$ TargetedCard.sameName | ChangeNum$ NumInLib | Chooser$ You | Shuffle$ True | StackDescription$ "
+        "None\n"
+        "SVar:NumInHand:TargetedController$CardsInHand\n"
+        "SVar:NumInLib:TargetedController$CardsInLibrary\n");
+    ASSERT_EQ(s.abilities.size(), 1);
+    EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(",").toStdString();
+}
+
+TEST(ChangezoneChangenumExprSpecTest, OtherTargetTermsInChangeNumStayManual)
+{
+    EXPECT_FALSE(supported("ChangeZone | Hidden$ True | Origin$ Hand | Destination$ Exile | ChangeType$ Card | "
+                           "ChangeNum$ X",
+                           "SVar:X:TargetedPlayer$CardsInHand\n"));
 }

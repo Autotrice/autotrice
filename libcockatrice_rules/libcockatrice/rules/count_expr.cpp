@@ -84,9 +84,10 @@ struct CountExpr::Node
                           ///< Discard
         OpponentCount,
         TargetHand,
-        TargetHistory, ///< TargetedPlayer$LifeLostThisTurn / $CardsDrawn (listProp)
-        TargetView,    ///< TargetedPlayer$Valid...: `ref` counted with the targeted player as "you" (listName)
-        YouActive,     ///< PlayerCountPropertyYou$HasPropertyActive: 1 on your turn, else 0
+        TargetedControllerZone, ///< TargetedController$CardsInHand / Library / Graveyard (`listProp`)
+        TargetHistory,          ///< TargetedPlayer$LifeLostThisTurn / $CardsDrawn (listProp)
+        TargetView,             ///< TargetedPlayer$Valid...: `ref` counted with the targeted player as "you" (listName)
+        YouActive,              ///< PlayerCountPropertyYou$HasPropertyActive: 1 on your turn, else 0
         YourHand,
         HistoryLifeGained,   ///< Count$LifeYouGainedThisTurn
         HistoryOppLifeLost,  ///< Count$LifeOppsLostThisTurn
@@ -1167,6 +1168,11 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                     : node.listProp == QLatin1String("Graveyard") ? board.targetPlayerGraveyard
                                                                   : board.targetPlayerHand;
             break;
+        case Node::TargetedControllerZone:
+            value = node.listProp == QLatin1String("Library")     ? board.targetedControllerLibrary
+                    : node.listProp == QLatin1String("Graveyard") ? board.targetedControllerGraveyard
+                                                                  : board.targetedControllerHand;
+            break;
         case Node::TargetHistory:
             if (board.turnHistory && board.targetPlayerId) {
                 const auto &seen = node.listProp == QLatin1String("CardsDrawn") ? board.turnHistory->drawn
@@ -2206,6 +2212,13 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->listProp = head.mid(head.indexOf(QLatin1String("CardsIn")) + 7);
         return node;
     }
+    if (head == QLatin1String("TargetedController$CardsInHand") ||
+        head == QLatin1String("TargetedController$CardsInLibrary") ||
+        head == QLatin1String("TargetedController$CardsInGraveyard")) {
+        node->kind = Node::TargetedControllerZone;
+        node->listProp = head.mid(head.indexOf(QLatin1String("CardsIn")) + 7);
+        return node;
+    }
     if (head == QLatin1String("TargetedPlayer$LifeTotal")) {
         node->kind = Node::TargetHand;
         node->listProp = QStringLiteral("Life");
@@ -3142,6 +3155,16 @@ bool nodeUsesTarget(const Node &root)
         return node.kind == Node::TargetPower || node.kind == Node::ParentTargetPower ||
                (node.kind == Node::ListProp &&
                 (node.listName == QLatin1String("Targeted") || node.listName == QLatin1String("ParentTargeted"))) ||
+               node.kind == Node::TargetHand || node.kind == Node::TargetedControllerZone ||
+               node.kind == Node::TargetHistory || node.kind == Node::TargetView;
+    });
+}
+bool nodeUsesTargetBeyondController(const Node &root)
+{
+    return anyNode(root, [](const Node &node) {
+        return node.kind == Node::TargetPower || node.kind == Node::ParentTargetPower ||
+               (node.kind == Node::ListProp &&
+                (node.listName == QLatin1String("Targeted") || node.listName == QLatin1String("ParentTargeted"))) ||
                node.kind == Node::TargetHand || node.kind == Node::TargetHistory || node.kind == Node::TargetView;
     });
 }
@@ -3220,6 +3243,11 @@ bool CountExpr::usesCastTimeValue() const
 bool CountExpr::usesTarget() const
 {
     return root && nodeUsesTarget(*root);
+}
+
+bool CountExpr::usesTargetBeyondController() const
+{
+    return root && nodeUsesTargetBeyondController(*root);
 }
 
 bool CountExpr::usesParentTarget() const

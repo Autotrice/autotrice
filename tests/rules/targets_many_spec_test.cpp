@@ -48,10 +48,9 @@ TEST(TargetsManySpecTest, ImpossibleBoundsStayRefused)
 
 TEST(TargetsManySpecTest, OtherPlayerEffectsKeepTheirAnswer)
 {
-    // Not in this slice: stays manual.
-    EXPECT_FALSE(
-        supported("Discard | ValidTgts$ Player | TargetMin$ 0 | TargetMax$ 2 | NumCards$ 1 | Mode$ TgtChoose"));
-    EXPECT_FALSE(supported("Counter | TargetType$ Spell | ValidTgts$ Card | TargetMin$ 0 | TargetMax$ 2"));
+    // Discard has read several target players since A4; Counter reads several arrows since S1b.
+    EXPECT_TRUE(supported("Discard | ValidTgts$ Player | TargetMin$ 0 | TargetMax$ 2 | NumCards$ 1 | Mode$ TgtChoose"));
+    EXPECT_TRUE(supported("Counter | TargetType$ Spell | ValidTgts$ Card | TargetMin$ 0 | TargetMax$ 2"));
 }
 
 namespace
@@ -85,4 +84,25 @@ TEST(TargetsManySpecTest, PawprintOnOtherEffectsStaysRefused)
 TEST(TargetsManySpecTest, ModeWithoutACharmBudgetKeepsItsPawprintRefusal)
 {
     EXPECT_FALSE(supported("Charm | Choices$ DBLife,DBDraw | CharmNum$ 1", kModes));
+}
+
+TEST(TargetsManySpecTest, CounterTakesUpToNTargets)
+{
+    EXPECT_TRUE(supported("Counter | TargetType$ Spell | ValidTgts$ Card | TargetMin$ 0 | TargetMax$ 4"));
+    EXPECT_TRUE(supported("Counter | TargetType$ Spell,Activated,Triggered | ValidTgts$ Card | TargetMin$ 0 | "
+                          "TargetMax$ 4"));
+    EXPECT_TRUE(
+        supported("Counter | TargetType$ Spell | ValidTgts$ Card | TargetMin$ 0 | TargetMax$ X", "SVar:X:Count$xPaid"));
+    EXPECT_FALSE(supported("Counter | TargetType$ Spell | ValidTgts$ Card | TargetMin$ 3 | TargetMax$ 2"));
+    EXPECT_FALSE(supported("Counter | TargetType$ Spell | ValidTgts$ Card | TargetMin$ 0 | TargetMax$ 0"));
+}
+
+TEST(TargetsManySpecTest, BecomeMonarchReadsAPlayerTarget)
+{
+    EXPECT_TRUE(supported("BecomeMonarch | ValidTgts$ Player"));
+    EXPECT_TRUE(supported("BecomeMonarch | ValidTgts$ Opponent"));
+    // a card target, or a term that may name one, is not a player
+    EXPECT_FALSE(supported("BecomeMonarch | ValidTgts$ Creature"));
+    EXPECT_FALSE(supported("BecomeMonarch | ValidTgts$ Any"));
+    EXPECT_TRUE(supported("BecomeMonarch"));
 }
