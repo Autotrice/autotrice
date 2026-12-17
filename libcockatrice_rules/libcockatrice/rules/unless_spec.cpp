@@ -74,7 +74,7 @@ bool payablePart(const CostPart &part, const QMap<QString, QString> *svars = nul
         }
         const bool takesAmount = part.kind == QLatin1String("PayLife") || part.kind == QLatin1String("PayEnergy") ||
                                  part.kind == QLatin1String("DamageYou") || part.kind == QLatin1String("Discard") ||
-                                 part.kind == QLatin1String("Sac");
+                                 part.kind == QLatin1String("Sac") || part.kind == QLatin1String("Draw");
         if (!takesAmount || isSourceSelector(part.selector) || part.selector == QLatin1String("Hand") ||
             part.selector == QLatin1String("Random")) {
             return false;
@@ -89,6 +89,11 @@ bool payablePart(const CostPart &part, const QMap<QString, QString> *svars = nul
     if (part.kind == QLatin1String("Blight")) {
         // `Blight<N>`: the payer puts N -1/-1 counters on one creature they control (the Blight link, Defined$ payer).
         return part.selector.isEmpty() && part.description.isEmpty();
+    }
+    if (part.kind == QLatin1String("ExileAnyGrave")) {
+        // P3d1: "you may exile it" on a trigger about a card that moved: the one event card, from the graveyard it is
+        // in.
+        return part.amount == 1 && part.selector == QLatin1String("Card.TriggeredNewCard");
     }
     if (part.kind == QLatin1String("Draw")) {
         // G9b: `Draw<N/You>` (or `Draw<N>`): the payer draws N cards.
@@ -323,6 +328,8 @@ ScriptAbility linkOf(const CostPart &part, const QString &payerText)
                    .arg(who, amount);
     } else if (part.kind == QLatin1String("Blight")) {
         text = QStringLiteral("DB$ Blight | Defined$ %1 | Num$ %2").arg(who, amount);
+    } else if (part.kind == QLatin1String("ExileAnyGrave")) {
+        text = QStringLiteral("DB$ ChangeZone | Defined$ TriggeredNewCard | Origin$ Graveyard | Destination$ Exile");
     } else if (part.kind == QLatin1String("Draw")) {
         text = QStringLiteral("DB$ Draw | Defined$ %1 | NumCards$ %2").arg(who, amount);
     } else if (part.kind == QLatin1String("Sac") && isSourceSelector(part.selector)) {
@@ -407,6 +414,9 @@ QString textOf(const CostPart &part)
     }
     if (part.kind == QLatin1String("Blight")) {
         return QStringLiteral("blight %1").arg(part.amount);
+    }
+    if (part.kind == QLatin1String("ExileAnyGrave")) {
+        return QStringLiteral("exile it from the graveyard");
     }
     if (part.kind == QLatin1String("Draw")) {
         return QStringLiteral("draw %1 card(s)").arg(part.amount);

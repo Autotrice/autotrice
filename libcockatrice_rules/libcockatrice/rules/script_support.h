@@ -78,6 +78,9 @@ struct TriggerScope
         false; ///< Defined$ TriggeredCard / TriggeredCardLKICopy: the permanent that entered, still on a battlefield
     bool hasTriggeredNewCard =
         false; ///< Defined$ TriggeredNewCard(LKICopy): the event card in the zone it moved to (LKI-TRIGGERED)
+    /// P3d1: the event card now sits in a graveyard (a dies trigger, or a zone change to a graveyard): a trigger's own
+    /// `Cost$ ExileAnyGrave<1/Card.TriggeredNewCard>` can exile it.
+    bool newCardInGraveyard = false;
     bool hasTriggeredAttacker = false; ///< Defined$ TriggeredAttacker(LKICopy): the attacking creature (LKI-TRIGGERED)
     bool hasTriggeredBlocker = false;  ///< the record names the one blocking creature and its controller
     bool hasTriggeredSource = false;   ///< Defined$ TriggeredSource(LKICopy): the one object that dealt the damage
