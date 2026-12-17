@@ -15,8 +15,8 @@
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/link_condition.h>
 #include <libcockatrice/rules/parsed_specs.h>
-#include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/player_spec.h>
+#include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -53,6 +53,11 @@ bool untapEffectBlocked(Server_Game *game,
     if (!game || !game->getAutomateCardEffects()) {
         return false;
     }
+    // CR 122.1d: a permanent with a stun counter removes one instead of untapping. The effect leaves it tapped and the
+    // counter alone, so the untap stays a manual step for the player.
+    if (card && card->getCounter(Server_Card::canonicalCounterId(QStringLiteral("stun"))) > 0) {
+        return true;
+    }
     for (Server_AbstractPlayer *each : game->getPlayers()) {
         auto *holderPlayer = qobject_cast<Server_Player *>(each);
         Server_CardZone *table =
@@ -78,9 +83,8 @@ bool untapEffectBlocked(Server_Game *game,
                             if (c->getFaceDown() || c->isOfferedTrigger() || !serverrules::exists(c)) {
                                 continue;
                             }
-                            const rules::CardFacts facts =
-                                serverrules::factsOf(library, c, player == holderPlayer, c == holder,
-                                                     holder->getParentCard() == c, holder);
+                            const rules::CardFacts facts = serverrules::factsOf(
+                                library, c, player == holderPlayer, c == holder, holder->getParentCard() == c, holder);
                             present += spec.untapBlock.present.matches(facts) == rules::Match::Yes ? 1 : 0;
                         }
                     }

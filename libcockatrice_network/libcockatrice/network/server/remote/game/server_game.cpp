@@ -3203,6 +3203,23 @@ void Server_Game::holdUntapRestricted()
             }
         }
     }
+    // CR 122.1d: a tapped permanent with a stun counter doesn't untap; it loses one stun counter instead.
+    if (auto *active = qobject_cast<Server_Player *>(getPlayers().value(activePlayer, nullptr))) {
+        Server_CardZone *activeTable = active->getZones().value(ZoneNames::TABLE);
+        for (Server_Card *card : activeTable ? activeTable->getCards() : QList<Server_Card *>()) {
+            const int stun = card->getCounter(Server_Card::canonicalCounterId(QStringLiteral("stun")));
+            if (stun <= 0 || !card->getTapped() || !serverrules::exists(card)) {
+                continue;
+            }
+            if (!card->getDoesntUntap()) {
+                active->setCardAttrHelper(ges, activePlayer, ZoneNames::TABLE, card->getId(), AttrDoesntUntap,
+                                          QStringLiteral("1"));
+                rules->untapHolds.append({activePlayer, card->getId()});
+            }
+            (void)mutators::setCardCounterByType(ges, activePlayer, activeTable, card, QStringLiteral("stun"),
+                                                 stun - 1);
+        }
+    }
     for (const auto &[ownerId, cardId] : effectsupport::untapRestrictedCards(this, *library, activePlayer)) {
         Server_AbstractPlayer *owner = getPlayers().value(ownerId, nullptr);
         Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;

@@ -45,6 +45,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is defined by the grouped movecard test target; defining it here would be a duplicate symbol.
 
 namespace
 {
@@ -118,12 +119,18 @@ const char *kScripts[][2] = {
               "ReplacementResult$ Updated | ActiveZones$ Battlefield\n"
               "SVar:ETBTapped:DB$ Tap | ETB$ True | Defined$ ReplacedCard\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"stunner", "Name:Test Stunner\nManaCost:3\nTypes:Creature Golem\nPT:3/3\n"
+                "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ ETBTapped | "
+                "ReplacementResult$ Updated | Description$ Enters tapped with two stun counters.\n"
+                "SVar:ETBTapped:DB$ Tap | Defined$ Self | ETB$ True | SubAbility$ DBAddCounter\n"
+                "SVar:DBAddCounter:DB$ PutCounter | Defined$ Self | ETB$ True | CounterType$ STUN | CounterNum$ 2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Test Rock", "Test Kismet", "Test Orb", "Test Cause"}) {
+    for (const char *name :
+         {"Test Bear", "Test Bear", "Test Rock", "Test Kismet", "Test Orb", "Test Cause", "Test Stunner"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -308,4 +315,60 @@ TEST_F(ReplaceMoved2Test, ACauseFilteredLineStaysManual)
     ASSERT_TRUE(lookup);
     const rules::CardFace &face = lookup.script->faces.at(0);
     EXPECT_EQ(rules::ReplacementSpec::parse(face, face.replacements.first()).kind, rules::ReplacementSpec::Unsupported);
+}
+
+TEST_F(ReplaceMoved2Test, AnEntersTappedWithStunCountersLineIsAppliedNotRefused)
+{
+    const auto lookup = server.library.find(QStringLiteral("Test Stunner"));
+    ASSERT_TRUE(lookup);
+    const rules::CardFace &face = lookup.script->faces.at(0);
+    const rules::ReplacementSpec spec = rules::ReplacementSpec::parse(face, face.replacements.first());
+    EXPECT_EQ(spec.kind, rules::ReplacementSpec::SelfEntersTapped);
+    EXPECT_EQ(spec.enterTapped.counterType, QStringLiteral("STUN"));
+    EXPECT_EQ(spec.enterTapped.counterCount, 2);
+}
+
+TEST_F(ReplaceMoved2Test, StunCountersEnterTappedAndHoldThePermanentThroughOneUntapStepEach)
+{
+    startGame();
+    const int stun = Server_Card::canonicalCounterId(QStringLiteral("stun"));
+    Server_Card *golem = put(players[0], "Test Stunner");
+    ASSERT_NE(golem, nullptr);
+    EXPECT_TRUE(golem->getTapped());
+    EXPECT_EQ(golem->getCounter(stun), 2);
+
+    game->setActivePlayer(1);
+    EXPECT_EQ(golem->getCounter(stun), 2); // not its controller's untap step
+    game->setActivePlayer(0);
+    EXPECT_TRUE(golem->getDoesntUntap());
+    EXPECT_EQ(golem->getCounter(stun), 1);
+    game->setActivePhase(1);
+    EXPECT_FALSE(golem->getDoesntUntap()); // the hold lasts only through the untap step
+    EXPECT_TRUE(golem->getTapped());
+
+    game->setActivePlayer(1);
+    game->setActivePlayer(0);
+    EXPECT_TRUE(golem->getDoesntUntap());
+    EXPECT_EQ(golem->getCounter(stun), 0);
+    game->setActivePhase(1);
+
+    // No stun counter left: the third untap step is the ordinary one.
+    game->setActivePlayer(1);
+    game->setActivePlayer(0);
+    EXPECT_FALSE(golem->getDoesntUntap());
+    EXPECT_EQ(golem->getCounter(stun), 0);
+}
+
+TEST_F(ReplaceMoved2Test, StunCountersDoNothingWithAutomationOff)
+{
+    startGame(false);
+    const int stun = Server_Card::canonicalCounterId(QStringLiteral("stun"));
+    Server_Card *golem = put(players[0], "Test Stunner");
+    ASSERT_NE(golem, nullptr);
+    golem->setTapped(true);
+    golem->setCounter(stun, 2);
+    game->setActivePlayer(1);
+    game->setActivePlayer(0);
+    EXPECT_FALSE(golem->getDoesntUntap());
+    EXPECT_EQ(golem->getCounter(stun), 2);
 }

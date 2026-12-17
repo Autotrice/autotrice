@@ -56,8 +56,8 @@ bool parseLiteralCompare(const QString &text, ConditionCompare &out)
 }
 
 /// `DB$ PutCounter | Defined$ Self | ETB$ True | CounterType$ <type> | CounterNum$ <n>`: the counters a permanent that
-/// enters tapped also enters with (vivid and depletion lands). Stun counters stay manual: nothing applies their untap
-/// rule (CR 122.1d), so the untap step would untap the permanent anyway.
+/// enters tapped also enters with (vivid and depletion lands, "enters tapped with three stun counters"). The server
+/// applies the stun untap rule (CR 122.1d) in Server_Game::holdUntapRestricted.
 bool parseEntryCounters(const CardFace &face, const QString &svar, ReplacementSpec::EnterTapped &out)
 {
     const ScriptAbility put = ScriptAbility::parse(face.svars.value(svar.trimmed()));
@@ -70,8 +70,8 @@ bool parseEntryCounters(const CardFace &face, const QString &svar, ReplacementSp
     const QString type = put.param(QStringLiteral("CounterType")).trimmed();
     bool ok = false;
     const int count = put.param(QStringLiteral("CounterNum"), QStringLiteral("1")).trimmed().toInt(&ok);
-    if (type.isEmpty() || type.startsWith(QLatin1String("EACH")) || type.contains(QLatin1Char(',')) ||
-        type.compare(QLatin1String("STUN"), Qt::CaseInsensitive) == 0 || !ok || count <= 0) {
+    if (type.isEmpty() || type.startsWith(QLatin1String("EACH")) || type.contains(QLatin1Char(',')) || !ok ||
+        count <= 0) {
         return false;
     }
     out.counterType = type;
