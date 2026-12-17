@@ -663,10 +663,10 @@ static bool readsComputedAmount(const ScriptAbility &ability, const QString &key
     const bool fixedTokenAmount = fixedMaker && key == QLatin1String(fixedMaker->amountParam);
     // SCALAR-AMOUNT: Surveil, Manifest, ManifestDread and Incubate read `Amount$` through amountOf; their own checks
     // (effects/library_look.cpp, effects/manifest.cpp) still refuse what reads a target or a trigger.
-    const bool scalarAmount =
-        key == QLatin1String("Amount") &&
-        (ability.api == QLatin1String("Surveil") || ability.api == QLatin1String("Manifest") ||
-         ability.api == QLatin1String("ManifestDread") || ability.api == QLatin1String("Incubate"));
+    const bool scalarAmount = key == QLatin1String("Amount") &&
+                              (ability.api == QLatin1String("Surveil") || ability.api == QLatin1String("Manifest") ||
+                               ability.api == QLatin1String("ManifestDread") ||
+                               ability.api == QLatin1String("Incubate") || ability.api == QLatin1String("ChooseCard"));
     return computedAmountParams().contains(key) || sacrificeAmount || untapAmount || fixedTokenAmount || scalarAmount;
 }
 
@@ -2080,6 +2080,11 @@ void checkChain(const CardFace &face,
             ChainFlow refFlow;
             refFlow.plain = false; // F1-6: the resolver never pauses an immediate trigger
             refFlow.hasRememberedCmc = carriesSpellCmc && flow.insideSpellCast;
+            // The reflexive trigger carries the remembered cards themselves (checkImmediateTrigger vets the chain).
+            const QString carried = ability.param(QStringLiteral("RememberObjects")).trimmed();
+            refFlow.remembers =
+                (carried == QLatin1String("Remembered") || carried == QLatin1String("RememberedCard")) &&
+                (flow.remembers || readsStoredMemory(face));
             checkChain(face, ScriptAbility::parse(face.svars.value(execute)), reasons, refTargeted, refChosen, refFlow,
                        depth + 1);
         }

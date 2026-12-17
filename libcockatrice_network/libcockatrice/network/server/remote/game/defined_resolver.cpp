@@ -12,6 +12,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effects/effect_static.h>
+#include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/player_spec.h>
@@ -239,6 +240,11 @@ QString resolveCards(const rules::DefinedSpec &spec,
             QList<Server_Card *> remembered;
             if (ctx.remembered && ctx.remembered->produced) {
                 remembered = ctx.remembered->cards;
+            } else if (ctx.spell && ctx.spell->isOfferedTrigger() &&
+                       ctx.spell->getOfferedTrigger() == rules::kImmediateTriggerOffer &&
+                       ctx.spell->isRememberedKnown()) {
+                remembered =
+                    ctx.spell->getRememberedCards(); // the cards a reflexive trigger carries (RememberObjects$)
             } else if (const Server_Card *holder = memoryHolder(ctx)) {
                 remembered = holder->getRememberedCards();
             } else if (const auto departed = departedMemoryOf(ctx); departed && departed->known) {
