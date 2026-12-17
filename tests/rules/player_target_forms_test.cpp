@@ -4,6 +4,7 @@
  */
 
 #include <gtest/gtest.h>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/target_spec.h>
@@ -66,4 +67,86 @@ TEST(PlayerTargetFormsTest, ChoosePlayerAcceptsEverySpellingOfOpponents)
     }
     EXPECT_EQ(check("DB$ ChoosePlayer | Defined$ You | Choices$ Player.Active"),
               QStringList{"valid:ChoosePlayer.Player.Active"});
+}
+
+// S1a2: `TargetingPlayer$` names who picks the target; `TargetingPlayerControls$ True` limits the pick to what that
+// player controls. The rules side accepts the forms the server can read and refuses the rest.
+TEST(PlayerTargetFormsTest, TargetingPlayerOpponentIsReadOnTheTargetedApis)
+{
+    for (const char *line : {"DB$ Destroy | ValidTgts$ Creature | TargetingPlayer$ Player.Opponent",
+                             "DB$ Destroy | ValidTgts$ Creature | TargetingPlayer$ Opponent",
+                             "DB$ DealDamage | ValidTgts$ Any | NumDmg$ 1 | TargetingPlayer$ Player.Opponent",
+                             "DB$ TargetOnly | ValidTgts$ Creature | TargetingPlayer$ Player.Opponent",
+                             "DB$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 1 | "
+                             "TargetingPlayer$ Player.Opponent",
+                             "DB$ Tap | ValidTgts$ Creature | TargetingPlayer$ Player.Opponent | "
+                             "TargetingPlayerControls$ True",
+                             "SP$ GainControl | ValidTgts$ Creature | TargetingPlayer$ Player.Opponent | "
+                             "TargetingPlayerControls$ True"}) {
+        EXPECT_TRUE(check(line).isEmpty()) << "error: " << line << " => " << check(line).join(',').toStdString();
+    }
+}
+
+TEST(PlayerTargetFormsTest, TargetingPlayerNeedsATargetAndAReadableChooser)
+{
+    // No ValidTgts$: nothing to choose.
+    EXPECT_EQ(check("DB$ Destroy | Defined$ Self | TargetingPlayer$ Player.Opponent"),
+              QStringList{"param:Destroy.TargetingPlayer"});
+    // A chooser no one can resolve.
+    EXPECT_EQ(check("DB$ Destroy | ValidTgts$ Creature | TargetingPlayer$ Player.Frobnicated"),
+              QStringList{"param:Destroy.TargetingPlayer"});
+    // The controller choosing is not "another player"; the plain form is already the default.
+    EXPECT_EQ(check("DB$ Destroy | ValidTgts$ Creature | TargetingPlayer$ You"),
+              QStringList{"param:Destroy.TargetingPlayer"});
+    // A trigger's player is only known inside a trigger.
+    EXPECT_EQ(check("DB$ Destroy | ValidTgts$ Creature | TargetingPlayer$ TriggeredPlayer"),
+              QStringList{"param:Destroy.TargetingPlayer"});
+    // The controls limit means nothing without a chooser.
+    EXPECT_EQ(check("DB$ Destroy | ValidTgts$ Creature | TargetingPlayerControls$ True"),
+              QStringList{"param:Destroy.TargetingPlayerControls"});
+    EXPECT_EQ(check("DB$ Destroy | ValidTgts$ Creature | TargetingPlayer$ Player.Opponent | "
+                    "TargetingPlayerControls$ False"),
+              QStringList{"param:Destroy.TargetingPlayerControls"});
+}
+
+TEST(PlayerTargetFormsTest, TargetingPlayerStaysRefusedOnApisThatDoNotReadIt)
+{
+    EXPECT_FALSE(check("DB$ Draw | ValidTgts$ Player | TargetingPlayer$ Player.Opponent | NumCards$ 1").isEmpty());
+}
+
+TEST(PlayerTargetFormsTest, TriggeredChooserIsReadInsideATrigger)
+{
+    const auto supported = [](const char *text) {
+        const rules::FaceSupport s = rules::checkSupport(rules::CardScript::parse(QString::fromLatin1(text)).faces[0]);
+        for (const auto &a : s.abilities) {
+            if (a.source.startsWith("T:")) {
+                return a.supported;
+            }
+        }
+        return false;
+    };
+    EXPECT_TRUE(supported("Name:Test\nManaCost:1\nTypes:Enchantment\n"
+                          "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player | TriggerZones$ Battlefield | "
+                          "Execute$ TrigDestroy\n"
+                          "SVar:TrigDestroy:DB$ Destroy | ValidTgts$ Creature | TargetingPlayer$ TriggeredPlayer\n"));
+}
+
+// Defined$ missing on a player-targeted GainControl: Forge acts on the effect's own permanent.
+TEST(PlayerTargetFormsTest, PlayerTargetGainControlWithoutDefinedReadsSelf)
+{
+    EXPECT_EQ(check("DB$ GainControl | ValidTgts$ Opponent"), QStringList{});
+    EXPECT_EQ(check("DB$ GainControl | ValidTgts$ Player | TgtPrompt$ Select target player"), QStringList{});
+    // A written new controller still contradicts a player target.
+    EXPECT_TRUE(check("DB$ GainControl | ValidTgts$ Opponent | NewController$ You")
+                    .contains("shape:playerTargetWithNewController"))
+        << "error: " << check("DB$ GainControl | ValidTgts$ Opponent | NewController$ You").join(',').toStdString();
+}
+
+TEST(PlayerTargetFormsTest, PlayerTargetMassTakeStillRead)
+{
+    EXPECT_EQ(check("DB$ GainControl | ValidTgts$ Player | AllValid$ Creature.TargetedPlayerCtrl | NewController$ You"),
+              QStringList{});
+    EXPECT_FALSE(check("DB$ GainControl | ValidTgts$ Opponent | AllValid$ Permanent.StrictlyOther+YouCtrl | "
+                       "NewController$ TargetedPlayer")
+                     .isEmpty());
 }

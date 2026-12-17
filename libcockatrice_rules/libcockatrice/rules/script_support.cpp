@@ -168,6 +168,14 @@ bool isInteger(const QString &value)
     return ok;
 }
 
+/// S1a2: the effects whose targets another player may pick (TargetingPlayer$).
+bool targetingPlayerApi(const QString &api)
+{
+    return api == QLatin1String("TargetOnly") || api == QLatin1String("DealDamage") ||
+           api == QLatin1String("Destroy") || api == QLatin1String("PutCounter") || api == QLatin1String("Tap") ||
+           api == QLatin1String("GainControl");
+}
+
 /// The effects that act on each of several targets, one arrow per target (TargetMin$ / TargetMax$ above 1).
 bool takesSeveralTargets(const QString &api)
 {
@@ -976,6 +984,28 @@ void checkParams(const ScriptAbility &ability,
             takesSeveralTargets(ability.api)) {
             // At most one target per player: read like TargetsWithDifferentControllers when the targets are read.
             if (value.trimmed() != QLatin1String("True")) {
+                reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
+            }
+            continue;
+        }
+        if ((key == QLatin1String("TargetingPlayer") || key == QLatin1String("TargetingPlayerControls")) &&
+            targetingPlayerApi(ability.api)) {
+            // S1a2: another player picks the target. The server asks that player with the pick prompt when the
+            // spell or ability resolves (readLinkTargets); the chooser must be a player form it can name.
+            const QString who = ability.param(QStringLiteral("TargetingPlayer")).trimmed();
+            bool ok = ability.has(QStringLiteral("ValidTgts")) && !who.isEmpty();
+            if (ok) {
+                const PlayerSpec named = PlayerSpec::parse(who);
+                ok = named.kind == PlayerSpec::Kind::Opponents ||
+                     (named.usesTriggered() && definedPlayerSupported(who, triggerScope));
+            }
+            if (key == QLatin1String("TargetingPlayerControls") && value.trimmed() != QLatin1String("True")) {
+                ok = false;
+            }
+            if (key == QLatin1String("TargetingPlayerControls") && !ability.has(QStringLiteral("TargetingPlayer"))) {
+                ok = false;
+            }
+            if (!ok) {
                 reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
             }
             continue;
