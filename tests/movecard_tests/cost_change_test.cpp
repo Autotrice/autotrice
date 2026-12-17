@@ -43,6 +43,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -124,17 +125,25 @@ const char *kScripts[][2] = {
                 "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ X | EffectZone$ All\n"
                 "SVar:X:PlayerCountPropertyYou$SacrificedThisTurn Creature/Times.2\n"},
     {"ifbear", "Name:Test Ifbear\nManaCost:2 W\nTypes:Instant\n"
-               "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1 | EffectZone$ All | IsPresent$ Bear.YouCtrl\n"},
+               "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1 | EffectZone$ All | IsPresent$ "
+               "Bear.YouCtrl\n"},
     {"chk", "Name:Test Chk\nManaCost:2 W\nTypes:Instant\n"
-            "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 2 | EffectZone$ All | CheckSVar$ X | SVarCompare$ GE2\n"
+            "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 2 | EffectZone$ All | CheckSVar$ X | "
+            "SVarCompare$ GE2\n"
             "SVar:X:Count$Valid Creature.YouCtrl\n"},
     {"unk", "Name:Test Unk\nManaCost:2 W\nTypes:Instant\n"
-            "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1 | EffectZone$ All | CheckSVar$ X | SVarCompare$ GE1\n"
+            "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1 | EffectZone$ All | CheckSVar$ X | "
+            "SVarCompare$ GE1\n"
             "SVar:X:Count$xPaid\n"},
     {"aimed", "Name:Test Aimed\nManaCost:3 W\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | NumAtt$ 1\n"
-              "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 2 | EffectZone$ All | ValidTarget$ Creature.Bear\n"},
+              "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 2 | EffectZone$ All | ValidTarget$ "
+              "Creature.Bear\n"},
     {"taxed", "Name:Test Taxed\nManaCost:W\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | NumAtt$ 1\n"
-              "S:Mode$ RaiseCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 2 | EffectZone$ All | ValidTarget$ Creature.Bear\n"},
+              "S:Mode$ RaiseCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 2 | EffectZone$ All | ValidTarget$ "
+              "Creature.Bear\n"},
+    {"lender", "Name:Test Lender\nManaCost:1\nTypes:Artifact\n"
+               "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddStaticAbility$ Cheap\n"
+               "SVar:Cheap:Mode$ ReduceCost | ValidCard$ Instant | Type$ Spell | Activator$ You | Amount$ 1\n"},
     {"warrior", "Name:Test Warrior\nManaCost:1\nTypes:Creature Orc Warrior\nPT:3/1\n"},
     {"shifter", "Name:Test Shifter\nManaCost:1\nTypes:Creature Shapeshifter\nPT:1/2\nK:Changeling\n"},
     {"wiz", "Name:Test Wizard\nManaCost:1\nTypes:Creature Human Wizard\nPT:1/1\n"},
@@ -176,6 +185,7 @@ std::string makeDeck(bool withBanner)
                              "Test Wizard",
                              "Test Warrior",
                              "Test Shifter",
+                             "Test Lender",
                              "Coveted Prize",
                              "Ghalta, Primal Hunger",
                              "Academy Journeymage",
@@ -413,6 +423,41 @@ TEST_F(CostChangeTest, CountedReductionIsCountedWhenPriced)
     EXPECT_EQ(planned.response.base_cost(), "2 W");
     ASSERT_EQ(planned.response.adjustments_size(), 1);
     EXPECT_FALSE(planned.hasIssueContaining("may be changed"));
+}
+
+/// GRANT-COST: a cost static a permanent grants (`AddStaticAbility$ ReduceCost`) prices spells while a receiver is out.
+TEST_F(CostChangeTest, AGrantedCostStaticReducesWhileAReceiverIsOnTheBattlefield)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(p, "Test Lender");
+    Server_Card *charm = put(p, "Test Charm", ZoneNames::STACK);
+    GameEventStorage none;
+    Paid before = pay(p, charm, none, Pay{.preview = true});
+    ASSERT_EQ(before.code, Response::RespOk);
+    EXPECT_EQ(before.response.cost(), "2 W"); // no creature: nothing receives the line
+    put(p, "Test Bear");
+    GameEventStorage with;
+    Paid after = pay(p, charm, with, Pay{.preview = true});
+    ASSERT_EQ(after.code, Response::RespOk);
+    EXPECT_EQ(after.response.cost(), "1 W");
+    EXPECT_EQ(after.response.base_cost(), "2 W");
+    EXPECT_FALSE(after.hasIssueContaining("may be changed"));
+}
+
+/// GRANT-COST: "Creature.YouCtrl" is the grantor's controller, so an opponent's creature does not receive it, and the
+/// receiver's "You" (Activator$ You) is the receiver's controller, so the grantor's controller does not gain it.
+TEST_F(CostChangeTest, AGrantedCostStaticIsTheReceiversOwn)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(p, "Test Lender");
+    put(players[1], "Test Bear");
+    Server_Card *charm = put(p, "Test Charm", ZoneNames::STACK);
+    GameEventStorage ges;
+    Paid planned = pay(p, charm, ges, Pay{.preview = true});
+    ASSERT_EQ(planned.code, Response::RespOk);
+    EXPECT_EQ(planned.response.cost(), "2 W");
 }
 
 TEST_F(CostChangeTest, ReductionNeverGoesBelowTheGenericPart)

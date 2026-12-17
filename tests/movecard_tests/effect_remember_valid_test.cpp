@@ -31,6 +31,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -93,13 +94,17 @@ const char *kScripts[][2] = {
               "A:SP$ Effect | RememberObjects$ Valid Creature.OppCtrl | StaticAbilities$ Cant | "
               "Duration$ UntilYourNextTurn\n"
               "SVar:Cant:Mode$ Continuous | Affected$ Card.IsRemembered | AddHiddenKeyword$ CARDNAME can't block.\n"},
+    {"mire", "Name:Test Mire\nManaCost:1 B\nTypes:Sorcery\n"
+             "A:SP$ Effect | RememberObjects$ Valid Creature.OppCtrl | StaticAbilities$ Cant | "
+             "ForgetOnMoved$ Battlefield | ForgetCounter$ MIRE | Duration$ Permanent\n"
+             "SVar:Cant:Mode$ Continuous | Affected$ Card.IsRemembered | AddHiddenKeyword$ CARDNAME can't block.\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 30; ++i) {
-        deck.addCard(i < 25 ? "Test Bear" : "Test Taunt", "main");
+        deck.addCard(i < 25 ? "Test Bear" : (i < 28 ? "Test Taunt" : "Test Mire"), "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -257,6 +262,43 @@ TEST_F(EffectRememberValidTest, RemembersTheMatchingPermanentsAndUndoDropsThem)
     GameEventStorage undoGes;
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+TEST_F(EffectRememberValidTest, ForgetCounterDropsACardThatLosesItsCounter)
+{
+    startGame();
+    Server_Card *kept = put(players[1], "Test Bear");
+    Server_Card *lost = put(players[2], "Test Bear");
+    ASSERT_NE(kept, nullptr);
+    ASSERT_NE(lost, nullptr);
+    ASSERT_TRUE(kept->setCounterByType("MIRE", 1));
+    ASSERT_TRUE(lost->setCounterByType("MIRE", 1));
+    Server_Card *spell = put(players[0], "Test Mire", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    EXPECT_EQ(game->getEffectStatics().first().remembered.size(), 2);
+    EXPECT_EQ(game->getEffectStatics().first().forgetCounter, QStringLiteral("MIRE"));
+
+    ASSERT_TRUE(lost->setCounterByType("MIRE", 0));
+    game->pruneEffectStatics();
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    ASSERT_EQ(game->getEffectStatics().first().remembered.size(), 1);
+    EXPECT_EQ(game->getEffectStatics().first().remembered.first().cardId, kept->getId());
+}
+
+TEST(EffectRememberValidSpec, ForgetCounterNeedsRememberedCards)
+{
+    const QMap<QString, QString> svars{{"S", "Mode$ Continuous | Affected$ Card.IsRemembered | AddKeyword$ Flying"}};
+    auto parse = [&](const QString &line) {
+        return rules::EffectStaticSpec::parse(rules::ScriptAbility::parse(line), svars);
+    };
+    EXPECT_TRUE(parse("DB$ Effect | RememberObjects$ Remembered | StaticAbilities$ S | ForgetOnMoved$ Battlefield | "
+                      "ForgetCounter$ MIRE | Duration$ Permanent")
+                    .reasons.isEmpty());
+    EXPECT_TRUE(parse("DB$ Effect | StaticAbilities$ S | ForgetCounter$ MIRE | Duration$ Permanent")
+                    .reasons.contains("param:Effect.ForgetCounter"));
 }
 
 TEST_F(EffectRememberValidTest, AutomationOffAddsNoEffect)

@@ -727,6 +727,7 @@ public:
             cards = ctx.remembered->cards;
         }
         entry.remembers = true;
+        entry.forgetCounter = spec.forgetCounter;
         // EFFECT-REMEMBERED: a "when it leaves" trigger must still see the card after it moved, so the set is not
         // pruned; the zone-change count keeps a card that came back from counting.
         entry.exileOnMoved = !spec.exileOnMoved.isEmpty() && !spec.watchesLeaving;
