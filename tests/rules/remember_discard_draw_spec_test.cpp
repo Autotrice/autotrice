@@ -73,3 +73,63 @@ TEST(RememberDiscardDrawSpecTest, DestroyRememberDestroyedOnlyTrueIsRead)
 {
     EXPECT_FALSE(supported("A:SP$ Destroy | ValidTgts$ Creature | TgtPrompt$ x | RememberDestroyed$ Bananas\n"));
 }
+
+// S4c2: Draw RememberDrawn$ followed by a Discard of the drawn cards.
+namespace
+{
+QStringList reasonsOf(const char *abilities)
+{
+    QStringList all;
+    for (const AbilitySupport &ab : faceOf(abilities).abilities) {
+        all += ab.reasons;
+    }
+    return all;
+}
+
+const char *kLootDrawn =
+    "A:SP$ Draw | NumCards$ 3 | RememberDrawn$ True | SubAbility$ DBDiscard\n"
+    "SVar:DBDiscard:DB$ Discard | Defined$ You | Mode$ TgtChoose | DiscardValid$ Card.IsRemembered "
+    "| NumCards$ 1 | SubAbility$ DBClean\n"
+    "SVar:DBClean:DB$ Cleanup | ClearRemembered$ True\n";
+const char *kDiscardPerDrawn = "A:SP$ Draw | NumCards$ 2 | RememberDrawn$ AllReplaced | SubAbility$ DBDiscard\n"
+                               "SVar:DBDiscard:DB$ Discard | Defined$ You | Mode$ TgtChoose | NumCards$ Y | "
+                               "SubAbility$ DBClean\n"
+                               "SVar:DBClean:DB$ Cleanup | ClearRemembered$ True\nSVar:Y:Remembered$Amount\n";
+} // namespace
+
+TEST(RememberDiscardDrawSpecTest, DrawThenDiscardOneOfTheDrawnIsSupported)
+{
+    EXPECT_EQ(reasonsOf(kLootDrawn), QStringList());
+}
+
+TEST(RememberDiscardDrawSpecTest, DrawThenDiscardAsManyAsDrawnIsSupported)
+{
+    EXPECT_EQ(reasonsOf(kDiscardPerDrawn), QStringList());
+}
+
+TEST(RememberDiscardDrawSpecTest, IsRememberedDiscardWithoutProducerStaysManual)
+{
+    EXPECT_FALSE(supported("A:SP$ Discard | Defined$ You | Mode$ TgtChoose | DiscardValid$ Card.IsRemembered | "
+                           "NumCards$ 1\n"));
+}
+
+TEST(RememberDiscardDrawSpecTest, OtherDiscardModesAfterRememberedDrawStayManual)
+{
+    EXPECT_FALSE(supported("A:SP$ Draw | NumCards$ 1 | RememberDrawn$ True | SubAbility$ DBD\n"
+                           "SVar:DBD:DB$ Discard | Defined$ You | Mode$ Defined | DefinedCards$ Remembered\n"));
+    EXPECT_FALSE(supported("A:SP$ Draw | NumCards$ 1 | RememberDrawn$ True | SubAbility$ DBD\n"
+                           "SVar:DBD:DB$ Discard | Defined$ You | Mode$ Random | NumCards$ 1\n"));
+}
+
+TEST(RememberDiscardDrawSpecTest, DrawOptionalDeciderTrueAndOpponentAreSupported)
+{
+    EXPECT_EQ(reasonsOf("A:SP$ Draw | Defined$ Player | OptionalDecider$ True | NumCards$ 1\n"), QStringList());
+    EXPECT_EQ(reasonsOf("A:SP$ Draw | ValidTgts$ Player | OptionalDecider$ Opponent | NumCards$ 1\n"), QStringList());
+    EXPECT_EQ(reasonsOf("A:SP$ Draw | Defined$ You | OptionalDecider$ You | NumCards$ 1\n"), QStringList());
+}
+
+TEST(RememberDiscardDrawSpecTest, OtherDeciderNamesAndApisStayManual)
+{
+    EXPECT_FALSE(supported("A:SP$ Draw | Defined$ Player | OptionalDecider$ TargetedController | NumCards$ 1\n"));
+    EXPECT_FALSE(supported("A:SP$ GainLife | Defined$ Player | OptionalDecider$ True | LifeAmount$ 1\n"));
+}

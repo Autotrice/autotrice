@@ -16,7 +16,7 @@ bool isUnlessKey(const QString &key)
 {
     return key == QLatin1String("UnlessCost") || key == QLatin1String("UnlessPayer") ||
            key == QLatin1String("UnlessSwitched") || key == QLatin1String("UnlessPerCounter") ||
-           key == QLatin1String("UnlessTriggerCost");
+           key == QLatin1String("UnlessTriggerCost") || key == QLatin1String("UnlessResolveSubs");
 }
 
 /// UNLESS-W24-6: a counter type name as the Forge cost words it (`OIL`, `P1P1`, `Stun`); `LOYALTY` is a planeswalker
@@ -314,6 +314,16 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
             spec.switched = true;
         } else if (switched != QLatin1String("False")) {
             spec.unsupported.append(QStringLiteral("unless:switched:") + switched);
+        }
+    }
+    if (link.has(QStringLiteral("UnlessResolveSubs"))) {
+        const QString subs = link.param(QStringLiteral("UnlessResolveSubs")).trimmed();
+        if (subs == QLatin1String("WhenPaid")) {
+            spec.resolveSubs = SubsRun::WhenPaid;
+        } else if (subs == QLatin1String("WhenNotPaid")) {
+            spec.resolveSubs = SubsRun::WhenNotPaid;
+        } else if (subs != QLatin1String("Always")) {
+            spec.unsupported.append(QStringLiteral("unless:resolve-subs:") + subs);
         }
     }
     spec.stopsChain = link.has(QStringLiteral("UnlessTriggerCost"));

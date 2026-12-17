@@ -1842,6 +1842,13 @@ resolvepause::SavedCardRef resolveMovedSnap(Server_Game *game,
                     break;
                 }
             }
+        } else if (undoStep.kind == ResolveUndoStep::Draw) {
+            // S4c2: a remembered drawn card, noted in the library when the draw was planned, is in the hand now.
+            if (undoStep.playerId == cur.playerId && cur.zone == ZoneNames::DECK &&
+                undoStep.drawnCardIds.contains(cur.cardId)) {
+                cur.zone = ZoneNames::HAND;
+                moved = true;
+            }
         } else if (undoStep.kind == ResolveUndoStep::Handler) {
             const QString destZone = undoStep.data.value(QStringLiteral("zone")).toString();
             if (destZone.isEmpty()) {
@@ -2722,6 +2729,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     PromptCursor noPrompts;
     PromptCursor &prompts = cursor ? *cursor : noPrompts;
     QList<rules::ScriptAbility> chain;
+    // S3a2: `UnlessResolveSubs$` on a link whose payer answers after the targets are read (UnlessPayer$
+    // TargetedController): the chain indexes {link, first sub, sub count} of its SubAbility$ links, which the answer
+    // then keeps or drops.
+    QList<std::tuple<int, int, int>> unlessSubRanges;
     bool halted = false;
     bool stoppedExpand = false;
     bool playerWasChosen = false;
@@ -2848,6 +2859,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
         QStringList keys;
         bool stopChain = false; // G9a: a trigger's own cost was declined: the SubAbility links don't run either
+        bool deferSubs = false; // S3a2: UnlessResolveSubs$ decided once the targeted payer answers
         const QStringList linkCheck =
             rules::checkAbilityLink(link, playerWasChosen, &face.svars, triggerScope, expandedHasTarget);
         if (!linkCheck.isEmpty()) {
@@ -4149,6 +4161,13 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     choiceResolvedToNoOp = true;
                     stopChain = unless.stopsChain;
                 }
+                // S3a2: UnlessResolveSubs$ WhenPaid / WhenNotPaid: the SubAbility$ links follow only that answer.
+                stopChain = stopChain || !unless.subsRunWhen(paid);
+            }
+            if (run && linkCheck.isEmpty() && unless.isSupported() &&
+                unless.payer == rules::UnlessSpec::Payer::Targeted &&
+                unless.resolveSubs != rules::UnlessSpec::SubsRun::Always) {
+                deferSubs = true;
             }
             if (run) {
                 chain.append(toRun);
@@ -4158,7 +4177,12 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             }
         }
         if (!stopChain) {
+            const int owner = int(chain.size()) - 1;
+            const int firstSub = int(chain.size());
             followSubAbility(link);
+            if (deferSubs && chain.size() > firstSub) {
+                unlessSubRanges.append({owner, firstSub, int(chain.size()) - firstSub});
+            }
         }
     };
     // A Read ahead Saga's entry offer: the caster picks the chapter to start on, and that many lore counters go on.
@@ -4739,6 +4763,14 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             newTargeted.append(moved(index));
         }
         targetedIdx = newTargeted;
+        for (auto &range : unlessSubRanges) {
+            // S3a2: a splice at the marker grows the sub range it sits in and moves the ones after it.
+            auto &[owner, first, count] = range;
+            const int last = first + count - 1;
+            owner = owner == marker ? -1 : moved(owner);
+            first = moved(first);
+            count = (last == marker ? last + shift : moved(last)) - first + 1;
+        }
         QHash<int, QList<Target>> newTargets;
         for (auto it = linkTargets.cbegin(); it != linkTargets.cend(); ++it) {
             newTargets.insert(moved(it.key()), it.value());
@@ -4772,6 +4804,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     // TargetedController): the controller of the link's own target answers an UNLESS_PAY prompt now that the targets
     // are read. Paying drops the link (UnlessSwitched$: declining does); the rest of the spell still happens. A payer
     // who has left the game never pays.
+    QList<int> droppedSubIdx; // S3a2: UnlessResolveSubs$ links dropped; leave targetedIdx once its loop is done
     for (const int index : targetedIdx) {
         if (fizzled || wardOffer) {
             break;
@@ -4896,6 +4929,22 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             linkTargets[index].clear(); // the link is skipped like one whose targets all became illegal
             choiceResolvedToNoOp = true;
         }
+        if (!unless.subsRunWhen(paid)) {
+            // S3a2: UnlessResolveSubs$: the SubAbility$ links planned behind this link do not happen after this answer.
+            for (const auto &[owner, first, count] : std::as_const(unlessSubRanges)) {
+                for (int sub = first; owner == index && sub < first + count && sub < int(supportedLinks.size());
+                     ++sub) {
+                    const rules::ScriptAbility none = rules::ScriptAbility::parse(QStringLiteral("DB$ Nothing"));
+                    supportedLinks[sub] = none;
+                    linkGates[sub] = none;
+                    linkTargets.remove(sub);
+                    droppedSubIdx.append(sub);
+                }
+            }
+        }
+    }
+    for (const int sub : std::as_const(droppedSubIdx)) {
+        targetedIdx.removeAll(sub);
     }
 
     SegmentContext seg{game,
@@ -6121,6 +6170,7 @@ QString runResolveSegment(SegmentContext &seg,
             EffectPlan plan;
             bool askedAnyway = false;
             QString planReason;
+            const int rememberedBefore = int(remembered.cards.size());
             if (expectedToFail && guardCheckSvar) {
                 // The step is expected to be skipped: plan with a copy whose questions are only noted, so nothing is
                 // asked, queued or halted. The shared context keeps its normal callbacks for later links.
@@ -6164,6 +6214,24 @@ QString runResolveSegment(SegmentContext &seg,
             if (halted) {
                 return prompts.refusal; // the handler asked a question; empty when cursor->needed holds it
             }
+            if (api == QLatin1String("Draw") && link.has(QStringLiteral("RememberDrawn"))) {
+                // S4c2: a handler's remembered draw puts those cards into the hand like a built-in Draw does, so a
+                // later hand pick (the discard of the drawn cards) is asked against the hand as the draw leaves it.
+                QHash<const Server_Player *, int> drawnFrom;
+                for (int i = rememberedBefore; i < remembered.cards.size(); ++i) {
+                    Server_Card *drawnCard = remembered.cards.at(i);
+                    const Server_CardZone *from = drawnCard ? drawnCard->getZone() : nullptr;
+                    const Server_Player *owner =
+                        from ? qobject_cast<const Server_Player *>(from->getPlayer()) : nullptr;
+                    if (owner && from->getName() == ZoneNames::DECK) {
+                        plannedDrawn[owner].append(drawnCard);
+                        ++drawnFrom[owner];
+                    }
+                }
+                for (auto it = drawnFrom.constBegin(); it != drawnFrom.constEnd(); ++it) {
+                    milledSoFar[it.key()] += it.value();
+                }
+            }
             if (!plan.effects.isEmpty() && (guardCheckSvar || guardGate)) {
                 const QString what = QStringLiteral("the %1 step").arg(api);
                 if (guardCheckSvar) {
@@ -6205,8 +6273,32 @@ QString runResolveSegment(SegmentContext &seg,
                 drawers.prepend(caster); // "you and target opponent each draw"
             }
             const bool drawUpto = link.param(QStringLiteral("Upto")).trimmed() == QLatin1String("True");
+            // S4c2: OptionalDecider$ True / Opponent: each drawer answers its own "may draw", one answer per player.
+            const QString mayDrawDecider = link.param(QStringLiteral("OptionalDecider")).trimmed();
             for (Server_Player *p : drawers) {
                 int drawnHere = drawn;
+                if (!mayDrawDecider.isEmpty()) {
+                    if (mayDrawDecider == QLatin1String("Opponent") && p == caster) {
+                        const QString why = QStringLiteral("this draw is up to an opponent, but you would draw; draw "
+                                                           "by hand");
+                        gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api, why,
+                                          QStringLiteral("resolve"));
+                        return why;
+                    }
+                    PromptSpec may;
+                    may.kind = PromptSpec::Confirm;
+                    may.responderId = p->getPlayerId();
+                    may.text = QStringLiteral("Do you want to draw a card for %1?").arg(nameOf(card));
+                    may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
+                                   {QStringLiteral("no"), QStringLiteral("No")}};
+                    QStringList mayKeys;
+                    if (!handlerContext.ask(may, mayKeys)) {
+                        return prompts.refusal; // empty when the cursor holds the question
+                    }
+                    if (mayKeys.value(0) != QLatin1String("yes")) {
+                        continue; // declined: this player draws nothing, no step
+                    }
+                }
                 if (drawUpto) {
                     // DRAW-UPTO: the drawer picks how many of the NumCards$ cards to draw, 0 included.
                     PromptSpec howMany;

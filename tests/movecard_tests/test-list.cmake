@@ -80,6 +80,7 @@ set(MOVECARD_STANDARD_TESTS
   cast_origin_readers_test
   cast_others_cards_test
   cast_paid_facts_test
+  cast_permission_source_test
   cast_phase_restrict_test
   cast_restrict_forms_test
   cast_restrict_test

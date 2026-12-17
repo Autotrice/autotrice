@@ -45,6 +45,15 @@ struct UnlessSpec
     /// G9a: the link came from fromTriggerCost(): a trigger's or chapter's own `Cost$`. Declining stops the whole
     /// chain, SubAbility links included.
     bool stopsChain = false;
+    /// S3a2: `UnlessResolveSubs$ WhenPaid|WhenNotPaid`: the SubAbility$ chain runs only after the payer paid (or
+    /// declined). `Always` (the default) runs it either way.
+    enum class SubsRun
+    {
+        Always,
+        WhenPaid,
+        WhenNotPaid
+    };
+    SubsRun resolveSubs = SubsRun::Always;
     /// KW-CUMULATIVE-UPKEEP: `UnlessPerCounter$ AGE`, only synthesised by the keyword expansion. The mana cost is owed
     /// once for each counter of that type on the source (including PutCounter links earlier in the same resolve).
     QString perCounter;
@@ -71,6 +80,12 @@ struct UnlessSpec
 
     /// G9c: the part's amount is an SVar (`X`, `Y`), worked out when the unless is planned, not a literal number.
     [[nodiscard]] static bool isVariableAmount(const CostPart &part);
+
+    /// S3a2: whether the SubAbility$ chain after this link runs once the payer @p paid or declined.
+    [[nodiscard]] bool subsRunWhen(bool paid) const
+    {
+        return resolveSubs == SubsRun::Always || (resolveSubs == SubsRun::WhenPaid) == paid;
+    }
 
     [[nodiscard]] bool isSupported() const
     {
@@ -101,7 +116,7 @@ struct UnlessSpec
     /// read as a variable amount when CountExpr can evaluate it; one it can't is listed as `unless:cost:<name>:<why>`.
     static UnlessSpec parse(const ScriptAbility &link, const QMap<QString, QString> *svars = nullptr);
 
-    /// @p link without UnlessCost$, UnlessPayer$ and UnlessSwitched$.
+    /// @p link without UnlessCost$, UnlessPayer$, UnlessSwitched$ and UnlessResolveSubs$.
     static ScriptAbility stripped(const ScriptAbility &link);
 
     /// G9a: Forge's "you may pay <cost>. If you do, <the whole chain>" for the root link of a trigger or Saga chapter
