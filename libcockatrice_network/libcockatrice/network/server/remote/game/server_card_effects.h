@@ -293,6 +293,7 @@ struct ResolveUndoStep
     /// CardCounter: KW-SUSPEND: the zone of a card that is not a permanent (a suspended card in exile); empty is the
     /// battlefield.
     QString counterZone;
+    bool noLifeMirror = false; ///< Counter: a commander damage counter changed without the life mirror (infect)
     int delta = 0; ///< Damage: damage added; CardCounter: change in the counter (negative when it was lowered);
                    ///< Counter: change of playerId's counter
     QList<int> drawnCardIds;

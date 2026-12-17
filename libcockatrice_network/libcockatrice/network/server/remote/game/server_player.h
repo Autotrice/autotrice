@@ -79,7 +79,7 @@ private:
     Server_Counter *createCounter(const QString &name, const color &counterColor, int value, GameEventStorage *ges);
     void setCounterValue(Server_Counter *counter, int value, GameEventStorage &ges);
     bool isCommanderDamageCounter(int counterId) const;
-    void onCounterChanged(int counterId, int oldValue, int newValue, GameEventStorage &ges);
+    void onCounterChanged(int counterId, int oldValue, int newValue, GameEventStorage &ges, bool mirrorLife = true);
     void checkLossThresholds(int counterId, int oldValue, int newValue, GameEventStorage &ges);
     void notifyCommanderZoneChange(const Server_Card *card, Server_CardZone *targetzone, GameEventStorage &ges) const;
     void seedCommanderFromDeck(Server_CardZone *deckZone,
@@ -220,8 +220,9 @@ public:
     /// Adds @p delta to the life counter, with the same events and loss checks as a manual change.
     void changeLife(int delta, GameEventStorage &ges);
     /// Adds @p delta to the counter with the same events and checks as a manual change (commander damage
-    /// counters mirror onto life). Returns false when the counter doesn't exist.
-    bool changeCounter(int counterId, int delta, GameEventStorage &ges);
+    /// counters mirror onto life unless @p mirrorLife is false: infect damage from a commander changes the counter
+    /// but not the life total). Returns false when the counter doesn't exist.
+    bool changeCounter(int counterId, int delta, GameEventStorage &ges, bool mirrorLife = true);
     bool hasLifeCounter() const;
     int getLifeTotal() const;
     void onCardBeingMoved(GameEventStorage &ges,

@@ -1,13 +1,13 @@
 /** @file combat_test.cpp
- *  @brief Tests for combat slices S1 and S2: Command_DeclareAttacker, Command_DeclareBlocker, Command_ConfirmCombat, the combat state's
- *         pruning hooks and its snapshot on reconnect. Scripts are made-up cards in Forge syntax.
+ *  @brief Tests for combat slices S1 and S2: Command_DeclareAttacker, Command_DeclareBlocker, Command_ConfirmCombat,
+ * the combat state's pruning hooks and its snapshot on reconnect. Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
 
 #include "game/game_config.h"
 #include "game/server_card.h"
-#include "game/server_combat.h"
 #include "game/server_cardzone.h"
+#include "game/server_combat.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
@@ -21,23 +21,23 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_combat_changed.pb.h>
-#include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
-#include <libcockatrice/protocol/pb/event_game_joined.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
-#include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_combat_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
+#include <libcockatrice/protocol/pb/event_game_joined.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -112,7 +112,8 @@ const char *kScripts[][2] = {
     {"shade", "Name:Test Shade\nManaCost:2 B\nTypes:Creature Shade\nPT:1/1\nK:Shadow\n"},
     {"fog", "Name:Test Fog Bank\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantBlock | ValidCard$ Creature.Other\n"},
     {"forestwalker", "Name:Test Forestwalker\nManaCost:2 G\nTypes:Creature Elf\nPT:2/2\nK:Landwalk:Forest\n"},
-    {"ignoreforest", "Name:Test Ignore Forest\nManaCost:2\nTypes:Enchantment\nS:Mode$ IgnoreLandWalk | ValidKeyword$ Landwalk:Forest\n"},
+    {"ignoreforest", "Name:Test Ignore Forest\nManaCost:2\nTypes:Enchantment\nS:Mode$ IgnoreLandWalk | ValidKeyword$ "
+                     "Landwalk:Forest\n"},
     // Real Forge scripts: Saga Creatures (webatrice #133).
     {"summon_bahamut",
      "Name:Summon: Bahamut\n"
@@ -121,7 +122,8 @@ const char *kScripts[][2] = {
      "PT:9/9\n"
      "K:Chapter:4:DBDestroy,DBDestroy,DBDraw,DBDamage\n"
      "K:Flying\n"
-     "SVar:DBDestroy:DB$ Destroy | TargetMin$ 0 | TargetMax$ 1 | ValidTgts$ Permanent.nonLand | SpellDescription$ Destroy up to one target nonland permanent.\n"
+     "SVar:DBDestroy:DB$ Destroy | TargetMin$ 0 | TargetMax$ 1 | ValidTgts$ Permanent.nonLand | SpellDescription$ "
+     "Destroy up to one target nonland permanent.\n"
      "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 2 | SpellDescription$ Draw two cards.\n"
      "SVar:DBDamage:DB$ DealDamage | Defined$ Player.Opponent | NumDmg$ X | SpellDescription$ Mega Flare.\n"
      "SVar:X:Count$Valid Permanent.YouCtrl+Other$CardManaCost\n"},
@@ -133,6 +135,8 @@ const char *kScripts[][2] = {
      "K:Chapter:4:DBStampede,DBStampede,DBStampede,DBStampede\n"
      "SVar:DBStampede:DB$ PumpAll | NumAtt$ +1 | ValidCards$ Creature.YouCtrl+Other | SpellDescription$ Stampede!\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"awakener", "Name:Test Awakener\nManaCost:2 G\nTypes:Enchantment\n"
+                 "S:Mode$ Continuous | Affected$ Forest.YouCtrl | AddType$ Creature\n"},
     {"tapper", "Name:Test Tapper\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
                "T:Mode$ Taps | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ TrigLife\n"
                "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
@@ -144,8 +148,10 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Test Wall", "Test Knight", "Test Walker", "Test Flyer", "Test Spider", "Test Ogre", "Test Shade",
-                              "Test Fog Bank", "Test Forestwalker", "Test Ignore Forest", "Test Tapper", "Test Vigil Tapper", "Summon: Bahamut", "Summon: Choco/Mog"}) {
+    for (const char *name :
+         {"Test Bear", "Test Bear", "Test Wall", "Test Knight", "Test Walker", "Test Flyer", "Test Spider", "Test Ogre",
+          "Test Shade", "Test Fog Bank", "Test Forestwalker", "Test Ignore Forest", "Test Awakener", "Test Tapper",
+          "Test Vigil Tapper", "Summon: Bahamut", "Summon: Choco/Mog"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -312,9 +318,13 @@ protected:
         return player->cmdConfirmCombat(cmd, rc, ges);
     }
 
-    static Response::ResponseCode
-    block(Server_Player *player, const Server_Card *card, int attackerPlayer, int attackerCard, GameEventStorage &ges,
-          bool force = false, bool remove = false)
+    static Response::ResponseCode block(Server_Player *player,
+                                        const Server_Card *card,
+                                        int attackerPlayer,
+                                        int attackerCard,
+                                        GameEventStorage &ges,
+                                        bool force = false,
+                                        bool remove = false)
     {
         Command_DeclareBlocker cmd;
         cmd.set_card_id(card->getId());
@@ -394,6 +404,39 @@ TEST_F(CombatTest, SagaCreaturesAttackAndBlock)
     EXPECT_EQ(block(players[1], theirBahamut, 0, bahamut->getId(), blockEges), Response::RespOk);
     EXPECT_EQ(block(players[1], theirChoco, 0, choco->getId(), blockEges), Response::RespOk);
     EXPECT_TRUE(noticesOf(blockEges, Event_GameLogNotice::COMBAT_REFUSED).isEmpty());
+}
+
+/// I9: attacking and blocking read the current types, so a land another permanent made a creature may attack and
+/// block, and an ordinary land still may not.
+TEST_F(CombatTest, AnAnimatedLandMayAttackAndBlock)
+{
+    startGame();
+    Server_Card *forest = put(players[0], "Forest");
+    Server_Card *theirForest = put(players[1], "Forest");
+    ASSERT_NE(forest, nullptr);
+    ASSERT_NE(theirForest, nullptr);
+    game->setActivePhase(kDeclareAttackers);
+    {
+        GameEventStorage ges;
+        EXPECT_EQ(declare(players[0], forest, 1, ges), Response::RespContextError);
+        EXPECT_EQ(noticesOf(ges, Event_GameLogNotice::COMBAT_REFUSED).size(), 1); // a plain land is no creature
+    }
+    EXPECT_EQ(attackCount(), 0);
+    ASSERT_NE(put(players[0], "Test Awakener"), nullptr);
+    ASSERT_NE(put(players[1], "Test Awakener"), nullptr);
+    {
+        GameEventStorage recompute;
+        game->recomputeStatics(recompute);
+    }
+    declareOk(forest);
+    EXPECT_EQ(attackCount(), 1);
+    GameEventStorage ges;
+    ASSERT_EQ(confirm(players[0], ges), Response::RespOk);
+    game->setActivePhase(kDeclareBlockers);
+    GameEventStorage blockEges;
+    EXPECT_EQ(block(players[1], theirForest, 0, forest->getId(), blockEges), Response::RespOk);
+    EXPECT_TRUE(noticesOf(blockEges, Event_GameLogNotice::COMBAT_REFUSED).isEmpty());
+    ASSERT_EQ(game->getCombat().getAttacks().first().blockers.size(), 1);
 }
 
 TEST_F(CombatTest, RefusedWhenTheGameDoesNotAutomate)
@@ -843,12 +886,12 @@ TEST_F(CombatTest, BlockRefusalsAreNoticesThatChangeNothing)
         EXPECT_EQ(noticesOf(ges, Event_GameLogNotice::COMBAT_REFUSED).size(), 1);
         EXPECT_TRUE(combatEventsOf(ges).isEmpty());
     };
-    refused(players[1], land, 0, bear->getId());               // not a creature
-    refused(players[2], thirdWall, 0, bear->getId());          // not the attacked player
-    refused(players[1], wall, 0, idle->getId());               // not attacking
-    refused(players[0], idle, 0, bear->getId());               // blocking your own attacker
+    refused(players[1], land, 0, bear->getId());      // not a creature
+    refused(players[2], thirdWall, 0, bear->getId()); // not the attacked player
+    refused(players[1], wall, 0, idle->getId());      // not attacking
+    refused(players[0], idle, 0, bear->getId());      // blocking your own attacker
     wall->setTapped(true);
-    refused(players[1], wall, 0, bear->getId());               // tapped
+    refused(players[1], wall, 0, bear->getId()); // tapped
     wall->setTapped(false);
     refused(players[1], wall, 0, bear->getId() + 100); // no such attacker
     GameEventStorage wrongStep;
