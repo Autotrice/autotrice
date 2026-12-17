@@ -285,8 +285,9 @@ message GameCommand {
         /// Server: Server_AbstractPlayer::cmdSetCardPrinting (judge-forced commands refused). Client: Event_SetCardPrinting
         SET_CARD_PRINTING = 1365;
 
-        /// Repeat the proposer's own last journal entry (one command) a number of times. Hard limit from the server ini.
-        /// Server: shortcut::propose (server_shortcut.cpp). Client: Event_GameLogNotice SHORTCUT_DONE / SHORTCUT_REFUSED
+        /// Repeat the proposer's own last journal entry (one command) a number of times. Hard limit from the server
+        /// ini. Server: shortcut::propose (server_shortcut.cpp). Client: Event_GameLogNotice SHORTCUT_DONE /
+        /// SHORTCUT_REFUSED
         PROPOSE_SHORTCUT = 1366;
 
         /// Stop a shortcut that is running; it halts at the end of the current iteration.
