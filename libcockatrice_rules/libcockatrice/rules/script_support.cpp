@@ -984,9 +984,10 @@ void checkParams(const ScriptAbility &ability,
                                           triggerScope.hasTriggeredCard &&
                                           (value.trimmed() == QLatin1String("TriggeredCard") ||
                                            value.trimmed() == QLatin1String("TriggeredCardLKICopy"));
-        const bool triggeredSourceForm = ability.api == QLatin1String("PutCounter") &&
-                                         triggerScope.hasTriggeredSource &&
-                                         DefinedSpec::parse(value).kind == DefinedSpec::TriggeredSource;
+        // H10b: Destroy reads the same damage source through definedresolver (Kind::TriggeredSource).
+        const bool triggeredSourceForm =
+            (ability.api == QLatin1String("PutCounter") || ability.api == QLatin1String("Destroy")) &&
+            triggerScope.hasTriggeredSource && DefinedSpec::parse(value).kind == DefinedSpec::TriggeredSource;
         // PLAYER-COUNTERS: counters of a player kind (energy, experience, poison, ticket) go on the players Defined$
         // names.
         if (key == QLatin1String("Defined") && allowed.contains(key) && ability.api == QLatin1String("PutCounter") &&
@@ -1002,6 +1003,15 @@ void checkParams(const ScriptAbility &ability,
             // supply it. Any other subject (a remembered or chosen spell, ValidStack, ...) stays manual.
             if (value.trimmed() != QLatin1String("TriggeredSpellAbility") || !triggerScope.hasTriggeredSpell) {
                 reasons.append(QStringLiteral("defined:Counter.") + value.trimmed());
+            }
+            continue;
+        }
+        if (key == QLatin1String("Defined") && allowed.contains(key) && triggeredSourceForm &&
+            ability.api == QLatin1String("Destroy")) {
+            // H10b: the damage source the offer recorded (definedresolver Kind::TriggeredSource); an arrow would also
+            // name one.
+            if (ability.has(QStringLiteral("ValidTgts"))) {
+                reasons.append(QStringLiteral("defined:Destroy.with-ValidTgts"));
             }
             continue;
         }
