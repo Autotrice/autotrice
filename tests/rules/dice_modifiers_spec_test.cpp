@@ -138,10 +138,10 @@ TEST(DiceModifiersSpecTest, EvenOddResultsDeclareTheirCounts)
     const DiceSpec s = specWith("DB$ RollDice | Amount$ X | Sides$ 6 | EvenOddResults$ True", kCounts);
     EXPECT_TRUE(s.reasons.isEmpty());
     EXPECT_TRUE(s.evenOdd);
-    EXPECT_TRUE(
-        supported("RollDice | Amount$ X | Sides$ 6 | EvenOddResults$ True | SubAbility$ DBTok",
-                  "SVar:X:Count$ValidHand Card.YouOwn\nSVar:DBTok:DB$ GainLife | LifeAmount$ OddResults | SubAbility$ DBLose\n"
-                  "SVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ EvenResults\n"));
+    EXPECT_TRUE(supported(
+        "RollDice | Amount$ X | Sides$ 6 | EvenOddResults$ True | SubAbility$ DBTok",
+        "SVar:X:Count$ValidHand Card.YouOwn\nSVar:DBTok:DB$ GainLife | LifeAmount$ OddResults | SubAbility$ DBLose\n"
+        "SVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ EvenResults\n"));
     EXPECT_FALSE(spec("DB$ RollDice | EvenOddResults$ Maybe").reasons.isEmpty());
 }
 
