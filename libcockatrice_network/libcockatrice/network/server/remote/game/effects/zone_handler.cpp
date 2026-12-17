@@ -286,6 +286,24 @@ private:
     Server_Card *card;
 };
 
+/// R1b: links every card in @p cards (other than the host itself) to the source permanent once they are exiled.
+void linkToHost(const EffectPlanContext &ctx, const QList<Server_Card *> &cards, EffectPlan &out)
+{
+    for (Server_Card *card : cards) {
+        if (card != ctx.sourcePermanent) {
+            out.effects.append(std::make_shared<ExileLinkEffect>(ctx.game, ctx.sourcePermanent, card));
+        }
+    }
+}
+
+/// R1b: whether the source permanent of a `Duration$ UntilHostLeavesPlay` move is still on the battlefield (else the
+/// exiled cards would never return, rule 610.3c).
+bool hostOnBattlefield(const EffectPlanContext &ctx)
+{
+    const Server_Card *host = ctx.sourcePermanent;
+    return host && host->getZone() && host->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+}
+
 /// EXILED-WITH: whether the script of @p host has a link that reads `Defined$ ExiledWith`. Only those hosts keep a
 /// record.
 bool readsExiledWith(const rules::CardFace *face)
@@ -1478,6 +1496,9 @@ public:
             playerPick && origin == QLatin1String(ZoneNames::DECK) &&
             (spec.chooser == QLatin1String("You") || spec.chooser == QLatin1String("Targeted") ||
              spec.chooser == QLatin1String("TargetedPlayer"));
+        // R1b: a battlefield pick (Glorious Protector) or a hand pick (Brain Maggot) into exile carries the link.
+        const bool hostPick = (origin == QLatin1String(ZoneNames::TABLE) || origin == QLatin1String(ZoneNames::HAND)) &&
+                              destination == QLatin1String(ZoneNames::EXILE);
         if ((!spec.chooser.isEmpty() && !pickLink && !ownSearch && !targetedYou && !targetedSearch) ||
             // A target player's pick is remembered only from a hand or graveyard into a public zone, and never with
             // ForgetOtherRemembered$ (each of several players would forget the one before).
@@ -1486,8 +1507,12 @@ public:
                              ((origin != QLatin1String(ZoneNames::HAND) && origin != QLatin1String(ZoneNames::GRAVE)) ||
                               (destination != QLatin1String(ZoneNames::TABLE) &&
                                destination != QLatin1String(ZoneNames::EXILE)))))) ||
-            (pickLink && (spec.untilHostLeaves || (playerPick && spec.transformed)))) {
+            (pickLink && ((spec.untilHostLeaves && !hostPick) || (playerPick && spec.transformed)))) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
+        }
+        if (pickLink && spec.untilHostLeaves && !hostOnBattlefield(ctx)) {
+            return QStringLiteral("the source has left the battlefield, so nothing is exiled (it would never return); "
+                                  "resolve it by hand");
         }
         // Only the picks and the library search ask for an order.
         if (spec.reorder && (!picking || !spec.defined.isEmpty() || destination != QLatin1String(ZoneNames::DECK) ||
@@ -1790,9 +1815,8 @@ public:
         }
         Server_Card *untilHost = nullptr;
         if (spec.untilHostLeaves) {
-            // CHANGEZONE-DURATION: only a targeted battlefield-to-exile move reads it.
-            if (!ctx.targeted || useDefined || origin != QLatin1String(ZoneNames::TABLE) ||
-                destination != QLatin1String(ZoneNames::EXILE)) {
+            // CHANGEZONE-DURATION: a targeted or Defined$ battlefield-to-exile move reads it here (the picks above).
+            if (origin != QLatin1String(ZoneNames::TABLE) || destination != QLatin1String(ZoneNames::EXILE)) {
                 return QStringLiteral("this ChangeZone is not resolved by the server yet");
             }
             untilHost = ctx.sourcePermanent;
@@ -3016,6 +3040,9 @@ private:
                     ctx.game, card, spec.gainControl ? ctx.caster : caster, attackDefenderPlayerId));
             }
         }
+        if (spec.untilHostLeaves) {
+            linkToHost(ctx, chosen, out); // R1b: the picked cards return when the host leaves
+        }
         // Declining an optional pick still shuffles the picker's library.
         if (chosen.isEmpty() && spec.shuffle && destination == QLatin1String(ZoneNames::DECK) && caster) {
             toShuffle.append(caster);
@@ -3162,6 +3189,9 @@ private:
                 !reason.isEmpty()) {
                 return reason;
             }
+        }
+        if (spec.untilHostLeaves) {
+            linkToHost(ctx, chosen, out); // R1b: the picked permanents return when the host leaves
         }
         return {};
     }
@@ -3734,4 +3764,9 @@ QString effecthandlers::planRecordingExile(const rules::ScriptAbility &link,
     const QString reason = planMove();
     out.effects.append(std::make_shared<ExiledWithRecordEffect>(ctx.game, host, ctx.caster, before));
     return reason;
+}
+
+std::shared_ptr<PlannedEffect> exilelinks::makeLink(Server_Game *game, Server_Card *host, Server_Card *card)
+{
+    return std::make_shared<ExileLinkEffect>(game, host, card);
 }
