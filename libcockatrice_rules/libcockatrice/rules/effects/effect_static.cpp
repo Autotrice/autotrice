@@ -490,10 +490,10 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
 {
     EffectStaticSpec spec;
     static const QSet<QString> allowed = {
-        "StaticAbilities", "Triggers",  "ReplacementEffects", "IsCurse",      "Duration",      "Name",
-        "Defined",         "Image",     "RememberObjects",    "ExileOnMoved", "ForgetOnMoved", "ValidTgts",
-        "TargetMin",       "TargetMax", "EffectOwner",        "Stackable",    "TgtZone",       "ImprintCards",
-        "ForgetOnCast"};
+        "StaticAbilities", "Triggers",     "ReplacementEffects", "IsCurse",      "Duration",      "Name",
+        "Defined",         "Image",        "RememberObjects",    "ExileOnMoved", "ForgetOnMoved", "ValidTgts",
+        "TargetMin",       "TargetMax",    "EffectOwner",        "Stackable",    "TgtZone",       "ImprintCards",
+        "ForgetOnCast",    "ForgetCounter"};
     spec.reasons = checkLinkParams(link, allowed, false);
     // `ForgetOnCast$ False` is Forge's default (the effect is not dropped when a spell is cast); any selector asks for
     // a one-shot "next spell you cast" effect, which the server does not model.
@@ -655,6 +655,15 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             spec.reasons.append(QStringLiteral("param:Effect.%1.nothing-remembered").arg(key)); // no object to watch
         } else if (!moveZones.contains(zone)) {
             spec.reasons.append(QStringLiteral("param:Effect.%1.%2").arg(key, zone)); // Stack, Hand, Library, ...
+        }
+    }
+    // `ForgetCounter$ Type`: the remembered cards are forgotten as they lose that counter. Only for remembered cards
+    // (not a player, not a set the effect's own trigger reads after the card moved).
+    if (link.has(QStringLiteral("ForgetCounter"))) {
+        spec.forgetCounter = link.param(QStringLiteral("ForgetCounter")).trimmed();
+        if (spec.forgetCounter.isEmpty() || spec.forgetCounter.contains(QLatin1Char(' ')) ||
+            !link.has(QStringLiteral("RememberObjects")) || spec.remembersPlayer) {
+            spec.reasons.append(QStringLiteral("param:Effect.ForgetCounter"));
         }
     }
     if (link.has(QStringLiteral("ExileOnMoved")) && link.has(QStringLiteral("ForgetOnMoved"))) {
