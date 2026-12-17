@@ -37,6 +37,7 @@
 #include <libcockatrice/utility/zone_names.h>
 
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 namespace
 {
 
@@ -106,6 +107,12 @@ const char *kScripts[][2] = {
                "SVar:A:DB$ Attach | Object$ TriggeredCardLKICopy | Defined$ Remembered | Optional$ True | "
                "ConditionDefined$ TriggeredCardLKICopy | ConditionPresent$ Aura | ConditionCompare$ GE1 | "
                "SubAbility$ C\nSVar:C:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"stage", "Name:Test Stage\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Token | TokenScript$ g_1_1_saproling | "
+              "RememberTokens$ True | SubAbility$ S\nSVar:S:DB$ PutCounterAll | ValidCards$ Saproling.!IsRemembered+token+YouCtrl | "
+              "CounterType$ P1P1 | CounterNum$ 1 | SubAbility$ C\nSVar:C:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"visage", "Name:Test Visage\nManaCost:1 B\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature | SubAbility$ T\n"
+               "SVar:T:DB$ Token | TokenScript$ b_x_x_spirit | TokenOwner$ You | TokenPower$ dX | TokenToughness$ dY\n"
+               "SVar:dX:Targeted$CardPower\nSVar:dY:Targeted$CardToughness\n"},
     {"ward", "Name:Test Ward\nManaCost:W\nTypes:Enchantment Aura\nK:Enchant:Creature\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
@@ -124,7 +131,8 @@ static ServerInfo_Prompt promptOf(const GameEventStorage &ges)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Coup", "Test Charm", "Test Appeal", "Test Chosen", "Test Ward"}) {
+    for (const char *name : {"Test Coup", "Test Charm", "Test Appeal", "Test Chosen", "Test Ward", "Test Stage", "Test Stage",
+                                  "Test Visage"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -149,6 +157,8 @@ protected:
         rng = &testRng;
         server.library.addTokenScript("c_a_clue_draw", "Name:Clue Token\nManaCost:no cost\nTypes:Artifact Clue\n"
                                                        "Oracle:{2}, Sacrifice this artifact: Draw a card.\n");
+        server.library.addTokenScript("b_x_x_spirit",
+                                      "Name:Spirit Token\nManaCost:no cost\nTypes:Creature Spirit\nPT:0/0\n");
         server.library.addTokenScript("g_1_1_saproling",
                                       "Name:Saproling Token\nManaCost:no cost\nTypes:Creature Saproling\nPT:1/1\n");
         for (const auto &script : kScripts) {
@@ -378,4 +388,39 @@ TEST_F(RememberTokensTest, TheEnteringAuraMayMoveOntoTheNewToken)
     ASSERT_EQ(tokenCount(players[0], "g_1_1_saproling"), 1);
     ASSERT_NE(ward->getParentCard(), nullptr);
     EXPECT_EQ(ward->getParentCard()->getTokenScript(), QStringLiteral("g_1_1_saproling"));
+}
+
+TEST_F(RememberTokensTest, CounterSweepSkipsTheNewTokenButReachesTheOlderOne)
+{
+    startGame();
+    Server_Card *first = put(players[0], "Test Stage", ZoneNames::STACK);
+    ASSERT_EQ(resolve(players[0], first), Response::RespOk);
+    ASSERT_EQ(tokenCount(players[0], "g_1_1_saproling"), 1);
+    Server_Card *older = only(players[0]);
+    EXPECT_EQ(older->getCounter(older->counterIdForType(QStringLiteral("P1P1"))), 0);
+    Server_Card *second = put(players[0], "Test Stage", ZoneNames::STACK);
+    ASSERT_EQ(resolve(players[0], second), Response::RespOk);
+    ASSERT_EQ(tokenCount(players[0], "g_1_1_saproling"), 2);
+    Server_Card *newer = only(players[0]);
+    ASSERT_NE(newer, older);
+    EXPECT_EQ(older->getCounter(older->counterIdForType(QStringLiteral("P1P1"))), 1);
+    EXPECT_EQ(newer->getCounter(newer->counterIdForType(QStringLiteral("P1P1"))), 0);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(tokenCount(players[0], "g_1_1_saproling"), 1);
+    EXPECT_EQ(older->getCounter(older->counterIdForType(QStringLiteral("P1P1"))), 0);
+}
+
+TEST_F(RememberTokensTest, TokenIsMadeAsBigAsTheDestroyedCreatureAndUndoRemovesIt)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Visage", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    EXPECT_TRUE(players[1]->getZones().value(ZoneNames::TABLE)->getCards().isEmpty());
+    ASSERT_EQ(tokenCount(players[0], "b_x_x_spirit"), 1);
+    EXPECT_EQ(only(players[0])->getPT(), QStringLiteral("2/2"));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(tokenCount(players[0], "b_x_x_spirit"), 0);
+    EXPECT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
 }
