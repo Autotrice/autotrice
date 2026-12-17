@@ -79,11 +79,12 @@ struct CopySpec
     /// Clone `NewName$ <name>`: "except its name is X" (CR 707.9b). The copy keeps that name, and a copy of the copy
     /// has it too.
     QString newName;
-    /// CopyPermanent `RememberTokens$ True`. Accepted only when no later link of the chain reads the tokens (they do
-    /// not exist while the chain is planned); a chain that reads them stays manual
-    /// (`param:CopyPermanent.RememberTokens`).
+    /// CopyPermanent `RememberTokens$ True`. Accepted when no later link of the chain reads the tokens, or when the
+    /// only links that do put counters on them (`tokensReadLater`; Q5b: the server files the new tokens under a token
+    /// group those links find). Any other reader stays manual (`param:CopyPermanent.RememberTokens`).
     bool rememberTokens = false;
-    bool nonLegendary = false; ///< CopyPermanent `NonLegendary$ True`: "except it isn't legendary"
+    bool tokensReadLater = false; ///< `rememberTokens` and a later `PutCounter | Defined$ Remembered` reads the tokens
+    bool nonLegendary = false;    ///< CopyPermanent `NonLegendary$ True`: "except it isn't legendary"
     /// CopyPermanent `AtEOT$`: what the next end step does to the new tokens (`SacrificeCtrl` reads as Sacrifice).
     TokenEffect::EndStep atEot = TokenEffect::EndStep::None;
     bool removeCardTypes = false; ///< CopyPermanent `RemoveCardTypes$ True`: the copy has none of the copied card types

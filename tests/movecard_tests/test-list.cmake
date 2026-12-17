@@ -132,6 +132,7 @@ set(MOVECARD_STANDARD_TESTS
   control_change_preserve_test
   control_layer2_timestamp_test
   copy_foretell_rest_test
+  copy_spell_defined_test
   copypermanent_defined_test
   count_laststate_fallback_test
   counter_defined_target_test
@@ -624,6 +625,7 @@ set(MOVECARD_STANDARD_TESTS
   tap_untap_chosen_test
   tap_untap_defined_test
   taps_mana_bonus_test
+  targeting_player_test
   targets_defined_controller_test
   target_damage_source_test
   target_keywords_test

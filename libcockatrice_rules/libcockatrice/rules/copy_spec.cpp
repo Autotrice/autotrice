@@ -505,29 +505,47 @@ bool CopySpec::isCopyApi(const QString &api)
            api == QLatin1String("CopySpellAbility");
 }
 
-/// True when a later link of @p line's `SubAbility$` chain (other than the Cleanup that forgets) names the remembered
-/// cards. The tokens a copy handler makes are not filed under a token group the later links could find, so those
-/// links could not act on them.
-static bool chainReadsRemembered(const ScriptAbility &line, const QMap<QString, QString> &svars)
+/// What the links after @p line (its `SubAbility$` chain) do with the cards it remembers. Q5b: counters put on the
+/// remembered tokens (`PutCounter | Defined$ Remembered`, the same shape a Token link's tail reads) are acted on by the
+/// server through a token group; the Cleanup that forgets is ignored; any other link naming them stays manual.
+enum class RememberedTail
+{
+    None,
+    CountersOnly,
+    Other
+};
+
+static RememberedTail rememberedTail(const ScriptAbility &line, const QMap<QString, QString> &svars)
 {
     QSet<QString> seen;
+    RememberedTail result = RememberedTail::None;
     QString next = line.param(QStringLiteral("SubAbility")).trimmed();
     while (!next.isEmpty() && !seen.contains(next)) {
         seen.insert(next);
         const ScriptAbility link = ScriptAbility::parse(svars.value(next));
         if (!link.isValid()) {
-            return true; // a link the check can't read: assume it reads them
+            return RememberedTail::Other; // a link the check can't read: assume it reads them
         }
         if (link.api != QLatin1String("Cleanup")) {
+            bool reads = false;
             for (const auto &param : link.params) {
-                if (param.second.contains(QLatin1String("Remembered"))) {
-                    return true;
+                reads = reads || param.second.contains(QLatin1String("Remembered"));
+            }
+            if (reads) {
+                const bool counters = link.api == QLatin1String("PutCounter") &&
+                                      link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered") &&
+                                      !link.has(QStringLiteral("ValidTgts")) &&
+                                      !link.has(QStringLiteral("ConditionDefined")) &&
+                                      !link.has(QStringLiteral("Optional"));
+                if (!counters) {
+                    return RememberedTail::Other;
                 }
+                result = RememberedTail::CountersOnly;
             }
         }
         next = link.param(QStringLiteral("SubAbility")).trimmed();
     }
-    return false;
+    return result;
 }
 
 bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &svars, CopySpec &out)
@@ -568,8 +586,12 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
     p.gainThisAbility(line, svars);
     p.targets();
     p.controller();
-    if (out.rememberTokens && chainReadsRemembered(line, svars)) {
-        p.refuse(QStringLiteral("param:%1.RememberTokens").arg(p.api));
+    if (out.rememberTokens) {
+        const RememberedTail tail = rememberedTail(line, svars);
+        out.tokensReadLater = tail == RememberedTail::CountersOnly;
+        if (tail == RememberedTail::Other) {
+            p.refuse(QStringLiteral("param:%1.RememberTokens").arg(p.api));
+        }
     }
     if (!out.definedName.isEmpty() &&
         (!out.defined.isEmpty() || out.populate || (!out.validTgts.isEmpty() && !out.targetsController()))) {

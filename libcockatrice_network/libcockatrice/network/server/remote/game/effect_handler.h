@@ -170,6 +170,9 @@ struct EffectPlanContext
     /// that creates tokens starts its plan from it (effectsupport::TokenPlan::total) and writes the new total back,
     /// so the cap counts the whole resolve. Null in a context built for a valid-target query.
     int *tokensPlanned = nullptr;
+    /// Q5b: the next free token group id of this resolve. A handler whose tokens a later link reads takes one (and
+    /// adds it to remembered->pendingTokenGroups). Null in a context built for a valid-target query.
+    int *nextTokenGroup = nullptr;
     /// What the tokens of earlier Token links will be on the battlefield (one entry per token), so a count evaluated
     /// later in the same resolve sees them. Fewer entries than *tokensPlanned means some tokens (a copy, a played
     /// token) are not modelled, and a board count after them can't be trusted. Null in a valid-target query.
@@ -222,6 +225,14 @@ public:
     /// resolve may have moved on from (an imprinted card a later ChangeZone moved). Nothing for undo to record.
     virtual void finish()
     {
+    }
+    /// Q5b: the group this effect files the tokens it makes under (RememberTokens$): a later link of the resolve that
+    /// reads `Defined$ Remembered` finds them there, as it finds a Token link's. -1: none.
+    int tokenGroup = -1;
+    /// The tokens execute() made, once it has run; the resolver files them under tokenGroup.
+    [[nodiscard]] virtual QList<Server_Card *> madeTokens() const
+    {
+        return {};
     }
 };
 
