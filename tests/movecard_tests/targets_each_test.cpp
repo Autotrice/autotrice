@@ -442,8 +442,8 @@ TEST_F(TargetsEachTest, TheRealCardsAreAutomated)
           "Jace, Ingenious Mind-Mage", "Hate Mirage", "Prismatic Boon"}) {
         EXPECT_EQ(reasonsOf(server.library, name).join(',').toStdString(), "") << name;
     }
-    // Already blocked by another form before J5e; the test expected a different set.
-    EXPECT_EQ(reasonsOf(server.library, "Sway of Illusion"), QStringList{"choose:spell-reader"});
+    // Q3a: its Animate reads the chosen colour, so the spell-reader reason is gone.
+    EXPECT_EQ(reasonsOf(server.library, "Sway of Illusion").join(',').toStdString(), "");
     EXPECT_EQ(reasonsOf(server.library, "Galvanizing Tenor"), QStringList{});
     // Its X is the number of targets, which nothing ties to the X that was paid.
     EXPECT_EQ(reasonsOf(server.library, "Deepwood Elder"), QStringList{"expr:Animate.Cost"});

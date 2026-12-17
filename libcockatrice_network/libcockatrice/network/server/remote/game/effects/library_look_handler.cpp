@@ -736,6 +736,7 @@ public:
                     facts.ownerKnown = true; // a library is its owner's
                     facts.youOwn = mine;
                     facts.xValue = selectorX;
+                    effectsupport::applySpellChosenType(facts, ctx.remembered); // Q3a: spell's chosen type/colour/name
                     QList<bool> sure;
                     QList<bool> may;
                     bool anySure = false;

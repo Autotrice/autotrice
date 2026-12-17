@@ -221,10 +221,9 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
         const bool nothingToShow = pool.isEmpty();
         bool asked = false;
         for (Server_Card *c : pool) {
-            const rules::Match m =
-                valid.isEmpty()
-                    ? rules::Match::Yes
-                    : selector.matches(factsOf(library, c, p == caster, sourcePermanent && c == sourcePermanent));
+            rules::CardFacts pickFacts = factsOf(library, c, p == caster, sourcePermanent && c == sourcePermanent);
+            effectsupport::applySpellChosenType(pickFacts, &remembered); // Q3a: a spell's chosen type/colour/name
+            const rules::Match m = valid.isEmpty() ? rules::Match::Yes : selector.matches(pickFacts);
             if (m == rules::Match::Unknown) {
                 return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
                     .arg(discard ? QStringLiteral("a card in %1's hand").arg(p->getPlayerName()) : nameOf(c), valid);
@@ -250,8 +249,10 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                             .arg(amount);
             bool revealsDrawn = false;
             for (Server_Card *c : candidates) {
-                const rules::Match m =
-                    unlessSelector.matches(factsOf(library, c, p == caster, sourcePermanent && c == sourcePermanent));
+                rules::CardFacts unlessFacts =
+                    factsOf(library, c, p == caster, sourcePermanent && c == sourcePermanent);
+                effectsupport::applySpellChosenType(unlessFacts, &remembered);
+                const rules::Match m = unlessSelector.matches(unlessFacts);
                 if (m == rules::Match::Unknown) {
                     return QStringLiteral("can't tell whether a card in %1's hand is %2; resolve it by hand")
                         .arg(p->getPlayerName(), unlessType);
