@@ -685,6 +685,27 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
                            .arg(restriction.limit),
                        false);
     }
+    // R2c1: a planeswalker given a loyalty ability counts it against its one-per-turn limit like a printed one, and
+    // may not pay more loyalty than it has (CR 606.6). The server pays the loyalty cost itself (nothing to choose).
+    const bool loyaltyAbility = granted.line.param(QStringLiteral("Planeswalker"))
+                                    .trimmed()
+                                    .compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
+    bool loyaltyOnly = false;
+    if (loyaltyAbility) {
+        if (source->getLoyaltyActCount(epoch) >= serverrules::loyaltyActivationLimit(game, library, source)) {
+            return refused(result, QStringLiteral("%1 already used a loyalty ability this turn").arg(source->getName()),
+                           false);
+        }
+        const rules::Cost loyaltyCost = rules::Cost::parse(granted.line.param(QStringLiteral("Cost")));
+        loyaltyOnly = loyaltyCost.loyaltyDelta().has_value();
+        if (loyaltyOnly && *loyaltyCost.loyaltyDelta() < 0 &&
+            source->getCounters().value(source->counterIdForType(QStringLiteral("loyalty")), 0) +
+                    *loyaltyCost.loyaltyDelta() <
+                0) {
+            return refused(result, QStringLiteral("%1 does not have enough loyalty counters").arg(source->getName()),
+                           false);
+        }
+    }
     Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr);
     if (!stack) {
         return refused(result, QStringLiteral("there is no stack to put the ability on"), true);
@@ -697,6 +718,7 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
     token->setActiveFace(source->getActiveFace());
     token->setOfferedTriggerSvar(grantToken);
     result.token = token;
+    result.loyaltyOnlyCost = loyaltyOnly;
     if (restriction.limit > 0) {
         source->addActivation(limitKey, epoch);
         token->setActivationCounted(true,
@@ -707,7 +729,7 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
         player->getGame()->notePlayerEvent(rules::TriggerSpec::Event::ExhaustActivated, player->getPlayerId());
     }
     noteActivation(player, library, source, token, granted.line, restriction);
-    if (restriction.sorcerySpeed) {
+    if (loyaltyAbility || restriction.sorcerySpeed) {
         const int phase = game->getActivePhase();
         bool otherOnStack = false;
         for (const StackRef &ref : game->getStackOrder()) {

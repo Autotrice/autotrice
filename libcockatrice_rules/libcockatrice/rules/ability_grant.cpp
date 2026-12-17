@@ -187,7 +187,7 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
         const ScriptAbility line = grantedAbilityLine(grantorFace, name);
         if (parseGrantedMana(grantorFace, line, name).unsupported.isEmpty()) {
             result.manaAbilities.append(name);
-        } else if (grantedActivationRuns(grantorFace, line)) {
+        } else if (grantedActivationRuns(grantorFace, line, true)) {
             result.activatedAbilities.append(name);
         }
     }
@@ -232,12 +232,23 @@ ScriptAbility grantedAbilityLine(const CardFace &grantor, const QString &svar)
     return line;
 }
 
-bool grantedActivationRuns(const CardFace &grantor, const ScriptAbility &line)
+bool grantedActivationRuns(const CardFace &grantor, const ScriptAbility &line, bool allowLoyalty)
 {
     if (!line.isValid() || line.kind != QLatin1String("AB") || line.api == QLatin1String("Mana") ||
         line.api == QLatin1String("ManaReflected") || line.has(QStringLiteral("ActivationZone")) ||
-        line.has(QStringLiteral("Planeswalker")) || line.has(QStringLiteral("Activator"))) {
+        line.has(QStringLiteral("Activator"))) {
         return false;
+    }
+    if (line.has(QStringLiteral("Planeswalker"))) {
+        // A loyalty ability: only `Planeswalker$ True` with a cost of exactly one loyalty part (nothing else to pay).
+        if (!allowLoyalty || line.param(QStringLiteral("Planeswalker")).trimmed() != QLatin1String("True")) {
+            return false;
+        }
+        const Cost loyalty = Cost::parse(line.param(QStringLiteral("Cost")));
+        if (!loyalty.loyaltyDelta().has_value() || !loyalty.mana.isEmpty() || loyalty.tap || loyalty.untap ||
+            loyalty.parts.size() != 1 || !loyalty.unknownTokens.isEmpty()) {
+            return false;
+        }
     }
     const ActivationRestriction restriction = ActivationRestriction::parse(line);
     const StaticCondition gate = StaticCondition::parseParams(line);

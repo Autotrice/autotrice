@@ -127,3 +127,46 @@ TEST(ContinuousAddabilitySpecTest, GrantedAbilityWithABadLimitOrAnUnreadGateStay
         EXPECT_FALSE(grantOf(line).runs) << line;
     }
 }
+
+// R2c1: a loyalty ability handed to a planeswalker (Planeswalker$ True, cost one loyalty part) runs on the activate
+// path.
+TEST(ContinuousAddabilitySpecTest, GrantedLoyaltyAbilitiesRunForEachApi)
+{
+    for (const char *line :
+         {"AB$ Token | Cost$ SubCounter<4/LOYALTY> | Planeswalker$ True | TokenScript$ w_1_1_soldier",
+          "AB$ Token | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | TokenScript$ w_1_1_soldier",
+          "AB$ DealDamage | Cost$ SubCounter<4/LOYALTY> | Planeswalker$ True | ValidTgts$ Any | "
+          "NumDmg$ 3",
+          "AB$ Pump | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | ValidTgts$ Creature | "
+          "NumAtt$ 2",
+          "AB$ PutCounter | Cost$ SubCounter<10/LOYALTY> | Planeswalker$ True | Defined$ Self | "
+          "CounterType$ P1P1 | CounterNum$ 1"}) {
+        const AbilityGrant g = grantOf(line);
+        EXPECT_TRUE(g.runs) << line;
+        EXPECT_TRUE(g.activatedOnly) << line;
+        EXPECT_TRUE(g.unsupported.isEmpty()) << line << " " << g.unsupported.join(",").toStdString();
+    }
+}
+
+TEST(ContinuousAddabilitySpecTest, GrantedLoyaltyAbilityWithExtraCostOrWrongMarkerStaysManual)
+{
+    for (const char *line :
+         {"AB$ Token | Cost$ 1 SubCounter<2/LOYALTY> | Planeswalker$ True | TokenScript$ w_1_1_soldier",
+          "AB$ Token | Cost$ T SubCounter<2/LOYALTY> | Planeswalker$ True | TokenScript$ w_1_1_soldier",
+          "AB$ Token | Cost$ SubCounter<2/LOYALTY> Sac<1/Creature> | Planeswalker$ True | "
+          "TokenScript$ w_1_1_soldier",
+          "AB$ Token | Cost$ SubCounter<2/LOYALTY> | Planeswalker$ False | TokenScript$ w_1_1_soldier",
+          "AB$ Token | Cost$ T | Planeswalker$ True | TokenScript$ w_1_1_soldier"}) {
+        EXPECT_FALSE(grantOf(line).runs) << line;
+    }
+}
+
+TEST(ContinuousAddabilitySpecTest, LoyaltyLinesAreReadOnlyOnTheContinuousGrantPath)
+{
+    // A line gained from another card's abilities (the default) never reads a loyalty cost.
+    const CardFace f = CardScript::parse(QStringLiteral("Name:Host\nManaCost:2\nTypes:Artifact\n")).faces.value(0);
+    const ScriptAbility line = ScriptAbility::parse(
+        QStringLiteral("AB$ Token | Cost$ SubCounter<2/LOYALTY> | Planeswalker$ True | TokenScript$ w_1_1_soldier"));
+    EXPECT_FALSE(grantedActivationRuns(f, line));
+    EXPECT_TRUE(grantedActivationRuns(f, line, true));
+}
