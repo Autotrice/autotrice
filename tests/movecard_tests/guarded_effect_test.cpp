@@ -139,13 +139,35 @@ const char *kScripts[][2] = {
               "battlefield. If you control an artifact, you may draw a card.\n"
               "SVar:DBDraw:DB$ Draw | NumCards$ 1 | Optional$ True | ConditionPresent$ Artifact.YouCtrl | "
               "ConditionCompare$ GE1\n"},
+    // H6: the gate reads the cards the move remembered, where the move left them (on the battlefield).
+    {"revive",
+     "Name:Test Revive\nManaCost:1 B\nTypes:Sorcery\n"
+     "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature.YouOwn | "
+     "RememberChanged$ True | SubAbility$ DBDraw | SpellDescription$ Return target creature card from your "
+     "graveyard to the battlefield. If you control it, draw a card.\n"
+     "SVar:DBDraw:DB$ Draw | NumCards$ 1 | ConditionDefined$ Remembered | ConditionPresent$ Creature.YouCtrl | "
+     "ConditionCompare$ GE1\n"},
+    {"revivebig", "Name:Test Revive Big\nManaCost:1 B\nTypes:Sorcery\n"
+                  "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature.YouOwn | "
+                  "RememberChanged$ True | SubAbility$ DBDraw | SpellDescription$ Return target creature card from "
+                  "your graveyard to the battlefield. If its mana value is three or more, draw a card.\n"
+                  "SVar:DBDraw:DB$ Draw | NumCards$ 1 | ConditionDefined$ Remembered | ConditionPresent$ Card.cmcGE3 | "
+                  "ConditionCompare$ GE1\n"},
+    // Asking about the gated step stays manual, as before.
+    {"reviveask", "Name:Test Revive Ask\nManaCost:1 B\nTypes:Sorcery\n"
+                  "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature.YouOwn | "
+                  "RememberChanged$ True | SubAbility$ DBDraw | SpellDescription$ Return target creature card from "
+                  "your graveyard to the battlefield. If you control it, you may draw a card.\n"
+                  "SVar:DBDraw:DB$ Draw | NumCards$ 1 | Optional$ True | ConditionDefined$ Remembered | "
+                  "ConditionPresent$ Creature.YouCtrl | ConditionCompare$ GE1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Hatchery", "Test Hatchery Four", "Test Icebox", "Test Icebox Gate", "Test Sleuth",
-                             "Test Bear", "Test Trinket", "Test Recall", "Test Raise"}) {
+    for (const char *name :
+         {"Test Hatchery", "Test Hatchery Four", "Test Icebox", "Test Icebox Gate", "Test Sleuth", "Test Bear",
+          "Test Trinket", "Test Recall", "Test Raise", "Test Revive", "Test Revive Big", "Test Revive Ask"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -541,6 +563,57 @@ TEST_F(GuardedEffectTest, AGraveyardReturnThenAFailingBoardGateStillReturnsTheCa
     EXPECT_EQ(int(hand->getCards().size()), before + 1); // no artifact: no draw
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(int(hand->getCards().size()), before);
+}
+
+/// H6: a gate on the cards the earlier move remembered onto the battlefield is no longer refused as "after-changezone".
+TEST_F(GuardedEffectTest, AGateOnCardsTheMoveRememberedOntoTheBattlefieldIsSupported)
+{
+    const auto reasonsOf = [&](const char *key) {
+        const auto found = server.library.find(QLatin1String(key));
+        QStringList reasons;
+        if (found.script) {
+            for (const rules::CardFace &face : found.script->faces) {
+                for (const auto &ability : rules::checkSupport(face).abilities) {
+                    reasons += ability.reasons;
+                }
+            }
+        } else {
+            ADD_FAILURE() << key;
+        }
+        return reasons;
+    };
+    EXPECT_TRUE(reasonsOf("Test Revive").isEmpty()) << reasonsOf("Test Revive").join(' ').toStdString();
+    EXPECT_TRUE(reasonsOf("Test Revive Big").isEmpty());
+    EXPECT_TRUE(reasonsOf("Test Revive Ask").contains("condition:after-changezone"));
+}
+
+TEST_F(GuardedEffectTest, ARememberedGateIsReadAfterTheCardEnteredAndRunsTheStep)
+{
+    startGame();
+    Server_Card *dead = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    Server_CardZone *hand = players[0]->getZones().value(ZoneNames::HAND);
+    Server_CardZone *table = players[0]->getZones().value(ZoneNames::TABLE);
+    const int before = int(hand->getCards().size());
+    ASSERT_EQ(castAt(players[0], "Test Revive", dead), Response::RespOk);
+    EXPECT_EQ(dead->getZone(), table);                    // the card came back
+    EXPECT_EQ(int(hand->getCards().size()), before + 1);  // and, controlled on the battlefield, the gate let it draw
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk); // both steps undo as one unit
+    EXPECT_EQ(int(hand->getCards().size()), before);
+    EXPECT_NE(dead->getZone(), table);
+}
+
+TEST_F(GuardedEffectTest, ARememberedGateThatFailsAfterTheMoveSkipsOnlyTheGatedStep)
+{
+    startGame();
+    Server_Card *dead = put(players[0], "Test Bear", ZoneNames::GRAVE); // mana value 2
+    Server_CardZone *hand = players[0]->getZones().value(ZoneNames::HAND);
+    Server_CardZone *table = players[0]->getZones().value(ZoneNames::TABLE);
+    const int before = int(hand->getCards().size());
+    ASSERT_EQ(castAt(players[0], "Test Revive Big", dead), Response::RespOk);
+    EXPECT_EQ(dead->getZone(), table);               // the move still happened
+    EXPECT_EQ(int(hand->getCards().size()), before); // the gate failed: no draw
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_NE(dead->getZone(), table);
 }
 
 } // namespace

@@ -71,7 +71,9 @@ inline bool hasHandler(const rules::ScriptAbility &link)
 /// F1-5: true for the plain built-in forms a guard can wrap: Level 2 of design-f1-step-conditions.md (the subject is
 /// fixed or an existing target, nothing is asked, now or when the step runs, and no earlier answer is read). The
 /// parser's builtInGuardable (script_support.cpp) must say the same.
-inline bool canGuardBuiltIn(const rules::ScriptAbility &link, const QMap<QString, QString> *svars = nullptr)
+inline bool canGuardBuiltIn(const rules::ScriptAbility &link,
+                            const QMap<QString, QString> *svars = nullptr,
+                            bool rememberedGate = false)
 {
     static const QSet<QString> apis = {"Draw",  "GainLife", "LoseLife", "Mill",    "PutCounter", "RemoveCounter",
                                        "Token", "Pump",     "PumpAll",  "Destroy", "ChangeZone"};
@@ -81,6 +83,11 @@ inline bool canGuardBuiltIn(const rules::ScriptAbility &link, const QMap<QString
         return false;
     }
     for (const auto &pair : link.params) {
+        // H6: `ConditionDefined$ Remembered` after a move onto the battlefield is read where the move left the cards
+        if (rememberedGate && pair.first == QLatin1String("ConditionDefined") &&
+            pair.second.trimmed() == QLatin1String("Remembered")) {
+            continue;
+        }
         // the text of an SVar the value names counts too: an amount may read what an earlier answer remembered
         const QString value =
             pair.second.trimmed() + QLatin1Char(' ') + (svars ? svars->value(pair.second.trimmed()) : QString());
@@ -102,9 +109,10 @@ inline bool canGuardBuiltIn(const rules::ScriptAbility &link, const QMap<QString
 }
 
 /// True when a guard can wrap the effects of @p link: a registered handler family, or a plain built-in form.
-inline bool canGuard(const rules::ScriptAbility &link, const QMap<QString, QString> *svars = nullptr)
+inline bool
+canGuard(const rules::ScriptAbility &link, const QMap<QString, QString> *svars = nullptr, bool rememberedGate = false)
 {
-    return hasHandler(link) || canGuardBuiltIn(link, svars);
+    return hasHandler(link) || canGuardBuiltIn(link, svars, rememberedGate);
 }
 
 /// The amount parameter of a built-in link a guarded step may have to read late, with its sign (the step's `amount` is
@@ -158,8 +166,10 @@ inline bool standsAlone(const rules::ScriptAbility &link)
 /// True when every link after @p index is either one that changes nothing a condition can read, a guarded link with
 /// the very same condition, or a guarded link with a gate and literal amounts of its own (H8), so that skipping this
 /// step cannot leave a later step working from a result that never happened (rule 4 of the design).
-inline bool
-laterLinksAgree(const QList<rules::ScriptAbility> &links, int index, const QMap<QString, QString> *svars = nullptr)
+inline bool laterLinksAgree(const QList<rules::ScriptAbility> &links,
+                            int index,
+                            const QMap<QString, QString> *svars = nullptr,
+                            bool rememberedGate = false)
 {
     const QString condition = conditionOf(links.at(index));
     for (int later = index + 1; later < links.size(); ++later) {
@@ -167,7 +177,8 @@ laterLinksAgree(const QList<rules::ScriptAbility> &links, int index, const QMap<
         if (rules::linkfacts::Writes::isNeutral(next.api)) {
             continue;
         }
-        if (condition.isEmpty() || !canGuard(next, svars) || (conditionOf(next) != condition && !standsAlone(next))) {
+        if (condition.isEmpty() || !canGuard(next, svars, rememberedGate) ||
+            (conditionOf(next) != condition && !standsAlone(next))) {
             return false;
         }
     }
@@ -304,8 +315,7 @@ inline bool readsPowerOrToughness(const QString &text, const QMap<QString, QStri
 /// planning, against the live board).
 inline Reader checkSvarReader(const rules::ScriptAbility &link, const EffectPlanContext &planning)
 {
-    auto svars = std::make_shared<QMap<QString, QString>>(planning.svars ? *planning.svars
-                                                                         : QMap<QString, QString>());
+    auto svars = std::make_shared<QMap<QString, QString>>(planning.svars ? *planning.svars : QMap<QString, QString>());
     const bool statics = readsPowerOrToughness(link.param(QStringLiteral("ConditionCheckSVar")), *svars) ||
                          readsPowerOrToughness(link.param(QStringLiteral("ConditionSVarCompare")), *svars);
     const auto lastKnown = lastKnownTarget(planning);
@@ -338,13 +348,17 @@ inline Reader checkSvarReader(const rules::ScriptAbility &link, const EffectPlan
 inline Reader gateReader(const QList<rules::ScriptAbility> &links, int index, const EffectPlanContext &planning)
 {
     auto copy = std::make_shared<QList<rules::ScriptAbility>>(links);
-    auto svars = std::make_shared<QMap<QString, QString>>(planning.svars ? *planning.svars
-                                                                         : QMap<QString, QString>());
-    return [copy, index, svars, planning](GameEventStorage &ges) {
+    auto svars = std::make_shared<QMap<QString, QString>>(planning.svars ? *planning.svars : QMap<QString, QString>());
+    // H6: the cards an earlier link remembered, as planned. The planning record is gone when the step runs; the cards
+    // are read where the move left them.
+    auto remembered = planning.remembered ? std::make_shared<RememberedCards>(*planning.remembered)
+                                          : std::shared_ptr<RememberedCards>();
+    return [copy, index, svars, remembered, planning](GameEventStorage &ges) {
         if (planning.game) {
             planning.game->recomputeStatics(ges);
         }
         EffectPlanContext fresh = freshContext(planning);
+        fresh.remembered = remembered.get();
         fresh.svars = svars.get();
         fresh.players = serverrules::livePlayers(planning.game);
         const QString verdict = linkgate::measureNow(*copy, index, fresh);
