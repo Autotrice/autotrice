@@ -667,7 +667,15 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         if (!link.has(QStringLiteral("ValidTgts"))) {
             spec.remembersParentTarget = true; // the parent link's target is kept; the chain check needs one
         } else if (rememberedTarget.players != TargetSpec::None && !remembersTargetedPlayer) {
-            spec.reasons.append(QStringLiteral("valid:Player"));
+            // M2-1: `ValidTgts$ Any` remembers whichever was targeted, a card or a player (the server reads which at
+            // resolve time). A card-leaves-zone follow-up (ExileOnMoved/ForgetOnMoved) can't mean a player.
+            const bool cardOrPlayer = spec.rememberObjects == QLatin1String("Targeted") && rememberedTarget.hasCards &&
+                                      rememberedTarget.unsupported.isEmpty() &&
+                                      !link.has(QStringLiteral("ExileOnMoved")) &&
+                                      !link.has(QStringLiteral("ForgetOnMoved"));
+            if (!cardOrPlayer) {
+                spec.reasons.append(QStringLiteral("valid:Player"));
+            }
         }
     } else if (link.has(QStringLiteral("ValidTgts")) && !link.has(QStringLiteral("EffectOwner"))) {
         spec.reasons.append(QStringLiteral("param:Effect.ValidTgts")); // a target nothing reads
