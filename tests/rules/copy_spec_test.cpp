@@ -472,3 +472,45 @@ TEST(EtbReplacementCopyKeyword, RealCards)
         EXPECT_TRUE(seen) << name;
     }
 }
+
+// Q5b: CopyPermanent RememberTokens$ with a later link that puts counters on the tokens.
+TEST(CopyPermanentRememberTokens, CountersOnTheTokensAreReadAndFlagged)
+{
+    const QMap<QString, QString> svars = {
+        {"DBPut", "DB$ PutCounter | Defined$ Remembered | CounterType$ P1P1 | CounterNum$ 6 | SubAbility$ DBCleanup"},
+        {"DBCleanup", "DB$ Cleanup | ClearRemembered$ True"}};
+    const CopySpec s = parseLine(
+        "SP$ CopyPermanent | ValidTgts$ Permanent.YouCtrl | AddTypes$ Creature & Fractal | RememberTokens$ True | "
+        "SubAbility$ DBPut",
+        svars);
+    EXPECT_TRUE(s.rememberTokens);
+    EXPECT_TRUE(s.tokensReadLater);
+    EXPECT_TRUE(s.isSupported()) << s.unsupported.join(",").toStdString();
+}
+
+TEST(CopyPermanentRememberTokens, NothingReadingThemIsNotFlagged)
+{
+    const QMap<QString, QString> svars = {{"DBCleanup", "DB$ Cleanup | ClearRemembered$ True"}};
+    const CopySpec s =
+        parseLine("SP$ CopyPermanent | ValidTgts$ Creature | RememberTokens$ True | SubAbility$ DBCleanup", svars);
+    EXPECT_TRUE(s.rememberTokens);
+    EXPECT_FALSE(s.tokensReadLater);
+    EXPECT_TRUE(s.isSupported());
+}
+
+TEST(CopyPermanentRememberTokens, OtherReadersStayManual)
+{
+    for (const char *reader : {"DB$ Goad | Defined$ Remembered | SubAbility$ DBCleanup",
+                               "DB$ ChangeZoneAll | ChangeType$ Card.token+!IsRemembered | Origin$ Battlefield | "
+                               "Destination$ Exile",
+                               "DB$ PutCounter | Defined$ Remembered | CounterType$ P1P1 | Optional$ True",
+                               "DB$ PutCounter | ValidTgts$ Creature | Defined$ Remembered | CounterType$ P1P1"}) {
+        const QMap<QString, QString> svars = {{"DBRead", reader}, {"DBCleanup", "DB$ Cleanup | ClearRemembered$ True"}};
+        CopySpec s;
+        ASSERT_TRUE(CopySpec::parse(
+            ScriptAbility::parse("SP$ CopyPermanent | ValidTgts$ Creature | RememberTokens$ True | SubAbility$ DBRead"),
+            svars, s));
+        EXPECT_FALSE(s.isSupported()) << reader;
+        EXPECT_TRUE(s.unsupported.contains("param:CopyPermanent.RememberTokens")) << reader;
+    }
+}
