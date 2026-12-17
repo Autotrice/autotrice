@@ -7,6 +7,7 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
+#include "../server_gap_recorder.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
 
@@ -79,10 +80,12 @@ public:
                            QString _executeSvar,
                            TriggerEventRecord _eventPlayers,
                            int _eventCmc,
-                           QString _annotation)
+                           QString _annotation,
+                           QList<QPointer<Server_ArrowTarget>> _carried)
         : caster(_caster), name(std::move(_name)), providerId(std::move(_providerId)),
           activeFace(std::move(_activeFace)), sourcePermanent(_sourcePermanent), executeSvar(std::move(_executeSvar)),
-          eventPlayers(std::move(_eventPlayers)), eventCmc(_eventCmc), annotation(std::move(_annotation))
+          eventPlayers(std::move(_eventPlayers)), eventCmc(_eventCmc), annotation(std::move(_annotation)),
+          carried(std::move(_carried))
     {
     }
 
@@ -103,6 +106,17 @@ public:
         TriggerEventRecord record = eventPlayers;
         record.cmc = eventCmc;
         offer->setOfferedEvent(record);
+        // RememberObjects$ Remembered|RememberedCard: the offer keeps the cards, as they are now, so its chain reads
+        // them as `Remembered` after the setting-up chain has cleared its own memory.
+        if (carriedKnown) {
+            QList<Server_Card *> cards;
+            for (const QPointer<Server_ArrowTarget> &target : carried) {
+                if (auto *card = qobject_cast<Server_Card *>(target.data())) {
+                    cards.append(card);
+                }
+            }
+            offer->setRemembered(cards, {}, true);
+        }
 
         Event_GameLogNotice notice;
         notice.set_notice_type(Event_GameLogNotice::TRIGGER_OFFERED);
@@ -128,6 +142,9 @@ private:
     TriggerEventRecord eventPlayers; ///< only the player fields are kept (see playersOf)
     int eventCmc;
     QString annotation;
+    QList<QPointer<Server_ArrowTarget>> carried; ///< the remembered cards the offer carries
+public:
+    bool carriedKnown = false; ///< RememberObjects$ named remembered cards: the offer carries @ref carried
 };
 
 class ImmediateTriggerHandler : public EffectHandler
@@ -214,16 +231,40 @@ public:
         }
 
         const QString rememberObjects = link.param(QStringLiteral("RememberObjects")).trimmed();
-        if (rememberObjects == QLatin1String("Remembered") || rememberObjects == QLatin1String("RememberedCard")) {
-            // The reflexive trigger's TriggerRemembered$CardManaCost: the remembered cards' total mana value.
-            if (!ctx.remembered || !ctx.remembered->produced || !ctx.library) {
+        QList<QPointer<Server_ArrowTarget>> carried;
+        const bool carriesCards =
+            rememberObjects == QLatin1String("Remembered") || rememberObjects == QLatin1String("RememberedCard");
+        if (carriesCards) {
+            // The cards this resolve remembered, else the source permanent's stored memory (F3-5).
+            QList<Server_Card *> cards;
+            if (ctx.remembered && ctx.remembered->produced) {
+                cards = ctx.remembered->cards;
+            } else if (const Server_Card *holder = ctx.sourcePermanent;
+                       holder && holder->isRememberedKnown() && holder->getZone() &&
+                       holder->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+                cards = holder->getRememberedCards();
+            } else {
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                  QStringLiteral("param:ImmediateTrigger.RememberObjects"), QStringLiteral("resolve"));
                 return QStringLiteral("this reflexive trigger reads a remembered card from another resolve; "
                                       "resolve it by hand");
             }
+            // TriggerRemembered$CardManaCost: the cards' total mana value, only when a chain SVar reads it.
+            bool readsCmc = false;
+            for (auto it = ctx.svars->cbegin(); it != ctx.svars->cend() && !readsCmc; ++it) {
+                readsCmc = it.value().contains(QLatin1String("TriggerRemembered$CardManaCost"));
+            }
             int total = 0;
-            for (const Server_Card *card : ctx.remembered->cards) {
+            for (Server_Card *card : cards) {
                 if (!card) {
                     continue;
+                }
+                carried.append(card);
+                if (!readsCmc) {
+                    continue;
+                }
+                if (!ctx.library) {
+                    return QStringLiteral("the mana value of %1 isn't known; resolve it by hand").arg(nameOf(card));
                 }
                 const rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, false, false);
                 if (!facts.cmcKnown) {
@@ -231,7 +272,9 @@ public:
                 }
                 total += facts.cmc;
             }
-            eventCmc = total;
+            if (readsCmc) {
+                eventCmc = total;
+            }
         }
 
         Server_CardZone *stack = ctx.caster ? ctx.caster->getZones().value(ZoneNames::STACK) : nullptr;
@@ -247,9 +290,11 @@ public:
                             : QStringLiteral("Trigger: %1 — %2").arg(sourceName, desc))
                 .left(kMaxAnnotationLength);
 
-        out.effects.append(std::make_shared<ImmediateTriggerEffect>(
+        auto effect = std::make_shared<ImmediateTriggerEffect>(
             ctx.caster, sourceName, ctx.spell->getProviderId(), ctx.spell->getActiveFace(), ctx.sourcePermanent,
-            execute, playersOf(ctx.spell->getOfferedEvent()), eventCmc, annotation));
+            execute, playersOf(ctx.spell->getOfferedEvent()), eventCmc, annotation, carried);
+        effect->carriedKnown = carriesCards;
+        out.effects.append(effect);
         return {};
     }
 

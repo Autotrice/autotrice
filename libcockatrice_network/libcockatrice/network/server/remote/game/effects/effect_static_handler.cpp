@@ -422,14 +422,19 @@ public:
              ctx.sourcePermanent->getZone()->getName() != QLatin1String(ZoneNames::TABLE))) {
             return {};
         }
-        // "For as long as you control this creature": already over when the source isn't there (CR 611.2b).
-        if (spec.whileControlled) {
+        // "For as long as you control this creature" / "remains tapped" / "remains on the battlefield": already over
+        // when the source isn't there (CR 611.2b).
+        if (spec.tiedToSource()) {
             if (!fromAbility) {
-                return QStringLiteral(
-                    "a spell isn't something you control once it resolved; apply this effect by hand");
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell), {},
+                                  link.api, QStringLiteral("source-tied-duration:spell"), QStringLiteral("resolve"));
+                return QStringLiteral("a spell isn't something that stays on the battlefield once it resolved; apply "
+                                      "this effect by hand");
             }
             const Server_CardZone *where = ctx.sourcePermanent ? ctx.sourcePermanent->getZone() : nullptr;
-            if (!where || where->getName() != QLatin1String(ZoneNames::TABLE) || where->getPlayer() != ctx.caster) {
+            if (!where || where->getName() != QLatin1String(ZoneNames::TABLE) ||
+                (spec.whileControlled && where->getPlayer() != ctx.caster) ||
+                (spec.untilUntaps && !ctx.sourcePermanent->getTapped())) {
                 return {};
             }
         }
@@ -495,7 +500,8 @@ public:
         }
         entry.sourcePlayerId = source->getZone()->getPlayer()->getPlayerId();
         entry.sourceCardId = source->getId();
-        if (spec.untilHostLeaves && fromAbility) {
+        const bool tiedEntry = spec.tiedToSource() && spec.mayPlay.isEmpty() && fromAbility;
+        if ((spec.untilHostLeaves && fromAbility) || tiedEntry) {
             entry.sourceCard = source;
             entry.hostZoneChanges = source->getZoneChanges();
         }
@@ -541,6 +547,10 @@ public:
             entry.duration = serverrules::Duration::permanent();
         } else if (spec.untilNextTurn && !permissionsOnly) {
             entry.duration = serverrules::Duration::untilTurnOf(entry.controllerId);
+        } else if (tiedEntry && !permissionsOnly) {
+            // AsLongAsControl / UntilUntaps / AsLongAsInPlay: kept while the source holds (effectSourceCard).
+            entry.duration =
+                serverrules::Duration::whileSource(spec.whileControlled ? entry.sourcePlayerId : -1, spec.untilUntaps);
         } else if (spec.untilEndOfCombat) {
             entry.duration = serverrules::Duration::endOfCombat();
         } else if (spec.untilEndOfNextUntap) {

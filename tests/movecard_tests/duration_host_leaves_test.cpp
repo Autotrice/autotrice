@@ -45,6 +45,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -101,13 +102,22 @@ const char *kScripts[][2] = {
     {"sled", "Name:Test Sled\nManaCost:2\nTypes:Artifact Creature Construct\nPT:2/2\nA:AB$ Effect | Cost$ 1 | "
              "StaticAbilities$ Dodge | Duration$ UntilHostLeavesPlayOrEOT\n"
              "SVar:Dodge:Mode$ CantBlockBy | ValidAttacker$ Creature.EffectSource\n"},
+    {"holder", "Name:Test Holder\nManaCost:2\nTypes:Artifact Creature Construct\nPT:2/2\nA:AB$ Effect | Cost$ 1 | "
+               "StaticAbilities$ Dodge | Duration$ UntilUntaps\n"
+               "SVar:Dodge:Mode$ CantBlockBy | ValidAttacker$ Creature.EffectSource\n"},
+    {"warden", "Name:Test Warden\nManaCost:2\nTypes:Artifact Creature Construct\nPT:2/2\nA:AB$ Effect | Cost$ 1 | "
+               "StaticAbilities$ Dodge | Duration$ AsLongAsControl\n"
+               "SVar:Dodge:Mode$ CantBlockBy | ValidAttacker$ Creature.EffectSource\n"},
+    {"anchor", "Name:Test Anchor\nManaCost:2\nTypes:Artifact Creature Construct\nPT:2/2\nA:AB$ Effect | Cost$ 1 | "
+               "StaticAbilities$ Dodge | Duration$ AsLongAsInPlay\n"
+               "SVar:Dodge:Mode$ CantBlockBy | ValidAttacker$ Creature.EffectSource\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Sled", "Test Bear", "Test Bear", "Test Bear"}) {
+    for (const char *name : {"Test Sled", "Test Holder", "Test Warden", "Test Anchor", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -323,6 +333,72 @@ TEST_F(DurationHostLeavesTest, UndoTakesTheEffectBack)
     startGame();
     Server_Card *sled = put(players[0], "Test Sled", ZoneNames::TABLE);
     resolveAbility(activate(sled));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+TEST_F(DurationHostLeavesTest, SupportCheckAcceptsTheSourceTiedDurations)
+{
+    const QMap<QString, QString> svars{{"Dodge", "Mode$ CantBlockBy | ValidAttacker$ Creature.EffectSource"}};
+    for (const char *duration : {"UntilUntaps", "AsLongAsControl", "AsLongAsInPlay"}) {
+        const QString line = QStringLiteral("DB$ Effect | StaticAbilities$ Dodge | Duration$ ") + duration;
+        EXPECT_TRUE(rules::EffectStaticSpec::parse(rules::ScriptAbility::parse(line), svars).supported()) << duration;
+    }
+}
+
+TEST_F(DurationHostLeavesTest, UntilUntapsHoldsWhileTappedAndLapsesOnUntap)
+{
+    startGame();
+    Server_Card *holder = put(players[0], "Test Holder", ZoneNames::TABLE);
+    holder->setTapped(true);
+    resolveAbility(activate(holder));
+    ASSERT_EQ(activeStatics(), 1);
+    EXPECT_NE(game->getEffectStatics().first().duration.kind,
+              serverrules::Duration::Kind::Permanent); // no emblem for a source-tied effect
+    holder->setTapped(false);
+    GameEventStorage ges;
+    game->recomputeStatics(ges);
+    EXPECT_EQ(activeStatics(), 0);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+TEST_F(DurationHostLeavesTest, UntilUntapsDoesNothingWhenTheSourceIsUntapped)
+{
+    startGame();
+    Server_Card *holder = put(players[0], "Test Holder", ZoneNames::TABLE);
+    resolveAbility(activate(holder));
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+TEST_F(DurationHostLeavesTest, AsLongAsControlLapsesWithAChangeOfController)
+{
+    startGame();
+    Server_Card *warden = put(players[0], "Test Warden", ZoneNames::TABLE);
+    resolveAbility(activate(warden));
+    ASSERT_EQ(activeStatics(), 1);
+    move(players[0], warden, ZoneNames::TABLE, players[1], ZoneNames::TABLE);
+    EXPECT_EQ(activeStatics(), 0);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+TEST_F(DurationHostLeavesTest, AsLongAsInPlayOutlastsTheTurnAndAControllerChange)
+{
+    startGame();
+    Server_Card *anchor = put(players[0], "Test Anchor", ZoneNames::TABLE);
+    resolveAbility(activate(anchor));
+    ASSERT_EQ(activeStatics(), 1);
+    game->setActivePlayer(1);
+    move(players[0], anchor, ZoneNames::TABLE, players[1], ZoneNames::TABLE);
+    EXPECT_EQ(activeStatics(), 1);
+    move(players[1], anchor, ZoneNames::TABLE, players[1], ZoneNames::GRAVE);
+    EXPECT_EQ(activeStatics(), 0);
+}
+
+TEST_F(DurationHostLeavesTest, SourceTiedDurationsUndoAsOneUnit)
+{
+    startGame();
+    Server_Card *anchor = put(players[0], "Test Anchor", ZoneNames::TABLE);
+    resolveAbility(activate(anchor));
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }
