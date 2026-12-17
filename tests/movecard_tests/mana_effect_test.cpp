@@ -579,7 +579,8 @@ TEST(ManaAmountExprTest, CostCountersRemovedStaysManual)
     EXPECT_TRUE(reasonsOf(QStringLiteral("A:AB$ DealDamage | Cost$ T SubCounter<All/P1P1> | ValidTgts$ Any | "
                                          "NumDmg$ X\nSVar:X:SVar$CostCountersRemoved\n"))
                     .contains(QStringLiteral("expr:DealDamage.NumDmg")));
-    EXPECT_TRUE(reasonsOf(QStringLiteral("A:SP$ Mana | Produced$ C | Amount$ X\n"
+    // Typed totals of mana spent are read since CS9 (#1608).
+    EXPECT_FALSE(reasonsOf(QStringLiteral("A:SP$ Mana | Produced$ C | Amount$ X\n"
                                          "SVar:X:Count$CastTotalManaSpent Snow\n"))
                     .contains(QStringLiteral("expr:Mana.Amount")));
 }

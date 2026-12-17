@@ -464,7 +464,8 @@ TEST(PlayPermissionGrantsSupport, NearMissesStayManual)
     EXPECT_TRUE(effect(targeted + "Graveyard", " | CheckSVar$ X | SVarCompare$ GE1")
                     .contains("static:MayPlay:effect-condition"));
     // A lasting +1/+1 "for as long as you control" is no permission.
-    EXPECT_FALSE(card("A:AB$ Effect | Cost$ T | StaticAbilities$ STBig | Duration$ AsLongAsControl\n"
+    // An Effect with AsLongAsControl statics is supported since I7c (#1537).
+    EXPECT_TRUE(card("A:AB$ Effect | Cost$ T | StaticAbilities$ STBig | Duration$ AsLongAsControl\n"
                       "SVar:STBig:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1")
                      .isEmpty());
 }
