@@ -405,8 +405,8 @@ public:
             const QString kind = Server_Card::normalizeCounterType(wanted);
             if (from.card->counterIdForType(kind) >= 0) {
                 out.effects.append(std::make_shared<CounterPickEffect>(from.controller, from.card, nullptr, nullptr,
-                                                                       QMap<QString, int>{{kind, 0}}, QMap<QString, int>{},
-                                                                       true));
+                                                                       QMap<QString, int>{{kind, 0}},
+                                                                       QMap<QString, int>{}, true));
                 return {};
             }
         }

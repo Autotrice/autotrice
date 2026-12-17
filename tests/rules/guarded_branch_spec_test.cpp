@@ -128,21 +128,23 @@ TEST(GuardedBranchSpec, BranchBeforeAnyWriteIsUnchanged)
 TEST(GuardedBranchSpec, BranchMeasuredAfterAPutCounterWithRemoveAllAndDamageArm)
 {
     const QString put = QStringLiteral("SP$ PutCounter | Defined$ Self | CounterType$ TIME | SubAbility$ B");
-    const QMap<QString, QString> svars = {{"B", "DB$ Branch | BranchConditionSVar$ Count$CardCounters.TIME | "
-                                                "BranchConditionSVarCompare$ GE3 | TrueSubAbility$ R"},
-                                          {"R", "DB$ RemoveCounter | CounterType$ TIME | CounterNum$ All | SubAbility$ D"},
-                                          {"D", "DB$ DealDamage | Defined$ Opponent | NumDmg$ 2"}};
+    const QMap<QString, QString> svars = {
+        {"B", "DB$ Branch | BranchConditionSVar$ Count$CardCounters.TIME | "
+              "BranchConditionSVarCompare$ GE3 | TrueSubAbility$ R"},
+        {"R", "DB$ RemoveCounter | CounterType$ TIME | CounterNum$ All | SubAbility$ D"},
+        {"D", "DB$ DealDamage | Defined$ Opponent | NumDmg$ 2"}};
     EXPECT_FALSE(branchAfter(reasonsOf(put, svars)));
 }
 
 TEST(GuardedBranchSpec, BranchMeasuredAfterAPutCounterWithTransformArm)
 {
     const QString put = QStringLiteral("SP$ PutCounter | Defined$ Self | CounterType$ TIME | SubAbility$ B");
-    const QMap<QString, QString> svars = {{"B", "DB$ Branch | BranchConditionSVar$ S | TrueSubAbility$ R"},
-                                          {"S", "Count$Valid Card.Self+counters_GE5_TIME"},
-                                          {"R", "DB$ RemoveCounter | Defined$ Self | CounterType$ TIME | CounterNum$ All | SubAbility$ T"},
-                                          {"T", "DB$ SetState | Defined$ Self | Mode$ Transform | SubAbility$ U"},
-                                          {"U", "DB$ Untap"}};
+    const QMap<QString, QString> svars = {
+        {"B", "DB$ Branch | BranchConditionSVar$ S | TrueSubAbility$ R"},
+        {"S", "Count$Valid Card.Self+counters_GE5_TIME"},
+        {"R", "DB$ RemoveCounter | Defined$ Self | CounterType$ TIME | CounterNum$ All | SubAbility$ T"},
+        {"T", "DB$ SetState | Defined$ Self | Mode$ Transform | SubAbility$ U"},
+        {"U", "DB$ Untap"}};
     EXPECT_FALSE(branchAfter(reasonsOf(put, svars)));
 }
 
@@ -150,7 +152,8 @@ TEST(GuardedBranchSpec, BranchArmChoosesAPlayerThenActsOnThem)
 {
     // the chosen player is named by the arm's own ChoosePlayer; the other arm has none
     const QMap<QString, QString> svars = {
-        {"B", "DB$ Branch | BranchConditionSVar$ N | BranchConditionSVarCompare$ GE1 | TrueSubAbility$ Pick | FalseSubAbility$ Gain"},
+        {"B", "DB$ Branch | BranchConditionSVar$ N | BranchConditionSVarCompare$ GE1 | TrueSubAbility$ Pick | "
+              "FalseSubAbility$ Gain"},
         {"N", "Count$AltCost.1.0"},
         {"Pick", "DB$ ChoosePlayer | Defined$ You | Choices$ Player.Opponent | SubAbility$ Draw"},
         {"Draw", "DB$ Draw | Defined$ ChosenPlayer"},

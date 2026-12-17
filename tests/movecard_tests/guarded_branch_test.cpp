@@ -115,7 +115,8 @@ const char *kScripts[][2] = {
      "ConditionCheckSVar$ Y | ConditionSVarCompare$ GE2\nSVar:Y:Count$Valid Creature.YouCtrl\n"},
     {"tick",
      "Name:Test Tick\nManaCost:B\nTypes:Sorcery\nA:SP$ PutCounter | ValidTgts$ Creature.YouCtrl | CounterType$ P1P1 | "
-     "CounterNum$ 1 | SubAbility$ DBFork\nSVar:DBFork:DB$ Branch | BranchConditionSVar$ N | BranchConditionSVarCompare$ "
+     "CounterNum$ 1 | SubAbility$ DBFork\nSVar:DBFork:DB$ Branch | BranchConditionSVar$ N | "
+     "BranchConditionSVarCompare$ "
      "GE1 | TrueSubAbility$ DBHit | FalseSubAbility$ DBGain\nSVar:N:Count$Valid Creature.YouCtrl+counters_GE1_P1P1\n"
      "SVar:DBHit:DB$ DealDamage | Defined$ You | NumDmg$ 3\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 5\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
