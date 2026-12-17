@@ -310,6 +310,29 @@ TEST_F(InfectkwTest, WithoutTheStaticABearDealsPlainDamage)
     EXPECT_EQ(poisonOf(players[1]), 0);
 }
 
+/// I9: infect damage from a commander poisons the player and counts as commander damage, without costing life;
+/// undoing it restores both counters and the life total.
+TEST_F(InfectkwTest, CommanderWithInfectPoisonsAndRecordsCommanderDamage)
+{
+    startGame(true);
+    Server_Card *rat = table(players[0], "Test Plague Rat");
+    GameEventStorage reg;
+    players[0]->registerCommander(rat, &reg, true);
+    const int counterId = players[1]->getCommanderDamageCounterId(rat);
+    ASSERT_NE(counterId, -1);
+    attack(rat);
+    GameEventStorage ges;
+    ASSERT_EQ(deal(ges), Response::RespOk);
+    EXPECT_EQ(poisonOf(players[1]), 2);
+    EXPECT_EQ(players[1]->getCounters().value(counterId)->getCount(), 2);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_EQ(poisonOf(players[1]), 0);
+    EXPECT_EQ(players[1]->getCounters().value(counterId)->getCount(), 0);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+}
+
 TEST_F(InfectkwTest, AutomationOffRefusesTheDeal)
 {
     startGame(true, false);

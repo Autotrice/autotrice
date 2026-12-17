@@ -1584,8 +1584,8 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
         a->set_amount(amount);
         a->set_poison(infect);
         a->set_lifelink(lifelink);
-        a->set_commander(!infect && commanderRules && card->isCommander() &&
-                         victim->getCommanderDamageCounterId(card) != -1);
+        // Infect damage from a commander is still commander damage (CR 903.10a); it just doesn't cost life.
+        a->set_commander(commanderRules && card->isCommander() && victim->getCommanderDamageCounterId(card) != -1);
         return a;
     };
     // Describes one creature's damage to another creature, marking it lethal when it is.
@@ -1862,11 +1862,6 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
             refuse(QStringLiteral("%1 has no poison counter").arg(victim->getPlayerName()), pid, cid);
             continue;
         }
-        if (infect && commanderRules && card->isCommander()) {
-            refuse(QStringLiteral("%1 is a commander with infect; send the damage by hand").arg(nameOf(card)), pid,
-                   cid);
-            continue;
-        }
         if (infect && victim->getPoisonCounterId() == -1) {
             refuse(QStringLiteral("%1 has no poison counter").arg(victim->getPlayerName()), pid, cid);
             continue;
@@ -1884,7 +1879,7 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
                          .arg(nameOf(card), victim->getPlayerName())
                          .arg(toxic));
         }
-        if (commanderRules && card->isCommander() && !infect && !a->commander()) {
+        if (commanderRules && card->isCommander() && !a->commander()) {
             addIssue(out, Plan::Issue::INFO, pid, cid,
                      QStringLiteral("%1 has no commander damage counter against %2; the damage is plain life loss")
                          .arg(nameOf(card), victim->getPlayerName()));
@@ -2590,7 +2585,25 @@ QString CombatResolver::deal(Server_Player *dealer,
             dealtAmount = amount;
             ResolveUndoStep undoStep;
             undoStep.playerId = victim->getPlayerId();
-            if (a.poison() || a.commander()) {
+            if (a.poison() && a.commander()) {
+                // Infect from a commander: poison counters and commander damage, no life loss (so no life mirror).
+                ResolveUndoStep poisonStep;
+                poisonStep.playerId = victim->getPlayerId();
+                poisonStep.kind = ResolveUndoStep::Counter;
+                poisonStep.counterId = victim->getPoisonCounterId();
+                poisonStep.delta = dealtAmount;
+                if (!victim->changeCounter(poisonStep.counterId, dealtAmount, ges)) {
+                    continue;
+                }
+                record.steps.append(poisonStep);
+                undoStep.kind = ResolveUndoStep::Counter;
+                undoStep.counterId = victim->getCommanderDamageCounterId(source);
+                undoStep.delta = dealtAmount;
+                undoStep.noLifeMirror = true;
+                if (!victim->changeCounter(undoStep.counterId, dealtAmount, ges, false)) {
+                    continue;
+                }
+            } else if (a.poison() || a.commander()) {
                 // Commander damage goes through the counter only: the counter mirrors it onto life.
                 undoStep.kind = ResolveUndoStep::Counter;
                 undoStep.counterId =
