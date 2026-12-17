@@ -121,6 +121,41 @@ TEST(RepeatEachPlayerCounts, AnEarlierLinkMayNotChangeTheCount)
     EXPECT_FALSE(alone.countsDisturbedBy({rules::ScriptAbility::parse("SP$ Draw | NumCards$ 1")}));
 }
 
+TEST(RepeatEachImprinted, UseImprintedOverRepeatCardsReadsTheCardsController)
+{
+    const QMap<QString, QString> svars{{"DBA", "DB$ LoseLife | Defined$ ImprintedController | LifeAmount$ 2"}};
+    const auto plan = rules::RepeatEachPlan::parse(
+        rules::ScriptAbility::parse(
+            "DB$ RepeatEach | RepeatCards$ Creature | UseImprinted$ True | RepeatSubAbility$ DBA"),
+        svars);
+    ASSERT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
+    EXPECT_TRUE(plan.useImprinted);
+    EXPECT_EQ(plan.instantiateCard(3).first().param("Defined"), "RepeatEachPlayer:3");
+}
+
+TEST(RepeatEachImprinted, ImprintedAsACardAndOverPlayersStayRefused)
+{
+    const QMap<QString, QString> card{{"DBA", "DB$ Draw | Defined$ Imprinted | NumCards$ 1"}};
+    EXPECT_FALSE(rules::RepeatEachPlan::parse(rules::ScriptAbility::parse("DB$ RepeatEach | RepeatCards$ Creature | "
+                                                                          "UseImprinted$ True | RepeatSubAbility$ DBA"),
+                                              card)
+                     .isSupported());
+    const QMap<QString, QString> who{{"DBA", "DB$ LoseLife | Defined$ ImprintedController | LifeAmount$ 2"}};
+    EXPECT_FALSE(rules::RepeatEachPlan::parse(rules::ScriptAbility::parse("DB$ RepeatEach | RepeatPlayers$ Player | "
+                                                                          "UseImprinted$ True | RepeatSubAbility$ DBA"),
+                                              who)
+                     .isSupported());
+}
+
+TEST(RepeatEachImprinted, MissingRepeatPlayersStaysRefusedWithAReason)
+{
+    const QMap<QString, QString> svars{{"DBA", "DB$ LoseLife | Defined$ You | LifeAmount$ 1"}};
+    const auto plan = rules::RepeatEachPlan::parse(
+        rules::ScriptAbility::parse("DB$ RepeatEach | RepeatTypesFrom$ Card | RepeatSubAbility$ DBA"), svars);
+    EXPECT_FALSE(plan.isSupported());
+    EXPECT_TRUE(plan.reasons.contains("param:RepeatEach.RepeatTypesFrom")) << plan.reasons.join(",").toStdString();
+}
+
 // Every real script with a RepeatEach that counts the iteration player's cards. Printed; the plain ones are asserted.
 TEST(RepeatEachPlayerCounts, RealScripts)
 {
