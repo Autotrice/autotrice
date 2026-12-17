@@ -107,3 +107,58 @@ TEST(SpellcastFilterRestSpecTest, StaticSpellCastWithARealChainStaysManual)
     EXPECT_FALSE(s.abilities[0].supported);
     EXPECT_TRUE(s.abilities[0].reasons.contains(QStringLiteral("trigger-param:SpellCast.Static")));
 }
+
+namespace
+{
+const TriggerEventRule *landRule()
+{
+    for (const TriggerMode &m : TriggerModeRegistry::instance().modes()) {
+        for (const TriggerEventRule &e : m.events) {
+            if (e.event == TriggerSpec::Event::LandPlayed) {
+                return &e;
+            }
+        }
+    }
+    return nullptr;
+}
+
+TriggerContext landContext()
+{
+    TriggerContext ctx;
+    ctx.facts.typesKnown = true;
+    ctx.facts.types = {QStringLiteral("Land")};
+    return ctx;
+}
+} // namespace
+
+TEST(SpellcastFilterRestSpecTest, LandPlayedMayPlaySourceParses)
+{
+    const TriggerSpec s = specOf("Mode$ LandPlayed | ValidCard$ Land | ValidSA$ SpellAbility.MayPlaySource | "
+                                 "TriggerZones$ Battlefield | Execute$ X | Secondary$ True");
+    EXPECT_EQ(s.unsupported, QStringList{});
+    EXPECT_TRUE(s.spellFilter.usesSource());
+}
+
+TEST(SpellcastFilterRestSpecTest, LandPlayedOtherValidSaStaysManual)
+{
+    for (const char *sa : {"SpellAbility", "Spell.MayPlaySource", "SpellAbility.Foo"}) {
+        const TriggerSpec s = specOf(
+            QStringLiteral("Mode$ LandPlayed | ValidCard$ Land | ValidSA$ %1 | Execute$ X").arg(QLatin1String(sa)));
+        EXPECT_TRUE(s.unsupported.contains(QStringLiteral("trigger-param:LandPlayed.ValidSA"))) << sa;
+    }
+}
+
+TEST(SpellcastFilterRestSpecTest, LandPlayedMayPlaySourceJudgesTheWatchersOwnPermission)
+{
+    const TriggerSpec s =
+        specOf("Mode$ LandPlayed | ValidCard$ Land | ValidSA$ SpellAbility.MayPlaySource | Execute$ X");
+    ASSERT_NE(landRule(), nullptr);
+    TriggerContext ctx = landContext();
+    EXPECT_FALSE(landRule()->matches(s, ctx)) << "Unknown: the server did not say";
+    ctx.spell.sourceKnown = true;
+    EXPECT_FALSE(landRule()->matches(s, ctx)) << "played from hand, through no permission";
+    ctx.spell.throughSource = true;
+    EXPECT_TRUE(landRule()->matches(s, ctx));
+    const TriggerSpec plain = specOf("Mode$ LandPlayed | ValidCard$ Land | Execute$ X");
+    EXPECT_TRUE(landRule()->matches(plain, landContext())) << "a trigger with no ValidSA$ reads nothing of it";
+}

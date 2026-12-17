@@ -212,6 +212,17 @@ TriggerEventRecord wardEventRecordFor(const TriggerEvent &event)
     return record;
 }
 
+/// CS7: whether @p watcher's own play permission is the one @p subject was played through. @p sources are every
+/// permanent whose permission covered the play: the watcher among several is Unknown (sourceKnown unset).
+void setThroughSource(rules::SpellFacts &spell,
+                      const Server_Card *subject,
+                      const QList<const Server_Card *> &sources,
+                      const Server_Card *watcher)
+{
+    const bool listed = watcher && sources.contains(watcher);
+    spell.sourceKnown = subject != nullptr && !(listed && sources.size() > 1);
+    spell.throughSource = listed;
+}
 } // namespace
 
 /// STATIC-ENDS: the Effect @p effectId exiles itself as its `Static$` trigger matches, in the same command. Nothing is
@@ -899,7 +910,7 @@ void offerTriggers(Server_Game *game,
         }
         // M1-4: the permanents whose permission the spell was cast through (noted before it moved).
         QList<const Server_Card *> castSources;
-        if (rule->subjectIsSpell && subject) {
+        if ((rule->subjectIsSpell || event.kind == rules::TriggerSpec::Event::LandPlayed) && subject) {
             castSources = game->getPlayBook().castSourcesOf(subject);
         }
         const int count = rule->watchesLeavers || departedEntry ? watchers.size() : tableWatchers;
@@ -958,8 +969,9 @@ void offerTriggers(Server_Game *game,
                 context.casterIsTurnPlayer = event.turnPlayerId >= 0 && event.controllerId == event.turnPlayerId;
                 context.spell.card.youControl = context.casterIsController;
                 // M1-4: `MayPlaySource` asks whether this watcher's own permission let the spell be cast.
-                context.spell.sourceKnown = subject != nullptr;
-                context.spell.throughSource = watcher.card && castSources.contains(watcher.card.data());
+                // CS7: two permissions covering the cast leave the answer Unknown for each of them (CR 601.2: the
+                // player picks); `castSources` lists them, so a watcher not in it is a plain No.
+                setThroughSource(context.spell, subject, castSources, watcher.card.data());
                 // F3-10: "whenever you cast one of those cards": only an effect's own watcher knows the set.
                 context.spell.card.rememberedKnown = context.spell.card.imprintedKnown = false;
                 context.spell.card.isRemembered = context.spell.card.isImprinted = false;
@@ -1087,6 +1099,8 @@ void offerTriggers(Server_Game *game,
                 }
                 if (event.kind == rules::TriggerSpec::Event::LandPlayed) {
                     context.originZone = event.originZone; // the zone the land was played from
+                    // CS7: `ValidSA$ SpellAbility.MayPlaySource`: the permission the land was played through.
+                    setThroughSource(context.spell, subject, castSources, watcher.card.data());
                 }
                 if (event.kind == rules::TriggerSpec::Event::ZoneChanged) {
                     context.originZone = event.originZone;
