@@ -745,14 +745,19 @@ CyclingCheck checkCycling(const rules::CardScriptLibrary &library, Server_Card *
     bool firstType = true;
     // ZONE-KEYWORDS: the Cycling a static on the battlefield gives this card in hand, after its printed keywords.
     QStringList lines = face.keywords;
-    if (typeChoice == 0 && card->getZone() && card->getZone()->getPlayer()) {
+    const qsizetype printedLines = lines.size();
+    if (card->getZone() && card->getZone()->getPlayer()) {
         const GrantedKeywords granted = grantedHandKeywordsOf(card->getZone()->getPlayer()->getGame(), library, card);
         lines.append(granted.keywords);
-        if (granted.unknown) {
+        // An undecidable grant could only be the plain Cycling the typeChoice 0 path looks for; it never blocks a
+        // printed or granted TypeCycling the player picked.
+        if (granted.unknown && typeChoice == 0) {
             problems << QStringLiteral("a keyword grant the server cannot decide");
         }
     }
-    for (const QString &line : lines) {
+    for (qsizetype lineIndex = 0; lineIndex < lines.size(); ++lineIndex) {
+        const QString &line = lines.at(lineIndex);
+        const QString grantedLine = lineIndex >= printedLines ? line : QString();
         const rules::AltCastSpec spec = rules::AltCastSpec::parse(line);
         if (spec.kind == rules::AltCastSpec::TypeCycling) {
             const int index = typeIndex++;
@@ -776,6 +781,7 @@ CyclingCheck checkCycling(const rules::CardScriptLibrary &library, Server_Card *
                 check.search = true;
                 check.searchIndex = index;
                 check.cardType = spec.cardType;
+                check.grantedLine = grantedLine;
                 return check;
             }
             // typeChoice 0 prefers a plain Cycling line, found below or earlier; remember this one.
@@ -784,6 +790,7 @@ CyclingCheck checkCycling(const rules::CardScriptLibrary &library, Server_Card *
                 check.search = true;
                 check.searchIndex = index;
                 check.cardType = spec.cardType;
+                check.grantedLine = grantedLine;
             }
         } else if (spec.kind == rules::AltCastSpec::Cycling && typeChoice == 0) {
             if (spec.isSupported()) {

@@ -5,6 +5,7 @@
  */
 
 #include "game/game_config.h"
+#include "game/server_abilities.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
@@ -107,13 +108,17 @@ const char *kLifelinkScripts[][2] = {
      "Name:Test Gate Torch\nManaCost:1\nTypes:Enchantment\n"
      "S:Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ Stack | CheckSVar$ X | SVarCompare$ EQ0 | "
      "AddKeyword$ Cascade\nSVar:X:Count$Valid Artifact.YouCtrl\n"},
+    // R2b: a TypeCycling the battlefield gives to cards in hand.
+    {"typebanner",
+     "Name:Test Typecycling Banner\nManaCost:1\nTypes:Enchantment\n"
+     "S:Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Hand | AddKeyword$ TypeCycling:Plains:2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Gizmo", "Test Spell", "Test Banner", "Test Zap", "Test Leech",
-                             "Test Torch", "Test Gate Torch"}) {
+                             "Test Torch", "Test Gate Torch", "Test Typecycling Banner"}) {
         for (int i = 0; i < 6; ++i) {
             deck.addCard(name, "main");
         }
@@ -483,4 +488,37 @@ TEST_F(ContinuousKeywordZonesTest, AGatedCascadeGrantGivesNothingWhileItsGateFai
     handOf(players[0], "Test Spell");
     castSpell(game, players[0], "Test Spell");
     EXPECT_EQ(cascadeOffers(players[0], "Test Gate Torch"), 0) << "an artifact: the gate fails";
+}
+
+TEST_F(ContinuousKeywordZonesTest, AGrantedTypeCyclingIsTheCyclingCheckLineOne)
+{
+    startGame();
+    put(players[0], "Test Typecycling Banner");
+    handOf(players[0], "Test Bear");
+    Server_Card *bear = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::HAND)->getCards()) {
+        if (card->getName() == QLatin1String("Test Bear")) {
+            bear = card;
+        }
+    }
+    ASSERT_NE(bear, nullptr);
+    const CyclingCheck check = checkCycling(server.library, bear, 1);
+    EXPECT_TRUE(check.reason.isEmpty()) << check.reason.toStdString();
+    EXPECT_TRUE(check.search);
+    EXPECT_EQ(check.cardType, QStringLiteral("Plains"));
+    EXPECT_EQ(check.grantedLine, QStringLiteral("TypeCycling:Plains:2"));
+}
+
+TEST_F(ContinuousKeywordZonesTest, WithoutTheBannerThereIsNoTypeCycling)
+{
+    startGame();
+    handOf(players[0], "Test Bear");
+    Server_Card *bear = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::HAND)->getCards()) {
+        if (card->getName() == QLatin1String("Test Bear")) {
+            bear = card;
+        }
+    }
+    ASSERT_NE(bear, nullptr);
+    EXPECT_FALSE(checkCycling(server.library, bear, 1).reason.isEmpty());
 }

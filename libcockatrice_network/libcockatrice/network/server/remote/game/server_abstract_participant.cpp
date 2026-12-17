@@ -237,12 +237,47 @@ void appendGrantedCycling(Server_Game *game,
     if (!card || card->getFaceDown() || card->getName() != QString::fromStdString(cmd.card_name())) {
         return;
     }
+    bool plainListed = false;
+    int typeListed = 0;
     for (const auto &ability : out.abilities()) {
         if (ability.is_cycling() && ability.ability_index() == 0) {
-            return; // a printed plain Cycling is already listed
+            plainListed = true; // a printed plain Cycling is already listed
+        } else if (ability.is_cycling()) {
+            ++typeListed;
         }
     }
     const GrantedKeywords granted = grantedHandKeywordsOf(game, *library, card);
+    // A TypeCycling a static gave the card follows the printed ones; checkCycling numbers them the same way.
+    for (const QString &line : granted.keywords) {
+        const rules::AltCastSpec spec = rules::AltCastSpec::parse(line);
+        if (spec.kind != rules::AltCastSpec::TypeCycling) {
+            continue;
+        }
+        const int index = ++typeListed;
+        const CyclingCheck typeCheck = checkCycling(*library, card, index);
+        if (index > rules::kTypeCyclingOfferLimit - rules::kTypeCyclingOfferBase || !spec.isSupported() ||
+            !typeCheck.reason.isEmpty()) {
+            continue;
+        }
+        const QString cost = line.section(QLatin1Char(':'), 2).trimmed();
+        QStringList costLabel;
+        for (const QString &token : cost.split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
+            costLabel << (token.contains(QLatin1Char('<')) ? token : QStringLiteral("{%1}").arg(token));
+        }
+        Response_CardSupport::Ability *entry = out.add_abilities();
+        entry->set_ability_index(static_cast<quint32>(index));
+        entry->set_text(QStringLiteral("%1cycling %2")
+                            .arg(spec.cardType.left(1).toUpper() + spec.cardType.mid(1), costLabel.join(QString()))
+                            .left(MAX_TEXT_LENGTH)
+                            .toStdString());
+        entry->set_cost(cost.left(MAX_TEXT_LENGTH).toStdString());
+        entry->set_is_mana_ability(false);
+        entry->set_is_cycling(true);
+        entry->set_automated(true);
+    }
+    if (plainListed) {
+        return;
+    }
     bool grantsPlain = false;
     for (const QString &line : granted.keywords) {
         grantsPlain = grantsPlain || rules::AltCastSpec::parse(line).kind == rules::AltCastSpec::Cycling;
