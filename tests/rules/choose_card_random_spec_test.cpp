@@ -165,10 +165,11 @@ TEST(ChooseCardRandomSpecTest, ATriggersOrTargetsPlayerCanBeTheChooser)
     // the controller or owner of the triggering card chooses too
     for (const char *who : {"TriggeredCardController", "TriggeredCardOwner"}) {
         const CardScript dies = CardScript::parse(
-            QStringLiteral("Name:Test\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n"
-                           "T:Mode$ ChangesZone | ValidCard$ Creature.Other | Origin$ Battlefield | Destination$ Graveyard | "
-                           "Execute$ TrigPick | TriggerZones$ Battlefield\n"
-                           "SVar:TrigPick:DB$ ChooseCard | Defined$ ") +
+            QStringLiteral(
+                "Name:Test\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n"
+                "T:Mode$ ChangesZone | ValidCard$ Creature.Other | Origin$ Battlefield | Destination$ Graveyard | "
+                "Execute$ TrigPick | TriggerZones$ Battlefield\n"
+                "SVar:TrigPick:DB$ ChooseCard | Defined$ ") +
             QString::fromLatin1(who) + QStringLiteral(" | Choices$ Creature.YouCtrl | Mandatory$ True\n"));
         ASSERT_FALSE(dies.faces[0].triggers.isEmpty());
         EXPECT_TRUE(checkTriggerLine(dies.faces[0], dies.faces[0].triggers[0]).isEmpty()) << who;
