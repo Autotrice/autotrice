@@ -545,3 +545,31 @@ TEST(DefinedSpecTest, ClashArmReadsTheEarlierTarget)
         << reasonsOf("Pump | ValidTgts$ Creature | NumAtt$ +1 | SubAbility$ Clash", arms).join(",").toStdString();
     EXPECT_FALSE(supported("Draw | NumCards$ 1 | SubAbility$ Clash", arms));
 }
+
+// P4b: `Defined$ ValidGraveyard <selector>` names every matching graveyard card; only ChangeZone from a graveyard reads
+// it.
+TEST(DefinedSpecTest, ValidGraveyardParsesAndIsReadByChangeZoneOnly)
+{
+    const DefinedSpec spec = DefinedSpec::parse("ValidGraveyard Creature.YouOwn+ThisTurnEnteredFrom_Battlefield");
+    EXPECT_EQ(spec.kind, DefinedSpec::ValidGraveyard);
+    EXPECT_TRUE(spec.isSupported());
+    EXPECT_TRUE(spec.reasons("ChangeZone", false).isEmpty());
+    EXPECT_EQ(spec.reasons("Pump", true), QStringList{QStringLiteral("defined:Pump.") + spec.form});
+    EXPECT_FALSE(DefinedSpec::parse("ValidGraveyard Creature.Bogus$Prop").isSupported());
+    EXPECT_FALSE(DefinedSpec::parse("ValidGraveyard ").isSupported());
+    // Never one part of a combined value.
+    EXPECT_FALSE(DefinedSpec::parse("Self & ValidGraveyard Creature").isSupported());
+}
+
+TEST(DefinedSpecTest, ChangeZoneValidGraveyardSupportCheck)
+{
+    EXPECT_TRUE(supported("ChangeZone | Origin$ Graveyard | Destination$ Hand | "
+                          "Defined$ ValidGraveyard Creature.YouOwn+ThisTurnEnteredFrom_Battlefield"));
+    EXPECT_TRUE(supported("ChangeZone | Origin$ Graveyard | Destination$ Battlefield | GainControl$ True | "
+                          "Defined$ ValidGraveyard Creature.ThisTurnEntered"));
+    EXPECT_FALSE(supported("ChangeZone | Origin$ Hand | Destination$ Battlefield | Defined$ ValidGraveyard Creature"));
+    EXPECT_FALSE(supported("ChangeZone | Origin$ Graveyard | Destination$ Battlefield | AttachedTo$ Creature | "
+                           "Defined$ ValidGraveyard Aura.YouOwn"));
+    EXPECT_FALSE(supported("Pump | NumAtt$ 1 | Defined$ ValidGraveyard Creature"));
+    EXPECT_FALSE(supported("Destroy | Defined$ ValidGraveyard Creature"));
+}
