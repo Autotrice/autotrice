@@ -27,14 +27,13 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
-#include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 // RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
@@ -531,16 +530,16 @@ TEST(ManaAmountExprTest, MathOperandMayBeAnExpression)
 {
     rules::BoardView board;
     board.opponentCount = 3;
-    const rules::CountExpr expr = rules::CountExpr::parseAmount(
-        QStringLiteral("PlayerCountOpponents$Amount/Minus.Remembered$Amount"), {});
+    const rules::CountExpr expr =
+        rules::CountExpr::parseAmount(QStringLiteral("PlayerCountOpponents$Amount/Minus.Remembered$Amount"), {});
     ASSERT_TRUE(expr.isSupported());
     EXPECT_EQ(expr.evaluate(board), std::nullopt) << "nothing remembered yet";
     board.remembered = QList<rules::CardFacts>{rules::CardFacts{}};
     EXPECT_EQ(expr.evaluate(board), 2) << "three opponents, one discarded";
     board.remembered = QList<rules::CardFacts>{};
     EXPECT_EQ(expr.evaluate(board), 3) << "nobody could discard";
-    EXPECT_FALSE(rules::CountExpr::parseAmount(QStringLiteral("PlayerCountOpponents$Amount/Minus.Bogus"), {})
-                     .isSupported());
+    EXPECT_FALSE(
+        rules::CountExpr::parseAmount(QStringLiteral("PlayerCountOpponents$Amount/Minus.Bogus"), {}).isSupported());
     EXPECT_FALSE(rules::CountExpr::parseAmount(QStringLiteral("PlayerCountOpponents$Amount/Minus.Bogus$Thing"), {})
                      .isSupported());
 }
@@ -563,10 +562,10 @@ TEST(ManaAmountExprTest, GainLifeAndDrawReadTheRememberedDiscards)
 // H7: "that much damage" off a DiscardedAll trigger reads the batch's size.
 TEST(ManaAmountExprTest, DiscardedAllAmountFeedsDamage)
 {
-    const QString trigger = QStringLiteral(
-        "T:Mode$ DiscardedAll | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigDmg | "
-        "TriggerDescription$ x\n"
-        "SVar:TrigDmg:DB$ DealDamage | ValidTgts$ Any | NumDmg$ X\nSVar:X:TriggerCount$Amount\n");
+    const QString trigger =
+        QStringLiteral("T:Mode$ DiscardedAll | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigDmg | "
+                       "TriggerDescription$ x\n"
+                       "SVar:TrigDmg:DB$ DealDamage | ValidTgts$ Any | NumDmg$ X\nSVar:X:TriggerCount$Amount\n");
     EXPECT_EQ(reasonsOf(trigger), QStringList{});
     // One card at a time carries no batch size.
     QString single = trigger;
