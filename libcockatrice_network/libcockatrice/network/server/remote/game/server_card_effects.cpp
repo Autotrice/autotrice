@@ -5765,6 +5765,9 @@ QString runResolveSegment(SegmentContext &seg,
             if (api == QLatin1String("Scry") || api == QLatin1String("Surveil")) {
                 shouldPause = hasGate || !handChangedBy.isEmpty() || !boardChangedBy.isEmpty() ||
                               !milledSoFar.isEmpty() || nonLifeStepPlanned;
+            } else if (api == QLatin1String("Connive") && link.has(QStringLiteral("ConniveStage"))) {
+                shouldPause =
+                    true; // CY3: the discard half of a connive whose draw was replaced, asked on the live hand
             } else if ((api == QLatin1String("Discard") || api == QLatin1String("Sacrifice")) &&
                        rules::pausedPick(link, &face.svars)) {
                 if (api == QLatin1String("Discard")) {
@@ -6208,6 +6211,12 @@ QString runResolveSegment(SegmentContext &seg,
             if (!planReason.isEmpty()) {
                 return planReason;
             }
+            if (!plan.continuation.isEmpty() &&
+                (!allowPause || guardCheckSvar || guardGate || !seg.repeatPass.isEmpty())) {
+                gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, api,
+                                  plan.continuationRefusal, QStringLiteral("resolve"));
+                return plan.continuationRefusal;
+            }
             if (prompts.truncated) {
                 break;
             }
@@ -6255,6 +6264,21 @@ QString runResolveSegment(SegmentContext &seg,
             }
             if (plan.placesSpell) {
                 spellPlaced = true;
+            }
+            if (!plan.continuation.isEmpty()) {
+                // CY3: the handler's second half becomes the next link; the loop pauses before it. `link` is not read
+                // again, so the list may move.
+                const int at = linkIndex + 1;
+                const rules::ScriptAbility next = rules::ScriptAbility::parse(plan.continuation);
+                QHash<int, QList<Target>> shifted;
+                for (auto it = seg.linkTargets.cbegin(); it != seg.linkTargets.cend(); ++it) {
+                    shifted.insert(it.key() >= at ? it.key() + 1 : it.key(), it.value());
+                }
+                const bool skippedBefore = seg.skippedTargetedBefore.at(linkIndex);
+                seg.linkTargets = shifted;
+                seg.supportedLinks.insert(at, next);
+                seg.linkGates.insert(at, next);
+                seg.skippedTargetedBefore.insert(at, skippedBefore);
             }
             continue;
         }
@@ -9403,6 +9427,17 @@ bool withoutRestored(ResolveUndoStep &step, const QSet<CardIdKey> &restored)
                     }
                 }
                 step.data.insert(QStringLiteral("exile"), kept);
+            }
+            // CY3: a Dig's cards that a later discard (a connive's, after a replaced draw) moved on are put back in
+            // hand before the Dig is undone.
+            if (step.data.contains(QStringLiteral("hand"))) {
+                QVariantList kept;
+                for (const QVariant &id : step.data.value(QStringLiteral("hand")).toList()) {
+                    if (!restored.contains(cardKey(step.playerId, QString::fromLatin1(ZoneNames::HAND), id.toInt()))) {
+                        kept.append(id);
+                    }
+                }
+                step.data.insert(QStringLiteral("hand"), kept);
             }
             return !restored.contains(
                 cardKey(step.playerId, step.data.value(QStringLiteral("zone")).toString(), step.cardId));

@@ -230,6 +230,13 @@ struct EffectPlan
     /// The handler moves the resolving spell itself (an Aura goes to the battlefield), so the resolver neither
     /// sends it to the graveyard nor brings it back from there on undo; the handler's undo returns it to the stack.
     bool placesSpell = false;
+    /// CY3: ability text of a link the resolver inserts right after this one and pauses before (Level 3), so its
+    /// plan reads the live hand the effects above leave behind. Empty: none. The link crosses the pause as text, so it
+    /// names players and cards by id only.
+    QString continuation;
+    /// Why the resolve is refused when it cannot pause before the continuation (a chain that is not a plain list, a
+    /// warning, a branch). Used only when `continuation` is set.
+    QString continuationRefusal;
 };
 
 class EffectHandler
