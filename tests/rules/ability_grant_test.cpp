@@ -4,7 +4,9 @@
 #include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/mana_ability.h>
+#include <libcockatrice/rules/pt_static.h>
 
 using namespace rules;
 
@@ -72,7 +74,12 @@ TEST(AbilityGrant, UnreadableAbilityNamesItsApi)
                             "SVar:Weird:AB$ NoSuchApi | Cost$ T\n");
     const AbilityGrant g = grantOf(f);
     EXPECT_FALSE(g.supported());
-    EXPECT_EQ(g.unsupported, QStringList({"static-param:Continuous.AddAbility.NoSuchApi"}));
+    // AG1: the legacy reason stays first; the inner reasons follow with the `granted:` prefix.
+    ASSERT_GE(g.unsupported.size(), 2);
+    EXPECT_EQ(g.unsupported.first(), "static-param:Continuous.AddAbility.NoSuchApi");
+    for (qsizetype i = 1; i < g.unsupported.size(); ++i) {
+        EXPECT_TRUE(g.unsupported[i].startsWith("granted:")) << g.unsupported[i].toStdString();
+    }
 }
 
 TEST(AbilityGrant, TriggerGrant)
@@ -93,8 +100,10 @@ TEST(AbilityGrant, AddSvarNeedsTheGrantorsSvar)
                             "SVar:Trig:Mode$ Taps | ValidCard$ Card.Self | Execute$ D\n"
                             "SVar:D:DB$ Draw | Defined$ You | NumCards$ 1\n");
     const AbilityGrant g = grantOf(f);
-    EXPECT_TRUE(g.unsupported.contains("svar-missing:Gone"));
-    EXPECT_FALSE(g.supported());
+    // AG1: a name the grantor lacks is an inert AI hint, not a refusal.
+    EXPECT_FALSE(g.unsupported.contains("svar-missing:Gone"));
+    EXPECT_TRUE(g.supported()) << g.unsupported.join(",").toStdString();
+    EXPECT_TRUE(checkStaticLine(f, f.statics.value(0)).isEmpty());
 }
 
 TEST(AbilityGrant, StaticGrantIsOnePassOnly)
@@ -199,14 +208,77 @@ TEST(AbilityGrant, HintSvarsAloneChangeNothing)
     EXPECT_TRUE(grantOf(hint).hintOnly);
     EXPECT_FALSE(grantOf(hint).runs);
     EXPECT_TRUE(checkStaticLine(hint, hint.statics.value(0)).isEmpty());
-    // A name that is no SVar on the face, or an SVar that is not an AI hint, stays manual.
+    // AG1: a name that is no SVar on the face, or an SVar that is no ability line, is an inert hint too.
     const CardFace missing = lord("S:Mode$ Continuous | Affected$ Creature | AddSVar$ Nope\n");
-    EXPECT_FALSE(grantOf(missing).hintOnly);
-    EXPECT_FALSE(checkStaticLine(missing, missing.statics.value(0)).isEmpty());
+    EXPECT_TRUE(grantOf(missing).hintOnly);
+    EXPECT_TRUE(checkStaticLine(missing, missing.statics.value(0)).isEmpty());
     const CardFace count = lord("S:Mode$ Continuous | Affected$ Creature | AddSVar$ X\n"
                                 "SVar:X:Count$CardPower\n");
-    EXPECT_FALSE(grantOf(count).hintOnly);
-    EXPECT_FALSE(checkStaticLine(count, count.statics.value(0)).isEmpty());
+    EXPECT_TRUE(grantOf(count).hintOnly);
+    EXPECT_TRUE(checkStaticLine(count, count.statics.value(0)).isEmpty());
+}
+
+// AG1: AddSVar$ never adds a reason of its own beside other keys; the line's reasons come from those keys.
+TEST(AbilityGrant, AddSvarBesideOtherKeysNeverRefusesAlone)
+{
+    const CardFace pt = lord("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddSVar$ Nope\n");
+    EXPECT_TRUE(checkStaticLine(pt, pt.statics.value(0)).isEmpty());
+    const CardFace kw = lord(
+        "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | AddSVar$ Nope,X\nSVar:X:Count$Foo\n");
+    EXPECT_TRUE(checkStaticLine(kw, kw.statics.value(0)).isEmpty());
+    // A refused grant beside it keeps its own reason and none for AddSVar$.
+    const CardFace bad = lord("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddTrigger$ T | AddSVar$ Nope\n"
+                              "SVar:T:Mode$ Bogus | Execute$ D\nSVar:D:DB$ Draw | Defined$ You\n");
+    const QStringList reasons = checkStaticLine(bad, bad.statics.value(0));
+    EXPECT_TRUE(reasons.contains("static-param:Continuous.AddTrigger")) << reasons.join(",").toStdString();
+    EXPECT_FALSE(reasons.contains("static-param:Continuous.AddSVar")) << reasons.join(",").toStdString();
+}
+
+// AG1: `Secondary$ True` on the outer Continuous line is a text marker in every reader of the line.
+TEST(AbilityGrant, SecondaryMarkerOnTheOuterLineIsIgnored)
+{
+    const CardFace pt = lord("S:Mode$ Continuous | Secondary$ True | Affected$ Creature.YouCtrl | AddPower$ 1\n");
+    EXPECT_TRUE(checkStaticLine(pt, pt.statics.value(0)).isEmpty());
+    EXPECT_EQ(PtStatic::parse(pt.statics.value(0)).kind, PtStatic::Additive);
+    const CardFace set = lord("S:Mode$ Continuous | Secondary$ True | Affected$ Creature.YouCtrl | SetPower$ 3\n");
+    EXPECT_EQ(PtStatic::parse(set.statics.value(0)).kind, PtStatic::Set);
+    const CardFace kw =
+        lord("S:Mode$ Continuous | Secondary$ True | Affected$ Creature.YouCtrl | AddKeyword$ Flying\n");
+    EXPECT_TRUE(KeywordGrant::parse(kw.statics.value(0), kw.svars).supported());
+    EXPECT_TRUE(checkStaticLine(kw, kw.statics.value(0)).isEmpty());
+    const CardFace trig = lord("S:Mode$ Continuous | Secondary$ True | Affected$ Creature.YouCtrl | AddTrigger$ T\n"
+                               "SVar:T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | Execute$ D\n"
+                               "SVar:D:DB$ Draw | Defined$ You | NumCards$ 1\n");
+    EXPECT_TRUE(grantOf(trig).supported()) << grantOf(trig).unsupported.join(",").toStdString();
+    EXPECT_TRUE(checkStaticLine(trig, trig.statics.value(0)).isEmpty());
+    // Another value is not the marker.
+    const CardFace odd = lord("S:Mode$ Continuous | Secondary$ False | Affected$ Creature.YouCtrl | AddPower$ 1\n");
+    EXPECT_FALSE(checkStaticLine(odd, odd.statics.value(0)).isEmpty());
+}
+
+// AG1: a refused granted line keeps the legacy reason and adds its own reasons with the `granted:` prefix.
+TEST(AbilityGrant, RefusedGrantedLinesAddInnerReasons)
+{
+    const CardFace trig = lord("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddTrigger$ T\n"
+                               "SVar:T:Mode$ Bogus | Execute$ D\n"
+                               "SVar:D:DB$ Draw | Defined$ You\n");
+    const AbilityGrant g = grantOf(trig);
+    EXPECT_FALSE(g.supported());
+    EXPECT_TRUE(g.unsupported.contains("static-param:Continuous.AddTrigger"));
+    const QStringList reasons = checkStaticLine(trig, trig.statics.value(0));
+    EXPECT_TRUE(reasons.contains("static-param:Continuous.AddTrigger")) << reasons.join(",").toStdString();
+    bool inner = false;
+    for (const QString &why : reasons) {
+        inner = inner || why.startsWith("granted:");
+    }
+    EXPECT_TRUE(inner) << reasons.join(",").toStdString();
+    // An unreadable name has no inner reason to add.
+    const CardFace gone = lord("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddTrigger$ Gone\n");
+    const QStringList goneReasons = checkStaticLine(gone, gone.statics.value(0));
+    EXPECT_TRUE(goneReasons.contains("static-param:Continuous.AddTrigger"));
+    for (const QString &why : goneReasons) {
+        EXPECT_FALSE(why.startsWith("granted:"));
+    }
 }
 
 TEST(AbilityGrant, AddSvarBesideTheGrantedLinesAndMixedGrantsRun)

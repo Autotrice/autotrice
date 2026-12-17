@@ -282,6 +282,27 @@ TriggerSpec TriggerSpec::parse(const ScriptAbility &trigger)
             spec.staticCleanup = true;
             removeUnsupported(spec, {QStringLiteral("Static")});
         }
+        if (spec.staticCleanup) {
+            switch (spec.event) {
+                case TriggerSpec::Event::Phase:
+                    spec.staticRuns = spec.phase >= 1;
+                    break;
+                case TriggerSpec::Event::SpellCast:
+                case TriggerSpec::Event::LandPlayed:
+                case TriggerSpec::Event::Entered:
+                case TriggerSpec::Event::Dies:
+                case TriggerSpec::Event::ZoneChanged:
+                case TriggerSpec::Event::DamageDone:
+                case TriggerSpec::Event::CounterAdded:
+                case TriggerSpec::Event::CounterAddedOnce:
+                case TriggerSpec::Event::CounterRemoved:
+                case TriggerSpec::Event::CounterRemovedOnce:
+                    spec.staticRuns = true;
+                    break;
+                default:
+                    break;
+            }
+        }
         // The server asks about the gate only when it is conditional; these two are judged there, beside it.
         if (!spec.selfZone.isEmpty() || spec.designation != DesignationCondition::None) {
             spec.gate.conditional = true;

@@ -3,6 +3,7 @@
 #include "../server.h"
 #include "../server_database_interface.h"
 #include "../server_room.h"
+#include "effect_handler.h"
 #include "effect_support.h"
 #include "game/server_abstract_participant.h"
 #include "game/server_abstract_player.h"
@@ -2617,12 +2618,30 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
             effectsupport::DrawCheckContext dctx;
             dctx.isCycling = true;
             const effectsupport::DrawReplacementPlan drawPlan =
-                effectsupport::planDrawReplacement(game, *library, this, 1, dctx);
+                effectsupport::planDrawReplacement(game, *library, this, 1, dctx, effectsupport::DrawBodies::Allow);
             if (drawPlan.refusedBy) {
                 gaplog::recordGap(game, QStringLiteral("refused:cycling-draw"), drawPlan.refusedBy->getName(), {},
                                   drawPlan.gapApi, drawPlan.refusalReason, QStringLiteral("cycling"));
                 issues << drawPlan.refusalReason;
                 draws = 0;
+            } else if (!drawPlan.outcomes.isEmpty()) {
+                // CY1: a replacement body changes this draw, so it waits on the stack as the ability's own effect
+                // (CR 702.29a) and resolves through the ordinary Draw arm, where the body is run and undone.
+                draws = 0;
+                Server_CardZone *stack = zones.value(ZoneNames::STACK);
+                if (stack) {
+                    const QString annotation =
+                        QStringLiteral("Ability: Cycling: draw a card. Resolve to run it, or move it away to decline.");
+                    Server_Card *offer = createTokenCard(stack, {cardName, providerId}, stack->getCards().size(), 0,
+                                                         annotation, true, ges, false, QString(), QString(),
+                                                         AbilityTokenMark{nullptr, -1, rules::kImmediateTriggerOffer});
+                    offer->setOfferedTriggerSvar(effecthandlers::kCyclingDrawSvar);
+                    issues << QStringLiteral("the draw is on the stack");
+                } else {
+                    gaplog::recordGap(game, QStringLiteral("refused:cycling-draw"), cardName, {}, {},
+                                      QStringLiteral("no stack to hold the draw"), QStringLiteral("cycling"));
+                    issues << QStringLiteral("the draw could not be put on the stack; draw by hand");
+                }
             } else {
                 draws = drawPlan.draws;
                 loseLife = drawPlan.loseLife;

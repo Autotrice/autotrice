@@ -2308,7 +2308,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             : QString();
     const bool syntheticInitiativeOffer = immediateSvar == effecthandlers::kInitiativeUpkeepSvar ||
                                           immediateSvar == effecthandlers::kInitiativeStealSvar ||
-                                          immediateSvar == effecthandlers::kMonarchStealSvar;
+                                          immediateSvar == effecthandlers::kMonarchStealSvar ||
+                                          immediateSvar == effecthandlers::kCyclingDrawSvar;
     // KW-MORPH: the Ward {2} offer of a face-down Disguise permanent is named "a face-down card" (the hidden name must
     // not leak), so it has no script of its own: its keyword is read from the permanent, not from a face.
     // Even if the source leaves or turns face-up before resolution, the Ward branch handles it cleanly.
@@ -2462,6 +2463,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 firstLink = rules::ScriptAbility::parse(QStringLiteral("DB$ TakeInitiative"));
             } else if (execute == effecthandlers::kMonarchStealSvar) {
                 firstLink = rules::ScriptAbility::parse(QStringLiteral("DB$ BecomeMonarch"));
+            } else if (execute == effecthandlers::kCyclingDrawSvar) {
+                firstLink = rules::ScriptAbility::parse(QStringLiteral("DB$ Draw | Defined$ You | NumCards$ 1"));
             } else if (execute.isEmpty() || !face.svars.contains(execute)) {
                 return QStringLiteral("this trigger's effect (%1) is missing from the card").arg(execute);
             } else {
@@ -6196,6 +6199,9 @@ QString runResolveSegment(SegmentContext &seg,
                     }
                 }
                 effectsupport::DrawCheckContext dctx;
+                dctx.isCycling = card->isOfferedTrigger() &&
+                                 card->getOfferedTrigger() == rules::kImmediateTriggerOffer &&
+                                 card->getOfferedTriggerSvar().trimmed() == effecthandlers::kCyclingDrawSvar;
                 dctx.handSizeDelta = int(plannedDrawn.value(p).size());
                 dctx.librarySizeDelta = -milledSoFar.value(p);
                 dctx.drawnThisTurnDelta = int(plannedDrawn.value(p).size());
@@ -8886,7 +8892,7 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
     if (spell->isOfferedTrigger() && spell->getOfferedTrigger() == rules::kImmediateTriggerOffer) {
         const QString svar = spell->getOfferedTriggerSvar().trimmed();
         if (svar == effecthandlers::kInitiativeUpkeepSvar || svar == effecthandlers::kInitiativeStealSvar ||
-            svar == effecthandlers::kMonarchStealSvar) {
+            svar == effecthandlers::kMonarchStealSvar || svar == effecthandlers::kCyclingDrawSvar) {
             refuse(Response_ValidTargets::NO_TARGETS, QStringLiteral("this trigger has no target"));
             return;
         }

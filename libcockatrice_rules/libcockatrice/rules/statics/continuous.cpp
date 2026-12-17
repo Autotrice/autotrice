@@ -246,6 +246,11 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
         if (isIgnoredParam(key)) {
             continue;
         }
+        // AG1: `Secondary$ True` on the outer line is a text marker; AddSVar$ is an AI hint that never refuses a line.
+        if ((key == QLatin1String("Secondary") && value.trimmed() == QLatin1String("True")) ||
+            key == QLatin1String("AddSVar")) {
+            continue;
+        }
         if (youKeyword && (key == QLatin1String("Affected") || key == QLatin1String("AddKeyword") ||
                            key == QLatin1String("EffectZone") || StaticCondition::isGateKey(key))) {
             continue; // PlayerKeywordStatic has read these
@@ -402,6 +407,12 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
         }
     }
     reasons.append(pt.reasons);
+    // AG1: a refused granted trigger or ability keeps its legacy reason and adds what its own line fails with.
+    for (const QString &why : abilityGrant.unsupported) {
+        if (why.startsWith(QLatin1String("granted:")) && !reasons.contains(why)) {
+            reasons.append(why);
+        }
+    }
     if (reasons.size() == reasonsBefore) {
         if (genericAffectedDefined) {
             reasons.append(QStringLiteral("static-param:Continuous.AffectedDefined"));

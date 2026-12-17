@@ -577,6 +577,7 @@ set(MOVECARD_STANDARD_TESTS
   state_trigger_test
   static_effect_ends_test
   static_optional_cost_test
+  static_trigger_run_test
   statics_set_pt_color_test
   station_test
   static_gate_server_test

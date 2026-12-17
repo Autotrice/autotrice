@@ -85,6 +85,10 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
         "RemoveAllAbilities", "RemoveCardTypes", "RemoveArtifactTypes", "RemoveCreatureTypes", "RemoveLandTypes",
         "RemoveType"}; // the Add* / Set* of other grants are judged by theirs
     for (const auto &param : ability.params) {
+        // AG1: `Secondary$ True` on the outer line only says its text is printed elsewhere.
+        if (param.first == QLatin1String("Secondary") && param.second.trimmed() == QLatin1String("True")) {
+            continue;
+        }
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first)) {
             result.unsupported.append(QStringLiteral("param:") + param.first);
         }
@@ -112,20 +116,30 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
     for (const QString &name : result.abilities) {
         const ScriptAbility line = grantedAbilityLine(grantorFace, name);
         bool bad = !line.isValid();
+        QStringList inner;
         if (!bad) {
-            bad = !checkAbilityChain(grantorFace, line).isEmpty();
+            inner = checkAbilityChain(grantorFace, line);
+            bad = !inner.isEmpty();
         }
         if (bad) {
             result.unsupported.append(QStringLiteral("static-param:Continuous.AddAbility") +
                                       (line.isValid() ? QStringLiteral(".") + line.api : QString()));
+            // AG1: the reasons the granted line itself fails with, so coverage names the real blocker.
+            for (const QString &why : inner) {
+                result.unsupported.append(QStringLiteral("granted:") + why);
+            }
         }
     }
     // AddTrigger$: each name is an SVar holding a `Mode$ ...` trigger line whose Execute$ is on the grantor's face.
     result.triggers = namesOf(ability, QStringLiteral("AddTrigger"));
     for (const QString &name : result.triggers) {
         const ScriptAbility line = ScriptAbility::parse(grantorFace.svars.value(name));
-        if (!line.isValid() || !checkTriggerLine(grantorFace, line).isEmpty()) {
+        const QStringList inner = line.isValid() ? checkTriggerLine(grantorFace, line) : QStringList();
+        if (!line.isValid() || !inner.isEmpty()) {
             result.unsupported.append(QStringLiteral("static-param:Continuous.AddTrigger"));
+            for (const QString &why : inner) {
+                result.unsupported.append(QStringLiteral("granted:") + why);
+            }
         }
     }
     // AddStaticAbility$: one pass only, a granted static may not itself grant abilities.
@@ -154,12 +168,9 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
         result.otherStatics = result.otherStatics && line.isValid() && readAsLiveStatic(line) &&
                               !line.has(QStringLiteral("AdjustLandPlays"));
     }
+    // AG1: AddSVar$ never refuses on its own. A name the grantor face lacks, or one whose value is no ability or
+    // trigger line, is an AI hint the server never reads.
     result.addSvars = namesOf(ability, QStringLiteral("AddSVar"));
-    for (const QString &name : result.addSvars) {
-        if (!grantorFace.svars.contains(name)) {
-            result.unsupported.append(QStringLiteral("svar-missing:") + name);
-        }
-    }
     result.unsupported.removeDuplicates();
     for (const QString &name : result.abilities) {
         const ScriptAbility line = grantedAbilityLine(grantorFace, name);
@@ -171,12 +182,8 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
     }
     const bool clean = result.present && result.unsupported.isEmpty();
     const bool everyAbility = result.manaAbilities.size() + result.activatedAbilities.size() == result.abilities.size();
-    bool allHints = !result.addSvars.isEmpty();
-    for (const QString &name : result.addSvars) {
-        allHints = allHints && grantorFace.svars.value(name).trimmed().startsWith(QLatin1String("SVar:"));
-    }
-    result.hintOnly =
-        clean && result.abilities.isEmpty() && result.triggers.isEmpty() && result.statics.isEmpty() && allHints;
+    result.hintOnly = clean && result.abilities.isEmpty() && result.triggers.isEmpty() && result.statics.isEmpty() &&
+                      !result.addSvars.isEmpty();
     result.stationStatics = result.stationStatics && clean;
     result.otherStatics = result.otherStatics && clean;
     result.costStatics = result.costStatics && clean;

@@ -182,6 +182,9 @@ struct TriggerSpec
         false; ///< ChangesZone (dies): `DamagedBy` lifted out of `ValidCard$`; this turn's damage from the watcher
     bool staticCleanup = false; ///< Any chain-checked mode: `Static$ True` bookkeeping (a Cleanup-only chain, checked
                                 ///< by checkTrigger); never offered
+    bool staticRuns = false;    ///< M1-2: a `Static$ True` line of an event the server runs at the end of the command
+                                ///< (Phase, SpellCast, LandPlayed, zone changes, damage, counters). Whether this line's
+                                ///< chain asks nothing is staticTriggerRuns; the server then lifts staticCleanup.
     ValidSelector
         validBlocker; ///< AttackerBlocked / AttackerBlockedByCreature: `ValidBlocker$`, judged against the blocker
     ValidSelector validBlocked; ///< Blocks: `ValidBlocked$`, judged against the attacker the creature blocks
@@ -297,6 +300,11 @@ struct TriggerSpec
 /// A Phase trigger's `LifeTotal$ You | LifeAmount$ <op><number>`: true when the pair is that shape (a literal compare
 /// on your own life). @p compare receives the `GE5` text. The shared gate judges it as `Count$YourLifeTotal`.
 bool lifeGateCompare(const ScriptAbility &trigger, QString *compare = nullptr);
+
+/// M1-2: a `Static$ True` line (spec.staticRuns) whose chain the server can run at the end of the command with no
+/// stack and no question: not a no-op or Cleanup-only line, no target, choice, optional or cost-to-pay link, and every
+/// link a supported effect. The server lifts the refusal for exactly these lines.
+bool staticTriggerRuns(const CardFace &face, const ScriptAbility &trigger);
 
 } // namespace rules
 

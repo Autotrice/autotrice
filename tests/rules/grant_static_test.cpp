@@ -79,8 +79,7 @@ TEST(GrantStaticTest, OtherModesStayManual)
 {
     const QStringList reasons = reasonsOf(QStringLiteral("S:Mode$ Continuous | Affected$ Creature | "
                                                          "AddStaticAbility$ ST\n"
-                                                         "SVar:ST:Mode$ ReduceCost | ValidCard$ Card | Type$ Spell | "
-                                                         "Amount$ 1\n"));
+                                                         "SVar:ST:Mode$ NoSuchMode | ValidCard$ Card\n"));
     EXPECT_TRUE(reasons.contains(QStringLiteral("static-param:Continuous.AddStaticAbility")))
         << reasons.join(", ").toStdString();
 }
