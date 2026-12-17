@@ -173,7 +173,8 @@ Response::ResponseCode propose(Server_AbstractParticipant *who,
     }
     const JournalEntry entry = *found; // the journal is not touched while the run goes
     if (entry.senderId != who->getPlayerId()) {
-        return refuse(game, who, ges, entry.cardName, QStringLiteral("only your own commands can repeat"));
+        // Journal is per game: never name another player's (possibly face-down) card.
+        return refuse(game, who, ges, {}, QStringLiteral("only your own commands can repeat"));
     }
     if (cmd.iterations() == 0) {
         return refuse(game, who, ges, entry.cardName, QStringLiteral("no repeats were asked for"));

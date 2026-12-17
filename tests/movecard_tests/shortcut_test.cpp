@@ -516,7 +516,9 @@ TEST_F(ShortcutTest, OnlyASingleCommandOfYourOwnRepeats)
     EXPECT_EQ(notices(span, Event_GameLogNotice::SHORTCUT_REFUSED).size(), 1);
     GameEventStorage theirs;
     EXPECT_NE(propose(players[1], 2, theirs), Response::RespOk);
-    EXPECT_EQ(notices(theirs, Event_GameLogNotice::SHORTCUT_REFUSED).size(), 1);
+    const auto refused = notices(theirs, Event_GameLogNotice::SHORTCUT_REFUSED);
+    ASSERT_EQ(refused.size(), 1);
+    EXPECT_TRUE(refused[0].card_name().empty()) << "another player's card name must not leak";
     GameEventStorage zero;
     EXPECT_NE(propose(players[0], 0, zero), Response::RespOk);
     GameEventStorage missing;
