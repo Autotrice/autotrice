@@ -102,7 +102,11 @@ ScriptAbility grantedAbilityLine(const CardFace &grantor, const QString &svar);
 /// Whether the activate path runs @p line (an `AB$`, not mana) for a permanent it isn't printed on: no zone, loyalty or
 /// per-turn limit, every activation gate readable and a cost the payer reads. The chain is checkAbilityChain's to
 /// judge.
-bool grantedActivationRuns(const CardFace &grantor, const ScriptAbility &line);
+///
+/// With @p allowLoyalty a `Planeswalker$ True` line whose whole cost is one loyalty part (`AddCounter<N/LOYALTY>`,
+/// `SubCounter<N/LOYALTY>`) is read too: a static's AddAbility$ gives it to a planeswalker, which pays it like a
+/// printed loyalty ability. Only the Continuous AddAbility$ path asks for this; gained abilities do not.
+bool grantedActivationRuns(const CardFace &grantor, const ScriptAbility &line, bool allowLoyalty = false);
 
 /**
  * GRANTED-ABILITIES-REST: `GainsAbilitiesOf$ <selector> | GainsAbilitiesOfZones$ <zones>`: the affected permanent has

@@ -23,6 +23,7 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
@@ -113,11 +114,20 @@ const char *kScripts3[][2] = {
                 "AddAbility$ Gain\nSVar:Gain:AB$ Pump | Cost$ 0 | Defined$ Self | NumAtt$ 1 | ActivationLimit$ 1\n"},
 };
 
+const char *kScripts4[][2] = {
+    {"loyaltygrant",
+     "Name:Test LoyaltyGrant\nManaCost:2\nTypes:Artifact\nS:Mode$ Continuous | "
+     "Affected$ Planeswalker.YouCtrl | AddAbility$ Gain\nSVar:Gain:AB$ Pump | Cost$ SubCounter<2/LOYALTY> "
+     "| Planeswalker$ True | Defined$ Self | NumAtt$ 1\n"},
+    {"loyaltywalker", "Name:Test LoyaltyWalker\nManaCost:2 U\nTypes:Planeswalker Test\nLoyalty:4\n"
+                      "A:AB$ Pump | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | Defined$ Self | NumAtt$ 1\n"},
+};
+
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Meadow", "Test SetGift", "Test CdaGift", "Test AddGift", "Test OwnTurn",
-                             "Test FoeTurn", "Test Limited"}) {
+                             "Test FoeTurn", "Test Limited", "Test LoyaltyGrant", "Test LoyaltyWalker"}) {
         for (int i = 0; i < 10; ++i) {
             deck.addCard(name, "main");
         }
@@ -146,6 +156,9 @@ protected:
             server.library.addScript(path, text);
         }
         for (const auto &[path, text] : kScripts3) {
+            server.library.addScript(path, text);
+        }
+        for (const auto &[path, text] : kScripts4) {
             server.library.addScript(path, text);
         }
         for (int i = 0; i < 3; ++i) {
@@ -383,6 +396,85 @@ TEST_F(ContinuousAddabilityTest, AutomationOffChangesNothing)
     GameEventStorage ges;
     resolve(players[0], spell, ges);
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+// R2c1: a loyalty ability handed to a planeswalker.
+namespace
+{
+int loyaltyOf(const Server_Card *card)
+{
+    return card->getCounters().value(card->counterIdForType(QStringLiteral("loyalty")), 0);
+}
+} // namespace
+
+TEST_F(ContinuousAddabilityTest, GrantedLoyaltyAbilityPaysLoyaltyAndIsUndoneAsOneUnit)
+{
+    startGame();
+    Server_Card *grantor = put(players[0], "Test LoyaltyGrant");
+    Server_Card *walker = put(players[0], "Test LoyaltyWalker");
+    GameEventStorage enter;
+    game->applyEnterReplacements(enter);
+    ASSERT_EQ(loyaltyOf(walker), 4);
+    Command_ActivateAbility cmd;
+    cmd.set_card_id(walker->getId());
+    cmd.set_ability_key(keyOf(grantor));
+    cmd.set_pay_cost(true);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
+    EXPECT_EQ(loyaltyOf(walker), 2);
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1);
+    // Undoing the payment puts the counters back and gives the turn's loyalty activation back.
+    Command_UndoMana undo;
+    GameEventStorage ges2;
+    ASSERT_EQ(players[0]->cmdUndoMana(undo, rc, ges2), Response::RespOk);
+    EXPECT_EQ(loyaltyOf(walker), 4);
+    GameEventStorage ges3;
+    EXPECT_EQ(players[0]->cmdActivateAbility(cmd, rc, ges3), Response::RespOk);
+    EXPECT_EQ(loyaltyOf(walker), 2);
+}
+
+TEST_F(ContinuousAddabilityTest, GrantedLoyaltyAbilityIsOnePerTurnWithThePrintedOnes)
+{
+    startGame();
+    Server_Card *grantor = put(players[0], "Test LoyaltyGrant");
+    Server_Card *walker = put(players[0], "Test LoyaltyWalker");
+    GameEventStorage enter;
+    game->applyEnterReplacements(enter);
+    ResponseContainer rc(0);
+    Command_ActivateAbility printed;
+    printed.set_card_id(walker->getId());
+    printed.set_ability_index(0);
+    printed.set_pay_cost(true);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdActivateAbility(printed, rc, ges), Response::RespOk);
+    ASSERT_EQ(loyaltyOf(walker), 5);
+    Command_ActivateAbility granted;
+    granted.set_card_id(walker->getId());
+    granted.set_ability_key(keyOf(grantor));
+    granted.set_pay_cost(true);
+    GameEventStorage ges2;
+    EXPECT_NE(players[0]->cmdActivateAbility(granted, rc, ges2), Response::RespOk);
+    EXPECT_EQ(loyaltyOf(walker), 5);
+}
+
+TEST_F(ContinuousAddabilityTest, GrantedLoyaltyAbilityWithTooFewCountersIsRefusedAndChangesNothing)
+{
+    startGame();
+    Server_Card *grantor = put(players[0], "Test LoyaltyGrant");
+    Server_Card *walker = put(players[0], "Test LoyaltyWalker");
+    GameEventStorage enter;
+    game->applyEnterReplacements(enter);
+    ASSERT_TRUE(walker->setCounter(walker->counterIdForType(QStringLiteral("loyalty")), 1));
+    Command_ActivateAbility cmd;
+    cmd.set_card_id(walker->getId());
+    cmd.set_ability_key(keyOf(grantor));
+    cmd.set_pay_cost(true);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    EXPECT_NE(players[0]->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
+    EXPECT_EQ(loyaltyOf(walker), 1);
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().isEmpty());
 }
 
 } // namespace
