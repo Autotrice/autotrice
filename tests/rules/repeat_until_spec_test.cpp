@@ -127,3 +127,11 @@ TEST(RepeatUntilSpecTest, UnknownRememberProducerIsRefused)
                                     "SVar:DBA:DB$ Draw | Defined$ You | NumCards$ 1 | RememberDrawn$ True\n");
     EXPECT_FALSE(r.isEmpty());
 }
+
+TEST(RepeatUntilSpecTest, RememberedSelectorComparingToRememberedIsRefusedAtPlanTime)
+{
+    const QStringList r = reasonsOf("Repeat | RepeatSubAbility$ DBLose | RepeatCheckSVar$ Z | RepeatSVarCompare$ GE1",
+                                    "SVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 1\n"
+                                    "SVar:Z:Remembered$Valid Card.sharesCardTypeWithOther Remembered\n");
+    EXPECT_TRUE(r.contains(QStringLiteral("repeat:check:set-shape"))) << r.join(',').toStdString();
+}

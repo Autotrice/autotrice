@@ -135,6 +135,20 @@ classifyBody(const QString &body, const QSet<QString> &storeNames, const linkfac
             why = QStringLiteral("set-math");
             return CheckShape::Refused;
         }
+        // only the enumerated forms read the planned set; any other mention (a selector that compares against
+        // Remembered, a different Count$ shape) is not modelled
+        static const QRegularExpression setForm(
+            QStringLiteral("^Remembered\\$(Valid\\s+[^\\s]*|Amount|DifferentCardNames)(/(Plus|Minus)\\.\\d+)?$"));
+        QString selector = text;
+        if (selector.startsWith(QLatin1String("Remembered$Valid"))) {
+            selector = selector.mid(int(QStringLiteral("Remembered$Valid").size()));
+        } else {
+            selector.clear();
+        }
+        if (!setForm.match(text).hasMatch() || chainSet.match(selector).hasMatch()) {
+            why = QStringLiteral("set-shape");
+            return CheckShape::Refused;
+        }
         return CheckShape::Set;
     }
     linkfacts::Reads reads;
