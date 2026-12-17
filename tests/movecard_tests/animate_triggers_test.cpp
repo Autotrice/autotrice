@@ -123,16 +123,19 @@ const char *kScripts[][2] = {
              "A:SP$ Pump | ValidTgts$ Creature | KW$ Trample | SubAbility$ DBGrant\n"
              "SVar:DBGrant:DB$ Animate | Defined$ Targeted | Triggers$ DmgGain\n"
              "SVar:DmgGain:Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | CombatDamage$ True | "
-             "TriggerZones$ Battlefield | Execute$ TrigLife | TriggerDescription$ Whenever this creature deals combat damage to a player, gain 1 life.\n"
+             "TriggerZones$ Battlefield | Execute$ TrigLife | TriggerDescription$ Whenever this creature deals combat "
+             "damage to a player, gain 1 life.\n"
              "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"dies", "Name:Test Last Gasp\nManaCost:1 G\nTypes:Instant\n"
              "A:SP$ Animate | ValidTgts$ Creature | Triggers$ Gasp\n"
-             "SVar:Gasp:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | Execute$ TrigLife\n"
+             "SVar:Gasp:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
+             "Execute$ TrigLife\n"
              "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"mark", "Name:Test Mark\nManaCost:1 G\nTypes:Instant\n"
              "A:SP$ Animate | ValidTgts$ Creature | Triggers$ Zap\n"
              "SVar:Zap:Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | CombatDamage$ True | "
-             "TriggerZones$ Battlefield | Execute$ ZapPump | TriggerDescription$ Whenever this deals combat damage to a player, target creature gains flying.\n"
+             "TriggerZones$ Battlefield | Execute$ ZapPump | TriggerDescription$ Whenever this deals combat damage to "
+             "a player, target creature gains flying.\n"
              "SVar:ZapPump:DB$ Pump | ValidTgts$ Creature | KW$ Flying\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"ogre", "Name:Test Ogre\nManaCost:4 G\nTypes:Creature Ogre\nPT:4/4\n"},
