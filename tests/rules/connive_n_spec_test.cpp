@@ -41,3 +41,10 @@ TEST(ConniveNSpecTest, PlainConniveStillSupported)
     EXPECT_TRUE(supported("Connive"));
     EXPECT_FALSE(supported("Connive | Bogus$ 1"));
 }
+
+TEST(ConniveNSpecTest, ContinuationStageParamsAreNotWrittenInScripts)
+{
+    // The discard half of a connive with a replaced draw is built by the resolver; a script can't ask for it.
+    EXPECT_FALSE(supported("Connive | ConniveStage$ Discard"));
+    EXPECT_FALSE(supported("Connive | ConniveCtrl$ 0"));
+}

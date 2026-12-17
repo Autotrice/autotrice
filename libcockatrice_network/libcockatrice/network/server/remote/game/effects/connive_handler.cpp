@@ -27,6 +27,7 @@
 #include "../server_player.h"
 #include "../server_prompt.h"
 #include "../server_rules_support.h"
+#include "replacement_body.h"
 #include "resolve_arms.h"
 #include "token_replace.h"
 
@@ -50,6 +51,11 @@ const QString kPlusCounter = QStringLiteral("P1P1");
 const QString kDrawKey = QStringLiteral("draw");
 const QString kRecruit = QStringLiteral("Recruit");
 const QString kSoldierScript = QStringLiteral("w_1_1_human_soldier");
+// CY3: the discard half of a connive whose draw a replacement body changed. The resolver inserts this link after the
+// draw's effects and pauses before it, so it reads the hand the draw really left. It crosses the pause as ids.
+const QString kStage = QStringLiteral("ConniveStage");
+const QString kStageCtrl = QStringLiteral("ConniveCtrl");
+const QString kStageSubject = QStringLiteral("ConniveSubject");
 
 class ConniveEffect : public PlannedEffect
 {
@@ -131,7 +137,17 @@ public:
         const bool nonland = nonlandCount > 0;
         resolvearms::Step discarding{resolvearms::Step::Discard, {controller}, 0};
         discarding.discarded = pickedCards;
+        QVariantList
+            fromIds; // the ids the cards had in hand: an earlier step's undo (a Dig body's) is checked against them
+        for (const Server_Card *c : pickedCards) {
+            fromIds.append(c->getId());
+        }
+        const qsizetype stepsBefore = undoSteps.size();
         resolvearms::executeDiscardStep(controller->getGame(), discarding, ges, undoSteps);
+        if (undoSteps.size() == stepsBefore + 1 && undoSteps.last().kind == ResolveUndoStep::Discard &&
+            undoSteps.last().discardedCardIds.size() == fromIds.size()) {
+            undoSteps.last().data.insert(QStringLiteral("fromIds"), fromIds);
+        }
         if (unknownCard) {
             const Server_Card *picked = unknownCard;
             rules::reportGap(QStringLiteral("manual:connive-types"), picked->getName());
@@ -220,10 +236,82 @@ public:
         return {QStringLiteral("Connive"), kRecruit};
     }
 
+    // CY3: discard N against the live hand, then a +1/+1 counter per nonland card discarded (CR 701.50a). The creature
+    // may have left since; the cards' types are still read from the discarded cards (CR 701.50b).
+    QString planDiscardStage(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
+    {
+        Server_Player *controller = nullptr;
+        const int controllerId = link.param(kStageCtrl).toInt();
+        for (Server_Player *p : ctx.players) {
+            if (p->getPlayerId() == controllerId) {
+                controller = p;
+            }
+        }
+        Server_CardZone *hand = controller ? controller->getZones().value(ZoneNames::HAND) : nullptr;
+        Server_CardZone *table = controller ? controller->getZones().value(ZoneNames::TABLE) : nullptr;
+        if (!hand || !table) {
+            const QString reason = QStringLiteral("the player who connives has left the game; resolve it by hand");
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                              QStringLiteral("resolve"));
+            return reason;
+        }
+        const int num = qMax(1, link.param(QStringLiteral("ConniveNum"), QStringLiteral("1")).toInt());
+        Server_Card *subject = table->getCard(link.param(kStageSubject).toInt());
+        const int counters = subject ? effectsupport::replacedCounterCount(*ctx.library, ctx.players, subject,
+                                                                           controller, kPlusCounter, 1, controller)
+                                     : 0;
+        if (counters > 1 && num > 1) {
+            const QString reason =
+                QStringLiteral("connive %1 needs no counter replacement; resolve it by hand").arg(num);
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                              QStringLiteral("resolve"));
+            return reason;
+        }
+        if (hand->getCards().isEmpty()) {
+            return {}; // nothing to discard
+        }
+        const int count = qMin(num, int(hand->getCards().size()));
+        PromptSpec prompt;
+        prompt.kind = PromptSpec::PickCards;
+        prompt.responderId = controller->getPlayerId();
+        prompt.min = count;
+        prompt.max = count;
+        const QString who = subject ? nameOf(subject) : QStringLiteral("Connive");
+        prompt.text = count > 1 ? QStringLiteral("%1 connives %2: choose %2 cards to discard").arg(who).arg(count)
+                                : QStringLiteral("%1 connives: choose a card to discard").arg(who);
+        for (Server_Card *card : hand->getCards()) {
+            PromptOption o;
+            o.key = QStringLiteral("c%1").arg(card->getId());
+            o.label = card->getName();
+            o.playerId = controller->getPlayerId();
+            o.zoneName = ZoneNames::HAND;
+            o.cardId = card->getId();
+            prompt.options.append(o);
+        }
+        QStringList keys;
+        if (!ctx.ask(prompt, keys)) {
+            return {}; // the resolver reports the question
+        }
+        QList<int> discardIds;
+        for (const QString &key : keys) {
+            const int id = key.mid(1).toInt();
+            if (!hand->getCard(id)) {
+                return QStringLiteral("the card chosen to discard is no longer in the hand");
+            }
+            discardIds.append(id);
+        }
+        out.effects.append(
+            std::make_shared<ConniveEffect>(ctx.library, controller, subject, discardIds, 0, counters, 0, 0));
+        return {};
+    }
+
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         if (!ctx.library) {
             return QStringLiteral("Connive needs the card scripts; resolve it by hand");
+        }
+        if (link.has(kStage)) {
+            return planDiscardStage(link, ctx, out);
         }
         const bool recruit = link.api == kRecruit;
         Server_Card *subject = nullptr;
@@ -282,10 +370,11 @@ public:
                               QStringLiteral("resolve"));
             return reason;
         }
-        // C1-10: stays DrawBodies::Refuse. The discard prompt below is built from the hand the draw leaves, which a
-        // replacing body (cards it moves, or none) changes in ways that are not known while planning.
-        const effectsupport::DrawReplacementPlan drawPlan =
-            effectsupport::planDrawReplacement(ctx.game, *ctx.library, controller, num);
+        // CY3: a replacing body changes the hand the draw leaves in ways that are not known while planning, so with
+        // outcomes the discard is a continuation link the resolver pauses before. Recruit keeps refusing bodies.
+        const effectsupport::DrawReplacementPlan drawPlan = effectsupport::planDrawReplacement(
+            ctx.game, *ctx.library, controller, num, {},
+            recruit ? effectsupport::DrawBodies::Refuse : effectsupport::DrawBodies::Allow);
         if (drawPlan.refusedBy) {
             gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, drawPlan.gapApi,
                               drawPlan.refusalReason, QStringLiteral("resolve"));
@@ -298,6 +387,41 @@ public:
         Server_CardZone *deck = controller->getZones().value(ZoneNames::DECK);
         if (!hand || !deck) {
             return QStringLiteral("%1's hand or library is unavailable").arg(controller->getPlayerName());
+        }
+        if (!drawPlan.outcomes.isEmpty()) {
+            if (counters > 1 && num > 1) {
+                const QString reason =
+                    QStringLiteral("connive %1 needs no counter replacement; resolve it by hand").arg(num);
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                  QStringLiteral("resolve"));
+                return reason;
+            }
+            if (const QString reason = effecthandlers::planDrawOutcomes(
+                    ctx, controller, drawPlan,
+                    [this, &ctx](Server_Player *who, int amount) -> std::shared_ptr<PlannedEffect> {
+                        return std::make_shared<ConniveEffect>(ctx.library, who, nullptr, QList<int>(), 0, 0, amount,
+                                                               0);
+                    },
+                    out.effects);
+                !reason.isEmpty()) {
+                out.effects.clear();
+                return reason;
+            }
+            if (drawPlan.loseLife > 0) {
+                out.effects.append(std::make_shared<ConniveEffect>(ctx.library, controller, nullptr, QList<int>(), 0, 0,
+                                                                   0, drawPlan.loseLife));
+            }
+            out.continuation = QStringLiteral("DB$ Connive | %1$ Discard | %2$ %3 | %4$ %5 | ConniveNum$ %6")
+                                   .arg(kStage, kStageCtrl)
+                                   .arg(controller->getPlayerId())
+                                   .arg(kStageSubject)
+                                   .arg(subject ? subject->getId() : -1)
+                                   .arg(num);
+            out.continuationRefusal =
+                QStringLiteral("a draw replacement changes the cards %1 draws before discarding, and this chain can't "
+                               "stop to ask the discard afterwards; resolve it by hand")
+                    .arg(controller->getPlayerName());
+            return {};
         }
         if (num > 1 && (drawPlan.draws != num || deck->getCards().size() < num || counters > 1)) {
             const QString reason =
