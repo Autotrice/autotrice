@@ -647,8 +647,8 @@ Server_Card *offerMonarchEndStepDraw(Server_Game *game, Server_Player *monarch, 
     if (!stack) {
         return nullptr;
     }
-    const QString annotation = QStringLiteral(
-        "At the beginning of the monarch's end step, that player draws a card. Resolve it, or move it away to decline.");
+    const QString annotation = QStringLiteral("At the beginning of the monarch's end step, that player draws a card. "
+                                              "Resolve it, or move it away to decline.");
     Server_Card *offer = monarch->createTokenCard(
         stack, {QStringLiteral("The Monarch"), QString()}, int(stack->getCards().size()), 0, annotation, true, ges,
         false, QString(), QString(), AbilityTokenMark{nullptr, -1, rules::kImmediateTriggerOffer});

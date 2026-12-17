@@ -2306,11 +2306,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         (card->isOfferedTrigger() && card->getOfferedTrigger() == rules::kImmediateTriggerOffer)
             ? card->getOfferedTriggerSvar().trimmed()
             : QString();
-    const bool syntheticInitiativeOffer = immediateSvar == effecthandlers::kInitiativeUpkeepSvar ||
-                                          immediateSvar == effecthandlers::kInitiativeStealSvar ||
-                                          immediateSvar == effecthandlers::kMonarchStealSvar ||
-                                          immediateSvar == effecthandlers::kCyclingDrawSvar ||
-                                          immediateSvar == effecthandlers::kMonarchDrawSvar;
+    const bool syntheticInitiativeOffer =
+        immediateSvar == effecthandlers::kInitiativeUpkeepSvar ||
+        immediateSvar == effecthandlers::kInitiativeStealSvar || immediateSvar == effecthandlers::kMonarchStealSvar ||
+        immediateSvar == effecthandlers::kCyclingDrawSvar || immediateSvar == effecthandlers::kMonarchDrawSvar;
     // KW-MORPH: the Ward {2} offer of a face-down Disguise permanent is named "a face-down card" (the hidden name must
     // not leak), so it has no script of its own: its keyword is read from the permanent, not from a face.
     // Even if the source leaves or turns face-up before resolution, the Ward branch handles it cleanly.
