@@ -1356,9 +1356,10 @@ public:
         unsupported.removeAll(QStringLiteral("zone-param:DefinedPlayer"));
         // RAMP-SEARCH: a library move reads these itself (planLibrarySearch, planLibraryRemembered).
         if (spec.origins.size() == 1 && spec.origins.first() == rules::ZoneMoveSpec::Zone::Library) {
-            for (const QString &key : {QStringLiteral("NoLooking"), QStringLiteral("NoReveal"),
-                                       QStringLiteral("ForgetChanged"), QStringLiteral("ConditionDefined"),
-                                       QStringLiteral("ConditionPresent"), QStringLiteral("ConditionCompare")}) {
+            for (const QString &key :
+                 {QStringLiteral("NoLooking"), QStringLiteral("NoReveal"), QStringLiteral("ForgetChanged"),
+                  QStringLiteral("ExileFaceDown"), QStringLiteral("ConditionDefined"),
+                  QStringLiteral("ConditionPresent"), QStringLiteral("ConditionCompare")}) {
                 unsupported.removeAll(QStringLiteral("zone-param:") + key);
             }
         }
@@ -1657,7 +1658,9 @@ public:
             }
             return planCards(spec, ctx, cards, origin, destination, libraryX(spec), out);
         }
-        if (!ctx.targeted && spec.defined == QLatin1String("Remembered") && origin == QLatin1String(ZoneNames::DECK)) {
+        if (!ctx.targeted &&
+            (spec.defined == QLatin1String("Remembered") || spec.defined == QLatin1String("TopOfLibrary")) &&
+            origin == QLatin1String(ZoneNames::DECK)) {
             return effecthandlers::planLibraryRemembered(link, spec, ctx, out);
         }
         const bool rememberedLeaves =
@@ -2166,6 +2169,9 @@ public:
         if (step.data.contains(QStringLiteral("exileLinkId"))) {
             return {}; // a link already returned or dropped leaves nothing to take back
         }
+        if (step.data.contains(QStringLiteral("libMove"))) {
+            return libMoveCheck(game, step);
+        }
         if (const QString refusal = effecthandlers::libraryUndoRefusal(step); !refusal.isEmpty()) {
             return refusal; // a library search shuffled
         }
@@ -2199,6 +2205,10 @@ public:
             game->removeEffectStaticById(step.data.value(QStringLiteral("exileLinkId")).toInt());
             return;
         }
+        if (step.data.contains(QStringLiteral("libMove"))) {
+            libMoveUndo(game, step, ges);
+            return;
+        }
         Server_Player *owner = findLivePlayer(game, step.playerId);
         Server_Player *holder = findLivePlayer(game, step.data.value(QStringLiteral("holder"), step.playerId).toInt());
         const QString zoneName = step.data.value(QStringLiteral("zone")).toString();
@@ -2229,6 +2239,59 @@ public:
     }
 
 private:
+    /// ZO1: the card a `Defined$ TopOfLibrary` move took (its id there, or the last card of the library for a move to
+    /// the bottom) must still be where the move left it.
+    static Server_Card *libMoved(Server_Game *game, const ResolveUndoStep &step)
+    {
+        Server_Player *p = findLivePlayer(game, step.playerId);
+        Server_CardZone *zone = p ? p->getZones().value(step.data.value(QStringLiteral("zone")).toString()) : nullptr;
+        if (!zone) {
+            return nullptr;
+        }
+        if (zone->getName() == QLatin1String(ZoneNames::DECK)) {
+            return zone->getCards().isEmpty() ? nullptr : zone->getCards().last();
+        }
+        const int newId = step.data.value(QStringLiteral("newId")).toInt();
+        for (Server_Card *card : zone->getCards()) {
+            if (card->getId() == newId) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+
+    static QString libMoveCheck(Server_Game *game, const ResolveUndoStep &step)
+    {
+        Server_Card *card = libMoved(game, step);
+        if (!card || card->getName() != step.data.value(QStringLiteral("name")).toString()) {
+            return QStringLiteral("%1 is no longer where it was moved to")
+                .arg(step.data.value(QStringLiteral("name")).toString());
+        }
+        return {};
+    }
+
+    /// Puts the card back at the library position it was taken from (a face-down exile gets its old id again).
+    static void libMoveUndo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges)
+    {
+        Server_Player *p = findLivePlayer(game, step.playerId);
+        Server_Card *card = libMoved(game, step);
+        Server_CardZone *deck = p ? p->getZones().value(ZoneNames::DECK) : nullptr;
+        if (!card || !deck || !card->getZone()) {
+            return;
+        }
+        Server_CardZone *from = card->getZone();
+        const bool inLibrary = from == deck;
+        const int pos =
+            qMin(step.data.value(QStringLiteral("pos")).toInt(), int(deck->getCards().size()) - (inLibrary ? 1 : 0));
+        CardToMove back;
+        back.set_card_id(inLibrary ? int(deck->getCards().size()) - 1 : card->getId());
+        mutators::moveCard(p, ges, from, {&back}, deck, qMax(pos, 0), 0, false);
+        const int oldId = step.data.value(QStringLiteral("oldId")).toInt();
+        if (Server_Card *restored = deck->getCards().value(qMax(pos, 0)); restored && restored->getId() != oldId) {
+            restored->setId(oldId);
+        }
+    }
+
     static constexpr int kNoAnswer = -2; ///< askOwnerPosition: the question is pending (no reason, nothing planned)
 
     /// CHANGEZONE-V2 (`AlternativeDecider$ TargetedOwner`): the target's owner picks the top or the bottom of their

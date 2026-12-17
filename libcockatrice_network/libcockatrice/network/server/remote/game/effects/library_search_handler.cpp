@@ -10,6 +10,7 @@
 // the resolve is planned again. Undo is refused: the shuffle can't be taken back, and the pre-shuffle order is
 // hidden state that is not kept.
 
+#include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../server_card.h"
@@ -241,6 +242,55 @@ private:
     Server_Card *attachHost;                ///< B3 `AttachedTo$`: the permanent the pick is attached to, or null
     Server_Player *hostController;          ///< whose battlefield attachHost is on
     Server_Player *attachPlayer;            ///< B5 `AttachedToPlayer$`: the player the Curse is attached to, or null
+};
+
+/// ZO1: one named library card (`Defined$ TopOfLibrary`) goes to the hand, graveyard or exile (face down on request),
+/// or to the bottom of the library. No shuffle, so the undo records where the card lay and puts it back there.
+class NamedLibraryMoveEffect : public PlannedEffect
+{
+public:
+    NamedLibraryMoveEffect(Server_Player *_player, QString _destination, bool _faceDown)
+        : player(_player), destination(std::move(_destination)), faceDown(_faceDown)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+        Server_CardZone *to = player->getZones().value(destination);
+        if (!to || !deck || deck->getCards().isEmpty()) {
+            return; // "the top card of your library" as the line resolves: an earlier link may have taken it
+        }
+        Server_Card *card = deck->getCards().first();
+        const int oldId = card->getId();
+        const int pos = 0;
+        const bool bottom = destination == QLatin1String(ZoneNames::DECK);
+        CardToMove move;
+        move.set_card_id(pos); // a library is addressed by position
+        if (faceDown) {
+            move.set_face_down(true);
+        }
+        const QString name = card->getName();
+        if (mutators::moveCard(player, ges, deck, {&move}, to, bottom ? -1 : 0, 0) != Response::RespOk) {
+            return;
+        }
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::Handler;
+        step.handler = kFamily;
+        step.playerId = player->getPlayerId();
+        step.data.insert(QStringLiteral("libMove"), true);
+        step.data.insert(QStringLiteral("zone"), destination);
+        step.data.insert(QStringLiteral("pos"), pos);
+        step.data.insert(QStringLiteral("oldId"), oldId);
+        step.data.insert(QStringLiteral("newId"), card->getId()); // a face-down move gives the card a new id
+        step.data.insert(QStringLiteral("name"), name);
+        undoSteps.append(step);
+    }
+
+private:
+    Server_Player *player;
+    QString destination;
+    bool faceDown;
 };
 
 /// `DB$ Shuffle`: the caster shuffles their library.
@@ -685,13 +735,26 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
 {
     const QString manual = QStringLiteral("this move of remembered library cards is not resolved by the server yet");
     using Zone = rules::ZoneMoveSpec::Zone;
-    if (!ctx.remembered || !ctx.remembered->produced) {
+    // ZO1: `Defined$ TopOfLibrary` names the caster's top card as the line resolves, so nothing earlier has to
+    // remember it (only a `ConditionDefined$ Remembered` gate reads the earlier link's cards).
+    const bool top = spec.defined == QLatin1String("TopOfLibrary");
+    if (!top && (!ctx.remembered || !ctx.remembered->produced)) {
         return QStringLiteral("this moves cards remembered by another effect, which the server doesn't keep; "
                               "resolve it by hand");
     }
-    if ((spec.destination != Zone::Battlefield && spec.destination != Zone::Hand &&
-         spec.destination != Zone::Graveyard) ||
-        !spec.changeType.isEmpty() || spec.hasLibraryPosition) {
+    if (top) {
+        const bool bottom = spec.destination == Zone::Library && spec.hasLibraryPosition && spec.libraryPosition == -1;
+        const bool plain =
+            spec.destination == Zone::Hand || spec.destination == Zone::Graveyard || spec.destination == Zone::Exile;
+        if ((!bottom && !plain) || !spec.changeType.isEmpty() || (spec.hasLibraryPosition && !bottom) ||
+            (paramTrue(link, QStringLiteral("ExileFaceDown")) && spec.destination != Zone::Exile)) {
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                              QStringLiteral("zone:ChangeZone.TopOfLibrary"), QStringLiteral("resolve"));
+            return manual;
+        }
+    } else if ((spec.destination != Zone::Battlefield && spec.destination != Zone::Hand &&
+                spec.destination != Zone::Graveyard) ||
+               !spec.changeType.isEmpty() || spec.hasLibraryPosition) {
         return manual;
     }
     const rules::LinkCondition condition = rules::LinkCondition::parse(link);
@@ -702,6 +765,9 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
     Server_CardZone *deck = searcher ? searcher->getZones().value(ZoneNames::DECK) : nullptr;
     if (!deck) {
         return QStringLiteral("the library is unavailable");
+    }
+    if (condition.present && !ctx.remembered) {
+        return manual;
     }
     if (condition.present) {
         int count = 0;
@@ -725,15 +791,32 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
     }
     const QString destination = spec.destination == Zone::Battlefield ? QString(ZoneNames::TABLE)
                                 : spec.destination == Zone::Graveyard ? QString(ZoneNames::GRAVE)
+                                : spec.destination == Zone::Exile     ? QString(ZoneNames::EXILE)
+                                : spec.destination == Zone::Library   ? QString(ZoneNames::DECK)
                                                                       : QString(ZoneNames::HAND);
     QList<int> ids;
     QList<Server_Card *> moving;
     QHash<int, QString> manualTableReasons;
-    for (Server_Card *card : ctx.remembered->cards) {
+    QList<Server_Card *> named;
+    if (top) {
+        QList<EffectTarget> resolved;
+        if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(spec.defined), ctx,
+                                                                 QString(ZoneNames::DECK), resolved);
+            !reason.isEmpty()) {
+            return reason;
+        }
+        for (const EffectTarget &each : resolved) {
+            named.append(each.card);
+        }
+    } else {
+        named = ctx.remembered->cards;
+    }
+    for (Server_Card *card : named) {
         // A library is addressed by position, so the card is found by its id (Server_CardZone::getCard takes an index
         // here). Card ids are only unique per player, so the card found there must also be this very card.
         const int pos = positionOf(deck, card->getId());
-        if (ctx.remembered->movedFromLibrary.contains(card) || pos < 0 || deck->getCards().at(pos) != card) {
+        if ((ctx.remembered && ctx.remembered->movedFromLibrary.contains(card)) || pos < 0 ||
+            deck->getCards().at(pos) != card) {
             continue;
         }
         if (const Server_Card *replacer =
@@ -761,6 +844,8 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
         spec.text = QStringLiteral("Move %1 from your library to %2?")
                         .arg(names.join(QStringLiteral(", ")), destination == QLatin1String(ZoneNames::TABLE)
                                                                    ? QStringLiteral("the battlefield")
+                                                               : destination == QLatin1String(ZoneNames::DECK)
+                                                                   ? QStringLiteral("the bottom of your library")
                                                                    : forgeZone(destination).toLower());
         spec.options = {{QStringLiteral("yes"), QStringLiteral("Yes")}, {QStringLiteral("no"), QStringLiteral("No")}};
         QStringList keys;
@@ -768,8 +853,18 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
             return {};
         }
     }
-    for (const Server_Card *card : moving) {
-        ctx.remembered->movedFromLibrary.insert(card);
+    if (ctx.remembered) {
+        for (const Server_Card *card : moving) {
+            ctx.remembered->movedFromLibrary.insert(card);
+        }
+    }
+    if (top) {
+        if (!moving.isEmpty()) {
+            // The card is picked when the effect runs: an earlier link of the chain (a mill) may have changed the top.
+            out.effects.append(std::make_shared<NamedLibraryMoveEffect>(
+                searcher, destination, paramTrue(link, QStringLiteral("ExileFaceDown"))));
+        }
+        return {};
     }
     if (paramTrue(link, QStringLiteral("ForgetChanged"))) {
         for (const Server_Card *card : moving) {

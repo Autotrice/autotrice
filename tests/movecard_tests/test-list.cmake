@@ -327,6 +327,7 @@ set(MOVECARD_STANDARD_TESTS
   infectkw_test
   keyword_grants_rest_test
   landwalkkw_test
+  library_top_defined_test
   life_totals_replacement_test
   life_gain_replace_test
   exhaust_test

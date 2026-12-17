@@ -8,6 +8,7 @@
 #include "../count_expr.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
+#include "../link_condition.h"
 #include "../player_spec.h"
 #include "../repeat_each.h"
 #include "../static_condition.h"
@@ -979,6 +980,45 @@ QStringList faceDownReasons(const ScriptAbility &ability, const QString &origin,
     return reasons;
 }
 
+/// ZO1: `Defined$ TopOfLibrary | Origin$ Library` moves the top card of the caster's library (none if empty) to the
+/// hand, the graveyard, exile (`ExileFaceDown$ True` for face down) or back to the bottom of the library
+/// (`LibraryPosition$ -1`). `Optional$ True` asks first; `ConditionDefined$ Remembered` gates it on the cards an
+/// earlier link remembered. `Destination$ Ante` and every other shape stay manual.
+QStringList checkChangeZoneTopOfLibrary(const ScriptAbility &ability, bool playerChosen)
+{
+    static const QSet<QString> allowed = {"Origin",           "Destination",      "Defined",
+                                          "LibraryPosition",  "ExileFaceDown",    "Optional",
+                                          "ConditionDefined", "ConditionPresent", "ConditionCompare"};
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    reasons.removeAll(QStringLiteral("defined:ChangeZone.TopOfLibrary")); // read here
+    reasons.removeAll(QStringLiteral("param:ChangeZone.Optional"));
+    reasons.append(LinkCondition::parse(ability).reasons);
+    if (ability.has(QStringLiteral("Optional")) &&
+        ability.param(QStringLiteral("Optional")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:ChangeZone.Optional"));
+    }
+    const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
+    if (destination != QLatin1String("Hand") && destination != QLatin1String("Graveyard") &&
+        destination != QLatin1String("Exile") && destination != QLatin1String("Library")) {
+        reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
+    }
+    if (ability.has(QStringLiteral("LibraryPosition")) &&
+        (destination != QLatin1String("Library") ||
+         ability.param(QStringLiteral("LibraryPosition")).trimmed() != QLatin1String("-1"))) {
+        reasons.append(QStringLiteral("param:ChangeZone.LibraryPosition"));
+    }
+    if (destination == QLatin1String("Library") && !ability.has(QStringLiteral("LibraryPosition"))) {
+        reasons.append(QStringLiteral("param:ChangeZone.LibraryPosition")); // the top of the library to the top: no-op
+    }
+    if (ability.has(QStringLiteral("ExileFaceDown")) &&
+        (destination != QLatin1String("Exile") ||
+         ability.param(QStringLiteral("ExileFaceDown")).trimmed() != QLatin1String("True"))) {
+        reasons.append(QStringLiteral("param:ChangeZone.ExileFaceDown"));
+    }
+    reasons.removeDuplicates();
+    return reasons;
+}
+
 /// DEFINED-S1: the move names its card with `Defined$` (Self, Targeted, Enchanted, Equipped; defined_spec.h) instead of
 /// an arrow of its own. The card moves out of the battlefield or a graveyard, as for a targeted move.
 QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
@@ -1208,6 +1248,13 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
             reasons.append(QStringLiteral("param:ChangeZone.LibraryPosition"));
         }
         return reasons;
+    }
+    if (!ability.has(QStringLiteral("ValidTgts")) &&
+        ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("TopOfLibrary")) {
+        if (ability.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Library")) {
+            return {QStringLiteral("defined:ChangeZone.TopOfLibrary")}; // only a library origin reads it
+        }
+        return checkChangeZoneTopOfLibrary(ability, playerChosen);
     }
     if (!ability.has(QStringLiteral("ValidTgts")) && ability.has(QStringLiteral("Defined")) &&
         ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Remembered")) {

@@ -22,9 +22,9 @@ namespace rules
  *  - `Remembered`: the cards an earlier link of the same resolve remembered.
  *  - `Valid <selector>`: every battlefield permanent matching the selector (only where the caller allows it).
  *
- *  - `TriggeredCard`, `TriggeredCardLKICopy`, `TriggeredNewCard`, `TriggeredNewCardLKICopy` (TRIG-CTX-b: for an entering
- *    permanent the card in its new zone is the card itself): the permanent whose entering set the trigger off, while it is still on the
- *    battlefield (DEFINED-MORE).
+ *  - `TriggeredCard`, `TriggeredCardLKICopy`, `TriggeredNewCard`, `TriggeredNewCardLKICopy` (TRIG-CTX-b: for an
+ * entering permanent the card in its new zone is the card itself): the permanent whose entering set the trigger off,
+ * while it is still on the battlefield (DEFINED-MORE).
  *  - `A & B`: every card the parts name, in order, without duplicates (DEFINED-MORE). A part may be a player
  *    (`You`, `Player`, `Opponent`) for Pump only: it names no cards, and the server tracks no keyword on a player.
  *
@@ -67,7 +67,10 @@ struct DefinedSpec
         TriggeredSource,
         /// TriggeredBlocker / TriggeredBlockerLKICopy: the creature whose block set this AttackerBlockedByCreature
         /// trigger off. Only Destroy, Pump and PutCounter read it (reasons() refuses the rest).
-        TriggeredBlocker
+        TriggeredBlocker,
+        /// ZO1: the top card of the source controller's library when the line resolves (none if empty). Only
+        /// `ChangeZone | Origin$ Library` reads it (checkChangeZone); reasons() refuses it for every other API.
+        TopOfLibrary
     };
 
     Kind kind = Unsupported;
@@ -93,7 +96,8 @@ struct DefinedSpec
     /// Whether the server can read the form (a ValidCards selector must be fully understood).
     [[nodiscard]] bool isSupported() const
     {
-        return kind != Unsupported && kind != TriggeredSource && (kind != ValidCards || selectorErrors.isEmpty());
+        return kind != Unsupported && kind != TriggeredSource && kind != TopOfLibrary &&
+               (kind != ValidCards || selectorErrors.isEmpty());
     }
     /// Reads the chain's one target, so an earlier link must have drawn an arrow.
     [[nodiscard]] bool needsTarget() const
@@ -130,7 +134,8 @@ struct DefinedSpec
     {
         return kind == TriggeredTarget || anyPart(&DefinedSpec::usesTriggeredTargetCard);
     }
-    /// The refusal reasons for @p api: empty when supported, else `defined:<api>.<form>` or the selector's `valid:` parts.
+    /// The refusal reasons for @p api: empty when supported, else `defined:<api>.<form>` or the selector's `valid:`
+    /// parts.
     /// @p allowValid says whether `Valid <selector>` is a form this API reads.
     [[nodiscard]] QStringList reasons(const QString &api, bool allowValid) const;
 

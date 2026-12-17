@@ -100,6 +100,7 @@ QString resolveCards(const rules::DefinedSpec &spec,
     const QString where = zoneName == QLatin1String(ZoneNames::TABLE)     ? QStringLiteral("battlefield")
                           : zoneName == QLatin1String(ZoneNames::EXILE)   ? QStringLiteral("exile")
                           : zoneName == QLatin1String(ZoneNames::HAND)    ? QStringLiteral("hand")
+                          : zoneName == QLatin1String(ZoneNames::DECK)    ? QStringLiteral("library")
                           : zoneName == QLatin1String(ZoneNames::COMMAND) ? QStringLiteral("command zone")
                                                                           : QStringLiteral("graveyard");
     // One named card: it must be in the zone the link works on, and not already leaving it.
@@ -155,6 +156,17 @@ QString resolveCards(const rules::DefinedSpec &spec,
                 }
             }
             return {};
+        }
+        case Kind::TopOfLibrary: {
+            // ZO1: the top card of the source controller's library as the line resolves; nothing when it is empty.
+            Server_CardZone *deck = ctx.caster ? ctx.caster->getZones().value(ZoneNames::DECK) : nullptr;
+            if (zoneName != QLatin1String(ZoneNames::DECK) || !deck) {
+                return QStringLiteral("this effect needs the caster's library; resolve it by hand");
+            }
+            if (deck->getCards().isEmpty()) {
+                return {};
+            }
+            return add(deck->getCards().first());
         }
         case Kind::Enchanted:
         case Kind::Equipped: {
