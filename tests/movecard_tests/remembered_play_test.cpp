@@ -42,10 +42,10 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 namespace
 {
 
+// The global `RNG_Abstract *rng` comes from movecard_rng.cpp (this test is in the grouped suite).
 class LowestRng : public RNG_Abstract
 {
 public:
@@ -106,6 +106,13 @@ const char *kScripts[][2] = {
     {"hand_replay", "Name:Test Hand Replay\nManaCost:U\nTypes:Sorcery\n"
                     "A:SP$ Play | TgtZone$ Hand | ValidTgts$ Card | ValidSA$ Spell\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    // PLAY-REMEMBER: casts a cheap spell from hand; "if you didn't" (nothing remembered) draws instead.
+    {"remember_play", "Name:Test Remember Play\nManaCost:U\nTypes:Sorcery\n"
+                      "A:SP$ Play | Valid$ Card.YouOwn | ValidZone$ Hand | ValidSA$ Spell.cmcLE3 | "
+                      "WithoutManaCost$ True | Optional$ True | RememberPlayed$ True | SubAbility$ DBDraw\n"
+                      "SVar:DBDraw:DB$ Draw | NumCards$ 1 | ConditionDefined$ Remembered | ConditionPresent$ Card | "
+                      "ConditionCompare$ EQ0 | SubAbility$ DBCleanup\n"
+                      "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
 };
 
 QString cardsFolder()
@@ -126,8 +133,9 @@ QString readScript(const char *rel)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Baral's Expertise", "Test Replay", "Test Replay", "Test Exile Replay", "Test Hand Replay",
-                             "Test Three Drop", "Test Three Drop", "Test Five Drop", "Test Bear"}) {
+    for (const char *name :
+         {"Baral's Expertise", "Test Remember Play", "Test Replay", "Test Replay", "Test Exile Replay",
+          "Test Hand Replay", "Test Three Drop", "Test Three Drop", "Test Five Drop", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -403,8 +411,8 @@ TEST(RememberedPlaySupport, TargetedPlayZones)
     EXPECT_TRUE(linkReasons("TgtZone$ Graveyard | ValidTgts$ Instant,Sorcery | ValidSA$ Spell").isEmpty());
     EXPECT_TRUE(linkReasons("TgtZone$ Exile | ValidTgts$ Card | ValidSA$ Spell | Optional$ True").isEmpty());
 
-    EXPECT_TRUE(linkReasons("TgtZone$ Hand | ValidTgts$ Card | ValidSA$ Spell")
-                    .contains(QStringLiteral("param:Play.TgtZone")));
+    EXPECT_TRUE(
+        linkReasons("TgtZone$ Hand | ValidTgts$ Card | ValidSA$ Spell").contains(QStringLiteral("param:Play.TgtZone")));
     EXPECT_TRUE(linkReasons("TgtZone$ Library | ValidTgts$ Card.YouOwn | ValidSA$ Spell")
                     .contains(QStringLiteral("param:Play.TgtZone")));
     EXPECT_TRUE(linkReasons("ValidTgts$ Card.YouOwn | ValidSA$ Spell").contains(QStringLiteral("param:Play.TgtZone")));
@@ -526,3 +534,73 @@ TEST_F(RememberedPlayTest, AutomationOffCastsNothing)
 }
 
 } // namespace
+
+TEST(RememberedPlaySupport, RememberPlayedForms)
+{
+    const auto linkReasons = [](const char *tail) {
+        return rules::checkAbilityLink(
+            rules::ScriptAbility::parse(QStringLiteral("SP$ Play | ") + QString::fromLatin1(tail)));
+    };
+    EXPECT_TRUE(linkReasons("Valid$ Card.YouOwn | ValidZone$ Hand | ValidSA$ Spell | RememberPlayed$ True").isEmpty());
+    EXPECT_TRUE(linkReasons("TgtZone$ Graveyard | ValidTgts$ Instant.YouCtrl | ValidSA$ Spell | RememberPlayed$ True")
+                    .isEmpty());
+    // A Remembered pool would stay in the list, and a copy does not exist yet while the chain is planned.
+    EXPECT_TRUE(linkReasons("Defined$ Remembered | RememberPlayed$ True")
+                    .contains(QStringLiteral("param:Play.RememberPlayed")));
+    EXPECT_TRUE(linkReasons("Valid$ Card.IsRemembered | RememberPlayed$ True")
+                    .contains(QStringLiteral("param:Play.RememberPlayed")));
+    EXPECT_TRUE(linkReasons("Valid$ Card.YouOwn | ValidZone$ Exile | CopyCard$ True | WithoutManaCost$ True | "
+                            "RememberPlayed$ True")
+                    .contains(QStringLiteral("param:Play.RememberPlayed")));
+    EXPECT_TRUE(linkReasons("Valid$ Card.YouOwn | ValidZone$ Hand | RememberPlayed$ False")
+                    .contains(QStringLiteral("param:Play.RememberPlayed")));
+}
+
+TEST_F(RememberedPlayTest, RememberPlayedGatesTheFollowUpAndUndoes)
+{
+    startGame(true);
+    Server_Player *me = players[0];
+    Server_CardZone *hand = me->getZones().value(ZoneNames::HAND);
+    while (!hand->getCards().isEmpty()) {
+        CardToMove move;
+        move.set_card_id(0);
+        GameEventStorage ges;
+        ASSERT_EQ(me->moveCard(ges, hand, {&move}, me->getZones().value(ZoneNames::DECK), 0, 0), Response::RespOk);
+    }
+    moveFromDeck(me, "Test Three Drop", ZoneNames::HAND);
+    Server_Card *spell = moveFromDeck(me, "Test Remember Play", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_TRUE(faceSupported(QStringLiteral("Name:Test Remember Play\nManaCost:U\nTypes:Sorcery\n"
+                                             "A:SP$ Play | Valid$ Card.YouOwn | ValidZone$ Hand | "
+                                             "ValidSA$ Spell.cmcLE3 | WithoutManaCost$ True | Optional$ True | "
+                                             "RememberPlayed$ True | SubAbility$ DBDraw\n"
+                                             "SVar:DBDraw:DB$ Draw | NumCards$ 1 | ConditionDefined$ Remembered | "
+                                             "ConditionPresent$ Card | ConditionCompare$ EQ0 | SubAbility$ DBCleanup\n"
+                                             "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n")));
+
+    // Cast it: the remembered card makes the "if you didn't" draw skip.
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(me, spell, ges), Response::RespOk);
+    const Event_PromptRequest req = promptRequestOf(ges);
+    ASSERT_TRUE(req.has_prompt());
+    GameEventStorage answerGes;
+    ASSERT_EQ(answerPrompt(me, req.prompt().prompt_id(), 0, answerGes), Response::RespOk);
+    EXPECT_TRUE(inZone(me, ZoneNames::STACK, "Test Three Drop"));
+    EXPECT_EQ(hand->getCards().size(), 0);
+
+    // Undo is one unit: the card is back in hand and nothing was drawn.
+    ASSERT_EQ(undoResolve(me), Response::RespOk);
+    EXPECT_TRUE(inZone(me, ZoneNames::HAND, "Test Three Drop"));
+    EXPECT_EQ(hand->getCards().size(), 1);
+
+    // Decline: nothing remembered, so the follow-up draw runs.
+    GameEventStorage ges2;
+    ASSERT_EQ(resolveCard(me, spell, ges2), Response::RespOk);
+    const Event_PromptRequest req2 = promptRequestOf(ges2);
+    ASSERT_TRUE(req2.has_prompt());
+    GameEventStorage answerGes2;
+    ASSERT_EQ(answerPrompt(me, req2.prompt().prompt_id(), 1, answerGes2), Response::RespOk);
+    EXPECT_TRUE(inZone(me, ZoneNames::HAND, "Test Three Drop"));
+    EXPECT_FALSE(inZone(me, ZoneNames::STACK, "Test Three Drop"));
+    EXPECT_EQ(hand->getCards().size(), 2);
+}
