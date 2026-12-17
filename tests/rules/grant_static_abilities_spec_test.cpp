@@ -89,8 +89,9 @@ TEST(GrantStaticAbilitiesSpecTest, CombatStaticIsGranted)
 
 TEST(GrantStaticAbilitiesSpecTest, AdjustLandPlaysIsGranted)
 {
-    for (const char *line : {"Mode$ Continuous | Affected$ You | AdjustLandPlays$ 1",
-                             "Mode$ Continuous | Affected$ You | AdjustLandPlays$ Unlimited | EffectZone$ Battlefield"}) {
+    for (const char *line :
+         {"Mode$ Continuous | Affected$ You | AdjustLandPlays$ 1",
+          "Mode$ Continuous | Affected$ You | AdjustLandPlays$ Unlimited | EffectZone$ Battlefield"}) {
         const AnimateSpec s = parse(kAnimate, {{"St", QString::fromUtf8(line)}});
         EXPECT_TRUE(s.isSupported()) << line << " " << s.unsupported.join(",").toStdString();
         EXPECT_EQ(s.statics, QStringList{"St"}) << line;

@@ -694,8 +694,7 @@ int maxLandPlays(Server_Game *game, int playerId)
             if (!spec.isSupported() || !spec.affects(buff.targetPlayerId == playerId)) {
                 continue;
             }
-            if (grantedSurvives(abilityLossOf(game, *library, host), buff.timestamp) !=
-                GrantedSurvival::Survives) {
+            if (grantedSurvives(abilityLossOf(game, *library, host), buff.timestamp) != GrantedSurvival::Survives) {
                 continue; // lost, or only maybe kept: never grant a land play on a guess
             }
             if (spec.forbids) {
