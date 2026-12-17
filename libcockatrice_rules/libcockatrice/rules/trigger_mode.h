@@ -70,7 +70,8 @@ struct TriggerContext
     int counterTotal = 0;           ///< CounterAdded events: counters of that kind on the permanent with this one on
     QString counterType; ///< CounterAddedOnce / CounterAdded events: the kind of counter put on, as the server names it
     QStringList activationKinds;  ///< AbilityActivated events: what the ability is ("Loyalty", "Boast", "PowerUp")
-    int rolledResult = -1;        ///< RolledDie events: the number rolled
+    int rolledResult = -1;        ///< RolledDie events: the number rolled; FlippedCoin: 1 won, 2 lost, 0 uncalled
+    int rolledSides = 0;          ///< RolledDie events: sides of the die rolled
     bool clashWon = false;        ///< Clashed events: whether the player this event is about won the clash
     bool firstTokenBatch = false; ///< TokenCreatedOnce: true for the creating player's first token batch this turn
     int expendBefore = 0;         ///< ManaExpend: mana spent casting spells this turn before paying this cost
@@ -186,6 +187,7 @@ void registerTransformedTrigger(TriggerModeRegistry &registry);
 void registerCounterAddedTrigger(TriggerModeRegistry &registry);
 void registerClashedTrigger(TriggerModeRegistry &registry);
 void registerRolledDieTrigger(TriggerModeRegistry &registry);
+void registerFlippedCoinTrigger(TriggerModeRegistry &registry);
 void registerTokenCreatedTriggers(TriggerModeRegistry &registry);
 void registerManaExpendTrigger(TriggerModeRegistry &registry);
 

@@ -4,6 +4,7 @@
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_counter.h"
+#include "server_game.h"
 #include "server_player.h"
 #include "server_rules_support.h"
 
@@ -61,6 +62,17 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
         // P3d1: the event card the trigger is about. Whether it is still in a graveyard is the ChangeZone link's to
         // judge (it refuses with its own reason); the rules side only offers this for an event that leaves it there.
         return true;
+    }
+    if (part.kind == QLatin1String("ExiledMoveToGrave")) {
+        // P3d1: N face-up cards in the other players' exile (a face-down one can't be judged; the pick refuses it).
+        const Server_Game *game = payer->getGame();
+        int cards = 0;
+        for (const Server_AbstractPlayer *other : game ? game->getPlayers() : QMap<int, Server_AbstractPlayer *>()) {
+            const Server_CardZone *exile =
+                other == payer ? nullptr : other->getZones().value(ZoneNames::EXILE, nullptr);
+            cards += exile ? int(exile->getCards().size()) : 0;
+        }
+        return cards >= part.amount;
     }
     if (part.kind == QLatin1String("Draw")) {
         const Server_CardZone *deck = payer->getZones().value(ZoneNames::DECK, nullptr);

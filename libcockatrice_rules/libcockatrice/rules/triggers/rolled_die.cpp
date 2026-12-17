@@ -1,8 +1,10 @@
 // Mode$ RolledDie: a player rolled a die (a resolved RollDice link; a coin flip is not a die). ValidPlayer$ is who
 // rolled; ValidResult$ narrows the number rolled ("4", "1,2", "GE4", "LE3", "EQ6", "GT4", "LT3"); Natural$ True is
-// accepted because the server rolls no modifiers, so every result is natural. ValidSides$, "Highest", ValidSA$ and
-// RolledToVisitAttractions$ are not tracked, so a trigger that reads them stays manual. Mode$ RolledDieOnce stays
-// manual.
+// accepted because the server rolls no modifiers, so every result is natural. ValidSides$ N narrows to a die with N
+// sides. A graveyard or command zone watcher judges a roll like a battlefield one. "Highest", Number$, ValidSA$ and
+// RolledToVisitAttractions$ are not tracked, so a trigger that reads them stays manual.
+// Mode$ RolledDieOnce: a player rolled one or more dice together (one event per RollDice link, however many dice).
+// Only ValidPlayer$ narrows it.
 
 #include "../trigger_mode.h"
 #include "event_params.h"
@@ -17,11 +19,10 @@ bool parseResultTest(const QString &text, TriggerSpec::RollTest &out)
 {
     QString rest = text.trimmed();
     TriggerSpec::RollTest::Op op = TriggerSpec::RollTest::Op::Eq;
-    for (const auto &[prefix, which] : {std::pair{"GE", TriggerSpec::RollTest::Op::Ge},
-                                        std::pair{"LE", TriggerSpec::RollTest::Op::Le},
-                                        std::pair{"GT", TriggerSpec::RollTest::Op::Gt},
-                                        std::pair{"LT", TriggerSpec::RollTest::Op::Lt},
-                                        std::pair{"EQ", TriggerSpec::RollTest::Op::Eq}}) {
+    for (const auto &[prefix, which] :
+         {std::pair{"GE", TriggerSpec::RollTest::Op::Ge}, std::pair{"LE", TriggerSpec::RollTest::Op::Le},
+          std::pair{"GT", TriggerSpec::RollTest::Op::Gt}, std::pair{"LT", TriggerSpec::RollTest::Op::Lt},
+          std::pair{"EQ", TriggerSpec::RollTest::Op::Eq}}) {
         if (rest.startsWith(QLatin1String(prefix))) {
             op = which;
             rest = rest.mid(2);
@@ -41,10 +42,25 @@ bool parseResultTest(const QString &text, TriggerSpec::RollTest &out)
 void parseRolledDie(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     spec.event = TriggerSpec::Event::RolledDie;
-    eventparams::checkParams(trigger, spec, QStringLiteral("RolledDie"),
-                             {"ValidPlayer", "ValidResult", "Natural", "Execute", "TriggerZones", "OptionalDecider"});
+    eventparams::checkParams(
+        trigger, spec, QStringLiteral("RolledDie"),
+        {"ValidPlayer", "ValidResult", "ValidSides", "Natural", "Execute", "TriggerZones", "OptionalDecider"});
+    if (eventparams::watchZonesSupported(trigger.param(QStringLiteral("TriggerZones")))) {
+        spec.unsupported.removeAll(QStringLiteral("trigger-param:RolledDie.TriggerZones"));
+    } else {
+        spec.unsupported.append(QStringLiteral("trigger-param:RolledDie.TriggerZones"));
+    }
     if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player)) {
         spec.unsupported.append(QStringLiteral("trigger-param:RolledDie.ValidPlayer"));
+    }
+    if (trigger.has(QStringLiteral("ValidSides"))) {
+        bool ok = false;
+        const int sides = trigger.param(QStringLiteral("ValidSides")).trimmed().toInt(&ok);
+        if (ok && sides >= 2) {
+            spec.rolledSides = sides;
+        } else {
+            spec.unsupported.append(QStringLiteral("trigger-param:RolledDie.ValidSides"));
+        }
     }
     const QString natural = trigger.param(QStringLiteral("Natural")).trimmed();
     if (!natural.isEmpty() && natural != QLatin1String("True")) {
@@ -64,10 +80,34 @@ void parseRolledDie(const ScriptAbility &trigger, TriggerSpec &spec)
     }
 }
 
+void parseRolledDieOnce(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::RolledDieOnce;
+    eventparams::checkParams(trigger, spec, QStringLiteral("RolledDieOnce"),
+                             {"ValidPlayer", "Execute", "TriggerZones", "OptionalDecider"});
+    if (eventparams::watchZonesSupported(trigger.param(QStringLiteral("TriggerZones")))) {
+        spec.unsupported.removeAll(QStringLiteral("trigger-param:RolledDieOnce.TriggerZones"));
+    } else {
+        spec.unsupported.append(QStringLiteral("trigger-param:RolledDieOnce.TriggerZones"));
+    }
+    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player)) {
+        spec.unsupported.append(QStringLiteral("trigger-param:RolledDieOnce.ValidPlayer"));
+    }
+}
+
+bool rolledDieOnceMatches(const TriggerSpec &spec, const TriggerContext &context)
+{
+    return spec.player == TriggerSpec::PlayerFilter::Any ||
+           (spec.player == TriggerSpec::PlayerFilter::You) == context.subjectIsController;
+}
+
 bool rolledDieMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
     if (spec.player != TriggerSpec::PlayerFilter::Any &&
         (spec.player == TriggerSpec::PlayerFilter::You) != context.subjectIsController) {
+        return false;
+    }
+    if (spec.rolledSides > 0 && context.rolledSides != spec.rolledSides) {
         return false;
     }
     if (spec.rolledResults.isEmpty()) {
@@ -125,6 +165,19 @@ void registerRolledDieTrigger(TriggerModeRegistry &registry)
     rule.defaultText = QStringLiteral("When a player rolls a die.");
     mode.events.append(rule);
     registry.add(mode);
+
+    TriggerMode once;
+    once.name = QStringLiteral("RolledDieOnce");
+    once.apis = {QStringLiteral("RolledDieOnce")};
+    once.parse = parseRolledDieOnce;
+    once.checksChain = true;
+    TriggerEventRule onceRule;
+    onceRule.event = TriggerSpec::Event::RolledDieOnce;
+    onceRule.matches = rolledDieOnceMatches;
+    onceRule.subjectIsPlayer = true;
+    onceRule.defaultText = QStringLiteral("When a player rolls one or more dice.");
+    once.events.append(onceRule);
+    registry.add(once);
 }
 
 } // namespace rules

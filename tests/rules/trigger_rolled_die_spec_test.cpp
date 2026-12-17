@@ -28,7 +28,8 @@ bool matchesRoll(const TriggerSpec &spec, int result, bool mine = true)
 
 TEST(RolledDieSpec, ParsesAnyRollByYou)
 {
-    const TriggerSpec spec = specOf(QStringLiteral("Mode$ RolledDie | ValidPlayer$ You | Execute$ X | TriggerZones$ Battlefield"));
+    const TriggerSpec spec =
+        specOf(QStringLiteral("Mode$ RolledDie | ValidPlayer$ You | Execute$ X | TriggerZones$ Battlefield"));
     EXPECT_TRUE(spec.supported());
     EXPECT_EQ(spec.event, TriggerSpec::Event::RolledDie);
     EXPECT_TRUE(matchesRoll(spec, 4));
@@ -62,7 +63,79 @@ TEST(RolledDieSpec, UnsetResultNeverSatisfiesFilters)
 TEST(RolledDieSpec, UntrackedFormsStayManual)
 {
     EXPECT_FALSE(specOf(QStringLiteral("Mode$ RolledDie | ValidResult$ Highest | Execute$ X")).supported());
-    EXPECT_FALSE(specOf(QStringLiteral("Mode$ RolledDie | ValidSides$ 6 | Execute$ X")).supported());
+    EXPECT_FALSE(specOf(QStringLiteral("Mode$ RolledDie | Number$ 3 | Execute$ X")).supported());
+    EXPECT_FALSE(specOf(QStringLiteral("Mode$ RolledDie | ValidSides$ X | Execute$ X")).supported());
+    EXPECT_FALSE(specOf(QStringLiteral("Mode$ RolledDie | TriggerZones$ Hand | Execute$ X")).supported());
+    EXPECT_FALSE(specOf(QStringLiteral("Mode$ RolledDieOnce | ValidPlayer$ Elf | Execute$ X")).supported());
+    EXPECT_FALSE(specOf(QStringLiteral("Mode$ RolledDieOnce | ValidResult$ 6 | Execute$ X")).supported());
+    EXPECT_FALSE(specOf(QStringLiteral("Mode$ FlippedCoinOnce | ValidPlayer$ You | Execute$ X")).supported());
+    EXPECT_FALSE(specOf(QStringLiteral("Mode$ FlippedCoin | ValidResult$ Heads | Execute$ X")).supported());
     EXPECT_FALSE(specOf(QStringLiteral("Mode$ RolledDie | RolledToVisitAttractions$ True | Execute$ X")).supported());
-    EXPECT_FALSE(specOf(QStringLiteral("Mode$ RolledDieOnce | ValidPlayer$ You | Execute$ X")).supported());
+}
+
+TEST(RolledDieSpec, ValidSidesNarrowsTheDie)
+{
+    const TriggerSpec spec = specOf(QStringLiteral("Mode$ RolledDie | ValidResult$ 6 | ValidSides$ 6 | Execute$ X"));
+    ASSERT_TRUE(spec.supported());
+    const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(spec.event);
+    ASSERT_NE(rule, nullptr);
+    TriggerContext context;
+    context.rolledResult = 6;
+    context.rolledSides = 6;
+    EXPECT_TRUE(rule->matches(spec, context));
+    context.rolledSides = 20;
+    EXPECT_FALSE(rule->matches(spec, context));
+}
+
+TEST(RolledDieSpec, GraveyardWatcherAndNaturalResult)
+{
+    const TriggerSpec spec =
+        specOf(QStringLiteral("Mode$ RolledDie | TriggerZones$ Graveyard | Natural$ True | ValidResult$ 20 | "
+                              "ValidPlayer$ You | Execute$ X"));
+    ASSERT_TRUE(spec.supported());
+    EXPECT_TRUE(spec.watchZones.contains(QStringLiteral("grave")));
+    EXPECT_TRUE(matchesRoll(spec, 20));
+    EXPECT_FALSE(matchesRoll(spec, 19));
+}
+
+TEST(RolledDieOnceSpec, ParsesAndFiltersByPlayer)
+{
+    const TriggerSpec spec =
+        specOf(QStringLiteral("Mode$ RolledDieOnce | TriggerZones$ Battlefield | ValidPlayer$ You | Execute$ X"));
+    ASSERT_TRUE(spec.supported());
+    EXPECT_EQ(spec.event, TriggerSpec::Event::RolledDieOnce);
+    EXPECT_TRUE(matchesRoll(spec, 3));
+    EXPECT_FALSE(matchesRoll(spec, 3, false));
+    const TriggerSpec optional =
+        specOf(QStringLiteral("Mode$ RolledDieOnce | ValidPlayer$ You | OptionalDecider$ You | Execute$ X"));
+    EXPECT_TRUE(optional.supported());
+}
+
+TEST(FlippedCoinSpec, WinAndLoseFilters)
+{
+    const TriggerSpec win =
+        specOf(QStringLiteral("Mode$ FlippedCoin | ValidPlayer$ You | ValidResult$ Win | Execute$ X"));
+    ASSERT_TRUE(win.supported());
+    EXPECT_EQ(win.event, TriggerSpec::Event::FlippedCoin);
+    EXPECT_TRUE(matchesRoll(win, 1));
+    EXPECT_FALSE(matchesRoll(win, 2));
+    EXPECT_FALSE(matchesRoll(win, 0));
+    EXPECT_FALSE(matchesRoll(win, 1, false));
+    const TriggerSpec lose =
+        specOf(QStringLiteral("Mode$ FlippedCoin | ValidPlayer$ You | ValidResult$ Lose | Execute$ X"));
+    ASSERT_TRUE(lose.supported());
+    EXPECT_TRUE(matchesRoll(lose, 2));
+    EXPECT_FALSE(matchesRoll(lose, 1));
+}
+
+TEST(FlippedCoinSpec, AnyPlayerAnyFlip)
+{
+    const TriggerSpec spec =
+        specOf(QStringLiteral("Mode$ FlippedCoin | ValidResult$ Win | TriggerZones$ Battlefield | Execute$ X"));
+    ASSERT_TRUE(spec.supported());
+    EXPECT_TRUE(matchesRoll(spec, 1, false));
+    const TriggerSpec all = specOf(QStringLiteral("Mode$ FlippedCoin | Execute$ X"));
+    ASSERT_TRUE(all.supported());
+    EXPECT_TRUE(matchesRoll(all, 0));
+    EXPECT_TRUE(matchesRoll(all, 2));
 }

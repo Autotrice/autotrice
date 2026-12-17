@@ -432,6 +432,18 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
             }
             return QStringLiteral("Defined$ Remembered needs the players an earlier discard remembered, and this "
                                   "resolve has none; resolve it by hand");
+        case Kind::TargetedAndYou:
+            one(ctx.targetPlayer);
+            if (ctx.caster != ctx.targetPlayer) {
+                one(ctx.caster);
+            }
+            return {};
+        case Kind::ChosenAndYou:
+            one(ctx.chosenPlayer);
+            if (ctx.caster != ctx.chosenPlayer) {
+                one(ctx.caster);
+            }
+            return {};
         case Kind::TargetedController:
             one(ctx.targetedController);
             return {};

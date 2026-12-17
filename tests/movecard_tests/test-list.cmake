@@ -337,6 +337,7 @@ set(MOVECARD_STANDARD_TESTS
   mobilizekw_test
   movecounter_extra_test
   moved_runchain_test
+  name_card_random_test
   name_card_test
   named_card_readers_test
   noted_play_test
@@ -639,6 +640,7 @@ set(MOVECARD_STANDARD_TESTS
   token_identity_test
   token_mana_amount_test
   token_order_test
+  token_owner_target_test
   token_pump_test
   token_row_test
   token_unread_test

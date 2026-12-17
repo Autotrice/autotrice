@@ -4,10 +4,12 @@
 #include "card_script.h"
 
 #include <QHash>
+#include <QList>
 #include <QMutex>
 #include <QSet>
-#include <QStringList>
 #include <QString>
+#include <QStringList>
+#include <functional>
 #include <memory>
 
 namespace rules
@@ -41,8 +43,8 @@ public:
 
     struct ManualTokenMatch
     {
-        QString scriptKey;        ///< Non-empty only when matched unambiguously to a single token script.
-        QStringList agreedTypes;  ///< Non-empty when multiple scripts agree on Types: (or single script's types).
+        QString scriptKey;       ///< Non-empty only when matched unambiguously to a single token script.
+        QStringList agreedTypes; ///< Non-empty when multiple scripts agree on Types: (or single script's types).
         explicit operator bool() const
         {
             return !scriptKey.isEmpty() || !agreedTypes.isEmpty();
@@ -65,7 +67,8 @@ public:
     [[nodiscard]] QStringList tokenKeysWithType(const QString &type) const;
     [[nodiscard]] int tokenCount() const;
     /// Resolves a manually created token against indexed token scripts using normalized name, color, P/T, and optional
-    /// explicit types. Returns a unique script key when unambiguous, agreed types when scripts agree on types, or empty.
+    /// explicit types. Returns a unique script key when unambiguous, agreed types when scripts agree on types, or
+    /// empty.
     [[nodiscard]] ManualTokenMatch matchManualToken(const QString &name,
                                                     const QString &color,
                                                     const QString &pt,
@@ -78,9 +81,18 @@ public:
     /// The key find() falls back to: lower case, no accents, plain quotes, " // " spaced. For tests.
     [[nodiscard]] static QString foldName(const QString &name);
     [[nodiscard]] int size() const;
-    /// Every creature subtype on a `Types:` line of a Creature, Kindred or Tribal face indexed so far, sorted. Empty when
-    /// no such script was indexed (no cardsfolder).
+    /// Every creature subtype on a `Types:` line of a Creature, Kindred or Tribal face indexed so far, sorted. Empty
+    /// when no such script was indexed (no cardsfolder).
     [[nodiscard]] QStringList creatureTypes() const;
+    /// Q3c: the type line and mana cost the index read for one card (its front face; a split card has none).
+    struct FaceStub
+    {
+        QString name;
+        QString types;
+        QString manaCost;
+    };
+    /// Q3c: the names, sorted, of the indexed cards whose front face @p keep accepts (a random card name).
+    [[nodiscard]] QStringList namesWhere(const std::function<bool(const FaceStub &)> &keep) const;
     /// Every indexed file, for the coverage tool.
     [[nodiscard]] QStringList paths() const;
     [[nodiscard]] std::shared_ptr<const CardScript> load(const QString &path) const;
@@ -103,12 +115,13 @@ private:
     static const QSet<QString> &twoFacedModes();
 
     mutable QMutex mutex;
-    QHash<QString, Entry> byName; ///< Keyed by lower-case name.
-    QHash<QString, Entry> byFoldedName; ///< Keyed by foldName().
-    QHash<QString, QString> tokenPaths; ///< Token scripts, keyed by lower-case file base name.
+    QHash<QString, Entry> byName;                              ///< Keyed by lower-case name.
+    QHash<QString, Entry> byFoldedName;                        ///< Keyed by foldName().
+    QHash<QString, QString> tokenPaths;                        ///< Token scripts, keyed by lower-case file base name.
     QHash<QString, QList<TokenIndexEntry>> tokensByFoldedName; ///< Token index entries keyed by normalized token name.
-    QHash<QString, QString> inlineText; ///< Scripts added with addScript().
+    QHash<QString, QString> inlineText;                        ///< Scripts added with addScript().
     QStringList allPaths;
+    QList<FaceStub> frontFaces; ///< Q3c: one per indexed card, read by namesWhere().
     QSet<QString> creatureTypeSet;
     mutable QHash<QString, std::shared_ptr<const CardScript>> cache;
 };
