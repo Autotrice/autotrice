@@ -253,7 +253,8 @@ struct LinkGate
             return out;
         }
         const QString present = link.param(QStringLiteral("ConditionPresent")).trimmed();
-        out.selector = ValidSelector::parse(present, true);
+        out.selector =
+            ValidSelector::parse(present, true, false, false, false, true); // J5e: `Spell.Blue` on a targeted spell
         for (const QString &part : out.selector.unsupported) {
             out.reasons.append(QStringLiteral("valid:") + part);
         }

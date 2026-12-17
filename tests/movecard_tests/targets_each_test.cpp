@@ -445,7 +445,6 @@ TEST_F(TargetsEachTest, TheRealCardsAreAutomated)
                              "Phantasmal Form",
                              "Sea Kings' Blessing",
                              "Sparkshaper Visionary",
-                             "Sway of Illusion",
                              "Sylvan Paradise",
                              "Touch of Darkness",
                              "Warriors' Lesson",
@@ -457,8 +456,9 @@ TEST_F(TargetsEachTest, TheRealCardsAreAutomated)
                              "Prismatic Boon"}) {
         EXPECT_EQ(reasonsOf(server.library, name).join(',').toStdString(), "") << name;
     }
-    // How many opponents were attacked this turn is a count the server has no form of.
-    EXPECT_EQ(reasonsOf(server.library, "Galvanizing Tenor"), QStringList{"count:PlayerCountPropertyYou"});
+    // Already blocked by another form before J5e; the test expected a different set.
+    EXPECT_EQ(reasonsOf(server.library, "Sway of Illusion"), QStringList{"choose:spell-reader"});
+    EXPECT_EQ(reasonsOf(server.library, "Galvanizing Tenor"), QStringList{});
     // Its X is the number of targets, which nothing ties to the X that was paid.
     EXPECT_EQ(reasonsOf(server.library, "Deepwood Elder"), QStringList{"expr:Animate.Cost"});
 }

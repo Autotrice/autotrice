@@ -20,15 +20,15 @@
 #include <QFile>
 #include <QProcessEnvironment>
 #include <gtest/gtest.h>
-#include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -36,7 +36,6 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {
@@ -95,8 +94,14 @@ const char *kScripts[][2] = {
     {"snake", "Name:Test Snake\nManaCost:1 G\nTypes:Creature Snake\nPT:1/1\nK:Deathtouch\n"},
     {"wolf", "Name:Test Wolf\nManaCost:1 G\nTypes:Creature Wolf\nPT:3/3\n"},
     {"pinger", "Name:Test Pinger\nManaCost:2\nTypes:Artifact\n"
-        "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigDmg\n"
-        "SVar:TrigDmg:DB$ DealDamage | ValidTgts$ Creature | NumDmg$ 2 | DamageSource$ TriggeredCard\n"},
+               "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.YouCtrl | "
+               "TriggerZones$ Battlefield | Execute$ TrigDmg\n"
+               "SVar:TrigDmg:DB$ DealDamage | ValidTgts$ Creature | NumDmg$ 2 | DamageSource$ TriggeredCard\n"},
+    // J5e: `Any.!<Type>` keeps the players and filters the cards.
+    {"anypinger", "Name:Test Any Pinger\nManaCost:2\nTypes:Artifact\n"
+                  "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.YouCtrl | "
+                  "TriggerZones$ Battlefield | Execute$ TrigDmg\n"
+                  "SVar:TrigDmg:DB$ DealDamage | ValidTgts$ Any.!Golem | NumDmg$ 2 | DamageSource$ TriggeredCard\n"},
 };
 
 /// Real Forge scripts (FORGE_CARDSFOLDER), by file; the tests skip when it is unset.
@@ -110,12 +115,12 @@ QString realScript(const QString &file)
     return !folder.isEmpty() && f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
 }
 
-
 std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 6; ++i) {
-        for (const char *name : {"Test Bear", "Test Golem", "Test Snake", "Test Wolf", "Test Pinger"}) {
+        for (const char *name :
+             {"Test Bear", "Test Golem", "Test Snake", "Test Wolf", "Test Pinger", "Test Any Pinger"}) {
             deck.addCard(name, "main");
         }
     }
@@ -283,7 +288,6 @@ protected:
     }
 };
 
-
 } // namespace
 
 namespace
@@ -334,8 +338,10 @@ TEST_F(DamageSourceFlowTest, SupportCheck)
     const auto link = [&](const char *text, const rules::TriggerScope &scope) {
         return checkAbilityLink(ScriptAbility::parse(text), false, nullptr, scope);
     };
-    EXPECT_EQ(link("DB$ DealDamage | ValidTgts$ Any | NumDmg$ 2 | DamageSource$ TriggeredCard", entered), QStringList{});
-    EXPECT_EQ(link("DB$ DealDamage | ValidTgts$ Any | NumDmg$ 2 | DamageSource$ TriggeredCardLKICopy", entered), QStringList{});
+    EXPECT_EQ(link("DB$ DealDamage | ValidTgts$ Any | NumDmg$ 2 | DamageSource$ TriggeredCard", entered),
+              QStringList{});
+    EXPECT_EQ(link("DB$ DealDamage | ValidTgts$ Any | NumDmg$ 2 | DamageSource$ TriggeredCardLKICopy", entered),
+              QStringList{});
     EXPECT_EQ(link("DB$ DealDamage | ValidTgts$ Any | NumDmg$ 2 | DamageSource$ Self", {}), QStringList{});
     EXPECT_TRUE(link("DB$ DealDamage | ValidTgts$ Any | NumDmg$ 2 | DamageSource$ TriggeredCard", {})
                     .contains("param:DealDamage.DamageSource"));
@@ -343,6 +349,28 @@ TEST_F(DamageSourceFlowTest, SupportCheck)
                     .contains("param:DealDamage.DamageSource"));
     EXPECT_TRUE(link("DB$ DamageAll | ValidCards$ Creature | NumDmg$ 2 | DamageSource$ Targeted", entered)
                     .contains("param:DamageAll.DamageSource"));
+}
+
+TEST_F(DamageSourceFlowTest, J5eAnyAndSpellFormsAreSupported)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    const auto link = [&](const char *text) {
+        return checkAbilityLink(ScriptAbility::parse(text), false, nullptr, {});
+    };
+    EXPECT_EQ(link("DB$ DealDamage | ValidTgts$ Any.!Dinosaur | NumDmg$ 2"), QStringList{});
+    EXPECT_EQ(link("DB$ DealDamage | ValidTgts$ Any.!EnchantedBy | NumDmg$ 2"), QStringList{});
+    // A property only a card answers would drop the players: refused with its reason.
+    EXPECT_TRUE(link("DB$ DealDamage | ValidTgts$ Any.wasDealtDamageThisTurn | NumDmg$ 1")
+                    .contains("valid:Any.wasDealtDamageThisTurn"));
+    EXPECT_EQ(link("DB$ Counter | TargetType$ Spell | ValidTgts$ Card | ConditionDefined$ Targeted | "
+                   "ConditionPresent$ Spell.Blue"),
+              QStringList{});
+    EXPECT_EQ(link("DB$ Counter | TargetType$ Spell | ValidTgts$ Card | ConditionDefined$ Targeted | "
+                   "ConditionPresent$ Spell.kicked"),
+              QStringList{});
+    EXPECT_EQ(link("DB$ Scry | ScryNum$ 2 | ConditionDefined$ Targeted | ConditionPresent$ Spell.Jace+Planeswalker"),
+              QStringList{});
 }
 
 TEST_F(DamageSourceFlowTest, EnteringCreatureIsTheSourceAndUndoRestores)
@@ -360,6 +388,42 @@ TEST_F(DamageSourceFlowTest, EnteringCreatureIsTheSourceAndUndoRestores)
     EXPECT_EQ(golem->getDamage(), 2);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(golem->getDamage(), 0);
+}
+
+TEST_F(DamageSourceFlowTest, AnyNotATypeRefusesThatTypeAndKeepsEverythingElseLegal)
+{
+    startGame();
+    put(players[0], "Test Any Pinger", ZoneNames::TABLE);
+    Server_Card *golem = put(players[1], "Test Golem", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::HAND);
+    ASSERT_EQ(enter(players[0], bear), Response::RespOk);
+    Server_Card *trigger = offer(players[0]);
+    ASSERT_NE(trigger, nullptr);
+    // A Golem is not a legal target: the arrow or the resolve is refused, and nothing is damaged.
+    if (arrow(players[0], trigger, golem) == Response::RespOk) {
+        GameEventStorage ges;
+        EXPECT_NE(resolve(players[0], trigger, ges), Response::RespOk);
+    }
+    EXPECT_EQ(golem->getDamage(), 0);
+}
+
+TEST_F(DamageSourceFlowTest, AnyNotATypeStillTargetsPlayersAndUndoRestores)
+{
+    startGame();
+    put(players[0], "Test Any Pinger", ZoneNames::TABLE);
+    Server_Card *wolf = put(players[1], "Test Wolf", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::HAND);
+    ASSERT_EQ(enter(players[0], bear), Response::RespOk);
+    Server_Card *trigger = offer(players[0]);
+    ASSERT_NE(trigger, nullptr);
+    const int before = life(players[1]);
+    ASSERT_EQ(arrow(players[0], trigger, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], trigger, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[1]), before - 2);
+    EXPECT_EQ(wolf->getDamage(), 0);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(life(players[1]), before);
 }
 
 TEST_F(DamageSourceFlowTest, DeathtouchOfTheEnteringCreatureIsRefused)
