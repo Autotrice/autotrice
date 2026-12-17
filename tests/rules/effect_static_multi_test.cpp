@@ -90,3 +90,45 @@ TEST(EffectStaticMultiTest, ForgetOnCastWithATargetOrDurationStaysManual)
     EXPECT_TRUE(parse("DB$ Effect | StaticAbilities$ Cheaper | ForgetOnCast$ Card.YouCtrl | ValidTgts$ Creature")
                     .reasons.contains("param:Effect.ForgetOnCast.shape"));
 }
+
+TEST(EffectStaticMultiTest, EffectOwnerIsReadAsAPlayerReference)
+{
+    const auto ok = [](const char *text) {
+        const EffectStaticSpec spec = parse(text);
+        EXPECT_EQ(spec.reasons, QStringList{}) << text;
+        return spec;
+    };
+    EXPECT_EQ(
+        ok("SP$ Effect | ValidTgts$ Creature | EffectOwner$ TargetedController | StaticAbilities$ Cheaper").ownerWord,
+        QString("TargetedController"));
+    EXPECT_EQ(ok("DB$ Effect | EffectOwner$ TargetedOwner | StaticAbilities$ Cheaper").ownerWord,
+              QString("TargetedOwner")); // the parent link's target
+    EXPECT_EQ(
+        ok("DB$ Effect | EffectOwner$ Player.Opponent | Duration$ Permanent | StaticAbilities$ Cheaper").ownerWord,
+        QString("Player.Opponent"));
+    for (const char *word : {"TriggeredPlayer", "TriggeredActivator", "TriggeredTarget", "TriggeredDefendingPlayer"}) {
+        EXPECT_EQ(
+            ok(QByteArray("DB$ Effect | StaticAbilities$ Cheaper | EffectOwner$ ").append(word).constData()).ownerWord,
+            QString(word));
+    }
+    // "Your" durations are read for the owner.
+    EXPECT_TRUE(ok("SP$ Effect | ValidTgts$ Player | EffectOwner$ Targeted | Duration$ UntilYourNextTurn | "
+                   "StaticAbilities$ Cheaper")
+                    .ownedByTarget);
+    EXPECT_EQ(ok("SP$ Effect | ValidTgts$ Creature | EffectOwner$ TargetedOwner | Duration$ UntilYourNextTurn | "
+                 "StaticAbilities$ Cheaper")
+                  .ownerWord,
+              QString("TargetedOwner"));
+}
+
+TEST(EffectStaticMultiTest, EffectOwnerFormsTheServerCannotReadStayManual)
+{
+    for (const char *text :
+         {"DB$ Effect | EffectOwner$ RememberedOwner | StaticAbilities$ Cheaper",
+          "DB$ Effect | EffectOwner$ Nonsense | StaticAbilities$ Cheaper",
+          "DB$ Effect | EffectOwner$ Player.Opponent | RememberObjects$ Remembered | StaticAbilities$ Cheaper",
+          "DB$ Effect | ValidTgts$ Creature | EffectOwner$ TriggeredPlayer | StaticAbilities$ Cheaper",
+          "DB$ Effect | ValidTgts$ Player | EffectOwner$ TargetedController | StaticAbilities$ Cheaper"}) {
+        EXPECT_TRUE(parse(text).reasons.contains("param:Effect.EffectOwner")) << text;
+    }
+}

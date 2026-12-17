@@ -1156,7 +1156,7 @@ TEST_F(EffectStaticTest, EffectOwnerSupportCheck)
     EXPECT_TRUE(parse(owned).ownedByTarget);
     for (const char *text : {"SP$ Effect | ValidTgts$ Creature | EffectOwner$ Targeted | StaticAbilities$ Pump",
                              "SP$ Effect | EffectOwner$ Targeted | StaticAbilities$ Pump",
-                             "SP$ Effect | ValidTgts$ Player | EffectOwner$ Targeted | Duration$ UntilYourNextTurn | "
+                             "SP$ Effect | ValidTgts$ Player | EffectOwner$ Targeted | Duration$ UntilEndOfCombat | "
                              "StaticAbilities$ Pump"}) {
         EXPECT_TRUE(parse(text).reasons.contains("param:Effect.EffectOwner")) << text;
     }
@@ -1214,13 +1214,14 @@ TEST(EffectStaticParamForms, EffectOwnerTargetedOwnerAndOpponent)
     const auto opp = parse("DB$ Effect | EffectOwner$ Opponent | Duration$ Permanent | StaticAbilities$ Pump");
     EXPECT_TRUE(opp.supported()) << opp.reasons.join(",").toStdString();
     EXPECT_EQ(opp.ownerWord, QString("Opponent"));
+    // CE7: with no target of its own the word reads the parent link's target (the server refuses when it has none).
+    EXPECT_TRUE(parse("DB$ Effect | EffectOwner$ TargetedOwner | StaticAbilities$ Pump").supported());
     for (const char *text :
          {"SP$ Effect | ValidTgts$ Player | EffectOwner$ TargetedOwner | StaticAbilities$ Pump",
-          "SP$ Effect | EffectOwner$ TargetedOwner | StaticAbilities$ Pump",
-          "SP$ Effect | ValidTgts$ Creature | EffectOwner$ TargetedOwner | Duration$ UntilYourNextTurn | "
+          "SP$ Effect | ValidTgts$ Creature | EffectOwner$ TargetedOwner | Duration$ UntilEndOfCombat | "
           "StaticAbilities$ Pump",
           "SP$ Effect | ValidTgts$ Creature | EffectOwner$ Opponent | StaticAbilities$ Pump",
-          "SP$ Effect | EffectOwner$ Opponent | Duration$ UntilYourNextTurn | StaticAbilities$ Pump"}) {
+          "SP$ Effect | EffectOwner$ Opponent | Duration$ UntilEndOfCombat | StaticAbilities$ Pump"}) {
         EXPECT_TRUE(parse(text).reasons.contains("param:Effect.EffectOwner")) << text;
     }
 }
