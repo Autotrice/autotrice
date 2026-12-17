@@ -1534,6 +1534,12 @@ void offerTriggers(Server_Game *game,
         QString name, providerId, activeFace;
         int trigger = -1;
         rules::TriggerSpec::Event kind = rules::TriggerSpec::Event::Entered;
+        /// A trigger with an ActivationLimit$ or ResolvedLimit$ counts per watcher permanent, so its group is that
+        /// permanent's alone (pinned).
+        Server_Card *pinned = nullptr;
+        /// A granted trigger (AddTrigger$): the granting card and SVar the token stands for.
+        bool granted = false;
+        QString grantName, grantProviderId, grantSvar;
     } grp;
     const int memberLimit = room->getServer()->getTriggerOfferMemberLimit();
     struct OfferNotice
@@ -1553,9 +1559,40 @@ void offerTriggers(Server_Game *game,
         const Watcher &watcher = watchers[c.watcher];
         Server_Player *controller = watcher.controller;
         Server_CardZone *stack = controller->getZones().value(ZoneNames::STACK);
-        if (grp.offer && c.ward < 0 && grp.controller == controller && grp.name == watcher.name &&
+        const bool fromEffect = watcher.effectId >= 0 && c.ward < 0;
+        const bool granted = watcher.granted && c.ward < 0;
+        // The trigger's limits and the face its line is on (a ward offer has none of these).
+        const rules::CardFace *face = nullptr;
+        int limit = 0, limitKey = 0, resolvedLimit = 0;
+        QString grantSvar;
+        if (c.ward < 0) {
+            const Prepared &prep =
+                fromEffect || granted ? watcher.effectPrep : prepare(watcher.name, watcher.activeFace);
+            face = prep.face;
+            const rules::TriggerSpec &spec = prep.specs.value(c.trigger);
+            grantSvar = granted ? watcher.grantSvars.value(c.trigger) : QString();
+            limit = spec.activationLimit;
+            limitKey = granted ? grantedActivationKey(watcher.grantName, grantSvar)
+                               : rules::TriggerSpec::activationKey(c.trigger);
+            resolvedLimit = fromEffect || granted ? 0 : spec.resolvedLimit;
+        }
+        const QString limitedKey = QStringLiteral("%1/%2/%3")
+                                       .arg(controller->getPlayerId())
+                                       .arg(fromEffect ? QStringLiteral("fx%1").arg(watcher.effectId) : watcher.name)
+                                       .arg(limitKey);
+        // ResolvedLimit$ N: the offer is skipped once N of this trigger have resolved this turn (declines don't count;
+        // the resolver counts, and checks again for offers made together).
+        const bool resolvedFull =
+            resolvedLimit > 0 && watcher.card &&
+            watcher.card->getActivationCount(rules::TriggerSpec::resolvedKey(c.trigger), turnEpoch) >= resolvedLimit;
+        if (grp.offer && c.ward < 0 && !fromEffect && grp.controller == controller && grp.name == watcher.name &&
             grp.providerId == watcher.providerId && grp.activeFace == watcher.activeFace && grp.trigger == c.trigger &&
-            grp.kind == event.kind && !watcher.granted && watcher.effectId < 0) {
+            grp.kind == event.kind && grp.granted == granted && grp.grantName == watcher.grantName &&
+            grp.grantProviderId == watcher.grantProviderId && grp.grantSvar == grantSvar &&
+            grp.pinned == ((limit > 0 || resolvedLimit > 0) ? watcher.card.data() : nullptr)) {
+            if ((limit > 0 && watcher.card->getActivationCount(limitKey, turnEpoch) >= limit) || resolvedFull) {
+                continue; // this member would have been skipped on its own
+            }
             // Joins the open group: no new token, so no cap counts it; only the member limit does.
             if (grp.offer->getOfferCount() >= memberLimit) {
                 ++omitted;
@@ -1567,6 +1604,9 @@ void offerTriggers(Server_Game *game,
                  event.kind == rules::TriggerSpec::Event::SpellCast) &&
                 watcher.card && watcher.card.data() == event.subject.data() && watcher.card->getXPaid() >= 0) {
                 member.xPaid = watcher.card->getXPaid();
+            }
+            if (limit > 0) {
+                watcher.card->addActivation(limitKey, turnEpoch);
             }
             grp.offer->appendOfferedMember(member);
             continue;
@@ -1581,7 +1621,6 @@ void offerTriggers(Server_Game *game,
             firstCapped = firstCapped ? firstCapped : controller;
             continue;
         }
-        const bool fromEffect = watcher.effectId >= 0 && c.ward < 0;
         if (c.ward >= 0) {
             // An undone Ward resolve puts the spell and its Ward offer back on the stack. Targeting again must not
             // add a second offer for the same spell, permanent and Ward; a doubled Ward still gets each of its offers.
@@ -1626,36 +1665,16 @@ void offerTriggers(Server_Game *game,
             ges.enqueueGameEvent(notice, controller->getPlayerId());
             continue; // a Ward offer never groups
         }
-        const bool granted = watcher.granted;
-        const rules::CardFace *face =
-            fromEffect || granted ? watcher.effectPrep.face : prepare(watcher.name, watcher.activeFace).face;
         // ActivationLimit$ N: a trigger is offered N times a turn at most. The count lives on the watcher
         // (Server_Card::addActivation, per turn, server-only like an ability's), so it is kept across a reconnect; the
-        // offer token gives its use back when it is declined or withdrawn by an undo
-        // (Server_AbstractPlayer::onCardBeingMoved).
-        const QString grantSvar = granted ? watcher.grantSvars.value(c.trigger) : QString();
-        const int limit = (fromEffect || granted)
-                              ? watcher.effectPrep.specs.value(c.trigger).activationLimit
-                              : prepare(watcher.name, watcher.activeFace).specs.value(c.trigger).activationLimit;
-        const int limitKey =
-            granted ? grantedActivationKey(watcher.grantName, grantSvar) : rules::TriggerSpec::activationKey(c.trigger);
-        const QString limitedKey = QStringLiteral("%1/%2/%3")
-                                       .arg(controller->getPlayerId())
-                                       .arg(fromEffect ? QStringLiteral("fx%1").arg(watcher.effectId) : watcher.name)
-                                       .arg(limitKey);
+        // offer token gives its use back when it is withdrawn by an undo (effectsupport::withdrawOffers).
         if (limit > 0 && (watcher.card ? watcher.card->getActivationCount(limitKey, turnEpoch)
                           : fromEffect ? game->effectOfferCount(limitedKey)
                                        : limitedOffers.value(limitedKey)) >= limit) {
             continue;
         }
-        // ResolvedLimit$ N: the offer is skipped once N of this trigger have resolved this turn (declines don't count;
-        // the resolver counts, and checks again for offers made together).
-        if (!fromEffect && !granted && watcher.card) {
-            const int resolvedLimit = prepare(watcher.name, watcher.activeFace).specs.value(c.trigger).resolvedLimit;
-            if (resolvedLimit > 0 && watcher.card->getActivationCount(rules::TriggerSpec::resolvedKey(c.trigger),
-                                                                      turnEpoch) >= resolvedLimit) {
-                continue;
-            }
+        if (resolvedFull) {
+            continue;
         }
         const rules::ScriptAbility line =
             fromEffect ? rules::effectTriggerLine(face->svars.value(watcher.effectSvars.value(c.trigger)), true)
@@ -1706,10 +1725,22 @@ void offerTriggers(Server_Game *game,
             createdOut->append({controller->getPlayerId(), offer->getId()});
         }
         offerNotices.append({offer, controller, watcher.name});
-        // A printed trigger with no per-turn limit and a plain event can take later candidates into its token.
-        if (!fromEffect && !granted && limit == 0 && event.kind != rules::TriggerSpec::Event::State &&
-            prepare(watcher.name, watcher.activeFace).specs.value(c.trigger).resolvedLimit <= 0) {
-            grp = {offer, controller, watcher.name, watcher.providerId, watcher.activeFace, c.trigger, event.kind};
+        // A trigger with a plain event can take later candidates into its token; one with a per-watcher limit only
+        // from the same watcher permanent.
+        const bool limited = limit > 0 || resolvedLimit > 0;
+        if (!fromEffect && event.kind != rules::TriggerSpec::Event::State && (!limited || watcher.card)) {
+            grp = {offer,
+                   controller,
+                   watcher.name,
+                   watcher.providerId,
+                   watcher.activeFace,
+                   c.trigger,
+                   event.kind,
+                   limited ? watcher.card.data() : nullptr,
+                   granted,
+                   granted ? watcher.grantName : QString(),
+                   granted ? watcher.grantProviderId : QString(),
+                   grantSvar};
         }
     }
     for (const OfferNotice &entry : offerNotices) {

@@ -458,8 +458,10 @@ face is read).
   and `TRIGGER_OFFERED` carries the count in `value`). Each Resolve takes one member and the token stays until
   the last; undoing a resolve puts that member back. Declining the token declines the group. The flood caps
   count groups; `game/trigger_member_limit` (default 1000) caps members per group, and the omitted notice
-  counts the leftovers. Wards, attack costs, effect-made and granted triggers, state triggers and triggers
-  with an activation or resolved limit never group.
+  counts the leftovers. A trigger with an `ActivationLimit$` or `ResolvedLimit$` groups only members of one
+  watcher permanent (each member counts a use on offer; withdrawing the offer gives them all back), and a granted
+  (`AddTrigger$`) trigger groups by its granting card and SVar. Wards, attack costs, effect-made triggers and state
+  triggers never group.
 - Offers are logged as "creates token: <name>" by clients, and webatrice needs a Resolve action on stack
   tokens and to render `TRIGGER_OFFERED` (separate PR).
 - Valid-target query: Protection, Ward and cards whose type the server doesn't know (tokens without

@@ -2850,7 +2850,15 @@ void withdrawOffers(Server_Game *game, const QList<QPair<int, int>> &offers, Gam
                                 : rules::TriggerSpec::activationKey(card->getOfferedTrigger());
             if (source && source->getActivationCount(key, card->getActivationCountedEpoch()) > 0) {
                 source->addActivation(key, card->getActivationCountedEpoch(), -1);
-            } else if (!source && !card->getActivationCountedEffectKey().isEmpty()) {
+            }
+            // G1a: every other member of a grouped offer counted a use on its own watcher too.
+            for (const OfferedMember &member : card->getOfferedQueue()) {
+                auto *other = qobject_cast<Server_Card *>(member.source.data());
+                if (other && other->getActivationCount(key, card->getActivationCountedEpoch()) > 0) {
+                    other->addActivation(key, card->getActivationCountedEpoch(), -1);
+                }
+            }
+            if (!source && !card->getActivationCountedEffectKey().isEmpty()) {
                 game->removeEffectOffer(card->getActivationCountedEffectKey(), card->getActivationCountedEpoch());
             }
         }

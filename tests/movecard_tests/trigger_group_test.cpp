@@ -4,6 +4,7 @@
  *  @ingroup Tests
  */
 
+#include "game/effect_support.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -104,6 +105,24 @@ const char *kScripts[][2] = {
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.YouCtrl | "
      "TriggerZones$ Battlefield | Execute$ TrigLife | TriggerDescription$ Whenever a creature enters, gain 2 life.\n"
      "SVar:TrigLife:DB$ Draw | NumCards$ 2\n"},
+    // ActivationLimit$ 3 and ResolvedLimit$ 2 watchers.
+    {"watcher_lim",
+     "Name:Test Watcher Lim\nManaCost:1 G\nTypes:Enchantment\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.YouCtrl | "
+     "TriggerZones$ Battlefield | ActivationLimit$ 3 | Execute$ TrigLife | TriggerDescription$ Limited.\n"
+     "SVar:TrigLife:DB$ Draw | NumCards$ 1\n"},
+    {"watcher_res",
+     "Name:Test Watcher Res\nManaCost:1 G\nTypes:Enchantment\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.YouCtrl | "
+     "TriggerZones$ Battlefield | ResolvedLimit$ 2 | Execute$ TrigLife | TriggerDescription$ Resolved limit.\n"
+     "SVar:TrigLife:DB$ Draw | NumCards$ 1\n"},
+    // Grants every creature its own enters trigger (AddTrigger$).
+    {"banner",
+     "Name:Test Banner\nManaCost:2\nTypes:Enchantment\n"
+     "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddTrigger$ GT | AddSVar$ GA\n"
+     "SVar:GT:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ GA | "
+     "TriggerDescription$ When this enters, draw.\n"
+     "SVar:GA:DB$ Draw | NumCards$ 1\n"},
 };
 
 std::string makeDeck()
@@ -116,6 +135,10 @@ std::string makeDeck()
         deck.addCard("Test Watcher A", "main");
     }
     deck.addCard("Test Watcher B", "main");
+    deck.addCard("Test Watcher Lim", "main");
+    deck.addCard("Test Watcher Lim", "main");
+    deck.addCard("Test Watcher Res", "main");
+    deck.addCard("Test Banner", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -470,6 +493,104 @@ TEST_F(TriggerGroupFixture, DecliningTheTokenDeclinesTheWholeGroup)
     ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::STACK), {&move}, zone(players[0], ZoneNames::GRAVE),
                                    0, 0),
               Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+TEST_F(TriggerGroupFixture, ActivationLimitGroupsMembersOfOneWatcherUpToTheLimit)
+{
+    startGame();
+    Server_Card *watcher = put(players[0], "Test Watcher Lim");
+    ASSERT_NE(watcher, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(enterMany(players[0], 10, ges), Response::RespOk);
+    const QList<Server_Card *> tokens = offers(players[0]);
+    ASSERT_EQ(tokens.size(), 1) << "ten limited offers share one token";
+    EXPECT_EQ(tokens[0]->getOfferCount(), 3) << "ActivationLimit$ 3 counts each member";
+    EXPECT_EQ(watcher->getActivationCount(rules::TriggerSpec::activationKey(0), game->getTurnEpoch()), 3);
+}
+
+TEST_F(TriggerGroupFixture, ActivationLimitGroupsStayPerWatcher)
+{
+    startGame();
+    Server_Card *a = put(players[0], "Test Watcher Lim");
+    Server_Card *b = put(players[0], "Test Watcher Lim");
+    GameEventStorage ges;
+    ASSERT_EQ(enterMany(players[0], 2, ges), Response::RespOk);
+    const QList<Server_Card *> tokens = offers(players[0]);
+    int total = 0;
+    for (Server_Card *token : tokens) {
+        total += token->getOfferCount();
+    }
+    EXPECT_EQ(total, 4) << "each watcher counts its own two uses";
+    EXPECT_GE(tokens.size(), 2) << "a token never mixes two watcher permanents";
+    for (Server_Card *token : tokens) {
+        QSet<Server_Card *> sources{token->getOfferedTriggerSource()};
+        for (const OfferedMember &member : token->getOfferedQueue()) {
+            sources.insert(qobject_cast<Server_Card *>(member.source.data()));
+        }
+        EXPECT_EQ(sources.size(), 1);
+    }
+    EXPECT_EQ(a->getActivationCount(rules::TriggerSpec::activationKey(0), game->getTurnEpoch()), 2);
+    EXPECT_EQ(b->getActivationCount(rules::TriggerSpec::activationKey(0), game->getTurnEpoch()), 2);
+}
+
+TEST_F(TriggerGroupFixture, WithdrawingAGroupGivesEveryUseBack)
+{
+    startGame();
+    Server_Card *watcher = put(players[0], "Test Watcher Lim");
+    GameEventStorage ges;
+    ASSERT_EQ(enterMany(players[0], 3, ges), Response::RespOk);
+    Server_Card *token = offers(players[0]).value(0);
+    ASSERT_NE(token, nullptr);
+    ASSERT_EQ(token->getOfferCount(), 3);
+    const int key = rules::TriggerSpec::activationKey(0);
+    EXPECT_EQ(watcher->getActivationCount(key, game->getTurnEpoch()), 3);
+    GameEventStorage withdraw;
+    effectsupport::withdrawOffers(game, {{players[0]->getPlayerId(), token->getId()}}, withdraw);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    EXPECT_EQ(watcher->getActivationCount(key, game->getTurnEpoch()), 0);
+}
+
+TEST_F(TriggerGroupFixture, ResolvedLimitGroupsAndTheResolverStopsAtTheLimit)
+{
+    startGame();
+    put(players[0], "Test Watcher Res");
+    GameEventStorage ges;
+    ASSERT_EQ(enterMany(players[0], 5, ges), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    Server_Card *token = offers(players[0]).first();
+    EXPECT_EQ(token->getOfferCount(), 5);
+    const int tokenId = token->getId();
+    int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
+    for (int n = 0; n < 5 && !offers(players[0]).isEmpty(); ++n) {
+        GameEventStorage r;
+        resolve(players[0], offers(players[0]).first(), r);
+        EXPECT_TRUE(offers(players[0]).isEmpty() || offers(players[0]).first()->getId() == tokenId);
+    }
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size() - handBefore, 2)
+        << "only two of the five members ran";
+}
+
+TEST_F(TriggerGroupFixture, GrantedTriggersShareATokenByGrantingCard)
+{
+    startGame();
+    put(players[0], "Test Banner");
+    GameEventStorage ges;
+    ASSERT_EQ(enterMany(players[0], 6, ges), Response::RespOk);
+    const QList<Server_Card *> tokens = offers(players[0]);
+    ASSERT_EQ(tokens.size(), 1) << "six granted offers of one granting card share a token";
+    EXPECT_EQ(tokens[0]->getName(), "Test Banner");
+    EXPECT_EQ(tokens[0]->getOfferCount(), 6);
+    QSet<Server_Card *> sources;
+    for (int n = 6; n >= 1; --n) {
+        Server_Card *token = offers(players[0]).value(0);
+        ASSERT_NE(token, nullptr);
+        EXPECT_EQ(token->getOfferCount(), n);
+        sources.insert(token->getOfferedTriggerSource());
+        GameEventStorage r;
+        ASSERT_EQ(resolve(players[0], token, r), Response::RespOk);
+    }
+    EXPECT_EQ(sources.size(), 6) << "each member keeps its own granted permanent";
     EXPECT_TRUE(offers(players[0]).isEmpty());
 }
 
