@@ -1,8 +1,8 @@
-# cockatrice-commander (server + rules engine)
+# Autotrice (server + rules engine)
 
-Fork of Cockatrice. Default branch: `commander-rules` (README.md is upstream boilerplate — ignore it).
+Fork of Cockatrice (`DanFLewis/autotrice`). Default branch: `commander-rules` (see [README.md](README.md) and [docs/code-walkthrough.md](docs/code-walkthrough.md)).
 Work here = Forge-script rules automation for Servatrice; the web client is the sibling repo
-`../webatrice`.
+`../webatrice` (`DanFLewis/autotrice-web`).
 
 ## Read only what the task needs
 - Principles + slice checklist: `docs/rules-design-approach.md` (short; read before a new slice).
