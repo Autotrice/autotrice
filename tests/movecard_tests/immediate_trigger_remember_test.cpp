@@ -102,6 +102,16 @@ const char *kScripts[][2] = {
                  "SVar:TrigDmg:DB$ DealDamage | ValidTgts$ Any | NumDmg$ X\n"
                  "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
                  "SVar:X:TriggerRemembered$CardManaCost\n"},
+    {"powerer", "Name:Test Powerer\n"
+                "ManaCost:U\n"
+                "Types:Sorcery\n"
+                "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ValidTgts$ Creature.YouOwn | "
+                "RememberChanged$ True | SubAbility$ DBImm\n"
+                "SVar:DBImm:DB$ ImmediateTrigger | ConditionDefined$ Remembered | ConditionPresent$ Card | "
+                "RememberObjects$ Remembered | Execute$ TrigDmg | SubAbility$ DBCleanup\n"
+                "SVar:TrigDmg:DB$ GainLife | LifeAmount$ X\n"
+                "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+                "SVar:X:TriggerRemembered$CardPower\n"},
     {"returner", "Name:Test Returner\n"
                  "ManaCost:U\n"
                  "Types:Sorcery\n"
@@ -124,7 +134,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Recycler", "Test Returner", "Test Cheap Bolt"}) {
+    for (const char *name : {"Test Recycler", "Test Returner", "Test Powerer", "Test Cheap Bolt"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -379,6 +389,32 @@ TEST_F(ImmediateTriggerRememberTest, ReflexiveTriggerCarriesTheRememberedCardToI
     EXPECT_EQ(p0->getZones().value(ZoneNames::EXILE)->getCards().size(), 0);
 }
 
+TEST_F(ImmediateTriggerRememberTest, ReflexiveTriggerReadsTheCarriedCardsPower)
+{
+    Server_Player *p0 = players[0];
+    Server_Card *powerer = moveFromDeck(p0, QStringLiteral("Test Powerer"), ZoneNames::HAND);
+    Server_Card *bear = moveFromDeck(p0, QStringLiteral("Test Bear"), ZoneNames::GRAVE);
+    ASSERT_NE(powerer, nullptr);
+    ASSERT_NE(bear, nullptr);
+    Server_Card *spell = castFromHand(p0, powerer);
+    ASSERT_NE(spell, nullptr);
+    drawArrow(p0, spell, p0, ZoneNames::GRAVE, bear);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(p0, spell, ges), Response::RespOk);
+
+    Server_Card *reflex = nullptr;
+    for (Server_Card *c : p0->getZones().value(ZoneNames::STACK)->getCards()) {
+        if (c->isOfferedTrigger() && c->getOfferedTrigger() == rules::kImmediateTriggerOffer) {
+            reflex = c;
+        }
+    }
+    ASSERT_NE(reflex, nullptr);
+    const int before = p0->getLifeTotal();
+    GameEventStorage ges2;
+    ASSERT_EQ(resolveCard(p0, reflex, ges2), Response::RespOk);
+    EXPECT_EQ(p0->getLifeTotal(), before + 2); // the exiled bear's power, read by the reflexive trigger
+}
+
 TEST_F(ImmediateTriggerRememberTest, SupportCheckAcceptsOnlyTheManaValueRead)
 {
     const auto reasons = [](const char *line, const QMap<QString, QString> &svars) {
@@ -391,6 +427,8 @@ TEST_F(ImmediateTriggerRememberTest, SupportCheckAcceptsOnlyTheManaValueRead)
                                  {"X", "TriggerRemembered$CardManaCost"}};
     EXPECT_FALSE(reasons(line, svars).contains(key));
     svars["X"] = "TriggerRemembered$CardPower";
+    EXPECT_FALSE(reasons(line, svars).contains(key)); // the carried cards' facts are read from the offer
+    svars["X"] = "TriggerRemembered$CardCounters.P1P1";
     EXPECT_TRUE(reasons(line, svars).contains(key));
     svars["X"] = "TriggerRemembered$CardManaCost";
     svars["Go"] = "DB$ ChangeZone | Defined$ Remembered | Destination$ Hand";

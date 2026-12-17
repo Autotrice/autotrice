@@ -395,6 +395,26 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary)
     if (ctx.spell && ctx.spell->getOfferedEventCmc() >= 0) {
         board.triggerRememberedCmc = ctx.spell->getOfferedEventCmc();
     }
+    if (ctx.spell && ctx.spell->isOfferedTrigger() && ctx.spell->getOfferedTrigger() == rules::kImmediateTriggerOffer &&
+        ctx.spell->isRememberedKnown()) {
+        // TriggerRemembered$CardPower / CardToughness / Amount: the cards the reflexive trigger carried (fixed when it
+        // was put on the stack), apart from whatever its own chain remembers later.
+        QList<rules::CardFacts> carried;
+        for (const Server_Card *card : ctx.spell->getRememberedCards()) {
+            if (!card) {
+                continue;
+            }
+            const bool mine = card->getZone() && card->getZone()->getPlayer() == ctx.caster;
+            rules::CardFacts facts = serverrules::factsOf(library, card, mine);
+            if (card->getFaceDown()) {
+                facts.typesKnown = false;
+                facts.powerKnown = false;
+                facts.cmcKnown = false;
+            }
+            carried.append(facts);
+        }
+        board.triggerRememberedCards = carried;
+    }
     if (ctx.spell && ctx.spell->getOfferedEventAmount() >= 0) {
         board.triggerLifeAmount = ctx.spell->getOfferedEventAmount();
         board.triggerDamageAmount = ctx.spell->getOfferedEventAmount(); // gated by the trigger's TriggerScope
