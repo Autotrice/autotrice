@@ -17,6 +17,7 @@
 #include "../keyword_grant.h"
 #include "../land_play_static.h"
 #include "../life_static.h"
+#include "../mana_convert_spec.h"
 #include "../play_permission_static.h"
 #include "../pt_static.h"
 #include "../replacement_spec.h"
@@ -1037,6 +1038,18 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             }
             usable = why.isEmpty();
             anyReason = !usable;
+        }
+        // MANA-CONVERT: "until end of turn, you may spend white mana as though it were mana of any color". Read by the
+        // server's boardSpendConversion from the effect statics; a line that takes ways to spend away, or names the
+        // remembered cards, stays manual.
+        if (const ManaConvertStatic convert = ManaConvertStatic::parse(ability); convert.present) {
+            if (convert.isSupported() && !convert.restricts &&
+                !ability.param(QStringLiteral("ValidCard")).contains(QLatin1String("IsRemembered"))) {
+                usable = true;
+            } else {
+                spec.reasons.append(QStringLiteral("static:ManaConvert"));
+                anyReason = true;
+            }
         }
         if (LandPlayStatic::parse(ability).isSupported()) {
             usable = true; // "you may play an additional land this turn": read by serverrules::maxLandPlays

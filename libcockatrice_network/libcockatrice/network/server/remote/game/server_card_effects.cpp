@@ -166,9 +166,10 @@ private:
 
 /// What an accepted UnlessCost$ takes from @p pool, or an empty pool when the server can't choose (a colour choice,
 /// a short pool): the payer then pays by hand and nothing is deducted.
-rules::ManaPool unlessPayment(const rules::Cost &cost, const rules::ManaPool &pool)
+rules::ManaPool
+unlessPayment(const rules::Cost &cost, const rules::ManaPool &pool, const rules::ManaConversion &conversion = {})
 {
-    const rules::PaymentPlan plan = rules::planPayment(cost, pool, 0);
+    const rules::PaymentPlan plan = rules::planPayment(cost, pool, 0, {}, conversion);
     if (plan.status == rules::PaymentPlan::Forced) {
         return plan.payment.spend;
     }
@@ -186,6 +187,12 @@ rules::ManaPool unlessPayment(const rules::Cost &cost, const rules::ManaPool &po
         return spend;
     }
     return {};
+}
+
+/// The ways @p payer may spend mana as though it were another kind on an unless cost or ward (MANA-CONVERT).
+rules::ManaConversion unlessConv(Server_Player *payer, const rules::CardScriptLibrary &library)
+{
+    return CostPayer::unlessConversion(payer->getGame(), &library, payer);
 }
 
 /// UNLESS-VARIABLE-MANA: what the payer owes for @p unless, with the text the prompt shows. A literal cost is
@@ -3831,9 +3838,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         const QString raw = link.param(QStringLiteral("UnlessCost")).trimmed();
                         bool othersPayable = unlessPartPayable(unless, library, payer, caster, sourcePermanent);
                         if (unless.hasMana) {
-                            othersPayable = othersPayable &&
-                                            unlessPayment(unless.cost, unlessPoolLeft[payer->getPlayerId()]).total() >=
-                                                unless.cost.mana.manaValue();
+                            othersPayable =
+                                othersPayable && unlessPayment(unless.cost, unlessPoolLeft[payer->getPlayerId()],
+                                                               unlessConv(payer, library))
+                                                         .total() >= unless.cost.mana.manaValue();
                         }
                         if (capacity < 1 || !othersPayable) {
                             keys = QStringList{QStringLiteral("decline")}; // nothing can be paid: nothing asked
@@ -3912,9 +3920,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         owedFree = true;
                     } else if (!unlessPartPayable(unless, library, payer, caster, sourcePermanent) ||
                                (unless.hasPart && unless.hasMana &&
-                                unlessPayment(owedCost, unlessPoolLeft.contains(payer->getPlayerId())
-                                                            ? unlessPoolLeft[payer->getPlayerId()]
-                                                            : CostPayer::poolOf(payer))
+                                unlessPayment(owedCost,
+                                              unlessPoolLeft.contains(payer->getPlayerId())
+                                                  ? unlessPoolLeft[payer->getPlayerId()]
+                                                  : CostPayer::poolOf(payer),
+                                              unlessConv(payer, library))
                                         .total() < owedCost.mana.manaValue())) {
                         keys = QStringList{QStringLiteral("decline")}; // UNLESS-COSTS: they can't pay; nothing asked
                     } else if (unless.mandatory) {
@@ -3928,7 +3938,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                             unlessPoolLeft.insert(payer->getPlayerId(), CostPayer::poolOf(payer));
                         }
                         rules::ManaPool &pool = unlessPoolLeft[payer->getPlayerId()];
-                        const rules::ManaPool spend = unlessPayment(owedCost, pool);
+                        const rules::ManaPool spend = unlessPayment(owedCost, pool, unlessConv(payer, library));
                         if (!spend.isEmpty()) {
                             for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
                                 pool.at(i) -= spend.at(i);
@@ -4026,7 +4036,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             if (keys.first() == QLatin1String("pay")) {
                 if (wardSpec.manaOnly()) {
                     rules::ManaPool pool = CostPayer::poolOf(payer);
-                    const rules::ManaPool spend = unlessPayment(wardSpec.cost, pool);
+                    const rules::ManaPool spend = unlessPayment(wardSpec.cost, pool, unlessConv(payer, library));
                     if (!spend.isEmpty()) {
                         unlessPayments.append({payer, spend});
                     }
@@ -4551,7 +4561,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     unlessPoolLeft.insert(payer->getPlayerId(), CostPayer::poolOf(payer));
                 }
                 rules::ManaPool &pool = unlessPoolLeft[payer->getPlayerId()];
-                const rules::ManaPool spend = unlessPayment(owedCost, pool);
+                const rules::ManaPool spend = unlessPayment(owedCost, pool, unlessConv(payer, library));
                 if (!spend.isEmpty()) {
                     for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
                         pool.at(i) -= spend.at(i);
