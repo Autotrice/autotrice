@@ -33,31 +33,46 @@ CardFacts makeCard(const QString &name, const QStringList &types, bool nameless 
 
 TEST(ValidSelectorSharesTest, SupportedAndUnsupportedForms)
 {
-    for (const char *sel :
-         {"Creature.sharesCreatureTypeWith", "Creature.sharesCreatureTypeWith+Other",
-          "Creature.sharesCreatureTypeWith Self", "Creature.sharesCreatureTypeWith Enchanted",
-          "Creature.sharesCreatureTypeWith Equipped", "Creature.!sharesCreatureTypeWith",
-          "Creature.!sharesCreatureTypeWith Equipped", "Card.sharesNameWith", "Card.sharesNameWith Self",
-          "Card.!sharesNameWith Self", "Card.doesNotShareNameWith Self", "Card.sharesNameWith Enchanted",
-          "Card.sharesNameWith Equipped", "Card.sharesNameWith YourGraveyard", "Card.sharesNameWith Graveyard",
-          "Card.sharesNameWith Battlefield", "Card.sharesNameWith NonToken",
-          "Enchantment.YouCtrl+doesNotShareNameWith OtherYourBattlefield", "Room.doesNotShareNameWith Room.YouCtrl"}) {
+    for (const char *sel : {"Creature.sharesCreatureTypeWith",
+                            "Creature.sharesCreatureTypeWith+Other",
+                            "Creature.sharesCreatureTypeWith Self",
+                            "Creature.sharesCreatureTypeWith Enchanted",
+                            "Creature.sharesCreatureTypeWith Equipped",
+                            "Creature.!sharesCreatureTypeWith",
+                            "Creature.!sharesCreatureTypeWith Equipped",
+                            "Card.sharesNameWith",
+                            "Card.sharesNameWith Self",
+                            "Card.!sharesNameWith Self",
+                            "Card.doesNotShareNameWith Self",
+                            "Card.sharesNameWith Enchanted",
+                            "Card.sharesNameWith Equipped",
+                            "Card.sharesNameWith Targeted",
+                            "Card.sharesNameWith TriggeredCard",
+                            "Card.sharesNameWith TriggeredCardLKICopy",
+                            "Creature.sharesCreatureTypeWith TriggeredCardLKICopy",
+                            "Card.sharesCardTypeWith TriggeredCardLKICopy",
+                            "Card.sharesNameWith ChosenCard",
+                            "Card.sharesNameWith Imprinted",
+                            "Card.sharesNameWith YourGraveyard",
+                            "Card.sharesNameWith Graveyard",
+                            "Card.sharesNameWith Battlefield",
+                            "Card.sharesNameWith NonToken",
+                            "Enchantment.YouCtrl+doesNotShareNameWith OtherYourBattlefield",
+                            "Room.doesNotShareNameWith Room.YouCtrl"}) {
         const ValidSelector parsed = ValidSelector::parse(QString::fromLatin1(sel));
         EXPECT_TRUE(parsed.isSupported()) << sel << " -> " << parsed.unsupported.join(", ").toStdString();
     }
 
-    for (const char *sel :
-         {"Card.sharesNameWith Targeted", "Card.sharesNameWith TriggeredCard", "Card.sharesNameWith Remembered",
-          "Card.sharesNameWith ChosenCard", "Card.sharesNameWith Imprinted",
-          "Creature.sharesCreatureTypeWith TriggeredAttacker", "Creature.sharesCreatureTypeWith Sacrificed",
-          "Creature.sharesCreatureTypeWithAll Tapped", "Card.sharesNameWith Bogus"}) {
+    for (const char *sel : {"Card.sharesNameWith Remembered", "Creature.sharesCreatureTypeWith TriggeredAttacker",
+                            "Creature.sharesCreatureTypeWith Sacrificed", "Creature.sharesCreatureTypeWithAll Tapped",
+                            "Card.sharesNameWith Bogus"}) {
         EXPECT_FALSE(ValidSelector::parse(QString::fromLatin1(sel)).isSupported()) << sel;
     }
 
     EXPECT_TRUE(supported("PeekAndReveal | RevealValid$ Card.sharesCreatureTypeWith"));
     EXPECT_TRUE(supported("DestroyAll | ValidCards$ Permanent.sharesNameWith Self"));
     EXPECT_TRUE(supported("CopyPermanent | ValidTgts$ Enchantment.YouCtrl+doesNotShareNameWith OtherYourBattlefield"));
-    EXPECT_FALSE(supported("DestroyAll | ValidCards$ Creature.sharesNameWith Targeted"));
+    EXPECT_TRUE(supported("DestroyAll | ValidCards$ Creature.sharesNameWith Targeted"));
 }
 
 TEST(ValidSelectorSharesTest, SharesNameWithNamelessAndUnknownRules)
@@ -169,4 +184,36 @@ TEST(ValidSelectorSharesTest, SharesCreatureTypeWithSubtypesChangelingAndMutable
     shifter.sourceTypeRef.typesMutable = false;
     shifter.typesMutable = true;
     EXPECT_EQ(sharesBare.matches(shifter), Match::Unknown);
+}
+
+TEST(ValidSelectorSharesTest, TriggeredCardLKICopyReadsTheTriggeredCardSlot)
+{
+    CardFacts card = makeCard("Test Bear", {"Creature", "Bear"});
+    card.triggeredCardNames.known = true;
+    card.triggeredCardNames.names = {"Test Bear"};
+    card.triggeredCardTypeRef.known = true;
+    card.triggeredCardTypeRef.types = {"Creature", "Bear"};
+    EXPECT_EQ(ValidSelector::parse("Card.sharesNameWith TriggeredCardLKICopy").matches(card), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Card.sharesCardTypeWith TriggeredCardLKICopy").matches(card), Match::Yes);
+    // Without the reference filled by a resolve it stays Unknown, never Yes for everything.
+    const CardFacts bare = makeCard("Test Bear", {"Creature", "Bear"});
+    EXPECT_EQ(ValidSelector::parse("Card.sharesNameWith TriggeredCardLKICopy").matches(bare), Match::Unknown);
+}
+
+TEST(ValidSelectorSharesTest, FirstTurnControlled)
+{
+    EXPECT_TRUE(ValidSelector::parse("Creature.YouCtrl+firstTurnControlled").isSupported());
+    EXPECT_TRUE(ValidSelector::parse("Creature.!firstTurnControlled").isSupported());
+    CardFacts f = makeCard("Test Bear", {"Creature"});
+    const ValidSelector plain = ValidSelector::parse("Creature.firstTurnControlled");
+    const ValidSelector neg = ValidSelector::parse("Creature.!firstTurnControlled");
+    EXPECT_EQ(plain.matches(f), Match::Unknown);
+    EXPECT_EQ(neg.matches(f), Match::Unknown);
+    f.controlledSinceTurnKnown = true;
+    f.controlledSinceTurnStart = true;
+    EXPECT_EQ(plain.matches(f), Match::Yes);
+    EXPECT_EQ(neg.matches(f), Match::No);
+    f.controlledSinceTurnStart = false;
+    EXPECT_EQ(plain.matches(f), Match::No);
+    EXPECT_EQ(neg.matches(f), Match::Yes);
 }

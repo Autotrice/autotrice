@@ -361,12 +361,12 @@ bool parseSharesProp(const QString &prop, SharesKind &kind, QString &ref)
 {
     kind = SharesKind::None;
     ref.clear();
-    static const QSet<QString> nameRefs = {"Self",         "Enchanted",   "Equipped",  "YourGraveyard",
-                                           "Graveyard",    "Battlefield", "NonToken",  "OtherYourBattlefield",
-                                           "Room.YouCtrl", "ChosenCard",  "Imprinted", "Targeted",
-                                           "TriggeredCard"};
-    static const QSet<QString> typeRefs = {"Self",      "Enchanted", "Equipped",     "ChosenCard",
-                                           "Imprinted", "Targeted",  "TriggeredCard"};
+    static const QSet<QString> nameRefs = {"Self",          "Enchanted",           "Equipped",  "YourGraveyard",
+                                           "Graveyard",     "Battlefield",         "NonToken",  "OtherYourBattlefield",
+                                           "Room.YouCtrl",  "ChosenCard",          "Imprinted", "Targeted",
+                                           "TriggeredCard", "TriggeredCardLKICopy"};
+    static const QSet<QString> typeRefs = {"Self",      "Enchanted", "Equipped",      "ChosenCard",
+                                           "Imprinted", "Targeted",  "TriggeredCard", "TriggeredCardLKICopy"};
     // `sameName` is the card having the same name as the source: the bare `sharesNameWith` (Self) test.
     if (prop == QLatin1String("sharesNameWith") || prop == QLatin1String("sameName")) {
         kind = SharesKind::SharesName;
@@ -483,7 +483,7 @@ const CardFacts::NameRef *nameRefFor(const CardFacts &card, const QString &ref)
     if (ref == QLatin1String("Targeted")) {
         return &card.targetedNames;
     }
-    if (ref == QLatin1String("TriggeredCard")) {
+    if (ref == QLatin1String("TriggeredCard") || ref == QLatin1String("TriggeredCardLKICopy")) {
         return &card.triggeredCardNames;
     }
     return nullptr;
@@ -564,7 +564,7 @@ const CardFacts::CreatureTypeRef *typeRefFor(const CardFacts &card, const QStrin
     if (ref == QLatin1String("Targeted")) {
         return &card.targetedTypeRef;
     }
-    if (ref == QLatin1String("TriggeredCard")) {
+    if (ref == QLatin1String("TriggeredCard") || ref == QLatin1String("TriggeredCardLKICopy")) {
         return &card.triggeredCardTypeRef;
     }
     return nullptr;
@@ -866,6 +866,7 @@ ValidSelector ValidSelector::parse(const QString &text,
                                         "PairedWith"};
     // VALID-SELECTOR-EXT: card-state properties the server reads from the card's facts.
     static const QSet<QString> stateProps = {"wasDealtDamageThisTurn",
+                                             "firstTurnControlled",
                                              "isDamaged",
                                              "!isDamaged",
                                              "IsRingbearer",
@@ -1095,6 +1096,12 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
             // THIS-TURN-ENTERED: it entered its current zone this turn (from @p from when named).
             const bool held = card.enteredThisTurn && (from.isEmpty() || card.enteredFromZone == from);
             m = !card.enteredKnown ? Match::Unknown : (held != enteredNegated) ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("firstTurnControlled")) {
+            // Controlled by its controller continuously since that player's most recent turn began (CR 302.6, the
+            // inverse of summoning sickness); unknown where the server does not read the flag.
+            m = !card.controlledSinceTurnKnown  ? Match::Unknown
+                : card.controlledSinceTurnStart ? Match::Yes
+                                                : Match::No;
         } else if (prop == QLatin1String("attackedThisTurn") || prop == QLatin1String("!attackedThisTurn")) {
             m = !card.attackedKnown                                                      ? Match::Unknown
                 : (card.attackedThisTurn == (prop == QLatin1String("attackedThisTurn"))) ? Match::Yes
