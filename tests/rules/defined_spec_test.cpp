@@ -414,3 +414,52 @@ TEST(DefinedSpecTest, RevealApisNameTheTriggeredPlayer)
             << link;
     }
 }
+
+// DR2h: GenericChoice TempRemember$ Chooser hands the chooser to the picked branch as `Defined$ Remembered`, and
+// FallbackAbility$ runs when no branch can be paid.
+namespace
+{
+const char *kChooserBranches =
+    "SVar:Sac:DB$ LoseLife | Defined$ Remembered | LifeAmount$ 3 | UnlessCost$ Sac<1/Permanent.nonLand> | "
+    "UnlessPayer$ Remembered | SpellDescription$ a\n"
+    "SVar:Disc:DB$ LoseLife | Defined$ Remembered | LifeAmount$ 3 | UnlessCost$ Discard<1/Card> | "
+    "UnlessPayer$ Remembered | SpellDescription$ b\n"
+    "SVar:Fall:DB$ LoseLife | Defined$ Remembered | LifeAmount$ 3\n";
+}
+
+TEST(DefinedSpecTest, TempRememberChooserLetsTheBranchesNameTheChooser)
+{
+    EXPECT_TRUE(
+        supported("GenericChoice | Defined$ Opponent | TempRemember$ Chooser | Choices$ Sac,Disc", kChooserBranches))
+        << reasonsOf("GenericChoice | Defined$ Opponent | TempRemember$ Chooser | Choices$ Sac,Disc", kChooserBranches)
+               .join(",")
+               .toStdString();
+    EXPECT_TRUE(supported("GenericChoice | Defined$ Opponent | TempRemember$ Chooser | Choices$ Sac,Disc | "
+                          "FallbackAbility$ Fall",
+                          kChooserBranches));
+}
+
+TEST(DefinedSpecTest, RememberedInABranchStillNeedsTheTempRemember)
+{
+    // Without TempRemember nothing is remembered, so the branch's Remembered has no player.
+    EXPECT_FALSE(supported("GenericChoice | Defined$ Opponent | Choices$ Sac,Disc", kChooserBranches));
+}
+
+TEST(DefinedSpecTest, TempRememberOtherThanChooserStaysManual)
+{
+    const QStringList why =
+        reasonsOf("GenericChoice | Defined$ Opponent | TempRemember$ Chosen | Choices$ Sac,Disc", kChooserBranches);
+    EXPECT_FALSE(why.isEmpty());
+    EXPECT_TRUE(why.contains(QStringLiteral("param:GenericChoice.TempRemember")));
+}
+
+TEST(DefinedSpecTest, FallbackAbilityNeedsARealSVarAndATempRemember)
+{
+    EXPECT_FALSE(supported("GenericChoice | Defined$ Opponent | TempRemember$ Chooser | Choices$ Sac,Disc | "
+                           "FallbackAbility$ Missing",
+                           kChooserBranches));
+    EXPECT_FALSE(supported("GenericChoice | Defined$ Opponent | Choices$ Sac,Disc | FallbackAbility$ Fall",
+                           "SVar:Sac:DB$ LoseLife | Defined$ You | LifeAmount$ 3 | SpellDescription$ a\n"
+                           "SVar:Disc:DB$ GainLife | Defined$ You | LifeAmount$ 3 | SpellDescription$ b\n"
+                           "SVar:Fall:DB$ LoseLife | Defined$ You | LifeAmount$ 3\n"));
+}

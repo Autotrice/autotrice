@@ -3500,6 +3500,22 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 chain.append(rules::ScriptAbility::parse(carrier));
                 expandedHasTarget = true;
             }
+            // DR2h: TempRemember$ Chooser: the picked branch (and the fallback) read the chooser as `Remembered`. The
+            // binding is written into the spliced link, so it lives and is undone with the chain.
+            const bool tempRemember = link.has(QStringLiteral("TempRemember"));
+            const QString fallbackName = link.param(QStringLiteral("FallbackAbility")).trimmed();
+            const auto boundBranch = [&](const QString &svarName, const Server_Player *chooser) {
+                const rules::ScriptAbility parsed = rules::ScriptAbility::parse(face.svars.value(svarName));
+                return tempRemember ? rules::bindTempRememberedChooser(parsed, chooser->getPlayerId()) : parsed;
+            };
+            if (!fallbackName.isEmpty() && (!tempRemember || !face.svars.contains(fallbackName))) {
+                halted = true;
+                const QString why = QStringLiteral("this choice's fallback can't be read; resolve it by hand");
+                gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api, why,
+                                  QStringLiteral("resolve"));
+                prompts.refusal = why;
+                return;
+            }
             for (Server_Player *chooser : choosers) {
                 PromptSpec spec;
                 spec.kind = PromptSpec::PickMode;
@@ -3507,7 +3523,25 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 spec.text =
                     link.param(QStringLiteral("ChoicePrompt"), QStringLiteral("Choose one for %1").arg(nameOf(card)));
                 for (const auto &[key, label] : choiceOptions) {
+                    if (!fallbackName.isEmpty()) {
+                        // FallbackAbility$: a choice whose UnlessCost$ parts the chooser cannot pay is not offered.
+                        const rules::UnlessSpec unless = rules::UnlessSpec::parse(
+                            rules::ScriptAbility::parse(face.svars.value(key)), &expandedSvars);
+                        if (unless.isSupported() && unless.hasPart &&
+                            !unlessPartPayable(unless, library, chooser, caster, sourcePermanent)) {
+                            continue;
+                        }
+                    }
                     spec.options.append({key, label});
+                }
+                if (spec.options.isEmpty() && !fallbackName.isEmpty()) {
+                    // No choice can be done: the fallback runs for this chooser instead.
+                    charmModeChosen = true;
+                    self(self, boundBranch(fallbackName, chooser), depth + 1);
+                    if (halted) {
+                        return;
+                    }
+                    continue;
                 }
                 spec.min = 1;
                 spec.max = 1;
@@ -3524,7 +3558,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                              QStringLiteral("DB$ ChosenModeRecord | Mode$ %1").arg(keys.first())),
                          depth + 1);
                 }
-                self(self, rules::ScriptAbility::parse(face.svars.value(keys.first())), depth + 1);
+                self(self, boundBranch(keys.first(), chooser), depth + 1);
                 if (halted) {
                     return;
                 }

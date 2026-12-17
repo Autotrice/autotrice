@@ -112,8 +112,15 @@ const char *kScripts[][2] = {
                "True\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 3\nSVar:DBGain2:DB$ GainLife | Defined$ "
                "You | LifeAmount$ 4\n"},
     {"remember", "Name:Test Remember\nManaCost:B\nTypes:Sorcery\nA:SP$ GenericChoice | Choices$ DBGain,DBGain2 | "
-                 "TempRemember$ Chooser\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 3\nSVar:DBGain2:DB$ "
+                 "TempRemember$ Chosen\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 3\nSVar:DBGain2:DB$ "
                  "GainLife | Defined$ You | LifeAmount$ 4\n"},
+    {"torment",
+     "Name:Test Torment\nManaCost:B\nTypes:Sorcery\nA:SP$ GenericChoice | Defined$ Opponent | TempRemember$ Chooser | "
+     "Choices$ SacNL,Disc | FallbackAbility$ Fall\nSVar:SacNL:DB$ LoseLife | Defined$ Remembered | LifeAmount$ 3 | "
+     "UnlessCost$ Sac<1/Permanent.nonLand> | UnlessPayer$ Remembered | SpellDescription$ Lose 3 unless you sacrifice a "
+     "nonland permanent.\nSVar:Disc:DB$ LoseLife | Defined$ Remembered | LifeAmount$ 3 | UnlessCost$ Discard<1/Card> | "
+     "UnlessPayer$ Remembered | SpellDescription$ Lose 3 unless you discard a card.\nSVar:Fall:DB$ LoseLife | Defined$ "
+     "Remembered | LifeAmount$ 3\n"},
     {"ask", "Name:Test Ask\nManaCost:B\nTypes:Sorcery\nA:SP$ GenericChoice | ValidTgts$ Opponent | Choices$ "
             "DBGain,DBDrain\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 3 | SpellDescription$ You gain 3 "
             "life.\nSVar:DBDrain:DB$ LoseLife | Defined$ Targeted | LifeAmount$ 2 | SpellDescription$ Target opponent "
@@ -151,8 +158,8 @@ Event_PromptRequest requestOf(const GameEventStorage &ges)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Dilemma", "Test Gated", "Test Random", "Test Remember", "Test Ask", "Test Pick",
-                             "Abundant Harvest", "Catastrophe"}) {
+    for (const char *name : {"Test Dilemma", "Test Gated", "Test Random", "Test Remember", "Test Torment", "Test Ask",
+                             "Test Pick", "Abundant Harvest", "Catastrophe"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -497,6 +504,90 @@ TEST_F(GenericChoiceTest, CardTargetIsReadByThePickedChoice)
     GameEventStorage undoEvents;
     ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
     EXPECT_EQ(theirs->getZone()->getName(), QString(ZoneNames::TABLE));
+}
+
+// DR2h: TempRemember$ Chooser reads the chooser as `Remembered` in the picked branch; FallbackAbility$ runs for them
+// when no branch can be paid.
+TEST_F(GenericChoiceTest, FallbackRunsForTheChooserWhenNoBranchCanBePaid)
+{
+    startGame();
+    while (!zone(players[1], ZoneNames::HAND)->getCards().isEmpty()) {
+        move(players[1], zone(players[1], ZoneNames::HAND)->getCards().first(), ZoneNames::HAND, ZoneNames::GRAVE);
+    }
+    CAST(spell, "Test Torment", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "nothing can be paid, so nobody is asked";
+    EXPECT_EQ(players[1]->getLifeTotal(), 37) << "Remembered is the choosing opponent";
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+}
+
+TEST_F(GenericChoiceTest, ThePickedBranchPaysForTheChooserNotTheCaster)
+{
+    startGame();
+    put(players[1], "Test Bear", ZoneNames::HAND);
+    ASSERT_GT(handSize(players[1]), 0);
+    const int hand = handSize(players[1]);
+    CAST(spell, "Test Torment", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
+    GameEventStorage picked;
+    ASSERT_EQ(answer(players[1], game->getPendingResolve()->promptId, {0}, picked), Response::RespOk)
+        << "only the discard branch is payable, so it is the one offered";
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId()) << "UnlessPayer$ Remembered";
+    GameEventStorage declined;
+    ASSERT_EQ(answer(players[1], game->getPendingResolve()->promptId, {1}, declined), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 37);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    EXPECT_EQ(handSize(players[1]), hand);
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+}
+
+TEST_F(GenericChoiceTest, ThePickedBranchLetsTheChooserPayWithACard)
+{
+    startGame();
+    put(players[1], "Test Bear", ZoneNames::HAND);
+    const int hand = handSize(players[1]);
+    ASSERT_GT(hand, 0);
+    CAST(spell, "Test Torment", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    GameEventStorage picked;
+    ASSERT_EQ(answer(players[1], game->getPendingResolve()->promptId, {0}, picked), Response::RespOk);
+    GameEventStorage paid;
+    ASSERT_EQ(answer(players[1], game->getPendingResolve()->promptId, {0}, paid), Response::RespOk);
+    for (int i = 0; i < 4 && game->getPendingResolve(); ++i) {
+        GameEventStorage more;
+        ASSERT_EQ(answer(players[1], game->getPendingResolve()->promptId, {0}, more), Response::RespOk);
+    }
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40) << "they paid, so they keep their life";
+    EXPECT_EQ(handSize(players[1]), hand - 1);
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(handSize(players[1]), hand);
+}
+
+TEST_F(GenericChoiceTest, ABranchTheChooserCanPayIsOfferedBesideTheOther)
+{
+    startGame();
+    put(players[1], "Forest", ZoneNames::HAND); // a card in hand makes the discard branch payable
+    put(players[1], "Test Bear");               // a nonland permanent makes the sacrifice branch payable
+    CAST(spell, "Test Torment", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    const unsigned id = game->getPendingResolve()->promptId;
+    GameEventStorage second;
+    EXPECT_EQ(answer(players[1], id, {1}, second), Response::RespOk) << "the second branch is offered";
 }
 
 TEST_F(GenericChoiceTest, UnsupportedShapesStayManualWithAReason)
