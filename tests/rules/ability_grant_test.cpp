@@ -273,3 +273,63 @@ TEST(AbilityGrant, CostStaticsAreGrantedAsTheReceiversOwn)
                                     "SVar:Cheap:Mode$ ReduceCost | ValidCard$ Instant | Type$ Spell | Amount$ 1\n");
     EXPECT_FALSE(grantOf(elsewhere).costStatics);
 }
+
+// J2c: a granted Phase trigger and a granted trigger whose body is a counter chain are judged like printed ones.
+TEST(AbilityGrant, GrantedPhaseTriggerIsRead)
+{
+    const CardFace f = lord("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddTrigger$ Up\n"
+                            "SVar:Up:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
+                            "Execute$ Gain | TriggerDescription$ At the beginning of your upkeep, gain 1.\n"
+                            "SVar:Gain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n");
+    const AbilityGrant g = grantOf(f);
+    EXPECT_TRUE(g.supported()) << g.unsupported.join(",").toStdString();
+    EXPECT_TRUE(g.triggerOnly);
+    EXPECT_TRUE(checkStaticLine(f, f.statics.value(0)).isEmpty());
+}
+
+TEST(AbilityGrant, GrantedCounterChainTriggerIsRead)
+{
+    const CardFace put = lord("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddTrigger$ T\n"
+                              "SVar:T:Mode$ Phase | Phase$ End of Turn | ValidPlayer$ You | Execute$ P\n"
+                              "SVar:P:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1\n");
+    EXPECT_TRUE(grantOf(put).supported()) << grantOf(put).unsupported.join(",").toStdString();
+    const CardFace mult = lord("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddTrigger$ T\n"
+                               "SVar:T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | Execute$ M\n"
+                               "SVar:M:DB$ MultiplyCounter | Defined$ Self | CounterType$ P1P1\n");
+    EXPECT_TRUE(grantOf(mult).supported()) << grantOf(mult).unsupported.join(",").toStdString();
+    const CardFace rem = lord("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddTrigger$ T\n"
+                              "SVar:T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | Execute$ R\n"
+                              "SVar:R:DB$ RemoveCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1\n");
+    EXPECT_TRUE(grantOf(rem).supported()) << grantOf(rem).unsupported.join(",").toStdString();
+    const CardFace move =
+        lord("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddTrigger$ T\n"
+             "SVar:T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | Execute$ M\n"
+             "SVar:M:DB$ MoveCounter | Source$ Self | ValidTgts$ Creature.Other | CounterType$ P1P1 | CounterNum$ 1\n");
+    EXPECT_TRUE(grantOf(move).supported()) << grantOf(move).unsupported.join(",").toStdString();
+}
+
+// J2c: `Secondary$ True` on a granted inner static only marks a repeated text line, so the grant still runs (the
+// max-speed self grants: a static with a Condition that grants the real static to itself).
+TEST(AbilityGrant, SecondaryMarkerOnAGrantedStaticIsIgnored)
+{
+    const CardFace pt = lord("S:Mode$ Continuous | AffectedDefined$ Self | Condition$ MaxSpeed | AddStaticAbility$ In\n"
+                             "SVar:In:Mode$ Continuous | Secondary$ True | AffectedDefined$ Self | AddPower$ 1 | "
+                             "AddToughness$ 2\n");
+    const AbilityGrant g = grantOf(pt);
+    EXPECT_TRUE(g.supported()) << g.unsupported.join(",").toStdString();
+    EXPECT_TRUE(g.otherStatics);
+    EXPECT_TRUE(g.runs);
+    EXPECT_TRUE(checkStaticLine(pt, pt.statics.value(0)).isEmpty());
+
+    const CardFace kw =
+        lord("S:Mode$ Continuous | AffectedDefined$ Self | Condition$ MaxSpeed | AddStaticAbility$ A & B\n"
+             "SVar:A:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Deathtouch | Secondary$ True\n"
+             "SVar:B:Mode$ Continuous | Affected$ Creature.YouCtrl+Other | AddKeyword$ First Strike | "
+             "Secondary$ True\n");
+    EXPECT_TRUE(grantOf(kw).runs) << grantOf(kw).unsupported.join(",").toStdString();
+    EXPECT_TRUE(checkStaticLine(kw, kw.statics.value(0)).isEmpty());
+    // The marker is not stripped from a line that is genuinely unreadable.
+    const CardFace odd = lord("S:Mode$ Continuous | AffectedDefined$ Self | AddStaticAbility$ In\n"
+                              "SVar:In:Mode$ Continuous | Secondary$ True | AffectedDefined$ Self | Bogus$ 1\n");
+    EXPECT_FALSE(grantOf(odd).runs);
+}

@@ -282,6 +282,14 @@ Server_Card *effectSourceCard(Server_Game *game, const EffectStatic &entry)
         const Server_CardZone *zone = source ? source->getZone() : nullptr;
         const bool holds = zone && zone->getName() == QLatin1String(ZoneNames::TABLE) &&
                            source->getZoneChanges() == entry.hostZoneChanges;
+        if (holds && entry.duration.kind == Duration::Kind::WhileSource) {
+            // AsLongAsControl / UntilUntaps: the source must also stay under its controller / stay tapped.
+            const int controller = zone->getPlayer() ? zone->getPlayer()->getPlayerId() : -1;
+            if ((entry.duration.sourceController >= 0 && controller != entry.duration.sourceController) ||
+                (entry.duration.sourceTapped && !source->getTapped())) {
+                return nullptr;
+            }
+        }
         return holds ? source : nullptr;
     }
     if (source || entry.delayed) {

@@ -2449,6 +2449,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 return QStringLiteral("this trigger's effect (%1) is missing from the card").arg(execute);
             } else {
                 firstLink = rules::ScriptAbility::parse(face.svars.value(execute));
+                if (card->isRememberedKnown()) { // RememberObjects$: the cards the offer carries are its Remembered
+                    delayedRemembers = true;
+                    delayedCards = card->getRememberedCards();
+                }
             }
         } else if (index == rules::kAttackCostOffer) {
             // OPT-ATTACK-COST: exert the attacker (the cost), then run the static's Trigger$ chain ("when you do").
