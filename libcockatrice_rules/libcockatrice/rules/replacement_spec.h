@@ -84,6 +84,11 @@ struct ReplacementSpec
         /// (Angel of Vitality, Boon Reflection style). The server applies it in mutators::changeLife to every gain it
         /// automates (GainLife, lifelink, SetLife and ExchangeLife upwards), in the order that gives the most life.
         LifeGainAmountLine,
+        /// `Event$ RollDice | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ <SVar: DB$ ReplaceEffect |
+        /// VarName$ Number | VarValue$ ReplaceCount$Number/Plus.1 | SubAbility$ <SVar: DB$ ReplaceEffect | VarName$
+        /// Ignore | VarValue$ ReplaceCount$Ignore/Plus.1>>` (Grant an Advantage): the holder's roll of dice rolls one
+        /// more die and ignores the lowest. The server applies it where it rolls a RollDice link.
+        RollDiceAdvantageLine,
         DamageCounterRemovalLine, ///< F2-7: prevents damage to itself and loses +1/+1 counters (see
                                   ///< DamageCounterRemoval)
         /// F2-8: `Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ <SVar: DB$ Draw | NumCards$
@@ -550,8 +555,9 @@ struct ReplacementSpec
                kind == CounterAmountLine || kind == UntapPrevention || kind == DamagePrevention ||
                kind == TokenAmountLine || kind == DamageAmountLine || kind == EntersTappedLine ||
                kind == EntersUntappedLine || kind == RememberedEntersWithCounters || kind == LifeGainAmountLine ||
-               kind == DamageCounterRemovalLine || kind == DrawAmountLine || kind == SelfCantBeCountered ||
-               kind == GrantedCantBeCountered || kind == DamageRedirectLine || kind == DamageBodyLine;
+               kind == RollDiceAdvantageLine || kind == DamageCounterRemovalLine || kind == DrawAmountLine ||
+               kind == SelfCantBeCountered || kind == GrantedCantBeCountered || kind == DamageRedirectLine ||
+               kind == DamageBodyLine;
     }
     [[nodiscard]] QString reason() const
     {

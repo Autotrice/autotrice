@@ -20,6 +20,7 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_roll_die.pb.h>
@@ -105,6 +106,29 @@ const char *kScripts[][2] = {
                "A:SP$ RollDice | Sides$ 6 | Modifier$ -2 | ResultSubAbilities$ 1-4:DBGain,Else:DBLose\n"
                "SVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 4\n"
                "SVar:DBGain:DB$ GainLife | LifeAmount$ 7\n"},
+    {"modx", "Name:Test Mod X\nManaCost:1 R\nTypes:Sorcery\n"
+             "A:SP$ RollDice | Sides$ 6 | Modifier$ Y | ResultSubAbilities$ 1-6:DBLose,7-9:DBGain\n"
+             "SVar:Y:Number$3\n"
+             "SVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 4\n"
+             "SVar:DBGain:DB$ GainLife | LifeAmount$ 7\n"},
+    {"chosen", "Name:Test Chosen\nManaCost:1 R\nTypes:Sorcery\n"
+               "A:SP$ RollDice | Amount$ 2 | Sides$ 8 | ChosenSVar$ X | OtherSVar$ Y | SubAbility$ DBGain\n"
+               "SVar:DBGain:DB$ GainLife | LifeAmount$ X | SubAbility$ DBLose\n"
+               "SVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ Y\n"},
+    {"evenodd", "Name:Test Even Odd\nManaCost:1 R\nTypes:Sorcery\n"
+                "A:SP$ RollDice | Amount$ X | Sides$ 6 | EvenOddResults$ True | SubAbility$ DBGain\n"
+                "SVar:X:Number$3\n"
+                "SVar:DBGain:DB$ GainLife | LifeAmount$ EvenResults | SubAbility$ DBLose\n"
+                "SVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ OddResults\n"},
+    {"plain", "Name:Test Plain Roll\nManaCost:R\nTypes:Sorcery\n"
+              "A:SP$ RollDice | Sides$ 6 | ResultSVar$ R | SubAbility$ DBGain\n"
+              "SVar:DBGain:DB$ GainLife | LifeAmount$ R\n"},
+    {"advantage", "Name:Test Advantage\nManaCost:1\nTypes:Enchantment\n"
+                  "R:Event$ RollDice | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ PlusRoll | "
+                  "Description$ Roll one more die and ignore the lowest.\n"
+                  "SVar:PlusRoll:DB$ ReplaceEffect | VarName$ Number | VarValue$ ReplaceCount$Number/Plus.1 | "
+                  "SubAbility$ IgnoreLowest\n"
+                  "SVar:IgnoreLowest:DB$ ReplaceEffect | VarName$ Ignore | VarValue$ ReplaceCount$Ignore/Plus.1\n"},
 };
 
 std::string makeDeck()
@@ -114,6 +138,11 @@ std::string makeDeck()
     deck.addCard("Test Until", "main");
     deck.addCard("Test Mod", "main");
     deck.addCard("Test Neg Mod", "main");
+    deck.addCard("Test Mod X", "main");
+    deck.addCard("Test Chosen", "main");
+    deck.addCard("Test Even Odd", "main");
+    deck.addCard("Test Plain Roll", "main");
+    deck.addCard("Test Advantage", "main");
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -220,6 +249,20 @@ protected:
         return nullptr;
     }
 
+    void answerPrompt(Server_Player *player, int option)
+    {
+        const PendingResolve *pending = game->getPendingResolve();
+        ASSERT_NE(pending, nullptr);
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_PromptResponse::ext);
+        cmd->set_prompt_id(pending->promptId);
+        cmd->add_option(option);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
+        ges.sendToGame(game);
+    }
+
     static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
     {
         Command_ResolveCard cmd;
@@ -310,6 +353,67 @@ TEST_F(DiceModifiersTest, NegativeTotalAnnouncesTheNaturalDie)
     EXPECT_EQ(players[0]->getLifeTotal(), 36);
     ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
+}
+
+TEST_F(DiceModifiersTest, ModifierCountedFromAnSvar)
+{
+    startGame();
+    testRng.queue = {5}; // 5 + 3 = 8
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Mod X", ZoneNames::STACK), ges), Response::RespOk);
+    EXPECT_EQ(rollsIn(ges), QStringList{"6:5"});
+    EXPECT_EQ(players[0]->getLifeTotal(), 47);
+    ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+}
+
+TEST_F(DiceModifiersTest, ChosenResultFeedsTheChosenAndOtherSvars)
+{
+    startGame();
+    testRng.queue = {3, 7};
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Chosen", ZoneNames::STACK), ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr); // which of the two dice to keep
+    testRng.queue = {1, 1};                        // answering must not roll again
+    answerPrompt(players[0], 1);                   // keep the 7: gain 7, lose the other 3
+    EXPECT_EQ(players[0]->getLifeTotal(), 40 + 7 - 3);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+}
+
+TEST_F(DiceModifiersTest, EvenAndOddResultsAreCounted)
+{
+    startGame();
+    testRng.queue = {2, 3, 6}; // two even, one odd
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Even Odd", ZoneNames::STACK), ges), Response::RespOk);
+    EXPECT_EQ(rollsIn(ges), QStringList{"6:11"});
+    EXPECT_EQ(players[0]->getLifeTotal(), 40 + 2 - 1);
+    ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+}
+
+TEST_F(DiceModifiersTest, AdvantageRollsOneMoreDieAndIgnoresTheLowest)
+{
+    startGame();
+    put(players[0], "Test Advantage");
+    testRng.queue = {2, 5}; // the 2 is ignored
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Plain Roll", ZoneNames::STACK), ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40 + 5);
+    ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+}
+
+TEST_F(DiceModifiersTest, AdvantageDoesNotApplyToAnotherPlayersRoll)
+{
+    startGame();
+    put(players[0], "Test Advantage");
+    testRng.queue = {2, 5};
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[1], put(players[1], "Test Plain Roll", ZoneNames::STACK), ges), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40 + 2);
 }
 
 } // namespace

@@ -84,26 +84,38 @@ public:
             return QStringLiteral("this roll has no result to announce; resolve it by hand");
         }
         const rules::DiceSpec dice = rules::DiceSpec::parse(link);
-        if (!dice.resultSVar.isEmpty()) {
+        const QString stored = link.param(rules::rolledStoreParam());
+        if (!dice.resultSVar.isEmpty() || !stored.isEmpty()) {
             auto svars = std::make_shared<QMap<QString, QString>>(ctx.svars ? *ctx.svars : QMap<QString, QString>());
-            svars->insert(dice.resultSVar, QStringLiteral("Number$%1").arg(value));
+            if (!dice.resultSVar.isEmpty()) {
+                svars->insert(dice.resultSVar, QStringLiteral("Number$%1").arg(value));
+            }
+            for (const QString &pair : stored.split(',', Qt::SkipEmptyParts)) {
+                const int eq = pair.indexOf('=');
+                if (eq > 0) {
+                    svars->insert(pair.left(eq), QStringLiteral("Number$%1").arg(pair.mid(eq + 1).toInt()));
+                }
+            }
             ctx.svars = svars.get();
             ctx.rolledSvars = svars;
         }
         QList<int> each;
-        if (!dice.isCoin && (dice.amount > 1 || dice.modifier != 0)) {
+        if (!dice.isCoin) {
             for (const QString &part : link.param(rules::rolledDiceParam()).split(',', Qt::SkipEmptyParts)) {
                 each.append(part.toInt());
             }
         }
-        // The roll announces the dice as rolled: Modifier$ only shifts the total that picks the branch (and can take
-        // it below zero, which an unsigned die value can't carry).
+        // The roll announces every die as rolled (an ignored die was still rolled): Modifier$ only shifts the total
+        // that picks the branch (and can take it below zero, which an unsigned die value can't carry).
         int announced = value;
         if (!each.isEmpty()) {
             announced = 0;
             for (const int one : std::as_const(each)) {
                 announced += one;
             }
+        }
+        if (!dice.isCoin && each.isEmpty() && link.has(rules::rolledDiceParam())) {
+            return {}; // no dice were rolled
         }
         out.effects.append(std::make_shared<RollEffect>(ctx.caster, dice.sides, announced,
                                                         link.api == QLatin1String("RollDice"), each));

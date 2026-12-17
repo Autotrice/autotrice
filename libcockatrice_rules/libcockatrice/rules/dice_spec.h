@@ -4,6 +4,7 @@
 #include "card_script.h"
 
 #include <QList>
+#include <QMap>
 #include <QString>
 #include <QStringList>
 
@@ -28,15 +29,22 @@ struct DiceSpec
     QString resultSVar; ///< `ResultSVar$`: the name later links of the same resolve read the roll by
     int amount =
         1; ///< `Amount$ N`: N dice roll together and the sum picks the branch; on a FlipCoin, N flips each run a branch
-    int modifier = 0;       ///< `Modifier$ N` on a RollDice: a literal added to the sum before the branch is picked
+    int modifier = 0;     ///< `Modifier$ N` on a RollDice: a literal added to the sum before the branch is picked
+    QString amountText;   ///< `Amount$ X` / `Count$...` (not a literal): the server counts it when it rolls
+    QString modifierText; ///< `Modifier$ Y` / `Count$...` (not a literal): the server counts it when it rolls
+    QString
+        chosenSVar; ///< `ChosenSVar$ X`: the roller keeps one of the dice (needs `Amount$` of two or more) and X is it
+    QString otherSVar;      ///< `OtherSVar$ Y`: the sum of the dice the roller did not keep
+    bool evenOdd = false;   ///< `EvenOddResults$ True`: the rolls store `EvenResults` / `OddResults`, the count of each
     bool untilLose = false; ///< `FlipUntilYouLose$ True`: flip until a loss; each flip runs its own branch
     int sides = 6;          ///< a coin has two: 1 is heads (and a win), 2 is tails (and a loss)
     QList<Range> ranges;
     QString elseName;
     QStringList reasons; ///< why the link isn't automated (`param:RollDice.X`); empty when it is
 
-    /// Reads @p ability (a `RollDice` or `FlipCoin` link).
-    static DiceSpec parse(const ScriptAbility &ability);
+    /// Reads @p ability (a `RollDice` or `FlipCoin` link). @p svars are the face's SVars: with them an `Amount$` or
+    /// `Modifier$` that is a count the server reads is accepted; without them only literals are.
+    static DiceSpec parse(const ScriptAbility &ability, const QMap<QString, QString> *svars = nullptr);
     /// The sub-ability SVar for @p result, or an empty string when none runs.
     [[nodiscard]] QString branchFor(int result) const;
     /// Every sub-ability SVar the link can run, for checking them as chains.
@@ -55,11 +63,28 @@ inline QString rolledDiceParam()
     return QStringLiteral("RolledDice");
 }
 
+/// The `name=value,name=value` SVars a roll stores for the links after it (the chosen die, the others, even/odd
+/// counts).
+inline QString rolledStoreParam()
+{
+    return QStringLiteral("RolledStore");
+}
+
 /// ResultSVar$: the parser adds a face SVar under this key for each name some roll of the face stores into. A script
 /// SVar name can't hold a ':', so it never collides.
 inline QString rollResultKey(const QString &name)
 {
     return QStringLiteral("RollResult:") + name;
+}
+
+/// The SVar names `EvenOddResults$ True` fills with how many dice came up even and odd.
+inline QString evenResultsName()
+{
+    return QStringLiteral("EvenResults");
+}
+inline QString oddResultsName()
+{
+    return QStringLiteral("OddResults");
 }
 
 /// Notes on @p face every name a `RollDice | ResultSVar$` of its abilities or SVars stores into.
