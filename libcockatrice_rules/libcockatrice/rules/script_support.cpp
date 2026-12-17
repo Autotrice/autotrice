@@ -176,7 +176,8 @@ bool takesSeveralTargets(const QString &api)
            api == QLatin1String("RemoveCounter") || api == QLatin1String("MoveCounter") ||
            api == QLatin1String("Phases") || api == QLatin1String("Detain") || api == QLatin1String("ExchangeLife") ||
            api == QLatin1String("Goad") || api == QLatin1String("Protection") ||
-           api == QLatin1String("ChangeZoneAll") || api == QLatin1String("Manifest");
+           api == QLatin1String("ChangeZoneAll") || api == QLatin1String("Manifest") ||
+           api == QLatin1String("ChooseCard"); // Q3b2: `DefinedCards$ Targeted` over several targeted cards
 }
 
 /// A4: the player effects that act on each of several target players, one arrow per player ("two target players each
@@ -3077,6 +3078,16 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
         // it.
         if (ability.api == QLatin1String("Mana") && triggerScope.hasTriggeredPlayer) {
             registeredReasons.removeAll(QStringLiteral("defined:Mana.TriggeredPlayer"));
+        }
+        // Q3b2: a ChooseCard whose chooser is the controller of the chain's target, or the player a trigger names.
+        if (ability.api == QLatin1String("ChooseCard") && !ability.has(QStringLiteral("ValidTgts"))) {
+            const QString who = ability.param(QStringLiteral("Defined")).trimmed();
+            const PlayerSpec::Kind kind = PlayerSpec::parse(who).kind;
+            if ((kind == PlayerSpec::Kind::TargetedController && hasTarget) ||
+                ((kind == PlayerSpec::Kind::TriggeredPlayer || kind == PlayerSpec::Kind::TriggeredDefendingPlayer) &&
+                 definedPlayerSupported(who, triggerScope))) {
+                registeredReasons.removeAll(QStringLiteral("defined:ChooseCard.%1").arg(who));
+            }
         }
         // TRIGGERED-PLAYER-DEFINED: Poison, RevealHand, Reveal and SkipPhase read one triggered player through the
         // resolver; it stands only where the trigger names that player, and never beside the link's own ValidTgts$.
