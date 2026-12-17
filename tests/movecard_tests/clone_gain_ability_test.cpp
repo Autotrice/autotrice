@@ -322,22 +322,22 @@ TEST_F(CloneGainAbilityTest, OtherFormsAreRefusedAndChangeNothing)
     startGame();
     Server_Card *sub = put(players[0], "Test Sub");
     Server_Card *forest = put(players[1], "Test Forest");
-    for (const char *line : {"DB$ Clone | ValidTgts$ Land | GainThisAbility$ True",
-                             "AB$ Clone | Cost$ T | ValidTgts$ Land | GainThisAbility$ True | Duration$ UntilEndOfTurn",
+    for (const char *line : {"AB$ Clone | Cost$ T | ValidTgts$ Land | GainThisAbility$ True | Duration$ UntilEndOfTurn",
                              "AB$ Clone | Cost$ T | ValidTgts$ Land | GainThisAbility$ False"}) {
         EffectPlan plan;
         EXPECT_FALSE(planClone(*this, QString::fromLatin1(line), sub, forest, plan).isEmpty()) << line;
         EXPECT_TRUE(plan.effects.isEmpty()) << line;
     }
-    // The sub-ability form: the card's own DBCopy link (DB$ Clone | GainThisAbility$ True) is refused.
+    // Q5a: the sub-ability form (the card's own DBCopy link, run as SubAbility$ of its root ability) is read: the
+    // copy keeps the root ability and the SVar. A line no SVar holds is still refused (loop above).
     const rules::CardFace *face = serverrules::printedFaceOf(server.library, sub);
     ASSERT_NE(face, nullptr);
     const QString dbLine = face->svars.value(QStringLiteral("DBCopy"));
     ASSERT_FALSE(dbLine.isEmpty());
     EffectPlan subPlan;
-    EXPECT_FALSE(planClone(*this, dbLine, sub, forest, subPlan).isEmpty());
-    EXPECT_TRUE(subPlan.effects.isEmpty());
-    EXPECT_TRUE(sub->getCopyOf().isEmpty());
+    EXPECT_EQ(planClone(*this, dbLine, sub, forest, subPlan).toStdString(), std::string());
+    ASSERT_EQ(subPlan.effects.size(), 1);
+    EXPECT_TRUE(sub->getCopyOf().isEmpty()); // planning changes nothing
     EXPECT_TRUE(sub->getCopyMods().isEmpty());
 }
 
