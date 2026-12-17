@@ -16,13 +16,15 @@
 // on the tokens at the next end step. `Controller$` (see CopySpec::controller) says who creates the tokens.
 // `NumCopies$` may be an SVar the server computes at resolve (countIsComputable). `NewName$` on a Clone (and on an
 // enters-as-a-copy line) is a copy exception the copy keeps (CR 707.9b); `GainThisAbility$ True` on an activated Clone
-// is kept as the copy's own ability (CopyMods::grantedAbility; the triggered form stays manual); `AddSVars$` and a
-// Clone `Duration$` other than `UntilEndOfTurn` stay manual (an end-of-turn Clone reverts at cleanup). `RememberTokens$
-// True` is read only when no later link of the chain names the remembered tokens (they do not exist while the chain is
-// planned); see CopySpec::rememberTokens. `PumpKeywords$` with `AtEOT$` is applied as keywords on the tokens; without
-// it, other durations) and CopySpellAbility stay manual. A Clone's `CloneTarget$ Targeted` (its own target becomes a
-// copy of a `Choices$` pick), `Self`, `ParentTarget` and `Valid <selector>` are read; other `CloneTarget$` values stay
-// manual. The handler also refuses, per resolve, sources that are face down, tokens, copies or not on the battlefield.
+// is kept as the copy's own ability (CopyMods::grantedAbility); the triggered `DB$` form (`AddSVars$` naming its own
+// SVar) keeps the host's trigger and the listed SVars, the handler refuses at resolve when the host has no such
+// trigger; `AddSVars$` without it and a Clone `Duration$` other than `UntilEndOfTurn` stay manual (an end-of-turn Clone
+// reverts at cleanup). `RememberTokens$ True` is read only when no later link of the chain names the remembered tokens
+// (they do not exist while the chain is planned); see CopySpec::rememberTokens. `PumpKeywords$` with `AtEOT$` is
+// applied as keywords on the tokens; without it, other durations) and CopySpellAbility stay manual. A Clone's
+// `CloneTarget$ Targeted` (its own target becomes a copy of a `Choices$` pick), `Self`, `ParentTarget` and `Valid
+// <selector>` are read; other `CloneTarget$` values stay manual. The handler also refuses, per resolve, sources that
+// are face down, tokens, copies or not on the battlefield.
 
 #include "../copy_spec.h"
 #include "../effect_registry.h"
