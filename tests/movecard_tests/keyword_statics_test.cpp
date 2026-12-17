@@ -7,53 +7,51 @@
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
-#include "game/server_combat.h"
-#include "game/server_granted_abilities.h"
-#include "game/server_keyword_statics.h"
-#include "game/server_pt_statics.h"
-#include "game/server_rules_support.h"
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include "game/server_cardzone.h"
+#include "game/server_combat.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_granted_abilities.h"
+#include "game/server_keyword_statics.h"
 #include "game/server_player.h"
+#include "game/server_pt_statics.h"
+#include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
 #include "server_test_helpers.h"
 
 #include <QList>
-#include <iostream>
 #include <QString>
 #include <gtest/gtest.h>
+#include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
-#include <libcockatrice/rules/script_support.h>
-
 
 namespace
 {
@@ -108,7 +106,6 @@ public:
     }
 };
 
-
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"anthem", "Name:Test Anthem\nManaCost:2 W\nTypes:Enchantment\n"
@@ -127,64 +124,68 @@ const char *kScripts[][2] = {
              "S:Mode$ Continuous | AffectedDefined$ Enchanted | AddKeyword$ Lifelink\n"},
     {"sword", "Name:Test Sword\nManaCost:2\nTypes:Artifact Equipment\n"
               "S:Mode$ Continuous | AffectedDefined$ Equipped | AddKeyword$ First Strike\n"},
+    {"bander", "Name:Test Bander\nManaCost:2 W\nTypes:Enchantment\n"
+               "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Banding & Flanking & Afflict:2 & "
+               "Bands with other:Creature.Legendary:legendary creatures\n"},
+    {"hostward", "Name:Test Hostward\nManaCost:1 W\nTypes:Enchantment Aura\n"
+                 "S:Mode$ Continuous | AffectedDefined$ Enchanted | AddKeyword$ "
+                 "Protection:Card.Black:black:Card.CardUID_HostCardUID\n"},
+    {"phaser", "Name:Test Phaser\nManaCost:1 U\nTypes:Enchantment Aura\n"
+               "S:Mode$ Continuous | AffectedDefined$ Enchanted | AddKeyword$ Phasing\n"},
     {"warding", "Name:Test Warding\nManaCost:2 W\nTypes:Enchantment\n"
                 "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Ward:Sacrifice a creature\n"},
-    {"saga",
-        "Name:Test Saga\n"
-        "ManaCost:2 W\n"
-        "Types:Enchantment Saga\n"},
-    {"bombadil",
-        "Name:Test Bombadil\n"
-        "ManaCost:W U B R G\n"
-        "Types:Legendary Creature God\n"
-        "PT:4/4\n"
-        "S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Indestructible & Haste | CheckSVar$ X | SVarCompare$ GE4\n"
-        "SVar:X:Count$Valid Saga.YouCtrl$CardCounters.LORE\n"},
-    {"thrall",
-        "Name:Test Thrall\n"
-        "ManaCost:2 B\n"
-        "Types:Creature Zombie\n"
-        "PT:1/1\n"
-        "S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Flying | IsPresent$ Bear.YouCtrl\n"},
-    {"banner",
-        "Name:Test Banner\n"
-        "ManaCost:2 W\n"
-        "Types:Enchantment\n"
-        "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 2 | AddToughness$ 1 | IsPresent$ Saga.YouCtrl | PresentCompare$ GE2\n"},
-    {"lorebanner",
-        "Name:Test Lorebanner\n"
-        "ManaCost:2 W\n"
-        "Types:Enchantment\n"
-        "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1 | CheckSVar$ X | SVarCompare$ GE3\n"
-        "SVar:X:Count$Valid Saga.YouCtrl$CardCounters.LORE\n"},
-    {"dimbanner",
-        "Name:Test Dimbanner\n"
-        "ManaCost:2 W\n"
-        "Types:Enchantment\n"
-        "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | CheckSVar$ Missing\n"},
+    {"saga", "Name:Test Saga\n"
+             "ManaCost:2 W\n"
+             "Types:Enchantment Saga\n"},
+    {"bombadil", "Name:Test Bombadil\n"
+                 "ManaCost:W U B R G\n"
+                 "Types:Legendary Creature God\n"
+                 "PT:4/4\n"
+                 "S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Indestructible & Haste | CheckSVar$ X | "
+                 "SVarCompare$ GE4\n"
+                 "SVar:X:Count$Valid Saga.YouCtrl$CardCounters.LORE\n"},
+    {"thrall", "Name:Test Thrall\n"
+               "ManaCost:2 B\n"
+               "Types:Creature Zombie\n"
+               "PT:1/1\n"
+               "S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Flying | IsPresent$ Bear.YouCtrl\n"},
+    {"banner", "Name:Test Banner\n"
+               "ManaCost:2 W\n"
+               "Types:Enchantment\n"
+               "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 2 | AddToughness$ 1 | IsPresent$ "
+               "Saga.YouCtrl | PresentCompare$ GE2\n"},
+    {"lorebanner", "Name:Test Lorebanner\n"
+                   "ManaCost:2 W\n"
+                   "Types:Enchantment\n"
+                   "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1 | CheckSVar$ X | "
+                   "SVarCompare$ GE3\n"
+                   "SVar:X:Count$Valid Saga.YouCtrl$CardCounters.LORE\n"},
+    {"dimbanner", "Name:Test Dimbanner\n"
+                  "ManaCost:2 W\n"
+                  "Types:Enchantment\n"
+                  "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | CheckSVar$ Missing\n"},
     {"mystery",
-        "Name:Test Mystery\n"
-        "ManaCost:2 B\n"
-        "Types:Creature Zombie\n"
-        "PT:1/1\n"
-        "S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Flying | CheckSVar$ Missing | SVarCompare$ GE1\n"},
-    {"dasher",
-        "Name:Test Dasher\n"
-        "ManaCost:1 R\n"
-        "Types:Creature Elf\n"
-        "PT:1/1\n"
-        "S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Haste | Condition$ PlayerTurn\n"},
+     "Name:Test Mystery\n"
+     "ManaCost:2 B\n"
+     "Types:Creature Zombie\n"
+     "PT:1/1\n"
+     "S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Flying | CheckSVar$ Missing | SVarCompare$ GE1\n"},
+    {"dasher", "Name:Test Dasher\n"
+               "ManaCost:1 R\n"
+               "Types:Creature Elf\n"
+               "PT:1/1\n"
+               "S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Haste | Condition$ PlayerTurn\n"},
     {"hellbender",
-        "Name:Test Hellbender\n"
-        "ManaCost:1 R\n"
-        "Types:Creature Elf\n"
-        "PT:2/2\n"
-        "S:Mode$ Continuous | AffectedDefined$ Self | AddPower$ 3 | AddToughness$ 1 | Condition$ Hellbent\n"},
-    {"halo",
-        "Name:Test Halo\n"
-        "ManaCost:2 W\n"
-        "Types:Enchantment Aura\n"
-        "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddPower$ 2 | AddToughness$ 2 | AddKeyword$ Flying | AddType$ Angel\n"},
+     "Name:Test Hellbender\n"
+     "ManaCost:1 R\n"
+     "Types:Creature Elf\n"
+     "PT:2/2\n"
+     "S:Mode$ Continuous | AffectedDefined$ Self | AddPower$ 3 | AddToughness$ 1 | Condition$ Hellbent\n"},
+    {"halo", "Name:Test Halo\n"
+             "ManaCost:2 W\n"
+             "Types:Enchantment Aura\n"
+             "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddPower$ 2 | AddToughness$ 2 | "
+             "AddKeyword$ Flying | AddType$ Angel\n"},
     {"nightform", "Name:Test Nightform\nManaCost:2\nTypes:Artifact\n"
                   "S:Mode$ Continuous | AffectedDefined$ Self | Condition$ PlayerTurn | AddType$ Creature & Golem\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
@@ -201,10 +202,12 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Test Anthem", "Test Selfish", "Test Charger", "Test Grower", "Test Hive", "Test Riotous", "Test Aura", "Test Aura", "Test Sword",
-                             "Test Warding", "Test Saga", "Test Saga", "Test Bombadil", "Test Thrall", "Test Banner",
-                             "Test Mystery", "Test Lorebanner", "Test Dimbanner", "Test Dasher", "Test Hellbender", "Test Halo",
-                             "Test Wonder", "Test Beacon", "Test Portal", "Test Nightform"}) {
+    for (const char *name :
+         {"Test Bear",       "Test Bear",    "Test Anthem",  "Test Selfish",    "Test Charger",   "Test Grower",
+          "Test Hive",       "Test Riotous", "Test Bander",  "Test Hostward",   "Test Phaser",    "Test Aura",
+          "Test Aura",       "Test Sword",   "Test Warding", "Test Saga",       "Test Saga",      "Test Bombadil",
+          "Test Thrall",     "Test Banner",  "Test Mystery", "Test Lorebanner", "Test Dimbanner", "Test Dasher",
+          "Test Hellbender", "Test Halo",    "Test Wonder",  "Test Beacon",     "Test Portal",    "Test Nightform"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -399,6 +402,43 @@ TEST_F(KeywordStaticsTest, DisplayedKeywordsAreGrantedShownAndRemovedWithTheSour
     ServerInfo_Card after;
     bear->getInfo(&after);
     EXPECT_EQ(after.granted_keywords_size(), 0);
+}
+
+TEST_F(KeywordStaticsTest, J2aBandingAndShownTriggerKeywordsAreGrantedAndLeaveWithTheSource)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *source = put(players[0], "Test Bander", ZoneNames::TABLE);
+    const QStringList expected{"Banding", "Flanking", "Afflict:2",
+                               "Bands with other:Creature.Legendary:legendary creatures"};
+    EXPECT_EQ(kw(bear).keywords, expected);
+    EXPECT_EQ(combatKeywordsOf(server.library, bear), expected); // server_combat.cpp keeps a banded fight manual
+    move(players[0], source, ZoneNames::GRAVE);
+    EXPECT_TRUE(kw(bear).keywords.isEmpty());
+    EXPECT_TRUE(combatKeywordsOf(server.library, bear).isEmpty());
+}
+
+TEST_F(KeywordStaticsTest, J2aProtectionWithTheHostExceptionIsGrantedToTheEnchantedCreature)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *aura = put(players[0], "Test Hostward", ZoneNames::TABLE);
+    EXPECT_TRUE(kw(bear).keywords.isEmpty()); // not attached yet
+    attach(players[0], aura, bear);
+    EXPECT_EQ(kw(bear).keywords, (QStringList{"Protection:Card.Black:black:Card.CardUID_HostCardUID"}));
+    move(players[0], aura, ZoneNames::GRAVE);
+    EXPECT_TRUE(kw(bear).keywords.isEmpty());
+}
+
+TEST_F(KeywordStaticsTest, J2aGrantedPhasingIsSeenByTheCombatKeywordReader)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *aura = put(players[0], "Test Phaser", ZoneNames::TABLE);
+    attach(players[0], aura, bear);
+    EXPECT_TRUE(combatKeywordsOf(server.library, bear).contains(QStringLiteral("Phasing")));
+    move(players[0], aura, ZoneNames::GRAVE);
+    EXPECT_FALSE(combatKeywordsOf(server.library, bear).contains(QStringLiteral("Phasing")));
 }
 
 TEST_F(KeywordStaticsTest, SelfGrantReachesOnlyItself)

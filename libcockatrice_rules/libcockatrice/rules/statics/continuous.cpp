@@ -36,7 +36,10 @@ bool isGrantableKeyword(const QString &keyword, const QMap<QString, QString> &sv
         // Evasion and damage keywords the combat code reads from granted keywords.
         "Infect", "Wither", "Fear", "Intimidate", "Skulk", "Shadow", "Horsemanship",
         // Shown on the card; the trigger or replacement they stand for stays manual.
-        "Riot", "Myriad", "Undying", "Persist", "Dethrone", "Evolve", "Training", "Mentor", "Battle cry"};
+        "Riot", "Myriad", "Undying", "Persist", "Dethrone", "Evolve", "Training", "Mentor", "Battle cry", "Flanking",
+        "Provoke", "Unleash", "Extort", "Battle Cry",
+        // Banding keeps combat damage manual (server_combat.cpp); Phasing is read from combatKeywordsOf at untap.
+        "Banding", "Phasing"};
     return grantable.contains(keyword) || isFixedWard(keyword) || isGrantableParamKeyword(keyword) ||
            isVariableWard(keyword, svars);
 }
