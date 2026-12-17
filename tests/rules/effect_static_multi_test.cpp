@@ -301,7 +301,8 @@ TEST(EffectStaticCantBeCast, NamedCardReadsTheNameTheSourceStored)
 
 TEST(EffectStaticCantBeCast, EveryZoneStaysManualWithTheModeReason)
 {
-    EXPECT_TRUE(parseLink("DB$ Effect | StaticAbilities$ Everywhere", kCastSvars).reasons.contains("static:mode.CantBeCast"));
+    EXPECT_TRUE(
+        parseLink("DB$ Effect | StaticAbilities$ Everywhere", kCastSvars).reasons.contains("static:mode.CantBeCast"));
 }
 
 TEST(EffectStaticCantBeCast, APrintedStaticStillRefusesTheRememberedCaster)

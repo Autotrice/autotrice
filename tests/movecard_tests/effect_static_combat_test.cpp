@@ -44,7 +44,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 // RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 namespace
 {
@@ -124,8 +123,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Taunt", "Test Brace", "Test Rally", "Test Sled", "Test Wall", "Test Wall",
-                             "Test Bear", "Test Bear", "Test Bear", "Test Bear", "Test Bear", "Test Bear", "Test Fogger", "Forest"}) {
+    for (const char *name :
+         {"Test Taunt", "Test Brace", "Test Rally", "Test Sled", "Test Wall", "Test Wall", "Test Bear", "Test Bear",
+          "Test Bear", "Test Bear", "Test Bear", "Test Bear", "Test Fogger", "Forest"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();

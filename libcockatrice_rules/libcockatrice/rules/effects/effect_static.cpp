@@ -1350,13 +1350,13 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             spec.reasons.append(QStringLiteral("static:flash"));
             continue;
         }
-        // R3a1 CAST-RESTRICT-EFFECT: `Mode$ CantBeCast` hosted by an effect ("players can't cast noncreature spells this
-        // turn"), read by serverrules::castRestriction beside the printed statics. A form the printed reader can't take
-        // stays manual here too; `EffectZone$` has no meaning in the command zone.
+        // R3a1 CAST-RESTRICT-EFFECT: `Mode$ CantBeCast` hosted by an effect ("players can't cast noncreature spells
+        // this turn"), read by serverrules::castRestriction beside the printed statics. A form the printed reader can't
+        // take stays manual here too; `EffectZone$` has no meaning in the command zone.
         if (ability.api == QLatin1String("CantBeCast")) {
             const CastRestrictionStatic cast = CastRestrictionStatic::forEffect(ability);
-            if (cast.isSupported() && !cast.everyZone && !cast.commandZone && !ability.has(QStringLiteral("EffectZone")) &&
-                (!cast.rememberedCaster || castsRememberedPlayers)) {
+            if (cast.isSupported() && !cast.everyZone && !cast.commandZone &&
+                !ability.has(QStringLiteral("EffectZone")) && (!cast.rememberedCaster || castsRememberedPlayers)) {
                 continue;
             }
             spec.reasons.append(QStringLiteral("static:mode.CantBeCast"));
@@ -1417,8 +1417,8 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 QStringLiteral("Self|Remembered|Imprinted|Chosen|Target|Triggered|EffectSource"));
             const bool unlessReadable = restriction.unlessDefender.isEmpty() ||
                                         !ability.param(QStringLiteral("UnlessDefender")).contains(needsMore);
-            const bool gateReadable = !restriction.condition.conditional ||
-                                      gateReadsTableOnly(ability, restriction.condition, svars);
+            const bool gateReadable =
+                !restriction.condition.conditional || gateReadsTableOnly(ability, restriction.condition, svars);
             if (restriction.isSupported() && unlessReadable && gateReadable && restriction.manualModes.isEmpty()) {
                 usable = true;
             } else if (!restriction.manualModes.isEmpty()) {
