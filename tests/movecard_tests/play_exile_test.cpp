@@ -41,7 +41,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 // RNG_Abstract *rng = nullptr; is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
@@ -136,7 +135,7 @@ const char *const kScripts[][2] = {
      "Name:Test Digger Zero\nManaCost:2\nTypes:Creature Golem\nPT:1/1\n"
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDig\n"
      "SVar:TrigDig:DB$ Dig | Defined$ You | DigNum$ 2 | ChangeNum$ 0 | DestinationZone$ Exile | Imprint$ True\n"},
-    {"two_drop","Name:Test Two Drop\nManaCost:1 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
+    {"two_drop", "Name:Test Two Drop\nManaCost:1 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
     {"three_drop", "Name:Test Three Drop\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
     {"five_drop", "Name:Test Five Drop\nManaCost:4 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
@@ -154,8 +153,9 @@ QString cardsFolder()
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Exile Choose", "Test Exile Pool", "Test Three Drop", "Test Five Drop",
-                             "Test Forget Others", "Test Vessel", "Test Keeper", "Test Two Drop", "Test Digger", "Test Digger Zero", "Test Pooler"}) {
+    for (const char *name :
+         {"Test Exile Choose", "Test Exile Pool", "Test Three Drop", "Test Five Drop", "Test Forget Others",
+          "Test Vessel", "Test Keeper", "Test Two Drop", "Test Digger", "Test Digger Zero", "Test Pooler"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
