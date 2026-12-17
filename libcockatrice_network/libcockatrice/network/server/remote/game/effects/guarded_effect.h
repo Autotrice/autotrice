@@ -108,6 +108,50 @@ inline bool canGuardBuiltIn(const rules::ScriptAbility &link,
     return true;
 }
 
+/// P1c: true for the few plain forms a Branch arm may hold beyond canGuardBuiltIn: they act on the source itself or
+/// on a player, and what they do is worked out when the step runs (all counters of one kind, a literal damage amount).
+/// Mirrors armGuardable in script_support.cpp.
+inline bool canGuardArmForm(const rules::ScriptAbility &link)
+{
+    if (link.has(QStringLiteral("ValidTgts")) || link.has(QStringLiteral("Optional")) ||
+        link.has(QStringLiteral("UnlessCost"))) {
+        return false;
+    }
+    const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+    const bool onSelf = defined.isEmpty() || defined == QLatin1String("Self");
+    if (link.api == QLatin1String("SetState")) {
+        return onSelf && link.param(QStringLiteral("Mode")).trimmed() == QLatin1String("Transform");
+    }
+    if (link.api == QLatin1String("Untap")) {
+        for (const auto &pair : link.params) {
+            if (!pair.first.startsWith(QLatin1String("Condition")) && pair.first != QLatin1String("Defined") &&
+                pair.first != rules::BranchPlan::sideKey() && pair.first != QLatin1String("StackDescription") &&
+                !pair.first.endsWith(QLatin1String("Description"))) {
+                return false;
+            }
+        }
+        return onSelf;
+    }
+    if (link.api == QLatin1String("DealDamage")) {
+        bool literal = false;
+        link.param(QStringLiteral("NumDmg")).trimmed().toInt(&literal);
+        return literal && (defined == QLatin1String("Opponent") || defined == QLatin1String("You"));
+    }
+    if (link.api == QLatin1String("RemoveCounter") &&
+        link.param(QStringLiteral("CounterNum")).trimmed() == QLatin1String("All")) {
+        const QString kind = link.param(QStringLiteral("CounterType")).trimmed();
+        return onSelf && !kind.isEmpty() && kind != QLatin1String("Any") && kind != QLatin1String("All") &&
+               !link.has(QStringLiteral("RememberRemoved"));
+    }
+    return false;
+}
+
+/// True when a Branch arm may hold @p link: a plain built-in form, or one of the arm forms above.
+inline bool canGuardArm(const rules::ScriptAbility &link, const QMap<QString, QString> *svars = nullptr)
+{
+    return canGuardBuiltIn(link, svars) || canGuardArmForm(link);
+}
+
 /// True when a guard can wrap the effects of @p link: a registered handler family, or a plain built-in form.
 inline bool
 canGuard(const rules::ScriptAbility &link, const QMap<QString, QString> *svars = nullptr, bool rememberedGate = false)
