@@ -51,11 +51,11 @@ QString normalizeTokenColor(const QString &raw)
     static const QSet<QString> singleCodes = {QStringLiteral("w"), QStringLiteral("u"), QStringLiteral("b"),
                                               QStringLiteral("r"), QStringLiteral("g")};
     static const QHash<QString, QString> wordToCode = {
-        {QStringLiteral("w"), QStringLiteral("w")},      {QStringLiteral("white"), QStringLiteral("w")},
-        {QStringLiteral("u"), QStringLiteral("u")},      {QStringLiteral("blue"), QStringLiteral("u")},
-        {QStringLiteral("b"), QStringLiteral("b")},      {QStringLiteral("black"), QStringLiteral("b")},
-        {QStringLiteral("r"), QStringLiteral("r")},      {QStringLiteral("red"), QStringLiteral("r")},
-        {QStringLiteral("g"), QStringLiteral("g")},      {QStringLiteral("green"), QStringLiteral("g")},
+        {QStringLiteral("w"), QStringLiteral("w")}, {QStringLiteral("white"), QStringLiteral("w")},
+        {QStringLiteral("u"), QStringLiteral("u")}, {QStringLiteral("blue"), QStringLiteral("u")},
+        {QStringLiteral("b"), QStringLiteral("b")}, {QStringLiteral("black"), QStringLiteral("b")},
+        {QStringLiteral("r"), QStringLiteral("r")}, {QStringLiteral("red"), QStringLiteral("r")},
+        {QStringLiteral("g"), QStringLiteral("g")}, {QStringLiteral("green"), QStringLiteral("g")},
     };
 
     QSet<QString> colors;
@@ -117,8 +117,7 @@ bool sameTypeSet(const QStringList &a, const QStringList &b)
     return setA == setB;
 }
 
-template <typename EntryList>
-bool allAgreeOnTypes(const EntryList &entries)
+template <typename EntryList> bool allAgreeOnTypes(const EntryList &entries)
 {
     if (entries.isEmpty() || entries[0].types.isEmpty()) {
         return false;
@@ -143,7 +142,8 @@ QStringList parseTypeLine(const QString &raw)
     QSet<QString> seen;
     static const QRegularExpression ws(QStringLiteral("\\s+"));
     for (const QString &word : normalized.split(ws, Qt::SkipEmptyParts)) {
-        if (word == QLatin1String("-") || word == QLatin1String("--") || word.compare(QLatin1String("token"), Qt::CaseInsensitive) == 0) {
+        if (word == QLatin1String("-") || word == QLatin1String("--") ||
+            word.compare(QLatin1String("token"), Qt::CaseInsensitive) == 0) {
             continue;
         }
         const QString cased = titleCaseTypeWord(word);
@@ -222,6 +222,7 @@ void CardScriptLibrary::indexText(const QString &path, const QString &text)
     bool faceNamed = false;
     QStringList subtypes;
     QString mode;
+    QList<FaceStub> stubs; ///< Q3c: the type line and mana cost of each face
     for (const QString &raw : text.split(QLatin1Char('\n'))) {
         const QString line = raw.trimmed();
         if (line == QLatin1String("ALTERNATE") || line.startsWith(QLatin1String("SPECIALIZE:"))) {
@@ -230,6 +231,7 @@ void CardScriptLibrary::indexText(const QString &path, const QString &text)
             names.append(line.mid(5).trimmed());
             faceNames.append(names.last());
             faceNamed = true;
+            stubs.append({names.last(), {}, {}});
         } else if (line.startsWith(QLatin1String("CopyFaceFrom:"))) {
             if (!faceNamed) {
                 faceNames.append(line.mid(13).trimmed());
@@ -237,12 +239,17 @@ void CardScriptLibrary::indexText(const QString &path, const QString &text)
             }
         } else if (line.startsWith(QLatin1String("AlternateMode:"))) {
             mode = line.mid(14).trimmed();
+        } else if (line.startsWith(QLatin1String("ManaCost:")) && !stubs.isEmpty()) {
+            stubs.last().manaCost = line.mid(9).trimmed();
         } else if (line.startsWith(QLatin1String("Types:"))) {
-            static const QSet<QString> notSubtypes = {"Artifact", "Battle",   "Creature",  "Enchantment", "Instant",
-                                                      "Kindred",  "Land",     "Planeswalker", "Sorcery",   "Tribal",
-                                                      "Legendary", "Basic",   "Snow",      "World",       "Ongoing",
-                                                      "Host",     "Dungeon",  "Plane",     "Phenomenon",  "Scheme",
-                                                      "Vanguard", "Conspiracy", "Attraction"};
+            if (!stubs.isEmpty()) {
+                stubs.last().types = line.mid(6).trimmed();
+            }
+            static const QSet<QString> notSubtypes = {
+                "Artifact",   "Battle",       "Creature", "Enchantment", "Instant",   "Kindred",
+                "Land",       "Planeswalker", "Sorcery",  "Tribal",      "Legendary", "Basic",
+                "Snow",       "World",        "Ongoing",  "Host",        "Dungeon",   "Plane",
+                "Phenomenon", "Scheme",       "Vanguard", "Conspiracy",  "Attraction"};
             const QStringList words = line.mid(6).split(QLatin1Char(' '), Qt::SkipEmptyParts);
             if (words.contains(QLatin1String("Creature")) || words.contains(QLatin1String("Kindred")) ||
                 words.contains(QLatin1String("Tribal"))) {
@@ -257,6 +264,9 @@ void CardScriptLibrary::indexText(const QString &path, const QString &text)
 
     QMutexLocker locker(&mutex);
     allPaths.append(path);
+    if (mode != QLatin1String("Split") && !stubs.isEmpty() && !stubs.first().types.isEmpty()) {
+        frontFaces.append(stubs.first());
+    }
     for (const QString &subtype : subtypes) {
         creatureTypeSet.insert(subtype);
     }
@@ -280,6 +290,22 @@ void CardScriptLibrary::indexText(const QString &path, const QString &text)
         // replaces a card's own name.
         add(faceNames[0] + QStringLiteral(" // ") + faceNames[1], {path, faceNames[0]}, false);
     }
+}
+
+QStringList CardScriptLibrary::namesWhere(const std::function<bool(const FaceStub &)> &keep) const
+{
+    QStringList names;
+    {
+        QMutexLocker locker(&mutex);
+        for (const FaceStub &stub : frontFaces) {
+            if (keep(stub)) {
+                names.append(stub.name);
+            }
+        }
+    }
+    names.sort();
+    names.removeDuplicates();
+    return names;
 }
 
 const QSet<QString> &CardScriptLibrary::twoFacedModes()

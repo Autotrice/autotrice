@@ -141,6 +141,15 @@ const char *kScripts[][2] = {
     COST_WATCHER("mdisc", "Test Mdisc", "1 Discard<1/Card>", ""),
     COST_WATCHER("mtwo", "Test Mtwo", "PayLife<2> Sac<1/Creature/creature>", ""),
     COST_WATCHER("mdd", "Test Mdd", "Discard<1/Card> Discard<1/Card>", ""),
+    // P3d1: the cost parts the Unless payment learned: the event card out of a graveyard, an opponent's exiled card
+    // into its owner's graveyard, and a drawn-X cost.
+    COST_WATCHER_X("xdraw", "Test Xdraw", "Draw<X/You>", "Count$xPaid"),
+    {"rector", "Name:Test Rector\nManaCost:3 W\nTypes:Creature Cleric\nPT:1/2\n"
+               "T:Mode$ ChangesZone | ValidCard$ Card.Self | Origin$ Battlefield | Destination$ Graveyard | "
+               "Execute$ TrigA\n"
+               "SVar:TrigA:AB$ GainLife | Cost$ ExileAnyGrave<1/Card.TriggeredNewCard> | LifeAmount$ 3 | "
+               "SubAbility$ DBMore\n"
+               "SVar:DBMore:DB$ GainLife | LifeAmount$ 2\n"},
     {"saga", "Name:Test Saga\nManaCost:2 R\nTypes:Enchantment Saga\n"
              "K:Chapter:2:DBDiscard,DBMore\n"
              "SVar:DBDiscard:AB$ GainLife | Cost$ Discard<1/Card> | LifeAmount$ 3 | SubAbility$ DBMore\n"
@@ -150,10 +159,11 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Mana",  "Test Sac",   "Test Disc",    "Test Life",   "Test Exile", "Test Sub",
-                             "Test Ret",   "Test Both",  "Test Selfsac", "Test Energy", "Test Free",  "Test Draw",
-                             "Test Mand",  "Test Nick",  "Test Xenergy", "Test Xlife",  "Test Xdisc", "Test Xmana",
-                             "Test Xmand", "Test Clife", "Test Csac",    "Test Mdisc",  "Test Mtwo",  "Test Saga"}) {
+    for (const char *name :
+         {"Test Mana",    "Test Sac",     "Test Disc",   "Test Life",  "Test Exile", "Test Sub",   "Test Ret",
+          "Test Both",    "Test Selfsac", "Test Energy", "Test Free",  "Test Draw",  "Test Mand",  "Test Nick",
+          "Test Xenergy", "Test Xlife",   "Test Xdisc",  "Test Xmana", "Test Xmand", "Test Clife", "Test Csac",
+          "Test Mdisc",   "Test Mtwo",    "Test Saga",   "Test Xdraw", "Test Rector"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -923,6 +933,63 @@ TEST_F(TriggerCostTest, PaidXEnergyNobodyCanPayAsksNothing)
     ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(TriggerCostTest, ExileAnyGraveExilesTheDiedCardThenRunsTheChain)
+{
+    startGame();
+    Server_Card *rector = place(players[0], QStringLiteral("Test Rector"), ZoneNames::TABLE);
+    ASSERT_EQ(moveCmd(players[0], rector, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    const int life = lifeOf(players[0]);
+    RESOLVE_PAYING();
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, QStringLiteral("Test Rector")), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::EXILE, QStringLiteral("Test Rector")), 1);
+    EXPECT_EQ(lifeOf(players[0]), life + 5);
+    undoOne();
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, QStringLiteral("Test Rector")), 1) << "cost and effect undo as one";
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(TriggerCostTest, DecliningExileAnyGraveLeavesTheCardAndTheEffect)
+{
+    startGame();
+    Server_Card *rector = place(players[0], QStringLiteral("Test Rector"), ZoneNames::TABLE);
+    ASSERT_EQ(moveCmd(players[0], rector, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    const int life = lifeOf(players[0]);
+    RESOLVE_DECLINING();
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, QStringLiteral("Test Rector")), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::EXILE, QStringLiteral("Test Rector")), 0);
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(TriggerCostTest, PaidXDrawIsLimitedToTheLibraryAndDrawsThatMany)
+{
+    startGame();
+    watcher(QStringLiteral("Test Xdraw"));
+    const int life = lifeOf(players[0]);
+    const int hand = zone(players[0], ZoneNames::HAND)->getCards().size();
+    const int deck = zone(players[0], ZoneNames::DECK)->getCards().size();
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(answer({0}), Response::RespOk); // pay
+    EXPECT_X_PROMPT_MAX(deck);
+    ASSERT_EQ(answerAmount(3), Response::RespOk);
+    finish();
+    EXPECT_EQ(int(zone(players[0], ZoneNames::HAND)->getCards().size()), hand + 3);
+    EXPECT_EQ(lifeOf(players[0]), life + 3 + 2);
+    undoOne();
+    EXPECT_EQ(int(zone(players[0], ZoneNames::HAND)->getCards().size()), hand);
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(TriggerCostTest, DecliningPaidXDrawDrawsNothing)
+{
+    startGame();
+    watcher(QStringLiteral("Test Xdraw"));
+    const int hand = zone(players[0], ZoneNames::HAND)->getCards().size();
+    RESOLVE_DECLINING();
+    EXPECT_EQ(int(zone(players[0], ZoneNames::HAND)->getCards().size()), hand);
 }
 
 TEST_F(TriggerCostTest, PaidXDiscardIsLimitedToTheHandAndDiscards)

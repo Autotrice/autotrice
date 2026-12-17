@@ -1049,6 +1049,16 @@ CardScript CardScript::parse(const QString &text)
             face.svars.insert(name, texts[i]);
         }
     }
+    // Q3c: a spell's NameCard line is the face's own ability, not an SVar, yet a `MakeCard | Name$ ChosenName` link of
+    // its chain conjures the name it chose. The SVar checks look for the link among the SVars, so the line is shown
+    // there.
+    for (CardFace &face : script.faces) {
+        for (const ScriptAbility &ability : std::as_const(face.abilities)) {
+            if (ability.api == QLatin1String("NameCard") && !face.svars.contains(QStringLiteral("NameCardLine"))) {
+                face.svars.insert(QStringLiteral("NameCardLine"), QStringLiteral("DB$ NameCard"));
+            }
+        }
+    }
     return script;
 }
 

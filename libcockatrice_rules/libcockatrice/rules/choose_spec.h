@@ -3,6 +3,7 @@
 
 #include "card_script.h"
 
+#include <QHash>
 #include <QStringList>
 
 namespace rules
@@ -28,7 +29,7 @@ struct ChooseSpec
     QStringList options;    ///< the values on offer, in display order
     QStringList reasons;    ///< why the choice can't be automated (`choose:<why>`); empty when it can
     bool anyNumber = false; ///< `OrColors$ True`: one to five colours, stored together (comma separated)
-    bool random = false;    ///< `Random$ True`: the game picks one colour, nobody is asked
+    bool random = false;    ///< `Random$ True` (colour) / `AtRandom$ True` (name): the game picks, nobody is asked
     /// N1: `NameCard` with `ValidCards$` and no list: the player types the name (PICK_TEXT, no options).
     bool open = false;
     QString validCards;       ///< N1: the `ValidCards$` filter the typed name's card must pass (checkNameFilter)
@@ -159,12 +160,36 @@ struct ChooseNumberSpec
 
 class CardScriptLibrary;
 
+/// Q3c: true when @p link is a `MakeCard | Name$ ChosenName | Conjure$ True` into a zone: the one reader of a
+/// NameCard's name that needs no stored name (it takes the name the same resolve chose).
+bool conjuresChosenName(const ScriptAbility &link);
+
 /// N1: true when @p filter is made only of type words and `non` type words joined by `.`, `+` and `,`
 /// (`Card.nonLand`, `Creature`, `Card.nonBasic+nonLand`). Anything else (`cmcEQX`) is not read here.
 bool nameFilterSupported(const QString &filter);
 
-/// N1: true when a face with the type line @p types passes @p filter (see nameFilterSupported).
+/// N1: true when a face with the type line @p types passes @p filter (see nameFilterSupported). A mana value test
+/// (`cmcEQX`) is not read here and fails.
 bool nameFilterMatches(const QString &filter, const QString &types);
+
+/// Q3c: like nameFilterSupported(), and a mana value test `cmc<EQ|NE|LE|GE|LT|GT><n|Var>` is read too, for a name the
+/// game picks at random (nobody types it, so the server holds each candidate face). A `Var` must be an SVar of @p
+/// svars that is a computable amount expression (`X` / `M`); without SVars a test with a variable is not read.
+bool nameFilterSupportedAtRandom(const QString &filter, const QMap<QString, QString> *svars);
+
+/// Q3c: the names of the SVars @p filter's mana value tests read (`cmcEQX` gives X), each once.
+QStringList nameFilterVariables(const QString &filter);
+
+/// Q3c: true when a face with the type line @p types and mana value @p manaValue passes @p filter. @p variables gives
+/// each SVar a test reads (nameFilterVariables()); a test whose variable is missing fails.
+bool nameFilterMatchesFace(const QString &filter,
+                           const QString &types,
+                           int manaValue,
+                           const QHash<QString, int> &variables);
+
+/// Q3c: the card names in @p library whose front face passes @p filter, sorted (the candidates of a random name).
+QStringList
+randomNameCandidates(const CardScriptLibrary &library, const QString &filter, const QHash<QString, int> &variables);
 
 /// N1: what a typed card name turned into.
 struct NamedCardResult
