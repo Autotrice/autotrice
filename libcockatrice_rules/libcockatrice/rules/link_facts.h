@@ -178,6 +178,18 @@ struct Writes
                     written.kinds.append(QStringLiteral("P1P1"));
                 }
             }
+        } else if (api == QLatin1String("Sacrifice")) {
+            // P1a: the sacrificed permanents leave the battlefield, and with them what a static ability gave others.
+            // A replacement may send one to hand, library or exile instead. Nothing else changes life during the
+            // resolve (a dies trigger waits on the stack).
+            written.bits = AllFacts & ~static_cast<quint32>(Life);
+        } else if (api == QLatin1String("Counter")) {
+            // P1a: a countered spell leaves the stack for a graveyard, or where the spell or a replacement sends it
+            // (hand, library, exile). The battlefield, life and counters stay.
+            written.bits = Hand | Library | Other;
+        } else if (api == QLatin1String("Dig") && !digsOntoBattlefield(link)) {
+            // P1a: looks at the top of the library and moves cards to hand, graveyard or the library.
+            written.bits = Hand | Library | Other;
         } else if (api == QLatin1String("Pump") || api == QLatin1String("PumpAll")) {
             written.bits = Power | Keywords;
         } else if (api == QLatin1String("Tap") || api == QLatin1String("Untap") || api == QLatin1String("TapAll") ||
@@ -208,11 +220,23 @@ struct Writes
             if (registered && !registered->changesBoard && api != QLatin1String("ChangeZone") &&
                 api != QLatin1String("Destroy") && api != QLatin1String("DestroyAll") &&
                 api != QLatin1String("Token") && api != QLatin1String("Sacrifice") &&
-                api != QLatin1String("SetState")) { // the other face may have other types
+                api != QLatin1String("SetState") &&
+                !(api == QLatin1String("Dig") && digsOntoBattlefield(link))) { // the other face may have other types
                 written.bits &= ~static_cast<quint32>(Members | Control);
             }
         }
         general.add(written);
+    }
+
+    /// A Dig that can put a card onto the battlefield (DestinationZone$ / DestinationZone2$).
+    static bool digsOntoBattlefield(const ScriptAbility &link)
+    {
+        for (const char *key : {"DestinationZone", "DestinationZone2", "Destination"}) {
+            if (link.param(QString::fromLatin1(key)).contains(QLatin1String("Battlefield"))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /// A ChangeZone whose origin and destination (each a plain zone name or a comma list) are all outside the
@@ -346,6 +370,61 @@ inline Reads branchReads(const ScriptAbility &branch, const QMap<QString, QStrin
     out.facts = selectorFacts(body.mid(head.size()));
     out.facts.bits |= Members;
     return out;
+}
+
+/// P1a: what a `ConditionCheckSVar$` count reads, for the forms whose reads are known: the battlefield (`Count$Valid`),
+/// the counters on the source (`Count$CardCounters.<KIND>`), life totals, and the hand and library sizes. Returns false
+/// for anything else (remembered, chosen or targeted cards, computed values), which the caller treats as read by every
+/// earlier link. Shared by the support check and the resolver, like the rest of this file.
+inline bool svarReads(const QString &text, Reads &out)
+{
+    const QString body = text.trimmed();
+    static const QRegularExpression chainState(
+        QStringLiteral("[Rr]emembered|[Ii]mprinted|[Cc]hosen|[Tt]argeted|[Pp]arent"));
+    if (body.contains(QLatin1Char('/')) || chainState.match(body).hasMatch()) {
+        return false;
+    }
+    out = Reads();
+    static const QString valid = QStringLiteral("Count$Valid ");
+    if (body.startsWith(valid)) {
+        out.facts = selectorFacts(body.mid(valid.size()));
+        out.facts.bits |= Members;
+        return true;
+    }
+    static const QRegularExpression cardCounters(QStringLiteral("^Count\\$CardCounters\\.([A-Z0-9_]+)$"));
+    const QRegularExpressionMatch counters = cardCounters.match(body);
+    if (counters.hasMatch()) {
+        const QString kind = counters.captured(1);
+        out.facts.kinds = {kind};
+        if (kind == QLatin1String("P1P1")) {
+            out.facts.kinds.append(QStringLiteral("M1M1"));
+        } else if (kind == QLatin1String("M1M1")) {
+            out.facts.kinds.append(QStringLiteral("P1P1"));
+        }
+        return true;
+    }
+    static const QRegularExpression life(QStringLiteral("^Count\\$(Your|Opp)LifeTotal$"));
+    if (life.match(body).hasMatch()) {
+        out.facts.bits = Life;
+        return true;
+    }
+    if (body == QLatin1String("Count$InYourHand")) {
+        out.facts.bits = Hand;
+        return true;
+    }
+    if (body == QLatin1String("Count$InYourLibrary")) {
+        out.facts.bits = Library;
+        return true;
+    }
+    return false;
+}
+
+/// True when @p text (a ConditionCheckSVar$ SVar or its compare operand) reads only facts @p writes leaves alone, so it
+/// has the same value before and after the earlier links.
+inline bool svarStableAfter(const QString &text, const Writes &writes)
+{
+    Reads reads;
+    return svarReads(text, reads) && !conflicts(reads, writes);
 }
 
 } // namespace rules::linkfacts
