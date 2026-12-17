@@ -88,6 +88,9 @@ struct CastRestrictionStatic
     /// `ValidCard$ Card.!wasCastFromTheirHand` (CantBeCast): only a spell cast from somewhere other than the caster's
     /// hand is refused.
     bool notFromCasterHand = false;
+    /// `Caster$ Player.IsRemembered` (CantBeCast): the players the hosting Effect remembered. Carries the reason
+    /// `param:Caster.IsRemembered` until @ref forEffect clears it, so a printed static never reads it.
+    bool rememberedCaster = false;
     bool everyZone = false; ///< EffectZone$ All: the static works from any zone (applies to its own card)
     /// `EffectZone$ Command` on a CastWithFlash: only meaningful inside a `DB$ Effect` (the Effect lives in the command
     /// zone); a card's own static line with it stays manual.
@@ -120,6 +123,14 @@ struct CastRestrictionStatic
             return false;
         }
         return affects(playerIsController);
+    }
+
+    /// The static as an Effect hosts it: the remembered-caster reason is dropped (the Effect supplies the players).
+    [[nodiscard]] static CastRestrictionStatic forEffect(const ScriptAbility &ability)
+    {
+        CastRestrictionStatic out = parse(ability);
+        out.reasons.removeAll(QStringLiteral("param:Caster.IsRemembered"));
+        return out;
     }
 
     /// The `Mode$` words of @p ability (a combined mode lists several); Kind None when it is none of ours.
