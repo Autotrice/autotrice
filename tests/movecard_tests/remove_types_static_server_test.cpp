@@ -379,9 +379,11 @@ TEST_F(RemoveTypesStaticTest, TypeTestsStayGuardedWhileARemovalIsOut)
     EXPECT_EQ(count("Creature.YouCtrl", anyTypeChange()), -1); // left to the players, never miscounted
     move(players[0], god, ZoneNames::GRAVE);
     EXPECT_FALSE(anyTypeChange());
-    // Creature-type removals count too, even though no card type changes.
+    // J2d: an ungated creature-type removal whose selector reads no type is applied in layer order by factsOf, so it
+    // no longer blocks type tests (it did before: a Zombie-making equipment left every creature count unknown).
     put(players[0], "Test Mantle", ZoneNames::TABLE);
-    EXPECT_TRUE(anyTypeChange());
+    EXPECT_FALSE(anyTypeChange());
+    EXPECT_EQ(count("Creature.YouCtrl", anyTypeChange()), 1);
 }
 
 TEST_F(RemoveTypesStaticTest, UndoingASweepGivesTheGodItsTypeBack)
