@@ -36,6 +36,7 @@
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::findLivePlayer;
@@ -412,7 +413,7 @@ public:
             affected.append(ctx.targetPlayer);
         } else if (ctx.definedPlayers && !drawsAbstainers(link)) {
             QString defined = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
-            if (defined == QLatin1String("ParentTarget")) {
+            if (defined == QLatin1String("ParentTarget") && rules::playerDefinedApis().contains(link.api)) {
                 defined = QStringLiteral("Targeted"); // H10a: the lone targeting parent is the chain's target
             }
             affected = ctx.definedPlayers(defined);

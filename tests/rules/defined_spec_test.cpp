@@ -207,3 +207,82 @@ TEST(DefinedSpecTest, DiscardedAndSacrificedCardReadersBeyondExile)
                                "SetToughness$ 4 | SetColor$ Black | SetCreatureTypes$ Zombie | TokenTapped$ True")
                     .isEmpty());
 }
+
+// DR2c: the player APIs of playerDefinedApis read Targeted / ParentTarget / TargetedController the same way.
+namespace
+{
+struct PlayerApi
+{
+    const char *name;
+    const char *params;
+};
+const PlayerApi kPlayerApis[] = {
+    {"Mill", "NumCards$ 2"},
+    {"Poison", "Num$ 1"},
+    {"Shuffle", ""},
+    {"Seek", "Num$ 1 | Type$ Creature"},
+    {"Investigate", "Num$ 1"},
+    {"SkipTurn", "NumTurns$ 1"},
+    {"Discard", "NumCards$ 1 | Mode$ TgtChoose"},
+    {"Sacrifice", "SacValid$ Creature"},
+    {"LoseLife", "LifeAmount$ 2"},
+    {"GainLife", "LifeAmount$ 2"},
+    {"DealDamage", "NumDmg$ 2"},
+};
+QByteArray subLink(const PlayerApi &api, const char *form)
+{
+    return QByteArray("SVar:D:DB$ ") + api.name + " | " + api.params + " | Defined$ " + form;
+}
+const char *kPlayerParent = "GainLife | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ D";
+const char *kCardParent = "Destroy | ValidTgts$ Creature | SubAbility$ D";
+} // namespace
+
+TEST(DefinedSpecTest, PlayerTableIsOneListForTheRulesAndTheResolver)
+{
+    for (const PlayerApi &api : kPlayerApis) {
+        EXPECT_TRUE(playerDefinedApis().contains(QString::fromLatin1(api.name))) << api.name;
+    }
+    // Effects that read a card or an amount, not the chain's player, are not in it.
+    for (const char *api : {"Pump", "Destroy", "Mana", "TapOrUntap", "Connive"}) {
+        EXPECT_FALSE(playerDefinedApis().contains(QString::fromLatin1(api))) << api;
+    }
+}
+
+TEST(DefinedSpecTest, TargetedAndParentTargetNameTheEarlierPlayerOnEveryPlayerApi)
+{
+    for (const PlayerApi &api : kPlayerApis) {
+        for (const char *form : {"Targeted", "ParentTarget"}) {
+            const QByteArray sub = subLink(api, form);
+            EXPECT_TRUE(supported(kPlayerParent, sub.constData()))
+                << api.name << " " << form << reasonsOf(kPlayerParent, sub.constData()).join(",").toStdString();
+            // No earlier target: nothing supplies the player.
+            EXPECT_FALSE(supported("Draw | NumCards$ 1 | SubAbility$ D", sub.constData())) << api.name << " " << form;
+        }
+        // ParentTarget means the lone targeting link right before: two links back it is not named.
+        const QByteArray parent = subLink(api, "ParentTarget");
+        EXPECT_FALSE(supported("GainLife | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ M",
+                               (QByteArray("SVar:M:DB$ Draw | NumCards$ 1 | SubAbility$ D\n") + parent).constData()))
+            << api.name;
+    }
+}
+
+TEST(DefinedSpecTest, TargetedControllerNamesTheEarlierCardsControllerOnEveryPlayerApi)
+{
+    for (const PlayerApi &api : kPlayerApis) {
+        const QByteArray sub = subLink(api, "TargetedController");
+        EXPECT_TRUE(supported(kCardParent, sub.constData()))
+            << api.name << reasonsOf(kCardParent, sub.constData()).join(",").toStdString();
+        EXPECT_FALSE(supported("Draw | NumCards$ 1 | SubAbility$ D", sub.constData())) << api.name;
+    }
+}
+
+TEST(DefinedSpecTest, PlayerFormsOnOtherEffectsStayManualWithAReason)
+{
+    // Mana for the targeted player, DamageAll's Defined$ and the card-valued TapOrUntap / Connive are not player APIs.
+    for (const char *api : {"Mana | Produced$ C", "DamageAll | NumDmg$ 2 | ValidCards$ Creature"}) {
+        const QByteArray sub = QByteArray("SVar:D:DB$ ") + api + " | Defined$ Targeted";
+        EXPECT_FALSE(supported(kPlayerParent, sub.constData())) << api;
+    }
+    EXPECT_TRUE(reasonsOf(kPlayerParent, "SVar:D:DB$ Mana | Produced$ C | Defined$ Targeted")
+                    .contains(QStringLiteral("defined:Mana.Targeted")));
+}

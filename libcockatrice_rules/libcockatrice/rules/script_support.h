@@ -5,6 +5,7 @@
 #include "trigger_spec.h"
 
 #include <QList>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 
@@ -156,6 +157,11 @@ bool isPlayerProtectionPump(const ScriptAbility &ability);
 /// PLAYER-HEXPROOF-2: true for `Pump | Defined$ You (or Player) | KW$ Hexproof (and/or Shroud)`: the player(s) gain
 /// that keyword for the duration. A separate helper, so protection (which also stops damage) is not widened.
 bool isPlayerKeywordPump(const ScriptAbility &ability);
+
+/// DR2c: the effects whose resolver reads `Defined$ Targeted` / `ParentTarget` as the player an earlier targeting link
+/// of the chain chose (and `TargetedController` as the controller of the card it chose). The rules check and the
+/// server resolver both read this one table, so a form is never supported on one side only.
+const QSet<QString> &playerDefinedApis();
 
 /// Parameter keys that never change what a card does (AI hints, display text).
 bool isIgnoredParam(const QString &key);

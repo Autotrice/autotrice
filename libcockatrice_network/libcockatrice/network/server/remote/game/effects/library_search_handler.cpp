@@ -813,10 +813,23 @@ public:
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         const QString who = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
-        if (ctx.targeted || who != QLatin1String("You") || !ctx.caster) {
+        if (ctx.targeted || !ctx.caster) {
             return QStringLiteral("this Shuffle is not resolved by the server yet");
         }
-        out.effects.append(std::make_shared<ShuffleEffect>(ctx.caster));
+        Server_Player *shuffler = ctx.caster;
+        if (who != QLatin1String("You")) {
+            // DR2c: Defined$ Targeted / ParentTarget / TargetedController shuffles the earlier target's player.
+            if (!ctx.definedPlayers || (who != QLatin1String("Targeted") && who != QLatin1String("ParentTarget") &&
+                                        who != QLatin1String("TargetedController"))) {
+                return QStringLiteral("this Shuffle is not resolved by the server yet");
+            }
+            const QList<Server_Player *> named = ctx.definedPlayers(who);
+            if (named.size() != 1) {
+                return QStringLiteral("this Shuffle names no single player; resolve it by hand");
+            }
+            shuffler = named.first();
+        }
+        out.effects.append(std::make_shared<ShuffleEffect>(shuffler));
         return {};
     }
 

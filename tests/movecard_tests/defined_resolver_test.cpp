@@ -156,18 +156,53 @@ const char *kScripts[][2] = {
     {"cardparent", "Name:Test Card Parent Drainer\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
                    "A:AB$ Pump | Cost$ 0 | ValidTgts$ Creature | NumAtt$ 1 | SubAbility$ DBLose\n"
                    "SVar:DBLose:DB$ LoseLife | Defined$ ParentTarget | LifeAmount$ 3\n"},
+    {"tmill", "Name:Test Targeted Miller\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+              "A:AB$ GainLife | Cost$ 0 | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ DB\n"
+              "SVar:DB:DB$ Mill | Defined$ ParentTarget | NumCards$ 2\n"},
+    {"tpoison", "Name:Test Targeted Poisoner\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+                "A:AB$ GainLife | Cost$ 0 | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ DB\n"
+                "SVar:DB:DB$ Poison | Defined$ Targeted | Num$ 2\n"},
+    {"tclue", "Name:Test Targeted Investigator\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+              "A:AB$ GainLife | Cost$ 0 | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ DB\n"
+              "SVar:DB:DB$ Investigate | Defined$ ParentTarget | Num$ 1\n"},
+    {"tseek", "Name:Test Targeted Seeker\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+              "A:AB$ GainLife | Cost$ 0 | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ DB\n"
+              "SVar:DB:DB$ Seek | Defined$ Targeted | Num$ 1 | Type$ Creature\n"},
+    {"tshuffle", "Name:Test Targeted Shuffler\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+                 "A:AB$ GainLife | Cost$ 0 | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ DB\n"
+                 "SVar:DB:DB$ Shuffle | Defined$ ParentTarget\n"},
+    {"tskip", "Name:Test Targeted Skipper\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+              "A:AB$ GainLife | Cost$ 0 | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ DB\n"
+              "SVar:DB:DB$ SkipTurn | Defined$ Targeted | NumTurns$ 1\n"},
+    {"tctlmill", "Name:Test Controller Miller\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+                 "A:AB$ Pump | Cost$ 0 | ValidTgts$ Creature | NumAtt$ 1 | SubAbility$ DB\n"
+                 "SVar:DB:DB$ Mill | Defined$ TargetedController | NumCards$ 2\n"},
+    {"tcardclue", "Name:Test Card Investigator\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+                  "A:AB$ Pump | Cost$ 0 | ValidTgts$ Creature | NumAtt$ 1 | SubAbility$ DB\n"
+                  "SVar:DB:DB$ Investigate | Defined$ ParentTarget | Num$ 1\n"},
+    {"tcardmill", "Name:Test Card Miller\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+                  "A:AB$ Pump | Cost$ 0 | ValidTgts$ Creature | NumAtt$ 1 | SubAbility$ DB\n"
+                  "SVar:DB:DB$ Mill | Defined$ ParentTarget | NumCards$ 2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Self Pumper",    "Test Lord",           "Test Pump Aura",           "Test Self Bouncer",
-          "Test Self Grave",     "Test Self Destroyer", "Test Implicit Bouncer",    "Test Chainer",
-          "Test Rememberer",     "Test Trigger Pumper", "Test Fight Watcher",       "Test Steal Watcher",
-          "Test Turn Watcher",   "Test Villager",       "Test Player Drawer",       "Test Parent Drawer",
-          "Test Parent Bolt",    "Test Parent Drainer", "Test Card Parent Drainer", "Test Upto Drawer",
-          "Test Upto Opp Drawer"}) {
+    for (const char *name : {"Test Self Pumper",         "Test Lord",
+                             "Test Pump Aura",           "Test Self Bouncer",
+                             "Test Self Grave",          "Test Self Destroyer",
+                             "Test Implicit Bouncer",    "Test Chainer",
+                             "Test Rememberer",          "Test Trigger Pumper",
+                             "Test Fight Watcher",       "Test Steal Watcher",
+                             "Test Turn Watcher",        "Test Villager",
+                             "Test Player Drawer",       "Test Parent Drawer",
+                             "Test Parent Bolt",         "Test Parent Drainer",
+                             "Test Card Parent Drainer", "Test Upto Drawer",
+                             "Test Upto Opp Drawer",     "Test Targeted Miller",
+                             "Test Targeted Poisoner",   "Test Targeted Investigator",
+                             "Test Targeted Seeker",     "Test Targeted Shuffler",
+                             "Test Targeted Skipper",    "Test Controller Miller",
+                             "Test Card Investigator",   "Test Card Miller"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -199,10 +234,13 @@ protected:
     QuietUserInterface *uis[3] = {};
     Server_Game *game = nullptr;
     Server_Player *players[3] = {};
+    bool commanderRules = false; ///< Poison needs the poison counter a Commander game makes
 
     void SetUp() override
     {
         rng = &testRng;
+        server.library.addTokenScript("c_a_clue_draw", "Name:Clue Token\nManaCost:no cost\nTypes:Artifact Clue\n"
+                                                       "Oracle:{2}, Sacrifice this artifact: Draw a card.\n");
         for (const auto &script : kScripts) {
             server.library.addScript(script[0], script[1]);
         }
@@ -239,7 +277,7 @@ protected:
                           .startingLifeTotal = 40,
                           .shareDecklistsOnLoad = false,
                           .shufflePlayers = false,
-                          .commanderRules = false,
+                          .commanderRules = commanderRules,
                           .automateCardEffects = true};
         game = new Server_Game(config, &room);
         ResponseContainer rc(0);
@@ -773,6 +811,138 @@ TEST_F(DefinedResolverTest, ParentTargetNamingACardRefusesAndChangesNothing)
     EXPECT_NE(resolve(players[0], token, ges), Response::RespOk);
     EXPECT_EQ(lifeOf(players[1]), before);
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+// DR2c: player-valued Targeted / ParentTarget / TargetedController on the shared player APIs.
+TEST_F(DefinedResolverTest, ParentTargetMillsThePlayerTheParentTargetedAndUndoRestores)
+{
+    startGame();
+    Server_Card *src = put(players[0], "Test Targeted Miller", ZoneNames::TABLE);
+    Server_Card *token = activate(players[0], src, 0);
+    ASSERT_EQ(arrowAtPlayer(players[0], token, players[1]), Response::RespOk);
+    const int library = zone(players[1], ZoneNames::DECK)->getCards().size();
+    const int mine = zone(players[0], ZoneNames::DECK)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(zone(players[1], ZoneNames::DECK)->getCards().size(), library - 2);
+    EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), mine);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::DECK)->getCards().size(), library);
+}
+
+TEST_F(DefinedResolverTest, TargetedControllerMillsTheControllerOfTheTargetedCard)
+{
+    startGame();
+    Server_Card *src = put(players[0], "Test Controller Miller", ZoneNames::TABLE);
+    Server_Card *bear = put(players[2], "Test Bear", ZoneNames::TABLE);
+    Server_Card *token = activate(players[0], src, 0);
+    ASSERT_EQ(arrow(players[0], token, bear), Response::RespOk);
+    const int library = zone(players[2], ZoneNames::DECK)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(zone(players[2], ZoneNames::DECK)->getCards().size(), library - 2);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(zone(players[2], ZoneNames::DECK)->getCards().size(), library);
+}
+
+TEST_F(DefinedResolverTest, TargetedPoisonsThePlayerTheParentTargetedAndUndoRestores)
+{
+    commanderRules = true;
+    startGame();
+    Server_Card *src = put(players[0], "Test Targeted Poisoner", ZoneNames::TABLE);
+    Server_Card *token = activate(players[0], src, 0);
+    ASSERT_EQ(arrowAtPlayer(players[0], token, players[1]), Response::RespOk);
+    const int id = players[1]->getPoisonCounterId();
+    ASSERT_NE(id, -1);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(players[1]->getCounters().value(id)->getCount(), 2);
+    EXPECT_EQ(players[0]->getCounters().value(players[0]->getPoisonCounterId())->getCount(), 0);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(players[1]->getCounters().value(id)->getCount(), 0);
+}
+
+static int cluesOf(Server_Player *player)
+{
+    int n = 0;
+    for (const Server_Card *card : player->getZones().value(ZoneNames::TABLE)->getCards()) {
+        n += card->getTokenScript() == QLatin1String("c_a_clue_draw") ? 1 : 0;
+    }
+    return n;
+}
+
+TEST_F(DefinedResolverTest, ParentTargetInvestigatesForThePlayerTheParentTargetedAndUndoRestores)
+{
+    startGame();
+    Server_Card *src = put(players[0], "Test Targeted Investigator", ZoneNames::TABLE);
+    Server_Card *token = activate(players[0], src, 0);
+    ASSERT_EQ(arrowAtPlayer(players[0], token, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(cluesOf(players[1]), 1);
+    EXPECT_EQ(cluesOf(players[0]), 0);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(cluesOf(players[1]), 0);
+}
+
+TEST_F(DefinedResolverTest, TargetedSeeksFromThePlayerTheParentTargetedAndUndoRestores)
+{
+    startGame();
+    Server_Card *src = put(players[0], "Test Targeted Seeker", ZoneNames::TABLE);
+    Server_Card *token = activate(players[0], src, 0);
+    ASSERT_EQ(arrowAtPlayer(players[0], token, players[1]), Response::RespOk);
+    const int hand = zone(players[1], ZoneNames::HAND)->getCards().size();
+    const int library = zone(players[1], ZoneNames::DECK)->getCards().size();
+    const int myHand = zone(players[0], ZoneNames::HAND)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), hand + 1);
+    EXPECT_EQ(zone(players[1], ZoneNames::DECK)->getCards().size(), library - 1);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), myHand);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), hand);
+}
+
+TEST_F(DefinedResolverTest, ParentTargetShufflesThePlayerTheParentTargeted)
+{
+    startGame();
+    Server_Card *src = put(players[0], "Test Targeted Shuffler", ZoneNames::TABLE);
+    Server_Card *token = activate(players[0], src, 0);
+    ASSERT_EQ(arrowAtPlayer(players[0], token, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    // The old order is not kept, so a shuffle (and the resolve holding it) can't be undone.
+    EXPECT_NE(undoResolve(players[0]), Response::RespOk);
+}
+
+TEST_F(DefinedResolverTest, TargetedSkipsTheTurnOfThePlayerTheParentTargeted)
+{
+    startGame();
+    Server_Card *src = put(players[0], "Test Targeted Skipper", ZoneNames::TABLE);
+    Server_Card *token = activate(players[0], src, 0);
+    ASSERT_EQ(arrowAtPlayer(players[0], token, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+}
+
+// A parent that targeted a card names no player for a player form: each refuses and changes nothing.
+TEST_F(DefinedResolverTest, PlayerFormsOnACardParentRefuseAndChangeNothing)
+{
+    startGame();
+    for (const char *name : {"Test Card Miller", "Test Card Investigator"}) {
+        Server_Card *src = put(players[0], name, ZoneNames::TABLE);
+        Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+        Server_Card *token = activate(players[0], src, 0);
+        ASSERT_EQ(arrow(players[0], token, bear), Response::RespOk);
+        const int library = zone(players[1], ZoneNames::DECK)->getCards().size();
+        const int mine = zone(players[0], ZoneNames::DECK)->getCards().size();
+        GameEventStorage ges;
+        EXPECT_NE(resolve(players[0], token, ges), Response::RespOk) << name;
+        EXPECT_EQ(zone(players[1], ZoneNames::DECK)->getCards().size(), library) << name;
+        EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), mine) << name;
+        EXPECT_EQ(cluesOf(players[0]) + cluesOf(players[1]), 0) << name;
+    }
 }
 
 /// The triggers the watcher @p player controls have offered, on its stack.

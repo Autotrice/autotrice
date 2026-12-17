@@ -20,6 +20,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effects/seek_make_card.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -132,9 +133,26 @@ public:
         if (!deck || !player->getZones().value(ZoneNames::HAND)) {
             return QStringLiteral("the library is unavailable");
         }
-        if (ctx.targeted ||
-            link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You")) {
+        // DR2c: Defined$ Targeted / ParentTarget / TargetedController seeks the earlier target's player's library.
+        const QString defined = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
+        if (ctx.targeted) {
             return manual;
+        }
+        if (defined != QLatin1String("You")) {
+            if (!rules::playerDefinedApis().contains(link.api) || !ctx.definedPlayers ||
+                (defined != QLatin1String("Targeted") && defined != QLatin1String("ParentTarget") &&
+                 defined != QLatin1String("TargetedController"))) {
+                return manual;
+            }
+            const QList<Server_Player *> named = ctx.definedPlayers(defined);
+            if (named.size() != 1) {
+                return manual;
+            }
+            player = named.first();
+            deck = player->getZones().value(ZoneNames::DECK);
+            if (!deck || !player->getZones().value(ZoneNames::HAND)) {
+                return QStringLiteral("the library is unavailable");
+            }
         }
         int wanted = 1;
         if (!effectsupport::amountOf(link, QStringLiteral("Num"), ctx, &wanted, QStringLiteral("1")) || wanted < 0) {
