@@ -1782,7 +1782,8 @@ void checkChain(const CardFace &face,
         // F1-3: the resolver reads it again when the step runs, except a Remembered count (the guard is handed the
         // cards as planned).
         const bool reread = guardedWhenReached(face, ability) && !count.contains(QLatin1String("Remembered"));
-        if (!reread && (!count.startsWith(QLatin1String("Count$Valid ")) || !flow.earlierNotToken.isEmpty())) {
+        if (!reread && !linkfacts::svarStableAfter(count, flow.writes) &&
+            (!count.startsWith(QLatin1String("Count$Valid ")) || !flow.earlierNotToken.isEmpty())) {
             reasons.append(QStringLiteral("condition:after-") + flow.earlier);
         }
     }
@@ -1836,6 +1837,7 @@ void checkChain(const CardFace &face,
                        // (effect_support board.timesKicked), so an earlier link cannot change it.
                        text.startsWith(QLatin1String("Count$TimesKicked")) ||
                        text.startsWith(QLatin1String("TriggerCount$")) ||
+                       linkfacts::svarStableAfter(text, flow.writes) ||
                        text.startsWith(QLatin1String("TriggeredCard$CastTotalManaSpent"));
             };
             const QString amountKey = ability.api == QLatin1String("Mana")          ? QStringLiteral("Amount")
