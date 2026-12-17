@@ -59,6 +59,8 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng = nullptr; lives in server_test_helpers (defining it here is a duplicate symbol)
+
 namespace
 {
 
