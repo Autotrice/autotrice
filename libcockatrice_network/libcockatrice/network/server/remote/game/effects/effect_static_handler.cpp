@@ -469,6 +469,29 @@ public:
                 return QStringLiteral("the player this effect belongs to is not known; apply it by hand");
             }
             entry.controllerId = owner->getPlayerId();
+        } else if (spec.ownerWord == QLatin1String("TargetedOwner")) {
+            if (!ctx.targetedOwner) {
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell), {},
+                                  link.api, QStringLiteral("param:Effect.EffectOwner"), QStringLiteral("resolve"));
+                return QStringLiteral("the owner of the target is not known; apply this effect by hand");
+            }
+            entry.controllerId = ctx.targetedOwner->getPlayerId();
+        } else if (spec.ownerWord == QLatin1String("Opponent")) {
+            Server_Player *opponent = nullptr;
+            int others = 0;
+            for (Server_Player *candidate : ctx.players) {
+                if (candidate != ctx.caster && !candidate->getConceded()) {
+                    opponent = candidate;
+                    ++others;
+                }
+            }
+            if (others != 1) {
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell), {},
+                                  link.api, QStringLiteral("param:Effect.EffectOwner"), QStringLiteral("resolve"));
+                return QStringLiteral("this effect belongs to \"the opponent\", and there is not exactly one; apply it "
+                                      "by hand");
+            }
+            entry.controllerId = opponent->getPlayerId();
         }
         entry.sourcePlayerId = source->getZone()->getPlayer()->getPlayerId();
         entry.sourceCardId = source->getId();
@@ -606,6 +629,16 @@ public:
                     return QStringLiteral("this effect remembers a player; apply it by hand");
                 }
                 cards.append(target.card);
+            }
+            if (spec.remembersSelfToo) {
+                Server_Card *self = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
+                if (!self || !self->getZone() || self->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
+                    return QStringLiteral(
+                        "the permanent this effect remembers has left the battlefield; apply it by hand");
+                }
+                if (!cards.contains(self)) {
+                    cards.append(self);
+                }
             }
         } else if (!spec.rememberValid.isEmpty()) {
             // `RememberObjects$ Valid <selector>`: the permanents that match now, as the effect resolves.
