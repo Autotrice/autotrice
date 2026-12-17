@@ -139,14 +139,39 @@ namespace
 const rules::CardFace *withGrantedAbility(const rules::CardFace *copied, const QString &line)
 {
     static thread_local std::map<std::pair<const rules::CardFace *, QString>, rules::CardFace> cache;
+    // @p line holds one granted item per line: an ability (`AB$ ...`), a trigger (`T:Mode$ ...`) or an SVar
+    // (`SVar:<name>:<text>`, Clone's AddSVars$ for the triggered form of GainThisAbility$).
+    const QStringList items = line.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+    int abilityCount = 0;
+    int triggerCount = 0;
+    for (const QString &item : items) {
+        if (item.startsWith(QLatin1String("T:"))) {
+            ++triggerCount;
+        } else if (!item.startsWith(QLatin1String("SVar:"))) {
+            ++abilityCount;
+        }
+    }
     const auto key = std::make_pair(copied, line);
     const auto it = cache.find(key);
     if (it != cache.end() && it->second.name == copied->name &&
-        it->second.abilities.size() == copied->abilities.size() + 1 && it->second.svars == copied->svars) {
+        it->second.abilities.size() == copied->abilities.size() + abilityCount &&
+        it->second.triggers.size() == copied->triggers.size() + triggerCount &&
+        it->second.svars.size() >= copied->svars.size()) {
         return &it->second;
     }
     rules::CardFace merged = *copied;
-    merged.abilities.append(rules::ScriptAbility::parse(line));
+    for (const QString &item : items) {
+        if (item.startsWith(QLatin1String("T:"))) {
+            merged.triggers.append(rules::ScriptAbility::parse(item.mid(2)));
+        } else if (item.startsWith(QLatin1String("SVar:"))) {
+            const int colon = item.indexOf(QLatin1Char(':'), 5);
+            if (colon > 5) {
+                merged.svars.insert(item.mid(5, colon - 5), item.mid(colon + 1));
+            }
+        } else {
+            merged.abilities.append(rules::ScriptAbility::parse(item));
+        }
+    }
     merged.specCache.parsed.reset();
     merged.specCache.support.reset();
     return &(cache.insert_or_assign(key, std::move(merged)).first->second);

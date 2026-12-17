@@ -215,25 +215,64 @@ struct Parser
         }
     }
 
-    /// Clone `GainThisAbility$ True` on an activated ability: the copy keeps the line that made it. A triggered or
-    /// spell form, a false value, a temporary clone or another API stays manual.
-    void gainThisAbility(const ScriptAbility &line)
+    /// Clone `GainThisAbility$ True`: the copy keeps the line that made it ("except it has this ability"). Read for an
+    /// activated (`AB$`) line, and for a triggered `DB$` line that lists its own SVar in `AddSVars$` (the copy keeps
+    /// the trigger that runs it; the server finds the trigger on the host's face). `AddSVars$` names the host SVars
+    /// the copy keeps. A false value, a spell form, a temporary clone, another API or an `AddSVars$` that does not
+    /// go with `GainThisAbility$` stays manual.
+    void gainThisAbility(const ScriptAbility &line, const QMap<QString, QString> &svars)
     {
-        if (!line.has(QStringLiteral("GainThisAbility"))) {
+        const bool hasGain = line.has(QStringLiteral("GainThisAbility"));
+        const bool hasSvars = line.has(QStringLiteral("AddSVars"));
+        if (!hasGain && !hasSvars) {
+            return;
+        }
+        if (!hasGain) {
+            refuse(QStringLiteral("param:%1.AddSVars").arg(api));
             return;
         }
         const QString value = line.param(QStringLiteral("GainThisAbility")).trimmed();
-        if (spec.api != CopySpec::Api::Clone || spec.kind != QLatin1String("AB") || value != kTrue ||
-            spec.duration != CopySpec::Duration::Permanent) {
+        const bool activated = spec.kind == QLatin1String("AB");
+        const bool triggered = spec.kind == QLatin1String("DB") && hasSvars;
+        if (spec.api != CopySpec::Api::Clone || value != kTrue || (!activated && !triggered) ||
+            spec.duration != CopySpec::Duration::Permanent || (activated && hasSvars)) {
             refuse(QStringLiteral("param:%1.GainThisAbility").arg(api));
             return;
         }
         spec.gainThisAbility = true;
+        if (activated) {
+            spec.grantedAbility = lineText(line);
+            return;
+        }
+        // The triggered form: one of the listed SVars is this very line.
+        static const QRegularExpression name(QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*$"));
+        QStringList encoded;
+        for (const QString &part : line.param(QStringLiteral("AddSVars")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            const QString svar = part.trimmed();
+            if (!name.match(svar).hasMatch() || !svars.contains(svar)) {
+                refuse(QStringLiteral("value:%1.AddSVars").arg(api));
+                return;
+            }
+            if (spec.grantedSelfSvar.isEmpty() && lineText(ScriptAbility::parse(svars.value(svar))) == lineText(line)) {
+                spec.grantedSelfSvar = svar;
+            }
+            spec.addSVars.append(svar);
+            encoded.append(QStringLiteral("SVar:%1:%2").arg(svar, svars.value(svar)));
+        }
+        if (spec.grantedSelfSvar.isEmpty()) {
+            refuse(QStringLiteral("param:%1.GainThisAbility").arg(api));
+            return;
+        }
+        spec.grantedAbility = encoded.join(QLatin1Char('\n'));
+    }
+
+    static QString lineText(const ScriptAbility &line)
+    {
         QString text = line.kind + QStringLiteral("$ ") + line.api;
         for (const auto &[key, rawValue] : line.params) {
             text += QStringLiteral(" | ") + key + QStringLiteral("$ ") + rawValue.trimmed();
         }
-        spec.grantedAbility = text;
+        return text;
     }
 
     void targetType(const QString &value)
@@ -493,7 +532,7 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
         if (isIgnoredParam(key) || isAbilityLevel(key)) {
             continue;
         }
-        if (key == QLatin1String("GainThisAbility")) {
+        if (key == QLatin1String("GainThisAbility") || (key == QLatin1String("AddSVars") && out.api == Api::Clone)) {
             continue; // read by Parser::gainThisAbility once every parameter is known
         }
         // A Branch's two sides arrive as links carrying ConditionCheckSVar$; the resolver's generic gate (a registered
@@ -508,7 +547,7 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
         }
         p.one(key, value);
     }
-    p.gainThisAbility(line);
+    p.gainThisAbility(line, svars);
     p.targets();
     p.controller();
     if (out.rememberTokens && chainReadsRemembered(line, svars)) {
@@ -593,6 +632,9 @@ EtbCopySpec EtbCopySpec::parse(const CardFace &face)
     // AddSVars$: a bare list of SVar names defined on this face. The generic Clone refuses the key (nothing there keeps
     // the SVars); the ETB form reads it, so that one reason is dropped and the names are checked here instead.
     out.clone.unsupported.removeAll(QStringLiteral("param:Clone.AddSVars"));
+    if (out.clone.gainThisAbility) {
+        out.unsupported.append(QStringLiteral("etbcopy:param:Clone.GainThisAbility"));
+    }
     if (line.has(QStringLiteral("AddSVars"))) {
         static const QRegularExpression name(QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*$"));
         bool bad = false;
