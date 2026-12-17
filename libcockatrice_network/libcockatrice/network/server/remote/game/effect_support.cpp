@@ -365,6 +365,13 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary)
                ctx.spell->getEnteredCastFrom().isEmpty()) {
         board.manaSpent = QList<int>(rules::ManaPool::TypeCount, 0); // a permanent that was not cast: no mana was spent
     }
+    if (ctx.spell && ctx.spell->getSpentFrom().known) {
+        board.spentFrom = ctx.spell->getSpentFrom(); // CS8 ledger: read at resolve and on enter
+    } else if (board.manaSpent && ctx.spell && ctx.spell->getManaSpent().isEmpty()) {
+        rules::SpentProvenance none; // a permanent that was not cast: nothing was spent from any source
+        none.known = true;
+        board.spentFrom = none;
+    }
     if (ctx.spell && ctx.spell->getTimesKicked() >= 0) {
         board.timesKicked = ctx.spell->getTimesKicked(); // recorded by CostPayer; a manual cast leaves it unknown
     }

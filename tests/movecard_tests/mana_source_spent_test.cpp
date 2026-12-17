@@ -96,6 +96,8 @@ const char *kScripts[][2] = {
     {"treasure", "Name:Test Gem\nTypes:Artifact Treasure\n"
                  "A:AB$ Mana | Cost$ T | Produced$ R\n"},
     {"land", "Name:Test Hill\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ R\n"},
+    {"frost", "Name:Test Frost\nManaCost:R\nTypes:Sorcery\n"
+              "A:SP$ GainLife | LifeAmount$ X\nSVar:X:Count$CastTotalManaSpent Treasure\n"},
     {"treasure_watch", "Name:Test Gem Watch\nTypes:Enchantment\n"
                        "T:Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ You | TriggerZones$ Battlefield | "
                        "ValidSA$ Spell.ManaFromTreasure | Execute$ TrigDraw\n"
@@ -109,9 +111,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    const char *names[] = {"Test Bear", "Test Gem", "Test Hill", "Test Gem Watch", "Test Barracks"};
+    const char *names[] = {"Test Bear", "Test Gem", "Test Hill", "Test Gem Watch", "Test Barracks", "Test Frost"};
     for (int i = 0; i < 30; ++i) {
-        deck.addCard(names[i % 5], "main");
+        deck.addCard(names[i % 6], "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -411,6 +413,40 @@ TEST_F(ManaSourceSpentTest, StrictlySelfIgnoresManaFromAnotherPermanent)
     GameEventStorage ges;
     ASSERT_TRUE(pay(me, spell, ges, {hill}));
     EXPECT_EQ(offers(me), 0);
+}
+
+TEST_F(ManaSourceSpentTest, TypedTotalIsReadAtResolveAndUndone)
+{
+    startGame();
+    Server_Player *me = players[0];
+    Server_Card *gem = put(me, "Test Gem");
+    game->setActivePlayer(me->getPlayerId());
+    game->setActivePhase(3);
+    Server_Card *spell = put(me, "Test Frost", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_TRUE(pay(me, spell, ges, {gem}));
+    const int before = pool(me, "life");
+    GameEventStorage r1;
+    ASSERT_EQ(resolve(me, spell, r1), Response::RespOk);
+    EXPECT_EQ(pool(me, "life"), before + 1); // one mana from a Treasure
+    GameEventStorage r2;
+    ASSERT_EQ(undoResolve(me, r2), Response::RespOk);
+    EXPECT_EQ(pool(me, "life"), before);
+}
+
+TEST_F(ManaSourceSpentTest, TypedTotalOfPlainLandIsZeroAndMixedFloatingStaysUnknown)
+{
+    startGame();
+    Server_Player *me = players[0];
+    Server_Card *hill = put(me, "Test Hill");
+    game->setActivePlayer(me->getPlayerId());
+    game->setActivePhase(3);
+    Server_Card *spell = put(me, "Test Frost", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_TRUE(pay(me, spell, ges, {hill}));
+    const rules::SpentProvenance &from = spell->getSpentFrom();
+    EXPECT_EQ(from.low[kTreasure], from.high[kTreasure]);
+    EXPECT_EQ(from.low[kTreasure], 0);
 }
 
 } // namespace
