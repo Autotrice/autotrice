@@ -136,4 +136,56 @@ TEST(PhasePresentSpec, UnknownPropsStillRefused)
     }
 }
 
+TEST(PhasePresentSpec, RingbearerGateParsesAndEvaluates)
+{
+    const TriggerSpec spec = parsePhase(QStringLiteral("IsPresent$ Card.YouCtrl+IsRingbearer | PresentCompare$ EQ0"));
+    EXPECT_TRUE(spec.unsupported.isEmpty()) << reasons(spec);
+    using rules::Match;
+    const rules::ValidSelector bearer = rules::ValidSelector::parse(QStringLiteral("Card.IsRingbearer"));
+    const rules::ValidSelector other = rules::ValidSelector::parse(QStringLiteral("Card.!IsRingbearer"));
+    ASSERT_TRUE(bearer.unsupported.isEmpty());
+    rules::CardFacts card = creature(1, 1);
+    EXPECT_EQ(bearer.matches(card), Match::Unknown) << "unknown designation never decides a gate";
+    card.ringbearerKnown = true;
+    EXPECT_EQ(bearer.matches(card), Match::No);
+    EXPECT_EQ(other.matches(card), Match::Yes);
+    card.isRingbearer = true;
+    EXPECT_EQ(bearer.matches(card), Match::Yes);
+    EXPECT_EQ(other.matches(card), Match::No);
+}
+
+TEST(PhasePresentSpec, SharedGateFormsParseOnEveryMode)
+{
+    const char *lines[] = {
+        "Mode$ Phase | Phase$ End of Turn | ValidPlayer$ You | IsPresent$ Permanent.YouCtrl | PresentCompare$ GE3 | "
+        "Execute$ T",
+        "Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | CheckSVar$ Count$YourLifeTotal | SVarCompare$ GE20 | "
+        "Execute$ T",
+        "Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | IsPresent$ Card.YouOwn | PresentZone$ Graveyard | "
+        "PresentCompare$ GE15 | Execute$ T",
+        "Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | CheckSVar$ "
+        "Count$YourLifeTotal | SVarCompare$ GE5 | Execute$ T",
+        "Mode$ Attacks | ValidCard$ Card.Self | IsPresent$ Creature.YouCtrl | PresentCompare$ GE2 | Execute$ T",
+        "Mode$ AttackersDeclared | AttackingPlayer$ You | CheckSVar$ Count$YourLifeTotal | SVarCompare$ GE5 | Execute$ "
+        "T",
+    };
+    for (const char *line : lines) {
+        const TriggerSpec spec = TriggerSpec::parse(rules::ScriptAbility::parse(QString::fromLatin1(line)));
+        EXPECT_TRUE(spec.unsupported.isEmpty()) << line << ": " << reasons(spec);
+        EXPECT_TRUE(spec.gate.conditional) << line;
+    }
+}
+
+TEST(PhasePresentSpec, FormsNeedingNewDataStayRefused)
+{
+    for (const char *gate : {"IsPresent$ Card.Self+!IsSolved", "IsPresent$ Card.Self+startedTheTurnUntapped",
+                             "IsPresent$ Creature.YouCtrl+greatestPower"}) {
+        const TriggerSpec spec = parsePhase(QString::fromLatin1(gate));
+        EXPECT_FALSE(spec.unsupported.isEmpty()) << gate;
+    }
+    const TriggerSpec chosen = TriggerSpec::parse(rules::ScriptAbility::parse(
+        QStringLiteral("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player.Chosen | Execute$ T")));
+    EXPECT_TRUE(chosen.unsupported.contains(QStringLiteral("trigger-param:Phase.ValidPlayer")));
+}
+
 } // namespace

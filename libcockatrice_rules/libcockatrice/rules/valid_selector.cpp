@@ -868,6 +868,8 @@ ValidSelector ValidSelector::parse(const QString &text,
     static const QSet<QString> stateProps = {"wasDealtDamageThisTurn",
                                              "isDamaged",
                                              "!isDamaged",
+                                             "IsRingbearer",
+                                             "!IsRingbearer",
                                              "attackedThisTurn",
                                              "!attackedThisTurn",
                                              "attackingYou",
@@ -1103,6 +1105,10 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
             m = !card.faceDownKnown                                      ? Match::Unknown
                 : (card.faceDown == (prop == QLatin1String("faceDown"))) ? Match::Yes
                                                                          : Match::No;
+        } else if (prop == QLatin1String("IsRingbearer") || prop == QLatin1String("!IsRingbearer")) {
+            m = !card.ringbearerKnown                                            ? Match::Unknown
+                : (card.isRingbearer == (prop == QLatin1String("IsRingbearer"))) ? Match::Yes
+                                                                                 : Match::No;
         } else if (prop == QLatin1String("isDamaged") || prop == QLatin1String("!isDamaged")) {
             // Damage currently marked on it (the server fills dealtDamage from card->getDamage() > 0, so removed or
             // healed damage no longer counts; the same fact wasDealtDamageThisTurn reads).

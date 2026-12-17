@@ -1417,6 +1417,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         // attachments.
         facts.dealtDamageKnown = true;
         facts.dealtDamage = card->getDamage() > 0;
+        facts.ringbearerKnown = true;
+        facts.isRingbearer = card->isRingBearer();
         facts.attachedKnown = true;
         facts.attached = card->getParentCard() != nullptr;
         // `AttachedTo <card type>`: the host's current types (animated, type-changed or face-down), read from its own

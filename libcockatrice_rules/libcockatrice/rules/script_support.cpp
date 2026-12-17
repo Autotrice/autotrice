@@ -1116,7 +1116,10 @@ void checkParams(const ScriptAbility &ability,
             continue;
         }
         if (ability.api == QLatin1String("GenericChoice") && key == QLatin1String("Defined")) {
-            if (!supportedDefinedPlayers().contains(value.trimmed())) {
+            // DR2e: the chooser may also be the player the trigger names (TriggeredPlayer, TriggeredTarget, ...), read
+            // by the resolver from the offer's record. The chain's earlier target is not known when the choice is
+            // asked, so the Targeted forms stay manual.
+            if (!definedPlayerSupported(value.trimmed(), triggerScope)) {
                 reasons.append(QStringLiteral("defined:GenericChoice.") + value.trimmed());
             }
             continue;
@@ -3149,14 +3152,16 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
                 registeredReasons.removeAll(QStringLiteral("defined:ChooseCard.%1").arg(who));
             }
         }
-        // TRIGGERED-PLAYER-DEFINED: Poison, RevealHand, Reveal and SkipPhase read one triggered player through the
-        // resolver; it stands only where the trigger names that player, and never beside the link's own ValidTgts$.
+        // TRIGGERED-PLAYER-DEFINED: Poison, RevealHand, Reveal, SkipPhase (and, DR2e, LosesGame and PeekAndReveal) read
+        // one triggered player through the resolver; it stands only where the trigger names that player, and never
+        // beside the link's own ValidTgts$.
         if ((ability.api == QLatin1String("Poison") || ability.api == QLatin1String("RevealHand") ||
-             ability.api == QLatin1String("Reveal") || ability.api == QLatin1String("SkipPhase")) &&
+             ability.api == QLatin1String("Reveal") || ability.api == QLatin1String("SkipPhase") ||
+             ability.api == QLatin1String("LosesGame") || ability.api == QLatin1String("PeekAndReveal")) &&
             !ability.has(QStringLiteral("ValidTgts"))) {
             const QString who = ability.param(QStringLiteral("Defined")).trimmed();
             if ((who == QLatin1String("TriggeredTarget") || who == QLatin1String("TriggeredDefendingPlayer") ||
-                 who == QLatin1String("TriggeredCardController")) &&
+                 who == QLatin1String("TriggeredCardController") || who == QLatin1String("TriggeredPlayer")) &&
                 definedPlayerSupported(who, triggerScope)) {
                 registeredReasons.removeAll(QStringLiteral("defined:%1.%2").arg(ability.api, who));
             }
@@ -4130,8 +4135,8 @@ bool FaceSupport::hasAutomatedEtb(const CardFace &face) const
 
 const QSet<QString> &playerDefinedApis()
 {
-    static const QSet<QString> apis = {"Draw", "LoseLife", "GainLife", "DealDamage", "Discard",     "Sacrifice",
-                                       "Mill", "Poison",   "Shuffle",  "Seek",       "Investigate", "SkipTurn"};
+    static const QSet<QString> apis = {"Draw",   "LoseLife", "GainLife", "DealDamage",  "Discard",  "Sacrifice", "Mill",
+                                       "Poison", "Shuffle",  "Seek",     "Investigate", "SkipTurn", "LosesGame"};
     return apis;
 }
 

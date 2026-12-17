@@ -162,6 +162,9 @@ const char *kScripts[][2] = {
     {"tpoison", "Name:Test Targeted Poisoner\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
                 "A:AB$ GainLife | Cost$ 0 | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ DB\n"
                 "SVar:DB:DB$ Poison | Defined$ Targeted | Num$ 2\n"},
+    {"tlose", "Name:Test Targeted Loser\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+              "A:AB$ GainLife | Cost$ 0 | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ DB\n"
+              "SVar:DB:DB$ LosesGame | Defined$ Targeted\n"},
     {"tclue", "Name:Test Targeted Investigator\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
               "A:AB$ GainLife | Cost$ 0 | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ DB\n"
               "SVar:DB:DB$ Investigate | Defined$ ParentTarget | Num$ 1\n"},
@@ -188,21 +191,37 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Self Pumper",         "Test Lord",
-                             "Test Pump Aura",           "Test Self Bouncer",
-                             "Test Self Grave",          "Test Self Destroyer",
-                             "Test Implicit Bouncer",    "Test Chainer",
-                             "Test Rememberer",          "Test Trigger Pumper",
-                             "Test Fight Watcher",       "Test Steal Watcher",
-                             "Test Turn Watcher",        "Test Villager",
-                             "Test Player Drawer",       "Test Parent Drawer",
-                             "Test Parent Bolt",         "Test Parent Drainer",
-                             "Test Card Parent Drainer", "Test Upto Drawer",
-                             "Test Upto Opp Drawer",     "Test Targeted Miller",
-                             "Test Targeted Poisoner",   "Test Targeted Investigator",
-                             "Test Targeted Seeker",     "Test Targeted Shuffler",
-                             "Test Targeted Skipper",    "Test Controller Miller",
-                             "Test Card Investigator",   "Test Card Miller"}) {
+    for (const char *name : {"Test Self Pumper",
+                             "Test Lord",
+                             "Test Pump Aura",
+                             "Test Self Bouncer",
+                             "Test Self Grave",
+                             "Test Self Destroyer",
+                             "Test Implicit Bouncer",
+                             "Test Chainer",
+                             "Test Rememberer",
+                             "Test Trigger Pumper",
+                             "Test Fight Watcher",
+                             "Test Steal Watcher",
+                             "Test Turn Watcher",
+                             "Test Villager",
+                             "Test Player Drawer",
+                             "Test Parent Drawer",
+                             "Test Parent Bolt",
+                             "Test Parent Drainer",
+                             "Test Card Parent Drainer",
+                             "Test Upto Drawer",
+                             "Test Upto Opp Drawer",
+                             "Test Targeted Miller",
+                             "Test Targeted Poisoner",
+                             "Test Targeted Loser",
+                             "Test Targeted Investigator",
+                             "Test Targeted Seeker",
+                             "Test Targeted Shuffler",
+                             "Test Targeted Skipper",
+                             "Test Controller Miller",
+                             "Test Card Investigator",
+                             "Test Card Miller"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -860,6 +879,28 @@ TEST_F(DefinedResolverTest, TargetedPoisonsThePlayerTheParentTargetedAndUndoRest
     EXPECT_EQ(players[0]->getCounters().value(players[0]->getPoisonCounterId())->getCount(), 0);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(players[1]->getCounters().value(id)->getCount(), 0);
+}
+
+// DR2e: LosesGame names the player an earlier link targeted; only that player is asked to concede.
+TEST_F(DefinedResolverTest, TargetedLosesGameAsksOnlyThePlayerTheParentTargeted)
+{
+    startGame();
+    Server_Card *src = put(players[0], "Test Targeted Loser", ZoneNames::TABLE);
+    Server_Card *token = activate(players[0], src, 0);
+    ASSERT_EQ(arrowAtPlayer(players[0], token, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    int asked = 0;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_PromptRequest::ext)) {
+            ++asked;
+            EXPECT_EQ(event.GetExtension(Event_PromptRequest::ext).prompt().responder_player_id(),
+                      players[1]->getPlayerId());
+        }
+    }
+    EXPECT_GE(asked, 1);
+    EXPECT_FALSE(players[1]->getConceded());
 }
 
 static int cluesOf(Server_Player *player)
