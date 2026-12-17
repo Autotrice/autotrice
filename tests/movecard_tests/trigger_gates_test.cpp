@@ -27,9 +27,12 @@
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
 #include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
@@ -141,6 +144,15 @@ const char *kScripts[][2] = {
                 "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
                 "IsPresent$ Card.Self+counters_LT2_AGE | Execute$ TrigDraw\n"
                 "SVar:TrigDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"},
+    // H9a: `attackedThisCombat` / `blockedThisCombat` read from the combat state at the end of combat step.
+    {"clockwork", "Name:Test Clockwork\nManaCost:1\nTypes:Artifact Creature Bird\nPT:2/2\n"
+                  "T:Mode$ Phase | Phase$ EndCombat | ValidPlayer$ Player | TriggerZones$ Battlefield | "
+                  "IsPresent$ Card.Self+attackedThisCombat,Card.Self+blockedThisCombat | Execute$ TrigDraw\n"
+                  "SVar:TrigDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"},
+    {"drummer",
+     "Name:Test Drummer\nManaCost:1\nTypes:Creature Human\nPT:2/2\n"
+     "T:Mode$ Phase | Phase$ EndCombat | ValidPlayer$ Player | TriggerZones$ Battlefield | Execute$ TrigDraw\n"
+     "SVar:TrigDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"},
     {"squire", "Name:Test Squire\nManaCost:1\nTypes:Creature Warrior\nPT:1/1\n"
                "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
                "IsPresent$ Warrior.Other+YourTeamCtrl | Execute$ TrigDraw\n"
@@ -150,8 +162,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Wolfling", "Test Packhound", "Test Ghoul", "Test Sentry", "Test Sapling",
-                             "Test Squire", "Test Squire", "Test Bolt", "Test Bolt"}) {
+    for (const char *name :
+         {"Test Wolfling", "Test Packhound", "Test Ghoul", "Test Sentry", "Test Sapling", "Test Squire", "Test Squire",
+          "Test Clockwork", "Test Clockwork", "Test Drummer", "Test Bolt", "Test Bolt"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 24; ++i) {
@@ -578,4 +591,54 @@ TEST_F(TriggerGatesTest, YourTeamCtrlReadsAsYourOwnCreatures)
     toNextUpkeepOfPlayerZero();
     EXPECT_EQ(offerCount(players[0], squire), 1) << "another Warrior you control";
     EXPECT_EQ(offerCount(players[0], ally), 1);
+}
+
+TEST_F(TriggerGatesTest, AttackedOrBlockedThisCombatGatesTheEndOfCombatOffer)
+{
+    startGame();
+    Server_Card *idle = put(players[0], "Test Clockwork");
+    Server_Card *attacker = put(players[0], "Test Clockwork");
+    Server_Card *blocker = put(players[1], "Test Clockwork");
+    Server_Card *bystander = put(players[1], "Test Clockwork");
+    ASSERT_NE(idle, nullptr);
+    ASSERT_NE(attacker, nullptr);
+    ASSERT_NE(blocker, nullptr);
+    ASSERT_NE(bystander, nullptr);
+    for (Server_Card *card : {idle, attacker, blocker, bystander}) {
+        card->setSummoningSick(false);
+    }
+    // The end of combat step is offered once a turn, so the idle watchers below stand for "nobody took part".
+    ASSERT_EQ(phaseCmd(players[0], 5), Response::RespOk);
+    {
+        Command_DeclareAttacker cmd;
+        cmd.set_card_id(attacker->getId());
+        cmd.set_defender_player_id(players[1]->getPlayerId());
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdDeclareAttacker(cmd, rc, ges), Response::RespOk);
+        Command_ConfirmCombat confirm;
+        confirm.set_step(Command_ConfirmCombat::ATTACKERS);
+        ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
+    }
+    ASSERT_EQ(phaseCmd(players[0], 6), Response::RespOk);
+    {
+        Command_DeclareBlocker cmd;
+        cmd.set_card_id(blocker->getId());
+        cmd.set_attacker_player_id(players[0]->getPlayerId());
+        cmd.set_attacker_card_id(attacker->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(players[1]->cmdDeclareBlocker(cmd, rc, ges), Response::RespOk);
+        Command_ConfirmCombat confirm;
+        confirm.set_step(Command_ConfirmCombat::BLOCKERS);
+        ASSERT_EQ(players[1]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
+    }
+    EXPECT_TRUE(attacker->getAttacking());
+    Server_Card *drummer = put(players[0], "Test Drummer");
+    ASSERT_NE(drummer, nullptr);
+    ASSERT_EQ(phaseCmd(players[0], 7), Response::RespOk);
+    ASSERT_EQ(phaseCmd(players[0], 8), Response::RespOk);
+    EXPECT_EQ(offerCount(players[0], drummer), 1) << "ungated end of combat trigger offers at all";
+    EXPECT_EQ(offerCount(players[0], attacker), 1) << "it attacked this combat";
+    EXPECT_EQ(offerCount(players[1], blocker), 1) << "it blocked this combat";
+    EXPECT_EQ(offerCount(players[0], idle), 0) << "it did neither";
+    EXPECT_EQ(offerCount(players[1], bystander), 0) << "it did neither";
 }
