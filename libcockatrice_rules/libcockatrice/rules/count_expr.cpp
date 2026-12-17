@@ -77,7 +77,9 @@ struct CountExpr::Node
         ListProp,
         SourceCounters,
         PlayerCount,
-        HighestGraveyard, ///< PlayerCountPlayers$HighestValidGraveyard Card.YouOwn: the biggest graveyard
+        PlayerCountersAll, ///< PlayerCountPlayers$Counters.ALL: every player counter (poison, energy, ...) of every
+                           ///< player
+        HighestGraveyard,  ///< PlayerCountPlayers$HighestValidGraveyard Card.YouOwn: the biggest graveyard
         HighestDiscarded, ///< PlayerCountPlayers$HighestValid<zones> Card.IsRemembered+YouOwn after a RememberDiscarded
                           ///< Discard
         OpponentCount,
@@ -635,6 +637,29 @@ std::optional<int> playerStat(const Node &node, const BoardView &board)
     return best;
 }
 
+/// Every player counter of every player added up. Life is not a counter; a kind the server does not name (a custom
+/// counter) makes the total unknown rather than a guess.
+std::optional<int> allPlayerCounters(const BoardView &board)
+{
+    if (board.playerStats.isEmpty()) {
+        return std::nullopt;
+    }
+    static const QSet<QString> known = {QStringLiteral("life"), QStringLiteral("poison"), QStringLiteral("energy"),
+                                        QStringLiteral("experience"), QStringLiteral("ticket")};
+    int total = 0;
+    for (const PlayerStats &player : board.playerStats) {
+        for (auto it = player.counters.cbegin(); it != player.counters.cend(); ++it) {
+            if (!known.contains(it.key())) {
+                return std::nullopt;
+            }
+            if (it.key() != QLatin1String("life")) {
+                total += it.value();
+            }
+        }
+    }
+    return total;
+}
+
 /// The most permanents matching the selector that any one opponent controls, "you" being that opponent.
 std::optional<int> highestControlled(const Node &node, const BoardView &board, const QList<int> &playerIds)
 {
@@ -1010,6 +1035,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             break;
         case Node::PlayerCount:
             value = board.playerCount;
+            break;
+        case Node::PlayerCountersAll:
+            value = allPlayerCounters(board);
             break;
         case Node::PlayerStat:
             value = playerStat(node, board);
@@ -2132,6 +2160,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (head == QLatin1String("PlayerCountPlayers$Amount")) {
         node->kind = Node::PlayerCount;
+        return node;
+    }
+    if (head == QLatin1String("PlayerCountPlayers$Counters.ALL")) {
+        node->kind = Node::PlayerCountersAll;
         return node;
     }
     if (head.startsWith(QLatin1String("PlayerCount$SacrificedThisTurn ")) ||

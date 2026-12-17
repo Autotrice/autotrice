@@ -746,13 +746,18 @@ parsePrevention(const ScriptAbility &r, bool amountForm = false, bool allowGate 
     QStringList &perm = out.permanentReasons;
     static const QSet<QString> keys = {"Event",       "Prevent",      "IsCombat",    "ActiveZones",
                                        "ValidSource", "ValidTarget",  "Description", "Secondary",
-                                       "PlayerTurn",  "DamageAmount", "Hellbent"};
+                                       "PlayerTurn",  "DamageAmount", "Hellbent",    "RetiresEffect"};
     for (const auto &[key, value] : r.params) {
         if (!keys.contains(key) && !((!amountForm || allowGate) && StaticCondition::isGateKey(key)) &&
             !(amountForm && (key == QLatin1String("ReplaceWith") || key == QLatin1String("PreventionEffect")))) {
             reasons.append(QStringLiteral("prevent:") + key);
             perm.append(QStringLiteral("prevent:") + key);
         }
+    }
+    // RX1: effectReplacementLine marks an Effect line whose self-exile tail it dropped.
+    out.retiresEffect = r.param(QStringLiteral("RetiresEffect")).trimmed() == QLatin1String("True");
+    if (out.retiresEffect) {
+        perm.append(QStringLiteral("prevent:RetiresEffect")); // only an Effect's line retires anything
     }
     const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
     if (!zones.isEmpty() && zones != QLatin1String("Command")) {
@@ -810,7 +815,8 @@ parsePrevention(const ScriptAbility &r, bool amountForm = false, bool allowGate 
                text.contains(QLatin1String("Named"));
     };
     QString source = r.param(QStringLiteral("ValidSource")).trimmed();
-    if (source.contains(QLatin1String("Chosen"))) {
+    QString chosenCheck = source;
+    if (chosenCheck.contains(QLatin1String("Chosen"))) {
         reasons.append(QStringLiteral("prevent:ValidSource"));
     }
     {
@@ -1009,7 +1015,7 @@ static ReplacementSpec::Prevention parsePreventionNextFromChosen(const CardFace 
         return {};
     }
     out.chosenSource = true;
-    out.nextOnly = !plain;
+    out.nextOnly = !plain || out.retiresEffect;
     out.anySource = false;
     if (!narrowing.isEmpty() && !plainAlternative) {
         out.narrowsSource = true;
@@ -1020,8 +1026,13 @@ static ReplacementSpec::Prevention parsePreventionNextFromChosen(const CardFace 
     }
     // The server keeps this as a shield on the line's controller (tied to the chosen source). It reads only damage to
     // "You" with no further filter: any other shape stays manual.
+    // RX1: a once-only shield also reads damage to anything (no ValidTarget$) and to a card the Effect holds (the
+    // caller's effectReplacementLine stripped `.IsImprinted`; the server checks the held set). Neither is read for a
+    // shield that lasts the turn.
+    const bool onlyCard = out.hasTargetCard && !out.targetYou && !out.targetPlayer && !out.targetOpponent;
+    const bool victimRead = (out.targetYou && !out.hasTargetCard) || (out.nextOnly && onlyCard);
     if (out.combatOnly || out.nonCombatOnly || !out.amountOp.isEmpty() || out.blockedByHolder || out.blockingHolder ||
-        out.hellbent || out.playerTurn || !out.targetYou || out.hasTargetCard || !out.tokenScript.isEmpty()) {
+        out.hellbent || out.playerTurn || !victimRead || !out.tokenScript.isEmpty()) {
         out.reasons.append(QStringLiteral("prevent:ValidTarget"));
     }
     if (emblemNarrowed) {

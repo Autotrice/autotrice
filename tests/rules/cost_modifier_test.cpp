@@ -21,8 +21,9 @@ Cost cost(const char *text)
 
 TEST(CostModifierParse, GenericReductionForYourSpells)
 {
-    const CostModifier m = mod("Mode$ ReduceCost | ValidCard$ Instant,Sorcery | Type$ Spell | Activator$ You | Amount$ 1 | "
-                               "Description$ Instant and sorcery spells you cast cost {1} less to cast.");
+    const CostModifier m =
+        mod("Mode$ ReduceCost | ValidCard$ Instant,Sorcery | Type$ Spell | Activator$ You | Amount$ 1 | "
+            "Description$ Instant and sorcery spells you cast cost {1} less to cast.");
     EXPECT_TRUE(m.isSupported());
     EXPECT_EQ(m.kind, CostModifier::Kind::Reduce);
     EXPECT_EQ(m.applies, CostModifier::Applies::Spell);
@@ -34,29 +35,32 @@ TEST(CostModifierParse, GenericReductionForYourSpells)
 
 TEST(CostModifierParse, SelfReductionIsParsedAndConditionIsFlagged)
 {
-    const CostModifier plain = mod("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1 | EffectZone$ All");
+    const CostModifier plain =
+        mod("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1 | EffectZone$ All");
     EXPECT_TRUE(plain.isSupported());
-    const CostModifier conditional =
-        mod("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1 | EffectZone$ All | IsPresent$ Wizard.YouCtrl");
+    const CostModifier conditional = mod("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1 | "
+                                         "EffectZone$ All | IsPresent$ Wizard.YouCtrl");
     EXPECT_TRUE(conditional.isSupported()); // COST-COND: measured at cast time
     EXPECT_TRUE(conditional.condition.conditional);
     EXPECT_TRUE(conditional.condition.hasPresence);
-    const CostModifier second =
-        mod("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1 | IsPresent$ Wizard.YouCtrl | IsPresent2$ Elf");
+    const CostModifier second = mod("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1 | IsPresent$ "
+                                    "Wizard.YouCtrl | IsPresent2$ Elf");
     EXPECT_FALSE(second.isSupported());
     EXPECT_TRUE(second.reasons.contains("cond:IsPresent2"));
 }
 
 TEST(CostModifierParse, CheckSVarAndValidTargetAreReadable)
 {
-    const CostModifier check = mod("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 6 | CheckSVar$ X | SVarCompare$ GE7");
+    const CostModifier check =
+        mod("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 6 | CheckSVar$ X | SVarCompare$ GE7");
     EXPECT_TRUE(check.isSupported());
     EXPECT_TRUE(check.condition.hasSVarCheck);
     const CostModifier target =
         mod("Mode$ RaiseCost | ValidTarget$ Card.Self | Activator$ Opponent | Type$ Spell | Amount$ 2");
     EXPECT_TRUE(target.isSupported());
     EXPECT_TRUE(target.hasValidTarget);
-    const CostModifier odd = mod("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1 | ValidTarget$ Creature.NoSuchWordXyz");
+    const CostModifier odd =
+        mod("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1 | ValidTarget$ Creature.NoSuchWordXyz");
     EXPECT_FALSE(odd.isSupported());
 }
 
@@ -70,8 +74,9 @@ TEST(CostModifierParse, CountedAmountIsUnsupported)
 
 TEST(CostModifierParse, ColorReduction)
 {
-    const CostModifier m = mod("Mode$ ReduceCost | ValidCard$ Legendary | Type$ Spell | Activator$ You | Amount$ 1 | Color$ R G | "
-                               "IgnoreGeneric$ True | Secondary$ True");
+    const CostModifier m =
+        mod("Mode$ ReduceCost | ValidCard$ Legendary | Type$ Spell | Activator$ You | Amount$ 1 | Color$ R G | "
+            "IgnoreGeneric$ True | Secondary$ True");
     EXPECT_TRUE(m.isSupported());
     EXPECT_TRUE(m.ignoreGeneric);
     EXPECT_EQ(m.colors.shards.size(), 2);
@@ -89,18 +94,20 @@ TEST(CostModifierParse, RaiseWithAmountAndWithCost)
     EXPECT_EQ(black.reasons.size(), 1);
     EXPECT_EQ(black.addMana.shards.size(), 1);
     EXPECT_EQ(black.amount, 0);
-    const CostModifier life = mod("Mode$ RaiseCost | ValidTarget$ Card.Self | Activator$ Opponent | Type$ Spell | Cost$ PayLife<3>");
+    const CostModifier life =
+        mod("Mode$ RaiseCost | ValidTarget$ Card.Self | Activator$ Opponent | Type$ Spell | Cost$ PayLife<3>");
     EXPECT_EQ(life.extraParts.size(), 1);
     EXPECT_TRUE(life.isSupported()); // ValidTarget$ is matched at cast time (COST-COND)
 }
 
 TEST(CostModifierParse, AbilityModifiers)
 {
-    const CostModifier equip = mod("Mode$ ReduceCost | ValidCard$ Card | ValidSpell$ Activated.Equip | Activator$ You | Amount$ 1");
+    const CostModifier equip =
+        mod("Mode$ ReduceCost | ValidCard$ Card | ValidSpell$ Activated.Equip | Activator$ You | Amount$ 1");
     EXPECT_EQ(equip.applies, CostModifier::Applies::Ability);
     EXPECT_EQ(equip.validSpell, "Activated.Equip");
-    const CostModifier floor =
-        mod("Mode$ ReduceCost | ValidCard$ Card.YouOwn | Type$ Ability | Amount$ 2 | MinMana$ 1 | AffectedZone$ Graveyard");
+    const CostModifier floor = mod(
+        "Mode$ ReduceCost | ValidCard$ Card.YouOwn | Type$ Ability | Amount$ 2 | MinMana$ 1 | AffectedZone$ Graveyard");
     EXPECT_EQ(floor.minMana, 1);
     EXPECT_EQ(floor.affectedZone, "Graveyard");
 }
@@ -136,7 +143,8 @@ TEST(CostModifierApply, GenericReductionNeverBelowZero)
 
 TEST(CostModifierApply, ColoredReductionAndGenericSpillover)
 {
-    const CostModifier b = mod("Mode$ ReduceCost | ValidCard$ Card | Activator$ You | Type$ Spell | Amount$ 1 | Color$ B");
+    const CostModifier b =
+        mod("Mode$ ReduceCost | ValidCard$ Card | Activator$ You | Type$ Spell | Amount$ 1 | Color$ B");
     EXPECT_EQ(applyCostModifiers(cost("1 B B"), {b}).mana.coloredCount('B'), 1);
     const Cost spill = applyCostModifiers(cost("3 R"), {b});
     EXPECT_EQ(spill.mana.genericAmount(), 2); // no black pip: reduces generic
@@ -295,9 +303,10 @@ TEST(CostModifierAmountX, GraveyardPermanentSelectorNeverMatchesAHandInstant)
 
 TEST(CostModifierParse, OpponentsAttackedThisTurnIsATallyTheServerTakes)
 {
-    const CostModifier m = CostModifier::parse(
-        ScriptAbility::parse(QStringLiteral("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ X | EffectZone$ All")),
-        {{"X", "PlayerCountPropertyYou$OpponentsAttackedThisTurn"}});
+    const CostModifier m =
+        CostModifier::parse(ScriptAbility::parse(QStringLiteral(
+                                "Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ X | EffectZone$ All")),
+                            {{"X", "PlayerCountPropertyYou$OpponentsAttackedThisTurn"}});
     EXPECT_TRUE(m.isSupported());
     EXPECT_EQ(m.tally, CostModifier::Tally::OpponentsAttacked);
     EXPECT_FALSE(m.counted);
@@ -305,7 +314,41 @@ TEST(CostModifierParse, OpponentsAttackedThisTurnIsATallyTheServerTakes)
 
 TEST(CostModifierParse, UnreadableSelectorsStayManual)
 {
-    const CostModifier m = mod("Mode$ ReduceCost | ValidCard$ Card.NoSuchWordXyz | Type$ Spell | Activator$ You | Amount$ 2");
+    const CostModifier m =
+        mod("Mode$ ReduceCost | ValidCard$ Card.NoSuchWordXyz | Type$ Spell | Activator$ You | Amount$ 2");
     // (wasCastFromYourGraveyard is read since WASCAST-SELECTORS, so an unknown word stands in.)
     EXPECT_FALSE(m.isSupported());
+}
+
+// REDUCECOST-X: "costs {1} less for each counter among players and permanents".
+TEST(CostModifierAmountX, CountersAmongPlayersAndPermanents)
+{
+    const QMap<QString, QString> svars = {{"X", "SVar$Y/Plus.Z"},
+                                          {"Y", "Count$Valid Card.Permanent$CardCounters.ALL"},
+                                          {"Z", "PlayerCountPlayers$Counters.ALL"}};
+    const CostModifier m =
+        CostModifier::parse(ScriptAbility::parse(QStringLiteral(
+                                "Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ X | EffectZone$ All")),
+                            svars);
+    ASSERT_TRUE(m.isSupported()) << m.reasons.join(",").toStdString();
+    ASSERT_TRUE(m.counted);
+    CardFacts permanent;
+    permanent.typesKnown = true;
+    permanent.types = {"Creature"};
+    permanent.countersKnown = true;
+    permanent.counters = {{"P1P1", 2}, {"LOYALTY", 1}};
+    BoardView board;
+    board.battlefield = {permanent};
+    EXPECT_FALSE(m.count.evaluate(board).has_value()); // the server listed no players: stays manual
+    PlayerStats you;
+    you.you = true;
+    you.life = 40;
+    you.counters = {{"life", 40}, {"poison", 1}};
+    PlayerStats opp;
+    opp.life = 30;
+    opp.counters = {{"energy", 3}};
+    board.playerStats = {you, opp};
+    EXPECT_EQ(m.count.evaluate(board), 7);            // 3 on the permanent + 1 poison + 3 energy; life is not a counter
+    board.playerStats[1].counters.insert("storm", 2); // a counter the rules don't know is not guessed at
+    EXPECT_FALSE(m.count.evaluate(board).has_value());
 }

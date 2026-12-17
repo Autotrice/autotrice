@@ -355,16 +355,20 @@ public:
                              Server_Player *_player,
                              Server_Card *_source,
                              const QString &_name,
-                             bool _once)
-        : game(_game), player(_player), source(_source), name(_name), once(_once)
+                             bool _once,
+                             Server_Card *_victim = nullptr,
+                             Server_Player *_victimController = nullptr)
+        : game(_game), player(_player), source(_source), name(_name), once(_once), victim(_victim),
+          victimController(_victimController)
     {
     }
 
     void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
     {
         EndOfTurnBuff shield;
-        shield.targetPlayerId = player->getPlayerId();
-        shield.targetCardId = -1; // a shield on the player himself
+        // RX1: a shield on the caster, or on the one card the effect imprinted ("damage dealt to that creature").
+        shield.targetPlayerId = victim ? victimController->getPlayerId() : player->getPlayerId();
+        shield.targetCardId = victim ? victim->getId() : -1;
         shield.sourceName = name;
         shield.preventAmount = EndOfTurnBuff::kPreventAll;
         shield.preventOnce = once;
@@ -388,6 +392,8 @@ private:
     Server_Card *source;
     QString name;
     bool once;
+    Server_Card *victim;
+    Server_Player *victimController;
 };
 
 class EffectStaticHandler : public EffectHandler
@@ -437,7 +443,7 @@ public:
             rules::CardFace scratch;
             scratch.svars = *svars;
             const rules::ReplacementSpec line = rules::ReplacementSpec::parse(
-                scratch, rules::effectReplacementLine(svars->value(spec.replacements.first())).line);
+                scratch, rules::effectReplacementLine(svars->value(spec.replacements.first()), *svars).line);
             if (line.prevention.present && line.prevention.chosenSource) {
                 if (!ctx.remembered || !ctx.remembered->chosenProduced || ctx.remembered->chosen.size() != 1 ||
                     !ctx.remembered->chosen.first()->getZone() || !ctx.caster) {
@@ -466,9 +472,29 @@ public:
                         return {};
                     }
                 }
+                // RX1: "damage dealt to that creature": the one card the link imprinted from its targets.
+                Server_Card *victim = nullptr;
+                Server_Player *victimController = nullptr;
+                if (line.prevention.hasTargetCard && !line.prevention.targetYou) {
+                    const QList<EffectTarget> &named =
+                        link.has(QStringLiteral("ValidTgts")) ? ctx.targets : ctx.parentTargets;
+                    if (link.param(QStringLiteral("ImprintCards")).trimmed() != QLatin1String("Targeted") ||
+                        named.size() != 1 || !named.first().card || !named.first().card->getZone() ||
+                        named.first().card->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
+                        gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"),
+                                          effecthandlers::nameOf(ctx.spell), {}, link.api,
+                                          QStringLiteral("chosen-source:victim"), QStringLiteral("resolve"));
+                        return QStringLiteral("the creature this shield protects is not known; apply it by hand");
+                    }
+                    victim = named.first().card;
+                    victimController = qobject_cast<Server_Player *>(victim->getZone()->getPlayer());
+                    if (!victimController) {
+                        return QStringLiteral("the creature this shield protects is not known; apply it by hand");
+                    }
+                }
                 const QString by = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
-                out.effects.append(std::make_shared<ChosenSourceShieldEffect>(ctx.game, ctx.caster, chosenCard, by,
-                                                                              line.prevention.nextOnly));
+                out.effects.append(std::make_shared<ChosenSourceShieldEffect>(
+                    ctx.game, ctx.caster, chosenCard, by, line.prevention.nextOnly, victim, victimController));
                 return {};
             }
         }

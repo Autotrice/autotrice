@@ -128,6 +128,28 @@ namespace
 
 using resolvearms::Step;
 
+/// RX1: a once-only Effect line prevented this damage, so its Effect is used up with the rest of the resolve; undo puts
+/// it back where it was.
+class RetireEffectEffect : public PlannedEffect
+{
+public:
+    RetireEffectEffect(Server_Game *_game, int _effectId) : game(_game), effectId(_effectId)
+    {
+    }
+
+    void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
+    {
+        ResolveUndoStep step;
+        if (effectsupport::retireEffectStatic(game, effectId, step)) {
+            undoSteps.append(step);
+        }
+    }
+
+private:
+    Server_Game *game;
+    int effectId;
+};
+
 /// The mana a payer chose to pay for an UnlessCost$ link (PROMPT-S6), taken from their pool when the resolve runs.
 /// Undone through the resolver's own Counter steps.
 class UnlessPaymentEffect : public PlannedEffect
@@ -5235,11 +5257,29 @@ QString runResolveSegment(SegmentContext &seg,
         effectDamageSourceController = sourceOwner ? sourceOwner->getPlayerId() : -1;
     }
     QList<std::tuple<Server_Card *, int, QString>> effectPrevented;
+    // RX1: a once-only Effect line is used up by the damage it prevents, in this resolve's steps; the Effects used up
+    // already are not asked again, and a competing prevention is refused (the order is the player's to choose).
+    QList<int> retiredEffects;
+    QString effectRefusal;
     auto preventedByEffect = [&](Server_Player *victim, Server_Card *victimCard, int amount) {
         QString by;
+        effectsupport::PreventingEffect once;
+        once.spent = retiredEffects;
         if (!effectsupport::effectPreventsDamage(game, library, effectDamageSource, effectDamageSourceController,
-                                                 victim, victimCard, amount, false, &by)) {
+                                                 victim, victimCard, amount, false, &by, &once)) {
             return false;
+        }
+        if (once.contested) {
+            gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, {},
+                              QStringLiteral("once-effect:order"), QStringLiteral("resolve"));
+            effectRefusal = QStringLiteral("%1 and another prevention would both stop this damage; resolve it by "
+                                           "hand")
+                                .arg(by);
+        } else if (once.effectId >= 0) {
+            retiredEffects.append(once.effectId);
+            Step retire{Step::Handler, {}, 0};
+            retire.effect = std::make_shared<RetireEffectEffect>(game, once.effectId);
+            steps.append(retire);
         }
         effectPrevented.append({victimCard, amount, by});
         return true;
@@ -5333,7 +5373,7 @@ QString runResolveSegment(SegmentContext &seg,
         }
         // FX-PREVENT: a resolved Effect that prevents all of this damage.
         if (amount > 0 && preventedByEffect(battlefield, permanent, amount)) {
-            return QString();
+            return effectRefusal;
         }
         // F2-7: "prevent that damage and remove a +1/+1 counter". Each link is its own damage event.
         damagecounters::Outcome removal;
@@ -6989,6 +7029,9 @@ QString runResolveSegment(SegmentContext &seg,
                     }
                     // FX-PREVENT: a resolved Effect that prevents all of this damage.
                     if (preventedByEffect(p, nullptr, amount)) {
+                        if (!effectRefusal.isEmpty()) {
+                            return effectRefusal;
+                        }
                         continue;
                     }
                     const int replaced = replacedByPermanents(p, nullptr, amount);
@@ -7105,6 +7148,9 @@ QString runResolveSegment(SegmentContext &seg,
                             continue;
                         }
                         if (preventedByEffect(hit[i].player, nullptr, split[i])) {
+                            if (!effectRefusal.isEmpty()) {
+                                return effectRefusal;
+                            }
                             continue;
                         }
                         const int replaced = replacedByPermanents(hit[i].player, nullptr, split[i]);
