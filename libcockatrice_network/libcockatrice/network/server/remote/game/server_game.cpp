@@ -5322,6 +5322,25 @@ bool Server_Game::hasResolveHistory() const
     return !rules->resolveHistory.isEmpty();
 }
 
+void Server_Game::foldResolveRecords(int count)
+{
+    count = qMin(count, int(rules->resolveHistory.size()));
+    if (count < 2) {
+        return;
+    }
+    const int first = int(rules->resolveHistory.size()) - count;
+    ResolveRecord merged = rules->resolveHistory.last();
+    for (int i = first; i < rules->resolveHistory.size() - 1; ++i) {
+        merged.members.push_back(rules->resolveHistory[i]);
+    }
+    // Undoing the unit takes back the turn history as it was before its first resolve.
+    merged.turnHistoryBefore = rules->resolveHistory[first].turnHistoryBefore;
+    merged.turnHistoryEpoch = rules->resolveHistory[first].turnHistoryEpoch;
+    rules->resolveHistory.erase(rules->resolveHistory.begin() + first, rules->resolveHistory.end());
+    rules->resolveHistory.append(merged);
+    rules->resolveDepth -= count - 1;
+}
+
 const ResolveRecord &Server_Game::lastResolveRecord() const
 {
     return rules->resolveHistory.last();
