@@ -1,4 +1,5 @@
 #include "defined_spec.h"
+
 #include <algorithm>
 
 namespace rules
@@ -59,6 +60,8 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         spec.kind = ChosenCard;
     } else if (v == QLatin1String("ExiledWith")) {
         spec.kind = ExiledWith;
+    } else if (v == QLatin1String("TopOfLibrary")) {
+        spec.kind = TopOfLibrary;
     } else if (v == QLatin1String("Imprinted")) {
         spec.kind = Imprinted;
     } else if (v.startsWith(QLatin1String("Valid "))) {
@@ -92,8 +95,8 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
             }
         }
     }
-    const bool exiledWithPart = std::any_of(parts.cbegin(), parts.cend(),
-                                            [](const DefinedSpec &part) { return part.kind == ExiledWith; });
+    const bool exiledWithPart =
+        std::any_of(parts.cbegin(), parts.cend(), [](const DefinedSpec &part) { return part.kind == ExiledWith; });
     if (exiledWithPart || (kind == ExiledWith && api != QLatin1String("ChangeZone"))) {
         return {QStringLiteral("defined:%1.%2").arg(api, form)}; // EXILED-WITH: only ChangeZone reads the record
     }
@@ -104,7 +107,8 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
         return {QStringLiteral("defined:%1.%2").arg(api, form)};
     }
     // TriggeredSource is accepted only by script_support's scoped PutCounter branch, never here.
-    if (kind == Unsupported || kind == ValidCards || kind == PlayerPart || kind == TriggeredSource) {
+    if (kind == Unsupported || kind == ValidCards || kind == PlayerPart || kind == TriggeredSource ||
+        kind == TopOfLibrary) {
         return {QStringLiteral("defined:%1.%2").arg(api, form)};
     }
     return {};
