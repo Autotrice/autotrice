@@ -180,8 +180,8 @@ bool checkStop(const ScriptAbility &repeat,
         }
     }
     bool setCheck = false;
-    if (!svarKey.isEmpty() && !defined.isEmpty()) {
-        refuse(QStringLiteral("both")); // Forge reads one of the two
+    if (!svarKey.isEmpty() && (!defined.isEmpty() || !present.isEmpty())) {
+        refuse(QStringLiteral("both")); // the SVar check and a RepeatDefined$/RepeatPresent$ check are not combined
     } else if (!svarKey.isEmpty()) {
         QString why;
         CheckShape shape = CheckShape::Value;
