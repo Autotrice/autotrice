@@ -4,20 +4,18 @@
  *  @ingroup Tests
  */
 
-#include "game/server_effect_statics.h"
 #include "game/effect_handler.h"
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
-#include "game/server_counter.h"
-#include "game/server_game.h"
-#include "game/server_play_permissions.h"
-#include <libcockatrice/protocol/pb/serverinfo_playerproperties.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_play_state.pb.h>
-#include "game/server_player.h"
 #include "game/server_combat_restrictions.h"
+#include "game/server_counter.h"
+#include "game/server_effect_statics.h"
+#include "game/server_game.h"
 #include "game/server_keyword_statics.h"
+#include "game/server_play_permissions.h"
+#include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -30,10 +28,12 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_play_state.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_playerproperties.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -43,7 +43,6 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {
@@ -169,6 +168,13 @@ const char *kScripts[][2] = {
     {"ward", "Name:Test Ward\nManaCost:1 B\nTypes:Sorcery\nA:SP$ Effect | ReplacementEffects$ Void | Duration$ EOT\n"
              "SVar:Void:Event$ Moved | ValidCard$ Card.IsRemembered | Destination$ Graveyard | ReplaceWith$ Exiled\n"
              "SVar:Exiled:DB$ ChangeZone | Origin$ All | Destination$ Exile | Defined$ ReplacedCard\n"},
+    // I7a: the owner of the targeted card / the one opponent controls the effect.
+    {"loan", "Name:Test Loan\nManaCost:1 W\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Creature | EffectOwner$ "
+             "TargetedOwner | Duration$ Permanent | StaticAbilities$ Pump\n"
+             "SVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
+    {"tithe", "Name:Test Tithe\nManaCost:1 W\nTypes:Instant\nA:SP$ Effect | EffectOwner$ Opponent | Duration$ "
+              "Permanent | StaticAbilities$ Pump\n"
+              "SVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -205,11 +211,11 @@ std::string makeDeck()
         deck.addCard(forge[1], "main");
     }
     for (const char *name :
-         {"Test Rally", "Test Rally", "Test Rally", "Test Bond",  "Test Bond",  "Test Charter", "Test Vow",
-          "Test Seal",  "Test Odd",   "Test Smoke", "Test Junk",  "Test Gust",  "Test Boon",    "Test Gift",
-          "Test Pall",  "Test Twin",  "Test Hush",  "Test Lend",  "Test Mark",  "Test Link",    "Test Imprint",
-          "Test Pack",  "Test Pack",  "Test Ward",  "Test Spark", "Test Spark", "Test Spark",   "Test Spark",
-          "Test Spark", "Test Spark", "Test Roam",  "Test Muzzle"}) {
+         {"Test Rally", "Test Rally", "Test Rally", "Test Bond",   "Test Bond",  "Test Charter", "Test Vow",
+          "Test Seal",  "Test Odd",   "Test Smoke", "Test Junk",   "Test Gust",  "Test Boon",    "Test Gift",
+          "Test Pall",  "Test Twin",  "Test Hush",  "Test Lend",   "Test Mark",  "Test Link",    "Test Imprint",
+          "Test Pack",  "Test Pack",  "Test Ward",  "Test Spark",  "Test Spark", "Test Spark",   "Test Spark",
+          "Test Spark", "Test Spark", "Test Roam",  "Test Muzzle", "Test Loan",  "Test Tithe"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -398,18 +404,28 @@ QStringList chainReasons(const QString &link, const QString &svars)
 
 TEST_F(EffectStaticTest, SupportCheck)
 {
-    using rules::ScriptAbility;
     using rules::EffectStaticSpec;
+    using rules::ScriptAbility;
     const QMap<QString, QString> svars = {
         {"Pump", "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1"},
         {"Hand", "Mode$ Continuous | Affected$ You | SetMaxHandSize$ Unlimited | MayLookAt$ Top"},
     };
     EXPECT_TRUE(EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Pump"), svars).supported());
-    EXPECT_TRUE(EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Pump | Duration$ EOT"), svars).supported());
-    EXPECT_TRUE(EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Pump | Duration$ Permanent"), svars).supported());
-    EXPECT_TRUE(EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Pump | Duration$ UntilYourNextTurn"), svars).supported());
-    EXPECT_FALSE(EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Pump | Duration$ UntilEndOfNextTurn"), svars).supported());
-    EXPECT_FALSE(EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Pump | Triggers$ T"), svars).supported());
+    EXPECT_TRUE(
+        EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Pump | Duration$ EOT"), svars)
+            .supported());
+    EXPECT_TRUE(
+        EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Pump | Duration$ Permanent"), svars)
+            .supported());
+    EXPECT_TRUE(EffectStaticSpec::parse(
+                    ScriptAbility::parse("SP$ Effect | StaticAbilities$ Pump | Duration$ UntilYourNextTurn"), svars)
+                    .supported());
+    EXPECT_FALSE(EffectStaticSpec::parse(
+                     ScriptAbility::parse("SP$ Effect | StaticAbilities$ Pump | Duration$ UntilEndOfNextTurn"), svars)
+                     .supported());
+    EXPECT_FALSE(
+        EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Pump | Triggers$ T"), svars)
+            .supported());
     // F1: kept from the parent link; the chain check (not the spec) refuses it without an earlier target.
     EXPECT_TRUE(EffectStaticSpec::parse(
                     ScriptAbility::parse("SP$ Effect | StaticAbilities$ Pump | RememberObjects$ Targeted"), svars)
@@ -418,31 +434,39 @@ TEST_F(EffectStaticTest, SupportCheck)
     EXPECT_TRUE(chainReasons("SP$ Effect | StaticAbilities$ Pump | RememberObjects$ Targeted",
                              "SVar:Pump:Mode$ Continuous | Affected$ Card.IsRemembered | AddPower$ 1")
                     .contains("targets:none"));
-    EXPECT_FALSE(EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Hand"), svars).supported());
-    EXPECT_FALSE(EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Missing"), svars).supported());
+    EXPECT_FALSE(
+        EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Hand"), svars).supported());
+    EXPECT_FALSE(
+        EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Missing"), svars).supported());
 }
 
 TEST_F(EffectStaticTest, RememberObjectsSupportCheck)
 {
-    using rules::ScriptAbility;
     using rules::EffectStaticSpec;
+    using rules::ScriptAbility;
     const QMap<QString, QString> svars = {
         {"Big", "Mode$ Continuous | Affected$ Card.IsRemembered | AddPower$ 2 | AddToughness$ 2"},
         {"Plain", "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1"},
     };
     auto parse = [&](const char *text) { return EffectStaticSpec::parse(ScriptAbility::parse(text), svars); };
-    const EffectStaticSpec boon = parse("SP$ Effect | ValidTgts$ Creature | RememberObjects$ Targeted | ExileOnMoved$ Battlefield | StaticAbilities$ Big");
+    const EffectStaticSpec boon = parse("SP$ Effect | ValidTgts$ Creature | RememberObjects$ Targeted | ExileOnMoved$ "
+                                        "Battlefield | StaticAbilities$ Big");
     EXPECT_TRUE(boon.supported()) << boon.reasons.join(",").toStdString();
     EXPECT_EQ(boon.exileOnMoved, QString("Battlefield"));
-    EXPECT_TRUE(parse("AB$ Effect | RememberObjects$ Self | ExileOnMoved$ Battlefield | StaticAbilities$ Big").supported());
-    EXPECT_TRUE(parse("SP$ Effect | RememberObjects$ RememberedCard | ForgetOnMoved$ Exile | StaticAbilities$ Big").supported());
+    EXPECT_TRUE(
+        parse("AB$ Effect | RememberObjects$ Self | ExileOnMoved$ Battlefield | StaticAbilities$ Big").supported());
+    EXPECT_TRUE(parse("SP$ Effect | RememberObjects$ RememberedCard | ForgetOnMoved$ Exile | StaticAbilities$ Big")
+                    .supported());
     // Forms the server can't read name themselves.
-    EXPECT_TRUE(parse("SP$ Effect | RememberObjects$ TriggeredCardLKICopy | StaticAbilities$ Big").reasons.contains("param:Effect.RememberObjects.TriggeredCardLKICopy"));
-    EXPECT_TRUE(parse("AB$ Effect | RememberObjects$ Self | ExileOnMoved$ Stack | StaticAbilities$ Big").reasons.contains("param:Effect.ExileOnMoved.Stack"));
+    EXPECT_TRUE(parse("SP$ Effect | RememberObjects$ TriggeredCardLKICopy | StaticAbilities$ Big")
+                    .reasons.contains("param:Effect.RememberObjects.TriggeredCardLKICopy"));
+    EXPECT_TRUE(parse("AB$ Effect | RememberObjects$ Self | ExileOnMoved$ Stack | StaticAbilities$ Big")
+                    .reasons.contains("param:Effect.ExileOnMoved.Stack"));
     // F1: no ValidTgts keeps the parent link's target; the chain check refuses it when no earlier link targets.
     EXPECT_TRUE(parse("SP$ Effect | RememberObjects$ Targeted | StaticAbilities$ Big").remembersParentTarget);
     EXPECT_TRUE(parse("SP$ Effect | StaticAbilities$ Big").reasons.contains("static:remembered"));
-    EXPECT_TRUE(parse("SP$ Effect | ExileOnMoved$ Battlefield | StaticAbilities$ Plain").reasons.contains("param:Effect.ExileOnMoved.nothing-remembered"));
+    EXPECT_TRUE(parse("SP$ Effect | ExileOnMoved$ Battlefield | StaticAbilities$ Plain")
+                    .reasons.contains("param:Effect.ExileOnMoved.nothing-remembered"));
 }
 
 TEST_F(EffectStaticTest, ARememberedCardIsBuffedAndMovingItEndsTheEffect)
@@ -464,7 +488,8 @@ TEST_F(EffectStaticTest, ARememberedCardIsBuffedAndMovingItEndsTheEffect)
     CardToMove move;
     move.set_card_id(mine->getId());
     GameEventStorage ges3;
-    ASSERT_EQ(players[0]->moveCard(ges3, table, {&move}, players[0]->getZones().value(ZoneNames::GRAVE), 0, 0), Response::RespOk);
+    ASSERT_EQ(players[0]->moveCard(ges3, table, {&move}, players[0]->getZones().value(ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
     game->recomputeStatics(ges3);
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }
@@ -484,7 +509,8 @@ TEST_F(EffectStaticTest, ForgettingAMovedCardKeepsTheEffectAndUndoTakesItBack)
     CardToMove move;
     move.set_card_id(mine->getId());
     GameEventStorage ges3;
-    ASSERT_EQ(players[0]->moveCard(ges3, table, {&move}, players[0]->getZones().value(ZoneNames::GRAVE), 0, 0), Response::RespOk);
+    ASSERT_EQ(players[0]->moveCard(ges3, table, {&move}, players[0]->getZones().value(ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
     game->recomputeStatics(ges3);
     ASSERT_EQ(game->getEffectStatics().size(), 1);
     EXPECT_TRUE(game->getEffectStatics()[0].remembered.isEmpty());
@@ -492,11 +518,10 @@ TEST_F(EffectStaticTest, ForgettingAMovedCardKeepsTheEffectAndUndoTakesItBack)
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }
 
-
 TEST_F(EffectStaticTest, ReplacementAndMultiStaticSupportCheck)
 {
-    using rules::ScriptAbility;
     using rules::EffectStaticSpec;
+    using rules::ScriptAbility;
     const QMap<QString, QString> svars = {
         {"Pump", "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1"},
         {"Wings", "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Trample"},
@@ -628,8 +653,8 @@ TEST_F(EffectStaticTest, EffectReplacementSendsLaterGraveyardMovesToExileUntilUn
 
 TEST_F(EffectStaticTest, TriggersSupportCheck)
 {
-    using rules::ScriptAbility;
     using rules::EffectStaticSpec;
+    using rules::ScriptAbility;
     const QMap<QString, QString> svars = {
         {"Pump", "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1"},
         {"Hand", "Mode$ Continuous | Affected$ You | SetMaxHandSize$ Unlimited | MayLookAt$ Top"},
@@ -649,7 +674,8 @@ TEST_F(EffectStaticTest, TriggersSupportCheck)
     EXPECT_TRUE(emblem.permanent);
     EXPECT_TRUE(parse("SP$ Effect | StaticAbilities$ Pump | Triggers$ Up").supported());
     EXPECT_FALSE(parse("SP$ Effect | StaticAbilities$ Hand | Triggers$ Up").supported());
-    EXPECT_TRUE(parse("SP$ Effect | StaticAbilities$ Pump | Duration$ Permanent").supported()); // a permanent static is run now (DURATIONS)
+    EXPECT_TRUE(parse("SP$ Effect | StaticAbilities$ Pump | Duration$ Permanent")
+                    .supported()); // a permanent static is run now (DURATIONS)
     EXPECT_FALSE(parse("SP$ Effect | Triggers$ Bad").supported());
     EXPECT_FALSE(parse("SP$ Effect | Triggers$ Elsewhere").supported());
     EXPECT_FALSE(parse("SP$ Effect | Triggers$ NoChain").supported());
@@ -916,7 +942,9 @@ TEST_F(EffectStaticTest, MayPlaySupportCheckReadsRealForgeCards)
     };
     auto link = [&](const char *name) {
         return EffectStaticSpec::parse(
-            ScriptAbility::parse(QStringLiteral("DB$ Effect | RememberObjects$ Remembered | StaticAbilities$ %1").arg(name)), svars);
+            ScriptAbility::parse(
+                QStringLiteral("DB$ Effect | RememberObjects$ Remembered | StaticAbilities$ %1").arg(name)),
+            svars);
     };
     // Price words are read, not applied: the permission is stored and the player pays by hand.
     EXPECT_TRUE(link("Free").supported()) << link("Free").reasons.join(",").toStdString();
@@ -985,7 +1013,8 @@ TEST_F(EffectStaticTest, ImpulseUntilEndOfYourNextTurnLastsThroughThatTurn)
     CardToMove move;
     move.set_card_id(permissions(me)[0].cardId);
     GameEventStorage moveGes;
-    ASSERT_EQ(players[0]->moveCard(moveGes, exile, {&move}, players[0]->getZones().value(ZoneNames::GRAVE), 0, 0), Response::RespOk);
+    ASSERT_EQ(players[0]->moveCard(moveGes, exile, {&move}, players[0]->getZones().value(ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
     EXPECT_EQ(permissions(me).size(), 1);
     game->setActivePlayer(1); // your next turn ends
     EXPECT_TRUE(permissions(me).isEmpty());
@@ -998,7 +1027,9 @@ TEST(LandPlayStaticParser, ReadsPlayerWordsAmountsAndKeepsOtherLinesManual)
     using rules::LandPlayStatic;
     using rules::ScriptAbility;
     using W = rules::ValidSelector::PlayerWord;
-    auto parse = [](const char *text) { return LandPlayStatic::parse(ScriptAbility::parse(QString::fromLatin1(text))); };
+    auto parse = [](const char *text) {
+        return LandPlayStatic::parse(ScriptAbility::parse(QString::fromLatin1(text)));
+    };
     const LandPlayStatic you = parse("Mode$ Continuous | Affected$ You | AdjustLandPlays$ 2 | Description$ Two more.");
     EXPECT_TRUE(you.isSupported());
     EXPECT_EQ(you.extra, 2);
@@ -1011,7 +1042,8 @@ TEST(LandPlayStaticParser, ReadsPlayerWordsAmountsAndKeepsOtherLinesManual)
     EXPECT_TRUE(parse("Mode$ Continuous | Affected$ You | AdjustLandPlays$ Unlimited").unlimited);
     EXPECT_FALSE(parse("Mode$ Continuous | Affected$ You | AdjustLandPlays$ Z").isSupported());
     EXPECT_FALSE(parse("Mode$ Continuous | Affected$ Player.NotedForGreenAnchor | AdjustLandPlays$ 1").isSupported());
-    EXPECT_FALSE(parse("Mode$ Continuous | Affected$ You | AdjustLandPlays$ 1 | IsPresent$ Elf.YouCtrl+Other").isSupported());
+    EXPECT_FALSE(
+        parse("Mode$ Continuous | Affected$ You | AdjustLandPlays$ 1 | IsPresent$ Elf.YouCtrl+Other").isSupported());
     EXPECT_FALSE(parse("Mode$ Continuous | Affected$ You | EffectZone$ Command | AdjustLandPlays$ 1").isSupported());
     EXPECT_FALSE(parse("Mode$ Continuous | Affected$ Land.YouCtrl | AddType$ Forest").present);
 }
@@ -1160,8 +1192,70 @@ TEST(EffectStaticRememberForms, ParentTargetAndTriggeredAttackerLKICopyParse)
     const auto attacker = parse("DB$ Effect | RememberObjects$ TriggeredAttackerLKICopy | StaticAbilities$ Big");
     EXPECT_TRUE(attacker.supported()) << attacker.reasons.join(",").toStdString();
     EXPECT_TRUE(attacker.remembersTriggeredAttacker);
+    // `Targeted & Self` needs a target of its own to mean the pair.
     EXPECT_TRUE(parse("DB$ Effect | RememberObjects$ Targeted & Self | StaticAbilities$ Big")
                     .reasons.contains("param:Effect.RememberObjects.Targeted & Self"));
+    const auto both =
+        parse("DB$ Effect | ValidTgts$ Creature | RememberObjects$ Targeted & Self | StaticAbilities$ Big");
+    EXPECT_TRUE(both.supported()) << both.reasons.join(",").toStdString();
+    EXPECT_TRUE(both.remembersSelfToo);
+}
+
+TEST(EffectStaticParamForms, EffectOwnerTargetedOwnerAndOpponent)
+{
+    const QMap<QString, QString> svars = {{"Pump", "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1"}};
+    auto parse = [&](const char *text) {
+        return rules::EffectStaticSpec::parse(rules::ScriptAbility::parse(text), svars);
+    };
+    const auto owner = parse(
+        "SP$ Effect | ValidTgts$ Creature | EffectOwner$ TargetedOwner | Duration$ Permanent | StaticAbilities$ Pump");
+    EXPECT_TRUE(owner.supported()) << owner.reasons.join(",").toStdString();
+    EXPECT_EQ(owner.ownerWord, QString("TargetedOwner"));
+    const auto opp = parse("DB$ Effect | EffectOwner$ Opponent | Duration$ Permanent | StaticAbilities$ Pump");
+    EXPECT_TRUE(opp.supported()) << opp.reasons.join(",").toStdString();
+    EXPECT_EQ(opp.ownerWord, QString("Opponent"));
+    for (const char *text :
+         {"SP$ Effect | ValidTgts$ Player | EffectOwner$ TargetedOwner | StaticAbilities$ Pump",
+          "SP$ Effect | EffectOwner$ TargetedOwner | StaticAbilities$ Pump",
+          "SP$ Effect | ValidTgts$ Creature | EffectOwner$ TargetedOwner | Duration$ UntilYourNextTurn | "
+          "StaticAbilities$ Pump",
+          "SP$ Effect | ValidTgts$ Creature | EffectOwner$ Opponent | StaticAbilities$ Pump",
+          "SP$ Effect | EffectOwner$ Opponent | Duration$ UntilYourNextTurn | StaticAbilities$ Pump"}) {
+        EXPECT_TRUE(parse(text).reasons.contains("param:Effect.EffectOwner")) << text;
+    }
+}
+
+TEST_F(EffectStaticTest, TheOwnerOfTheTargetedCardControlsTheEffectAndUndoTakesItBack)
+{
+    startGame();
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Loan", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, theirs), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    EXPECT_EQ(game->getEffectStatics()[0].controllerId, players[1]->getPlayerId());
+    GameEventStorage ges2;
+    game->recomputeStatics(ges2);
+    EXPECT_EQ(theirs->getPT(), QString("3/3"));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+TEST_F(EffectStaticTest, TheOneOpponentControlsTheEffect)
+{
+    startGame();
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Tithe", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    EXPECT_EQ(game->getEffectStatics()[0].controllerId, players[1]->getPlayerId());
+    GameEventStorage ges2;
+    game->recomputeStatics(ges2);
+    EXPECT_EQ(theirs->getPT(), QString("3/3"));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }
 
 TEST_F(EffectStaticTest, ImprintedTargetIsReadAsIsImprinted)

@@ -21,6 +21,19 @@ bool isTargetedBase(const QString &word)
     return word == QLatin1String("Targeted") || word == QLatin1String("TargetedCard");
 }
 
+/// J5e: `Any` as a card base matches every card (the `Count$Valid Any` of an "any number of targets" bound counts the
+/// battlefield). As a `ValidTgts$` word it also names players; TargetSpec reads that side, not this.
+bool isAnyBase(const QString &word)
+{
+    return word == QLatin1String("Any");
+}
+
+/// J5e: `Spell` as a base is a card spell on the stack (not an ability token on it): `ConditionPresent$ Spell.Blue`.
+bool isSpellBase(const QString &word)
+{
+    return word == QLatin1String("Spell");
+}
+
 bool isTypeWord(const QString &word)
 {
     // Card types, supertypes and subtypes are single capitalised words. Words that name players,
@@ -752,8 +765,12 @@ ValidSelector::unsupportedWithSVars(const QString &text, const QMap<QString, QSt
     return out;
 }
 
-ValidSelector
-ValidSelector::parse(const QString &text, bool allowX, bool allowY, bool allowCombatRefs, bool allowNamedVar)
+ValidSelector ValidSelector::parse(const QString &text,
+                                   bool allowX,
+                                   bool allowY,
+                                   bool allowCombatRefs,
+                                   bool allowNamedVar,
+                                   bool allowSpellBase)
 {
     static const QSet<QString> props = {"YouCtrl",
                                         "OppCtrl",
@@ -870,7 +887,8 @@ ValidSelector::parse(const QString &text, bool allowX, bool allowY, bool allowCo
         if (dot >= 0) {
             term.props = part.mid(dot + 1).split(QLatin1Char('+'));
         }
-        if (term.base != QLatin1String("Emblem") && !isTargetedBase(term.base) && !isTypeWord(term.base)) {
+        if (term.base != QLatin1String("Emblem") && !isTargetedBase(term.base) && !isAnyBase(term.base) &&
+            !(allowSpellBase && isSpellBase(term.base)) && !isTypeWord(term.base)) {
             selector.unsupported.append(term.base.isEmpty() ? QStringLiteral("(empty)") : term.base);
         }
         for (const QString &prop : term.props) {
@@ -928,6 +946,22 @@ ValidSelector::parse(const QString &text, bool allowX, bool allowY, bool allowCo
     return selector;
 }
 
+bool ValidSelector::isPlayerNeutralProp(const QString &prop)
+{
+    // A player has no card type, subtype or attachment host: `!Dinosaur`, `nonCreature` and `!EnchantedBy` hold for
+    // one.
+    // (`EnchantedBy` on a player is a Curse; ValidTgts words that read it name the Aura's creature host, as Pain for
+    // All does.)
+    static const QSet<QString> attachments = {"!EnchantedBy", "!EquippedBy", "!AttachedBy"};
+    if (attachments.contains(prop)) {
+        return true;
+    }
+    const QString word = prop.startsWith(QLatin1Char('!'))       ? prop.mid(1)
+                         : prop.startsWith(QLatin1String("non")) ? prop.mid(3)
+                                                                 : QString();
+    return !word.isEmpty() && (typeProps().contains(word) || subtypeProps().contains(word));
+}
+
 QStringList ValidSelector::keywordsRead() const
 {
     QStringList names;
@@ -954,6 +988,10 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card, const st
         result = card.isEmblem ? Match::Yes : Match::No;
     } else if (isTargetedBase(term.base)) {
         result = !card.targetedCardKnown ? Match::Unknown : card.isTargetedCard ? Match::Yes : Match::No;
+    } else if (isSpellBase(term.base)) {
+        result = (!card.isEmblem && card.onStackZone && !card.abilityOnStack) ? Match::Yes : Match::No;
+    } else if (isAnyBase(term.base)) {
+        result = card.isEmblem ? Match::No : Match::Yes;
     } else if (!card.isEmblem) {
         // On the battlefield every card is a permanent, so Card and Permanent match anything.
         // A spell on the stack is a permanent spell only with a permanent type (an instant or sorcery spell is not).
