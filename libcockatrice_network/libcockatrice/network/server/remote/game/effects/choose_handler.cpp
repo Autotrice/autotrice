@@ -777,6 +777,8 @@ public:
             if (choosers.isEmpty() && (chooserKind == rules::PlayerSpec::Kind::ChosenPlayer ||
                                        chooserKind == rules::PlayerSpec::Kind::TargetedController ||
                                        chooserKind == rules::PlayerSpec::Kind::TriggeredPlayer ||
+                                       chooserKind == rules::PlayerSpec::Kind::TriggeredCardController ||
+                                       chooserKind == rules::PlayerSpec::Kind::TriggeredCardOwner ||
                                        chooserKind == rules::PlayerSpec::Kind::TriggeredDefendingPlayer)) {
                 const QString reason = QStringLiteral("no player was found to choose a card; choose by hand");
                 gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,

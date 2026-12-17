@@ -633,7 +633,8 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
         // Q3b2: the player a trigger names, or the controller of the targeted cards, chooses too.
         if (kind == PlayerSpec::Kind::Each || kind == PlayerSpec::Kind::Opponents ||
             kind == PlayerSpec::Kind::ChosenPlayer || kind == PlayerSpec::Kind::TargetedController ||
-            kind == PlayerSpec::Kind::TriggeredPlayer || kind == PlayerSpec::Kind::TriggeredDefendingPlayer) {
+            kind == PlayerSpec::Kind::TriggeredPlayer || kind == PlayerSpec::Kind::TriggeredDefendingPlayer ||
+            kind == PlayerSpec::Kind::TriggeredCardController || kind == PlayerSpec::Kind::TriggeredCardOwner) {
             spec.chooserDefined = defined;
         } else {
             spec.reasons.append(QStringLiteral("choosecard:defined"));
