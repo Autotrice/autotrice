@@ -2728,7 +2728,8 @@ void considerCostStatic(CostChanges &out,
                         const Server_Player *controller,
                         const Server_Card *spell,
                         const Server_Player *caster,
-                        bool fromEffect = false)
+                        bool fromEffect = false,
+                        std::optional<int> chosenNumber = std::nullopt)
 {
     if (s.kind != QLatin1String("Mode")) {
         return;
@@ -2851,6 +2852,7 @@ void considerCostStatic(CostChanges &out,
     auto boardNow = [&]() -> const rules::BoardView & {
         if (!board) {
             board = costBoard(game, library, controller, source);
+            board->chosenNumber = chosenNumber; // an effect's `SetChosenNumber$`, read as `Count$ChosenNumber`
         }
         return *board;
     };
@@ -3074,7 +3076,7 @@ CostChanges costChanges(Server_Game *game,
             continue;
         }
         considerCostStatic(out, game, forAbility, library, effect.ability, *effect.face, effect.card,
-                           ZoneNames::COMMAND, effect.controller, subject, caster, true);
+                           ZoneNames::COMMAND, effect.controller, subject, caster, true, effect.chosenNumber);
     }
     // CS6: the cost statics of an effect bound to a spell (`ForgetOnCast$`) price that spell only.
     if (!forAbility) {
@@ -3084,7 +3086,7 @@ CostChanges costChanges(Server_Game *game,
                 continue;
             }
             considerCostStatic(out, game, forAbility, library, effect.ability, *effect.face, effect.card,
-                               ZoneNames::COMMAND, effect.controller, subject, caster, true);
+                               ZoneNames::COMMAND, effect.controller, subject, caster, true, effect.chosenNumber);
         }
     }
     return out;

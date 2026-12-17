@@ -560,6 +560,17 @@ public:
         QList<Server_Player *> owners;
         entry.controllerId = ctx.caster->getPlayerId();
         entry.forgetOnCast = spec.forgetOnCast; // CS6: bound to the next spell cast (bindForgetOnCast)
+        if (!spec.chosenNumber.isEmpty()) {
+            // `SetChosenNumber$ X`: worked out now, from the spell or ability that made the effect (its paid X).
+            int chosen = 0;
+            if (!effectsupport::evalAmount(spec.chosenNumber, ctx, &chosen)) {
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell), {},
+                                  link.api, QStringLiteral("param:Effect.SetChosenNumber"), QStringLiteral("resolve"));
+                return QStringLiteral("the number this effect stamps (%1) can't be worked out; apply it by hand")
+                    .arg(spec.chosenNumber);
+            }
+            entry.chosenNumber = chosen;
+        }
         if (spec.ownedByTarget) {
             auto *owner = ctx.targets.size() == 1 ? ctx.targets.first().player : ctx.targetPlayer;
             if (!owner) {

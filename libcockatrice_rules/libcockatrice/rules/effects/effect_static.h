@@ -250,6 +250,9 @@ struct EffectStaticSpec
     /// `ForgetOnCast$ <selector>`: the effect binds to the next spell its controller casts that the selector matches,
     /// applies to that spell only, and ends when the spell leaves the stack (CS6). Empty when absent or `False`.
     QString forgetOnCast;
+    /// `SetChosenNumber$ X`: the amount (an integer, an SVar name or a `Count$` expression) the server works out when
+    /// the link resolves and keeps on the entry, where an effect-hosted cost modifier reads `Count$ChosenNumber`.
+    QString chosenNumber;
     QStringList reasons; ///< why the link can't be run; empty when it can
 
     [[nodiscard]] bool supported() const

@@ -16,6 +16,9 @@ const QMap<QString, QString> kSvars{
     {"Keep", "Mode$ CantAttack | ValidCard$ Creature.IsRemembered | Target$ You,Planeswalker.YouCtrl"},
     {"Cheaper", "Mode$ ReduceCost | ValidCard$ Card | Type$ Spell | Activator$ You | Amount$ 1"},
     {"Odd", "Mode$ NoSuchMode"},
+    {"ByChosen", "Mode$ ReduceCost | ValidCard$ Card | Type$ Spell | Activator$ You | Amount$ Count$ChosenNumber"},
+    {"X", "Count$xPaid"},
+    {"BigAttack", "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ Count$ChosenNumber"},
     {"Cast", "Mode$ Continuous | Affected$ Card.IsRemembered | MayPlay$ True | AffectedZone$ Exile"},
     {"Redirect", "Event$ Moved | ValidCard$ Card | Destination$ Graveyard | ReplaceWith$ Missing"},
 };
@@ -69,6 +72,31 @@ TEST(EffectStaticMultiTest, ForgetOnCastSelectorsParseAndKeepTheSelector)
         EXPECT_EQ(spec.reasons, QStringList{}) << selector;
         EXPECT_EQ(spec.forgetOnCast, QString(selector));
     }
+}
+
+TEST(EffectStaticMultiTest, SetChosenNumberFeedsACostReduction)
+{
+    const EffectStaticSpec spec =
+        parse("DB$ Effect | SetChosenNumber$ X | StaticAbilities$ ByChosen | Duration$ Permanent");
+    EXPECT_EQ(spec.reasons, QStringList{});
+    EXPECT_EQ(spec.chosenNumber, QString("X"));
+    EXPECT_EQ(parse("DB$ Effect | SetChosenNumber$ 3 | StaticAbilities$ ByChosen").reasons, QStringList{});
+}
+
+TEST(EffectStaticMultiTest, SetChosenNumberWithoutACostReaderStaysManual)
+{
+    EXPECT_TRUE(parse("DB$ Effect | SetChosenNumber$ 3 | StaticAbilities$ Cheaper")
+                    .reasons.contains("param:Effect.SetChosenNumber.reader"));
+    EXPECT_TRUE(parse("DB$ Effect | SetChosenNumber$ 3 | StaticAbilities$ BigAttack")
+                    .reasons.contains("param:Effect.SetChosenNumber.reader"));
+    EXPECT_TRUE(parse("DB$ Effect | SetChosenNumber$ 3 | StaticAbilities$ ByChosen | Triggers$ Odd")
+                    .reasons.contains("param:Effect.SetChosenNumber.reader"));
+}
+
+TEST(EffectStaticMultiTest, SetChosenNumberNeedsAComputableAmount)
+{
+    EXPECT_TRUE(parse("DB$ Effect | SetChosenNumber$ | StaticAbilities$ ByChosen")
+                    .reasons.contains("param:Effect.SetChosenNumber.amount"));
 }
 
 TEST(EffectStaticMultiTest, ForgetOnCastFalseIsOrdinary)
