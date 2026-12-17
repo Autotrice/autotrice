@@ -562,6 +562,44 @@ TEST_F(ConniveNFlowTest, ConniveTwoWithAReplacedDrawDiscardsTwoFromTheLiveHand)
     EXPECT_EQ(plusCounters(bear), 0);
 }
 
+/// CY3: connive 2 with a Dig body replacing both draws: the body runs twice, and the discard is asked afterwards
+/// against the hand both runs left. Undo of the whole resolve restores hand, library and counter.
+TEST_F(ConniveNFlowTest, ConniveTwoWithADigBodyTwiceDiscardsTwoFromTheLiveHand)
+{
+    Server_Card *bear = startWithBear();
+    put(players[0], "Test Dig Body");
+    put(players[0], "Test Ogre", ZoneNames::HAND);
+    put(players[0], "Forest", ZoneNames::HAND);
+    Server_Card *spell = stackSpell("Test Connive Two");
+    const QSet<int> handBefore = idsIn(players[0], ZoneNames::HAND);
+    QList<int> libraryBefore;
+    for (const Server_Card *c : zone(players[0], ZoneNames::DECK)->getCards()) {
+        libraryBefore.append(c->getId());
+    }
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const PendingResolve *pending = pendingQuestion();
+    ASSERT_NE(pending, nullptr) << "the discard is asked";
+    EXPECT_EQ(pending->spec.min, 2);
+    EXPECT_EQ(pending->spec.max, 2);
+    const QSet<int> handNow = idsIn(players[0], ZoneNames::HAND);
+    EXPECT_GT(handNow.size(), handBefore.size() + 1) << "both Dig runs put creatures into the hand";
+    EXPECT_EQ(pending->spec.options.size(), handNow.size());
+    ASSERT_TRUE(answerPending({"Forest", "Test Ogre"}));
+    EXPECT_EQ(plusCounters(bear), 1) << "the Forest gives none, the Ogre one";
+    EXPECT_EQ(idsIn(players[0], ZoneNames::HAND).size(), handNow.size() - 2);
+
+    ASSERT_EQ(undo(), Response::RespOk);
+    EXPECT_EQ(idsIn(players[0], ZoneNames::HAND), handBefore);
+    EXPECT_EQ(plusCounters(bear), 0);
+    QList<int> libraryAfter;
+    for (const Server_Card *c : zone(players[0], ZoneNames::DECK)->getCards()) {
+        libraryAfter.append(c->getId());
+    }
+    EXPECT_EQ(libraryAfter, libraryBefore);
+}
+
 /// CY3: a chain that cannot pause after the connive (another link follows) refuses and changes nothing.
 TEST_F(ConniveNFlowTest, ReplacedDrawInAChainThatCannotPauseStaysManual)
 {

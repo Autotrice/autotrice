@@ -1381,8 +1381,16 @@ private:
 /// through (nothing spliced in by a choice, a vote or a Branch).
 bool pausableChain(const rules::CardFace &face,
                    const rules::ScriptAbility &first,
-                   const QList<rules::ScriptAbility> &links)
+                   const QList<rules::ScriptAbility> &allLinks)
 {
+    // CY3: a handler's continuation links (a connive's draw and discard stages) are inserted after the script's own
+    // chain by the resolver, so they are not part of it.
+    QList<rules::ScriptAbility> links;
+    for (const rules::ScriptAbility &link : allLinks) {
+        if (!link.has(QStringLiteral("ConniveStage"))) {
+            links.append(link);
+        }
+    }
     rules::ScriptAbility step = first;
     for (int i = 0; i < links.size(); ++i) {
         if (!step.isValid() || step.api != links.at(i).api ||
