@@ -3084,7 +3084,8 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
             const QString who = ability.param(QStringLiteral("Defined")).trimmed();
             const PlayerSpec::Kind kind = PlayerSpec::parse(who).kind;
             if ((kind == PlayerSpec::Kind::TargetedController && hasTarget) ||
-                ((kind == PlayerSpec::Kind::TriggeredPlayer || kind == PlayerSpec::Kind::TriggeredDefendingPlayer) &&
+                ((kind == PlayerSpec::Kind::TriggeredPlayer || kind == PlayerSpec::Kind::TriggeredDefendingPlayer ||
+                  kind == PlayerSpec::Kind::TriggeredCardController || kind == PlayerSpec::Kind::TriggeredCardOwner) &&
                  definedPlayerSupported(who, triggerScope))) {
                 registeredReasons.removeAll(QStringLiteral("defined:ChooseCard.%1").arg(who));
             }

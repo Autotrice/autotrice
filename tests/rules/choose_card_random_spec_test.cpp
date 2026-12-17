@@ -162,6 +162,27 @@ TEST(ChooseCardRandomSpecTest, ATriggersOrTargetsPlayerCanBeTheChooser)
     const QStringList reasons = checkTriggerLine(trig.faces[0], trig.faces[0].triggers[0]);
     EXPECT_TRUE(reasons.isEmpty());
     EXPECT_FALSE(supported("ChooseCard | Defined$ Remembered | Choices$ Creature"));
+    // the controller or owner of the triggering card chooses too
+    for (const char *who : {"TriggeredCardController", "TriggeredCardOwner"}) {
+        const CardScript dies = CardScript::parse(
+            QStringLiteral(
+                "Name:Test\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n"
+                "T:Mode$ ChangesZone | ValidCard$ Creature.Other | Origin$ Battlefield | Destination$ Graveyard | "
+                "Execute$ TrigPick | TriggerZones$ Battlefield\n"
+                "SVar:TrigPick:DB$ ChooseCard | Defined$ ") +
+            QString::fromLatin1(who) + QStringLiteral(" | Choices$ Creature.YouCtrl | Mandatory$ True\n"));
+        ASSERT_FALSE(dies.faces[0].triggers.isEmpty());
+        EXPECT_TRUE(checkTriggerLine(dies.faces[0], dies.faces[0].triggers[0]).isEmpty()) << who;
+        EXPECT_TRUE(ChooseCardSpec::parse(ScriptAbility::parse(QStringLiteral("DB$ ChooseCard | Defined$ ") +
+                                                               QString::fromLatin1(who) +
+                                                               QStringLiteral(" | Choices$ Creature")))
+                        .reasons.isEmpty())
+            << who;
+    }
+    // with no trigger there is no such player to ask
+    EXPECT_FALSE(supported("ChooseCard | Defined$ TriggeredCardController | Choices$ Creature"));
+    // several players choosing numbers (Secretly$ / Highest$) stays manual: one number per player is not kept
+    EXPECT_FALSE(supported("ChooseNumber | Defined$ Player | Secretly$ True | Min$ 1 | Max$ 3"));
     // a player chooser with several targets stays manual
     EXPECT_FALSE(supported("ChooseCard | ValidTgts$ Opponent | TargetMin$ 2 | TargetMax$ 2 | Choices$ Creature"));
 }
