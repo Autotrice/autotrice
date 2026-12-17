@@ -77,8 +77,8 @@ inline bool canGuardBuiltIn(const rules::ScriptAbility &link,
 {
     static const QSet<QString> apis = {"Draw",  "GainLife", "LoseLife", "Mill",    "PutCounter", "RemoveCounter",
                                        "Token", "Pump",     "PumpAll",  "Destroy", "ChangeZone"};
-    static const QSet<QString> asking = {"Optional", "OptionalDecider", "UnlessCost",     "Choices",
-                                         "Remember", "RememberDrawn",   "RememberTokens", "RememberChanged"};
+    static const QSet<QString> asking = {"Optional",      "OptionalDecider", "UnlessCost",      "Choices", "Remember",
+                                         "RememberDrawn", "RememberTokens",  "RememberChanged", "Upto"};
     if (!apis.contains(link.api)) {
         return false;
     }

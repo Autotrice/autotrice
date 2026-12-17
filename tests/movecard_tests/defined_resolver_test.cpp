@@ -148,6 +148,11 @@ const char *kScripts[][2] = {
     {"parentbolt", "Name:Test Parent Bolt\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
                    "A:AB$ GainLife | Cost$ 0 | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ DBHit\n"
                    "SVar:DBHit:DB$ DealDamage | Defined$ ParentTarget | NumDmg$ 3\n"},
+    // H10b DRAW-UPTO: each drawer picks how many of the cards to draw.
+    {"uptome", "Name:Test Upto Drawer\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+               "A:AB$ Draw | Cost$ 0 | Defined$ You | NumCards$ 3 | Upto$ True | AILogic$ OptionalDraw\n"},
+    {"uptoopp", "Name:Test Upto Opp Drawer\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+                "A:AB$ Draw | Cost$ 0 | Defined$ Player.Other | NumCards$ 2 | Upto$ True\n"},
     {"cardparent", "Name:Test Card Parent Drainer\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
                    "A:AB$ Pump | Cost$ 0 | ValidTgts$ Creature | NumAtt$ 1 | SubAbility$ DBLose\n"
                    "SVar:DBLose:DB$ LoseLife | Defined$ ParentTarget | LifeAmount$ 3\n"},
@@ -157,10 +162,12 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Self Pumper", "Test Lord", "Test Pump Aura", "Test Self Bouncer", "Test Self Grave",
-          "Test Self Destroyer", "Test Implicit Bouncer", "Test Chainer", "Test Rememberer", "Test Trigger Pumper",
-          "Test Fight Watcher", "Test Steal Watcher", "Test Turn Watcher", "Test Villager", "Test Player Drawer",
-          "Test Parent Drawer", "Test Parent Bolt", "Test Parent Drainer", "Test Card Parent Drainer"}) {
+         {"Test Self Pumper",    "Test Lord",           "Test Pump Aura",           "Test Self Bouncer",
+          "Test Self Grave",     "Test Self Destroyer", "Test Implicit Bouncer",    "Test Chainer",
+          "Test Rememberer",     "Test Trigger Pumper", "Test Fight Watcher",       "Test Steal Watcher",
+          "Test Turn Watcher",   "Test Villager",       "Test Player Drawer",       "Test Parent Drawer",
+          "Test Parent Bolt",    "Test Parent Drainer", "Test Card Parent Drainer", "Test Upto Drawer",
+          "Test Upto Opp Drawer"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -1021,4 +1028,64 @@ TEST(DefinedSpecSupport, TriggeredTargetNeedsAPlayerOnlyDamageTarget)
     EXPECT_TRUE(damageOk("Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Creature | Execute$ T"));
     EXPECT_TRUE(damageOk("Mode$ DamageDone | ValidSource$ Card.Self | Execute$ T"));
     EXPECT_FALSE(damageOk("Mode$ DamageDealtOnce | ValidSource$ Card.Self | ValidTarget$ Player | Execute$ T"));
+}
+
+// H10b DRAW-UPTO: the drawer picks 0..NumCards; the pick is the draw, and one undo puts the cards back.
+TEST_F(DefinedResolverTest, DrawUptoDrawsTheNumberTheDrawerPicksAndUndoRestores)
+{
+    startGame();
+    Server_Card *drawer = put(players[0], "Test Upto Drawer", ZoneNames::TABLE);
+    Server_Card *token = activate(players[0], drawer, 0);
+    const int hand = zone(players[0], ZoneNames::HAND)->getCards().size();
+    const QList<int> libraryBefore = library(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->spec.options.size(), 4); // 0 .. 3
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {2}, done), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand + 2);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand);
+    EXPECT_EQ(library(players[0]), libraryBefore);
+}
+
+TEST_F(DefinedResolverTest, DrawUptoZeroDrawsNothing)
+{
+    startGame();
+    Server_Card *drawer = put(players[0], "Test Upto Drawer", ZoneNames::TABLE);
+    Server_Card *token = activate(players[0], drawer, 0);
+    const int hand = zone(players[0], ZoneNames::HAND)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {0}, done), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand);
+}
+
+// Each other player is asked in turn, and answers for their own draw.
+TEST_F(DefinedResolverTest, DrawUptoAsksEachOtherPlayerForTheirOwnDraw)
+{
+    startGame();
+    Server_Card *drawer = put(players[0], "Test Upto Opp Drawer", ZoneNames::TABLE);
+    Server_Card *token = activate(players[0], drawer, 0);
+    const int hand1 = zone(players[1], ZoneNames::HAND)->getCards().size();
+    const int hand2 = zone(players[2], ZoneNames::HAND)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->spec.responderId, players[1]->getPlayerId());
+    GameEventStorage first;
+    ASSERT_EQ(answer(players[1], game->getPendingResolve()->promptId, {2}, first), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->spec.responderId, players[2]->getPlayerId());
+    GameEventStorage second;
+    ASSERT_EQ(answer(players[2], game->getPendingResolve()->promptId, {1}, second), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), hand1 + 2);
+    EXPECT_EQ(zone(players[2], ZoneNames::HAND)->getCards().size(), hand2 + 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), hand1);
+    EXPECT_EQ(zone(players[2], ZoneNames::HAND)->getCards().size(), hand2);
 }

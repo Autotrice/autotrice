@@ -6007,13 +6007,42 @@ QString runResolveSegment(SegmentContext &seg,
             if (targeted && defined == QLatin1String("TargetedAndYou") && caster && caster != target.player) {
                 drawers.prepend(caster); // "you and target opponent each draw"
             }
+            const bool drawUpto = link.param(QStringLiteral("Upto")).trimmed() == QLatin1String("True");
             for (Server_Player *p : drawers) {
+                int drawnHere = drawn;
+                if (drawUpto) {
+                    // DRAW-UPTO: the drawer picks how many of the NumCards$ cards to draw, 0 included.
+                    PromptSpec howMany;
+                    howMany.kind = PromptSpec::PickMode;
+                    howMany.min = 1;
+                    howMany.max = 1;
+                    howMany.responderId = p->getPlayerId();
+                    howMany.text = QStringLiteral("Draw up to %1 cards for %2").arg(drawn).arg(nameOf(card));
+                    for (int n = 0; n <= drawn; ++n) {
+                        howMany.options.append({QString::number(n), QString::number(n)});
+                    }
+                    QStringList howKeys;
+                    if (!handlerContext.ask(howMany, howKeys)) {
+                        return prompts.refusal; // empty when the cursor holds the question
+                    }
+                    bool howOk = false;
+                    drawnHere = howKeys.value(0).toInt(&howOk);
+                    if (!howOk || drawnHere < 0 || drawnHere > drawn) {
+                        const QString badPick = QStringLiteral("the number chosen is not on offer; draw by hand");
+                        gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api, badPick,
+                                          QStringLiteral("resolve"));
+                        return badPick;
+                    }
+                    if (drawnHere == 0) {
+                        continue; // draws nothing: no step, nothing to undo
+                    }
+                }
                 effectsupport::DrawCheckContext dctx;
                 dctx.handSizeDelta = int(plannedDrawn.value(p).size());
                 dctx.librarySizeDelta = -milledSoFar.value(p);
                 dctx.drawnThisTurnDelta = int(plannedDrawn.value(p).size());
-                const effectsupport::DrawReplacementPlan drawPlan =
-                    effectsupport::planDrawReplacement(game, library, p, drawn, dctx, effectsupport::DrawBodies::Allow);
+                const effectsupport::DrawReplacementPlan drawPlan = effectsupport::planDrawReplacement(
+                    game, library, p, drawnHere, dctx, effectsupport::DrawBodies::Allow);
                 if (drawPlan.refusedBy) {
                     gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, drawPlan.gapApi,
                                       drawPlan.refusalReason, QStringLiteral("resolve"));
