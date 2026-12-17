@@ -30,10 +30,10 @@ CantTargetStatic CantTargetStatic::parse(const ScriptAbility &ability)
     }
     out.present = true;
 
-    static const QSet<QString> plain = {"Mode",   "Description", "Secondary",  "EffectZone", "ValidTarget",
-                                        "ValidSource", "ValidSA", "Activator", "AffectedZone"};
-    static const QSet<QString> conditionKeys = {"Condition", "CheckSVar", "SVarCompare", "IsPresent", "PresentCompare",
-                                                "PresentZone"};
+    static const QSet<QString> plain = {"Mode",        "Description", "Secondary", "EffectZone",  "ValidTarget",
+                                        "ValidSource", "ValidSA",     "Activator", "AffectedZone"};
+    static const QSet<QString> conditionKeys = {"Condition", "CheckSVar",      "SVarCompare",
+                                                "IsPresent", "PresentCompare", "PresentZone"};
     for (const auto &[key, value] : ability.params) {
         Q_UNUSED(value);
         if (!plain.contains(key) && !conditionKeys.contains(key)) {
@@ -59,7 +59,8 @@ CantTargetStatic CantTargetStatic::parse(const ScriptAbility &ability)
     if (ability.has(QStringLiteral("ValidTarget"))) {
         QStringList cardParts;
         QSet<int> words;
-        for (const QString &part : ability.param(QStringLiteral("ValidTarget")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        for (const QString &part :
+             ability.param(QStringLiteral("ValidTarget")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
             const auto word = playerWord(part);
             if (word != ValidSelector::PlayerWord::None) {
                 words.insert(static_cast<int>(word));
@@ -94,7 +95,8 @@ CantTargetStatic CantTargetStatic::parse(const ScriptAbility &ability)
 
     if (ability.has(QStringLiteral("ValidSA"))) {
         out.spell = out.activated = out.triggered = false;
-        for (const QString &part : ability.param(QStringLiteral("ValidSA")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        for (const QString &part :
+             ability.param(QStringLiteral("ValidSA")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
             const QString sa = part.trimmed();
             if (sa == QLatin1String("Spell")) {
                 out.spell = true;
@@ -138,8 +140,8 @@ PlayerKeywordStatic PlayerKeywordStatic::parse(const ScriptAbility &ability)
         return out;
     }
     out.present = true;
-    static const QSet<QString> plain = {"Mode",       "Description", "Secondary",     "Affected",
-                                        "AddKeyword", "EffectZone",  "AddPower",      "AddToughness"};
+    static const QSet<QString> plain = {"Mode",       "Description", "Secondary", "Affected",
+                                        "AddKeyword", "EffectZone",  "AddPower",  "AddToughness"};
     for (const auto &[key, value] : ability.params) {
         Q_UNUSED(value);
         if (!plain.contains(key) && !StaticCondition::isGateKey(key) && !isIgnoredParam(key)) {
@@ -172,6 +174,58 @@ PlayerKeywordStatic PlayerKeywordStatic::parse(const ScriptAbility &ability)
             }
         }
     }
+    out.reasons.removeDuplicates();
+    return out;
+}
+
+QString PlayerKeywordStatic::permanentPartsOf(const QString &affected)
+{
+    QStringList kept;
+    for (const QString &part : affected.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        if (part.trimmed() != QLatin1String("You")) {
+            kept.append(part.trimmed());
+        }
+    }
+    return kept.join(QLatin1Char(','));
+}
+
+PlayerUntapAdjust PlayerUntapAdjust::parse(const ScriptAbility &ability)
+{
+    PlayerUntapAdjust out;
+    if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous") ||
+        !ability.param(QStringLiteral("AddKeyword")).trimmed().startsWith(QLatin1String("UntapAdjust:"))) {
+        return out;
+    }
+    out.present = true;
+    static const QSet<QString> plain = {"Mode", "Description", "Secondary", "Affected", "AddKeyword", "EffectZone"};
+    for (const auto &[key, value] : ability.params) {
+        Q_UNUSED(value);
+        if (!plain.contains(key) && !StaticCondition::isGateKey(key) && !isIgnoredParam(key)) {
+            out.reasons.append(QStringLiteral("param:") + key);
+        }
+    }
+    if (ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed() !=
+        QLatin1String("Battlefield")) {
+        out.reasons.append(QStringLiteral("zone:") + ability.param(QStringLiteral("EffectZone")).trimmed());
+    }
+    out.who = playerWord(ability.param(QStringLiteral("Affected")));
+    if (out.who == ValidSelector::PlayerWord::None) {
+        out.reasons.append(QStringLiteral("affected:") + ability.param(QStringLiteral("Affected")).trimmed());
+        out.who = ValidSelector::PlayerWord::Player;
+    }
+    const QStringList parts = ability.param(QStringLiteral("AddKeyword")).trimmed().split(QLatin1Char(':'));
+    bool ok = false;
+    out.limit = parts.size() == 3 ? parts[2].trimmed().toInt(&ok) : 0;
+    if (!ok || out.limit < 0) {
+        out.reasons.append(QStringLiteral("keyword:UntapAdjust"));
+    } else {
+        out.valid = ValidSelector::parse(parts[1].trimmed());
+        for (const QString &why : out.valid.unsupported) {
+            out.reasons.append(QStringLiteral("valid:") + why);
+        }
+    }
+    out.condition = StaticCondition::parse(ability);
+    out.reasons.append(out.condition.reasons);
     out.reasons.removeDuplicates();
     return out;
 }

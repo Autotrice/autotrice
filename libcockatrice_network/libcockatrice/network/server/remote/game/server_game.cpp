@@ -134,6 +134,7 @@ bool changeController(Server_Game *game,
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/animate_spec.h>
 #include <libcockatrice/rules/begin_phase_skip.h>
+#include <libcockatrice/rules/cant_target.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effects/effect_static.h>
@@ -3293,6 +3294,71 @@ void Server_Game::holdUntapRestricted()
         }
         owner->setCardAttrHelper(ges, ownerId, ZoneNames::TABLE, cardId, AttrDoesntUntap, QStringLiteral("1"));
         rules->untapHolds.append({ownerId, cardId});
+    }
+    // PLAYER-UNTAP-ADJUST: `AddKeyword$ UntapAdjust:<sel>:<n>` on a player. When more than <n> matching permanents
+    // of the active player are tapped, all of them are held through the step; that player untaps the <n> they
+    // choose by hand (the choice is theirs, so the server does not pick).
+    {
+        serverrules::BoardEvalScope evalScope(this, *library);
+        const QList<Server_Player *> players = serverrules::livePlayers(this);
+        Server_Player *active = qobject_cast<Server_Player *>(getPlayers().value(activePlayer, nullptr));
+        Server_CardZone *activeTable =
+            (active && !active->getConceded()) ? active->getZones().value(ZoneNames::TABLE) : nullptr;
+        for (Server_Player *holderPlayer : activeTable ? players : QList<Server_Player *>()) {
+            Server_CardZone *table = holderPlayer->getZones().value(ZoneNames::TABLE);
+            for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
+                if (holder->getFaceDown() || holder->isOfferedTrigger() || !serverrules::exists(holder)) {
+                    continue;
+                }
+                const rules::CardFace *printed = serverrules::printedFaceOf(*library, holder);
+                if (!printed || printed->statics.isEmpty()) {
+                    continue;
+                }
+                const rules::CardFace *face = serverrules::faceOf(*library, holder);
+                for (const rules::ScriptAbility &line : face ? face->statics : QList<rules::ScriptAbility>()) {
+                    const rules::PlayerUntapAdjust spec = rules::PlayerUntapAdjust::parse(line);
+                    if (!spec.supported() || !spec.appliesTo(holderPlayer == active)) {
+                        continue;
+                    }
+                    if (spec.condition.conditional) {
+                        if (!spec.condition.isSupported() || !spec.condition.unmeasurable(face->svars).isEmpty()) {
+                            continue;
+                        }
+                        rules::BoardView board =
+                            serverrules::buildBoard(players, *library, holderPlayer, holder,
+                                                    serverrules::anyTypeChangingStatic(players, *library));
+                        board.yourTurn = activePlayer == holderPlayer->getPlayerId();
+                        if (spec.condition.evaluate(spec.condition.measure(board, face->svars)) != rules::Match::Yes) {
+                            continue;
+                        }
+                    }
+                    QList<Server_Card *> held;
+                    for (Server_Card *card : activeTable->getCards()) {
+                        if (!card->getTapped() || card->getFaceDown() || card->isOfferedTrigger() ||
+                            !serverrules::exists(card)) {
+                            continue;
+                        }
+                        const rules::CardFacts facts =
+                            serverrules::factsOf(*library, card, holderPlayer == active, card == holder,
+                                                 holder->getParentCard() == card, holder);
+                        if (spec.valid.matches(facts) == rules::Match::Yes) {
+                            held.append(card);
+                        }
+                    }
+                    if (held.size() <= spec.limit) {
+                        continue;
+                    }
+                    for (Server_Card *card : held) {
+                        if (card->getDoesntUntap()) {
+                            continue;
+                        }
+                        active->setCardAttrHelper(ges, activePlayer, ZoneNames::TABLE, card->getId(), AttrDoesntUntap,
+                                                  QStringLiteral("1"));
+                        rules->untapHolds.append({activePlayer, card->getId()});
+                    }
+                }
+            }
+        }
     }
     ges.sendToGame(this);
 }
