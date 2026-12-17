@@ -18,6 +18,7 @@
 #include "../server_cardzone.h"
 #include "../server_combat.h"
 #include "../server_game.h"
+#include "../server_gap_recorder.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
@@ -1077,6 +1078,36 @@ public:
             (spec.api == rules::CopySpec::Api::CopyPermanent &&
              (spec.setsPower != spec.setsToughness || (spec.populate && !modsOf(spec).isEmpty())))) {
             return QStringLiteral("this %1 is done by hand").arg(link.api);
+        }
+        if (!spec.grantedSelfSvar.isEmpty()) {
+            // GainThisAbility$ on a triggered line: the copy keeps the host's trigger(s) that run this line.
+            const rules::CardFace *host = ctx.sourcePermanent && ctx.library
+                                              ? serverrules::printedFaceOf(*ctx.library, ctx.sourcePermanent)
+                                              : nullptr;
+            QStringList triggers;
+            if (host) {
+                for (const rules::ScriptAbility &trigger : host->triggers) {
+                    if (trigger.param(QStringLiteral("Execute")).trimmed() == spec.grantedSelfSvar) {
+                        triggers.append(
+                            QStringLiteral("T:") + trigger.kind + QStringLiteral("$ ") + trigger.api + [&trigger] {
+                                QString text;
+                                for (const auto &[key, value] : trigger.params) {
+                                    text += QStringLiteral(" | ") + key + QStringLiteral("$ ") + value.trimmed();
+                                }
+                                return text;
+                            }());
+                    }
+                }
+            }
+            if (triggers.isEmpty()) {
+                const QString why =
+                    QStringLiteral("the trigger that runs this %1 is not on the source; copy by hand").arg(link.api);
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"),
+                                  ctx.sourcePermanent ? nameOf(ctx.sourcePermanent) : QString(), {}, link.api, why,
+                                  QStringLiteral("resolve"));
+                return why;
+            }
+            spec.grantedAbility = triggers.join(QLatin1Char('\n')) + QLatin1Char('\n') + spec.grantedAbility;
         }
         if (inheritsTarget(spec) && !ctx.targeted) {
             // The earlier link's targets, each copied in turn as if it were this link's only target.

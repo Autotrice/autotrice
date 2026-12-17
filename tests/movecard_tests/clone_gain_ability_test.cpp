@@ -96,12 +96,19 @@ const char *kScripts[][2] = {
     {"sub", "Name:Test Sub\nManaCost:\nTypes:Land\n"
             "A:AB$ Clone | Cost$ T | ValidTgts$ Land | SubAbility$ DBCopy\n"
             "SVar:DBCopy:DB$ Clone | ValidTgts$ Land | GainThisAbility$ True\n"},
+    {"shifter", "Name:Test Shifter\nManaCost:\nTypes:Land\n"
+                "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | Execute$ TrigShift | TriggerZones$ Battlefield\n"
+                "SVar:TrigShift:DB$ Clone | ValidTgts$ Land | GainThisAbility$ True | AddSVars$ TrigShift,Note\n"
+                "SVar:Note:Count$Valid Land.YouCtrl\n"},
+    {"orphan", "Name:Test Orphan\nManaCost:\nTypes:Land\n"
+               "SVar:TrigOrphan:DB$ Clone | ValidTgts$ Land | GainThisAbility$ True | AddSVars$ TrigOrphan\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Stage", "Test Forest", "Test Plains", "Test Sub"}) {
+    for (const char *name :
+         {"Test Bear", "Test Stage", "Test Forest", "Test Plains", "Test Sub", "Test Shifter", "Test Orphan"}) {
         for (int i = 0; i < 6; ++i) {
             deck.addCard(name, "main");
         }
@@ -236,6 +243,9 @@ planClone(CloneGainAbilityTest &t, const QString &line, Server_Card *source, Ser
     ctx.caster = t.players[0];
     ctx.library = &t.server.library;
     ctx.sourcePermanent = source;
+    if (const rules::CardFace *face = serverrules::printedFaceOf(t.server.library, source)) {
+        ctx.svars = &face->svars;
+    }
     ctx.players = {t.players[0], t.players[1], t.players[2]};
     ctx.targeted = true;
     ctx.targetCard = target;
@@ -329,6 +339,70 @@ TEST_F(CloneGainAbilityTest, OtherFormsAreRefusedAndChangeNothing)
     EXPECT_TRUE(subPlan.effects.isEmpty());
     EXPECT_TRUE(sub->getCopyOf().isEmpty());
     EXPECT_TRUE(sub->getCopyMods().isEmpty());
+}
+
+TEST_F(CloneGainAbilityTest, TriggeredFormKeepsTheTriggerAndItsSvarsAndUndoGivesThemBack)
+{
+    startGame();
+    Server_Card *shifter = put(players[0], "Test Shifter");
+    Server_Card *forest = put(players[1], "Test Forest");
+    ASSERT_NE(shifter, nullptr);
+    const rules::CardFace *printed = serverrules::printedFaceOf(server.library, shifter);
+    ASSERT_NE(printed, nullptr);
+    const QString line = printed->svars.value(QStringLiteral("TrigShift"));
+    ASSERT_FALSE(line.isEmpty());
+
+    EffectPlan plan;
+    ASSERT_EQ(planClone(*this, line, shifter, forest, plan).toStdString(), std::string());
+    ASSERT_EQ(plan.effects.size(), 1);
+    GameEventStorage ges;
+    QList<ResolveUndoStep> steps;
+    plan.effects.first()->execute(ges, steps);
+    ASSERT_EQ(steps.size(), 1);
+
+    EXPECT_EQ(shifter->getCopyOf(), QString("Test Forest"));
+    const rules::CardFace *copy = serverrules::printedFaceOf(server.library, shifter);
+    ASSERT_NE(copy, nullptr);
+    // The Forest's mana ability, plus the host's trigger and the SVars it runs on.
+    EXPECT_EQ(abilityCount(*this, shifter, "Mana"), 1);
+    ASSERT_EQ(copy->triggers.size(), 1);
+    EXPECT_EQ(copy->triggers.first().param(QStringLiteral("Execute")), QString("TrigShift"));
+    EXPECT_EQ(copy->svars.value(QStringLiteral("TrigShift")), line);
+    EXPECT_EQ(copy->svars.value(QStringLiteral("Note")), QString("Count$Valid Land.YouCtrl"));
+    EXPECT_TRUE(shifter->getAnnotation().contains("has this ability"));
+    // The copied card is untouched.
+    EXPECT_TRUE(serverrules::printedFaceOf(server.library, forest)->triggers.isEmpty());
+
+    // It can become a copy again and still has the trigger.
+    Server_Card *plains = put(players[2], "Test Plains");
+    EffectPlan second;
+    ASSERT_EQ(planClone(*this, line, shifter, plains, second).toStdString(), std::string());
+    QList<ResolveUndoStep> steps2;
+    second.effects.first()->execute(ges, steps2);
+    EXPECT_EQ(shifter->getCopyOf(), QString("Test Plains"));
+    EXPECT_EQ(serverrules::printedFaceOf(server.library, shifter)->triggers.size(), 1);
+
+    const EffectHandler *handler = EffectHandlerRegistry::instance().find("Clone");
+    ASSERT_EQ(steps2.size(), 1);
+    handler->undo(game, steps2.first(), ges);
+    EXPECT_EQ(shifter->getCopyOf(), QString("Test Forest"));
+    handler->undo(game, steps.first(), ges);
+    EXPECT_TRUE(shifter->getCopyOf().isEmpty());
+    EXPECT_TRUE(shifter->getCopyMods().isEmpty());
+    EXPECT_TRUE(serverrules::printedFaceOf(server.library, shifter)->triggers.size() == 1); // its own, unchanged
+}
+
+TEST_F(CloneGainAbilityTest, TriggeredFormWithoutItsTriggerOnTheSourceIsRefused)
+{
+    startGame();
+    Server_Card *orphan = put(players[0], "Test Orphan");
+    Server_Card *forest = put(players[1], "Test Forest");
+    ASSERT_NE(orphan, nullptr);
+    const QString line = serverrules::printedFaceOf(server.library, orphan)->svars.value(QStringLiteral("TrigOrphan"));
+    EffectPlan plan;
+    EXPECT_FALSE(planClone(*this, line, orphan, forest, plan).isEmpty());
+    EXPECT_TRUE(plan.effects.isEmpty());
+    EXPECT_TRUE(orphan->getCopyOf().isEmpty());
 }
 
 } // namespace

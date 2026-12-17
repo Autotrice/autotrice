@@ -123,6 +123,10 @@ struct CopySpec
     /// form is read; `grantedAbility` is that line as written, which the copy keeps (CopyMods::grantedAbility).
     bool gainThisAbility = false;
     QString grantedAbility;
+    /// The triggered form (a `DB$` line with `AddSVars$` naming itself): that SVar's name. `grantedAbility` then holds
+    /// the `SVar:<name>:<text>` lines of every `AddSVars$` name; the server adds the host's triggers that execute
+    /// @ref grantedSelfSvar as `T:<text>` lines when it resolves (a host with none refuses).
+    QString grantedSelfSvar;
     /// ETB Clone `AddSVars$ A,B`: the cloner's SVars the copy keeps so abilities it is given resolve. Only the
     /// ETBReplacement:Copy form fills it (EtbCopySpec::parse); a Clone ability line refuses AddSVars$.
     QStringList addSVars;
