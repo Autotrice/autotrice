@@ -117,7 +117,13 @@ struct Parser
         static const QSet<QString> permanent = {"Self",           "Targeted",  "TriggeredCard", "TriggeredCardLKICopy",
                                                 "TriggeredCards", "Remembered"};
         static const QSet<QString> spell = {"TriggeredSpellAbility", "Targeted"};
-        const bool ok = spec.api == CopySpec::Api::CopySpellAbility ? spell.contains(value) : permanent.contains(value);
+        // Q5a: a Clone names the card it copies from more places than a CopyPermanent does (cards an earlier link
+        // remembered, imprinted or chose), and never a batch (`TriggeredCards`).
+        static const QSet<QString> clone = {"Self",       "Targeted",      "TriggeredCard", "TriggeredCardLKICopy",
+                                            "Remembered", "RememberedLKI", "Imprinted",     "ChosenCard"};
+        const bool ok = spec.api == CopySpec::Api::CopySpellAbility ? spell.contains(value)
+                        : spec.api == CopySpec::Api::Clone          ? clone.contains(value)
+                                                                    : permanent.contains(value);
         if (!ok) {
             refuse(QStringLiteral("defined:%1.%2").arg(api, value));
         }
@@ -234,10 +240,25 @@ struct Parser
             return;
         }
         const QString value = line.param(QStringLiteral("GainThisAbility")).trimmed();
-        const bool activated = spec.kind == QLatin1String("AB");
-        const bool triggered = spec.kind == QLatin1String("DB") && hasSvars;
+        // A line some SVar holds is run by a trigger or another ability of the host (`Execute$` / `SubAbility$`), not
+        // an activated ability of its own, whatever its `AB$` / `DB$` says: the copy keeps what runs it.
+        static const QRegularExpression name(QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*$"));
+        QString selfSvar;
+        for (auto it = svars.cbegin(); it != svars.cend() && selfSvar.isEmpty(); ++it) {
+            if (name.match(it.key()).hasMatch() && lineText(ScriptAbility::parse(it.value())) == lineText(line)) {
+                selfSvar = it.key();
+            }
+        }
+        for (const QString &part : line.param(QStringLiteral("AddSVars")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            if (!name.match(part.trimmed()).hasMatch() || !svars.contains(part.trimmed())) {
+                refuse(QStringLiteral("value:%1.AddSVars").arg(api));
+                return;
+            }
+        }
+        const bool activated = spec.kind == QLatin1String("AB") && selfSvar.isEmpty();
+        const bool triggered = !selfSvar.isEmpty();
         if (spec.api != CopySpec::Api::Clone || value != kTrue || (!activated && !triggered) ||
-            spec.duration != CopySpec::Duration::Permanent || (activated && hasSvars)) {
+            (activated && (hasSvars || spec.duration != CopySpec::Duration::Permanent))) {
             refuse(QStringLiteral("param:%1.GainThisAbility").arg(api));
             return;
         }
@@ -246,8 +267,6 @@ struct Parser
             spec.grantedAbility = lineText(line);
             return;
         }
-        // The triggered form: one of the listed SVars is this very line.
-        static const QRegularExpression name(QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*$"));
         QStringList encoded;
         for (const QString &part : line.param(QStringLiteral("AddSVars")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
             const QString svar = part.trimmed();
@@ -255,15 +274,12 @@ struct Parser
                 refuse(QStringLiteral("value:%1.AddSVars").arg(api));
                 return;
             }
-            if (spec.grantedSelfSvar.isEmpty() && lineText(ScriptAbility::parse(svars.value(svar))) == lineText(line)) {
-                spec.grantedSelfSvar = svar;
-            }
             spec.addSVars.append(svar);
             encoded.append(QStringLiteral("SVar:%1:%2").arg(svar, svars.value(svar)));
         }
-        if (spec.grantedSelfSvar.isEmpty()) {
-            refuse(QStringLiteral("param:%1.GainThisAbility").arg(api));
-            return;
+        spec.grantedSelfSvar = selfSvar;
+        if (!spec.addSVars.contains(selfSvar)) {
+            encoded.append(QStringLiteral("SVar:%1:%2").arg(selfSvar, svars.value(selfSvar)));
         }
         spec.grantedAbility = encoded.join(QLatin1Char('\n'));
     }

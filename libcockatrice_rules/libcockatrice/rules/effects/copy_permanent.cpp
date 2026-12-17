@@ -132,7 +132,9 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
             (copiesTarget && spec.defined.isEmpty() &&
              (spec.cloneTarget == QLatin1String("Self") || spec.cloneTarget == QLatin1String("ParentTarget"))) ||
             (copiesTarget && spec.cloneTargetIsValid && spec.defined == QLatin1String("Targeted") &&
-             spec.cloneTargetSelector.isSupported());
+             spec.cloneTargetSelector.isSupported()) ||
+            // Q5a: `Defined$ <card>` names the card to copy and `CloneTarget$ Self` repeats "this card becomes it".
+            (spec.cloneTarget == QLatin1String("Self") && spec.clonesDefinedCard());
         if (!spec.cloneTarget.isEmpty() && !cloneForm) {
             reasons.append(QStringLiteral("param:Clone.CloneTarget"));
         }
@@ -142,7 +144,7 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
         if (!spec.choiceZone.isEmpty()) {
             reasons.append(QStringLiteral("param:Clone.ChoiceZone"));
         }
-        if (!targeted && spec.choices.isEmpty()) {
+        if (!targeted && spec.choices.isEmpty() && !spec.clonesDefinedCard()) {
             reasons.append(QStringLiteral("source:Clone"));
         }
         if (!spec.choices.isEmpty() && !spec.choicesSelector.isSupported()) {

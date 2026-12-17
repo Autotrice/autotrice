@@ -442,6 +442,90 @@ private:
     rules::CopySpec spec; ///< its addTypes, addKeywords and SetPower/SetToughness are the copy exceptions (CR 707.9)
 };
 
+QString rememberedBlock(const rules::CardScriptLibrary &library, const Server_Card *card);
+
+/// Q5a: the card a Clone with `Defined$ <card>` (no target, no `Choices$`) copies: `Self`, the trigger's card (its
+/// last-known copiable values once it has left), or the one card an earlier link remembered, imprinted or chose.
+/// @p copied stays null when nothing is named (nothing happens) or when an `Optional$` "you may" was declined or is
+/// waiting on the answer. @p checked: the card is already known to be copyable, no copyBlock is wanted.
+QString planCloneDefinedSource(const rules::CopySpec &spec,
+                               const EffectPlanContext &ctx,
+                               Server_Card *source,
+                               Server_Card *&copied,
+                               bool &lastKnown,
+                               bool &checked)
+{
+    const auto refuse = [&](const QString &why) {
+        gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), source ? nameOf(source) : QString(), {},
+                          QStringLiteral("Clone"), why, QStringLiteral("resolve"));
+        return why;
+    };
+    if (spec.defined == QLatin1String("Self")) {
+        copied = source;
+    } else if (spec.defined.startsWith(QLatin1String("TriggeredCard"))) {
+        copied = ctx.triggeredCard;
+        if (!copied || !copied->getZone() || copied->getZone()->getName() != ZoneNames::TABLE ||
+            (ctx.isLeaving && ctx.isLeaving(copied))) {
+            if (const QString reason = lkiSource(*ctx.library, ctx, copied); !reason.isEmpty()) {
+                return refuse(reason);
+            }
+            lastKnown = true;
+            checked = true;
+        }
+    } else {
+        // Remembered / RememberedLKI / Imprinted / ChosenCard: an earlier link's card, wherever it is now.
+        if (spec.defined.startsWith(QLatin1String("Remembered")) &&
+            (!ctx.remembered || !ctx.remembered->produced || !ctx.remembered->pendingTokenGroups.isEmpty())) {
+            return refuse(QStringLiteral("the server doesn't know which card was remembered; copy it by hand"));
+        }
+        const QString defined =
+            spec.defined.startsWith(QLatin1String("Remembered")) ? QStringLiteral("Remembered") : spec.defined;
+        QList<EffectTarget> found;
+        for (const QString &zone : {ZoneNames::TABLE, ZoneNames::GRAVE, ZoneNames::EXILE}) {
+            QList<EffectTarget> here;
+            if (!definedresolver::resolveCards(rules::DefinedSpec::parse(defined), ctx, zone, here).isEmpty()) {
+                continue; // not in this zone (a card elsewhere is found by another pass)
+            }
+            found.append(here);
+        }
+        if (found.isEmpty()) {
+            return {};
+        }
+        if (found.size() > 1) {
+            return refuse(QStringLiteral("this Clone names more than one card to copy; copy it by hand"));
+        }
+        copied = found.first().card;
+        if (const QString reason = rememberedBlock(*ctx.library, copied); !reason.isEmpty()) {
+            return refuse(reason);
+        }
+        checked = true;
+    }
+    if (!copied) {
+        return refuse(QStringLiteral("the card to copy is not on the battlefield; copy it by hand"));
+    }
+    if (!lastKnown && !checked) {
+        if (const QString reason = copyBlock(*ctx.library, copied); !reason.isEmpty()) {
+            return refuse(reason);
+        }
+        checked = true;
+    }
+    if (spec.optional) {
+        const Server_Player *owner =
+            source && source->getZone() ? qobject_cast<Server_Player *>(source->getZone()->getPlayer()) : nullptr;
+        PromptSpec may;
+        may.kind = PromptSpec::Confirm;
+        may.responderId = owner ? owner->getPlayerId() : -1;
+        may.text = QStringLiteral("Do you want %1 to become a copy of %2?")
+                       .arg(source ? nameOf(source) : QString(), nameOf(copied));
+        may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")}, {QStringLiteral("no"), QStringLiteral("No")}};
+        QStringList keys;
+        if (!ctx.ask(may, keys) || keys.value(0) != QLatin1String("yes")) {
+            copied = nullptr; // asked (the resolver plans again with the answer) or declined
+        }
+    }
+    return {};
+}
+
 /// `CloneTarget$` the server acts on (Clone only): `Targeted` (this link's target becomes a copy of a `Choices$` pick),
 /// and the forms where this link's own target is what is copied: `Self` (the source becomes the copy), `ParentTarget`
 /// (the earlier link's target does) and `Valid <selector>` (every permanent it names does).
@@ -450,6 +534,9 @@ bool cloneTargetIsSupported(const rules::CopySpec &spec)
 {
     if (spec.cloneTarget.isEmpty()) {
         return true;
+    }
+    if (spec.api == rules::CopySpec::Api::Clone && spec.clonesDefinedCard()) {
+        return true; // Q5a: `CloneTarget$ Self` beside a `Defined$` card
     }
     if (spec.api != rules::CopySpec::Api::Clone || spec.validTgts.isEmpty()) {
         return false;
@@ -1090,16 +1177,22 @@ public:
                                               : nullptr;
             QStringList triggers;
             if (host) {
+                const auto textOf = [](const rules::ScriptAbility &line) {
+                    QString text;
+                    for (const auto &[key, value] : line.params) {
+                        text += QStringLiteral(" | ") + key + QStringLiteral("$ ") + value.trimmed();
+                    }
+                    return line.kind + QStringLiteral("$ ") + line.api + text;
+                };
                 for (const rules::ScriptAbility &trigger : host->triggers) {
                     if (trigger.param(QStringLiteral("Execute")).trimmed() == spec.grantedSelfSvar) {
-                        triggers.append(
-                            QStringLiteral("T:") + trigger.kind + QStringLiteral("$ ") + trigger.api + [&trigger] {
-                                QString text;
-                                for (const auto &[key, value] : trigger.params) {
-                                    text += QStringLiteral(" | ") + key + QStringLiteral("$ ") + value.trimmed();
-                                }
-                                return text;
-                            }());
+                        triggers.append(QStringLiteral("T:") + textOf(trigger));
+                    }
+                }
+                // Q5a: the line is the sub-ability of one of the host's activated abilities (Dimir Doppelganger).
+                for (const rules::ScriptAbility &ability : host->abilities) {
+                    if (ability.param(QStringLiteral("SubAbility")).trimmed() == spec.grantedSelfSvar) {
+                        triggers.append(textOf(ability));
                     }
                 }
             }
@@ -1196,7 +1289,8 @@ public:
         const bool targeted = (!spec.validTgts.isEmpty() && !spec.targetsController()) || inheritsTarget(spec);
         Server_Card *source = ctx.sourcePermanent;
         Server_Card *copied = nullptr;
-        bool lastKnown = false; // COPY-LKI: copied is read from the event's record, wherever the card is now
+        bool lastKnown = false;      // COPY-LKI: copied is read from the event's record, wherever the card is now
+        bool definedChecked = false; // Q5a: planCloneDefinedSource already checked the copied card
         if (targeted) {
             if (!ctx.targeted || !ctx.targetCard || ctx.targetZone != ZoneNames::TABLE) {
                 return QStringLiteral("this effect needs a permanent as its target");
@@ -1212,6 +1306,18 @@ public:
                     return reason;
                 }
                 lastKnown = true;
+            }
+        } else if (spec.clonesDefinedCard()) {
+            // Q5a: the permanent the ability names becomes what the source copies.
+            if (spec.optional && !source) {
+                return QStringLiteral("the permanent that becomes a copy is not on the battlefield; copy it by hand");
+            }
+            if (const QString reason = planCloneDefinedSource(spec, ctx, source, copied, lastKnown, definedChecked);
+                !reason.isEmpty()) {
+                return reason;
+            }
+            if (!copied) {
+                return {}; // nothing remembered / chosen: nothing is copied
             }
         } else if (spec.api == rules::CopySpec::Api::CopyPermanent) {
             if (spec.defined != QLatin1String("Self")) {
@@ -1388,8 +1494,10 @@ public:
             if (!copied) {
                 return QStringLiteral("the chosen permanent can no longer be copied; copy by hand");
             }
-        } else if (const QString reason = copyBlock(*ctx.library, copied); !reason.isEmpty()) {
-            return reason;
+        } else if (!definedChecked && !lastKnown) {
+            if (const QString reason = copyBlock(*ctx.library, copied); !reason.isEmpty()) {
+                return reason;
+            }
         }
         out.effects.append(std::make_shared<CloneEffect>(source, controller, copied->getName(), spec));
         return {};

@@ -1,13 +1,14 @@
 /** @file combat_damage_test.cpp
- *  @brief Tests for combat slices S3 and S4: Command_DealCombatDamage to players and creatures (plan, deal, undo). Scripts are made-up cards in Forge syntax.
+ *  @brief Tests for combat slices S3 and S4: Command_DealCombatDamage to players and creatures (plan, deal, undo).
+ * Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
 
 #include "game/game_config.h"
-#include "game/server_combat.h"
-#include "game/server_card_effects.h"
 #include "game/server_card.h"
+#include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
+#include "game/server_combat.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
@@ -21,27 +22,27 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
-#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
-#include <libcockatrice/protocol/pb/response_combat_damage_plan.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_combat_changed.pb.h>
-#include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
-#include <libcockatrice/protocol/pb/event_game_joined.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
-#include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_combat_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
+#include <libcockatrice/protocol/pb/event_game_joined.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/response_combat_damage_plan.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -108,6 +109,7 @@ const char *kScripts[][2] = {
     {"wall", "Name:Test Wall\nManaCost:1 W\nTypes:Creature Wall\nPT:0/4\nK:Defender\n"},
     {"knight", "Name:Test Knight\nManaCost:2 W\nTypes:Creature Knight\nPT:2/2\nK:Vigilance\n"},
     {"walker", "Name:Test Walker\nManaCost:3 U\nTypes:Legendary Planeswalker Tester\nLoyalty:4\n"},
+    {"siege", "Name:Test Siege\nManaCost:3 R\nTypes:Battle Siege\nDefense:5\n"},
     {"flyer", "Name:Test Flyer\nManaCost:2 U\nTypes:Creature Bird\nPT:1/1\nK:Flying\n"},
     {"spider", "Name:Test Spider\nManaCost:2 G\nTypes:Creature Spider\nPT:1/3\nK:Reach\n"},
     {"ogre", "Name:Test Ogre\nManaCost:3 R\nTypes:Creature Ogre\nPT:3/3\nK:Menace\n"},
@@ -119,23 +121,27 @@ const char *kScripts[][2] = {
     {"plague", "Name:Test Plague Rat\nManaCost:1 B\nTypes:Creature Rat\nPT:2/2\nK:Infect\n"},
     {"toxic", "Name:Test Toxic\nManaCost:1 B\nTypes:Creature Rat\nPT:1/1\nK:Toxic:1\n"},
     {"star", "Name:Test Star\nManaCost:1 G\nTypes:Creature Wurm\nPT:*/2\n"},
-    {"prevent", "Name:Test Prevention\nManaCost:1 W\nTypes:Enchantment\nR:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Player | Prevent$ True | PlayerTurn$ False\n"},
+    {"prevent", "Name:Test Prevention\nManaCost:1 W\nTypes:Enchantment\nR:Event$ DamageDone | ActiveZones$ Battlefield "
+                "| ValidTarget$ Player | Prevent$ True | PlayerTurn$ False\n"},
     {"trampler", "Name:Test Trampler\nManaCost:3 G\nTypes:Creature Beast\nPT:4/4\nK:Trample\n"},
     {"assassin", "Name:Test Assassin\nManaCost:1 B\nTypes:Creature Assassin\nPT:1/1\nK:Deathtouch\n"},
     {"banner", "Name:Test Banner\nManaCost:2 W\nTypes:Enchantment\n"
                "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Lifelink\n"},
     {"golem", "Name:Test Golem\nManaCost:3\nTypes:Artifact Creature Golem\nPT:3/3\nK:Indestructible\n"},
     {"hush", "Name:Test Hush\nManaCost:1 W\nTypes:Instant\nA:SP$ Effect | ReplacementEffects$ Stop | Duration$ EOT\n"
-             "SVar:Stop:Event$ DamageDone | Prevent$ True | IsCombat$ True | ActiveZones$ Command | Description$ Prevent all combat damage.\n"},
+             "SVar:Stop:Event$ DamageDone | Prevent$ True | IsCombat$ True | ActiveZones$ Command | Description$ "
+             "Prevent all combat damage.\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Test Wall", "Test Knight", "Test Walker", "Test Flyer", "Test Spider", "Test Ogre", "Test Shade",
-                              "Test Fog Bank", "Test Striker", "Test Duelist", "Test Vampire", "Test Plague Rat", "Test Toxic", "Test Star", "Test Prevention", "Test Hush",
-                              "Test Trampler", "Test Assassin", "Test Golem", "Test Banner"}) {
+    for (const char *name :
+         {"Test Bear",     "Test Bear",       "Test Wall",  "Test Knight",   "Test Walker",     "Test Flyer",
+          "Test Spider",   "Test Ogre",       "Test Shade", "Test Fog Bank", "Test Striker",    "Test Duelist",
+          "Test Vampire",  "Test Plague Rat", "Test Toxic", "Test Star",     "Test Prevention", "Test Hush",
+          "Test Trampler", "Test Assassin",   "Test Golem", "Test Banner",   "Test Siege"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -268,10 +274,10 @@ protected:
                         if (!before.contains(moved)) {
                             // The server only knows P/T from the client's card database; tests set it.
                             static const QMap<QString, QString> pts = {
-                                {"Test Bear", "2/2"},   {"Test Ogre", "3/3"},        {"Test Striker", "2/2"},
-                                {"Test Duelist", "3/1"}, {"Test Vampire", "2/3"},    {"Test Plague Rat", "2/2"},
-                                {"Test Toxic", "1/1"},  {"Test Star", "*/2"},        {"Test Wall", "0/4"},
-                                {"Test Spider", "1/3"}, {"Test Trampler", "4/4"},    {"Test Assassin", "1/1"},
+                                {"Test Bear", "2/2"},    {"Test Ogre", "3/3"},     {"Test Striker", "2/2"},
+                                {"Test Duelist", "3/1"}, {"Test Vampire", "2/3"},  {"Test Plague Rat", "2/2"},
+                                {"Test Toxic", "1/1"},   {"Test Star", "*/2"},     {"Test Wall", "0/4"},
+                                {"Test Spider", "1/3"},  {"Test Trampler", "4/4"}, {"Test Assassin", "1/1"},
                                 {"Test Golem", "3/3"}};
                             moved->setPT(pts.value(name));
                             return moved;
@@ -311,9 +317,13 @@ protected:
         return player->cmdConfirmCombat(cmd, rc, ges);
     }
 
-    static Response::ResponseCode
-    block(Server_Player *player, const Server_Card *card, int attackerPlayer, int attackerCard, GameEventStorage &ges,
-          bool force = false, bool remove = false)
+    static Response::ResponseCode block(Server_Player *player,
+                                        const Server_Card *card,
+                                        int attackerPlayer,
+                                        int attackerCard,
+                                        GameEventStorage &ges,
+                                        bool force = false,
+                                        bool remove = false)
     {
         Command_DeclareBlocker cmd;
         cmd.set_card_id(card->getId());
@@ -362,10 +372,11 @@ protected:
     }
 };
 
-
-static Response::ResponseCode
-dealRaw(Server_Player *player, GameEventStorage &ges, ResponseContainer &rc, bool preview = false,
-        const QList<CombatAssignment> &assignments = {})
+static Response::ResponseCode dealRaw(Server_Player *player,
+                                      GameEventStorage &ges,
+                                      ResponseContainer &rc,
+                                      bool preview = false,
+                                      const QList<CombatAssignment> &assignments = {})
 {
     Command_DealCombatDamage cmd;
     cmd.set_preview(preview);
@@ -375,8 +386,8 @@ dealRaw(Server_Player *player, GameEventStorage &ges, ResponseContainer &rc, boo
     return player->cmdDealCombatDamage(cmd, rc, ges);
 }
 
-CombatAssignment assignment(int sourcePlayer, int sourceCard, int targetPlayer, int amount, bool poison = false,
-                            bool lifelink = false)
+CombatAssignment
+assignment(int sourcePlayer, int sourceCard, int targetPlayer, int amount, bool poison = false, bool lifelink = false)
 {
     CombatAssignment a;
     a.set_source_player_id(sourcePlayer);
@@ -681,8 +692,8 @@ TEST_F(CombatDamageTest, CreaturesWithLethalDamageDieInsideTheUnitAndComeBackOnU
     EXPECT_EQ(spider->getDamage(), 1);
     EXPECT_EQ(players[1]->getLifeTotal(), 40);
     EXPECT_TRUE(game->getCombat().getAttacks().isEmpty()); // the ogre left the combat when it died
-    const QString summary = QString::fromStdString(
-        noticesOf(dealt, Event_GameLogNotice::COMBAT_DAMAGE_DEALT).first().reason());
+    const QString summary =
+        QString::fromStdString(noticesOf(dealt, Event_GameLogNotice::COMBAT_DAMAGE_DEALT).first().reason());
     EXPECT_TRUE(summary.contains("died")) << summary.toStdString();
 
     // One undo brings both back, with no damage, and puts them back in the combat as they were.
@@ -840,11 +851,219 @@ TEST_F(CombatDamageTest, ABlockerMovedAwayByHandLeavesTheAttackerBlocked)
     EXPECT_EQ(players[1]->getLifeTotal(), 36); // only the trampler's 4: the bear stays blocked
 }
 
-TEST_F(CombatDamageTest, AttackOnAPlaneswalkerIsLeftToThePlayers)
+/// T1b: loyalty or defense counters on an attacked permanent, as the test sees them.
+static int countersOf(const Server_Card *card, const char *kind)
+{
+    return card->getCounter(card->counterIdForType(QString::fromLatin1(kind)));
+}
+
+/// Gives @p card counters through the command, as a player would (the server's state-based action tracking sees it).
+static void setCounters(Server_Player *owner, Server_Card *card, const char *kind, int value)
+{
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_SetCardCounter::ext);
+    cmd->set_zone(ZoneNames::TABLE);
+    cmd->set_card_id(card->getId());
+    cmd->set_counter_type(kind);
+    cmd->set_counter_value(value);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(owner->processGameCommand(command, rc, ges), Response::RespOk);
+}
+
+/// Deals through the full command path, so the state-based actions run after it as they do in a game.
+static Response::ResponseCode dealProcessed(Server_Player *player,
+                                            GameEventStorage &ges,
+                                            ResponseContainer &rc,
+                                            const QList<CombatAssignment> &assignments = {})
+{
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_DealCombatDamage::ext);
+    for (const CombatAssignment &a : assignments) {
+        cmd->add_assignments()->CopyFrom(a);
+    }
+    return player->processGameCommand(command, rc, ges);
+}
+
+static Response::ResponseCode undoProcessed(Server_Player *player)
+{
+    GameCommand command;
+    command.MutableExtension(Command_UndoResolve::ext);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    return player->processGameCommand(command, rc, ges);
+}
+
+TEST_F(CombatDamageTest, CombatDamageToAnAttackedPlaneswalkerRemovesLoyaltyAndUndoRestoresIt)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
     Server_Card *walker = put(players[1], "Test Walker");
+    setCounters(players[1], walker, "loyalty", 4);
+    ASSERT_EQ(countersOf(walker, "loyalty"), 4);
+    game->setActivePhase(kDeclareAttackers);
+    declareOk(bear, 1, walker->getId());
+    GameEventStorage g;
+    ASSERT_EQ(confirm(players[0], g), Response::RespOk);
+    game->setActivePhase(kDeclareBlockers);
+    ASSERT_EQ(confirmBlocks(players[1], g), Response::RespOk);
+
+    ResponseContainer prc(0);
+    GameEventStorage pges;
+    ASSERT_EQ(dealRaw(players[0], pges, prc, true), Response::RespOk);
+    const auto *plan = static_cast<const Response_CombatDamagePlan *>(prc.getResponseExtension());
+    EXPECT_TRUE(plan->can_deal());
+    ASSERT_EQ(plan->assignment_size(), 1);
+    EXPECT_EQ(plan->assignment(0).target_card_id(), walker->getId());
+    EXPECT_EQ(plan->assignment(0).amount(), 2);
+    for (const auto &issue : plan->issue()) {
+        EXPECT_NE(issue.severity(), Response_CombatDamagePlan::Issue::MANUAL);
+    }
+
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(dealProcessed(players[0], ges, rc), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40); // not the player
+    EXPECT_EQ(countersOf(walker, "loyalty"), 2);
+    EXPECT_EQ(walker->getDamage(), 0); // loyalty, not marked damage
+    ASSERT_EQ(undoProcessed(players[0]), Response::RespOk);
+    EXPECT_EQ(countersOf(walker, "loyalty"), 4);
+}
+
+TEST_F(CombatDamageTest, LethalDamageToAnAttackedPlaneswalkerSendsItToTheGraveyardAndUndoBringsItBack)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *ogre = put(players[0], "Test Ogre");
+    Server_Card *walker = put(players[1], "Test Walker");
+    setCounters(players[1], walker, "loyalty", 4);
+    game->setActivePhase(kDeclareAttackers);
+    declareOk(bear, 1, walker->getId());
+    declareOk(ogre, 1, walker->getId());
+    GameEventStorage g;
+    ASSERT_EQ(confirm(players[0], g), Response::RespOk);
+    game->setActivePhase(kDeclareBlockers);
+    ASSERT_EQ(confirmBlocks(players[1], g), Response::RespOk);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(dealProcessed(players[0], ges, rc), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCard(walker->getId()), nullptr);
+    int inGrave = 0;
+    for (const Server_Card *c : zone(players[1], ZoneNames::GRAVE)->getCards()) {
+        inGrave += c->getName() == QLatin1String("Test Walker");
+    }
+    EXPECT_EQ(inGrave, 1);
+
+    // Undo goes back through the state-based action and then the damage.
+    for (int i = 0; i < 2 && game->hasResolveHistory(); ++i) {
+        ASSERT_EQ(undoProcessed(players[0]), Response::RespOk) << "undo " << i;
+        if (zone(players[1], ZoneNames::TABLE)->getCards().size() > 0) {
+            bool back = false;
+            for (const Server_Card *c : zone(players[1], ZoneNames::TABLE)->getCards()) {
+                back |= c->getName() == QLatin1String("Test Walker") && countersOf(c, "loyalty") == 4;
+            }
+            if (back) {
+                return;
+            }
+        }
+    }
+    ADD_FAILURE() << "the planeswalker did not come back with its loyalty";
+}
+
+TEST_F(CombatDamageTest, CombatDamageToAnAttackedBattleRemovesDefenseCountersAndDefeatsItAtZero)
+{
+    startGame();
+    Server_Card *ogre = put(players[0], "Test Ogre");
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *siege = put(players[1], "Test Siege");
+    setCounters(players[1], siege, "defense", 5);
+    ASSERT_EQ(countersOf(siege, "defense"), 5);
+    game->setActivePhase(kDeclareAttackers);
+    declareOk(ogre, 1, siege->getId());
+    GameEventStorage g;
+    ASSERT_EQ(confirm(players[0], g), Response::RespOk);
+    game->setActivePhase(kDeclareBlockers);
+    ASSERT_EQ(confirmBlocks(players[1], g), Response::RespOk);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(dealProcessed(players[0], ges, rc), Response::RespOk);
+    EXPECT_EQ(countersOf(siege, "defense"), 2);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    EXPECT_NE(zone(players[1], ZoneNames::TABLE)->getCard(siege->getId()), nullptr);
+
+    // Undo restores the counters.
+    ASSERT_EQ(undoProcessed(players[0]), Response::RespOk);
+    EXPECT_EQ(countersOf(siege, "defense"), 5);
+    (void)bear;
+}
+
+TEST_F(CombatDamageTest, ABattleWithNoDefenseLeftGoesToItsOwnersGraveyard)
+{
+    startGame();
+    Server_Card *ogre = put(players[0], "Test Ogre");
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *siege = put(players[1], "Test Siege");
+    setCounters(players[1], siege, "defense", 5);
+    game->setActivePhase(kDeclareAttackers);
+    declareOk(ogre, 1, siege->getId());
+    declareOk(bear, 1, siege->getId());
+    GameEventStorage g;
+    ASSERT_EQ(confirm(players[0], g), Response::RespOk);
+    game->setActivePhase(kDeclareBlockers);
+    ASSERT_EQ(confirmBlocks(players[1], g), Response::RespOk);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(dealProcessed(players[0], ges, rc), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCard(siege->getId()), nullptr);
+    int inGrave = 0;
+    for (const Server_Card *c : zone(players[1], ZoneNames::GRAVE)->getCards()) {
+        inGrave += c->getName() == QLatin1String("Test Siege");
+    }
+    EXPECT_EQ(inGrave, 1);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+
+    for (int i = 0; i < 2 && game->hasResolveHistory(); ++i) {
+        ASSERT_EQ(undoProcessed(players[0]), Response::RespOk) << "undo " << i;
+    }
+    bool back = false;
+    for (const Server_Card *c : zone(players[1], ZoneNames::TABLE)->getCards()) {
+        back |= c->getName() == QLatin1String("Test Siege") && countersOf(c, "defense") == 5;
+    }
+    EXPECT_TRUE(back);
+}
+
+TEST_F(CombatDamageTest, LifelinkAndInfectOnAnAttackedPlaneswalkerKeepTheirRules)
+{
+    startGame();
+    Server_Card *vampire = put(players[0], "Test Vampire");
+    Server_Card *plague = put(players[0], "Test Plague Rat");
+    Server_Card *walker = put(players[1], "Test Walker");
+    setCounters(players[1], walker, "loyalty", 4);
+    game->setActivePhase(kDeclareAttackers);
+    declareOk(vampire, 1, walker->getId());
+    declareOk(plague, 1, walker->getId());
+    GameEventStorage g;
+    ASSERT_EQ(confirm(players[0], g), Response::RespOk);
+    game->setActivePhase(kDeclareBlockers);
+    ASSERT_EQ(confirmBlocks(players[1], g), Response::RespOk);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(dealProcessed(players[0], ges, rc), Response::RespOk);
+    // 2 lifelink damage gains life; infect's 2 still just removes counters: 4 - 2 - 2 = 0.
+    EXPECT_EQ(players[0]->getLifeTotal(), 42);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCard(walker->getId()), nullptr);
+}
+
+TEST_F(CombatDamageTest, ExplicitAssignmentsMayDamageAnAttackedPlaneswalkerOnly)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *walker = put(players[1], "Test Walker");
+    Server_Card *other = put(players[1], "Test Siege");
+    setCounters(players[1], walker, "loyalty", 4);
+    setCounters(players[1], other, "defense", 5);
     game->setActivePhase(kDeclareAttackers);
     declareOk(bear, 1, walker->getId());
     GameEventStorage g;
@@ -852,10 +1071,16 @@ TEST_F(CombatDamageTest, AttackOnAPlaneswalkerIsLeftToThePlayers)
     game->setActivePhase(kDeclareBlockers);
     ASSERT_EQ(confirmBlocks(players[1], g), Response::RespOk);
     ResponseContainer rc(0);
-    GameEventStorage ges;
-    ASSERT_EQ(dealRaw(players[0], ges, rc), Response::RespOk);
-    EXPECT_EQ(players[1]->getLifeTotal(), 40);
-    EXPECT_EQ(game->getCombat().getDamageStep(), 2);
+    CombatAssignment onOther = assignment(0, bear->getId(), 1, 1);
+    onOther.set_target_card_id(other->getId()); // nobody attacks it
+    GameEventStorage refused;
+    EXPECT_EQ(dealProcessed(players[0], refused, rc, {onOther}), Response::RespContextError);
+    EXPECT_EQ(countersOf(other, "defense"), 5);
+    CombatAssignment onWalker = assignment(0, bear->getId(), 1, 3);
+    onWalker.set_target_card_id(walker->getId());
+    GameEventStorage ok;
+    ASSERT_EQ(dealProcessed(players[0], ok, rc, {onWalker}), Response::RespOk);
+    EXPECT_EQ(countersOf(walker, "loyalty"), 1);
 }
 
 TEST_F(CombatDamageTest, UnsureAttackersRefuseTheWholeDeal)
@@ -876,9 +1101,9 @@ TEST_F(CombatDamageTest, UnsureAttackersRefuseTheWholeDeal)
 
     // Explicit numbers get past it, and are applied as given.
     GameEventStorage ok;
-    ASSERT_EQ(dealRaw(players[0], ok, rc, false,
-                      {assignment(0, bear->getId(), 1, 2), assignment(0, star->getId(), 1, 7)}),
-              Response::RespOk);
+    ASSERT_EQ(
+        dealRaw(players[0], ok, rc, false, {assignment(0, bear->getId(), 1, 2), assignment(0, star->getId(), 1, 7)}),
+        Response::RespOk);
     EXPECT_EQ(players[1]->getLifeTotal(), 31);
 }
 

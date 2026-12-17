@@ -105,6 +105,15 @@ struct CopySpec
     QString targetType;           ///< `TargetType$` (`Spell`, `Activated.YouCtrl,Triggered.YouCtrl`)
 
     // Clone.
+    /// Q5a: a Clone whose `Defined$` names the card to copy (`Self`, `Remembered`, `Imprinted`, `ChosenCard`,
+    /// `TriggeredCard[LKICopy]`), with no target and no `Choices$` pick. The ability's own permanent becomes the
+    /// copy; `CloneTarget$ Self` says the same.
+    [[nodiscard]] bool clonesDefinedCard() const
+    {
+        return api == Api::Clone && !defined.isEmpty() && defined != QLatin1String("Targeted") && validTgts.isEmpty() &&
+               choices.isEmpty() && (cloneTarget.isEmpty() || cloneTarget == QLatin1String("Self"));
+    }
+
     QString choices; ///< `Choices$`: the card to copy is chosen, not targeted (`Creature.Other`)
     ValidSelector choicesSelector;
     /// `CloneTarget$`: which card becomes the copy; empty = the source card. `Targeted`: this link's own target becomes
