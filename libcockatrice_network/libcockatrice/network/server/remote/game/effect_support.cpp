@@ -2280,9 +2280,30 @@ int replacedDamageAmount(Server_Game *game,
                                     game->getCombat())) {
                     continue;
                 }
+                // IsPresent$ / CheckSVar$ gate and `Amount$ X` counts read the holder's side of the table. An
+                // undecidable gate or count leaves the line out (the damage is dealt).
+                int lineAmount = spec.damageAmount.amount;
+                if (spec.damageAmount.filter.condition.conditional || !spec.damageAmount.amountVar.isEmpty()) {
+                    const QList<Server_Player *> live = serverrules::livePlayers(game);
+                    rules::BoardView board = serverrules::buildBoard(live, library, holderPlayer, holder,
+                                                                     serverrules::anyTypeChangingStatic(live, library));
+                    board.yourTurn = game->getActivePlayer() == holderPlayer->getPlayerId();
+                    const rules::StaticCondition &gate = spec.damageAmount.filter.condition;
+                    if (gate.conditional && gate.evaluate(gate.measure(board, face->svars)) != rules::Match::Yes) {
+                        continue;
+                    }
+                    if (!spec.damageAmount.amountVar.isEmpty()) {
+                        const std::optional<int> counted =
+                            rules::CountExpr::parseAmount(spec.damageAmount.amountVar, face->svars).evaluate(board);
+                        if (!counted) {
+                            continue;
+                        }
+                        lineAmount = qMax(0, *counted);
+                    }
+                }
                 switch (spec.damageAmount.mode) {
                     case rules::ReplacementSpec::DamageAmount::PreventN:
-                        preventN += spec.damageAmount.amount;
+                        preventN += lineAmount;
                         by = holder->getName();
                         break;
                     case rules::ReplacementSpec::DamageAmount::Double:

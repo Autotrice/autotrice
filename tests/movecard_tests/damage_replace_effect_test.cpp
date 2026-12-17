@@ -111,6 +111,18 @@ const char *kScripts[][2] = {
              "R:Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ You | CheckSVar$ X | "
              "SVarCompare$ GE2 | Description$ Prevent all damage to you while you control two creatures.\n"
              "SVar:X:Count$Valid Creature.YouCtrl\n"},
+    // L8c-DBReplace: "prevent X of that damage" where X is counted from the holder's side of the table.
+    {"shieldx", "Name:Test Shieldx\nManaCost:2 W\nTypes:Enchantment\n"
+                "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ DBReplace | "
+                "PreventionEffect$ True | Description$ Prevent X of that damage.\n"
+                "SVar:DBReplace:DB$ ReplaceDamage | Amount$ X\n"
+                "SVar:X:Count$Valid Creature.YouCtrl\n"},
+    // L8c-DBReplace: an amount-form line gated by `IsPresent$` (only while the holder is untapped).
+    {"staff", "Name:Test Staff\nManaCost:2\nTypes:Artifact\n"
+              "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidSource$ Creature | ValidTarget$ You | "
+              "IsCombat$ True | ReplaceWith$ DBReplace | PreventionEffect$ True | IsPresent$ Card.Self+untapped | "
+              "Description$ While untapped, prevent 1 of that combat damage.\n"
+              "SVar:DBReplace:DB$ ReplaceDamage | Amount$ 1\n"},
 };
 
 std::string makeDeck()
@@ -123,6 +135,8 @@ std::string makeDeck()
         deck.addCard("Test Warden", "main");
         deck.addCard("Test Ward", "main");
         deck.addCard("Test Duet", "main");
+        deck.addCard("Test Shieldx", "main");
+        deck.addCard("Test Staff", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -422,6 +436,62 @@ TEST_F(DamageReplaceEffectTest, GatedPreventionAppliesToCombatDamageToo)
     attacker->setPT("2/2");
     attackPlayerOne(attacker);
     EXPECT_EQ(life(players[1]), 40);
+}
+
+TEST_F(DamageReplaceEffectTest, PreventXReadsTheCountFromTheHoldersSide)
+{
+    startGame();
+    put(players[1], "Test Shieldx");
+    GameEventStorage none;
+    ASSERT_EQ(bolt(players[0], players[1], none), Response::RespOk) << noticeText(none).toStdString();
+    EXPECT_EQ(life(players[1]), 37); // no creature: X is 0
+    put(players[1], "Test Bear");
+    put(players[1], "Test Bear");
+    GameEventStorage two;
+    ASSERT_EQ(bolt(players[0], players[1], two), Response::RespOk) << noticeText(two).toStdString();
+    EXPECT_EQ(life(players[1]), 36); // two creatures: 2 of the 3 prevented
+    ASSERT_EQ(undoResolve(players[0], two), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 37);
+}
+
+TEST_F(DamageReplaceEffectTest, PreventXNeverGoesBelowZero)
+{
+    startGame();
+    put(players[1], "Test Shieldx");
+    for (int i = 0; i < 4; ++i) {
+        put(players[1], "Test Bear");
+    }
+    GameEventStorage ges;
+    ASSERT_EQ(bolt(players[0], players[1], ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(life(players[1]), 40); // 4 prevented of 3
+}
+
+TEST_F(DamageReplaceEffectTest, GatedPreventNAppliesOnlyWhileTheGateHolds)
+{
+    startGame();
+    Server_Card *staff = put(players[1], "Test Staff");
+    Server_Card *attacker = put(players[0], "Test Bear");
+    attacker->setPT("2/2");
+    attackPlayerOne(attacker);
+    EXPECT_EQ(life(players[1]), 39); // untapped: 1 of the 2 prevented
+    GameEventStorage ges;
+    ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 40);
+    staff->setTapped(true);
+    GameEventStorage bolted;
+    ASSERT_EQ(bolt(players[0], players[1], bolted), Response::RespOk) << noticeText(bolted).toStdString();
+    EXPECT_EQ(life(players[1]), 37); // not combat damage: the line does not apply either way
+}
+
+TEST_F(DamageReplaceEffectTest, GatedPreventNIsOffWhileTheHolderIsTapped)
+{
+    startGame();
+    Server_Card *staff = put(players[1], "Test Staff");
+    staff->setTapped(true);
+    Server_Card *attacker = put(players[0], "Test Bear");
+    attacker->setPT("2/2");
+    attackPlayerOne(attacker);
+    EXPECT_EQ(life(players[1]), 38);
 }
 
 TEST_F(DamageReplaceEffectTest, AutomationOffLeavesTheDamageToThePlayers)
