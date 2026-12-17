@@ -130,6 +130,26 @@ const char *kScripts[][2] = {
              "Mandatory$ True | SubAbility$ DBSac\n"
              "SVar:DBSac:DB$ Sacrifice | SacValid$ Creature | SacMessage$ creature | TgtPrompt$ Choose a creature | "
              "Amount$ 1\n"},
+    {"peeker", "Name:Test Peeker\nManaCost:2 B\nTypes:Sorcery\n"
+               "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Golem | Hidden$ True | "
+               "Mandatory$ True | SubAbility$ DBPeek\n"
+               "SVar:DBPeek:DB$ Discard | Defined$ Player.Opponent | Mode$ RevealYouChoose | NumCards$ 1\n"},
+    {"probing", "Name:Test Probing\nManaCost:2 U\nTypes:Sorcery\nK:Kicker:1 B\n"
+                "A:SP$ Draw | NumCards$ 1 | SubAbility$ DBMine\n"
+                "SVar:DBMine:DB$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose | SubAbility$ DBTheirs\n"
+                "SVar:DBTheirs:DB$ Discard | Condition$ Kicked | Defined$ Player.Opponent | NumCards$ 1 | "
+                "Mode$ RevealYouChoose\n"},
+    {"gnawer", "Name:Test Gnawer\nManaCost:2 R\nTypes:Creature Troll\nPT:2/2\n"
+               "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+               "Execute$ TrigEat | TriggerDescription$ When this enters, exile a golem from your graveyard. If you "
+               "do, put a counter on this. Otherwise sacrifice it.\n"
+               "SVar:TrigEat:DB$ ChangeZone | Hidden$ True | Mandatory$ True | ChangeType$ Golem | "
+               "Origin$ Graveyard | Destination$ Exile | RememberChanged$ True | SubAbility$ DBCounter\n"
+               "SVar:DBCounter:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | ConditionDefined$ Remembered | "
+               "ConditionPresent$ Card | ConditionCompare$ GE1 | SubAbility$ DBSac\n"
+               "SVar:DBSac:DB$ Sacrifice | SacValid$ Self | ConditionDefined$ Remembered | ConditionPresent$ Card | "
+               "ConditionCompare$ EQ0 | SubAbility$ DBClean\n"
+               "SVar:DBClean:DB$ Cleanup | ClearRemembered$ True\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"golem", "Name:Test Golem\nManaCost:4\nTypes:Artifact Creature Golem\nPT:3/3\n"},
 };
@@ -137,8 +157,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bomber", "Test Bomber Gain", "Test Mixer", "Test Leaver", "Test Gamble",
-                             "Test Wheel", "Test Chosen", "Test Sweep", "Test Cull"}) {
+    for (const char *name :
+         {"Test Bomber", "Test Bomber Gain", "Test Mixer", "Test Leaver", "Test Gamble", "Test Wheel", "Test Chosen",
+          "Test Sweep", "Test Cull", "Test Peeker", "Test Probing", "Test Gnawer"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -595,6 +616,110 @@ TEST_F(UnpromptedAfterTest, SacrificeWithQuestionWordingAsksAfterTheFetch)
     EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Bear"), 2);
     EXPECT_EQ(countNamed(players[0], ZoneNames::HAND, "Test Golem"), 0);
     EXPECT_EQ(countNamed(players[0], ZoneNames::STACK, "Test Cull"), 1);
+}
+
+/// P1b: "that player reveals their hand, you choose a card, they discard it" behind a fetch: the caster is asked once
+/// per opponent, from that opponent's hand, and one undo gives back the fetch and both discards.
+TEST_F(UnpromptedAfterTest, RevealYouChooseAsksTheCasterAfterTheFetch)
+{
+    startGame();
+    for (Server_Player *p : players) {
+        clearHand(p);
+    }
+    put(players[0], "Test Golem", ZoneNames::GRAVE);
+    for (int i : {1, 2}) {
+        put(players[i], "Test Bear", ZoneNames::HAND);
+        put(players[i], "Test Bomber", ZoneNames::HAND);
+    }
+    Server_Card *spell = put(players[0], "Test Peeker", ZoneNames::STACK);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::HAND, "Test Golem"), 1) << "the fetch has run";
+    for (int asked = 0; asked < 2; ++asked) {
+        const PendingResolve *pending = game->getPendingResolve();
+        ASSERT_NE(pending, nullptr) << asked;
+        EXPECT_EQ(pending->responderId, players[0]->getPlayerId()) << "the caster picks, not the hand's owner";
+        EXPECT_EQ(pending->spec.options.size(), 2);
+        ASSERT_EQ(answer(game, {0}), Response::RespOk);
+    }
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    for (int i : {1, 2}) {
+        EXPECT_EQ(players[i]->getZones().value(ZoneNames::HAND)->getCards().size(), 1);
+        EXPECT_EQ(players[i]->getZones().value(ZoneNames::GRAVE)->getCards().size(), 1);
+    }
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    for (int i : {1, 2}) {
+        EXPECT_EQ(players[i]->getZones().value(ZoneNames::HAND)->getCards().size(), 2);
+    }
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Golem"), 1);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::STACK, "Test Peeker"), 1);
+}
+
+/// P1b: a `Condition$ Kicked` pick behind another pick: unkicked it never asks, kicked it asks after the first pick.
+TEST_F(UnpromptedAfterTest, KickedDiscardAsksOnlyWhenKicked)
+{
+    for (int kicks : {0, 1}) {
+        startGame();
+        for (Server_Player *p : players) {
+            clearHand(p);
+        }
+        put(players[0], "Test Bear", ZoneNames::HAND);
+        for (int i : {1, 2}) {
+            put(players[i], "Test Bear", ZoneNames::HAND);
+            put(players[i], "Test Bomber", ZoneNames::HAND);
+        }
+        Server_Card *spell = put(players[0], "Test Probing", ZoneNames::STACK);
+        ASSERT_NE(spell, nullptr);
+        spell->setKickerPaid(kicks, false);
+        ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+        ASSERT_NE(game->getPendingResolve(), nullptr) << "the first pick: the bear or the drawn card";
+        ASSERT_EQ(answer(game, {0}), Response::RespOk);
+        if (kicks == 0) {
+            EXPECT_EQ(game->getPendingResolve(), nullptr);
+            EXPECT_EQ(players[1]->getZones().value(ZoneNames::HAND)->getCards().size(), 2);
+        } else {
+            for (int asked = 0; asked < 2; ++asked) {
+                ASSERT_NE(game->getPendingResolve(), nullptr) << asked;
+                ASSERT_EQ(answer(game, {0}), Response::RespOk);
+            }
+            EXPECT_EQ(game->getPendingResolve(), nullptr);
+            EXPECT_EQ(players[1]->getZones().value(ZoneNames::HAND)->getCards().size(), 1);
+            EXPECT_EQ(players[2]->getZones().value(ZoneNames::HAND)->getCards().size(), 1);
+        }
+        ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+        EXPECT_EQ(players[1]->getZones().value(ZoneNames::HAND)->getCards().size(), 2);
+        EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size(), 1);
+        delete game;
+        game = nullptr;
+    }
+}
+
+/// P1b: "exile a golem; if you do, a counter; otherwise sacrifice this": the Remembered gates are read as the links are
+/// reached. With a golem the permanent grows and stays, without one it is sacrificed; undo restores either.
+TEST_F(UnpromptedAfterTest, RememberedGatedSelfSacrificeFollowsTheMove)
+{
+    for (bool golem : {true, false}) {
+        startGame();
+        clearHand(players[0]);
+        if (golem) {
+            put(players[0], "Test Golem", ZoneNames::GRAVE);
+        }
+        Server_Card *gnawer = enter(players[0], "Test Gnawer");
+        ASSERT_NE(gnawer, nullptr);
+        Server_Card *offer = offerOn(players[0]);
+        ASSERT_NE(offer, nullptr);
+        ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
+        if (game->getPendingResolve()) {
+            ASSERT_EQ(answer(game, {0}), Response::RespOk);
+        }
+        EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Gnawer"), golem ? 1 : 0);
+        EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Gnawer"), golem ? 0 : 1);
+        EXPECT_EQ(countNamed(players[0], ZoneNames::EXILE, "Test Golem"), golem ? 1 : 0);
+        ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+        EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Gnawer"), 1);
+        EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Golem"), golem ? 1 : 0);
+        delete game;
+        game = nullptr;
+    }
 }
 
 } // namespace

@@ -89,7 +89,9 @@ inline bool pausedPick(const ScriptAbility &ability, const QMap<QString, QString
             }
             continue;
         }
-        if (discard && pair.first == QLatin1String("Mode") && value == QLatin1String("TgtChoose")) {
+        // P1b: the caster picks from the player's revealed hand (the resolver asks the caster, with the hand shown).
+        if (discard && pair.first == QLatin1String("Mode") &&
+            (value == QLatin1String("TgtChoose") || value == QLatin1String("RevealYouChoose"))) {
             continue;
         }
         return false;
