@@ -61,7 +61,7 @@ namespace
 const QHash<QString, QSet<QString>> &supportedApis()
 {
     static const QHash<QString, QSet<QString>> apis = {
-        {"Draw", {"NumCards", "Defined", "ValidTgts", "TargetMin", "TargetMax", "RememberDrawn"}},
+        {"Draw", {"NumCards", "Defined", "ValidTgts", "TargetMin", "TargetMax", "RememberDrawn", "Upto"}},
         {"GainLife", {"LifeAmount", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         {"LoseLife", {"LifeAmount", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         // NoRegen ("can't be regenerated") is honoured by the resolver: such a creature is destroyed through a shield.
@@ -503,8 +503,8 @@ static bool builtInGuardable(const ScriptAbility &ability,
 {
     static const QSet<QString> apis = {"Draw",  "GainLife", "LoseLife", "Mill",    "PutCounter", "RemoveCounter",
                                        "Token", "Pump",     "PumpAll",  "Destroy", "ChangeZone"};
-    static const QSet<QString> asking = {"Optional", "OptionalDecider", "UnlessCost",     "Choices",
-                                         "Remember", "RememberDrawn",   "RememberTokens", "RememberChanged"};
+    static const QSet<QString> asking = {"Optional",      "OptionalDecider", "UnlessCost",      "Choices", "Remember",
+                                         "RememberDrawn", "RememberTokens",  "RememberChanged", "Upto"};
     if (!apis.contains(ability.api)) {
         return false;
     }
@@ -1694,6 +1694,14 @@ void checkChain(const CardFace &face,
     if (ability.api == QLatin1String("Draw") && ability.has(QStringLiteral("RememberDrawn")) &&
         (!flow.earlier.isEmpty() || !drawRememberChainSupported(face, ability))) {
         reasons.append(QStringLiteral("param:Draw.RememberDrawn"));
+    }
+    // DRAW-UPTO: `Upto$ True` lets each drawer pick 0..NumCards (the resolver asks them). Only the plain draw takes it:
+    // a RememberDrawn or abstainer draw is planned by another handler that draws the full amount.
+    if (ability.api == QLatin1String("Draw") && ability.has(QStringLiteral("Upto")) &&
+        (ability.param(QStringLiteral("Upto")).trimmed() != QLatin1String("True") ||
+         ability.has(QStringLiteral("RememberDrawn")) ||
+         ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("OppNonRememberedOwner"))) {
+        reasons.append(QStringLiteral("param:Draw.Upto"));
     }
     {
         // CONDITION-GATE: the gate is measured when the link is planned, before the earlier links have run.

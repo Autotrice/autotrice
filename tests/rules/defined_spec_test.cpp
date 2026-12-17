@@ -133,3 +133,14 @@ TEST(DefinedSpecTest, ParentTargetOnDealDamageDiscardSacrifice)
             << api;
     }
 }
+
+// H10b DRAW-UPTO: `Upto$ True` on a plain Draw is read (the drawer picks 0..NumCards); other forms stay manual.
+TEST(DefinedSpecTest, DrawUptoPlainFormSupported)
+{
+    EXPECT_TRUE(supported("Draw | Defined$ Player | NumCards$ 7 | Upto$ True | AILogic$ OptionalDraw"));
+    EXPECT_TRUE(supported("Draw | Defined$ You | NumCards$ 4 | Upto$ True"));
+    EXPECT_FALSE(supported("Draw | Defined$ You | NumCards$ 4 | Upto$ Maybe"));
+    EXPECT_FALSE(supported("Draw | Defined$ You | NumCards$ 4 | Upto$ True | RememberDrawn$ True"));
+    EXPECT_TRUE(
+        reasonsOf("Draw | Defined$ You | NumCards$ 4 | Upto$ Maybe").contains(QStringLiteral("param:Draw.Upto")));
+}
