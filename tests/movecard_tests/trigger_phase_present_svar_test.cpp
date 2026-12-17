@@ -98,12 +98,16 @@ const char *kScripts[][2] = {
              "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
              "IsPresent$ Creature.Self+isDamaged+powerLTtoughness | Execute$ TrigLife\n"
              "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"bearer", "Name:Test Bearer Gate\nManaCost:2\nTypes:Creature Bear\nPT:2/2\n"
+               "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
+               "IsPresent$ Card.YouCtrl+IsRingbearer | PresentCompare$ EQ0 | Execute$ TrigLife\n"
+               "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Flier Gate", "Test Hurt Gate"}) {
+    for (const char *name : {"Test Bear", "Test Flier Gate", "Test Hurt Gate", "Test Bearer Gate"}) {
         for (int i = 0; i < 10; ++i) {
             deck.addCard(name, "main");
         }
@@ -266,6 +270,16 @@ TEST_F(TriggerPhasePresentSvarTest, DamagedAndPowerBelowToughnessGate)
     ASSERT_NE(card, nullptr);
     EXPECT_EQ(offersAtUpkeep(game, players[0]), 0) << "undamaged";
     EXPECT_EQ(offersAtUpkeep(game, players[0], [&] { card->setDamage(1); }), 1);
+}
+
+TEST_F(TriggerPhasePresentSvarTest, RingbearerGateOffersOnlyWithoutABearer)
+{
+    startGame();
+    Server_Card *card = put(players[0], "Test Bearer Gate");
+    ASSERT_NE(card, nullptr);
+    EXPECT_EQ(offersAtUpkeep(game, players[0]), 1) << "no Ring-bearer yet";
+    card->setRingBearer(true);
+    EXPECT_EQ(offersAtUpkeep(game, players[0]), 0) << "the gate is false while you have a Ring-bearer";
 }
 
 TEST_F(TriggerPhasePresentSvarTest, ResolvedOfferUndoesAsOneUnit)
