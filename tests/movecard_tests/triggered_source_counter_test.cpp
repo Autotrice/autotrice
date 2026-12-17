@@ -57,6 +57,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -122,6 +123,10 @@ const char *kScripts[][2] = {
                "TriggerZones$ Battlefield | Execute$ TrigPut\n"
                "SVar:TrigPut:DB$ PutCounter | Defined$ TriggeredSourceLKICopy | CounterType$ P1P1 | CounterNum$ X\n"
                "SVar:X:TriggerCount$DamageAmount\n"},
+    {"smiter", "Name:Test Smiter\nManaCost:3 B\nTypes:Creature Human\nPT:3/3\n"
+               "T:Mode$ DamageDone | ValidSource$ Creature.YouCtrl | ValidTarget$ Player | CombatDamage$ True | "
+               "TriggerZones$ Battlefield | Execute$ TrigKill\n"
+               "SVar:TrigKill:DB$ Destroy | Defined$ TriggeredSourceLKICopy\n"},
     {"pinger", "Name:Test Pinger\nManaCost:R\nTypes:Creature Goblin\nPT:1/1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
@@ -130,7 +135,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Mentor", "Test Pinger", "Test Bear"}) {
+    for (const char *name : {"Test Mentor", "Test Smiter", "Test Pinger", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -233,8 +238,10 @@ protected:
                 for (Server_Card *card : zone(player, to)->getCards()) {
                     if (!before.contains(card)) {
                         // The server only knows P/T from the client's card database; tests set it.
-                        static const QMap<QString, QString> pts = {
-                            {"Test Mentor", "3/3"}, {"Test Pinger", "1/1"}, {"Test Bear", "2/2"}};
+                        static const QMap<QString, QString> pts = {{"Test Mentor", "3/3"},
+                                                                   {"Test Smiter", "3/3"},
+                                                                   {"Test Pinger", "1/1"},
+                                                                   {"Test Bear", "2/2"}};
                         card->setPT(pts.value(name));
                         return card;
                     }
@@ -394,6 +401,38 @@ TEST_F(TriggeredSourceCounterTest, ASourceThatLeftGetsNothing)
     ASSERT_EQ(moveCmd(players[0], pinger, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
     resolve(offers(players[0]).first());
     EXPECT_EQ(plusCounters(mentor), 0);
+}
+
+// H10b: Destroy names the damage source through the same recorded offer field.
+TEST_F(TriggeredSourceCounterTest, DestroyHitsTheDamageSourceAndUndoes)
+{
+    startGame();
+    game->setActivePhase(kDeclareAttackers);
+    Server_Card *smiter = place(players[0], "Test Smiter", ZoneNames::TABLE);
+    Server_Card *bear = attack("Test Bear");
+    toDamage();
+    ASSERT_EQ(deal(), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolve(offers(players[0]).first()), Response::RespOk);
+    EXPECT_EQ(bear->getZone()->getName(), QString(ZoneNames::GRAVE)) << "the damage source is destroyed";
+    EXPECT_EQ(smiter->getZone()->getName(), QString(ZoneNames::TABLE));
+
+    ASSERT_EQ(undo(), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 0);
+}
+
+TEST_F(TriggeredSourceCounterTest, DestroyDoesNothingToASourceThatLeft)
+{
+    startGame();
+    game->setActivePhase(kDeclareAttackers);
+    place(players[0], "Test Smiter", ZoneNames::TABLE);
+    Server_Card *pinger = attack("Test Pinger");
+    toDamage();
+    ASSERT_EQ(deal(), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(moveCmd(players[0], pinger, ZoneNames::TABLE, ZoneNames::EXILE), Response::RespOk);
+    resolve(offers(players[0]).first());
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 0);
 }
 
 } // namespace
