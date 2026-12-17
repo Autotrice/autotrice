@@ -17,6 +17,7 @@
 #include <libcockatrice/protocol/pb/color.pb.h>
 #include <libcockatrice/rules/turn_history.h>
 #include <memory>
+#include <vector>
 
 namespace rules
 {
@@ -387,6 +388,9 @@ struct ResolveRecord
     int originalStackIndex = 0;
     int globalStackIndex = -1; ///< slot in the game-wide stack order, bottom to top; -1 if unknown
     ResolveSnapshotCard spellSnapshot;
+    /// G1b: the earlier resolves of one resolve-N / resolve-all command, oldest first, folded into the record of the
+    /// last one (see Server_Game::foldResolveRecords). Undo takes this record back, then each member newest first.
+    std::vector<ResolveRecord> members;
     /// G1a: the resolved offer stood for a group and stays on the stack for the next member (spellWasToken is false
     /// then). groupMember is the member this resolve took; undo puts it back at the front of the group's queue, or
     /// makes the token again from spellSnapshot when the group is gone.

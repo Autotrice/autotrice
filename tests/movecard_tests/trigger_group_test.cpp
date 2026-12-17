@@ -125,6 +125,18 @@ const char *kScripts[][2] = {
      "SVar:GA:DB$ Draw | NumCards$ 1\n"},
 };
 
+const char *kMakerScripts[][2] = {
+    // Makes a token when a nontoken creature enters.
+    {"maker", "Name:Test Maker\nManaCost:1 G\nTypes:Enchantment\n"
+              "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.YouCtrl+nonToken | "
+              "TriggerZones$ Battlefield | Execute$ TrigTok | TriggerDescription$ Make a pest.\n"
+              "SVar:TrigTok:DB$ Token | TokenAmount$ 1 | TokenScript$ w_1_1_pest\n"},
+    {"watcher_d", "Name:Test Watcher D\nManaCost:1 G\nTypes:Enchantment\n"
+                  "T:Mode$ Drawn | ValidCard$ Card.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigLife | "
+                  "TriggerDescription$ A card was drawn.\n"
+                  "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+};
+
 std::string makeDeck()
 {
     DeckList deck;
@@ -139,6 +151,8 @@ std::string makeDeck()
     deck.addCard("Test Watcher Lim", "main");
     deck.addCard("Test Watcher Res", "main");
     deck.addCard("Test Banner", "main");
+    deck.addCard("Test Maker", "main");
+    deck.addCard("Test Watcher D", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -159,6 +173,11 @@ protected:
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
+        for (const auto &[path, text] : kMakerScripts) {
+            server.library.addScript(path, text);
+        }
+        server.library.addTokenScript("w_1_1_pest",
+                                      "Name:Pest Token\nManaCost:no cost\nTypes:Creature Pest\nPT:1/1\nColors:white\n");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -246,6 +265,16 @@ protected:
     {
         Command_ResolveCard cmd;
         cmd.set_card_id(card ? card->getId() : 12345);
+        ResponseContainer rc(0);
+        return player->cmdResolveCard(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode
+    resolveCount(Server_Player *player, Server_Card *card, quint32 count, GameEventStorage &ges)
+    {
+        Command_ResolveCard cmd;
+        cmd.set_card_id(card->getId());
+        cmd.set_count(count);
         ResponseContainer rc(0);
         return player->cmdResolveCard(cmd, rc, ges);
     }
@@ -592,6 +621,185 @@ TEST_F(TriggerGroupFixture, GrantedTriggersShareATokenByGrantingCard)
     }
     EXPECT_EQ(sources.size(), 6) << "each member keeps its own granted permanent";
     EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+TEST_F(TriggerGroupFixture, ResolveAllTakesEveryMemberInOneCommand)
+{
+    startGame();
+    put(players[0], "Test Watcher A");
+    GameEventStorage enterGes;
+    ASSERT_EQ(enterMany(players[0], 5, enterGes), Response::RespOk);
+    Server_Card *token = offers(players[0]).first();
+    const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCount(players[0], token, 0, ges), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size() - handBefore, 5);
+    EXPECT_EQ(notices(ges, Event_GameLogNotice::CARD_RESOLVED).size(), 5);
+    EXPECT_TRUE(notices(ges, Event_GameLogNotice::OFFER_GROUP_STOPPED).isEmpty());
+}
+
+TEST_F(TriggerGroupFixture, ResolveNLeavesTheRestGrouped)
+{
+    startGame();
+    put(players[0], "Test Watcher A");
+    GameEventStorage enterGes;
+    ASSERT_EQ(enterMany(players[0], 5, enterGes), Response::RespOk);
+    Server_Card *token = offers(players[0]).first();
+    const int tokenId = token->getId();
+    const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCount(players[0], token, 3, ges), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    EXPECT_EQ(offers(players[0]).first()->getId(), tokenId);
+    EXPECT_EQ(offers(players[0]).first()->getOfferCount(), 2);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size() - handBefore, 3);
+    EXPECT_TRUE(notices(ges, Event_GameLogNotice::OFFER_GROUP_STOPPED).isEmpty()) << "N was reached, not stopped";
+}
+
+TEST_F(TriggerGroupFixture, CountBeyondTheGroupResolvesWhatThereIs)
+{
+    startGame();
+    put(players[0], "Test Watcher A");
+    GameEventStorage enterGes;
+    ASSERT_EQ(enterMany(players[0], 3, enterGes), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCount(players[0], offers(players[0]).first(), 10, ges), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    EXPECT_TRUE(notices(ges, Event_GameLogNotice::OFFER_GROUP_STOPPED).isEmpty());
+}
+
+TEST_F(TriggerGroupFixture, CountOfOneOrAbsentResolvesOne)
+{
+    startGame();
+    put(players[0], "Test Watcher A");
+    GameEventStorage enterGes;
+    ASSERT_EQ(enterMany(players[0], 4, enterGes), Response::RespOk);
+    GameEventStorage g1;
+    ASSERT_EQ(resolveCount(players[0], offers(players[0]).first(), 1, g1), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).first()->getOfferCount(), 3);
+    GameEventStorage g2;
+    ASSERT_EQ(resolve(players[0], offers(players[0]).first(), g2), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).first()->getOfferCount(), 2);
+}
+
+TEST_F(TriggerGroupFixture, ResolveAllUndoesAsOneUnitAndRebuildsTheGroup)
+{
+    startGame();
+    put(players[0], "Test Watcher A");
+    GameEventStorage enterGes;
+    ASSERT_EQ(enterMany(players[0], 4, enterGes), Response::RespOk);
+    Server_Card *token = offers(players[0]).first();
+    Server_Card *firstMember = token->getOfferedEventCard();
+    const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCount(players[0], token, 0, ges), Response::RespOk);
+    ASSERT_TRUE(offers(players[0]).isEmpty());
+    GameEventStorage u;
+    ASSERT_EQ(undoResolve(players[0], u), Response::RespOk);
+    EXPECT_EQ(notices(u, Event_GameLogNotice::RESOLVE_UNDONE).size(), 1);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    EXPECT_EQ(offers(players[0]).first()->getOfferCount(), 4);
+    EXPECT_EQ(offers(players[0]).first()->getOfferedEventCard(), firstMember);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore);
+    GameEventStorage again;
+    EXPECT_NE(undoResolve(players[0], again), Response::RespOk) << "the whole command was one record";
+}
+
+TEST_F(TriggerGroupFixture, ResolveNUndoesAsOneUnit)
+{
+    startGame();
+    put(players[0], "Test Watcher A");
+    GameEventStorage enterGes;
+    ASSERT_EQ(enterMany(players[0], 5, enterGes), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCount(players[0], offers(players[0]).first(), 3, ges), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).first()->getOfferCount(), 2);
+    GameEventStorage u;
+    ASSERT_EQ(undoResolve(players[0], u), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).first()->getOfferCount(), 5);
+}
+
+TEST_F(TriggerGroupFixture, ResolveAllStopsAtTheResolvedLimitWhichRemovesTheToken)
+{
+    startGame();
+    put(players[0], "Test Watcher Res");
+    GameEventStorage enterGes;
+    ASSERT_EQ(enterMany(players[0], 5, enterGes), Response::RespOk);
+    const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCount(players[0], offers(players[0]).first(), 0, ges), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size() - handBefore, 2);
+}
+
+TEST_F(TriggerGroupFixture, ResolveAllStopsWhenAMemberPutsANewOfferOnAStack)
+{
+    startGame();
+    put(players[0], "Test Watcher A");
+    put(players[0], "Test Watcher D");
+    GameEventStorage enterGes;
+    ASSERT_EQ(enterMany(players[0], 4, enterGes), Response::RespOk);
+    Server_Card *token = nullptr;
+    for (Server_Card *offer : offers(players[0])) {
+        if (offer->getName() == "Test Watcher A") {
+            token = offer;
+        }
+    }
+    ASSERT_NE(token, nullptr);
+    ASSERT_EQ(token->getOfferCount(), 4);
+    const int tokenId = token->getId();
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCount(players[0], token, 0, ges), Response::RespOk);
+    const auto stopped = notices(ges, Event_GameLogNotice::OFFER_GROUP_STOPPED);
+    ASSERT_EQ(stopped.size(), 1);
+    EXPECT_EQ(stopped[0].value(), 1);
+    EXPECT_EQ(stopped[0].remaining(), 3);
+    EXPECT_EQ(stopped[0].card_id(), tokenId);
+    EXPECT_FALSE(QString::fromStdString(stopped[0].reason()).isEmpty());
+    Server_Card *left = zone(players[0], ZoneNames::STACK)->getCard(tokenId);
+    ASSERT_NE(left, nullptr);
+    EXPECT_EQ(left->getOfferCount(), 3) << "the rest stays grouped";
+    bool drawOffer = false;
+    for (Server_Card *offer : offers(players[0])) {
+        drawOffer = drawOffer || offer->getName() == "Test Watcher D";
+    }
+    EXPECT_TRUE(drawOffer);
+    GameEventStorage u;
+    ASSERT_EQ(undoResolve(players[0], u), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCard(tokenId)->getOfferCount(), 4);
+    for (Server_Card *offer : offers(players[0])) {
+        EXPECT_NE(offer->getName(), "Test Watcher D") << "undo withdraws the offer the member made";
+    }
+}
+
+TEST_F(TriggerGroupFixture, ResolveAllStopsWhenAMemberPutsCardsOntoTheBattlefield)
+{
+    startGame();
+    put(players[0], "Test Maker");
+    GameEventStorage enterGes;
+    ASSERT_EQ(enterMany(players[0], 4, enterGes), Response::RespOk);
+    Server_Card *token = offers(players[0]).first();
+    ASSERT_EQ(token->getOfferCount(), 4);
+    const int tokenId = token->getId();
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCount(players[0], token, 0, ges), Response::RespOk);
+    const auto stopped = notices(ges, Event_GameLogNotice::OFFER_GROUP_STOPPED);
+    ASSERT_EQ(stopped.size(), 1);
+    EXPECT_EQ(stopped[0].value(), 1);
+    EXPECT_EQ(stopped[0].remaining(), 3);
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCard(tokenId)->getOfferCount(), 3);
+}
+
+TEST_F(TriggerGroupFixture, ACountOtherThanOneOnANonOfferIsRefused)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::STACK);
+    ASSERT_NE(bear, nullptr);
+    GameEventStorage ges;
+    EXPECT_NE(resolveCount(players[0], bear, 0, ges), Response::RespOk);
+    EXPECT_EQ(notices(ges, Event_GameLogNotice::RESOLVE_REFUSED).size(), 1);
+    EXPECT_NE(zone(players[0], ZoneNames::STACK)->getCard(bear->getId()), nullptr) << "nothing changed";
 }
 
 } // namespace

@@ -11,4 +11,9 @@ message Command_ResolveCard {
     optional sint32 card_id = 1 [default = -1];
     // The face to resolve, overriding the card's active face. Needed for a split card cast without one.
     optional string face_name = 2;
+    // A grouped trigger offer (ServerInfo_Card.offer_count): how many members to resolve in this one command.
+    // Absent or 1 resolves one, 0 resolves every member, N resolves up to N. The loop stops early at a refusal,
+    // a prompt, or a new offer on any stack (OFFER_GROUP_STOPPED); the rest stays grouped. One Command_UndoResolve
+    // takes them all back. Any value other than 1 on a card that is not a trigger offer is refused.
+    optional uint32 count = 3;
 }

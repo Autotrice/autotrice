@@ -1849,7 +1849,104 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
         }
         game->closePrompt(Event_PromptClosed::SUPERSEDED, QStringLiteral("replaced by a new resolve"), ges);
     }
-    return advanceResolve(card, stack, {}, ges, nameFromStdString(cmd.face_name()));
+    const QString faceName = nameFromStdString(cmd.face_name());
+    const quint32 count = cmd.has_count() ? cmd.count() : 1;
+    if (count == 1) {
+        return advanceResolve(card, stack, {}, ges, faceName);
+    }
+
+    // G1b: resolve N (or every) member of a grouped trigger offer in this one command.
+    if (!card->isOfferedTrigger()) {
+        const QString reason = QStringLiteral("only a trigger offer resolves more than once in one command");
+        gaplog::recordGap(game, QStringLiteral("refused:resolve-count"), card->getName(), {}, {}, reason,
+                          QStringLiteral("resolve"));
+        Event_GameLogNotice event;
+        event.set_card_name(card->getFaceDown() ? std::string() : card->getName().toStdString());
+        event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+        event.set_reason(reason.toStdString());
+        ges.enqueueGameEvent(event, playerId);
+        return Response::RespContextError;
+    }
+    const auto offerKeys = [this]() {
+        QSet<QPair<int, int>> keys;
+        for (Server_AbstractPlayer *other : game->getPlayers()) {
+            Server_CardZone *theirStack = other->getZones().value(ZoneNames::STACK);
+            for (Server_Card *c : theirStack ? theirStack->getCards() : QList<Server_Card *>()) {
+                if (c->isOfferedTrigger() || c->isOfferedAbility()) {
+                    keys.insert({other->getPlayerId(), c->getId()});
+                }
+            }
+        }
+        return keys;
+    };
+    const int tokenId = card->getId();
+    const QString tokenName = card->getName();
+    const QSet<QPair<int, int>> offersBefore = offerKeys();
+    const int recordedBefore = game->getResolvesRecorded();
+    int resolved = 0;
+    QString stopReason;
+    Response::ResponseCode first = Response::RespOk;
+    while (Server_Card *token = stack->getCard(tokenId)) {
+        if (count > 0 && quint32(resolved) >= count) {
+            break;
+        }
+        const int pushedBefore = game->getResolvesRecorded();
+        const Response::ResponseCode result = advanceResolve(token, stack, {}, ges, faceName);
+        if (result != Response::RespOk) {
+            stopReason = QStringLiteral("a member was refused");
+            if (resolved == 0) {
+                first = result;
+            }
+            break;
+        }
+        if (game->getResolvesRecorded() == pushedBefore) {
+            stopReason = QStringLiteral("a member needs an answer");
+            break;
+        }
+        ++resolved;
+        if (game->getPendingResolve()) {
+            stopReason = QStringLiteral("a question is waiting for an answer");
+            break;
+        }
+        if (!game->enteredCards().isEmpty()) {
+            // Cards that entered get their replacements and triggers when this command finishes, as after any resolve.
+            stopReason = QStringLiteral("a resolved member put cards onto the battlefield");
+            break;
+        }
+        if (game->hasPendingTriggerEvents()) {
+            // What the member did may set off triggers; offer them now so the next member sees the stack as it is.
+            QList<QPair<int, int>> made;
+            game->offerTriggers(ges, &made);
+            if (!made.isEmpty()) {
+                game->addOffersToLastResolve(made);
+                stopReason = QStringLiteral("a resolved member put a new offer on a stack");
+                break;
+            }
+        }
+        for (const QPair<int, int> &key : offerKeys()) {
+            if (!offersBefore.contains(key) && !(key.first == playerId && key.second == tokenId)) {
+                stopReason = QStringLiteral("a resolved member put a new offer on a stack");
+                break;
+            }
+        }
+        if (!stopReason.isEmpty()) {
+            break;
+        }
+    }
+    game->foldResolveRecords(game->getResolvesRecorded() - recordedBefore);
+    const Server_Card *left = stack->getCard(tokenId);
+    const int remaining = left ? left->getOfferCount() : 0;
+    if (remaining > 0 && !stopReason.isEmpty()) {
+        Event_GameLogNotice event;
+        event.set_notice_type(Event_GameLogNotice::OFFER_GROUP_STOPPED);
+        event.set_card_id(tokenId);
+        event.set_card_name(tokenName.toStdString());
+        event.set_value(resolved);
+        event.set_remaining(remaining);
+        event.set_reason(stopReason.toStdString());
+        ges.enqueueGameEvent(event, playerId);
+    }
+    return resolved > 0 ? Response::RespOk : first;
 }
 
 void Server_Player::openCastChoice(Server_Card *spell, GameEventStorage &ges)
@@ -2349,33 +2446,44 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve & /*cmd*/, ResponseConta
 
     const QString spellName = record.spellName;
     const bool combatDamage = record.kind == ResolveRecord::CombatDamage;
-    const QString reason = paused         ? resolvepause::undoPausedResolve(game, ges)
-                           : combatDamage ? CombatResolver::undo(game, record, ges)
-                                          : CardEffectResolver::undo(game, record, ges);
+    QString reason = paused         ? resolvepause::undoPausedResolve(game, ges)
+                     : combatDamage ? CombatResolver::undo(game, record, ges)
+                                    : CardEffectResolver::undo(game, record, ges);
+    // G1b: a resolve-N or resolve-all is one unit; the earlier members come back newest first.
+    for (auto member = record.members.rbegin(); reason.isEmpty() && member != record.members.rend(); ++member) {
+        reason = CardEffectResolver::undo(game, *member, ges);
+    }
     Event_GameLogNotice event;
     event.set_card_name(spellName.toStdString());
     if (!reason.isEmpty()) {
-        gaplog::recordGap(game, QStringLiteral("refused:undo"), spellName, {}, {}, reason, QStringLiteral("undo")); // GAP-LOG-3
+        gaplog::recordGap(game, QStringLiteral("refused:undo"), spellName, {}, {}, reason,
+                          QStringLiteral("undo")); // GAP-LOG-3
         event.set_notice_type(Event_GameLogNotice::UNDO_RESOLVE_FAILED);
         event.set_reason(reason.toStdString());
         ges.enqueueGameEvent(event, playerId);
         return Response::RespContextError;
     }
 
-    for (const ResolveUndoStep &step : record.steps) {
-        if (step.kind == ResolveUndoStep::Handler && step.handler == QLatin1String("Mana") &&
-            step.data.value(QStringLiteral("persistent")).toBool()) {
-            if (auto *receiver = qobject_cast<Server_Player *>(game->getPlayers().value(step.playerId, nullptr))) {
-                const QVariantList flat = step.data.value(QStringLiteral("pool")).toList();
-                for (int i = 0; i + 1 < flat.size(); i += 2) {
-                    const int type = receiver->manaTypeForCounter(flat[i].toInt());
-                    if (type >= 0) {
-                        receiver->addPersistentMana(type, -flat[i + 1].toInt());
+    const auto takeBackPersistentMana = [this](const ResolveRecord &undone) {
+        for (const ResolveUndoStep &step : undone.steps) {
+            if (step.kind == ResolveUndoStep::Handler && step.handler == QLatin1String("Mana") &&
+                step.data.value(QStringLiteral("persistent")).toBool()) {
+                if (auto *receiver = qobject_cast<Server_Player *>(game->getPlayers().value(step.playerId, nullptr))) {
+                    const QVariantList flat = step.data.value(QStringLiteral("pool")).toList();
+                    for (int i = 0; i + 1 < flat.size(); i += 2) {
+                        const int type = receiver->manaTypeForCounter(flat[i].toInt());
+                        if (type >= 0) {
+                            receiver->addPersistentMana(type, -flat[i + 1].toInt());
+                        }
                     }
+                    receiver->syncPersistentMana();
                 }
-                receiver->syncPersistentMana();
             }
         }
+    };
+    takeBackPersistentMana(record);
+    for (auto member = record.members.rbegin(); member != record.members.rend(); ++member) {
+        takeBackPersistentMana(*member);
     }
 
     if (!paused) {
