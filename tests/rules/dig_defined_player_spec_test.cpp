@@ -180,3 +180,42 @@ TEST(DigDefinedPlayerSpecTest, UnsupportedPlayerFormsStayManual)
         EXPECT_TRUE(digSup.reasons.contains(QStringLiteral("defined:Dig.%1").arg(bad))) << bad;
     }
 }
+
+// DR2f: the reveal family and Dig read the player an earlier targeting link chose, by the same player-API table as the
+// other player effects.
+TEST(DigDefinedPlayerSpecTest, RevealFamilyReadsTheChainsTargetedPlayer)
+{
+    const char *parent = "SP$ TargetOnly | ValidTgts$ Permanent | SubAbility$ DBR";
+    for (const char *who : {"Targeted", "ParentTarget", "TargetedController"}) {
+        for (const char *sub : {"DB$ RevealHand | Defined$ %1", "DB$ Reveal | Defined$ %1 | RevealValid$ Card",
+                                "DB$ PeekAndReveal | Defined$ %1 | PeekAmount$ 1 | NoPeek$ True",
+                                "DB$ Dig | Defined$ %1 | DigNum$ 3 | ChangeNum$ 1 | DestinationZone$ Hand"}) {
+            const QString link = QString::fromLatin1(sub).arg(QString::fromLatin1(who));
+            if (QLatin1String(who) == QLatin1String("ParentTarget") && link.contains(QLatin1String("DB$ Dig"))) {
+                continue; // no card reads Dig that way, so it is not built
+            }
+            const QString svar = QStringLiteral("SVar:DBR:") + link;
+            const AbilitySupport chained = abilityOf(parent, svar.toUtf8().constData());
+            EXPECT_TRUE(chained.supported) << link.toStdString() << ": " << chained.reasons.join(",").toStdString();
+
+            // Without an earlier targeting link there is no player to read.
+            const QString alone = QStringLiteral("SP$ ") + link.mid(4);
+            EXPECT_FALSE(abilityOf(alone.toUtf8().constData()).supported) << link.toStdString();
+        }
+    }
+}
+
+TEST(DigDefinedPlayerSpecTest, RevealFamilyParentTargetNeedsALoneParent)
+{
+    // ParentTarget is the link just before this one: a targeting link two steps back does not count.
+    EXPECT_FALSE(abilityOf("SP$ TargetOnly | ValidTgts$ Permanent | SubAbility$ DBMid",
+                           "SVar:DBMid:DB$ Draw | NumCards$ 1 | SubAbility$ DBR\n"
+                           "SVar:DBR:DB$ RevealHand | Defined$ ParentTarget")
+                     .supported);
+    // A link with a target of its own does not also read the parent's.
+    EXPECT_FALSE(abilityOf("SP$ TargetOnly | ValidTgts$ Permanent | SubAbility$ DBR",
+                           "SVar:DBR:DB$ Reveal | ValidTgts$ Player | Defined$ Targeted | RevealValid$ Card")
+                     .supported);
+    // A player target of the link itself still works as before.
+    EXPECT_TRUE(abilityOf("SP$ RevealHand | ValidTgts$ Opponent").supported);
+}

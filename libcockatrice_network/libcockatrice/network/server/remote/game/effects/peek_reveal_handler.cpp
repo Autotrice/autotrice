@@ -9,6 +9,7 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
+#include "../server_gap_recorder.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
 #include "choice_handlers.h"
@@ -113,7 +114,11 @@ public:
             players = ctx.definedPlayers(who);
         }
         if (players.isEmpty()) {
-            return QStringLiteral("PeekAndReveal names no player the server can find; resolve it by hand");
+            const QString reason =
+                QStringLiteral("PeekAndReveal names no player the server can find; resolve it by hand");
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                              QStringLiteral("resolve"));
+            return reason;
         }
         const bool peek = !isTrue(link, QStringLiteral("NoPeek"));
         const bool reveal = !isTrue(link, QStringLiteral("NoReveal"));
