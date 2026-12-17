@@ -240,3 +240,36 @@ TEST(AbilityGrant, AddSVarNamesMaySplitOnCommas)
     EXPECT_TRUE(g.supported()) << g.unsupported.join(",").toStdString();
     EXPECT_TRUE(g.triggerOnly);
 }
+
+// GRANT-COST: an AddStaticAbility$ line that is a cost mode runs as the receiver's own cost static, apart from the
+// keyword / P/T statics (otherStatics); a mix of the two, a Station line or another zone does not run.
+TEST(AbilityGrant, CostStaticsAreGrantedAsTheReceiversOwn)
+{
+    const CardFace cost = lord("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddStaticAbility$ Cheap\n"
+                               "SVar:Cheap:Mode$ ReduceCost | ValidCard$ Instant | Type$ Spell | Activator$ You | "
+                               "Amount$ 1\n");
+    const AbilityGrant g = grantOf(cost);
+    EXPECT_TRUE(g.costStatics);
+    EXPECT_FALSE(g.otherStatics);
+    EXPECT_TRUE(g.runs) << g.unsupported.join(",").toStdString();
+
+    const CardFace raise = lord("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddStaticAbility$ Tax\n"
+                                "SVar:Tax:Mode$ RaiseCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1\n");
+    EXPECT_TRUE(grantOf(raise).costStatics);
+
+    const CardFace mixed = lord("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddStaticAbility$ Cheap & Fly\n"
+                                "SVar:Cheap:Mode$ ReduceCost | ValidCard$ Instant | Type$ Spell | Amount$ 1\n"
+                                "SVar:Fly:Mode$ Continuous | Affected$ Card.Self | AddKeyword$ Flying\n");
+    EXPECT_FALSE(grantOf(mixed).costStatics);
+    EXPECT_FALSE(grantOf(mixed).runs);
+
+    const CardFace keyword = lord("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddStaticAbility$ Fly\n"
+                                  "SVar:Fly:Mode$ Continuous | Affected$ Card.Self | AddKeyword$ Flying\n");
+    EXPECT_FALSE(grantOf(keyword).costStatics);
+    EXPECT_TRUE(grantOf(keyword).otherStatics);
+
+    const CardFace elsewhere = lord("S:Mode$ Continuous | Affected$ Creature.YouCtrl | EffectZone$ Graveyard | "
+                                    "AddStaticAbility$ Cheap\n"
+                                    "SVar:Cheap:Mode$ ReduceCost | ValidCard$ Instant | Type$ Spell | Amount$ 1\n");
+    EXPECT_FALSE(grantOf(elsewhere).costStatics);
+}

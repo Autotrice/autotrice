@@ -2,6 +2,7 @@
 
 #include "alt_cast_spec.h"
 #include "cost.h"
+#include "cost_modifier.h"
 #include "effect_registry.h"
 #include "keyword_grant.h"
 #include "mana_ability.h"
@@ -132,8 +133,10 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
     result.otherStatics = !result.statics.isEmpty() && !hasStation &&
                           ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed() ==
                               QLatin1String("Battlefield");
+    result.costStatics = result.otherStatics;
     for (const QString &name : result.statics) {
         const ScriptAbility line = ScriptAbility::parse(grantorFace.svars.value(name));
+        result.costStatics = result.costStatics && line.isValid() && CostModifier::isCostModifier(line);
         if (!line.isValid()) {
             result.unsupported.append(QStringLiteral("static-param:Continuous.AddStaticAbility"));
         } else if (grantsMore(line)) {
@@ -171,8 +174,10 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
         clean && result.abilities.isEmpty() && result.triggers.isEmpty() && result.statics.isEmpty() && allHints;
     result.stationStatics = result.stationStatics && clean;
     result.otherStatics = result.otherStatics && clean;
-    result.runs = clean && (result.statics.isEmpty() || result.stationStatics || result.otherStatics) && everyAbility &&
-                  !result.hintOnly &&
+    result.costStatics = result.costStatics && clean;
+    result.runs = clean &&
+                  (result.statics.isEmpty() || result.stationStatics || result.otherStatics || result.costStatics) &&
+                  everyAbility && !result.hintOnly &&
                   !(result.abilities.isEmpty() && result.triggers.isEmpty() && result.statics.isEmpty());
     result.manaOnly = result.present && !result.abilities.isEmpty() && result.triggers.isEmpty() &&
                       result.statics.isEmpty() && result.manaAbilities.size() == result.abilities.size();
