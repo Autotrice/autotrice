@@ -314,6 +314,52 @@ ScriptAbility effectTriggerLine(const QString &svarValue, bool oneOffOk)
     return line;
 }
 
+bool effectTriggerEndsEffect(const QMap<QString, QString> &svars, const QString &name)
+{
+    const ScriptAbility line = ScriptAbility::parse(svars.value(name));
+    if (!line.isValid() || line.kind != QLatin1String("Mode") ||
+        line.param(QStringLiteral("Static")).trimmed() != QLatin1String("True") ||
+        line.param(QStringLiteral("TriggerZones")).trimmed() != QLatin1String("Command")) {
+        return false;
+    }
+    const QString execute = line.param(QStringLiteral("Execute")).trimmed();
+    if (execute.isEmpty() || !svars.contains(execute)) {
+        return false;
+    }
+    const ScriptAbility chain = ScriptAbility::parse(svars.value(execute));
+    if (!chain.isValid() || chain.api != QLatin1String("ChangeZone") ||
+        chain.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Command") ||
+        chain.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile")) {
+        return false;
+    }
+    for (const auto &pair : chain.params) {
+        const QString &key = pair.first;
+        if (key == QLatin1String("Origin") || key == QLatin1String("Destination") ||
+            key == QLatin1String("StackDescription") || key == QLatin1String("SpellDescription") ||
+            key == QLatin1String("TgtPrompt")) {
+            continue;
+        }
+        if (key == QLatin1String("Defined") && pair.second.trimmed() == QLatin1String("Self")) {
+            continue;
+        }
+        return false; // a SubAbility, a target, a choice: not a plain "the effect exiles itself"
+    }
+    return true;
+}
+
+ScriptAbility effectEndsTriggerLine(const QString &svarValue)
+{
+    ScriptAbility line = effectTriggerLine(svarValue, true);
+    for (int i = line.params.size() - 1; i >= 0; --i) {
+        if (line.params[i].first == QLatin1String("Static")) {
+            line.params.removeAt(i);
+        } else if (line.params[i].first == QLatin1String("Execute")) {
+            line.params[i].second = QString::fromLatin1(kEndsEffectNoopSvar);
+        }
+    }
+    return line;
+}
+
 QString delayedAbilityLineText(const ScriptAbility &link)
 {
     if ((link.kind != QLatin1String("AB") && link.kind != QLatin1String("SP")) ||
@@ -681,6 +727,14 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         } else {
             CardFace scratch; // checkChain reads only the SVars of the face the trigger came from
             scratch.svars = svars;
+            scratch.svars.insert(QString::fromLatin1(kEndsEffectNoopSvar),
+                                 QStringLiteral("DB$ Cleanup | ClearRemembered$ True"));
+            bool linkHasMayPlay = false;
+            for (const QString &staticName : link.param(QStringLiteral("StaticAbilities")).split(QLatin1Char(','))) {
+                linkHasMayPlay =
+                    linkHasMayPlay ||
+                    PlayPermissionStatic::parse(effectStaticLine(svars.value(staticName.trimmed()))).present;
+            }
             ++depth;
             for (const QString &raw : names) {
                 const QString triggerName = raw.trimmed();
@@ -693,7 +747,35 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                     spec.reasons.append(QStringLiteral("svar-missing:") + triggerName);
                     continue;
                 }
-                const ScriptAbility trigger = effectTriggerLine(svars.value(triggerName), true);
+                const bool endsEffect = effectTriggerEndsEffect(svars, triggerName);
+                const ScriptAbility trigger = endsEffect ? effectEndsTriggerLine(svars.value(triggerName))
+                                                         : effectTriggerLine(svars.value(triggerName), true);
+                // STATIC-ENDS: "Play1, Play2 > ExileSelf" on the cards a MayPlay permission was given for is a play
+                // limit of one; no trigger runs.
+                if (endsEffect && linkHasMayPlay && !spec.rememberObjects.isEmpty() && !spec.remembersPlayer) {
+                    const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
+                    const bool cast =
+                        trigger.api == QLatin1String("SpellCast") && valid == QLatin1String("Card.IsRemembered");
+                    const bool land =
+                        trigger.api == QLatin1String("LandPlayed") && valid == QLatin1String("Land.IsRemembered");
+                    bool plain = true;
+                    for (const auto &pair : trigger.params) {
+                        plain =
+                            plain && (pair.first == QLatin1String("Mode") || pair.first == QLatin1String("ValidCard") ||
+                                      pair.first == QLatin1String("Execute") ||
+                                      pair.first == QLatin1String("TriggerDescription") ||
+                                      (pair.first == QLatin1String("ValidActivatingPlayer") &&
+                                       pair.second.trimmed() == QLatin1String("You")));
+                    }
+                    if ((cast || land) && plain) {
+                        spec.playLimitOne = true;
+                        continue;
+                    }
+                }
+                if (endsEffect && linkHasMayPlay) {
+                    spec.reasons.append(
+                        QStringLiteral("trigger:endsEffect.mayPlay")); // the stored grants would outlive it
+                }
                 if (effectTriggerOneOff(svars.value(triggerName))) {
                     // The effect is spent after its trigger's one offer, so it carries exactly one trigger.
                     spec.oneOff = names.size() == 1;
