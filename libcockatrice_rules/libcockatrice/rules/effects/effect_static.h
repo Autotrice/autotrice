@@ -123,6 +123,10 @@ struct EffectStaticSpec
     /// controller is still active makes no second copy.
     bool stackable = true;
     bool ownedByTarget = false; ///< `EffectOwner$ Targeted`: the targeted player controls the effect
+    /// `EffectOwner$ TargetedOwner` (the owner of the targeted card) or `Opponent` (the one opponent); empty otherwise.
+    QString ownerWord;
+    /// `RememberObjects$ Targeted & Self`: @ref rememberObjects reads Targeted and the source joins the set.
+    bool remembersSelfToo = false;
     QStringList
         statics; ///< the SVars `StaticAbilities$` names (one or several), empty for an effect with only triggers
     QList<ScriptAbility> abilities; ///< those SVars' static lines, parsed, in the same order
