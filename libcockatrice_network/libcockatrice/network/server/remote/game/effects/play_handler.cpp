@@ -276,6 +276,10 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        // PLAY-REMEMBER: the link remembers what it casts, even when that is nothing (a later "if you didn't" link).
+        if (ctx.remembered && link.param(QStringLiteral("RememberPlayed")).trimmed() == QLatin1String("True")) {
+            ctx.remembered->produced = true;
+        }
         // PLAY-TARGETED: the card is the link's target, read from the caster's arrow.
         const bool targetedPlay = link.has(QStringLiteral("ValidTgts")) && link.has(QStringLiteral("TgtZone"));
         if (targetedPlay) {
@@ -537,7 +541,8 @@ public:
         // KW-SUSPEND / FORGET-PLAYED: an Optional$ Play behind a condition or with ForgetPlayed$ is asked here, once
         // there is a card to cast (the generic Optional$ confirm skips it). "No" casts and forgets nothing.
         if (link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True") &&
-            (link.has(QStringLiteral("ConditionCheckSVar")) || link.has(QStringLiteral("ForgetPlayed"))) &&
+            (link.has(QStringLiteral("ConditionCheckSVar")) || link.has(QStringLiteral("ForgetPlayed")) ||
+             link.has(QStringLiteral("RememberPlayed"))) &&
             !anyNumber && !chosen.isEmpty()) {
             PromptSpec spec;
             spec.kind = PromptSpec::Confirm;
@@ -579,9 +584,8 @@ public:
             // CAST-OTHERS: another player's card is cast out of their exile (or their graveyard when targeted by Play);
             // one still in their library is on its way there through an earlier link (execute() skips it otherwise).
             const QString at = cand.card->getZone() ? cand.card->getZone()->getName() : QString();
-            const bool crossOwnerOk =
-                at == QLatin1String(ZoneNames::EXILE) || at == QLatin1String(ZoneNames::DECK) ||
-                (targetedPlay && at == QLatin1String(ZoneNames::GRAVE));
+            const bool crossOwnerOk = at == QLatin1String(ZoneNames::EXILE) || at == QLatin1String(ZoneNames::DECK) ||
+                                      (targetedPlay && at == QLatin1String(ZoneNames::GRAVE));
             if (!copyCard && cand.owner != ctx.caster && !crossOwnerOk) {
                 return QStringLiteral("casting another player's card (%1) from there is resolved by hand")
                     .arg(nameOf(cand.card));
@@ -591,6 +595,12 @@ public:
             } else {
                 out.effects.append(std::make_shared<PlayCardEffect>(ctx.caster, cand.card, allowedZones, suspendCast,
                                                                     replaceGraveyard, targetedPlay));
+            }
+            // PLAY-REMEMBER: a cast card (never a copy: the token does not exist yet) stays remembered.
+            if (ctx.remembered && !copyCard &&
+                link.param(QStringLiteral("RememberPlayed")).trimmed() == QLatin1String("True") &&
+                !ctx.remembered->cards.contains(cand.card)) {
+                ctx.remembered->cards.append(cand.card);
             }
             // FORGET-PLAYED: later links are planned after this one, so they no longer read the cast card as
             // remembered. A declined or uncastable card is never chosen and stays.
@@ -692,7 +702,7 @@ public:
             entry.duration = record.contains(QStringLiteral("duration"))
                                  ? serverrules::durationFrom(record.value(QStringLiteral("duration")))
                              : record.value(QStringLiteral("permanent")).toBool() ? serverrules::Duration::permanent()
-                                                                                    : serverrules::Duration();
+                                                                                  : serverrules::Duration();
             entry.remembered.append({card, card->getId(), ZoneNames::EXILE});
             game->addEffectStatic(entry);
         }

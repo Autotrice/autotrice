@@ -14,7 +14,14 @@ void parseLifeGained(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     spec.event = TriggerSpec::Event::LifeGained;
     eventparams::checkParams(trigger, spec, QStringLiteral("LifeGained"),
-                             {"ValidPlayer", "Execute", "TriggerZones", "OptionalDecider"});
+                             {"ValidPlayer", "Execute", "TriggerZones", "OptionalDecider", "FirstTime"});
+    if (trigger.has(QStringLiteral("FirstTime"))) {
+        if (trigger.param(QStringLiteral("FirstTime")).trimmed() == QLatin1String("True")) {
+            spec.firstTime = true;
+        } else {
+            spec.unsupported.append(QStringLiteral("trigger-param:LifeGained.FirstTime"));
+        }
+    }
     if (!trigger.has(QStringLiteral("ValidPlayer")) ||
         !eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player)) {
         spec.unsupported.append(QStringLiteral("trigger-param:LifeGained.ValidPlayer"));
@@ -23,6 +30,10 @@ void parseLifeGained(const ScriptAbility &trigger, TriggerSpec &spec)
 
 bool lifeGainedMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
+    // FirstTime$ True: nothing was gained before this event this turn (-1, not tracked, never matches).
+    if (spec.firstTime && context.priorLifeGained != 0) {
+        return false;
+    }
     return spec.player == TriggerSpec::PlayerFilter::Any ||
            (spec.player == TriggerSpec::PlayerFilter::You) == context.subjectIsController;
 }

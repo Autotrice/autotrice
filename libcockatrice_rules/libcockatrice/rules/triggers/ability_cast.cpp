@@ -69,14 +69,38 @@ void parseAbilityCast(const ScriptAbility &trigger, TriggerSpec &spec)
     spec.validCard = eventparams::cardSelector(card.isEmpty() ? QStringLiteral("Card") : selector, spec,
                                                QStringLiteral("ValidCard"));
     static const QStringList kinds = {"Loyalty", "Boast", "PowerUp"};
-    const QString kind = ability.startsWith(QLatin1String("Activated.")) ? ability.mid(10) : QString();
-    if (kinds.contains(kind)) {
+    // `Activated[.<props>]` / `SpellAbility.<props>`: a kind, `!ManaAbility` and who controls the ability (`YouCtrl` /
+    // `OppCtrl`, the activating player, narrowing ValidActivatingPlayer$) are judged; any other prop stays manual.
+    const int dot = ability.indexOf(QLatin1Char('.'));
+    const QString base = dot < 0 ? ability : ability.left(dot);
+    QString kind;
+    bool notMana = false;
+    bool valid = (base == QLatin1String("Activated") || base == QLatin1String("SpellAbility")) && dot > 0;
+    TriggerSpec::PlayerFilter controller = TriggerSpec::PlayerFilter::Any;
+    for (const QString &prop : dot < 0 ? QStringList() : ability.mid(dot + 1).split(QLatin1Char('+'))) {
+        if (kinds.contains(prop) && base == QLatin1String("Activated") && kind.isEmpty()) {
+            kind = prop;
+        } else if (prop == QLatin1String("!ManaAbility")) {
+            notMana = true;
+        } else if (prop == QLatin1String("YouCtrl") || prop == QLatin1String("OppCtrl")) {
+            controller =
+                prop == QLatin1String("YouCtrl") ? TriggerSpec::PlayerFilter::You : TriggerSpec::PlayerFilter::Opponent;
+        } else {
+            valid = false;
+        }
+    }
+    if (valid && controller != TriggerSpec::PlayerFilter::Any) {
+        if (spec.player == TriggerSpec::PlayerFilter::Any || spec.player == controller) {
+            spec.player = controller;
+        } else {
+            valid = false; // ValidActivatingPlayer$ and the prop disagree
+        }
+    }
+    if (valid && !kind.isEmpty()) {
         spec.activationKind = kind;
-    } else if (ability != QLatin1String("SpellAbility.!ManaAbility") &&
-               ability != QLatin1String("Activated.!ManaAbility")) {
-        spec.unsupported.append(QStringLiteral("trigger-param:AbilityCast.ValidSA"));
-    } else if (!battlefield) {
-        // Abilities activated from a hand or a graveyard count as well, and not all of them raise the event.
+    } else if (!valid || !notMana || !battlefield) {
+        // Without a kind the ability must be known not to be a mana ability, and from the battlefield: abilities
+        // activated from a hand or a graveyard count as well, and not all of them raise the event.
         spec.unsupported.append(QStringLiteral("trigger-param:AbilityCast.ValidSA"));
     }
 }

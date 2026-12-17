@@ -3,9 +3,10 @@
 // or .OppCtrl); ValidSource$ Spell[.YouCtrl|.OppCtrl] also requires the source be a spell, not an ability. A player as
 // target (`You`, `Opponent`, `Player`, alone or with a card selector) is judged by who it is (TriggerContext::
 // targetIsPlayer); `inZoneBattlefield` is dropped because the permanent is judged live on the battlefield.
-// Spell.Aura / Spell.Self sources, FirstTime$ and any Valiant$ other than True keep the trigger manual. Valiant$ True
-// (first time each turn it is targeted by a spell or ability you control) is a once-a-turn limit, counted per offer
-// like ActivationLimit$ 1 (a declined offer gives its use back, a small deviation).
+// Spell.Aura / Spell.Self sources, a FirstTime$ other than True and any Valiant$ other than True keep the trigger
+// manual. Valiant$ True (first time each turn it is targeted by a spell or ability you control; FirstTime$ True is the
+// same for any source) is a once-a-turn limit, counted per offer like ActivationLimit$ 1 (a declined offer gives its
+// use back, a small deviation).
 
 #include "../trigger_mode.h"
 #include "event_params.h"
@@ -23,6 +24,11 @@ void parseBecomesTarget(const ScriptAbility &trigger, TriggerSpec &spec)
     QSet<QString> known = {"ValidTarget", "ValidSource", "Execute", "TriggerZones", "OptionalDecider"};
     if (trigger.param(QStringLiteral("Valiant")).trimmed() == QLatin1String("True")) {
         known.insert(QStringLiteral("Valiant"));
+        spec.activationLimit = 1;
+    }
+    // FirstTime$ True is the same once-a-turn limit for any source (the Valiant caveat below applies).
+    if (trigger.param(QStringLiteral("FirstTime")).trimmed() == QLatin1String("True")) {
+        known.insert(QStringLiteral("FirstTime"));
         spec.activationLimit = 1;
     }
     eventparams::checkParams(trigger, spec, QStringLiteral("BecomesTarget"), known);

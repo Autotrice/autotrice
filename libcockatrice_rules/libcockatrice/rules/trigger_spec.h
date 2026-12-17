@@ -101,6 +101,8 @@ struct TriggerSpec
     int phaseCount = 0; ///< Phase triggers: `PhaseCount$ N`, only the Nth such phase of the turn; 0 for every one
     /// Phase triggers: every parameter is one the server can judge (the Execute$ chain is checked separately).
     bool phaseReady = false;
+    /// LifeGained triggers: `FirstTime$ True`, only the first time its player gains life each turn.
+    bool firstTime = false;
     int drawNumber = 0; ///< Drawn triggers: only the Nth card its drawer drew this turn (`Number$ N`); 0 for every draw
     /// Every mode: the intervening-if gate (CR 603.4), parsed once in TriggerSpec::parse from `CheckSVar$` /
     /// `SVarCompare$`, `IsPresent$` / `PresentCompare$` / `PresentZone$` and `Condition$`. `gate.conditional` is false

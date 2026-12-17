@@ -91,9 +91,9 @@ bool validPlaySA(const QString &text, const QMap<QString, QString> *svars)
 
 QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"WithoutManaCost",  "Controller", "CopyCard", "Defined",     "Valid",
-                                          "ValidZone",        "ValidSA",    "Amount",   "SuspendCast", "ForgetPlayed",
-                                          "ReplaceGraveyard", "ValidTgts",  "TgtZone"};
+    static const QSet<QString> allowed = {"WithoutManaCost",  "Controller", "CopyCard", "Defined",       "Valid",
+                                          "ValidZone",        "ValidSA",    "Amount",   "SuspendCast",   "ForgetPlayed",
+                                          "ReplaceGraveyard", "ValidTgts",  "TgtZone",  "RememberPlayed"};
     // KW-SUSPEND: the face's SVars let a ConditionCheckSVar$ gate (the suspend cast's "last counter removed") be read.
     // NOTED-PLAY: `Defined$ RememberedLKI | CopyCard$ True` copies the cards this chain remembered, or the card noted
     // on the source permanent, wherever the original is now (so ZoneRegardless$ says nothing more).
@@ -135,6 +135,17 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
     if (ability.has(QStringLiteral("ForgetPlayed")) &&
         ability.param(QStringLiteral("ForgetPlayed")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:Play.ForgetPlayed"));
+    }
+    // PLAY-REMEMBER: `RememberPlayed$ True` leaves the cast cards in Remembered for the later links (an empty list
+    // when nothing was cast). The cards must come from somewhere other than Remembered itself (a Remembered pool
+    // would stay in the list), and a copy is a token that does not exist while the chain is planned.
+    if (ability.has(QStringLiteral("RememberPlayed"))) {
+        const bool fromRemembered = ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered") ||
+                                    ability.param(QStringLiteral("Valid")).contains(QLatin1String("IsRemembered"));
+        if (ability.param(QStringLiteral("RememberPlayed")).trimmed() != QLatin1String("True") || fromRemembered ||
+            ability.param(QStringLiteral("CopyCard")).trimmed() == QLatin1String("True")) {
+            reasons.append(QStringLiteral("param:Play.RememberPlayed"));
+        }
     }
     // PLAY-REPLACE-GRAVEYARD: "if the spell would go to a graveyard, exile it instead". Only `Exile` on a cast of the
     // card itself is automated; a copy (never reaches a graveyard as a card) and a per-type filter stay manual.
