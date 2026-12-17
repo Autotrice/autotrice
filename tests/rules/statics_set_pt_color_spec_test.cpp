@@ -114,3 +114,20 @@ TEST(StaticsSetPtColorSpecTest, StandaloneAddColorFormsSupportedAndRefused)
                      QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | AddPower$ -1 | AddColor$ Black"))
                      .isEmpty());
 }
+
+// J2d: a type-removing line that also sets a color and grants keywords/P-T runs as a whole.
+TEST(StaticsSetPtColorSpecTest, TypeRemovalLineWithSetColorAndKeywordsIsSupported)
+{
+    EXPECT_TRUE(continuousReasons(QStringLiteral("Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | "
+                                                 "AddPower$ 2 | AddToughness$ 2 | AddKeyword$ Intimidate | "
+                                                 "AddType$ Zombie | RemoveCreatureTypes$ True | SetColor$ Black"))
+                    .isEmpty());
+    EXPECT_TRUE(continuousReasons(QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | AddKeyword$ Flying | "
+                                                 "SetColor$ Blue"))
+                    .isEmpty());
+    // The color value still has to be a readable one.
+    EXPECT_FALSE(
+        continuousReasons(QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | AddKeyword$ Flying | "
+                                         "SetColor$ Purple"))
+            .isEmpty());
+}

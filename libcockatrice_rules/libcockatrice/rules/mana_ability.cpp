@@ -912,6 +912,17 @@ void parseTypeRemoval(const ScriptAbility &ability,
 }
 } // namespace
 
+bool TypeGrant::decidedInLayerOrder(const ScriptAbility &ability) const
+{
+    if (!supported() || condition.conditional || chosenType) {
+        return false;
+    }
+    const bool keepsCreature = !(removal.words.contains(QStringLiteral("Creature")) || removal.cardTypes) ||
+                               types.contains(QStringLiteral("Creature"));
+    const QString selector = ability.param(QStringLiteral("Affected")).trimmed();
+    return selector.isEmpty() || selectorTestsNoType(selector, keepsCreature);
+}
+
 TypeGrant TypeGrant::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars)
 {
     TypeGrant result;
