@@ -18,10 +18,10 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -128,8 +128,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Grower", "Test Both", "Test Loop", "Test Upkeeper", "Test Caster", "Test Dier",
-                             "Test Asker"}) {
+    for (const char *name :
+         {"Test Grower", "Test Both", "Test Loop", "Test Upkeeper", "Test Caster", "Test Dier", "Test Asker"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 23; ++i) {
@@ -388,8 +388,8 @@ TEST_F(StaticTriggerRunTest, NormalTriggerOfTheSameEventStillOffered)
     startGame();
     Server_Card *both = enter(players[0], "Test Both");
     ASSERT_NE(both, nullptr);
-    EXPECT_EQ(counters(both), 1);       // the stackless one ran
-    EXPECT_EQ(offers(players[0]), 1);   // the ordinary one waits for its controller
+    EXPECT_EQ(counters(both), 1);     // the stackless one ran
+    EXPECT_EQ(offers(players[0]), 1); // the ordinary one waits for its controller
     const int hand = size(players[0], ZoneNames::HAND);
     Server_Card *offer = nullptr;
     for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
@@ -406,8 +406,8 @@ TEST_F(StaticTriggerRunTest, StopsAfterEightPasses)
     startGame();
     Server_Card *loop = enter(players[0], "Test Loop");
     ASSERT_NE(loop, nullptr);
-    EXPECT_EQ(counters(loop), 8);       // one counter a pass
-    EXPECT_EQ(offers(players[0]), 1);   // the ninth is left as an ordinary offer
+    EXPECT_EQ(counters(loop), 8);     // one counter a pass
+    EXPECT_EQ(offers(players[0]), 1); // the ninth is left as an ordinary offer
 }
 
 TEST_F(StaticTriggerRunTest, PhaseChainRunsAtItsPhase)

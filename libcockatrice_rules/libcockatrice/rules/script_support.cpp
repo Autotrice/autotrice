@@ -2463,12 +2463,25 @@ bool staticTriggerIsNoop(const CardFace &face, const ScriptAbility &trigger)
 /// (or manual) trigger.
 bool staticChainAsksNothing(const CardFace &face, const ScriptAbility &trigger)
 {
-    static const QSet<QString> apis = {"Effect",  "Animate",   "Pump",     "Draw", "Intensify", "PutCounter",
-                                       "Token",   "ChangeZone", "Sacrifice", "Phases", "Cleanup"};
-    static const QSet<QString> asks = {"OptionalDecider", "Optional",     "UnlessCost",  "UnlessPayer", "Cost",
-                                       "ValidTgts",       "TargetMin",    "TargetMax",   "Choices",     "ChoiceZone",
-                                       "Chooser",         "Hidden",       "Reveal",      "SacValid",    "Defined",
-                                       "TgtPrompt",       "TargetsWithDefinedController"};
+    static const QSet<QString> apis = {"Effect", "Animate",    "Pump",      "Draw",   "Intensify", "PutCounter",
+                                       "Token",  "ChangeZone", "Sacrifice", "Phases", "Cleanup"};
+    static const QSet<QString> asks = {"OptionalDecider",
+                                       "Optional",
+                                       "UnlessCost",
+                                       "UnlessPayer",
+                                       "Cost",
+                                       "ValidTgts",
+                                       "TargetMin",
+                                       "TargetMax",
+                                       "Choices",
+                                       "ChoiceZone",
+                                       "Chooser",
+                                       "Hidden",
+                                       "Reveal",
+                                       "SacValid",
+                                       "Defined",
+                                       "TgtPrompt",
+                                       "TargetsWithDefinedController"};
     ScriptAbility link = ScriptAbility::parse(face.svars.value(trigger.param(QStringLiteral("Execute")).trimmed()));
     bool doesSomething = false; // a Cleanup-only chain is bookkeeping with nothing to run
     for (int depth = 0; depth < 8 && link.isValid(); ++depth) {

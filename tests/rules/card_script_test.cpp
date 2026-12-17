@@ -578,7 +578,8 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
     EXPECT_EQ(reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | "
                       "ValidCard$ Creature.Unreadable | Execute$ TrigDraw"),
               QStringList{"trigger-valid:Creature.Unreadable"});
-    // M1-2: `Static$ True` with a chain that asks nothing runs at the end of the command; anything but True stays manual.
+    // M1-2: `Static$ True` with a chain that asks nothing runs at the end of the command; anything but True stays
+    // manual.
     EXPECT_TRUE(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDraw | "
                         "Static$ True")
                     .isEmpty());

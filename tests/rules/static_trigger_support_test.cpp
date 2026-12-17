@@ -200,7 +200,8 @@ TEST(StaticTriggerSupport, PhaseChainThatAsksNothingIsSupported)
 
 TEST(StaticTriggerSupport, SpellCastAndLandPlayedChainsAreSupported)
 {
-    const QString cast = "Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ You | Static$ True | Execute$ DBRun";
+    const QString cast =
+        "Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ You | Static$ True | Execute$ DBRun";
     const QString land = "Mode$ LandPlayed | ValidCard$ Land.YouCtrl | Static$ True | Execute$ DBRun";
     const QStringList svars = {"DBRun:DB$ Pump | Defined$ Self | NumAtt$ +1"};
     EXPECT_EQ(reasonsFor(cast, svars), QStringList{});
@@ -226,7 +227,8 @@ TEST(StaticTriggerSupport, ZoneAndDamageAndCounterChainsAreSupported)
 
 TEST(StaticTriggerSupport, OptionalStaticStaysManual)
 {
-    const QStringList reasons = reasonsFor(kPhaseLine, {"DBRun:DB$ Draw | Defined$ You | NumCards$ 1 | Optional$ True"});
+    const QStringList reasons =
+        reasonsFor(kPhaseLine, {"DBRun:DB$ Draw | Defined$ You | NumCards$ 1 | Optional$ True"});
     EXPECT_TRUE(reasons.contains(kStaticReason.arg("Phase")));
     EXPECT_TRUE(reasonsFor(kPhaseLine, {"DBRun:DB$ Draw | Defined$ You | NumCards$ 1 | OptionalDecider$ You"})
                     .contains(kStaticReason.arg("Phase")));
