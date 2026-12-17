@@ -36,6 +36,7 @@
 #include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
@@ -62,6 +63,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -134,13 +136,20 @@ const char *kScripts[][2] = {
                 "SVar:X:Count$Valid Land.ControlledBy TriggeredPlayer\n"
                 "SVar:Y:PlayerCountDefinedNonTriggeredPlayer$HighestValid Land.YouCtrl\n"
                 "SVar:Z:TriggeredPlayer$DomainPlayer\n"},
+    {"chooser",
+     "Name:Test Chooser\nManaCost:2\nTypes:Creature Bear\nPT:1/1\n"
+     "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Opponent | TriggerZones$ Battlefield | Execute$ TrigPick\n"
+     "SVar:TrigPick:DB$ GenericChoice | Defined$ TriggeredPlayer | Choices$ DBGain,DBLose\n"
+     "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 3 | SpellDescription$ You gain 3 life.\n"
+     "SVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 2 | SpellDescription$ You lose 2 life.\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     deck.addCard("Test Rival Lands", "main");
-    for (int i = 0; i < 29; ++i) {
+    deck.addCard("Test Chooser", "main");
+    for (int i = 0; i < 28; ++i) {
         deck.addCard("Forest", "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -315,6 +324,43 @@ TEST_F(PhaseTriggeredPlayerGateTest, MoreLandsThanEachOtherPlayerThenDomainGain)
     GameEventStorage ges;
     ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
     EXPECT_EQ(life(players[0]), before + 1) << "one basic land type";
+}
+
+// DR2e: GenericChoice Defined$ TriggeredPlayer asks the player whose upkeep began, not the controller.
+TEST_F(PhaseTriggeredPlayerGateTest, GenericChoiceIsAskedOfTheTriggeredPlayerAndUndoRestoresIt)
+{
+    startGame();
+    ASSERT_NE(watcher("Test Chooser"), nullptr);
+    game->nextTurn(); // the opponent's turn
+    const auto before = offers(players[0]).size();
+    game->setActivePhase(1);
+    ASSERT_EQ(offers(players[0]).size(), before + 1);
+    Command_ResolveCard cmd;
+    cmd.set_card_id(offers(players[0]).last()->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
+    const unsigned id = game->getPendingResolve()->promptId;
+    const int ownerLife = life(players[0]);
+    const int chooserLife = life(players[1]);
+    Command_PromptResponse wrong;
+    wrong.set_prompt_id(id);
+    wrong.add_option(0);
+    GameEventStorage notMine;
+    EXPECT_NE(players[0]->cmdPromptResponse(wrong, rc, notMine), Response::RespOk)
+        << "the controller is not the chooser";
+    Command_PromptResponse pick;
+    pick.set_prompt_id(id);
+    pick.add_option(1);
+    GameEventStorage answered;
+    ASSERT_EQ(players[1]->cmdPromptResponse(pick, rc, answered), Response::RespOk);
+    EXPECT_EQ(life(players[0]), ownerLife - 2) << "the picked sub-ability ran for the trigger's controller";
+    EXPECT_EQ(life(players[1]), chooserLife);
+    Command_UndoResolve undo;
+    GameEventStorage undone;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, undone), Response::RespOk);
+    EXPECT_EQ(life(players[0]), ownerLife);
 }
 
 } // namespace

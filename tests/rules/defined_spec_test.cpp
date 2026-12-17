@@ -346,3 +346,71 @@ TEST(DefinedSpecTest, TriggeredCardReasonNamesTheForm)
         triggerReasons("Mode$ LifeGained | ValidPlayer$ You", "DB$ Connive | Defined$ TriggeredCardLKICopy");
     EXPECT_TRUE(reasons.join(",").contains(QStringLiteral("TriggeredCardLKICopy"))) << reasons.join(",").toStdString();
 }
+
+// DR2e: trigger player forms on GenericChoice, LosesGame and the reveal APIs.
+namespace
+{
+const char *kUpkeep = "Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player";
+const char *kDamaged = "Mode$ DamageDone | ValidSource$ Creature.YouCtrl | ValidTarget$ Player | CombatDamage$ True";
+const char *kGenericChoice = "DB$ GenericChoice | Defined$ %1 | Choices$ A,B\n"
+                             "SVar:A:DB$ LoseLife | Defined$ You | LifeAmount$ 1 | SpellDescription$ Lose 1.\n"
+                             "SVar:B:DB$ GainLife | Defined$ You | LifeAmount$ 1 | SpellDescription$ Gain 1.";
+
+QStringList choiceReasons(const char *trigger, const char *who)
+{
+    const QString text = QString::fromLatin1(kGenericChoice).arg(QString::fromLatin1(who));
+    const int split = text.indexOf(QLatin1Char('\n'));
+    const QString svars = text.mid(split + 1);
+    const QString link = text.left(split);
+    const QString full = QStringLiteral("Name:Test\nManaCost:1\nTypes:Artifact\nT:") + QString::fromLatin1(trigger) +
+                         QStringLiteral(" | Execute$ Trig | TriggerZones$ Battlefield\nSVar:Trig:") + link +
+                         QLatin1Char('\n') + svars + QLatin1Char('\n');
+    const CardScript script = CardScript::parse(full);
+    return checkTriggerLine(script.faces[0], script.faces[0].triggers[0]);
+}
+} // namespace
+
+TEST(DefinedSpecTest, GenericChoiceNamesTheTriggeredPlayerWhereTheTriggerFillsIt)
+{
+    EXPECT_TRUE(choiceReasons(kUpkeep, "TriggeredPlayer").isEmpty())
+        << choiceReasons(kUpkeep, "TriggeredPlayer").join(",").toStdString();
+    EXPECT_TRUE(choiceReasons(kDamaged, "TriggeredTarget").isEmpty())
+        << choiceReasons(kDamaged, "TriggeredTarget").join(",").toStdString();
+    // A trigger that does not fill the field keeps the form manual, with the reason naming it.
+    EXPECT_FALSE(choiceReasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature", "TriggeredPlayer")
+                     .isEmpty());
+    EXPECT_FALSE(choiceReasons(kUpkeep, "TriggeredTarget").isEmpty());
+    EXPECT_TRUE(choiceReasons(kUpkeep, "Bogus").join(",").contains(QStringLiteral("defined:GenericChoice.Bogus")));
+}
+
+TEST(DefinedSpecTest, GenericChoiceTriggeredFormIsRefusedOutsideATrigger)
+{
+    EXPECT_FALSE(supported("GenericChoice | Defined$ TriggeredPlayer | Choices$ A,B",
+                           "SVar:A:DB$ LoseLife | Defined$ You | LifeAmount$ 1 | SpellDescription$ x\n"
+                           "SVar:B:DB$ GainLife | Defined$ You | LifeAmount$ 1 | SpellDescription$ y"));
+}
+
+TEST(DefinedSpecTest, LosesGameNamesTheTriggeredTargetOrTheEarlierTarget)
+{
+    EXPECT_TRUE(triggerReasons(kDamaged, "DB$ LosesGame | Defined$ TriggeredTarget").isEmpty())
+        << triggerReasons(kDamaged, "DB$ LosesGame | Defined$ TriggeredTarget").join(",").toStdString();
+    EXPECT_FALSE(triggerReasons(kUpkeep, "DB$ LosesGame | Defined$ TriggeredTarget").isEmpty());
+    EXPECT_TRUE(supported("Destroy | ValidTgts$ Creature | SubAbility$ D",
+                          "SVar:D:DB$ LosesGame | Defined$ TargetedController"));
+    EXPECT_TRUE(supported("GainLife | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ D",
+                          "SVar:D:DB$ LosesGame | Defined$ Targeted"));
+    EXPECT_FALSE(supported("LosesGame | Defined$ Targeted"));
+}
+
+TEST(DefinedSpecTest, RevealApisNameTheTriggeredPlayer)
+{
+    for (const char *link : {"DB$ Reveal | Defined$ TriggeredPlayer | NumCards$ 1",
+                             "DB$ PeekAndReveal | Defined$ TriggeredPlayer | PeekAmount$ 1 | NoPeek$ True",
+                             "DB$ SkipPhase | Defined$ TriggeredPlayer | Step$ Draw"}) {
+        EXPECT_TRUE(triggerReasons(kUpkeep, link).isEmpty())
+            << link << " " << triggerReasons(kUpkeep, link).join(",").toStdString();
+        EXPECT_FALSE(
+            triggerReasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature", link).isEmpty())
+            << link;
+    }
+}
