@@ -584,10 +584,18 @@ TEST(TriggerFiltersParse, CostPropsWaitForThePaidEvent)
         EXPECT_TRUE(spec.unsupported.isEmpty()) << sa;
         EXPECT_TRUE(spec.needsCostFacts) << sa;
     }
-    for (const char *sa : {"Spell.ManaSpent GTX", "Spell.ManaSpent", "Spell.ManaFromTreasure", "Spell.Modal"}) {
+    for (const char *sa : {"Spell.ManaSpent GTX", "Spell.ManaSpent", "Spell.ManaFromSomething", "Spell.Modal"}) {
         const rules::TriggerSpec spec =
             specOf(QStringLiteral("Mode$ SpellCast | ValidCard$ Card | ValidSA$ %1 | Execute$ X").arg(sa));
         EXPECT_TRUE(spec.unsupported.contains("trigger-param:SpellCast.ValidSA")) << sa;
+    }
+    // CS8: where the mana came from is judged on the paid event, like the amount spent.
+    for (const char *sa : {"Spell.ManaFromTreasure", "Spell.ManaFromArtifact", "Spell.ManaFromCreature_2",
+                           "Spell.ManaFromCard.StrictlySelf", "Spell.ManaFromTreasure+ManaSpent GE2"}) {
+        const rules::TriggerSpec spec =
+            specOf(QStringLiteral("Mode$ SpellCast | ValidCard$ Card | ValidSA$ %1 | Execute$ X").arg(sa));
+        EXPECT_TRUE(spec.unsupported.isEmpty()) << sa;
+        EXPECT_TRUE(spec.needsCostFacts) << sa;
     }
     const rules::TriggerSpec targeted =
         specOf("Mode$ SpellCast | ValidCard$ Card | ValidSA$ Spell.Kicked | TargetsValid$ Creature | Execute$ X");

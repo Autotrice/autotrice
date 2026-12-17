@@ -333,6 +333,7 @@ set(MOVECARD_STANDARD_TESTS
   mana_cost_loyalty_mill_test
   mana_effect_rider_test
   mana_riders_test
+  mana_source_spent_test
   mana_targeted_opponent_test
   manifest_players_test
   mayplay_anyspend_test

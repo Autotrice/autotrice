@@ -1,8 +1,7 @@
 #include "restricted_mana.h"
 
-#include "gap_report.h"
-
 #include "cost.h"
+#include "gap_report.h"
 
 #include <QHash>
 #include <QRegularExpression>
@@ -127,16 +126,16 @@ Match factMatch(const ManaRestriction::Prop &prop, const SpendPurpose &purpose)
             m = castFrom(facts, "grave");
             if (m == Match::Yes) {
                 m = facts.keywordsKnown && hasKeyword(facts.keywords, QStringLiteral("Flashback")) ? Match::Yes
-                                                                                                    : Match::Unknown;
+                                                                                                   : Match::Unknown;
             }
             break;
         case ManaRestriction::Prop::ThreeColors:
             m = !facts.colorsKnown ? Match::Unknown : facts.colors.size() == 3 ? Match::Yes : Match::No;
             break;
         case ManaRestriction::Prop::Devoid:
-            m = !facts.keywordsKnown ? Match::Unknown
+            m = !facts.keywordsKnown                                   ? Match::Unknown
                 : hasKeyword(facts.keywords, QStringLiteral("Devoid")) ? Match::Yes
-                                                                         : Match::No;
+                                                                       : Match::No;
             break;
     }
     return prop.negated ? flipped(m) : m;
@@ -223,7 +222,7 @@ Match termMatch(const ManaRestriction::Term &term, const SpendPurpose &purpose)
                 break;
             case ManaRestriction::MorphUp:
                 // Morph only: a disguise (or a keyword the server does not say) is not claimed either way.
-                result = purpose.kind != SpendPurpose::TurnFaceUp ? Match::No
+                result = purpose.kind != SpendPurpose::TurnFaceUp          ? Match::No
                          : purpose.turnUpKeyword == QLatin1String("Morph") ? Match::Yes
                                                                            : Match::Unknown;
                 break;
@@ -309,7 +308,8 @@ QString describeTerm(const ManaRestriction::Term &term)
     if (term.staticKind != ManaRestriction::NoStatic) {
         bool creature = false;
         for (const ManaRestriction::Prop &prop : term.props) {
-            if (prop.kind != ManaRestriction::Prop::Selector || prop.negated || prop.name != QLatin1String("Creature")) {
+            if (prop.kind != ManaRestriction::Prop::Selector || prop.negated ||
+                prop.name != QLatin1String("Creature")) {
                 return {};
             }
             creature = true;
@@ -565,6 +565,22 @@ void RestrictedMana::add(const ManaLot &lot)
 
 void RestrictedMana::clamp(int type, int counterValue)
 {
+    int originExcess = 0;
+    for (const ProvenanceLot &lot : origins) {
+        originExcess += lot.type == type ? lot.count : 0;
+    }
+    originExcess -= qMax(0, counterValue);
+    for (int i = origins.size() - 1; i >= 0 && originExcess > 0; --i) {
+        if (origins[i].type != type) {
+            continue;
+        }
+        const int cut = qMin(originExcess, origins[i].count);
+        origins[i].count -= cut;
+        originExcess -= cut;
+        if (origins[i].count == 0) {
+            origins.removeAt(i);
+        }
+    }
     int excess = total(type) - qMax(0, counterValue);
     for (int i = held.size() - 1; i >= 0 && excess > 0; --i) {
         if (held[i].type != type) {
@@ -665,6 +681,198 @@ bool RestrictedMana::remove(const QList<ManaLot> &lots)
 void RestrictedMana::clear()
 {
     held.clear();
+    origins.clear();
+}
+
+void RestrictedMana::addProvenance(const ProvenanceLot &lot)
+{
+    if (lot.count <= 0) {
+        return;
+    }
+    for (ProvenanceLot &have : origins) {
+        if (have.sameKind(lot)) {
+            have.count += lot.count;
+            return;
+        }
+    }
+    origins.append(lot);
+}
+
+void RestrictedMana::removeProvenance(const QList<ProvenanceLot> &lots)
+{
+    for (const ProvenanceLot &lot : lots) {
+        int need = lot.count;
+        for (ProvenanceLot &have : origins) {
+            if (need > 0 && have.sameKind(lot)) {
+                const int cut = qMin(need, have.count);
+                have.count -= cut;
+                need -= cut;
+            }
+        }
+    }
+    for (int i = origins.size() - 1; i >= 0; --i) {
+        if (origins[i].count <= 0) {
+            origins.removeAt(i);
+        }
+    }
+}
+
+namespace
+{
+void widen(SpentProvenance &out, const QList<ProvenanceLot> &lots, int used, int pool, int unknown)
+{
+    // `used` of the pool's `pool` mana of one type are spent, none of them from the exact part. `unknown` of them are
+    // of an unknown origin and `lots` hold the rest (some of it may be spent).
+    for (int f = 0; f < ManaOrigin::FactCount; ++f) {
+        int with = 0;
+        for (const ProvenanceLot &lot : lots) {
+            with += (lot.facts & ManaOrigin::bitOf(f)) ? lot.count : 0;
+        }
+        out.low[f] += qMax(0, used - (pool - with));
+        out.high[f] += qMin(used, with + unknown);
+    }
+    for (const ProvenanceLot &lot : lots) {
+        SpentProvenance::Source *entry = nullptr;
+        for (SpentProvenance::Source &have : out.sources) {
+            if (have.id == lot.sourceId && have.zoneChanges == lot.sourceZoneChanges) {
+                entry = &have;
+            }
+        }
+        if (!entry) {
+            out.sources.append({lot.sourceId, lot.sourceZoneChanges, 0, 0});
+            entry = &out.sources.last();
+        }
+        entry->low += qMax(0, used - (pool - lot.count));
+        entry->high += qMin(used, lot.count);
+    }
+    out.unknownHigh += qMin(used, unknown);
+}
+} // namespace
+
+QList<ProvenanceLot> RestrictedMana::takeProvenance(const ManaPool &spend,
+                                                    const ManaPool &counters,
+                                                    const QList<ProvenanceLot> &tapped,
+                                                    SpentProvenance &out)
+{
+    out = SpentProvenance();
+    out.known = true;
+    QList<ProvenanceLot> taken;
+    for (int i = 0; i < ManaPool::TypeCount; ++i) {
+        int need = spend.at(i);
+        if (need <= 0) {
+            continue;
+        }
+        // Mana tapped for this payment is spent first: exact.
+        for (const ProvenanceLot &t : tapped) {
+            if (t.type != i || need <= 0) {
+                continue;
+            }
+            int cut = 0;
+            for (ProvenanceLot &have : origins) {
+                if (have.sameKind(t)) {
+                    cut = qMin(need, qMin(t.count, have.count));
+                    have.count -= cut;
+                    break;
+                }
+            }
+            if (cut <= 0) {
+                continue;
+            }
+            ProvenanceLot part = t;
+            part.count = cut;
+            taken.append(part);
+            need -= cut;
+            for (int f = 0; f < ManaOrigin::FactCount; ++f) {
+                if (t.facts & ManaOrigin::bitOf(f)) {
+                    out.low[f] += cut;
+                    out.high[f] += cut;
+                }
+            }
+            SpentProvenance::Source *entry = nullptr;
+            for (SpentProvenance::Source &have : out.sources) {
+                if (have.id == t.sourceId && have.zoneChanges == t.sourceZoneChanges) {
+                    entry = &have;
+                }
+            }
+            if (!entry) {
+                out.sources.append({t.sourceId, t.sourceZoneChanges, 0, 0});
+                entry = &out.sources.last();
+            }
+            entry->low += cut;
+            entry->high += cut;
+        }
+        for (int j = origins.size() - 1; j >= 0; --j) {
+            if (origins[j].count <= 0) {
+                origins.removeAt(j);
+            }
+        }
+        if (need <= 0) {
+            continue;
+        }
+        int exactSpent = spend.at(i) - need;
+        int listed = 0;
+        for (const ProvenanceLot &lot : origins) {
+            listed += lot.type == i ? lot.count : 0;
+        }
+        const int pool = qMax(0, counters.at(i) - exactSpent);
+        const int unknown = qMax(0, pool - listed);
+        QList<ProvenanceLot> before;
+        for (const ProvenanceLot &lot : origins) {
+            if (lot.type == i) {
+                before.append(lot);
+            }
+        }
+        widen(out, before, need, qMax(pool, listed), unknown);
+        // The ledger shrinks in a fixed order: unknown-origin mana first, then the oldest lots.
+        int fromLots = qMax(0, need - unknown);
+        for (int j = 0; j < origins.size() && fromLots > 0; ++j) {
+            if (origins[j].type != i) {
+                continue;
+            }
+            const int cut = qMin(fromLots, origins[j].count);
+            ProvenanceLot part = origins[j];
+            part.count = cut;
+            taken.append(part);
+            origins[j].count -= cut;
+            fromLots -= cut;
+        }
+        for (int j = origins.size() - 1; j >= 0; --j) {
+            if (origins[j].count <= 0) {
+                origins.removeAt(j);
+            }
+        }
+    }
+    return taken;
+}
+
+Match SpentProvenance::atLeastFrom(int fact, int atLeast) const
+{
+    if (!known || fact < 0 || fact >= ManaOrigin::FactCount) {
+        return Match::Unknown;
+    }
+    if (low[fact] >= atLeast) {
+        return Match::Yes;
+    }
+    return high[fact] < atLeast ? Match::No : Match::Unknown;
+}
+
+Match SpentProvenance::atLeastFromSource(int id, int zoneChanges, int atLeast) const
+{
+    if (!known) {
+        return Match::Unknown;
+    }
+    int lo = 0, hi = 0;
+    for (const Source &s : sources) {
+        if (s.id == id && s.zoneChanges == zoneChanges) {
+            lo = s.low;
+            hi = s.high;
+        }
+    }
+    // Unknown-origin mana (not tapped through the server) could still be this permanent's.
+    if (lo >= atLeast) {
+        return Match::Yes;
+    }
+    return hi + unknownHigh < atLeast ? Match::No : Match::Unknown;
 }
 
 } // namespace rules

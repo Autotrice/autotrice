@@ -174,6 +174,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         xPaid = -1;
         castInOwnMainPhase = -1;
         manaSpent.clear();
+        spentFrom = {};
         altCostPaid = -1;
         timesKicked = -1;
         optionalCostPaid = -1;
@@ -195,6 +196,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     if (!toTable && !toStack) {
         xPaid = -1; // the X it was cast with is only read while it is on the stack or the battlefield
         manaSpent.clear();
+        spentFrom = {};
         altCostPaid = -1;
         timesKicked = -1;
         optionalCostPaid = -1;

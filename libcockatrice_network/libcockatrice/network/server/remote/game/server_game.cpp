@@ -1473,6 +1473,7 @@ void Server_Game::noteSpellCostPaid(Server_Card *spell)
         event.spell.manaSpent += amount;
     }
     event.spell.timesKicked = std::max(0, spell->getTimesKicked());
+    event.spell.spentFrom = spell->getSpentFrom(); // CS8: ManaFromTreasure and kin
     event.eventCmc = event.spell.card.cmcKnown ? event.spell.card.cmc : -1;
     noteTriggerEvent(event);
 }

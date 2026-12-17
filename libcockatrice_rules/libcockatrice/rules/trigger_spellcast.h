@@ -2,6 +2,7 @@
 #define COCKATRICE_RULES_TRIGGER_SPELLCAST_H
 
 #include "card_script.h"
+#include "mana_provenance.h"
 #include "valid_selector.h"
 
 #include <QList>
@@ -33,6 +34,12 @@ struct SpellFacts
     /// (`Card.CastSa Spell.MayPlaySource`, `ValidSA$ Spell.MayPlaySource`). Set per watcher by the server.
     bool sourceKnown = false;
     bool throughSource = false;
+    /// CS8: where the mana spent came from (`ManaFromTreasure`, `ManaFromCreature_3`); only the paid event has it.
+    rules::SpentProvenance spentFrom;
+    /// CS8: the watcher's own permanent (id, zoneChanges), for `ManaFromCard.StrictlySelf`. Set per watcher.
+    bool hostKnown = false;
+    int hostId = -1;
+    int hostZoneChanges = 0;
 };
 
 /// A SpellCast `ValidCard$`: comma-separated alternatives, each a ValidSelector plus colour props
