@@ -149,6 +149,7 @@ set(MOVECARD_STANDARD_TESTS
   effect_end_trigger_test
   effect_forget_on_cast_test
   effect_imprint_remember_test
+  effect_once_shield_test
   effect_owner_test
   effect_remember_valid_test
   emblem_card_test

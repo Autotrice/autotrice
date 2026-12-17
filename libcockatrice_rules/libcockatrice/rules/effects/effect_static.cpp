@@ -237,10 +237,36 @@ QStringList rememberedKeys(const QString &mode)
 
 } // namespace
 
-EffectReplacementLine effectReplacementLine(const QString &svarValue)
+namespace
+{
+/// RX1: whether @p svarValue is exactly `DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile`.
+bool isSelfExileTail(const QString &svarValue)
+{
+    const ScriptAbility body = ScriptAbility::parse(svarValue);
+    return body.isValid() && body.kind == QLatin1String("DB") && body.api == QLatin1String("ChangeZone") &&
+           body.params.size() == 3 && body.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Self") &&
+           body.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Command") &&
+           body.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Exile");
+}
+} // namespace
+
+EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap<QString, QString> &svars)
 {
     EffectReplacementLine out;
     out.line = ScriptAbility::parse(svarValue);
+    // RX1: "the next time ... prevent that damage": the tail only ends the Effect. Judge the line without it, as a
+    // plain prevention that retires its Effect once it prevented something.
+    if (out.line.api == QLatin1String("DamageDone") &&
+        out.line.param(QStringLiteral("PreventionEffect")).trimmed() == QLatin1String("True") &&
+        !out.line.has(QStringLiteral("Prevent")) && out.line.has(QStringLiteral("ReplaceWith")) &&
+        isSelfExileTail(svars.value(out.line.param(QStringLiteral("ReplaceWith")).trimmed()))) {
+        out.line.params.removeIf([](const QPair<QString, QString> &pair) {
+            return pair.first == QLatin1String("ReplaceWith") || pair.first == QLatin1String("PreventionEffect");
+        });
+        out.line.params.append({QStringLiteral("Prevent"), QStringLiteral("True")});
+        out.line.params.append({QStringLiteral("RetiresEffect"), QStringLiteral("True")});
+        out.retiresEffect = true;
+    }
     if (out.line.api == QLatin1String("DamageDone") &&
         out.line.param(QStringLiteral("Prevent")).trimmed() == QLatin1String("True") &&
         !out.line.has(QStringLiteral("ReplaceWith"))) {
@@ -1004,7 +1030,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 spec.reasons.append(QStringLiteral("svar-missing:") + name);
                 continue;
             }
-            const EffectReplacementLine read = effectReplacementLine(svars.value(name));
+            const EffectReplacementLine read = effectReplacementLine(svars.value(name), svars);
             const ScriptAbility &line = read.line;
             // A prevention line's `ValidSource$` / `ValidTarget$`, or a Moved line's `ValidCard$`, reads the
             // remembered cards; anything else naming `Remembered` keeps the line manual.
@@ -1024,7 +1050,13 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 spec.reasons.append(QStringLiteral("replacement:imprinted"));
             }
             const bool hasCards = link.has(QStringLiteral("RememberObjects")) && !spec.remembersPlayer;
-            if (otherRemembered || (readsRemembered ? !hasCards : link.has(QStringLiteral("RememberObjects")))) {
+            // RX1: a chosen-source shield (Righteous Aura, Seasoned Tactician) may carry a `RememberObjects$
+            // Remembered` its line never reads: the ChooseSource link remembered nothing.
+            const bool unreadRemember = read.retiresEffect &&
+                                        line.param(QStringLiteral("ValidSource")).contains(QLatin1String("ChosenCard")) &&
+                                        link.param(QStringLiteral("RememberObjects")).trimmed() == QLatin1String("Remembered");
+            if (otherRemembered ||
+                (readsRemembered ? !hasCards : (link.has(QStringLiteral("RememberObjects")) && !unreadRemember))) {
                 spec.reasons.append(QStringLiteral("replacement:remembered"));
             }
             if (!line.isValid() || line.kind != QLatin1String("Event")) {
@@ -1049,6 +1081,12 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                     spec.reasons.append(QStringLiteral("replacement:") + parsed.prevention.reasons.first());
                     continue;
                 }
+                // RX1: a chosen-source shield on a card victim reads only the cards the link imprinted.
+                if (parsed.prevention.chosenSource && parsed.prevention.hasTargetCard &&
+                    (!read.targetImprinted || read.targetRemembered)) {
+                    spec.reasons.append(QStringLiteral("replacement:prevent:ValidTarget"));
+                    continue;
+                }
             } else if ((parsed.kind != ReplacementSpec::GraveyardRedirect &&
                         parsed.kind != ReplacementSpec::RememberedEntersWithCounters) ||
                        (parsed.kind == ReplacementSpec::GraveyardRedirect && parsed.redirect.selfOnly)) {
@@ -1060,8 +1098,11 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         }
         // CHOOSESOURCE-PREVENT: such a line becomes a shield, not a stored replacement: it can't share the link with
         // anything else, and it lasts the turn (the shield is an end-of-turn buff).
+        const bool rememberObjectsOk =
+            !link.has(QStringLiteral("RememberObjects")) ||
+            link.param(QStringLiteral("RememberObjects")).trimmed() == QLatin1String("Remembered");
         if (chosenShield && (spec.replacements.size() != 1 || link.has(QStringLiteral("StaticAbilities")) ||
-                             link.has(QStringLiteral("Triggers")) || link.has(QStringLiteral("RememberObjects")) ||
+                             link.has(QStringLiteral("Triggers")) || !rememberObjectsOk ||
                              link.has(QStringLiteral("Duration")))) {
             spec.reasons.append(QStringLiteral("replacement:chosen-source-shape"));
         }
