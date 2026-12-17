@@ -178,6 +178,12 @@ message Event_GameLogNotice {
         // card_id/card_name is the grouped offer; value is how many members resolved, remaining how many are still
         // grouped on the token, and reason why it stopped (a refusal, a prompt, a new offer, the token left).
         OFFER_GROUP_STOPPED = 73;
+        // Automated card effects (L1): a shortcut run (Command_ProposeShortcut) ended. value is how many iterations ran,
+        // card_name the repeated command's card, reason the stop cause and a before/after summary of life, hand,
+        // library, graveyard and permanents. One Command_UndoResolve takes the whole run back.
+        SHORTCUT_DONE = 74;
+        // Automated card effects (L1): a shortcut was refused before it ran; reason says why and nothing changed.
+        SHORTCUT_REFUSED = 75;
     }
 
     extend GameEvent {

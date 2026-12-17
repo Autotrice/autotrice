@@ -15,10 +15,12 @@
 #include "server_enter_copy.h"
 #include "server_eval_cache.h"
 #include "server_game.h"
+#include "server_journal.h"
 #include "server_keyword_statics.h"
 #include "server_response_containers.h"
 #include "server_rules_capabilities.h"
 #include "server_saga.h"
+#include "server_shortcut.h"
 #include "server_top_card_statics.h"
 #include "serverinfo_user_container.h"
 
@@ -26,7 +28,6 @@
 #include <QElapsedTimer>
 #include <QMutexLocker>
 #include <QString>
-#include <optional>
 #include <libcockatrice/protocol/get_pb_extension.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
@@ -55,6 +56,7 @@
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_propose_shortcut.pb.h>
 #include <libcockatrice/protocol/pb/command_query_card_support.pb.h>
 #include <libcockatrice/protocol/pb/command_query_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/command_ready_start.pb.h>
@@ -75,6 +77,7 @@
 #include <libcockatrice/protocol/pb/command_set_sideboard_lock.pb.h>
 #include <libcockatrice/protocol/pb/command_set_sideboard_plan.pb.h>
 #include <libcockatrice/protocol/pb/command_shuffle.pb.h>
+#include <libcockatrice/protocol/pb/command_stop_shortcut.pb.h>
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_draw.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
@@ -91,6 +94,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/string_limits.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <optional>
 #include <string>
 
 Server_AbstractParticipant::Server_AbstractParticipant(Server_Game *_game,
@@ -193,15 +197,15 @@ Response::ResponseCode Server_AbstractParticipant::cmdSetSideboardPlan(const Com
 }
 
 Response::ResponseCode Server_AbstractParticipant::cmdSetDesignation(const Command_SetDesignation & /*cmd*/,
-                                                                  ResponseContainer & /*rc*/,
-                                                                  GameEventStorage & /*ges*/)
+                                                                     ResponseContainer & /*rc*/,
+                                                                     GameEventStorage & /*ges*/)
 {
     return Response::RespFunctionNotAllowed;
 }
 
 Response::ResponseCode Server_AbstractParticipant::cmdResolveCard(const Command_ResolveCard & /*cmd*/,
-                                                               ResponseContainer & /*rc*/,
-                                                               GameEventStorage & /*ges*/)
+                                                                  ResponseContainer & /*rc*/,
+                                                                  GameEventStorage & /*ges*/)
 {
     return Response::RespFunctionNotAllowed;
 }
@@ -375,9 +379,10 @@ Response::ResponseCode Server_AbstractParticipant::cmdSetPhaseStops(const Comman
     return Response::RespOk;
 }
 
-Response::ResponseCode Server_AbstractParticipant::cmdSetFreeformBattlefield(const Command_SetFreeformBattlefield & /*cmd*/,
-                                                                             ResponseContainer & /*rc*/,
-                                                                             GameEventStorage & /*ges*/)
+Response::ResponseCode
+Server_AbstractParticipant::cmdSetFreeformBattlefield(const Command_SetFreeformBattlefield & /*cmd*/,
+                                                      ResponseContainer & /*rc*/,
+                                                      GameEventStorage & /*ges*/)
 {
     return Response::RespFunctionNotAllowed;
 }
@@ -742,9 +747,8 @@ bool commandOffersTriggers(GameCommand::GameCommandType type)
 bool commandOffersZoneBatches(GameCommand::GameCommandType type)
 {
     return type == GameCommand::RESOLVE_CARD || type == GameCommand::ACTIVATE_ABILITY ||
-           type == GameCommand::PROMPT_RESPONSE || type == GameCommand::PAY_COST ||
-           type == GameCommand::TAP_FOR_MANA || type == GameCommand::DEAL_COMBAT_DAMAGE ||
-           type == GameCommand::CREATE_TOKEN;
+           type == GameCommand::PROMPT_RESPONSE || type == GameCommand::PAY_COST || type == GameCommand::TAP_FOR_MANA ||
+           type == GameCommand::DEAL_COMBAT_DAMAGE || type == GameCommand::CREATE_TOKEN;
 }
 
 bool isReadOnlyOrUiPrefCommand(GameCommand::GameCommandType type, const GameCommand &command)
@@ -790,8 +794,9 @@ int abilityPlayedToTable(Server_Game *game, int playerId, const GameCommand &com
 }
 } // namespace
 
-Response::ResponseCode
-Server_AbstractParticipant::processGameCommand(const GameCommand &original, ResponseContainer &rc, GameEventStorage &ges)
+Response::ResponseCode Server_AbstractParticipant::processGameCommand(const GameCommand &original,
+                                                                      ResponseContainer &rc,
+                                                                      GameEventStorage &ges)
 {
     GameCommand rewritten;
     const GameCommand *effective = &original;
@@ -801,8 +806,9 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &original, Resp
     }
     const GameCommand &command = *effective;
     const auto type = (GameCommand::GameCommandType)getPbExtension(command);
-    if (type == GameCommand::LEAVE_GAME || type == GameCommand::KICK_FROM_GAME) {
-        return dispatchGameCommand(command, rc, ges);
+    if (type == GameCommand::LEAVE_GAME || type == GameCommand::KICK_FROM_GAME ||
+        type == GameCommand::PROPOSE_SHORTCUT || type == GameCommand::STOP_SHORTCUT) {
+        return dispatchGameCommand(command, rc, ges); // a shortcut's repeats are processGameCommand calls of their own
     }
     QElapsedTimer totalTimer;
     totalTimer.start();
@@ -810,8 +816,8 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &original, Resp
         const Response::ResponseCode response = dispatchGameCommand(command, rc, ges);
         const double totalMs = static_cast<double>(totalTimer.nsecsElapsed()) / 1e6;
         if (totalMs >= static_cast<double>(slowCommandThresholdMs())) {
-            qWarning().nospace() << "[perf] slow game command game=" << game->getGameId()
-                                 << " player=" << playerId << " cmd=" << static_cast<int>(type)
+            qWarning().nospace() << "[perf] slow game command game=" << game->getGameId() << " player=" << playerId
+                                 << " cmd=" << static_cast<int>(type)
                                  << " readOnly=1 totalMs=" << QString::number(totalMs, 'f', 2);
         }
         return response;
@@ -828,12 +834,14 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &original, Resp
     const int manaBefore = getManaActionsRecorded();
     QList<QPair<int, int>> sagaOffers; // offers made after a resolve or mana tap; undo withdraws them with the rest
     const serverrules::PlayCheck playCheck = serverrules::beginManualPlay(g, getPlayerId(), command);
+    const ServerJournal::Pending journaled = ServerJournal::begin(g, getPlayerId(), command);
     const Response::ResponseCode response = dispatchGameCommand(command, rc, ges);
     const qint64 dispatchNs = stageTimer.nsecsElapsed();
     stageTimer.restart();
     resolvepause::closeIfGameEnded(g, ges); // F1-6: the last opponent conceded
     if (response == Response::RespOk && type == GameCommand::MOVE_CARD) {
-        serverrules::finishManualPlay(g, getPlayerId(), playCheck, ges); // lands played, before triggers clear the entered list
+        serverrules::finishManualPlay(g, getPlayerId(), playCheck,
+                                      ges); // lands played, before triggers clear the entered list
     }
     if (response == Response::RespOk && type != GameCommand::UNDO_RESOLVE) {
         offerEnterCopies(g, ges); // a card entering as a copy becomes one before its replacements and triggers
@@ -934,8 +942,12 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &original, Resp
         }
         if (active && (handDraw || drawHopPending || active->pendingDrawHopEpoch >= 0)) {
             const bool stillWaiting = g->getActivePhase() == drawPhase && g->getActivePlayer() >= 0;
-            active->pendingDrawHopEpoch = (stillWaiting && (handDraw || drawHopPending)) ? g->getTurnHistoryEpoch() : -1;
+            active->pendingDrawHopEpoch =
+                (stillWaiting && (handDraw || drawHopPending)) ? g->getTurnHistoryEpoch() : -1;
         }
+    }
+    if (response == Response::RespOk && journaled.gated && g->getGameStarted()) {
+        g->getJournal().record(g, getPlayerId(), command, journaled); // L1: after this command's own offers and prompts
     }
     const qint64 totalNs = totalTimer.nsecsElapsed();
     const double totalMs = static_cast<double>(totalNs) / 1e6;
@@ -984,7 +996,8 @@ Response::ResponseCode Server_AbstractParticipant::dispatchGameCommand(const Gam
         if (isSpectator() || ges.getForcedByJudge() != -1) {
             return Response::RespFunctionNotAllowed;
         }
-        return commandType == GameCommand::OFFER_DRAW ? game->offerDraw(playerId, ges) : game->acceptDraw(playerId, ges);
+        return commandType == GameCommand::OFFER_DRAW ? game->offerDraw(playerId, ges)
+                                                      : game->acceptDraw(playerId, ges);
     }
     switch (commandType) {
         case GameCommand::KICK_FROM_GAME:
@@ -1097,6 +1110,10 @@ Response::ResponseCode Server_AbstractParticipant::dispatchGameCommand(const Gam
         case GameCommand::PROMPT_RESPONSE:
             return cmdPromptResponse(command.GetExtension(Command_PromptResponse::ext), rc, ges);
             break;
+        case GameCommand::PROPOSE_SHORTCUT:
+            return shortcut::propose(this, command.GetExtension(Command_ProposeShortcut::ext), rc, ges);
+        case GameCommand::STOP_SHORTCUT:
+            return shortcut::stop(this, command.GetExtension(Command_StopShortcut::ext));
         case GameCommand::DECLARE_ATTACKER:
             return cmdDeclareAttacker(command.GetExtension(Command_DeclareAttacker::ext), rc, ges);
             break;

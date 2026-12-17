@@ -31,6 +31,8 @@ line there when you reserve one.
 | | 1360 | `Command_SetPhaseStops` |
 | | 1362 | `Command_SetFreeformBattlefield` |
 | | 1365 | `Command_SetCardPrinting` |
+| | 1366 | `Command_ProposeShortcut` |
+| | 1367 | `Command_StopShortcut` |
 | `extend Response` | 1300 | `Response_ValidTargets` |
 | | 1305 | `Response_CardSupport` |
 | | 1310 | `Response_TapForMana` (`TAP_FOR_MANA`) |
@@ -153,3 +155,4 @@ extendee, so the same number may appear under different extendees.
 - PLAYMAT-ART (feat/playmat-art): SessionCommand ext 1053 `Command_UploadPlaymatArt`, 1054 `Command_GetPlaymatArt`, 1055 `Command_ListMyPlaymatArt`, 1056 `Command_DeletePlaymatArt` (`UPLOAD_PLAYMAT_ART`, `GET_PLAYMAT_ART`, `LIST_MY_PLAYMAT_ART`, `DELETE_PLAYMAT_ART` in `session_commands.proto`); Response ext 1126 `Response_UploadPlaymatArt`, 1127 `Response_GetPlaymatArt`, 1128 `Response_ListMyPlaymatArt` (`response.proto`). Message-local: `Event_ServerIdentification` field 11 `supports_playmat_art`. No others.
 - TRIGGER-GROUP-1 (train-sg1a-trigger-groups, 2026-12-17): ServerInfo_Card field 50 `offer_count`. Event_GameLogNotice TRIGGER_OFFERED now sets the existing `value` (no new number). No others.
 - TRIGGER-GROUP-2 (train-sg1b-group-resolve-n, 2026-12-17): NoticeType 73 `OFFER_GROUP_STOPPED`. Message-local: Command_ResolveCard field 3 `count`, Event_GameLogNotice field 9 `remaining`. No others.
+- SHORTCUT-L1 (train-sl1-single-command-repeat, 2026-12-17): GameCommand ext 1366 `Command_ProposeShortcut` (PROPOSE_SHORTCUT), 1367 `Command_StopShortcut` (STOP_SHORTCUT); NoticeType 74 `SHORTCUT_DONE`, 75 `SHORTCUT_REFUSED`. Message-local: Command_ProposeShortcut fields 1-3. No others.

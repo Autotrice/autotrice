@@ -1,0 +1,9 @@
+syntax = "proto2";
+import "game_commands.proto";
+
+// Automated card effects (L1): ask a running shortcut to halt at the end of its current iteration. Any player may send it.
+message Command_StopShortcut {
+    extend GameCommand {
+        optional Command_StopShortcut ext = 1367;
+    }
+}

@@ -27,6 +27,7 @@
 // without direct includes; Server_Game itself stores these behind RulesState PIMPL / forward declarations.
 #include "server_card.h"
 #include "server_combat.h"
+#include "server_journal.h"
 #include "server_play_permissions.h"
 #include "server_trigger_offers.h"
 
@@ -189,6 +190,7 @@ class Server_Game : public QObject
 private:
     struct RulesState;
     std::unique_ptr<RulesState> rules;
+    ServerJournal journal; ///< L1: this turn's gated commands
     Server_Room *room;
     int nextPlayerId;
     std::atomic<qint64> nextArrowId = 1;
@@ -510,6 +512,15 @@ public:
     /// opponents attacked this turn when @p attackerPlayerId >= 0.
     void noteAttackedPlayer(QPair<quintptr, int> source, int playerId, bool attacked, int attackerPlayerId = -1);
     int getTurnHistoryEpoch() const;
+    /// L1: this turn's command journal and the state of a shortcut run (server_journal.h, server_shortcut.h).
+    ServerJournal &getJournal()
+    {
+        return journal;
+    }
+    const ServerJournal &getJournal() const
+    {
+        return journal;
+    }
     /// Restores @p snapshot when it belongs to the current turn (used by mana-sacrifice undo).
     void restoreTurnHistory(const std::shared_ptr<const rules::TurnHistory> &snapshot, int epoch);
     /// A command is about to run: remembers the history so a resolve it records can give it back on undo.
