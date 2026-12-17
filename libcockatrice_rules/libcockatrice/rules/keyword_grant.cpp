@@ -28,11 +28,16 @@ bool wardCostOf(const QString &keyword, QString &cost)
     return !cost.isEmpty();
 }
 
+bool isHostProtectionException(const QString &exception)
+{
+    return exception.trimmed() == QLatin1String("Card.CardUID_HostCardUID");
+}
+
 bool isChosenColorProtection(const QString &keyword)
 {
     const QStringList parts = keyword.split(QLatin1Char(':'));
-    return (parts.size() == 2 || parts.size() == 3) && parts[0] == QLatin1String("Protection") &&
-           parts[1].trimmed() == QLatin1String("Card.ChosenColor");
+    return (parts.size() == 2 || parts.size() == 3 || (parts.size() == 4 && isHostProtectionException(parts[3]))) &&
+           parts[0] == QLatin1String("Protection") && parts[1].trimmed() == QLatin1String("Card.ChosenColor");
 }
 
 namespace
@@ -133,6 +138,14 @@ bool isGrantableParamKeyword(const QString &keyword)
     static const QRegularExpression landwalk(
         QStringLiteral(R"(^Landwalk:(Plains|Island|Swamp|Mountain|Forest|Desert|Gate|Lair|Locus|Cave)$)"));
     static const QRegularExpression toxic(QStringLiteral(R"(^Toxic:[1-9]\d*$)"));
+    // Shown on the card; no server reader acts on the number or restriction. Banding's damage stays manual
+    // (server_combat.cpp hasBandingKeyword), the attack and combat-damage triggers stay with the players.
+    static const QRegularExpression numbered(
+        QStringLiteral(R"(^(Annihilator|Afflict|Renown|Modular|Afterlife|Poisonous|Absorb):[1-9]\d*$)"));
+    static const QRegularExpression bandsWith(QStringLiteral(R"(^Bands with other:[^:]+:[^:]+$)"));
+    if (numbered.match(keyword).hasMatch() || bandsWith.match(keyword).hasMatch()) {
+        return true;
+    }
     if (payLife.match(keyword).hasMatch() || landwalk.match(keyword).hasMatch() || isChosenTypeLandwalk(keyword) ||
         isYourBasicLandwalk(keyword) || toxic.match(keyword).hasMatch()) {
         return true;
@@ -154,12 +167,14 @@ bool isGrantableParamKeyword(const QString &keyword)
         return true;
     }
     if (keyword.startsWith(QLatin1String("Protection:"))) {
-        // `Protection:<quality>[:<text>]`; a further `:<exception>` (702.16n-p) is not read, so it stays manual.
+        // `Protection:<quality>[:<text>[:<exception>]]`; only the host exception is accepted, others stay manual.
         const QStringList parts = keyword.split(QLatin1Char(':'));
         const QString quality = parts.value(1).trimmed();
-        if (parts.size() > 3 || quality.contains(QLatin1String("Player")) ||
-            quality.contains(QLatin1String("Emblem")) || quality.contains(QLatin1String("Chosen")) ||
-            quality.contains(QLatin1String("Remembered"))) {
+        // The server reads protection where a target is chosen, and the host is attached before anything targets
+        // it, so the "doesn't remove the Aura itself" exception (Card.CardUID_HostCardUID) changes nothing it checks.
+        const bool otherException = parts.size() > 4 || (parts.size() == 4 && !isHostProtectionException(parts[3]));
+        if (otherException || quality.contains(QLatin1String("Player")) || quality.contains(QLatin1String("Emblem")) ||
+            quality.contains(QLatin1String("Chosen")) || quality.contains(QLatin1String("Remembered"))) {
             return false;
         }
     }
