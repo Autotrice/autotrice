@@ -537,6 +537,7 @@ set(MOVECARD_STANDARD_TESTS
   repeat_each_player_counts_test
   repeat_each_test
   repeat_starting_with_test
+  repeat_until_test
   repl_moved_2_test
   repl_untap_prevent_test
   replace_qw_test
@@ -704,6 +705,7 @@ set(MOVECARD_STANDARD_TESTS
   valid_selector_player_emblem_server_test
   valid_selector_shares_server_test
   valid_shares_paired_test
+  valid_stat_x_test
   values_in_comparisons_test
   venture_rooms_test
   venture_test

@@ -90,6 +90,10 @@ struct CardFacts
     bool powerKnown = false;   ///< power and toughness are meaningful (not `*`, and the card has a P/T)
     int power = 0;
     int toughness = 0;
+    /// Q1a: the printed P/T (`basePowerEQ1`), ignoring counters and pumps; false when the card has none readable.
+    bool basePowerKnown = false;
+    int basePower = 0;
+    int baseToughness = 0;
     bool cmcKnown = false; ///< cmc is meaningful (the card's script is known, or it is a token or face-down: 0)
     int cmc = 0;
     bool keywordsKnown = false; ///< keywords lists the card's keywords (a battlefield permanent: its current ones)
