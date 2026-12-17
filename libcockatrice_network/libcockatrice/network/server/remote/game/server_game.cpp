@@ -5311,6 +5311,9 @@ void Server_Game::noteTriggerEvent(const TriggerEvent &event)
         noted.kind == rules::TriggerSpec::Event::CounterAdded) {
         noted.counterPutter = rules->counterActor >= 0 ? rules->counterActor : noted.controllerId;
     }
+    if (noted.kind == rules::TriggerSpec::Event::LifeGained) {
+        noted.priorThisTurn = rules->turnHistory->lifeGained.value(noted.controllerId, 0);
+    }
     recordTurnHistory(event);
 }
 

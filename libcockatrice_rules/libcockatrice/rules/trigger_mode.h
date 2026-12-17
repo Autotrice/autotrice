@@ -36,6 +36,7 @@ struct TriggerContext
     bool subjectIsController =
         false;                ///< Drawn / LifeGained events: the player it happened to is the watcher's controller
     int drawNumber = -1;      ///< Drawn events: this card is the Nth its drawer drew this turn; -1 unknown
+    int priorLifeGained = -1; ///< LifeGained events: life the player gained earlier this turn (FirstTime$); -1 unknown
     bool sourceKnown = false; ///< BecomesTarget events: the targeting spell or ability's controller is known
     bool sourceIsController = false; ///< BecomesTarget events: the watcher's controller controls that source
     bool sourceIsSpell = false;      ///< BecomesTarget events: that source is a spell on the stack, not an ability

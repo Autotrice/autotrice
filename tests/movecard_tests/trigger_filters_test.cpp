@@ -19,6 +19,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
@@ -28,7 +29,10 @@
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/trigger_mode.h>
+#include <libcockatrice/rules/trigger_spec.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -86,6 +90,10 @@ public:
 };
 
 const char *kScripts[][2] = {
+    {"watch_life", "Name:Test Watch Life\nManaCost:1\nTypes:Artifact\n"
+                   "T:Mode$ LifeGained | ValidPlayer$ You | TriggerZones$ Battlefield | FirstTime$ True | "
+                   "Execute$ TrigDraw\n"
+                   "SVar:TrigDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\n"},
     {"watch_creature", "Name:Test Watch Creature\nManaCost:1\nTypes:Artifact\n"
@@ -105,7 +113,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Watch Creature", "Test Watch Gate", "Test Watch Static", "Test Bolt"}) {
+    for (const char *name :
+         {"Test Watch Life", "Test Watch Creature", "Test Watch Gate", "Test Watch Static", "Test Bolt"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 26; ++i) {
@@ -344,6 +353,104 @@ TEST_F(TriggerFiltersTest, StaticTrueTriggerWithANonCleanupChainIsNeverOffered)
     ASSERT_NE(bear, nullptr);
     ASSERT_EQ(moveCmd(players[0], bear, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty()) << "Static$ True resolves without the stack: it stays manual";
+}
+
+rules::TriggerSpec specOf(const QString &params)
+{
+    return rules::TriggerSpec::parse(rules::ScriptAbility::parse(params));
+}
+
+TEST(TriggerFiltersParse, LifeGainedFirstTimeIsJudgedAndOtherValuesStayManual)
+{
+    const rules::TriggerSpec first =
+        specOf("Mode$ LifeGained | ValidPlayer$ You | FirstTime$ True | TriggerZones$ Battlefield | Execute$ X");
+    EXPECT_TRUE(first.unsupported.isEmpty());
+    EXPECT_TRUE(first.firstTime);
+    const rules::TriggerSpec bogus = specOf("Mode$ LifeGained | ValidPlayer$ You | FirstTime$ False | Execute$ X");
+    EXPECT_TRUE(bogus.unsupported.contains("trigger-param:LifeGained.FirstTime"));
+    EXPECT_FALSE(specOf("Mode$ LifeGained | ValidPlayer$ You | Execute$ X").firstTime);
+}
+
+TEST(TriggerFiltersParse, LifeGainedFirstTimeMatchesOnlyWhenNothingWasGainedBefore)
+{
+    const rules::TriggerSpec spec = specOf("Mode$ LifeGained | ValidPlayer$ You | FirstTime$ True | Execute$ X");
+    const rules::TriggerEventRule *rule = rules::TriggerModeRegistry::instance().ruleFor(spec.event);
+    ASSERT_NE(rule, nullptr);
+    rules::TriggerContext context;
+    context.subjectIsController = true;
+    EXPECT_FALSE(rule->matches(spec, context)) << "unknown history never matches";
+    context.priorLifeGained = 0;
+    EXPECT_TRUE(rule->matches(spec, context));
+    context.priorLifeGained = 3;
+    EXPECT_FALSE(rule->matches(spec, context));
+    context.priorLifeGained = 0;
+    context.subjectIsController = false;
+    EXPECT_FALSE(rule->matches(spec, context)) << "ValidPlayer$ You still applies";
+}
+
+TEST(TriggerFiltersParse, BecomesTargetFirstTimeIsAOncePerTurnLimit)
+{
+    const rules::TriggerSpec spec =
+        specOf("Mode$ BecomesTarget | ValidTarget$ Card.Self | FirstTime$ True | TriggerZones$ Battlefield | "
+               "Execute$ X");
+    EXPECT_TRUE(spec.unsupported.isEmpty());
+    EXPECT_EQ(spec.activationLimit, 1);
+    const rules::TriggerSpec bogus =
+        specOf("Mode$ BecomesTarget | ValidTarget$ Card.Self | FirstTime$ No | TriggerZones$ Battlefield | Execute$ X");
+    EXPECT_FALSE(bogus.unsupported.isEmpty());
+}
+
+TEST(TriggerFiltersParse, AbilityCastControllerPropsNarrowTheActivator)
+{
+    const rules::TriggerSpec mine =
+        specOf("Mode$ AbilityCast | ValidSA$ Activated.Loyalty+YouCtrl | ValidCard$ Card | Execute$ X");
+    EXPECT_TRUE(mine.unsupported.isEmpty());
+    EXPECT_EQ(mine.activationKind, "Loyalty");
+    EXPECT_EQ(mine.player, rules::TriggerSpec::PlayerFilter::You);
+    const rules::TriggerSpec theirs = specOf(
+        "Mode$ AbilityCast | ValidSA$ Activated.!ManaAbility+OppCtrl | ValidCard$ Card.inZoneBattlefield | Execute$ X");
+    EXPECT_TRUE(theirs.unsupported.isEmpty());
+    EXPECT_EQ(theirs.player, rules::TriggerSpec::PlayerFilter::Opponent);
+    const rules::TriggerSpec same = specOf("Mode$ AbilityCast | ValidSA$ Activated.Loyalty+OppCtrl | "
+                                           "ValidActivatingPlayer$ Opponent | ValidCard$ Card | Execute$ X");
+    EXPECT_TRUE(same.unsupported.isEmpty());
+    const rules::TriggerSpec clash = specOf("Mode$ AbilityCast | ValidSA$ Activated.Loyalty+OppCtrl | "
+                                            "ValidActivatingPlayer$ You | ValidCard$ Card | Execute$ X");
+    EXPECT_TRUE(clash.unsupported.contains("trigger-param:AbilityCast.ValidSA"));
+}
+
+TEST(TriggerFiltersParse, AbilityCastWithoutAKindOrManaExclusionStaysManual)
+{
+    for (const char *sa :
+         {"Activated.OppCtrl", "Activated", "SpellAbility", "Activated.Loyalty+Bogus", "SpellAbility.Loyalty"}) {
+        const rules::TriggerSpec spec =
+            specOf(QStringLiteral("Mode$ AbilityCast | ValidSA$ %1 | ValidCard$ Card | Execute$ X").arg(sa));
+        EXPECT_TRUE(spec.unsupported.contains("trigger-param:AbilityCast.ValidSA")) << sa;
+    }
+}
+
+TEST_F(TriggerFiltersTest, LifeGainedFirstTimeOffersOnlyTheFirstGainOfTheTurn)
+{
+    startGame();
+    place(players[0], "Test Watch Life");
+    auto gain = [&](int delta) {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_IncCounter::ext);
+        cmd->set_counter_id(Server_Player::LIFE_COUNTER_ID);
+        cmd->set_delta(delta);
+        return send(players[0], command);
+    };
+    ASSERT_EQ(gain(-2), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "losing life is not gaining it";
+    ASSERT_EQ(gain(2), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    const int hand = handSize(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    EXPECT_EQ(handSize(players[0]), hand + 1);
+    ASSERT_EQ(gain(1), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "a second gain the same turn is not the first time";
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(handSize(players[0]), hand) << "one undo unit";
 }
 
 } // namespace
