@@ -2112,7 +2112,9 @@ void checkChain(const CardFace &face,
             if (subLink.has(QStringLiteral("ValidTgts"))) {
                 reasons.append(QStringLiteral("param:%1.targetedSub").arg(ability.api));
             }
-            int subTargeted = 0;
+            // P4a: a Clash branch is spliced into the chain after the link, so `Defined$ Targeted` names the target
+            // an earlier link of the chain drew (Fistful of Force).
+            int subTargeted = clash ? targeted : 0;
             bool subChosen = playerChosen;
             ChainFlow subFlow = flow;
             checkChain(face, subLink, reasons, subTargeted, subChosen, subFlow, depth + 1, triggerScope);
@@ -2202,8 +2204,11 @@ void checkChain(const CardFace &face,
                 continue;
             }
             // L6a: a GenericChoice with its own target hands it to the picked choice (Defined$ Targeted).
-            int modeTargeted =
-                ability.api == QLatin1String("GenericChoice") && ability.has(QStringLiteral("ValidTgts")) ? 1 : 0;
+            // P4a: the picked choice is spliced in after the link, so it also reads the target an earlier link drew.
+            int modeTargeted = 0;
+            if (ability.api == QLatin1String("GenericChoice")) {
+                modeTargeted = targeted + (ability.has(QStringLiteral("ValidTgts")) ? 1 : 0);
+            }
             bool modeChosen = playerChosen;
             ChainFlow modeFlow = oneMode ? before : flow;
             ScriptAbility modeLink = ScriptAbility::parse(face.svars.value(name));
@@ -2259,7 +2264,8 @@ void checkChain(const CardFace &face,
                 continue;
             }
             // L6a: a branch reads the flip's own target through Defined$ Targeted.
-            int branchTargeted = ability.has(QStringLiteral("ValidTgts")) ? 1 : 0;
+            // P4a: so does the chain's earlier target (RollDice result branches).
+            int branchTargeted = targeted + (ability.has(QStringLiteral("ValidTgts")) ? 1 : 0);
             bool branchChosen = playerChosen;
             ChainFlow branchFlow = before;
             checkChain(face, ScriptAbility::parse(face.svars.value(name)), reasons, branchTargeted, branchChosen,
