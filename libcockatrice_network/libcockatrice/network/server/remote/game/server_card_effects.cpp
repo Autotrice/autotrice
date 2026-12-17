@@ -4588,12 +4588,28 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             for (const int index : targetedIdx) {
                 hasStackTargetLink = hasStackTargetLink || supportedLinks.at(index).api == QLatin1String("Counter");
             }
-            if (arrows.isEmpty() && card->getVanishedTargets() > 0 && !card->isOfferedTrigger() && !charmModeChosen) {
+            // S1a2: `TargetingPlayer$` links are picked by that player through the pick prompt, never from arrows.
+            bool anyChosen = false;
+            bool allChosen = true;
+            for (const int index : targetedIdx) {
+                const bool chosen = supportedLinks.at(index).has(QStringLiteral("TargetingPlayer"));
+                anyChosen = anyChosen || chosen;
+                allChosen = allChosen && chosen;
+            }
+            const bool pickContext = card->isOfferedTrigger() || charmModeChosen || auraSpell;
+            if (anyChosen && !hasStackTargetLink && !allChosen && (!pickContext || !arrows.isEmpty())) {
+                const QString why = QStringLiteral(
+                    "another player picks some of this spell's targets and you pick the rest; resolve it by hand");
+                gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, {}, why,
+                                  QStringLiteral("resolve"));
+                return why;
+            }
+            if (arrows.isEmpty() && card->getVanishedTargets() > 0 && !card->isOfferedTrigger() && !charmModeChosen &&
+                !anyChosen) {
                 // FIZZLE-SINGLE-TARGET (608.2b): every target the spell had was legal when it was drawn and has since
                 // left (bounced, killed, taken by another player), which deleted its arrow. Nothing is left to act on.
                 fizzled = true;
-            } else if ((card->isOfferedTrigger() || charmModeChosen || auraSpell) && arrows.isEmpty() &&
-                       !hasStackTargetLink) {
+            } else if (((pickContext && arrows.isEmpty()) || anyChosen) && !hasStackTargetLink) {
                 // An Aura spell (303.4a), an offered trigger or chapter with no arrow, or a spell whose chosen Charm
                 // mode needs targets (the mode is only known now, so no arrow could have been drawn): the controller
                 // picks each link's targets from what is legal, so nobody has to know to draw one. An arrow, when there
@@ -4622,6 +4638,49 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                             }
                         }
                     }
+                    Server_Player *picker = nullptr; // S1a2: who answers the pick; null is the caster
+                    if (link.has(QStringLiteral("TargetingPlayer"))) {
+                        const QList<Server_Player *> choosers =
+                            definedPlayers(link.param(QStringLiteral("TargetingPlayer")).trimmed());
+                        if (choosers.isEmpty()) {
+                            const QString why =
+                                definedRefusal.isEmpty()
+                                    ? QStringLiteral("there is no player to pick the target of %1").arg(nameOf(card))
+                                    : definedRefusal;
+                            gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api, why,
+                                              QStringLiteral("resolve"));
+                            return why;
+                        }
+                        picker = choosers.first();
+                        if (choosers.size() > 1) {
+                            PromptSpec who;
+                            who.kind = PromptSpec::PickMode;
+                            who.min = 1;
+                            who.max = 1;
+                            who.text = QStringLiteral("Choose who picks the target of %1").arg(nameOf(card));
+                            for (Server_Player *each : choosers) {
+                                who.options.append({QString::number(each->getPlayerId()), each->getPlayerName()});
+                            }
+                            QStringList whoKeys;
+                            if (!ask(who, whoKeys)) {
+                                return prompts.refusal;
+                            }
+                            for (Server_Player *each : choosers) {
+                                if (whoKeys.contains(QString::number(each->getPlayerId()))) {
+                                    picker = each;
+                                    break;
+                                }
+                            }
+                        }
+                        if (link.param(QStringLiteral("TargetingPlayerControls")).trimmed() == QLatin1String("True")) {
+                            // The picker may choose only what they control.
+                            for (int c = int(candidates.size()) - 1; c >= 0; --c) {
+                                if (candidates.at(c).controller != picker) {
+                                    candidates.removeAt(c);
+                                }
+                            }
+                        }
+                    }
                     if (candidates.isEmpty() && unknownSeen) {
                         return QStringLiteral("can't tell which targets are legal (%1); resolve it by hand").arg(valid);
                     }
@@ -4638,7 +4697,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         spec.kind = PromptSpec::PickCards;
                         spec.min = lo;
                         spec.max = hi;
-                        spec.declinesOffer = card->isOfferedTrigger();
+                        spec.declinesOffer = card->isOfferedTrigger() && !picker;
+                        if (picker) {
+                            spec.responderId = picker->getPlayerId();
+                        }
                         const QString tgtPrompt = link.param(QStringLiteral("TgtPrompt")).trimmed();
                         spec.text = tgtPrompt.isEmpty() ? QStringLiteral("Choose a target for %1").arg(nameOf(card))
                                                         : tgtPrompt;
@@ -5717,6 +5779,7 @@ QString runResolveSegment(SegmentContext &seg,
     handlerContext.targetedController = targetedController;
     handlerContext.targetedOwner = targetedOwner;
     handlerContext.tokensPlanned = &tokensPlanned;
+    handlerContext.nextTokenGroup = &nextTokenGroup;
     handlerContext.plannedTokenFacts = &plannedTokenFacts;
     QHash<const Server_Player *, int>
         milledSoFar; // cards earlier Mill and Draw links of this plan take off each library
@@ -8609,6 +8672,10 @@ QString runResolveSegment(SegmentContext &seg,
                     late->bind(&tokenGroupCards);
                 }
                 step.effect->execute(ges, record.steps);
+                if (step.effect->tokenGroup >= 0) {
+                    // Q5b: a handler's tokens (a CopyPermanent's) are filed like a Token link's.
+                    tokenGroupCards[step.effect->tokenGroup].append(step.effect->madeTokens());
+                }
                 break;
             case Step::Prevent:
                 effectsupport::usePreventShields(game, step.controller, step.card, step.amount, record, ges,
