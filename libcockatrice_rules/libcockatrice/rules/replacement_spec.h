@@ -289,6 +289,10 @@ struct ReplacementSpec
         bool retiresEffect = false;
         /// RX2: with @ref retiresEffect: the Effect's controller also gains life equal to the damage prevented.
         bool gainsLife = false;
+        /// RX3: with @ref retiresEffect: the damage is not prevented but dealt to this player instead: `You` (the
+        /// Effect's controller) or `ReplacedSourceController` (the controller of the damage's source). Empty for a
+        /// plain prevention. A line with it never counts as a prevention.
+        QString redirectTo;
         bool combatOnly = false;      ///< `IsCombat$ True`
         bool nonCombatOnly = false;   ///< `IsCombat$ False`
         bool anySource = true;        ///< no ValidSource$

@@ -285,6 +285,29 @@ EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap
         out.retiresEffect = true;
         out.gainsLife = true;
     }
+    // RX3: "the next time ... that damage is dealt to <player> instead", then the self-exile tail. The line is judged
+    // as a once-only prevention that carries where the damage goes; the server redirects instead of preventing.
+    if (out.line.api == QLatin1String("DamageDone") && !out.line.has(QStringLiteral("Prevent")) &&
+        !out.line.has(QStringLiteral("PreventionEffect")) && out.line.has(QStringLiteral("ReplaceWith"))) {
+        const ScriptAbility body =
+            ScriptAbility::parse(svars.value(out.line.param(QStringLiteral("ReplaceWith")).trimmed()));
+        const QString to = body.param(QStringLiteral("VarValue")).trimmed();
+        const QString damageTarget = out.line.param(QStringLiteral("DamageTarget")).trimmed();
+        if (body.isValid() && body.kind == QLatin1String("DB") && body.api == QLatin1String("ReplaceEffect") &&
+            body.params.size() == 4 && body.param(QStringLiteral("VarName")).trimmed() == QLatin1String("Affected") &&
+            body.param(QStringLiteral("VarType")).trimmed() == QLatin1String("Player") &&
+            (to == QLatin1String("You") || to == QLatin1String("ReplacedSourceController")) &&
+            (damageTarget.isEmpty() || damageTarget == to) &&
+            isSelfExileTail(svars.value(body.param(QStringLiteral("SubAbility")).trimmed()))) {
+            out.line.params.removeIf([](const QPair<QString, QString> &pair) {
+                return pair.first == QLatin1String("ReplaceWith") || pair.first == QLatin1String("DamageTarget");
+            });
+            out.line.params.append({QStringLiteral("Prevent"), QStringLiteral("True")});
+            out.line.params.append({QStringLiteral("RetiresEffect"), QStringLiteral("True")});
+            out.line.params.append({QStringLiteral("RedirectTo"), to});
+            out.retiresEffect = true;
+        }
+    }
     // RX1: "the next time ... prevent that damage": the tail only ends the Effect. Judge the line without it, as a
     // plain prevention that retires its Effect once it prevented something.
     if (out.line.api == QLatin1String("DamageDone") &&

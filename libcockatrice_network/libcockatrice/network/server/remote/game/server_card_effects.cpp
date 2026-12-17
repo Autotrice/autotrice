@@ -5570,15 +5570,36 @@ QString runResolveSegment(SegmentContext &seg,
     };
     // C3a: "damage that would be dealt to you is dealt to CARDNAME instead" is applied before anything else on the
     // victim; the holder then takes it like any other damage to a permanent.
+    // RX3: a once-only Effect line that sent the damage elsewhere is used up in these steps; the damage is dealt to
+    // the card or player it names (what else changes it there was ruled out by damageRedirect).
+    auto dealRedirected = [&](const effectsupport::DamageRedirect &redirect, int amount) {
+        if (redirect.effectId >= 0) {
+            retiredEffects.append(redirect.effectId);
+            Step retire{Step::Handler, {}, 0};
+            retire.effect = std::make_shared<RetireEffectEffect>(game, redirect.effectId);
+            steps.append(retire);
+        }
+        if (redirect.holder) {
+            return damageCardDirect(redirect.holder, redirect.holderController, amount);
+        }
+        if (!redirect.player->hasLifeCounter()) {
+            return QStringLiteral("%1 has no life counter").arg(redirect.player->getPlayerName());
+        }
+        Step hurt{Step::Life, {redirect.player}, -amount};
+        hurt.dealsDamage = true;
+        steps.append(hurt);
+        return QString();
+    };
     auto damageCard = [&](Server_Card *permanent, Server_Player *battlefield, int amount) {
         if (amount > 0) {
-            const effectsupport::DamageRedirect redirect = effectsupport::damageRedirect(
-                game, library, effectDamageSource, effectDamageSourceController, battlefield, permanent, amount, false);
+            const effectsupport::DamageRedirect redirect =
+                effectsupport::damageRedirect(game, library, effectDamageSource, effectDamageSourceController,
+                                              battlefield, permanent, amount, false, retiredEffects);
             if (!redirect.refusal.isEmpty()) {
                 return redirect.refusal;
             }
-            if (redirect.holder) {
-                return damageCardDirect(redirect.holder, redirect.holderController, amount);
+            if (redirect.applies()) {
+                return dealRedirected(redirect, amount);
             }
         }
         return damageCardDirect(permanent, battlefield, amount);
@@ -7193,13 +7214,14 @@ QString runResolveSegment(SegmentContext &seg,
                 }
                 QList<Server_Player *> hurtNow;
                 for (Server_Player *p : affected) {
-                    const effectsupport::DamageRedirect redirect = effectsupport::damageRedirect(
-                        game, library, effectDamageSource, effectDamageSourceController, p, nullptr, amount, false);
+                    const effectsupport::DamageRedirect redirect =
+                        effectsupport::damageRedirect(game, library, effectDamageSource, effectDamageSourceController,
+                                                      p, nullptr, amount, false, retiredEffects);
                     if (!redirect.refusal.isEmpty()) {
                         return redirect.refusal;
                     }
-                    if (redirect.holder) {
-                        const QString reason = damageCardDirect(redirect.holder, redirect.holderController, amount);
+                    if (redirect.applies()) {
+                        const QString reason = dealRedirected(redirect, amount);
                         if (!reason.isEmpty()) {
                             return reason;
                         }
@@ -7314,12 +7336,12 @@ QString runResolveSegment(SegmentContext &seg,
                         }
                         const effectsupport::DamageRedirect redirect = effectsupport::damageRedirect(
                             game, library, effectDamageSource, effectDamageSourceController, hit[i].player, nullptr,
-                            split[i], false);
+                            split[i], false, retiredEffects);
                         if (!redirect.refusal.isEmpty()) {
                             return redirect.refusal;
                         }
-                        if (redirect.holder) {
-                            reason = damageCardDirect(redirect.holder, redirect.holderController, split[i]);
+                        if (redirect.applies()) {
+                            reason = dealRedirected(redirect, split[i]);
                             if (!reason.isEmpty()) {
                                 return halted ? prompts.refusal : reason;
                             }

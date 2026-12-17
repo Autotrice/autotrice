@@ -1210,7 +1210,8 @@ checkChangeZoneWithSvars(const ScriptAbility &ability, bool playerChosen, const 
     }
     return reasons;
 }
-QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
+static QStringList
+checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     if (ability.isSpellSelfExile()) {
         // TGT-NONE: "Exile CARDNAME": the resolving spell goes to exile instead of the graveyard. CHANGEZONE-V3: it may
@@ -1426,11 +1427,14 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
     reasons.append(alternativeReasons(ability));
     reasons.append(faceDownReasons(ability, ability.param(QStringLiteral("Origin")).trimmed(),
                                    ability.param(QStringLiteral("Destination")).trimmed())); // FACEDOWN
-    // CHANGEZONE-DURATION: `Duration$ UntilHostLeavesPlay` on a targeted battlefield-to-exile move (an O-Ring); any
-    // other duration, or another move, stays manual.
+    // CHANGEZONE-DURATION: `Duration$ UntilHostLeavesPlay` on a battlefield-to-exile move (an O-Ring, a Defined$ card,
+    // or a pick of the caster's permanents) or, R1b, a pick from a hand (Brain Maggot: needs ChangeType$); any other
+    // duration, or another move, stays manual.
+    const QString durationOrigin = ability.param(QStringLiteral("Origin")).trimmed();
     if (ability.has(QStringLiteral("Duration")) &&
         (ability.param(QStringLiteral("Duration")).trimmed() != QLatin1String("UntilHostLeavesPlay") ||
-         ability.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Battlefield") ||
+         (durationOrigin != QLatin1String("Battlefield") &&
+          !(durationOrigin == QLatin1String("Hand") && ability.has(QStringLiteral("ChangeType")))) ||
          ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile"))) {
         reasons.append(QStringLiteral("param:ChangeZone.Duration"));
     }
@@ -1522,6 +1526,26 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
         if (!fromBattlefield.contains(destination)) {
             reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
         }
+    }
+    return reasons;
+}
+
+QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
+{
+    QStringList reasons = checkChangeZoneShapes(ability, playerChosen, svars);
+    if (!ability.has(QStringLiteral("Duration"))) {
+        return reasons;
+    }
+    // R1b: `Duration$ UntilHostLeavesPlay` rides on every shape the server links to the host (a targeted, Defined$ or
+    // picked battlefield card, or a card picked from a hand) when it is exiled; any other duration or move stays
+    // manual.
+    reasons.removeAll(QStringLiteral("param:ChangeZone.Duration"));
+    const QString origin = ability.param(QStringLiteral("Origin")).trimmed();
+    if (ability.param(QStringLiteral("Duration")).trimmed() != QLatin1String("UntilHostLeavesPlay") ||
+        (origin != QLatin1String("Battlefield") &&
+         !(origin == QLatin1String("Hand") && ability.has(QStringLiteral("ChangeType")))) ||
+        ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile")) {
+        reasons.append(QStringLiteral("param:ChangeZone.Duration"));
     }
     return reasons;
 }

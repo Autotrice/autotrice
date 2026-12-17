@@ -1236,8 +1236,10 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
                 // moveVerdict), RememberedEntersWithCounters, and Inert lines can avoid blocking from an Effect; every
                 // other kind (amounts, tokens, draws, counters, ETB tap/untap, unsupported) is never applied from an
                 // Effect and must refuse rather than being silently ignored.
+                // RX3: a once-only line that sends the damage to a player is applied by damageRedirect, which the
+                // callers that apply amount lines also run.
                 const bool effectApplied =
-                    (appliesPrevention &&
+                    ((spec.prevention.redirectTo.isEmpty() ? appliesPrevention : appliesDamageAmount) &&
                      (spec.kind == rules::ReplacementSpec::Unsupported ||
                       spec.kind == rules::ReplacementSpec::DamagePrevention) &&
                      spec.prevention.supported()) ||
@@ -2085,6 +2087,7 @@ bool effectPreventsDamage(Server_Game *game,
                 (byTarget && !entry.remembered.contains(victimCard)) ||
                 (impSource && !entry.imprinted.contains(source)) ||
                 (impTarget && !entry.imprinted.contains(victimCard)) || !spec.prevention.supported() ||
+                !spec.prevention.redirectTo.isEmpty() || // RX3: sends the damage on (damageRedirect), prevents none
                 !lineHits(spec.prevention, nullptr, entry.controller->getPlayerId())) {
                 continue;
             }
@@ -2534,18 +2537,18 @@ DamageRedirect damageRedirect(Server_Game *game,
                               const Server_Player *victim,
                               const Server_Card *victimCard,
                               int amount,
-                              bool combat)
+                              bool combat,
+                              const QList<int> &spent)
 {
     DamageRedirect out;
     if (amount <= 0 || !victim || !game->getAutomateCardEffects()) {
         return out;
     }
     serverrules::BoardEvalScope evalScope(game, library);
+    bool scanPermanents = true;
     if (serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library)) {
         serverrules::ensureReplacementIndex(*cache);
-        if ((cache->replacementEventsMask & rules::ReplacementSpec::DamageEvent) == 0) {
-            return out;
-        }
+        scanPermanents = (cache->replacementEventsMask & rules::ReplacementSpec::DamageEvent) != 0;
     }
     const auto refuse = [&](const Server_Card *holder, const QString &reason) {
         gaplog::recordGap(game, QStringLiteral("refused:damage-redirect"), holder ? holder->getName() : QString(), {},
@@ -2553,7 +2556,46 @@ DamageRedirect damageRedirect(Server_Game *game,
         out.refusal = reason;
     };
     int hits = 0;
-    for (Server_AbstractPlayer *each : game->getPlayers()) {
+    // RX3: a resolved Effect's once-only line that sends the damage to a player ("the next time ... that damage is
+    // dealt to you / to that source's controller instead"). Used up by the caller, once it deals the damage there.
+    QString effectName;
+    for (const serverrules::EffectReplacementSource &entry : serverrules::effectReplacementSources(game, library)) {
+        for (int i = 0; i < entry.lines.size(); ++i) {
+            const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*entry.face, entry.lines[i]);
+            if (spec.prevention.redirectTo.isEmpty() || !spec.prevention.supported() ||
+                spent.contains(entry.effectId)) {
+                continue;
+            }
+            const auto &[bySource, byTarget] = entry.needsRemembered[i];
+            const auto &[impSource, impTarget] = entry.needsImprinted[i];
+            if ((bySource && !entry.remembered.contains(source)) ||
+                (byTarget && !entry.remembered.contains(victimCard)) ||
+                (impSource && !entry.imprinted.contains(source)) ||
+                (impTarget && !entry.imprinted.contains(victimCard)) ||
+                !damageLineHits(library, spec.prevention, nullptr, entry.controller->getPlayerId(), source,
+                                sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),
+                                game->getCombat())) {
+                continue;
+            }
+            ++hits;
+            effectName = entry.card->getName();
+            out.effectId = entry.effectId;
+            out.name = effectName;
+            out.holder = nullptr;
+            out.holderController = nullptr;
+            out.player = spec.prevention.redirectTo == QLatin1String("You") ? entry.controller
+                                                                            : findLivePlayer(game, sourceControllerId);
+            if (!out.player) {
+                out = {};
+                refuse(nullptr, QStringLiteral("%1 redirects this damage and the server can't tell to whom; "
+                                               "deal it by hand")
+                                    .arg(effectName));
+                return out;
+            }
+        }
+    }
+    const QMap<int, Server_AbstractPlayer *> noPlayers;
+    for (Server_AbstractPlayer *each : scanPermanents ? game->getPlayers() : noPlayers) {
         auto *holderPlayer = qobject_cast<Server_Player *>(each);
         Server_CardZone *table =
             (holderPlayer && !holderPlayer->getConceded()) ? holderPlayer->getZones().value(ZoneNames::TABLE) : nullptr;
@@ -2573,8 +2615,13 @@ DamageRedirect damageRedirect(Server_Game *game,
                     continue;
                 }
                 ++hits;
+                if (hits == 1 || !out.holder) {
+                    out.effectId = -1;
+                    out.player = nullptr;
+                }
                 out.holder = holder;
                 out.holderController = holderPlayer;
+                effectName = holder->getName();
             }
         }
     }
@@ -2582,15 +2629,16 @@ DamageRedirect damageRedirect(Server_Game *game,
         return out;
     }
     if (hits > 1) {
-        const QString holderName = out.holder->getName();
+        const QString holderName = effectName;
         out = {};
-        refuse(nullptr, QStringLiteral("several permanents would redirect this damage (%1 and another); "
+        refuse(nullptr, QStringLiteral("several effects would redirect this damage (%1 and another); "
                                        "the damaged player picks the order, so deal it by hand")
                             .arg(holderName));
         return out;
     }
-    const rules::CardFacts facts = serverrules::factsOf(library, out.holder, true, true);
-    if (!facts.typesKnown || !facts.types.contains(QStringLiteral("Creature"))) {
+    const rules::CardFacts facts =
+        out.holder ? serverrules::factsOf(library, out.holder, true, true) : rules::CardFacts();
+    if (out.holder && (!facts.typesKnown || !facts.types.contains(QStringLiteral("Creature")))) {
         const Server_Card *holder = out.holder;
         out = {};
         refuse(
@@ -2607,11 +2655,31 @@ DamageRedirect damageRedirect(Server_Game *game,
         replacedDamageAmount(game, library, source, sourceControllerId, victim, victimCard, amount, combat, &stopped,
                              nullptr, nullptr, nullptr, shield, &shieldUsed) != amount ||
         stopped > 0 || shieldUsed > 0) {
+        const QString name = effectName;
         const Server_Card *holder = out.holder;
         out = {};
         refuse(holder, QStringLiteral("%1 redirects this damage and another effect also changes it; "
                                       "the damaged player picks the order, so deal it by hand")
-                           .arg(holder->getName()));
+                           .arg(name));
+        return out;
+    }
+    // RX3: the damage is dealt to the other player as a fresh event: what would change it there is the player's to
+    // order, so anything on that player stops the redirect.
+    if (out.player) {
+        int destStopped = 0;
+        int destShieldUsed = 0;
+        const int destShield = game->preventShieldOf(out.player->getPlayerId(), -1, source);
+        if (effectPreventsDamage(game, library, source, sourceControllerId, out.player, nullptr, amount, combat,
+                                 nullptr) ||
+            replacedDamageAmount(game, library, source, sourceControllerId, out.player, nullptr, amount, combat,
+                                 &destStopped, nullptr, nullptr, nullptr, destShield, &destShieldUsed) != amount ||
+            destStopped > 0 || destShieldUsed > 0) {
+            const QString name = effectName;
+            out = {};
+            refuse(nullptr, QStringLiteral("%1 redirects this damage and another effect also changes it where it is "
+                                           "sent; the damaged player picks the order, so deal it by hand")
+                                .arg(name));
+        }
     }
     return out;
 }

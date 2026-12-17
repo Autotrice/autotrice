@@ -464,11 +464,21 @@ int replacedDamageAmount(Server_Game *game,
 /// another effect (prevention, protection, a shield, an amount line) also changes the original damage, which the
 /// damaged player would order. The caller then deals the damage to `holder` as a fresh event, so the redirect is not
 /// applied twice. Nothing changes.
+/// RX3: a resolved Effect's once-only line can send the damage to a player instead (@ref player, with @ref holder
+/// null): the Effect @ref effectId is then used up by the caller (retireEffectStatic) when it deals the damage there.
+/// @p spent are the Effects the caller used up already in this resolve.
 struct DamageRedirect
 {
     Server_Card *holder = nullptr;
     Server_Player *holderController = nullptr;
+    Server_Player *player = nullptr; ///< RX3: the player the damage goes to, instead of a card
+    int effectId = -1;               ///< RX3: the Effect a once-only line used up, -1 for a permanent's own line
+    QString name;                    ///< RX3: the name of that Effect's card
     QString refusal;
+    [[nodiscard]] bool applies() const
+    {
+        return holder || player;
+    }
 };
 DamageRedirect damageRedirect(Server_Game *game,
                               const rules::CardScriptLibrary &library,
@@ -477,7 +487,8 @@ DamageRedirect damageRedirect(Server_Game *game,
                               const Server_Player *victim,
                               const Server_Card *victimCard,
                               int amount,
-                              bool combat);
+                              bool combat,
+                              const QList<int> &spent = {});
 
 /// C3b: the permanent whose supported `DamageDone | ReplaceWith$ Mill/GainLife` line (rules::ReplacementSpec::
 /// DamageBodyLine) replaces this damage to a player: the damage is not dealt and the body runs with its amount.

@@ -746,7 +746,7 @@ parsePrevention(const ScriptAbility &r, bool amountForm = false, bool allowGate 
     QStringList &perm = out.permanentReasons;
     static const QSet<QString> keys = {"Event",       "Prevent",       "IsCombat",  "ActiveZones", "ValidSource",
                                        "ValidTarget", "Description",   "Secondary", "PlayerTurn",  "DamageAmount",
-                                       "Hellbent",    "RetiresEffect", "GainsLife"};
+                                       "Hellbent",    "RetiresEffect", "GainsLife", "RedirectTo"};
     for (const auto &[key, value] : r.params) {
         if (!keys.contains(key) && !((!amountForm || allowGate) && StaticCondition::isGateKey(key)) &&
             !(amountForm && (key == QLatin1String("ReplaceWith") || key == QLatin1String("PreventionEffect")))) {
@@ -763,6 +763,15 @@ parsePrevention(const ScriptAbility &r, bool amountForm = false, bool allowGate 
     if (out.gainsLife && !out.retiresEffect) {
         reasons.append(QStringLiteral("prevent:GainsLife")); // only the once-only Effect line gains life
         perm.append(QStringLiteral("prevent:GainsLife"));
+    }
+    // RX3: effectReplacementLine marks an Effect line that deals the damage to a player instead.
+    out.redirectTo = r.param(QStringLiteral("RedirectTo")).trimmed();
+    if (!out.redirectTo.isEmpty()) {
+        if (!out.retiresEffect || out.gainsLife ||
+            (out.redirectTo != QLatin1String("You") && out.redirectTo != QLatin1String("ReplacedSourceController"))) {
+            reasons.append(QStringLiteral("prevent:RedirectTo")); // only the once-only Effect line redirects
+        }
+        perm.append(QStringLiteral("prevent:RedirectTo"));
     }
     const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
     if (!zones.isEmpty() && zones != QLatin1String("Command")) {
