@@ -1555,6 +1555,21 @@ void Server_Game::noteCardsDrawn(int playerId, int count, bool undo)
     drawn = undo ? qMax(0, drawn - count) : drawn + count;
 }
 
+void Server_Game::noteCardDrawn(const QObject *card, bool undo)
+{
+    if (!automateCardEffects) {
+        return;
+    }
+    const quintptr key = reinterpret_cast<quintptr>(card);
+    if (undo) {
+        if (rules->turnHistory && rules->turnHistory->drawnCards.contains(key)) {
+            editTurnHistory().drawnCards.remove(key);
+        }
+    } else {
+        editTurnHistory().drawnCards.insert(key);
+    }
+}
+
 void Server_Game::noteSacrificed(int playerId, int ownerId, const rules::CardFacts &facts)
 {
     if (!automateCardEffects) {
@@ -1583,7 +1598,10 @@ void Server_Game::noteCardEntered(const QObject *card, const QString &from)
         }
     }
     if (automateCardEffects) {
-        editTurnHistory().entered.insert(reinterpret_cast<quintptr>(card), from);
+        const quintptr key = reinterpret_cast<quintptr>(card);
+        rules::TurnHistory &history = editTurnHistory();
+        history.entered.insert(key, from);
+        history.drawnCards.remove(key); // J5d: a card that changed zone is no longer "drawn this turn"
     }
 }
 

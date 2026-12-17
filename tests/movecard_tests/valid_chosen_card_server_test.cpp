@@ -22,6 +22,7 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_draw.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
@@ -89,7 +90,6 @@ public:
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    // TODO(slice): add made-up card scripts here and in makeDeck().
 };
 
 std::string makeDeck()
@@ -247,6 +247,68 @@ TEST_F(ValidChosenCardServerTest, ClearingChosenCardsStopsMatching)
     source->setChosenCards({});
     const rules::ValidSelector in = rules::ValidSelector::parse("Creature.ChosenCard");
     EXPECT_EQ(in.matches(serverrules::factsOf(server.library, kept, true, false, false, source)), rules::Match::No);
+}
+
+TEST_F(ValidChosenCardServerTest, NonChosenCardReadsTheSourcesChosenCards)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Bear");
+    Server_Card *kept = put(players[0], "Test Bear");
+    Server_Card *other = put(players[0], "Test Bear");
+    source->setChosenCards({kept});
+    const rules::ValidSelector sel = rules::ValidSelector::parse("Creature.nonChosenCard");
+    EXPECT_EQ(sel.matches(serverrules::factsOf(server.library, kept, true, false, false, source)), rules::Match::No);
+    EXPECT_EQ(sel.matches(serverrules::factsOf(server.library, other, true, false, false, source)), rules::Match::Yes);
+    EXPECT_EQ(sel.matches(serverrules::factsOf(server.library, other, true, false, false, nullptr)),
+              rules::Match::Unknown);
+}
+
+TEST_F(ValidChosenCardServerTest, DrawnThisTurnFollowsTheDrawAndItsUndo)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::HAND);
+    ASSERT_NE(bear, nullptr);
+    const rules::ValidSelector sel = rules::ValidSelector::parse("Card.YouOwn+DrawnThisTurn");
+    auto drawn = [&](Server_Card *card) {
+        rules::CardFacts facts = serverrules::factsOf(server.library, card, true);
+        facts.ownerKnown = true;
+        facts.youOwn = true;
+        return sel.matches(facts);
+    };
+    EXPECT_EQ(drawn(bear), rules::Match::No); // put there by a move, not drawn
+
+    GameEventStorage ges;
+    const int before = zone(players[0], ZoneNames::HAND)->getCards().size();
+    ASSERT_EQ(players[0]->drawCards(ges, 1), Response::RespOk);
+    const QList<Server_Card *> hand = zone(players[0], ZoneNames::HAND)->getCards();
+    ASSERT_EQ(hand.size(), before + 1);
+    Server_Card *fresh = hand.last();
+    EXPECT_EQ(drawn(fresh), rules::Match::Yes);
+    EXPECT_EQ(drawn(bear), rules::Match::No);
+
+    // Moving it to the battlefield ends "drawn this turn"; the new object does not match if it comes back.
+    CardToMove move;
+    move.set_card_id(fresh->getId());
+    GameEventStorage ges2;
+    ASSERT_EQ(players[0]->moveCard(ges2, zone(players[0], ZoneNames::HAND), {&move}, zone(players[0], ZoneNames::TABLE),
+                                   0, 0),
+              Response::RespOk);
+    EXPECT_EQ(drawn(fresh), rules::Match::No);
+}
+
+TEST_F(ValidChosenCardServerTest, UndoDrawClearsTheDrawnMark)
+{
+    startGame();
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->drawCards(ges, 1), Response::RespOk);
+    Server_Card *fresh = zone(players[0], ZoneNames::HAND)->getCards().last();
+    const quintptr key = reinterpret_cast<quintptr>(fresh);
+    ASSERT_TRUE(game->getTurnHistory()->drawnCards.contains(key));
+    Command_UndoDraw cmd;
+    ResponseContainer rc(0);
+    GameEventStorage ges2;
+    ASSERT_EQ(players[0]->cmdUndoDraw(cmd, rc, ges2), Response::RespOk);
+    EXPECT_FALSE(game->getTurnHistory()->drawnCards.contains(key));
 }
 
 } // namespace

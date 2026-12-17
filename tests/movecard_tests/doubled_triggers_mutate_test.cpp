@@ -149,6 +149,10 @@ const char *kScripts[][2] = {
                  "CombatDamage$ True | Execute$ TrigGain\n"
                  "SVar:TrigGain:DB$ GainLife | LifeAmount$ X\n"
                  "SVar:X:TriggerCount$DamageAmount\n"},
+    // #1220: Roaming Throne's statics (the chosen type is set by the test instead of the enters prompt).
+    {"throne", "Name:Test Throne\nManaCost:4\nTypes:Artifact Creature Golem\nPT:4/4\nK:Ward:2\n"
+               "S:Mode$ Continuous | AffectedDefined$ Self | AddType$ ChosenType\n"
+               "S:Mode$ Panharmonicon | ValidCard$ Creature.Other+YouCtrl+ChosenType\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\n"
              "A:SP$ Destroy | ValidTgts$ Creature | TgtPrompt$ Choose a creature\n"},
     {"gy_upkeep", "Name:Test Gy Upkeep\nManaCost:1 B\nTypes:Creature Zombie\nPT:2/2\n"
@@ -182,7 +186,8 @@ std::string makeDeck()
           "Forest",         "Test Panha",      "Test Panha Dies",   "Test Panha Attacks", "Test Panha Any",
           "Test Torpor",    "Test Hand To Bf", "Test Zall Enter",   "Test Zall Dies",     "Test Exile Watch",
           "Test Decl Eq1",  "Test Decl Eq1",   "Test Decl One Tgt", "Test Ward Dmg",      "Test Bolt",
-          "Test Gy Upkeep", "Test Cycler",     "Test Grant Etb",    "Test Mutater",       "Test Odd Effect"}) {
+          "Test Gy Upkeep", "Test Cycler",     "Test Grant Etb",    "Test Mutater",       "Test Odd Effect",
+          "Test Throne",    "Test Bolt"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -281,7 +286,7 @@ protected:
                 for (Server_Card *moved : zone(player, to)->getCards()) {
                     if (!before.contains(moved)) {
                         static const QMap<QString, QString> pts = {
-                            {"Test Bear", "2/2"}, {"Test Ward Dmg", "2/2"}, {"Test Panha Attacks", "3/4"}};
+                            {"Test Bear", "2/2"}, {"Test Ward Dmg", "2/2"}, {"Test Panha Attacks", "3/4"}, {"Test Throne", "4/4"}};
                         if (pts.contains(name)) {
                             moved->setPT(pts.value(name));
                         }
@@ -554,6 +559,27 @@ TEST_F(DoubledTriggersMutateTest, PanharmoniconAnyDoublesWardAndDamageDoneOnceWi
     ASSERT_EQ(undoResolve(players[0], u1), Response::RespOk);
     EXPECT_EQ(lifeOf(players[0]), life + 4);
     EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
+// #1220: Roaming Throne doubles the triggers of OTHER creatures of the chosen type, never its own ward.
+TEST_F(DoubledTriggersMutateTest, RoamingThroneDoesNotDoubleItsOwnWard)
+{
+    startGame();
+    Server_Card *throne = put(players[0], "Test Throne");
+    throne->setChosenType(QStringLiteral("Wizard"));
+    Server_Card *wizard = put(players[0], "Test Ward Dmg"); // a Wizard with ward
+
+    Server_Card *bolt = put(players[1], "Test Bolt", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[1], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowCmd(players[1], bolt, players[0], throne), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "the Throne's own ward triggers once";
+    ASSERT_EQ(moveCmd(players[0], offers(players[0]), ZoneNames::STACK, ZoneNames::GRAVE), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[1], {bolt}, ZoneNames::STACK, ZoneNames::GRAVE), Response::RespOk);
+
+    Server_Card *bolt2 = put(players[1], "Test Bolt", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[1], {bolt2}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowCmd(players[1], bolt2, players[0], wizard), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 2) << "another Wizard's ward is doubled";
 }
 
 TEST_F(DoubledTriggersMutateTest, PanharmoniconDoesNotDoubleGraveyardOrCycledTriggers)
