@@ -127,6 +127,14 @@ TEST(F17PauseMultiSpecTest, ManualShapesRemainRefused)
                           "SVar:DB:DB$ Scry | ScryNum$ 2 | ConditionDefined$ Targeted | ConditionPresent$ "
                           "Card.attacking\n")
                     .contains(QStringLiteral("condition:after-destroy")));
+    // A second pause behind the moved target is a resume-segment link with no plan-time measure, so it would read the
+    // bounced card in hand: it stays manual (the first pause above is still supported).
+    EXPECT_TRUE(reasonsOf("ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Hand | SubAbility$ DB",
+                          "SVar:DB:DB$ Scry | ScryNum$ 1 | ConditionDefined$ Targeted | ConditionPresent$ "
+                          "Card.tapped | SubAbility$ DB2\n"
+                          "SVar:DB2:DB$ Surveil | Amount$ 1 | ConditionDefined$ Targeted | ConditionPresent$ "
+                          "Card.tapped\n")
+                    .contains(QStringLiteral("condition:after-changezone")));
     // ConditionDefined$ Targeted on a pausing link after Draw/GainLife/LoseLife reads the target when the pause is
     // planned too. Mill writes more than the table lists for a tapped test, so it stays manual.
     for (const char *earlier : {"Draw | Defined$ You | NumCards$ 1", "GainLife | Defined$ You | LifeAmount$ 1",

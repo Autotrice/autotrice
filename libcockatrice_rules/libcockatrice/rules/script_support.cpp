@@ -1561,6 +1561,7 @@ struct ChainFlow
         earlier; ///< the first earlier link that may change the board, a hand or a count (Branch reads counts up front)
     QString earlierNotToken;  ///< as `earlier`, passing over Token links (board counts see the planned tokens)
     QString earlierNotMove;   ///< as `earlier`, passing over ChangeZone links (player counters survive moves)
+    bool paused = false;      ///< an earlier link already pauses the resolve (Scry/Surveil/pick)
     bool plain = true;        ///< every earlier link runs straight through (plainBeforePause), so a pick may pause
     linkfacts::Writes writes; ///< what the earlier links write; a condition that reads none of it stands
     bool targetMoved = false; ///< an earlier link does more than pump or add counters, so the target may have left
@@ -1736,8 +1737,8 @@ void checkChain(const CardFace &face,
                 (flow.targetMoved || flow.writes.targetLinks > 1 || ability.has(QStringLiteral("ValidTgts")));
             const bool isPausingLink = pausedPick(ungifted, &face.svars) || ability.api == QLatin1String("Scry") ||
                                        ability.api == QLatin1String("Surveil");
-            const bool pausesConditionHere = flow.plain && !ability.has(QStringLiteral("Optional")) && !remembered &&
-                                             !targetMovedGate && isPausingLink;
+            const bool pausesConditionHere = flow.plain && !flow.paused && !ability.has(QStringLiteral("Optional")) &&
+                                             !remembered && !targetMovedGate && isPausingLink;
             // P1a: a pausing link's gate on the chain's target is measured when the pause is planned, before the
             // earlier links have run (the target is then as it was before it moved, CR 608.2h), and the saved link
             // carries no gate. Only the first pause of a chain does that (flow.plain); a later one stays manual. What
@@ -1749,6 +1750,10 @@ void checkChain(const CardFace &face,
                                                 (!remembered || rememberedMoveGate) && !targetMovedGate) ||
                                                pausesConditionHere)) {
                 reasons.append(QStringLiteral("condition:after-") + (afterBoard ? flow.board : flow.earlier));
+            } else if (targetMovedGate && flow.targetMoved && flow.paused && isPausingLink) {
+                // A second or later pause is a resume-segment link: the server measures no gate there, so it would
+                // read the moved target where it now is (CR 608.2h). It stays manual.
+                reasons.append(QStringLiteral("condition:after-") + flow.earlier);
             }
             if (gate.sacrificed && !flow.sacRecorded) {
                 reasons.append(QStringLiteral("defined:Sacrificed"));
@@ -1901,6 +1906,9 @@ void checkChain(const CardFace &face,
         }
         if (api == QLatin1String("Sacrifice") && !flow.board.isEmpty() && !unpromptedPick(ability) && !asksLate) {
             reasons.append(QStringLiteral("prompt:after-") + flow.board);
+        }
+        if (api == QLatin1String("Scry") || api == QLatin1String("Surveil") || pausedPick(pickAbility, &face.svars)) {
+            flow.paused = true;
         }
         flow.plain = flow.plain && plainBeforePause(api);
         // A Draw doesn't count: the resolve knows the library's top cards, so it asks a later hand pick
