@@ -125,7 +125,8 @@ TEST(RepeatEachImprinted, UseImprintedOverRepeatCardsReadsTheCardsController)
 {
     const QMap<QString, QString> svars{{"DBA", "DB$ LoseLife | Defined$ ImprintedController | LifeAmount$ 2"}};
     const auto plan = rules::RepeatEachPlan::parse(
-        rules::ScriptAbility::parse("DB$ RepeatEach | RepeatCards$ Creature | UseImprinted$ True | RepeatSubAbility$ DBA"),
+        rules::ScriptAbility::parse(
+            "DB$ RepeatEach | RepeatCards$ Creature | UseImprinted$ True | RepeatSubAbility$ DBA"),
         svars);
     ASSERT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
     EXPECT_TRUE(plan.useImprinted);

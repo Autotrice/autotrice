@@ -1,7 +1,7 @@
 /** @file repeat_each_imprinted_test.cpp
  *  @brief Q4: RepeatEach over RepeatCards with UseImprinted$ True. The card each pass is on stands in for Imprinted,
- *         so ImprintedController is that card's controller. Forms that read the source's own imprinted cards stay manual.
- *         Uses made-up scripts only.
+ *         so ImprintedController is that card's controller. Forms that read the source's own imprinted cards stay
+ * manual. Uses made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -19,10 +19,10 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -88,10 +88,12 @@ public:
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    {"hurt", "Name:Test Hurt\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatCards$ Creature | UseImprinted$ True | "
-             "RepeatSubAbility$ DBHurt\nSVar:DBHurt:DB$ LoseLife | Defined$ ImprintedController | LifeAmount$ 2\n"},
-    {"cards", "Name:Test Cards\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatCards$ Creature | UseImprinted$ True | "
-              "RepeatSubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | Defined$ Imprinted | NumCards$ 1\n"},
+    {"hurt",
+     "Name:Test Hurt\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatCards$ Creature | UseImprinted$ True | "
+     "RepeatSubAbility$ DBHurt\nSVar:DBHurt:DB$ LoseLife | Defined$ ImprintedController | LifeAmount$ 2\n"},
+    {"cards",
+     "Name:Test Cards\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatCards$ Creature | UseImprinted$ True | "
+     "RepeatSubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | Defined$ Imprinted | NumCards$ 1\n"},
 };
 
 std::string makeDeck()
