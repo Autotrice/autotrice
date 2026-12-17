@@ -4475,18 +4475,16 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 producer = index;
             }
         }
-        if (producer < 0) {
-            return refuseRepeat(QStringLiteral("repeat:RepeatEach.no-earlier-target"),
-                                QStringLiteral("this effect repeats for the earlier effect's targets, but none was "
-                                               "taken; resolve it by hand"));
-        }
-        const rules::ScriptAbility &producerLink = supportedLinks.at(producer);
         const auto remembersCards = [](const rules::ScriptAbility &link) {
             return link.api == QLatin1String("ChangeZone") &&
                    (link.param(QStringLiteral("RememberLKI")).trimmed() == QLatin1String("True") ||
                     link.param(QStringLiteral("RememberChanged")).trimmed() == QLatin1String("True") ||
                     link.param(QStringLiteral("RememberTargets")).trimmed() == QLatin1String("True"));
         };
+        // REPEAT-REMEMBERED: `Remembered`, or a `DirectRemembered` that isn't the targeted producer's own list, reads
+        // the cards the planner remembers (Destroy/DestroyAll/Discard/Sacrifice). The marker stays in the chain and
+        // is spliced when the planning loop reaches it; here only the one-pass chain is checked.
+        bool inPlanningLoop = plan.fromRemembered && !plan.directRemembered;
         if (plan.directRemembered) {
             // The cards are the ones the nearest remembering link before the marker remembered; it must be the
             // targeted producer, or the targets read would belong to a different link.
@@ -4498,7 +4496,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             }
             // A link between the producer and the marker that adds to or clears the same Remembered list (a
             // Destroy/DestroyAll, any Remember*/Forget*/ClearRemembered param) makes the list wider than the targets.
-            for (int i = producer + 1; i < marker && remembering == producer; ++i) {
+            for (int i = producer + 1; i < marker && producer >= 0 && remembering == producer; ++i) {
                 const rules::ScriptAbility &between = supportedLinks.at(i);
                 bool touches = between.api == QLatin1String("Destroy") || between.api == QLatin1String("DestroyAll");
                 for (const auto &param : between.params) {
@@ -4510,13 +4508,27 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     remembering = -1;
                 }
             }
-            if (remembering != producer) {
-                return refuseRepeat(QStringLiteral("repeat:RepeatEach.remembered-from:") + producerLink.api,
-                                    QStringLiteral("the cards this effect repeats for aren't known until %1 has run; "
-                                                   "resolve it by hand")
-                                        .arg(producerLink.api));
-            }
+            inPlanningLoop = producer < 0 || remembering != producer;
         }
+        if (inPlanningLoop) {
+            for (const rules::ScriptAbility &eachLink : plan.instantiateCard(-1)) {
+                const QStringList reasons =
+                    rules::checkAbilityLink(eachLink, playerWasChosen, &face.svars, triggerScope, true);
+                if (!reasons.isEmpty()) {
+                    gaplog::recordGaps(game, reasons, card->getName(), QStringLiteral("SP"), eachLink.api,
+                                       QStringLiteral("resolve"));
+                    return QStringLiteral("part of this repeated effect isn't automated (%1); resolve it by hand")
+                        .arg(reasons.first());
+                }
+            }
+            continue;
+        }
+        if (producer < 0) {
+            return refuseRepeat(QStringLiteral("repeat:RepeatEach.no-earlier-target"),
+                                QStringLiteral("this effect repeats for the earlier effect's targets, but none was "
+                                               "taken; resolve it by hand"));
+        }
+        const rules::ScriptAbility &producerLink = supportedLinks.at(producer);
         const QList<Target> found = linkTargets.value(producer);
         QList<rules::ScriptAbility> spliced;
         QList<std::pair<int, int>> passOf; // for each spliced link, its pass
@@ -5389,6 +5401,84 @@ QString runResolveSegment(SegmentContext &seg,
         return true;
     };
     for (int linkIndex = seg.startLinkIndex; linkIndex < supportedLinks.size(); ++linkIndex) {
+        if (supportedLinks.at(linkIndex).api == QLatin1String("RepeatEach")) {
+            // REPEAT-REMEMBERED: a RepeatEach over `DefinedCards$ Remembered | DirectRemembered` was left as a marker
+            // (see the splice before planning). The cards the earlier links remembered are known now, while those
+            // links are planned but not yet run: the marker becomes one pass of its chain per card, and the loop
+            // carries on at the first spliced link. Every index-keyed table after the marker moves with it.
+            const rules::RepeatEachPlan plan = rules::RepeatEachPlan::parse(supportedLinks.at(linkIndex), face.svars);
+            const auto refuseRepeat = [&](const QString &key, const QString &why) {
+                gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {},
+                                  QStringLiteral("RepeatEach"), key, QStringLiteral("resolve"));
+                return why;
+            };
+            if (!plan.deferred || !plan.fromRemembered) {
+                return refuseRepeat(QStringLiteral("repeat:RepeatEach.unspliced"),
+                                    QStringLiteral("this repeated effect can't be planned; resolve it by hand"));
+            }
+            QString blocker = remembered.pendingTokenGroups.isEmpty()
+                                  ? effectsupport::rememberedRepeatBlocker(supportedLinks, linkIndex, remembered.cards)
+                                  : QStringLiteral("repeat:RepeatEach.remembered-tokens");
+            if (!blocker.isEmpty()) {
+                return refuseRepeat(blocker, QStringLiteral("the cards this effect repeats for can't be worked out "
+                                                            "before the earlier effects run; resolve it by hand"));
+            }
+            QList<rules::ScriptAbility> spliced;
+            QList<int> passOf; // for each spliced link, its pass
+            int pass = 0;
+            for (Server_Card *each : remembered.cards) {
+                for (const rules::ScriptAbility &eachLink :
+                     plan.instantiateCard(each->getZone()->getPlayer()->getPlayerId())) {
+                    spliced.append(eachLink);
+                    passOf.append(pass);
+                }
+                ++pass;
+            }
+            if (spliced.size() > 64) {
+                return refuseRepeat(QStringLiteral("repeat:RepeatEach.too-many"),
+                                    QStringLiteral("this repeats too many effects to plan; resolve it by hand"));
+            }
+            const int marker = linkIndex;
+            const int shift = int(spliced.size()) - 1;
+            int group = 0;
+            for (auto it = seg.repeatPass.cbegin(); it != seg.repeatPass.cend(); ++it) {
+                group = qMax(group, it.value().first + 1);
+            }
+            const auto moved = [&](int index) { return index > marker ? index + shift : index; };
+            QHash<int, QList<Target>> newTargets;
+            for (auto it = seg.linkTargets.cbegin(); it != seg.linkTargets.cend(); ++it) {
+                newTargets.insert(moved(it.key()), it.value());
+            }
+            QHash<int, BranchTag> newBranch;
+            for (auto it = seg.branchTags.cbegin(); it != seg.branchTags.cend(); ++it) {
+                newBranch.insert(moved(it.key()), it.value());
+            }
+            QHash<int, std::pair<int, int>> newPass;
+            for (auto it = seg.repeatPass.cbegin(); it != seg.repeatPass.cend(); ++it) {
+                newPass.insert(moved(it.key()), it.value());
+            }
+            const auto markerBranch = seg.branchTags.constFind(marker);
+            const bool skippedBefore = seg.skippedTargetedBefore.at(marker);
+            for (int i = 0; i < spliced.size(); ++i) {
+                newPass.insert(marker + i, {group, passOf.at(i)});
+                if (markerBranch != seg.branchTags.constEnd()) {
+                    newBranch.insert(marker + i, markerBranch.value()); // a marker inside a Branch arm stays in it
+                }
+            }
+            seg.linkTargets = newTargets;
+            seg.branchTags = newBranch;
+            seg.repeatPass = newPass;
+            seg.supportedLinks.removeAt(marker);
+            seg.linkGates.removeAt(marker);
+            seg.skippedTargetedBefore.removeAt(marker);
+            for (int i = 0; i < spliced.size(); ++i) {
+                seg.supportedLinks.insert(marker + i, spliced.at(i));
+                seg.linkGates.insert(marker + i, spliced.at(i));
+                seg.skippedTargetedBefore.insert(marker + i, skippedBefore);
+            }
+            --linkIndex; // the loop's ++ lands on the first spliced link (or on what followed an empty marker)
+            continue;
+        }
         if (const auto grp = repeatPass.constFind(linkIndex);
             deferredTokenGroup >= 0 && (grp == repeatPass.constEnd() || grp->first != deferredTokenGroup)) {
             flushDeferredTokens();

@@ -24,6 +24,11 @@ struct SpellFacts
     bool hasXInCost = false;     ///< the mana cost has {X} (`HasXManaCost$ True`)
     bool singleKnown = false;    ///< the script was read, so @c takesOneTarget is an answer
     bool takesOneTarget = false; ///< the spell takes at most one target (the `singleTarget` prop)
+    /// The cost was paid (CostPayer ran for it), so @c manaSpent and @c timesKicked are answers. Only the paid event
+    /// carries them; the cast event itself fires before any mana is spent.
+    bool paidKnown = false;
+    int manaSpent = 0;   ///< total mana spent to cast it (the `ManaSpent <op><N>` prop)
+    int timesKicked = 0; ///< times the kicker was paid (the `Kicked` prop)
 };
 
 /// A SpellCast `ValidCard$`: comma-separated alternatives, each a ValidSelector plus colour props

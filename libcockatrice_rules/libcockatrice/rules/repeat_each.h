@@ -95,6 +95,10 @@ struct RepeatEachPlan
     /// the instantiated chain in (one pass per target) after the targets are read.
     bool deferred = false;
     bool directRemembered = false; ///< `DirectRemembered`: the earlier link must be a ChangeZone that remembers
+    /// `DefinedCards$ Remembered | DirectRemembered`: the cards are the ones earlier links of this resolve remembered
+    /// (read while the chain is planned, spliced in place by the resolver); `DirectRemembered` after a targeted
+    /// ChangeZone may instead take that link's targets.
+    bool fromRemembered = false;
     /// `UseImprinted$ True`: `ImprintedController` names the iteration card's controller, as `RememberedController`.
     bool useImprinted = false;
     QList<ScriptAbility> chain; ///< SubAbility$ removed, Defined$ rewritten

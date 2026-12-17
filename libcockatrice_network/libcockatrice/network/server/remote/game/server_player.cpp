@@ -3641,6 +3641,11 @@ void Server_Player::recordManaAction(const ManaRecord &record)
 void Server_Player::recordPayment(Server_Card *spell, const CostPayResult &result, GameEventStorage &ges)
 {
     recordManaAction(result.record);
+    // What the payment set off (a `Spell.ManaSpent` / `Spell.Kicked` cast trigger) is kept with it: undoing the
+    // payment withdraws the offers.
+    QList<QPair<int, int>> paymentOffers;
+    game->offerTriggers(ges, &paymentOffers);
+    addOffersToLastMana(paymentOffers);
     QString spent = result.spend.spend.toString();
     if (result.spend.life > 0) {
         spent += QStringLiteral(", %1 life").arg(result.spend.life);

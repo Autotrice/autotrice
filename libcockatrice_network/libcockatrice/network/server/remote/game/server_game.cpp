@@ -1441,6 +1441,41 @@ void Server_Game::noteSpellTargeted(Server_Card *spell,
     noteTriggerEvent(event);
 }
 
+void Server_Game::noteSpellCostPaid(Server_Card *spell)
+{
+    const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
+    const Server_CardZone *stack = spell ? spell->getZone() : nullptr;
+    auto *caster = stack ? qobject_cast<Server_Player *>(stack->getPlayer()) : nullptr;
+    const QString &origin = spell ? spell->getCastFromZone() : QString();
+    // The same spells the cast event covers (see noteSpellTargeted).
+    if (!automateCardEffects || !library || !caster || stack->getName() != ZoneNames::STACK ||
+        (origin != ZoneNames::HAND && origin != ZoneNames::COMMAND && origin != ZoneNames::GRAVE &&
+         origin != ZoneNames::DECK && origin != ZoneNames::EXILE) ||
+        spell->getFaceDown() || spell->getDestroyOnZoneChange() || spell->isOfferedTrigger() ||
+        spell->isOfferedAbility()) {
+        return;
+    }
+    serverrules::BoardEvalScope evalScope(this, *library);
+    TriggerEvent event;
+    event.kind = rules::TriggerSpec::Event::SpellCast;
+    event.spellPaidEvent = true;
+    event.subject = spell;
+    event.name = spell->getName();
+    event.activeFace = spell->getActiveFace();
+    event.providerId = spell->getProviderId();
+    event.originZone = origin;
+    event.controllerId = caster->getPlayerId();
+    event.turnPlayerId = getActivePlayer();
+    event.spell = serverrules::spellFactsOf(*library, spell, true);
+    event.spell.paidKnown = true;
+    for (const int amount : spell->getManaSpent()) {
+        event.spell.manaSpent += amount;
+    }
+    event.spell.timesKicked = std::max(0, spell->getTimesKicked());
+    event.eventCmc = event.spell.card.cmcKnown ? event.spell.card.cmc : -1;
+    noteTriggerEvent(event);
+}
+
 void Server_Game::noteDiscard(QObject *card, int playerId)
 {
     const auto *c = qobject_cast<const Server_Card *>(card);
@@ -1649,8 +1684,8 @@ void Server_Game::recordTurnHistory(const TriggerEvent &event)
             ++editTurnHistory().discarded[event.controllerId];
             break;
         case rules::TriggerSpec::Event::SpellCast: {
-            if (event.spellTargetEvent) {
-                break; // a target chosen for a spell already counted when it was cast
+            if (event.spellTargetEvent || event.spellPaidEvent) {
+                break; // a target chosen or a cost paid for a spell already counted when it was cast
             }
             rules::TurnCast cast;
             cast.casterId = event.controllerId;
@@ -1879,7 +1914,8 @@ void Server_Game::offerTriggers(GameEventStorage &ges, QList<QPair<int, int>> *c
     if (!made.isEmpty()) {
         for (const TriggerEvent &event : events) {
             const auto *spell = qobject_cast<const Server_Card *>(event.subject.data());
-            if (event.kind == rules::TriggerSpec::Event::SpellCast && !event.spellTargetEvent && spell) {
+            if (event.kind == rules::TriggerSpec::Event::SpellCast && !event.spellTargetEvent &&
+                !event.spellPaidEvent && spell) {
                 rules->castOffers[{event.controllerId, spell->getId()}] = made;
             }
         }

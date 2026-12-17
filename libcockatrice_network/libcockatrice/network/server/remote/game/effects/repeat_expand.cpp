@@ -2,11 +2,14 @@
 // resolver's expand step plans the RepeatSubAbility$ chain MaxRepeat$ times in a row, each pass after the last.
 
 #include "../effect_support.h"
+#include "../server_card.h"
+#include "../server_cardzone.h"
 #include "../server_game.h"
 #include "../server_player.h"
 
 #include <algorithm>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/utility/zone_names.h>
 
 namespace effectsupport
 {
@@ -54,6 +57,45 @@ void repeatPasses(const rules::ScriptAbility &link,
     for (int i = 0; i < times && !*halted; ++i) {
         pass(first);
     }
+}
+
+QString rememberedRepeatBlocker(const QList<rules::ScriptAbility> &links, int marker, const QList<Server_Card *> &cards)
+{
+    bool produced = false;
+    bool leavesBattlefield = false;
+    for (int i = 0; i < marker && i < links.size(); ++i) {
+        const rules::ScriptAbility &link = links.at(i);
+        for (const auto &param : link.params) {
+            const QString &key = param.first;
+            if (!key.startsWith(QLatin1String("Remember")) && !key.startsWith(QLatin1String("Forget")) &&
+                !key.startsWith(QLatin1String("ClearRemembered"))) {
+                continue;
+            }
+            if (param.second.trimmed().compare(QLatin1String("False"), Qt::CaseInsensitive) == 0) {
+                continue;
+            }
+            const bool destroys = (link.api == QLatin1String("Destroy") || link.api == QLatin1String("DestroyAll")) &&
+                                  key == QLatin1String("RememberDestroyed");
+            const bool sacrifices =
+                link.api == QLatin1String("Sacrifice") && key == QLatin1String("RememberSacrificed");
+            const bool discards = link.api == QLatin1String("Discard") && key == QLatin1String("RememberDiscarded");
+            if (!destroys && !sacrifices && !discards) {
+                return QStringLiteral("repeat:RepeatEach.remembered-from:%1.%2").arg(link.api, key);
+            }
+            produced = true;
+            leavesBattlefield = leavesBattlefield || destroys || sacrifices;
+        }
+    }
+    if (!produced) {
+        return QStringLiteral("repeat:RepeatEach.remembered-no-producer");
+    }
+    for (const Server_Card *card : cards) {
+        const Server_CardZone *zone = card ? card->getZone() : nullptr;
+        if (!zone || !zone->getPlayer() || (leavesBattlefield && zone->getName() != QLatin1String(ZoneNames::TABLE))) {
+            return QStringLiteral("repeat:RepeatEach.remembered-controller-unknown");
+        }
+    }
+    return {};
 }
 
 QList<Server_Player *> inTurnOrderFrom(const Server_Game *game,
