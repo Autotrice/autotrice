@@ -59,7 +59,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
+// The shared `RNG_Abstract *rng = nullptr;` comes from the test group (movecard_rng.cpp).
 namespace
 {
 
@@ -136,13 +136,22 @@ const char *kScripts[][2] = {
                "SVar:TrigDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"},
     {"bolt", "Name:Test Bolt\nManaCost:1\nTypes:Instant\nA:SP$ Draw | Cost$ 1 | Defined$ You | NumCards$ 1\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    // H9a: an intervening-if on a counter count (`counters_LT2_AGE`) and on your team's creatures (`YourTeamCtrl`).
+    {"sapling", "Name:Test Sapling\nManaCost:1\nTypes:Creature Treefolk\nPT:1/1\n"
+                "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
+                "IsPresent$ Card.Self+counters_LT2_AGE | Execute$ TrigDraw\n"
+                "SVar:TrigDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"},
+    {"squire", "Name:Test Squire\nManaCost:1\nTypes:Creature Warrior\nPT:1/1\n"
+               "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
+               "IsPresent$ Warrior.Other+YourTeamCtrl | Execute$ TrigDraw\n"
+               "SVar:TrigDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Wolfling", "Test Packhound", "Test Ghoul", "Test Sentry", "Test Bolt", "Test Bolt"}) {
+    for (const char *name : {"Test Wolfling", "Test Packhound", "Test Ghoul", "Test Sentry", "Test Sapling",
+                             "Test Squire", "Test Squire", "Test Bolt", "Test Bolt"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 24; ++i) {
@@ -538,4 +547,35 @@ TEST_F(TriggerGatesTest, AutomationOffOffersNothing)
     ASSERT_NE(wolf, nullptr);
     ASSERT_EQ(phaseCmd(players[0], 1), Response::RespOk);
     EXPECT_EQ(offerFrom(players[0], wolf), nullptr);
+}
+
+TEST_F(TriggerGatesTest, CounterCountBelowGateOffersOnlyWhileUnderTheLimit)
+{
+    startGame();
+    Server_Card *sapling = put(players[0], "Test Sapling");
+    ASSERT_NE(sapling, nullptr);
+    ASSERT_EQ(phaseCmd(players[0], 1), Response::RespOk);
+    EXPECT_EQ(offerCount(players[0], sapling), 1) << "no age counters: fewer than two";
+    (void)sapling->setCounterByType(QStringLiteral("AGE"), 2);
+    toNextUpkeepOfPlayerZero();
+    EXPECT_EQ(offerCount(players[0], sapling), 1) << "two age counters: the gate fails, no new offer";
+    (void)sapling->setCounterByType(QStringLiteral("AGE"), 1);
+    toNextUpkeepOfPlayerZero();
+    EXPECT_EQ(offerCount(players[0], sapling), 2) << "one age counter: fewer than two again";
+}
+
+TEST_F(TriggerGatesTest, YourTeamCtrlReadsAsYourOwnCreatures)
+{
+    startGame();
+    Server_Card *squire = put(players[0], "Test Squire");
+    Server_Card *foe = put(players[1], "Test Squire");
+    ASSERT_NE(squire, nullptr);
+    ASSERT_NE(foe, nullptr);
+    ASSERT_EQ(phaseCmd(players[0], 1), Response::RespOk);
+    EXPECT_EQ(offerCount(players[0], squire), 0) << "an opponent's Warrior is not on your team";
+    Server_Card *ally = put(players[0], "Test Squire");
+    ASSERT_NE(ally, nullptr);
+    toNextUpkeepOfPlayerZero();
+    EXPECT_EQ(offerCount(players[0], squire), 1) << "another Warrior you control";
+    EXPECT_EQ(offerCount(players[0], ally), 1);
 }
