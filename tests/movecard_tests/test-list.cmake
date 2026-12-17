@@ -637,6 +637,7 @@ set(MOVECARD_STANDARD_TESTS
   token_identity_test
   token_mana_amount_test
   token_order_test
+  token_owner_target_test
   token_pump_test
   token_row_test
   token_unread_test
