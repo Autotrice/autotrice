@@ -86,6 +86,7 @@
 #include <libcockatrice/rules/unless_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <numeric>
 #include <tuple>
 #include <utility>
 
@@ -3456,33 +3457,181 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             // DICE-AND-COINS: roll now, because the result picks the sub-ability that is spliced in (like a Charm
             // mode). The result is kept on the spell, so planning again after a prompt answer reads the same roll
             // instead of rolling anew.
-            const rules::DiceSpec dice = rules::DiceSpec::parse(link);
+            const rules::DiceSpec dice = rules::DiceSpec::parse(link, &expandedSvars);
+            const auto refuseRoll = [&](const QString &reason) {
+                halted = true;
+                gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api, reason,
+                                  QStringLiteral("resolve"));
+                prompts.refusal = reason;
+            };
             // A coin flipped Amount$ times (or until a loss) announces and runs the branch of each flip; dice roll
             // together, add Modifier$ and run the branch of the total.
             const int rounds = dice.isCoin ? dice.amount : 1;
             // FlipUntilYouLose$ is capped so a bad RNG can't loop forever; running out of flips is recorded as a gap.
             const int maxFlips = dice.untilLose ? 100 : rounds;
+            // Amount$ and Modifier$ may be counts (`X`, `Count$...`), worked out as the dice are rolled.
+            EffectPlanContext rollContext;
+            rollContext.game = game;
+            rollContext.caster = caster;
+            rollContext.library = &library;
+            rollContext.spell = card;
+            rollContext.svars = &expandedSvars;
+            rollContext.sourcePermanent = sourcePermanent;
+            rollContext.players = players;
+            int diceCount = dice.amount;
+            int modifier = dice.modifier;
+            if (!dice.amountText.isEmpty() && !effectsupport::evalAmount(dice.amountText, rollContext, &diceCount)) {
+                refuseRoll(QStringLiteral("how many dice to roll (%1) can't be counted; resolve it by hand")
+                               .arg(dice.amountText));
+                return;
+            }
+            if (!dice.modifierText.isEmpty() && !effectsupport::evalAmount(dice.modifierText, rollContext, &modifier)) {
+                refuseRoll(QStringLiteral("the roll's modifier (%1) can't be counted; resolve it by hand")
+                               .arg(dice.modifierText));
+                return;
+            }
+            if (diceCount < 0 || diceCount > 20 || qAbs(modifier) > 1000) {
+                refuseRoll(QStringLiteral("this roll's dice count or modifier is out of range; resolve it by hand"));
+                return;
+            }
+            // Grant an Advantage: each such line on the roller's battlefield adds one die and ignores the lowest.
+            int extraDice = 0;
+            if (!dice.isCoin && diceCount > 0) {
+                const Server_CardZone *table = caster->getZones().value(ZoneNames::TABLE);
+                for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+                    if (permanent->getFaceDown() || permanent->getPhasedOut()) {
+                        continue;
+                    }
+                    const rules::CardFace *heldFace = serverrules::faceOf(library, permanent);
+                    for (const rules::ScriptAbility &line :
+                         heldFace ? heldFace->replacements : QList<rules::ScriptAbility>()) {
+                        if (line.api != QLatin1String("RollDice")) {
+                            continue;
+                        }
+                        const rules::ReplacementSpec held = rules::cachedReplacementSpec(*heldFace, line);
+                        if (held.kind == rules::ReplacementSpec::RollDiceAdvantageLine) {
+                            ++extraDice;
+                        } else if (held.kind != rules::ReplacementSpec::Inert) {
+                            refuseRoll(QStringLiteral("%1 changes how dice are rolled in a way that isn't automated; "
+                                                      "resolve it by hand")
+                                           .arg(nameOf(permanent)));
+                            return;
+                        }
+                    }
+                }
+            }
+            if (diceCount + extraDice > 40) {
+                refuseRoll(QStringLiteral("this roll has too many dice; resolve it by hand"));
+                return;
+            }
             for (int flip = 0; flip < maxFlips; ++flip) {
                 int result = 0;
                 QStringList diceValues;
-                const int count = dice.isCoin ? 1 : dice.amount;
+                QList<int> kept; // the dice that count (an Advantage line's ignored die is left out)
+                const int count = dice.isCoin ? 1 : diceCount + extraDice;
+                QList<int> rolledDice;
                 for (int die = 0; die < count; ++die) {
                     const int rollNumber = rollsPlanned++;
                     int one = 0;
-                    if (const std::optional<int> kept = card->getRolledResult(rollNumber)) {
-                        one = *kept;
+                    if (const std::optional<int> keptRoll = card->getRolledResult(rollNumber)) {
+                        one = *keptRoll;
                     } else {
                         one = static_cast<int>(rng->rand(1, dice.sides));
                         card->setRolledResult(rollNumber, one);
                     }
-                    result += one;
+                    rolledDice.append(one);
                     diceValues.append(QString::number(one));
                 }
-                result += dice.modifier;
+                if (dice.isCoin || diceCount == 0) {
+                    kept = rolledDice;
+                } else {
+                    QList<int> order(rolledDice.size());
+                    std::iota(order.begin(), order.end(), 0);
+                    std::stable_sort(order.begin(), order.end(),
+                                     [&](int x, int y) { return rolledDice.at(x) < rolledDice.at(y); });
+                    QList<bool> ignored(rolledDice.size(), false);
+                    for (int i = 0; i < extraDice; ++i) {
+                        ignored[order.at(i)] = true;
+                    }
+                    for (int i = 0; i < rolledDice.size(); ++i) {
+                        if (!ignored.at(i)) {
+                            kept.append(rolledDice.at(i));
+                        }
+                    }
+                }
+                if (!dice.isCoin && diceCount == 0) {
+                    // Rolling no dice: nothing is announced (the handler sees an empty RolledDice) and no result
+                    // picks a branch, but the roll's stores (ResultSVar, even/odd counts) are all zero.
+                    QStringList zeros;
+                    if (dice.evenOdd) {
+                        expandedSvars.insert(rules::evenResultsName(), QStringLiteral("Number$0"));
+                        expandedSvars.insert(rules::oddResultsName(), QStringLiteral("Number$0"));
+                        zeros << rules::evenResultsName() + QStringLiteral("=0")
+                              << rules::oddResultsName() + QStringLiteral("=0");
+                    }
+                    if (!dice.resultSVar.isEmpty()) {
+                        expandedSvars.insert(dice.resultSVar, QStringLiteral("Number$0"));
+                    }
+                    rules::ScriptAbility none = link;
+                    none.params.append({rules::rolledParam(), QStringLiteral("0")});
+                    none.params.append({rules::rolledDiceParam(), QString()});
+                    if (!zeros.isEmpty()) {
+                        none.params.append({rules::rolledStoreParam(), zeros.join(',')});
+                    }
+                    chain.append(none);
+                    break;
+                }
+                for (const int one : std::as_const(kept)) {
+                    result += one;
+                }
+                result += modifier;
+                QStringList stores; // `name=value` pairs the handler stores for the links planned after the roll
+                if (!dice.chosenSVar.isEmpty()) {
+                    // "Roll two dice and choose one result": the roller keeps one; the rest add up to OtherSVar$.
+                    int pick = 0;
+                    if (kept.size() > 1) {
+                        PromptSpec spec;
+                        spec.kind = PromptSpec::PickMode;
+                        spec.text = QStringLiteral("Choose one result for %1").arg(nameOf(card));
+                        for (int i = 0; i < kept.size(); ++i) {
+                            spec.options.append({QStringLiteral("d%1").arg(i), QString::number(kept.at(i))});
+                        }
+                        spec.min = 1;
+                        spec.max = 1;
+                        if (!ask(spec, keys)) {
+                            return;
+                        }
+                        pick = qBound(0, keys.first().mid(1).toInt(), int(kept.size()) - 1);
+                    }
+                    int others = 0;
+                    for (int i = 0; i < kept.size(); ++i) {
+                        others += i == pick ? 0 : kept.at(i);
+                    }
+                    expandedSvars.insert(dice.chosenSVar, QStringLiteral("Number$%1").arg(kept.at(pick)));
+                    stores.append(QStringLiteral("%1=%2").arg(dice.chosenSVar).arg(kept.at(pick)));
+                    if (!dice.otherSVar.isEmpty()) {
+                        expandedSvars.insert(dice.otherSVar, QStringLiteral("Number$%1").arg(others));
+                        stores.append(QStringLiteral("%1=%2").arg(dice.otherSVar).arg(others));
+                    }
+                }
+                if (dice.evenOdd) {
+                    int evens = 0;
+                    for (const int one : std::as_const(kept)) {
+                        evens += one % 2 == 0 ? 1 : 0;
+                    }
+                    expandedSvars.insert(rules::evenResultsName(), QStringLiteral("Number$%1").arg(evens));
+                    expandedSvars.insert(rules::oddResultsName(),
+                                         QStringLiteral("Number$%1").arg(int(kept.size()) - evens));
+                    stores.append(QStringLiteral("%1=%2").arg(rules::evenResultsName()).arg(evens));
+                    stores.append(QStringLiteral("%1=%2").arg(rules::oddResultsName()).arg(int(kept.size()) - evens));
+                }
                 rules::ScriptAbility rolled = link;
                 rolled.params.append({rules::rolledParam(), QString::number(result)});
-                if (!dice.isCoin && (dice.amount > 1 || dice.modifier != 0)) {
+                if (!dice.isCoin) {
                     rolled.params.append({rules::rolledDiceParam(), diceValues.join(',')});
+                }
+                if (!stores.isEmpty()) {
+                    rolled.params.append({rules::rolledStoreParam(), stores.join(',')});
                 }
                 if (!dice.resultSVar.isEmpty()) {
                     expandedSvars.insert(dice.resultSVar, QStringLiteral("Number$%1").arg(result));

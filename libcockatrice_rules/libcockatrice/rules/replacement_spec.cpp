@@ -1065,6 +1065,33 @@ static bool parseLifeGainAmount(const CardFace &face, const ScriptAbility &r, Re
     return ok && out.add <= 1000;
 }
 
+/// `Event$ RollDice | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ PlusRoll`: one more die, ignore the
+/// lowest (the body is two `ReplaceEffect` links with the literal `ReplaceCount$` values below).
+static bool parseRollDiceAdvantage(const CardFace &face, const ScriptAbility &r)
+{
+    static const QSet<QString> lineKeys = {"Event", "ActiveZones", "ValidPlayer", "ReplaceWith", "Description"};
+    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("RollDice") || !onlyKeys(r, lineKeys) ||
+        r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield") ||
+        r.param(QStringLiteral("ValidPlayer")).trimmed() != QLatin1String("You")) {
+        return false;
+    }
+    const auto valueOf = [&](const ScriptAbility &body, const QString &name, const QString &value) {
+        static const QSet<QString> bodyKeys = {"VarName", "VarValue", "SubAbility"};
+        if (!body.isValid() || body.kind != QLatin1String("DB") || body.api != QLatin1String("ReplaceEffect") ||
+            !onlyKeys(body, bodyKeys) || body.param(QStringLiteral("VarName")).trimmed() != name) {
+            return false;
+        }
+        const QString text = body.param(QStringLiteral("VarValue")).trimmed();
+        return text == value || face.svars.value(text).trimmed() == value;
+    };
+    const ScriptAbility plus = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
+    const ScriptAbility ignore =
+        ScriptAbility::parse(face.svars.value(plus.param(QStringLiteral("SubAbility")).trimmed()));
+    return valueOf(plus, QStringLiteral("Number"), QStringLiteral("ReplaceCount$Number/Plus.1")) &&
+           valueOf(ignore, QStringLiteral("Ignore"), QStringLiteral("ReplaceCount$Ignore/Plus.1")) &&
+           !ignore.has(QStringLiteral("SubAbility"));
+}
+
 /// F2-8: a permanent's `Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ <SVar>` line whose
 /// body is `DB$ Draw | NumCards$ N` (and an optional `DB$ LoseLife | Defined$ You | LifeAmount$ M` sub-ability).
 static bool parseDrawAmount(const CardFace &face, const ScriptAbility &r, ReplacementSpec::DrawAmount &out)
@@ -1721,6 +1748,11 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
 
     if (parseLifeGainAmount(face, line, spec.lifeGain)) {
         spec.kind = LifeGainAmountLine;
+        return spec;
+    }
+
+    if (parseRollDiceAdvantage(face, line)) {
+        spec.kind = RollDiceAdvantageLine;
         return spec;
     }
 
