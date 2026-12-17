@@ -261,7 +261,7 @@ void recomputePtStatics(Server_Game *game,
                             holders.append({player,
                                             card,
                                             grantor.face,
-                                            {rules::ScriptAbility::parse(grantor.face->svars.value(name))},
+                                            {rules::grantedAbilityLine(*grantor.face, name)},
                                             nullptr,
                                             uncertainGrant,
                                             stamp});
