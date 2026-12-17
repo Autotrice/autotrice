@@ -120,3 +120,53 @@ TEST(ContinuousKeywordZonesSpecTest, GraveyardStaysManual)
     EXPECT_TRUE(reasons.contains(QStringLiteral("zone:Continuous.AffectedZone.Graveyard")))
         << reasons.join(',').toStdString();
 }
+
+// R2a2: Continuous AddKeyword on AffectedDefined$ Self / Enchanted / Equipped. A keyword the server reads is granted
+// with no reason; one it cannot run is refused by its own `keyword:` reason, not by the generic AffectedDefined /
+// AddKeyword tags.
+namespace
+{
+QString definedLine(const char *defined, const char *keyword, const char *extra = "")
+{
+    return QStringLiteral("Mode$ Continuous | AffectedDefined$ ") + QString::fromLatin1(defined) +
+           QStringLiteral(" | Affected$ Creature | ") + QString::fromLatin1(extra) + QStringLiteral("AddKeyword$ ") +
+           QString::fromLatin1(keyword);
+}
+} // namespace
+
+TEST(ContinuousKeywordZonesSpecTest, DefinedFormsGrantReadableKeywords)
+{
+    for (const char *defined : {"Self", "Enchanted", "Equipped"}) {
+        for (const char *keyword : {"Flying", "First Strike & Menace", "Protection from red", "Landwalk:Swamp"}) {
+            const QStringList veto = vetoOf(definedLine(defined, keyword));
+            EXPECT_TRUE(veto.isEmpty()) << defined << " " << keyword << ": " << veto.join(',').toStdString();
+        }
+        const QStringList withPt = vetoOf(definedLine(defined, "Flying", "AddPower$ 2 | AddToughness$ 2 | "));
+        EXPECT_TRUE(withPt.isEmpty()) << defined << ": " << withPt.join(',').toStdString();
+    }
+}
+
+TEST(ContinuousKeywordZonesSpecTest, DefinedFormsRefuseUnreadableKeywordsByName)
+{
+    for (const char *defined : {"Self", "Enchanted", "Equipped"}) {
+        for (const char *keyword :
+             {"Bushido:X", "Mobilize:X", "Cumulative upkeep:1", "Landwalk:Land.nonBasic:Nonbasic land",
+              "MustBeBlockedBy Creature", "Prevent all combat damage that would be dealt to CARDNAME."}) {
+            const QStringList veto = vetoOf(definedLine(defined, keyword));
+            EXPECT_TRUE(veto.contains(QStringLiteral("keyword:") + QString::fromLatin1(keyword)))
+                << defined << " " << keyword << ": " << veto.join(',').toStdString();
+            EXPECT_FALSE(veto.contains(QStringLiteral("static-param:Continuous.AffectedDefined")))
+                << defined << " " << keyword << ": " << veto.join(',').toStdString();
+            EXPECT_FALSE(veto.contains(QStringLiteral("static-param:Continuous.AddKeyword")))
+                << defined << " " << keyword << ": " << veto.join(',').toStdString();
+        }
+    }
+}
+
+TEST(ContinuousKeywordZonesSpecTest, DefinedFormOnAnUnreadableSelectorStillRefuses)
+{
+    const QStringList veto =
+        vetoOf(QStringLiteral("Mode$ Continuous | AffectedDefined$ Remembered | AddKeyword$ Flying"));
+    EXPECT_FALSE(veto.isEmpty());
+    EXPECT_TRUE(vetoOf(definedLine("Self", "Flying", "Condition$ SomeGate | ")).size() > 0);
+}
