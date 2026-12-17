@@ -144,6 +144,8 @@ struct CardFacts
     QList<int> manaSpent;
     bool commanderKnown = false; ///< isCommander is meaningful (the server knows the card's commander flag)
     bool isCommander = false;
+    bool ringbearerKnown = false; ///< isRingbearer is meaningful (the server tracks the Ring-bearer designation)
+    bool isRingbearer = false;    ///< `IsRingbearer`: the permanent is its controller's Ring-bearer
     /// The source's chosen type and colour (ChooseType / ChooseColor), for `ChosenType` and `ChosenColor`;
     /// sourceChosenKnown is false when the facts were built without a source, which makes the property unanswerable.
     bool sourceChosenKnown = false;
