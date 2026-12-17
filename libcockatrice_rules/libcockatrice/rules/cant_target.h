@@ -11,27 +11,29 @@ namespace rules
 {
 
 /**
- * CANT-TARGET: `S:Mode$ CantTarget | ValidTarget$ <sel>[,Player] | ValidSource$ <sel> | ValidSA$ Spell,Activated,Triggered |
- * Activator$ <who> | AffectedZone$ <zones>`. Whatever it names can't be the target of what it names. Pure parse;
- * the server reads the board on every targeting check, so nothing is stored and the restriction ends when the
- * static's source leaves. A param or selector it can't read is a reason and the static restricts nothing.
+ * CANT-TARGET: `S:Mode$ CantTarget | ValidTarget$ <sel>[,Player] | ValidSource$ <sel> | ValidSA$
+ * Spell,Activated,Triggered | Activator$ <who> | AffectedZone$ <zones>`. Whatever it names can't be the target of what
+ * it names. Pure parse; the server reads the board on every targeting check, so nothing is stored and the restriction
+ * ends when the static's source leaves. A param or selector it can't read is a reason and the static restricts nothing.
  */
 struct CantTargetStatic
 {
     bool present = false;
-    ValidSelector card;        ///< the card part of ValidTarget$
-    bool hasCard = false;      ///< ValidTarget$ names cards (or is absent with an AffectedZone$)
-    bool anyCard = false;      ///< no ValidTarget$: every card in the affected zones
-    bool hasPlayer = false;    ///< ValidTarget$ lists a player word
-    ValidSelector::PlayerWord players = ValidSelector::PlayerWord::Player; ///< which players, relative to the static's controller
-    ValidSelector source;      ///< ValidSource$ (the spell, or the source of the ability)
+    ValidSelector card;     ///< the card part of ValidTarget$
+    bool hasCard = false;   ///< ValidTarget$ names cards (or is absent with an AffectedZone$)
+    bool anyCard = false;   ///< no ValidTarget$: every card in the affected zones
+    bool hasPlayer = false; ///< ValidTarget$ lists a player word
+    ValidSelector::PlayerWord players =
+        ValidSelector::PlayerWord::Player; ///< which players, relative to the static's controller
+    ValidSelector source;                  ///< ValidSource$ (the spell, or the source of the ability)
     bool hasSource = false;
-    bool spell = true;         ///< ValidSA$ includes Spell (all three when absent)
-    bool activated = true;     ///< ValidSA$ includes Activated
-    bool triggered = true;     ///< ValidSA$ includes Triggered
+    bool spell = true;     ///< ValidSA$ includes Spell (all three when absent)
+    bool activated = true; ///< ValidSA$ includes Activated
+    bool triggered = true; ///< ValidSA$ includes Triggered
     bool hasActivator = false;
-    ValidSelector::PlayerWord activator = ValidSelector::PlayerWord::Player; ///< Activator$, relative to the static's controller
-    QStringList zones;         ///< AffectedZone$ words, lower case; battlefield when absent
+    ValidSelector::PlayerWord activator =
+        ValidSelector::PlayerWord::Player; ///< Activator$, relative to the static's controller
+    QStringList zones;                     ///< AffectedZone$ words, lower case; battlefield when absent
     StaticCondition condition;
     QStringList reasons;
 
@@ -77,6 +79,37 @@ struct PlayerKeywordStatic
         return present && reasons.isEmpty() && (hexproof || shroud || !protections.isEmpty());
     }
     static PlayerKeywordStatic parse(const ScriptAbility &ability);
+    /// `Affected$` without its bare `You` parts: the permanent selectors a mixed `You,Creature.YouCtrl` line also
+    /// names.
+    static QString permanentPartsOf(const QString &affected);
+};
+
+/**
+ * PLAYER-UNTAP-ADJUST: `S:Mode$ Continuous | Affected$ You|Player|Player.Opponent | AddKeyword$ UntapAdjust:<sel>:<n>`
+ * ("players can't untap more than <n> <sel> during their untap steps"). The server holds the tapped matching
+ * permanents of an affected active player through the untap step when more than <n> are tapped, so that player
+ * untaps the <n> they choose by hand. A selector, number, param or condition it can't read is a reason.
+ */
+struct PlayerUntapAdjust
+{
+    bool present = false;
+    ValidSelector::PlayerWord who = ValidSelector::PlayerWord::Player; ///< whose untap step, relative to the controller
+    ValidSelector valid;                                               ///< which permanents the limit counts
+    int limit = 0;
+    StaticCondition condition;
+    QStringList reasons;
+
+    [[nodiscard]] bool supported() const
+    {
+        return present && reasons.isEmpty();
+    }
+    /// Whether @p activeIsController (the untapping player controls the static) is a player the line names.
+    [[nodiscard]] bool appliesTo(bool activeIsController) const
+    {
+        using W = ValidSelector::PlayerWord;
+        return who == W::Player || (who == W::You && activeIsController) || (who == W::Opponent && !activeIsController);
+    }
+    static PlayerUntapAdjust parse(const ScriptAbility &ability);
 };
 
 } // namespace rules

@@ -1,6 +1,7 @@
 #include "keyword_grant.h"
 
 #include "alt_cast_spec.h"
+#include "cant_target.h"
 #include "cost_modifier.h"
 #include "count_expr.h"
 #include "mana_ability.h"
@@ -283,7 +284,16 @@ KeywordGrant::parse(const ScriptAbility &ability, const QMap<QString, QString> &
         result.unsupported.append(QStringLiteral("param:EffectZone"));
     }
 
-    const QString selector = continuousAffectedSelector(ability, result.unsupported);
+    QString selector = continuousAffectedSelector(ability, result.unsupported);
+    // PLAYER-KEYWORD-MIXED: in `Affected$ You,Creature.YouCtrl | AddKeyword$ Hexproof` the `You` part is the
+    // controller's keyword (PlayerKeywordStatic, read where a player is targeted); only the rest names permanents.
+    if (!selector.isEmpty() && !ability.has(QStringLiteral("AffectedDefined")) && selector.contains(QLatin1Char(',')) &&
+        PlayerKeywordStatic::parse(ability).supported()) {
+        const QString permanents = PlayerKeywordStatic::permanentPartsOf(selector);
+        if (!permanents.isEmpty()) {
+            selector = permanents;
+        }
+    }
     if (!selector.isEmpty()) {
         result.affected = ValidSelector::parse(selector);
         for (const QString &part : result.affected.unsupported) {
@@ -360,7 +370,7 @@ KeywordRemoval KeywordRemoval::parse(const ScriptAbility &ability)
 static bool isGrantedInfoKeyword(const QString &keyword)
 {
     static const QSet<QString> names = {"Replicate", "Demonstrate", "Conspire", "Casualty", "Split second", "Scavenge",
-                                        "Encore",    "Retrace",     "Ripple",   "Prowl",     "Mayhem"};
+                                        "Encore",    "Retrace",     "Ripple",   "Prowl",    "Mayhem"};
     return names.contains(keyword.section(QLatin1Char(':'), 0, 0).trimmed());
 }
 
