@@ -73,8 +73,8 @@ bool isCardTypeOrSupertype(const QString &name)
 
 /// `Triggers$ A,B`: each name is an SVar holding a `Mode$` trigger line the affected permanent gets for the
 /// duration. The server offers it like a printed trigger of that permanent, so it must be one it can offer and run
-/// from a battlefield watcher: a supported mode, an Execute chain it can run, nothing targeted (the offer has no
-/// target query), nothing remembered, and not a mode that fires as the permanent leaves.
+/// from a battlefield watcher: a supported mode, an Execute chain it can run, nothing remembered, and not a mode that
+/// fires as the permanent leaves.
 bool playsNotedCard(const ScriptAbility &link)
 {
     return link.api == QLatin1String("Play") &&
@@ -144,13 +144,10 @@ void parseTriggers(AnimateSpec &spec, const QString &value, const QMap<QString, 
                 refuse(spec, QStringLiteral("grants:Triggers.leaves"));
             }
         }
-        // The Execute chain: no target (an offered trigger asks no one), nothing remembered.
+        // The Execute chain: nothing remembered. A target is chosen when the offer resolves, like a printed trigger's.
         QString execute = trigger.param(QStringLiteral("Execute")).trimmed();
         for (int step = 0; !execute.isEmpty() && step < 12; ++step) {
             const QString link = svars.value(execute);
-            if (link.contains(QLatin1String("ValidTgts"))) {
-                refuse(spec, QStringLiteral("grants:Triggers.targeted"));
-            }
             if (link.contains(QLatin1String("Remembered")) && !playsNotedCard(ScriptAbility::parse(link))) {
                 refuse(spec, QStringLiteral("trigger:remembered"));
             }
