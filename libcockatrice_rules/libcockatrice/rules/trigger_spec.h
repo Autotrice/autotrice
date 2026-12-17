@@ -200,6 +200,10 @@ struct TriggerSpec
     /// SpellCast triggers: `ValidSA$ Spell` / `Spell.<props>`, the props judged against the spell like `ValidCard$`.
     SpellFilter spellAbilityFilter;
     bool hasSpellAbilityFilter = false;
+    /// SpellCast triggers: `ValidSA$ Spell.ManaSpent <op><N>` / `Spell.Kicked` read what the caster paid, which the
+    /// server only knows once the cost is paid. Such a trigger is judged on that event (TriggerContext::spellPaidEvent)
+    /// and never on the cast itself.
+    bool needsCostFacts = false;
     PlayerFilter activator = PlayerFilter::Any; ///< SpellCast triggers: `ValidActivatingPlayer$`, who cast it
     /// SpellCast triggers: `ValidActivatingPlayer$ Player.!Active` / `Opponent.!Active`, the caster is not the player
     /// whose turn it is (TriggerContext::casterIsTurnPlayer); no offer when the turn player is unknown.
