@@ -395,7 +395,9 @@ TEST(ScriptSupport, PlainCombatKeywordGrantsDoNotVetoTheFace)
                              "Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddPower$ 2 | "
                              "AddToughness$ 2 | AddKeyword$ Flying & Trample",
                              "Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | AddPower$ 1",
-                             "Mode$ Continuous | AffectedDefined$ Enchanted | AddToughness$ 3"}) {
+                             "Mode$ Continuous | AffectedDefined$ Enchanted | AddToughness$ 3",
+                             "Mode$ Continuous | AffectedDefined$ Enchanted | AddKeyword$ "
+                             "Protection:Card.Black:black:Card.CardUID_HostCardUID"}) {
         CardFace face;
         face.statics.append(ScriptAbility::parse(line));
         const FaceSupport s = checkSupport(face);
@@ -408,7 +410,7 @@ TEST(ScriptSupport, ParameterisedAndUnreadableKeywordGrantsStayVetoed)
 {
     for (const char *line :
          {"Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ "
-          "Protection:Card.Black:black:Card.CardUID_HostCardUID",
+          "Protection:Card.Black:black:Aura.YouCtrl", // only the host exception is read (J2a)
           "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Ward:Sacrifice a creature",
           "Mode$ Continuous | AffectedDefined$ Remembered | AddKeyword$ Flying",
           "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | Condition$ TestNeverSupported",

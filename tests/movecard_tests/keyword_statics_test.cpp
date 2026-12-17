@@ -56,6 +56,7 @@
 namespace
 {
 
+// The shared `RNG_Abstract *rng` is set to this in SetUp and cleared in TearDown.
 class LowestRng : public RNG_Abstract
 {
 public:
