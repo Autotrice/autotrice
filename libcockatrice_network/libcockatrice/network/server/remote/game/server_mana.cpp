@@ -2912,7 +2912,8 @@ CostChanges costChanges(Server_Game *game,
         }
     }
     // GRANT-COST: the cost statics other permanents grant (`AddStaticAbility$ ReduceCost`/`RaiseCost`). Each is the
-    // receiver's own: "Self" and "You" in the line mean the receiver and its controller, the names and SVars the grantor's.
+    // receiver's own: "Self" and "You" in the line mean the receiver and its controller, the names and SVars the
+    // grantor's.
     {
         serverrules::BoardEvalScope scope(game, library);
         const StaticGrants grants(game, library, true);
