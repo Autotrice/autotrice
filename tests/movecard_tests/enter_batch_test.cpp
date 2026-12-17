@@ -332,6 +332,16 @@ protected:
         return found;
     }
 
+    /// G1a: how many triggers @p player's offers stand for (identical ones from one event share a token).
+    static int memberCount(Server_Player *player)
+    {
+        int members = 0;
+        for (const Server_Card *offer : offers(player)) {
+            members += offer->getOfferCount();
+        }
+        return members;
+    }
+
     static int plusCounters(const Server_Card *card)
     {
         return card->getCounters().value(card->counterIdForType(QStringLiteral("P1P1")), 0);
@@ -481,7 +491,7 @@ TEST_F(EnterBatchTest, EntersTriggersSeeTheStaticsOfWhatEnteredTogetherAndTheCou
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::GRAVE);
     Server_Card *fixed = put(players[1], "Test Fixed", ZoneNames::GRAVE);
     resolve(aim("Test Raise", {anthem, bear, fixed}));
-    EXPECT_EQ(offers(players[2]).size(), 2) << "the Bear is 4/4 with the Anthem, Test Fixed 4/4 with its counters";
+    EXPECT_EQ(memberCount(players[2]), 2) << "the Bear is 4/4 with the Anthem, Test Fixed 4/4 with its counters";
 }
 
 TEST_F(EnterBatchTest, AScriptTokenEntersWithItsCountersAndIsRememberedAsWhatItWas)

@@ -580,10 +580,23 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
             r << QStringLiteral("delayed:ability-line");
         }
     }
-    static const QSet<QString> known = {
-        "Mode",     "Phase",           "ValidPlayer",      "ValidActivatingPlayer", "Execute",    "ThisTurn",
-        "NextTurn", "RememberObjects", "ConditionDefined", "ConditionPresent",      "SubAbility", "TriggerDescription",
-        "Origin",   "Destination",     "ValidCard",        "RememberNumber"};
+    static const QSet<QString> known = {"Mode",
+                                        "Phase",
+                                        "ValidPlayer",
+                                        "ValidActivatingPlayer",
+                                        "Execute",
+                                        "ThisTurn",
+                                        "NextTurn",
+                                        "RememberObjects",
+                                        "ConditionDefined",
+                                        "ConditionPresent",
+                                        "SubAbility",
+                                        "TriggerDescription",
+                                        "Origin",
+                                        "Destination",
+                                        "ValidCard",
+                                        "RememberNumber",
+                                        "ConditionCompare"};
     for (const auto &pair : link.params) {
         if (!isIgnoredParam(pair.first) && !known.contains(pair.first)) {
             r << QStringLiteral("param:DelayedTrigger.") + pair.first;
@@ -652,9 +665,18 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
     }
     if (link.has(QStringLiteral("ConditionDefined")) || link.has(QStringLiteral("ConditionPresent"))) {
         const QString defined = link.param(QStringLiteral("ConditionDefined")).trimmed();
-        if (link.param(QStringLiteral("ConditionPresent")).trimmed() != QLatin1String("Card") ||
-            defined != spec.rememberObjects || spec.rememberObjects.isEmpty()) {
+        const QString present = link.param(QStringLiteral("ConditionPresent")).trimmed();
+        const QString compare = link.param(QStringLiteral("ConditionCompare")).trimmed();
+        // DELAYED-CONDITION: "if that creature is still a Vehicle / creature": the carried cards must match the
+        // selector when the link resolves, at least one of them (`ConditionCompare$ GE1`, the default).
+        const ValidSelector selector = ValidSelector::parse(present);
+        const bool compareOk = compare.isEmpty() || compare == QLatin1String("GE1");
+        if (present.isEmpty() || defined != spec.rememberObjects || spec.rememberObjects.isEmpty() || !compareOk ||
+            link.has(QStringLiteral("ConditionZone")) ||
+            (present != QLatin1String("Card") && !selector.isSupported())) {
             r << QStringLiteral("delayed:Condition");
+        } else if (present != QLatin1String("Card")) {
+            spec.conditionSelector = present;
         }
         spec.onlyIfRemembered = true;
     }

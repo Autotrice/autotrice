@@ -12,6 +12,7 @@
 #include "../server_cardzone.h"
 #include "../server_effect_statics.h"
 #include "../server_game.h"
+#include "../server_gap_recorder.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
 
@@ -20,6 +21,8 @@
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
+
+using effecthandlers::nameOf;
 
 namespace
 {
@@ -189,6 +192,25 @@ public:
                     "do it by hand");
             }
             cards = ctx.remembered->cards;
+        }
+        if (!spec.conditionSelector.isEmpty()) {
+            const rules::ValidSelector condition = rules::ValidSelector::parse(spec.conditionSelector);
+            bool anyMatch = false;
+            for (Server_Card *card : cards) {
+                const bool mine = card->getZone() && card->getZone()->getPlayer() == ctx.caster;
+                const rules::Match match = condition.matches(serverrules::factsOf(*ctx.library, card, mine));
+                if (match == rules::Match::Unknown) {
+                    const QString reason =
+                        QStringLiteral("can't tell whether this delayed trigger's condition holds; do it by hand");
+                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                      reason, QStringLiteral("resolve"));
+                    return reason;
+                }
+                anyMatch = anyMatch || match == rules::Match::Yes;
+            }
+            if (!anyMatch) {
+                cards.clear(); // the condition fails: nothing is registered
+            }
         }
         if (spec.onlyIfRemembered && cards.isEmpty()) {
             return {}; // "if the card is still there": nothing to carry, nothing is registered

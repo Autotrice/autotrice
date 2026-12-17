@@ -360,6 +360,16 @@ protected:
         return result;
     }
 
+    /// G1a: how many triggers @p player's offers stand for (identical ones from one event share a token).
+    static int memberCount(Server_Player *player)
+    {
+        int members = 0;
+        for (const Server_Card *offer : offers(player)) {
+            members += offer->getOfferCount();
+        }
+        return members;
+    }
+
     static int lifeOf(Server_Player *player)
     {
         return player->getCounters().value(0)->getCount();
@@ -399,7 +409,7 @@ TEST_F(DoubledTriggersMutateTest, PanharmoniconEnteredDoublesOriginToBattlefield
     put(players[0], "Test Hand To Bf");
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::HAND);
     ASSERT_EQ(moveCmd(players[0], {bear}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
-    ASSERT_EQ(offers(players[0]).size(), 2) << "Origin$ Hand -> Destination$ Battlefield must double";
+    ASSERT_EQ(memberCount(players[0]), 2) << "Origin$ Hand -> Destination$ Battlefield must double";
 
     const int life = lifeOf(players[0]);
     GameEventStorage ges1;
@@ -421,7 +431,7 @@ TEST_F(DoubledTriggersMutateTest, PanharmoniconEnteredDoublesChangesZoneAllBatch
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::HAND);
     Server_Card *forest = put(players[0], "Forest", ZoneNames::HAND);
     ASSERT_EQ(moveCmd(players[0], {bear, forest}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
-    ASSERT_EQ(offers(players[0]).size(), 2) << "creature entering in batch doubles ChangesZoneAll";
+    ASSERT_EQ(memberCount(players[0]), 2) << "creature entering in batch doubles ChangesZoneAll";
 
     const int life = lifeOf(players[0]);
     GameEventStorage g1;
@@ -452,7 +462,7 @@ TEST_F(DoubledTriggersMutateTest, PanharmoniconDyingDoublesChangesZoneAllAndIgno
     Server_Card *b1 = put(players[0], "Test Bear");
     Server_Card *b2 = put(players[0], "Test Bear");
     ASSERT_EQ(moveCmd(players[0], {b1, b2}, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
-    ASSERT_EQ(offers(players[0]).size(), 2) << "ChangesZoneAll to graveyard must double";
+    ASSERT_EQ(memberCount(players[0]), 2) << "ChangesZoneAll to graveyard must double";
     const int life = lifeOf(players[0]);
     GameEventStorage g1;
     ASSERT_EQ(resolve(players[0], offers(players[0])[0], g1), Response::RespOk);
@@ -493,7 +503,7 @@ TEST_F(DoubledTriggersMutateTest, PanharmoniconAttacksDoublesAttackersDeclaredAn
     }
 
     // Two Decl Eq1 watchers (both must match EQ1 -> 2*2 = 4) + one Decl One Tgt watcher (2) = 6 offers.
-    ASSERT_EQ(offers(players[0]).size(), 6);
+    ASSERT_EQ(memberCount(players[0]), 6);
     const int life = lifeOf(players[0]);
     while (!offers(players[0]).isEmpty()) {
         GameEventStorage ges;
@@ -551,7 +561,7 @@ TEST_F(DoubledTriggersMutateTest, PanharmoniconAnyDoublesWardAndDamageDoneOnceWi
         ASSERT_EQ(players[0]->cmdDealCombatDamage(dmg, rc, g3), Response::RespOk);
         g3.sendToGame(game);
     }
-    ASSERT_EQ(offers(players[0]).size(), 2);
+    ASSERT_EQ(memberCount(players[0]), 2);
     const int life = lifeOf(players[0]);
     GameEventStorage r1, r2;
     ASSERT_EQ(resolve(players[0], offers(players[0])[0], r1), Response::RespOk);
@@ -629,7 +639,7 @@ TEST_F(DoubledTriggersMutateTest, PanharmoniconAndDisablerApplyToGrantedTriggers
     put(players[0], "Test Elf"); // receives granted ETB trigger
     Server_Card *b2 = put(players[0], "Test Bear", ZoneNames::HAND);
     ASSERT_EQ(moveCmd(players[0], {b2}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
-    EXPECT_EQ(offers(players[0]).size(), 2) << "granted ETB trigger on a permanent is doubled";
+    EXPECT_EQ(memberCount(players[0]), 2) << "granted ETB trigger on a permanent is doubled";
     while (!offers(players[0]).isEmpty()) {
         GameEventStorage ges;
         ASSERT_EQ(resolve(players[0], offers(players[0]).first(), ges), Response::RespOk);
