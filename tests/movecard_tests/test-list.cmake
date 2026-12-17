@@ -700,6 +700,7 @@ set(MOVECARD_STANDARD_TESTS
   valid_attacking_you_server_test
   valid_chosen_card_server_test
   valid_compare_negated_test
+  valid_negated_shares_test
   valid_player_you_test
   valid_samename_test
   valid_selector_player_emblem_server_test

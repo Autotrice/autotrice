@@ -222,6 +222,10 @@ struct CardFacts
     /// the current turn, and the zone it came from (`table`, `grave`, `hand`, `deck`, `rfg`, `stack`, `command`; empty
     /// when it did not move this turn). enteredKnown is false where the server's per-card record is not read.
     bool enteredKnown = false;
+    /// `firstTurnControlled`: its controller has controlled it continuously since their most recent turn began (not
+    /// summoning sick). controlledSinceTurnKnown is false where the server does not read that flag.
+    bool controlledSinceTurnKnown = false;
+    bool controlledSinceTurnStart = false;
     /// ATTACKED-THIS-TURN: `attackedThisTurn`: the card was declared as an attacker this turn (read from
     /// TurnHistory::attackedPlayersBySource). attackedKnown is false where the history is not read.
     bool attackedKnown = false;

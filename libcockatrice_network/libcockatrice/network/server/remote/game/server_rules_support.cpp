@@ -1456,6 +1456,12 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.monstrous = card->isMonstrous();
         facts.faceDownKnown = true; // FACEDOWN-SELECTOR
         facts.faceDown = card->getFaceDown();
+        // `firstTurnControlled`: a permanent is summoning sick until its controller's turn begins (CR 302.6), so one
+        // that is not has been controlled since that turn began. Read only for a battlefield card.
+        if (card->getZone() && card->getZone()->getName() == ZoneNames::TABLE) {
+            facts.controlledSinceTurnKnown = true;
+            facts.controlledSinceTurnStart = !card->getSummoningSick();
+        }
         // THIS-TURN-ENTERED: read the turn history's record of the card; unknown outside a game or with automation off.
         if (card->getZone() && card->getZone()->getPlayer() && card->getZone()->getPlayer()->getGame() &&
             card->getZone()->getPlayer()->getGame()->getAutomateCardEffects()) {
