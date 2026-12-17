@@ -508,6 +508,13 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
                 byId(offer->getOfferedEvent().damagedPlayer);
             }
             return {};
+        case Kind::TriggeredSourceController:
+            // The controller recorded when the damage was dealt (or the targeting spell cast), never the source's
+            // current one: it may have died or changed hands since.
+            if (offer) {
+                byId(offer->getOfferedEvent().damageSourceController);
+            }
+            return {};
         case Kind::OppNonTriggeredTarget: {
             // The caster's opponents but the player the damage went to. No recorded damaged player (-1: a permanent was
             // damaged, or this isn't a damage trigger) is a refusal, never every opponent.

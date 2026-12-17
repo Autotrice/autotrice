@@ -163,6 +163,18 @@ eventRecordFor(const TriggerEvent &event, const QList<int> &matchedBatch = {}, i
         record.damageSource = qobject_cast<Server_Card *>(event.subject.data()); // Defined$ TriggeredSource
         record.damageSourceZoneChanges = event.damageSourceZoneChanges;
     }
+    if (scope.hasTriggeredSourceController) {
+        record.damageSourceController =
+            event.kind == rules::TriggerSpec::Event::BecomesTarget ? event.sourceControllerId : event.controllerId;
+    }
+    if (event.kind == rules::TriggerSpec::Event::BecomesTarget && scope.hasTriggeredTargetCard &&
+        !event.playerSubject) {
+        // The targeted permanent: Defined$ TriggeredTarget names it (the record's damagedCard doubles as "the thing
+        // the event was aimed at").
+        auto *targeted = qobject_cast<Server_Card *>(event.subject.data());
+        record.damagedCard = targeted;
+        record.damagedCardZoneChanges = targeted ? targeted->getZoneChanges() : -1;
+    }
     // LKI-TRIGGERED: the card in its new zone. A leaving card's event is noted before the move, so the new object is
     // one zone change later; a token that ceased to exist leaves the pointer null.
     if (scope.hasTriggeredCard) {

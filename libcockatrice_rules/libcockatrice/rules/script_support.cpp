@@ -267,6 +267,8 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
         case PlayerSpec::Kind::TriggeredTarget:
         case PlayerSpec::Kind::OppNonTriggeredTarget:
             return scope.hasTriggeredTarget;
+        case PlayerSpec::Kind::TriggeredSourceController:
+            return scope.hasTriggeredSourceController;
         // ENCHANTED-PLAYER: like DefinedSpec's Enchanted/Equipped (card form), these don't depend on the trigger
         // scope; the resolver names nobody when the source isn't actually attached (definedresolver::resolvePlayers).
         case PlayerSpec::Kind::EnchantedPlayer:
@@ -407,12 +409,15 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             break;
         case TriggerSpec::Event::BecomesTarget:
             scope.hasTriggeredCardController = true;
+            scope.hasTriggeredSourceController = true; // who controls the targeting spell or ability
+            scope.hasTriggeredTargetCard = true;       // the targeted permanent (a player target names no card)
             break;
         case TriggerSpec::Event::DamageDone:
             scope.hasDamageAmount = true;
             scope.hasTriggeredCardController = true;
             scope.hasTriggeredTarget = true;
             scope.hasTriggeredTargetCard = true;
+            scope.hasTriggeredSourceController = true;
             break;
         case TriggerSpec::Event::Dies:
         case TriggerSpec::Event::Sacrificed:
@@ -459,6 +464,7 @@ TriggerScope triggerScopeForSpec(const TriggerSpec &spec)
     if (spec.event == TriggerSpec::Event::DamageDone) {
         const DamageParty &target = spec.damageDone.target;
         scope.hasTriggeredSource = !spec.damageDone.once; // DamageDoneOnce folds several sources into one offer
+        scope.hasTriggeredSourceController = !spec.damageDone.once;
         if (target.any || target.cards || spec.damageDone.dealtOnce) {
             scope.hasTriggeredTarget = false;
         }
@@ -1188,7 +1194,12 @@ void checkParams(const ScriptAbility &ability,
             const bool resolverForm =
                 (ability.api == QLatin1String("PutCounter") || ability.api == QLatin1String("RemoveCounter")) &&
                 (named == DefinedSpec::Targeted || named == DefinedSpec::Remembered);
-            if (who != QLatin1String("Self") && !triggeredCard && !triggeredSourceForm && !resolverForm) {
+            // DR2b: the permanent a DamageDone / BecomesTarget trigger is about, from the offer's record.
+            const bool triggeredTargetForm = ability.api == QLatin1String("PutCounter") &&
+                                             named == DefinedSpec::TriggeredTarget &&
+                                             triggerScope.hasTriggeredTargetCard;
+            if (who != QLatin1String("Self") && !triggeredCard && !triggeredSourceForm && !resolverForm &&
+                !triggeredTargetForm) {
                 reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, value.trimmed()));
             }
             continue;

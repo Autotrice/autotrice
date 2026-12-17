@@ -127,6 +127,22 @@ const char *kScripts[][2] = {
                "T:Mode$ DamageDone | ValidSource$ Creature.YouCtrl | ValidTarget$ Player | CombatDamage$ True | "
                "TriggerZones$ Battlefield | Execute$ TrigKill\n"
                "SVar:TrigKill:DB$ Destroy | Defined$ TriggeredSourceLKICopy\n"},
+    {"warden", "Name:Test Warden\nManaCost:2 W\nTypes:Creature Human\nPT:2/4\n"
+               "T:Mode$ DamageDone | ValidSource$ Creature | ValidTarget$ Card.Self | CombatDamage$ True | "
+               "TriggerZones$ Battlefield | Execute$ TrigHit\n"
+               "SVar:TrigHit:DB$ LoseLife | Defined$ TriggeredSourceController | LifeAmount$ 3\n"},
+    {"seer", "Name:Test Seer\nManaCost:2 U\nTypes:Creature Human\nPT:1/1\n"
+             "T:Mode$ DamageDone | ValidSource$ Creature.YouCtrl | ValidTarget$ Creature | CombatDamage$ True | "
+             "TriggerZones$ Battlefield | Execute$ TrigMark\n"
+             "SVar:TrigMark:DB$ PutCounter | Defined$ TriggeredTarget | CounterType$ P1P1 | CounterNum$ 1\n"},
+    {"hex", "Name:Test Hex\nManaCost:1 R\nTypes:Creature Human\nPT:2/2\n"
+            "T:Mode$ BecomesTarget | ValidTarget$ Card.Self | ValidSource$ Spell | "
+            "TriggerZones$ Battlefield | Execute$ TrigHex\n"
+            "SVar:TrigHex:DB$ LoseLife | Defined$ TriggeredSourceController | LifeAmount$ 2\n"},
+    {"marker", "Name:Test Marker\nManaCost:1 U\nTypes:Creature Human\nPT:1/1\n"
+               "T:Mode$ BecomesTarget | ValidTarget$ Creature.YouCtrl | ValidSource$ Spell | "
+               "TriggerZones$ Battlefield | Execute$ TrigMark\n"
+               "SVar:TrigMark:DB$ PutCounter | Defined$ TriggeredTarget | CounterType$ P1P1 | CounterNum$ 1\n"},
     {"pinger", "Name:Test Pinger\nManaCost:R\nTypes:Creature Goblin\nPT:1/1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
@@ -135,7 +151,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Mentor", "Test Smiter", "Test Pinger", "Test Bear"}) {
+    for (const char *name : {"Test Mentor", "Test Smiter", "Test Warden", "Test Seer", "Test Hex", "Test Marker",
+                             "Test Pinger", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -238,10 +255,10 @@ protected:
                 for (Server_Card *card : zone(player, to)->getCards()) {
                     if (!before.contains(card)) {
                         // The server only knows P/T from the client's card database; tests set it.
-                        static const QMap<QString, QString> pts = {{"Test Mentor", "3/3"},
-                                                                   {"Test Smiter", "3/3"},
-                                                                   {"Test Pinger", "1/1"},
-                                                                   {"Test Bear", "2/2"}};
+                        static const QMap<QString, QString> pts = {{"Test Mentor", "3/3"}, {"Test Smiter", "3/3"},
+                                                                   {"Test Warden", "2/4"}, {"Test Seer", "1/1"},
+                                                                   {"Test Hex", "2/2"},    {"Test Marker", "1/1"},
+                                                                   {"Test Pinger", "1/1"}, {"Test Bear", "2/2"}};
                         card->setPT(pts.value(name));
                         return card;
                     }
@@ -354,12 +371,30 @@ protected:
         return response;
     }
 
-    Response::ResponseCode resolve(Server_Card *offer)
+    Response::ResponseCode resolve(Server_Card *offer, int who = 0)
     {
         Command_ResolveCard cmd;
         cmd.set_card_id(offer->getId());
         GameEventStorage ges;
-        return players[0]->cmdResolveCard(cmd, rc, ges);
+        return players[who]->cmdResolveCard(cmd, rc, ges);
+    }
+
+    /// Player @p from's spell (any card put on their stack) targets @p target on @p to's battlefield.
+    Response::ResponseCode targetWith(int from, int to, Server_Card *target)
+    {
+        Server_Card *spell = place(players[from], "Test Bear", ZoneNames::STACK);
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_CreateArrow::ext);
+        cmd->set_start_player_id(players[from]->getPlayerId());
+        cmd->set_start_zone(ZoneNames::STACK);
+        cmd->set_start_card_id(spell->getId());
+        cmd->set_target_player_id(players[to]->getPlayerId());
+        cmd->set_target_zone(ZoneNames::TABLE);
+        cmd->set_target_card_id(target->getId());
+        GameEventStorage ges;
+        const Response::ResponseCode code = players[from]->processGameCommand(command, rc, ges);
+        ges.sendToGame(game);
+        return code;
     }
 };
 
@@ -433,6 +468,67 @@ TEST_F(TriggeredSourceCounterTest, DestroyDoesNothingToASourceThatLeft)
     ASSERT_EQ(moveCmd(players[0], pinger, ZoneNames::TABLE, ZoneNames::EXILE), Response::RespOk);
     resolve(offers(players[0]).first());
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 0);
+}
+
+// DR2b: Defined$ TriggeredSourceController names the controller recorded when the damage was dealt.
+TEST_F(TriggeredSourceCounterTest, DamageSourceControllerIsRecordedEvenAfterTheSourceLeaves)
+{
+    startGame();
+    game->setActivePhase(kDeclareAttackers);
+    Server_Card *warden = place(players[1], "Test Warden", ZoneNames::TABLE);
+    Server_Card *pinger = attack("Test Smiter"); // 3/3 survives the 2 damage
+    toDamage(pinger, warden);
+    ASSERT_EQ(deal(), Response::RespOk);
+    ASSERT_EQ(offers(players[1]).size(), 1);
+    ASSERT_EQ(moveCmd(players[0], pinger, ZoneNames::TABLE, ZoneNames::EXILE), Response::RespOk);
+    ASSERT_EQ(resolve(offers(players[1]).first(), 1), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 37) << "the source's recorded controller loses the life";
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+}
+
+TEST_F(TriggeredSourceCounterTest, BecomesTargetNamesTheSpellControllerAndUndoes)
+{
+    startGame();
+    Server_Card *hex = place(players[0], "Test Hex", ZoneNames::TABLE);
+    ASSERT_EQ(targetWith(1, 0, hex), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolve(offers(players[0]).first()), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 38);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+
+    ASSERT_EQ(undo(), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+}
+
+TEST_F(TriggeredSourceCounterTest, TriggeredTargetPutsCountersOnTheDamagedCreature)
+{
+    startGame();
+    game->setActivePhase(kDeclareAttackers);
+    place(players[0], "Test Seer", ZoneNames::TABLE);
+    Server_Card *blocker = place(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *pinger = attack("Test Pinger");
+    toDamage(pinger, blocker);
+    ASSERT_EQ(deal(), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolve(offers(players[0]).first()), Response::RespOk);
+    EXPECT_EQ(plusCounters(blocker), 1);
+
+    ASSERT_EQ(undo(), Response::RespOk);
+    EXPECT_EQ(plusCounters(blocker), 0);
+}
+
+TEST_F(TriggeredSourceCounterTest, TriggeredTargetOnBecomesTargetIsTheTargetedPermanent)
+{
+    startGame();
+    place(players[0], "Test Marker", ZoneNames::TABLE);
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(targetWith(1, 0, bear), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolve(offers(players[0]).first()), Response::RespOk);
+    EXPECT_EQ(plusCounters(bear), 1);
+
+    ASSERT_EQ(undo(), Response::RespOk);
+    EXPECT_EQ(plusCounters(bear), 0);
 }
 
 } // namespace

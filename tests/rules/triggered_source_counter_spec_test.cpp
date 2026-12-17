@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/script_support.h>
 
 using namespace rules;
@@ -35,4 +36,47 @@ TEST(TriggeredSourceCounter, SeveralSourcesOrOtherApisStayManual)
     EXPECT_FALSE(supported("DamageDoneOnce", "DB$ Destroy | Defined$ TriggeredSourceLKICopy"));
     EXPECT_FALSE(supported("ChangesZone", "DB$ Destroy | Defined$ TriggeredSourceLKICopy"));
     EXPECT_FALSE(supported("DamageDone", "DB$ Pump | Defined$ TriggeredSourceLKICopy | NumAtt$ 1"));
+}
+
+// DR2b: TriggeredSourceController and the card form of TriggeredTarget.
+static bool supportedTrigger(const QString &trigger, const QString &effect)
+{
+    CardFace f;
+    f.triggers.append(ScriptAbility::parse(trigger + " | TriggerZones$ Battlefield | Execute$ TrigX"));
+    f.svars.insert("TrigX", effect);
+    return checkSupport(f).abilities[0].supported;
+}
+
+static const char *kDamage = "Mode$ DamageDone | ValidSource$ Creature | ValidTarget$ Card.Self";
+static const char *kTargeted = "Mode$ BecomesTarget | ValidTarget$ Card.Self | ValidSource$ SpellAbility.OppCtrl";
+
+TEST(TriggeredSourceCounter, SourceControllerPlayerFormParses)
+{
+    EXPECT_EQ(PlayerSpec::parse("TriggeredSourceController").kind, PlayerSpec::Kind::TriggeredSourceController);
+    EXPECT_TRUE(PlayerSpec::parse("TriggeredSourceController").usesTriggered());
+}
+
+TEST(TriggeredSourceCounter, SourceControllerOnDamageAndBecomesTarget)
+{
+    const char *hit = "DB$ DealDamage | Defined$ TriggeredSourceController | NumDmg$ 2";
+    EXPECT_TRUE(supportedTrigger(kDamage, hit));
+    EXPECT_TRUE(supportedTrigger(kTargeted, hit));
+    EXPECT_TRUE(supportedTrigger("Mode$ DamageDealtOnce | ValidSource$ Creature.YouCtrl | ValidTarget$ Player", hit));
+    EXPECT_TRUE(supportedTrigger(kDamage, "DB$ LoseLife | Defined$ TriggeredSourceController | LifeAmount$ 1"));
+    // DamageDoneOnce folds several sources into one offer, and other events name no source.
+    EXPECT_FALSE(supportedTrigger("Mode$ DamageDoneOnce | ValidSource$ Creature | ValidTarget$ Card.Self", hit));
+    EXPECT_FALSE(
+        supportedTrigger("Mode$ ChangesZone | ValidCard$ Card.Self | Origin$ Any | Destination$ Graveyard", hit));
+}
+
+TEST(TriggeredSourceCounter, TriggeredTargetCardOnPumpAndPutCounter)
+{
+    const char *pump = "DB$ Pump | Defined$ TriggeredTarget | NumAtt$ 1";
+    const char *put = "DB$ PutCounter | Defined$ TriggeredTarget | CounterType$ P1P1 | CounterNum$ 1";
+    for (const char *trigger : {kDamage, kTargeted}) {
+        EXPECT_TRUE(supportedTrigger(trigger, pump)) << trigger;
+        EXPECT_TRUE(supportedTrigger(trigger, put)) << trigger;
+    }
+    EXPECT_FALSE(
+        supportedTrigger("Mode$ ChangesZone | ValidCard$ Card.Self | Origin$ Any | Destination$ Graveyard", put));
 }
