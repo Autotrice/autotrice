@@ -22,17 +22,19 @@
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+
+// RNG_Abstract *rng = nullptr; comes from the shared movecard_rng.cpp (grouped test), so it is not redefined here.
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/player_spec.h>
@@ -40,7 +42,6 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {
@@ -290,10 +291,8 @@ protected:
         return player->processGameCommand(command, rc, ges);
     }
 
-    static Response::ResponseCode answer(Server_Player *player,
-                                         unsigned promptId,
-                                         std::initializer_list<unsigned> options,
-                                         GameEventStorage &ges)
+    static Response::ResponseCode
+    answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
@@ -464,9 +463,11 @@ TEST(DefinedSpecSupport, TheFormsTheResolverReadsAreSupportedAndTheRestNameTheir
     using rules::ScriptAbility;
     auto reasons = [](const char *line) { return checkAbilityLink(ScriptAbility::parse(line)); };
     for (const char *form : {"Self", "Targeted", "ParentTarget", "Enchanted", "Equipped", "Remembered"}) {
-        EXPECT_TRUE(reasons(QStringLiteral("DB$ Pump | Defined$ %1 | NumAtt$ 1").arg(form).toUtf8().constData()).isEmpty())
+        EXPECT_TRUE(
+            reasons(QStringLiteral("DB$ Pump | Defined$ %1 | NumAtt$ 1").arg(form).toUtf8().constData()).isEmpty())
             << form;
-        EXPECT_TRUE(reasons(QStringLiteral("DB$ Destroy | Defined$ %1").arg(form).toUtf8().constData()).isEmpty()) << form;
+        EXPECT_TRUE(reasons(QStringLiteral("DB$ Destroy | Defined$ %1").arg(form).toUtf8().constData()).isEmpty())
+            << form;
     }
     EXPECT_TRUE(reasons("DB$ Pump | Defined$ Valid Creature.YouCtrl | NumAtt$ 1").isEmpty());
     EXPECT_TRUE(reasons("DB$ ChangeZone | Defined$ Self | Origin$ Battlefield | Destination$ Exile").isEmpty());
@@ -477,13 +478,15 @@ TEST(DefinedSpecSupport, TheFormsTheResolverReadsAreSupportedAndTheRestNameTheir
     EXPECT_TRUE(reasons("DB$ Pump | Defined$ TriggeredCard | NumAtt$ 1").contains("defined:Pump.TriggeredCard"));
     rules::TriggerScope entered;
     entered.hasTriggeredCard = true;
-    for (const char *line : {"DB$ Pump | Defined$ TriggeredCard | NumAtt$ 1", "DB$ Fight | Defined$ Self & TriggeredCardLKICopy",
-                             "DB$ GainControl | Defined$ TriggeredCard", "DB$ SetState | Defined$ TriggeredCard | Mode$ Transform"}) {
+    for (const char *line :
+         {"DB$ Pump | Defined$ TriggeredCard | NumAtt$ 1", "DB$ Fight | Defined$ Self & TriggeredCardLKICopy",
+          "DB$ GainControl | Defined$ TriggeredCard", "DB$ SetState | Defined$ TriggeredCard | Mode$ Transform"}) {
         EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(line), false, nullptr, entered, false).isEmpty()) << line;
         EXPECT_FALSE(reasons(line).isEmpty()) << line;
     }
     EXPECT_TRUE(reasons("DB$ Fight | Defined$ Self & Targeted").contains("defined:Fight.Self & Targeted") == false);
-    EXPECT_TRUE(reasons("DB$ GainControl | Defined$ Valid Creature & Self").contains("defined:GainControl.Valid Creature & Self"));
+    EXPECT_TRUE(reasons("DB$ GainControl | Defined$ Valid Creature & Self")
+                    .contains("defined:GainControl.Valid Creature & Self"));
     EXPECT_TRUE(reasons("DB$ Pump | Defined$ Self & Valid Creature.YouCtrl | NumAtt$ 1").isEmpty());
     // ChosenCard and Imprinted read chosen/imprinted state (CHOSEN-STATE), so they are supported now.
     EXPECT_TRUE(reasons("DB$ Pump | Defined$ Self & ChosenCard | NumAtt$ 1").isEmpty());
@@ -509,19 +512,21 @@ TEST(DefinedSpecSupport, AChangeZoneWithoutADefinedReadsAsSelf)
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
     auto reasons = [](const char *line) { return checkAbilityLink(ScriptAbility::parse(line)); };
-    EXPECT_EQ(ScriptAbility::parse("AB$ ChangeZone | Cost$ 0 | Origin$ Battlefield | Destination$ Hand").param("Defined"),
-              QStringLiteral("Self"));
+    EXPECT_EQ(
+        ScriptAbility::parse("AB$ ChangeZone | Cost$ 0 | Origin$ Battlefield | Destination$ Hand").param("Defined"),
+        QStringLiteral("Self"));
     EXPECT_TRUE(reasons("AB$ ChangeZone | Cost$ 0 | Origin$ Battlefield | Destination$ Hand").isEmpty());
-    EXPECT_TRUE(reasons("AB$ ChangeZone | Cost$ 0 | Origin$ Graveyard | Destination$ Battlefield")
-                    .isEmpty());
+    EXPECT_TRUE(reasons("AB$ ChangeZone | Cost$ 0 | Origin$ Graveyard | Destination$ Battlefield").isEmpty());
     // Targeted, searching, picking and other-origin forms are left as they were.
     EXPECT_FALSE(ScriptAbility::parse("AB$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Hand")
                      .has("Defined"));
-    EXPECT_FALSE(ScriptAbility::parse("AB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Creature | Hidden$ True")
+    EXPECT_FALSE(ScriptAbility::parse(
+                     "AB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Creature | Hidden$ True")
                      .has("Defined"));
     EXPECT_FALSE(ScriptAbility::parse("AB$ ChangeZone | Origin$ Stack | Destination$ Exile").has("Defined"));
-    EXPECT_FALSE(ScriptAbility::parse("AB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | RememberChanged$ True")
-                     .has("Defined"));
+    EXPECT_FALSE(
+        ScriptAbility::parse("AB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | RememberChanged$ True")
+            .has("Defined"));
     // A Destroy with neither ValidTgts$ nor Defined$ acts on its own permanent (A1), so it no longer lacks a target.
     EXPECT_FALSE(reasons("AB$ Destroy | Cost$ 0").contains("targets:none"));
 }
@@ -545,10 +550,14 @@ TEST(DefinedSpecSupport, ChainsNeedTheirProducers)
     };
     const QString head = QStringLiteral("Name:Test Spell\nManaCost:G\nTypes:Instant\n");
     auto check = [&](const QString &ability) { return reasonsFor((head + ability).toUtf8().constData()); };
-    EXPECT_TRUE(check("A:SP$ Pump | ValidTgts$ Creature | NumAtt$ 1 | SubAbility$ B\nSVar:B:DB$ Destroy | Defined$ Targeted\n").isEmpty());
+    EXPECT_TRUE(
+        check("A:SP$ Pump | ValidTgts$ Creature | NumAtt$ 1 | SubAbility$ B\nSVar:B:DB$ Destroy | Defined$ Targeted\n")
+            .isEmpty());
     EXPECT_TRUE(check("A:SP$ Pump | Defined$ Targeted | NumAtt$ 1\n").contains("defined:Pump.Targeted-without-target"));
-    EXPECT_TRUE(check("A:SP$ Pump | Defined$ Remembered | NumAtt$ 1\n").contains("defined:Pump.Remembered-without-producer"));
-    EXPECT_TRUE(check("A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | RememberChanged$ True | "
+    EXPECT_TRUE(
+        check("A:SP$ Pump | Defined$ Remembered | NumAtt$ 1\n").contains("defined:Pump.Remembered-without-producer"));
+    EXPECT_TRUE(check("A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | "
+                      "RememberChanged$ True | "
                       "SubAbility$ B\nSVar:B:DB$ Pump | Defined$ Remembered | NumAtt$ 1\n")
                     .isEmpty());
 }
