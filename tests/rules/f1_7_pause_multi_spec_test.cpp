@@ -112,18 +112,26 @@ TEST(F17PauseMultiSpecTest, ManualShapesRemainRefused)
                           "SVar:T:DB$ Token | TokenAmount$ 1 | TokenScript$ w_1_1 | SubAbility$ S\n"
                           "SVar:S:DB$ Sacrifice | SacValid$ Creature\n")
                     .contains(QStringLiteral("prompt:after-token")));
-    // Condition checking a target that moved off the battlefield (CR 608.2h) stays manual
-    EXPECT_TRUE(reasonsOf("ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Hand | SubAbility$ DB",
+    // P1a: a gate on the target that moved off the battlefield is measured when the pause is planned, before the
+    // earlier links run, so the target is as it was (CR 608.2h). That is supported whatever the selector reads, as long
+    // as the earlier links can't change it first (the Destroy below may regenerate the creature: it stays, out of
+    // combat).
+    EXPECT_TRUE(supported("ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Hand | SubAbility$ DB",
                           "SVar:DB:DB$ Scry | ScryNum$ 2 | ConditionDefined$ Targeted | ConditionPresent$ "
-                          "Card.tapped\n")
-                    .contains(QStringLiteral("condition:after-changezone")));
-    // F1-7b: ConditionDefined$ Targeted on a pausing link after non-board effects (Draw/GainLife/LoseLife/Mill)
-    // must match runtime measureNow and stay manual with condition:after-<earlier>.
-    for (const auto &[earlier, expected] :
-         {std::pair{"Draw | Defined$ You | NumCards$ 1", "condition:after-draw"},
-          std::pair{"GainLife | Defined$ You | LifeAmount$ 1", "condition:after-gainlife"},
-          std::pair{"LoseLife | Defined$ You | LifeAmount$ 1", "condition:after-loselife"},
-          std::pair{"Mill | Defined$ You | NumCards$ 1", "condition:after-mill"}}) {
+                          "Card.tapped\n"));
+    EXPECT_TRUE(
+        supported("ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | SubAbility$ DB",
+                  "SVar:DB:DB$ Surveil | Amount$ 2 | ConditionDefined$ Targeted | ConditionPresent$ "
+                  "Card.cmcLE3\n"));
+    EXPECT_TRUE(reasonsOf("Destroy | ValidTgts$ Creature | SubAbility$ DB",
+                          "SVar:DB:DB$ Scry | ScryNum$ 2 | ConditionDefined$ Targeted | ConditionPresent$ "
+                          "Card.attacking\n")
+                    .contains(QStringLiteral("condition:after-destroy")));
+    // ConditionDefined$ Targeted on a pausing link after Draw/GainLife/LoseLife reads the target when the pause is
+    // planned too. Mill writes more than the table lists for a tapped test, so it stays manual.
+    for (const char *earlier : {"Draw | Defined$ You | NumCards$ 1", "GainLife | Defined$ You | LifeAmount$ 1",
+                                "LoseLife | Defined$ You | LifeAmount$ 1", "Mill | Defined$ You | NumCards$ 1"}) {
+        const bool milled = QString::fromLatin1(earlier).startsWith(QLatin1String("Mill"));
         const QString first = QStringLiteral("TargetOnly | ValidTgts$ Creature | SubAbility$ DBMid");
         const QString extra = QStringLiteral("SVar:DBMid:DB$ %1 | SubAbility$ DBScry\n"
                                              "SVar:DBScry:DB$ Scry | ScryNum$ 1 | ConditionDefined$ Targeted | "
@@ -131,8 +139,11 @@ TEST(F17PauseMultiSpecTest, ManualShapesRemainRefused)
                                   .arg(QString::fromLatin1(earlier));
         const QByteArray firstUtf8 = first.toUtf8();
         const QByteArray extraUtf8 = extra.toUtf8();
-        EXPECT_TRUE(reasonsOf(firstUtf8.constData(), extraUtf8.constData()).contains(QString::fromLatin1(expected)))
-            << earlier;
+        EXPECT_EQ(supported(firstUtf8.constData(), extraUtf8.constData()), !milled) << earlier;
+        if (milled) {
+            EXPECT_TRUE(reasonsOf(firstUtf8.constData(), extraUtf8.constData())
+                            .contains(QStringLiteral("condition:after-mill")));
+        }
     }
 }
 

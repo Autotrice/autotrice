@@ -1738,19 +1738,17 @@ void checkChain(const CardFace &face,
                                        ability.api == QLatin1String("Surveil");
             const bool pausesConditionHere = flow.plain && !ability.has(QStringLiteral("Optional")) && !remembered &&
                                              !targetMovedGate && isPausingLink;
-            const bool pausedMovedTarget = flow.plain && !ability.has(QStringLiteral("Optional")) && !remembered &&
-                                           targetMovedGate && flow.targetMoved &&
-                                           !ability.has(QStringLiteral("ValidTgts")) && isPausingLink;
-            if ((disturbed || xMayChange || pausedMovedTarget) &&
-                !((guardedWhenReached(face, ability,
-                                      !flow.targetMoved && flow.writes.targetLinks <= 1 &&
-                                          !ability.has(QStringLiteral("ValidTgts")),
-                                      rememberedMoveGate) &&
-                   (!remembered || rememberedMoveGate) && !targetMovedGate) ||
-                  pausesConditionHere)) {
-                reasons.append(
-                    QStringLiteral("condition:after-") +
-                    ((afterBoard || (pausedMovedTarget && !flow.board.isEmpty())) ? flow.board : flow.earlier));
+            // P1a: a pausing link's gate on the chain's target is measured when the pause is planned, before the
+            // earlier links have run (the target is then as it was before it moved, CR 608.2h), and the saved link
+            // carries no gate. Only the first pause of a chain does that (flow.plain); a later one stays manual. What
+            // the earlier links write still refuses through `disturbed` above.
+            if ((disturbed || xMayChange) && !((guardedWhenReached(face, ability,
+                                                                   !flow.targetMoved && flow.writes.targetLinks <= 1 &&
+                                                                       !ability.has(QStringLiteral("ValidTgts")),
+                                                                   rememberedMoveGate) &&
+                                                (!remembered || rememberedMoveGate) && !targetMovedGate) ||
+                                               pausesConditionHere)) {
+                reasons.append(QStringLiteral("condition:after-") + (afterBoard ? flow.board : flow.earlier));
             }
             if (gate.sacrificed && !flow.sacRecorded) {
                 reasons.append(QStringLiteral("defined:Sacrificed"));
