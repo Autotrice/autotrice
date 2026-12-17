@@ -116,3 +116,83 @@ TEST(DamageReplaceEffectSpecTest, RedirectDoesNotVetoTheFace)
         kSelfBody);
     EXPECT_TRUE(checkSupport(unread.faces[0]).vetoedByReplacement);
 }
+
+// RX3: an Effect's once-only `DamageDone` line whose ReplaceEffect body sends the damage to a player, then the
+// self-exile tail. Made-up SVars.
+#include <libcockatrice/rules/effects/effect_static.h>
+
+namespace
+{
+const QMap<QString, QString> kRedirectSvars{
+    {"Redirect", "Event$ DamageDone | ValidTarget$ You | ValidSource$ Instant,Sorcery | ReplaceWith$ Send | "
+                 "DamageTarget$ ReplacedSourceController"},
+    {"Send", "DB$ ReplaceEffect | VarName$ Affected | VarValue$ ReplacedSourceController | VarType$ Player | "
+             "SubAbility$ Exile"},
+    {"Exile", "DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile"}};
+
+EffectStaticSpec effectOf(const QMap<QString, QString> &svars)
+{
+    return EffectStaticSpec::parse(ScriptAbility::parse(QStringLiteral("DB$ Effect | ReplacementEffects$ Redirect")),
+                                   svars);
+}
+} // namespace
+
+TEST(DamageReplaceEffectSpecTest, EffectRedirectToSourceControllerIsSupported)
+{
+    const EffectReplacementLine line = effectReplacementLine(kRedirectSvars.value("Redirect"), kRedirectSvars);
+    EXPECT_TRUE(line.retiresEffect);
+    const CardFace face;
+    const ReplacementSpec spec = ReplacementSpec::parse(face, line.line);
+    EXPECT_TRUE(spec.prevention.supported()) << spec.prevention.reasons.join(",").toStdString();
+    EXPECT_EQ(spec.prevention.redirectTo, QStringLiteral("ReplacedSourceController"));
+    EXPECT_TRUE(spec.prevention.retiresEffect);
+    EXPECT_FALSE(spec.prevention.permanentSupported());
+    const EffectStaticSpec effect = effectOf(kRedirectSvars);
+    EXPECT_TRUE(effect.supported()) << effect.reasons.join(",").toStdString();
+}
+
+TEST(DamageReplaceEffectSpecTest, EffectRedirectToYouIsSupported)
+{
+    QMap<QString, QString> svars = kRedirectSvars;
+    svars["Redirect"] = "Event$ DamageDone | ValidSource$ Creature | IsCombat$ True | ReplaceWith$ Send | "
+                        "DamageTarget$ You";
+    svars["Send"] = "DB$ ReplaceEffect | VarName$ Affected | VarValue$ You | VarType$ Player | SubAbility$ Exile";
+    const EffectReplacementLine line = effectReplacementLine(svars.value("Redirect"), svars);
+    const CardFace face;
+    const ReplacementSpec spec = ReplacementSpec::parse(face, line.line);
+    EXPECT_TRUE(spec.prevention.supported()) << spec.prevention.reasons.join(",").toStdString();
+    EXPECT_EQ(spec.prevention.redirectTo, QStringLiteral("You"));
+}
+
+TEST(DamageReplaceEffectSpecTest, EffectRedirectStaysManualWithoutTheTailOrWithOtherTargets)
+{
+    // No self-exile tail: the Effect would not be used up.
+    QMap<QString, QString> noTail = kRedirectSvars;
+    noTail["Send"] = "DB$ ReplaceEffect | VarName$ Affected | VarValue$ ReplacedSourceController | VarType$ Player";
+    EXPECT_FALSE(effectReplacementLine(noTail.value("Redirect"), noTail).retiresEffect);
+    EXPECT_FALSE(effectOf(noTail).supported());
+    // A card destination (Remembered, EffectSource) is a later form.
+    QMap<QString, QString> card = kRedirectSvars;
+    card["Send"] = "DB$ ReplaceEffect | VarName$ Affected | VarValue$ Remembered | VarType$ Card | SubAbility$ Exile";
+    EXPECT_FALSE(effectReplacementLine(card.value("Redirect"), card).retiresEffect);
+    // DamageTarget$ naming another destination than the body.
+    QMap<QString, QString> mismatch = kRedirectSvars;
+    mismatch["Redirect"] = "Event$ DamageDone | ValidTarget$ You | ReplaceWith$ Send | DamageTarget$ You";
+    EXPECT_FALSE(effectReplacementLine(mismatch.value("Redirect"), mismatch).retiresEffect);
+    // Another key on the tail.
+    QMap<QString, QString> extra = kRedirectSvars;
+    extra["Exile"] = "DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile | Mandatory$ True";
+    EXPECT_FALSE(effectReplacementLine(extra.value("Redirect"), extra).retiresEffect);
+}
+
+TEST(DamageReplaceEffectSpecTest, RedirectToNeverReadsAsAPermanentLine)
+{
+    const ReplacementSpec spec =
+        specOf(QStringLiteral("R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | Prevent$ True | "
+                              "RetiresEffect$ True | RedirectTo$ You"),
+               QString());
+    EXPECT_FALSE(spec.prevention.permanentSupported());
+    const ReplacementSpec noRetire =
+        specOf(QStringLiteral("R:Event$ DamageDone | ValidTarget$ You | Prevent$ True | RedirectTo$ You"), QString());
+    EXPECT_FALSE(noRetire.prevention.supported());
+}

@@ -123,6 +123,23 @@ const char *kScripts[][2] = {
               "IsCombat$ True | ReplaceWith$ DBReplace | PreventionEffect$ True | IsPresent$ Card.Self+untapped | "
               "Description$ While untapped, prevent 1 of that combat damage.\n"
               "SVar:DBReplace:DB$ ReplaceDamage | Amount$ 1\n"},
+    // RX3: once-only Effect: "the next time an instant or sorcery would deal damage to you this turn, that damage is
+    // dealt to that source's controller instead."
+    {"mirror", "Name:Test Mirror\nManaCost:W\nTypes:Instant\n"
+               "A:SP$ Effect | Name$ Test Mirror Shield | ReplacementEffects$ RMirror\n"
+               "SVar:RMirror:Event$ DamageDone | ValidSource$ Instant,Sorcery | ValidTarget$ You | "
+               "ReplaceWith$ Redir | Description$ Redirect it.\n"
+               "SVar:Redir:DB$ ReplaceEffect | VarName$ Affected | VarValue$ ReplacedSourceController | "
+               "VarType$ Player | SubAbility$ Exile\n"
+               "SVar:Exile:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"},
+    // RX3: the same for a creature's damage, combat included.
+    {"turner", "Name:Test Turner\nManaCost:W\nTypes:Instant\n"
+               "A:SP$ Effect | Name$ Test Turner Shield | ReplacementEffects$ RTurn\n"
+               "SVar:RTurn:Event$ DamageDone | ValidSource$ Creature | ValidTarget$ You | "
+               "ReplaceWith$ Redir | Description$ Redirect it.\n"
+               "SVar:Redir:DB$ ReplaceEffect | VarName$ Affected | VarValue$ ReplacedSourceController | "
+               "VarType$ Player | SubAbility$ Exile\n"
+               "SVar:Exile:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"},
 };
 
 std::string makeDeck()
@@ -137,6 +154,8 @@ std::string makeDeck()
         deck.addCard("Test Duet", "main");
         deck.addCard("Test Shieldx", "main");
         deck.addCard("Test Staff", "main");
+        deck.addCard("Test Mirror", "main");
+        deck.addCard("Test Turner", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -492,6 +511,148 @@ TEST_F(DamageReplaceEffectTest, GatedPreventNIsOffWhileTheHolderIsTapped)
     attacker->setPT("2/2");
     attackPlayerOne(attacker);
     EXPECT_EQ(life(players[1]), 38);
+}
+
+// RX3: casts @p name for @p caster and resolves it (an Effect that has no target).
+#define CAST_EFFECT(caster, name)                                                                                      \
+    do {                                                                                                               \
+        Server_Card *effectCard_ = put(caster, name, ZoneNames::STACK);                                                \
+        GameEventStorage effectEvents_;                                                                                \
+        ASSERT_EQ(resolve(caster, effectCard_, effectEvents_), Response::RespOk);                                      \
+    } while (0)
+
+// RX3: a resolved once-only Effect sends the next instant's damage to its source's controller, is used up, and undo
+// brings back the same Effect and the damage to the player.
+TEST_F(DamageReplaceEffectTest, OnceOnlyEffectSendsTheDamageToTheSourceControllerThenEndsAndUndoRestores)
+{
+    startGame();
+    CAST_EFFECT(players[1], "Test Mirror");
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    const int effectId = game->getEffectStatics().first().id;
+    GameEventStorage ges;
+    ASSERT_EQ(bolt(players[0], players[1], ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(life(players[1]), 40);
+    EXPECT_EQ(life(players[0]), 37);
+    EXPECT_EQ(game->getEffectStatics().size(), 0);
+
+    GameEventStorage second;
+    ASSERT_EQ(bolt(players[0], players[1], second), Response::RespOk) << noticeText(second).toStdString();
+    EXPECT_EQ(life(players[1]), 37); // used up: the next bolt is dealt as printed
+    ASSERT_EQ(undoResolve(players[0], second), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 40);
+
+    ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
+    EXPECT_EQ(life(players[0]), 40);
+    EXPECT_EQ(life(players[1]), 40);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    EXPECT_EQ(game->getEffectStatics().first().id, effectId);
+}
+
+// The line names instants and sorceries, so a bolt at someone else and a creature's damage leave the Effect alone.
+TEST_F(DamageReplaceEffectTest, OnceOnlyEffectIgnoresDamageItDoesNotMatch)
+{
+    startGame();
+    CAST_EFFECT(players[1], "Test Mirror");
+    GameEventStorage elsewhere;
+    ASSERT_EQ(bolt(players[0], players[2], elsewhere), Response::RespOk) << noticeText(elsewhere).toStdString();
+    EXPECT_EQ(life(players[2]), 37);
+    EXPECT_EQ(game->getEffectStatics().size(), 1);
+    Server_Card *bear = put(players[0], "Test Bear");
+    bear->setPT("2/2");
+    attackPlayerOne(bear);
+    EXPECT_EQ(life(players[1]), 38); // a creature is not an instant or sorcery
+    EXPECT_EQ(life(players[0]), 40);
+    EXPECT_EQ(game->getEffectStatics().size(), 1);
+}
+
+// Two such Effects both hit the same damage: the order is the player's, so nothing changes.
+TEST_F(DamageReplaceEffectTest, TwoOnceOnlyEffectsAreRefusedAndNothingChanges)
+{
+    startGame();
+    CAST_EFFECT(players[1], "Test Mirror");
+    CAST_EFFECT(players[1], "Test Mirror");
+    ASSERT_EQ(game->getEffectStatics().size(), 2);
+    GameEventStorage ges;
+    EXPECT_NE(bolt(players[0], players[1], ges), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 40);
+    EXPECT_EQ(life(players[0]), 40);
+    EXPECT_EQ(game->getEffectStatics().size(), 2);
+}
+
+// The damaged player's own prevention would also apply, so the redirect waits for the player to order them.
+TEST_F(DamageReplaceEffectTest, OnceOnlyEffectWithAnotherPreventionIsRefused)
+{
+    startGame();
+    put(players[1], "Test Ward");
+    put(players[1], "Test Bear");
+    CAST_EFFECT(players[1], "Test Mirror");
+    GameEventStorage ges;
+    EXPECT_NE(bolt(players[0], players[1], ges), Response::RespOk);
+    EXPECT_EQ(life(players[0]), 40);
+    EXPECT_EQ(game->getEffectStatics().size(), 1);
+}
+
+// Combat: the creature's damage to the player goes to its controller, once; undo restores the Effect.
+TEST_F(DamageReplaceEffectTest, OnceOnlyEffectRedirectsCombatDamageThenEndsAndUndoRestores)
+{
+    startGame();
+    CAST_EFFECT(players[1], "Test Turner");
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    const int effectId = game->getEffectStatics().first().id;
+    Server_Card *bear = put(players[0], "Test Bear");
+    bear->setPT("2/2");
+    attackPlayerOne(bear);
+    EXPECT_EQ(life(players[1]), 40);
+    EXPECT_EQ(life(players[0]), 38);
+    EXPECT_EQ(game->getEffectStatics().size(), 0);
+    GameEventStorage ges;
+    ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
+    EXPECT_EQ(life(players[0]), 40);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    EXPECT_EQ(game->getEffectStatics().first().id, effectId);
+}
+
+// Combat: two attackers would both be redirected by the one line, which is one event, so the step is refused.
+TEST_F(DamageReplaceEffectTest, OnceOnlyEffectIsRefusedWhenTwoAttackersWouldBothHitIt)
+{
+    startGame();
+    CAST_EFFECT(players[1], "Test Turner");
+    Server_Card *first = put(players[0], "Test Bear");
+    Server_Card *second = put(players[0], "Test Bear");
+    first->setPT("2/2");
+    second->setPT("2/2");
+    game->setActivePhase(5);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    for (Server_Card *attacker : {first, second}) {
+        Command_DeclareAttacker attack;
+        attack.set_card_id(attacker->getId());
+        attack.set_defender_player_id(1);
+        attack.set_defender_card_id(-1);
+        ASSERT_EQ(players[0]->cmdDeclareAttacker(attack, rc, ges), Response::RespOk);
+    }
+    Command_ConfirmCombat confirm;
+    confirm.set_step(Command_ConfirmCombat::ATTACKERS);
+    ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
+    game->setActivePhase(6);
+    Command_ConfirmCombat blockers;
+    blockers.set_step(Command_ConfirmCombat::BLOCKERS);
+    ASSERT_EQ(players[1]->cmdConfirmCombat(blockers, rc, ges), Response::RespOk);
+    GameEventStorage dealt;
+    Command_DealCombatDamage deal;
+    EXPECT_NE(players[0]->cmdDealCombatDamage(deal, rc, dealt), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 40);
+    EXPECT_EQ(life(players[0]), 40);
+    EXPECT_EQ(game->getEffectStatics().size(), 1);
+}
+
+// Manual damage (a life change by hand) never uses the line up.
+TEST_F(DamageReplaceEffectTest, ManualLifeChangeLeavesTheOnceOnlyEffect)
+{
+    startGame();
+    CAST_EFFECT(players[1], "Test Mirror");
+    players[1]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->setCount(35);
+    EXPECT_EQ(game->getEffectStatics().size(), 1);
 }
 
 TEST_F(DamageReplaceEffectTest, AutomationOffLeavesTheDamageToThePlayers)
