@@ -64,7 +64,8 @@ bool readOnlyByAnimate(const ScriptAbility &link, const QMap<QString, QString> &
  * Inside a RepeatEach over players (repeat_each.h) the iteration's player may be the chooser, and the cards may be
  * limited to that player's battlefield or graveyard, optionally to those with the greatest power or mana value.
  * `Defined$ Player` (or `Opponent`, `ChosenPlayer`) makes every player it names choose in turn, each answering their
- * own prompt; the chosen cards of all of them are what later links read.
+ * own prompt; the chosen cards of all of them are what later links read. `ValidTgts$` naming only players makes the
+ * targeted player the chooser (@ref targetedChooser); a card target stays manual.
  */
 struct ChooseCardSpec
 {
@@ -83,6 +84,9 @@ struct ChooseCardSpec
     /// `Defined$ Player` / `Opponent` / `ChosenPlayer`: each player it names chooses in turn, from their own cards when
     /// `ControlledByPlayer$ Chooser` says so. Empty when the caster (or the RepeatEach player) is the only chooser.
     QString chooserDefined;
+    /// `ValidTgts$ Opponent` / `Player` (no `Defined$`): "target opponent chooses a creature they control". The player
+    /// the link targets is the one asked; `Choices$` may read `TargetedPlayerCtrl`.
+    bool targetedChooser = false;
     bool ofRememberedPlayer = false; ///< only the iteration player's cards are candidates
     int controllerId = -1;           ///< that player; -1 in the support check
     bool chooserCards = false; ///< `ControlledByPlayer$ Chooser`/`You`: only the chooser's own cards are candidates

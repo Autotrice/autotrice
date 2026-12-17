@@ -13,6 +13,7 @@
 #include "../effect_registry.h"
 #include "../player_spec.h"
 #include "../repeat_each.h"
+#include "../target_spec.h"
 #include "../valid_selector.h"
 
 #include <QRegularExpression>
@@ -479,6 +480,18 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
             spec.reasons.append(QStringLiteral("choosecard:defined"));
         }
     }
+    if (link.has(QStringLiteral("ValidTgts"))) {
+        // J6a: "target opponent chooses ...": the targeted player is asked. A card target, a target count and a
+        // chooser named twice (`Defined$` too) stay manual.
+        const TargetSpec target = TargetSpec::parse(link.param(QStringLiteral("ValidTgts")));
+        if (target.isSupported() && target.players != TargetSpec::None && !target.hasCards && !target.activeOnly &&
+            spec.chooserId < 0 && spec.chooserDefined.isEmpty() && !link.has(QStringLiteral("Defined")) &&
+            !link.has(QStringLiteral("ChoiceController"))) {
+            spec.targetedChooser = true;
+        } else {
+            spec.reasons.append(QStringLiteral("choosecard:validtgts"));
+        }
+    }
     const QString of = link.param(QStringLiteral("ChoiceController")).trimmed();
     spec.ofRememberedPlayer = isRememberedPlayer(of);
     spec.controllerId = rememberedPlayerId(of);
@@ -489,7 +502,8 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
     if (link.has(QStringLiteral("ControlledByPlayer"))) {
         // "a permanent the chooser controls"; Left, Right, Remembered and several choosers stay by hand
         const bool chooser = controlledBy == QLatin1String("Chooser");
-        const bool you = controlledBy == QLatin1String("You") && spec.chooserId < 0 && spec.chooserDefined.isEmpty();
+        const bool you = controlledBy == QLatin1String("You") && spec.chooserId < 0 && spec.chooserDefined.isEmpty() &&
+                         !spec.targetedChooser;
         if ((!chooser && !you) || !of.isEmpty()) {
             spec.reasons.append(QStringLiteral("choosecard:controlledby"));
         }
@@ -498,7 +512,8 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
     spec.greatest = link.param(QStringLiteral("ChoiceGreatest")).trimmed();
     const QString zone = link.param(QStringLiteral("ChoiceZone"), QStringLiteral("Battlefield")).trimmed();
     spec.exile = zone == QLatin1String("Exile");
-    spec.graveyard = (spec.ofRememberedPlayer || spec.chooserCards) && zone == QLatin1String("Graveyard");
+    spec.graveyard =
+        (spec.ofRememberedPlayer || spec.chooserCards || spec.targetedChooser) && zone == QLatin1String("Graveyard");
     spec.hand = zone == QLatin1String("Hand");
     if (spec.hand && !of.isEmpty()) {
         // another player's hand is hidden from the chooser
@@ -582,6 +597,7 @@ QStringList checkChooseCard(const ScriptAbility &ability, bool playerChosen, con
                                        "MinAmount",
                                        "Mandatory",
                                        "ChoiceTitle",
+                                       "ValidTgts",
                                        "ChooseEach",
                                        "RememberChosen",
                                        "ImprintChosen",

@@ -27,6 +27,7 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
@@ -184,6 +185,15 @@ const char *kScripts[][2] = {
                "SubAbility$ DBSac\n"
                "SVar:DBSac:DB$ SacrificeAll | ValidCards$ Creature.YouCtrl+nonChosenCard\n"
                "SVar:X:Count$Valid Creature.OppCtrl\n"},
+    // J6a: "target opponent chooses a creature they control" and "target player chooses a card in their hand".
+    {"tgtpurge", "Name:Test Tgtpurge\nManaCost:2\nTypes:Artifact\n"
+                 "A:AB$ ChooseCard | Cost$ T | ValidTgts$ Opponent | Choices$ Creature.TargetedPlayerCtrl | "
+                 "Mandatory$ True | SubAbility$ DBSac\n"
+                 "SVar:DBSac:DB$ SacrificeAll | ValidCards$ Creature.nonChosenCard+OppCtrl\n"},
+    {"tgthand", "Name:Test Tgthand\nManaCost:2\nTypes:Artifact\n"
+                "A:AB$ ChooseCard | Cost$ T | ValidTgts$ Player | Choices$ Card | ControlledByPlayer$ Chooser | "
+                "ChoiceZone$ Hand | Mandatory$ True | SubAbility$ DBLife\n"
+                "SVar:DBLife:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
     {"banner", "Name:Test Banner\nManaCost:2\nTypes:Artifact\n"
                "A:AB$ ChooseColor | Cost$ T | Defined$ You\n"
                "S:Mode$ Continuous | Affected$ Creature.ChosenColor+YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
@@ -193,10 +203,10 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Cave",       "Test Elf",       "Test Bear",   "Test Adaptive",   "Test Hue",  "Test Solo",
-          "Test Culler",     "Test Fancy",     "Test Player", "Test Goblin",     "Test Mox",  "Test Picker",
-          "Test Handpicker", "Test Bouncer",   "Test Banner", "Test Permpicker", "Test Bolt", "Test Pol",
-          "Test Handputter", "Test Graveback", "Test Sweep",  "Test Purge"}) {
+         {"Test Cave",       "Test Elf",       "Test Bear",   "Test Adaptive",   "Test Hue",      "Test Solo",
+          "Test Culler",     "Test Fancy",     "Test Player", "Test Goblin",     "Test Mox",      "Test Picker",
+          "Test Handpicker", "Test Bouncer",   "Test Banner", "Test Permpicker", "Test Bolt",     "Test Pol",
+          "Test Handputter", "Test Graveback", "Test Sweep",  "Test Purge",      "Test Tgtpurge", "Test Tgthand"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -740,6 +750,30 @@ protected:
         return nullptr;
     }
 
+    /// Activates ability @p index of @p card, aims its arrow at @p target (a player) when given, and resolves it.
+    Response::ResponseCode runTargetingPlayer(Server_Card *card, Server_Player *target, GameEventStorage &ges)
+    {
+        Command_ActivateAbility cmd;
+        cmd.set_card_id(card->getId());
+        cmd.set_ability_index(0);
+        ResponseContainer rc(0);
+        GameEventStorage activated;
+        EXPECT_EQ(players[0]->cmdActivateAbility(cmd, rc, activated), Response::RespOk);
+        Server_Card *token = players[0]->getZones().value(ZoneNames::STACK)->getCards().last();
+        if (target) {
+            Command_CreateArrow arrow; // no target zone: the arrow names the player
+            arrow.set_start_player_id(players[0]->getPlayerId());
+            arrow.set_start_zone(ZoneNames::STACK);
+            arrow.set_start_card_id(token->getId());
+            arrow.set_target_player_id(target->getPlayerId());
+            GameEventStorage arrowEvents;
+            EXPECT_EQ(players[0]->cmdCreateArrow(arrow, rc, arrowEvents), Response::RespOk);
+        }
+        Command_ResolveCard resolveCmd;
+        resolveCmd.set_card_id(token->getId());
+        return players[0]->cmdResolveCard(resolveCmd, rc, ges);
+    }
+
     /// Answers the pending pick with the option for @p card.
     Response::ResponseCode pick(const Server_Card *card, GameEventStorage &ges)
     {
@@ -1189,6 +1223,103 @@ TEST_F(ChosenStateTest, ChangeZonePermanentFromGraveyardSkipsInstants)
     EXPECT_EQ(pendingId(), 0u) << "the elf is the only permanent card in the graveyard";
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1);
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().first()->getName(), QStringLiteral("Test Bolt"));
+}
+
+TEST_F(ChosenStateTest, TargetedChooserSpecReadsOnlyPlayerTargets)
+{
+    using rules::ChooseCardSpec;
+    using rules::ScriptAbility;
+    const auto reasons = [](const char *line) { return ChooseCardSpec::parse(ScriptAbility::parse(line)).reasons; };
+    EXPECT_TRUE(ChooseCardSpec::parse(ScriptAbility::parse("DB$ ChooseCard | ValidTgts$ Opponent | "
+                                                           "Choices$ Creature.TargetedPlayerCtrl | Mandatory$ True"))
+                    .targetedChooser);
+    EXPECT_TRUE(reasons("DB$ ChooseCard | ValidTgts$ Player | Choices$ Card | ControlledByPlayer$ Chooser | "
+                        "ChoiceZone$ Hand | Mandatory$ True")
+                    .isEmpty());
+    EXPECT_TRUE(rules::checkAbilityLink(ScriptAbility::parse("DB$ ChooseCard | ValidTgts$ Opponent | "
+                                                             "Choices$ Creature.TargetedPlayerCtrl | Mandatory$ True"))
+                    .isEmpty());
+    // a card target, a second chooser and a target count stay manual
+    EXPECT_TRUE(reasons("DB$ ChooseCard | ValidTgts$ Creature | Choices$ Creature").contains("choosecard:validtgts"));
+    EXPECT_TRUE(reasons("DB$ ChooseCard | ValidTgts$ Opponent | Defined$ Player | Choices$ Creature")
+                    .contains("choosecard:validtgts"));
+    EXPECT_FALSE(rules::checkAbilityLink(ScriptAbility::parse("DB$ ChooseCard | ValidTgts$ Opponent | TargetMin$ 0 | "
+                                                              "TargetMax$ 2 | Choices$ Creature.TargetedPlayerCtrl"))
+                     .isEmpty());
+}
+
+TEST_F(ChosenStateTest, TargetedOpponentChoosesACreatureTheyControl)
+{
+    startGame();
+    Server_Card *purge = put(players[0], QStringLiteral("Test Tgtpurge"));
+    Server_Card *elf0 = put(players[0], QStringLiteral("Test Elf"));
+    Server_Card *elf1 = put(players[1], QStringLiteral("Test Elf"));
+    Server_Card *bear1 = put(players[1], QStringLiteral("Test Bear"));
+    ASSERT_TRUE(purge && elf0 && elf1 && bear1);
+    GameEventStorage ges;
+    ASSERT_EQ(runTargetingPlayer(purge, players[1], ges), Response::RespOk)
+        << reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).toStdString();
+    ASSERT_NE(pendingId(), 0u);
+    // the targeted opponent is asked, and sees only the creatures they control
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
+    ASSERT_EQ(game->getPendingResolve()->spec.options.size(), 2);
+    for (const auto &option : game->getPendingResolve()->spec.options) {
+        EXPECT_EQ(option.playerId, players[1]->getPlayerId());
+    }
+    ASSERT_PRED_FORMAT1(passes, pickedOk(game, players, bear1));
+    ASSERT_EQ(pendingId(), 0u);
+    EXPECT_NE(zone(players[0], ZoneNames::TABLE)->getCard(elf0->getId()), nullptr);
+    EXPECT_NE(zone(players[1], ZoneNames::TABLE)->getCard(bear1->getId()), nullptr);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCard(elf1->getId()), nullptr);
+    ASSERT_EQ(purge->getChosenCards().size(), 1);
+
+    // the whole resolve undoes as one unit
+    ASSERT_EQ(undoResolve(), Response::RespOk);
+    EXPECT_NE(zone(players[1], ZoneNames::TABLE)->getCard(elf1->getId()), nullptr);
+    EXPECT_TRUE(purge->getChosenCards().isEmpty());
+}
+
+TEST_F(ChosenStateTest, TargetedPlayerChoosesACardInTheirOwnHand)
+{
+    startGame();
+    Server_Card *picker = put(players[0], QStringLiteral("Test Tgthand"));
+    Server_Card *mine = toHand(players[0], QStringLiteral("Test Goblin"));
+    Server_Card *elf = toHand(players[1], QStringLiteral("Test Elf"));
+    Server_Card *bear = toHand(players[1], QStringLiteral("Test Bear"));
+    ASSERT_TRUE(picker && mine && elf && bear);
+    GameEventStorage ges;
+    ASSERT_EQ(runTargetingPlayer(picker, players[1], ges), Response::RespOk)
+        << reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).toStdString();
+    ASSERT_NE(pendingId(), 0u);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
+    ASSERT_EQ(game->getPendingResolve()->spec.options.size(), 2); // the target's hand, not the caster's
+    for (const auto &option : game->getPendingResolve()->spec.options) {
+        EXPECT_EQ(option.zoneName, QString(ZoneNames::HAND));
+        EXPECT_EQ(option.playerId, players[1]->getPlayerId());
+    }
+    ASSERT_PRED_FORMAT1(passes, pickedOk(game, players, elf));
+    ASSERT_EQ(picker->getChosenCards().size(), 1);
+    EXPECT_EQ(picker->getChosenCards().first(), elf);
+    ASSERT_EQ(undoResolve(), Response::RespOk);
+    EXPECT_TRUE(picker->getChosenCards().isEmpty());
+}
+
+TEST_F(ChosenStateTest, TargetedChooserWithoutAnArrowAsksTheCasterNotTheOpponent)
+{
+    startGame();
+    Server_Card *purge = put(players[0], QStringLiteral("Test Tgtpurge"));
+    Server_Card *elf1 = put(players[1], QStringLiteral("Test Elf"));
+    Server_Card *bear1 = put(players[1], QStringLiteral("Test Bear"));
+    ASSERT_TRUE(purge && elf1 && bear1);
+    GameEventStorage ges;
+    runTargetingPlayer(purge, nullptr, ges);
+    // without an arrow the caster is asked who to target; the opponent is not asked to choose and nothing changes
+    if (pendingId() != 0u) {
+        EXPECT_EQ(game->getPendingResolve()->responderId, players[0]->getPlayerId());
+    }
+    EXPECT_NE(zone(players[1], ZoneNames::TABLE)->getCard(elf1->getId()), nullptr);
+    EXPECT_NE(zone(players[1], ZoneNames::TABLE)->getCard(bear1->getId()), nullptr);
+    EXPECT_TRUE(purge->getChosenCards().isEmpty());
 }
 
 TEST_F(ChosenStateTest, ChooseCardFromLibraryStaysManual)
