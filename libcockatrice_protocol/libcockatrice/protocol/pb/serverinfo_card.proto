@@ -123,4 +123,8 @@ message ServerInfo_Card {
     // that has a token script, so a reconnect matches Event_CreateToken.
     optional string token_script = 48;
     optional string types = 49;
+
+    // G1a: how many triggers a grouped trigger offer on the stack stands for (each resolve takes one); omitted when the
+    // offer stands for one trigger or the card is not an offer. Shown on the card live through its annotation ("x30").
+    optional sint32 offer_count = 50;
 }

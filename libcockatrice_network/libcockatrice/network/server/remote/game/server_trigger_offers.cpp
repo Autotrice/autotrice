@@ -2,6 +2,7 @@
 
 #include "../server.h"
 #include "../server_room.h"
+#include "effect_support.h"
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_combat.h"
@@ -1523,6 +1524,25 @@ void offerTriggers(Server_Game *game,
     Server_Player *firstCapped = nullptr;
     QHash<QString, int> limitedOffers; // ActivationLimit$ of a watcher with no card left to count on: this command only
     const int turnEpoch = game->getTurnEpoch();
+    // G1a: candidates that sit next to each other after the sort and share a controller, watcher script (name,
+    // printing, face up, trigger line) and event kind become one offer token that stands for all of them. The token's
+    // current member is its own event record; the others wait in its queue and take its place one resolve at a time.
+    struct OpenGroup
+    {
+        Server_Card *offer = nullptr;
+        Server_Player *controller = nullptr;
+        QString name, providerId, activeFace;
+        int trigger = -1;
+        rules::TriggerSpec::Event kind = rules::TriggerSpec::Event::Entered;
+    } grp;
+    const int memberLimit = room->getServer()->getTriggerOfferMemberLimit();
+    struct OfferNotice
+    {
+        Server_Card *offer;
+        Server_Player *controller;
+        QString name;
+    };
+    QList<OfferNotice> offerNotices; // sent after the loop, when each group knows its size
     for (const Candidate &c : candidates) {
         TriggerEvent dealtCopy;
         if (c.amount >= 0) {
@@ -1533,6 +1553,25 @@ void offerTriggers(Server_Game *game,
         const Watcher &watcher = watchers[c.watcher];
         Server_Player *controller = watcher.controller;
         Server_CardZone *stack = controller->getZones().value(ZoneNames::STACK);
+        if (grp.offer && c.ward < 0 && grp.controller == controller && grp.name == watcher.name &&
+            grp.providerId == watcher.providerId && grp.activeFace == watcher.activeFace && grp.trigger == c.trigger &&
+            grp.kind == event.kind && !watcher.granted && watcher.effectId < 0) {
+            // Joins the open group: no new token, so no cap counts it; only the member limit does.
+            if (grp.offer->getOfferCount() >= memberLimit) {
+                ++omitted;
+                firstCapped = firstCapped ? firstCapped : controller;
+                continue;
+            }
+            OfferedMember member{eventRecordFor(event, c.matchedBatch, c.opponentsAttacked), watcher.card.data(), -1};
+            if ((event.kind == rules::TriggerSpec::Event::Entered ||
+                 event.kind == rules::TriggerSpec::Event::SpellCast) &&
+                watcher.card && watcher.card.data() == event.subject.data() && watcher.card->getXPaid() >= 0) {
+                member.xPaid = watcher.card->getXPaid();
+            }
+            grp.offer->appendOfferedMember(member);
+            continue;
+        }
+        grp.offer = nullptr; // anything else between two candidates ends the group
         int pending = 0;
         for (const Server_Card *card : stack->getCards()) {
             pending += card->isOfferedTrigger() && !card->isOfferedAbility() ? 1 : 0;
@@ -1585,7 +1624,7 @@ void offerTriggers(Server_Game *game,
             notice.set_card_id(offer->getId());
             notice.set_card_name(watcher.name.toStdString());
             ges.enqueueGameEvent(notice, controller->getPlayerId());
-            continue;
+            continue; // a Ward offer never groups
         }
         const bool granted = watcher.granted;
         const rules::CardFace *face =
@@ -1666,11 +1705,25 @@ void offerTriggers(Server_Game *game,
         if (createdOut) {
             createdOut->append({controller->getPlayerId(), offer->getId()});
         }
+        offerNotices.append({offer, controller, watcher.name});
+        // A printed trigger with no per-turn limit and a plain event can take later candidates into its token.
+        if (!fromEffect && !granted && limit == 0 && event.kind != rules::TriggerSpec::Event::State &&
+            prepare(watcher.name, watcher.activeFace).specs.value(c.trigger).resolvedLimit <= 0) {
+            grp = {offer, controller, watcher.name, watcher.providerId, watcher.activeFace, c.trigger, event.kind};
+        }
+    }
+    for (const OfferNotice &entry : offerNotices) {
+        if (entry.offer->getOfferCount() > 1) {
+            effectsupport::refreshOfferGroupText(entry.controller, entry.offer, ges);
+        }
         Event_GameLogNotice notice;
         notice.set_notice_type(Event_GameLogNotice::TRIGGER_OFFERED);
-        notice.set_card_id(offer->getId());
-        notice.set_card_name(watcher.name.toStdString());
-        ges.enqueueGameEvent(notice, controller->getPlayerId());
+        notice.set_card_id(entry.offer->getId());
+        notice.set_card_name(entry.name.toStdString());
+        if (entry.offer->getOfferCount() > 1) {
+            notice.set_value(entry.offer->getOfferCount());
+        }
+        ges.enqueueGameEvent(notice, entry.controller->getPlayerId());
     }
     if (omitted > 0) {
         Event_GameLogNotice notice;

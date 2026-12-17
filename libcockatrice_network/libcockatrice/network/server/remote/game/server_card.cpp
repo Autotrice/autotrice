@@ -822,6 +822,9 @@ void Server_Card::getInfo(ServerInfo_Card *info)
         if (offeredAbility >= 0) {
             info->set_ability_index(offeredAbility);
         }
+        if (!offeredQueue.isEmpty()) {
+            info->set_offer_count(getOfferCount());
+        }
     }
     if (destroyOnZoneChange) {
         info->set_destroy_on_zone_change(true);
