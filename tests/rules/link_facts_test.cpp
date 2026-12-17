@@ -168,3 +168,31 @@ TEST(LinkFacts, BranchCountIsReadAgainstWhatEarlierLinksWrite)
         return m;
     }())));
 }
+
+// P1a: a pausing link's gate on the chain's target is read when the pause is planned, before the earlier link has moved
+// the target, so it is no longer "after" that move. What the earlier link writes can still disturb the read.
+TEST(LinkFacts, PausingGateOnAMovedTargetIsReadBeforeTheMove)
+{
+    for (const char *move : {"SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Hand",
+                             "SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile",
+                             "SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Library"}) {
+        for (const char *pick : {"DB$ Scry | ScryNum$ 1", "DB$ Surveil | Amount$ 2"}) {
+            const QString gated = QString::fromLatin1(pick) +
+                                  QStringLiteral(" | ConditionDefined$ Targeted | ConditionPresent$ Card.cmcLE3");
+            const QString spell = QString::fromLatin1(move) + QStringLiteral(" | SubAbility$ B");
+            EXPECT_FALSE(afterReason(reasonsOf(spell, {{"B", gated}}))) << move << ' ' << pick;
+        }
+    }
+}
+
+TEST(LinkFacts, PausingGateOnAMovedTargetStaysManualWhenTheEarlierLinkChangesIt)
+{
+    // A destroyed creature may regenerate: it stays, tapped and out of combat, so a combat read is disturbed.
+    const QString spell = QStringLiteral("SP$ Destroy | ValidTgts$ Creature | SubAbility$ B");
+    EXPECT_TRUE(afterReason(
+        reasonsOf(spell, {{"B", QStringLiteral("DB$ Scry | ScryNum$ 1 | ConditionDefined$ Targeted | ConditionPresent$ "
+                                               "Card.attacking")}})));
+    EXPECT_FALSE(afterReason(
+        reasonsOf(spell, {{"B", QStringLiteral("DB$ Scry | ScryNum$ 1 | ConditionDefined$ Targeted | ConditionPresent$ "
+                                               "Card.cmcLE3")}})));
+}

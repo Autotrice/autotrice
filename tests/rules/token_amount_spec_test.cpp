@@ -74,3 +74,53 @@ TEST(TokenAmountSpecTest, YouDescendedCountsPermanentCardsPutIntoYourGraveyard)
     board.viewerId = 1;
     EXPECT_EQ(expr.evaluate(board), std::nullopt); // no history: stays manual
 }
+
+// S4b1: RememberTokens$ with a sweep of "each other" permanents, and TokenPower$/TokenToughness$ from a count of the
+// target an earlier link took. Made-up faces.
+TEST(TokenAmountSpecTest, RememberedTokensSpareThemselvesInACounterSweep)
+{
+    const char *sweep =
+        "SVar:S:DB$ PutCounterAll | ValidCards$ Wizard.!IsRemembered+token+YouCtrl | CounterType$ P1P1 | "
+        "CounterNum$ 1 | SubAbility$ C\nSVar:C:DB$ Cleanup | ClearRemembered$ True";
+    EXPECT_TRUE(reasonsOf("Token | TokenScript$ a | RememberTokens$ True | SubAbility$ S", sweep).isEmpty());
+}
+
+TEST(TokenAmountSpecTest, RememberedTokensStayRefusedWhenASweepCountsThemIn)
+{
+    const char *sweep =
+        "SVar:S:DB$ PutCounterAll | ValidCards$ Wizard.IsRemembered | CounterType$ P1P1 | CounterNum$ 1 | "
+        "SubAbility$ C\nSVar:C:DB$ Cleanup | ClearRemembered$ True";
+    EXPECT_EQ(reasonsOf("Token | TokenScript$ a | RememberTokens$ True | SubAbility$ S", sweep),
+              QStringList{QStringLiteral("token-param:RememberTokens")});
+}
+
+TEST(TokenAmountSpecTest, TokenSizeReadsTheCreatureAnEarlierLinkTargeted)
+{
+    const char *tail = "SVar:T:DB$ Token | TokenScript$ b_x_x_spirit | TokenPower$ dX | TokenToughness$ dY\n"
+                       "SVar:dX:Targeted$CardPower\nSVar:dY:Targeted$CardToughness";
+    EXPECT_TRUE(reasonsOf("Destroy | ValidTgts$ Creature | SubAbility$ T", tail).isEmpty());
+}
+
+TEST(TokenAmountSpecTest, TokenSizeFromACountStillWorks)
+{
+    EXPECT_TRUE(
+        reasonsOf("Token | TokenScript$ a | TokenPower$ X | TokenToughness$ X", "SVar:X:Count$Valid Creature.YouCtrl")
+            .isEmpty());
+}
+
+TEST(TokenAmountSpecTest, TokenSizeReadingItsOwnTargetStaysRefused)
+{
+    const QStringList reasons =
+        reasonsOf("Token | ValidTgts$ Player | TokenOwner$ TargetedPlayer | TokenScript$ a | TokenPower$ Z | "
+                  "TokenToughness$ Z",
+                  "SVar:Z:TargetedPlayer$CardsInHand");
+    EXPECT_TRUE(reasons.contains(QStringLiteral("token-param:TokenPower")));
+    EXPECT_TRUE(reasons.contains(QStringLiteral("token-param:TokenToughness")));
+}
+
+TEST(TokenAmountSpecTest, TokenSizeReadingATargetWithNoneStaysRefused)
+{
+    const char *tail = "SVar:dX:Targeted$CardPower\nSVar:dY:Targeted$CardToughness";
+    EXPECT_EQ(reasonsOf("Token | TokenScript$ b_x_x_spirit | TokenPower$ dX | TokenToughness$ dY", tail),
+              (QStringList{QStringLiteral("token-param:TokenPower"), QStringLiteral("token-param:TokenToughness")}));
+}
