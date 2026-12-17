@@ -920,6 +920,14 @@ bool hasComputableX(const QMap<QString, QString> &svars)
 }
 
 /// Reads what one arrow points at, for @p link. Sets @p reasonOut when not Legal.
+/// A Token link whose TokenOwner$ is the chain's targeted player (`Targeted`, `ThisTargetedPlayer`, `TargetedAndYou`)
+/// may carry the ValidTgts$ that player comes from.
+bool tokenOwnerReadsTarget(const rules::ScriptAbility &link)
+{
+    const rules::PlayerSpec::Kind kind = rules::PlayerSpec::parse(link.param(QStringLiteral("TokenOwner"))).kind;
+    return kind == rules::PlayerSpec::Kind::TargetedPlayer || kind == rules::PlayerSpec::Kind::TargetedAndYou;
+}
+
 Legality readTarget(const rules::CardScriptLibrary &library,
                     Server_Player *caster,
                     const Server_Card *spell,
@@ -7211,8 +7219,7 @@ QString runResolveSegment(SegmentContext &seg,
                 return reason;
             }
             ++supportedEffects;
-        } else if (api == QLatin1String("Token") &&
-                   (!targeted || link.param(QStringLiteral("TokenOwner")).trimmed() == QLatin1String("Targeted"))) {
+        } else if (api == QLatin1String("Token") && (!targeted || tokenOwnerReadsTarget(link))) {
             const int baseTokensPlanned = tokensPlanned;
             effectsupport::TokenPlan tokenPlan;
             tokenPlan.total = tokensPlanned;
@@ -7228,6 +7235,9 @@ QString runResolveSegment(SegmentContext &seg,
                     definedresolver::resolvePlayers(tokenPlan.owner, handlerContext, tokenOwners);
                 !ownerRefusal.isEmpty()) {
                 return ownerRefusal;
+            }
+            if (tokenPlan.owner.kind == rules::PlayerSpec::Kind::TargetedAndYou && !handlerContext.targetPlayer) {
+                return QStringLiteral("the targeted player is not here; create the tokens by hand");
             }
             if (tokenPlan.owner.kind == rules::PlayerSpec::Kind::TargetedPlayer && tokenOwners.isEmpty()) {
                 return QStringLiteral("the targeted player is not here; create the tokens by hand");

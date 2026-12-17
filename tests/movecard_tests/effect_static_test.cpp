@@ -1430,7 +1430,7 @@ TEST(EffectStaticParamForms, EffectOwnerTargetedPlayerIsTargeted)
     EXPECT_TRUE(spec.ownedByTarget);
 }
 
-TEST(EffectStaticParamForms, ForgetOnCastFalseIsTheDefaultAndASelectorStaysManual)
+TEST(EffectStaticParamForms, ForgetOnCastFalseIsTheDefaultAndARememberedSelectorStaysManual)
 {
     const QMap<QString, QString> svars = {{"Pump", "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1"}};
     auto parse = [&](const char *text) {
@@ -1438,6 +1438,6 @@ TEST(EffectStaticParamForms, ForgetOnCastFalseIsTheDefaultAndASelectorStaysManua
     };
     EXPECT_FALSE(parse("SP$ Effect | StaticAbilities$ Pump | ForgetOnCast$ False")
                      .reasons.contains("param:Effect.ForgetOnCast"));
-    EXPECT_TRUE(parse("SP$ Effect | StaticAbilities$ Pump | ForgetOnCast$ Card.YouCtrl")
-                    .reasons.contains("param:Effect.ForgetOnCast"));
+    EXPECT_TRUE(parse("SP$ Effect | StaticAbilities$ Pump | ForgetOnCast$ Card.IsRemembered")
+                    .reasons.contains("param:Effect.ForgetOnCast.IsRemembered"));
 }

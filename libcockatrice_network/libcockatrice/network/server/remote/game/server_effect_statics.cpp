@@ -1,6 +1,7 @@
 #include "server_effect_statics.h"
 
 #include "server_card.h"
+#include "server_card_effects.h"
 #include "server_cardzone.h"
 #include "server_combat.h"
 #include "server_eval_cache.h"
@@ -14,7 +15,9 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/token_effect.h>
+#include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <optional>
 
 namespace serverrules
 {
@@ -154,14 +157,30 @@ void expireEndOfCombatEffects(Server_Game *game, int fromPhase, int toPhase)
     game->sweepDurations({DurationMoment::EndOfCombat}, ges);
 }
 
-QList<EffectStaticSource> effectStaticSources(Server_Game *game, const rules::CardScriptLibrary &library)
+namespace
 {
-    BoardEvalCache *cache = activeEvalCache(game, library);
-    if (cache && cache->effectStatics) {
-        return *cache->effectStatics;
+/// The card a bound `ForgetOnCast$` effect is bound to while it still sits on the stack as the object it was bound to.
+const Server_Card *boundSpellOf(Server_Game *game, const EffectStatic &entry)
+{
+    if (!entry.castBound) {
+        return nullptr;
     }
+    const Server_Card *spell = rememberedCard(game, entry.boundSpell);
+    const Server_CardZone *zone = spell ? spell->getZone() : nullptr;
+    return zone && zone->getName() == QLatin1String(ZoneNames::STACK) ? spell : nullptr;
+}
+
+QList<EffectStaticSource> buildEffectSources(Server_Game *game, const rules::CardScriptLibrary &library, bool scoped)
+{
     QList<EffectStaticSource> sources;
     for (const EffectStatic &entry : game->getEffectStatics()) {
+        if (entry.forgetOnCast.isEmpty() == scoped) {
+            continue; // a `ForgetOnCast$` effect is read through scopedEffectStaticSources only
+        }
+        const Server_Card *scopedTo = scoped ? boundSpellOf(game, entry) : nullptr;
+        if (scoped && !scopedTo) {
+            continue; // waiting for its spell (or spent): applies to nothing
+        }
         auto *controller = qobject_cast<Server_Player *>(game->getPlayers().value(entry.controllerId, nullptr));
         const Server_Card *card = effectSourceCard(game, entry);
         if (!controller || controller->getConceded() || !card) {
@@ -207,9 +226,26 @@ QList<EffectStaticSource> effectStaticSources(Server_Game *game, const rules::Ca
                     source.imprinted.append(object.card);
                 }
             }
+            source.scopedTo = scopedTo;
             sources.append(source);
         }
     }
+    return sources;
+}
+} // namespace
+
+QList<EffectStaticSource> scopedEffectStaticSources(Server_Game *game, const rules::CardScriptLibrary &library)
+{
+    return buildEffectSources(game, library, true);
+}
+
+QList<EffectStaticSource> effectStaticSources(Server_Game *game, const rules::CardScriptLibrary &library)
+{
+    BoardEvalCache *cache = activeEvalCache(game, library);
+    if (cache && cache->effectStatics) {
+        return *cache->effectStatics;
+    }
+    QList<EffectStaticSource> sources = buildEffectSources(game, library, false);
     if (cache) {
         cache->effectStatics = sources;
     }
@@ -410,6 +446,102 @@ QStringList effectDescriptions(Server_Game *game, const rules::CardScriptLibrary
         }
     }
     return lines;
+}
+
+namespace
+{
+/// Sets the binding of the effect @p id, keeping its place in the list (the list is only reachable whole).
+void replaceEntry(Server_Game *game, int id, bool bound, const RememberedObject &spell)
+{
+    const QList<EffectStatic> &entries = game->getEffectStatics();
+    for (int i = 0; i < entries.size(); ++i) {
+        if (entries[i].id == id) {
+            EffectStatic entry = entries[i];
+            entry.castBound = bound;
+            entry.boundSpell = spell;
+            game->removeEffectStaticById(id);
+            game->insertEffectStaticAt(i, entry);
+            return;
+        }
+    }
+}
+} // namespace
+
+void bindForgetOnCast(Server_Game *game,
+                      const rules::CardScriptLibrary &library,
+                      const Server_Player *caster,
+                      Server_Card *spell)
+{
+    if (!game || !caster || !spell || spell->getFaceDown()) {
+        return;
+    }
+    bool changed = false;
+    std::optional<rules::SpellFacts> spellFacts;
+    const QList<EffectStatic> candidates = game->getEffectStatics(); // a copy: binding rewrites the list
+    for (const EffectStatic &constEntry : candidates) {
+        if (constEntry.forgetOnCast.isEmpty() || constEntry.castBound ||
+            constEntry.controllerId != caster->getPlayerId()) {
+            continue;
+        }
+        if (!spellFacts) {
+            spellFacts = spellFactsOf(library, spell, true);
+        }
+        rules::CardFacts facts = spellFacts->card;
+        facts.youControl = true;
+        facts.isSource = false;
+        if (const Server_Card *host = effectSourceCard(game, constEntry)) {
+            facts.sourceChosenType = host->getChosenType();
+        }
+        const rules::ValidSelector selector = rules::ValidSelector::parse(constEntry.forgetOnCast);
+        if (!selector.isSupported() || selector.matches(facts) != rules::Match::Yes) {
+            continue; // an Unknown answer leaves the effect waiting: it is not bound to a spell it may not name
+        }
+        replaceEntry(game, constEntry.id, true, recordObject(spell));
+        changed = true;
+    }
+    if (changed) {
+        invalidateActiveEvalCache(game);
+    }
+}
+
+void unbindForgetOnCast(Server_Game *game, const Server_Card *spell)
+{
+    bool changed = false;
+    const QList<EffectStatic> entries = game->getEffectStatics();
+    for (const EffectStatic &entry : entries) {
+        if (entry.castBound && entry.boundSpell.card == spell) {
+            replaceEntry(game, entry.id, false, {});
+            changed = true;
+        }
+    }
+    if (changed) {
+        invalidateActiveEvalCache(game);
+    }
+}
+
+void endSpentForgetOnCast(Server_Game *game)
+{
+    const QList<EffectStatic> entries = game->getEffectStatics();
+    for (int i = entries.size() - 1; i >= 0; --i) {
+        const EffectStatic &entry = entries[i];
+        if (!entry.castBound || boundSpellOf(game, entry)) {
+            continue;
+        }
+        game->removeEffectStaticById(entry.id);
+        invalidateActiveEvalCache(game);
+        if (game->getCommandResolveDepth() > 0 && game->hasResolveHistory() &&
+            game->lastResolveRecord().kind == ResolveRecord::Spell) {
+            ResolveUndoStep step;
+            step.kind = ResolveUndoStep::Handler;
+            step.handler = QStringLiteral("EffectStatic");
+            step.playerId = entry.controllerId;
+            step.cardId = entry.sourceCardId;
+            step.data.insert(QStringLiteral("ended"), true);
+            step.data.insert(QStringLiteral("endedIndex"), i);
+            step.data.insert(QStringLiteral("endedEntry"), QVariant::fromValue(entry));
+            game->addToResolve(game->getResolveDepth(), {}, {step});
+        }
+    }
 }
 
 } // namespace serverrules

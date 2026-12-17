@@ -143,6 +143,7 @@ set(MOVECARD_STANDARD_TESTS
   draw_replace_test
   dredgekw_test
   each_damage_players_test
+  effect_forget_on_cast_test
   effect_imprint_remember_test
   effect_remember_valid_test
   emblem_card_test
@@ -639,6 +640,7 @@ set(MOVECARD_STANDARD_TESTS
   token_identity_test
   token_mana_amount_test
   token_order_test
+  token_owner_target_test
   token_pump_test
   token_row_test
   token_unread_test

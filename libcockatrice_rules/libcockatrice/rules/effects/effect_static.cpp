@@ -557,11 +557,26 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         "TargetMin",       "TargetMax",    "EffectOwner",        "Stackable",    "TgtZone",       "ImprintCards",
         "ForgetOnCast",    "ForgetCounter"};
     spec.reasons = checkLinkParams(link, allowed, false);
-    // `ForgetOnCast$ False` is Forge's default (the effect is not dropped when a spell is cast); any selector asks for
-    // a one-shot "next spell you cast" effect, which the server does not model.
+    // `ForgetOnCast$ False` is Forge's default (the effect is not dropped when a spell is cast). A selector asks for a
+    // "next spell you cast" effect: it binds to the first spell its controller casts that the selector matches (CS6).
     if (link.has(QStringLiteral("ForgetOnCast")) &&
         link.param(QStringLiteral("ForgetOnCast")).trimmed() != QLatin1String("False")) {
-        spec.reasons.append(QStringLiteral("param:Effect.ForgetOnCast"));
+        const QString selectorText = link.param(QStringLiteral("ForgetOnCast")).trimmed();
+        const ValidSelector selector = ValidSelector::parse(selectorText);
+        if (selectorText.contains(QLatin1String("IsRemembered")) ||
+            selectorText.contains(QLatin1String("IsImprinted"))) {
+            spec.reasons.append(QStringLiteral("param:Effect.ForgetOnCast.IsRemembered"));
+        } else if (!selector.isSupported()) {
+            spec.reasons.append(QStringLiteral("param:Effect.ForgetOnCast"));
+        } else if (link.has(QStringLiteral("ValidTgts")) || link.has(QStringLiteral("RememberObjects")) ||
+                   link.has(QStringLiteral("ImprintCards")) || link.has(QStringLiteral("Duration")) ||
+                   link.has(QStringLiteral("Triggers")) || link.has(QStringLiteral("ReplacementEffects"))) {
+            // The binding reads the effect's controller and statics only; a remembered set or a longer life stays
+            // manual.
+            spec.reasons.append(QStringLiteral("param:Effect.ForgetOnCast.shape"));
+        } else {
+            spec.forgetOnCast = selectorText;
+        }
     }
     // `TgtZone$ Graveyard`: the remembered target is a card in a graveyard (EffectStaticHandler::targetZonesFor).
     if (link.has(QStringLiteral("TgtZone")) &&

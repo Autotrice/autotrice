@@ -500,6 +500,7 @@ public:
         }
         EffectStatic entry;
         entry.controllerId = ctx.caster->getPlayerId();
+        entry.forgetOnCast = spec.forgetOnCast; // CS6: bound to the next spell cast (bindForgetOnCast)
         if (spec.ownedByTarget) {
             auto *owner = ctx.targets.size() == 1 ? ctx.targets.first().player : ctx.targetPlayer;
             if (!owner) {
