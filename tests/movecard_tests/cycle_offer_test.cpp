@@ -115,12 +115,14 @@ const char *kScripts[][2] = {
     {"gated", "Name:Test Gated Grant\nManaCost:2\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Card.YouOwn | "
               "AffectedZone$ Hand | AddKeyword$ Cycling:2 | Condition$ PlayerTurn | Description$ x\n"},
     {"cycler", "Name:Test Cycler\nManaCost:3 G\nTypes:Creature Beast\nPT:3/3\nK:Cycling:2\n"},
+    {"typecycler", "Name:Test Type Cycler\nManaCost:3 G\nTypes:Creature Beast\nPT:3/3\nK:TypeCycling:Plains:2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Plain", "Test Own Grant", "Test Type Grant", "Test Gated Grant", "Test Cycler"}) {
+    for (const char *name :
+         {"Test Plain", "Test Own Grant", "Test Type Grant", "Test Gated Grant", "Test Cycler", "Test Type Cycler"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -352,6 +354,18 @@ TEST_F(CycleOfferTest, APrintedPlainCyclingIsListedOnce)
     const Answer answer = query(players[0], QStringLiteral("Test Cycler"), card->getId());
     EXPECT_EQ(cyclingEntries(answer.response), 1);
     EXPECT_EQ(dump(answer), dump(byName));
+}
+
+TEST_F(CycleOfferTest, AnUndecidableGrantDoesNotRefuseAPrintedTypeCycling)
+{
+    startGame();
+    ASSERT_NE(put(players[0], QStringLiteral("Test Gated Grant")), nullptr);
+    Server_Card *card = inHand(players[0], QStringLiteral("Test Type Cycler"));
+    ASSERT_NE(card, nullptr);
+    const CyclingCheck check = checkCycling(server.library, card, 1);
+    EXPECT_TRUE(check.reason.isEmpty()) << check.reason.toStdString();
+    EXPECT_TRUE(check.search);
+    EXPECT_TRUE(check.grantedLine.isEmpty());
 }
 
 TEST_F(CycleOfferTest, AnotherPlayersHandIdAnswersAsByName)

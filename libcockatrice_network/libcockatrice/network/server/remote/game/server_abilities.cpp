@@ -749,7 +749,9 @@ CyclingCheck checkCycling(const rules::CardScriptLibrary &library, Server_Card *
     if (card->getZone() && card->getZone()->getPlayer()) {
         const GrantedKeywords granted = grantedHandKeywordsOf(card->getZone()->getPlayer()->getGame(), library, card);
         lines.append(granted.keywords);
-        if (granted.unknown) {
+        // An undecidable grant could only be the plain Cycling the typeChoice 0 path looks for; it never blocks a
+        // printed or granted TypeCycling the player picked.
+        if (granted.unknown && typeChoice == 0) {
             problems << QStringLiteral("a keyword grant the server cannot decide");
         }
     }
