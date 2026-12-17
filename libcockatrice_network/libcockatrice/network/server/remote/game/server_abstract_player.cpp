@@ -1808,6 +1808,7 @@ Response::ResponseCode Server_AbstractPlayer::takeBackBorrowedCast(const QShared
         return response;
     }
     borrowedCasts.removeOne(cast);
+    serverrules::unbindForgetOnCast(game, card); // CS6: the cast is forgotten, so the effects it bound wait again
     if (recorded) {
         game->forgetLastCast(playerId);
     }
@@ -1867,6 +1868,7 @@ Response::ResponseCode Server_AbstractPlayer::takeBackBorrowedCast(const QShared
 Response::ResponseCode
 Server_AbstractPlayer::cmdMoveCard(const Command_MoveCard &cmd, ResponseContainer & /*rc*/, GameEventStorage &ges)
 {
+    const serverrules::ForgetOnCastSweep sweepSpentBindings(game); // CS6: a spell moved off the stack by hand is spent
     if (!game->getGameStarted()) {
         return Response::RespGameNotStarted;
     }

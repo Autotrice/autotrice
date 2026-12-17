@@ -307,6 +307,15 @@ void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)>
     for (const serverrules::EffectStaticSource &effect : effectSources) {
         visit({effect.controller, effect.card, effect.face, &effect.ability, &effect, false, effect.timestamp});
     }
+    // CS6: an effect bound to a spell (`ForgetOnCast$`) applies to that spell only.
+    if (card) {
+        const QList<serverrules::EffectStaticSource> scoped = serverrules::scopedEffectStaticSources(game, library);
+        for (const serverrules::EffectStaticSource &effect : scoped) {
+            if (effect.scopedTo == card) {
+                visit({effect.controller, effect.card, effect.face, &effect.ability, &effect, false, effect.timestamp});
+            }
+        }
+    }
 }
 
 GrantedManaSet grantedManaOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
