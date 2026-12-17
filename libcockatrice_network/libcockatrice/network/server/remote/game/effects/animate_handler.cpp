@@ -16,6 +16,7 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
+#include "../server_gap_recorder.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
 
@@ -362,6 +363,25 @@ public:
                 return QStringLiteral("nobody controls this animation; apply it by hand");
             }
             buff.duration = serverrules::Duration::untilTurnOf(ctx.caster->getPlayerId());
+        }
+        if (spec.tiedToSource()) {
+            // Like Pump: kept past the turn's end while the source stays (tapped / under this controller). CR 611.2b:
+            // already over when the source isn't holding as the effect resolves, so nothing is animated.
+            if (!ctx.sourcePermanent || !ctx.caster) {
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                  QStringLiteral("source-tied-duration:no-source"), QStringLiteral("resolve"));
+                return QStringLiteral("this animation lasts only while its source does; apply it by hand");
+            }
+            buff.duration = serverrules::Duration::permanent();
+            buff.duration.sourceKey = reinterpret_cast<quintptr>(ctx.sourcePermanent);
+            buff.duration.sourceZoneChanges = ctx.sourcePermanent->getZoneChanges();
+            buff.duration.sourceTapped = spec.duration == rules::AnimateSpec::UntilUntaps;
+            if (spec.duration == rules::AnimateSpec::AsLongAsControl) {
+                buff.duration.sourceController = ctx.caster->getPlayerId();
+            }
+            if (!ctx.game->buffSourceHolds(buff)) {
+                return {}; // already over: nothing is animated
+            }
         }
         if (!spec.triggers.isEmpty() || !spec.abilities.isEmpty()) {
             // The triggers and abilities are SVars of the face that granted them; the offer is a token of that card.

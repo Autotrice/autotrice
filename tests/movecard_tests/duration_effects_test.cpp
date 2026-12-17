@@ -1,8 +1,8 @@
 /** @file duration_effects_test.cpp
- *  @brief D2 DURATION-EFFECTS: effect statics and gained control record how long they last as one serverrules::Duration.
- *  Pins when each kind ends (turn end, a player's turn beginning, end of combat, the end of a player's next turn), in
- *  a 3-player game, with an extra combat, for delayed triggers and emblems, through undo, and when the player the
- *  effect is waiting for has left the game (CR 800.4m). Made-up cards.
+ *  @brief D2 DURATION-EFFECTS: effect statics and gained control record how long they last as one
+ * serverrules::Duration. Pins when each kind ends (turn end, a player's turn beginning, end of combat, the end of a
+ * player's next turn), in a 3-player game, with an extra combat, for delayed triggers and emblems, through undo, and
+ * when the player the effect is waiting for has left the game (CR 800.4m). Made-up cards.
  *  @ingroup Tests
  */
 
@@ -23,6 +23,8 @@
 #include <QProcessEnvironment>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -35,9 +37,12 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 namespace
 {
 
@@ -90,6 +95,13 @@ public:
 };
 
 const char *kScripts[][2] = {
+    // an Animate on the source itself that lasts while the source holds (I7c)
+    {"totem", "Name:Test Totem\nManaCost:2\nTypes:Artifact\nA:AB$ Animate | Cost$ 0 | Defined$ Self | Power$ 3 | "
+              "Toughness$ 3 | Types$ Creature | Duration$ UntilUntaps\n"},
+    {"idol", "Name:Test Idol\nManaCost:2\nTypes:Artifact\nA:AB$ Animate | Cost$ 0 | Defined$ Self | Power$ 2 | "
+             "Toughness$ 2 | Types$ Creature | Duration$ AsLongAsControl\n"},
+    {"shrine", "Name:Test Shrine\nManaCost:2\nTypes:Artifact\nA:AB$ Animate | Cost$ 0 | Defined$ Self | Power$ 1 | "
+               "Toughness$ 1 | Types$ Creature | Duration$ AsLongAsInPlay\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     // until your next turn (a static) and for good (an emblem)
     {"bond",
@@ -110,7 +122,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bond", "Test Charter", "Test Lease", "Test Gift"}) {
+    for (const char *name :
+         {"Test Bond", "Test Charter", "Test Lease", "Test Gift", "Test Totem", "Test Idol", "Test Shrine"}) {
         for (int i = 0; i < 3; ++i) {
             deck.addCard(name, "main");
         }
@@ -229,7 +242,9 @@ protected:
         return player->cmdUndoResolve(cmd, rc, ges);
     }
 
-    static Response::ResponseCode arrowTo(Server_Player *player, const Server_Card *spell, Server_AbstractPlayer *targetPlayer,
+    static Response::ResponseCode arrowTo(Server_Player *player,
+                                          const Server_Card *spell,
+                                          Server_AbstractPlayer *targetPlayer,
                                           const Server_Card *targetCard)
     {
         Command_CreateArrow cmd;
@@ -261,6 +276,45 @@ protected:
         EXPECT_EQ(arrowTo(caster, spell, taker, nullptr), Response::RespOk);
         EXPECT_EQ(arrowTo(caster, spell, target->getZone()->getPlayer(), target), Response::RespOk);
         return resolve(caster, spell);
+    }
+
+    /// Activates @p source's Animate (its cost is paid by hand: @p tapped taps it) and resolves it.
+    void animate(Server_Card *source, bool tapped = false, bool untapBeforeResolve = false)
+    {
+        if (tapped) {
+            GameEventStorage tap;
+            players[0]->setCardAttrHelper(tap, 0, ZoneNames::TABLE, source->getId(), AttrTapped, "1");
+        }
+        Command_ActivateAbility cmd;
+        cmd.set_card_id(source->getId());
+        cmd.set_ability_index(0);
+        ResponseContainer rc(0);
+        GameEventStorage activated;
+        ASSERT_EQ(players[0]->cmdActivateAbility(cmd, rc, activated), Response::RespOk);
+        Server_Card *ability = players[0]->getZones().value(ZoneNames::STACK)->getCards().last();
+        if (untapBeforeResolve) {
+            GameEventStorage untap;
+            players[0]->setCardAttrHelper(untap, 0, ZoneNames::TABLE, source->getId(), AttrTapped, "0");
+        }
+        ASSERT_EQ(resolve(players[0], ability), Response::RespOk);
+    }
+
+    void untapAndRecompute(Server_Card *card)
+    {
+        GameEventStorage ges;
+        players[0]->setCardAttrHelper(ges, 0, ZoneNames::TABLE, card->getId(), AttrTapped, "0");
+        game->recomputeStatics(ges);
+    }
+
+    void sendToGraveyard(Server_Card *card)
+    {
+        CardToMove move;
+        move.set_card_id(card->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->moveCard(ges, players[0]->getZones().value(ZoneNames::TABLE), {&move},
+                                       players[0]->getZones().value(ZoneNames::GRAVE), 0, 0),
+                  Response::RespOk);
+        game->recomputeStatics(ges);
     }
 
     static int tableSize(Server_Player *player)
@@ -640,4 +694,68 @@ TEST_F(DurationEffectsTest, ClientsAreToldWhenAnEmblemArrivesAndLeaves)
     ASSERT_EQ(run(undoCmd, undone), Response::RespOk);
     ASSERT_EQ(undone.size(), 1) << "undo takes the emblem back, and clients hear of it";
     EXPECT_TRUE(undone[0].isEmpty());
+}
+
+// I7c: Animate with a source-tied duration is kept as a WhileSource-style buff past the turn's end.
+TEST_F(DurationEffectsTest, AnimateSourceTiedDurationsAreSupported)
+{
+    for (const char *duration : {"UntilUntaps", "AsLongAsControl", "AsLongAsInPlay"}) {
+        const QString line = QStringLiteral("AB$ Animate | Cost$ T | Defined$ Self | Power$ 2 | Toughness$ 2 | "
+                                            "Types$ Creature | Duration$ %1")
+                                 .arg(duration);
+        EXPECT_TRUE(rules::checkAbilityLink(rules::ScriptAbility::parse(line)).isEmpty()) << duration;
+    }
+    EXPECT_FALSE(rules::checkAbilityLink(rules::ScriptAbility::parse("AB$ Animate | Cost$ T | Defined$ Self | "
+                                                                     "Power$ 2 | Toughness$ 2 | Types$ Creature | "
+                                                                     "Duration$ UntilNextEndStep"))
+                     .isEmpty());
+}
+
+TEST_F(DurationEffectsTest, AnimateUntilUntapsSurvivesTheTurnEndsOnUntapAndUndoes)
+{
+    startGame();
+    Server_Card *totem = put(players[0], "Test Totem", ZoneNames::TABLE);
+    animate(totem, true);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_TRUE(game->getEotBuffs()[0].duration.tiedToSource());
+    advance(1);
+    ASSERT_EQ(game->getEotBuffs().size(), 1) << "kept past the turn's end while the source stays tapped";
+    untapAndRecompute(totem);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(DurationEffectsTest, AnimateUntilUntapsDoesNothingWhenUntappedBeforeResolving)
+{
+    startGame();
+    Server_Card *totem = put(players[0], "Test Totem", ZoneNames::TABLE);
+    animate(totem, true, true);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(DurationEffectsTest, AnimateAsLongAsControlEndsWhenTheSourceLeavesAndUndoRemovesIt)
+{
+    startGame();
+    Server_Card *idol = put(players[0], "Test Idol", ZoneNames::TABLE);
+    animate(idol);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    animate(idol);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    advance(1);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    sendToGraveyard(idol);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(DurationEffectsTest, AnimateAsLongAsInPlayStaysWhileTheSourceDoes)
+{
+    startGame();
+    Server_Card *shrine = put(players[0], "Test Shrine", ZoneNames::TABLE);
+    animate(shrine);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    advance(3);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    sendToGraveyard(shrine);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
 }
