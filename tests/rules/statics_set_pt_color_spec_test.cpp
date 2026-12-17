@@ -131,3 +131,31 @@ TEST(StaticsSetPtColorSpecTest, TypeRemovalLineWithSetColorAndKeywordsIsSupporte
                                          "SetColor$ Purple"))
             .isEmpty());
 }
+
+// J2d: `RemoveAllAbilities$ True` beside a same-line `AddAbility$` (Toxicrene, Imprisoned in the Moon): the grant
+// survives its own line's removal, so the line runs when the granted ability is one the server reads.
+TEST(StaticsSetPtColorSpecTest, RemoveAllAbilitiesWithSameLineAddAbilityIsSupported)
+{
+    const QMap<QString, QString> mana = {
+        {"Mana", "AB$ Mana | Cost$ T | Produced$ Any | Amount$ 1 | SpellDescription$ Add one mana of any color."}};
+    const QStringList plain = continuousReasons(
+        QStringLiteral("Mode$ Continuous | Affected$ Land | AddAbility$ Mana | RemoveAllAbilities$ True"), mana);
+    EXPECT_TRUE(plain.isEmpty()) << plain.join(',').toStdString();
+    // A line that also changes types stays manual: TypeGrant refuses AddAbility$ beside a removal.
+    EXPECT_FALSE(
+        continuousReasons(QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | AddType$ Land | "
+                                         "RemoveCardTypes$ True | RemoveAllAbilities$ True | AddAbility$ Mana"),
+                          mana)
+            .isEmpty());
+    // The granted line still has to be one the server runs.
+    const QMap<QString, QString> bogus = {{"Mana", "AB$ Bogus | Cost$ T"}};
+    EXPECT_FALSE(
+        continuousReasons(
+            QStringLiteral("Mode$ Continuous | Affected$ Land | AddAbility$ Mana | RemoveAllAbilities$ True"), bogus)
+            .isEmpty());
+    // SetName stays manual.
+    EXPECT_FALSE(continuousReasons(QStringLiteral("Mode$ Continuous | Affected$ Land | AddAbility$ Mana | "
+                                                  "RemoveAllAbilities$ True | SetName$ Sol Ring"),
+                                   mana)
+                     .isEmpty());
+}

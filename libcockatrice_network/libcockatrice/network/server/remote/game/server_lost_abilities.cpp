@@ -218,7 +218,8 @@ AbilityLoss staticAbilityLossOf(Server_Game *game, const rules::CardScriptLibrar
         builtRemovers = std::make_shared<CachedRemovers>();
         QList<Remover> &removers = builtRemovers->removers;
 
-        auto collectRemovers = [&](const Server_Player *player, const Server_Card *source, const rules::CardFace *face) {
+        auto collectRemovers = [&](const Server_Player *player, const Server_Card *source,
+                                   const rules::CardFace *face) {
             for (const rules::ScriptAbility &ability : face->statics) {
                 if (!ability.has(QStringLiteral("RemoveAllAbilities"))) {
                     continue;
@@ -256,8 +257,8 @@ AbilityLoss staticAbilityLossOf(Server_Game *game, const rules::CardScriptLibrar
             }
             rules::LoseAbilitiesStatic spec = rules::LoseAbilitiesStatic::parse(effect.ability, effect.face->svars);
             if (spec.present) {
-                removers.append({effect.controller, effect.card, effect.face, &effect.ability, &effect, effect.timestamp,
-                                 std::move(spec), false});
+                removers.append({effect.controller, effect.card, effect.face, &effect.ability, &effect,
+                                 effect.timestamp, std::move(spec), false});
             }
         }
 
@@ -276,8 +277,7 @@ AbilityLoss staticAbilityLossOf(Server_Game *game, const rules::CardScriptLibrar
                 break;
             }
         }
-        builtRemovers->keywordModifiersPresent =
-            anyKeywordReader && anyKeywordModifiersOnBoard(game, players, library);
+        builtRemovers->keywordModifiersPresent = anyKeywordReader && anyKeywordModifiersOnBoard(game, players, library);
 
         // Check if any permanent remover could itself lose its abilities.
         for (Remover &r : removers) {
@@ -317,6 +317,9 @@ AbilityLoss staticAbilityLossOf(Server_Game *game, const rules::CardScriptLibrar
                 result.missingStamp = true;
             } else if (r.timestamp > result.maxRemovalStamp) {
                 result.maxRemovalStamp = r.timestamp;
+                result.removalsAtMaxStamp = 1;
+            } else if (r.timestamp == result.maxRemovalStamp) {
+                ++result.removalsAtMaxStamp;
             }
         } else {
             anyUnknown = true;
@@ -362,12 +365,15 @@ AbilityLoss abilityLossOf(Server_Game *game, const rules::CardScriptLibrary &lib
             result.missingStamp = true;
         } else if (buff.timestamp > result.maxRemovalStamp) {
             result.maxRemovalStamp = buff.timestamp;
+            result.removalsAtMaxStamp = 1;
+        } else if (buff.timestamp == result.maxRemovalStamp) {
+            ++result.removalsAtMaxStamp;
         }
     }
     return result;
 }
 
-GrantedSurvival grantedSurvives(const AbilityLoss &loss, quint64 grantStamp)
+GrantedSurvival grantedSurvives(const AbilityLoss &loss, quint64 grantStamp, bool sameLineAsRemoval)
 {
     if (loss.kind == AbilityLossKind::None) {
         return GrantedSurvival::Survives;
@@ -379,8 +385,13 @@ GrantedSurvival grantedSurvives(const AbilityLoss &loss, quint64 grantStamp)
         if (grantStamp < loss.maxRemovalStamp) {
             return GrantedSurvival::Lost;
         }
-        if (grantStamp == loss.maxRemovalStamp || loss.maxUnknownStamp >= grantStamp) {
+        if (loss.maxUnknownStamp >= grantStamp) {
             return GrantedSurvival::Unknown;
+        }
+        if (grantStamp == loss.maxRemovalStamp) {
+            // The only removal at this stamp is the grant's own line: it removes first, then grants.
+            return sameLineAsRemoval && loss.removalsAtMaxStamp == 1 ? GrantedSurvival::Survives
+                                                                     : GrantedSurvival::Unknown;
         }
         return GrantedSurvival::Survives;
     }
