@@ -97,7 +97,10 @@ struct ChooseCardSpec
     bool fromRemembered =
         false;                 ///< an exile choice among the cards this resolve remembered (every alternative says so)
     bool forgetOthers = false; ///< `ForgetOtherRemembered$`: only the chosen cards stay remembered
-    QStringList reasons;       ///< why the choice can't be automated; empty when it can
+    /// `AtRandom$ True`: the server picks the cards itself from the candidates and nobody is asked (the pick is kept on
+    /// the resolve, like ChangeZone's AtRandom). Not with `ChooseEach$` or a greatest-value filter.
+    bool random = false;
+    QStringList reasons; ///< why the choice can't be automated; empty when it can
 
     static ChooseCardSpec parse(const ScriptAbility &link, const QMap<QString, QString> *svars = nullptr);
 };

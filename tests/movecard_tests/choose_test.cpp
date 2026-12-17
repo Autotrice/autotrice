@@ -145,6 +145,10 @@ const char *kScripts[][2] = {
                "A:AB$ ChooseCard | Cost$ T | Choices$ Creature.YouCtrl | Mandatory$ True | SubAbility$ DBDestroy\n"
                "SVar:DBDestroy:DB$ Destroy | Defined$ ChosenCard\n"
                "A:AB$ ChooseCard | Cost$ T | Defined$ You | Choices$ Creature | ChoiceZone$ Library\n"},
+    // M3-1: the server draws the pick (AtRandom$); nobody is asked.
+    {"dicer", "Name:Test Dicer\nManaCost:2\nTypes:Artifact\n"
+              "A:AB$ ChooseCard | Cost$ T | Choices$ Creature.YouCtrl | AtRandom$ True | SubAbility$ DBDestroy\n"
+              "SVar:DBDestroy:DB$ Destroy | Defined$ ChosenCard\n"},
     {"handpicker",
      "Name:Test Handpicker\nManaCost:2\nTypes:Artifact\n"
      "A:AB$ ChooseCard | Cost$ T | Choices$ Creature | ChoiceZone$ Hand | Mandatory$ True | SubAbility$ DBLife\n"
@@ -202,11 +206,11 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Cave",       "Test Elf",       "Test Bear",   "Test Adaptive",   "Test Hue",      "Test Solo",
-          "Test Culler",     "Test Fancy",     "Test Player", "Test Goblin",     "Test Mox",      "Test Picker",
-          "Test Handpicker", "Test Bouncer",   "Test Banner", "Test Permpicker", "Test Bolt",     "Test Pol",
-          "Test Handputter", "Test Graveback", "Test Sweep",  "Test Purge",      "Test Tgtpurge", "Test Tgthand"}) {
+    for (const char *name : {"Test Cave",      "Test Elf",        "Test Bear",  "Test Adaptive",   "Test Hue",
+                             "Test Solo",      "Test Culler",     "Test Fancy", "Test Player",     "Test Goblin",
+                             "Test Mox",       "Test Picker",     "Test Dicer", "Test Handpicker", "Test Bouncer",
+                             "Test Banner",    "Test Permpicker", "Test Bolt",  "Test Pol",        "Test Handputter",
+                             "Test Graveback", "Test Sweep",      "Test Purge", "Test Tgtpurge",   "Test Tgthand"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -951,6 +955,27 @@ TEST_F(ChosenStateTest, ChosenCardIsReadByTheNextLinkAndUndone)
 
     ASSERT_EQ(undoResolve(), Response::RespOk);
     EXPECT_TRUE(picker->getChosenCards().isEmpty());
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 3);
+}
+
+TEST_F(ChosenStateTest, AtRandomChoiceIsDrawnByTheServerWithoutAPromptAndUndone)
+{
+    startGame();
+    Server_Card *elf = put(players[0], QStringLiteral("Test Elf"));
+    Server_Card *bear = put(players[0], QStringLiteral("Test Bear"));
+    Server_Card *dicer = put(players[0], QStringLiteral("Test Dicer"));
+    ASSERT_TRUE(elf && bear && dicer);
+    GameEventStorage ges;
+    ASSERT_EQ(run(dicer, 0, ges), Response::RespOk)
+        << reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).toStdString();
+    EXPECT_EQ(pendingId(), 0u); // nobody was asked
+    // the lowest test RNG ranks every card alike, so the first candidate is the draw
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(elf->getId()), nullptr);
+    EXPECT_NE(zone(players[0], ZoneNames::TABLE)->getCard(bear->getId()), nullptr);
+    ASSERT_EQ(dicer->getChosenCards().size(), 1);
+
+    ASSERT_EQ(undoResolve(), Response::RespOk);
+    EXPECT_TRUE(dicer->getChosenCards().isEmpty());
     EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 3);
 }
 
