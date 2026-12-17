@@ -2939,7 +2939,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
         // H4a: a RepeatEach or GenericChoice splices other links in (and a GenericChoice asks first), so its own
         // ConditionCheckSVar$ is measured here, before either happens; a condition that fails runs nothing of it.
-        if ((link.api == QLatin1String("RepeatEach") || link.api == QLatin1String("GenericChoice")) &&
+        if ((link.api == QLatin1String("RepeatEach") || link.api == QLatin1String("GenericChoice") ||
+             link.api == QLatin1String("Repeat")) &&
             link.has(QStringLiteral("ConditionCheckSVar"))) {
             EffectPlanContext gateContext;
             gateContext.game = game;
@@ -3196,9 +3197,43 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
             }
         } else if (link.api == QLatin1String("Repeat") && linkCheck.isEmpty()) { // ALTER-REPEAT
-            effectsupport::repeatPasses(link, {game, caster, &library, card, &expandedSvars, sourcePermanent}, players,
-                                        &halted, &prompts.refusal,
-                                        [&](const rules::ScriptAbility &pass) { self(self, pass, depth + 1); });
+            const qsizetype passStart = chain.size();
+            bool lazy = false;
+            effectsupport::repeatPasses(
+                link, {game, caster, &library, card, &expandedSvars, sourcePermanent}, players, &halted,
+                &prompts.refusal, [&](const rules::ScriptAbility &pass) { self(self, pass, depth + 1); }, &lazy);
+            if (lazy && !halted && chain.size() > passStart) {
+                // RP1: later passes are spliced raw from the SVars, so the first must have expanded as written (no
+                // pick, confirm, branch or gate rewrote it).
+                QList<rules::ScriptAbility> raw;
+                for (QString key = link.param(QStringLiteral("RepeatSubAbility")).trimmed(); !key.isEmpty();) {
+                    const rules::ScriptAbility one = rules::ScriptAbility::parse(expandedSvars.value(key));
+                    raw.append(one);
+                    key = one.param(QStringLiteral("SubAbility")).trimmed();
+                }
+                const qsizetype lead = link.has(QStringLiteral("ValidTgts")) ? 1 : 0;
+                bool same = chain.size() - passStart == lead + raw.size();
+                for (qsizetype i = 0; same && i < raw.size(); ++i) {
+                    same = chain.at(passStart + lead + i).api == raw.at(i).api &&
+                           chain.at(passStart + lead + i).params == raw.at(i).params;
+                }
+                if (!same) {
+                    gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {},
+                                      QStringLiteral("Repeat"), QStringLiteral("repeat:until.spliced-pass"),
+                                      QStringLiteral("resolve"));
+                    halted = true;
+                    prompts.refusal = QStringLiteral("this repeated effect can't be planned; resolve it by hand");
+                    return;
+                }
+                rules::ScriptAbility marker = link;
+                for (const char *key : {"ValidTgts", "TargetMin", "TargetMax", "TgtPrompt", "ConditionCheckSVar",
+                                        "ConditionSVarCompare"}) {
+                    marker.params.removeIf([&](const auto &pair) { return pair.first == QLatin1String(key); });
+                }
+                marker.params.append({QStringLiteral("__RepeatPass"), QStringLiteral("1")});
+                marker.params.append({QStringLiteral("__RepeatLinks"), QString::number(chain.size() - passStart)});
+                chain.append(marker);
+            }
         } else if (link.api == QLatin1String("Branch") && linkCheck.isEmpty()) {
             // BRANCH-SUB: both sides join the chain tagged with the condition; the plan loop below keeps the side that
             // holds.
@@ -5757,7 +5792,94 @@ QString runResolveSegment(SegmentContext &seg,
         }
         return true;
     };
+    // Replaces the marker link at @p marker with @p spliced, moving every index-keyed table after it. @p passOf tags
+    // the spliced links with their RepeatEach pass (null: untagged, as the Repeat passes are).
+    const auto spliceAt = [&](int marker, const QList<rules::ScriptAbility> &spliced, const QList<int> *passOf,
+                              int group) {
+        const int shift = int(spliced.size()) - 1;
+        const auto moved = [&](int index) { return index > marker ? index + shift : index; };
+        QHash<int, QList<Target>> newTargets;
+        for (auto it = seg.linkTargets.cbegin(); it != seg.linkTargets.cend(); ++it) {
+            newTargets.insert(moved(it.key()), it.value());
+        }
+        QHash<int, BranchTag> newBranch;
+        for (auto it = seg.branchTags.cbegin(); it != seg.branchTags.cend(); ++it) {
+            newBranch.insert(moved(it.key()), it.value());
+        }
+        QHash<int, std::pair<int, int>> newPass;
+        for (auto it = seg.repeatPass.cbegin(); it != seg.repeatPass.cend(); ++it) {
+            newPass.insert(moved(it.key()), it.value());
+        }
+        const auto markerBranch = seg.branchTags.constFind(marker);
+        const bool skippedBefore = seg.skippedTargetedBefore.at(marker);
+        for (int i = 0; i < spliced.size(); ++i) {
+            if (passOf) {
+                newPass.insert(marker + i, {group, passOf->at(i)});
+            }
+            if (markerBranch != seg.branchTags.constEnd()) {
+                newBranch.insert(marker + i, markerBranch.value()); // a marker inside a Branch arm stays in it
+            }
+        }
+        seg.linkTargets = newTargets;
+        seg.branchTags = newBranch;
+        seg.repeatPass = newPass;
+        seg.supportedLinks.removeAt(marker);
+        seg.linkGates.removeAt(marker);
+        seg.skippedTargetedBefore.removeAt(marker);
+        for (int i = 0; i < spliced.size(); ++i) {
+            seg.supportedLinks.insert(marker + i, spliced.at(i));
+            seg.linkGates.insert(marker + i, spliced.at(i));
+            seg.skippedTargetedBefore.insert(marker + i, skippedBefore);
+        }
+    };
     for (int linkIndex = seg.startLinkIndex; linkIndex < supportedLinks.size(); ++linkIndex) {
+        if (supportedLinks.at(linkIndex).api == QLatin1String("Repeat")) {
+            // RP1: the marker of a Repeat with a stop param. The first pass is planned ahead of it, so the planned
+            // state is measured now: another pass (and the marker again) is spliced in, or the marker is dropped.
+            const rules::ScriptAbility markerLink = supportedLinks.at(linkIndex);
+            const int passes = markerLink.param(QStringLiteral("__RepeatPass")).toInt();
+            const int links = markerLink.param(QStringLiteral("__RepeatLinks")).toInt();
+            QString why;
+            effectsupport::RepeatVerdict verdict = effectsupport::RepeatVerdict::Refuse;
+            if (passes > 0) {
+                verdict = effectsupport::repeatVerdict(markerLink, handlerContext, passes, &why);
+            } else {
+                why = QStringLiteral("repeat:Repeat.unspliced");
+            }
+            QList<rules::ScriptAbility> spliced;
+            if (verdict == effectsupport::RepeatVerdict::Again) {
+                for (QString key = markerLink.param(QStringLiteral("RepeatSubAbility")).trimmed(); !key.isEmpty();) {
+                    const rules::ScriptAbility one = rules::ScriptAbility::parse(face.svars.value(key));
+                    spliced.append(one);
+                    key = one.param(QStringLiteral("SubAbility")).trimmed();
+                }
+                if (links + spliced.size() > 64) {
+                    verdict = effectsupport::RepeatVerdict::Refuse;
+                    why = QStringLiteral("repeat:Repeat.too-many");
+                } else {
+                    rules::ScriptAbility again = markerLink;
+                    for (auto &pair : again.params) {
+                        if (pair.first == QLatin1String("__RepeatPass")) {
+                            pair.second = QString::number(passes + 1);
+                        } else if (pair.first == QLatin1String("__RepeatLinks")) {
+                            pair.second = QString::number(links + spliced.size());
+                        }
+                    }
+                    spliced.append(again);
+                }
+            }
+            if (verdict == effectsupport::RepeatVerdict::Refuse) {
+                gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {},
+                                  QStringLiteral("Repeat"), why, QStringLiteral("resolve"));
+                return why == QLatin1String("repeat:Repeat.too-many")
+                           ? QStringLiteral("this repeats too many effects to plan; resolve it by hand")
+                           : QStringLiteral("when this effect stops repeating can't be worked out before it runs; "
+                                            "resolve it by hand");
+            }
+            spliceAt(linkIndex, spliced, nullptr, 0);
+            --linkIndex; // the loop's ++ lands on the first spliced link (or on what followed a dropped marker)
+            continue;
+        }
         if (supportedLinks.at(linkIndex).api == QLatin1String("RepeatEach")) {
             // REPEAT-REMEMBERED: a RepeatEach over `DefinedCards$ Remembered | DirectRemembered` was left as a marker
             // (see the splice before planning). The cards the earlier links remembered are known now, while those
@@ -5795,44 +5917,11 @@ QString runResolveSegment(SegmentContext &seg,
                 return refuseRepeat(QStringLiteral("repeat:RepeatEach.too-many"),
                                     QStringLiteral("this repeats too many effects to plan; resolve it by hand"));
             }
-            const int marker = linkIndex;
-            const int shift = int(spliced.size()) - 1;
             int group = 0;
             for (auto it = seg.repeatPass.cbegin(); it != seg.repeatPass.cend(); ++it) {
                 group = qMax(group, it.value().first + 1);
             }
-            const auto moved = [&](int index) { return index > marker ? index + shift : index; };
-            QHash<int, QList<Target>> newTargets;
-            for (auto it = seg.linkTargets.cbegin(); it != seg.linkTargets.cend(); ++it) {
-                newTargets.insert(moved(it.key()), it.value());
-            }
-            QHash<int, BranchTag> newBranch;
-            for (auto it = seg.branchTags.cbegin(); it != seg.branchTags.cend(); ++it) {
-                newBranch.insert(moved(it.key()), it.value());
-            }
-            QHash<int, std::pair<int, int>> newPass;
-            for (auto it = seg.repeatPass.cbegin(); it != seg.repeatPass.cend(); ++it) {
-                newPass.insert(moved(it.key()), it.value());
-            }
-            const auto markerBranch = seg.branchTags.constFind(marker);
-            const bool skippedBefore = seg.skippedTargetedBefore.at(marker);
-            for (int i = 0; i < spliced.size(); ++i) {
-                newPass.insert(marker + i, {group, passOf.at(i)});
-                if (markerBranch != seg.branchTags.constEnd()) {
-                    newBranch.insert(marker + i, markerBranch.value()); // a marker inside a Branch arm stays in it
-                }
-            }
-            seg.linkTargets = newTargets;
-            seg.branchTags = newBranch;
-            seg.repeatPass = newPass;
-            seg.supportedLinks.removeAt(marker);
-            seg.linkGates.removeAt(marker);
-            seg.skippedTargetedBefore.removeAt(marker);
-            for (int i = 0; i < spliced.size(); ++i) {
-                seg.supportedLinks.insert(marker + i, spliced.at(i));
-                seg.linkGates.insert(marker + i, spliced.at(i));
-                seg.skippedTargetedBefore.insert(marker + i, skippedBefore);
-            }
+            spliceAt(linkIndex, spliced, &passOf, group);
             --linkIndex; // the loop's ++ lands on the first spliced link (or on what followed an empty marker)
             continue;
         }
@@ -6036,6 +6125,9 @@ QString runResolveSegment(SegmentContext &seg,
                 remembered.produced = false;
                 remembered.pendingTokenGroups.clear();
                 remembered.highestDiscarded = -1;
+            }
+            if (link.param(QStringLiteral("ClearImprinted")).trimmed() == QLatin1String("True")) {
+                remembered.imprinted.clear(); // RP1: a Repeat pass that starts clean
             }
             continue;
         }
