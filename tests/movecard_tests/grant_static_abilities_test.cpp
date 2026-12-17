@@ -97,12 +97,15 @@ const char *kScripts[][2] = {
      "Name:Test Boost\nManaCost:1 G\nTypes:Instant\nA:SP$ Animate | ValidTgts$ Land | Power$ 3 | Toughness$ 3 | "
      "Types$ Creature | staticAbilities$ StBig\nSVar:StBig:Mode$ Continuous | Affected$ Card.Self | "
      "AddPower$ 2\n"},
+    {"pin", "Name:Test Pin\nManaCost:1 G\nTypes:Instant\nA:SP$ Animate | ValidTgts$ Land | Power$ 3 | Toughness$ 3 | "
+            "Types$ Creature | staticAbilities$ StPin\nSVar:StPin:Mode$ CantAttack | ValidCard$ Card.Self | "
+            "Description$ This creature can't attack.\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Meadow", "Test Gift", "Test Boost"}) {
+    for (const char *name : {"Test Bear", "Test Meadow", "Test Gift", "Test Boost", "Test Pin"}) {
         for (int i = 0; i < 10; ++i) {
             deck.addCard(name, "main");
         }
@@ -269,11 +272,27 @@ TEST_F(GrantStaticAbilitiesTest, AnimateStaticAbilitiesGivesTheKeywordAndUndoTak
     EXPECT_FALSE(game->eotKeywordsOf(0, land->getId()).contains("Haste"));
 }
 
-TEST_F(GrantStaticAbilitiesTest, AStaticThatIsNotJustKeywordsStaysManual)
+TEST_F(GrantStaticAbilitiesTest, APowerStaticIsAppliedAndUndone)
 {
     startGame();
     Server_Card *land = put(players[0], "Test Meadow");
     Server_Card *spell = put(players[0], "Test Boost", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, land), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_TRUE(game->eotTypesOf(0, land->getId()).contains("Creature"));
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_FALSE(game->eotTypesOf(0, land->getId()).contains("Creature"));
+}
+
+TEST_F(GrantStaticAbilitiesTest, AStaticModeNoReaderRunsStaysManualAndChangesNothing)
+{
+    startGame();
+    Server_Card *land = put(players[0], "Test Meadow");
+    Server_Card *spell = put(players[0], "Test Pin", ZoneNames::STACK);
     arrow(players[0], spell, land);
     GameEventStorage ges;
     resolve(players[0], spell, ges);

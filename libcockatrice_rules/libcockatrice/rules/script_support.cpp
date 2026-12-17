@@ -488,8 +488,10 @@ static QString conditionTextOf(const ScriptAbility &ability)
 /// F1-5: the plain built-in forms the resolver wraps in a guard (Level 2 of design-f1-step-conditions.md: a fixed or
 /// existing subject, nothing asked now or when the step runs, no earlier answer read). Mirrors
 /// guardedeffect::canGuardBuiltIn on the server; keep them in step.
-static bool
-builtInGuardable(const ScriptAbility &ability, const QMap<QString, QString> &svars, bool targetStays = false)
+static bool builtInGuardable(const ScriptAbility &ability,
+                             const QMap<QString, QString> &svars,
+                             bool targetStays = false,
+                             bool rememberedGate = false)
 {
     static const QSet<QString> apis = {"Draw",  "GainLife", "LoseLife", "Mill",    "PutCounter", "RemoveCounter",
                                        "Token", "Pump",     "PumpAll",  "Destroy", "ChangeZone"};
@@ -510,6 +512,12 @@ builtInGuardable(const ScriptAbility &ability, const QMap<QString, QString> &sva
             return false;
         }
         const QString value = pair.second.trimmed() + QLatin1Char(' ') + svars.value(pair.second.trimmed());
+        // H6: `ConditionDefined$ Remembered` after a move that remembered what it put onto the battlefield: the guard
+        // reads those cards where the move left them (@p rememberedGate).
+        if (rememberedGate && pair.first == QLatin1String("ConditionDefined") &&
+            pair.second.trimmed() == QLatin1String("Remembered")) {
+            continue;
+        }
         if (asking.contains(pair.first) || value.contains(QLatin1String("Remembered")) ||
             value.contains(QLatin1String("Imprinted")) || value.contains(QLatin1String("ChosenCard"))) {
             return false;
@@ -562,7 +570,10 @@ static bool branchGuardable(const CardFace &face, const ScriptAbility &branch)
 /// family, whose later links (along SubAbility$) change nothing a condition can read or are guarded by the very same
 /// condition. Mirrors guardedeffect::laterLinksAgree on the server. The caller still refuses what the guard can't
 /// re-read (Remembered cards, a computed amount the handler works out when planning, Optional$).
-static bool guardedWhenReached(const CardFace &face, const ScriptAbility &ability, bool targetStays = false)
+static bool guardedWhenReached(const CardFace &face,
+                               const ScriptAbility &ability,
+                               bool targetStays = false,
+                               bool rememberedGate = false)
 {
     // The server resolves the plain forms of these outside their registered handlers (which take only special forms),
     // so no guard exists for them.
@@ -572,7 +583,7 @@ static bool guardedWhenReached(const CardFace &face, const ScriptAbility &abilit
     };
     // F1-5: the plain built-in forms of those APIs are guarded too (Step::guard in the resolver).
     const auto guardable = [&](const ScriptAbility &link, bool stays = false) {
-        return builtInGuardable(link, face.svars, stays) ||
+        return builtInGuardable(link, face.svars, stays, rememberedGate) ||
                (EffectRegistry::instance().find(link.api) && !plainFormOutsideHandler(link.api));
     };
     if (!guardable(ability, targetStays)) {
@@ -1523,6 +1534,10 @@ struct ChainFlow
     bool plain = true;        ///< every earlier link runs straight through (plainBeforePause), so a pick may pause
     linkfacts::Writes writes; ///< what the earlier links write; a condition that reads none of it stands
     bool targetMoved = false; ///< an earlier link does more than pump or add counters, so the target may have left
+    /// H6: every earlier link that remembers cards is a ChangeZone from the graveyard or exile onto the battlefield
+    /// (`RememberChanged$`), so `ConditionDefined$ Remembered` can be read where the move left those cards.
+    bool rememberedByMove = false;
+    bool rememberedOther = false; ///< some other earlier link remembers cards
 };
 
 /// COST-PAID-LKI: the server records the facts of the cards an activated ability's cost sacrifices only when the cost
@@ -1675,6 +1690,9 @@ void checkChain(const CardFace &face,
                 gate.selector.usesX() && !flow.earlier.isEmpty() &&
                 !LinkGate::xStableAfter(face.svars.value(gate.selector.xVar), flow.earlierNotMove.isEmpty());
             const bool remembered = !gate.onBattlefield && gate.defined.needsRemembered();
+            // H6: a gate on the cards an earlier move remembered onto the battlefield: the guard reads them there.
+            const bool rememberedMoveGate = remembered && gate.defined.kind == DefinedSpec::Remembered &&
+                                            !gate.parentTarget && flow.rememberedByMove && !flow.rememberedOther;
             const bool targetMovedGate =
                 !gate.onBattlefield && gate.defined.kind == DefinedSpec::Targeted &&
                 (flow.targetMoved || flow.writes.targetLinks > 1 || ability.has(QStringLiteral("ValidTgts")));
@@ -1688,8 +1706,9 @@ void checkChain(const CardFace &face,
             if ((disturbed || xMayChange || pausedMovedTarget) &&
                 !((guardedWhenReached(face, ability,
                                       !flow.targetMoved && flow.writes.targetLinks <= 1 &&
-                                          !ability.has(QStringLiteral("ValidTgts"))) &&
-                   !remembered && !targetMovedGate) ||
+                                          !ability.has(QStringLiteral("ValidTgts")),
+                                      rememberedMoveGate) &&
+                   (!remembered || rememberedMoveGate) && !targetMovedGate) ||
                   pausesConditionHere)) {
                 reasons.append(
                     QStringLiteral("condition:after-") +
@@ -2134,6 +2153,17 @@ void checkChain(const CardFace &face,
         if (key.startsWith(QLatin1String("Remember")) && key != QLatin1String("RememberDamaged") &&
             value.trimmed() != QLatin1String("False")) {
             flow.remembers = true;
+            const bool toBattlefield =
+                ability.api == QLatin1String("ChangeZone") && key == QLatin1String("RememberChanged") &&
+                ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Battlefield") &&
+                !ability.has(QStringLiteral("Hidden")) &&
+                (ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Graveyard") ||
+                 ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Exile"));
+            if (toBattlefield) {
+                flow.rememberedByMove = true;
+            } else {
+                flow.rememberedOther = true;
+            }
         }
     }
     if (ability.api == QLatin1String("ChangeZone") &&
