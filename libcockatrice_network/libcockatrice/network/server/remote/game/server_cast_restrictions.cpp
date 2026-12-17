@@ -8,6 +8,7 @@
 #include "server_game.h"
 #include "server_gap_recorder.h"
 #include "server_keyword_statics.h"
+#include "server_play_permissions.h"
 #include "server_player.h"
 #include "server_rules_support.h"
 
@@ -460,7 +461,7 @@ castTimingRefusal(Server_Game *game, const rules::CardScriptLibrary &library, in
                    p.spec.affectsCaster(casterId == p.controller->getPlayerId(), casterId == game->getActivePlayer()) &&
                    cardMatches(library, p, spell, casterId) && conditionHolds(game, library, p);
         });
-    if (flash) {
+    if (flash || castFlashThroughPermission(game, casterId, spell)) {
         return {};
     }
     return QStringLiteral("%1 can only be cast in its owner's main phase with an empty stack (sorcery speed)")

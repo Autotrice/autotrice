@@ -302,7 +302,8 @@ private:
                     continue;
                 }
                 serverrules::PlayPermission g;
-                g.playerId = entry.controllerId;
+                // `MayPlayPlayer$ CardOwner`: the permission is the card owner's, not the effect controller's.
+                g.playerId = m.spec.who == rules::PlayPermissionStatic::Who::CardOwner ? owner : entry.controllerId;
                 g.cardPlayerId = owner;
                 g.zone = zone->getName();
                 g.cardId = card->getId();
@@ -319,6 +320,7 @@ private:
                 g.ignoreColor = m.spec.ignoreColor;
                 g.ignoreType = m.spec.ignoreType;
                 g.exileAfter = m.spec.exileAfter;
+                g.withFlash = m.spec.withFlash;
                 g.gate = m.gate;
                 if (m.whileControlled) {
                     g.sourceCardId = m.whileControlled->getId();

@@ -1323,6 +1323,10 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             if (permission.zone == QLatin1String("Library") && namesRemembered) {
                 spec.reasons.append(QStringLiteral("static:MayPlay:effect-library"));
             }
+            // `MayPlayPlayer$ ActivePlayer` follows whose turn it is: only the live form reads that each time.
+            if (namesRemembered && permission.who == PlayPermissionStatic::Who::ActivePlayer) {
+                spec.reasons.append(QStringLiteral("static:MayPlay:effect-player"));
+            }
             if (!namesRemembered) {
                 // MAYPLAY-LIVE: a selector over a whole zone ("you may play cards from your graveyard this turn").
                 // It is no stored grant: the static stays among the effect's statics and the server lists its
