@@ -446,6 +446,9 @@ public:
     bool hasResolveHistory() const;
     const ResolveRecord &lastResolveRecord() const;
     void popResolveRecord();
+    /// G1b: folds the last @p count records into one (the earlier ones become members of the newest) so one undo takes
+    /// them all back.
+    void foldResolveRecords(int count);
     void stackCardAdded(int playerId, int cardId);
     void stackCardRemoved(int playerId, int cardId);
     /// Drops every entry of one player (their stack zone was emptied or destroyed).
@@ -520,6 +523,11 @@ public:
     /// Werewolf conditions, read at an upkeep: no spell was cast last turn / some player cast two or more.
     bool noSpellsCastLastTurn() const;
     bool aPlayerCastTwoSpellsLastTurn() const;
+    /// G1b: events this command has recorded that will become trigger offers once it finishes.
+    bool hasPendingTriggerEvents() const
+    {
+        return !pendingTriggerEvents.isEmpty();
+    }
     void clearTriggerEvents();
     /// Hands over the events of the command being processed noted so far (for a command that offers some of them
     /// itself, such as confirming attackers) and forgets them.
