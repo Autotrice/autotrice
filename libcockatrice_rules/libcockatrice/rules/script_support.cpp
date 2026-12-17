@@ -652,10 +652,10 @@ static bool readsComputedAmount(const ScriptAbility &ability, const QString &key
     const bool fixedTokenAmount = fixedMaker && key == QLatin1String(fixedMaker->amountParam);
     // SCALAR-AMOUNT: Surveil, Manifest, ManifestDread and Incubate read `Amount$` through amountOf; their own checks
     // (effects/library_look.cpp, effects/manifest.cpp) still refuse what reads a target or a trigger.
-    const bool scalarAmount =
-        key == QLatin1String("Amount") &&
-        (ability.api == QLatin1String("Surveil") || ability.api == QLatin1String("Manifest") ||
-         ability.api == QLatin1String("ManifestDread") || ability.api == QLatin1String("Incubate"));
+    const bool scalarAmount = key == QLatin1String("Amount") &&
+                              (ability.api == QLatin1String("Surveil") || ability.api == QLatin1String("Manifest") ||
+                               ability.api == QLatin1String("ManifestDread") ||
+                               ability.api == QLatin1String("Incubate") || ability.api == QLatin1String("ChooseCard"));
     return computedAmountParams().contains(key) || sacrificeAmount || untapAmount || fixedTokenAmount || scalarAmount;
 }
 
