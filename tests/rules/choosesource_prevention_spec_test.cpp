@@ -162,10 +162,11 @@ TEST(EffectOnceShieldSpec, ChosenSourceNoVictimStaysRefused)
 {
     // Penance / Pilgrim of Justice: no ValidTarget (any victim). One event can hit several victims at once and the
     // shield would be used up by the first, so it stays manual.
-    const EffectStaticSpec spec = effectSpec("", onceLine("Card.ChosenCardStrict+BlackSource,Card.ChosenCardStrict+RedSource"));
+    const EffectStaticSpec spec =
+        effectSpec("", onceLine("Card.ChosenCardStrict+BlackSource,Card.ChosenCardStrict+RedSource"));
     EXPECT_FALSE(spec.supported());
-    const EffectReplacementLine read = effectReplacementLine(
-        onceLine("Card.ChosenCardStrict+RedSource"), {{"ExileEffect", kTail}});
+    const EffectReplacementLine read =
+        effectReplacementLine(onceLine("Card.ChosenCardStrict+RedSource"), {{"ExileEffect", kTail}});
     EXPECT_TRUE(read.retiresEffect);
     CardFace face;
     face.svars.insert("ExileEffect", kTail);
@@ -194,7 +195,8 @@ TEST(EffectOnceShieldSpec, ChosenSourceYouWithUnreadRememberObjects)
     const EffectStaticSpec spec = effectSpec(" | RememberObjects$ Remembered", onceLine(kChosen, "You"));
     EXPECT_TRUE(spec.supported()) << spec.reasons.join(",").toStdString();
     // Other shapes keep refusing RememberObjects.
-    EXPECT_FALSE(effectSpec(" | RememberObjects$ Remembered | Duration$ Permanent", onceLine(kChosen, "You")).supported());
+    EXPECT_FALSE(
+        effectSpec(" | RememberObjects$ Remembered | Duration$ Permanent", onceLine(kChosen, "You")).supported());
 }
 
 TEST(EffectOnceShieldSpec, TailWithAnotherKeyStaysRefused)
@@ -209,9 +211,11 @@ TEST(EffectOnceShieldSpec, NonChosenOncePreventionReadsHeldSets)
     // Form 3: Mercenaries (IsRemembered), Dazzling Reflection (IsImprinted), no body beyond the tail.
     const EffectStaticSpec rem = effectSpec(" | RememberObjects$ Self", onceLine("Card.IsRemembered", "You"));
     EXPECT_TRUE(rem.supported()) << rem.reasons.join(",").toStdString();
-    const EffectStaticSpec imp = effectSpec(" | ImprintCards$ Targeted | ValidTgts$ Creature", onceLine("Card.IsImprinted"));
+    const EffectStaticSpec imp =
+        effectSpec(" | ImprintCards$ Targeted | ValidTgts$ Creature", onceLine("Card.IsImprinted"));
     EXPECT_TRUE(imp.supported()) << imp.reasons.join(",").toStdString();
-    const EffectReplacementLine read = effectReplacementLine(onceLine("Card.IsRemembered", "You"), {{"ExileEffect", kTail}});
+    const EffectReplacementLine read =
+        effectReplacementLine(onceLine("Card.IsRemembered", "You"), {{"ExileEffect", kTail}});
     EXPECT_TRUE(read.retiresEffect);
     EXPECT_TRUE(read.sourceRemembered);
     CardFace face;
@@ -233,7 +237,6 @@ TEST(EffectOnceShieldSpec, ChosenTypeSourceStaysRefused)
 TEST(EffectOnceShieldSpec, PlainOnceLineWithoutTailIsNotRetiring)
 {
     // A `PreventionEffect$ True` line with some other body is RX2, not this slice.
-    const EffectStaticSpec spec =
-        effectSpec("", onceLine("Card.IsRemembered", "You"), "DB$ GainLife | LifeAmount$ 1");
+    const EffectStaticSpec spec = effectSpec("", onceLine("Card.IsRemembered", "You"), "DB$ GainLife | LifeAmount$ 1");
     EXPECT_FALSE(spec.supported());
 }

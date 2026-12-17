@@ -1052,9 +1052,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             const bool hasCards = link.has(QStringLiteral("RememberObjects")) && !spec.remembersPlayer;
             // RX1: a chosen-source shield (Righteous Aura, Seasoned Tactician) may carry a `RememberObjects$
             // Remembered` its line never reads: the ChooseSource link remembered nothing.
-            const bool unreadRemember = read.retiresEffect &&
-                                        line.param(QStringLiteral("ValidSource")).contains(QLatin1String("ChosenCard")) &&
-                                        link.param(QStringLiteral("RememberObjects")).trimmed() == QLatin1String("Remembered");
+            const bool unreadRemember =
+                read.retiresEffect && line.param(QStringLiteral("ValidSource")).contains(QLatin1String("ChosenCard")) &&
+                link.param(QStringLiteral("RememberObjects")).trimmed() == QLatin1String("Remembered");
             if (otherRemembered ||
                 (readsRemembered ? !hasCards : (link.has(QStringLiteral("RememberObjects")) && !unreadRemember))) {
                 spec.reasons.append(QStringLiteral("replacement:remembered"));
@@ -1101,9 +1101,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         const bool rememberObjectsOk =
             !link.has(QStringLiteral("RememberObjects")) ||
             link.param(QStringLiteral("RememberObjects")).trimmed() == QLatin1String("Remembered");
-        if (chosenShield && (spec.replacements.size() != 1 || link.has(QStringLiteral("StaticAbilities")) ||
-                             link.has(QStringLiteral("Triggers")) || !rememberObjectsOk ||
-                             link.has(QStringLiteral("Duration")))) {
+        if (chosenShield &&
+            (spec.replacements.size() != 1 || link.has(QStringLiteral("StaticAbilities")) ||
+             link.has(QStringLiteral("Triggers")) || !rememberObjectsOk || link.has(QStringLiteral("Duration")))) {
             spec.reasons.append(QStringLiteral("replacement:chosen-source-shape"));
         }
     }

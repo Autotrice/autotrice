@@ -2130,8 +2130,8 @@ bool effectPreventsDamage(Server_Game *game,
     }
     if (retiringHits > 0) {
         by->effectId = retiringId;
-        by->contested = retiringHits > 1 || game->preventShieldOf(victim->getPlayerId(),
-                                                                  victimCard ? victimCard->getId() : -1, source) > 0;
+        by->contested = retiringHits > 1 ||
+                        game->preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1, source) > 0;
         if (effectName) {
             *effectName = retiringName;
         }

@@ -283,7 +283,8 @@ QList<EffectReplacementSource> effectReplacementSources(Server_Game *game, const
         source.effectId = entry.id;
         for (const QString &name : entry.replacements) {
             const rules::EffectReplacementLine read =
-                face ? rules::effectReplacementLine(face->svars.value(name), face->svars) : rules::EffectReplacementLine();
+                face ? rules::effectReplacementLine(face->svars.value(name), face->svars)
+                     : rules::EffectReplacementLine();
             if (read.line.isValid()) {
                 source.lines.append(read.line);
                 source.needsRemembered.append({read.sourceRemembered, read.targetRemembered});

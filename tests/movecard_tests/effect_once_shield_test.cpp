@@ -6,9 +6,9 @@
 
 #include "game/game_config.h"
 #include "game/server_card.h"
+#include "game/server_cardzone.h"
 #include "game/server_combat.h"
 #include "game/server_counter.h"
-#include "game/server_cardzone.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
@@ -23,12 +23,12 @@
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -104,13 +104,14 @@ const char *kScripts[][2] = {
                  "ValidTarget$ You | ReplaceWith$ Exile | PreventionEffect$ True | Description$ Prevent it.\n"
                  "SVar:Exile:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"},
     // Form 1: the victim is an imprinted creature.
-    {"warden", "Name:Test Warden\nManaCost:W\nTypes:Instant\n"
-               "A:SP$ ChooseSource | Defined$ You | Choices$ Card,Emblem | SubAbility$ DBShield\n"
-               "SVar:DBShield:DB$ Effect | ValidTgts$ Creature | ImprintCards$ Targeted | Name$ Test Warden Shield | "
-               "ReplacementEffects$ RPrevent\n"
-               "SVar:RPrevent:Event$ DamageDone | ValidSource$ Card.ChosenCardStrict,Emblem.ChosenCard | "
-               "ValidTarget$ Card.IsImprinted | ReplaceWith$ Exile | PreventionEffect$ True | Description$ Prevent it.\n"
-               "SVar:Exile:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"},
+    {"warden",
+     "Name:Test Warden\nManaCost:W\nTypes:Instant\n"
+     "A:SP$ ChooseSource | Defined$ You | Choices$ Card,Emblem | SubAbility$ DBShield\n"
+     "SVar:DBShield:DB$ Effect | ValidTgts$ Creature | ImprintCards$ Targeted | Name$ Test Warden Shield | "
+     "ReplacementEffects$ RPrevent\n"
+     "SVar:RPrevent:Event$ DamageDone | ValidSource$ Card.ChosenCardStrict,Emblem.ChosenCard | "
+     "ValidTarget$ Card.IsImprinted | ReplaceWith$ Exile | PreventionEffect$ True | Description$ Prevent it.\n"
+     "SVar:Exile:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"},
     // Form 3: the imprinted creature's damage to you is prevented, once.
     {"aegis", "Name:Test Aegis\nManaCost:W\nTypes:Instant\n"
               "A:SP$ Effect | ValidTgts$ Creature | ImprintCards$ Targeted | Name$ Test Aegis Shield | "
@@ -353,8 +354,11 @@ TEST_F(EffectOnceShieldTest, ChosenSourceShieldOnImprintedCreatureOnly)
 }
 
 // Attacks @p defender with @p attackers (all unblocked) and deals combat damage; returns the response of the deal.
-Response::ResponseCode attackAndDeal(Server_Game *game, Server_Player *attacker, const QList<Server_Card *> &attackers,
-                                     int defender, GameEventStorage &dealt)
+Response::ResponseCode attackAndDeal(Server_Game *game,
+                                     Server_Player *attacker,
+                                     const QList<Server_Card *> &attackers,
+                                     int defender,
+                                     GameEventStorage &dealt)
 {
     game->setActivePhase(5);
     ResponseContainer rc(0);

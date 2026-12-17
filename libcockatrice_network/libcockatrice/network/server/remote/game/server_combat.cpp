@@ -2285,8 +2285,9 @@ QString CombatResolver::deal(Server_Player *dealer,
                                            : QStringLiteral("%1 would stop the damage of more than one source at once; "
                                                             "send the damage by hand")
                                                  .arg(byEffect);
-                gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), byEffect, {}, QStringLiteral("DamageDone"),
-                                  QStringLiteral("once-effect:order"), QStringLiteral("combat"));
+                gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), byEffect, {},
+                                  QStringLiteral("DamageDone"), QStringLiteral("once-effect:order"),
+                                  QStringLiteral("combat"));
                 return reason;
             }
             seen.append(once.effectId);

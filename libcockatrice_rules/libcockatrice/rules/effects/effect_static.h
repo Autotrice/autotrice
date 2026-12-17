@@ -136,7 +136,8 @@ struct EffectReplacementLine
     bool cardRemembered = false; ///< `Event$ Moved`'s `ValidCard$` reads the remembered set as `IsRemembered`.
     /// RX1: a `PreventionEffect$ True` line whose `ReplaceWith$` is exactly the self-exile tail (`DB$ ChangeZone |
     /// Defined$ Self | Origin$ Command | Destination$ Exile`). @ref line is then the line without the tail: a plain
-    /// `Prevent$ True` with `RetiresEffect$ True`, judged like any prevention (the Effect is used up once it prevented).
+    /// `Prevent$ True` with `RetiresEffect$ True`, judged like any prevention (the Effect is used up once it
+    /// prevented).
     bool retiresEffect = false;
 };
 /// @p svars lets the line's `ReplaceWith$` body be read (RX1); without it only the plain `Prevent$ True` form is.
