@@ -322,6 +322,32 @@ bool cantBeRegenerated(Server_Game *game,
                        const Server_Card *card)
 {
     const QList<Server_Player *> players = serverrules::livePlayers(game);
+    const auto covers = [&](const rules::ScriptAbility &line, const rules::CardFace *face, Server_Player *controller,
+                            const Server_Card *source) {
+        const rules::CantRegenerateStatic spec = rules::CantRegenerateStatic::parse(line);
+        if (!spec.isSupported()) {
+            return false;
+        }
+        if (spec.hasCard) {
+            const rules::CardFacts facts =
+                serverrules::factsOf(library, card, cardController && cardController == controller, card == source,
+                                     source->getParentCard() == card, source);
+            if (spec.card.matches(facts) != rules::Match::Yes) {
+                return false;
+            }
+        }
+        if (spec.condition.conditional) {
+            rules::BoardView board = serverrules::buildBoard(players, library, controller, source,
+                                                             serverrules::anyTypeChangingStatic(players, library));
+            board.yourTurn = game->getActivePlayer() == controller->getPlayerId();
+            if (spec.condition.evaluate(spec.condition.measure(board, face->svars)) != rules::Match::Yes) {
+                return false;
+            }
+        }
+        return true;
+    };
+    // AG2: an Animate's `staticAbilities$` can give a permanent a CantRegenerate line; its SVars are the grantor's.
+    const StaticGrants grantedStatics(game, library, false, true);
     for (Server_Player *controller : players) {
         for (const Server_Card *source : serverrules::permanentsOf(controller)) {
             const rules::CardFace *face = (source->getFaceDown() || !serverrules::exists(source))
@@ -331,27 +357,16 @@ bool cantBeRegenerated(Server_Game *game,
                 continue;
             }
             for (const rules::ScriptAbility &line : face->statics) {
-                const rules::CantRegenerateStatic spec = rules::CantRegenerateStatic::parse(line);
-                if (!spec.isSupported()) {
-                    continue;
+                if (covers(line, face, controller, source)) {
+                    return true;
                 }
-                if (spec.hasCard) {
-                    const rules::CardFacts facts =
-                        serverrules::factsOf(library, card, cardController && cardController == controller,
-                                             card == source, source->getParentCard() == card, source);
-                    if (spec.card.matches(facts) != rules::Match::Yes) {
-                        continue;
+            }
+            if (!grantedStatics.empty()) {
+                for (const GrantedStatic &granted : grantedStatics.of(source)) {
+                    if (!granted.uncertain && covers(granted.ability, granted.face, controller, source)) {
+                        return true;
                     }
                 }
-                if (spec.condition.conditional) {
-                    rules::BoardView board = serverrules::buildBoard(
-                        players, library, controller, source, serverrules::anyTypeChangingStatic(players, library));
-                    board.yourTurn = game->getActivePlayer() == controller->getPlayerId();
-                    if (spec.condition.evaluate(spec.condition.measure(board, face->svars)) != rules::Match::Yes) {
-                        continue;
-                    }
-                }
-                return true;
             }
         }
     }

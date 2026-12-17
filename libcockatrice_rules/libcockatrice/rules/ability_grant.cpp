@@ -59,6 +59,14 @@ bool readAsLiveStatic(const ScriptAbility &line)
 
 } // namespace
 
+bool isGrantedCombatMode(const QString &mode)
+{
+    static const QSet<QString> modes = {"MustAttack",    "CantBlockBy",       "CantBlock",
+                                        "CantAttack",    "CantAttackUnless",  "CantBlockUnless",
+                                        "MinMaxBlocker", "CanAttackDefender", "AssignCombatDamageAsUnblocked"};
+    return modes.contains(mode);
+}
+
 AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &grantorFace)
 {
     AbilityGrant result;
@@ -152,10 +160,13 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
                           ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed() ==
                               QLatin1String("Battlefield");
     result.costStatics = result.otherStatics;
+    result.combatStatics = result.otherStatics;
     for (const QString &name : result.statics) {
         // J2c: a `Secondary$ True` marker on the granted line only says its text is printed elsewhere.
         const ScriptAbility line = grantedAbilityLine(grantorFace, name);
         result.costStatics = result.costStatics && line.isValid() && CostModifier::isCostModifier(line);
+        result.combatStatics = result.combatStatics && line.isValid() && line.kind == QLatin1String("Mode") &&
+                               isGrantedCombatMode(line.api);
         if (!line.isValid()) {
             result.unsupported.append(QStringLiteral("static-param:Continuous.AddStaticAbility"));
         } else if (grantsMore(line)) {
@@ -187,8 +198,10 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
     result.stationStatics = result.stationStatics && clean;
     result.otherStatics = result.otherStatics && clean;
     result.costStatics = result.costStatics && clean;
+    result.combatStatics = result.combatStatics && clean;
     result.runs = clean &&
-                  (result.statics.isEmpty() || result.stationStatics || result.otherStatics || result.costStatics) &&
+                  (result.statics.isEmpty() || result.stationStatics || result.otherStatics || result.costStatics ||
+                   result.combatStatics) &&
                   everyAbility && !result.hintOnly &&
                   !(result.abilities.isEmpty() && result.triggers.isEmpty() && result.statics.isEmpty());
     result.manaOnly = result.present && !result.abilities.isEmpty() && result.triggers.isEmpty() &&

@@ -123,9 +123,20 @@ rules::Match ContinuousWalk::affects(const ContinuousStatic &line,
     return line.uncertain && match == rules::Match::Yes ? rules::Match::Unknown : match;
 }
 
-StaticGrants::StaticGrants(Server_Game *_game, const rules::CardScriptLibrary &_library, bool costLines)
-    : game(_game), library(_library)
+StaticGrants::StaticGrants(Server_Game *_game,
+                           const rules::CardScriptLibrary &_library,
+                           bool costLines,
+                           bool _combatLines)
+    : game(_game), library(_library), combatLines(_combatLines)
 {
+    if (combatLines) {
+        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            if (!buff.addStatics.isEmpty()) {
+                anyAnimated = true;
+                break;
+            }
+        }
+    }
     auto scanSource = [&](const Server_Player *player, const Server_Card *source) {
         const rules::CardFace *face =
             (source->getFaceDown() || !serverrules::exists(source)) ? nullptr : serverrules::faceOf(library, source);
@@ -137,7 +148,7 @@ StaticGrants::StaticGrants(Server_Game *_game, const rules::CardScriptLibrary &_
                 continue; // cheap test first; a Station line is the source's own (liveStaticsOf)
             }
             rules::AbilityGrant grant = rules::AbilityGrant::parse(line, *face);
-            if (costLines ? grant.costStatics : grant.otherStatics) {
+            if (combatLines ? grant.combatStatics : (costLines ? grant.costStatics : grant.otherStatics)) {
                 const bool uncertain = abilityLossOf(game, library, source).kind == AbilityLossKind::Unknown;
                 grantors.append({player, source, face, &line, std::move(grant), uncertain});
             }
@@ -170,8 +181,39 @@ QList<GrantedStatic> StaticGrants::of(const Server_Card *receiver) const
 {
     QList<GrantedStatic> result;
     const Server_CardZone *zone = receiver->getZone();
-    if (grantors.isEmpty() || !zone || zone->getName() != ZoneNames::TABLE || receiver->getFaceDown() ||
+    if (empty() || !zone || zone->getName() != ZoneNames::TABLE || receiver->getFaceDown() ||
         !serverrules::exists(receiver)) {
+        return result;
+    }
+    if (anyAnimated && zone->getPlayer()) {
+        // AG2: an Animate's `staticAbilities$`. The buff is the grant (it ends with its duration, the permanent leaving
+        // or the resolve being undone); the line and its SVars come from the animating card's face. "Self" is the
+        // receiver, so the line is held by the receiver. A later lose-all-abilities drops the line.
+        const AbilityLoss loss = abilityLossOf(game, library, receiver);
+        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            if (buff.addStatics.isEmpty() || buff.targetCardId != receiver->getId() ||
+                buff.targetPlayerId != zone->getPlayer()->getPlayerId() || buff.sourceName.isEmpty()) {
+                continue;
+            }
+            const GrantedSurvival survival = grantedSurvives(loss, buff.timestamp);
+            if (survival == GrantedSurvival::Lost) {
+                continue;
+            }
+            const auto lookup = library.find(buff.sourceName);
+            if (!lookup) {
+                continue;
+            }
+            const int index = lookup.script->faceIndex(buff.sourceName);
+            const rules::CardFace &face = lookup.script->faces[index >= 0 ? index : lookup.face];
+            for (const QString &name : buff.addStatics) {
+                if (face.svars.contains(name)) {
+                    result.append({rules::grantedAbilityLine(face, name), &face, survival != GrantedSurvival::Survives,
+                                   buff.timestamp});
+                }
+            }
+        }
+    }
+    if (grantors.isEmpty()) {
         return result;
     }
     ContinuousWalk walk(game, library, receiver);

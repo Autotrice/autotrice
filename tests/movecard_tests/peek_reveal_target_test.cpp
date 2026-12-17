@@ -31,6 +31,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -85,10 +86,12 @@ public:
 
 const char *kScripts[][2] = {
     {"pry", "Name:Test Pry\nManaCost:U\nTypes:Sorcery\nA:SP$ PeekAndReveal | ValidTgts$ Opponent | NoPeek$ True\n"},
+    {"chainpeek",
+     "Name:Test Chain Peek\nManaCost:U\nTypes:Sorcery\nA:SP$ TargetOnly | ValidTgts$ Opponent | SubAbility$ DBP\n"
+     "SVar:DBP:DB$ PeekAndReveal | Defined$ ParentTarget | PeekAmount$ 1 | NoPeek$ True\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    {"vessel",
-     "Name:Test Vessel\nManaCost:2\nTypes:Artifact\n"
-     "A:AB$ PeekAndReveal | Cost$ T | NoPeek$ True | ImprintRevealed$ True\n"},
+    {"vessel", "Name:Test Vessel\nManaCost:2\nTypes:Artifact\n"
+               "A:AB$ PeekAndReveal | Cost$ T | NoPeek$ True | ImprintRevealed$ True\n"},
 };
 
 std::string makeDeck()
@@ -96,6 +99,7 @@ std::string makeDeck()
     DeckList deck;
     deck.addCard("Test Pry", "main");
     deck.addCard("Test Vessel", "main");
+    deck.addCard("Test Chain Peek", "main");
     for (int i = 0; i < 40; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -214,17 +218,16 @@ TEST_F(PeekRevealTargetTest, SupportCheck)
               QStringList{});
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | ValidTgts$ Creature | NoPeek$ True")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(
-                                      "SP$ PeekAndReveal | ValidTgts$ Opponent | Defined$ TargetedAndYou"))
-                     .isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(
-                                      "SP$ PeekAndReveal | ValidTgts$ Player | TargetMin$ 2 | TargetMax$ 2"))
-                     .isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(
-                                      "SP$ PeekAndReveal | ValidTgts$ Opponent | RevealOptional$ True"))
-                     .isEmpty());
     EXPECT_FALSE(
-        checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | ImprintRevealed$ Maybe")).isEmpty());
+        checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | ValidTgts$ Opponent | Defined$ TargetedAndYou"))
+            .isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | ValidTgts$ Player | TargetMin$ 2 | TargetMax$ 2"))
+            .isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | ValidTgts$ Opponent | RevealOptional$ True"))
+            .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | ImprintRevealed$ Maybe")).isEmpty());
     // A spell has no permanent to keep imprinted cards on.
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | NoPeek$ True | ImprintRevealed$ True")).isEmpty());
@@ -315,6 +318,69 @@ TEST_F(PeekRevealTargetTest, TargetedRevealNamesTheTargetsTopCardAndMovesNothing
     GameEventStorage undoGes;
     ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc2, undoGes), Response::RespOk);
     EXPECT_EQ(library(players[1]), before);
+}
+
+// DR2f: the reveal family reads the player an earlier targeting link chose (the shared player-API table).
+struct Revealed
+{
+    bool sawNotice = false;
+    std::string reason;
+};
+
+TEST_F(PeekRevealTargetTest, ChainedParentTargetPeeksTheTargetedPlayersLibraryAndUndoes)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Chain Peek");
+    ASSERT_NE(spell, nullptr);
+    Command_CreateArrow arrow;
+    arrow.set_start_player_id(players[0]->getPlayerId());
+    arrow.set_start_zone(ZoneNames::STACK);
+    arrow.set_start_card_id(spell->getId());
+    arrow.set_target_player_id(players[1]->getPlayerId());
+    {
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdCreateArrow(arrow, rc, ges), Response::RespOk);
+    }
+    const QList<int> before = library(players[1]);
+    GameEventStorage ges;
+    Command_ResolveCard cmd;
+    cmd.set_card_id(spell->getId());
+    ResponseContainer rc(0);
+    ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+    Revealed seen;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext) &&
+            event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::LIBRARY_LOOKED) {
+            seen.sawNotice = true;
+            seen.reason = event.GetExtension(Event_GameLogNotice::ext).reason();
+        }
+    }
+    EXPECT_TRUE(seen.sawNotice);
+    EXPECT_NE(seen.reason.find("B's library"), std::string::npos) << seen.reason;
+    EXPECT_EQ(library(players[1]), before);
+    Command_UndoResolve undo;
+    ResponseContainer rc2(0);
+    GameEventStorage undoGes;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc2, undoGes), Response::RespOk);
+    EXPECT_EQ(library(players[1]), before);
+}
+
+TEST_F(PeekRevealTargetTest, SupportCheckChainedRevealForms)
+{
+    for (const char *who : {"Targeted", "ParentTarget", "TargetedController"}) {
+        for (const char *api : {"RevealHand", "Reveal | RevealValid$ Card", "PeekAndReveal | NoPeek$ True"}) {
+            const QString text = QStringLiteral("Name:T\nManaCost:1\nTypes:Sorcery\n"
+                                                "A:SP$ TargetOnly | ValidTgts$ Creature | SubAbility$ DBR\n"
+                                                "SVar:DBR:DB$ %1 | Defined$ %2\n")
+                                     .arg(QString::fromLatin1(api), QString::fromLatin1(who));
+            const rules::FaceSupport s = rules::checkSupport(rules::CardScript::parse(text).faces[0]);
+            ASSERT_EQ(s.abilities.size(), 1);
+            EXPECT_TRUE(s.abilities[0].supported)
+                << text.toStdString() << s.abilities[0].reasons.join(",").toStdString();
+        }
+    }
 }
 
 } // namespace

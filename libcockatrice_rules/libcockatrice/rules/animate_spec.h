@@ -110,6 +110,12 @@ struct AnimateSpec
     /// CONT-GRANTS-5, `Abilities$`: the SVars of the activated `AB$` lines the permanent gets for the duration (the
     /// server derives them like a static's AddAbility$: each must be one the activate path pays and runs).
     QStringList abilities;
+    /// AG2, `staticAbilities$`: the SVars of the combat-mode (or CantRegenerate) lines the permanent has for the
+    /// duration. The server keeps them on the buff (EndOfTurnBuff::addStatics) and the combat readers take them from
+    /// the grantor's face; "Self" in the line is the permanent. The self keyword/P/T lines fold into the buff instead.
+    QStringList statics;
+    /// A `statics` line names an SVar of the face. Only read from that face, so it needs `Defined$ Self`.
+    bool staticsNameSvars = false;
     /// A StaticEffect$'s `AddReplacementEffect$`: if the permanent would leave the battlefield, it is exiled instead.
     /// Set by ZoneMoveSpec::animateOfStaticEffect only; an Animate's own `Replacements$` stays unsupported.
     bool exileIfLeaves = false;

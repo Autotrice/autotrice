@@ -21,6 +21,7 @@ set(MOVECARD_STANDARD_TESTS
   alter_repeat_test
   amass_protect_test
   animate_chosen_color_test
+  animate_combat_statics_test
   animate_half_pt_test
   animate_remembered_test
   animate_remove_all_test
