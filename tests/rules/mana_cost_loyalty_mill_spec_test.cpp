@@ -29,6 +29,7 @@ TEST(ManaCostLoyaltyMillSpecTest, FixedLoyaltyMillAndEnergyCostsAreAutomated)
     EXPECT_TRUE(automated("Cost$ AddCounter<2/LOYALTY> | Produced$ G"));
     EXPECT_TRUE(automated("Cost$ T Mill<2> | Produced$ U"));
     EXPECT_TRUE(automated("Cost$ T PayEnergy<1> | Produced$ R"));
+    EXPECT_TRUE(automated("Cost$ SubCounter<1/LOYALTY> | Planeswalker$ True | Produced$ R"));
 }
 
 TEST(ManaCostLoyaltyMillSpecTest, VariableOtherCounterAndCombinedCostsStayManual)
@@ -37,6 +38,7 @@ TEST(ManaCostLoyaltyMillSpecTest, VariableOtherCounterAndCombinedCostsStayManual
     EXPECT_FALSE(automated("Cost$ T PayEnergy<X> | Produced$ R"));
     EXPECT_FALSE(automated("Cost$ AddCounter<1/CHARGE> | Produced$ G"));
     EXPECT_FALSE(automated("Cost$ AddCounter<X/LOYALTY> | Produced$ G"));
+    EXPECT_FALSE(automated("Cost$ SubCounter<X/LOYALTY> | Produced$ G"));
     EXPECT_FALSE(automated("Cost$ T Mill<1> Sac<1/CARDNAME> | Produced$ U"));
     EXPECT_FALSE(automated("Cost$ AddCounter<1/LOYALTY> SubCounter<1/CHARGE> | Produced$ G"));
 }

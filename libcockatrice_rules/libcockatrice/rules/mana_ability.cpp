@@ -237,9 +237,11 @@ CostShape costShape(const ScriptAbility &ability)
                    part.amountText.trimmed() == QString::number(part.amount)) {
             shape.counterType = part.selector;
             shape.counterAmount = part.amount;
-        } else if (part.kind == QLatin1String("AddCounter") && !shape.loyaltyGain && !part.amountIsX &&
-                   part.selector == QLatin1String("LOYALTY") && part.loyaltyDelta().value_or(0) >= 1 &&
+        } else if ((part.kind == QLatin1String("AddCounter") || part.kind == QLatin1String("SubCounter")) &&
+                   !shape.loyaltyGain && !part.amountIsX && part.selector == QLatin1String("LOYALTY") &&
+                   part.loyaltyDelta().value_or(0) != 0 && isFixedAmount(part) &&
                    ability.api == QLatin1String("Mana")) {
+            // `SubCounter<N/LOYALTY>` (a minus loyalty ability that makes mana) is paid the same way, downwards
             shape.loyaltyGain = true;
         } else if (part.kind == QLatin1String("Mill") && !shape.mill && isFixedAmount(part) &&
                    part.selector.isEmpty() && ability.api == QLatin1String("Mana")) {
