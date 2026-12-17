@@ -188,6 +188,10 @@ struct BoardView
     /// doesn't say.
     std::optional<int> triggeredPlayerId;
     std::optional<int> triggeredPlayerLife;
+    /// The hand size and life total of the player a DamageDone trigger's damage went to (`TriggeredTarget$CardsInHand`,
+    /// `$LifeTotal`); unset when the damage went to a permanent or the trigger has no such target.
+    std::optional<int> triggeredTargetHand;
+    std::optional<int> triggeredTargetLife;
     /// What happened this turn (`Count$LifeYouGainedThisTurn`, `Count$Morbid`, `Count$ThisTurnEntered_...`, ...), seen
     /// from viewerId with opponentIds as the opposing players; unset when the server does not track it, so those
     /// amounts stay manual.
@@ -217,7 +221,8 @@ struct BoardView
  * only), `Count$CardPower`, `Count$CardToughness`, `Count$YourLifeTotal`, `Count$xPaid`, `Count$Converge`,
  * `Count$CastTotalManaSpent`, `Count$Compare <SVar> GE1.5.3` (if the SVar compares true to the first number, the first
  * result, else the second; EQ NE GE GT LE LT), `Count$NumInAllHands`, `Count$Domain`, `Targeted$CardPower`, `Number$3`
- * and `SVar$Name`, `Count$YourCounters<Kind>`, `Count$Monarch.A.B`, `Count$Blessing.A.B`, `Count$ValidLibrary Card.YouOwn`,
+ * and `SVar$Name`, `Count$YourCounters<Kind>`, `Count$Monarch.A.B`, `Count$Blessing.A.B`, `Count$ValidLibrary
+ * Card.YouOwn`,
  * `PlayerCount{Players,Opponents}${Highest,Lowest}{LifeTotal,CardsInHand,CardsInGraveyard,CardsInLibrary,Counters.<Kind>}`,
  * `PlayerCount{Players,Opponents,RegisteredOpponents}$HasPropertyLostLifeThisTurn`,
  * `PlayerCount{Players,Opponents,RegisteredOpponents}$HasPropertywasDealt{,Combat,NonCombat}DamageThisTurn`,
@@ -277,6 +282,11 @@ public:
     /// The expression reads the player whose phase began (`TriggeredPlayer$CardsInHand`, `TriggeredPlayer$LifeTotal`,
     /// `TriggeredPlayer$DomainPlayer`, a `ThisTurnCast_` count of their spells, the other players' permanents).
     [[nodiscard]] bool usesTriggeredPlayer() const;
+    /// Only the `TriggeredPlayer$` forms (the player the event is about), not `TriggeredTarget$`.
+    [[nodiscard]] bool usesTriggeredPlayerNamed() const;
+    /// The expression reads the player a DamageDone trigger hit (`TriggeredTarget$LifeTotal`); also reported by
+    /// usesTriggeredPlayer().
+    [[nodiscard]] bool usesTriggeredTargetPlayer() const;
     /// The expression reads permanents sacrificed this turn (`PlayerCount*$SacrificedThisTurn`).
     [[nodiscard]] bool usesSacrificedThisTurn() const;
     /// The expression looks inside the caster's library (`Count$ValidLibrary <selector>`), so the board needs it

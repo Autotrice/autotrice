@@ -125,6 +125,8 @@ struct CountExpr::Node
         Monarch,          ///< Count$Monarch.A.B
         Blessing,         ///< Count$Blessing.A.B
         DefenderHand,     ///< TriggeredDefendingPlayer$CardsInHand
+        TriggeredTargetStat,   ///< TriggeredTarget$LifeTotal / $CardsInHand: the player a DamageDone trigger hit
+                               ///< (listProp)
         TriggeredPlayerStat,   ///< TriggeredPlayer$CardsInHand / $LifeTotal: the player whose phase began (listProp)
         TriggeredPlayerDomain, ///< TriggeredPlayer$DomainPlayer: basic land types among that player's lands
         HighestNonTriggered,   ///< PlayerCountDefinedNonTriggeredPlayer$HighestValid <Valid>: most matching permanents
@@ -1155,6 +1157,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::DefenderHand:
             value = board.defendingPlayerHand;
             break;
+        case Node::TriggeredTargetStat:
+            value = node.listProp == QLatin1String("Life") ? board.triggeredTargetLife : board.triggeredTargetHand;
+            break;
         case Node::TriggeredPlayerStat:
             value = node.listProp == QLatin1String("Life") ? board.triggeredPlayerLife : board.triggeredPlayerHand;
             break;
@@ -2162,6 +2167,12 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::DefenderHand;
         return node;
     }
+    if (head == QLatin1String("TriggeredTarget$CardsInHand") || head == QLatin1String("TriggeredTarget$LifeTotal")) {
+        // H11: the player a DamageDone trigger's damage went to (script_support gates it on TriggerScope).
+        node->kind = Node::TriggeredTargetStat;
+        node->listProp = head.endsWith(QLatin1String("LifeTotal")) ? QStringLiteral("Life") : QStringLiteral("Hand");
+        return node;
+    }
     if (head == QLatin1String("TriggeredPlayer$CardsInHand") || head == QLatin1String("TriggeredPlayer$LifeTotal")) {
         node->kind = Node::TriggeredPlayerStat;
         node->listProp = head.endsWith(QLatin1String("LifeTotal")) ? QStringLiteral("Life") : QStringLiteral("Hand");
@@ -2936,6 +2947,7 @@ CountExpr CountExpr::parseAmount(const QString &text, const QMap<QString, QStrin
         trimmed.startsWith(QLatin1String("Discarded$")) || trimmed.startsWith(QLatin1String("TargetedPlayer$")) ||
         trimmed.startsWith(QLatin1String("TriggeredDefendingPlayer$")) ||
         trimmed.startsWith(QLatin1String("TriggeredPlayer$")) ||
+        trimmed.startsWith(QLatin1String("TriggeredTarget$")) ||
         trimmed.startsWith(QLatin1String("TriggeredAttacker$")) || trimmed.startsWith(QLatin1String("Enchanted$")) ||
         trimmed.startsWith(QLatin1String("Equipped$"));
     CountExpr expr = parse(inlineExpr ? trimmed : QStringLiteral("SVar$") + trimmed, svars);
@@ -3115,7 +3127,17 @@ bool CountExpr::usesTriggeredDefendingPlayer() const
     return root && anyNode(*root, [](const Node &node) { return node.kind == Node::DefenderHand; });
 }
 
+bool CountExpr::usesTriggeredTargetPlayer() const
+{
+    return root && anyNode(*root, [](const Node &node) { return node.kind == Node::TriggeredTargetStat; });
+}
+
 bool CountExpr::usesTriggeredPlayer() const
+{
+    return usesTriggeredTargetPlayer() || usesTriggeredPlayerNamed();
+}
+
+bool CountExpr::usesTriggeredPlayerNamed() const
 {
     return root && anyNode(*root, [](const Node &node) {
                return node.kind == Node::TriggeredPlayerStat || node.kind == Node::TriggeredPlayerDomain ||

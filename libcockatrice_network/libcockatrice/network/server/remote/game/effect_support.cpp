@@ -483,6 +483,20 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary)
             }
         }
     }
+    // TriggeredTarget$LifeTotal / $CardsInHand: the player a DamageDone trigger's damage went to.
+    if (ctx.spell && ctx.spell->isOfferedTrigger() && ctx.spell->getOfferedEvent().damagedPlayer >= 0) {
+        for (const Server_Player *p : ctx.players) {
+            if (p->getPlayerId() != ctx.spell->getOfferedEvent().damagedPlayer) {
+                continue;
+            }
+            if (const Server_CardZone *hand = p->getZones().value(ZoneNames::HAND)) {
+                board.triggeredTargetHand = static_cast<int>(hand->getCards().size());
+            }
+            if (const Server_Counter *life = p->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
+                board.triggeredTargetLife = life->getCount();
+            }
+        }
+    }
     if (ctx.caster) {
         if (const Server_Counter *life = ctx.caster->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
             board.yourLife = life->getCount();
