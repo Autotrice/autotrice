@@ -434,8 +434,10 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         event == TriggerSpec::Event::DiscardedAll; // the discarded cards that matched, as a batch counts them
     // LKI-TRIGGERED: the card in its new zone. For an entering permanent that is the permanent itself; for a card
     // leaving the battlefield (or another zone) it is the object it became where it went, one zone change later.
-    scope.hasTriggeredNewCard =
-        scope.hasTriggeredCard || event == TriggerSpec::Event::Dies || event == TriggerSpec::Event::ZoneChanged;
+    // A discarded or sacrificed card is in its owner's graveyard by the time the trigger is offered (DR2a).
+    scope.hasTriggeredNewCard = scope.hasTriggeredCard || event == TriggerSpec::Event::Dies ||
+                                event == TriggerSpec::Event::ZoneChanged || event == TriggerSpec::Event::Discarded ||
+                                event == TriggerSpec::Event::Sacrificed;
     // LKI-TRIGGERED: the attacking creature (for Blocks, the one the blocker blocks).
     scope.hasTriggeredAttacker = event == TriggerSpec::Event::Attacks || event == TriggerSpec::Event::AttackerBlocked ||
                                  event == TriggerSpec::Event::AttackerBlockedByCreature ||
@@ -448,9 +450,10 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
 TriggerScope triggerScopeForSpec(const TriggerSpec &spec)
 {
     TriggerScope scope = triggerScopeForEvent(spec.event);
-    scope.newCardInGraveyard =
-        spec.event == TriggerSpec::Event::Dies || (spec.event == TriggerSpec::Event::ZoneChanged &&
-                                                   spec.destinationZones == QStringList{QStringLiteral("grave")});
+    scope.newCardInGraveyard = spec.event == TriggerSpec::Event::Dies || spec.event == TriggerSpec::Event::Discarded ||
+                               spec.event == TriggerSpec::Event::Sacrificed ||
+                               (spec.event == TriggerSpec::Event::ZoneChanged &&
+                                spec.destinationZones == QStringList{QStringLiteral("grave")});
     // TriggeredTarget names a player only (the record is -1 for a permanent), so it is supported only when ValidTarget$
     // accepts nothing but players; DamageDealtOnce folds every thing one source hit into one offer.
     if (spec.event == TriggerSpec::Event::DamageDone) {

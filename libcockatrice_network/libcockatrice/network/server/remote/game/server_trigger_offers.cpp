@@ -168,6 +168,10 @@ eventRecordFor(const TriggerEvent &event, const QList<int> &matchedBatch = {}, i
     if (scope.hasTriggeredCard) {
         record.newCard = record.card;
         record.newCardZoneChanges = record.cardZoneChanges;
+    } else if (scope.hasTriggeredNewCard && event.newCardZoneChanges >= 0) {
+        // A discarded or sacrificed card: the count the event noted for the object in the graveyard.
+        record.newCard = qobject_cast<Server_Card *>(event.subject.data());
+        record.newCardZoneChanges = event.newCardZoneChanges;
     } else if (scope.hasTriggeredNewCard && event.subjectZoneChanges >= 0) {
         record.newCard = qobject_cast<Server_Card *>(event.subject.data());
         record.newCardZoneChanges = event.subjectZoneChanges + 1;
