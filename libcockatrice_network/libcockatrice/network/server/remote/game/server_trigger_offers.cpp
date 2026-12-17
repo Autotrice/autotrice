@@ -1016,7 +1016,10 @@ void offerTriggers(Server_Game *game,
                 context.drawNumber = event.kind == rules::TriggerSpec::Event::Drawn ? event.eventAmount : -1;
                 context.priorLifeGained =
                     event.kind == rules::TriggerSpec::Event::LifeGained ? event.priorThisTurn : -1;
-                context.rolledResult = event.kind == rules::TriggerSpec::Event::RolledDie ? event.eventAmount : -1;
+                const bool rollEvent = event.kind == rules::TriggerSpec::Event::RolledDie ||
+                                       event.kind == rules::TriggerSpec::Event::FlippedCoin;
+                context.rolledResult = rollEvent ? event.eventAmount : -1;
+                context.rolledSides = event.kind == rules::TriggerSpec::Event::RolledDie ? event.rollSides : 0;
                 context.clashWon = event.kind == rules::TriggerSpec::Event::Clashed && event.eventAmount == 1;
                 context.expendBefore = event.expendBefore;
                 context.expendAfter = event.kind == rules::TriggerSpec::Event::ManaExpend ? event.eventAmount : 0;
@@ -1919,7 +1922,7 @@ bool offeredByAutomation(const TriggerEvent &event)
         Event::Transformed, Event::Scry, Event::Surveil, Event::RingTempts, Event::RingTemptsPlayer,
         Event::ExhaustActivated, Event::AbilityActivated,
         // CLASHED-TRIGGER: Clash resolves across one or more prompt-answer commands, not a manual move.
-        Event::Clashed, Event::RolledDie,
+        Event::Clashed, Event::RolledDie, Event::RolledDieOnce, Event::FlippedCoin,
         // ManaExpend: mana spent to pay a spell's cost via PAY_COST / PROMPT_RESPONSE.
         Event::ManaExpend,
         // TokenCreated / TokenCreatedOnce: automated or manual token creation (also expanded from Entered tokens).

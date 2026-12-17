@@ -1,9 +1,10 @@
 // MakeCard: the support side. The resolve side is game/effects/make_card_handler.cpp in the network library.
 // The caster conjures Amount (default 1) copies of the card `Name$` names into their hand, graveyard, exile or
 // battlefield. The name is a literal (the server needs its script to know the card exists). `DefinedName$` (a chosen or
-// triggering card), `Spellbook$`, `Booster$` and `Name$ ChosenName` stay manual. `Zone$ Battlefield` puts the card onto
-// the caster's battlefield; `Zone$ Library` puts it into their library at a random place (`LibraryPosition$ 0`: on
-// top).
+// triggering card), `Spellbook$` and `Booster$` stay manual. `Name$ ChosenName` conjures the name a NameCard link of
+// the same resolve chose (Q3c; ChooseSpec::parse accepts it as the only reader of that name). `Zone$ Battlefield` puts
+// the card onto the caster's battlefield; `Zone$ Library` puts it into their library at a random place
+// (`LibraryPosition$ 0`: on top).
 
 #include "../effect_registry.h"
 #include "seek_make_card.h"
@@ -43,7 +44,8 @@ QStringList seekTypesList(const QString &types)
 namespace
 {
 
-QStringList checkMakeCard(const ScriptAbility &ability, bool playerChosen)
+QStringList
+checkMakeCard(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars = nullptr)
 {
     static const QSet<QString> allowed = {"Name",         "Amount",  "Zone",           "Conjure",
                                           "RememberMade", "Defined", "LibraryPosition"};
@@ -55,7 +57,16 @@ QStringList checkMakeCard(const ScriptAbility &ability, bool playerChosen)
         reasons.append(QStringLiteral("makecard:player"));
     }
     const QString name = ability.param(QStringLiteral("Name")).trimmed();
-    if (name.isEmpty() || name == QLatin1String("ChosenName")) {
+    // Q3c: `Name$ ChosenName` conjures the name a NameCard link of the same face chose (ChooseSpec stops the name
+    // being read in any other way); the server refuses at resolve when no such link ran first.
+    bool namedByLink = false;
+    if (name == QLatin1String("ChosenName") && svars) {
+        for (const QString &text : *svars) {
+            const ScriptAbility link = ScriptAbility::parse(text);
+            namedByLink = namedByLink || (link.isValid() && link.api == QLatin1String("NameCard"));
+        }
+    }
+    if (name.isEmpty() || (name == QLatin1String("ChosenName") && !namedByLink)) {
         reasons.append(QStringLiteral("makecard:name"));
     }
     if (ability.param(QStringLiteral("Conjure")).trimmed() != QLatin1String("True")) {
@@ -85,7 +96,10 @@ QStringList checkMakeCard(const ScriptAbility &ability, bool playerChosen)
 void registerMakeCardChecks(EffectRegistry &registry)
 {
     EffectCheck makeCard;
-    makeCard.check = checkMakeCard;
+    makeCard.check = [](const ScriptAbility &ability, bool playerChosen) {
+        return checkMakeCard(ability, playerChosen);
+    };
+    makeCard.checkWithSvars = checkMakeCard;
     makeCard.changesHand = true;
     makeCard.changesBoard = true;
     registry.add(QStringLiteral("MakeCard"), makeCard);
