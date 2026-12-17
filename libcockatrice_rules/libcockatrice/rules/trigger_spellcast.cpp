@@ -37,6 +37,13 @@ bool isColorProp(const QString &prop)
 
 bool parseLiteralCompare(const QString &text, ConditionCompare &out);
 
+/// The spell was cast through this permanent's own play permission: `CastSa Spell.MayPlaySource` on a ValidCard$,
+/// `MayPlaySource` once a ValidSA$ `Spell.` base has become a card.
+bool isSourceProp(const QString &prop)
+{
+    return prop == QLatin1String("CastSa Spell.MayPlaySource") || prop == QLatin1String("MayPlaySource");
+}
+
 Match colorMatch(const SpellFacts &spell, const QString &prop)
 {
     if (prop == QLatin1String("singleTarget")) {
@@ -116,7 +123,11 @@ SpellFilter SpellFilter::parse(const QString &text)
         QStringList rest;
         if (dot >= 0) {
             for (const QString &prop : part.mid(dot + 1).split(QLatin1Char('+'))) {
-                (isColorProp(prop) ? alt.colorProps : rest).append(prop);
+                if (isSourceProp(prop)) {
+                    alt.throughSource = true;
+                } else {
+                    (isColorProp(prop) ? alt.colorProps : rest).append(prop);
+                }
             }
         }
         const QString base = dot < 0 ? part : part.left(dot);
@@ -133,6 +144,14 @@ Match SpellFilter::matches(const SpellFacts &spell) const
     Match result = Match::No;
     for (const Alternative &alt : alternatives) {
         Match m = alt.selector.matches(spell.card);
+        if (alt.throughSource) {
+            if (!spell.sourceKnown) {
+                reportGap(QStringLiteral("trigger:spell-source-unknown"), QStringLiteral("MayPlaySource"));
+                m = m == Match::No ? Match::No : Match::Unknown;
+            } else if (!spell.throughSource) {
+                m = Match::No;
+            }
+        }
         for (const QString &prop : alt.colorProps) {
             const Match c = colorMatch(spell, prop);
             if (m == Match::No || c == Match::No) {
@@ -149,6 +168,16 @@ Match SpellFilter::matches(const SpellFacts &spell) const
         }
     }
     return result;
+}
+
+bool SpellFilter::usesSource() const
+{
+    for (const Alternative &alt : alternatives) {
+        if (alt.throughSource) {
+            return true;
+        }
+    }
+    return false;
 }
 
 TargetsFilter TargetsFilter::parse(const QString &text)
