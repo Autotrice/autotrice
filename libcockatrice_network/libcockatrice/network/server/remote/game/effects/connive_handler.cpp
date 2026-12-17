@@ -1,13 +1,15 @@
 // Connive (CR 701.50): the resolve side. The support side is libcockatrice/rules/effects/connive.cpp.
 //
-// The conniving creature's controller draws a card, then discards a card (one PICK_CARDS prompt: a card in hand now,
-// or "the card you draw", which is chosen without showing the top of the library). If the discarded card is a nonland
-// card, the creature gets a +1/+1 counter (replacement effects that change counters keep the link manual). A creature
-// that has left the battlefield by then still draws and discards but gets no counter. The draw and the discard are the
-// ordinary Draw and Discard undo steps and the counter is a CardCounter step, so the resolver undoes them itself.
-// The hand is read when the link is planned, so a card an earlier link of the same resolve draws is not offered (Learn
-// has the same limit). A discarded card whose types are unknown gets no counter and a notice. Generic over every card:
-// it never reads a card name.
+// The conniving creature's controller draws a card, then discards a card (CR 701.50a). Where the resolve can stop
+// (a plain chain, the link not gated), the draw runs first and the discard is a continuation link the resolver pauses
+// before, so the player picks from the hand the draw really left, the drawn card included. Where it cannot stop, one
+// PICK_CARDS prompt is asked up front with "the card you draw" standing for the unseen top card. If the discarded card
+// is a nonland card, the creature gets a +1/+1 counter (replacement effects that change counters keep the link
+// manual). A creature that has left the battlefield by then still draws and discards but gets no counter. The draw
+// and the discard are the ordinary Draw and Discard undo steps and the counter is a CardCounter step, so the
+// resolver undoes them itself. In the blind fallback the hand is read when the link is planned, so a card an
+// earlier link of the same resolve draws is not offered. A discarded card whose types are unknown gets no counter
+// and a notice. Generic over every card: it never reads a card name.
 //
 // Recruit (`DB$ Recruit`) shares the draw and the discard: its controller draws, discards, and if the discarded card is
 // a nonland card creates 1/1 white Human Soldier creature token(s) instead of a counter. There is no conniving
@@ -409,7 +411,12 @@ public:
             prompt.options.append(o);
         }
         QStringList keys;
-        if (!ctx.ask(prompt, keys)) {
+        if (hand->getCards().size() <= num) {
+            // Every card in the hand goes whatever is chosen, so nothing is asked.
+            for (Server_Card *card : hand->getCards()) {
+                keys.append(QStringLiteral("c%1").arg(card->getId()));
+            }
+        } else if (!ctx.ask(prompt, keys)) {
             return {}; // the resolver reports the question
         }
         QList<int> discardIds;
@@ -566,6 +573,21 @@ public:
             }
         }
         const bool canDraw = drawPlan.draws > 0 && !deck->getCards().isEmpty();
+        if (!recruit && canDraw && ctx.canPauseAfter) {
+            // P1b: draw first, then ask the discard against the hand the draw really left (CR 701.50a), so the drawn
+            // card is a card the player sees and can pick like any other. The discard stage is the same link CY3 uses
+            // for a replaced draw; the draw, the discard and the counter stay separate undo steps.
+            out.effects.append(std::make_shared<ConniveEffect>(ctx.library, controller, nullptr, QList<int>(), 0, 0,
+                                                               drawPlan.draws, drawPlan.loseLife));
+            out.continuation = QStringLiteral("DB$ Connive | %1$ Discard | %2$ %3 | %4$ %5 | ConniveNum$ %6")
+                                   .arg(kStage, kStageCtrl)
+                                   .arg(controller->getPlayerId())
+                                   .arg(kStageSubject)
+                                   .arg(subject->getId())
+                                   .arg(num);
+            out.continuationRefusal = QStringLiteral("this chain can't stop to ask the discard; resolve it by hand");
+            return {};
+        }
         QList<int> discardIds;
         int drawnDiscards = 0;
         if (hand->getCards().isEmpty() && !canDraw) {

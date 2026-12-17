@@ -437,6 +437,31 @@ static bool answerLabel(Server_Player *player,
     return false;
 }
 
+/// P1b: Connive draws first, so its discard is a paused question; answers it choosing the option for card @p cardId.
+static bool
+answerPendingCard(Server_Game *game, Server_Player *player, ResponseContainer &rc, int cardId, int *options = nullptr)
+{
+    const PendingResolve *pending = game->getPendingResolve();
+    if (!pending) {
+        ADD_FAILURE() << "no question is open";
+        return false;
+    }
+    if (options) {
+        *options = pending->spec.options.size();
+    }
+    for (int i = 0; i < pending->spec.options.size(); ++i) {
+        if (pending->spec.options[i].cardId == cardId) {
+            Command_PromptResponse answer;
+            answer.set_prompt_id(pending->promptId);
+            answer.add_option(i);
+            GameEventStorage next;
+            return player->cmdPromptResponse(answer, rc, next) == Response::RespOk;
+        }
+    }
+    ADD_FAILURE() << "no option for card " << cardId;
+    return false;
+}
+
 static int plusCounters(Server_Card *card)
 {
     return card->getCounter(card->counterIdForType(QStringLiteral("P1P1")));
@@ -465,7 +490,7 @@ TEST_F(ApiSmall3Test, ConniveDiscardingANonlandAddsACounterAndUndoes)
 {
     startGame();
     Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
-    place(players[0], "Test Ogre", ZoneNames::HAND);
+    Server_Card *ogre = place(players[0], "Test Ogre", ZoneNames::HAND);
     Server_Card *spell = place(players[0], "Test Connive", ZoneNames::STACK);
     ASSERT_EQ(aim(players[0], spell, bear), Response::RespOk);
     const QSet<int> handBefore = idsIn(players[0], ZoneNames::HAND);
@@ -476,12 +501,9 @@ TEST_F(ApiSmall3Test, ConniveDiscardingANonlandAddsACounterAndUndoes)
     cmd.set_card_id(spell->getId());
     GameEventStorage ges;
     ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
-    const Event_PromptRequest request = lastPrompt(ges);
-    ASSERT_GT(request.prompt().options_size(), 1) << "the hand plus the card you draw";
-    EXPECT_EQ(QString::fromStdString(request.prompt().options(request.prompt().options_size() - 1).label()),
-              QString("The card you draw"));
-    GameEventStorage second;
-    ASSERT_TRUE(answerLabel(players[0], rc, ges, "Test Ogre", second));
+    int options = 0;
+    ASSERT_TRUE(answerPendingCard(game, players[0], rc, ogre->getId(), &options));
+    EXPECT_EQ(options, int(handBefore.size()) + 1) << "the hand plus the card already drawn, no blind slot";
 
     EXPECT_EQ(countIn(players[0], ZoneNames::HAND), int(handBefore.size())) << "drew one, discarded one";
     EXPECT_EQ(countIn(players[0], ZoneNames::DECK), libraryBefore - 1);
@@ -504,7 +526,7 @@ TEST_F(ApiSmall3Test, ConniveDiscardingALandAddsNoCounter)
 {
     startGame();
     Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
-    place(players[0], "Forest", ZoneNames::HAND);
+    Server_Card *forest = place(players[0], "Forest", ZoneNames::HAND);
     Server_Card *spell = place(players[0], "Test Connive", ZoneNames::STACK);
     ASSERT_EQ(aim(players[0], spell, bear), Response::RespOk);
     const QSet<int> handBefore = idsIn(players[0], ZoneNames::HAND);
@@ -513,8 +535,7 @@ TEST_F(ApiSmall3Test, ConniveDiscardingALandAddsNoCounter)
     cmd.set_card_id(spell->getId());
     GameEventStorage ges;
     ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
-    GameEventStorage second;
-    ASSERT_TRUE(answerLabel(players[0], rc, ges, "Forest", second));
+    ASSERT_TRUE(answerPendingCard(game, players[0], rc, forest->getId()));
     EXPECT_EQ(plusCounters(bear), 0);
     EXPECT_EQ(countIn(players[0], ZoneNames::HAND), int(handBefore.size()));
     ASSERT_EQ(undo(), Response::RespOk);
