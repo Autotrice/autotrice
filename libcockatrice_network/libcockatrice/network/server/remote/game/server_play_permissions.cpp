@@ -13,6 +13,7 @@
 #include "server_player.h"
 #include "server_rules_support.h"
 
+#include <algorithm>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_player_properties_changed.pb.h>
@@ -160,6 +161,23 @@ bool hostZoneMatches(const QString &effectZone, const QString &zoneName)
     return effectZone == QLatin1String("Exile") && zoneName == ZoneNames::EXILE;
 }
 
+/// MayPlayPlayer$: who may play a card of @p cardOwner through @p spec hosted by @p host's static.
+int permittedPlayerOf(Server_Game *game,
+                      const rules::PlayPermissionStatic &spec,
+                      const Server_Player *host,
+                      const Server_Player *cardOwner)
+{
+    switch (spec.who) {
+        case rules::PlayPermissionStatic::Who::CardOwner:
+            return cardOwner->getPlayerId();
+        case rules::PlayPermissionStatic::Who::ActivePlayer:
+            return game->getActivePlayer();
+        case rules::PlayPermissionStatic::Who::You:
+            break;
+    }
+    return host->getPlayerId();
+}
+
 /// The cards @p spec lets @p host play, over every player's zone: each goes to @p out, or, with a live limit @p group,
 /// to @p fresh (stored in the book by the caller). @p source is the card whose script holds the static; for an Effect
 /// it is the spell or ability that made it, and @p hostZoneName is the zone it is in now.
@@ -172,9 +190,9 @@ void collectCandidates(Server_Game *game,
                        const rules::PlayPermissionStatic &spec,
                        int group,
                        QList<PlayPermission> &out,
-                       QList<PlayPermission> &fresh)
+                       QList<PlayPermission> &fresh,
+                       int forPlayerId)
 {
-    const int forPlayerId = host->getPlayerId();
     const int epoch = game->getTurnHistoryEpoch();
     const QString zone = zoneNameFor(spec.zone);
     for (Server_Player *owner : players) {
@@ -204,6 +222,9 @@ void collectCandidates(Server_Game *game,
             if (spec.affected.matches(facts) != rules::Match::Yes) {
                 continue;
             }
+            if (permittedPlayerOf(game, spec, host, owner) != forPlayerId) {
+                continue; // `MayPlayPlayer$`: the permission is another player's
+            }
             if (spec.flashback && spec.altCost.isEmpty() && !canFlashbackForManaCost(library, card)) {
                 continue;
             }
@@ -219,6 +240,7 @@ void collectCandidates(Server_Game *game,
             p.ignoreColor = spec.ignoreColor;
             p.ignoreType = spec.ignoreType;
             p.exileAfter = spec.exileAfter;
+            p.withFlash = spec.withFlash;
             if (group > 0) {
                 // LIVE-LIMIT: stored (ThisTurn, grouped) in the book itself, not appended here too: the
                 // caller (playPermissionsOf) already lists every stored grant of its own.
@@ -241,90 +263,104 @@ void addStaticPermissions(Server_Game *game,
                           int forPlayerId,
                           QList<PlayPermission> &out)
 {
-    Server_Player *host = nullptr;
+    Server_Player *forPlayer = nullptr;
     for (Server_Player *p : players) {
         if (p->getPlayerId() == forPlayerId) {
-            host = p;
+            forPlayer = p;
         }
     }
-    if (!host) {
+    if (!forPlayer) {
         return;
     }
     PlayPermissionBook &book = game->getPlayBook();
-    // A static grants to the controller of its host: the player whose battlefield it is on, else the owner.
-    for (const QString &hostZoneName :
-         {QString(ZoneNames::TABLE), QString(ZoneNames::GRAVE), QString(ZoneNames::EXILE), QString(ZoneNames::DECK)}) {
-        const Server_CardZone *hostZone = host->getZones().value(hostZoneName, nullptr);
-        if (!hostZone) {
-            continue;
-        }
-        QList<Server_Card *> hosts = hostZone->getCards();
-        if (hostZoneName == ZoneNames::DECK) {
-            // Only the top card of a library hosts anything, and only where everyone can see it.
-            if (hosts.isEmpty() || !hostZone->getAlwaysRevealTopCard()) {
+    // A static grants to the controller of its host (the player whose battlefield it is on, else the owner), unless
+    // `MayPlayPlayer$` names someone else: then the hosts of every player are read.
+    for (Server_Player *host : players) {
+        for (const QString &hostZoneName : {QString(ZoneNames::TABLE), QString(ZoneNames::GRAVE),
+                                            QString(ZoneNames::EXILE), QString(ZoneNames::DECK)}) {
+            const Server_CardZone *hostZone = host->getZones().value(hostZoneName, nullptr);
+            if (!hostZone) {
                 continue;
             }
-            hosts = {hosts.first()};
-        }
-        for (const Server_Card *source : hosts) {
-            if (source->getFaceDown()) {
-                continue;
-            }
-            const rules::CardFace *printed = printedFaceOf(library, source);
-            if (!printed || printed->statics.isEmpty()) {
-                continue;
-            }
-            const rules::CardFace *face = faceOf(library, source);
-            if (!face) {
-                continue;
-            }
-            std::shared_ptr<const rules::BoardView> board; // built only for a gated or X-using static, once per host
-            auto ensureBoard = [&]() -> const rules::BoardView & {
-                if (!board) {
-                    board = buildBoardShared(players, library, host, source, anyTypeChangingStatic(players, library));
-                }
-                return *board;
-            };
-            for (int si = 0; si < face->statics.size(); ++si) {
-                const rules::ScriptAbility &ability = face->statics[si];
-                if (ability.api != QLatin1String("Continuous") ||
-                    (!ability.has(QStringLiteral("MayPlay")) && !ability.has(QStringLiteral("AddKeyword")))) {
+            QList<Server_Card *> hosts = hostZone->getCards();
+            if (hostZoneName == ZoneNames::DECK) {
+                // Only the top card of a library hosts anything, and only where everyone can see it.
+                if (hosts.isEmpty() || !hostZone->getAlwaysRevealTopCard()) {
                     continue;
                 }
-                rules::PlayPermissionStatic spec = rules::PlayPermissionStatic::parse(ability);
-                if (!spec.isSupported() || !hostZoneMatches(spec.effectZone, hostZoneName)) {
+                hosts = {hosts.first()};
+            }
+            for (const Server_Card *source : hosts) {
+                if (source->getFaceDown()) {
                     continue;
                 }
-                if (spec.affected.usesX()) {
-                    // VALID-TAIL: `cmcLEX` reads SVar X from the host's own script (Maralen, Fae Ascendant).
-                    const rules::CountExpr expr = rules::CountExpr::parseAmount(QStringLiteral("X"), face->svars);
-                    const std::optional<int> x = expr.isSupported() ? expr.evaluate(ensureBoard()) : std::nullopt;
-                    if (!x) {
-                        continue; // X can't be worked out from the board right now: nothing to offer
+                const rules::CardFace *printed = printedFaceOf(library, source);
+                if (!printed || printed->statics.isEmpty()) {
+                    continue;
+                }
+                const rules::CardFace *face = faceOf(library, source);
+                if (!face) {
+                    continue;
+                }
+                std::shared_ptr<const rules::BoardView>
+                    board; // built only for a gated or X-using static, once per host
+                auto ensureBoard = [&]() -> const rules::BoardView & {
+                    if (!board) {
+                        board =
+                            buildBoardShared(players, library, host, source, anyTypeChangingStatic(players, library));
                     }
-                    spec.affected.bindX(*x);
-                }
-                if (spec.condition.conditional &&
-                    spec.condition.evaluate(spec.condition.measure(ensureBoard(), face->svars)) != rules::Match::Yes) {
-                    // A gated permission lists nothing while the gate fails, and nothing while it can't be told.
-                    continue;
-                }
-                // LIVE-LIMIT: `MayPlayLimit$ 1` shares one group id across every card this static matches, stable
-                // for the rest of the turn (see PlayPermissionBook::liveLimitGroup); 0 means the group's one play
-                // has already been spent, so nothing more is offered for the rest of the turn.
-                int group = 0;
-                if (spec.limit > 0) {
-                    const QString key =
-                        QStringLiteral("%1/%2/%3").arg(host->getPlayerId()).arg(source->getId()).arg(si);
-                    group = book.liveLimitGroup(key);
-                    if (group == 0) {
+                    return *board;
+                };
+                for (int si = 0; si < face->statics.size(); ++si) {
+                    const rules::ScriptAbility &ability = face->statics[si];
+                    if (ability.api != QLatin1String("Continuous") ||
+                        (!ability.has(QStringLiteral("MayPlay")) && !ability.has(QStringLiteral("AddKeyword")))) {
                         continue;
                     }
-                }
-                QList<PlayPermission> freshForGroup;
-                collectCandidates(game, library, players, host, source, hostZoneName, spec, group, out, freshForGroup);
-                if (group > 0) {
-                    book.setLiveLimitGrants(group, freshForGroup);
+                    if (host != forPlayer && !ability.has(QStringLiteral("MayPlayPlayer"))) {
+                        continue; // another player's static is no business of this one's unless it names a player
+                    }
+                    rules::PlayPermissionStatic spec = rules::PlayPermissionStatic::parse(ability);
+                    if (!spec.isSupported() || !hostZoneMatches(spec.effectZone, hostZoneName) ||
+                        (host != forPlayer && spec.who == rules::PlayPermissionStatic::Who::You)) {
+                        continue;
+                    }
+                    if (spec.affected.usesX()) {
+                        // VALID-TAIL: `cmcLEX` reads SVar X from the host's own script (Maralen, Fae Ascendant).
+                        const rules::CountExpr expr = rules::CountExpr::parseAmount(QStringLiteral("X"), face->svars);
+                        const std::optional<int> x = expr.isSupported() ? expr.evaluate(ensureBoard()) : std::nullopt;
+                        if (!x) {
+                            continue; // X can't be worked out from the board right now: nothing to offer
+                        }
+                        spec.affected.bindX(*x);
+                    }
+                    if (spec.condition.conditional && spec.condition.evaluate(spec.condition.measure(
+                                                          ensureBoard(), face->svars)) != rules::Match::Yes) {
+                        // A gated permission lists nothing while the gate fails, and nothing while it can't be told.
+                        continue;
+                    }
+                    // LIVE-LIMIT: `MayPlayLimit$ 1` shares one group id across every card this static matches, stable
+                    // for the rest of the turn (see PlayPermissionBook::liveLimitGroup); 0 means the group's one play
+                    // has already been spent, so nothing more is offered for the rest of the turn.
+                    int group = 0;
+                    if (spec.limit > 0) {
+                        const QString key =
+                            QStringLiteral("%1/%2/%3/%4")
+                                .arg(host->getPlayerId())
+                                .arg(source->getId())
+                                .arg(si)
+                                .arg(spec.who == rules::PlayPermissionStatic::Who::You ? -1 : forPlayerId);
+                        group = book.liveLimitGroup(key);
+                        if (group == 0) {
+                            continue;
+                        }
+                    }
+                    QList<PlayPermission> freshForGroup;
+                    collectCandidates(game, library, players, host, source, hostZoneName, spec, group, out,
+                                      freshForGroup, forPlayerId);
+                    if (group > 0) {
+                        book.setLiveLimitGrants(group, freshForGroup);
+                    }
                 }
             }
         }
@@ -345,12 +381,13 @@ void addEffectPermissions(Server_Game *game,
     }
     PlayPermissionBook &book = game->getPlayBook();
     for (const EffectStaticSource &effect : effectStaticSources(game, library)) {
-        if (!effect.controller || effect.controller->getPlayerId() != forPlayerId ||
-            !effect.ability.has(QStringLiteral("MayPlay")) || !effect.card || !effect.face) {
+        if (!effect.controller || !effect.ability.has(QStringLiteral("MayPlay")) || !effect.card || !effect.face ||
+            (effect.controller->getPlayerId() != forPlayerId && !effect.ability.has(QStringLiteral("MayPlayPlayer")))) {
             continue;
         }
         rules::PlayPermissionStatic spec = rules::PlayPermissionStatic::parse(effect.ability);
-        if (!spec.isSupported()) {
+        if (!spec.isSupported() ||
+            (effect.controller->getPlayerId() != forPlayerId && spec.who == rules::PlayPermissionStatic::Who::You)) {
             continue;
         }
         const Server_CardZone *sourceZone = effect.card->getZone();
@@ -378,12 +415,13 @@ void addEffectPermissions(Server_Game *game,
         int group = 0;
         if (spec.limit > 0) {
             // One group per effect line: the card, when it was made and what the line says never repeat in a turn.
-            const QString key = QStringLiteral("fx/%1/%2/%3/%4")
-                                    .arg(forPlayerId)
+            const QString key = QStringLiteral("fx/%1/%2/%3/%4/%5")
+                                    .arg(effect.controller->getPlayerId())
                                     .arg(effect.card->getId())
                                     .arg(effect.timestamp)
                                     .arg(qHash(effect.ability.param(QStringLiteral("Affected")) +
-                                               effect.ability.param(QStringLiteral("Description"))));
+                                               effect.ability.param(QStringLiteral("Description"))))
+                                    .arg(spec.who == rules::PlayPermissionStatic::Who::You ? -1 : forPlayerId);
             group = book.liveLimitGroup(key);
             if (group == 0) {
                 continue;
@@ -391,7 +429,7 @@ void addEffectPermissions(Server_Game *game,
         }
         QList<PlayPermission> fresh;
         collectCandidates(game, library, players, effect.controller, effect.card, sourceZoneName, spec, group, out,
-                          fresh);
+                          fresh, forPlayerId);
         if (group > 0) {
             book.setLiveLimitGrants(group, fresh);
         }
@@ -559,10 +597,10 @@ void PlayPermissionBook::setSpendOffers(Server_Game *game, int playerId, const Q
     }
     for (const PlayPermission &p : permissions) {
         const Server_Card *card =
-            p.ignoreColor || p.ignoreType ? findCard(game, p.cardPlayerId, p.zone, p.cardId) : nullptr;
+            p.ignoreColor || p.ignoreType || p.withFlash ? findCard(game, p.cardPlayerId, p.zone, p.cardId) : nullptr;
         if (card) {
-            spendOffers.append(
-                {p.playerId, p.zone, const_cast<Server_Card *>(card), card->getZoneChanges(), p.ignoreType});
+            spendOffers.append({p.playerId, p.zone, const_cast<Server_Card *>(card), card->getZoneChanges(),
+                                p.ignoreType, p.ignoreColor || p.ignoreType, p.withFlash});
         }
     }
 }
@@ -596,11 +634,27 @@ rules::ManaConversion PlayPermissionBook::castSpendOf(int playerId, const Server
 {
     rules::ManaConversion conversion;
     for (const SpendAllowance &a : castSpends) {
-        if (a.playerId == playerId && a.card == spell) {
+        if (a.playerId == playerId && a.card == spell && a.convert) {
             a.anyType ? conversion.allowAnyType() : conversion.allowAnyColor();
         }
     }
     return conversion;
+}
+
+bool PlayPermissionBook::castFlashOf(int playerId, const Server_Card *spell) const
+{
+    return std::any_of(castSpends.cbegin(), castSpends.cend(),
+                       [&](const SpendAllowance &a) { return a.playerId == playerId && a.card == spell && a.flash; });
+}
+
+bool castFlashThroughPermission(Server_Game *game, int casterId, const Server_Card *spell)
+{
+    if (!game->getAutomateCardEffects() || !spell) {
+        return false;
+    }
+    PlayPermissionBook &book = game->getPlayBook();
+    book.pruneExpired(game);
+    return book.castFlashOf(casterId, spell);
 }
 
 int PlayPermissionBook::liveLimitGroup(const QString &key)
