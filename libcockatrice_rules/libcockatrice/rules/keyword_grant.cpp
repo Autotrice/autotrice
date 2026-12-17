@@ -354,6 +354,15 @@ KeywordRemoval KeywordRemoval::parse(const ScriptAbility &ability)
     return result;
 }
 
+/// GRANTED-INFO: keywords a zone grant may carry without a reader (the player applies them by hand).
+static bool isGrantedInfoKeyword(const QString &keyword)
+{
+    static const QSet<QString> names = {"Replicate", "Demonstrate", "Conspire", "Casualty", "Split second", "Improvise",
+                                        "Scavenge",  "Encore",      "Retrace",  "Rebound",  "Storm",        "Ripple",
+                                        "Prowl",     "Delve",       "Dredge",   "Mayhem"};
+    return names.contains(keyword.section(QLatin1Char(':'), 0, 0).trimmed());
+}
+
 ZoneKeywordGrant ZoneKeywordGrant::parse(const ScriptAbility &ability)
 {
     ZoneKeywordGrant result;
@@ -390,6 +399,12 @@ ZoneKeywordGrant ZoneKeywordGrant::parse(const ScriptAbility &ability)
             continue;
         }
         result.keywords.append(keyword);
+        // GRANTED-INFO: a printed `K:` line of these keywords never vetoes a face (checkKeywords); the granted copy
+        // gets the same treatment. The line is supported, the keyword is informational and the player applies it by
+        // hand. No reader is wired to the granted copy. A costed keyword matches on its name before the first `:`.
+        if (isGrantedInfoKeyword(keyword)) {
+            continue;
+        }
         if (result.stack) {
             // Convoke is read by the cast payment; Affinity:<Valid> by the cast cost (the server adds the granted
             // keyword to the spell's own, CR 702.41). A plain Cascade is the spell's own cast trigger (STACK-CASCADE:

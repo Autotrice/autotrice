@@ -30,7 +30,7 @@ TEST(ContinuousStackConvokeTest, ConvokeOnSpellsYouCastIsRead)
 
 TEST(ContinuousStackConvokeTest, ImproviseAndOtherKeywordsStayManual)
 {
-    for (const char *keyword : {"Improvise", "Flash", "Cascade"}) {
+    for (const char *keyword : {"Flash", "Ninjutsu", "Deathtouch"}) {
         const QString line =
             QStringLiteral("Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ Stack | AddKeyword$ ") +
             QString::fromLatin1(keyword);

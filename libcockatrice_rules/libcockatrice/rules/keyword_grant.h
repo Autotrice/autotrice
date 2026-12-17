@@ -73,8 +73,13 @@ struct KeywordRemoval
  * `zone-keyword:<keyword>` or `param:<key>` reason. `EffectZone$` may only be Battlefield (the default).
  *
  * STACK-CONVOKE: `AffectedZone$ Stack | AddKeyword$ Convoke` gives the keyword to the spells it names while they are
- * on the stack, so the cast payment can tap creatures (`stack` is true; read by CostPayer). Improvise and every other
- * keyword stay unsupported with a `zone-keyword:<keyword>` reason (the server pays no Improvise).
+ * on the stack, so the cast payment can tap creatures (`stack` is true; read by CostPayer). Every other keyword stays
+ * unsupported with a `zone-keyword:<keyword>` reason, except the GRANTED-INFO set below.
+ *
+ * GRANTED-INFO: Replicate, Demonstrate, Conspire, Casualty, Split second, Improvise, Scavenge, Encore, Retrace,
+ * Rebound, Storm, Ripple, Prowl, Delve, Dredge and Mayhem pass in all three zones like their printed `K:` lines (which
+ * never veto a face): the line is supported, the keyword is informational and the player applies it by hand. No reader
+ * runs for the granted copy (no Storm/Rebound trigger, Delve/Improvise payment or Dredge replacement).
  *
  * STACK-AFFINITY: `AffectedZone$ Stack | AddKeyword$ Affinity:<Valid>` gives the spell the keyword, which the server
  * adds to the spell's own when it prices the cast (each grantor counts, CR 702.41b). Lifelink on the stack is read by
@@ -84,12 +89,12 @@ struct KeywordRemoval
  * `AddKeyword$ Escape:<cost|CardManaCost> ExileFromGrave<N/valid/..>` give the cards in a graveyard the keyword
  * (`graveyard` is true). The server reads it through grantedGraveyardKeywordsOf when the card is unearthed or cast from
  * the graveyard, and only while the grantor is on the battlefield. A bare `AddKeyword$ Flashback` is the
- * play-permission reader's (PlayPermissionStatic); every other keyword (Scavenge, Embalm, Encore, Retrace, Dredge, a
- * costed Flashback), gate or `EffectZone$` stays unsupported with a `zone-keyword:<keyword>` or `param:<key>` reason.
+ * play-permission reader's (PlayPermissionStatic); every other keyword (Embalm, a costed Flashback, bar the
+ * GRANTED-INFO set), gate or `EffectZone$` stays unsupported with a `zone-keyword:<keyword>` or `param:<key>` reason.
  *
  * STACK-CASCADE: a plain `Cascade` grant gives the spell the cast trigger (CR 702.85) in the grantor's name: when the
  * spell is cast, the grantor's face offers `DB$ Cascade` (CardScript::parse adds the SVars). Each grantor is one
- * trigger. Replicate on the stack has no reader and stays refused.
+ * trigger. Replicate on the stack is GRANTED-INFO only.
  */
 struct ZoneKeywordGrant
 {

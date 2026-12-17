@@ -55,8 +55,7 @@ TEST(GraveyardKeywordGrantSpecTest, CheckContinuousAcceptsTheSupportedGrants)
 
 TEST(GraveyardKeywordGrantSpecTest, OtherKeywordsStayManualWithAReason)
 {
-    for (const char *keyword : {"Scavenge:CardManaCost", "Embalm:CardManaCost", "Retrace", "Dredge:2",
-                                "Mayhem:CardManaCost", "Encore:CardManaCost", "Flashback:1 R", "Flashback"}) {
+    for (const char *keyword : {"Embalm:CardManaCost", "Ninjutsu:1 U", "Flashback:1 R", "Flashback"}) {
         const QString line = QStringLiteral("Mode$ Continuous | Affected$ Creature.YouOwn | AffectedZone$ Graveyard | "
                                             "AddKeyword$ ") +
                              QString::fromLatin1(keyword);
@@ -81,7 +80,7 @@ TEST(GraveyardKeywordGrantSpecTest, GatesAndOtherHostZonesStayManual)
                             "AddKeyword$ Unearth:2 | Condition$ PlayerTurn")
                      .isEmpty());
     EXPECT_FALSE(reasonsFor("Mode$ Continuous | Affected$ Creature.YouOwn | AffectedZone$ Graveyard | "
-                            "AddKeyword$ Scavenge:CardManaCost")
+                            "AddKeyword$ Embalm:CardManaCost")
                      .isEmpty());
 }
 

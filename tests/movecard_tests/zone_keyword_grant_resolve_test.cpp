@@ -5,11 +5,11 @@
  */
 
 #include "game/game_config.h"
+#include "game/server_abilities.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
-#include "game/server_abilities.h"
 #include "game/server_player.h"
 #include "game/server_rules_capabilities.h"
 #include "server_abstractuserinterface.h"
@@ -22,27 +22,27 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
-#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/event_set_counter.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/response_card_support.pb.h>
-#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
-#include <libcockatrice/protocol/pb/response_card_support.pb.h>
 #include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/response_tap_for_mana.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -107,16 +107,24 @@ public:
 const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"plain", "Name:Test Plain\nManaCost:1\nTypes:Artifact\n"},
-    {"own", "Name:Test Own Grant\nManaCost:2\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Hand | AddKeyword$ Cycling:2 | Description$ Cards in your hand have cycling {2}.\n"},
-    {"typeg", "Name:Test Type Grant\nManaCost:2\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Hand | AddKeyword$ TypeCycling:Basic:1 | Description$ Cards in your hand have basic landcycling {1}.\n"},
-    {"gated", "Name:Test Gated Grant\nManaCost:2\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Hand | AddKeyword$ Cycling:2 | Condition$ PlayerTurn | Description$ x\n"},
+    {"own", "Name:Test Own Grant\nManaCost:2\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Card.YouOwn | "
+            "AffectedZone$ Hand | AddKeyword$ Cycling:2 | Description$ Cards in your hand have cycling {2}.\n"},
+    {"typeg",
+     "Name:Test Type Grant\nManaCost:2\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ "
+     "Hand | AddKeyword$ TypeCycling:Basic:1 | Description$ Cards in your hand have basic landcycling {1}.\n"},
+    {"gated", "Name:Test Gated Grant\nManaCost:2\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Card.YouOwn | "
+              "AffectedZone$ Hand | AddKeyword$ Cycling:2 | Condition$ PlayerTurn | Description$ x\n"},
+    {"repl", "Name:Test Replicate Grant\nManaCost:2\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Card.YouCtrl | "
+             "AffectedZone$ Stack | AddKeyword$ Replicate:1 R | Description$ Spells you cast have replicate {1}{R}.\n"},
+    {"spell", "Name:Test Draw Spell\nManaCost:1\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\n"},
     {"cycler", "Name:Test Cycler\nManaCost:3 G\nTypes:Creature Beast\nPT:3/3\nK:Cycling:2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Plain", "Test Own Grant", "Test Type Grant", "Test Gated Grant", "Test Cycler"}) {
+    for (const char *name : {"Test Plain", "Test Own Grant", "Test Type Grant", "Test Gated Grant", "Test Cycler",
+                             "Test Replicate Grant", "Test Draw Spell"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -312,8 +320,6 @@ protected:
     }
 };
 
-
-
 class CyclingTest : public ActivateAbilityTest
 {
 protected:
@@ -383,6 +389,48 @@ protected:
 
 } // namespace
 
+/// GRANTED-INFO: a granted stack Replicate is informational. The spell resolves as printed (no extra prompt, no copy)
+/// and undo restores the state.
+TEST_F(CyclingTest, GrantedStackReplicateIsInformationalAndUndoes)
+{
+    startGame();
+    ASSERT_NE(put(players[0], QStringLiteral("Test Replicate Grant")), nullptr);
+    Server_CardZone *deck = zone(players[0], ZoneNames::DECK);
+    Server_CardZone *stack = zone(players[0], ZoneNames::STACK);
+    Server_Card *spell = nullptr;
+    {
+        const QList<Server_Card *> cards = deck->getCards();
+        for (int i = 0; i < cards.size() && !spell; ++i) {
+            if (cards[i]->getName() == QStringLiteral("Test Draw Spell")) {
+                CardToMove move;
+                move.set_card_id(i);
+                GameEventStorage ges;
+                ASSERT_EQ(players[0]->moveCard(ges, deck, {&move}, stack, 0, 0), Response::RespOk);
+                spell = stack->getCards().last();
+            }
+        }
+    }
+    ASSERT_NE(spell, nullptr);
+    const int id = spell->getId();
+    const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
+    const int stackBefore = stack->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(spell, ges), Response::RespOk)
+        << reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).toStdString();
+    EXPECT_FALSE(requestOf(ges).has_prompt());                                       // no extra prompt
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore + 1); // drew once, no copy
+    EXPECT_EQ(stack->getCards().size(), stackBefore - 1);
+    EXPECT_NE(zone(players[0], ZoneNames::GRAVE)->getCard(id), nullptr);
+
+    Command_UndoResolve undo;
+    ResponseContainer rc(0);
+    GameEventStorage undoGes;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, undoGes), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore);
+    EXPECT_EQ(stack->getCards().size(), stackBefore);
+    EXPECT_NE(stack->getCard(id), nullptr);
+}
+
 TEST_F(CyclingTest, GrantedCyclingIsUsedWhileTheSourceIsOnTheBattlefield)
 {
     startGame();
@@ -394,7 +442,8 @@ TEST_F(CyclingTest, GrantedCyclingIsUsedWhileTheSourceIsOnTheBattlefield)
     addPool("g", 2);
     const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
     GameEventStorage ges;
-    ASSERT_EQ(cycle(card, ges, true), Response::RespOk) << reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).toStdString();
+    ASSERT_EQ(cycle(card, ges, true), Response::RespOk)
+        << reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).toStdString();
     EXPECT_EQ(noticesOf(ges, Event_GameLogNotice::CYCLED).size(), 1);
     EXPECT_EQ(totalPool(players[0]), 0); // the granted cost {2} was paid
     EXPECT_NE(zone(players[0], ZoneNames::GRAVE)->getCard(id), nullptr);
@@ -411,7 +460,8 @@ TEST_F(CyclingTest, GrantedCyclingEndsWhenTheSourceLeaves)
     CardToMove move;
     move.set_card_id(source->getId());
     GameEventStorage away;
-    ASSERT_EQ(players[0]->moveCard(away, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE), 0, 0),
+    ASSERT_EQ(players[0]->moveCard(away, zone(players[0], ZoneNames::TABLE), {&move},
+                                   zone(players[0], ZoneNames::GRAVE), 0, 0),
               Response::RespOk);
     addPool("g", 2);
     GameEventStorage ges;
