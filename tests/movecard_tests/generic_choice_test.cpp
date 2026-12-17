@@ -129,6 +129,11 @@ const char *kScripts[][2] = {
      "Name:Test Pick\nManaCost:B\nTypes:Sorcery\nA:SP$ GenericChoice | ValidTgts$ Creature | Defined$ You | Choices$ "
      "DBGain,DBKill\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 3 | SpellDescription$ You gain 3 "
      "life.\nSVar:DBKill:DB$ Destroy | Defined$ Targeted | SpellDescription$ Destroy target creature.\n"},
+    {"earlier",
+     "Name:Test Earlier\nManaCost:B\nTypes:Sorcery\nA:SP$ TargetOnly | ValidTgts$ Creature | SubAbility$ DBPick\n"
+     "SVar:DBPick:DB$ GenericChoice | Defined$ You | Choices$ DBGain,DBKill\nSVar:DBGain:DB$ GainLife | Defined$ You "
+     "| LifeAmount$ 3 | SpellDescription$ You gain 3 life.\nSVar:DBKill:DB$ Destroy | Defined$ Targeted | "
+     "SpellDescription$ Destroy it.\n"},
 };
 
 /// Registers the real script of @p path (relative to FORGE_CARDSFOLDER) under its own name; false when it can't be
@@ -159,7 +164,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Dilemma", "Test Gated", "Test Random", "Test Remember", "Test Torment", "Test Ask",
-                             "Test Pick", "Abundant Harvest", "Catastrophe"}) {
+                             "Test Pick", "Test Earlier", "Abundant Harvest", "Catastrophe"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -497,6 +502,26 @@ TEST_F(GenericChoiceTest, CardTargetIsReadByThePickedChoice)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     ASSERT_NE(game->getPendingResolve(), nullptr);
     EXPECT_EQ(game->getPendingResolve()->responderId, players[0]->getPlayerId());
+    const unsigned id = game->getPendingResolve()->promptId;
+    GameEventStorage answered;
+    ASSERT_EQ(answer(players[0], id, {1}, answered), Response::RespOk);
+    EXPECT_EQ(theirs->getZone()->getName(), QString(ZoneNames::GRAVE));
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(theirs->getZone()->getName(), QString(ZoneNames::TABLE));
+}
+
+// P4a: a choice behind an earlier targeted link reads that link's target as `Defined$ Targeted`.
+TEST_F(GenericChoiceTest, ChoiceReadsTheTargetOfAnEarlierLink)
+{
+    startGame();
+    Server_Card *theirs = put(players[1], "Test Bear");
+    ASSERT_NE(theirs, nullptr);
+    CAST(spell, "Test Earlier", players[0]);
+    ASSERT_EQ(arrow(players[0], spell, theirs), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
     const unsigned id = game->getPendingResolve()->promptId;
     GameEventStorage answered;
     ASSERT_EQ(answer(players[0], id, {1}, answered), Response::RespOk);

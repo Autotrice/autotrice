@@ -168,7 +168,7 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     }
     // ZONE-KEYWORDS: `AffectedZone$ Hand | AddKeyword$ Cycling:<cost>` is read by the server's cycling check, and
     // `AddKeyword$ Miracle:<cost>` by its draw offer (KW-MIRACLE).
-    const ZoneKeywordGrant zoneGrant = ZoneKeywordGrant::parse(ability);
+    const ZoneKeywordGrant zoneGrant = ZoneKeywordGrant::parse(ability, face.svars);
     if (zoneGrant.present && !zoneGrant.supported()) {
         for (const QString &why : zoneGrant.unsupported) {
             if (why.startsWith(QLatin1String("zone-keyword:"))) {
@@ -401,9 +401,10 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             continue; // judged below, by whether the amounts parse
         } else if ((StaticCondition::isGateKey(key) || key == QLatin1String("Station")) &&
                    ((cda && pt.condition.isSupported()) || (colorOk && pt.kind == PtStatic::None) || addColorOk ||
-                    (!pt.defining && (grantOk || abilityGrantRuns || goad.supported() || loseAbilities.supported() ||
-                                      (ptOnOthers && pt.condition.isSupported()) ||
-                                      (typeGrant.supported() && pt.kind == PtStatic::None))))) {
+                    (!pt.defining &&
+                     (grantOk || (zoneGrant.supported() && zoneGrant.stack) || abilityGrantRuns || goad.supported() ||
+                      loseAbilities.supported() || (ptOnOthers && pt.condition.isSupported()) ||
+                      (typeGrant.supported() && pt.kind == PtStatic::None))))) {
             continue; // the server measures this gate from the board (StaticCondition)
         } else if (TypeRemoval::isKey(key) && typeGrant.present) {
             // REMOVE-TYPES: TypeGrant reads the removals with the rest of the line, all or nothing.

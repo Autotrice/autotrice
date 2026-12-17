@@ -180,9 +180,14 @@ parseGainControl(const ScriptAbility &line, bool allowX, ControlSpec::Api api = 
     flagUnknownParams(line,
                       {QStringLiteral("ValidTgts"), QStringLiteral("Defined"), QStringLiteral("NewController"),
                        QStringLiteral("LoseControl"), QStringLiteral("Untap"), QStringLiteral("AddKWs"),
-                       QStringLiteral("TargetMin"), QStringLiteral("TargetMax")},
+                       QStringLiteral("TargetMin"), QStringLiteral("TargetMax"), QStringLiteral("TargetingPlayer"),
+                       QStringLiteral("TargetingPlayerControls")},
                       s);
     readValidTgts(line, s, allowX);
+    if (s.targetsPlayer && line.has(QStringLiteral("TargetingPlayer"))) {
+        // S1a2: another player picking a target player is a different choice; the server reads card targets only.
+        addReason(s, QStringLiteral("shape:playerTargetWithTargetingPlayer"));
+    }
     readTargetCounts(line, s);
     s.defined = line.param(QStringLiteral("Defined")).trimmed();
     readLoseControl(line, s);
@@ -205,8 +210,10 @@ parseGainControl(const ScriptAbility &line, bool allowX, ControlSpec::Api api = 
     if (s.targetsPlayer) {
         // `Defined$ Self | ValidTgts$ Opponent`: the target player is handed the card.
         if (s.defined.isEmpty()) {
-            addReason(s, QStringLiteral("shape:playerTargetWithoutCard"));
-        } else if (line.has(QStringLiteral("NewController"))) {
+            // S1a2: with no Defined$, Forge acts on the effect's own permanent, as it does with no target at all.
+            s.defined = QStringLiteral("Self");
+        }
+        if (line.has(QStringLiteral("NewController"))) {
             addReason(s, QStringLiteral("shape:playerTargetWithNewController"));
         } else {
             s.controllerIsTarget = true;
