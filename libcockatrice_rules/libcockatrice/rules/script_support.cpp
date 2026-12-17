@@ -2300,10 +2300,18 @@ void checkChain(const CardFace &face,
             refFlow.plain = false; // F1-6: the resolver never pauses an immediate trigger
             refFlow.hasRememberedCmc = carriesSpellCmc && flow.insideSpellCast;
             // The reflexive trigger carries the remembered cards themselves (checkImmediateTrigger vets the chain).
+            // DR2j: so does the parent link's target (Targeted) and the attacker that set the trigger off; each needs
+            // the object to exist where this link runs, else the chain's reads of it stay refused.
             const QString carried = ability.param(QStringLiteral("RememberObjects")).trimmed();
-            refFlow.remembers =
-                (carried == QLatin1String("Remembered") || carried == QLatin1String("RememberedCard")) &&
-                (flow.remembers || readsStoredMemory(face));
+            if (carried == QLatin1String("Remembered") || carried == QLatin1String("RememberedCard") ||
+                carried == QLatin1String("RememberedLKI")) {
+                refFlow.remembers = flow.remembers || readsStoredMemory(face);
+            } else if (carried == QLatin1String("Targeted") || carried == QLatin1String("ParentTarget")) {
+                refFlow.remembers = flow.parentTargets && targeted == 1;
+            } else if (carried == QLatin1String("TriggeredAttacker") ||
+                       carried == QLatin1String("TriggeredAttackerLKICopy")) {
+                refFlow.remembers = triggerScope.hasTriggeredAttacker;
+            }
             checkChain(face, ScriptAbility::parse(face.svars.value(execute)), reasons, refTargeted, refChosen, refFlow,
                        depth + 1);
         }

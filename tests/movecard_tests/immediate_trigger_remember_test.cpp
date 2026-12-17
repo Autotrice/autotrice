@@ -121,6 +121,23 @@ const char *kScripts[][2] = {
                  "RememberObjects$ Remembered | Execute$ TrigBack | SubAbility$ DBCleanup\n"
                  "SVar:TrigBack:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Hand\n"
                  "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"target_returner", "Name:Test Target Returner\n"
+                        "ManaCost:U\n"
+                        "Types:Sorcery\n"
+                        "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ValidTgts$ Instant.YouOwn | "
+                        "SubAbility$ DBImm\n"
+                        "SVar:DBImm:DB$ ImmediateTrigger | RememberObjects$ Targeted | Execute$ TrigBack\n"
+                        "SVar:TrigBack:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Hand\n"},
+    {"lki_biter", "Name:Test Lki Biter\n"
+                  "ManaCost:U\n"
+                  "Types:Sorcery\n"
+                  "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ValidTgts$ Instant.YouOwn | "
+                  "RememberChanged$ True | SubAbility$ DBImm\n"
+                  "SVar:DBImm:DB$ ImmediateTrigger | ConditionDefined$ RememberedLKI | ConditionPresent$ Card | "
+                  "RememberObjects$ RememberedLKI | Execute$ TrigGain | SubAbility$ DBCleanup\n"
+                  "SVar:TrigGain:DB$ GainLife | LifeAmount$ X\n"
+                  "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+                  "SVar:X:TriggerRemembered$CardManaCost\n"},
     {"cheap_bolt", "Name:Test Cheap Bolt\n"
                    "ManaCost:1 R\n"
                    "Types:Instant\n"
@@ -134,7 +151,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Recycler", "Test Returner", "Test Powerer", "Test Cheap Bolt"}) {
+    for (const char *name : {"Test Recycler", "Test Returner", "Test Powerer", "Test Cheap Bolt",
+                             "Test Target Returner", "Test Lki Biter"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -415,6 +433,106 @@ TEST_F(ImmediateTriggerRememberTest, ReflexiveTriggerReadsTheCarriedCardsPower)
     EXPECT_EQ(p0->getLifeTotal(), before + 2); // the exiled bear's power, read by the reflexive trigger
 }
 
+namespace
+{
+Server_Card *reflexiveOnStack(Server_Player *p)
+{
+    for (Server_Card *c : p->getZones().value(ZoneNames::STACK)->getCards()) {
+        if (c->isOfferedTrigger() && c->getOfferedTrigger() == rules::kImmediateTriggerOffer) {
+            return c;
+        }
+    }
+    return nullptr;
+}
+} // namespace
+
+TEST_F(ImmediateTriggerRememberTest, ReflexiveTriggerCarriesTheParentTargetAndRereadsItAtResolve)
+{
+    Server_Player *p0 = players[0];
+    Server_Card *returner = moveFromDeck(p0, QStringLiteral("Test Target Returner"), ZoneNames::HAND);
+    Server_Card *bolt = moveFromDeck(p0, QStringLiteral("Test Cheap Bolt"), ZoneNames::GRAVE);
+    ASSERT_NE(returner, nullptr);
+    ASSERT_NE(bolt, nullptr);
+    Server_Card *spell = castFromHand(p0, returner);
+    ASSERT_NE(spell, nullptr);
+    drawArrow(p0, spell, p0, ZoneNames::GRAVE, bolt);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(p0, spell, ges), Response::RespOk);
+
+    Server_Card *reflex = reflexiveOnStack(p0);
+    ASSERT_NE(reflex, nullptr);
+    EXPECT_TRUE(reflex->isRememberedKnown());
+    ASSERT_EQ(reflex->getRememberedCards().size(), 1);
+    EXPECT_EQ(reflex->getRememberedCards().first(), bolt);
+
+    // Undo withdraws the reflexive trigger with the rest of the resolve.
+    ASSERT_EQ(undoResolve(p0), Response::RespOk);
+    EXPECT_EQ(reflexiveOnStack(p0), nullptr);
+    EXPECT_EQ(p0->getZones().value(ZoneNames::EXILE)->getCards().size(), 0);
+}
+
+TEST_F(ImmediateTriggerRememberTest, ReflexiveTriggerResolvesTheCarriedTarget)
+{
+    Server_Player *p0 = players[0];
+    Server_Card *returner = moveFromDeck(p0, QStringLiteral("Test Target Returner"), ZoneNames::HAND);
+    Server_Card *bolt = moveFromDeck(p0, QStringLiteral("Test Cheap Bolt"), ZoneNames::GRAVE);
+    Server_Card *spell = castFromHand(p0, returner);
+    ASSERT_NE(spell, nullptr);
+    drawArrow(p0, spell, p0, ZoneNames::GRAVE, bolt);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(p0, spell, ges), Response::RespOk);
+    Server_Card *reflex = reflexiveOnStack(p0);
+    ASSERT_NE(reflex, nullptr);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolveCard(p0, reflex, ges2), Response::RespOk);
+    EXPECT_EQ(p0->getZones().value(ZoneNames::HAND)->getCards().size(), 1);
+    EXPECT_EQ(p0->getZones().value(ZoneNames::EXILE)->getCards().size(), 0);
+}
+
+TEST_F(ImmediateTriggerRememberTest, ReflexiveTriggerCarriesRememberedLkiManaValue)
+{
+    Server_Player *p0 = players[0];
+    Server_Card *biter = moveFromDeck(p0, QStringLiteral("Test Lki Biter"), ZoneNames::HAND);
+    Server_Card *bolt = moveFromDeck(p0, QStringLiteral("Test Cheap Bolt"), ZoneNames::GRAVE);
+    Server_Card *spell = castFromHand(p0, biter);
+    ASSERT_NE(spell, nullptr);
+    drawArrow(p0, spell, p0, ZoneNames::GRAVE, bolt);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(p0, spell, ges), Response::RespOk);
+    Server_Card *reflex = reflexiveOnStack(p0);
+    ASSERT_NE(reflex, nullptr);
+    EXPECT_EQ(reflex->getOfferedEventCmc(), 2);
+    const int before = p0->getLifeTotal();
+    GameEventStorage ges2;
+    ASSERT_EQ(resolveCard(p0, reflex, ges2), Response::RespOk);
+    EXPECT_EQ(p0->getLifeTotal(), before + 2);
+}
+
+TEST_F(ImmediateTriggerRememberTest, SupportCheckAcceptsTheOtherCarriedForms)
+{
+    const auto reasons = [](const char *line, const QMap<QString, QString> &svars) {
+        return rules::checkAbilityLink(rules::ScriptAbility::parse(line), false, &svars);
+    };
+    const QString key = QStringLiteral("param:ImmediateTrigger.RememberObjects");
+    const QMap<QString, QString> reads{{"Go", "DB$ ChangeZone | Defined$ Remembered | Destination$ Hand"}};
+    for (const char *rem : {"Targeted", "ParentTarget", "TriggeredAttackerLKICopy", "TriggeredAttacker"}) {
+        const QByteArray line = QByteArray("DB$ ImmediateTrigger | Execute$ Go | RememberObjects$ ") + rem;
+        EXPECT_FALSE(reasons(line.constData(), reads).contains(key)) << rem;
+    }
+    // A carried object that the server does not hold (a player, a sacrificed card) stays manual when the chain reads
+    // it.
+    for (const char *rem : {"TargetedPlayer", "ChosenPlayer", "Sacrificed", "Discarded", "TriggeredCard"}) {
+        const QByteArray line = QByteArray("DB$ ImmediateTrigger | Execute$ Go | RememberObjects$ ") + rem;
+        EXPECT_TRUE(reasons(line.constData(), reads).contains(key)) << rem;
+    }
+    // Facts of the carried cards are read for the targeted forms as well, but only the listed ones.
+    QMap<QString, QString> mana{{"Go", "DB$ DealDamage | ValidTgts$ Any | NumDmg$ X"},
+                                {"X", "TriggerRemembered$CardManaCost"}};
+    EXPECT_FALSE(reasons("DB$ ImmediateTrigger | Execute$ Go | RememberObjects$ Targeted", mana).contains(key));
+    mana["X"] = "TriggerRemembered$CardCounters.P1P1";
+    EXPECT_TRUE(reasons("DB$ ImmediateTrigger | Execute$ Go | RememberObjects$ Targeted", mana).contains(key));
+}
+
 TEST_F(ImmediateTriggerRememberTest, SupportCheckAcceptsOnlyTheManaValueRead)
 {
     const auto reasons = [](const char *line, const QMap<QString, QString> &svars) {
@@ -433,10 +551,10 @@ TEST_F(ImmediateTriggerRememberTest, SupportCheckAcceptsOnlyTheManaValueRead)
     svars["X"] = "TriggerRemembered$CardManaCost";
     svars["Go"] = "DB$ ChangeZone | Defined$ Remembered | Destination$ Hand";
     EXPECT_FALSE(reasons(line, svars).contains(key)); // the carried cards are read back as Remembered
-    EXPECT_TRUE(reasons("DB$ ImmediateTrigger | ConditionDefined$ Remembered | ConditionPresent$ Card | "
-                        "Execute$ Go | RememberObjects$ RememberedLKI",
-                        svars)
-                    .contains(key)); // other carried forms stay manual
+    EXPECT_FALSE(reasons("DB$ ImmediateTrigger | ConditionDefined$ Remembered | ConditionPresent$ Card | "
+                         "Execute$ Go | RememberObjects$ RememberedLKI",
+                         svars)
+                     .contains(key)); // RememberedLKI is carried like Remembered (DR2j)
     svars["Go"] = "DB$ ChangeZone | Defined$ IsRemembered | Destination$ Hand";
     EXPECT_TRUE(reasons(line, svars).contains(key));
     svars["Go"] = "DB$ ChangeZone | Defined$ Remembered | Destination$ Hand";
