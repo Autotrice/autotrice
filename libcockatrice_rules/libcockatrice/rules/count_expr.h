@@ -1,6 +1,7 @@
 #ifndef COCKATRICE_RULES_COUNT_EXPR_H
 #define COCKATRICE_RULES_COUNT_EXPR_H
 
+#include "mana_provenance.h"
 #include "turn_history.h"
 #include "valid_selector.h"
 
@@ -74,6 +75,9 @@ struct BoardView
     /// (`Count$Converge`, `Count$CastTotalManaSpent`, the etbCounter `Adamant$` condition); unset when the server did
     /// not charge the cost (a manual cast), so the amount stays manual. All zero for a permanent that was not cast.
     std::optional<QList<int>> manaSpent;
+    /// CS9: the mana spent on the spell or permanent being resolved, by where it came from
+    /// (`Count$CastTotalManaSpent Snow`); unset when the server has no record, so the amount stays manual.
+    std::optional<SpentProvenance> spentFrom;
     /// The total mana spent to cast the spell that set a SpellCast trigger off (`TriggeredCard$CastTotalManaSpent`);
     /// unset when the server cannot read it (a manual cast, or the spell has left the stack), so the amount stays
     /// manual.

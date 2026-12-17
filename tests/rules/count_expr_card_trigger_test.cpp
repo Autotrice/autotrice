@@ -46,3 +46,32 @@ TEST(CountExprCardTrigger, OtherPropertiesStayManual)
     EXPECT_FALSE(CountExpr::parseAmount("TriggeredAttacker$CardCounters.ALL", {}).isSupported());
     EXPECT_FALSE(CountExpr::parseAmount("Equipped$CardCounters.ALL", {}).isSupported());
 }
+
+TEST(CountExprCardTrigger, TypedManaTotalsReadTheProvenanceRecord)
+{
+    for (const char *text : {"Count$CastTotalManaSpent Snow", "Count$TotalManaSpent Treasure",
+                             "Count$CastTotalManaSpent Cave", "Count$CastTotalManaSpent Desert"}) {
+        const CountExpr expr = CountExpr::parseAmount(text, {});
+        ASSERT_TRUE(expr.isSupported()) << text;
+        BoardView board;
+        EXPECT_EQ(expr.evaluate(board), std::nullopt) << text; // no record: stays manual
+    }
+    const CountExpr snow = CountExpr::parseAmount("Count$CastTotalManaSpent Snow", {});
+    BoardView board;
+    rules::SpentProvenance spent;
+    spent.known = true;
+    spent.low[3] = spent.high[3] = 2;
+    board.spentFrom = spent;
+    EXPECT_EQ(snow.evaluate(board), 2);
+    // A range that does not settle the count stays unknown.
+    board.spentFrom->high[3] = 3;
+    EXPECT_EQ(snow.evaluate(board), std::nullopt);
+    board.spentFrom->known = false;
+    board.spentFrom->high[3] = 2;
+    EXPECT_EQ(snow.evaluate(board), std::nullopt);
+}
+
+TEST(CountExprCardTrigger, UnknownManaSourceStaysManual)
+{
+    EXPECT_FALSE(CountExpr::parseAmount("Count$CastTotalManaSpent Wibble", {}).isSupported());
+}
