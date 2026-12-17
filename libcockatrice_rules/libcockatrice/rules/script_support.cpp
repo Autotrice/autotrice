@@ -293,7 +293,8 @@ static bool triggerValuesAvailable(const CountExpr &expr, const TriggerScope &sc
     return (!expr.usesTriggerLifeAmount() || scope.hasLifeAmount) &&
            (!expr.usesTriggerDamageAmount() || scope.hasDamageAmount) &&
            (!expr.usesTriggerStormCount() || scope.hasStormCount) &&
-           (!expr.usesTriggerAmount() || scope.hasTriggerAmount) &&
+           (!expr.usesPlainTriggerAmount() || scope.hasTriggerAmount) &&
+           (!expr.usesTriggerRollResult() || scope.hasRollResult) && (!expr.usesTriggerScryNum() || scope.hasScryNum) &&
            (!expr.usesTriggerAttackerCount() || scope.hasAttackerCount) &&
            (!expr.usesTriggerOpponentsAttackedCount() || scope.hasOpponentsAttackedCount) &&
            (!expr.usesTriggeredCard() || scope.hasTriggeredCard || scope.hasTriggeredCardFacts) &&
@@ -437,6 +438,8 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         default:
             break;
     }
+    scope.hasRollResult = event == TriggerSpec::Event::RolledDie;
+    scope.hasScryNum = event == TriggerSpec::Event::Scry;
     scope.hasTriggerAmount =
         event == TriggerSpec::Event::CounterAddedOnce || event == TriggerSpec::Event::CounterRemovedOnce ||
         event == TriggerSpec::Event::BecomeMonstrous || event == TriggerSpec::Event::ChangesZoneAll ||

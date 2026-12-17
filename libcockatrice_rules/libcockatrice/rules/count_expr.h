@@ -291,6 +291,12 @@ public:
     [[nodiscard]] bool usesTriggerDamageAmount() const;
     /// The expression reads the count a trigger event carried (`TriggerCount$Amount`).
     [[nodiscard]] bool usesTriggerAmount() const;
+    /// Only the plain `TriggerCount$Amount` (not Result or ScryNum, which usesTriggerAmount() also reports).
+    [[nodiscard]] bool usesPlainTriggerAmount() const;
+    /// `TriggerCount$Result`: the number a RolledDie trigger's die came up.
+    [[nodiscard]] bool usesTriggerRollResult() const;
+    /// `TriggerCount$ScryNum`: the cards a Scry trigger's scry looked at.
+    [[nodiscard]] bool usesTriggerScryNum() const;
     /// The expression reads the spells cast before a SpellCast trigger's spell (`TriggerCount$CurrentStormCount`).
     [[nodiscard]] bool usesTriggerStormCount() const;
     /// The expression reads an AttackersDeclared trigger's matched attackers (`TriggerObjectsAttackers$Amount`).
