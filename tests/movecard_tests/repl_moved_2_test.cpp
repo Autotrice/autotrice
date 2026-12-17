@@ -124,6 +124,18 @@ const char *kScripts[][2] = {
                 "ReplacementResult$ Updated | Description$ Enters tapped with two stun counters.\n"
                 "SVar:ETBTapped:DB$ Tap | Defined$ Self | ETB$ True | SubAbility$ DBAddCounter\n"
                 "SVar:DBAddCounter:DB$ PutCounter | Defined$ Self | ETB$ True | CounterType$ STUN | CounterNum$ 2\n"},
+    {"outpost", "Name:Test Outpost\nManaCost:0\nTypes:Land\n"
+                "R:Event$ Moved | Destination$ Battlefield | ValidCard$ Card.Self | ReplaceWith$ PayBeforeETB | "
+                "Description$ If CARDNAME would enter, sacrifice a Forest instead.\n"
+                "SVar:PayBeforeETB:DB$ Sacrifice | SacValid$ Forest | Defined$ You | RememberSacrificed$ True | "
+                "SubAbility$ MoveToGraveyard\n"
+                "SVar:MoveToGraveyard:DB$ ChangeZone | Defined$ Self | Origin$ Stack | Destination$ Graveyard\n"},
+    {"booster", "Name:Test Booster\nManaCost:2\nTypes:Enchantment\n"
+                "R:Event$ Moved | ValidCard$ Creature.IsRemembered | Destination$ Battlefield | "
+                "ReplaceWith$ DBPutP1P1 | ReplacementResult$ Updated\n"
+                "SVar:DBPutP1P1:DB$ PutCounter | Defined$ ReplacedCard | CounterType$ P1P1 | ETB$ True | "
+                "CounterNum$ 2 | SubAbility$ DBExile\n"
+                "SVar:DBExile:DB$ ChangeZone | Defined$ Self | Origin$ Battlefield | Destination$ Exile\n"},
 };
 
 std::string makeDeck()
@@ -371,4 +383,21 @@ TEST_F(ReplaceMoved2Test, StunCountersDoNothingWithAutomationOff)
     game->setActivePlayer(0);
     EXPECT_FALSE(golem->getDoesntUntap());
     EXPECT_EQ(golem->getCounter(stun), 2);
+}
+
+// The two forms below are backlog (8 cards each by body, under the ten that earns a slice): they must stay refused.
+TEST_F(ReplaceMoved2Test, PayBeforeEtbStaysManual)
+{
+    const auto lookup = server.library.find(QStringLiteral("Test Outpost"));
+    ASSERT_TRUE(lookup);
+    const rules::CardFace &face = lookup.script->faces.at(0);
+    EXPECT_EQ(rules::ReplacementSpec::parse(face, face.replacements.first()).kind, rules::ReplacementSpec::Unsupported);
+}
+
+TEST_F(ReplaceMoved2Test, ACounterBodyWithAFollowUpStaysManual)
+{
+    const auto lookup = server.library.find(QStringLiteral("Test Booster"));
+    ASSERT_TRUE(lookup);
+    const rules::CardFace &face = lookup.script->faces.at(0);
+    EXPECT_EQ(rules::ReplacementSpec::parse(face, face.replacements.first()).kind, rules::ReplacementSpec::Unsupported);
 }
