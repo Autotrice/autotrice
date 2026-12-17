@@ -706,11 +706,17 @@ public:
             ctx.spell && ctx.library ? serverrules::faceOf(*ctx.library, ctx.spell) : nullptr;
         const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
         rules::ChooseCardSpec spec = rules::ChooseCardSpec::parse(link, svars);
-        const rules::ValidSelector selector = rules::ValidSelector::parse(spec.choices);
+        rules::ValidSelector selector = rules::ValidSelector::parse(spec.choices, true, true, false, true);
         const bool fromDefined = !spec.definedCards.isEmpty();
         if (!spec.reasons.isEmpty() || (!fromDefined && !selector.isSupported()) || !ctx.library || !ctx.caster ||
             !ctx.remembered) {
             return QStringLiteral("this ChooseCard can't be done by the server; choose by hand");
+        }
+        // Q1a: `cmcEQX` style tests read X from the ability's SVar when the choice resolves.
+        if (!fromDefined) {
+            if (const QString bad = effectsupport::bindSelectorX(selector, spec.choices, ctx); !bad.isEmpty()) {
+                return bad;
+            }
         }
         // Q3b2: the cards a link targeted: its own arrows, or the parent link's.
         const QList<EffectTarget> &definedFrom = spec.ownTargets ? ctx.targets : ctx.parentTargets;
