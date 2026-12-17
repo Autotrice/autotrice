@@ -534,6 +534,7 @@ set(MOVECARD_STANDARD_TESTS
   remove_types_static_server_test
   removekeyword_test
   repeat_choose_card_test
+  repeat_each_imprinted_test
   repeat_each_player_counts_test
   repeat_each_test
   repeat_starting_with_test

@@ -332,7 +332,7 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
     }
     if (link.has(QStringLiteral("UseImprinted"))) {
         const QString use = link.param(QStringLiteral("UseImprinted")).trimmed();
-        if (use == QLatin1String("True") && plan.deferred) {
+        if (use == QLatin1String("True") && plan.over != Over::Players) {
             plan.useImprinted = true;
         } else if (use != QLatin1String("False")) {
             r << QStringLiteral("param:RepeatEach.UseImprinted%1")

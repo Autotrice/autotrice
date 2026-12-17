@@ -774,14 +774,16 @@ TEST_F(RepeatEachTest, DirectRememberedAfterADestroyAllThatRemembersStaysManual)
     EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 2) << "a refusal changes nothing";
 }
 
-TEST_F(RepeatEachTest, UseImprintedOutsideTargetedFormsStaysManual)
+TEST_F(RepeatEachTest, UseImprintedOverRepeatCardsHitsEachCardsController)
 {
     startGame();
     put(players[0], "Test Bear");
+    put(players[1], "Test Bear");
     CAST(spell, "Test Imprint", players[0]);
     GameEventStorage ges;
-    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
-    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 38);
+    EXPECT_EQ(players[1]->getLifeTotal(), 38);
 }
 
 TEST_F(RepeatEachTest, DirectRememberedAfterADestroyAllHitsEachDestroyedCardsController)
