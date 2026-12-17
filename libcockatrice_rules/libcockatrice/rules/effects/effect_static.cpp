@@ -146,10 +146,14 @@ bool gateReadsTableOnly(const ScriptAbility &ability,
 namespace
 {
 
-/// Drops `IsRemembered` from @p value when every card alternative has it; false (value untouched) otherwise.
-bool stripRemembered(QString &value)
+/// Drops the `IsRemembered` and/or `IsImprinted` properties from @p value when every card alternative has the same
+/// ones (at least one); sets @p remembered / @p imprinted to which they were. False (value untouched) otherwise.
+bool stripHeldSets(QString &value, bool &remembered, bool &imprinted)
 {
     QStringList kept;
+    bool first = true;
+    bool rem = false;
+    bool imp = false;
     for (const QString &raw : value.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
         const QString alt = raw.trimmed();
         const int dot = alt.indexOf(QLatin1Char('.'));
@@ -158,15 +162,22 @@ bool stripRemembered(QString &value)
             return false;
         }
         QStringList props = alt.mid(dot + 1).split(QLatin1Char('+'));
-        if (props.removeAll(QStringLiteral("IsRemembered")) == 0) {
+        const bool hasRem = props.removeAll(QStringLiteral("IsRemembered")) > 0;
+        const bool hasImp = props.removeAll(QStringLiteral("IsImprinted")) > 0;
+        if ((!hasRem && !hasImp) || (!first && (hasRem != rem || hasImp != imp))) {
             return false;
         }
+        first = false;
+        rem = hasRem;
+        imp = hasImp;
         kept.append(props.isEmpty() ? type : type + QLatin1Char('.') + props.join(QLatin1Char('+')));
     }
     if (kept.isEmpty()) {
         return false;
     }
     value = kept.join(QLatin1Char(','));
+    remembered = rem;
+    imprinted = imp;
     return true;
 }
 
@@ -233,10 +244,14 @@ EffectReplacementLine effectReplacementLine(const QString &svarValue)
         out.line.param(QStringLiteral("Prevent")).trimmed() == QLatin1String("True") &&
         !out.line.has(QStringLiteral("ReplaceWith"))) {
         for (auto &[key, value] : out.line.params) {
-            if (key == QLatin1String("ValidSource")) {
-                out.sourceRemembered = stripRemembered(value);
-            } else if (key == QLatin1String("ValidTarget")) {
-                out.targetRemembered = stripRemembered(value);
+            bool rem = false;
+            bool imp = false;
+            if (key == QLatin1String("ValidSource") && stripHeldSets(value, rem, imp)) {
+                out.sourceRemembered = rem;
+                out.sourceImprinted = imp;
+            } else if (key == QLatin1String("ValidTarget") && stripHeldSets(value, rem, imp)) {
+                out.targetRemembered = rem;
+                out.targetImprinted = imp;
             }
         }
     } else if (out.line.api == QLatin1String("Untap")) {
@@ -900,8 +915,14 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 return pair.first != QLatin1String("Description") && pair.first != QLatin1String("ValidCard") &&
                        pair.second.contains(QLatin1String("Remembered"));
             });
-            // F3-9: no replacement or prevention line reads `Imprinted` yet, nor does an imprinting link carry one.
-            if (!spec.imprintObjects.isEmpty() || svars.value(name).contains(QLatin1String("Imprinted"))) {
+            // CE5: a `Prevent$ True` line may read the imprinted cards as `IsImprinted` (stripped by
+            // effectReplacementLine, like the remembered ones); any other mention of `Imprinted` (a redirect target,
+            // a condition) keeps the line manual, as does reading a set the link doesn't keep.
+            const bool readsImprinted = read.sourceImprinted || read.targetImprinted;
+            const bool otherImprinted = std::any_of(line.params.cbegin(), line.params.cend(), [](const auto &pair) {
+                return pair.first != QLatin1String("Description") && pair.second.contains(QLatin1String("Imprinted"));
+            });
+            if (otherImprinted || (readsImprinted && spec.imprintObjects.isEmpty())) {
                 spec.reasons.append(QStringLiteral("replacement:imprinted"));
             }
             const bool hasCards = link.has(QStringLiteral("RememberObjects")) && !spec.remembersPlayer;

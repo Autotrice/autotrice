@@ -116,6 +116,9 @@ struct EffectReplacementLine
     ScriptAbility line;
     bool sourceRemembered = false;
     bool targetRemembered = false;
+    /// CE5: the same for `IsImprinted` (alone or beside `IsRemembered`): the cards the effect imprints.
+    bool sourceImprinted = false;
+    bool targetImprinted = false;
     bool cardRemembered = false; ///< `Event$ Moved`'s `ValidCard$` reads the remembered set as `IsRemembered`.
 };
 EffectReplacementLine effectReplacementLine(const QString &svarValue);
