@@ -111,7 +111,7 @@ TEST(CopyPermanent, ReasonsForEverythingElse)
     EXPECT_EQ(longPump.duration, CopySpec::Duration::Other);
     EXPECT_EQ(longPump.durationText, "UntilYourNextTurn");
     EXPECT_EQ(longPump.unsupported, (QStringList{"duration:UntilYourNextTurn"}));
-    const CopySpec protection = parseLine("DB$ CopyPermanent | Defined$ Self | PumpKeywords$ Protection from red");
+    const CopySpec protection = parseLine("DB$ CopyPermanent | Defined$ Self | PumpKeywords$ Frobnicate");
     EXPECT_FALSE(protection.isSupported());
     const CopySpec colorSelector = parseLine("SP$ CopyPermanent | ValidTgts$ Creature.Unreadable");
     EXPECT_FALSE(colorSelector.isSupported());
@@ -208,12 +208,59 @@ TEST(CloneSpec, TriggeredGainThisAbilityReadsAddSVarsThatNameThemselves)
     // AddSVars$ without GainThisAbility$ (it keeps triggers or statics we cannot add) stays manual.
     const CopySpec alone = parseLine("DB$ Clone | ValidTgts$ Creature | AddSVars$ X", svars);
     EXPECT_EQ(alone.unsupported, (QStringList{"param:Clone.AddSVars"}));
-    // An activated line with AddSVars$, or a temporary triggered clone, stays manual.
+    // An activated line with AddSVars$ stays manual.
     EXPECT_FALSE(parseLine("AB$ Clone | Cost$ T | ValidTgts$ Creature | GainThisAbility$ True | AddSVars$ X", svars)
                      .isSupported());
+    // Q5a: a temporary clone that keeps the triggered line is read: the revert drops the grant with the copy.
     const QMap<QString, QString> temp{
         {"T", "DB$ Clone | ValidTgts$ Creature | GainThisAbility$ True | Duration$ UntilEndOfTurn | AddSVars$ T"}};
-    EXPECT_FALSE(parseLine(temp.value("T"), temp).isSupported());
+    EXPECT_TRUE(parseLine(temp.value("T"), temp).isSupported());
+}
+
+TEST(CloneSpec, GainThisAbilityOnAnSvarLineWithoutAddSVars)
+{
+    // Q5a: a line held by an SVar is run by a trigger (`Execute$`) or an ability (`SubAbility$`) of the host, even
+    // when it says `AB$`: the copy keeps what runs it, never an activated ability of its own.
+    const QMap<QString, QString> svars{
+        {"MimicCopy", "AB$ Clone | Cost$ 1 | Defined$ TriggeredCardLKICopy | GainThisAbility$ True"},
+        {"RootCopy", "DB$ Clone | Defined$ Remembered | GainThisAbility$ True"},
+        {"Brief", "DB$ Clone | Defined$ Self | Duration$ UntilYourNextTurn | GainThisAbility$ True"}};
+    const CopySpec trig = parseLine(svars.value("MimicCopy"), svars);
+    EXPECT_TRUE(trig.isSupported()) << trig.unsupported.join(",").toStdString();
+    EXPECT_EQ(trig.grantedSelfSvar, QString("MimicCopy"));
+    EXPECT_EQ(trig.grantedAbility, QString("SVar:MimicCopy:") + svars.value("MimicCopy"));
+    const CopySpec root = parseLine(svars.value("RootCopy"), svars);
+    EXPECT_TRUE(root.isSupported()) << root.unsupported.join(",").toStdString();
+    EXPECT_EQ(root.grantedSelfSvar, QString("RootCopy"));
+    const CopySpec brief = parseLine(svars.value("Brief"), svars);
+    EXPECT_TRUE(brief.isSupported()) << brief.unsupported.join(",").toStdString();
+    EXPECT_EQ(brief.duration, CopySpec::Duration::UntilYourNextTurn);
+    // No SVar holds this line and it is a DB: it has nothing to be run by on the host.
+    const CopySpec loose = parseLine("DB$ Clone | Defined$ Imprinted | GainThisAbility$ True", svars);
+    EXPECT_EQ(loose.unsupported, (QStringList{"param:Clone.GainThisAbility"}));
+}
+
+TEST(CloneSpec, DefinedCardWithoutTargetOrChoices)
+{
+    // Q5a: Clone of a card the ability names (Self, trigger card, remembered, imprinted, chosen).
+    for (const char *defined :
+         {"Self", "TriggeredCard", "TriggeredCardLKICopy", "Remembered", "RememberedLKI", "Imprinted", "ChosenCard"}) {
+        const CopySpec s = parseLine(QStringLiteral("DB$ Clone | Defined$ %1 | Duration$ UntilEndOfTurn").arg(defined));
+        EXPECT_TRUE(s.isSupported()) << defined << " " << s.unsupported.join(",").toStdString();
+        EXPECT_TRUE(s.clonesDefinedCard()) << defined;
+    }
+    const CopySpec withSelf = parseLine("DB$ Clone | Defined$ Imprinted | CloneTarget$ Self | Optional$ True");
+    EXPECT_TRUE(withSelf.isSupported()) << withSelf.unsupported.join(",").toStdString();
+    EXPECT_TRUE(withSelf.optional);
+    // Forms outside the slice stay manual.
+    EXPECT_FALSE(parseLine("DB$ Clone | Defined$ Exiled").isSupported());
+    EXPECT_FALSE(parseLine("DB$ Clone | Defined$ ExiledWith").isSupported());
+    EXPECT_FALSE(parseLine("DB$ Clone | Defined$ TriggeredCards").isSupported());
+    // A targeted or chosen Clone is not the defined form.
+    EXPECT_FALSE(parseLine("DB$ Clone | ValidTgts$ Creature").clonesDefinedCard());
+    EXPECT_FALSE(parseLine("DB$ Clone | Choices$ Creature").clonesDefinedCard());
+    // The same Defined$ on CopyPermanent keeps its own set.
+    EXPECT_FALSE(parseLine("DB$ CopyPermanent | Defined$ Imprinted").isSupported());
 }
 
 TEST(CloneSpec, ChoiceZoneGraveyardRejectedForNonEtbAbility)
