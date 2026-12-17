@@ -210,6 +210,8 @@ struct CardRulesState
     /// before (copyOf, copyMods and annotation recorded here). Z: any reset; R: no; U: yes (restore() copies the
     /// struct).
     bool tempCopy = false;
+    /// tempCopy: -1 ends at the turn's cleanup; a player id ends as that player's next turn begins.
+    int tempCopyUntilPlayer = -1;
     QString tempBeforeCopyOf;
     QString tempBeforeNote;
     CopyMods tempBeforeMods;
@@ -1275,9 +1277,13 @@ public:
         return rules.tempCopy;
     }
     /// Marks the copy as lasting until end of turn, remembering what the card was before it.
-    void setTempCopy(const QString &beforeCopyOf, const CardRulesState::CopyMods &beforeMods, const QString &beforeNote)
+    void setTempCopy(const QString &beforeCopyOf,
+                     const CardRulesState::CopyMods &beforeMods,
+                     const QString &beforeNote,
+                     int untilPlayer = -1)
     {
         rules.tempCopy = true;
+        rules.tempCopyUntilPlayer = untilPlayer;
         rules.tempBeforeCopyOf = beforeCopyOf;
         rules.tempBeforeMods = beforeMods;
         rules.tempBeforeNote = beforeNote;
@@ -1285,6 +1291,11 @@ public:
     void clearTempCopy()
     {
         rules.tempCopy = false;
+        rules.tempCopyUntilPlayer = -1;
+    }
+    int getTempCopyUntilPlayer() const
+    {
+        return rules.tempCopyUntilPlayer;
     }
     const QString &getTempBeforeCopyOf() const
     {

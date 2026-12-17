@@ -283,6 +283,32 @@ TEST_F(CloneTargetTest, TargetedBecomesACopyOfTheChoicesPick)
     EXPECT_TRUE(bear->getCopyOf().isEmpty());
 }
 
+TEST_F(CloneTargetTest, UntilYourNextTurnEndsAsTheControllersTurnBeginsNotAtCleanup)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    put(players[1], "Test Giant");
+    EffectPlan plan;
+    ASSERT_EQ(planLine(*this,
+                       "AB$ Clone | Cost$ 2 | CloneTarget$ Targeted | Choices$ Creature.Other | "
+                       "ValidTgts$ Creature.YouCtrl | Duration$ UntilYourNextTurn",
+                       nullptr, bear, {}, plan, nullptr)
+                  .toStdString(),
+              std::string());
+    GameEventStorage ges;
+    QList<ResolveUndoStep> steps;
+    plan.effects.first()->execute(ges, steps);
+    ASSERT_TRUE(bear->isTempCopy());
+    const int mine = players[0]->getPlayerId();
+    const int theirs = players[1]->getPlayerId();
+    EXPECT_EQ(bear->getTempCopyUntilPlayer(), mine);
+    game->setActivePlayer(theirs); // my turn ends and an opponent's begins: the copy stays
+    EXPECT_EQ(bear->getCopyOf(), QString("Test Giant"));
+    game->setActivePlayer(mine); // my next turn begins: it ends
+    EXPECT_FALSE(bear->isTempCopy());
+    EXPECT_TRUE(bear->getCopyOf().isEmpty());
+}
+
 TEST_F(CloneTargetTest, TargetedWithNothingToCopyRefuses)
 {
     startGame();
@@ -379,7 +405,7 @@ TEST_F(CloneTargetTest, OtherCloneTargetValuesStayManual)
     for (const char *line :
          {"DB$ Clone | CloneTarget$ ReplacedCard | ValidTgts$ Creature",
           "DB$ Clone | CloneTarget$ Valid Creature.YouCtrl | Choices$ Creature | ValidTgts$ Creature",
-          "DB$ Clone | CloneTarget$ ParentTarget | ValidTgts$ Creature | Duration$ UntilYourNextTurn",
+          "DB$ Clone | CloneTarget$ ParentTarget | ValidTgts$ Creature | Duration$ UntilUnattached",
           "DB$ Clone | CloneTarget$ Targeted | Choices$ Creature | ValidTgts$ Creature | Duration$ "
           "UntilHostLeavesPlay"}) {
         EffectPlan plan;

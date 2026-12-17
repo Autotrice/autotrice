@@ -427,8 +427,10 @@ public:
         const CardRulesState::CopyMods beforeMods = card->getCopyMods();
         const QString beforeNote = card->getAnnotation();
         effecthandlers::applyCloneCopy(card, controller, copiedName, ges, undoSteps, &spec);
-        if (spec.duration == rules::CopySpec::Duration::EndOfTurn && !undoSteps.isEmpty()) {
-            card->setTempCopy(beforeCopy, beforeMods, beforeNote); // ends at cleanup (Server_Game::sweepDurations)
+        const bool untilNextTurn = spec.duration == rules::CopySpec::Duration::UntilYourNextTurn;
+        if ((spec.duration == rules::CopySpec::Duration::EndOfTurn || untilNextTurn) && !undoSteps.isEmpty()) {
+            // ends at cleanup, or as the controller's next turn begins (Server_Game::sweepDurations)
+            card->setTempCopy(beforeCopy, beforeMods, beforeNote, untilNextTurn ? controller->getPlayerId() : -1);
             undoSteps.last().data.insert(kTempCopy, true);
         }
     }
@@ -1065,7 +1067,9 @@ public:
             spec.api == rules::CopySpec::Api::CopySpellAbility ||
             (spec.duration != rules::CopySpec::Duration::Permanent &&
              !(pumpIsKeywords(spec) && spec.duration == rules::CopySpec::Duration::EndOfTurn) &&
-             !(spec.api == rules::CopySpec::Api::Clone && spec.duration == rules::CopySpec::Duration::EndOfTurn)) ||
+             !(spec.api == rules::CopySpec::Api::Clone &&
+               (spec.duration == rules::CopySpec::Duration::EndOfTurn ||
+                spec.duration == rules::CopySpec::Duration::UntilYourNextTurn))) ||
             (spec.numCopiesIsExpr && !countIsComputable(spec)) || !cloneTargetIsSupported(spec) ||
             (spec.api == rules::CopySpec::Api::Clone && (spec.intoPlayTapped || !spec.choiceZone.isEmpty())) ||
             (!spec.pumpKeywords.isEmpty() && !pumpIsKeywords(spec)) ||

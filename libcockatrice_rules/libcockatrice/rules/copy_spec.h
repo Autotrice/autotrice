@@ -36,7 +36,10 @@ struct CopySpec
     {
         Permanent, ///< absent, `Permanent`
         EndOfTurn, ///< `UntilEndOfTurn`, `EOT`
-        Other,     ///< anything that needs tracking past this turn (`UntilHostLeavesPlay`, ...); `durationText` has it
+        /// Clone `UntilYourNextTurn`: the copy ends as its controller's next turn begins (restored at the turn-start
+        /// sweep through the card's temp-copy record).
+        UntilYourNextTurn,
+        Other, ///< anything that needs tracking past this turn (`UntilHostLeavesPlay`, ...); `durationText` has it
     };
 
     Api api = Api::CopyPermanent;
