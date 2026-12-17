@@ -80,6 +80,7 @@ set(MOVECARD_STANDARD_TESTS
   cast_origin_readers_test
   cast_others_cards_test
   cast_paid_facts_test
+  cast_permission_source_test
   cast_phase_restrict_test
   cast_restrict_forms_test
   cast_restrict_test
@@ -106,6 +107,7 @@ set(MOVECARD_STANDARD_TESTS
   changezone_none_noreveal_test
   changezone_stack_parent_test
   choices_namecard_test
+  choose_card_zone_pool_test
   choose_color_spell_test
   choose_number_bounds_test
   choosesource_prevention_test

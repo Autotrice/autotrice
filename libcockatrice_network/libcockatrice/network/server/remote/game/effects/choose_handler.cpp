@@ -530,7 +530,19 @@ QList<Server_Card *> cardsOf(Server_Game *game, const QStringList &refs)
         const QStringList parts = ref.split(QLatin1Char('/'));
         Server_Player *p = findLivePlayer(game, parts.value(0).toInt());
         Server_CardZone *zone = p ? p->getZones().value(parts.value(1)) : nullptr;
-        if (Server_Card *card = zone ? zone->getCard(parts.value(2).toInt()) : nullptr) {
+        Server_Card *card = nullptr;
+        if (zone && zone->getType() == ServerInfo_Zone::HiddenZone) {
+            // Q3b1: a library is a hidden zone, where getCard() takes a position, not an id.
+            for (Server_Card *candidate : zone->getCards()) {
+                if (candidate->getId() == parts.value(2).toInt()) {
+                    card = candidate;
+                    break;
+                }
+            }
+        } else if (zone) {
+            card = zone->getCard(parts.value(2).toInt());
+        }
+        if (card) {
             cards.append(card);
         }
     }
@@ -747,7 +759,27 @@ public:
                     return QStringLiteral("this choice reads cards remembered by another resolve; choose by hand");
                 }
             }
-            if (spec.fromRemembered) {
+            if (spec.library) {
+                // Q3b1: the caster's own library: the cards this resolve remembered that are still in it, or
+                // (AtRandom$) every card of it. Only the chooser is shown the pool (the prompt's options go to the
+                // responder).
+                Server_CardZone *deck = ctx.caster->getZones().value(ZoneNames::DECK);
+                if (!deck) {
+                    const QString reason = QStringLiteral("the chooser's library can't be found; choose by hand");
+                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                      reason, QStringLiteral("resolve"));
+                    return reason;
+                }
+                if (spec.fromRemembered) {
+                    for (Server_Card *card : ctx.remembered->cards) {
+                        if (card && card->getZone() == deck && !pool.contains(card)) {
+                            pool.append(card);
+                        }
+                    }
+                } else {
+                    pool = deck->getCards();
+                }
+            } else if (spec.fromRemembered) {
                 pool = ctx.remembered->cards;
             } else if (spec.hand) {
                 // the chooser's own hand (the caster, or the RepeatEach player who chooses)
@@ -792,7 +824,7 @@ public:
                 if (!player || zone->getName() == QLatin1String(ZoneNames::STACK)) {
                     continue;
                 }
-                if (!spec.exile && ctx.isLeaving && ctx.isLeaving(card)) {
+                if (!spec.exile && !spec.library && ctx.isLeaving && ctx.isLeaving(card)) {
                     continue;
                 }
                 if (spec.exile && card->getFaceDown()) {
@@ -803,7 +835,7 @@ public:
                     serverrules::factsOf(*ctx.library, card, player == ctx.caster, card == source, attachedTo, source);
                 facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
                 facts.controlledByTarget = ctx.targetPlayer == player;
-                if (spec.exile || spec.graveyard || spec.hand) {
+                if (spec.exile || spec.graveyard || spec.hand || spec.library) {
                     facts.offBattlefield = true; // `Permanent` must not match an instant in hand
                     facts.ownerKnown = true;     // outside the battlefield the zone's player owns the card
                     facts.youOwn = player == ctx.caster;
@@ -871,6 +903,10 @@ public:
                     o.playerId = holder->getPlayerId();
                     o.zoneName = card->getZone()->getName();
                     o.cardId = card->getId();
+                    if (card->getZone()->getType() == ServerInfo_Zone::HiddenZone) {
+                        // the prompt looks cards up in a hidden library by position
+                        o.cardId = card->getZone()->getCards().indexOf(const_cast<Server_Card *>(card));
+                    }
                     prompt.options.append(o);
                 }
                 QStringList keys;
@@ -959,9 +995,11 @@ public:
                     }
                 } else if (most > 0) {
                     const QString fallback =
-                        spec.exile  ? QStringLiteral("Choose from exile (%1)").arg(spec.choices)
-                        : spec.hand ? QStringLiteral("Choose a card from your hand (%1)").arg(spec.choices)
-                        : most == 1 ? QStringLiteral("Choose a permanent (%1)").arg(spec.choices)
+                        spec.exile       ? QStringLiteral("Choose from exile (%1)").arg(spec.choices)
+                        : spec.hand      ? QStringLiteral("Choose a card from your hand (%1)").arg(spec.choices)
+                        : spec.library   ? QStringLiteral("Choose a card from your library (%1)").arg(spec.choices)
+                        : spec.graveyard ? QStringLiteral("Choose a card from a graveyard (%1)").arg(spec.choices)
+                        : most == 1      ? QStringLiteral("Choose a permanent (%1)").arg(spec.choices)
                                     : QStringLiteral("Choose up to %1 permanents (%2)").arg(most).arg(spec.choices);
                     if (!choose(candidates, least, most, fallback, chosen)) {
                         return {};

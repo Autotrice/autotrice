@@ -305,10 +305,11 @@ TEST_F(CastThroughSourceTest, TwoPermissionsLeaveTheChoice)
     ASSERT_NE(b, nullptr);
     ASSERT_NE(bear, nullptr);
     EXPECT_EQ(moveCmd(players[0], bear, ZoneNames::GRAVE, ZoneNames::STACK), Response::RespOk);
-    // Either permission could have been the one used, so nothing runs by itself and both are offered.
+    // Either permission could have been the one used (CR 601.2: the player picks), so the answer is Unknown for both:
+    // nothing runs by itself and, as the filter is not a clear yes, nothing is offered.
     EXPECT_EQ(counters(a), 0);
     EXPECT_EQ(counters(b), 0);
-    EXPECT_EQ(offers(players[0]), 2);
+    EXPECT_EQ(offers(players[0]), 0);
 }
 
 TEST_F(CastThroughSourceTest, OncePerTurnPermissionStillMatches)

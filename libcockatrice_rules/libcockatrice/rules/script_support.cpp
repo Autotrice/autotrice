@@ -549,6 +549,41 @@ static bool builtInGuardable(const ScriptAbility &ability,
     return true;
 }
 
+/// P1c: the forms a Branch arm may hold beyond builtInGuardable. Mirrors guardedeffect::canGuardArmForm on the server.
+static bool armGuardableForm(const ScriptAbility &link)
+{
+    if (link.has(QStringLiteral("ValidTgts")) || link.has(QStringLiteral("Optional")) ||
+        link.has(QStringLiteral("UnlessCost"))) {
+        return false;
+    }
+    const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+    const bool onSelf = defined.isEmpty() || defined == QLatin1String("Self");
+    if (link.api == QLatin1String("SetState")) {
+        return onSelf && link.param(QStringLiteral("Mode")).trimmed() == QLatin1String("Transform");
+    }
+    if (link.api == QLatin1String("Untap")) {
+        for (const auto &pair : link.params) {
+            if (!pair.first.startsWith(QLatin1String("Condition")) && pair.first != QLatin1String("Defined") &&
+                pair.first != BranchPlan::sideKey() && !pair.first.endsWith(QLatin1String("Description"))) {
+                return false;
+            }
+        }
+        return onSelf;
+    }
+    if (link.api == QLatin1String("DealDamage")) {
+        bool literal = false;
+        link.param(QStringLiteral("NumDmg")).trimmed().toInt(&literal);
+        return literal && (defined == QLatin1String("Opponent") || defined == QLatin1String("You"));
+    }
+    if (link.api == QLatin1String("RemoveCounter") &&
+        link.param(QStringLiteral("CounterNum")).trimmed() == QLatin1String("All")) {
+        const QString kind = link.param(QStringLiteral("CounterType")).trimmed();
+        return onSelf && !kind.isEmpty() && kind != QLatin1String("Any") && kind != QLatin1String("All") &&
+               !link.has(QStringLiteral("RememberRemoved"));
+    }
+    return false;
+}
+
 /// F1-5: true when the resolver can measure the condition of a `DB$ Branch` when its first step is reached, although an
 /// earlier link may have changed what it counts: the count is one the planner can re-read (no remembered, chosen or
 /// targeted cards, which an earlier link may have moved), every link of both arms is a guardable built-in form, and
@@ -566,7 +601,7 @@ static bool branchGuardable(const CardFace &face, const ScriptAbility &branch)
         return false;
     }
     for (const ScriptAbility &link : plan.links) {
-        if (!builtInGuardable(link, face.svars)) {
+        if (!builtInGuardable(link, face.svars) && !armGuardableForm(link)) {
             return false;
         }
     }

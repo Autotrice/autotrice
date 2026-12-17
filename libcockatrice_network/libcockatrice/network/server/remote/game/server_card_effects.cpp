@@ -3157,7 +3157,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 guardedBranch = branch.reasons.isEmpty() && !branch.links.isEmpty() &&
                                 !chainState.match(face.svars.value(checkName, checkName)).hasMatch();
                 for (const rules::ScriptAbility &sideLink : branch.links) {
-                    guardedBranch = guardedBranch && guardedeffect::canGuardBuiltIn(sideLink, &face.svars);
+                    guardedBranch = guardedBranch && guardedeffect::canGuardArm(sideLink, &face.svars);
                 }
                 QString nextName = link.param(QStringLiteral("SubAbility")).trimmed();
                 for (int hops = 0; hops < 16 && guardedBranch && !nextName.isEmpty(); ++hops) {
@@ -5905,7 +5905,7 @@ QString runResolveSegment(SegmentContext &seg,
         guardedeffect::Reader armGuard;
         if (const auto tagIt = branchTags.constFind(linkIndex); tagIt != branchTags.constEnd()) {
             const std::shared_ptr<guardedeffect::BranchGate> &gate = branchGates.at(tagIt->group);
-            if (!guardedeffect::canGuardBuiltIn(link, &face.svars)) {
+            if (!guardedeffect::canGuardArm(link, &face.svars)) {
                 return QStringLiteral(
                            "this condition depends on what the spell did first (branch:after-%1); resolve it "
                            "by hand")
