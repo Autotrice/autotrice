@@ -503,7 +503,10 @@ TEST_F(CopyTest, CloneTargetFormsSupportCheck)
                      .isEmpty());
     EXPECT_FALSE(reasons("DB$ Clone | Defined$ ReplacedCard | CloneTarget$ ReplacedCard").isEmpty());
     EXPECT_FALSE(reasons("DB$ Clone | CloneTarget$ Enchanted | Defined$ ParentTarget").isEmpty());
-    EXPECT_FALSE(reasons("DB$ Clone | CloneTarget$ Self | Defined$ Remembered").isEmpty());
+    // Q5a: a Defined card with no target is the plain form; with a target the Defined$ is not what is copied.
+    EXPECT_TRUE(reasons("DB$ Clone | CloneTarget$ Self | Defined$ Remembered").isEmpty());
+    EXPECT_FALSE(reasons("DB$ Clone | CloneTarget$ Self | Defined$ Remembered | ValidTgts$ Creature").isEmpty());
+    EXPECT_FALSE(reasons("DB$ Clone | Defined$ Exiled").isEmpty());
 }
 
 class CloneTargetTest : public CopyTest
