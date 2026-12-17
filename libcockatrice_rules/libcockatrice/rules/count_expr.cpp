@@ -1513,6 +1513,11 @@ bool parseOperand(const QString &arg,
         return true;
     }
     const QString name = arg.trimmed();
+    if (!svars.contains(name) && name.contains(QLatin1Char('$'))) {
+        // Forge reads an operand that is no SVar name as an expression itself: `Minus.Remembered$Amount`.
+        op.operand = parseNode(name, svars, depth + 1, reasons);
+        return op.operand != nullptr;
+    }
     if (!svars.contains(name)) {
         reasons.append(QStringLiteral("svar-missing:") + name);
         return false;
@@ -2254,7 +2259,9 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->listProp = QStringLiteral("Amount");
         return node;
     }
-    if (keyword == QLatin1String("RememberedNumber") && arg.isEmpty()) {
+    // `Count$TriggerRememberAmount` is how a DelayedTrigger | RememberNumber$ True chain reads the number it carries.
+    if ((keyword == QLatin1String("RememberedNumber") || keyword == QLatin1String("TriggerRememberAmount")) &&
+        arg.isEmpty()) {
         // The number an earlier link remembered (a Counter's RememberCounteredCMC$, or a delayed trigger's
         // RememberNumber$): read only when one was recorded, never guessed from the remembered cards.
         node->kind = Node::ListProp;
