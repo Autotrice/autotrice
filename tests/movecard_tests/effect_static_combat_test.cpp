@@ -45,6 +45,7 @@
 #include <libcockatrice/utility/zone_names.h>
 
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 namespace
 {
 
@@ -111,6 +112,12 @@ const char *kScripts[][2] = {
               "SVar:Lure:Mode$ MustAttack | ValidCreature$ Creature.IsRemembered\n"
               "SVar:Stand:Mode$ CanAttackDefender | ValidCard$ Creature.IsRemembered\n"},
     {"wall", "Name:Test Wall\nManaCost:1\nTypes:Creature Wall\nPT:0/4\nK:Defender\n"},
+    {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"fogger", "Name:Test Fogger\nManaCost:2\nTypes:Artifact Creature Construct\nPT:2/2\nA:AB$ Effect | Cost$ 1 | "
+               "StaticAbilities$ Fog,Quiet\n"
+               "SVar:Fog:Mode$ CantAttack | ValidCard$ Creature.OppCtrl | UnlessDefender$ controlsForest\n"
+               "SVar:Quiet:Mode$ CantAttack | ValidCard$ Creature.OppCtrl | IsPresent$ Creature.YouCtrl | "
+               "PresentCompare$ GE3\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -118,7 +125,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Taunt", "Test Brace", "Test Rally", "Test Sled", "Test Wall", "Test Wall",
-                             "Test Bear", "Test Bear", "Test Bear", "Test Bear", "Test Bear", "Test Bear"}) {
+                             "Test Bear", "Test Bear", "Test Bear", "Test Bear", "Test Bear", "Test Bear", "Test Fogger", "Forest"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -323,6 +330,43 @@ TEST_F(EffectStaticCombatTest, EffectSourceIsTheCardThatMadeTheEffect)
     EXPECT_FALSE(combatRestrictionIssues(game, server.library, {attack}, true).isEmpty());
     attack.attackerCardId = bear->getId();
     EXPECT_TRUE(combatRestrictionIssues(game, server.library, {attack}, true).isEmpty());
+}
+
+TEST_F(EffectStaticCombatTest, ConditionAndUnlessClauseAreReadForAnEffectHostedRestriction)
+{
+    const QMap<QString, QString> svars{
+        {"Fog", "Mode$ CantAttack | ValidCard$ Creature.OppCtrl | UnlessDefender$ controlsForest"},
+        {"Quiet", "Mode$ CantAttack | ValidCard$ Creature.OppCtrl | IsPresent$ Creature.YouCtrl | PresentCompare$ GE3"},
+        {"Mine", "Mode$ CantAttack | ValidCard$ Creature.OppCtrl | IsPresent$ Creature.Self"},
+        {"Held", "Mode$ CantAttack | ValidCard$ Creature.OppCtrl | UnlessDefender$ controlsCreature.IsRemembered"}};
+    for (const char *name : {"Fog", "Quiet"}) {
+        const rules::ScriptAbility link =
+            rules::ScriptAbility::parse(QStringLiteral("DB$ Effect | StaticAbilities$ ") + name);
+        EXPECT_TRUE(rules::EffectStaticSpec::parse(link, svars).supported()) << name;
+    }
+    for (const char *name : {"Mine"}) {
+        const rules::ScriptAbility link =
+            rules::ScriptAbility::parse(QStringLiteral("DB$ Effect | StaticAbilities$ ") + name);
+        EXPECT_FALSE(rules::EffectStaticSpec::parse(link, svars).supported()) << name;
+    }
+
+    startGame();
+    game->setActivePlayer(1); // before the effect: a turn change ends it
+    Server_Card *fogger = put(players[0], "Test Fogger", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    EffectStatic entry;
+    entry.controllerId = 0;
+    entry.sourcePlayerId = 0;
+    entry.sourceCardId = fogger->getId();
+    entry.statics = {"Fog"};
+    game->addEffectStatic(entry);
+    CombatAttack attack;
+    attack.attackerPlayerId = 1;
+    attack.attackerCardId = bear->getId();
+    attack.defenderPlayerId = 0;
+    EXPECT_FALSE(combatRestrictionIssues(game, server.library, {attack}, false).isEmpty());
+    put(players[0], "Forest", ZoneNames::TABLE); // the defender controls a Forest: the clause lets the attack through
+    EXPECT_TRUE(combatRestrictionIssues(game, server.library, {attack}, false).isEmpty());
 }
 
 TEST_F(EffectStaticCombatTest, BothStaticsOfAnEndOfCombatEffectLapseWithTheCombat)

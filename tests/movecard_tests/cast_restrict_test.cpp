@@ -67,6 +67,7 @@
 #include <libcockatrice/rules/script_support.h>
 
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 namespace
 {
 
@@ -151,6 +152,9 @@ const char *kScripts[][2] = {
     {"tapbear", "Name:Tap Bear\nManaCost:1\nTypes:Creature Bear\nPT:2/2\nA:AB$ Draw | Cost$ T | NumCards$ 1 | SpellDescription$ Draw a card.\n"},
     {"bestiary", "Name:Serra Pin\nManaCost:2\nTypes:Enchantment\n"
                  "S:Mode$ CantAttack,CantBlock,CantBeActivated | ValidCard$ Creature | ValidSA$ Activated.hasTapCost | Description$ Creatures can't attack or block and their {T} abilities can't be activated.\n"},
+    {"binder", "Name:Test Binder\nManaCost:2\nTypes:Artifact\nA:AB$ Effect | Cost$ 1 | StaticAbilities$ Hush,Spells\n"
+               "SVar:Hush:Mode$ CantBeCast | ValidCard$ Card | Caster$ Player.IsRemembered\n"
+               "SVar:Spells:Mode$ CantBeCast | ValidCard$ Card.nonCreature | Caster$ Player\n"},
     {"pw", "Name:Test Walker\nManaCost:3\nTypes:Planeswalker Test\nLoyalty:3\n"
            "A:AB$ Draw | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | NumCards$ 1 | SpellDescription$ Draw a card.\n"
            "A:AB$ Draw | Cost$ T | NumCards$ 1 | SpellDescription$ Draw a card.\n"
@@ -161,7 +165,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Bear", "Rule of Law", "Null Lock", "Test Rock", "Combo Pin",
-                             "Flash Walker", "Test Cage", "Tap Rock", "Life Rock", "Tap Bear", "Serra Pin", "Loyalty Lock", "Test Walker", "Vedalken Orrery", "Tap Curse"}) {
+                             "Flash Walker", "Test Cage", "Tap Rock", "Life Rock", "Tap Bear", "Serra Pin", "Loyalty Lock", "Test Walker", "Vedalken Orrery", "Tap Curse", "Test Binder"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 8; ++i) {
@@ -368,6 +372,51 @@ TEST_F(CastRestrictTest, SecondSpellUnderACastLimitPostsAnAdvisoryAndStaysOnTheS
     EXPECT_EQ(p->cmdPayCost(pay, rc, ges), Response::RespContextError);
     // Undo-like: the first spell leaves the stack, so the second is the only cast left and may be paid for.
     EXPECT_EQ(play(p, ZoneNames::STACK, first, ZoneNames::GRAVE), Response::RespOk);
+}
+
+TEST_F(CastRestrictTest, EffectHostedCantBeCastBarsTheNamedCasterAndNonCreatureSpellsUntilItIsGone)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    Server_Player *other = players[1 - p->getPlayerId()];
+    Server_Card *binder = place(p, "Test Binder", ZoneNames::DECK, ZoneNames::TABLE);
+    ASSERT_NE(binder, nullptr);
+    Server_Card *bear = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
+    Server_Card *rock = place(p, "Test Rock", ZoneNames::DECK, ZoneNames::HAND);
+    Server_Card *theirBear = place(other, "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(rock, nullptr);
+    ASSERT_NE(theirBear, nullptr);
+    auto reason = [&](Server_Player *caster, Server_Card *card) {
+        return serverrules::castRestriction(game, server.library, caster->getPlayerId(), card, ZoneNames::HAND);
+    };
+    EXPECT_TRUE(reason(p, rock).isEmpty());
+
+    EffectStatic spells;
+    spells.controllerId = p->getPlayerId();
+    spells.sourcePlayerId = p->getPlayerId();
+    spells.sourceCardId = binder->getId();
+    spells.statics = {"Spells"};
+    const int spellsId = game->addEffectStatic(spells);
+    EXPECT_FALSE(reason(p, rock).isEmpty());   // a noncreature spell
+    EXPECT_FALSE(reason(other, rock).isEmpty()); // for every player
+    EXPECT_TRUE(reason(p, bear).isEmpty());    // a creature spell is fine
+    game->removeEffectStaticById(spellsId);
+    EXPECT_TRUE(reason(p, rock).isEmpty());
+
+    EffectStatic hush;
+    hush.controllerId = p->getPlayerId();
+    hush.sourcePlayerId = p->getPlayerId();
+    hush.sourceCardId = binder->getId();
+    hush.statics = {"Hush"};
+    const int hushId = game->addEffectStatic(hush);
+    EXPECT_TRUE(reason(p, bear).isEmpty()); // no remembered player: bars nobody
+    game->removeEffectStaticById(hushId);
+    hush.remembersPlayer = true;
+    hush.rememberedPlayers = {other->getPlayerId()};
+    game->addEffectStatic(hush);
+    EXPECT_FALSE(reason(other, theirBear).isEmpty());
+    EXPECT_TRUE(reason(p, bear).isEmpty());
 }
 
 /// FLASH-TIMING: the automated cast step (pay cost) refuses a non-instant spell outside the caster's main phase or with

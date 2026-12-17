@@ -4,6 +4,7 @@
  */
 
 #include <gtest/gtest.h>
+#include <libcockatrice/rules/cast_restriction.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 
 using namespace rules;
@@ -255,4 +256,57 @@ TEST(EffectStaticContinuousCombatDuties, GoadIsSupportedAndDeclaresBlockersStays
         const EffectStaticSpec spec = parseLink(QString("DB$ Effect | StaticAbilities$ %1").arg(svar), kGrantSvars);
         EXPECT_FALSE(spec.supported()) << svar; // no server code lets one player declare another's blockers
     }
+}
+
+namespace
+{
+const QMap<QString, QString> kCastSvars{
+    {"NoNoncreature", "Mode$ CantBeCast | ValidCard$ Card.nonCreature | Caster$ Player"},
+    {"NoOpp", "Mode$ CantBeCast | ValidCard$ Card.!wasCastFromTheirHand | Caster$ Opponent"},
+    {"Mute", "Mode$ CantBeCast | ValidCard$ Instant,Sorcery | Caster$ Player.IsRemembered"},
+    {"Named", "Mode$ CantBeCast | ValidCard$ Card.nonLand+NamedCard | Caster$ Opponent"},
+    {"Everywhere", "Mode$ CantBeCast | ValidCard$ Card | Caster$ Player | EffectZone$ All"},
+    {"Limit", "Mode$ CantBeCast | ValidCard$ Card | Caster$ Player | NumLimitEachTurn$ 1"},
+};
+} // namespace
+
+TEST(EffectStaticCantBeCast, HostedCantBeCastIsSupported)
+{
+    for (const char *svar : {"NoNoncreature", "NoOpp", "Limit"}) {
+        const EffectStaticSpec spec =
+            parseLink(QString("DB$ Effect | StaticAbilities$ %1 | Duration$ UntilYourNextTurn").arg(svar), kCastSvars);
+        EXPECT_EQ(spec.reasons, QStringList{}) << svar;
+        EXPECT_EQ(spec.statics, QStringList{svar});
+    }
+}
+
+TEST(EffectStaticCantBeCast, RememberedPlayerCasterNeedsALinkThatRemembersAPlayer)
+{
+    EXPECT_EQ(
+        parseLink("DB$ Effect | ValidTgts$ Player | RememberObjects$ Targeted | StaticAbilities$ Mute", kCastSvars)
+            .reasons,
+        QStringList{});
+    // Nothing remembered, or cards remembered instead of a player: nobody for `Player.IsRemembered` to name.
+    EXPECT_FALSE(parseLink("DB$ Effect | StaticAbilities$ Mute", kCastSvars).reasons.isEmpty());
+    EXPECT_FALSE(
+        parseLink("DB$ Effect | ValidTgts$ Creature | RememberObjects$ Targeted | StaticAbilities$ Mute", kCastSvars)
+            .reasons.isEmpty());
+}
+
+TEST(EffectStaticCantBeCast, NamedCardReadsTheNameTheSourceStored)
+{
+    EXPECT_EQ(parseLink("DB$ Effect | StaticAbilities$ Named | Duration$ UntilYourNextTurn", kCastSvars).reasons,
+              QStringList{});
+}
+
+TEST(EffectStaticCantBeCast, EveryZoneStaysManualWithTheModeReason)
+{
+    EXPECT_TRUE(parseLink("DB$ Effect | StaticAbilities$ Everywhere", kCastSvars).reasons.contains("static:mode.CantBeCast"));
+}
+
+TEST(EffectStaticCantBeCast, APrintedStaticStillRefusesTheRememberedCaster)
+{
+    const CastRestrictionStatic printed = CastRestrictionStatic::parse(ScriptAbility::parse(kCastSvars.value("Mute")));
+    EXPECT_FALSE(printed.isSupported());
+    EXPECT_TRUE(CastRestrictionStatic::forEffect(ScriptAbility::parse(kCastSvars.value("Mute"))).isSupported());
 }

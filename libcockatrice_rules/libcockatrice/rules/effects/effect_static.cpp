@@ -1281,9 +1281,13 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         spec.statics.append(name);
         spec.abilities.append(ability);
         const QString &staticSvar = svars.value(name);
+        // R3a1: `Caster$ Player.IsRemembered` on a CantBeCast reads the players this link remembered.
+        const bool castsRememberedPlayers = ability.api == QLatin1String("CantBeCast") && spec.remembersPlayer &&
+                                            CastRestrictionStatic::parse(ability).rememberedCaster &&
+                                            staticSvar.count(QLatin1String("IsRemembered")) == 1;
         if ((staticSvar.contains(QLatin1String("IsRemembered")) ||
              staticSvar.contains(QLatin1String("ExiledWithSource"))) &&
-            (spec.rememberObjects.isEmpty() || spec.remembersPlayer)) {
+            !castsRememberedPlayers && (spec.rememberObjects.isEmpty() || spec.remembersPlayer)) {
             spec.reasons.append(QStringLiteral("static:remembered")); // reads a remembered card this link never made
         }
         if (staticSvar.contains(QLatin1String("Imprinted")) &&
@@ -1346,6 +1350,21 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             spec.reasons.append(QStringLiteral("static:flash"));
             continue;
         }
+        // R3a1 CAST-RESTRICT-EFFECT: `Mode$ CantBeCast` hosted by an effect ("players can't cast noncreature spells this
+        // turn"), read by serverrules::castRestriction beside the printed statics. A form the printed reader can't take
+        // stays manual here too; `EffectZone$` has no meaning in the command zone.
+        if (ability.api == QLatin1String("CantBeCast")) {
+            const CastRestrictionStatic cast = CastRestrictionStatic::forEffect(ability);
+            if (cast.isSupported() && !cast.everyZone && !cast.commandZone && !ability.has(QStringLiteral("EffectZone")) &&
+                (!cast.rememberedCaster || castsRememberedPlayers)) {
+                continue;
+            }
+            spec.reasons.append(QStringLiteral("static:mode.CantBeCast"));
+            for (const QString &why : cast.reasons) {
+                spec.reasons.append(QStringLiteral("static:CantBeCast:") + why);
+            }
+            continue;
+        }
         // COST-EFFECT: `Mode$ ReduceCost` / `RaiseCost` hosted by an effect ("the next spell you cast this turn costs
         // {2} less"). Priced by the server beside the printed statics (server_mana.cpp costChanges); judged by the
         // same reader, so a form a printed static can't take stays manual here too.
@@ -1392,8 +1411,15 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         }
         const CombatRestriction restriction = CombatRestriction::parse(ability);
         if (restriction.kind != CombatRestriction::None) {
-            if (restriction.isSupported() && !restriction.condition.conditional &&
-                restriction.unlessDefender.isEmpty() && restriction.manualModes.isEmpty()) {
+            // A condition or an `UnlessDefender$` clause is read by the server when it declares the attack; it can be
+            // judged here only when it reads the table and the defender, not the Effect's source or remembered cards.
+            static const QRegularExpression needsMore(
+                QStringLiteral("Self|Remembered|Imprinted|Chosen|Target|Triggered|EffectSource"));
+            const bool unlessReadable = restriction.unlessDefender.isEmpty() ||
+                                        !ability.param(QStringLiteral("UnlessDefender")).contains(needsMore);
+            const bool gateReadable = !restriction.condition.conditional ||
+                                      gateReadsTableOnly(ability, restriction.condition, svars);
+            if (restriction.isSupported() && unlessReadable && gateReadable && restriction.manualModes.isEmpty()) {
                 usable = true;
             } else if (!restriction.manualModes.isEmpty()) {
                 for (const QString &mode : restriction.manualModes) {
