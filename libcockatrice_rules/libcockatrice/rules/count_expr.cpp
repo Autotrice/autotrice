@@ -69,6 +69,8 @@ struct CountExpr::Node
         TriggerLifeAmount,
         TriggerDamageAmount,
         TriggerStormCount,             ///< TriggerCount$CurrentStormCount
+        TriggerRollResult,             ///< TriggerCount$Result (a RolledDie trigger)
+        TriggerScryNum,                ///< TriggerCount$ScryNum (a Scry trigger)
         TriggerAmount,                 ///< TriggerCount$Amount
         ResolvedThisTurn,              ///< Count$ResolvedThisTurn
         TriggerAttackerCount,          ///< TriggerObjectsAttackers$Amount
@@ -1551,6 +1553,10 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::TriggerStormCount:
             value = board.triggerStormCount;
             break;
+        case Node::TriggerRollResult:
+        case Node::TriggerScryNum:
+            value = board.triggerAmount; // the event's own number; the trigger scope says which event carries it
+            break;
         case Node::TriggerAttackerCount:
             value = board.triggerAttackerCount;
             break;
@@ -1824,6 +1830,14 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (head == QLatin1String("TriggerCount$Amount")) {
         node->kind = Node::TriggerAmount;
+        return node;
+    }
+    if (head == QLatin1String("TriggerCount$Result")) {
+        node->kind = Node::TriggerRollResult;
+        return node;
+    }
+    if (head == QLatin1String("TriggerCount$ScryNum")) {
+        node->kind = Node::TriggerScryNum;
         return node;
     }
     if (head == QLatin1String("TriggerCount$CurrentStormCount")) {
@@ -3192,7 +3206,14 @@ bool nodeUsesTriggerDamageAmount(const Node &root)
 }
 bool nodeUsesTriggerAmount(const Node &root)
 {
-    return anyNode(root, [](const Node &node) { return node.kind == Node::TriggerAmount; });
+    return anyNode(root, [](const Node &node) {
+        return node.kind == Node::TriggerAmount || node.kind == Node::TriggerRollResult ||
+               node.kind == Node::TriggerScryNum;
+    });
+}
+bool nodeUsesKind(const Node &root, Node::Kind kind)
+{
+    return anyNode(root, [kind](const Node &node) { return node.kind == kind; });
 }
 bool nodeUsesTriggerStormCount(const Node &root)
 {
@@ -3273,6 +3294,21 @@ bool CountExpr::usesTriggerDamageAmount() const
 bool CountExpr::usesTriggerAmount() const
 {
     return root && nodeUsesTriggerAmount(*root);
+}
+
+bool CountExpr::usesPlainTriggerAmount() const
+{
+    return root && nodeUsesKind(*root, Node::TriggerAmount);
+}
+
+bool CountExpr::usesTriggerRollResult() const
+{
+    return root && nodeUsesKind(*root, Node::TriggerRollResult);
+}
+
+bool CountExpr::usesTriggerScryNum() const
+{
+    return root && nodeUsesKind(*root, Node::TriggerScryNum);
 }
 
 bool CountExpr::usesTriggerStormCount() const

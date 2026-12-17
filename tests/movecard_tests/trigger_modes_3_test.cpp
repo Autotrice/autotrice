@@ -63,6 +63,8 @@
 namespace
 {
 
+// RNG_Abstract *rng = nullptr; lives in server_test_helpers (defining it here is a duplicate symbol)
+
 class LowestRng : public RNG_Abstract
 {
 public:
@@ -122,6 +124,9 @@ const char *kScripts[][2] = {
     {"scry_watcher", "Name:Test Scry Watcher\nManaCost:2\nTypes:Artifact\n"
                      "T:Mode$ Scry | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigLife\n"
                      "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"scry_num_watcher", "Name:Test Scry Num Watcher\nManaCost:2\nTypes:Artifact\n"
+                         "T:Mode$ Scry | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+                         "SVar:TrigLife:DB$ GainLife | LifeAmount$ X\nSVar:X:TriggerCount$ScryNum\n"},
     {"surveil_watcher", "Name:Test Surveil Watcher\nManaCost:2\nTypes:Artifact\n"
                         "T:Mode$ Surveil | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigLife\n"
                         "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
@@ -191,7 +196,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Scry Watcher", "Test Surveil Watcher", "Test Opp Scry Watcher", "Test Scry", "Test Surveil",
+         {"Test Scry Watcher", "Test Scry Num Watcher", "Test Surveil Watcher", "Test Opp Scry Watcher", "Test Scry", "Test Surveil",
           "Test Land Watcher", "Test Exile Land Watcher", "Test SA Land Watcher", "Test Grower", "Test Putter",
           "Test Any Counter", "Test You Counter Watcher", "Test Opp Counter Watcher", "Test Bear",
           "Flamespeaker Adept", "Dimir Spybug", "Dirtcowl Wurm", "Basking Broodscale"}) {
@@ -447,6 +452,23 @@ TEST_F(TriggerModes3Test, ScryOffersScryToTheScryer)
     Server_Card *spell = place(players[0], "Test Scry", ZoneNames::STACK);
     resolveAndAnswerLook(players[0], spell);
     EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
+TEST_F(TriggerModes3Test, ScryNumIsReadByTheTriggerAndUndoRestoresTheLife)
+{
+    startGame();
+    place(players[0], "Test Scry Num Watcher", ZoneNames::TABLE);
+    const auto life = [&] { return players[0]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount(); };
+    const int before = life();
+    resolveAndAnswerLook(players[0], place(players[0], "Test Scry", ZoneNames::STACK)); // scries one card
+    const auto held = offers(players[0]);
+    ASSERT_EQ(held.size(), 1) << "the trigger is offered only because TriggerCount$ScryNum is readable";
+    ASSERT_EQ(resolveCmd(players[0], held[0]), Response::RespOk);
+    EXPECT_EQ(life(), before + 1);
+    GameCommand command;
+    command.MutableExtension(Command_UndoResolve::ext);
+    EXPECT_EQ(send(players[0], command), Response::RespOk);
+    EXPECT_EQ(life(), before);
 }
 
 TEST_F(TriggerModes3Test, ScryIsNotSurveil)

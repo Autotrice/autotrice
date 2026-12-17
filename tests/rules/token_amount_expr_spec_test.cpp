@@ -44,3 +44,56 @@ TEST(TokenAmountExprSpecTest, UnknownExprStaysManual)
 {
     EXPECT_FALSE(supported("Token | TokenAmount$ X | TokenScript$ w_1_1_soldier", "SVar:X:Count$NoSuchShapeAtAll"));
 }
+
+namespace
+{
+/// A creature whose trigger runs `Execute$ Go`; true when every ability (the trigger's chain included) is supported.
+bool triggerSupported(const char *trigger, const char *extra)
+{
+    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Creature Elf\nPT:1/1\nT:") +
+                         QString::fromLatin1(trigger) + QStringLiteral("\nSVar:Go:DB$ Token | TokenAmount$ X | ") +
+                         QStringLiteral("TokenScript$ w_1_1_soldier | TokenOwner$ You\n") + QString::fromLatin1(extra);
+    const FaceSupport s = checkSupport(CardScript::parse(text).faces[0]);
+    if (s.abilities.isEmpty()) {
+        return false;
+    }
+    for (const auto &ability : s.abilities) {
+        if (!ability.supported) {
+            return false;
+        }
+    }
+    return true;
+}
+} // namespace
+
+TEST(TokenAmountExprSpecTest, RolledDieResultIsReadableOnARolledDieTrigger)
+{
+    EXPECT_TRUE(triggerSupported("Mode$ RolledDie | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ Go",
+                                 "SVar:X:TriggerCount$Result"));
+}
+
+TEST(TokenAmountExprSpecTest, RolledDieResultStaysManualOnAnotherTrigger)
+{
+    EXPECT_FALSE(triggerSupported("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                                  "Execute$ Go",
+                                  "SVar:X:TriggerCount$Result"));
+}
+
+TEST(TokenAmountExprSpecTest, ScryNumIsReadableOnAScryTrigger)
+{
+    EXPECT_TRUE(triggerSupported("Mode$ Scry | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ Go",
+                                 "SVar:X:TriggerCount$ScryNum"));
+}
+
+TEST(TokenAmountExprSpecTest, ScryNumStaysManualOnARolledDieTrigger)
+{
+    EXPECT_FALSE(triggerSupported("Mode$ RolledDie | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ Go",
+                                  "SVar:X:TriggerCount$ScryNum"));
+}
+
+TEST(TokenAmountExprSpecTest, CastTotalManaSpentAlreadyWorksOnAnEnterTrigger)
+{
+    EXPECT_TRUE(triggerSupported("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                                 "Execute$ Go",
+                                 "SVar:X:Count$CastTotalManaSpent Cave"));
+}
