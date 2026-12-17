@@ -213,6 +213,45 @@ TriggerEventRecord wardEventRecordFor(const TriggerEvent &event)
 
 } // namespace
 
+/// STATIC-ENDS: the Effect @p effectId exiles itself as its `Static$` trigger matches, in the same command. Nothing is
+/// offered. The undo step rides with the resolve this command made (not a combat record), else a record of its own.
+static void endEffectStatic(Server_Game *game, int effectId, const QString &sourceName)
+{
+    const QList<EffectStatic> &entries = game->getEffectStatics();
+    int index = -1;
+    for (int i = 0; i < entries.size(); ++i) {
+        if (entries[i].id == effectId) {
+            index = i;
+            break;
+        }
+    }
+    if (index < 0) {
+        return;
+    }
+    const EffectStatic entry = entries[index];
+    game->removeEffectStaticById(effectId);
+    serverrules::invalidateActiveEvalCache(game);
+    ResolveUndoStep step;
+    step.kind = ResolveUndoStep::Handler;
+    step.handler = QStringLiteral("EffectStatic");
+    step.playerId = entry.controllerId;
+    step.cardId = entry.sourceCardId;
+    step.data.insert(QStringLiteral("ended"), true);
+    step.data.insert(QStringLiteral("endedIndex"), index);
+    step.data.insert(QStringLiteral("endedEntry"), QVariant::fromValue(entry));
+    if (game->getCommandResolveDepth() > 0 && game->hasResolveHistory() &&
+        game->lastResolveRecord().kind == ResolveRecord::Spell) {
+        game->addToResolve(game->getResolveDepth(), {}, {step});
+        return;
+    }
+    ResolveRecord record;
+    record.noSpell = true;
+    record.spellName = sourceName;
+    record.casterPlayerId = entry.controllerId;
+    record.steps.append(step);
+    game->pushResolveRecord(record);
+}
+
 void offerTriggers(Server_Game *game,
                    const QList<TriggerEvent> &rawEvents,
                    GameEventStorage &ges,
@@ -491,11 +530,15 @@ void offerTriggers(Server_Game *game,
         watcher.effectSvars = source.triggers;
         watcher.effectPrep.face = source.face;
         for (const QString &name : source.triggers) {
-            const rules::ScriptAbility line = rules::effectTriggerLine(source.face->svars.value(name), true);
+            // STATIC-ENDS: a `Static$` trigger that exiles its Effect is matched like a watcher; the match ends it.
+            const bool endsEffect = rules::effectTriggerEndsEffect(source.face->svars, name);
+            const rules::ScriptAbility line = endsEffect
+                                                  ? rules::effectEndsTriggerLine(source.face->svars.value(name))
+                                                  : rules::effectTriggerLine(source.face->svars.value(name), true);
             rules::TriggerSpec spec = rules::TriggerSpec::parse(line);
-            if (!rules::checkTriggerLine(*source.face, line,
-                                         rules::effectTriggerRemembers(source.face->svars.value(name)))
-                     .isEmpty()) {
+            if (!endsEffect && !rules::checkTriggerLine(*source.face, line,
+                                                        rules::effectTriggerRemembers(source.face->svars.value(name)))
+                                    .isEmpty()) {
                 spec.unsupported.append(QStringLiteral("chain")); // never matches
             }
             watcher.effectPrep.specs.append(spec);
@@ -1674,6 +1717,10 @@ void offerTriggers(Server_Game *game,
             continue;
         }
         if (resolvedFull) {
+            continue;
+        }
+        if (fromEffect && face && rules::effectTriggerEndsEffect(face->svars, watcher.effectSvars.value(c.trigger))) {
+            endEffectStatic(game, watcher.effectId, watcher.name);
             continue;
         }
         const rules::ScriptAbility line =

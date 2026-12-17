@@ -519,6 +519,9 @@ public:
             }
             MayPlayGrant grant;
             grant.spec = rules::PlayPermissionStatic::parse(rules::effectStaticLine(svars->value(name)));
+            if (spec.playLimitOne) {
+                grant.spec.limit = 1; // STATIC-ENDS: Play1/Play2 > ExileSelf, the first play ends the effect
+            }
             // VALID-TAIL: `cmcLEX` in the grant's selector reads SVar X from this resolve, as it is now.
             const QString xReason = effectsupport::bindSelectorX(grant.spec.affected, name, ctx);
             if (!xReason.isEmpty()) {
@@ -766,6 +769,12 @@ public:
 
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
     {
+        if (step.data.value(QStringLiteral("ended")).toBool()) {
+            // STATIC-ENDS: the effect exiled itself; it comes back where it was, with its id and what it remembered.
+            game->insertEffectStaticAt(step.data.value(QStringLiteral("endedIndex")).toInt(),
+                                       step.data.value(QStringLiteral("endedEntry")).value<EffectStatic>());
+            return;
+        }
         if (!step.data.value(QStringLiteral("deduped")).toBool()) {
             game->removeEffectStatic(entryOf(step)); // a deduplicated resolve added nothing to take back
         }

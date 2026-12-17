@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/script_support.h>
 
 using namespace rules;
@@ -111,4 +112,72 @@ TEST(StaticTriggerSupport, OtherChainReportsItsOwnBlockers)
     const QStringList reasons = reasonsFor(line, {"Trig:DB$ Bogus | Foo$ Bar"});
     EXPECT_TRUE(reasons.contains("trigger-param:ChangesZone.Static"));
     EXPECT_GT(reasons.size(), 1);
+}
+
+namespace
+{
+// M1-1: made-up Effect links whose static triggers exile the Effect itself.
+const QMap<QString, QString> kEndSvars{
+    {"STPlay", "Mode$ Continuous | Affected$ Card.IsRemembered | MayPlay$ True | AffectedZone$ Exile"},
+    {"STPump", "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1"},
+    {"Play1", "Mode$ SpellCast | ValidCard$ Card.IsRemembered | ValidActivatingPlayer$ You | TriggerZones$ Command | "
+              "Execute$ ExileSelf | Static$ True"},
+    {"Play2", "Mode$ LandPlayed | ValidCard$ Land.IsRemembered | TriggerZones$ Command | Execute$ ExileSelf | "
+              "Static$ True"},
+    {"ExileSelf", "DB$ ChangeZone | Origin$ Command | Destination$ Exile"},
+    {"ExileSelfDefined", "DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile"},
+    {"ExileMore", "DB$ ChangeZone | Origin$ Command | Destination$ Exile | SubAbility$ ExileSelf"},
+    {"ExileHand", "DB$ ChangeZone | Origin$ Command | Destination$ Hand"},
+    {"AnyCast", "Mode$ SpellCast | ValidActivatingPlayer$ You | TriggerZones$ Command | Execute$ ExileSelfDefined | "
+                "Static$ True"},
+    {"CastMore", "Mode$ SpellCast | TriggerZones$ Command | Execute$ ExileMore | Static$ True"},
+    {"CastHand", "Mode$ SpellCast | TriggerZones$ Command | Execute$ ExileHand | Static$ True"},
+};
+
+EffectStaticSpec parseEnds(const QString &link)
+{
+    return EffectStaticSpec::parse(ScriptAbility::parse(link), kEndSvars);
+}
+} // namespace
+
+TEST(StaticTriggerSupport, PlayThenExileSelfIsAPlayLimitOfOne)
+{
+    const EffectStaticSpec spec = parseEnds("DB$ Effect | StaticAbilities$ STPlay | Triggers$ Play1,Play2 | "
+                                            "RememberObjects$ Remembered | ForgetOnMoved$ Exile");
+    EXPECT_EQ(spec.reasons, QStringList{});
+    EXPECT_TRUE(spec.playLimitOne);
+    EXPECT_TRUE(spec.triggers.isEmpty());
+    EXPECT_TRUE(spec.supported());
+}
+
+TEST(StaticTriggerSupport, ExileSelfOnTheNextCastEndsTheEffect)
+{
+    const EffectStaticSpec spec =
+        parseEnds("DB$ Effect | StaticAbilities$ STPump | Triggers$ AnyCast | RememberObjects$ Remembered");
+    EXPECT_EQ(spec.reasons, QStringList{});
+    EXPECT_FALSE(spec.playLimitOne);
+    EXPECT_EQ(spec.triggers, QStringList{"AnyCast"});
+    EXPECT_TRUE(rules::effectTriggerEndsEffect(kEndSvars, "AnyCast"));
+}
+
+TEST(StaticTriggerSupport, EndingTriggerNextToStoredGrantsStaysRefused)
+{
+    // A permission already handed out would outlive the Effect, so only the play-limit reading is allowed there.
+    const EffectStaticSpec spec =
+        parseEnds("DB$ Effect | StaticAbilities$ STPlay | Triggers$ AnyCast | RememberObjects$ Remembered");
+    EXPECT_TRUE(spec.reasons.contains("trigger:endsEffect.mayPlay"));
+}
+
+TEST(StaticTriggerSupport, NearMissEndsStayRefused)
+{
+    EXPECT_FALSE(rules::effectTriggerEndsEffect(kEndSvars, "CastMore"));
+    EXPECT_FALSE(rules::effectTriggerEndsEffect(kEndSvars, "CastHand"));
+    EXPECT_FALSE(parseEnds("DB$ Effect | StaticAbilities$ STPlay | Triggers$ CastMore | RememberObjects$ Remembered")
+                     .reasons.isEmpty());
+    EXPECT_FALSE(parseEnds("DB$ Effect | StaticAbilities$ STPlay | Triggers$ CastHand | RememberObjects$ Remembered")
+                     .reasons.isEmpty());
+    // No permission to limit: the remembered-card trigger is not read as a limit, it is an ordinary ending trigger.
+    const EffectStaticSpec noPermission = parseEnds("DB$ Effect | Triggers$ Play1 | RememberObjects$ Remembered");
+    EXPECT_FALSE(noPermission.playLimitOne);
+    EXPECT_EQ(noPermission.triggers, QStringList{"Play1"});
 }
