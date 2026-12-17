@@ -906,9 +906,20 @@ grantedStackKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &librar
     }
     ContinuousWalk walk(game, library, card);
     walk.forEach([&](const ContinuousStatic &line) {
-        const rules::ZoneKeywordGrant grant = rules::ZoneKeywordGrant::parse(*line.ability);
+        const rules::ZoneKeywordGrant grant = rules::ZoneKeywordGrant::parse(*line.ability, line.face->svars);
         if (!grant.supported() || !grant.stack) {
             return;
+        }
+        // STACK-GATE: read from the board on every call; a gate that fails grants nothing, one that can't be decided
+        // leaves the list incomplete.
+        if (grant.condition.conditional) {
+            const rules::Match gate = walk.gate(line, grant.condition);
+            if (gate == rules::Match::Unknown) {
+                result.unknown = true;
+            }
+            if (gate != rules::Match::Yes) {
+                return;
+            }
         }
         // A spell is controlled by the player whose stack it is on, who is also who cast it.
         const bool mine = zone->getPlayer() == line.player;

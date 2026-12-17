@@ -1602,7 +1602,9 @@ TEST(CountExpr, ReportsWhatItCannotCount)
     EXPECT_TRUE(reasonsFor("Count$CardCounters.").contains("count:CardCounters"));
     EXPECT_TRUE(reasonsFor("Count$ChromaInGrave.Black").contains("count:ChromaInGrave"));
     EXPECT_TRUE(reasonsFor("Count$ValidExile Card.YouOwn").isEmpty());
-    EXPECT_TRUE(reasonsFor("Count$ValidExile Card.ExiledWithSource$CardPower").contains("valid:$CardPower"));
+    // P2a: a total of the exiled cards' mana value (power, toughness) is a plain sum; other suffixes stay refused.
+    EXPECT_TRUE(reasonsFor("Count$ValidExile Card.YouOwn$CardManaCost").isEmpty());
+    EXPECT_FALSE(reasonsFor("Count$ValidExile Card.YouOwn$GreatestCardManaCost").isEmpty());
     EXPECT_TRUE(reasonsFor("Count$Valid Creature.Unreadable").contains("valid:Unreadable"));
     EXPECT_TRUE(reasonsFor("Count$Valid Card.YouCtrl$GreatestCardManaCost").isEmpty());
     EXPECT_TRUE(reasonsFor("Count$Valid Card.YouCtrl$GreatestCardLoyalty").contains("valid:$GreatestCardLoyalty"));

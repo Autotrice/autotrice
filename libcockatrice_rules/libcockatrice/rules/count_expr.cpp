@@ -2840,7 +2840,18 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         // `Count$ValidExile Card.YouOwn`: the matching cards in exile (a plain count only).
         node->kind = Node::Cards;
         node->exile = true;
-        if (!parseCountSelector(arg, true, *node, reasons)) {
+        // P2a `Count$ValidExile Card.YouOwn$CardManaCost`: the total mana value (power, toughness) of the matching
+        // cards in exile.
+        QString exileSelector = arg;
+        for (const char *prop : {"CardPower", "CardToughness", "CardManaCost"}) {
+            const QString suffix = QLatin1Char('$') + QLatin1String(prop);
+            if (arg.endsWith(suffix)) {
+                node->sumProp = QLatin1String(prop);
+                exileSelector = arg.left(arg.size() - suffix.size()).trimmed();
+                break;
+            }
+        }
+        if (exileSelector.isEmpty() || !parseCountSelector(exileSelector, true, *node, reasons)) {
             return nullptr;
         }
         return node;

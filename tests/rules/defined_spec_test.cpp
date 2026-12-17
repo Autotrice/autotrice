@@ -509,3 +509,67 @@ TEST(DefinedSpecTest, ReflexiveTriggerCarriesTheParentTargetOnlyAfterATargetingL
     EXPECT_TRUE(card("Pump | ValidTgts$ Creature | NumAtt$ 1"));
     EXPECT_FALSE(card("Pump | Defined$ Self | NumAtt$ 1")); // nothing was targeted: the chain reads nothing
 }
+
+// P4a: a branch spliced in after a link (GenericChoice choice, RollDice result, Clash arm) reads `Defined$ Targeted`
+// from the targeted link before the branching link. Made-up scripts.
+TEST(DefinedSpecTest, GenericChoiceBranchReadsTheEarlierTarget)
+{
+    const char *branches = "SVar:Pick:DB$ GenericChoice | Choices$ A,B\n"
+                           "SVar:A:DB$ Animate | Defined$ Targeted | Types$ Plains | RemoveLandTypes$ True | "
+                           "SpellDescription$ a\n"
+                           "SVar:B:DB$ Animate | Defined$ Targeted | Types$ Island | RemoveLandTypes$ True | "
+                           "SpellDescription$ b\n";
+    EXPECT_TRUE(supported("TargetOnly | ValidTgts$ Land | SubAbility$ Pick", branches))
+        << reasonsOf("TargetOnly | ValidTgts$ Land | SubAbility$ Pick", branches).join(",").toStdString();
+    // Nothing targeted before the choice: the branches name no target.
+    EXPECT_FALSE(supported("Draw | NumCards$ 1 | SubAbility$ Pick", branches));
+}
+
+TEST(DefinedSpecTest, RollDiceBranchReadsTheEarlierTarget)
+{
+    const char *branches = "SVar:Roll:DB$ RollDice | Sides$ 20 | ResultSubAbilities$ 1-9:Lib,10-20:Hand\n"
+                           "SVar:Lib:DB$ ChangeZone | Defined$ Targeted | Origin$ Graveyard | Destination$ Hand\n"
+                           "SVar:Hand:DB$ ChangeZone | Defined$ Targeted | Origin$ Graveyard | Destination$ Hand\n";
+    EXPECT_TRUE(supported("TargetOnly | ValidTgts$ Instant.YouOwn | TgtZone$ Graveyard | SubAbility$ Roll", branches))
+        << reasonsOf("TargetOnly | ValidTgts$ Instant.YouOwn | TgtZone$ Graveyard | SubAbility$ Roll", branches)
+               .join(",")
+               .toStdString();
+    EXPECT_FALSE(supported("Draw | NumCards$ 1 | SubAbility$ Roll", branches));
+}
+
+TEST(DefinedSpecTest, ClashArmReadsTheEarlierTarget)
+{
+    const char *arms = "SVar:Clash:DB$ Clash | WinSubAbility$ More\n"
+                       "SVar:More:DB$ Pump | Defined$ Targeted | NumAtt$ +2 | NumDef$ +2\n";
+    EXPECT_TRUE(supported("Pump | ValidTgts$ Creature | NumAtt$ +1 | SubAbility$ Clash", arms))
+        << reasonsOf("Pump | ValidTgts$ Creature | NumAtt$ +1 | SubAbility$ Clash", arms).join(",").toStdString();
+    EXPECT_FALSE(supported("Draw | NumCards$ 1 | SubAbility$ Clash", arms));
+}
+
+// P4b: `Defined$ ValidGraveyard <selector>` names every matching graveyard card; only ChangeZone from a graveyard reads
+// it.
+TEST(DefinedSpecTest, ValidGraveyardParsesAndIsReadByChangeZoneOnly)
+{
+    const DefinedSpec spec = DefinedSpec::parse("ValidGraveyard Creature.YouOwn+ThisTurnEnteredFrom_Battlefield");
+    EXPECT_EQ(spec.kind, DefinedSpec::ValidGraveyard);
+    EXPECT_TRUE(spec.isSupported());
+    EXPECT_TRUE(spec.reasons("ChangeZone", false).isEmpty());
+    EXPECT_EQ(spec.reasons("Pump", true), QStringList{QStringLiteral("defined:Pump.") + spec.form});
+    EXPECT_FALSE(DefinedSpec::parse("ValidGraveyard Creature.Bogus$Prop").isSupported());
+    EXPECT_FALSE(DefinedSpec::parse("ValidGraveyard ").isSupported());
+    // Never one part of a combined value.
+    EXPECT_FALSE(DefinedSpec::parse("Self & ValidGraveyard Creature").isSupported());
+}
+
+TEST(DefinedSpecTest, ChangeZoneValidGraveyardSupportCheck)
+{
+    EXPECT_TRUE(supported("ChangeZone | Origin$ Graveyard | Destination$ Hand | "
+                          "Defined$ ValidGraveyard Creature.YouOwn+ThisTurnEnteredFrom_Battlefield"));
+    EXPECT_TRUE(supported("ChangeZone | Origin$ Graveyard | Destination$ Battlefield | GainControl$ True | "
+                          "Defined$ ValidGraveyard Creature.ThisTurnEntered"));
+    EXPECT_FALSE(supported("ChangeZone | Origin$ Hand | Destination$ Battlefield | Defined$ ValidGraveyard Creature"));
+    EXPECT_FALSE(supported("ChangeZone | Origin$ Graveyard | Destination$ Battlefield | AttachedTo$ Creature | "
+                           "Defined$ ValidGraveyard Aura.YouOwn"));
+    EXPECT_FALSE(supported("Pump | NumAtt$ 1 | Defined$ ValidGraveyard Creature"));
+    EXPECT_FALSE(supported("Destroy | Defined$ ValidGraveyard Creature"));
+}

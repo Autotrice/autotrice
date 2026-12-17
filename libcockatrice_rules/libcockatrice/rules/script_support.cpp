@@ -168,6 +168,14 @@ bool isInteger(const QString &value)
     return ok;
 }
 
+/// S1a2: the effects whose targets another player may pick (TargetingPlayer$).
+bool targetingPlayerApi(const QString &api)
+{
+    return api == QLatin1String("TargetOnly") || api == QLatin1String("DealDamage") ||
+           api == QLatin1String("Destroy") || api == QLatin1String("PutCounter") || api == QLatin1String("Tap") ||
+           api == QLatin1String("GainControl");
+}
+
 /// The effects that act on each of several targets, one arrow per target (TargetMin$ / TargetMax$ above 1).
 bool takesSeveralTargets(const QString &api)
 {
@@ -976,6 +984,28 @@ void checkParams(const ScriptAbility &ability,
             takesSeveralTargets(ability.api)) {
             // At most one target per player: read like TargetsWithDifferentControllers when the targets are read.
             if (value.trimmed() != QLatin1String("True")) {
+                reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
+            }
+            continue;
+        }
+        if ((key == QLatin1String("TargetingPlayer") || key == QLatin1String("TargetingPlayerControls")) &&
+            targetingPlayerApi(ability.api)) {
+            // S1a2: another player picks the target. The server asks that player with the pick prompt when the
+            // spell or ability resolves (readLinkTargets); the chooser must be a player form it can name.
+            const QString who = ability.param(QStringLiteral("TargetingPlayer")).trimmed();
+            bool ok = ability.has(QStringLiteral("ValidTgts")) && !who.isEmpty();
+            if (ok) {
+                const PlayerSpec named = PlayerSpec::parse(who);
+                ok = named.kind == PlayerSpec::Kind::Opponents ||
+                     (named.usesTriggered() && definedPlayerSupported(who, triggerScope));
+            }
+            if (key == QLatin1String("TargetingPlayerControls") && value.trimmed() != QLatin1String("True")) {
+                ok = false;
+            }
+            if (key == QLatin1String("TargetingPlayerControls") && !ability.has(QStringLiteral("TargetingPlayer"))) {
+                ok = false;
+            }
+            if (!ok) {
                 reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
             }
             continue;
@@ -2112,7 +2142,9 @@ void checkChain(const CardFace &face,
             if (subLink.has(QStringLiteral("ValidTgts"))) {
                 reasons.append(QStringLiteral("param:%1.targetedSub").arg(ability.api));
             }
-            int subTargeted = 0;
+            // P4a: a Clash branch is spliced into the chain after the link, so `Defined$ Targeted` names the target
+            // an earlier link of the chain drew (Fistful of Force).
+            int subTargeted = clash ? targeted : 0;
             bool subChosen = playerChosen;
             ChainFlow subFlow = flow;
             checkChain(face, subLink, reasons, subTargeted, subChosen, subFlow, depth + 1, triggerScope);
@@ -2202,8 +2234,11 @@ void checkChain(const CardFace &face,
                 continue;
             }
             // L6a: a GenericChoice with its own target hands it to the picked choice (Defined$ Targeted).
-            int modeTargeted =
-                ability.api == QLatin1String("GenericChoice") && ability.has(QStringLiteral("ValidTgts")) ? 1 : 0;
+            // P4a: the picked choice is spliced in after the link, so it also reads the target an earlier link drew.
+            int modeTargeted = 0;
+            if (ability.api == QLatin1String("GenericChoice")) {
+                modeTargeted = targeted + (ability.has(QStringLiteral("ValidTgts")) ? 1 : 0);
+            }
             bool modeChosen = playerChosen;
             ChainFlow modeFlow = oneMode ? before : flow;
             ScriptAbility modeLink = ScriptAbility::parse(face.svars.value(name));
@@ -2259,7 +2294,8 @@ void checkChain(const CardFace &face,
                 continue;
             }
             // L6a: a branch reads the flip's own target through Defined$ Targeted.
-            int branchTargeted = ability.has(QStringLiteral("ValidTgts")) ? 1 : 0;
+            // P4a: so does the chain's earlier target (RollDice result branches).
+            int branchTargeted = targeted + (ability.has(QStringLiteral("ValidTgts")) ? 1 : 0);
             bool branchChosen = playerChosen;
             ChainFlow branchFlow = before;
             checkChain(face, ScriptAbility::parse(face.svars.value(name)), reasons, branchTargeted, branchChosen,
@@ -3080,6 +3116,41 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
             const CountExpr digNum = CountExpr::parseAmount(ability.param(QStringLiteral("DigNum")), *svars);
             if (digNum.isSupported() && !digNum.usesTarget() && triggerValuesAvailable(digNum, triggerScope)) {
                 registeredReasons.removeAll(QStringLiteral("expr:Dig.DigNum"));
+            }
+        }
+        // P2a: `ChangeNum$ X` with `X = TargetedPlayer$CardsInHand` (`CardsInLibrary`, `CardsInGraveyard`): "search
+        // target player's hand and library for any number of cards". The pick is on the targeted player's own zone
+        // (`DefinedPlayer$ Targeted`), so the amount reads the player an earlier link targeted; the family refuses it
+        // because it can't see the chain. Other target-bound amounts stay refused.
+        if (ability.api == QLatin1String("ChangeZone") && svars && hasTarget &&
+            ability.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("Targeted") &&
+            registeredReasons.contains(QStringLiteral("expr:ChangeZone.ChangeNum"))) {
+            const QString num = ability.param(QStringLiteral("ChangeNum")).trimmed();
+            const QString body = svars->value(num, num);
+            const CountExpr expr = CountExpr::parseAmount(num, *svars);
+            if (expr.isSupported() && expr.usesTarget() && !expr.usesParentTarget() &&
+                triggerValuesAvailable(expr, triggerScope) &&
+                (body == QLatin1String("TargetedPlayer$CardsInHand") ||
+                 body == QLatin1String("TargetedPlayer$CardsInLibrary") ||
+                 body == QLatin1String("TargetedPlayer$CardsInGraveyard"))) {
+                registeredReasons.removeAll(QStringLiteral("expr:ChangeZone.ChangeNum"));
+            }
+        }
+        // P2a: a TargetOnly's TargetMax$ / TargetMin$ that is an amount (`X`, `Count$Valid ...`,
+        // `PlayerCountPlayers$Amount`). The family checks without the face's SVars, so it refuses every non-integer
+        // bound; the server works the bound out from the board when the spell resolves (the targetRange override in
+        // server_card_effects.cpp), so it stands when the expression is supported and reads no target.
+        if (ability.api == QLatin1String("TargetOnly") && svars && ability.has(QStringLiteral("ValidTgts"))) {
+            for (const char *key : {"TargetMax", "TargetMin"}) {
+                const QString reason = QStringLiteral("expr:TargetOnly.") + QLatin1String(key);
+                const QString bound = ability.param(QLatin1String(key)).trimmed();
+                if (!registeredReasons.contains(reason) || isInteger(bound)) {
+                    continue;
+                }
+                const CountExpr expr = CountExpr::parseAmount(bound, *svars);
+                if (expr.isSupported() && !expr.usesTarget() && triggerValuesAvailable(expr, triggerScope)) {
+                    registeredReasons.removeAll(reason);
+                }
             }
         }
         // TAP-GOAD-DEFINED-CONTROLLER: the family checks without the trigger, so it refuses "targets controlled by the
