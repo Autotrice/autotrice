@@ -652,7 +652,7 @@ TEST_F(DurationEffectsTest, ASecondTurnBoundControlEffectIsRefusedAndTheFirstSti
 TEST_F(DurationEffectsTest, ClientsAreToldWhenAnEmblemArrivesAndLeaves)
 {
     startGame();
-    put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     auto run = [this](GameCommand command, QList<QStringList> &sent) {
         ResponseContainer rc(0);
         GameEventStorage ges;
@@ -679,13 +679,14 @@ TEST_F(DurationEffectsTest, ClientsAreToldWhenAnEmblemArrivesAndLeaves)
     EXPECT_TRUE(sent[0][0].startsWith(QStringLiteral("Test Charter"))) << sent[0][0].toStdString();
 
     QList<QStringList> quiet;
-    GameCommand nothing; // a command that changes no effect sends none
+    GameCommand nothing; // a command that changes no effect sends none: tapping a real card
     auto *tap = nothing.MutableExtension(Command_SetCardAttr::ext);
     tap->set_zone(ZoneNames::TABLE);
-    tap->set_card_id(99999);
+    tap->set_card_id(bear->getId());
     tap->set_attribute(AttrTapped);
     tap->set_attr_value("1");
-    run(nothing, quiet);
+    ASSERT_EQ(run(nothing, quiet), Response::RespOk);
+    ASSERT_TRUE(bear->getTapped());
     EXPECT_TRUE(quiet.isEmpty());
 
     QList<QStringList> undone;

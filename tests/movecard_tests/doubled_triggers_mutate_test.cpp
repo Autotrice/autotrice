@@ -285,8 +285,10 @@ protected:
                 EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0), Response::RespOk);
                 for (Server_Card *moved : zone(player, to)->getCards()) {
                     if (!before.contains(moved)) {
-                        static const QMap<QString, QString> pts = {
-                            {"Test Bear", "2/2"}, {"Test Ward Dmg", "2/2"}, {"Test Panha Attacks", "3/4"}, {"Test Throne", "4/4"}};
+                        static const QMap<QString, QString> pts = {{"Test Bear", "2/2"},
+                                                                   {"Test Ward Dmg", "2/2"},
+                                                                   {"Test Panha Attacks", "3/4"},
+                                                                   {"Test Throne", "4/4"}};
                         if (pts.contains(name)) {
                             moved->setPT(pts.value(name));
                         }
