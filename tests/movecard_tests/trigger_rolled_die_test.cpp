@@ -59,6 +59,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng = nullptr; lives in server_test_helpers (defining it here is a duplicate symbol)
 
 namespace
 {
@@ -124,18 +125,45 @@ const char *kScripts[][2] = {
     {"any_watcher", "Name:Test Any Roll\nManaCost:2\nTypes:Artifact\n"
                     "T:Mode$ RolledDie | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigLife\n"
                     "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
-    {"six_watcher", "Name:Test Six Roll\nManaCost:2\nTypes:Artifact\n"
-                    "T:Mode$ RolledDie | ValidPlayer$ You | ValidResult$ 6 | TriggerZones$ Battlefield | Execute$ TrigLife\n"
-                    "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
-    {"high_watcher", "Name:Test High Roll\nManaCost:2\nTypes:Artifact\n"
-                     "T:Mode$ RolledDie | ValidPlayer$ You | ValidResult$ GE4 | TriggerZones$ Battlefield | Execute$ TrigLife\n"
-                     "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
-    {"low_watcher", "Name:Test Low Roll\nManaCost:2\nTypes:Artifact\n"
-                    "T:Mode$ RolledDie | ValidPlayer$ You | ValidResult$ 1,2 | TriggerZones$ Battlefield | Execute$ TrigLife\n"
-                    "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"six_watcher",
+     "Name:Test Six Roll\nManaCost:2\nTypes:Artifact\n"
+     "T:Mode$ RolledDie | ValidPlayer$ You | ValidResult$ 6 | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+     "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"high_watcher",
+     "Name:Test High Roll\nManaCost:2\nTypes:Artifact\n"
+     "T:Mode$ RolledDie | ValidPlayer$ You | ValidResult$ GE4 | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+     "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"low_watcher",
+     "Name:Test Low Roll\nManaCost:2\nTypes:Artifact\n"
+     "T:Mode$ RolledDie | ValidPlayer$ You | ValidResult$ 1,2 | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+     "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"opp_watcher", "Name:Test Opp Roll\nManaCost:2\nTypes:Artifact\n"
                     "T:Mode$ RolledDie | ValidPlayer$ Opponent | TriggerZones$ Battlefield | Execute$ TrigLife\n"
                     "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"once_watcher", "Name:Test Once Roll\nManaCost:2\nTypes:Artifact\n"
+                     "T:Mode$ RolledDieOnce | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+                     "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"win_watcher",
+     "Name:Test Coin Win\nManaCost:2\nTypes:Artifact\n"
+     "T:Mode$ FlippedCoin | ValidPlayer$ You | ValidResult$ Win | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+     "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"lose_watcher",
+     "Name:Test Coin Lose\nManaCost:2\nTypes:Artifact\n"
+     "T:Mode$ FlippedCoin | ValidPlayer$ You | ValidResult$ Lose | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+     "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"any_flip_watcher", "Name:Test Coin Any\nManaCost:2\nTypes:Artifact\n"
+                         "T:Mode$ FlippedCoin | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+                         "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"sides_watcher", "Name:Test Sides\nManaCost:2\nTypes:Artifact\n"
+                      "T:Mode$ RolledDie | ValidSides$ 20 | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+                      "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"grave_watcher",
+     "Name:Test Grave Roll\nManaCost:2\nTypes:Artifact\n"
+     "T:Mode$ RolledDie | ValidPlayer$ You | ValidResult$ 6 | TriggerZones$ Graveyard | Execute$ TrigLife\n"
+     "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"roll3", "Name:Test Roll Three\nManaCost:R\nTypes:Sorcery\nA:SP$ RollDice | Sides$ 6 | Amount$ 3\n"},
+    {"roll20", "Name:Test Roll Twenty\nManaCost:R\nTypes:Sorcery\nA:SP$ RollDice | Sides$ 20\n"},
+    {"flipnc", "Name:Test Flip NoCall\nManaCost:R\nTypes:Sorcery\nA:SP$ FlipCoin | NoCall$ True\n"},
     {"roll", "Name:Test Roll\nManaCost:R\nTypes:Sorcery\nA:SP$ RollDice | Sides$ 6\n"},
     {"flip", "Name:Test Flip\nManaCost:R\nTypes:Sorcery\nA:SP$ FlipCoin\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
@@ -144,8 +172,10 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Any Roll", "Test Six Roll", "Test High Roll", "Test Low Roll", "Test Opp Roll",
-                             "Test Roll", "Test Flip"}) {
+    for (const char *name :
+         {"Test Any Roll", "Test Six Roll", "Test High Roll", "Test Low Roll", "Test Opp Roll", "Test Roll",
+          "Test Flip", "Test Once Roll", "Test Coin Win", "Test Coin Lose", "Test Coin Any", "Test Sides",
+          "Test Grave Roll", "Test Roll Three", "Test Roll Twenty", "Test Flip NoCall"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -462,4 +492,119 @@ TEST_F(RolledDieTest, UndoResolveDoesNotRollAgain)
     command.MutableExtension(Command_UndoResolve::ext);
     EXPECT_EQ(send(players[0], command), Response::RespOk);
     EXPECT_EQ(offers(players[0]).size(), 0) << "an undo withdraws the offer and never rolls again";
+}
+
+TEST_F(RolledDieTest, OnceWatcherSeesOneEventForAThreeDieRoll)
+{
+    startGame();
+    place(players[0], "Test Once Roll", ZoneNames::TABLE);
+    place(players[0], "Test Any Roll", ZoneNames::TABLE);
+    gRoll = 4;
+    Server_Card *spell = place(players[0], "Test Roll Three", ZoneNames::STACK);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    int onceOffers = 0;
+    int perDie = 0;
+    for (Server_Card *card : offers(players[0])) {
+        (card->getName() == QLatin1String("Test Once Roll") ? onceOffers : perDie)++;
+    }
+    EXPECT_EQ(onceOffers, 1) << "one offer for the whole roll";
+    EXPECT_GE(perDie, 1) << "the per-die RolledDie watcher still fires";
+}
+
+TEST_F(RolledDieTest, OnceWatcherIgnoresCoinsAndOtherPlayers)
+{
+    startGame();
+    place(players[0], "Test Once Roll", ZoneNames::TABLE);
+    place(players[1], "Test Once Roll", ZoneNames::TABLE);
+    gRoll = 1;
+    Server_Card *flip = place(players[0], "Test Flip", ZoneNames::STACK);
+    ASSERT_EQ(resolveCmd(players[0], flip), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 0);
+    rollWith(*this, 2);
+    EXPECT_EQ(offers(players[0]).size(), 1);
+    EXPECT_EQ(offers(players[1]).size(), 0);
+}
+
+TEST_F(RolledDieTest, CoinWinOffersOnlyWinWatcher)
+{
+    startGame();
+    place(players[0], "Test Coin Win", ZoneNames::TABLE);
+    place(players[0], "Test Coin Lose", ZoneNames::TABLE);
+    place(players[1], "Test Coin Any", ZoneNames::TABLE);
+    gRoll = 1;
+    Server_Card *flip = place(players[0], "Test Flip", ZoneNames::STACK);
+    ASSERT_EQ(resolveCmd(players[0], flip), Response::RespOk);
+    const QList<Server_Card *> mine = offers(players[0]);
+    ASSERT_EQ(mine.size(), 1);
+    EXPECT_EQ(mine.first()->getName(), QStringLiteral("Test Coin Win"));
+    EXPECT_EQ(offers(players[1]).size(), 1) << "an any-player any-result watcher sees the flip";
+}
+
+TEST_F(RolledDieTest, CoinLossOffersOnlyLoseWatcher)
+{
+    startGame();
+    place(players[0], "Test Coin Win", ZoneNames::TABLE);
+    place(players[0], "Test Coin Lose", ZoneNames::TABLE);
+    gRoll = 2;
+    Server_Card *flip = place(players[0], "Test Flip", ZoneNames::STACK);
+    ASSERT_EQ(resolveCmd(players[0], flip), Response::RespOk);
+    const QList<Server_Card *> mine = offers(players[0]);
+    ASSERT_EQ(mine.size(), 1);
+    EXPECT_EQ(mine.first()->getName(), QStringLiteral("Test Coin Lose"));
+}
+
+TEST_F(RolledDieTest, UncalledFlipHasNoWinnerButIsStillAFlip)
+{
+    startGame();
+    place(players[0], "Test Coin Win", ZoneNames::TABLE);
+    place(players[0], "Test Coin Lose", ZoneNames::TABLE);
+    place(players[0], "Test Coin Any", ZoneNames::TABLE);
+    gRoll = 1;
+    Server_Card *flip = place(players[0], "Test Flip NoCall", ZoneNames::STACK);
+    ASSERT_EQ(resolveCmd(players[0], flip), Response::RespOk);
+    const QList<Server_Card *> mine = offers(players[0]);
+    ASSERT_EQ(mine.size(), 1);
+    EXPECT_EQ(mine.first()->getName(), QStringLiteral("Test Coin Any"));
+}
+
+TEST_F(RolledDieTest, DieRollIsNotACoinFlip)
+{
+    startGame();
+    place(players[0], "Test Coin Any", ZoneNames::TABLE);
+    rollWith(*this, 1);
+    EXPECT_EQ(offers(players[0]).size(), 0);
+}
+
+TEST_F(RolledDieTest, ValidSidesOnlySeesThatDie)
+{
+    startGame();
+    place(players[0], "Test Sides", ZoneNames::TABLE);
+    rollWith(*this, 3);
+    EXPECT_EQ(offers(players[0]).size(), 0) << "a six-sided die is not a d20";
+    gRoll = 3;
+    Server_Card *d20 = place(players[0], "Test Roll Twenty", ZoneNames::STACK);
+    ASSERT_EQ(resolveCmd(players[0], d20), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
+TEST_F(RolledDieTest, GraveyardWatcherSeesTheRoll)
+{
+    startGame();
+    place(players[0], "Test Grave Roll", ZoneNames::GRAVE);
+    rollWith(*this, 6);
+    EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
+TEST_F(RolledDieTest, FlipUndoDoesNotFlipAgain)
+{
+    startGame();
+    place(players[0], "Test Coin Win", ZoneNames::TABLE);
+    gRoll = 1;
+    Server_Card *flip = place(players[0], "Test Flip", ZoneNames::STACK);
+    ASSERT_EQ(resolveCmd(players[0], flip), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1);
+    GameCommand command;
+    command.MutableExtension(Command_UndoResolve::ext);
+    EXPECT_EQ(send(players[0], command), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 0);
 }
