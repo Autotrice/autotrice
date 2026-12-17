@@ -56,8 +56,8 @@ TEST(ContinuousStackConvokeTest, AMeasurableGateOnAStackGrantIsRead)
     const char *gated = "Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ Stack | CheckSVar$ X | "
                         "SVarCompare$ EQ0 | AddKeyword$ Convoke";
     const char *svar = "X:Count$Valid Artifact.YouCtrl";
-    const QString text = QStringLiteral("Name:Test\nManaCost:2\nTypes:Enchantment\nS:") +
-                         QString::fromLatin1(gated) + QStringLiteral("\nSVar:") + QString::fromLatin1(svar);
+    const QString text = QStringLiteral("Name:Test\nManaCost:2\nTypes:Enchantment\nS:") + QString::fromLatin1(gated) +
+                         QStringLiteral("\nSVar:") + QString::fromLatin1(svar);
     const CardFace face = CardScript::parse(text).faces[0];
     const ZoneKeywordGrant g = ZoneKeywordGrant::parse(ScriptAbility::parse(QString::fromLatin1(gated)), face.svars);
     EXPECT_TRUE(g.supported()) << g.unsupported.join(',').toStdString();

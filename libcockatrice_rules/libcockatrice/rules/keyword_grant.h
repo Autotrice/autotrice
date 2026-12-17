@@ -106,7 +106,8 @@ struct ZoneKeywordGrant
     bool graveyard = false;  ///< AffectedZone$ Graveyard (cards in a graveyard): the hand reader skips these
     ValidSelector affected;  ///< the cards in hand it names (`YouOwn`: their owner is the source's controller)
     QStringList keywords;    ///< each keyword as written, e.g. "Cycling:2 W"
-    /// STACK-GATE: the `CheckSVar$` / `Condition$` / `IsPresent$` gate of a stack grant; not conditional for a plain one.
+    /// STACK-GATE: the `CheckSVar$` / `Condition$` / `IsPresent$` gate of a stack grant; not conditional for a plain
+    /// one.
     StaticCondition condition;
     QStringList unsupported; ///< stable reasons (`zone-keyword:...`, `param:...`, `valid:...`, `affected:...`)
 
@@ -114,7 +115,8 @@ struct ZoneKeywordGrant
     {
         return present && unsupported.isEmpty() && !keywords.isEmpty();
     }
-    /// @p svars resolves a gate's `CheckSVar$ X` (the grantor's SVars); a gate on a Hand or Graveyard grant stays refused.
+    /// @p svars resolves a gate's `CheckSVar$ X` (the grantor's SVars); a gate on a Hand or Graveyard grant stays
+    /// refused.
     static ZoneKeywordGrant parse(const ScriptAbility &ability, const QMap<QString, QString> &svars = {});
 };
 

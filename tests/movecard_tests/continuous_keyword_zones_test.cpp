@@ -103,16 +103,17 @@ const char *kLifelinkScripts[][2] = {
     {"leech", "Name:Test Leech\nManaCost:1\nTypes:Enchantment\n"
               "S:Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ Stack | AddKeyword$ Lifelink\n"},
     // STACK-GATE: the grant holds only while its controller has no artifact.
-    {"gatetorch", "Name:Test Gate Torch\nManaCost:1\nTypes:Enchantment\n"
-                  "S:Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ Stack | CheckSVar$ X | SVarCompare$ EQ0 | "
-                  "AddKeyword$ Cascade\nSVar:X:Count$Valid Artifact.YouCtrl\n"},
+    {"gatetorch",
+     "Name:Test Gate Torch\nManaCost:1\nTypes:Enchantment\n"
+     "S:Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ Stack | CheckSVar$ X | SVarCompare$ EQ0 | "
+     "AddKeyword$ Cascade\nSVar:X:Count$Valid Artifact.YouCtrl\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Bear", "Test Gizmo", "Test Spell", "Test Banner", "Test Zap", "Test Leech", "Test Torch", "Test Gate Torch"}) {
+    for (const char *name : {"Test Bear", "Test Gizmo", "Test Spell", "Test Banner", "Test Zap", "Test Leech",
+                             "Test Torch", "Test Gate Torch"}) {
         for (int i = 0; i < 6; ++i) {
             deck.addCard(name, "main");
         }
