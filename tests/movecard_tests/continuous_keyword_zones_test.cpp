@@ -383,7 +383,8 @@ static int cascadeOffers(Server_Player *player, const QString &grantor)
 {
     int n = 0;
     for (const Server_Card *card : player->getZones().value(ZoneNames::STACK)->getCards()) {
-        n += card->isOfferedTrigger() && card->getName() == grantor ? 1 : 0;
+        // G1a: identical offers share a token; count the triggers it stands for.
+        n += card->isOfferedTrigger() && card->getName() == grantor ? card->getOfferCount() : 0;
     }
     return n;
 }

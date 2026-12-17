@@ -372,7 +372,14 @@ protected:
 
     int total() const
     {
-        return int(offers(players[0]).size() + offers(players[1]).size() + offers(players[2]).size());
+        // G1a: identical offers from one event share a token; count the triggers each token stands for.
+        int members = 0;
+        for (Server_Player *player : {players[0], players[1], players[2]}) {
+            for (const Server_Card *offer : offers(player)) {
+                members += offer->getOfferCount();
+            }
+        }
+        return members;
     }
 
     /// True when the face has a DisableTriggers static and no static of it is vetoed.

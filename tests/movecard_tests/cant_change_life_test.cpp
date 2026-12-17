@@ -291,5 +291,9 @@ TEST_F(CantChangeLifeTest, ADoublerReadsItsOwnChosenType)
     GameEventStorage ges;
     ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
     ges.sendToGame(game);
-    EXPECT_EQ(players[0]->getZones().value(ZoneNames::STACK)->getCards().size(), 2);
+    int members = 0; // G1a: identical offers share a token; count the triggers it stands for
+    for (const Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+        members += card->isOfferedTrigger() ? card->getOfferCount() : 1;
+    }
+    EXPECT_EQ(members, 2);
 }

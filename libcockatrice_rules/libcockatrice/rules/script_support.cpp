@@ -3415,6 +3415,9 @@ QStringList pumpKeywords(const QString &kw, QStringList *unsupported)
     static const QSet<QString> simple = {"Flying", "Trample", "Deathtouch", "Lifelink", "First Strike", "Double Strike",
                                          "Vigilance", "Menace", "Indestructible", "Hexproof", "Reach", "Haste",
                                          "Shroud", // PUMP-PARAMS: targeting reads a granted Shroud
+                                         // S4a: Persist, Undying and Myriad are shown on the pumped card like the
+                                         // static grant list (statics/continuous.cpp); their trigger stays manual.
+                                         "Persist", "Undying", "Myriad",
                                          // COMBAT-STATICS: evasion a Pump grants; combat flags it on the attacker
                                          // like a printed one (server_combat.cpp refreshIssues).
                                          "Fear", "Intimidate", "Skulk", "Shadow", "Horsemanship",
