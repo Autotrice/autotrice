@@ -394,7 +394,30 @@ public:
             }
         }
         int value = spec.min;
-        if (spec.max > spec.min) {
+        if (spec.unbounded) {
+            // Q3b2: no bounds: any non-negative whole number, asked as one free amount (a whole number only: the
+            // answer is a protocol integer, and anything outside 0..kMaxFree changes nothing).
+            PromptSpec prompt;
+            prompt.kind = PromptSpec::PickAmounts;
+            prompt.min = 0;
+            prompt.max = rules::ChooseNumberSpec::kMaxFree;
+            const QString title = link.param(QStringLiteral("ListTitle")).trimmed();
+            prompt.text = !title.isEmpty() ? title : QStringLiteral("Choose a number for %1").arg(nameOf(ctx.spell));
+            PromptOption o;
+            o.key = QStringLiteral("number");
+            o.label = !title.isEmpty() ? title : QStringLiteral("Number");
+            o.max = rules::ChooseNumberSpec::kMaxFree;
+            prompt.options.append(o);
+            QStringList keys;
+            if (!ctx.ask(prompt, keys)) {
+                return {};
+            }
+            bool ok = false;
+            value = keys.value(0).toInt(&ok);
+            if (!ok || keys.size() != 1 || value < 0 || value > rules::ChooseNumberSpec::kMaxFree) {
+                return QStringLiteral("the number chosen is not a whole number from 0 up; choose by hand");
+            }
+        } else if (spec.max > spec.min) {
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickMode;
             prompt.min = 1;
@@ -670,6 +693,13 @@ public:
         return {QStringLiteral("ChooseCard")};
     }
 
+    /// Q3b2: `DefinedCards$ Targeted` on a link with several card targets ("choose two target creatures") reads all of
+    /// them; a player-chooser form with several arrows is refused in plan().
+    bool multipleTargets() const override
+    {
+        return true;
+    }
+
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         const rules::CardFace *spellFace =
@@ -677,8 +707,21 @@ public:
         const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
         rules::ChooseCardSpec spec = rules::ChooseCardSpec::parse(link, svars);
         const rules::ValidSelector selector = rules::ValidSelector::parse(spec.choices);
-        if (!spec.reasons.isEmpty() || !selector.isSupported() || !ctx.library || !ctx.caster || !ctx.remembered) {
+        const bool fromDefined = !spec.definedCards.isEmpty();
+        if (!spec.reasons.isEmpty() || (!fromDefined && !selector.isSupported()) || !ctx.library || !ctx.caster ||
+            !ctx.remembered) {
             return QStringLiteral("this ChooseCard can't be done by the server; choose by hand");
+        }
+        // Q3b2: the cards a link targeted: its own arrows, or the parent link's.
+        const QList<EffectTarget> &definedFrom = spec.ownTargets ? ctx.targets : ctx.parentTargets;
+        if (fromDefined && definedFrom.isEmpty()) {
+            const QString reason = QStringLiteral("no cards were targeted to choose from; choose by hand");
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                              QStringLiteral("resolve"));
+            return reason;
+        }
+        if (spec.targetedChooser && ctx.targets.size() > 1) {
+            return QStringLiteral("this ChooseCard names several players to ask; choose by hand");
         }
         if (spec.random && (!ctx.spell || !rng)) {
             const QString reason = QStringLiteral("the server can't draw a random choice here; choose by hand");
@@ -716,9 +759,28 @@ public:
                 return QStringLiteral("this ChooseCard can't be done by the server; choose by hand");
             }
             choosers = ctx.definedPlayers(spec.chooserDefined);
-            if (choosers.isEmpty() &&
-                rules::PlayerSpec::parse(spec.chooserDefined).kind == rules::PlayerSpec::Kind::ChosenPlayer) {
-                const QString reason = QStringLiteral("no player was chosen to choose a card; choose by hand");
+            const rules::PlayerSpec::Kind chooserKind = rules::PlayerSpec::parse(spec.chooserDefined).kind;
+            if (choosers.isEmpty() && chooserKind == rules::PlayerSpec::Kind::TargetedController) {
+                // Q3b2: several targets of one controller ("two target creatures controlled by the same player")
+                // have no single targeted controller in the context; their common controller chooses.
+                Server_Player *only = nullptr;
+                bool same = !definedFrom.isEmpty();
+                for (const EffectTarget &each : definedFrom) {
+                    Server_Player *who = each.card ? each.controller : nullptr;
+                    same = same && who && (!only || only == who);
+                    only = who ? who : only;
+                }
+                if (same && only && !only->getConceded()) {
+                    choosers.append(only);
+                }
+            }
+            if (choosers.isEmpty() && (chooserKind == rules::PlayerSpec::Kind::ChosenPlayer ||
+                                       chooserKind == rules::PlayerSpec::Kind::TargetedController ||
+                                       chooserKind == rules::PlayerSpec::Kind::TriggeredPlayer ||
+                                       chooserKind == rules::PlayerSpec::Kind::TriggeredCardController ||
+                                       chooserKind == rules::PlayerSpec::Kind::TriggeredCardOwner ||
+                                       chooserKind == rules::PlayerSpec::Kind::TriggeredDefendingPlayer)) {
+                const QString reason = QStringLiteral("no player was found to choose a card; choose by hand");
                 gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
                                   QStringLiteral("resolve"));
                 return reason;
@@ -759,7 +821,15 @@ public:
                     return QStringLiteral("this choice reads cards remembered by another resolve; choose by hand");
                 }
             }
-            if (spec.library) {
+            if (fromDefined) {
+                for (const EffectTarget &each : definedFrom) {
+                    if (each.card && each.card->getZone() &&
+                        each.card->getZone()->getName() == QLatin1String(ZoneNames::TABLE) &&
+                        !pool.contains(each.card)) {
+                        pool.append(each.card);
+                    }
+                }
+            } else if (spec.library) {
                 // Q3b1: the caster's own library: the cards this resolve remembered that are still in it, or
                 // (AtRandom$) every card of it. Only the chooser is shown the pool (the prompt's options go to the
                 // responder).
@@ -825,6 +895,10 @@ public:
                     continue;
                 }
                 if (!spec.exile && !spec.library && ctx.isLeaving && ctx.isLeaving(card)) {
+                    continue;
+                }
+                if (fromDefined) {
+                    candidates.append(card); // already the targeted cards: no selector to read
                     continue;
                 }
                 if (spec.exile && card->getFaceDown()) {

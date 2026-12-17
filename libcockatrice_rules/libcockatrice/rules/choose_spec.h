@@ -104,7 +104,11 @@ struct ChooseCardSpec
     /// `AtRandom$ True`: the server picks the cards itself from the candidates and nobody is asked (the pick is kept on
     /// the resolve, like ChangeZone's AtRandom). Not with `ChooseEach$` or a greatest-value filter.
     bool random = false;
-    QStringList reasons; ///< why the choice can't be automated; empty when it can
+    /// Q3b2: `DefinedCards$ Targeted|TargetedCard|ParentTarget`: the pool is the cards the link (@ref ownTargets) or
+    /// its parent targeted, not `Choices$`. `Targeted` or `ParentTarget`; empty otherwise.
+    QString definedCards;
+    bool ownTargets = false; ///< the link's own `ValidTgts$` cards are the pool
+    QStringList reasons;     ///< why the choice can't be automated; empty when it can
 
     static ChooseCardSpec parse(const ScriptAbility &link, const QMap<QString, QString> *svars = nullptr);
 };
@@ -153,6 +157,9 @@ struct ChooseNumberSpec
     /// made. Empty when the bound is an integer (then @ref min / @ref max hold it).
     QString minExpr;
     QString maxExpr;
+    /// Q3b2: no `Min$` / `Max$` (any non-negative number, up to kMaxFree): asked as a free number, not a list.
+    bool unbounded = false;
+    static constexpr int kMaxFree = 1000000; ///< highest number a free-number prompt accepts
     QStringList
         reasons; ///< why the choice can't be automated (`choosenumber:<why>` or `param:<key>`); empty when it can
 

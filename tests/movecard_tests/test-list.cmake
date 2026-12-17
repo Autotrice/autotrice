@@ -107,6 +107,7 @@ set(MOVECARD_STANDARD_TESTS
   changezone_none_noreveal_test
   changezone_stack_parent_test
   choices_namecard_test
+  choose_card_defined_test
   choose_card_zone_pool_test
   choose_color_spell_test
   choose_number_bounds_test
