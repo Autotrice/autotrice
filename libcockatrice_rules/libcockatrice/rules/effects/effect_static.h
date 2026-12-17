@@ -138,6 +138,14 @@ struct EffectStaticSpec
     bool untilEndOfCombat = false;
     /// `Duration$ UntilHostLeavesPlayOrEOT`: lapses at end of turn, or sooner when the source leaves the battlefield.
     bool whileControlled = false; ///< `Duration$ AsLongAsControl`: while its controller controls the source
+    bool untilUntaps = false;     ///< `Duration$ UntilUntaps`: while the source stays tapped (and on the battlefield)
+    bool asLongAsInPlay = false;  ///< `Duration$ AsLongAsInPlay`: while the source stays on the battlefield
+    /// Any of the three above, for a link that keeps statics, triggers or replacements (not a play permission):
+    /// the entry lapses when its source stops holding (@ref Duration::Kind::WhileSource on the server).
+    [[nodiscard]] bool tiedToSource() const
+    {
+        return whileControlled || untilUntaps || asLongAsInPlay;
+    }
     bool untilHostLeaves = false;
     /// IMPULSE: `Duration$ UntilTheEndOfYourNextTurn`, read only for an Effect whose statics are all play permissions:
     /// the permission lapses when its controller's next turn ends.

@@ -2080,6 +2080,11 @@ void checkChain(const CardFace &face,
             ChainFlow refFlow;
             refFlow.plain = false; // F1-6: the resolver never pauses an immediate trigger
             refFlow.hasRememberedCmc = carriesSpellCmc && flow.insideSpellCast;
+            // The reflexive trigger carries the remembered cards themselves (checkImmediateTrigger vets the chain).
+            const QString carried = ability.param(QStringLiteral("RememberObjects")).trimmed();
+            refFlow.remembers =
+                (carried == QLatin1String("Remembered") || carried == QLatin1String("RememberedCard")) &&
+                (flow.remembers || readsStoredMemory(face));
             checkChain(face, ScriptAbility::parse(face.svars.value(execute)), reasons, refTargeted, refChosen, refFlow,
                        depth + 1);
         }

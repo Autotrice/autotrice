@@ -862,7 +862,11 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     } else if (duration == QLatin1String("UntilHostLeavesPlayOrEOT")) {
         spec.untilHostLeaves = true; // an end-of-turn effect that also ends with its source: see EffectStatic
     } else if (duration == QLatin1String("AsLongAsControl")) {
-        spec.whileControlled = true; // only a play permission is tied to its source: checked with the statics below
+        spec.whileControlled = true; // tied to its source: a play permission, or an entry that lapses with the source
+    } else if (duration == QLatin1String("UntilUntaps")) {
+        spec.untilUntaps = true; // lapses when the source untaps or leaves: checked against play permissions below
+    } else if (duration == QLatin1String("AsLongAsInPlay")) {
+        spec.asLongAsInPlay = true; // lapses when the source leaves the battlefield
     } else if (!endOfTurnDuration(duration)) {
         spec.reasons.append(QStringLiteral("duration:") + duration);
     }
@@ -884,9 +888,6 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         }
         if (untapLines > 0 && spec.untilNextTurn) {
             spec.reasons.append(QStringLiteral("duration:UntilYourNextTurn")); // lapses before that untap step holds
-        }
-        if (spec.whileControlled) {
-            spec.reasons.append(QStringLiteral("duration:AsLongAsControl")); // no trigger or replacement lasts so
         }
         if (duration == QLatin1String("UntilYourNextEndStep")) {
             spec.reasons.append(QStringLiteral("duration:UntilYourNextEndStep")); // no trigger or replacement lasts so
@@ -1054,7 +1055,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     // CAST-AFFINITY: `MayPlaySource` means this link's own permission, and the note beside it lasts for this turn only.
     if (!spec.castKeywords.isEmpty() &&
         (spec.mayPlay.isEmpty() || spec.permanent || spec.untilNextTurn || spec.untilEndOfNextTurn ||
-         spec.whileControlled || duration == QLatin1String("UntilYourNextEndStep"))) {
+         spec.tiedToSource() || duration == QLatin1String("UntilYourNextEndStep"))) {
         spec.reasons.append(QStringLiteral("static:CastKeyword"));
     }
     if (spec.untilEndOfNextUntap || (untapLines > 0 && spec.untilNextTurn)) {
@@ -1067,9 +1068,12 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         (spec.mayPlay.size() != spec.statics.size() || !spec.triggers.isEmpty() || !spec.replacements.isEmpty())) {
         spec.reasons.append(QStringLiteral("duration:UntilYourNextEndStep")); // only permissions last to the end step
     }
-    if (spec.whileControlled &&
+    if (spec.whileControlled && !spec.mayPlay.isEmpty() &&
         (spec.mayPlay.size() != spec.statics.size() || !spec.triggers.isEmpty() || !spec.replacements.isEmpty())) {
-        spec.reasons.append(QStringLiteral("duration:AsLongAsControl")); // only permissions end with the control
+        spec.reasons.append(QStringLiteral("duration:AsLongAsControl")); // a permission can't share its link
+    }
+    if ((spec.untilUntaps || spec.asLongAsInPlay) && !spec.mayPlay.isEmpty()) {
+        spec.reasons.append(QStringLiteral("duration:") + duration); // a stored permission has no such lapse
     }
     if (spec.untilEndOfCombat && !spec.mayPlay.isEmpty()) {
         spec.reasons.append(QStringLiteral("duration:UntilEndOfCombat")); // a stored permission can't end that early

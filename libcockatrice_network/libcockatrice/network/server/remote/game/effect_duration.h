@@ -45,9 +45,13 @@ struct Duration
         Perpetual,       ///< like Permanent, and follows @ref card through every zone
         UntilPlayerTurn, ///< ends when @ref playerId's next turn begins
         EndOfCombat,     ///< ends with the combat phase (and at the turn's end if combat never ended it)
-        /// ends as the turn of @ref playerId that is later than @ref sinceTurn ends ("until the end of your next turn"):
-        /// not when it begins (UntilPlayerTurn), and not at the end of the turn it was made in.
+        /// ends as the turn of @ref playerId that is later than @ref sinceTurn ends ("until the end of your next
+        /// turn"): not when it begins (UntilPlayerTurn), and not at the end of the turn it was made in.
         UntilEndOfPlayerTurn,
+        /// lasts only while the effect's source holds (stays on the battlefield; with @ref sourceController under that
+        /// controller; with @ref sourceTapped tapped): `AsLongAsInPlay`, `AsLongAsControl`, `UntilUntaps`. Never
+        /// expires on a clock and, unlike Permanent, makes no emblem. Server_Game::pruneEffectStatics ends it.
+        WhileSource,
     };
     Kind kind = Kind::EndOfTurn;
     int playerId = -1; ///< UntilPlayerTurn, UntilEndOfPlayerTurn
@@ -89,6 +93,15 @@ struct Duration
         d.sinceTurn = madeInTurn;
         return d;
     }
+    /// While the source stays: on the battlefield, and (when >= 0) under @p controller, and (when @p tapped) tapped.
+    static Duration whileSource(int controller, bool tapped)
+    {
+        Duration d;
+        d.kind = Kind::WhileSource;
+        d.sourceController = controller;
+        d.sourceTapped = tapped;
+        return d;
+    }
     static Duration endOfCombat()
     {
         Duration d;
@@ -110,9 +123,9 @@ struct Duration
 
     bool operator==(const Duration &o) const
     {
-        return kind == o.kind && playerId == o.playerId && sinceTurn == o.sinceTurn && card == o.card && sourceKey == o.sourceKey &&
-               sourceZoneChanges == o.sourceZoneChanges && sourceController == o.sourceController &&
-               sourceTapped == o.sourceTapped;
+        return kind == o.kind && playerId == o.playerId && sinceTurn == o.sinceTurn && card == o.card &&
+               sourceKey == o.sourceKey && sourceZoneChanges == o.sourceZoneChanges &&
+               sourceController == o.sourceController && sourceTapped == o.sourceTapped;
     }
     bool operator!=(const Duration &o) const
     {
@@ -140,13 +153,11 @@ inline bool expiredAt(const Duration &duration, const DurationMoment &moment)
 /// records a Perpetual duration puts @ref Duration::card back itself.
 inline QVariantMap toVariant(const Duration &d)
 {
-    return QVariantMap{{QStringLiteral("kind"), int(d.kind)},
-                       {QStringLiteral("player"), d.playerId},
-                       {QStringLiteral("since"), d.sinceTurn},
-                       {QStringLiteral("src"), static_cast<qulonglong>(d.sourceKey)},
-                       {QStringLiteral("srcZc"), d.sourceZoneChanges},
-                       {QStringLiteral("srcCtl"), d.sourceController},
-                       {QStringLiteral("srcTapped"), d.sourceTapped}};
+    return QVariantMap{
+        {QStringLiteral("kind"), int(d.kind)},          {QStringLiteral("player"), d.playerId},
+        {QStringLiteral("since"), d.sinceTurn},         {QStringLiteral("src"), static_cast<qulonglong>(d.sourceKey)},
+        {QStringLiteral("srcZc"), d.sourceZoneChanges}, {QStringLiteral("srcCtl"), d.sourceController},
+        {QStringLiteral("srcTapped"), d.sourceTapped}};
 }
 
 /// Reads toVariant()'s output; anything else (a step written before durations were recorded, or none) is EndOfTurn.
@@ -158,7 +169,7 @@ inline Duration durationFrom(const QVariant &value)
         return d;
     }
     const int kind = m.value(QStringLiteral("kind")).toInt();
-    if (kind < int(Duration::Kind::EndOfTurn) || kind > int(Duration::Kind::UntilEndOfPlayerTurn)) {
+    if (kind < int(Duration::Kind::EndOfTurn) || kind > int(Duration::Kind::WhileSource)) {
         return d;
     }
     d.kind = static_cast<Duration::Kind>(kind);
