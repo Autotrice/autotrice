@@ -682,3 +682,21 @@ TEST(ValidSelectorJ5e, AnyTargetsWithACardOnlyPropertyStayManual)
     EXPECT_EQ(spec.unsupported, QStringList{"Any.wasDealtDamageThisTurn"});
     EXPECT_FALSE(TargetSpec::parse("Any.bogus").isSupported());
 }
+
+TEST(ValidSelectorH9a, AttackedAndBlockedThisCombat)
+{
+    EXPECT_TRUE(ValidSelector::parse("Creature.attackedThisCombat").isSupported());
+    EXPECT_TRUE(ValidSelector::parse("Creature.blockedThisCombat").isSupported());
+    CardFacts f;
+    f.typesKnown = true;
+    f.types = {"Creature"};
+    f.attacking = true;
+    EXPECT_EQ(ValidSelector::parse("Creature.attackedThisCombat").matches(f), Match::Yes);
+    f.attacking = false;
+    EXPECT_EQ(ValidSelector::parse("Creature.attackedThisCombat").matches(f), Match::No);
+    EXPECT_EQ(ValidSelector::parse("Creature.blockedThisCombat").matches(f), Match::Unknown);
+    f.blockingKnown = true;
+    EXPECT_EQ(ValidSelector::parse("Creature.blockedThisCombat").matches(f), Match::No);
+    f.blocking = true;
+    EXPECT_EQ(ValidSelector::parse("Creature.blockedThisCombat").matches(f), Match::Yes);
+}
