@@ -2520,6 +2520,11 @@ bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::C
                 if (subtypesOnly) {
                     continue;
                 }
+                // J2d: typeGrantsOf applies a supported, ungated line whose selector reads no type exactly, in
+                // layer order, so factsOf already holds the changed types and the type tests stay answerable.
+                if (grant.decidedInLayerOrder(ability)) {
+                    continue;
+                }
                 return true;
             }
         }

@@ -9,6 +9,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_effect_statics.h"
 #include "game/server_game.h"
+#include "game/server_keyword_statics.h"
 #include "game/server_player.h"
 #include "game/server_pt_statics.h"
 #include "game/server_rules_support.h"
@@ -23,6 +24,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
@@ -132,6 +134,10 @@ const char *kScripts[][2] = {
                     "SVar:X:Count$CardCounters.P1P1\n"},
     {"set_power_only", "Name:Test Set Power Only\nManaCost:2 R\nTypes:Enchantment\n"
                        "S:Mode$ Continuous | Affected$ Creature | SetPower$ 6\n"},
+    {"dark_mantle", "Name:Test Dark Mantle\nManaCost:2\nTypes:Artifact Equipment\nK:Equip:2\n"
+                    "S:Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | AddPower$ 2 | "
+                    "AddToughness$ 2 | AddKeyword$ Intimidate | AddType$ Zombie | RemoveCreatureTypes$ True | "
+                    "SetColor$ Black\n"},
     {"manual_spell", "Name:Test Manual Spell\nManaCost:1 U\nTypes:Sorcery\n"
                      "A:SP$ Draw | NumCards$ 1 | SubAbility$ DBBogus\n"
                      "SVar:DBBogus:DB$ GenericChoice | Bogus$ True\n"},
@@ -145,7 +151,8 @@ std::string makeDeck()
           "Test Set UR",         "Test Set RU",      "Test Add Red",        "Test Add White",
           "Test Add Blue",       "Test Color CDA",   "Test Color Anim",     "Test Color Anim",
           "Test Add Color Anim", "Test Shatter",     "Test DFC Color",      "Test Effect Color Source",
-          "Test Blue Buff",      "Test Counter CDA", "Test Set Power Only", "Test Manual Spell"}) {
+          "Test Blue Buff",      "Test Counter CDA", "Test Set Power Only", "Test Manual Spell",
+          "Test Dark Mantle"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -228,6 +235,19 @@ protected:
     static Server_CardZone *zone(Server_Player *player, const char *name)
     {
         return player->getZones().value(name, nullptr);
+    }
+
+    static void attach(Server_Player *owner, Server_Card *aura, Server_Card *target)
+    {
+        Command_AttachCard cmd;
+        cmd.set_start_zone(ZoneNames::TABLE);
+        cmd.set_card_id(aura->getId());
+        cmd.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+        cmd.set_target_zone(ZoneNames::TABLE);
+        cmd.set_target_card_id(target->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(owner->cmdAttachCard(cmd, rc, ges), Response::RespOk);
     }
 
     static Server_Card *findCard(Server_Player *player, const QString &name, const char *from = ZoneNames::DECK)
@@ -568,3 +588,25 @@ TEST_F(StaticsSetPtColorTest, CdaCounterAndPartialSetPtAndAutomationOff)
 }
 
 } // namespace
+
+// J2d: one line removes creature types, sets a color, adds a type and grants a keyword and P/T.
+TEST_F(StaticsSetPtColorTest, TypeRemovingLineWithSetColorKeywordAndPtRunsAndUndoes)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *mantle = put(players[0], "Test Dark Mantle");
+    ASSERT_TRUE(bear && mantle);
+    attach(players[0], mantle, bear);
+    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_EQ(bear->getPT(), QString("4/4"));
+    const rules::CardFacts on = facts(bear);
+    EXPECT_EQ(on.types, (QStringList{"Creature", "Zombie"}));
+    EXPECT_TRUE(on.colorsKnown);
+    EXPECT_EQ(on.colors, QStringList{"Black"});
+    EXPECT_TRUE(grantedKeywordsOf(game, server.library, bear).keywords.contains("Intimidate"));
+    moveCard(players[0], mantle, ZoneNames::TABLE, players[0], ZoneNames::GRAVE);
+    recompute();
+    EXPECT_EQ(bear->getPT(), QString("2/2"));
+    EXPECT_EQ(facts(bear).types, (QStringList{"Creature", "Bear"}));
+    EXPECT_TRUE(grantedKeywordsOf(game, server.library, bear).keywords.isEmpty());
+}

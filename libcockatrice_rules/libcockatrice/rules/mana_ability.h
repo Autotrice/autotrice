@@ -193,6 +193,11 @@ struct TypeGrant
     }
     StaticCondition condition; ///< the shared gate (Condition$, IsPresent$, CheckSVar$); not conditional when none
     static TypeGrant parse(const ScriptAbility &ability, const QMap<QString, QString> &svars = {});
+
+    /// J2d: true when the server can work out what this grant does from the grants before it alone: supported, no gate,
+    /// no chosen type, and its `Affected$` reads no type another grant could change. Then a type test on the board
+    /// is answerable while the line is out (typeGrantsOf applies it in layer order).
+    [[nodiscard]] bool decidedInLayerOrder(const ScriptAbility &ability) const;
 };
 
 /// A `T:Mode$ TapsForMana` trigger whose effect adds fixed mana (MANA-S7), e.g. "whenever you tap a Swamp for mana,
