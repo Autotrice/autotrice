@@ -67,6 +67,7 @@ struct TriggerEvent
     rules::CardFacts facts;         ///< last-known facts (for watchers, later slices)
     rules::SpellFacts spell;        ///< SpellCast events: the spell as cast; controllerId is the caster
     bool spellTargetEvent = false;  ///< SpellCast events: a target was chosen for the spell (`target`); not a cast
+    bool spellPaidEvent = false;    ///< SpellCast events: the cost was paid (`spell` has it); not a cast
     SpellTargetRecord target;       ///< SpellCast target events: the target just chosen
     bool spellOnlyTarget = false;   ///< SpellCast target events: the spell can have no target but `target`
     QList<SpellTargetRecord> priorTargets; ///< SpellCast target events: the spell's earlier targets

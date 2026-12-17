@@ -30,6 +30,8 @@ struct TriggerContext
     QList<SpellFacts> castHistory; ///< SpellCast events: spells the caster cast this turn up to this one
     bool spellTargetEvent =
         false; ///< SpellCast events: a target of the spell was just chosen (TargetsValid$ triggers only)
+    bool spellPaidEvent =
+        false; ///< SpellCast events: the spell's cost was just paid (`ManaSpent` / `Kicked` ValidSA$ triggers only)
     SpellTargetFacts spellTarget;         ///< SpellCast target events: that target, as the watcher sees it
     bool spellOnlyTarget = false;         ///< SpellCast target events: the spell has this target and can have no other
     QList<SpellTargetFacts> priorTargets; ///< SpellCast target events: the spell's earlier targets

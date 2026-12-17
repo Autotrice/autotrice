@@ -4716,6 +4716,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         applyAltPicks(game, player, *library, fromHand, handIds, *ges, record, result.issues);
         applyAltPicks(game, player, *library, fromTable, tableIds, *ges, record, result.issues, nullptr, -1, true);
     }
+    if (!request.hasCost) {
+        game->noteSpellCostPaid(spell); // Spell.ManaSpent / Spell.Kicked cast triggers are judged now
+    }
     result.record = record;
     result.outcome = CostPayResult::Paid;
     return result;
