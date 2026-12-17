@@ -9,6 +9,7 @@
 
 #include "../card_script_library.h"
 #include "../choose_spec.h"
+#include "../cost.h"
 #include "../count_expr.h"
 #include "../effect_registry.h"
 #include "../player_spec.h"
@@ -97,6 +98,15 @@ bool readOnlyByAnimate(const ScriptAbility &link, const QMap<QString, QString> &
     return true;
 }
 
+bool conjuresChosenName(const ScriptAbility &link)
+{
+    return link.isValid() && link.api == QLatin1String("MakeCard") &&
+           link.param(QStringLiteral("Name")).trimmed() == QLatin1String("ChosenName") &&
+           link.param(QStringLiteral("Conjure")).trimmed() == QLatin1String("True") &&
+           !link.param(QStringLiteral("Zone")).trimmed().isEmpty() &&
+           link.param(QStringLiteral("Zone")).trimmed() != QLatin1String("None");
+}
+
 ChooseSpec
 ChooseSpec::parse(const ScriptAbility &link, const QStringList *creatureTypes, const QMap<QString, QString> *svars)
 {
@@ -110,6 +120,9 @@ ChooseSpec::parse(const ScriptAbility &link, const QStringList *creatureTypes, c
         // N1: `ValidCards$` with no list is typed by the player; the filter must be one nameFilterMatches reads.
         // N3: with neither (Pithing Needle: "choose a card name") any card may be named.
         spec.open = !link.has(QStringLiteral("ChooseFromList"));
+        // Q3c: `AtRandom$ True` picks the name with the game's RNG: from the list, or (no list) from the card
+        // scripts whose face passes `ValidCards$`, which then also reads a mana value test.
+        spec.random = link.param(QStringLiteral("AtRandom")).trimmed() == QLatin1String("True");
         for (const QString &key :
              {QStringLiteral("AtRandom"), QStringLiteral("ValidCards"), QStringLiteral("ChooseFromDefinedCards"),
               QStringLiteral("ExcludeChosen"), QStringLiteral("ValidDescription"), QStringLiteral("SelectPrompt")}) {
@@ -119,9 +132,13 @@ ChooseSpec::parse(const ScriptAbility &link, const QStringList *creatureTypes, c
             const bool openKey =
                 spec.open && (key == QLatin1String("ValidCards") || key == QLatin1String("ValidDescription") ||
                               key == QLatin1String("SelectPrompt"));
-            if (!openKey) {
+            const bool randomKey = key == QLatin1String("AtRandom") && spec.random;
+            if (!openKey && !randomKey) {
                 spec.reasons.append(QStringLiteral("choose:name-%1").arg(key.toLower()));
             }
+        }
+        if (spec.random && spec.open && !link.has(QStringLiteral("ValidCards"))) {
+            spec.reasons.append(QStringLiteral("choose:name-atrandom")); // no list and no filter: not a form read
         }
         if (spec.open) {
             spec.validCards = link.has(QStringLiteral("ValidCards"))
@@ -129,14 +146,17 @@ ChooseSpec::parse(const ScriptAbility &link, const QStringList *creatureTypes, c
                                   : QStringLiteral("Card");
             spec.validDescription = link.param(QStringLiteral("ValidDescription")).trimmed();
             spec.promptText = link.param(QStringLiteral("SelectPrompt")).trimmed();
-            if (!nameFilterSupported(spec.validCards)) {
+            const bool readable = spec.random ? nameFilterSupportedAtRandom(spec.validCards, svars)
+                                              : nameFilterSupported(spec.validCards);
+            if (!readable) {
                 spec.reasons.append(QStringLiteral("choose:name-validcards"));
             }
         }
         if (svars) {
             for (const QString &text : *svars) {
-                // `Card.NamedCard` selectors read the stored name (E7); `ChosenName` as a value still stays manual.
-                if (text.contains(QLatin1String("ChosenName"))) {
+                // `Card.NamedCard` selectors read the stored name (E7); `ChosenName` as a value stays manual, except
+                // for a MakeCard that conjures that name (Q3c).
+                if (text.contains(QLatin1String("ChosenName")) && !conjuresChosenName(ScriptAbility::parse(text))) {
                     spec.reasons.append(QStringLiteral("choose:name-reader"));
                     break;
                 }
@@ -267,7 +287,9 @@ QStringList chosenNameSpellReaderReasons(const ScriptAbility &choose, const QMap
     // N2: the name a spell chooses lasts for its resolve (RememberedCards::plannedChosenName). Only the links that are
     // handed it while planned can read `NamedCard`: the mass destroy, mass move, mass pump and the hidden-zone move
     // (hand, graveyard, library, battlefield pick).
-    static const QSet<QString> readers = {"DestroyAll", "ChangeZoneAll", "PumpAll", "ChangeZone"};
+    // Q3c: a Cleanup | ClearNamedCard$ True only forgets the name (the stored name ends with the resolve anyway).
+    static const QSet<QString> readers = {"DestroyAll", "ChangeZoneAll", "PumpAll",
+                                          "ChangeZone", "Cleanup",       "MakeCard"};
     QStringList reasons;
     if (choose.api != QLatin1String("NameCard") || !svars) {
         return reasons;
@@ -360,29 +382,84 @@ QStringList filterTokens(const QString &alternative)
 
 } // namespace
 
-bool nameFilterSupported(const QString &filter)
+namespace
 {
-    if (filter.trimmed().isEmpty()) {
+
+/// Q3c: a subtype word of a name filter (`Planeswalker.Nissa`): capitalised letters, not a type word.
+bool isSubtypeWord(const QString &word)
+{
+    static const QRegularExpression pattern(QStringLiteral("^[A-Z][A-Za-z']*$"));
+    return !isFilterWord(word) && pattern.match(word).hasMatch();
+}
+
+/// Q3c: `cmcEQX` / `cmcLE3`: the comparison and its operand (a number or an SVar name).
+bool parseCmcToken(const QString &token, QString &op, QString &operand)
+{
+    static const QRegularExpression pattern(QStringLiteral("^cmc(EQ|NE|LE|GE|LT|GT)([A-Za-z0-9_]+)$"));
+    const QRegularExpressionMatch m = pattern.match(token);
+    if (!m.hasMatch()) {
         return false;
     }
-    for (const QString &alternative : filter.split(QLatin1Char(','))) {
-        const QStringList tokens = filterTokens(alternative);
-        for (const QString &token : tokens) {
-            const bool negated = token.startsWith(QLatin1String("non")) && isFilterWord(capitalised(token.mid(3)));
-            if (!negated && !isFilterWord(token)) {
-                return false;
-            }
-        }
-    }
+    op = m.captured(1);
+    operand = m.captured(2);
     return true;
 }
 
-bool nameFilterMatches(const QString &filter, const QString &types)
+bool isNumber(const QString &text)
+{
+    bool ok = false;
+    text.toInt(&ok);
+    return ok;
+}
+
+bool compareValues(const QString &op, int left, int right)
+{
+    if (op == QLatin1String("EQ")) {
+        return left == right;
+    }
+    if (op == QLatin1String("NE")) {
+        return left != right;
+    }
+    if (op == QLatin1String("LE")) {
+        return left <= right;
+    }
+    if (op == QLatin1String("GE")) {
+        return left >= right;
+    }
+    return op == QLatin1String("LT") ? left < right : left > right;
+}
+
+/// One filter token that is not a mana value test: a type word, `non` + type word, or a subtype.
+bool isPlainToken(const QString &token)
+{
+    const bool negated = token.startsWith(QLatin1String("non")) && isFilterWord(capitalised(token.mid(3)));
+    return negated || isFilterWord(token) || isSubtypeWord(token);
+}
+
+/// @p manaValue null: a mana value test fails. @p variables may be null.
+bool matchesImpl(const QString &filter,
+                 const QString &types,
+                 const int *manaValue,
+                 const QHash<QString, int> *variables)
 {
     const QStringList words = types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
     for (const QString &alternative : filter.split(QLatin1Char(','))) {
         bool all = true;
         for (const QString &token : filterTokens(alternative)) {
+            QString op;
+            QString operand;
+            if (parseCmcToken(token, op, operand)) {
+                bool ok = manaValue != nullptr;
+                int right = 0;
+                if (ok && isNumber(operand)) {
+                    right = operand.toInt();
+                } else if (ok) {
+                    ok = variables && variables->contains(operand);
+                    right = ok ? variables->value(operand) : 0;
+                }
+                all = all && ok && compareValues(op, *manaValue, right);
+                continue;
+            }
             const bool negated = token.startsWith(QLatin1String("non")) && isFilterWord(capitalised(token.mid(3)));
             const QString word = negated ? capitalised(token.mid(3)) : token;
             const bool has = word == QLatin1String("Card") || words.contains(word);
@@ -393,6 +470,82 @@ bool nameFilterMatches(const QString &filter, const QString &types)
         }
     }
     return false;
+}
+
+} // namespace
+
+bool nameFilterSupported(const QString &filter)
+{
+    if (filter.trimmed().isEmpty()) {
+        return false;
+    }
+    for (const QString &alternative : filter.split(QLatin1Char(','))) {
+        for (const QString &token : filterTokens(alternative)) {
+            if (!isPlainToken(token)) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+bool nameFilterSupportedAtRandom(const QString &filter, const QMap<QString, QString> *svars)
+{
+    if (filter.trimmed().isEmpty()) {
+        return false;
+    }
+    for (const QString &alternative : filter.split(QLatin1Char(','))) {
+        for (const QString &token : filterTokens(alternative)) {
+            QString op;
+            QString operand;
+            if (parseCmcToken(token, op, operand)) {
+                if (!isNumber(operand) &&
+                    (!svars || !svars->contains(operand) || !CountExpr::parseAmount(operand, *svars).isSupported())) {
+                    return false;
+                }
+            } else if (!isPlainToken(token)) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+QStringList nameFilterVariables(const QString &filter)
+{
+    QStringList out;
+    for (const QString &alternative : filter.split(QLatin1Char(','))) {
+        for (const QString &token : filterTokens(alternative)) {
+            QString op;
+            QString operand;
+            if (parseCmcToken(token, op, operand) && !isNumber(operand) && !out.contains(operand)) {
+                out.append(operand);
+            }
+        }
+    }
+    return out;
+}
+
+bool nameFilterMatches(const QString &filter, const QString &types)
+{
+    return matchesImpl(filter, types, nullptr, nullptr);
+}
+
+bool nameFilterMatchesFace(const QString &filter,
+                           const QString &types,
+                           int manaValue,
+                           const QHash<QString, int> &variables)
+{
+    return matchesImpl(filter, types, &manaValue, &variables);
+}
+
+QStringList
+randomNameCandidates(const CardScriptLibrary &library, const QString &filter, const QHash<QString, int> &variables)
+{
+    return library.namesWhere([&](const CardScriptLibrary::FaceStub &stub) {
+        const int manaValue = ManaCost::parse(stub.manaCost).manaValue();
+        return matchesImpl(filter, stub.types, &manaValue, &variables);
+    });
 }
 
 NamedCardResult resolveTypedCardName(const CardScriptLibrary &library, const QString &typed, const QString &filter)
@@ -440,6 +593,10 @@ EtbChooseSpec EtbChooseSpec::parseLine(const QString &line, const CardFace &face
     out.link = link;
     if (parts.size() != 3) {
         out.unsupported.append(QStringLiteral("etbchoose:variant"));
+    }
+    // An enters-the-battlefield choice is asked or taken from the line itself; a random pick is for resolving links.
+    if (link.has(QStringLiteral("AtRandom"))) {
+        out.unsupported.append(QStringLiteral("etbchoose:name-atrandom"));
     }
     // N3: a NameCard line is read with the face's SVars, so a `ChosenName` value reader is refused like elsewhere.
     for (const QString &reason : checkChoose(link, false, &face.svars)) {
