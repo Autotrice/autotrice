@@ -220,6 +220,7 @@ QList<EffectStaticSource> buildEffectSources(Server_Game *game, const rules::Car
                     source.rememberedPlayers.append(playerId);
                 }
             }
+            source.chosenNumber = entry.chosenNumber;
             source.imprints = entry.imprints;
             for (const RememberedObject &object : entry.imprinted) {
                 if (rememberedObjectPresent(game, object)) {

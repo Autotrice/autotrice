@@ -32,9 +32,11 @@
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_play_state.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_playerproperties.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -124,6 +126,11 @@ const char *kScripts[][2] = {
              "SVar:Upkeep:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Command | Execute$ Heal | "
              "TriggerDescription$ At the beginning of your upkeep, you gain 2 life.\nSVar:Heal:DB$ GainLife | Defined$ "
              "You | LifeAmount$ 2\n"},
+    // R4a: SetChosenNumber stamps a number the effect's cost reduction reads.
+    {"toll", "Name:Test Toll\nManaCost:W\nTypes:Instant\nA:SP$ Effect | SetChosenNumber$ 2 | StaticAbilities$ Cut | "
+             "Duration$ Permanent\nSVar:Cut:Mode$ ReduceCost | ValidCard$ Card | Activator$ You | Type$ Spell | "
+             "Amount$ Count$ChosenNumber\n"},
+    {"heft", "Name:Test Heft\nManaCost:3 W\nTypes:Instant\n"},
     {"odd", "Name:Test Odd\nManaCost:1 W\nTypes:Sorcery\nA:SP$ Effect | Triggers$ Odd | Duration$ EOT\n"
             "SVar:Odd:Mode$ Mutates | ValidCard$ Creature.YouCtrl | TriggerZones$ Command | Execute$ "
             "Heal\nSVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
@@ -235,7 +242,7 @@ std::string makeDeck()
                              "Test Boon",  "Test Gift",   "Test Pall",    "Test Twin",  "Test Hush",  "Test Lend",
                              "Test Mark",  "Test Link",   "Test Imprint", "Test Pack",  "Test Pack",  "Test Ward",
                              "Test Spark", "Test Spark",  "Test Spark",   "Test Spark", "Test Spark", "Test Spark",
-                             "Test Roam",  "Test Muzzle", "Test Loan",    "Test Tithe", "Test Lode",  "Test Taunt"}) {
+                             "Test Toll",  "Test Heft",  "Test Roam",  "Test Muzzle", "Test Loan",    "Test Tithe", "Test Lode",  "Test Taunt"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -403,6 +410,18 @@ protected:
             }
         }
         return {};
+    }
+
+    static std::string priced(Server_Player *player, const Server_Card *spell)
+    {
+        GameEventStorage ges;
+        ResponseContainer rc(0);
+        Command_PayCost cmd;
+        cmd.set_card_id(spell->getId());
+        cmd.set_preview(true);
+        EXPECT_EQ(player->cmdPayCost(cmd, rc, ges), Response::RespOk);
+        auto *response = dynamic_cast<Response_PayCost *>(rc.getResponseExtension());
+        return response ? response->cost() : "<none>";
     }
 
     static Response::ResponseCode undoResolve(Server_Player *player)
@@ -787,6 +806,22 @@ TEST_F(EffectStaticTest, EmblemKeepsOfferingAndUndoTakesItBack)
     EXPECT_EQ(game->getEffectStatics().size(), 1);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+TEST_F(EffectStaticTest, ChosenNumberFeedsTheEffectsCostReductionAndUndoTakesItBack)
+{
+    startGame();
+    Server_Card *heft = put(players[0], "Test Heft", ZoneNames::STACK);
+    EXPECT_EQ(priced(players[0], heft), "3 W");
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Toll", ZoneNames::STACK), ges), Response::RespOk)
+        << refusalOf(ges).toStdString();
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    EXPECT_EQ(game->getEffectStatics()[0].chosenNumber, std::optional<int>(2));
+    EXPECT_EQ(priced(players[0], heft), "1 W");
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+    EXPECT_EQ(priced(players[0], heft), "3 W");
 }
 
 TEST_F(EffectStaticTest, UnsupportedTriggerModeIsRefused)

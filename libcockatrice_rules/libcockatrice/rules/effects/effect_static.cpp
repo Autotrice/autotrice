@@ -13,6 +13,7 @@
 #include "../cast_restriction.h"
 #include "../combat_restriction.h"
 #include "../cost_modifier.h"
+#include "../count_expr.h"
 #include "../effect_registry.h"
 #include "../goad_static.h"
 #include "../hand_size_static.h"
@@ -726,7 +727,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         "StaticAbilities", "Triggers",     "ReplacementEffects", "IsCurse",      "Duration",      "Name",
         "Defined",         "Image",        "RememberObjects",    "ExileOnMoved", "ForgetOnMoved", "ValidTgts",
         "TargetMin",       "TargetMax",    "EffectOwner",        "Stackable",    "TgtZone",       "ImprintCards",
-        "ForgetOnCast",    "ForgetCounter"};
+        "ForgetOnCast",    "ForgetCounter",   "SetChosenNumber"};
     spec.reasons = checkLinkParams(link, allowed, false);
     // `ForgetOnCast$ False` is Forge's default (the effect is not dropped when a spell is cast). A selector asks for a
     // "next spell you cast" effect: it binds to the first spell its controller casts that the selector matches (CS6).
@@ -942,6 +943,33 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     }
     if (link.has(QStringLiteral("ExileOnMoved")) && link.has(QStringLiteral("ForgetOnMoved"))) {
         spec.reasons.append(QStringLiteral("param:Effect.ForgetOnMoved.with-ExileOnMoved"));
+    }
+
+    // `SetChosenNumber$ X`: the number is worked out when the link resolves and stamped on the entry; only the cost
+    // modifiers an effect hosts read it back (`Amount$ Count$ChosenNumber`). A replacement, a trigger or any other
+    // static that reads the number stays manual, as does a number the server cannot compute.
+    if (link.has(QStringLiteral("SetChosenNumber"))) {
+        spec.chosenNumber = link.param(QStringLiteral("SetChosenNumber")).trimmed();
+        bool literal = false;
+        spec.chosenNumber.toInt(&literal);
+        if (spec.chosenNumber.isEmpty() ||
+            (!literal && !CountExpr::parseAmount(spec.chosenNumber, svars).isSupported())) {
+            spec.reasons.append(QStringLiteral("param:Effect.SetChosenNumber.amount"));
+        }
+        bool readerOk = link.has(QStringLiteral("StaticAbilities")) && !link.has(QStringLiteral("Triggers")) &&
+                        !link.has(QStringLiteral("ReplacementEffects"));
+        bool read = false;
+        for (const QString &name : link.param(QStringLiteral("StaticAbilities")).split(QLatin1Char(','))) {
+            const QString line = svars.value(name.trimmed());
+            const bool mentions = line.contains(QLatin1String("ChosenNumber")) || line.contains(QLatin1String("Chosen"));
+            if (mentions && !CostModifier::isCostModifier(ScriptAbility::parse(line))) {
+                readerOk = false;
+            }
+            read = read || mentions;
+        }
+        if (!readerOk || !read) {
+            spec.reasons.append(QStringLiteral("param:Effect.SetChosenNumber.reader"));
+        }
     }
 
     // Triggers$: each named SVar is a trigger line. A mode the server can't offer, or an Execute chain it can't run,
