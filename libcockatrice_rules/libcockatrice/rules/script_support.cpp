@@ -1182,8 +1182,11 @@ void checkParams(const ScriptAbility &ability,
             // D4: a named SVar (`cmcLEFoo`) works the same when the count parser reads it.
             const bool destroyAll = ability.api == QLatin1String("DestroyAll");
             // J5c: DestroyAll fills `blockingSource` / `blockedBySource` for every permanent it scans.
-            const QStringList badParts = destroyAll ? ValidSelector::unsupportedWithSVars(value, svars, true)
-                                                    : ValidSelector::parse(value, false).unsupported;
+            // Q3c: a NameCard filter names cards, not permanents; ChooseSpec judges it (nameFilterSupported*).
+            const bool nameFilter = ability.api == QLatin1String("NameCard");
+            const QStringList badParts = nameFilter   ? QStringList()
+                                         : destroyAll ? ValidSelector::unsupportedWithSVars(value, svars, true)
+                                                      : ValidSelector::parse(value, false).unsupported;
             for (const QString &part : badParts) {
                 reasons.append(QStringLiteral("valid:") + part);
             }

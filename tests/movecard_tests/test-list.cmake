@@ -334,6 +334,7 @@ set(MOVECARD_STANDARD_TESTS
   mobilizekw_test
   movecounter_extra_test
   moved_runchain_test
+  name_card_random_test
   name_card_test
   named_card_readers_test
   noted_play_test
