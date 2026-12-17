@@ -430,6 +430,9 @@ forge_cardsfolder=
 ; over the cap are not offered and the game log says how many were left to resolve by hand.
 ;trigger_cap_per_command=25
 ;trigger_cap_per_player=50
+; Triggers that match one watcher script and event kind are offered as one grouped offer, resolved one trigger at a
+; time. Cap and per-player pending counts count groups; a group holds at most trigger_member_limit triggers.
+;trigger_member_limit=1000
 
 ; Allow users to create a new game and join it as a judge. The host will be able to execute any action on
 ; the cards of every player. This is needed in order to support some games (eg. Werewolf).

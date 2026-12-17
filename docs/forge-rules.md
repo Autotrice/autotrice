@@ -451,8 +451,15 @@ face is read).
   conditions, `Static$ True`, other trigger modes), face-down and morph entries and turning a card face
   up, tokens and copies, cards another player or a judge puts on your battlefield, control changes,
   split cards, cards with a vetoing `S:` or `R:` line, MDFC and transform back faces, trigger ordering
-  and timing, "as enters" replacements, and desktop client users (no Resolve button). A mass move can
-  flood the stack with offers; there is no cap yet.
+  and timing, "as enters" replacements, and desktop client users (no Resolve button). A mass move is
+  capped (per command and per player; see `TRIGGER_FLOOD_CAPPED`), and identical offers are grouped (below).
+- Grouped offers: adjacent offers with the same controller, watcher script and event kind share one stack
+  token (`Server_Card::offeredQueue`; the token shows `ServerInfo_Card.offer_count` and an " xN" annotation,
+  and `TRIGGER_OFFERED` carries the count in `value`). Each Resolve takes one member and the token stays until
+  the last; undoing a resolve puts that member back. Declining the token declines the group. The flood caps
+  count groups; `game/trigger_member_limit` (default 1000) caps members per group, and the omitted notice
+  counts the leftovers. Wards, attack costs, effect-made and granted triggers, state triggers and triggers
+  with an activation or resolved limit never group.
 - Offers are logged as "creates token: <name>" by clients, and webatrice needs a Resolve action on stack
   tokens and to render `TRIGGER_OFFERED` (separate PR).
 - Valid-target query: Protection, Ward and cards whose type the server doesn't know (tokens without

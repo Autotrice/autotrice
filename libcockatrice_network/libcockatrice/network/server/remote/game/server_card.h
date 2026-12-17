@@ -462,6 +462,15 @@ struct CardRulesState
     [[nodiscard]] QString chosenSummary() const;
 };
 
+/// G1a: one member of a grouped trigger offer: what the offer token shows for it while it is the current member (its
+/// event record, the watcher permanent that set it off, and that permanent's paid X).
+struct OfferedMember
+{
+    TriggerEventRecord event;
+    QPointer<Server_ArrowTarget> source; ///< a Server_Card; null for a watcher that left (its face is found by name)
+    int xPaid = -1;
+};
+
 class Server_Card : public Server_ArrowTarget
 {
     Q_OBJECT
@@ -520,6 +529,10 @@ private:
     // record. Filled where the offer is created (server_trigger_offers.cpp); read through getOfferedEvent() or the
     // per-field accessors below.
     TriggerEventRecord offeredEvent;
+    /// G1a: the members of a grouped trigger offer after the current one (offeredEvent and offeredTriggerSource), in
+    /// the order they resolve. Empty for every other token. Z: the token (gone with it, so declining declines the
+    /// group); R: no (the count is offer_count in the card info); U: yes (the resolve record names the member it took).
+    QList<OfferedMember> offeredQueue;
     // An ability token (Command_ActivateAbility): the index of the `A:` line on the source face, or -1. It
     // shares offeredTriggerSource with a trigger offer, and a token is one or the other.
     int offeredAbility = -1;
@@ -1421,6 +1434,44 @@ public:
     void setOfferedEvent(const TriggerEventRecord &event)
     {
         offeredEvent = event;
+    }
+    /// G1a: how many members a trigger offer stands for (1 for an ungrouped offer).
+    int getOfferCount() const
+    {
+        return 1 + int(offeredQueue.size());
+    }
+    const QList<OfferedMember> &getOfferedQueue() const
+    {
+        return offeredQueue;
+    }
+    void appendOfferedMember(const OfferedMember &member)
+    {
+        offeredQueue.append(member);
+    }
+    /// The member the token stands for now (offeredEvent and its source).
+    OfferedMember currentOfferedMember() const
+    {
+        return {offeredEvent, offeredTriggerSource, rules.xPaid};
+    }
+    /// Resolved the current member: the next one becomes current. False (nothing changes) when there is none.
+    bool advanceOfferedMember()
+    {
+        if (offeredQueue.isEmpty()) {
+            return false;
+        }
+        const OfferedMember next = offeredQueue.takeFirst();
+        offeredEvent = next.event;
+        offeredTriggerSource = next.source;
+        rules.xPaid = next.xPaid;
+        return true;
+    }
+    /// Undo of advanceOfferedMember: the current member goes back to the front of the queue and @p member is current.
+    void restoreOfferedMember(const OfferedMember &member)
+    {
+        offeredQueue.prepend(currentOfferedMember());
+        offeredEvent = member.event;
+        offeredTriggerSource = member.source;
+        rules.xPaid = member.xPaid;
     }
     // Per-field views of offeredEvent, kept so existing readers need no change.
     int getOfferedEventPlayer() const

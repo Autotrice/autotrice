@@ -44,6 +44,7 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/triggers/chapter.h>
+#include <libcockatrice/utility/string_limits.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <optional>
 #include <set>
@@ -2816,6 +2817,20 @@ QList<QPair<int, int>> offerDamage(Server_Game *game, QList<TriggerEvent> events
     }
     ::offerTriggers(game, events, ges, &created);
     return created;
+}
+
+void refreshOfferGroupText(Server_AbstractPlayer *owner, Server_Card *offer, GameEventStorage &ges)
+{
+    static const QRegularExpression countSuffix(QStringLiteral(" x\\d+$"));
+    QString text = offer->getAnnotation();
+    text.remove(countSuffix);
+    if (offer->getOfferCount() > 1) {
+        const QString suffix = QStringLiteral(" x%1").arg(offer->getOfferCount());
+        text = text.left(MAX_TEXT_LENGTH - suffix.size()) + suffix;
+    }
+    if (text != offer->getAnnotation()) {
+        owner->setCardAttrHelper(ges, owner->getPlayerId(), ZoneNames::STACK, offer->getId(), AttrAnnotation, text);
+    }
 }
 
 void withdrawOffers(Server_Game *game, const QList<QPair<int, int>> &offers, GameEventStorage &ges, bool keepUse)

@@ -531,6 +531,10 @@ void withdrawOffers(Server_Game *game,
                     GameEventStorage &ges,
                     bool keepUse = false);
 
+/// G1a: shows how many triggers a grouped offer token (@p offer on @p owner's stack) stands for: its annotation ends
+/// " xN" while it holds more than one, and has no count once it holds one.
+void refreshOfferGroupText(Server_AbstractPlayer *owner, Server_Card *offer, GameEventStorage &ges);
+
 /// Library cards whose characteristics the server can't read (no Forge script for the name) don't refuse a search,
 /// look or dig: they are offered by hand, marked unchecked. A search refuses only when more than a quarter of the
 /// cards it looks through are unchecked: then the list is mostly guesswork and the checked picks would mislead.

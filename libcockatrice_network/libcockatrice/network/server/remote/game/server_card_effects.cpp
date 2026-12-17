@@ -1946,6 +1946,15 @@ void moveSpellOffStack(Server_Game *game,
                        GameEventStorage &ges)
 {
     const Server_AbstractPlayer::CrossOwnerMoves cross(caster);
+    // G1a: a grouped trigger offer resolved one member: the token stays for the next one, where it already is in the
+    // stack order.
+    if (card->isOfferedTrigger() && !card->isOfferedAbility() && !card->getOfferedQueue().isEmpty()) {
+        record.groupMember = card->currentOfferedMember();
+        record.spellGroupAdvanced = true;
+        card->advanceOfferedMember();
+        effectsupport::refreshOfferGroupText(caster, card, ges);
+        return;
+    }
     if (flashbackExile) {
         const QString name = nameOf(card);
         moveCards(ges, caster, stack, {card}, spellOwner->getZones().value(ZoneNames::EXILE), 0);
@@ -9458,7 +9467,14 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
         spellBack = record.spellCardId >= 0 ? casterStack->getCard(record.spellCardId) : nullptr;
     } else if (record.spellPlaced) {
         // The handler that placed the spell brings it back to the stack when its own step is undone.
-    } else if (record.spellWasToken) {
+    } else if (record.spellGroupAdvanced && casterStack->getCard(record.spellCardId) &&
+               casterStack->getCard(record.spellCardId)->isOfferedTrigger()) {
+        // G1a: the group's token stayed on the stack; the member this resolve took goes back in front of the others.
+        Server_Card *group = casterStack->getCard(record.spellCardId);
+        group->restoreOfferedMember(record.groupMember);
+        effectsupport::refreshOfferGroupText(caster, group, ges);
+        spellBack = group;
+    } else if (record.spellGroupAdvanced || record.spellWasToken) {
         Server_Card *restoredSpell = recreateToken(caster, ZoneNames::STACK, record.spellSnapshot, ges);
         restoreCardState(caster, ZoneNames::STACK, restoredSpell, record.spellSnapshot, ges);
         spellBack = restoredSpell;

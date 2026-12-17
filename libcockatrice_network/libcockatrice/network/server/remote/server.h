@@ -235,6 +235,11 @@ public:
     {
         return 50;
     }
+    /// G1a: how many triggers one grouped offer holds; past it the rest are omitted like a flood-capped offer.
+    virtual int getTriggerOfferMemberLimit() const
+    {
+        return 1000;
+    }
     /// Called once per actual game start with how long bringing every player's
     /// zones online took, so servers can spot deck sizes that wedge threads.
     virtual void observeGameStartDurationMs(qint64 /* elapsedMs */)
