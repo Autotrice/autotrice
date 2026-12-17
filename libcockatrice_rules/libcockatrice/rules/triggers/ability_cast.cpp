@@ -3,11 +3,13 @@
 // `ValidSA$ Activated.Exhaust` listens for its own event, which exhaust mana abilities raise too.
 //
 // The other supported forms listen for AbilityActivated, raised for every activated ability the server puts on a stack
-// through activateAbility (never a mana ability); ValidCard$ is judged against the ability's source as it was then:
+// (activateAbility, cycling, unearth); ValidCard$ is judged against the ability's source as it was then:
 //  - `Activated.Loyalty`, `Activated.Boast`, `Activated.PowerUp`: abilities only a permanent has.
-//  - `SpellAbility.!ManaAbility` / `Activated.!ManaAbility`, only with a ValidCard$ that keeps to the battlefield
-//    (`inZoneBattlefield` in every alternative): cycling, unearth and the like take other paths and raise no event.
-// No ValidSA$, or one that includes mana abilities or reads the cost, keeps the trigger manual.
+//  - `SpellAbility.!ManaAbility` / `Activated.!ManaAbility`, from any zone, optionally with `hasTapCost` /
+//    `!hasTapCost`, `Exhaust`, `SacrificedToPay` or `CountersRemovedToPayGE2` (read from the cost as written).
+//  - `Activated.hasTapCost` / `Activated.!hasTapCost` and no ValidSA$ at all: mana abilities count too, and the server
+//    raises the event for them from the tap (kind "ManaAbility"), in the same undo unit.
+// A ValidSA$ the server can't read keeps the trigger manual.
 
 #include "../trigger_mode.h"
 #include "event_params.h"
@@ -69,19 +71,30 @@ void parseAbilityCast(const ScriptAbility &trigger, TriggerSpec &spec)
     spec.validCard = eventparams::cardSelector(card.isEmpty() ? QStringLiteral("Card") : selector, spec,
                                                QStringLiteral("ValidCard"));
     static const QStringList kinds = {"Loyalty", "Boast", "PowerUp"};
-    // `Activated[.<props>]` / `SpellAbility.<props>`: a kind, `!ManaAbility` and who controls the ability (`YouCtrl` /
-    // `OppCtrl`, the activating player, narrowing ValidActivatingPlayer$) are judged; any other prop stays manual.
+    static const QStringList alsoKinds = {"Exhaust", "SacrificedToPay", "CountersRemovedToPayGE2"};
+    // `Activated[.<props>]` / `SpellAbility.<props>`: a kind, `!ManaAbility`, `hasTapCost` / `!hasTapCost`, a few cost
+    // facts and who controls the ability (`YouCtrl` / `OppCtrl`, the activating player, narrowing
+    // ValidActivatingPlayer$) are judged; any other prop stays manual. No ValidSA$ at all means any ability, mana
+    // abilities included (Forge's default).
     const int dot = ability.indexOf(QLatin1Char('.'));
     const QString base = dot < 0 ? ability : ability.left(dot);
     QString kind;
     bool notMana = false;
-    bool valid = (base == QLatin1String("Activated") || base == QLatin1String("SpellAbility")) && dot > 0;
+    int tapCost = 0;
+    QStringList also;
+    bool valid =
+        ability.isEmpty() || ((base == QLatin1String("Activated") || base == QLatin1String("SpellAbility")) && dot > 0);
     TriggerSpec::PlayerFilter controller = TriggerSpec::PlayerFilter::Any;
     for (const QString &prop : dot < 0 ? QStringList() : ability.mid(dot + 1).split(QLatin1Char('+'))) {
         if (kinds.contains(prop) && base == QLatin1String("Activated") && kind.isEmpty()) {
             kind = prop;
+        } else if (alsoKinds.contains(prop) && !also.contains(prop)) {
+            also.append(prop);
         } else if (prop == QLatin1String("!ManaAbility")) {
             notMana = true;
+        } else if (prop == QLatin1String("hasTapCost") || prop == QLatin1String("!hasTapCost")) {
+            valid = valid && tapCost == 0;
+            tapCost = prop == QLatin1String("hasTapCost") ? 1 : -1;
         } else if (prop == QLatin1String("YouCtrl") || prop == QLatin1String("OppCtrl")) {
             controller =
                 prop == QLatin1String("YouCtrl") ? TriggerSpec::PlayerFilter::You : TriggerSpec::PlayerFilter::Opponent;
@@ -98,9 +111,19 @@ void parseAbilityCast(const ScriptAbility &trigger, TriggerSpec &spec)
     }
     if (valid && !kind.isEmpty()) {
         spec.activationKind = kind;
-    } else if (!valid || !notMana || !battlefield) {
-        // Without a kind the ability must be known not to be a mana ability, and from the battlefield: abilities
-        // activated from a hand or a graveyard count as well, and not all of them raise the event.
+        spec.activationTapCost = tapCost;
+        spec.activationAlsoKinds = also;
+    } else if (valid && ability.isEmpty()) {
+        spec.activationIncludesMana = true;
+    } else if (valid && notMana) {
+        spec.activationTapCost = tapCost;
+        spec.activationAlsoKinds = also;
+    } else if (valid && tapCost != 0 && also.isEmpty()) {
+        // `Activated.hasTapCost`: a mana ability is an activated ability too.
+        spec.activationTapCost = tapCost;
+        spec.activationIncludesMana = true;
+    } else {
+        // Without a kind the ability must be known not to be a mana ability, or be any ability at all.
         spec.unsupported.append(QStringLiteral("trigger-param:AbilityCast.ValidSA"));
     }
 }
@@ -126,6 +149,19 @@ bool activationMatches(const TriggerSpec &spec, const TriggerContext &context)
     }
     if (spec.activationFromBattlefield && context.originZone != QLatin1String("table")) {
         return false;
+    }
+    const bool mana = context.activationKinds.contains(QStringLiteral("ManaAbility"));
+    if (mana && !spec.activationIncludesMana) {
+        return false; // only a watcher that names no kind or ValidSA hears a mana ability
+    }
+    if (spec.activationTapCost != 0 &&
+        context.activationKinds.contains(QStringLiteral("TapCost")) != (spec.activationTapCost > 0)) {
+        return false;
+    }
+    for (const QString &also : spec.activationAlsoKinds) {
+        if (!context.activationKinds.contains(also)) {
+            return false;
+        }
     }
     return spec.validCard.matches(context.facts) == Match::Yes;
 }

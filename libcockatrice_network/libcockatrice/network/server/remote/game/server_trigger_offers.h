@@ -47,6 +47,10 @@ struct TriggerEvent
     QPointer<QObject> subject; ///< a Server_Card
     int subjectZoneChanges =
         -1; ///< the subject's zone-change count at event time (TriggerEventRecord::cardZoneChanges)
+    /// The subject's zone-change count as the object it becomes where it goes (TriggerEventRecord::newCardZoneChanges),
+    /// for a Discarded / Sacrificed event that does not carry subjectZoneChanges. -1: derive it from
+    /// subjectZoneChanges.
+    int newCardZoneChanges = -1;
     QString name;
     QString activeFace; ///< the face the card was showing, empty for the default
     QString providerId;

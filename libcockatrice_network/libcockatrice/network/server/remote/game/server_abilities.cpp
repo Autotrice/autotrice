@@ -172,21 +172,32 @@ AbilityRefusal checkAbility(const rules::CardFace &face, int abilityIndex)
     return r;
 }
 
-namespace
+QStringList activationKindsOfCost(const rules::Cost &cost)
 {
-/// Mode$ AbilityCast: @p player put @p ability of @p source on a stack, as @p token. Noted before its cost is paid, so
-/// a source that is sacrificed as the cost is seen as it was when the ability was activated.
-void noteActivation(Server_Player *player,
-                    const rules::CardScriptLibrary &library,
-                    Server_Card *source,
-                    Server_Card *token,
-                    const rules::ScriptAbility &ability,
-                    const rules::ActivationRestriction &restriction)
+    QStringList kinds;
+    if (cost.tap) {
+        kinds.append(QStringLiteral("TapCost"));
+    }
+    for (const rules::CostPart &part : cost.parts) {
+        if (part.kind == QLatin1String("Sac")) {
+            kinds.append(QStringLiteral("SacrificedToPay"));
+        } else if (part.kind == QLatin1String("SubCounter") && !part.amountIsX && part.amount >= 2) {
+            kinds.append(QStringLiteral("CountersRemovedToPayGE2"));
+        }
+    }
+    kinds.removeDuplicates();
+    return kinds;
+}
+
+void noteAbilityActivated(Server_Player *player,
+                          const rules::CardScriptLibrary &library,
+                          Server_Card *source,
+                          Server_Card *token,
+                          const QStringList &kinds)
 {
-    Server_Game *game = player->getGame();
-    if (!game->getAutomateCardEffects() || ability.api == QLatin1String("Mana") ||
-        ability.api == QLatin1String("ManaReflected")) {
-        return; // whether a Mana line is a mana ability is not judged here (checkAbility keeps printed ones out)
+    Server_Game *game = player ? player->getGame() : nullptr;
+    if (!game || !source || !game->getAutomateCardEffects()) {
+        return;
     }
     TriggerEvent event;
     event.kind = rules::TriggerSpec::Event::AbilityActivated;
@@ -201,21 +212,43 @@ void noteActivation(Server_Player *player,
     event.turnPlayerId = game->getActivePlayer();
     event.originZone = source->getZone() ? source->getZone()->getName() : QString();
     event.facts = serverrules::factsOf(library, source, true);
+    event.activationKinds = kinds;
+    game->noteTriggerEvent(event);
+}
+
+namespace
+{
+/// Mode$ AbilityCast: @p player put @p ability of @p source on a stack, as @p token. Noted before its cost is paid, so
+/// a source that is sacrificed as the cost is seen as it was when the ability was activated.
+void noteActivation(Server_Player *player,
+                    const rules::CardScriptLibrary &library,
+                    Server_Card *source,
+                    Server_Card *token,
+                    const rules::ScriptAbility &ability,
+                    const rules::ActivationRestriction &restriction)
+{
+    if (ability.api == QLatin1String("Mana") || ability.api == QLatin1String("ManaReflected")) {
+        return; // whether a Mana line is a mana ability is not judged here (checkAbility keeps printed ones out)
+    }
+    QStringList kinds = activationKindsOfCost(rules::Cost::parse(ability.param(QStringLiteral("Cost"))));
     if (ability.param(QStringLiteral("Planeswalker")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) ==
         0) {
-        event.activationKinds.append(QStringLiteral("Loyalty"));
+        kinds.append(QStringLiteral("Loyalty"));
     }
     static const QRegularExpression xInCost(QStringLiteral("(^|[ <])X([ >/]|$)"));
     if (xInCost.match(ability.param(QStringLiteral("Cost"))).hasMatch()) {
-        event.activationKinds.append(QStringLiteral("XCost")); // HasXManaCost$ True
+        kinds.append(QStringLiteral("XCost")); // HasXManaCost$ True
     }
     if (restriction.boast) {
-        event.activationKinds.append(QStringLiteral("Boast"));
+        kinds.append(QStringLiteral("Boast"));
     }
     if (restriction.powerUp) {
-        event.activationKinds.append(QStringLiteral("PowerUp"));
+        kinds.append(QStringLiteral("PowerUp"));
     }
-    game->noteTriggerEvent(event);
+    if (restriction.exhaust) {
+        kinds.append(QStringLiteral("Exhaust"));
+    }
+    noteAbilityActivated(player, library, source, token, kinds);
 }
 
 /// GAP-LOG: the structured reasons (checkSupport codes) an ability the server won't run was refused for.

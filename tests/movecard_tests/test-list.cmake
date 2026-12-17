@@ -2,6 +2,7 @@
 # standard server libs (see tests/movecard_tests/CMakeLists.txt). To add a test: add its name here, nothing else.
 # A test with non-standard sources/libs/properties gets an explicit cockatrice_add_test block in CMakeLists.txt.
 set(MOVECARD_STANDARD_TESTS
+  ability_cast_kinds_test
   activate_ability_test
   activate_cost_undo_test
   activation_phases_rest_test

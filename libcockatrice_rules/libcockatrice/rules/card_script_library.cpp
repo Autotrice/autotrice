@@ -231,7 +231,7 @@ void CardScriptLibrary::indexText(const QString &path, const QString &text)
             names.append(line.mid(5).trimmed());
             faceNames.append(names.last());
             faceNamed = true;
-            stubs.append({names.last(), {}, {}});
+            stubs.append(FaceStub{names.last(), {}, {}}); // named: a bare brace list is ambiguous on GCC 16
         } else if (line.startsWith(QLatin1String("CopyFaceFrom:"))) {
             if (!faceNamed) {
                 faceNames.append(line.mid(13).trimmed());
