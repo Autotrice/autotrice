@@ -52,7 +52,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/rules/script_support.h>
 
-
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 namespace
 {
 
@@ -124,6 +124,13 @@ const char *kScripts[][2] = {
     {"cause_discard", "Name:Test Cause Discard\nManaCost:2\nTypes:Artifact\n"
                       "T:Mode$ Discarded | ValidCard$ Card | ValidCause$ Spell | TriggerZones$ Battlefield | "
                       "Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"holding", "Name:Test Holding\nManaCost:2\nTypes:Artifact\n"
+                "T:Mode$ Discarded | ValidCard$ Card.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigExile\n"
+                "SVar:TrigExile:DB$ ChangeZone | Defined$ TriggeredCard | Origin$ Graveyard | Destination$ Exile\n"},
+    {"copier", "Name:Test Copier\nManaCost:2\nTypes:Artifact\n"
+               "T:Mode$ Discarded | ValidCard$ Creature.YouOwn | TriggerZones$ Battlefield | Execute$ TrigCopy\n"
+               "SVar:TrigCopy:DB$ CopyPermanent | Defined$ TriggeredCard | SetPower$ 4 | SetToughness$ 4 | "
+               "TokenTapped$ True\n"},
     {"churner", "Name:Test Churner\nManaCost:B\nTypes:Sorcery\n"
                 "A:SP$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose | DiscardValid$ Card.Creature\n"},
     {"cycler", "Name:Test Cycler\nManaCost:3 G\nTypes:Creature Beast\nPT:3/3\nK:Cycling:2\n"},
@@ -134,7 +141,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Any Discard", "Test My Discard", "Test Opp Discard", "Test Cause Discard",
-                             "Test Churner", "Test Cycler"}) {
+                             "Test Churner", "Test Cycler", "Test Holding", "Test Copier"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -366,6 +373,57 @@ TEST_F(DiscardTriggerTest, ManualMoveIsNotADiscard)
     ASSERT_EQ(moveCmd(players[0], cycler, ZoneNames::HAND, ZoneNames::GRAVE), Response::RespOk);
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1);
     EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+// DR2a: Defined$ TriggeredCard on a Discarded trigger is the card in the graveyard it was discarded to.
+TEST_F(DiscardTriggerTest, TriggeredCardIsTheDiscardedCardInTheGraveyard)
+{
+    startGame();
+    place(players[0], "Test Holding", ZoneNames::TABLE);
+    Server_Card *cycler = place(players[0], "Test Cycler", ZoneNames::HAND);
+    ASSERT_EQ(cycleCmd(players[0], cycler), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1);
+
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+    EXPECT_TRUE(zone(players[0], ZoneNames::GRAVE)->getCards().isEmpty());
+    ASSERT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 1);
+    EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().first()->getName(), QStringLiteral("Test Cycler"));
+}
+
+// Hashaton's shape: a token copy of the discarded card, read from the card as it was (it is in the graveyard now).
+TEST_F(DiscardTriggerTest, CopyOfTheDiscardedCardUsesItsLastKnownFacts)
+{
+    startGame();
+    place(players[0], "Test Copier", ZoneNames::TABLE);
+    Server_Card *cycler = place(players[0], "Test Cycler", ZoneNames::HAND);
+    ASSERT_EQ(cycleCmd(players[0], cycler), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+    int copies = 0;
+    for (Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        copies += card->getName() == QStringLiteral("Test Cycler");
+    }
+    EXPECT_EQ(copies, 1);
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1) << "the discarded card stays where it is";
+}
+
+// CR 400.7: a card that left the graveyard before the trigger resolved is a new object; nothing happens to it.
+TEST_F(DiscardTriggerTest, TriggeredCardThatMovedAgainIsLeftAlone)
+{
+    startGame();
+    place(players[0], "Test Holding", ZoneNames::TABLE);
+    Server_Card *cycler = place(players[0], "Test Cycler", ZoneNames::HAND);
+    ASSERT_EQ(cycleCmd(players[0], cycler), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    Server_Card *offer = offers(players[0]).first();
+    ASSERT_EQ(
+        moveCmd(players[0], zone(players[0], ZoneNames::GRAVE)->getCards().first(), ZoneNames::GRAVE, ZoneNames::HAND),
+        Response::RespOk);
+
+    resolveCmd(players[0], offer);
+    EXPECT_TRUE(zone(players[0], ZoneNames::EXILE)->getCards().isEmpty());
+    EXPECT_TRUE(zone(players[0], ZoneNames::HAND)->getCards().contains(cycler));
 }
 
 TEST_F(DiscardTriggerTest, AutomationOffOffersNothing)

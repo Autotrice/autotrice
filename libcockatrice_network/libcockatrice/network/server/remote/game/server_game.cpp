@@ -1495,6 +1495,7 @@ void Server_Game::noteDiscard(QObject *card, int playerId)
     event.token = c->getDestroyOnZoneChange();
     event.controllerId = playerId; // the discarder, who owns the card
     event.ownerId = playerId;
+    event.newCardZoneChanges = c->getZoneChanges(); // noted after the move: the card already is the new object
     event.turnPlayerId = activePlayer;
     if (library) {
         serverrules::BoardEvalScope evalScope(this, *library);
@@ -1542,6 +1543,7 @@ void Server_Game::noteSacrificed(QObject *card, int controllerId)
     event.token = c->getDestroyOnZoneChange();
     event.controllerId = controllerId; // the sacrificer, who controls it
     event.ownerId = -1;
+    event.newCardZoneChanges = c->getZoneChanges() + 1; // noted before the move: one zone change later
     event.turnPlayerId = activePlayer;
     {
         serverrules::BoardEvalScope evalScope(this, *library);

@@ -63,6 +63,7 @@ TEST(DefinedSpecTest, ReadsTriggeredAndCombinedForms)
 }
 
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/script_support.h>
 
 using namespace rules;
@@ -143,4 +144,66 @@ TEST(DefinedSpecTest, DrawUptoPlainFormSupported)
     EXPECT_FALSE(supported("Draw | Defined$ You | NumCards$ 4 | Upto$ True | RememberDrawn$ True"));
     EXPECT_TRUE(
         reasonsOf("Draw | Defined$ You | NumCards$ 4 | Upto$ Maybe").contains(QStringLiteral("param:Draw.Upto")));
+}
+
+// DR2a: TriggeredCard on a Discarded / Sacrificed trigger names the card in its new zone (the graveyard).
+namespace
+{
+QStringList triggerReasons(const char *trigger, const char *svar)
+{
+    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Artifact\nT:") + QString::fromLatin1(trigger) +
+                         QStringLiteral(" | Execute$ Trig | TriggerZones$ Battlefield\nSVar:Trig:") +
+                         QString::fromLatin1(svar) + QLatin1Char('\n');
+    const CardScript script = CardScript::parse(text);
+    return checkTriggerLine(script.faces[0], script.faces[0].triggers[0]);
+}
+} // namespace
+
+TEST(DefinedSpecTest, DiscardedTriggerNamesTheCardInTheGraveyard)
+{
+    const char *exile = "DB$ ChangeZone | Defined$ TriggeredCard | Origin$ Graveyard | Destination$ Exile";
+    EXPECT_TRUE(triggerReasons("Mode$ Discarded | ValidCard$ Card.YouCtrl", exile).isEmpty());
+    EXPECT_TRUE(triggerReasons("Mode$ Discarded | ValidCard$ Card.YouCtrl",
+                               "DB$ ChangeZone | Defined$ TriggeredCard | Origin$ Graveyard | Destination$ Hand")
+                    .isEmpty());
+    // A destination zone that is not a graveyard is not where the discarded card is.
+    EXPECT_FALSE(triggerReasons("Mode$ Discarded | ValidCard$ Card.YouCtrl",
+                                "DB$ ChangeZone | Defined$ TriggeredCard | Origin$ Hand | Destination$ Exile")
+                     .isEmpty());
+}
+
+TEST(DefinedSpecTest, SacrificedTriggerNamesTheCardInTheGraveyard)
+{
+    const char *exile = "DB$ ChangeZone | Defined$ TriggeredCard | Origin$ Graveyard | Destination$ Exile";
+    EXPECT_TRUE(triggerReasons("Mode$ Sacrificed | ValidCard$ Creature.Other | ValidPlayer$ You", exile).isEmpty());
+    EXPECT_TRUE(triggerReasons("Mode$ Sacrificed | ValidCard$ Permanent.!token+OppCtrl",
+                               "DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | GainControl$ True | "
+                               "Defined$ TriggeredCard")
+                    .isEmpty());
+    EXPECT_FALSE(triggerReasons("Mode$ Sacrificed | ValidCard$ Creature.Other",
+                                "DB$ ChangeZone | Defined$ TriggeredCard | Origin$ Battlefield | Destination$ Exile")
+                     .isEmpty());
+}
+
+TEST(DefinedSpecTest, CycledAndOtherEventsStillHaveNoNewCard)
+{
+    const char *exile = "DB$ ChangeZone | Defined$ TriggeredCard | Origin$ Graveyard | Destination$ Exile";
+    EXPECT_FALSE(triggerReasons("Mode$ Cycled | ValidCard$ Card.YouCtrl", exile).isEmpty());
+}
+
+// The other readers of the discarded / sacrificed card: an optional put-back, a paid copy, a paid return.
+TEST(DefinedSpecTest, DiscardedAndSacrificedCardReadersBeyondExile)
+{
+    EXPECT_TRUE(triggerReasons("Mode$ Discarded | ValidCard$ Permanent.!token+OppCtrl | OptionalDecider$ You",
+                               "DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | GainControl$ True | "
+                               "Defined$ TriggeredCard")
+                    .isEmpty());
+    EXPECT_TRUE(triggerReasons("Mode$ Discarded | ValidCard$ Card.YouCtrl",
+                               "AB$ ChangeZone | Cost$ Sac<1/CARDNAME> | Defined$ TriggeredCard | Origin$ Graveyard | "
+                               "Destination$ Hand")
+                    .isEmpty());
+    EXPECT_TRUE(triggerReasons("Mode$ Discarded | ValidCard$ Creature.YouOwn",
+                               "AB$ CopyPermanent | Cost$ 2 U | Defined$ TriggeredCard | SetPower$ 4 | "
+                               "SetToughness$ 4 | SetColor$ Black | SetCreatureTypes$ Zombie | TokenTapped$ True")
+                    .isEmpty());
 }

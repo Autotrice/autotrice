@@ -36,7 +36,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 namespace
 {
 
@@ -104,6 +104,11 @@ const char *kScripts[][2] = {
                   "A:AB$ GainLife | Cost$ Sac<1/CARDNAME> | Defined$ You | LifeAmount$ 1 | SubAbility$ DBBonus\n"
                   "SVar:DBBonus:DB$ GainLife | Defined$ You | LifeAmount$ 5 | ConditionDefined$ Sacrificed | "
                   "ConditionPresent$ Card.Green\n"},
+    {"devourer",
+     "Name:Test Devourer\nManaCost:2\nTypes:Artifact\n"
+     "T:Mode$ Sacrificed | ValidCard$ Creature.!token+Other | ValidPlayer$ You | TriggerZones$ Battlefield | "
+     "Execute$ TrigExile\n"
+     "SVar:TrigExile:DB$ ChangeZone | Defined$ TriggeredCard | Origin$ Graveyard | Destination$ Exile\n"},
     {"brute", "Name:Test Brute\nManaCost:3 G\nTypes:Creature Brute\nPT:4/4\n"},
     {"imp", "Name:Test Imp\nManaCost:1 B\nTypes:Creature Imp\nPT:1/1\n"},
 };
@@ -111,7 +116,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Altar", "Test Token Altar", "Test Self Altar", "Test Brute", "Test Imp"}) {
+    for (const char *name :
+         {"Test Altar", "Test Token Altar", "Test Self Altar", "Test Brute", "Test Imp", "Test Devourer"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -497,6 +503,35 @@ TEST_F(SacrificedLinkGateTest, UndoClearsTheFactsAndRestoresTheCard)
     ASSERT_EQ(undoMana(p, undoEvents), Response::RespOk);
     EXPECT_FALSE(token->getPaidSacrificed().has_value());
     EXPECT_EQ(zone(p, ZoneNames::TABLE)->getCards().size(), 2);
+}
+
+// DR2a: Defined$ TriggeredCard on a Sacrificed trigger is the card in the graveyard it was sacrificed to.
+TEST_F(SacrificedLinkGateTest, TriggeredCardIsTheSacrificedCardInTheGraveyard)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *altar = put(p, "Test Altar");
+    Server_Card *devourer = put(p, "Test Devourer");
+    Server_Card *brute = put(p, "Test Brute");
+    ASSERT_NE(altar, nullptr);
+    ASSERT_NE(devourer, nullptr);
+    ASSERT_NE(brute, nullptr);
+    ASSERT_NE(sacrificeFor(p, altar, brute), nullptr);
+
+    Server_Card *offer = nullptr;
+    for (Server_Card *card : zone(p, ZoneNames::STACK)->getCards()) {
+        if (card->isOfferedTrigger()) {
+            offer = card;
+        }
+    }
+    ASSERT_NE(offer, nullptr) << "the devourer's trigger is offered for the sacrifice";
+    ASSERT_EQ(zone(p, ZoneNames::GRAVE)->getCards().size(), 1);
+
+    GameEventStorage resolveEvents;
+    ASSERT_EQ(resolve(p, offer, resolveEvents), Response::RespOk);
+    EXPECT_TRUE(zone(p, ZoneNames::GRAVE)->getCards().isEmpty());
+    ASSERT_EQ(zone(p, ZoneNames::EXILE)->getCards().size(), 1);
+    EXPECT_EQ(zone(p, ZoneNames::EXILE)->getCards().first()->getName(), QStringLiteral("Test Brute"));
 }
 
 } // namespace
