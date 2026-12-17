@@ -22,28 +22,27 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
-#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/event_set_counter.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/response_card_support.pb.h>
-#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
-#include <libcockatrice/protocol/pb/response_card_support.pb.h>
 #include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/response_tap_for_mana.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -110,8 +109,12 @@ const char *kScripts[][2] = {
     {"cycler", "Name:Test Cycler\nManaCost:3 G\nTypes:Creature Beast\nPT:3/3\nK:Cycling:2\n"},
     {"fetcher", "Name:Test Fetcher\nManaCost:2\nTypes:Artifact\nK:TypeCycling:Basic:1\n"},
     {"plain", "Name:Test Plain\nManaCost:1\nTypes:Artifact\n"},
-    {"watcher", "Name:Test Watcher\nManaCost:2\nTypes:Enchantment\nT:Mode$ Cycled | ValidCard$ Card.YouOwn | TriggerZones$ Battlefield | Execute$ TrigLife | TriggerDescription$ Whenever you cycle a card, gain 1 life.\nSVar:TrigLife:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
-    {"selfcycler", "Name:Test Self Cycler\nManaCost:2\nTypes:Artifact\nK:Cycling:1\nT:Mode$ Cycled | ValidCard$ Card.Self | Execute$ TrigLife | TriggerDescription$ When you cycle this, gain 1 life.\nSVar:TrigLife:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"watcher", "Name:Test Watcher\nManaCost:2\nTypes:Enchantment\nT:Mode$ Cycled | ValidCard$ Card.YouOwn | "
+                "TriggerZones$ Battlefield | Execute$ TrigLife | TriggerDescription$ Whenever you cycle a card, gain 1 "
+                "life.\nSVar:TrigLife:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"selfcycler", "Name:Test Self Cycler\nManaCost:2\nTypes:Artifact\nK:Cycling:1\nT:Mode$ Cycled | ValidCard$ "
+                   "Card.Self | Execute$ TrigLife | TriggerDescription$ When you cycle this, gain 1 "
+                   "life.\nSVar:TrigLife:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
     {"odd", "Name:Test Odd\nManaCost:2\nTypes:Artifact\nK:Cycling:PayLife<2>\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"winrep", "Name:Test Win Rep\nManaCost:1 U\nTypes:Enchantment\n"
@@ -134,8 +137,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Cycler", "Test Fetcher", "Test Plain", "Test Odd", "Test Watcher", "Test Self Cycler", "Test Bear", "Test Win Rep",
-                             "Test Cause Rep", "Test Dig Rep", "Test Opt Rep", "Test Odd Rep"}) {
+    for (const char *name :
+         {"Test Cycler", "Test Fetcher", "Test Plain", "Test Odd", "Test Watcher", "Test Self Cycler", "Test Bear",
+          "Test Win Rep", "Test Cause Rep", "Test Dig Rep", "Test Opt Rep", "Test Odd Rep"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {

@@ -6199,7 +6199,8 @@ QString runResolveSegment(SegmentContext &seg,
                     }
                 }
                 effectsupport::DrawCheckContext dctx;
-                dctx.isCycling = card->isOfferedTrigger() && card->getOfferedTrigger() == rules::kImmediateTriggerOffer &&
+                dctx.isCycling = card->isOfferedTrigger() &&
+                                 card->getOfferedTrigger() == rules::kImmediateTriggerOffer &&
                                  card->getOfferedTriggerSvar().trimmed() == effecthandlers::kCyclingDrawSvar;
                 dctx.handSizeDelta = int(plannedDrawn.value(p).size());
                 dctx.librarySizeDelta = -milledSoFar.value(p);
