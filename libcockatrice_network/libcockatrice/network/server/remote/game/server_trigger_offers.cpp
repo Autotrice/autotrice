@@ -13,6 +13,7 @@
 #include "server_granted_abilities.h"
 #include "server_lost_abilities.h"
 #include "server_player.h"
+#include "server_prompt.h"
 #include "server_rules_support.h"
 
 #include <QHash>
@@ -401,6 +402,15 @@ void offerTriggers(Server_Game *game,
                         }
                     }
                     rules::TriggerSpec spec = rules::cachedTriggerSpec(face, face.triggers[i]);
+                    // M1-2: a `Static$ True` line whose chain asks nothing is offered, then run at the end of the
+                    // command (runStaticOffers). The refusal stays on every other static line.
+                    if (spec.staticRuns) {
+                        if (supported && rules::staticTriggerRuns(face, face.triggers[i])) {
+                            spec.staticCleanup = false;
+                        } else {
+                            spec.staticRuns = false;
+                        }
+                    }
                     // GAP-LOG: a trigger the server offers only as a manual reminder, or not at all.
                     if (!stateCheck && (!supported || !spec.unsupported.isEmpty())) {
                         reasons += spec.unsupported;
@@ -1608,12 +1618,14 @@ void offerTriggers(Server_Game *game,
         const rules::CardFace *face = nullptr;
         int limit = 0, limitKey = 0, resolvedLimit = 0;
         QString grantSvar;
+        bool staticRun = false; // M1-2: a `Static$ True` line the runner resolves at the end of the command
         if (c.ward < 0) {
             const Prepared &prep =
                 fromEffect || granted ? watcher.effectPrep : prepare(watcher.name, watcher.activeFace);
             face = prep.face;
             const rules::TriggerSpec &spec = prep.specs.value(c.trigger);
             grantSvar = granted ? watcher.grantSvars.value(c.trigger) : QString();
+            staticRun = !fromEffect && !granted && spec.staticRuns && !spec.staticCleanup;
             limit = spec.activationLimit;
             limitKey = granted ? grantedActivationKey(watcher.grantName, grantSvar)
                                : rules::TriggerSpec::activationKey(c.trigger);
@@ -1772,6 +1784,10 @@ void offerTriggers(Server_Game *game,
             createdOut->append({controller->getPlayerId(), offer->getId()});
         }
         offerNotices.append({offer, controller, watcher.name});
+        if (staticRun) {
+            game->queueStaticOffer(controller->getPlayerId(), offer->getId());
+            continue; // never opens or joins a group: it resolves alone
+        }
         // A trigger with a plain event can take later candidates into its token; one with a per-watcher limit only
         // from the same watcher permanent.
         const bool limited = limit > 0 || resolvedLimit > 0;
@@ -1890,4 +1906,110 @@ bool offeredByAutomation(const TriggerEvent &event)
         // ETB: a token an effect created, or a card an effect moved there, entered the battlefield.
         Event::Entered};
     return kinds.contains(event.kind);
+}
+
+void Server_Game::runStaticOffers(GameEventStorage &ges, bool joinCause)
+{
+    constexpr int kMaxPasses = 8;
+    QList<QPair<int, int>> queue;
+    queue.swap(staticOfferQueue);
+    if (queue.isEmpty()) {
+        return;
+    }
+    const rules::CardScriptLibrary *library = getRoom()->getServer()->getCardScriptLibrary();
+    // An open question leaves the offers as ordinary ones, as does a game that is not automated.
+    if (!library || !getAutomateCardEffects() || !getGameStarted() || getPendingResolve()) {
+        return;
+    }
+    joinCause = joinCause && hasResolveHistory() && lastResolveRecord().kind == ResolveRecord::Spell;
+    ResolveRecord first;
+    ResolveRecord all; // what every resolve here recorded, for one undo unit
+    QList<QPair<int, int>> madeOffers;
+    bool any = false;
+    int firstPlayerId = -1;
+    QString firstName;
+    for (int pass = 0; pass < kMaxPasses && !queue.isEmpty(); ++pass) {
+        bool progressed = false;
+        for (const QPair<int, int> &entry : queue) {
+            auto *player = qobject_cast<Server_Player *>(getPlayers().value(entry.first, nullptr));
+            Server_CardZone *stack = player ? player->getZones().value(ZoneNames::STACK) : nullptr;
+            Server_Card *card = stack ? stack->getCard(entry.second) : nullptr;
+            if (!card || !card->isOfferedTrigger()) {
+                continue; // gone, or taken by something else
+            }
+            if (getPendingResolve()) {
+                break;
+            }
+            const QString cardName = card->getName();
+            ResolveRecord record;
+            PromptCursor cursor; // no answers and no pausing: a question leaves the offer as it is
+            QString warning;
+            const int gapsBefore = gapRecorder().total();
+            const QString reason =
+                CardEffectResolver(this, player, *library).resolve(card, stack, ges, &record, &warning, &cursor);
+            if (!reason.isEmpty() || cursor.needed.valid || cursor.paused) {
+                if (gapRecorder().total() == gapsBefore) {
+                    gaplog::recordGap(this, QStringLiteral("refused:static"), cardName, {}, {},
+                                      reason.isEmpty() ? QStringLiteral("the chain needs an answer") : reason,
+                                      QStringLiteral("resolve"));
+                }
+                continue; // refused or asking: nothing changed, the offer stays an ordinary one
+            }
+            if (!any) {
+                first = record;
+                firstPlayerId = player->getPlayerId();
+                firstName = cardName;
+                any = true;
+            } else {
+                all.steps.append(record.steps);
+            }
+            all.offeredTokens.append(record.offeredTokens);
+            all.resolvedLimitUses.append(record.resolvedLimitUses);
+            all.citysBlessingGrantedTo.append(record.citysBlessingGrantedTo);
+            progressed = true;
+            Event_GameLogNotice notice;
+            notice.set_card_name(cardName.toStdString());
+            notice.set_notice_type(Event_GameLogNotice::CARD_RESOLVED);
+            if (!warning.isEmpty()) {
+                notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+                notice.set_reason(warning.toStdString());
+            }
+            ges.enqueueGameEvent(notice, player->getPlayerId());
+            recomputeStatics(ges);
+        }
+        if (!progressed) {
+            break;
+        }
+        applyEnterReplacements(ges);
+        QList<QPair<int, int>> created;
+        offerZoneBatches(ges, &created);
+        madeOffers.append(created);
+        queue.clear();
+        queue.swap(staticOfferQueue); // static offers this pass made run in the next one
+    }
+    // Offers past the last pass stay ordinary.
+    staticOfferQueue.clear();
+    if (!any) {
+        return;
+    }
+    all.offeredTokens.append(madeOffers);
+    openDeferredEnterPrompt(ges);
+    if (joinCause) {
+        all.steps = first.steps + all.steps;
+        joinToLastResolve(all);
+        return;
+    }
+    // After combat damage, a manual move or a phase change there is no spell record to join: one of its own, with
+    // no spell to put back (noSpell).
+    first.steps.append(all.steps);
+    first.offeredTokens = all.offeredTokens;
+    first.resolvedLimitUses = all.resolvedLimitUses;
+    first.citysBlessingGrantedTo = all.citysBlessingGrantedTo;
+    first.kind = ResolveRecord::Spell;
+    first.noSpell = true;
+    first.spellCardId = -1;
+    first.spellWasToken = false;
+    first.spellName = firstName;
+    first.casterPlayerId = firstPlayerId;
+    pushResolveRecord(first);
 }

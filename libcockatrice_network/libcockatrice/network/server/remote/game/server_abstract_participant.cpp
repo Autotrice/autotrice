@@ -887,6 +887,10 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &original, Resp
     } else if (!sagaOffers.isEmpty() && getManaActionsRecorded() > manaBefore) {
         addOffersToLastMana(sagaOffers);
     }
+    // M1-2: `Static$ True` offers resolve now, with this command's own resolve record when it made one
+    if (response == Response::RespOk && !justPaused) {
+        g->runStaticOffers(ges, g->getResolvesRecorded() > resolvesBefore);
+    }
     // Leaving removes this participant and may close the game; removeParticipant recomputes and flushes for itself.
     const qint64 triggersNs = stageTimer.nsecsElapsed();
     stageTimer.restart();
