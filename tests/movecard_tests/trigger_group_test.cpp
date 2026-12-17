@@ -127,16 +127,14 @@ const char *kScripts[][2] = {
 
 const char *kMakerScripts[][2] = {
     // Makes a token when a nontoken creature enters.
-    {"maker",
-     "Name:Test Maker\nManaCost:1 G\nTypes:Enchantment\n"
-     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.YouCtrl+nonToken | "
-     "TriggerZones$ Battlefield | Execute$ TrigTok | TriggerDescription$ Make a pest.\n"
-     "SVar:TrigTok:DB$ Token | TokenAmount$ 1 | TokenScript$ w_1_1_pest\n"},
-    {"watcher_d",
-     "Name:Test Watcher D\nManaCost:1 G\nTypes:Enchantment\n"
-     "T:Mode$ Drawn | ValidCard$ Card.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigLife | "
-     "TriggerDescription$ A card was drawn.\n"
-     "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"maker", "Name:Test Maker\nManaCost:1 G\nTypes:Enchantment\n"
+              "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.YouCtrl+nonToken | "
+              "TriggerZones$ Battlefield | Execute$ TrigTok | TriggerDescription$ Make a pest.\n"
+              "SVar:TrigTok:DB$ Token | TokenAmount$ 1 | TokenScript$ w_1_1_pest\n"},
+    {"watcher_d", "Name:Test Watcher D\nManaCost:1 G\nTypes:Enchantment\n"
+                  "T:Mode$ Drawn | ValidCard$ Card.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigLife | "
+                  "TriggerDescription$ A card was drawn.\n"
+                  "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
 };
 
 std::string makeDeck()
@@ -178,8 +176,8 @@ protected:
         for (const auto &[path, text] : kMakerScripts) {
             server.library.addScript(path, text);
         }
-        server.library.addTokenScript(
-            "w_1_1_pest", "Name:Pest Token\nManaCost:no cost\nTypes:Creature Pest\nPT:1/1\nColors:white\n");
+        server.library.addTokenScript("w_1_1_pest",
+                                      "Name:Pest Token\nManaCost:no cost\nTypes:Creature Pest\nPT:1/1\nColors:white\n");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -271,8 +269,8 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
-    static Response::ResponseCode resolveCount(Server_Player *player, Server_Card *card, quint32 count,
-                                               GameEventStorage &ges)
+    static Response::ResponseCode
+    resolveCount(Server_Player *player, Server_Card *card, quint32 count, GameEventStorage &ges)
     {
         Command_ResolveCard cmd;
         cmd.set_card_id(card->getId());
