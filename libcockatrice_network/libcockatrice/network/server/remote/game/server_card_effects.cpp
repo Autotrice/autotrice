@@ -607,6 +607,17 @@ Legality cardTargetLegality(const rules::CardScriptLibrary &library,
         reason = QStringLiteral("%1 is phased out").arg(nameOf(card)); // PHASING: it can't be targeted
         return Legality::Illegal;
     }
+    // S1a1: a `TgtZone$ Stack` target is another spell: not the spell itself, and not an ability token.
+    if (zone->getName() == QLatin1String(ZoneNames::STACK)) {
+        if (card == targeting) {
+            reason = QStringLiteral("%1 can't target itself").arg(nameOf(card));
+            return Legality::Illegal;
+        }
+        if (card->isOfferedTrigger() || card->isOfferedAbility()) {
+            reason = QStringLiteral("%1 is an ability, not a spell").arg(nameOf(card));
+            return Legality::Illegal;
+        }
+    }
     controller = dynamic_cast<Server_Player *>(zone->getPlayer());
     if (!controller || controller->getConceded()) {
         reason = QStringLiteral("the controller of %1 has left the game; resolve it by hand").arg(nameOf(card));

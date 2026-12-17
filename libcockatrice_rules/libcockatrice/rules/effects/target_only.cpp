@@ -3,6 +3,7 @@
 #include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../player_spec.h"
+#include "../target_spec.h"
 
 namespace rules
 {
@@ -24,14 +25,20 @@ bool targetsAnyPlayer(const QString &validTgts)
 }
 
 /// `TargetOnly` chooses targets and does nothing else: the links after it read them as `Defined$ Targeted` /
-/// `ParentTarget` or act on their own arrows. It is automated when it is a plain targeted link; a target in the graveyard
-/// (`TgtZone$ Graveyard`) is listed and checked in that zone; other zones and `Origin$` stay manual.
+/// `ParentTarget` or act on their own arrows. It is automated when it is a plain targeted link; a target in another
+/// zone
+/// (`TgtZone$ Graveyard`, `Exile`, `Stack`) is listed and checked in that zone; other zones and `Origin$` stay manual.
 /// `RememberObjects$ Targeted` / `ThisTargetedCard` remember this link's own card targets, like `RememberTargets$`.
 QStringList checkTargetOnly(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "TargetUnique",
-                                          "TargetsWithSameController", "TargetsWithDifferentControllers",
-                                          "RememberTargets", "RememberObjects",
+    static const QSet<QString> allowed = {"ValidTgts",
+                                          "TargetMin",
+                                          "TargetMax",
+                                          "TargetUnique",
+                                          "TargetsWithSameController",
+                                          "TargetsWithDifferentControllers",
+                                          "RememberTargets",
+                                          "RememberObjects",
                                           "TgtZone"};
     // `Defined$` is judged below (the server's definedresolver reads it); the generic Defined$ check is for other APIs.
     ScriptAbility rest = ability;
@@ -57,13 +64,10 @@ QStringList checkTargetOnly(const ScriptAbility &ability, bool playerChosen)
     if (ability.has(QStringLiteral("Origin"))) {
         reasons.append(QStringLiteral("targets:TargetOnly.Origin"));
     }
-    // TGTZONE: the target is chosen on a battlefield (the default) or in any player's graveyard; Stack, Exile and the
-    // other zones stay manual.
-    if (ability.has(QStringLiteral("TgtZone"))) {
-        const QString zone = ability.param(QStringLiteral("TgtZone")).trimmed();
-        if (zone != QLatin1String("Battlefield") && zone != QLatin1String("Graveyard")) {
-            reasons.append(QStringLiteral("targets:TargetOnly.TgtZone"));
-        }
+    // TGTZONE / S1a1: the target is chosen in the zones the shared TgtZone$ reader knows (Battlefield, Graveyard,
+    // Exile, Stack); any other zone stays manual.
+    if (ability.has(QStringLiteral("TgtZone")) && !targetZonesSupported(ability)) {
+        reasons.append(QStringLiteral("targets:TargetOnly.TgtZone"));
     }
     const QString remember = ability.param(QStringLiteral("RememberTargets")).trimmed();
     if (ability.has(QStringLiteral("RememberTargets")) && remember != QLatin1String("True") &&

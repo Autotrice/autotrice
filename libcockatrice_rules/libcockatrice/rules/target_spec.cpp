@@ -189,6 +189,9 @@ bool targetZonesSupported(const ScriptAbility &ability)
         ability.api == QLatin1String("AddOrRemoveCounter")) {
         return !read.has(QStringLiteral("Stack"));
     }
+    if (ability.api == QLatin1String("TargetOnly")) {
+        return true; // S1a1: it only chooses, so the target may be in any zone the reader knows (Stack, Exile, ...)
+    }
     return false;
 }
 
