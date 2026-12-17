@@ -105,6 +105,9 @@ const char *kScripts[][2] = {
                 "A:AB$ ChangeZone | Cost$ 0 | Defined$ Self | Origin$ Battlefield | Destination$ Hand\n"},
     {"grave", "Name:Test Self Grave\nManaCost:G\nTypes:Creature Bear\nPT:1/1\n"
               "A:AB$ ChangeZone | Cost$ 0 | Defined$ Self | Origin$ Graveyard | Destination$ Hand\n"},
+    {"gravereturn", "Name:Test Grave Returner\nManaCost:G\nTypes:Creature Bear\nPT:1/1\n"
+                    "A:AB$ ChangeZone | Cost$ 0 | Origin$ Graveyard | Destination$ Hand | "
+                    "Defined$ ValidGraveyard Creature.YouOwn\n"},
     {"implicit", "Name:Test Implicit Bouncer\nManaCost:G\nTypes:Creature Bear\nPT:1/1\n"
                  "A:AB$ ChangeZone | Cost$ 0 | Origin$ Battlefield | Destination$ Hand\n"},
     {"suicide", "Name:Test Self Destroyer\nManaCost:G\nTypes:Creature Bear\nPT:1/1\n"
@@ -191,37 +194,22 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Self Pumper",
-                             "Test Lord",
-                             "Test Pump Aura",
-                             "Test Self Bouncer",
-                             "Test Self Grave",
-                             "Test Self Destroyer",
-                             "Test Implicit Bouncer",
-                             "Test Chainer",
-                             "Test Rememberer",
-                             "Test Trigger Pumper",
-                             "Test Fight Watcher",
-                             "Test Steal Watcher",
-                             "Test Turn Watcher",
-                             "Test Villager",
-                             "Test Player Drawer",
-                             "Test Parent Drawer",
-                             "Test Parent Bolt",
-                             "Test Parent Drainer",
-                             "Test Card Parent Drainer",
-                             "Test Upto Drawer",
-                             "Test Upto Opp Drawer",
-                             "Test Targeted Miller",
-                             "Test Targeted Poisoner",
-                             "Test Targeted Loser",
-                             "Test Targeted Investigator",
-                             "Test Targeted Seeker",
-                             "Test Targeted Shuffler",
-                             "Test Targeted Skipper",
-                             "Test Controller Miller",
-                             "Test Card Investigator",
-                             "Test Card Miller"}) {
+    for (const char *name : {"Test Self Pumper",       "Test Lord",
+                             "Test Pump Aura",         "Test Self Bouncer",
+                             "Test Self Grave",        "Test Grave Returner",
+                             "Test Self Destroyer",    "Test Implicit Bouncer",
+                             "Test Chainer",           "Test Rememberer",
+                             "Test Trigger Pumper",    "Test Fight Watcher",
+                             "Test Steal Watcher",     "Test Turn Watcher",
+                             "Test Villager",          "Test Player Drawer",
+                             "Test Parent Drawer",     "Test Parent Bolt",
+                             "Test Parent Drainer",    "Test Card Parent Drainer",
+                             "Test Upto Drawer",       "Test Upto Opp Drawer",
+                             "Test Targeted Miller",   "Test Targeted Poisoner",
+                             "Test Targeted Loser",    "Test Targeted Investigator",
+                             "Test Targeted Seeker",   "Test Targeted Shuffler",
+                             "Test Targeted Skipper",  "Test Controller Miller",
+                             "Test Card Investigator", "Test Card Miller"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -714,6 +702,25 @@ TEST_F(DefinedResolverTest, SelfChangeZoneFromTheGraveyardNeedsTheCardThere)
     }
     Server_Card *inGrave = move(players[0], card, ZoneNames::GRAVE);
     ASSERT_NE(inGrave, nullptr);
+}
+
+TEST_F(DefinedResolverTest, ValidGraveyardReturnsEveryMatchingCardAndUndoPutsThemBack)
+{
+    startGame();
+    Server_Card *returner = put(players[0], "Test Grave Returner", ZoneNames::TABLE);
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(move(players[0], mine, ZoneNames::GRAVE), nullptr);
+    ASSERT_NE(move(players[1], theirs, ZoneNames::GRAVE), nullptr);
+    Server_Card *token = activate(players[0], returner, 0);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(inZone(players[0], ZoneNames::HAND, "Test Bear"));
+    EXPECT_FALSE(inZone(players[0], ZoneNames::GRAVE, "Test Bear"));
+    EXPECT_TRUE(inZone(players[1], ZoneNames::GRAVE, "Test Bear")); // not YouOwn
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(inZone(players[0], ZoneNames::GRAVE, "Test Bear"));
+    EXPECT_FALSE(inZone(players[0], ZoneNames::HAND, "Test Bear"));
 }
 
 TEST_F(DefinedResolverTest, SelfDestroyDestroysTheSource)

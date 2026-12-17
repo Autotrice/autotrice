@@ -25,7 +25,7 @@ DefinedSpec DefinedSpec::parse(const QString &value)
                     part.player = who;
                 }
             }
-            if (!part.isSupported() || part.kind == Combined) {
+            if (!part.isSupported() || part.kind == Combined || part.kind == ValidGraveyard) {
                 return spec;
             }
             parts.append(part);
@@ -72,6 +72,13 @@ DefinedSpec DefinedSpec::parse(const QString &value)
             spec.selector = ValidSelector::parse(rest);
             spec.selectorErrors = spec.selector.unsupported;
         }
+    } else if (v.startsWith(QLatin1String("ValidGraveyard "))) {
+        const QString rest = v.mid(15).trimmed();
+        if (!rest.isEmpty() && !rest.contains(QLatin1Char('&'))) {
+            spec.kind = ValidGraveyard;
+            spec.selector = ValidSelector::parse(rest);
+            spec.selectorErrors = spec.selector.unsupported;
+        }
     }
     return spec;
 }
@@ -83,6 +90,16 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
     }
     if (kind == ValidCards && allowValid) {
         QStringList out;
+        for (const QString &part : selectorErrors) {
+            out.append(QStringLiteral("valid:") + part);
+        }
+        return out;
+    }
+    if (kind == ValidGraveyard) {
+        QStringList out;
+        if (api != QLatin1String("ChangeZone")) {
+            return {QStringLiteral("defined:%1.%2").arg(api, form)};
+        }
         for (const QString &part : selectorErrors) {
             out.append(QStringLiteral("valid:") + part);
         }

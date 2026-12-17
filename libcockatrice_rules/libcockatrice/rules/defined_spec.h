@@ -21,6 +21,7 @@ namespace rules
  *  - `Enchanted`, `Equipped`: the permanent the source is attached to.
  *  - `Remembered`: the cards an earlier link of the same resolve remembered.
  *  - `Valid <selector>`: every battlefield permanent matching the selector (only where the caller allows it).
+ *  - `ValidGraveyard <selector>`: every card in a graveyard matching the selector (ChangeZone from a graveyard only).
  *
  *  - `TriggeredCard`, `TriggeredCardLKICopy`, `TriggeredNewCard`, `TriggeredNewCardLKICopy` (TRIG-CTX-b: for an
  * entering permanent the card in its new zone is the card itself): the permanent whose entering set the trigger off,
@@ -70,12 +71,15 @@ struct DefinedSpec
         TriggeredBlocker,
         /// ZO1: the top card of the source controller's library when the line resolves (none if empty). Only
         /// `ChangeZone | Origin$ Library` reads it (checkChangeZone); reasons() refuses it for every other API.
-        TopOfLibrary
+        TopOfLibrary,
+        /// `ValidGraveyard <selector>`: every card in any player's graveyard matching the selector when the link
+        /// resolves. Only `ChangeZone | Origin$ Graveyard` reads it (reasons() refuses it for every other API).
+        ValidGraveyard
     };
 
     Kind kind = Unsupported;
     QString form;               ///< the value as written
-    ValidSelector selector;     ///< for ValidCards
+    ValidSelector selector;     ///< for ValidCards and ValidGraveyard
     QStringList selectorErrors; ///< what ValidSelector could not read, for ValidCards
     QList<DefinedSpec> parts;   ///< for Combined: the supported parts, in order
     PlayerSpec player;          ///< for PlayerPart
@@ -97,7 +101,7 @@ struct DefinedSpec
     [[nodiscard]] bool isSupported() const
     {
         return kind != Unsupported && kind != TriggeredSource && kind != TopOfLibrary &&
-               (kind != ValidCards || selectorErrors.isEmpty());
+               ((kind != ValidCards && kind != ValidGraveyard) || selectorErrors.isEmpty());
     }
     /// Reads the chain's one target, so an earlier link must have drawn an arrow.
     [[nodiscard]] bool needsTarget() const

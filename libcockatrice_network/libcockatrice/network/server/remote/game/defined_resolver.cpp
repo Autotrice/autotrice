@@ -399,6 +399,31 @@ QString resolveCards(const rules::DefinedSpec &spec,
             }
             return {};
         }
+        case Kind::ValidGraveyard: {
+            // Every card in a graveyard that matches the selector as the link resolves (CR 400.7: cards that left by
+            // the time the link resolves are simply not there). Only a graveyard link reads it.
+            if (zoneName != QLatin1String(ZoneNames::GRAVE) || !spec.isSupported() || !ctx.library) {
+                return QStringLiteral("Defined$ %1 is not resolved by the server yet").arg(spec.form);
+            }
+            for (Server_Player *player : ctx.players) {
+                Server_CardZone *grave = player->getZones().value(ZoneNames::GRAVE);
+                for (Server_Card *card : grave ? grave->getCards() : QList<Server_Card *>()) {
+                    rules::CardFacts facts =
+                        serverrules::factsOf(*ctx.library, card, player == ctx.caster, false, false);
+                    facts.ownerKnown = true; // a graveyard belongs to its owner
+                    facts.youOwn = player == ctx.caster;
+                    const rules::Match m = spec.selector.matches(facts);
+                    if (m == rules::Match::Unknown) {
+                        return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
+                            .arg(nameOf(card), spec.form);
+                    }
+                    if (m == rules::Match::Yes && !(ctx.isLeaving && ctx.isLeaving(card))) {
+                        out.append({nullptr, card, player});
+                    }
+                }
+            }
+            return {};
+        }
         case Kind::Unsupported:
             break;
     }
