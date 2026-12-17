@@ -4,6 +4,7 @@
 #include "effect_registry.h"
 #include "effects/effect_static.h"
 #include "keyword_grant.h"
+#include "land_play_static.h"
 #include "script_support.h"
 #include "trigger_mode.h"
 
@@ -264,6 +265,24 @@ void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QS
                         }
                     }
                 }
+            }
+            if (!spec.statics.contains(name)) {
+                spec.statics.append(name);
+            }
+            continue;
+        }
+        // AG3: `Mode$ Continuous | Affected$ You | AdjustLandPlays$ N` is a land-play static of the animated
+        // permanent's controller for the animation's duration. The server reads it from the buff (maxLandPlays), so
+        // it ends with the buff; a gated, off-battlefield or otherwise unreadable line stays manual.
+        if (line.isValid() && line.kind == QLatin1String("Mode") && line.api == QLatin1String("Continuous") &&
+            line.has(QStringLiteral("AdjustLandPlays"))) {
+            const LandPlayStatic lands = LandPlayStatic::parse(line);
+            if (!lands.isSupported() || lands.forbids) {
+                refuse(spec, QStringLiteral("grants:staticAbilities.AdjustLandPlays"));
+                for (const QString &reason : lands.reasons) {
+                    refuse(spec, QStringLiteral("granted:") + reason);
+                }
+                continue;
             }
             if (!spec.statics.contains(name)) {
                 spec.statics.append(name);
