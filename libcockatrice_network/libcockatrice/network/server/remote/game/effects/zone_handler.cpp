@@ -1669,7 +1669,8 @@ public:
         }
         if (!ctx.targeted &&
             (spec.defined == QLatin1String("Imprinted") || spec.defined == QLatin1String("ChosenCard") ||
-             spec.defined == QLatin1String("ExiledWith")) &&
+             spec.defined == QLatin1String("ExiledWith") ||
+             rules::DefinedSpec::parse(spec.defined).kind == rules::DefinedSpec::ValidGraveyard) &&
             (origin == QLatin1String(ZoneNames::EXILE) || origin == QLatin1String(ZoneNames::GRAVE))) {
             QList<EffectTarget> named;
             if (const QString reason =

@@ -99,3 +99,80 @@ TEST(DelayedRefsSpec, OtherConditionFormsStayManual)
     EXPECT_TRUE(
         parseCondition("ConditionPresent$ Creature | ConditionZone$ Stack").reasons.contains("delayed:Condition"));
 }
+
+namespace
+{
+DelayedTriggerSpec parseChainCondition(const QString &extra, const QString &execute)
+{
+    const QString line = QStringLiteral("DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | Execute$ Act | "
+                                        "ConditionDefined$ Remembered | %1")
+                             .arg(extra);
+    const QMap<QString, QString> svars = {{"Delay", line}, {"Act", execute}};
+    return DelayedTriggerSpec::parse(ScriptAbility::parse(line), svars);
+}
+const QString kBounce =
+    QStringLiteral("DB$ ChangeZone | Origin$ Battlefield | Destination$ Hand | Hidden$ True | Mandatory$ True | "
+                   "ChangeType$ Land.YouCtrl");
+} // namespace
+
+TEST(DelayedRefsSpec, ConditionOnTheChainsRememberedCardsNeedsNoRememberObjects)
+{
+    // "if a land was put onto the battlefield this way, return a land at the next end step": the chain's own
+    // remembered cards decide whether the trigger is registered; it carries none.
+    const DelayedTriggerSpec spec = parseChainCondition("ConditionPresent$ Card", kBounce);
+    EXPECT_TRUE(spec.supported()) << spec.reasons.join(",").toStdString();
+    EXPECT_TRUE(spec.onlyIfRemembered);
+    EXPECT_TRUE(spec.conditionOnChain);
+    EXPECT_TRUE(spec.rememberObjects.isEmpty());
+}
+
+TEST(DelayedRefsSpec, ConditionOnTheChainWithRememberedLKICarriesTheCards)
+{
+    const DelayedTriggerSpec spec =
+        parseChainCondition("ConditionPresent$ Card | RememberObjects$ RememberedLKI | ThisTurn$ True", kBounce);
+    EXPECT_TRUE(spec.supported()) << spec.reasons.join(",").toStdString();
+    EXPECT_FALSE(spec.conditionOnChain) << "the carried cards are the ones the condition reads";
+    EXPECT_TRUE(spec.onlyIfRemembered);
+}
+
+TEST(DelayedRefsSpec, ChainConditionOtherFormsStayManual)
+{
+    EXPECT_TRUE(parseChainCondition("ConditionPresent$ Card | ConditionCompare$ EQ0", kBounce)
+                    .reasons.contains("delayed:Condition"));
+    EXPECT_TRUE(parseChainCondition("ConditionPresent$ Card | ConditionZone$ Stack", kBounce)
+                    .reasons.contains("delayed:Condition"));
+    // RememberObjects naming another set than the one the condition reads
+    EXPECT_TRUE(parseChainCondition("ConditionPresent$ Card | RememberObjects$ Targeted", kBounce)
+                    .reasons.contains("delayed:Condition"));
+}
+
+namespace
+{
+DelayedTriggerSpec parseLeaves(const QString &valid, const QString &remember)
+{
+    const QString line =
+        QStringLiteral("DB$ DelayedTrigger | Mode$ ChangesZone | ValidCard$ %1 | Origin$ Battlefield | "
+                       "Destination$ Any | Execute$ Act%2")
+            .arg(valid, remember.isEmpty() ? QString() : QStringLiteral(" | RememberObjects$ ") + remember);
+    const QMap<QString, QString> svars = {{"Delay", line}, {"Act", "DB$ Destroy | Defined$ Remembered"}};
+    return DelayedTriggerSpec::parse(ScriptAbility::parse(line), svars);
+}
+} // namespace
+
+TEST(DelayedRefsSpec, TheSourceLeavingTheBattlefieldSetsOffACarryingTrigger)
+{
+    // "when this Aura leaves the battlefield, destroy that creature": the watched card is the link's own source.
+    for (const char *valid : {"Card.Self", "Card.StrictlySelf"}) {
+        for (const char *remember : {"Targeted", "RememberedLKI"}) {
+            const DelayedTriggerSpec spec = parseLeaves(valid, remember);
+            EXPECT_TRUE(spec.supported()) << valid << "/" << remember << ": " << spec.reasons.join(",").toStdString();
+        }
+    }
+}
+
+TEST(DelayedRefsSpec, TheSourceLeavingWithNothingCarriedOrAnotherFilterStaysManual)
+{
+    EXPECT_TRUE(parseLeaves("Card.Self", QString()).reasons.contains("delayed:ChangesZone.ValidCard"));
+    EXPECT_TRUE(parseLeaves("Creature.Other", "Targeted").reasons.contains("delayed:ChangesZone.ValidCard"));
+    EXPECT_TRUE(parseLeaves("Card.Self+YouCtrl", "Targeted").reasons.contains("delayed:ChangesZone.ValidCard"));
+}

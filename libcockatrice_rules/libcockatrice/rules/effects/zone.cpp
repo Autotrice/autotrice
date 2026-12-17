@@ -1055,6 +1055,19 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
     reasons.append(shuffleReasons(ability)); // CHANGEZONE-V4
     const QString origin = ability.param(QStringLiteral("Origin"), QStringLiteral("(none)")).trimmed();
     const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
+    // P4b: `Defined$ ValidGraveyard <selector>` moves every matching graveyard card (the server's planCards path).
+    // The plain move reads Tapped, GainControl, Attacking and WithCounters; the rest stays manual.
+    if (DefinedSpec::parse(ability.param(QStringLiteral("Defined"))).kind == DefinedSpec::ValidGraveyard) {
+        if (origin != QLatin1String("Graveyard")) {
+            reasons.append(QStringLiteral("zone:ChangeZone.Origin.") + origin);
+        }
+        for (const char *key : {"AttachedTo", "StaticEffect", "Transformed", "FaceDown", "Imprint", "Shuffle",
+                                "RememberChanged", "ForgetOtherRemembered", "LibraryPosition", "Attacking"}) {
+            if (ability.has(QLatin1String(key))) {
+                reasons.append(QStringLiteral("param:ChangeZone.") + QLatin1String(key));
+            }
+        }
+    }
     static const QSet<QString> fromBattlefield = {"Graveyard", "Exile", "Hand", "Library"};
     static const QSet<QString> fromGraveyard = {"Exile", "Hand", "Library", "Battlefield"};
     static const QSet<QString> fromExile = {"Graveyard", "Hand", "Library", "Battlefield"};
