@@ -25,6 +25,7 @@
 #include "server_cast_restrictions.h"
 #include "server_combat.h"
 #include "server_counter.h"
+#include "server_effect_statics.h"
 #include "server_enter_copy.h"
 #include "server_eval_cache.h"
 #include "server_game.h"
@@ -957,6 +958,15 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
             }
         }
         card->setCastInfo(startzone->getName(), taxOwed); // X and the kicker were reset by resetOnZoneChange
+        // CS6: a `ForgetOnCast$` effect this player runs binds to the first spell it matches, before any cost is
+        // priced.
+        if (game->getAutomateCardEffects() && !restoringSpell && targetzone->getPlayer() == this &&
+            !card->getFaceDown() && !card->getDestroyOnZoneChange() && !card->isOfferedTrigger() &&
+            !card->isOfferedAbility()) {
+            if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
+                serverrules::bindForgetOnCast(game, *library, this, card);
+            }
+        }
         // CS4: main phases are 3 and 9; the caster is the player whose stack it lands on.
         card->setCastInOwnMainPhase(game->getActivePlayer() == getPlayerId() &&
                                     (game->getActivePhase() == 3 || game->getActivePhase() == 9));
@@ -1793,6 +1803,7 @@ bool Server_Player::changeCounter(int counterId, int delta, GameEventStorage &ge
 Response::ResponseCode
 Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer & /*rc*/, GameEventStorage &ges)
 {
+    const serverrules::ForgetOnCastSweep sweepSpentBindings(game); // CS6: a spell this resolve moved off the stack
     if (!game->getAutomateCardEffects()) {
         return Response::RespFunctionNotAllowed;
     }
