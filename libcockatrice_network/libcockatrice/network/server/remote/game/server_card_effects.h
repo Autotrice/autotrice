@@ -76,8 +76,8 @@ struct ResolveSnapshotCard
     int damage = 0; ///< damage marked before the resolve
     QString color;
     QString pt;
-    QString basePT;          ///< the base automated P/T computes from (Server_Card::getBasePT)
-    bool ptOverride = false; ///< the player set P/T by hand, so the server leaves it alone
+    QString basePT;           ///< the base automated P/T computes from (Server_Card::getBasePT)
+    bool ptOverride = false;  ///< the player set P/T by hand, so the server leaves it alone
     int manualPowerDelta = 0; ///< #1212: the player's P/T edits on top of the automated P/T
     int manualToughnessDelta = 0;
     QString annotation;
@@ -387,6 +387,11 @@ struct ResolveRecord
     int originalStackIndex = 0;
     int globalStackIndex = -1; ///< slot in the game-wide stack order, bottom to top; -1 if unknown
     ResolveSnapshotCard spellSnapshot;
+    /// G1a: the resolved offer stood for a group and stays on the stack for the next member (spellWasToken is false
+    /// then). groupMember is the member this resolve took; undo puts it back at the front of the group's queue, or
+    /// makes the token again from spellSnapshot when the group is gone.
+    bool spellGroupAdvanced = false;
+    OfferedMember groupMember;
     QList<ResolveTableSlot> tableSlots; ///< every battlefield slot before the command, put back by undo
     int spellVanishedTargets = 0; ///< targets that left while the spell waited (FIZZLE-SINGLE-TARGET), put back by undo
     QList<ResolveArrowSnapshot> spellArrows; ///< the targeting arrows the spell had on the stack, drawn again by undo

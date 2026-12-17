@@ -20,14 +20,14 @@
 #ifndef SERVATRICE_H
 #define SERVATRICE_H
 
-#include "metrics_registry.h"
-#include "issue_reporter.h"
-#include "queue_gap_sink.h"
-#include "submission_queue.h"
 #include "external_deck_fetcher.h"
-#include "submission_store_sql.h"
+#include "issue_reporter.h"
+#include "metrics_registry.h"
+#include "queue_gap_sink.h"
 #include "ratelimiter.h"
 #include "smtpclient.h"
+#include "submission_queue.h"
+#include "submission_store_sql.h"
 
 #include <QByteArray>
 #include <QDateTime>
@@ -45,9 +45,9 @@
 #include <QWebSocketServer>
 #include <QtGlobal>
 #include <atomic>
+#include <game/server_gap_recorder.h>
 #include <libcockatrice/protocol/pb/response_report_stats.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
-#include <game/server_gap_recorder.h>
 #include <memory>
 #include <qtmetamacros.h>
 #include <server.h>
@@ -178,6 +178,7 @@ private:
     std::unique_ptr<rules::CardScriptLibrary> cardScripts;
     int triggerCapPerCommand = 25;
     int triggerCapPerPlayer = 50;
+    int triggerMemberLimit = 1000;
     enum DatabaseType
     {
         DatabaseNone,
@@ -227,11 +228,12 @@ private:
     static constexpr int reportStatsCacheTtlSeconds = 60;
 
     RateLimiter rateLimiter;
-    IssueReporter *issueReporter = nullptr; ///< lives in the main thread; created by initServer()
+    IssueReporter *issueReporter = nullptr;           ///< lives in the main thread; created by initServer()
     std::unique_ptr<SubmissionQueue> submissionQueue; ///< thread-safe; created by initServer()
-    ExternalDeckFetcher *deckFetcher = nullptr; ///< lives in the main thread; created by initServer()
+    ExternalDeckFetcher *deckFetcher = nullptr;       ///< lives in the main thread; created by initServer()
     QByteArray gapSalt; ///< GAP-LOG: random per-server salt, kept in a file beside the gaps folder
-    std::unique_ptr<gaplog::GapSink> gapSink; ///< (after submissionQueue, which it uses) GAP-LOG: a queue item (and optionally a file) per finished game, null when off
+    std::unique_ptr<gaplog::GapSink> gapSink; ///< (after submissionQueue, which it uses) GAP-LOG: a queue item (and
+                                              ///< optionally a file) per finished game, null when off
 
     mutable QMutex serverListMutex;
     QList<ServerProperties> serverList;
@@ -399,6 +401,10 @@ public:
     int getTriggerOfferCapPerPlayer() const override
     {
         return triggerCapPerPlayer;
+    }
+    int getTriggerOfferMemberLimit() const override
+    {
+        return triggerMemberLimit;
     }
     int getMaxTcpUserLimit() const;
     int getMaxWebSocketUserLimit() const;

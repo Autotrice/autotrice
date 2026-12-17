@@ -34,13 +34,13 @@
 #include "settingscache.h"
 #include "smtpclient.h"
 #include "trusted_sources.h"
+#include "version_string.h"
 
 #include <QDateTime>
 #include <QDebug>
-#include "version_string.h"
 #include <QDir>
-#include <QFileInfo>
 #include <QFile>
+#include <QFileInfo>
 #include <QIODevice>
 #include <QLoggingCategory>
 #include <QMapIterator>
@@ -360,11 +360,11 @@ bool Servatrice::initServer()
     }
 
     // Never log the config: it carries the GitHub token.
-    issueReporter = new IssueReporter(IssueReportConfig::fromSettings(
-                                          [this](const QString &key, const QVariant &fallback) {
-                                              return settingsCache->value(key, fallback);
-                                          }),
-                                      {}, this);
+    issueReporter =
+        new IssueReporter(IssueReportConfig::fromSettings([this](const QString &key, const QVariant &fallback) {
+                              return settingsCache->value(key, fallback);
+                          }),
+                          {}, this);
     if (issueReporter->config().enabled && !issueReporter->config().isConfigured()) {
         qWarning() << "[issues] is enabled but needs a repo (owner/name) and a token; issue filing stays off";
     }
@@ -376,10 +376,11 @@ bool Servatrice::initServer()
             [this](const QString &key, const QVariant &fallback) { return settingsCache->value(key, fallback); }),
         QString::fromUtf8(VERSION_STRING));
 
-    deckFetcher = new ExternalDeckFetcher(ExternalDeckConfig::fromSettings([this](const QString &key, const QVariant &fallback) {
-                                              return settingsCache->value(key, fallback);
-                                          }),
-                                          {}, this);
+    deckFetcher =
+        new ExternalDeckFetcher(ExternalDeckConfig::fromSettings([this](const QString &key, const QVariant &fallback) {
+                                    return settingsCache->value(key, fallback);
+                                }),
+                                {}, this);
 
     // GAP-LOG: a record of what the rules engine could not automate, one report per game with automation on.
     // With a SQL database, each report is a `gap_report` item in the submissions table (read on the web page). A
@@ -392,14 +393,18 @@ bool Servatrice::initServer()
             if (getDBTypeString() == "mysql") {
                 gapSink = std::make_unique<gaplog::QueueGapSink>(submissionQueue.get(), setDir);
                 gapSalt = gaplog::loadOrCreateSalt(
-                    setDir.isEmpty() ? QFileInfo(settingsCache->fileName()).absoluteDir().filePath(QStringLiteral("gap_salt"))
-                                     : QDir::cleanPath(QDir(setDir).absoluteFilePath(QStringLiteral("../gap_salt"))));
-                qDebug() << "Gap records go to the submissions table" << (setDir.isEmpty() ? QString() : "and " + setDir);
+                    setDir.isEmpty()
+                        ? QFileInfo(settingsCache->fileName()).absoluteDir().filePath(QStringLiteral("gap_salt"))
+                        : QDir::cleanPath(QDir(setDir).absoluteFilePath(QStringLiteral("../gap_salt"))));
+                qDebug() << "Gap records go to the submissions table"
+                         << (setDir.isEmpty() ? QString() : "and " + setDir);
             } else {
                 const QString gapsDir =
-                    dirSet ? setDir : QFileInfo(settingsCache->fileName()).absoluteDir().filePath(QStringLiteral("gaps"));
+                    dirSet ? setDir
+                           : QFileInfo(settingsCache->fileName()).absoluteDir().filePath(QStringLiteral("gaps"));
                 gapSink = std::make_unique<gaplog::FileGapSink>(gapsDir);
-                gapSalt = gaplog::loadOrCreateSalt(QDir::cleanPath(QDir(gapsDir).absoluteFilePath(QStringLiteral("../gap_salt"))));
+                gapSalt = gaplog::loadOrCreateSalt(
+                    QDir::cleanPath(QDir(gapsDir).absoluteFilePath(QStringLiteral("../gap_salt"))));
                 qDebug() << "Gap records go to" << gapsDir;
             }
         }
@@ -407,6 +412,7 @@ bool Servatrice::initServer()
 
     triggerCapPerCommand = qMax(1, settingsCache->value("game/trigger_cap_per_command", 25).toInt());
     triggerCapPerPlayer = qMax(1, settingsCache->value("game/trigger_cap_per_player", 50).toInt());
+    triggerMemberLimit = qMax(1, settingsCache->value("game/trigger_member_limit", 1000).toInt());
 
     // METRICS (always active. Slow-command logging and stall watchdogs are
     // controlled by their respective thresholds below). Read up front so the

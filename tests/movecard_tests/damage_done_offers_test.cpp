@@ -51,6 +51,7 @@
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+// The global `RNG_Abstract *rng` is defined by the shared movecard_rng helper, not here.
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -532,11 +533,11 @@ TEST_F(DamageDoneOffersTest, OnceOffersOncePerDealAndEachSourceOffersTheOtherMod
     ASSERT_EQ(deal(), Response::RespOk);
     int pack = 0, watcher = 0;
     for (const Server_Card *offer : offers(players[0])) {
-        pack += offer->getName() == "Test Pack Banner" ? 1 : 0;
-        watcher += offer->getName() == "Test Watcher" ? 1 : 0;
+        pack += offer->getName() == "Test Pack Banner" ? offer->getOfferCount() : 0;
+        watcher += offer->getName() == "Test Watcher" ? offer->getOfferCount() : 0;
     }
     EXPECT_EQ(pack, 1) << "one or more creatures dealt damage";
-    EXPECT_EQ(watcher, 2) << "one per creature";
+    EXPECT_EQ(watcher, 2) << "one per creature (grouped members of one token)";
 }
 
 TEST_F(DamageDoneOffersTest, UnsupportedShapesOfferNothing)
