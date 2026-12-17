@@ -65,7 +65,7 @@ QList<rules::ScriptAbility> liveStaticsOf(const Server_Card *source, const rules
             continue;
         }
         for (const QString &name : grant.statics) {
-            result.append(rules::ScriptAbility::parse(face.svars.value(name)));
+            result.append(rules::grantedAbilityLine(face, name));
         }
     }
     return result;
@@ -188,8 +188,7 @@ QList<GrantedStatic> StaticGrants::of(const Server_Card *receiver) const
                                   ? qMax(receiver->getTimestamp(), grantor.source->getTimestamp())
                                   : 0;
         for (const QString &name : grantor.grant.statics) {
-            result.append(
-                {rules::ScriptAbility::parse(grantor.face->svars.value(name)), grantor.face, uncertain, stamp});
+            result.append({rules::grantedAbilityLine(*grantor.face, name), grantor.face, uncertain, stamp});
         }
     }
     return result;

@@ -44,6 +44,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -146,6 +147,15 @@ Types:Enchantment
 S:Mode$ Continuous | Affected$ Creature.Sliver | AddStaticAbility$ FlyST
 SVar:FlyST:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Flying
 )";
+// J2c: the max-speed shape: a gated self grant whose inner line carries `Secondary$ True` (a repeated text line).
+const char *kMarkedHive =
+    R"(Name:Test Marked Hive
+ManaCost:2
+Types:Enchantment
+S:Mode$ Continuous | Affected$ Creature.Sliver | IsPresent$ Creature.YouCtrl | PresentCompare$ GE1 | AddStaticAbility$ MarkedST & MarkedKW
+SVar:MarkedST:Mode$ Continuous | Secondary$ True | AffectedDefined$ Self | AddPower$ 1 | AddToughness$ 2
+SVar:MarkedKW:Mode$ Continuous | Secondary$ True | AffectedDefined$ Self | AddKeyword$ Deathtouch
+)";
 const char *kMutator =
     R"(Name:Test Mutator
 ManaCost:2
@@ -156,9 +166,9 @@ S:Mode$ Continuous | Affected$ Land.YouCtrl | AddType$ Creature
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Bear", "Test Bear", "Test Sliver", "Test Sliver", "Test Blade", "Test Rune", "Test Standard",
-          "Test Hive", "Test Swamp Hive", "Test Gate Hive", "Test Fly Hive", "Test Mutator", "Swamp", "Swamp"}) {
+    for (const char *name : {"Test Bear", "Test Bear", "Test Sliver", "Test Sliver", "Test Blade", "Test Rune",
+                             "Test Standard", "Test Hive", "Test Swamp Hive", "Test Gate Hive", "Test Fly Hive",
+                             "Test Marked Hive", "Test Mutator", "Swamp", "Swamp"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -190,6 +200,7 @@ protected:
         server.library.addScript("swamphive", kSwampHive);
         server.library.addScript("gatehive", kGateHive);
         server.library.addScript("flyhive", kFlyHive);
+        server.library.addScript("markedhive", kMarkedHive);
         server.library.addScript("mutator", kMutator);
         server.library.addScript("forest", "Name:Forest\nTypes:Basic Land Forest\n");
         server.library.addScript("swamp", "Name:Swamp\nTypes:Basic Land Swamp\n");
@@ -426,3 +437,22 @@ TEST_F(GrantStaticServerTest, UndecidableGateLeavesPtManual)
 }
 
 } // namespace
+
+TEST_F(GrantStaticServerTest, SecondaryMarkedGrantedStaticsRunAndEndWithTheGate)
+{
+    startGame();
+    ASSERT_TRUE(put(players[0], "Test Marked Hive", ZoneNames::TABLE));
+    Server_Card *sliver = put(players[1], "Test Sliver", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_TRUE(sliver && bear);
+    // The grantor's gate reads its own controller's creatures: none yet, so nothing is granted.
+    EXPECT_FALSE(has(sliver, "Deathtouch"));
+    EXPECT_TRUE(recompute().isEmpty());
+    EXPECT_EQ(sliver->getPT(), QStringLiteral("2/2"));
+    ASSERT_TRUE(put(players[0], "Test Bear", ZoneNames::TABLE));
+    EXPECT_TRUE(has(sliver, "Deathtouch"));
+    EXPECT_FALSE(has(bear, "Deathtouch"));
+    EXPECT_TRUE(recompute().isEmpty());
+    EXPECT_EQ(sliver->getPT(), QStringLiteral("3/4"));
+    EXPECT_EQ(bear->getPT(), QStringLiteral("2/2"));
+}

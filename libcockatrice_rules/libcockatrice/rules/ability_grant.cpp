@@ -135,7 +135,8 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
                               QLatin1String("Battlefield");
     result.costStatics = result.otherStatics;
     for (const QString &name : result.statics) {
-        const ScriptAbility line = ScriptAbility::parse(grantorFace.svars.value(name));
+        // J2c: a `Secondary$ True` marker on the granted line only says its text is printed elsewhere.
+        const ScriptAbility line = grantedAbilityLine(grantorFace, name);
         result.costStatics = result.costStatics && line.isValid() && CostModifier::isCostModifier(line);
         if (!line.isValid()) {
             result.unsupported.append(QStringLiteral("static-param:Continuous.AddStaticAbility"));
