@@ -32,7 +32,10 @@ struct AnimateSpec
         EndOfTurn,           ///< no `Duration$`, or `UntilEndOfTurn`
         Permanent,           ///< `Permanent`
         UntilHostLeavesPlay, ///< `UntilHostLeavesPlay`
-        UntilYourNextTurn    ///< `UntilYourNextTurn`: lapses when the controller's next turn begins
+        UntilYourNextTurn,   ///< `UntilYourNextTurn`: lapses when the controller's next turn begins
+        UntilUntaps,         ///< `UntilUntaps`: while the source stays tapped (and on the battlefield)
+        AsLongAsControl,     ///< `AsLongAsControl`: while the controller controls the source
+        AsLongAsInPlay       ///< `AsLongAsInPlay`: while the source stays on the battlefield
     };
 
     bool present = false; ///< the line is an Animate or AnimateAll
@@ -93,6 +96,11 @@ struct AnimateSpec
     /// with grants in the same line.
     bool removeAllAbilities = false;
     Duration duration = EndOfTurn;
+    /// UntilUntaps / AsLongAsControl / AsLongAsInPlay: the animation lapses when its source stops holding.
+    [[nodiscard]] bool tiedToSource() const
+    {
+        return duration == UntilUntaps || duration == AsLongAsControl || duration == AsLongAsInPlay;
+    }
     /// `AtEOT$ Sacrifice|Exile|Destroy` with `Duration$ Permanent`: each animated permanent is dealt with at the
     /// beginning of the next end step (an EndStepDuty kept by Server_Game). Other values and other durations refuse.
     TokenEffect::EndStep atEot = TokenEffect::EndStep::None;

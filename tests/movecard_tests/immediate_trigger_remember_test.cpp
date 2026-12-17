@@ -23,10 +23,9 @@
 #include <libcockatrice/protocol/pb/command_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_query_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/command_query_valid_targets.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
@@ -39,6 +38,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -91,35 +91,40 @@ public:
     }
 };
 
-
 const char *kScripts[][2] = {
-    {"recycler",
-     "Name:Test Recycler\n"
-     "ManaCost:U\n"
-     "Types:Sorcery\n"
-     "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ValidTgts$ Instant.YouOwn | "
-     "RememberChanged$ True | SubAbility$ DBImm\n"
-     "SVar:DBImm:DB$ ImmediateTrigger | ConditionDefined$ Remembered | ConditionPresent$ Card | "
-     "RememberObjects$ Remembered | Execute$ TrigDmg | SubAbility$ DBCleanup\n"
-     "SVar:TrigDmg:DB$ DealDamage | ValidTgts$ Any | NumDmg$ X\n"
-     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
-     "SVar:X:TriggerRemembered$CardManaCost\n"},
-    {"cheap_bolt",
-     "Name:Test Cheap Bolt\n"
-     "ManaCost:1 R\n"
-     "Types:Instant\n"
-     "A:SP$ GainLife | LifeAmount$ 3\n"},
-    {"bear",
-     "Name:Test Bear\n"
-     "ManaCost:1 G\n"
-     "Types:Creature Bear\n"
-     "PT:2/2\n"},
+    {"recycler", "Name:Test Recycler\n"
+                 "ManaCost:U\n"
+                 "Types:Sorcery\n"
+                 "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ValidTgts$ Instant.YouOwn | "
+                 "RememberChanged$ True | SubAbility$ DBImm\n"
+                 "SVar:DBImm:DB$ ImmediateTrigger | ConditionDefined$ Remembered | ConditionPresent$ Card | "
+                 "RememberObjects$ Remembered | Execute$ TrigDmg | SubAbility$ DBCleanup\n"
+                 "SVar:TrigDmg:DB$ DealDamage | ValidTgts$ Any | NumDmg$ X\n"
+                 "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+                 "SVar:X:TriggerRemembered$CardManaCost\n"},
+    {"returner", "Name:Test Returner\n"
+                 "ManaCost:U\n"
+                 "Types:Sorcery\n"
+                 "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ValidTgts$ Instant.YouOwn | "
+                 "RememberChanged$ True | SubAbility$ DBImm\n"
+                 "SVar:DBImm:DB$ ImmediateTrigger | ConditionDefined$ Remembered | ConditionPresent$ Card | "
+                 "RememberObjects$ Remembered | Execute$ TrigBack | SubAbility$ DBCleanup\n"
+                 "SVar:TrigBack:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Hand\n"
+                 "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"cheap_bolt", "Name:Test Cheap Bolt\n"
+                   "ManaCost:1 R\n"
+                   "Types:Instant\n"
+                   "A:SP$ GainLife | LifeAmount$ 3\n"},
+    {"bear", "Name:Test Bear\n"
+             "ManaCost:1 G\n"
+             "Types:Creature Bear\n"
+             "PT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Recycler", "Test Cheap Bolt"}) {
+    for (const char *name : {"Test Recycler", "Test Returner", "Test Cheap Bolt"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -242,8 +247,11 @@ protected:
         return nullptr;
     }
 
-    static int drawArrow(Server_Player *caster, const Server_Card *from, Server_Player *targetPlayer,
-                         const QString &targetZone, const Server_Card *targetCard)
+    static int drawArrow(Server_Player *caster,
+                         const Server_Card *from,
+                         Server_Player *targetPlayer,
+                         const QString &targetZone,
+                         const Server_Card *targetCard)
     {
         Command_CreateArrow cmd;
         cmd.set_start_player_id(caster->getPlayerId());
@@ -281,8 +289,8 @@ protected:
         return caster->cmdResolveCard(cmd, rc, ges);
     }
 
-    static Response::ResponseCode answerPrompt(Server_Player *responder, int promptId, unsigned optionIndex,
-                                               GameEventStorage &ges)
+    static Response::ResponseCode
+    answerPrompt(Server_Player *responder, int promptId, unsigned optionIndex, GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
@@ -339,6 +347,38 @@ TEST_F(ImmediateTriggerRememberTest, ReflexiveTriggerCarriesRememberedManaValueA
     }
 }
 
+TEST_F(ImmediateTriggerRememberTest, ReflexiveTriggerCarriesTheRememberedCardToItsOwnChain)
+{
+    Server_Player *p0 = players[0];
+    Server_Card *returner = moveFromDeck(p0, QStringLiteral("Test Returner"), ZoneNames::HAND);
+    Server_Card *bolt = moveFromDeck(p0, QStringLiteral("Test Cheap Bolt"), ZoneNames::GRAVE);
+    ASSERT_NE(returner, nullptr);
+    ASSERT_NE(bolt, nullptr);
+    Server_Card *spell = castFromHand(p0, returner);
+    ASSERT_NE(spell, nullptr);
+    drawArrow(p0, spell, p0, ZoneNames::GRAVE, bolt);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(p0, spell, ges), Response::RespOk);
+
+    Server_CardZone *stack = p0->getZones().value(ZoneNames::STACK);
+    Server_Card *reflex = nullptr;
+    for (Server_Card *c : stack->getCards()) {
+        if (c->isOfferedTrigger() && c->getOfferedTrigger() == rules::kImmediateTriggerOffer) {
+            reflex = c;
+        }
+    }
+    ASSERT_NE(reflex, nullptr);
+    EXPECT_TRUE(reflex->isRememberedKnown());
+    ASSERT_EQ(reflex->getRememberedCards().size(), 1);
+    EXPECT_EQ(reflex->getRememberedCards().first(), bolt);
+
+    GameEventStorage ges2;
+    const auto code = resolveCard(p0, reflex, ges2);
+    ASSERT_EQ(code, Response::RespOk);
+    EXPECT_EQ(p0->getZones().value(ZoneNames::HAND)->getCards().size(), 1);
+    EXPECT_EQ(p0->getZones().value(ZoneNames::EXILE)->getCards().size(), 0);
+}
+
 TEST_F(ImmediateTriggerRememberTest, SupportCheckAcceptsOnlyTheManaValueRead)
 {
     const auto reasons = [](const char *line, const QMap<QString, QString> &svars) {
@@ -354,7 +394,14 @@ TEST_F(ImmediateTriggerRememberTest, SupportCheckAcceptsOnlyTheManaValueRead)
     EXPECT_TRUE(reasons(line, svars).contains(key));
     svars["X"] = "TriggerRemembered$CardManaCost";
     svars["Go"] = "DB$ ChangeZone | Defined$ Remembered | Destination$ Hand";
+    EXPECT_FALSE(reasons(line, svars).contains(key)); // the carried cards are read back as Remembered
+    EXPECT_TRUE(reasons("DB$ ImmediateTrigger | ConditionDefined$ Remembered | ConditionPresent$ Card | "
+                        "Execute$ Go | RememberObjects$ RememberedLKI",
+                        svars)
+                    .contains(key)); // other carried forms stay manual
+    svars["Go"] = "DB$ ChangeZone | Defined$ IsRemembered | Destination$ Hand";
     EXPECT_TRUE(reasons(line, svars).contains(key));
+    svars["Go"] = "DB$ ChangeZone | Defined$ Remembered | Destination$ Hand";
     svars["Go"] = "DB$ DealDamage | ValidTgts$ Any | NumDmg$ X";
     EXPECT_TRUE(reasons("DB$ ImmediateTrigger | Execute$ Go | RememberObjects$ Remembered", svars).contains(key));
 }

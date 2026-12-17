@@ -26,15 +26,24 @@ bool validLiteralCompare(const QString &text)
 /// (`Remembered`, `TriggerRemembered$`, `IsTriggerRemembered`, `DelayTrigger...`). A `Cleanup` link only forgets.
 /// With @p allowCmc, the one read `TriggerRemembered$CardManaCost` is not counted: the reflexive trigger carries the
 /// remembered cards' mana value for it (RememberObjects$ Remembered|RememberedCard).
-bool readsCarriedObjects(const QString &execute, const QMap<QString, QString> &svars, bool allowCmc = false)
+/// With @p allowPlain, a bare `Remembered` word (`Defined$ Remembered`) is not counted either: the reflexive trigger
+/// carries the remembered cards themselves (RememberObjects$ Remembered|RememberedCard), read through Defined$.
+bool readsCarriedObjects(const QString &execute,
+                         const QMap<QString, QString> &svars,
+                         bool allowCmc = false,
+                         bool allowPlain = false)
 {
     static const QRegularExpression notWord(QStringLiteral("[^A-Za-z0-9_]+"));
+    static const QRegularExpression plainRemembered(QStringLiteral("\\bRemembered\\b"));
     QStringList queue{execute};
     QSet<QString> seen{execute};
     while (!queue.isEmpty()) {
         QString text = svars.value(queue.takeFirst());
         if (allowCmc) {
             text.remove(QLatin1String("TriggerRemembered$CardManaCost"));
+        }
+        if (allowPlain) {
+            text.remove(plainRemembered);
         }
         if (ScriptAbility::parse(text).api != QLatin1String("Cleanup") &&
             (text.contains(QLatin1String("Remember")) || text.contains(QLatin1String("DelayTrigger")))) {
@@ -92,7 +101,9 @@ QStringList checkImmediateTrigger(const ScriptAbility &ability, bool playerChose
         const bool carriesRememberedCmc =
             (rem == QLatin1String("Remembered") || rem == QLatin1String("RememberedCard")) && hasCondDef;
         if (rem != QLatin1String("TriggeredCardLKICopy") &&
-            (!svars || readsCarriedObjects(execute, *svars, carriesRememberedCmc))) {
+            (!svars ||
+             readsCarriedObjects(execute, *svars, carriesRememberedCmc,
+                                 rem == QLatin1String("Remembered") || rem == QLatin1String("RememberedCard")))) {
             reasons.append(QStringLiteral("param:ImmediateTrigger.RememberObjects"));
         }
     }
