@@ -512,6 +512,8 @@ std::shared_ptr<const EffectHandler> makeLifeEndHandler();
 inline const QString kInitiativeUpkeepSvar = QStringLiteral("__venture_undercity__");
 inline const QString kInitiativeStealSvar = QStringLiteral("__take_initiative__");
 inline const QString kMonarchStealSvar = QStringLiteral("__become_monarch__");
+/// CY1: a cycling draw that a replacement body changes waits on the stack as this synthetic offer.
+inline const QString kCyclingDrawSvar = QStringLiteral("__cycling_draw__");
 /// Offers @p player's upkeep "venture into Undercity" trigger when they hold the initiative (CR 725.2).
 Server_Card *offerInitiativeUpkeepVenture(Server_Game *game, Server_Player *player, GameEventStorage &ges);
 /// Offers @p attacker's "you take the initiative" trigger after dealing combat damage to the holder (CR 725.2).
