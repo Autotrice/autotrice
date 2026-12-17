@@ -51,3 +51,21 @@ TEST(PumpZoneSpecTest, TargetedPumpOffBattlefieldStaysManual)
 {
     EXPECT_FALSE(supported("Pump | ValidTgts$ Creature | TgtZone$ Hand | NumAtt$ 1 | PumpZone$ Hand"));
 }
+
+TEST(PumpZoneSpecTest, GrantedPersistUndyingMyriadAreSupported)
+{
+    for (const char *kw : {"Persist", "Undying", "Myriad"}) {
+        const std::string one = std::string("Pump | ValidTgts$ Creature | KW$ ") + kw;
+        EXPECT_TRUE(supported(one.c_str())) << kw;
+        const std::string all = std::string("PumpAll | ValidCards$ Creature.YouCtrl | KW$ ") + kw;
+        EXPECT_TRUE(supported(all.c_str())) << kw;
+        const std::string self = std::string("Pump | Defined$ Self | KW$ ") + kw + " & Flying";
+        EXPECT_TRUE(supported(self.c_str())) << kw;
+    }
+}
+
+TEST(PumpZoneSpecTest, GrantedSuspendAndOtherKeywordsStayManual)
+{
+    EXPECT_FALSE(supported("Pump | Defined$ Self | KW$ Suspend | PumpZone$ Exile | Duration$ Permanent"));
+    EXPECT_FALSE(supported("Pump | ValidTgts$ Creature | KW$ Rebound"));
+}
