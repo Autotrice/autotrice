@@ -124,3 +124,66 @@ TEST(GuardedBranchSpec, BranchBeforeAnyWriteIsUnchanged)
                                           {"F", "DB$ GainLife | LifeAmount$ 2"}};
     EXPECT_FALSE(branchAfter(reasonsOf(QStringLiteral("SP$ GainLife | LifeAmount$ 1 | SubAbility$ B"), svars)));
 }
+
+TEST(GuardedBranchSpec, BranchMeasuredAfterAPutCounterWithRemoveAllAndDamageArm)
+{
+    const QString put = QStringLiteral("SP$ PutCounter | Defined$ Self | CounterType$ TIME | SubAbility$ B");
+    const QMap<QString, QString> svars = {{"B", "DB$ Branch | BranchConditionSVar$ Count$CardCounters.TIME | "
+                                                "BranchConditionSVarCompare$ GE3 | TrueSubAbility$ R"},
+                                          {"R", "DB$ RemoveCounter | CounterType$ TIME | CounterNum$ All | SubAbility$ D"},
+                                          {"D", "DB$ DealDamage | Defined$ Opponent | NumDmg$ 2"}};
+    EXPECT_FALSE(branchAfter(reasonsOf(put, svars)));
+}
+
+TEST(GuardedBranchSpec, BranchMeasuredAfterAPutCounterWithTransformArm)
+{
+    const QString put = QStringLiteral("SP$ PutCounter | Defined$ Self | CounterType$ TIME | SubAbility$ B");
+    const QMap<QString, QString> svars = {{"B", "DB$ Branch | BranchConditionSVar$ S | TrueSubAbility$ R"},
+                                          {"S", "Count$Valid Card.Self+counters_GE5_TIME"},
+                                          {"R", "DB$ RemoveCounter | Defined$ Self | CounterType$ TIME | CounterNum$ All | SubAbility$ T"},
+                                          {"T", "DB$ SetState | Defined$ Self | Mode$ Transform | SubAbility$ U"},
+                                          {"U", "DB$ Untap"}};
+    EXPECT_FALSE(branchAfter(reasonsOf(put, svars)));
+}
+
+TEST(GuardedBranchSpec, BranchArmChoosesAPlayerThenActsOnThem)
+{
+    // the chosen player is named by the arm's own ChoosePlayer; the other arm has none
+    const QMap<QString, QString> svars = {
+        {"B", "DB$ Branch | BranchConditionSVar$ N | BranchConditionSVarCompare$ GE1 | TrueSubAbility$ Pick | FalseSubAbility$ Gain"},
+        {"N", "Count$AltCost.1.0"},
+        {"Pick", "DB$ ChoosePlayer | Defined$ You | Choices$ Player.Opponent | SubAbility$ Draw"},
+        {"Draw", "DB$ Draw | Defined$ ChosenPlayer"},
+        {"Gain", "DB$ GainLife | LifeAmount$ 2"}};
+    EXPECT_TRUE(reasonsOf(QStringLiteral("SP$ Branch | BranchConditionSVar$ N | BranchConditionSVarCompare$ GE1 | "
+                                         "TrueSubAbility$ Pick | FalseSubAbility$ Gain"),
+                          svars)
+                    .isEmpty());
+    // a ChosenPlayer in the other arm, with nothing chosen there, is still refused
+    QMap<QString, QString> bad = svars;
+    bad["Gain"] = "DB$ Draw | Defined$ ChosenPlayer";
+    EXPECT_FALSE(reasonsOf(QStringLiteral("SP$ Branch | BranchConditionSVar$ N | BranchConditionSVarCompare$ GE1 | "
+                                          "TrueSubAbility$ Pick | FalseSubAbility$ Gain"),
+                           bad)
+                     .isEmpty());
+}
+
+TEST(GuardedBranchSpec, BranchCountsAPlaneswalkerSubtype)
+{
+    const QMap<QString, QString> svars = {{"X", "Count$Valid Planeswalker.Bolas+YouCtrl"},
+                                          {"T", "DB$ GainLife | LifeAmount$ 2"},
+                                          {"F", "DB$ LoseLife | LifeAmount$ 2"}};
+    EXPECT_TRUE(
+        reasonsOf(QStringLiteral("SP$ Branch | BranchConditionSVar$ X | TrueSubAbility$ T | FalseSubAbility$ F"), svars)
+            .isEmpty());
+}
+
+TEST(GuardedBranchSpec, BranchCountOfACommandZoneEffectStaysManual)
+{
+    const QMap<QString, QString> svars = {{"X", "Count$ValidCommand Effect.YouCtrl+namedApproachingSuns/LimitMax.2"},
+                                          {"T", "DB$ GainLife | LifeAmount$ 2"},
+                                          {"F", "DB$ LoseLife | LifeAmount$ 2"}};
+    EXPECT_FALSE(
+        reasonsOf(QStringLiteral("SP$ Branch | BranchConditionSVar$ X | TrueSubAbility$ T | FalseSubAbility$ F"), svars)
+            .isEmpty());
+}

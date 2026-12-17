@@ -90,15 +90,24 @@ public:
                       Server_AbstractPlayer *_toController,
                       Server_Card *_to,
                       QMap<QString, int> _kinds,
-                      QMap<QString, int> _landing = {})
+                      QMap<QString, int> _landing = {},
+                      bool _takeAll = false)
         : fromController(_fromController), from(_from), toController(_toController), to(_to), kinds(std::move(_kinds)),
-          landing(std::move(_landing))
+          landing(std::move(_landing)), takeAll(_takeAll)
     {
     }
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         for (auto it = kinds.cbegin(); it != kinds.cend(); ++it) {
+            if (takeAll) {
+                // P1c: "remove all" counts what is there when the step runs (an earlier link may have added some)
+                const int now = from->getCounter(from->counterIdForType(it.key()));
+                if (now > 0) {
+                    changeCounter(fromController, from, it.key(), -now, ges, undoSteps);
+                }
+                continue;
+            }
             if (!changeCounter(fromController, from, it.key(), -it.value(), ges, undoSteps)) {
                 return;
             }
@@ -116,6 +125,7 @@ private:
     Server_Card *to;
     QMap<QString, int> kinds;
     QMap<QString, int> landing; ///< kind to the number put on the receiver (default: the number taken off)
+    bool takeAll;               ///< take every counter of each kind that is there when the step runs
 };
 
 struct Permanent
@@ -389,6 +399,17 @@ public:
         QMap<QString, int> available = namedCounters(from.card);
         const QString wanted = link.param(QStringLiteral("CounterType")).trimmed();
         QMap<QString, int> kinds; // what to take, kind to count
+        if (!move && allNum && !upTo && link.api == QLatin1String("RemoveCounter") && !rememberPut &&
+            !wanted.isEmpty() && wanted != QLatin1String("Any") && wanted != QLatin1String("All")) {
+            // P1c: all counters of one named kind: counted when the step runs, so an earlier link's counters are in it.
+            const QString kind = Server_Card::normalizeCounterType(wanted);
+            if (from.card->counterIdForType(kind) >= 0) {
+                out.effects.append(std::make_shared<CounterPickEffect>(from.controller, from.card, nullptr, nullptr,
+                                                                       QMap<QString, int>{{kind, 0}}, QMap<QString, int>{},
+                                                                       true));
+                return {};
+            }
+        }
         if (link.api == QLatin1String("AddOrRemoveCounter")) {
             // The player picks the kind (when none is fixed) and then whether to put counters on or take them off.
             QString kind;

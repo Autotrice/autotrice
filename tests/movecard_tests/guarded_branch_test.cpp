@@ -113,6 +113,11 @@ const char *kScripts[][2] = {
      "Name:Test Gainer Two\nManaCost:B\nTypes:Sorcery\nA:SP$ Token | TokenAmount$ 1 | TokenScript$ g_1_1_snake_test | "
      "TokenOwner$ You | SubAbility$ DBGain\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 3 | "
      "ConditionCheckSVar$ Y | ConditionSVarCompare$ GE2\nSVar:Y:Count$Valid Creature.YouCtrl\n"},
+    {"tick",
+     "Name:Test Tick\nManaCost:B\nTypes:Sorcery\nA:SP$ PutCounter | ValidTgts$ Creature.YouCtrl | CounterType$ P1P1 | "
+     "CounterNum$ 1 | SubAbility$ DBFork\nSVar:DBFork:DB$ Branch | BranchConditionSVar$ N | BranchConditionSVarCompare$ "
+     "GE1 | TrueSubAbility$ DBHit | FalseSubAbility$ DBGain\nSVar:N:Count$Valid Creature.YouCtrl+counters_GE1_P1P1\n"
+     "SVar:DBHit:DB$ DealDamage | Defined$ You | NumDmg$ 3\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 5\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -120,7 +125,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Measure", "Test Fall", "Test Asks", "Test Rebound", "Test Gainer", "Test Gainer Two"}) {
+         {"Test Measure", "Test Fall", "Test Asks", "Test Rebound", "Test Gainer", "Test Gainer Two", "Test Tick"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -367,6 +372,19 @@ TEST_F(GuardedBranchTest, UndoRevertsTakenArmOnly)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
     EXPECT_EQ(snakesOn(players[0]), 0);
+}
+
+/// P1c: the Branch counts what the PutCounter before it made, so the true arm (damage to its caster) runs.
+TEST_F(GuardedBranchTest, BranchAfterPutCounterMeasuresTheNewCounter)
+{
+    startGame();
+    Server_Card *bear = enter(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    ASSERT_EQ(castAt(players[0], "Test Tick", bear), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 37) << "the counter was counted: the true arm hit the caster";
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    EXPECT_EQ(bear->getCounter(bear->counterIdForType(QStringLiteral("P1P1"))), 0);
 }
 
 /// The Branch measures its condition once: the gate calls its reader on the first step reached, whichever arm that is,
