@@ -5752,7 +5752,10 @@ QString runResolveSegment(SegmentContext &seg,
                     pauseGate.defined.kind == rules::DefinedSpec::Kind::Targeted) {
                     const QString now = linkgate::check(linkGates, linkIndex, handlerContext);
                     if (now == linkgate::skip()) {
-                        shouldPause = false; // the gate fails: the link below is skipped by the usual check
+                        // The gate fails as measured now: skip the link here. Never leave it to the reach-time check,
+                        // which would read the target after the earlier move (CR 608.2h).
+                        ++supportedEffects;
+                        continue;
                     } else if (!now.isEmpty()) {
                         return now;
                     } else {
