@@ -109,15 +109,26 @@ const char *kScripts[][2] = {
               "A:SP$ Effect | ValidTgts$ Creature | ImprintCards$ ThisTargetedCard | StaticAbilities$ Imp | "
               "Duration$ Permanent\n"
               "SVar:Imp:Mode$ Continuous | Affected$ Card.IsImprinted | AddPower$ 1\n"},
+    // CE5: a Prevent$ True line reading the imprinted creature (alone, then beside a remembered source).
+    {"ward", "Name:Test Ward\nManaCost:1\nTypes:Instant\n"
+             "A:SP$ Effect | ValidTgts$ Creature | ImprintCards$ ThisTargetedCard | ReplacementEffects$ Guard\n"
+             "SVar:Guard:Event$ DamageDone | Prevent$ True | ValidTarget$ Card.IsImprinted\n"},
+    {"duo", "Name:Test Duo\nManaCost:1\nTypes:Instant\n"
+            "A:SP$ Effect | ValidTgts$ Creature | RememberObjects$ Targeted | ImprintCards$ ThisTargetedCard | "
+            "ReplacementEffects$ Guard\n"
+            "SVar:Guard:Event$ DamageDone | Prevent$ True | ValidTarget$ Creature.IsImprinted+IsRemembered\n"},
+    {"spark", "Name:Test Spark\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (int i = 0; i < 24; ++i) {
+    for (int i = 0; i < 18; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name : {"Test Outlaw", "Test Outlaw", "Test Mark", "Test Mark", "Test Brand", "Test Brand"}) {
+    for (const char *name :
+         {"Test Outlaw", "Test Outlaw", "Test Mark", "Test Mark", "Test Brand", "Test Brand", "Test Ward", "Test Ward",
+          "Test Duo", "Test Duo", "Test Spark", "Test Spark", "Test Spark", "Test Spark"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -429,6 +440,56 @@ TEST_F(EffectImprintRememberTest, SourceNotWhereTheEffectCanNameItStaysManual)
     EXPECT_FALSE(noticeText(ges).isEmpty());
     recompute();
     EXPECT_EQ(target->getPT(), QString("2/2"));
+}
+
+TEST_F(EffectImprintRememberTest, PreventLineReadsTheImprintedCardAndUndoRestoresDamage)
+{
+    startGame();
+    Server_Card *guarded = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *other = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *ward = put(players[0], "Test Ward", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], ward, guarded), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], ward, ges), Response::RespOk) << noticeText(ges).toStdString();
+    ASSERT_NE(onlyEffect(), nullptr) << noticeText(ges).toStdString();
+    EXPECT_FALSE(onlyEffect()->remembers);
+    ASSERT_EQ(onlyEffect()->imprinted.size(), 1);
+    for (Server_Card *target : {guarded, other}) {
+        Server_Card *bolt = put(players[0], "Test Spark", ZoneNames::STACK);
+        ASSERT_EQ(arrow(players[0], bolt, target), Response::RespOk);
+        GameEventStorage boltGes;
+        ASSERT_EQ(resolve(players[0], bolt, boltGes), Response::RespOk) << noticeText(boltGes).toStdString();
+    }
+    EXPECT_EQ(guarded->getDamage(), 0);
+    EXPECT_EQ(other->getDamage(), 1);
+}
+
+TEST_F(EffectImprintRememberTest, PreventLineNeedsTheCardInBothSetsAndUndoDropsIt)
+{
+    startGame();
+    Server_Card *guarded = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *duo = put(players[0], "Test Duo", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], duo, guarded), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], duo, ges), Response::RespOk) << noticeText(ges).toStdString();
+    ASSERT_NE(onlyEffect(), nullptr) << noticeText(ges).toStdString();
+    EXPECT_EQ(onlyEffect()->remembered.size(), 1);
+    EXPECT_EQ(onlyEffect()->imprinted.size(), 1);
+    Server_Card *bolt = put(players[0], "Test Spark", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], bolt, guarded), Response::RespOk);
+    GameEventStorage boltGes;
+    ASSERT_EQ(resolve(players[0], bolt, boltGes), Response::RespOk) << noticeText(boltGes).toStdString();
+    EXPECT_EQ(guarded->getDamage(), 0);
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk); // undoes the bolt
+    EXPECT_EQ(guarded->getDamage(), 0);
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk); // undoes the effect
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+    Server_Card *bolt2 = put(players[0], "Test Spark", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], bolt2, guarded), Response::RespOk);
+    GameEventStorage boltGes2;
+    ASSERT_EQ(resolve(players[0], bolt2, boltGes2), Response::RespOk);
+    EXPECT_EQ(guarded->getDamage(), 1);
 }
 
 } // namespace
