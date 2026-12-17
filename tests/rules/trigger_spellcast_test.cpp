@@ -93,8 +93,9 @@ TEST(TriggerSpellCast, ActivatingPlayerAndOptional)
         specOf("Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ Player.Opponent | Execute$ X");
     EXPECT_EQ(playerOpp.activator, TriggerSpec::PlayerFilter::Opponent);
     EXPECT_EQ(playerOpp.unsupported, QStringList{});
-    EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ Player.Other | Execute$ X").unsupported,
-              (QStringList{"trigger-param:SpellCast.ValidActivatingPlayer"}));
+    EXPECT_EQ(
+        specOf("Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ Player.Other | Execute$ X").unsupported,
+        (QStringList{"trigger-param:SpellCast.ValidActivatingPlayer"}));
     EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card | OptionalDecider$ Opponent | Execute$ X").unsupported,
               (QStringList{"trigger-param:SpellCast.OptionalDecider"}));
 }
@@ -177,8 +178,10 @@ TEST(TriggerSpellCast, UnsupportedShapesNameTheirReason)
         specOf("Mode$ SpellCast | ValidCard$ Card | TriggerZones$ Graveyard | Execute$ X").unsupported.isEmpty());
     EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card | ActivatorThisTurnCast$ EQX | Execute$ X").unsupported,
               (QStringList{"trigger-param:SpellCast.ActivatorThisTurnCast"}));
-    EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card | TargetsValid$ Creature | ActivatorThisTurnCast$ EQ2 | Execute$ X").unsupported,
-              (QStringList{"trigger-param:SpellCast.TargetsValid"}));
+    EXPECT_EQ(
+        specOf("Mode$ SpellCast | ValidCard$ Card | TargetsValid$ Creature | ActivatorThisTurnCast$ EQ2 | Execute$ X")
+            .unsupported,
+        (QStringList{"trigger-param:SpellCast.TargetsValid"}));
 }
 
 TEST(TriggerSpellCast, ExecuteLookup)
@@ -195,4 +198,44 @@ TEST(TriggerSpellCast, ExecuteLookup)
         parseSpellCastTrigger(face, ScriptAbility::parse("Mode$ SpellCast | ValidCard$ Card.Self | Execute$ Nope"));
     EXPECT_EQ(missing.unsupported, (QStringList{"svar-missing:Nope"}));
     EXPECT_FALSE(missing.executeAbility.isValid());
+}
+
+TEST(TriggerSpellCast, MayPlaySourceParsesFromBothForms)
+{
+    for (const char *line :
+         {"Mode$ SpellCast | ValidCard$ Card.CastSa Spell.MayPlaySource | Execute$ X | TriggerZones$ Battlefield",
+          "Mode$ SpellCast | ValidCard$ Card | ValidSA$ Spell.MayPlaySource | Execute$ X | TriggerZones$ Battlefield",
+          "Mode$ SpellCast | ValidCard$ Creature | ValidSA$ Spell.MayPlaySource | ValidActivatingPlayer$ You | "
+          "Execute$ X"}) {
+        const TriggerSpec s = specOf(line);
+        EXPECT_EQ(s.unsupported, QStringList{}) << line;
+        EXPECT_TRUE(s.spellFilter.usesSource() || s.spellAbilityFilter.usesSource()) << line;
+    }
+}
+
+TEST(TriggerSpellCast, MayPlaySourceJudgesTheWatchersOwnPermission)
+{
+    const TriggerSpec s = specOf("Mode$ SpellCast | ValidCard$ Card.CastSa Spell.MayPlaySource | Execute$ X");
+    SpellFacts facts = spell({"Creature"}, {"Green"});
+    EXPECT_EQ(s.spellFilter.matches(facts), Match::Unknown) << "unjudged: stays manual";
+    facts.sourceKnown = true;
+    EXPECT_EQ(s.spellFilter.matches(facts), Match::No);
+    facts.throughSource = true;
+    EXPECT_EQ(s.spellFilter.matches(facts), Match::Yes);
+
+    const TriggerSpec viaSa =
+        specOf("Mode$ SpellCast | ValidCard$ Creature | ValidSA$ Spell.MayPlaySource | Execute$ X");
+    facts.card.types = {"Instant"};
+    EXPECT_EQ(viaSa.spellFilter.matches(facts), Match::No) << "ValidCard$ still applies";
+    facts.card.types = {"Creature"};
+    EXPECT_EQ(viaSa.spellFilter.matches(facts), Match::Yes);
+    EXPECT_EQ(viaSa.spellAbilityFilter.matches(facts), Match::Yes);
+    facts.throughSource = false;
+    EXPECT_EQ(viaSa.spellAbilityFilter.matches(facts), Match::No);
+}
+
+TEST(TriggerSpellCast, OtherCastSaFormsStayManual)
+{
+    EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card.CastSa Activated | Execute$ X").unsupported,
+              (QStringList{"trigger-valid:Card.CastSa Activated"}));
 }
