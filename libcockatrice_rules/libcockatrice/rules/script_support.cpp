@@ -991,7 +991,11 @@ void checkParams(const ScriptAbility &ability,
             reasons.append(QStringLiteral("param:%1.Optional").arg(ability.api));
             continue;
         }
-        if (key == QLatin1String("OptionalDecider") && value.trimmed() != QLatin1String("You")) {
+        // S4c2: a Draw that names True (each drawer) or Opponent (the drawing opponent) asks each drawer its own
+        // "may draw"; the resolver refuses an Opponent draw that would draw for the caster.
+        const bool drawDecider = ability.api == QLatin1String("Draw") && (value.trimmed() == QLatin1String("True") ||
+                                                                          value.trimmed() == QLatin1String("Opponent"));
+        if (key == QLatin1String("OptionalDecider") && value.trimmed() != QLatin1String("You") && !drawDecider) {
             reasons.append(QStringLiteral("param:%1.OptionalDecider").arg(ability.api));
             continue;
         }
@@ -1704,8 +1708,9 @@ static bool drawRememberChainSupported(const CardFace &face, const ScriptAbility
     if (how != QLatin1String("True") && how != QLatin1String("AllReplaced")) {
         return false;
     }
-    static const QSet<QString> followers = {"Cleanup",  "Nothing",  "PutCounter", "PutCounterAll", "RemoveCounter",
-                                            "GainLife", "LoseLife", "DealDamage", "Pump",          "Draw"};
+    static const QSet<QString> followers = {"Cleanup",       "Nothing",  "PutCounter", "PutCounterAll",
+                                            "RemoveCounter", "GainLife", "LoseLife",   "DealDamage",
+                                            "Pump",          "Draw",     "Discard"};
     static const QSet<QString> reads = {"Remembered$Amount", "Remembered$CardManaCost"};
     QString next = draw.param(QStringLiteral("SubAbility")).trimmed();
     for (int hops = 0; hops < 16 && !next.isEmpty(); ++hops) {
@@ -1719,10 +1724,21 @@ static bool drawRememberChainSupported(const CardFace &face, const ScriptAbility
             link.has(QStringLiteral("RememberDrawn"))) {
             return false;
         }
+        // S4c2: the drawer discards (of the drawn cards, or as many as were drawn). The server asks the pick against
+        // the hand as the draw leaves it; every other Discard mode or discarder stays manual.
+        if (link.api == QLatin1String("Discard") &&
+            (link.param(QStringLiteral("Mode")).trimmed() != QLatin1String("TgtChoose") ||
+             link.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You"))) {
+            return false;
+        }
         for (const auto &[key, value] : link.params) {
             const QString text = value.trimmed();
             if (key == QLatin1String("ClearRemembered") || key == QLatin1String("SubAbility") ||
                 key.endsWith(QLatin1String("Description"))) {
+                continue;
+            }
+            if (link.api == QLatin1String("Discard") && key == QLatin1String("DiscardValid") &&
+                text == QLatin1String("Card.IsRemembered")) {
                 continue;
             }
             if (key == QLatin1String("ConditionDefined") && text == QLatin1String("Remembered") &&
@@ -2254,6 +2270,11 @@ void checkChain(const CardFace &face,
         DefinedSpec::parse(ability.param(QStringLiteral("Defined"))).kind == DefinedSpec::Remembered &&
         !flow.remembers) {
         reasons.append(QStringLiteral("defined:DealDamage.Remembered-without-producer"));
+    }
+    // S4c2: `DiscardValid$ Card.IsRemembered` picks among the cards an earlier link remembered.
+    if (ability.api == QLatin1String("Discard") && !flow.remembers &&
+        ability.param(QStringLiteral("DiscardValid")).contains(QLatin1String("IsRemembered"))) {
+        reasons.append(QStringLiteral("valid:IsRemembered-without-producer"));
     }
     for (const auto &[key, value] : ability.params) {
         // RememberDamaged fills no Remembered list (DAMAGE-PARAMS reads the damage directly), so it is no producer.
