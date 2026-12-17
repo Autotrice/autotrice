@@ -125,11 +125,12 @@ const char *kScripts[][2] = {
                    "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.OppCtrl | "
                    "TriggerZones$ Battlefield | Execute$ TrigSteal\n"
                    "SVar:TrigSteal:DB$ GainControl | Defined$ TriggeredCard & TriggeredCard\n"},
-    {"turnwatch", "Name:Test Turn Watcher\nManaCost:2\nTypes:Creature Human\nPT:1/1\n"
-                  "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.OppCtrl | "
-                  "TriggerZones$ Battlefield | Execute$ TrigTurn\n"
-                  "SVar:TrigTurn:DB$ SetState | Defined$ TriggeredCard & Self | Mode$ Transform\n"
-                  "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Turned Watcher\nTypes:Creature Werewolf\nPT:3/3\n"},
+    {"turnwatch",
+     "Name:Test Turn Watcher\nManaCost:2\nTypes:Creature Human\nPT:1/1\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.OppCtrl | "
+     "TriggerZones$ Battlefield | Execute$ TrigTurn\n"
+     "SVar:TrigTurn:DB$ SetState | Defined$ TriggeredCard & Self | Mode$ Transform\n"
+     "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Turned Watcher\nTypes:Creature Werewolf\nPT:3/3\n"},
     {"villager", "Name:Test Villager\nManaCost:1 G\nTypes:Creature Human\nPT:1/1\n"
                  "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Wolf\nTypes:Creature Werewolf\nPT:3/3\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
@@ -151,10 +152,11 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Self Pumper", "Test Lord", "Test Pump Aura", "Test Self Bouncer", "Test Self Grave",
-                             "Test Self Destroyer", "Test Implicit Bouncer", "Test Chainer", "Test Rememberer", "Test Trigger Pumper",
-                             "Test Fight Watcher", "Test Steal Watcher", "Test Turn Watcher", "Test Villager",
-                             "Test Player Drawer", "Test Parent Drawer", "Test Parent Drainer", "Test Card Parent Drainer"}) {
+    for (const char *name :
+         {"Test Self Pumper", "Test Lord", "Test Pump Aura", "Test Self Bouncer", "Test Self Grave",
+          "Test Self Destroyer", "Test Implicit Bouncer", "Test Chainer", "Test Rememberer", "Test Trigger Pumper",
+          "Test Fight Watcher", "Test Steal Watcher", "Test Turn Watcher", "Test Villager", "Test Player Drawer",
+          "Test Parent Drawer", "Test Parent Drainer", "Test Card Parent Drainer"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
