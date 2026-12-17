@@ -9,6 +9,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_effect_statics.h"
 #include "game/server_game.h"
+#include "game/server_granted_abilities.h"
 #include "game/server_keyword_statics.h"
 #include "game/server_player.h"
 #include "game/server_pt_statics.h"
@@ -138,6 +139,12 @@ const char *kScripts[][2] = {
                     "S:Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | AddPower$ 2 | "
                     "AddToughness$ 2 | AddKeyword$ Intimidate | AddType$ Zombie | RemoveCreatureTypes$ True | "
                     "SetColor$ Black\n"},
+    {"plain_land", "Name:Test Plain Land\nTypes:Land\n"},
+    {"toxic_lands", "Name:Test Toxic Lands\nManaCost:2 G\nTypes:Enchantment\n"
+                    "S:Mode$ Continuous | Affected$ Land | AddAbility$ Mana | RemoveAllAbilities$ True\n"
+                    "SVar:Mana:AB$ Mana | Cost$ T | Produced$ Any | Amount$ 1 | SpellDescription$ Add one mana.\n"},
+    {"strip_lands", "Name:Test Strip Lands\nManaCost:2 U\nTypes:Enchantment\n"
+                    "S:Mode$ Continuous | Affected$ Land | RemoveAllAbilities$ True\n"},
     {"manual_spell", "Name:Test Manual Spell\nManaCost:1 U\nTypes:Sorcery\n"
                      "A:SP$ Draw | NumCards$ 1 | SubAbility$ DBBogus\n"
                      "SVar:DBBogus:DB$ GenericChoice | Bogus$ True\n"},
@@ -152,7 +159,7 @@ std::string makeDeck()
           "Test Add Blue",       "Test Color CDA",   "Test Color Anim",     "Test Color Anim",
           "Test Add Color Anim", "Test Shatter",     "Test DFC Color",      "Test Effect Color Source",
           "Test Blue Buff",      "Test Counter CDA", "Test Set Power Only", "Test Manual Spell",
-          "Test Dark Mantle"}) {
+          "Test Dark Mantle",    "Test Plain Land",  "Test Toxic Lands",    "Test Strip Lands"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -609,4 +616,28 @@ TEST_F(StaticsSetPtColorTest, TypeRemovingLineWithSetColorKeywordAndPtRunsAndUnd
     EXPECT_EQ(bear->getPT(), QString("2/2"));
     EXPECT_EQ(facts(bear).types, (QStringList{"Creature", "Bear"}));
     EXPECT_TRUE(grantedKeywordsOf(game, server.library, bear).keywords.isEmpty());
+}
+
+// J2d: a grant on a `RemoveAllAbilities$` line survives its own line's removal (Toxicrene), but not a later removal.
+TEST_F(StaticsSetPtColorTest, SameLineAddAbilitySurvivesOwnRemovalAndNotALaterOne)
+{
+    startGame();
+    Server_Card *land = put(players[0], "Test Plain Land");
+    ASSERT_NE(land, nullptr);
+    EXPECT_TRUE(grantedManaOf(game, server.library, land).lines.isEmpty());
+    Server_Card *toxic = put(players[1], "Test Toxic Lands");
+    ASSERT_NE(toxic, nullptr);
+    GrantedManaSet granted = grantedManaOf(game, server.library, land);
+    EXPECT_EQ(granted.lines.size(), 1);
+    EXPECT_FALSE(granted.unknown);
+    // A removal from a card that entered later wins over the grant (CR 613.7).
+    Server_Card *strip = put(players[2], "Test Strip Lands");
+    ASSERT_NE(strip, nullptr);
+    granted = grantedManaOf(game, server.library, land);
+    EXPECT_TRUE(granted.lines.isEmpty());
+    EXPECT_FALSE(granted.unknown);
+    moveCard(players[2], strip, ZoneNames::TABLE, players[2], ZoneNames::GRAVE);
+    EXPECT_EQ(grantedManaOf(game, server.library, land).lines.size(), 1);
+    moveCard(players[1], toxic, ZoneNames::TABLE, players[1], ZoneNames::GRAVE);
+    EXPECT_TRUE(grantedManaOf(game, server.library, land).lines.isEmpty());
 }
