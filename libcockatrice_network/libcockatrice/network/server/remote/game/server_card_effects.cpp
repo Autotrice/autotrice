@@ -961,7 +961,8 @@ bool isMultiTargetBuiltin(const QString &api)
     return api == QLatin1String("DealDamage") || api == QLatin1String("Destroy") ||
            api == QLatin1String("ChangeZone") || api == QLatin1String("Pump") || api == QLatin1String("PutCounter") ||
            api == QLatin1String("RemoveCounter") || api == QLatin1String("Draw") || api == QLatin1String("GainLife") ||
-           api == QLatin1String("LoseLife") || api == QLatin1String("Mill") || api == QLatin1String("Discard");
+           api == QLatin1String("LoseLife") || api == QLatin1String("Mill") || api == QLatin1String("Discard") ||
+           api == QLatin1String("Counter");
 }
 
 /// The range of targets @p link takes: `TargetMin$` (default 1) and `TargetMax$` (default 1), as the rules
@@ -6875,7 +6876,15 @@ QString runResolveSegment(SegmentContext &seg,
             if (!game->getCommanderRules()) {
                 return QStringLiteral("%1 needs Commander rules, which this game does not use").arg(api);
             }
-            const QList<Server_Player *> holders = definedPlayers(defined);
+            QList<Server_Player *> holders;
+            if (targeted) {
+                // S1b: `ValidTgts$ Player|Opponent`: the targeted player, not the caster, takes the designation.
+                if (!targetedPlayers(holders)) {
+                    return QStringLiteral("this spell targets a player, not a card");
+                }
+            } else {
+                holders = definedPlayers(defined);
+            }
             if (holders.size() != 1) {
                 return QStringLiteral("%1 must name exactly one player; resolve it by hand").arg(api);
             }
@@ -7089,7 +7098,9 @@ QString runResolveSegment(SegmentContext &seg,
             }
             ++supportedEffects;
         } else if (api == QLatin1String("Counter") && (targeted || link.has(QStringLiteral("Defined")))) {
-            Target ctr = target;
+            // S1b: every arrow of a `TargetMax$` above 1 is countered; one that became illegal was dropped when the
+            // targets were read (CR 608.2b).
+            QList<Target> counterSet = allTargets;
             if (!targeted) {
                 // A2: `Defined$ TriggeredSpellAbility` counters the spell the SpellCast trigger is about; no arrow.
                 Server_Card *named = handlerContext.triggeredSpell;
@@ -7116,78 +7127,82 @@ QString runResolveSegment(SegmentContext &seg,
                     ++supportedEffects;
                     continue; // a spell that can't be countered is left alone; the rest of the ability still happens
                 }
-                ctr = Target();
-                ctr.card = named;
-                ctr.controller = namedController;
-                ctr.zone = QString::fromLatin1(ZoneNames::STACK);
+                Target namedTarget;
+                namedTarget.card = named;
+                namedTarget.controller = namedController;
+                namedTarget.zone = QString::fromLatin1(ZoneNames::STACK);
+                counterSet = {namedTarget};
             }
-            if (!ctr.card) {
-                return QStringLiteral("this spell targets a spell, not a player");
-            }
-            if (const effectsupport::EventGateResult gate =
-                    effectsupport::eventGate(game, library, players, rules::ReplacementSpec::CounterEvent, ctr.card, {},
-                                             {}, false, false, nameOf(card), api, QStringLiteral("resolve"));
-                !gate.allowed()) {
-                return gate.reason;
-            }
-            const QString destination = link.has(QStringLiteral("Destination"))
-                                            ? link.param(QStringLiteral("Destination")).trimmed()
-                                            : QStringLiteral("Graveyard");
-            Step step{Step::Counter, {}, 0};
-            if (link.param(QStringLiteral("RememberCounteredCMC")).trimmed() == QLatin1String("True")) {
-                // The countered spell's mana value, read while it is still on the stack, for `Count$RememberedNumber`.
-                // An ability on the stack has none, so the number stays unrecorded and a later read refuses.
-                remembered.amount.reset();
-                if (!ctr.card->isOfferedTrigger()) {
-                    const rules::CardFacts countered =
-                        serverrules::factsOf(library, ctr.card, ctr.controller == caster);
-                    if (countered.cmcKnown) {
-                        remembered.amount = countered.cmc;
+            for (const Target &ctr : counterSet) {
+                if (!ctr.card) {
+                    return QStringLiteral("this spell targets a spell, not a player");
+                }
+                if (const effectsupport::EventGateResult gate =
+                        effectsupport::eventGate(game, library, players, rules::ReplacementSpec::CounterEvent, ctr.card,
+                                                 {}, {}, false, false, nameOf(card), api, QStringLiteral("resolve"));
+                    !gate.allowed()) {
+                    return gate.reason;
+                }
+                const QString destination = link.has(QStringLiteral("Destination"))
+                                                ? link.param(QStringLiteral("Destination")).trimmed()
+                                                : QStringLiteral("Graveyard");
+                Step step{Step::Counter, {}, 0};
+                if (link.param(QStringLiteral("RememberCounteredCMC")).trimmed() == QLatin1String("True")) {
+                    // The countered spell's mana value, read while it is still on the stack, for
+                    // `Count$RememberedNumber`. An ability on the stack has none, so the number stays unrecorded and a
+                    // later read refuses.
+                    remembered.amount.reset();
+                    if (!ctr.card->isOfferedTrigger()) {
+                        const rules::CardFacts countered =
+                            serverrules::factsOf(library, ctr.card, ctr.controller == caster);
+                        if (countered.cmcKnown) {
+                            remembered.amount = countered.cmc;
+                        }
                     }
                 }
-            }
-            if (ctr.card->isOfferedTrigger()) {
-                // CR 701.6a: a countered ability just ceases to exist. Its token leaves the stack and is destroyed; it
-                // never reaches a graveyard, so Destination$ and the graveyard replacers don't apply, and undo
-                // brings the token back from its snapshot.
-                step.destination = QString::fromLatin1(ZoneNames::GRAVE);
-                step.card = ctr.card;
-                step.controller = ctr.controller;
-                steps.append(step);
-                ++supportedEffects;
-            } else {
-                step.destination = zoneFor(destination);
-                if (step.destination.isEmpty()) {
-                    return QStringLiteral("Counter to %1 is not resolved by the server yet").arg(destination);
+                if (ctr.card->isOfferedTrigger()) {
+                    // CR 701.6a: a countered ability just ceases to exist. Its token leaves the stack and is destroyed;
+                    // it never reaches a graveyard, so Destination$ and the graveyard replacers don't apply, and undo
+                    // brings the token back from its snapshot.
+                    step.destination = QString::fromLatin1(ZoneNames::GRAVE);
+                    step.card = ctr.card;
+                    step.controller = ctr.controller;
+                    steps.append(step);
+                    ++supportedEffects;
+                } else {
+                    step.destination = zoneFor(destination);
+                    if (step.destination.isEmpty()) {
+                        return QStringLiteral("Counter to %1 is not resolved by the server yet").arg(destination);
+                    }
+                    step.x = link.param(QStringLiteral("LibraryPosition")).trimmed() == QLatin1String("-1") ? -1 : 0;
+                    // CAST-OTHERS: a spell cast from another player's zone goes to its owner's zone.
+                    Server_Player *owner = nullptr;
+                    const QString reason = findOwner(game, ctr.card, ctr.controller, owner);
+                    if (!reason.isEmpty()) {
+                        return reason;
+                    }
+                    // A graveyard redirect (Rest in Peace) sends a countered spell to its owner's exile instead; a
+                    // replacer the server can't apply, or a redirect into the library (undo can't find the new id), is
+                    // manual.
+                    const effectsupport::MoveVerdict counterVerdict =
+                        moveVerdict(library, players, ctr.card, ctr.controller, owner, QStringLiteral("Stack"),
+                                    forgeZone(step.destination));
+                    if (const Server_Card *replacer = counterVerdict.blocker ? counterVerdict.blocker
+                                                      : counterVerdict.zone == QLatin1String(ZoneNames::DECK)
+                                                          ? counterVerdict.redirector
+                                                          : nullptr) {
+                        return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
+                    }
+                    if (counterVerdict.redirector) {
+                        step.destination = counterVerdict.zone;
+                        step.x = counterVerdict.libraryPosition;
+                        step.redirector = counterVerdict.redirector;
+                    }
+                    step.card = ctr.card;
+                    step.controller = ctr.controller;
+                    steps.append(step);
+                    ++supportedEffects;
                 }
-                step.x = link.param(QStringLiteral("LibraryPosition")).trimmed() == QLatin1String("-1") ? -1 : 0;
-                // CAST-OTHERS: a spell cast from another player's zone goes to its owner's zone.
-                Server_Player *owner = nullptr;
-                const QString reason = findOwner(game, ctr.card, ctr.controller, owner);
-                if (!reason.isEmpty()) {
-                    return reason;
-                }
-                // A graveyard redirect (Rest in Peace) sends a countered spell to its owner's exile instead; a
-                // replacer the server can't apply, or a redirect into the library (undo can't find the new id), is
-                // manual.
-                const effectsupport::MoveVerdict counterVerdict =
-                    moveVerdict(library, players, ctr.card, ctr.controller, owner, QStringLiteral("Stack"),
-                                forgeZone(step.destination));
-                if (const Server_Card *replacer = counterVerdict.blocker ? counterVerdict.blocker
-                                                  : counterVerdict.zone == QLatin1String(ZoneNames::DECK)
-                                                      ? counterVerdict.redirector
-                                                      : nullptr) {
-                    return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
-                }
-                if (counterVerdict.redirector) {
-                    step.destination = counterVerdict.zone;
-                    step.x = counterVerdict.libraryPosition;
-                    step.redirector = counterVerdict.redirector;
-                }
-                step.card = ctr.card;
-                step.controller = ctr.controller;
-                steps.append(step);
-                ++supportedEffects;
             }
         } else if (api == QLatin1String("DealDamage") || api == QLatin1String("DamageAll")) {
             // DAMAGE-SOURCE: the permanent that set an Entered trigger off deals the damage instead of the ability's

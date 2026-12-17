@@ -1,5 +1,6 @@
 #include "copy_spec.h"
 
+#include "defined_spec.h"
 #include "script_support.h"
 
 #include <QRegularExpression>
@@ -121,9 +122,13 @@ struct Parser
         // remembered, imprinted or chose), and never a batch (`TriggeredCards`).
         static const QSet<QString> clone = {"Self",       "Targeted",      "TriggeredCard", "TriggeredCardLKICopy",
                                             "Remembered", "RememberedLKI", "Imprinted",     "ChosenCard"};
+        // P4b: `Valid <selector>` copies every battlefield permanent the selector names (CopyPermanent only; the
+        // selector's own unsupported parts are reported by the check).
+        const bool validForm =
+            spec.api == CopySpec::Api::CopyPermanent && DefinedSpec::parse(value).kind == DefinedSpec::ValidCards;
         const bool ok = spec.api == CopySpec::Api::CopySpellAbility ? spell.contains(value)
                         : spec.api == CopySpec::Api::Clone          ? clone.contains(value)
-                                                                    : permanent.contains(value);
+                                                                    : (permanent.contains(value) || validForm);
         if (!ok) {
             refuse(QStringLiteral("defined:%1.%2").arg(api, value));
         }
@@ -330,7 +335,8 @@ struct Parser
             refuse(QStringLiteral("param:%1.Controller").arg(api));
             return;
         }
-        if (spec.defined == QLatin1String("Remembered") && who != QLatin1String("You")) {
+        if ((spec.defined == QLatin1String("Remembered") || spec.defined.startsWith(QLatin1String("Valid "))) &&
+            who != QLatin1String("You")) {
             // one token per remembered card, each possibly copying a different controller's card
             refuse(QStringLiteral("param:%1.Controller").arg(api));
             return;

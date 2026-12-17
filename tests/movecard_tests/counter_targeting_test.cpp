@@ -123,8 +123,11 @@ const char *kScripts[][2] = {
     {"hinder", "Name:Test Hinder\nManaCost:W U\nTypes:Instant\n"
                "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | "
                "TargetValidTargeting$ Permanent.YouCtrl+inRealZoneBattlefield,You\n"},
-    {"fate", "Name:Test Fate\nManaCost:G\nTypes:Instant\n"
-             "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | TargetValidTargeting$ Creature.inRealZoneBattlefield\n"},
+    {"fate",
+     "Name:Test Fate\nManaCost:G\nTypes:Instant\n"
+     "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | TargetValidTargeting$ Creature.inRealZoneBattlefield\n"},
+    {"pair", "Name:Test Pair\nManaCost:U U\nTypes:Instant\n"
+             "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | TargetMin$ 0 | TargetMax$ 2\n"},
     {"bear", "Name:Test Bear\nManaCost:1\nTypes:Creature Bear\nPT:2/2\n"},
     {"insight", "Name:Test Insight\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
@@ -143,7 +146,7 @@ QString cardsFolder()
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Hinder", "Test Fate", "Test Insight", "Test Bear"}) {
+    for (const char *name : {"Test Hinder", "Test Fate", "Test Insight", "Test Pair", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -337,6 +340,15 @@ protected:
         cmd->set_target_zone(ZoneNames::STACK);
         cmd->set_target_card_id(target->getId());
         return send(from, command);
+    }
+
+    static void moveToGrave(Server_Player *player, Server_Card *card)
+    {
+        CardToMove move;
+        move.set_card_id(card->getId());
+        GameEventStorage ges;
+        EXPECT_EQ(player->moveCard(ges, zone(player, ZoneNames::STACK), {&move}, zone(player, ZoneNames::GRAVE), 0, 0),
+                  Response::RespOk);
     }
 
     static int countIn(Server_Player *player, const char *zoneName, const QString &name)
@@ -574,6 +586,40 @@ TEST_F(UnlessPaysTest, CounterRejectsPhasedOutPermanentTarget)
     ASSERT_EQ(stackArrowCmd(players[0], hinder, players[1], insight), Response::RespOk);
     resolveCmd(players[0], hinder);
     EXPECT_EQ(countIn(players[1], ZoneNames::STACK, "Test Insight"), 1) << "phased-out permanent shouldn't count";
+}
+
+TEST_F(UnlessPaysTest, CounterTakesEveryArrowedSpellAndUndoesAsOne)
+{
+    startGame();
+    Server_Card *pair = place(players[0], "Test Pair", ZoneNames::STACK);
+    Server_Card *mine = place(players[0], "Test Insight", ZoneNames::STACK);
+    Server_Card *theirs = place(players[1], "Test Insight", ZoneNames::STACK);
+    ASSERT_NE(pair, nullptr);
+    ASSERT_EQ(stackArrowCmd(players[0], pair, players[0], mine), Response::RespOk);
+    ASSERT_EQ(stackArrowCmd(players[0], pair, players[1], theirs), Response::RespOk);
+    resolveCmd(players[0], pair);
+    EXPECT_EQ(countIn(players[0], ZoneNames::GRAVE, "Test Insight"), 1);
+    EXPECT_EQ(countIn(players[1], ZoneNames::GRAVE, "Test Insight"), 1);
+    EXPECT_EQ(countIn(players[0], ZoneNames::STACK, "Test Insight"), 0);
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_EQ(countIn(players[0], ZoneNames::STACK, "Test Insight"), 1);
+    EXPECT_EQ(countIn(players[1], ZoneNames::STACK, "Test Insight"), 1);
+    EXPECT_EQ(countIn(players[1], ZoneNames::GRAVE, "Test Insight"), 0);
+}
+
+TEST_F(UnlessPaysTest, CounterDropsAnArrowedSpellThatLeftTheStack)
+{
+    startGame();
+    Server_Card *pair = place(players[0], "Test Pair", ZoneNames::STACK);
+    Server_Card *mine = place(players[0], "Test Insight", ZoneNames::STACK);
+    Server_Card *theirs = place(players[1], "Test Insight", ZoneNames::STACK);
+    ASSERT_EQ(stackArrowCmd(players[0], pair, players[0], mine), Response::RespOk);
+    ASSERT_EQ(stackArrowCmd(players[0], pair, players[1], theirs), Response::RespOk);
+    // One target becomes illegal (CR 608.2b); the other is still countered.
+    moveToGrave(players[1], theirs);
+    resolveCmd(players[0], pair);
+    EXPECT_EQ(countIn(players[0], ZoneNames::GRAVE, "Test Insight"), 1);
+    EXPECT_EQ(countIn(players[0], ZoneNames::GRAVE, "Test Pair"), 1);
 }
 
 } // namespace

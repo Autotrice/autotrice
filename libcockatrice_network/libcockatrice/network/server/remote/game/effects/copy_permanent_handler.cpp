@@ -820,6 +820,25 @@ QString planTriggeredCardsCopy(const rules::CopySpec &spec, const EffectPlanCont
     return planCopiesOfCards(spec, ctx, out, cards, false);
 }
 
+/// P4b: `Defined$ Valid <selector>`: one token copy of every battlefield permanent the selector names when the link
+/// resolves (none matching is no copies, not a refusal).
+QString planValidCopy(const rules::CopySpec &spec, const EffectPlanContext &ctx, EffectPlan &out)
+{
+    QList<EffectTarget> named;
+    if (const QString reason =
+            definedresolver::resolveCards(rules::DefinedSpec::parse(spec.defined), ctx, ZoneNames::TABLE, named);
+        !reason.isEmpty()) {
+        return reason;
+    }
+    QList<Server_Card *> cards;
+    for (const EffectTarget &each : named) {
+        if (each.card && !cards.contains(each.card)) {
+            cards.append(each.card);
+        }
+    }
+    return planCopiesOfCards(spec, ctx, out, cards, false);
+}
+
 QString planRememberedCopy(const rules::CopySpec &spec, const EffectPlanContext &ctx, EffectPlan &out)
 {
     if (!ctx.remembered || !ctx.remembered->produced || !ctx.remembered->pendingTokenGroups.isEmpty()) {
@@ -1199,7 +1218,8 @@ public:
             (spec.attacking &&
              (spec.api != rules::CopySpec::Api::CopyPermanent || spec.populate || inheritsTarget(spec) ||
               spec.defined == QLatin1String("TriggeredCards") || spec.defined == QLatin1String("Remembered") ||
-              spec.targetsController() || (!spec.controller.isEmpty() && spec.controller != QLatin1String("You")))) ||
+              spec.defined.startsWith(QLatin1String("Valid ")) || spec.targetsController() ||
+              (!spec.controller.isEmpty() && spec.controller != QLatin1String("You")))) ||
             (spec.api == rules::CopySpec::Api::CopyPermanent &&
              (spec.setsPower != spec.setsToughness || (spec.populate && !modsOf(spec).isEmpty())))) {
             return QStringLiteral("this %1 is done by hand").arg(link.api);
@@ -1312,6 +1332,9 @@ public:
         }
         if (spec.api == rules::CopySpec::Api::CopyPermanent && spec.defined == QLatin1String("Remembered")) {
             return planRememberedCopy(spec, ctx, out);
+        }
+        if (spec.api == rules::CopySpec::Api::CopyPermanent && spec.defined.startsWith(QLatin1String("Valid "))) {
+            return planValidCopy(spec, ctx, out);
         }
         if (spec.cloneTarget == QLatin1String("ParentTarget") || spec.cloneTargetIsValid) {
             return planCloneOfTarget(spec, ctx, out);

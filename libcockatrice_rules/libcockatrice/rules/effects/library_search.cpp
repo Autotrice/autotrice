@@ -34,7 +34,9 @@ QStringList checkChangeNum(const ScriptAbility &ability, const QMap<QString, QSt
     }
     // X and `Count$...` amounts: worked out from the board when the effect resolves (effectsupport::amountOf).
     const CountExpr expr = svars ? CountExpr::parseAmount(text, *svars) : CountExpr();
-    if (!svars || !expr.isSupported() || expr.usesTarget()) {
+    // `TargetedController$CardsIn...` reads the controller of the target an earlier link chose; any other target term
+    // (the amount would read this link's own target) stays manual.
+    if (!svars || !expr.isSupported() || expr.usesTargetBeyondController()) {
         reasons.append(QStringLiteral("expr:ChangeZone.ChangeNum"));
     }
     return reasons;
