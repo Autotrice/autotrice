@@ -262,10 +262,13 @@ KeywordGrant::parse(const ScriptAbility &ability, const QMap<QString, QString> &
     for (const auto &param : ability.params) {
         // STATION-ADDSTATIC, GRANT-STATIC: AddStaticAbility$ is AbilityGrant's to judge.
         const bool staticGrant = param.first == QLatin1String("AddStaticAbility");
+        // AG1: `Secondary$ True` on the outer line is a text marker.
+        const bool marker =
+            param.first == QLatin1String("Secondary") && param.second.trimmed() == QLatin1String("True");
         // REMOVE-TYPES: the Remove keys are TypeGrant's; a line it refuses grants no keyword either.
         const bool typeRemoval = TypeRemoval::isKey(param.first) && TypeGrant::parse(ability, svars).supported();
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
-            !StaticCondition::isGateKey(param.first) && !staticGrant && !typeRemoval) {
+            !StaticCondition::isGateKey(param.first) && !staticGrant && !typeRemoval && !marker) {
             result.unsupported.append(QStringLiteral("param:") + param.first);
         }
     }
