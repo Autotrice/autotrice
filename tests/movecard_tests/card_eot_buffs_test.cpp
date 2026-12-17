@@ -53,6 +53,7 @@
 #include <libcockatrice/utility/zone_names.h>
 #include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/rules/script_support.h>
+// The global RNG_Abstract *rng these tests set is defined once in movecard_rng.cpp (grouped target).
 
 
 namespace

@@ -39,6 +39,7 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
+// The global RNG_Abstract *rng these tests set is defined once in movecard_rng.cpp (grouped target).
 
 
 namespace
