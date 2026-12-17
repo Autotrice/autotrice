@@ -1,7 +1,7 @@
 name: Bump webatrice submodule
 
 # When the protocol changes on commander-rules, open (or update) a PR on
-# DanFLewis/webatrice that moves vendor/cockatrice to this commit.
+# DanFLewis/autotrice-web that moves vendor/cockatrice to this commit.
 # Needs the WEBATRICE_TOKEN secret: a token that can push branches and open PRs
 # on that repository. The PR is opened with that token, not GITHUB_TOKEN, so
 # webatrice's CI runs on it.
@@ -20,11 +20,11 @@ concurrency:
 
 jobs:
   bump:
-    if: github.repository == 'DanFLewis/cockatrice-commander'
+    if: github.repository == 'DanFLewis/autotrice'
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ secrets.WEBATRICE_TOKEN }}
-      REPO: DanFLewis/webatrice
+      REPO: DanFLewis/autotrice-web
       BRANCH: bump-cockatrice-submodule
       SHA: ${{ github.sha }}
     steps:
