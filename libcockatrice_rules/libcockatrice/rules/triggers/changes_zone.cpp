@@ -18,8 +18,8 @@ namespace
 /// Forge zone name to the server's zone name; empty for one a leaving card can't be judged against.
 QString leaveZone(const QString &forge)
 {
-    static const QHash<QString, QString> zones = {{"Graveyard", "grave"}, {"Hand", "hand"},   {"Library", "deck"},
-                                                  {"Exile", "rfg"},       {"Command", "command"}};
+    static const QHash<QString, QString> zones = {
+        {"Graveyard", "grave"}, {"Hand", "hand"}, {"Library", "deck"}, {"Exile", "rfg"}, {"Command", "command"}};
     return zones.value(forge);
 }
 
@@ -45,11 +45,19 @@ QString stripDamagedBy(const QString &valid, bool &found)
 /// steps "Declare Attackers", "Declare Blockers", "Combat Damage" and "End of Turn" with spaces.
 bool parseEventPhases(const QString &text, QList<int> &out)
 {
-    static const QHash<QString, int> numbers = {
-        {"Untap", 0},           {"Upkeep", 1},     {"Draw", 2},        {"Main1", 3},
-        {"BeginCombat", 4},     {"Declare Attackers", 5}, {"Declare Blockers", 6}, {"First Strike Damage", 7},
-        {"Combat Damage", 7},   {"EndCombat", 8},  {"Main2", 9},       {"End of Turn", 10},
-        {"End Of Turn", 10}};
+    static const QHash<QString, int> numbers = {{"Untap", 0},
+                                                {"Upkeep", 1},
+                                                {"Draw", 2},
+                                                {"Main1", 3},
+                                                {"BeginCombat", 4},
+                                                {"Declare Attackers", 5},
+                                                {"Declare Blockers", 6},
+                                                {"First Strike Damage", 7},
+                                                {"Combat Damage", 7},
+                                                {"EndCombat", 8},
+                                                {"Main2", 9},
+                                                {"End of Turn", 10},
+                                                {"End Of Turn", 10}};
     const auto number = [&](const QString &name, int &value) {
         const auto found = numbers.constFind(name.trimmed());
         if (found == numbers.constEnd()) {
@@ -78,8 +86,8 @@ bool parseEventPhases(const QString &text, QList<int> &out)
 void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     static const QSet<QString> known = {"Destination",     "ValidCard",    "Origin", "Execute",
-                                        "OptionalDecider", "TriggerZones", "Static",
-                                        "TriggerController",    "Phase"};
+                                        "OptionalDecider", "TriggerZones", "Static", "TriggerController",
+                                        "Phase",           "ManaSpent"};
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary")) {
@@ -96,11 +104,20 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
         spec.eventPhases.clear();
         spec.unsupported.append(QStringLiteral("trigger-param:ChangesZone.Phase"));
     }
+    if (trigger.has(QStringLiteral("ManaSpent"))) {
+        const int color = QStringLiteral("WUBRG").indexOf(trigger.param(QStringLiteral("ManaSpent")).trimmed());
+        if (color < 0 || trigger.param(QStringLiteral("ManaSpent")).trimmed().size() != 1) {
+            spec.unsupported.append(QStringLiteral("trigger-param:ChangesZone.ManaSpent"));
+        } else {
+            spec.movedManaSpentColor = color;
+        }
+    }
     const QString destination = trigger.param(QStringLiteral("Destination")).trimmed();
     const QString origin = trigger.param(QStringLiteral("Origin"), QStringLiteral("Any")).trimmed();
     if (destination == QLatin1String("Battlefield") && origin == QLatin1String("Any")) {
         spec.event = TriggerSpec::Event::Entered;
-    } else if (origin == QLatin1String("Battlefield") && (destination == QLatin1String("Any") || destination.isEmpty())) {
+    } else if (origin == QLatin1String("Battlefield") &&
+               (destination == QLatin1String("Any") || destination.isEmpty())) {
         spec.event = TriggerSpec::Event::Dies; // leaves the battlefield for any zone: no zone list
     } else if (origin == QLatin1String("Battlefield")) {
         spec.event = TriggerSpec::Event::Dies;
@@ -128,6 +145,10 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
         spec.unsupported.append(QStringLiteral("trigger-valid:") +
                                 trigger.param(QStringLiteral("ValidCard")).trimmed());
     }
+    // The mana spent is read off the permanent as it enters; a leaver no longer carries it.
+    if (spec.movedManaSpentColor >= 0 && spec.event != TriggerSpec::Event::Entered) {
+        spec.unsupported.append(QStringLiteral("trigger-param:ChangesZone.ManaSpent"));
+    }
     if (trigger.has(QStringLiteral("Static"))) {
         if (trigger.param(QStringLiteral("Static")).trimmed() == QLatin1String("True")) {
             spec.staticCleanup = true;
@@ -139,7 +160,8 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
     spec.validCard = ValidSelector::parse(valid);
     // EquippedBy / EnchantedBy / AttachedBy: the watcher is attached to the card that moved (CardFacts::attachedBy).
     if (valid.isEmpty() || !spec.validCard.isSupported()) {
-        spec.unsupported.append(QStringLiteral("trigger-valid:") + (valid.isEmpty() ? QStringLiteral("(none)") : valid));
+        spec.unsupported.append(QStringLiteral("trigger-valid:") +
+                                (valid.isEmpty() ? QStringLiteral("(none)") : valid));
     }
     // Watchers sit on the battlefield, in a graveyard or in the command zone (TriggerSpec::watchZones).
     const QString zones = trigger.param(QStringLiteral("TriggerZones")).trimmed();
@@ -155,16 +177,17 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
         youCtrlOnly = youCtrlOnly && tokens.contains(QStringLiteral("YouCtrl"));
     }
     const QString decider = trigger.param(QStringLiteral("OptionalDecider")).trimmed();
-    const bool controllerDecides = decider == QLatin1String("TriggeredCardController") &&
-                                   (spec.selfOnly || youCtrlOnly);
+    const bool controllerDecides =
+        decider == QLatin1String("TriggeredCardController") && (spec.selfOnly || youCtrlOnly);
     if (trigger.has(QStringLiteral("OptionalDecider")) && decider != QLatin1String("You") && !controllerDecides) {
         spec.unsupported.append(QStringLiteral("trigger-param:ChangesZone.OptionalDecider"));
     }
     // TriggerController$ TriggeredCardController: the ability is controlled by the controller of the card that moved.
     // Same cases as above: the watcher itself, or a card the watcher's controller controls. Other values stay manual.
     if (trigger.has(QStringLiteral("TriggerController"))) {
-        const bool ok = trigger.param(QStringLiteral("TriggerController")).trimmed() == QLatin1String("TriggeredCardController") &&
-                        (spec.selfOnly || youCtrlOnly);
+        const bool ok =
+            trigger.param(QStringLiteral("TriggerController")).trimmed() == QLatin1String("TriggeredCardController") &&
+            (spec.selfOnly || youCtrlOnly);
         if (!ok) {
             spec.unsupported.append(QStringLiteral("trigger-param:ChangesZone.TriggerController"));
         }
@@ -180,6 +203,10 @@ bool movedCardMatches(const TriggerSpec &spec, const TriggerContext &context)
     if (!spec.destinationZones.isEmpty() && !context.destinationZone.isEmpty() &&
         !spec.destinationZones.contains(context.destinationZone)) {
         return false;
+    }
+    if (spec.movedManaSpentColor >= 0 && (context.facts.manaSpent.size() <= spec.movedManaSpentColor ||
+                                          context.facts.manaSpent.at(spec.movedManaSpentColor) <= 0)) {
+        return false; // no record of mana spent (not cast by the server) or none of that colour
     }
     return spec.validCard.matches(context.facts) == Match::Yes && spec.selfState.matches(context.facts);
 }

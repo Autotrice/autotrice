@@ -1410,6 +1410,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.evoked = card->isEvoked();
         facts.castFromKnown = !card->getCastFromZone().isEmpty();
         facts.castFromZone = card->getCastFromZone();
+        facts.manaSpent = card->getManaSpent();
         facts.commanderKnown = true;
         facts.isCommander = card->isCommander();
         // VALID-SELECTOR-EXT: `wasDealtDamageThisTurn` reads the marked damage; `equipped` / `Attached` read the

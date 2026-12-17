@@ -138,6 +138,10 @@ struct CardFacts
     /// cast (manual play, or a permanent: the info is dropped when it leaves the stack).
     bool castFromKnown = false;
     QString castFromZone;
+    /// CS3: the mana spent to cast the card, per type in `WUBRGC` order (a ChangesZone `ManaSpent$ <colour>` reads it
+    /// on the entering permanent); empty when the server did not record a payment, which leaves the question
+    /// unanswered.
+    QList<int> manaSpent;
     bool commanderKnown = false; ///< isCommander is meaningful (the server knows the card's commander flag)
     bool isCommander = false;
     /// The source's chosen type and colour (ChooseType / ChooseColor), for `ChosenType` and `ChosenColor`;

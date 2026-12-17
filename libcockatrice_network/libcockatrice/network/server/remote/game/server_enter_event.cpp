@@ -1239,6 +1239,7 @@ baseBattlefieldFactsOf(const rules::CardScriptLibrary &library, const Server_Car
         !card->getEnteredCastFrom().isEmpty() ? card->getEnteredCastFrom() : card->getCastFromZone();
     facts.castFromKnown = !castZone.isEmpty();
     facts.castFromZone = castZone;
+    facts.manaSpent = card->getManaSpent();
     facts.commanderKnown = true;
     facts.isCommander = card->isCommander();
     return facts;

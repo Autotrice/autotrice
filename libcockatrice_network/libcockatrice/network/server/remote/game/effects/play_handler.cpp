@@ -153,9 +153,10 @@ public:
                    QStringList _allowedZones,
                    bool _suspendCast = false,
                    bool _replaceGraveyard = false,
-                   bool _allowOpponentGraveyard = false)
+                   bool _allowOpponentGraveyard = false,
+                   bool _free = false)
         : caster(_caster), card(_card), allowedZones(std::move(_allowedZones)), suspendCast(_suspendCast),
-          replaceGraveyard(_replaceGraveyard), allowOpponentGraveyard(_allowOpponentGraveyard)
+          replaceGraveyard(_replaceGraveyard), allowOpponentGraveyard(_allowOpponentGraveyard), free(_free)
     {
     }
 
@@ -214,6 +215,15 @@ public:
             card->setSuspendCastBy(caster->getPlayerId());
         }
 
+        if (free && card && card->getZone() == stack) {
+            // CS3: a free cast pays nothing, so the paid event fires now with zero mana spent (`Spell.ManaSpent EQ0`).
+            // It is raised inside this resolve, so undoing the resolve withdraws the offer with the cast.
+            card->setManaSpent(QList<int>(6, 0));
+            if (Server_Game *game = caster->getGame()) {
+                game->noteSpellCostPaid(card);
+            }
+        }
+
         if (replaceGraveyard && card && card->getZone() == stack) {
             // PLAY-REPLACE-GRAVEYARD: set after the move (a zone change clears it); the resolve exiles the spell
             // instead of graveyarding it, and the Play undo's move back clears it again.
@@ -245,6 +255,7 @@ private:
     bool suspendCast = false;
     bool replaceGraveyard = false;
     bool allowOpponentGraveyard = false;
+    bool free = false;
 };
 
 class PlayHandler : public EffectHandler
@@ -594,7 +605,7 @@ public:
                 out.effects.append(std::make_shared<PlayCopyEffect>(ctx.caster, cand.card, allowedZones));
             } else {
                 out.effects.append(std::make_shared<PlayCardEffect>(ctx.caster, cand.card, allowedZones, suspendCast,
-                                                                    replaceGraveyard, targetedPlay));
+                                                                    replaceGraveyard, targetedPlay, !payCost));
             }
             // PLAY-REMEMBER: a cast card (never a copy: the token does not exist yet) stays remembered.
             if (ctx.remembered && !copyCard &&

@@ -199,7 +199,8 @@ void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec)
     spec.event = TriggerSpec::Event::SpellCast;
     static const QSet<QString> known = {
         "ValidCard",    "ValidActivatingPlayer", "TriggerZones", "OptionalDecider", "Execute",         "PlayerTurn",
-        "OpponentTurn", "ActivatorThisTurnCast", "TargetsValid", "IsSingleTarget",  "OrderDuplicates", "ValidSA"};
+        "OpponentTurn", "ActivatorThisTurnCast", "TargetsValid", "IsSingleTarget",  "OrderDuplicates", "ValidSA",
+        "ValidSAonCard"};
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary") || known.contains(key)) {
@@ -220,10 +221,16 @@ void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec)
     // ValidSA$ Spell / Spell.<props>: every cast is a spell, so the bare word filters nothing; the props are judged
     // against the spell as ValidCard$ is. `Instant` / `Sorcery` bases work the same way. Anything else (Activated,
     // SpellAbility, ...) stays manual.
-    if (trigger.has(QStringLiteral("ValidSA"))) {
+    // `ValidSAonCard$` (CS3) is read the same way: the spell the host card is judged against is the one just cast.
+    const QString saKey =
+        trigger.has(QStringLiteral("ValidSA")) ? QStringLiteral("ValidSA") : QStringLiteral("ValidSAonCard");
+    if (trigger.has(QStringLiteral("ValidSA")) && trigger.has(QStringLiteral("ValidSAonCard"))) {
+        spec.unsupported.append(QStringLiteral("trigger-param:SpellCast.ValidSAonCard"));
+    }
+    if (trigger.has(saKey)) {
         QStringList cardParts;
         bool ok = true;
-        for (const QString &raw : trigger.param(QStringLiteral("ValidSA")).split(QLatin1Char(','))) {
+        for (const QString &raw : trigger.param(saKey).split(QLatin1Char(','))) {
             const QString part = raw.trimmed();
             // A cast is always a spell, so a card type reads as the spell's own type (`Instant.singleTarget`).
             const QString base =
@@ -244,22 +251,13 @@ void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec)
             // `ManaSpent` / `Kicked` are known once the cost is paid: the trigger is judged on that event instead.
             static const QRegularExpression costProp(QStringLiteral("[.+](Kicked|ManaSpent )"));
             spec.needsCostFacts = costProp.match(cardParts.join(QLatin1Char(','))).hasMatch();
-            // A compare that 0 satisfies ("no mana was spent") is about free casts, which never pay: they stay manual.
-            // The paid event carries no target, and a TargetsValid$ trigger waits for one: the two cannot meet.
-            static const QRegularExpression spentCompare(QStringLiteral("[.+]ManaSpent ([A-Z]{2}\\d+)"));
-            bool zeroSatisfies = false;
-            for (auto it = spentCompare.globalMatch(cardParts.join(QLatin1Char(','))); it.hasNext();) {
-                ConditionCompare compare;
-                if (parseLiteralCompare(it.next().captured(1), compare) && compare.test(0, compare.value)) {
-                    zeroSatisfies = true;
-                }
-            }
-            if (spec.needsCostFacts && (trigger.has(QStringLiteral("TargetsValid")) || zeroSatisfies)) {
+            // The paid event carries no target, and a TargetsValid$ trigger waits for one: the two cannot meet. A
+            // compare that 0 satisfies is a free cast: Play / cascade / discover raise the paid event with zero spent.
+            if (spec.needsCostFacts && trigger.has(QStringLiteral("TargetsValid"))) {
                 spec.unsupported.append(QStringLiteral("trigger-param:SpellCast.ValidSA"));
             }
         }
-        if (!ok || !spec.spellAbilityFilter.isSupported() ||
-            attachment.match(trigger.param(QStringLiteral("ValidSA"))).hasMatch()) {
+        if (!ok || !spec.spellAbilityFilter.isSupported() || attachment.match(trigger.param(saKey)).hasMatch()) {
             spec.unsupported.append(QStringLiteral("trigger-param:SpellCast.ValidSA"));
         }
     }
