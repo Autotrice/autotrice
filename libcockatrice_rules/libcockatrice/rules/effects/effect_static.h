@@ -45,6 +45,15 @@ constexpr int kGrantedTriggerOffer = 92001;
 /// own trigger); a granted trigger keeps the key, and with it the mode's `trigger-param:<Mode>.OneOff` reason.
 [[nodiscard]] ScriptAbility effectTriggerLine(const QString &svarValue, bool oneOffOk = false);
 
+/// STATIC-ENDS: true when the trigger SVar @p name is a `Static$ True` line whose Execute chain is only
+/// `DB$ ChangeZone | Origin$ Command | Destination$ Exile` (the Effect exiling itself). A match ends the Effect in the
+/// same command, with nothing offered or put on the stack.
+[[nodiscard]] bool effectTriggerEndsEffect(const QMap<QString, QString> &svars, const QString &name);
+/// The trigger line of such a trigger without `Static$` and with its Execute replaced by a harmless no-op SVar, so the
+/// mode's own checks read it as an ordinary watcher.
+[[nodiscard]] ScriptAbility effectEndsTriggerLine(const QString &svarValue);
+inline constexpr const char *kEndsEffectNoopSvar = "EndsEffectNoop";
+
 /// DELAY-S1: the SVar a trigger offer reads may be a `DB$ DelayedTrigger` line instead of a `Mode$` trigger line.
 /// effectTriggerLine() then returns the trigger the delayed ability creates (its Mode, Phase, ValidPlayer, Execute...),
 /// without the delayed-only keys. True when @p svarValue is such a line.
@@ -156,6 +165,9 @@ struct EffectStaticSpec
     /// IMPULSE: the `MayPlay$` statics among @ref statics. They are not run as statics: each becomes a stored play
     /// permission (advisory) on the remembered cards, in the server's PlayPermissionBook.
     QStringList mayPlay;
+    /// STATIC-ENDS: a `SpellCast`/`LandPlayed` `Static$` trigger on the remembered cards that exiles the Effect (Play1,
+    /// Play2 > ExileSelf) is read as a play limit of one on @ref mayPlay's permissions: the first play spends them all.
+    bool playLimitOne = false;
     /// CAST-AFFINITY: the statics among @ref statics that give a keyword to a spell cast through @ref mayPlay's
     /// permission (CostModifier::castAffinityOf). Not run as statics: the server notes the keyword beside each
     /// permission.

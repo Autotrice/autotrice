@@ -5,6 +5,7 @@
 #include "remembered_object.h"
 
 #include <QList>
+#include <QMetaType>
 #include <QPointer>
 #include <QString>
 #include <QStringList>
@@ -99,6 +100,7 @@ struct EffectStatic
                    (o.duration.kind == serverrules::Duration::Kind::UntilPlayerTurn);
     }
 };
+Q_DECLARE_METATYPE(EffectStatic) // STATIC-ENDS: an ended effect rides in its undo step
 
 namespace serverrules
 {
