@@ -2420,6 +2420,14 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
     if (record.turnedUpRecorded && record.kind == ManaRecord::PayCost && table) {
         // KW-MORPH: the permanent goes back face down, as it was before the payment (its P/T is recomputed as a 2/2).
         if (Server_Card *permanent = table->getCard(record.cardId); permanent && !permanent->getFaceDown()) {
+            if (record.megamorphRecorded) {
+                const QString plusOne = QStringLiteral("+1/+1");
+                const int id = permanent->counterIdForType(plusOne);
+                if (id >= 0 && permanent->getCounter(id) > 0) {
+                    mutators::setCardCounterByType(ges, player->getPlayerId(), table, permanent, plusOne,
+                                                   permanent->getCounter(id) - 1);
+                }
+            }
             permanent->setFaceDown(true);
             Event_FlipCard event;
             event.set_zone_name(ZoneNames::TABLE);
