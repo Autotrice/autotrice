@@ -16,6 +16,7 @@
 #include "../server_player.h"
 #include "../server_rules_support.h"
 
+#include <QPair>
 #include <algorithm>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -26,6 +27,7 @@
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <optional>
 
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
@@ -583,6 +585,12 @@ public:
         if (!spec.reasons.isEmpty() || !selector.isSupported() || !ctx.library || !ctx.caster || !ctx.remembered) {
             return QStringLiteral("this ChooseCard can't be done by the server; choose by hand");
         }
+        if (spec.random && (!ctx.spell || !rng)) {
+            const QString reason = QStringLiteral("the server can't draw a random choice here; choose by hand");
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                              QStringLiteral("resolve"));
+            return reason;
+        }
         if (!spec.amountExpr.isEmpty()) {
             int amount = 0;
             if (!effectsupport::evalAmount(spec.amountExpr, ctx, &amount)) {
@@ -832,6 +840,29 @@ public:
                     }
                     if (!failure.isEmpty()) {
                         return failure;
+                    }
+                }
+            } else if (spec.random) {
+                // AtRandom$: every candidate gets a random rank kept on the spell, so planning again after a prompt
+                // answer elsewhere picks the same cards (the keys are negative: dice rolls count from 0). The chosen
+                // cards are what the state step records, so undo restores the previous choice.
+                const int most = qMin(spec.amount, int(candidates.size()));
+                QList<QPair<int, Server_Card *>> ranked;
+                for (Server_Card *card : candidates) {
+                    auto *holder = qobject_cast<Server_Player *>(card->getZone()->getPlayer());
+                    const int key = -(6000000 + holder->getPlayerId() * 100000 + card->getId() + 1);
+                    std::optional<int> rank = ctx.spell->getRolledResult(key);
+                    if (!rank) {
+                        rank = static_cast<int>(rng->rand(0, 1000000));
+                        ctx.spell->setRolledResult(key, *rank);
+                    }
+                    ranked.append({*rank, card});
+                }
+                std::stable_sort(ranked.begin(), ranked.end(),
+                                 [](const auto &a, const auto &b) { return a.first < b.first; });
+                for (const auto &entry : ranked.mid(0, most)) {
+                    if (!chosen.contains(entry.second)) {
+                        chosen.append(entry.second);
                     }
                 }
             } else {

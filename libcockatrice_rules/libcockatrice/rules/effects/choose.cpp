@@ -512,8 +512,10 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
     spec.greatest = link.param(QStringLiteral("ChoiceGreatest")).trimmed();
     const QString zone = link.param(QStringLiteral("ChoiceZone"), QStringLiteral("Battlefield")).trimmed();
     spec.exile = zone == QLatin1String("Exile");
-    spec.graveyard =
-        (spec.ofRememberedPlayer || spec.chooserCards || spec.targetedChooser) && zone == QLatin1String("Graveyard");
+    // M3-1: a random pick may read every graveyard (the selector's `YouOwn` etc. narrows it); nobody is shown a list.
+    const bool randomPick = link.param(QStringLiteral("AtRandom")).trimmed() == QLatin1String("True");
+    spec.graveyard = (spec.ofRememberedPlayer || spec.chooserCards || spec.targetedChooser || randomPick) &&
+                     zone == QLatin1String("Graveyard");
     spec.hand = zone == QLatin1String("Hand");
     if (spec.hand && !of.isEmpty()) {
         // another player's hand is hidden from the chooser
@@ -554,6 +556,13 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
         }
     }
     spec.forgetOthers = link.param(QStringLiteral("ForgetOtherRemembered")).trimmed() == QLatin1String("True");
+    if (link.has(QStringLiteral("AtRandom"))) {
+        // M3-1: the server draws the pick; a chooser-per-player pick and the each/greatest forms keep a prompt shape.
+        spec.random = randomPick;
+        if (!spec.random || !spec.each.isEmpty() || !spec.greatest.isEmpty()) {
+            spec.reasons.append(QStringLiteral("choosecard:atrandom"));
+        }
+    }
     bool ok = true;
     if (link.has(QStringLiteral("Amount"))) {
         const QString text = link.param(QStringLiteral("Amount")).trimmed();
@@ -606,7 +615,8 @@ QStringList checkChooseCard(const ScriptAbility &ability, bool playerChosen, con
                                        "ChoiceGreatest",   // written by RepeatEachPlan
                                        "AILogic",
                                        "ForgetOtherRemembered",
-                                       "ControlledByPlayer"};
+                                       "ControlledByPlayer",
+                                       "AtRandom"};
     QStringList reasons = checkLinkParams(ability, keys, playerChosen, svars);
     const ChooseCardSpec spec = ChooseCardSpec::parse(ability, svars);
     reasons.append(spec.reasons);
