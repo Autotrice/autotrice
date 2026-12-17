@@ -92,3 +92,48 @@ TEST(DealDamageDefinedTest, RememberedNeedsAnEarlierProducerInTheSameChain)
                                 "NumDmg$ 2\n")
                     .isEmpty());
 }
+
+TEST(DealDamageDefinedTest, RememberDamagedIsAProducerForDefinedRemembered)
+{
+    // DR2g: Defined$ Remembered after a RememberDamaged$ True link reads the damaged permanents.
+    EXPECT_TRUE(reasonsForChain("A:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 2 | RememberDamaged$ True | "
+                                "SubAbility$ B\nSVar:B:DB$ Pump | Defined$ Remembered | NumAtt$ 1 | SubAbility$ C\n"
+                                "SVar:C:DB$ Cleanup | ClearRemembered$ True\n")
+                    .isEmpty());
+    EXPECT_TRUE(reasonsForChain("A:SP$ DamageAll | ValidCards$ Creature | NumDmg$ 1 | RememberDamaged$ True | "
+                                "SubAbility$ B\nSVar:B:DB$ Pump | Defined$ Remembered | NumAtt$ 1\n")
+                    .isEmpty());
+    // Without the flag the later read still has no producer.
+    EXPECT_TRUE(reasonsForChain("A:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 2 | SubAbility$ B\n"
+                                "SVar:B:DB$ Pump | Defined$ Remembered | NumAtt$ 1\n")
+                    .contains("defined:Pump.Remembered-without-producer"));
+    // RememberDamaged$ False is not a producer and a non-True value is refused.
+    EXPECT_FALSE(reasons("DB$ DealDamage | ValidTgts$ Creature | NumDmg$ 1 | RememberDamaged$ Bogus").isEmpty());
+}
+
+TEST(DealDamageDefinedTest, RememberDamagedFeedsAConditionDefinedRemembered)
+{
+    EXPECT_TRUE(reasonsForChain("A:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 1 | RememberDamaged$ True | "
+                                "SubAbility$ B\nSVar:B:DB$ GainLife | LifeAmount$ 2 | ConditionDefined$ Remembered | "
+                                "ConditionPresent$ Card.nonRed | ConditionCompare$ GE1\n")
+                    .isEmpty());
+    EXPECT_TRUE(reasonsForChain("A:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 1 | SubAbility$ B\n"
+                                "SVar:B:DB$ GainLife | LifeAmount$ 2 | ConditionDefined$ Remembered | "
+                                "ConditionPresent$ Card.nonRed | ConditionCompare$ GE1\n")
+                    .contains("condition:Remembered-without-producer"));
+}
+
+TEST(DealDamageDefinedTest, RememberedSizeStaysManualWhenAPlayerMayHaveBeenDamaged)
+{
+    // The list holds permanents only, so a count after damage that may reach a player would be short.
+    const QString tail = "SVar:B:DB$ Investigate | ConditionCheckSVar$ X | ConditionSVarCompare$ GE1\n"
+                         "SVar:X:Remembered$Amount\n";
+    EXPECT_FALSE(reasonsForChain("A:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 1 | RememberDamaged$ True | "
+                                 "SubAbility$ B\n" +
+                                 tail)
+                     .isEmpty());
+    EXPECT_TRUE(reasonsForChain("A:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 1 | RememberDamaged$ True | "
+                                "SubAbility$ B\n" +
+                                tail)
+                    .isEmpty());
+}

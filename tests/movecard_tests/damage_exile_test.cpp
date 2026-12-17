@@ -41,6 +41,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -361,7 +362,7 @@ TEST_F(ExileTest, SupportCheckReadsTheParameter)
             .isEmpty());
 }
 
-TEST_F(ExileTest, RememberDamagedFillsNoRememberedList)
+TEST_F(ExileTest, RememberDamagedFillsTheRememberedList)
 {
     auto reasonsFor = [](const QString &abilities) {
         rules::CardScriptLibrary library;
@@ -377,14 +378,13 @@ TEST_F(ExileTest, RememberDamagedFillsNoRememberedList)
         }
         return reasons;
     };
-    // RememberDamaged without ReplaceDyingDefined$ Remembered: the server keeps no list of the damaged creatures.
-    EXPECT_TRUE(reasonsFor("A:SP$ DamageAll | ValidCards$ Creature | NumDmg$ 1 | RememberDamaged$ True\n")
-                    .contains(QStringLiteral("param:DamageAll.RememberDamaged")));
-    // A later link reading Remembered has no producer even when the exile mark uses the damage.
+    // DR2g: RememberDamaged$ True fills the Remembered list, so it needs no ReplaceDyingDefined$ and a later link
+    // may read it.
+    EXPECT_TRUE(reasonsFor("A:SP$ DamageAll | ValidCards$ Creature | NumDmg$ 1 | RememberDamaged$ True\n").isEmpty());
     EXPECT_TRUE(reasonsFor("A:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 1 | RememberDamaged$ True | "
                            "ReplaceDyingDefined$ Remembered | SubAbility$ B\n"
                            "SVar:B:DB$ Pump | Defined$ Remembered | NumAtt$ 1\n")
-                    .contains(QStringLiteral("defined:Pump.Remembered-without-producer")));
+                    .isEmpty());
     // The supported shape still passes.
     EXPECT_TRUE(
         reasonsFor("A:SP$ DamageAll | ValidCards$ Creature | NumDmg$ 3 | RememberDamaged$ True | "
