@@ -5717,6 +5717,7 @@ QString runResolveSegment(SegmentContext &seg,
     handlerContext.targetedController = targetedController;
     handlerContext.targetedOwner = targetedOwner;
     handlerContext.tokensPlanned = &tokensPlanned;
+    handlerContext.nextTokenGroup = &nextTokenGroup;
     handlerContext.plannedTokenFacts = &plannedTokenFacts;
     QHash<const Server_Player *, int>
         milledSoFar; // cards earlier Mill and Draw links of this plan take off each library
@@ -8609,6 +8610,10 @@ QString runResolveSegment(SegmentContext &seg,
                     late->bind(&tokenGroupCards);
                 }
                 step.effect->execute(ges, record.steps);
+                if (step.effect->tokenGroup >= 0) {
+                    // Q5b: a handler's tokens (a CopyPermanent's) are filed like a Token link's.
+                    tokenGroupCards[step.effect->tokenGroup].append(step.effect->madeTokens());
+                }
                 break;
             case Step::Prevent:
                 effectsupport::usePreventShields(game, step.controller, step.card, step.amount, record, ges,
