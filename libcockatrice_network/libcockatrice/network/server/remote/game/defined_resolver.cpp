@@ -165,6 +165,13 @@ QString resolveCards(const rules::DefinedSpec &spec,
             return add(host);
         }
         case Kind::Triggered:
+            // DR2a: a discard or sacrifice names the card where it went (the graveyard), the object it became; nothing
+            // when it has moved again (CR 400.7), which newCardPtr() reports as null.
+            if (!ctx.triggeredCard && ctx.spell && ctx.spell->isOfferedTrigger()) {
+                if (Server_Card *leaver = ctx.spell->getOfferedEvent().newCardPtr()) {
+                    return add(leaver);
+                }
+            }
             if (!ctx.triggeredCard) {
                 return QStringLiteral("this effect needs the permanent that set the trigger off, and there is none; "
                                       "resolve it by hand");
