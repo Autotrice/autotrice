@@ -177,3 +177,39 @@ int main(int argc, char **argv)
     ::testing::InitGoogleTest(&argc, argv);
     return RUN_ALL_TESTS();
 }
+
+TEST(PlayPermissionStatic, MayPlayPlayerNamesWhoHoldsThePermission)
+{
+    const char *base = "Mode$ Continuous | Affected$ Card.Other | AffectedZone$ Exile | MayPlay$ True | ";
+    const PlayPermissionStatic owner = permission((QByteArray(base) + "MayPlayPlayer$ CardOwner").constData());
+    EXPECT_TRUE(owner.isSupported()) << owner.reasons.join(',').toStdString();
+    EXPECT_EQ(owner.who, PlayPermissionStatic::Who::CardOwner);
+
+    const PlayPermissionStatic active = permission((QByteArray(base) + "MayPlayPlayer$ ActivePlayer").constData());
+    EXPECT_TRUE(active.isSupported()) << active.reasons.join(',').toStdString();
+    EXPECT_EQ(active.who, PlayPermissionStatic::Who::ActivePlayer);
+
+    const PlayPermissionStatic exiler = permission((QByteArray(base) + "MayPlayPlayer$ Exiler").constData());
+    EXPECT_FALSE(exiler.isSupported());
+    EXPECT_TRUE(exiler.reasons.contains(QStringLiteral("mayplay:param.MayPlayPlayer")));
+
+    const PlayPermissionStatic plain = permission((QByteArray(base)).constData());
+    EXPECT_EQ(plain.who, PlayPermissionStatic::Who::You);
+}
+
+TEST(PlayPermissionStatic, MayPlayWithFlashIsReadForAListedPermissionOnly)
+{
+    const PlayPermissionStatic listed = permission("Mode$ Continuous | Affected$ Card.IsRemembered | "
+                                                   "AffectedZone$ Exile | MayPlay$ True | MayPlayWithFlash$ True");
+    EXPECT_TRUE(listed.isSupported()) << listed.reasons.join(',').toStdString();
+    EXPECT_TRUE(listed.withFlash);
+
+    const PlayPermissionStatic priceOnly =
+        permission("Mode$ Continuous | Affected$ Card.nonLand | AffectedZone$ Hand | MayPlay$ True | "
+                   "MayPlayWithFlash$ True | MayPlayDontGrantZonePermissions$ True");
+    EXPECT_TRUE(priceOnly.reasons.contains(QStringLiteral("mayplay:flash-cost-only")));
+
+    const PlayPermissionStatic odd = permission("Mode$ Continuous | Affected$ Card.IsRemembered | "
+                                                "AffectedZone$ Exile | MayPlay$ True | MayPlayWithFlash$ Maybe");
+    EXPECT_TRUE(odd.reasons.contains(QStringLiteral("mayplay:param.MayPlayWithFlash")));
+}
