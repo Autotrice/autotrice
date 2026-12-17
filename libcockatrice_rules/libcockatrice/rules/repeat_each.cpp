@@ -311,10 +311,13 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         }
     } else if (!defined.isEmpty()) {
         plan.over = Over::DefinedCards;
-        if (defined == QLatin1String("Targeted") || defined == QLatin1String("DirectRemembered")) {
-            // The legal targets of the earlier targeted link: read once the resolver has the arrows (see deferred).
+        if (defined == QLatin1String("Targeted") || defined == QLatin1String("DirectRemembered") ||
+            defined == QLatin1String("Remembered")) {
+            // The legal targets of the earlier targeted link, or the cards earlier links remembered: read once the
+            // resolver has the arrows or has planned the earlier links (see deferred).
             plan.deferred = true;
             plan.directRemembered = defined == QLatin1String("DirectRemembered");
+            plan.fromRemembered = defined != QLatin1String("Targeted");
         } else if (defined != QLatin1String("Self")) {
             // Remembered, ChosenCard and the like read state the planner holds only after the chain is expanded.
             r << QStringLiteral("param:RepeatEach.DefinedCards:%1").arg(defined);

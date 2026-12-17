@@ -138,6 +138,15 @@ void repeatPasses(const rules::ScriptAbility &link,
                   QString *refusal,
                   const std::function<void(const rules::ScriptAbility &pass)> &pass);
 
+/// REPEAT-REMEMBERED (effects/repeat_expand.cpp): why a RepeatEach at @p marker in @p links can't iterate over @p
+/// cards, the cards the planner has remembered so far; empty when it can. Only the producers the planner tracks
+/// (Destroy and DestroyAll `RememberDestroyed`, Discard `RememberDiscarded`, Sacrifice `RememberSacrificed`) may come
+/// earlier; any other link that remembers or forgets would make the list wrong, and one with no producer reads another
+/// resolve. A card that left the battlefield after a Destroy/Sacrifice has no controller to read. The result is a gap
+/// key.
+QString
+rememberedRepeatBlocker(const QList<rules::ScriptAbility> &links, int marker, const QList<Server_Card *> &cards);
+
 /// RepeatEach `StartingWith$` (effects/repeat_expand.cpp): @p each in turn order (seat order, honouring a reversed
 /// turn order), starting with @p caster, or with the player after them when @p afterCaster (`Opponent`).
 QList<Server_Player *> inTurnOrderFrom(const Server_Game *game,

@@ -171,6 +171,19 @@ const char *kScripts[][2] = {
              "DBPow\nSVar:DBPow:DB$ DealDamage | Defined$ RememberedController | DamageSource$ Remembered | NumDmg$ X "
              "| SubAbility$ DBMv\nSVar:DBMv:DB$ DealDamage | Defined$ RememberedController | DamageSource$ Remembered "
              "| NumDmg$ Y\nSVar:X:Remembered$CardPower\nSVar:Y:Remembered$CardManaCost\n"},
+    {"razer", "Name:Test Razer\nManaCost:B\nTypes:Sorcery\nA:SP$ DestroyAll | ValidCards$ Creature | "
+              "RememberDestroyed$ True | SubAbility$ DBEach\nSVar:DBEach:DB$ RepeatEach | DefinedCards$ "
+              "DirectRemembered | UseImprinted$ True | RepeatSubAbility$ DBHurt | SubAbility$ DBClean | "
+              "ChangeZoneTable$ True\nSVar:DBHurt:DB$ LoseLife | Defined$ ImprintedController | LifeAmount$ "
+              "2\nSVar:DBClean:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"smite", "Name:Test Smite\nManaCost:B\nTypes:Sorcery\nA:SP$ Destroy | ValidTgts$ Creature | TargetMin$ 0 | "
+              "TargetMax$ 3 | RememberDestroyed$ True | SubAbility$ DBEach\nSVar:DBEach:DB$ RepeatEach | "
+              "DefinedCards$ DirectRemembered | UseImprinted$ True | RepeatSubAbility$ DBHurt\nSVar:DBHurt:DB$ "
+              "LoseLife | Defined$ ImprintedController | LifeAmount$ 2\n"},
+    {"pitch", "Name:Test Pitch\nManaCost:B\nTypes:Sorcery\nA:SP$ Discard | Defined$ You | Mode$ Hand | "
+              "RememberDiscarded$ True | SubAbility$ DBEach\nSVar:DBEach:DB$ RepeatEach | DefinedCards$ Remembered "
+              "| RepeatSubAbility$ DBHurt\nSVar:DBHurt:DB$ LoseLife | Defined$ RememberedController | LifeAmount$ 1\n"},
+    {"golem", "Name:Test Golem\nManaCost:3\nTypes:Creature Golem\nPT:2/2\nK:Indestructible\n"},
     {"remember",
      "Name:Test Remember\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ "
      "DBDiscard\nSVar:DBDiscard:DB$ Discard | Defined$ Player.IsRemembered | Mode$ Hand | RememberDiscarded$ True\n"},
@@ -204,11 +217,12 @@ Event_PromptRequest requestOf(const GameEventStorage &ges)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Drain",   "Test All",      "Test Halve",   "Test Mill",      "Test Late",
-                             "Test Cards",   "Test Remember", "Test Each",    "Test Ordered",   "Test Grave",
-                             "Test Selfie",  "Test Exiler",   "Test Bouncer", "Test Forgetful", "Test Relayer",
-                             "Test Sweeper", "Test Imprint",  "Test Recall",  "Test Nest",      "Test Power",
-                             "Test Value",   "Test Both",     "Test Leech",   "Rakdos Charm",   "Sylvan Library"}) {
+    for (const char *name :
+         {"Test Drain",     "Test All",       "Test Halve",   "Test Mill",    "Test Late",    "Test Cards",
+          "Test Remember",  "Test Each",      "Test Ordered", "Test Grave",   "Test Selfie",  "Test Exiler",
+          "Test Bouncer",   "Test Forgetful", "Test Relayer", "Test Sweeper", "Test Imprint", "Test Recall",
+          "Test Nest",      "Test Power",     "Test Value",   "Test Both",    "Test Leech",   "Rakdos Charm",
+          "Sylvan Library", "Test Razer",     "Test Smite",   "Test Pitch",   "Test Golem"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
@@ -767,5 +781,79 @@ TEST_F(RepeatEachTest, UseImprintedOutsideTargetedFormsStaysManual)
     CAST(spell, "Test Imprint", players[0]);
     GameEventStorage ges;
     EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+}
+
+TEST_F(RepeatEachTest, DirectRememberedAfterADestroyAllHitsEachDestroyedCardsController)
+{
+    startGame();
+    put(players[0], "Test Bear");
+    put(players[1], "Test Bear");
+    put(players[1], "Test Bear");
+    Server_Card *golem = put(players[0], "Test Golem");
+    CAST(spell, "Test Razer", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 38) << "one destroyed creature; the indestructible one gets no pass";
+    EXPECT_EQ(players[1]->getLifeTotal(), 36) << "two destroyed creatures";
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards(), QList<Server_Card *>{golem});
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 0);
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 2) << "the destroyed bear and the golem";
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 2);
+}
+
+TEST_F(RepeatEachTest, DirectRememberedAfterADestroyAllThatDestroysNothingDoesNothing)
+{
+    startGame();
+    put(players[0], "Test Golem");
+    CAST(spell, "Test Razer", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+}
+
+TEST_F(RepeatEachTest, DirectRememberedAfterADestroyRepeatsOnlyForWhatWasDestroyed)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear");
+    Server_Card *golem = put(players[1], "Test Golem");
+    Server_Card *theirs = put(players[1], "Test Bear");
+    CAST(spell, "Test Smite", players[0]);
+    aim(players[0], spell, players[0], mine);
+    aim(players[0], spell, players[1], golem);
+    aim(players[0], spell, players[1], theirs);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 38);
+    EXPECT_EQ(players[1]->getLifeTotal(), 38) << "the golem survived, so only the bear's controller pays once";
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 1);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 2);
+}
+
+TEST_F(RepeatEachTest, RememberedRepeatsOncePerDiscardedCardAndUndoesAsOne)
+{
+    startGame();
+    for (int i = 0; i < 3; ++i) {
+        put(players[0], "Test Bear", ZoneNames::HAND);
+    }
+    CAST(spell, "Test Pitch", players[0]);
+    const int hand = handSize(players[0]);
+    ASSERT_GT(hand, 0);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(handSize(players[0]), 0);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40 - hand);
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(handSize(players[0]), hand);
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
 }
