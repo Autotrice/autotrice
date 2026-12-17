@@ -564,8 +564,8 @@ TEST(UnlessNonManaSupportTest, EveryPartKindCanBePaidByOneNamedPayer)
 
 TEST(UnlessNonManaSupportTest, PayerFormsThePlayerSpecDoesNotReadStayUnsupported)
 {
-    for (const char *payer : {"TriggeredSourceSAController", "TriggeredSourceController", "DefendingPlayer",
-                              "ThisTargetedController", "Nobody"}) {
+    // S3a1: DefendingPlayer and ThisTargetedController are read now (see unless_payer_spec_test).
+    for (const char *payer : {"TriggeredSourceSAController", "TriggeredSourceController", "Nobody"}) {
         const UnlessSpec spec =
             parseUnless((std::string("DB$ Tap | UnlessCost$ Return<1/Land> | UnlessPayer$ ") + payer).c_str());
         EXPECT_FALSE(spec.isSupported()) << payer;

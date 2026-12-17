@@ -460,8 +460,7 @@ TEST(CumulativeUpkeepParse, ExpandsToAnUpkeepTriggerWithAgeCounterThenSacrificeU
     EXPECT_TRUE(support.keywordLines[0].parsed);
     EXPECT_TRUE(support.keywordLines[1].parsed);
     EXPECT_FALSE(support.keywordLines[2].parsed);
-    // The mana-cost trigger is supported. UNLESS-COSTS (#447) pays life once, but a life cost per age counter is
-    // still held with the per-counter reason.
+    // Both triggers are supported: S3a1 owes a life cost once for each age counter (PayLife<N> x counters).
     QList<rules::AbilitySupport> triggerSupport;
     for (const rules::AbilitySupport &ability : support.abilities) {
         if (ability.source.startsWith(QStringLiteral("T:"))) {
@@ -470,7 +469,7 @@ TEST(CumulativeUpkeepParse, ExpandsToAnUpkeepTriggerWithAgeCounterThenSacrificeU
     }
     ASSERT_EQ(triggerSupport.size(), 2);
     EXPECT_TRUE(triggerSupport[0].reasons.isEmpty()) << triggerSupport[0].reasons.join(",").toStdString();
-    EXPECT_EQ(triggerSupport[1].reasons, QStringList{QStringLiteral("unless:per-counter")});
+    EXPECT_TRUE(triggerSupport[1].reasons.isEmpty()) << triggerSupport[1].reasons.join(",").toStdString();
 }
 
 TEST(CumulativeUpkeepParse, PerCounterIsStrippedAndNeedsAManaCostForYou)
@@ -570,12 +569,44 @@ TEST_F(CumulativeUpkeepTest, OnlyTheControllersUpkeepTriggers)
     EXPECT_EQ(ageOf(wall), 0);
 }
 
-TEST_F(CumulativeUpkeepTest, ALifeCostIsHeldAndOffersNothing)
+TEST_F(CumulativeUpkeepTest, ALifeCostIsOwedOncePerAgeCounterAndUndoReturnsIt)
 {
     startGame();
-    put(players[0], "Test Aching Wall");
+    Server_Card *wall = put(players[0], "Test Aching Wall");
     ASSERT_EQ(phaseCmd(players[0], 1), Response::RespOk);
-    EXPECT_TRUE(offers(players[0]).isEmpty());
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(game->getPendingResolve()->spec.text.contains(QStringLiteral("1 life")))
+        << game->getPendingResolve()->spec.text.toStdString();
+    answer(players[0], 0);
+    EXPECT_EQ(ageOf(wall), 1);
+    EXPECT_EQ(players[0]->getLifeTotal(), 39);
+
+    toNextUpkeepOfPlayerZero();
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    EXPECT_TRUE(game->getPendingResolve()->spec.text.contains(QStringLiteral("2 life")))
+        << game->getPendingResolve()->spec.text.toStdString();
+    answer(players[0], 0);
+    EXPECT_EQ(ageOf(wall), 2);
+    EXPECT_EQ(players[0]->getLifeTotal(), 37) << "1 life for each of two age counters";
+    EXPECT_TRUE(inZone(players[0], ZoneNames::TABLE, wall));
+
+    undoResolve(players[0]);
+    EXPECT_EQ(ageOf(wall), 1);
+    EXPECT_EQ(players[0]->getLifeTotal(), 39) << "the life comes back";
+}
+
+TEST_F(CumulativeUpkeepTest, ALifeCostDeclinedSacrificesAndLosesNoLife)
+{
+    startGame();
+    Server_Card *wall = put(players[0], "Test Aching Wall");
+    ASSERT_EQ(phaseCmd(players[0], 1), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    answer(players[0], 1);
+    EXPECT_FALSE(inZone(players[0], ZoneNames::TABLE, wall));
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
 }
 
 TEST_F(CumulativeUpkeepTest, AutomationOffAutomatesNothing)
@@ -623,7 +654,7 @@ TEST_F(CumulativeUpkeepTest, RealCardMysticRemora)
     EXPECT_FALSE(inZone(players[0], ZoneNames::TABLE, remora)) << "declined: sacrificed";
 }
 
-TEST_F(CumulativeUpkeepTest, RealCardWithALifeCostIsHeld)
+TEST_F(CumulativeUpkeepTest, RealCardWithALifeCostPaysItPerCounter)
 {
     if (!haveReal) {
         GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
@@ -632,10 +663,17 @@ TEST_F(CumulativeUpkeepTest, RealCardWithALifeCostIsHeld)
     Server_Card *chasm = put(players[0], "Glacial Chasm");
     ASSERT_NE(chasm, nullptr);
     ASSERT_EQ(phaseCmd(players[0], 1), Response::RespOk);
+    Server_Card *upkeep = nullptr;
     for (Server_Card *offer : offers(players[0])) {
-        EXPECT_NE(offer->getOfferedTriggerSource(), chasm) << "a life cost isn't automated";
+        if (offer->getOfferedTriggerSource() == chasm) {
+            upkeep = offer;
+        }
     }
-    EXPECT_EQ(ageOf(chasm), 0);
+    ASSERT_NE(upkeep, nullptr);
+    ASSERT_EQ(resolveCmd(players[0], upkeep), Response::RespOk);
+    answer(players[0], 0);
+    EXPECT_EQ(ageOf(chasm), 1);
+    EXPECT_EQ(players[0]->getLifeTotal(), 38) << "2 life once";
 }
 
 } // namespace

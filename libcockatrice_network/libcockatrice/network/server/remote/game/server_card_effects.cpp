@@ -209,7 +209,7 @@ bool unlessOwed(const rules::UnlessSpec &unless,
                 int times = 0)
 {
     free = false;
-    if (!unless.perCounter.isEmpty()) {
+    if (!unless.perCounter.isEmpty() && !unless.hasPart) {
         // KW-CUMULATIVE-UPKEEP: the literal mana cost is owed once per counter (@p times, worked out by the caller).
         free = times <= 0;
         cost = rules::Cost().plus(unless.cost, qMax(0, times));
@@ -3991,6 +3991,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                             }
                             amountsKnown = others;
                         }
+                    }
+                    if (!unless.perCounter.isEmpty() && unless.hasPart) {
+                        // S3a1: a life cost per counter (`PayLife<N>`) is owed once for each counter; none owes nothing.
+                        unless.part.amount = qMax(0, unless.part.amount) * perCounterTimes;
                     }
                     if (amountsKnown && !unless.xText.isEmpty()) {
                         if (!unlessPoolLeft.contains(payer->getPlayerId())) {
