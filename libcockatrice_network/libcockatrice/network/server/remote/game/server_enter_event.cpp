@@ -3176,15 +3176,20 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
 
     // PW-LOYALTY: planeswalker starting loyalty adds onto any arrival/WithCounters loyalty (CR 614.5 usedLines).
     const QString loyaltyKey = QStringLiteral("pwLoyalty:%1").arg(prof);
+    // T1b: a battle's `Defense:` is read into the same field and enters as defense counters.
+    const QStringList enteringTypes = face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    const bool enteringBattle = enteringTypes.contains(QStringLiteral("Battle"));
     if (!plan.usedLines.contains(loyaltyKey) && !face->loyalty.isEmpty() &&
-        face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QStringLiteral("Planeswalker"))) {
+        (enteringTypes.contains(QStringLiteral("Planeswalker")) || enteringBattle)) {
         bool loyaltyOk = false;
         const int startLoyalty = face->loyalty.trimmed().toInt(&loyaltyOk);
         if (loyaltyOk && startLoyalty > 0) {
             plan.usedLines.insert(loyaltyKey);
             const int landing = effectsupport::replacedCounterCount(
-                library, live, card, controller, QStringLiteral("loyalty"), startLoyalty, controller, enteringSet);
-            addCounterDelta(ges, controller, table, card, QStringLiteral("loyalty"), landing, undoSteps);
+                library, live, card, controller, enteringBattle ? QStringLiteral("defense") : QStringLiteral("loyalty"),
+                startLoyalty, controller, enteringSet);
+            addCounterDelta(ges, controller, table, card,
+                            enteringBattle ? QStringLiteral("defense") : QStringLiteral("loyalty"), landing, undoSteps);
         }
     }
 

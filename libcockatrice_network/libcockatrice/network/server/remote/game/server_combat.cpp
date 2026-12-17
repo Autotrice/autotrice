@@ -1489,6 +1489,40 @@ bool inCombat(const CombatState &state, int playerId, int cardId)
     return state.findAttack(playerId, cardId) != nullptr || state.findBlockedAttack(playerId, cardId) != nullptr;
 }
 
+/// Whether some attacker in the combat attacks this planeswalker or battle.
+bool attackedPermanent(const CombatState &state, int playerId, int cardId)
+{
+    for (const CombatAttack &attack : state.getAttacks()) {
+        if (attack.defenderPlayerId == playerId && attack.defenderCardId == cardId) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// The counters combat damage to @p target takes off (CR 120.3c, 120.3h): "loyalty" for a planeswalker, "defense" for a
+/// battle, empty for a creature (it is marked with damage instead). @p known is false when the types can't be read or
+/// a card is both (a creature planeswalker is damaged and loses loyalty at once).
+QString damageCounterKind(const rules::CardScriptLibrary &library, const Server_Card *target, bool &known)
+{
+    known = false;
+    QStringList types;
+    if (!target || !typesOf(library, target, types)) {
+        return {};
+    }
+    const bool walker = types.contains(QStringLiteral("Planeswalker"));
+    const bool battle = types.contains(QStringLiteral("Battle"));
+    if (!walker && !battle) {
+        known = true;
+        return {};
+    }
+    if (types.contains(QStringLiteral("Creature")) || (walker && battle)) {
+        return {};
+    }
+    known = true;
+    return walker ? QStringLiteral("loyalty") : QStringLiteral("defense");
+}
+
 } // namespace
 
 void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDamagePlan &out) const
@@ -1644,11 +1678,21 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
                 const int tpid = given.target_player_id();
                 const int tcid = given.target_card_id();
                 const Server_Card *target = tableCard(game, tpid, tcid);
-                if (!target || !inCombat(state, tpid, tcid)) {
-                    refuse(QStringLiteral("%1: damage to planeswalkers, battles and creatures outside the combat is "
-                                          "applied by hand")
+                if (!target || (!inCombat(state, tpid, tcid) && !attackedPermanent(state, tpid, tcid))) {
+                    refuse(QStringLiteral("%1: damage to creatures outside the combat and to planeswalkers or "
+                                          "battles nobody attacks is applied by hand")
                                .arg(nameOf(card)),
                            pid, cid);
+                    continue;
+                }
+                bool kindKnown = false;
+                damageCounterKind(library, target, kindKnown);
+                if (!kindKnown) {
+                    gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), nameOf(target), {}, {},
+                                      QStringLiteral("attacked permanent type unreadable"), QStringLiteral("combat"));
+                    refuse(QStringLiteral("can't tell how damage to %1 is applied; send the damage by hand")
+                               .arg(nameOf(target)),
+                           tpid, tcid);
                     continue;
                 }
                 if (given.poison()) {
@@ -1838,10 +1882,33 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
 
         if (attack.defenderCardId != -1) {
             const Server_Card *target = tableCard(game, attack.defenderPlayerId, attack.defenderCardId);
-            addIssue(out, Plan::Issue::MANUAL, attack.defenderPlayerId, attack.defenderCardId,
-                     QStringLiteral("%1 to %2, adjust by hand")
-                         .arg(toDefender)
-                         .arg(target ? nameOf(target) : QStringLiteral("an attacked permanent")));
+            if (!target) {
+                addIssue(
+                    out, Plan::Issue::INFO, pid, cid,
+                    QStringLiteral("%1's attacked permanent is gone; it deals no combat damage").arg(nameOf(card)));
+                continue;
+            }
+            bool kindKnown = false;
+            const QString counterKind = damageCounterKind(library, target, kindKnown);
+            if (!kindKnown || counterKind.isEmpty()) {
+                gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), nameOf(target), {}, {},
+                                  QStringLiteral("attacked permanent is not a plain planeswalker or battle"),
+                                  QStringLiteral("combat"));
+                refuse(QStringLiteral("can't tell how damage to %1 is applied; send the damage by hand")
+                           .arg(nameOf(target)),
+                       attack.defenderPlayerId, attack.defenderCardId);
+                continue;
+            }
+            // Infect and wither only remove counters here (CR 120.3c, 120.3h); damage to a permanent is never commander
+            // damage, and lifelink still gains life.
+            CombatAssignment *a = out.add_assignment();
+            a->set_source_player_id(pid);
+            a->set_source_card_id(cid);
+            a->set_target_player_id(attack.defenderPlayerId);
+            a->set_target_card_id(attack.defenderCardId);
+            a->set_amount(toDefender);
+            a->set_lifelink(lifelink);
+            a->set_deathtouch(deathtouch);
             continue;
         }
         Server_Player *victim = findLivePlayer(game, attack.defenderPlayerId);
@@ -2429,6 +2496,7 @@ QString CombatResolver::deal(Server_Player *dealer,
             state.findAttack(controller->getPlayerId(), source->getId()) != nullptr, amount));
     };
     QList<creaturedamage::Damaged> damaged;
+    QList<QPair<Server_Player *, Server_Card *>> noCountersLeft; // planeswalkers and battles damaged down to 0
     QMap<QPair<int, int>, QString> damagedNames;
     QSet<int> hitInitiativeHolder;
     QSet<int> hitMonarch;
@@ -2656,12 +2724,40 @@ QString CombatResolver::deal(Server_Player *dealer,
             }
             // REPL-S4: the creature's prevention shields were used above, ordered with the other lines.
             dealtAmount = amount;
-            const int before = target->getDamage();
-            mutators::setCardDamage(victim, ges, target->getId(), before + amount);
-            damaged.append({target, victim, target->getDamage() - before, a.deathtouch()});
-            damagedNames.insert({victim->getPlayerId(), target->getId()}, nameOf(target));
-            if (target->getDamage() > before) {
-                noteDamage(source, controller, victim, target, target->getDamage() - before);
+            bool kindKnown = false;
+            const QString counterKind = damageCounterKind(library, target, kindKnown);
+            if (!counterKind.isEmpty()) {
+                // CR 120.3c, 120.3h: a planeswalker loses that many loyalty counters, a battle that many defense
+                // counters.
+                Server_CardZone *victimTable = victim->getZones().value(ZoneNames::TABLE);
+                const int held = target->getCounter(target->counterIdForType(counterKind));
+                const int taken = qMin(held, amount);
+                if (taken > 0 && victimTable) {
+                    ResolveUndoStep off;
+                    off.kind = ResolveUndoStep::CardCounter;
+                    off.playerId = victim->getPlayerId();
+                    if (mutators::setCardCounterByType(ges, victim->getPlayerId(), victimTable, target, counterKind,
+                                                       held - taken, &off)) {
+                        record.steps.append(off);
+                        summary += QStringLiteral("; %1 lost %2 %3 counter(s)")
+                                       .arg(nameOf(target), QString::number(taken), counterKind);
+                        if (held == taken &&
+                            target->getCounter(target->counterIdForType(QStringLiteral("loyalty"))) +
+                                    target->getCounter(target->counterIdForType(QStringLiteral("defense"))) ==
+                                0) {
+                            noCountersLeft.append({victim, target});
+                        }
+                    }
+                }
+                noteDamage(source, controller, victim, target, amount);
+            } else {
+                const int before = target->getDamage();
+                mutators::setCardDamage(victim, ges, target->getId(), before + amount);
+                damaged.append({target, victim, target->getDamage() - before, a.deathtouch()});
+                damagedNames.insert({victim->getPlayerId(), target->getId()}, nameOf(target));
+                if (target->getDamage() > before) {
+                    noteDamage(source, controller, victim, target, target->getDamage() - before);
+                }
             }
         } else {
             // A prevention shield on the player was used above, ordered with the other lines.
@@ -2797,6 +2893,17 @@ QString CombatResolver::deal(Server_Player *dealer,
     }
     if (!deaths.isEmpty()) {
         summary += QStringLiteral("; %1 died").arg(deaths.join(QStringLiteral(", ")));
+    }
+    // CR 704.5i, 704.5v: with its last counter gone the permanent goes to its owner's graveyard inside the same
+    // unit, so one undo takes back the counters and the permanent together.
+    if (!noCountersLeft.isEmpty()) {
+        const QList<creaturedamage::ZeroToughnessMove> moved =
+            creaturedamage::moveZeroToughness(game, library, noCountersLeft, record, ges);
+        for (const creaturedamage::ZeroToughnessMove &result : moved) {
+            if (result.moved) {
+                summary += QStringLiteral("; %1 was put into the graveyard").arg(result.name);
+            }
+        }
     }
 
     QSet<QPair<int, int>> dealt = state.getDealtFirstStrike();
