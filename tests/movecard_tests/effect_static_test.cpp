@@ -512,7 +512,8 @@ TEST_F(EffectStaticTest, ReplacementAndMultiStaticSupportCheck)
     EXPECT_TRUE(twin.supported()) << twin.reasons.join(",").toStdString().c_str();
     EXPECT_EQ(twin.statics, (QStringList{"Pump", "Wings"}));
     EXPECT_FALSE(parse("SP$ Effect | StaticAbilities$ Pump,Hand").supported());
-    EXPECT_FALSE(parse("SP$ Effect | StaticAbilities$ Pump,Cost").supported());
+    // I2 (#1491): an effect-hosted RaiseCost is priced by the server, so it can stand beside a P/T static.
+    EXPECT_TRUE(parse("SP$ Effect | StaticAbilities$ Pump,Cost").supported());
     EXPECT_FALSE(parse("SP$ Effect | StaticAbilities$ Pump,Pump").supported());
     const EffectStaticSpec pall = parse("SP$ Effect | ReplacementEffects$ Void | IsCurse$ True");
     EXPECT_TRUE(pall.supported()) << pall.reasons.join(",").toStdString().c_str();
@@ -1295,4 +1296,50 @@ TEST_F(EffectStaticTest, PermanentMemoryIsUnknownUntilWrittenAndThenReturnsItsCa
 
     holder->markRememberedMissed(); // a write was missed: unknown again
     EXPECT_FALSE(serverrules::permanentMemoryOf(holder).known);
+}
+
+TEST(EffectStaticParamForms, TargetedPlayerWordsAreTheTargetedForm)
+{
+    const QMap<QString, QString> svars = {
+        {"Hold", "Mode$ CantAttack | ValidCard$ Creature | Target$ Player.IsRemembered"},
+        {"Pump", "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1"}};
+    auto parse = [&](const char *text) {
+        return rules::EffectStaticSpec::parse(rules::ScriptAbility::parse(text), svars);
+    };
+    for (const char *word : {"TargetedPlayer", "ThisTargetedPlayer"}) {
+        const rules::EffectStaticSpec spec =
+            parse(QStringLiteral("SP$ Effect | ValidTgts$ Player | RememberObjects$ %1 | StaticAbilities$ Pump")
+                      .arg(word)
+                      .toUtf8()
+                      .constData());
+        EXPECT_FALSE(spec.reasons.contains("param:Effect.ValidTgts")) << word;
+        EXPECT_FALSE(spec.reasons.contains(QStringLiteral("param:Effect.RememberObjects.%1").arg(word))) << word;
+        EXPECT_TRUE(spec.remembersPlayer) << word;
+    }
+    // A card target keeps the word refused.
+    EXPECT_TRUE(parse("SP$ Effect | ValidTgts$ Creature | RememberObjects$ TargetedPlayer | StaticAbilities$ Pump")
+                    .reasons.contains("param:Effect.RememberObjects.TargetedPlayer"));
+}
+
+TEST(EffectStaticParamForms, EffectOwnerTargetedPlayerIsTargeted)
+{
+    const QMap<QString, QString> svars = {{"Pump", "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1"}};
+    const rules::EffectStaticSpec spec = rules::EffectStaticSpec::parse(
+        rules::ScriptAbility::parse("SP$ Effect | ValidTgts$ Opponent | EffectOwner$ TargetedPlayer | "
+                                    "StaticAbilities$ Pump"),
+        svars);
+    EXPECT_TRUE(spec.supported());
+    EXPECT_TRUE(spec.ownedByTarget);
+}
+
+TEST(EffectStaticParamForms, ForgetOnCastFalseIsTheDefaultAndASelectorStaysManual)
+{
+    const QMap<QString, QString> svars = {{"Pump", "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1"}};
+    auto parse = [&](const char *text) {
+        return rules::EffectStaticSpec::parse(rules::ScriptAbility::parse(text), svars);
+    };
+    EXPECT_FALSE(parse("SP$ Effect | StaticAbilities$ Pump | ForgetOnCast$ False")
+                     .reasons.contains("param:Effect.ForgetOnCast"));
+    EXPECT_TRUE(parse("SP$ Effect | StaticAbilities$ Pump | ForgetOnCast$ Card.YouCtrl")
+                    .reasons.contains("param:Effect.ForgetOnCast"));
 }
