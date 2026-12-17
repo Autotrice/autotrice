@@ -14,6 +14,7 @@
 #include "static_checks.h"
 
 #include <QSet>
+#include <algorithm>
 
 namespace rules
 {
@@ -431,7 +432,11 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             reasons.append(why);
         }
     }
-    if (reasons.size() == reasonsBefore) {
+    // R2a2: a keyword the server cannot run already names itself (`keyword:<text>`); the generic AffectedDefined /
+    // AddKeyword reasons would only repeat that refusal, so the card's sole blocker stays the specific keyword.
+    const bool keywordNamed = std::any_of(reasons.cbegin(), reasons.cend(),
+                                          [](const QString &why) { return why.startsWith(QLatin1String("keyword:")); });
+    if (reasons.size() == reasonsBefore && !keywordNamed) {
         if (genericAffectedDefined) {
             reasons.append(QStringLiteral("static-param:Continuous.AffectedDefined"));
         }
