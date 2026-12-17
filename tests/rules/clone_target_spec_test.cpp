@@ -45,8 +45,9 @@ TEST(CloneTargetSpecTest, UnsupportedDurationStaysRefused)
 {
     EXPECT_FALSE(supported("Clone | CloneTarget$ Targeted | Choices$ Creature.Other | ValidTgts$ Creature.YouCtrl | "
                            "Duration$ UntilHostLeavesPlay"));
-    EXPECT_FALSE(supported("Clone | CloneTarget$ Targeted | Choices$ Creature.Other | ValidTgts$ Creature.YouCtrl | "
-                           "Duration$ UntilYourNextTurn"));
+    // UntilYourNextTurn is read since J7 (#1550).
+    EXPECT_TRUE(supported("Clone | CloneTarget$ Targeted | Choices$ Creature.Other | ValidTgts$ Creature.YouCtrl | "
+                          "Duration$ UntilYourNextTurn"));
 }
 
 TEST(CloneTargetSpecTest, UnnamedFormsStayRefused)
@@ -54,10 +55,10 @@ TEST(CloneTargetSpecTest, UnnamedFormsStayRefused)
     // Targeted needs both a target and a Choices$ pick.
     EXPECT_FALSE(supported("Clone | CloneTarget$ Targeted | Choices$ Creature.Other"));
     EXPECT_FALSE(supported("Clone | CloneTarget$ Targeted | ValidTgts$ Creature.YouCtrl"));
-    // Valid ..., ParentTarget, Self and ReplacedCard stay manual.
+    // Valid ... and ReplacedCard stay manual; ParentTarget and Self are read.
     EXPECT_FALSE(supported("Clone | CloneTarget$ Valid Creature.YouCtrl | Choices$ Creature | ValidTgts$ Creature"));
-    EXPECT_FALSE(supported("Clone | CloneTarget$ ParentTarget | ValidTgts$ Creature"));
-    EXPECT_FALSE(supported("Clone | CloneTarget$ Self | ValidTgts$ Creature"));
+    EXPECT_TRUE(supported("Clone | CloneTarget$ ParentTarget | ValidTgts$ Creature"));
+    EXPECT_TRUE(supported("Clone | CloneTarget$ Self | ValidTgts$ Creature"));
     EXPECT_FALSE(supported("Clone | CloneTarget$ ReplacedCard | ValidTgts$ Creature"));
 }
 

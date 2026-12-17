@@ -409,7 +409,18 @@ public:
         }
         // W21-8 GAINCONTROL-MASS: `GainControl | AllValid$` (not the Variant): the caster takes every match.
         const bool massTake = spec.api == rules::ControlSpec::Api::GainControl;
-        if (massTake && (ctx.targets.size() > 0 || ctx.caster->getConceded())) {
+        // M2-2: `ValidTgts$ Player|Opponent | AllValid$ ...TargetedPlayerCtrl`: the selector reads the targeted player.
+        Server_Player *targetedPlayer = nullptr;
+        if (massTake && spec.targetsPlayer) {
+            targetedPlayer = ctx.targeted && ctx.targets.size() <= 1 ? ctx.targetPlayer : nullptr;
+            if (!targetedPlayer || targetedPlayer->getConceded() ||
+                (spec.opponentOnly && targetedPlayer == ctx.caster)) {
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {},
+                                  QStringLiteral("GainControl"), QStringLiteral("no usable target player"),
+                                  QStringLiteral("resolve"));
+                return QStringLiteral("this effect needs a player as its target");
+            }
+        } else if (massTake && (ctx.targets.size() > 0 || ctx.caster->getConceded())) {
             return QStringLiteral("this change of control is done by hand");
         }
         if (!massTake && !spec.toOwner && (!ctx.remembered || !ctx.remembered->chosenRight)) {
@@ -434,8 +445,12 @@ public:
                 }
                 const Server_Card *source = ctx.sourcePermanent;
                 const bool attachedTo = source && source->getParentCard() == card;
-                const rules::CardFacts facts =
+                rules::CardFacts facts =
                     serverrules::factsOf(*ctx.library, card, holder == ctx.caster, card == source, attachedTo, source);
+                if (targetedPlayer) {
+                    facts.targetPlayerKnown = true;
+                    facts.controlledByTarget = holder == targetedPlayer;
+                }
                 const rules::Match match = spec.allSelector.matches(facts);
                 if (match == rules::Match::Unknown) {
                     return QStringLiteral("can't tell whether %1 is %2; change control by hand")
