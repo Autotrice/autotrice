@@ -29,6 +29,10 @@ struct SpellFacts
     bool paidKnown = false;
     int manaSpent = 0;   ///< total mana spent to cast it (the `ManaSpent <op><N>` prop)
     int timesKicked = 0; ///< times the kicker was paid (the `Kicked` prop)
+    /// M1-4: whether the permission of the watcher being judged is one the spell was cast through
+    /// (`Card.CastSa Spell.MayPlaySource`, `ValidSA$ Spell.MayPlaySource`). Set per watcher by the server.
+    bool sourceKnown = false;
+    bool throughSource = false;
 };
 
 /// A SpellCast `ValidCard$`: comma-separated alternatives, each a ValidSelector plus colour props
@@ -45,12 +49,16 @@ public:
         return unsupported.isEmpty();
     }
     [[nodiscard]] Match matches(const SpellFacts &spell) const;
+    /// Some alternative asks for a spell cast through the watcher's own permission (`MayPlaySource`).
+    [[nodiscard]] bool usesSource() const;
 
 private:
     struct Alternative
     {
         ValidSelector selector;
         QStringList colorProps;
+        bool throughSource =
+            false; ///< `CastSa Spell.MayPlaySource` / `MayPlaySource`: judged by SpellFacts::throughSource
     };
     QList<Alternative> alternatives;
 };

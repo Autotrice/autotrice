@@ -897,6 +897,11 @@ void offerTriggers(Server_Game *game,
             context.damageCombat = event.combatDamage;
             context.damageAmount = event.eventAmount;
         }
+        // M1-4: the permanents whose permission the spell was cast through (noted before it moved).
+        QList<const Server_Card *> castSources;
+        if (rule->subjectIsSpell && subject) {
+            castSources = game->getPlayBook().castSourcesOf(subject);
+        }
         const int count = rule->watchesLeavers || departedEntry ? watchers.size() : tableWatchers;
         for (int w = 0; w < count; ++w) {
             const Watcher &watcher = watchers[w];
@@ -952,6 +957,9 @@ void offerTriggers(Server_Game *game,
                 context.turnPlayerKnown = event.turnPlayerId >= 0;
                 context.casterIsTurnPlayer = event.turnPlayerId >= 0 && event.controllerId == event.turnPlayerId;
                 context.spell.card.youControl = context.casterIsController;
+                // M1-4: `MayPlaySource` asks whether this watcher's own permission let the spell be cast.
+                context.spell.sourceKnown = subject != nullptr;
+                context.spell.throughSource = watcher.card && castSources.contains(watcher.card.data());
                 // F3-10: "whenever you cast one of those cards": only an effect's own watcher knows the set.
                 context.spell.card.rememberedKnown = context.spell.card.imprintedKnown = false;
                 context.spell.card.isRemembered = context.spell.card.isImprinted = false;
@@ -1632,6 +1640,13 @@ void offerTriggers(Server_Game *game,
             const rules::TriggerSpec &spec = prep.specs.value(c.trigger);
             grantSvar = granted ? watcher.grantSvars.value(c.trigger) : QString();
             staticRun = !fromEffect && !granted && spec.staticRuns && !spec.staticCleanup;
+            // M1-4: a spell cast through several permissions gets an ordinary offer from each; the player keeps the
+            // right one, so none of them runs by itself.
+            if (staticRun && event.kind == rules::TriggerSpec::Event::SpellCast &&
+                (spec.spellFilter.usesSource() || spec.spellAbilityFilter.usesSource())) {
+                const auto *spellCard = qobject_cast<const Server_Card *>(event.subject.data());
+                staticRun = !spellCard || game->getPlayBook().castSourcesOf(spellCard).size() <= 1;
+            }
             limit = spec.activationLimit;
             limitKey = granted ? grantedActivationKey(watcher.grantName, grantSvar)
                                : rules::TriggerSpec::activationKey(c.trigger);
