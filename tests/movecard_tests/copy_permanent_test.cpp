@@ -97,6 +97,8 @@ const char *kScripts[][2] = {
      "Name:Test Fancy\nManaCost:1 U\nTypes:Instant\nA:SP$ CopyPermanent | ValidTgts$ Creature | PumpKeywords$ Haste\n"},
     {"mirror", "Name:Test Mirror\nManaCost:1 U\nTypes:Instant\nA:SP$ CopyPermanent | ValidTgts$ Creature | "
                "NonLegendary$ True | AddTypes$ Artifact | AddKeywords$ Haste | SetPower$ 7 | SetToughness$ 6\n"},
+    {"legion", "Name:Test Legion\nManaCost:2 U\nTypes:Sorcery\n"
+               "A:SP$ CopyPermanent | Defined$ Valid Creature.YouCtrl+nonLegendary | TokenTapped$ True\n"},
     {"king", "Name:Test King\nManaCost:2 W\nTypes:Legendary Creature Human\nPT:3/3\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"shell", "Name:Test Shell\nManaCost:3\nTypes:Creature Shapeshifter\nPT:0/0\n"},
@@ -106,7 +108,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Duplicate", "Test Duplicate", "Test Fancy", "Test Shell", "Test Mirror", "Test King"}) {
+         {"Test Duplicate", "Test Duplicate", "Test Legion", "Test Fancy", "Test Shell", "Test Mirror", "Test King"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -283,6 +285,12 @@ TEST_F(CopyTest, SupportCheck)
     EXPECT_FALSE(reasons("SP$ CopyPermanent | ValidTgts$ Creature | PumpKeywords$ Haste").isEmpty());
     EXPECT_FALSE(reasons("SP$ CopyPermanent | ValidTgts$ Creature | NumCopies$ X").isEmpty());
     EXPECT_FALSE(reasons("SP$ CopyPermanent | Defined$ TriggeredCard").isEmpty());
+    // P4b: Defined$ Valid <selector> (selector readable, no Controller$ / TokenAttacking$).
+    EXPECT_TRUE(reasons("SP$ CopyPermanent | Defined$ Valid Creature.YouCtrl+token | TokenTapped$ True").isEmpty());
+    EXPECT_FALSE(reasons("SP$ CopyPermanent | Defined$ Valid Creature.Bogus$Prop").isEmpty());
+    EXPECT_FALSE(reasons("SP$ CopyPermanent | Defined$ Valid Creature.YouCtrl | TokenAttacking$ True").isEmpty());
+    EXPECT_FALSE(reasons("SP$ CopyPermanent | Defined$ Valid Creature.YouCtrl | Controller$ Opponent").isEmpty());
+    EXPECT_FALSE(reasons("SP$ CopyPermanent | Defined$ ValidExile Card.YouOwn").isEmpty());
     // A Clone's exceptions are applied as copy mods.
     EXPECT_TRUE(reasons("DB$ Clone | Choices$ Creature.Other | AddTypes$ Illusion | AddKeywords$ Haste | SetPower$ 4 | "
                         "SetToughness$ 4")
@@ -292,6 +300,35 @@ TEST_F(CopyTest, SupportCheck)
     EXPECT_TRUE(reasons("DB$ Clone | Choices$ Creature.Other | Duration$ UntilEndOfTurn")
                     .isEmpty()); // W22-12: reverts at cleanup
     EXPECT_FALSE(reasons("DB$ Clone | Choices$ Creature.Other | Duration$ UntilHostLeavesPlay").isEmpty());
+}
+
+// P4b: `Defined$ Valid <selector>` copies every matching battlefield permanent, once each, and undo removes them.
+TEST_F(CopyTest, ValidSelectorCopiesEveryMatchingPermanentAndUndoRemovesThem)
+{
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    put(players[0], "Test King", ZoneNames::TABLE); // legendary: not selected
+    put(players[1], "Test Bear", ZoneNames::TABLE); // not yours: not selected
+    Server_Card *spell = put(players[0], "Test Legion", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 4);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test King"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 2);
+}
+
+TEST_F(CopyTest, ValidSelectorMatchingNothingMakesNoCopies)
+{
+    startGame();
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Legion", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 0);
 }
 
 TEST_F(CopyTest, MakesTokenCopiesOfATargetAndUndoRemovesThem)
