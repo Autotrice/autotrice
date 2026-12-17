@@ -83,9 +83,8 @@ TEST(ZoneKeywordGrant, GrantedInfoKeywordsPassInEveryZone)
 {
     for (const char *zone : {"Stack", "Graveyard", "Hand"}) {
         for (const char *keyword :
-             {"Replicate:1 R", "Replicate", "Demonstrate", "Conspire", "Casualty:2", "Split second", "Improvise",
-              "Scavenge:CardManaCost", "Encore:3 R", "Retrace", "Rebound", "Storm", "Ripple:4", "Prowl:1 B", "Delve",
-              "Dredge:2", "Mayhem:CardManaCost"}) {
+             {"Replicate:1 R", "Replicate", "Demonstrate", "Conspire", "Casualty:2", "Split second",
+              "Scavenge:CardManaCost", "Encore:3 R", "Retrace", "Ripple:4", "Prowl:1 B", "Mayhem:CardManaCost"}) {
             const QString line = QStringLiteral("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ ") +
                                  QString::fromLatin1(zone) + QStringLiteral(" | AddKeyword$ ") +
                                  QString::fromLatin1(keyword);
@@ -102,7 +101,7 @@ TEST(ZoneKeywordGrant, KeywordsOutsideTheInfoSetStillRefuse)
 {
     for (const char *zone : {"Stack", "Graveyard", "Hand"}) {
         for (const char *keyword : {"Flashback:2 R", "Ninjutsu:1 U", "Foretell", "Blitz:2 R", "Evoke:2", "Deathtouch",
-                                    "Embalm:3 W", "Warp:3"}) {
+                                    "Embalm:3 W", "Warp:3", "Storm", "Rebound", "Dredge:2", "Delve", "Improvise"}) {
             const QString line = QStringLiteral("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ ") +
                                  QString::fromLatin1(zone) + QStringLiteral(" | AddKeyword$ ") +
                                  QString::fromLatin1(keyword);
@@ -117,14 +116,14 @@ TEST(ZoneKeywordGrant, KeywordsOutsideTheInfoSetStillRefuse)
 
 TEST(ZoneKeywordGrant, InfoKeywordWithAGateOrExtraParamStaysManual)
 {
-    EXPECT_FALSE(grant("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Stack | AddKeyword$ Storm | "
+    EXPECT_FALSE(grant("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Stack | AddKeyword$ Replicate | "
                        "Condition$ PlayerTurn")
                      .supported());
-    EXPECT_FALSE(grant("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Hand | AddKeyword$ Delve | "
+    EXPECT_FALSE(grant("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Hand | AddKeyword$ Casualty:2 | "
                        "AddPower$ 1")
                      .supported());
     // One refused keyword still refuses the line.
     EXPECT_FALSE(
-        grant("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Stack | AddKeyword$ Storm & Ninjutsu:1")
+        grant("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Stack | AddKeyword$ Replicate & Ninjutsu:1")
             .supported());
 }

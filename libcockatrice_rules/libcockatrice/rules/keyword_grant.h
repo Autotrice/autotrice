@@ -76,10 +76,10 @@ struct KeywordRemoval
  * on the stack, so the cast payment can tap creatures (`stack` is true; read by CostPayer). Every other keyword stays
  * unsupported with a `zone-keyword:<keyword>` reason, except the GRANTED-INFO set below.
  *
- * GRANTED-INFO: Replicate, Demonstrate, Conspire, Casualty, Split second, Improvise, Scavenge, Encore, Retrace,
- * Rebound, Storm, Ripple, Prowl, Delve, Dredge and Mayhem pass in all three zones like their printed `K:` lines (which
- * never veto a face): the line is supported, the keyword is informational and the player applies it by hand. No reader
- * runs for the granted copy (no Storm/Rebound trigger, Delve/Improvise payment or Dredge replacement).
+ * GRANTED-INFO: Replicate, Demonstrate, Conspire, Casualty, Split second, Scavenge, Encore, Retrace, Ripple, Prowl and
+ * Mayhem pass in all three zones like their printed `K:` lines (which have no reader): the line is supported, the
+ * keyword is informational and the player applies it by hand. Storm, Rebound, Dredge, Delve and Improvise have a
+ * printed reader the granted copy does not run, so they stay unsupported with a `zone-keyword:<keyword>` reason.
  *
  * STACK-AFFINITY: `AffectedZone$ Stack | AddKeyword$ Affinity:<Valid>` gives the spell the keyword, which the server
  * adds to the spell's own when it prices the cast (each grantor counts, CR 702.41b). Lifelink on the stack is read by

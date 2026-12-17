@@ -55,7 +55,8 @@ TEST(GraveyardKeywordGrantSpecTest, CheckContinuousAcceptsTheSupportedGrants)
 
 TEST(GraveyardKeywordGrantSpecTest, OtherKeywordsStayManualWithAReason)
 {
-    for (const char *keyword : {"Embalm:CardManaCost", "Ninjutsu:1 U", "Flashback:1 R", "Flashback"}) {
+    for (const char *keyword : {"Embalm:CardManaCost", "Ninjutsu:1 U", "Dredge:2", "Storm", "Rebound", "Delve", "Improvise",
+                                "Flashback:1 R", "Flashback"}) {
         const QString line = QStringLiteral("Mode$ Continuous | Affected$ Creature.YouOwn | AffectedZone$ Graveyard | "
                                             "AddKeyword$ ") +
                              QString::fromLatin1(keyword);

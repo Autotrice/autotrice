@@ -354,12 +354,13 @@ KeywordRemoval KeywordRemoval::parse(const ScriptAbility &ability)
     return result;
 }
 
-/// GRANTED-INFO: keywords a zone grant may carry without a reader (the player applies them by hand).
+/// GRANTED-INFO: keywords a zone grant may carry without a reader (the player applies them by hand). Storm, Rebound,
+/// Dredge, Delve and Improvise are not here: they have a printed reader that the granted copy does not run, so a grant
+/// of them stays refused with a `zone-keyword:` reason.
 static bool isGrantedInfoKeyword(const QString &keyword)
 {
-    static const QSet<QString> names = {"Replicate", "Demonstrate", "Conspire", "Casualty", "Split second", "Improvise",
-                                        "Scavenge",  "Encore",      "Retrace",  "Rebound",  "Storm",        "Ripple",
-                                        "Prowl",     "Delve",       "Dredge",   "Mayhem"};
+    static const QSet<QString> names = {"Replicate", "Demonstrate", "Conspire", "Casualty", "Split second", "Scavenge",
+                                        "Encore",    "Retrace",     "Ripple",   "Prowl",     "Mayhem"};
     return names.contains(keyword.section(QLatin1Char(':'), 0, 0).trimmed());
 }
 
