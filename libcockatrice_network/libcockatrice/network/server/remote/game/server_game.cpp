@@ -2048,6 +2048,7 @@ void Server_Game::pruneEffectStatics()
         }
         // FX-S4: a remembered card that has left its zone ends the effect (ExileOnMoved) or is dropped (ForgetOnMoved).
         EffectStatic &entry = rules->effectStatics[i];
+        bool ended = false;
         for (int r = entry.remembered.size() - 1; r >= 0; --r) {
             if (serverrules::rememberedObjectPresent(this, entry.remembered[r])) {
                 // ForgetCounter$: still there, but it no longer has the counter the effect depends on.
@@ -2062,11 +2063,20 @@ void Server_Game::pruneEffectStatics()
             }
             if (entry.exileOnMoved) {
                 rules->effectStatics.removeAt(i);
+                ended = true;
                 break;
             }
             if (entry.forgetOnMoved) {
                 entry.remembered.removeAt(r);
             }
+        }
+        // CE6: an imprinted card that left ends the effect as well (a returned card is a new object: its zone-change
+        // count no longer matches).
+        if (!ended && entry.exileOnImprintedMoved &&
+            std::any_of(entry.imprinted.cbegin(), entry.imprinted.cend(), [&](const RememberedObject &object) {
+                return !serverrules::rememberedObjectPresent(this, object);
+            })) {
+            rules->effectStatics.removeAt(i);
         }
     }
 }
