@@ -1,6 +1,6 @@
 /** @file changezone_duration_test.cpp
- *  @brief CHANGEZONE-DURATION: `Duration$ UntilHostLeavesPlay` with the real Banisher Priest script: the exile link, the
- *         return when the host leaves, undo of each, and the support check.
+ *  @brief CHANGEZONE-DURATION: `Duration$ UntilHostLeavesPlay` with the real Banisher Priest script: the exile link,
+ * the return when the host leaves, undo of each, and the support check.
  *  @ingroup Tests
  */
 
@@ -9,9 +9,9 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
+#include "game/server_effect_statics.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
-#include "game/server_effect_statics.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -33,7 +33,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 namespace
 {
 
@@ -87,6 +87,13 @@ public:
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    // R1b made-up faces: a ChangeZoneAll exile until the host leaves, and a Defined$ self exile.
+    {"sweeper",
+     "Name:Test Sweeper\nManaCost:3 W\nTypes:Creature Cleric\nPT:2/2\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigSweep | "
+     "TriggerDescription$ When this enters, exile all creatures your opponents control until this leaves.\n"
+     "SVar:TrigSweep:DB$ ChangeZoneAll | ChangeType$ Creature.OppCtrl | Origin$ Battlefield | "
+     "Destination$ Exile | Duration$ UntilHostLeavesPlay\n"},
 };
 
 /// The real script, read from the Forge cardsfolder (skipped when FORGE_CARDSFOLDER is not set).
@@ -94,13 +101,14 @@ QString realScript(const QString &relative)
 {
     const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
     QFile file(folder + QLatin1Char('/') + relative);
-    return !folder.isEmpty() && file.open(QIODevice::ReadOnly | QIODevice::Text) ? QString::fromUtf8(file.readAll()) : QString();
+    return !folder.isEmpty() && file.open(QIODevice::ReadOnly | QIODevice::Text) ? QString::fromUtf8(file.readAll())
+                                                                                 : QString();
 }
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Banisher Priest", "Test Bear"}) {
+    for (const char *name : {"Banisher Priest", "Test Bear", "Test Sweeper"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -275,21 +283,21 @@ protected:
     }
 };
 
-
-
 } // namespace
 
 TEST_F(ChangeZoneDurationTest, SupportCheck)
 {
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
-                  "DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature.OppCtrl | Duration$ UntilHostLeavesPlay")),
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | "
+                                                    "ValidTgts$ Creature.OppCtrl | Duration$ UntilHostLeavesPlay")),
               QStringList{});
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(
-                    "DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature | Duration$ UntilYourNextTurn")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(
-                    "DB$ ChangeZone | Origin$ Battlefield | Destination$ Graveyard | ValidTgts$ Creature | Duration$ UntilHostLeavesPlay")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | "
+                                                       "ValidTgts$ Creature | Duration$ UntilYourNextTurn"))
+                     .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Battlefield | Destination$ Graveyard "
+                                                       "| ValidTgts$ Creature | Duration$ UntilHostLeavesPlay"))
+                     .isEmpty());
 }
 
 TEST_F(ChangeZoneDurationTest, BanisherPriestExilesUntilItLeavesAndUndoWorks)
@@ -404,7 +412,69 @@ TEST_F(ChangeZoneDurationTest, TheLinkDropsWhenTheExiledCardIsMovedByHand)
     CardToMove toMove;
     toMove.set_card_id(exile->getCards().first()->getId());
     GameEventStorage ges;
-    ASSERT_EQ(players[1]->moveCard(ges, exile, {&toMove}, players[1]->getZones().value(ZoneNames::HAND), 0, 0), Response::RespOk);
+    ASSERT_EQ(players[1]->moveCard(ges, exile, {&toMove}, players[1]->getZones().value(ZoneNames::HAND), 0, 0),
+              Response::RespOk);
     game->recomputeStatics(ges);
     EXPECT_EQ(game->getEffectStatics().size(), 0);
+}
+
+TEST_F(ChangeZoneDurationTest, ChangeZoneAllExilesUntilTheHostLeavesAndUndoWorks)
+{
+    startGame();
+    Server_Card *bearB = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *bearC = put(players[2], "Test Bear", ZoneNames::TABLE);
+    Server_Card *own = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bearB, nullptr);
+    ASSERT_NE(bearC, nullptr);
+    Server_Card *sweeper = enter(players[0], "Test Sweeper");
+    ASSERT_NE(sweeper, nullptr);
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr);
+    ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
+    // Every opposing creature is exiled; the caster's own stays.
+    EXPECT_EQ(players[1]->getZones().value(ZoneNames::EXILE)->getCards().size(), 1);
+    EXPECT_EQ(players[2]->getZones().value(ZoneNames::EXILE)->getCards().size(), 1);
+    EXPECT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 0);
+    EXPECT_NE(players[0]->getZones().value(ZoneNames::TABLE)->getCard(own->getId()), nullptr);
+    int links = 0;
+    for (const auto &st : game->getEffectStatics()) {
+        links += st.exileLink ? 1 : 0;
+    }
+    EXPECT_EQ(links, 2);
+
+    // The sweeper leaves: both creatures come back, and the return is one undoable unit.
+    GameCommand command;
+    auto *move = command.MutableExtension(Command_MoveCard::ext);
+    move->set_start_player_id(0);
+    move->set_start_zone(ZoneNames::TABLE);
+    move->mutable_cards_to_move()->add_card()->set_card_id(sweeper->getId());
+    move->set_target_player_id(0);
+    move->set_target_zone(ZoneNames::GRAVE);
+    move->set_x(0);
+    move->set_y(0);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
+    EXPECT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
+    EXPECT_EQ(players[2]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
+    EXPECT_EQ(game->getEffectStatics().size(), 0);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(players[1]->getZones().value(ZoneNames::EXILE)->getCards().size(), 1);
+    EXPECT_EQ(players[2]->getZones().value(ZoneNames::EXILE)->getCards().size(), 1);
+}
+
+TEST_F(ChangeZoneDurationTest, UndoOfTheChangeZoneAllExileDropsTheLinksAndReturnsTheCards)
+{
+    startGame();
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    enter(players[0], "Test Sweeper");
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr);
+    ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
+    ASSERT_EQ(players[1]->getZones().value(ZoneNames::EXILE)->getCards().size(), 1);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(game->getEffectStatics().size(), 0);
+    EXPECT_EQ(players[1]->getZones().value(ZoneNames::EXILE)->getCards().size(), 0);
+    EXPECT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
 }

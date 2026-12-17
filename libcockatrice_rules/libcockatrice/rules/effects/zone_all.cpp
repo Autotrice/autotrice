@@ -95,11 +95,10 @@ void checkChangeTypeAlternative(const QString &alt, bool playerTargeted, bool xR
 /// permanents controlled (or owned, with `TargetedPlayerOwn`) by that player on the battlefield.
 QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"ChangeType",      "Origin",          "Destination",
-                                          "GainControl",     "ValidTgts",       "Shuffle",
-                                          "RememberChanged", "LibraryPosition", "RandomOrder",
-                                          "UseAllOriginZones", "Tapped",         "Defined",
-                                          "TargetMin",       "TargetMax"};
+    static const QSet<QString> allowed = {
+        "ChangeType", "Origin",          "Destination",     "GainControl", "ValidTgts",
+        "Shuffle",    "RememberChanged", "LibraryPosition", "RandomOrder", "UseAllOriginZones",
+        "Tapped",     "Defined",         "TargetMin",       "TargetMax",   "Duration"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     // Defined$ You / Opponent / Player: whose zone is acted on (the caster's, each opponent's, every player's).
     // TargetedPlayer / TargetedController / TriggeredPlayer / Remembered stay manual until script_support chain
@@ -129,6 +128,16 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
         // Parameters outside `allowed` were already reported as param:<api>.<key>.
         if (!reason.startsWith(QLatin1String("zone-param:"))) {
             reasons.append(reason);
+        }
+    }
+    // R1b: `Duration$ UntilHostLeavesPlay` on an exile from the battlefield or a graveyard: the cards return when the
+    // source leaves the battlefield. Any other duration or move stays manual.
+    if (ability.has(QStringLiteral("Duration"))) {
+        const QString origin = ability.param(QStringLiteral("Origin")).trimmed();
+        if (!spec.untilHostLeaves || ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile") ||
+            (origin != QLatin1String("Battlefield") && origin != QLatin1String("Graveyard")) ||
+            ability.has(QStringLiteral("GainControl"))) {
+            reasons.append(QStringLiteral("param:ChangeZoneAll.Duration"));
         }
     }
     // Tapped$ True: the cards enter the battlefield tapped, from a graveyard, exile or hand.
