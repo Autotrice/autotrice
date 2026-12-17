@@ -654,6 +654,13 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                 spec.duration = AsLongAsControl;
             } else if (value == QLatin1String("AsLongAsInPlay")) {
                 spec.duration = AsLongAsInPlay;
+            } else if (value == QLatin1String("UntilTheEndOfYourNextTurn") ||
+                       value == QLatin1String("UntilEndOfYourNextTurn")) {
+                spec.duration = UntilEndOfYourNextTurn;
+            } else if (value == QLatin1String("UntilYourNextUpkeep")) {
+                spec.duration = UntilYourNextUpkeep;
+            } else if (value == QLatin1String("UntilEndOfCombat")) {
+                spec.duration = UntilEndOfCombat;
             } else {
                 refuse(spec, QStringLiteral("duration:") + value);
             }

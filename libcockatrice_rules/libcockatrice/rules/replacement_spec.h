@@ -528,12 +528,14 @@ struct ReplacementSpec
         /// C4: the subject reads the Effect's remembered cards (`<selector>.IsRemembered`); only an Effect holds such a
         /// line (parseEffectUntapBlock), a permanent's own line never sets it.
         bool rememberedCards = false;
-        /// C4: `ValidStepTurnToController$ Player.Activator`: the step held is the one of the Effect's controller
+        /// R1: an Effect's line whose subject names no remembered card holds every permanent its selector matches in
+        /// the Effect controller's own untap step (rememberedCards is false, activator true). C4:
+        /// `ValidStepTurnToController$ Player.Activator`: the step held is the one of the Effect's controller
         /// ("doesn't untap during your next untap step"), not of the card's controller.
         bool activator = false;
     } untapBlock;
 
-    /// C4: reads an `Event$ Untap` line held by an Effect that remembers cards: `ValidCard$ <selector>.IsRemembered |
+    /// C4: reads an `Event$ Untap` line held by an Effect: `ValidCard$ <selector>.IsRemembered |
     /// ValidStepTurnToController$ You|Player.Activator | Layer$ CantHappen`. False for any other shape (a permanent's
     /// own line goes through parse()).
     static bool parseEffectUntapBlock(const ScriptAbility &line, UntapBlock &out);

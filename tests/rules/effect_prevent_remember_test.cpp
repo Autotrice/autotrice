@@ -44,3 +44,39 @@ TEST(EffectPreventRememberTest, OtherRememberedShapesStayManual)
     EXPECT_TRUE(parse("Stuck").reasons.contains("replacement:Untap"));
     EXPECT_TRUE(parse("By", QString()).reasons.contains("replacement:remembered")) << "nothing is remembered";
 }
+
+// R1: an Effect that holds a selector of the owner's permanents tapped through its owner's next untap step.
+TEST(EffectPreventRememberTest, SelectorUntapHoldNeedsNoRememberedCards)
+{
+    const QMap<QString, QString> svars{
+        {"Hold", "Event$ Untap | ValidCard$ Land.YouCtrl | ValidStepTurnToController$ Player.Activator | "
+                 "Layer$ CantHappen"},
+        {"Mixed", "Event$ Untap | ValidCard$ Land.IsRemembered | ValidStepTurnToController$ Player.Activator | "
+                  "Layer$ CantHappen"},
+    };
+    const auto parseHold = [&](const QString &name, const QString &extra) {
+        return EffectStaticSpec::parse(ScriptAbility::parse("DB$ Effect | " + extra + "ReplacementEffects$ " + name +
+                                                            " | Duration$ UntilTheEndOfYourNextUntap"),
+                                       svars);
+    };
+    EXPECT_EQ(parseHold("Hold", QString()).reasons, QStringList{});
+    // naming a remembered set while the line reads no `IsRemembered` is still refused, as is a mixed line
+    EXPECT_TRUE(parseHold("Hold", "RememberObjects$ Targeted | ").reasons.contains("replacement:Untap"));
+    EXPECT_TRUE(parseHold("Mixed", QString()).reasons.contains("replacement:Untap"));
+}
+
+TEST(EffectPreventRememberTest, NextUpkeepAndEndOfNextTurnAreSupportedOnEffects)
+{
+    for (const char *duration : {"UntilYourNextUpkeep", "UntilTheEndOfYourNextTurn", "UntilHostLeavesPlay"}) {
+        const EffectStaticSpec spec = EffectStaticSpec::parse(
+            ScriptAbility::parse(QString("DB$ Effect | StaticAbilities$ Pump | Duration$ ") + duration),
+            {{"Pump", "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1"}});
+        EXPECT_EQ(spec.reasons, QStringList{}) << duration;
+    }
+    // a play permission cannot be tied to its host
+    const EffectStaticSpec perm = EffectStaticSpec::parse(
+        ScriptAbility::parse("DB$ Effect | RememberObjects$ Targeted | StaticAbilities$ Cast | "
+                             "Duration$ UntilHostLeavesPlay"),
+        {{"Cast", "Mode$ Continuous | Affected$ Card.IsRemembered | MayPlay$ True | AffectedZone$ Exile"}});
+    EXPECT_TRUE(perm.reasons.contains("duration:UntilHostLeavesPlay"));
+}

@@ -1526,18 +1526,28 @@ static bool parseUntapBlock(const ScriptAbility &r, ReplacementSpec::UntapBlock 
     const QString unchosen =
         QString(subject).remove(QStringLiteral("ChosenType")).remove(QStringLiteral("ChosenColor"));
     if (effectHeld) {
-        // Every alternative must read the remembered set, and nothing else may name it.
+        // Every alternative must read the remembered set, and nothing else may name it. R1: or none of them names it,
+        // and the line holds everything its selector names ("lands you control don't untap during your next untap
+        // step"); that form needs the Effect controller's own step, since nothing else says whose step it holds.
         const QStringList alternatives = subject.split(QLatin1Char(','), Qt::SkipEmptyParts);
+        bool allRemembered = !alternatives.isEmpty();
+        bool noneRemembered = !alternatives.isEmpty();
         for (const QString &alternative : alternatives) {
-            if (!alternative.contains(QLatin1String(".IsRemembered")) ||
-                QString(alternative).remove(QStringLiteral("IsRemembered")).contains(QLatin1String("Remembered"))) {
+            const bool reads = alternative.contains(QLatin1String(".IsRemembered"));
+            if (QString(alternative).remove(QStringLiteral("IsRemembered")).contains(QLatin1String("Remembered"))) {
                 return false;
             }
+            allRemembered = allRemembered && reads;
+            noneRemembered = noneRemembered && !reads;
         }
-        if (alternatives.isEmpty() || unchosen.contains(QLatin1String("Chosen"))) {
+        if (alternatives.isEmpty() || unchosen.contains(QLatin1String("Chosen")) ||
+            (!allRemembered && !noneRemembered)) {
             return false;
         }
-        out.rememberedCards = true;
+        if (noneRemembered && !out.activator) {
+            return false;
+        }
+        out.rememberedCards = allRemembered;
     } else if (subject.isEmpty() || subject.contains(QLatin1String("Remembered")) ||
                unchosen.contains(QLatin1String("Chosen"))) {
         return false;
@@ -1568,7 +1578,7 @@ static bool parseUntapBlock(const ScriptAbility &r, ReplacementSpec::UntapBlock 
 bool ReplacementSpec::parseEffectUntapBlock(const ScriptAbility &line, UntapBlock &out)
 {
     out = UntapBlock();
-    return parseUntapBlock(line, out, true) && out.rememberedCards;
+    return parseUntapBlock(line, out, true);
 }
 
 namespace

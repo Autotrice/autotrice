@@ -21,8 +21,9 @@ TEST(AnimateSpec, NotAnimateIsNotPresent)
 
 TEST(AnimateSpec, SelfUntilEndOfTurn)
 {
-    const AnimateSpec s = parse("AB$ Animate | Cost$ 2 | Defined$ Self | Power$ 3 | Toughness$ 2 | Types$ Artifact,Creature,Golem | "
-                                "Keywords$ Flying & Haste | SpellDescription$ Becomes a creature.");
+    const AnimateSpec s =
+        parse("AB$ Animate | Cost$ 2 | Defined$ Self | Power$ 3 | Toughness$ 2 | Types$ Artifact,Creature,Golem | "
+              "Keywords$ Flying & Haste | SpellDescription$ Becomes a creature.");
     EXPECT_TRUE(s.isSupported());
     EXPECT_FALSE(s.all);
     EXPECT_TRUE(s.defineSelf);
@@ -37,8 +38,9 @@ TEST(AnimateSpec, SelfUntilEndOfTurn)
 
 TEST(AnimateSpec, TargetedWithSelector)
 {
-    const AnimateSpec s = parse("AB$ Animate | Cost$ T | ValidTgts$ Land.YouCtrl | Power$ 4 | Toughness$ 4 | Types$ Creature,Elemental | "
-                                "Duration$ UntilEndOfTurn | TgtPrompt$ Select a land");
+    const AnimateSpec s =
+        parse("AB$ Animate | Cost$ T | ValidTgts$ Land.YouCtrl | Power$ 4 | Toughness$ 4 | Types$ Creature,Elemental | "
+              "Duration$ UntilEndOfTurn | TgtPrompt$ Select a land");
     EXPECT_TRUE(s.isSupported());
     EXPECT_TRUE(s.hasTargets);
     EXPECT_FALSE(s.defineSelf);
@@ -47,17 +49,21 @@ TEST(AnimateSpec, TargetedWithSelector)
 
 TEST(AnimateSpec, PermanentAndHostLeavesPlay)
 {
-    EXPECT_EQ(parse("SP$ Animate | ValidTgts$ Creature | Duration$ Permanent | Colors$ Blue,Red | OverwriteColors$ True").duration,
-              AnimateSpec::Permanent);
-    const AnimateSpec s = parse("DB$ Animate | Defined$ Self | Power$ 1 | Toughness$ 1 | Duration$ UntilHostLeavesPlay");
+    EXPECT_EQ(
+        parse("SP$ Animate | ValidTgts$ Creature | Duration$ Permanent | Colors$ Blue,Red | OverwriteColors$ True")
+            .duration,
+        AnimateSpec::Permanent);
+    const AnimateSpec s =
+        parse("DB$ Animate | Defined$ Self | Power$ 1 | Toughness$ 1 | Duration$ UntilHostLeavesPlay");
     EXPECT_EQ(s.duration, AnimateSpec::UntilHostLeavesPlay);
     EXPECT_TRUE(s.isSupported());
 }
 
 TEST(AnimateSpec, ColorsAndRemovals)
 {
-    const AnimateSpec s = parse("AB$ Animate | Defined$ Self | Colors$ Colorless | OverwriteColors$ True | RemoveCardTypes$ True | "
-                                "RemoveCreatureTypes$ True | Duration$ Permanent");
+    const AnimateSpec s =
+        parse("AB$ Animate | Defined$ Self | Colors$ Colorless | OverwriteColors$ True | RemoveCardTypes$ True | "
+              "RemoveCreatureTypes$ True | Duration$ Permanent");
     EXPECT_TRUE(s.isSupported());
     EXPECT_EQ(s.colors, (QStringList{"Colorless"}));
     EXPECT_TRUE(s.overwriteColors);
@@ -86,7 +92,8 @@ TEST(AnimateSpec, UnknownSVarIsUnsupported)
 
 TEST(AnimateSpec, AnimateAll)
 {
-    const AnimateSpec s = parse("SP$ AnimateAll | ValidCards$ Land.YouCtrl | Power$ 2 | Toughness$ 2 | Types$ Creature | Duration$ Permanent");
+    const AnimateSpec s = parse(
+        "SP$ AnimateAll | ValidCards$ Land.YouCtrl | Power$ 2 | Toughness$ 2 | Types$ Creature | Duration$ Permanent");
     EXPECT_TRUE(s.isSupported());
     EXPECT_TRUE(s.all);
     EXPECT_EQ(s.duration, AnimateSpec::Permanent);
@@ -100,32 +107,47 @@ TEST(AnimateSpec, GrantedAbilitiesAreUnsupported)
                     .unsupported.contains("svar-missing:ABDraw"));
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | staticAbilities$ Foo | Types$ Creature")
                     .unsupported.contains("svar-missing:Foo"));
-    EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Triggers$ TrigDmg | Types$ Creature").unsupported.contains("svar-missing:TrigDmg"));
-    const AnimateSpec granted = parse("AB$ Animate | Defined$ Self | Triggers$ TrigDmg", {{"TrigDmg", "Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | CombatDamage$ True | TriggerZones$ Battlefield | Execute$ TrigDraw"}, {"TrigDraw", "DB$ Draw"}});
+    EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Triggers$ TrigDmg | Types$ Creature")
+                    .unsupported.contains("svar-missing:TrigDmg"));
+    const AnimateSpec granted =
+        parse("AB$ Animate | Defined$ Self | Triggers$ TrigDmg",
+              {{"TrigDmg", "Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | CombatDamage$ True | "
+                           "TriggerZones$ Battlefield | Execute$ TrigDraw"},
+               {"TrigDraw", "DB$ Draw"}});
     EXPECT_TRUE(granted.isSupported()) << granted.unsupported.join(",").toStdString();
     EXPECT_EQ(granted.triggers, QStringList{"TrigDmg"});
     // A "when this dies" trigger of the permanent itself is granted; others dying stay manual.
-    const AnimateSpec dies = parse("AB$ Animate | Defined$ Self | Triggers$ TrigDies", {{"TrigDies", "Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | Execute$ TrigDraw"}, {"TrigDraw", "DB$ Draw"}});
+    const AnimateSpec dies = parse("AB$ Animate | Defined$ Self | Triggers$ TrigDies",
+                                   {{"TrigDies", "Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | "
+                                                 "ValidCard$ Card.Self | Execute$ TrigDraw"},
+                                    {"TrigDraw", "DB$ Draw"}});
     EXPECT_TRUE(dies.isSupported()) << dies.unsupported.join(",").toStdString();
-    const AnimateSpec others = parse("AB$ Animate | Defined$ Self | Triggers$ TrigDies", {{"TrigDies", "Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature.Other | Execute$ TrigDraw"}, {"TrigDraw", "DB$ Draw"}});
+    const AnimateSpec others = parse("AB$ Animate | Defined$ Self | Triggers$ TrigDies",
+                                     {{"TrigDies", "Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | "
+                                                   "ValidCard$ Creature.Other | Execute$ TrigDraw"},
+                                      {"TrigDraw", "DB$ Draw"}});
     EXPECT_TRUE(others.unsupported.contains("grants:Triggers.leaves"));
 }
 
 TEST(AnimateSpec, UnsupportedShapes)
 {
-    EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Duration$ Perpetual | Types$ Creature").unsupported.contains("duration:Perpetual"));
+    EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Duration$ Perpetual | Types$ Creature")
+                    .unsupported.contains("duration:Perpetual"));
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Imprinted | Types$ Creature").unsupported.contains("defined:Imprinted"));
     EXPECT_TRUE(
         parse("AB$ Animate | Defined$ Self | Types$ RememberedType").unsupported.contains("types:RememberedType"));
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Colors$ ChosenColor").chosenColor);
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Colors$ ChosenColor").isSupported());
-    EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Colors$ ChosenColorX").unsupported.contains("colors:ChosenColorX"));
+    EXPECT_TRUE(
+        parse("AB$ Animate | Defined$ Self | Colors$ ChosenColorX").unsupported.contains("colors:ChosenColorX"));
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Keywords$ Ward:2").isSupported());
-    EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Keywords$ Ward:PayLife<2>").unsupported.contains("keyword:Ward:PayLife<2>"));
+    EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Keywords$ Ward:PayLife<2>")
+                    .unsupported.contains("keyword:Ward:PayLife<2>"));
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | RemoveAllAbilities$ True").isSupported());
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | RemoveAllAbilities$ False")
                     .unsupported.contains("param:RemoveAllAbilities"));
-    EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | AtEOT$ Sacrifice | Types$ Creature").unsupported.contains("param:AtEOT"));
+    EXPECT_TRUE(
+        parse("AB$ Animate | Defined$ Self | AtEOT$ Sacrifice | Types$ Creature").unsupported.contains("param:AtEOT"));
     // ANIMATE-ATEOT: only with Duration$ Permanent, and only Sacrifice, Exile and Destroy.
     EXPECT_TRUE(
         parse("AB$ Animate | Defined$ Self | Types$ Creature | Duration$ Permanent | AtEOT$ Sacrifice").isSupported());
@@ -151,4 +173,26 @@ TEST(AnimateSpec, DefinedTargetedFromChain)
     const AnimateSpec s = parse("DB$ Animate | Defined$ Targeted | Power$ 1 | Toughness$ 1 | Types$ Creature");
     EXPECT_TRUE(s.isSupported());
     EXPECT_TRUE(s.defineTargeted);
+}
+
+TEST(AnimateSpec, R1SharedDurations)
+{
+    const AnimateSpec next =
+        parse("DB$ Animate | Defined$ Self | Power$ 1 | Toughness$ 1 | Duration$ UntilTheEndOfYourNextTurn");
+    EXPECT_EQ(next.duration, AnimateSpec::UntilEndOfYourNextTurn);
+    EXPECT_TRUE(next.isSupported());
+    EXPECT_FALSE(next.tiedToSource());
+
+    const AnimateSpec upkeep =
+        parse("SP$ Animate | ValidTgts$ Creature | Types$ Artifact | Duration$ UntilYourNextUpkeep");
+    EXPECT_EQ(upkeep.duration, AnimateSpec::UntilYourNextUpkeep);
+    EXPECT_TRUE(upkeep.isSupported());
+
+    const AnimateSpec combat = parse("SP$ Animate | ValidTgts$ Creature | Power$ 4 | Duration$ UntilEndOfCombat");
+    EXPECT_EQ(combat.duration, AnimateSpec::UntilEndOfCombat);
+    EXPECT_TRUE(combat.isSupported());
+
+    const AnimateSpec host =
+        parse("DB$ Animate | Defined$ Self | Power$ 1 | Toughness$ 1 | Duration$ UntilHostLeavesPlay");
+    EXPECT_TRUE(host.tiedToSource());
 }

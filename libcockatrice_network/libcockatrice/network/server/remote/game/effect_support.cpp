@@ -2853,12 +2853,14 @@ untapRestrictedCards(Server_Game *game, const rules::CardScriptLibrary &library,
             }
             for (const Server_Card *card : activeTable->getCards()) {
                 if (!card->getTapped() || card->getFaceDown() || card->isOfferedTrigger() ||
-                    !effect.remembered.contains(card)) {
+                    (block.rememberedCards && !effect.remembered.contains(card))) {
                     continue;
                 }
                 rules::CardFacts facts = serverrules::factsOf(library, card, effect.controller == active, false, false);
-                facts.rememberedKnown = true;
-                facts.isRemembered = true;
+                if (block.rememberedCards) {
+                    facts.rememberedKnown = true;
+                    facts.isRemembered = true;
+                }
                 const std::pair<int, int> entry{activePlayerId, card->getId()};
                 if (block.validCard.matches(facts) == rules::Match::Yes && !out.contains(entry)) {
                     out.append(entry);

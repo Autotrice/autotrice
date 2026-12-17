@@ -604,9 +604,9 @@ public:
             grant.duration = spec.untilEndOfNextTurn ? serverrules::PlayDuration::UntilEndOfYourNextTurn
                              : link.param(QStringLiteral("Duration")).trimmed() == QLatin1String("UntilYourNextEndStep")
                                  ? serverrules::PlayDuration::UntilYourNextEndStep
-                             : spec.untilNextTurn                     ? serverrules::PlayDuration::UntilYourNextTurn
-                             : spec.permanent || spec.whileControlled ? serverrules::PlayDuration::WhileSource
-                                                                      : serverrules::PlayDuration::ThisTurn;
+                             : spec.untilNextTurn || spec.untilNextUpkeep ? serverrules::PlayDuration::UntilYourNextTurn
+                             : spec.permanent || spec.whileControlled     ? serverrules::PlayDuration::WhileSource
+                                                                          : serverrules::PlayDuration::ThisTurn;
             if (grant.spec.condition.conditional) {
                 auto gate = std::make_shared<serverrules::PlayGate>();
                 gate->condition = std::make_shared<const rules::StaticCondition>(grant.spec.condition);
@@ -629,6 +629,11 @@ public:
                 // AsLongAsControl / UntilUntaps / AsLongAsInPlay: kept while the source holds (effectSourceCard).
                 e.duration =
                     serverrules::Duration::whileSource(spec.whileControlled ? e.sourcePlayerId : -1, spec.untilUntaps);
+            } else if (spec.untilNextUpkeep && !permissionsOnly) {
+                e.duration = serverrules::Duration::untilUpkeepOf(e.controllerId, ctx.game->getTurnNumber());
+            } else if (spec.untilEndOfNextTurn && !permissionsOnly) {
+                // R1: "until the end of your next turn": its owner's turn, later than the one this was made in.
+                e.duration = serverrules::Duration::untilEndOfTurnOf(e.controllerId, ctx.game->getTurnNumber());
             } else if (spec.untilEndOfCombat) {
                 e.duration = serverrules::Duration::endOfCombat();
             } else if (spec.untilEndOfNextUntap) {

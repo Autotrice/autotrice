@@ -25,9 +25,9 @@
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
@@ -154,10 +154,11 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Awaken", "Test Awaken", "Test Bless", "Test Forever", "Test Rally", "Test Rally Forever", "Test Hostly",
-          "Test Stay", "Test Forest", "Test Terra", "Test Terra", "Test Prism", "Test Prism", "Test Mimic",
-          "Azorius Keyrune", "Amoeboid Changeling", "Test Schemer", "Test Shrine", "Test Color Pair",
-          "Test Color Bleach", "Test Color Chosen", "Test Color CDA", "Test Color Gated", "Test Color Anim"}) {
+         {"Test Awaken",         "Test Awaken",    "Test Bless",       "Test Forever",    "Test Rally",
+          "Test Rally Forever",  "Test Hostly",    "Test Stay",        "Test Forest",     "Test Terra",
+          "Test Terra",          "Test Prism",     "Test Prism",       "Test Mimic",      "Azorius Keyrune",
+          "Amoeboid Changeling", "Test Schemer",   "Test Shrine",      "Test Color Pair", "Test Color Bleach",
+          "Test Color Chosen",   "Test Color CDA", "Test Color Gated", "Test Color Anim"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -349,8 +350,10 @@ TEST_F(AnimateTest, SupportCheck)
         reasons("AB$ Animate | Defined$ Self | Power$ 2 | Toughness$ 2 | Types$ Creature,Golem | Keywords$ Flying")
             .isEmpty());
     EXPECT_TRUE(reasons("SP$ Animate | ValidTgts$ Land | Power$ 3 | Toughness$ 3 | Duration$ Permanent").isEmpty());
-    EXPECT_FALSE(
+    // R1: UntilHostLeavesPlay is a source-tied duration now; an unknown duration is still refused
+    EXPECT_TRUE(
         reasons("SP$ Animate | ValidTgts$ Land | Power$ 3 | Toughness$ 3 | Duration$ UntilHostLeavesPlay").isEmpty());
+    EXPECT_FALSE(reasons("SP$ Animate | ValidTgts$ Land | Power$ 3 | Toughness$ 3 | Duration$ Perpetual").isEmpty());
     EXPECT_TRUE(reasons("SP$ AnimateAll | ValidCards$ Land | Power$ 3 | Toughness$ 3").isEmpty());
     EXPECT_TRUE(reasons("SP$ Animate | Defined$ Self | Power$ 3 | Toughness$ 3 | Colors$ Red").isEmpty());
     EXPECT_TRUE(reasons("SP$ Animate | Defined$ Self | Power$ 3 | Toughness$ 3 | Colors$ ChosenColor").isEmpty());
@@ -455,7 +458,7 @@ TEST_F(AnimateTest, UntilYourNextTurnSurvivesTheTurnAndLapsesAtYourNextTurn)
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
 }
 
-TEST_F(AnimateTest, UntilHostLeavesPlayStaysManual)
+TEST_F(AnimateTest, UntilHostLeavesPlayOfASpellIsAlreadyOver)
 {
     startGame();
     Server_Card *land = put(players[0], "Test Meadow", ZoneNames::TABLE);
@@ -939,8 +942,7 @@ TEST_F(AnimateTest, AnimatedEnchantmentCanAttackAndBlockAndUnanimatedCannot)
     game->setActivePhase(kDeclareAttackers);
     {
         GameEventStorage ges;
-        ASSERT_EQ(declareAttack(players[0], shrine, 1, ges), Response::RespOk)
-            << combatNoticeReason(ges).toStdString();
+        ASSERT_EQ(declareAttack(players[0], shrine, 1, ges), Response::RespOk) << combatNoticeReason(ges).toStdString();
         Command_ConfirmCombat confirm;
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         ResponseContainer rc(0);

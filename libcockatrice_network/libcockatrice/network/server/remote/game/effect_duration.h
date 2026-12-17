@@ -2,9 +2,10 @@
  *  @brief DURATION-RECORD: how long a temporary effect lasts, as one value.
  *  @ingroup ServerLogic
  *
- *  An EndOfTurnBuff records its lifetime in a Duration instead of a handful of flags. expiredAt() answers the three
- *  clock questions (turn end, a player's turn starting, end of combat); "the source left / untapped / changed hands"
- *  needs the live battlefields and stays in Server_Game::buffSourceHolds, which reads the source fields.
+ *  An EndOfTurnBuff records its lifetime in a Duration instead of a handful of flags. expiredAt() answers the
+ *  clock questions (turn end, a player's turn starting, a player's upkeep starting, end of combat); "the source left /
+ * untapped / changed hands" needs the live battlefields and stays in Server_Game::buffSourceHolds, which reads the
+ * source fields.
  */
 
 #ifndef COCKATRICE_EFFECT_DURATION_H
@@ -27,6 +28,7 @@ struct DurationMoment
         TurnEnd,     ///< @ref activePlayer's turn, number @ref turn, is ending
         TurnStart,   ///< @ref activePlayer's turn is beginning
         EndOfCombat, ///< the combat phase is over
+        UpkeepStart, ///< @ref activePlayer's upkeep is beginning (the untap step is over); @ref turn is the turn number
     };
     Kind kind = TurnEnd;
     /// TurnStart: the player whose turn begins. TurnEnd: the player whose turn ends (the OUTGOING one; the turn hooks
@@ -52,10 +54,13 @@ struct Duration
         /// controller; with @ref sourceTapped tapped): `AsLongAsInPlay`, `AsLongAsControl`, `UntilUntaps`. Never
         /// expires on a clock and, unlike Permanent, makes no emblem. Server_Game::pruneEffectStatics ends it.
         WhileSource,
+        /// ends as @ref playerId's upkeep begins in a turn later than @ref sinceTurn ("until your next upkeep"); at the
+        /// end of that turn when the upkeep never began.
+        UntilUpkeep,
     };
     Kind kind = Kind::EndOfTurn;
-    int playerId = -1; ///< UntilPlayerTurn, UntilEndOfPlayerTurn
-    int sinceTurn = 0; ///< UntilEndOfPlayerTurn: the number of the turn the effect was made in
+    int playerId = -1; ///< UntilPlayerTurn, UntilEndOfPlayerTurn, UntilUpkeep
+    int sinceTurn = 0; ///< UntilEndOfPlayerTurn, UntilUpkeep: the number of the turn the effect was made in
 
     /// Perpetual: the card object (a Server_Card) the effect stays with.
     QPointer<QObject> card;
@@ -89,6 +94,15 @@ struct Duration
     {
         Duration d;
         d.kind = Kind::UntilEndOfPlayerTurn;
+        d.playerId = player;
+        d.sinceTurn = madeInTurn;
+        return d;
+    }
+    /// Until @p player's next upkeep begins, made during turn number @p madeInTurn.
+    static Duration untilUpkeepOf(int player, int madeInTurn)
+    {
+        Duration d;
+        d.kind = Kind::UntilUpkeep;
         d.playerId = player;
         d.sinceTurn = madeInTurn;
         return d;
@@ -139,12 +153,16 @@ inline bool expiredAt(const Duration &duration, const DurationMoment &moment)
     switch (moment.kind) {
         case DurationMoment::TurnEnd:
             return duration.kind == Duration::Kind::EndOfTurn || duration.kind == Duration::Kind::EndOfCombat ||
-                   (duration.kind == Duration::Kind::UntilEndOfPlayerTurn && duration.playerId == moment.activePlayer &&
-                    moment.turn > duration.sinceTurn);
+                   ((duration.kind == Duration::Kind::UntilEndOfPlayerTurn ||
+                     duration.kind == Duration::Kind::UntilUpkeep) &&
+                    duration.playerId == moment.activePlayer && moment.turn > duration.sinceTurn);
         case DurationMoment::TurnStart:
             return duration.kind == Duration::Kind::UntilPlayerTurn && duration.playerId == moment.activePlayer;
         case DurationMoment::EndOfCombat:
             return duration.kind == Duration::Kind::EndOfCombat;
+        case DurationMoment::UpkeepStart:
+            return duration.kind == Duration::Kind::UntilUpkeep && duration.playerId == moment.activePlayer &&
+                   moment.turn > duration.sinceTurn;
     }
     return false;
 }
@@ -169,7 +187,7 @@ inline Duration durationFrom(const QVariant &value)
         return d;
     }
     const int kind = m.value(QStringLiteral("kind")).toInt();
-    if (kind < int(Duration::Kind::EndOfTurn) || kind > int(Duration::Kind::WhileSource)) {
+    if (kind < int(Duration::Kind::EndOfTurn) || kind > int(Duration::Kind::UntilUpkeep)) {
         return d;
     }
     d.kind = static_cast<Duration::Kind>(kind);
