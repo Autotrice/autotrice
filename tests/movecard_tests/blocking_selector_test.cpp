@@ -359,7 +359,10 @@ TEST(BlockingSourceSupport, TargetsAndDestroyAllOfTheSourcesBlockersAreAutomated
     // Effects this slice did not wire keep refusing.
     EXPECT_FALSE(
         reasons("AB$ Pump | Cost$ R | Defined$ Self | NumAtt$ +2 | IsPresent$ Creature.blockingSource").isEmpty());
-    EXPECT_FALSE(reasons("DB$ TapAll | ValidCards$ Creature.blockingSource").isEmpty());
+    // Q1c: the group APIs that fill combat relations now accept them (a source that sacrifices itself still refuses).
+    EXPECT_TRUE(reasons("DB$ TapAll | ValidCards$ Creature.blockingSource").isEmpty());
+    EXPECT_TRUE(reasons("SP$ PumpAll | ValidCards$ Creature.blockedBySource | NumAtt$ -1").isEmpty());
+    EXPECT_FALSE(reasons("AB$ TapAll | Cost$ Sac<1/CARDNAME> | ValidCards$ Creature.blockingSource").isEmpty());
     // A reference with no source to read stays unsupported on every other parse.
     EXPECT_FALSE(rules::TargetSpec::parse("Creature.blockingSource").isSupported());
     EXPECT_TRUE(rules::TargetSpec::parse("Creature.blockingSource", false, true).isSupported());
