@@ -2013,6 +2013,18 @@ bool effectPreventsDamage(Server_Game *game,
                     !lineHits(spec.prevention, holder, holderPlayer->getPlayerId())) {
                     continue;
                 }
+                // IsPresent$ / CheckSVar$ gate ("as long as you control another creature"): read from the holder's
+                // side, after the cheap filters. An undecidable gate does not prevent (the damage is dealt).
+                if (spec.prevention.condition.conditional) {
+                    const QList<Server_Player *> live = serverrules::livePlayers(game);
+                    rules::BoardView board = serverrules::buildBoard(live, library, holderPlayer, holder,
+                                                                     serverrules::anyTypeChangingStatic(live, library));
+                    board.yourTurn = game->getActivePlayer() == holderPlayer->getPlayerId();
+                    if (spec.prevention.condition.evaluate(spec.prevention.condition.measure(board, face->svars)) !=
+                        rules::Match::Yes) {
+                        continue;
+                    }
+                }
                 if (effectName) {
                     *effectName = holder->getName();
                 }

@@ -102,6 +102,15 @@ const char *kScripts[][2] = {
                "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You,Permanent.Other+YouCtrl | "
                "ReplaceWith$ DmgSelf | DamageTarget$ Self\n"
                "SVar:DmgSelf:DB$ ReplaceEffect | VarName$ Affected | VarValue$ Self | VarType$ Card\n"},
+    // L8c: a permanent's own `Prevent$ True` line gated by IsPresent$ / CheckSVar$.
+    {"ward",
+     "Name:Test Ward\nManaCost:2 W\nTypes:Enchantment\n"
+     "R:Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ You | "
+     "IsPresent$ Creature.YouCtrl+Other | Description$ Prevent all damage to you while you control a creature.\n"},
+    {"duet", "Name:Test Duet\nManaCost:2 W\nTypes:Enchantment\n"
+             "R:Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ You | CheckSVar$ X | "
+             "SVarCompare$ GE2 | Description$ Prevent all damage to you while you control two creatures.\n"
+             "SVar:X:Count$Valid Creature.YouCtrl\n"},
 };
 
 std::string makeDeck()
@@ -112,6 +121,8 @@ std::string makeDeck()
         deck.addCard("Test Bolt", "main");
         deck.addCard("Test Guard", "main");
         deck.addCard("Test Warden", "main");
+        deck.addCard("Test Ward", "main");
+        deck.addCard("Test Duet", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -371,6 +382,46 @@ TEST_F(DamageReplaceEffectTest, CombatDamageToThePlayerLandsOnTheHolderAndUndoRe
     ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
     EXPECT_EQ(life(players[1]), 40);
     EXPECT_EQ(guard->getDamage(), 0);
+}
+
+TEST_F(DamageReplaceEffectTest, GatedPreventionStopsTheDamageOnlyWhileTheGateHolds)
+{
+    startGame();
+    put(players[1], "Test Ward");
+    GameEventStorage open;
+    ASSERT_EQ(bolt(players[0], players[1], open), Response::RespOk) << noticeText(open).toStdString();
+    EXPECT_EQ(life(players[1]), 37); // no creature: the gate is closed, the damage is dealt
+    put(players[1], "Test Bear");
+    GameEventStorage shut;
+    ASSERT_EQ(bolt(players[0], players[1], shut), Response::RespOk) << noticeText(shut).toStdString();
+    EXPECT_EQ(life(players[1]), 37); // a creature: prevented
+    ASSERT_EQ(undoResolve(players[0], shut), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 37);
+}
+
+TEST_F(DamageReplaceEffectTest, GatedPreventionReadsACountSVar)
+{
+    startGame();
+    put(players[1], "Test Duet");
+    put(players[1], "Test Bear");
+    GameEventStorage one;
+    ASSERT_EQ(bolt(players[0], players[1], one), Response::RespOk) << noticeText(one).toStdString();
+    EXPECT_EQ(life(players[1]), 37);
+    put(players[1], "Test Bear");
+    GameEventStorage two;
+    ASSERT_EQ(bolt(players[0], players[1], two), Response::RespOk) << noticeText(two).toStdString();
+    EXPECT_EQ(life(players[1]), 37); // two creatures: prevented
+}
+
+TEST_F(DamageReplaceEffectTest, GatedPreventionAppliesToCombatDamageToo)
+{
+    startGame();
+    put(players[1], "Test Ward");
+    put(players[1], "Test Bear");
+    Server_Card *attacker = put(players[0], "Test Bear");
+    attacker->setPT("2/2");
+    attackPlayerOne(attacker);
+    EXPECT_EQ(life(players[1]), 40);
 }
 
 TEST_F(DamageReplaceEffectTest, AutomationOffLeavesTheDamageToThePlayers)

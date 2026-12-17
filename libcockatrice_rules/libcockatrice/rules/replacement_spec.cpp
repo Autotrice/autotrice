@@ -704,6 +704,25 @@ bool parseRememberedCounters(const CardFace &face, const ScriptAbility &r, Repla
 }
 } // namespace
 
+/// A permanent's own `Prevent$ True` line gated by `IsPresent$` / `CheckSVar$`: the gate is kept in @p p.condition for
+/// the server to measure. An Effect's line (no board to read it from) and an unmeasurable gate stay unsupported.
+static void applyPreventionCondition(const CardFace &face, const ScriptAbility &r, ReplacementSpec::Prevention &p)
+{
+    if (!p.present || r.has(QStringLiteral("ReplaceWith"))) {
+        return;
+    }
+    const StaticCondition condition = StaticCondition::parseParams(r);
+    if (!condition.conditional) {
+        return;
+    }
+    p.reasons.append(QStringLiteral("prevent:condition"));
+    if (!condition.isSupported() || !condition.unmeasurable(face.svars).isEmpty()) {
+        p.permanentReasons.append(QStringLiteral("prevent:condition"));
+        return;
+    }
+    p.condition = condition;
+}
+
 /// `Event$ DamageDone | Prevent$ True` with filters the selector code reads.
 /// With @p amountForm the line is a `ReplaceWith$` damage amount change (DamageAmountLine) instead: no `Prevent$`, and
 /// `ReplaceWith$` / `PreventionEffect$` are allowed keys. Only the filters are read; the caller reads the body.
@@ -726,7 +745,7 @@ static ReplacementSpec::Prevention parsePrevention(const ScriptAbility &r, bool 
                                        "ValidSource", "ValidTarget",  "Description", "Secondary",
                                        "PlayerTurn",  "DamageAmount", "Hellbent"};
     for (const auto &[key, value] : r.params) {
-        if (!keys.contains(key) &&
+        if (!keys.contains(key) && !(!amountForm && StaticCondition::isGateKey(key)) &&
             !(amountForm && (key == QLatin1String("ReplaceWith") || key == QLatin1String("PreventionEffect")))) {
             reasons.append(QStringLiteral("prevent:") + key);
             perm.append(QStringLiteral("prevent:") + key);
@@ -1698,6 +1717,7 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
         spec.prevention = chosen;
     } else {
         spec.prevention = parsePrevention(line);
+        applyPreventionCondition(face, line, spec.prevention);
     }
     if (!spec.prevention.chosenSource && spec.prevention.permanentSupported()) {
         spec.kind = DamagePrevention;
