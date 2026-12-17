@@ -66,6 +66,8 @@ LoseAbilitiesStatic LoseAbilitiesStatic::parse(const ScriptAbility &ability, con
     static const QSet<QString> allowed = {
         "Affected", "AffectedDefined", "RemoveAllAbilities", "AffectedZone", "EffectZone", "AddPower", "AddToughness",
         "SetPower", "SetToughness", "Secondary",
+        // J2d: a grant on the same line outlives the line's own removal; AbilityGrant judges it
+        "AddAbility", "AddSVar",
         // layers 4/5 of the same line: TypeGrant and ColorStatic judge these
         "AddType", "SetColor", "RemoveType", "RemoveCardTypes", "RemoveCreatureTypes", "RemoveArtifactTypes"};
     bool hasDisallowedParam = false;

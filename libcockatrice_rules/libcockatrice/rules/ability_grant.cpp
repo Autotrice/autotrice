@@ -79,7 +79,11 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
         // STATIC-CONDITIONS: the rest of the gate StaticCondition reads (whose zone, a second count, a second
         // presence).
         "PresentPlayer", "PresentDefined", "CheckSecondSVar", "SecondSVarCompare", "IsPresent2", "PresentCompare2",
-        "PresentZone2", "PresentPlayer2"}; // the Add* / Set* of other grants are judged by theirs
+        "PresentZone2", "PresentPlayer2",
+        // J2d: layers 4 to 6 of the same line (the grant is applied after its own line's removal): their readers judge
+        // these
+        "RemoveAllAbilities", "RemoveCardTypes", "RemoveArtifactTypes", "RemoveCreatureTypes", "RemoveLandTypes",
+        "RemoveType"}; // the Add* / Set* of other grants are judged by theirs
     for (const auto &param : ability.params) {
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first)) {
             result.unsupported.append(QStringLiteral("param:") + param.first);

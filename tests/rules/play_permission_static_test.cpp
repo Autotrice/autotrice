@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/play_permission_static.h>
 
 using namespace rules;
@@ -140,6 +141,35 @@ TEST(PlayPermissionStatic, ValidAfterStackIsReadForSpellsAndOtherFormsKeepAReaso
                 .constData());
         EXPECT_TRUE(p.reasons.contains("mayplay:valid-after-stack")) << odd;
     }
+}
+
+TEST(PlayPermissionStatic, MayPlayOnFaceDownExileIsTheSamePermission)
+{
+    // Face-down is a property of the card, not of the line: Gonti's own form reads cleanly with its price word.
+    const PlayPermissionStatic p = permission("Mode$ Continuous | MayPlay$ True | MayPlayIgnoreType$ True | "
+                                              "Affected$ Card.IsRemembered+nonLand | AffectedZone$ Exile");
+    EXPECT_TRUE(p.isSupported()) << p.reasons.join(",").toStdString();
+    EXPECT_TRUE(p.ignoreType);
+    EXPECT_EQ(p.zone, "Exile");
+}
+
+TEST(PlayPermissionStatic, EffectManaConvertIsReadAndARestrictingOneStaysManual)
+{
+    const QMap<QString, QString> svars{
+        {"Conv", "Mode$ ManaConvert | ValidPlayer$ You | ManaConversion$ White->AnyColor"},
+        {"Dawn", "Mode$ ManaConvert | ValidPlayer$ You | ManaConversion$ White->AnyColor nonWhite<-C"},
+        {"Once",
+         "Mode$ ManaConvert | ValidPlayer$ You | ValidSA$ Spell | Optional$ True | ManaConversion$ AnyType->AnyType"},
+    };
+    auto reasons = [&](const char *svar) {
+        return EffectStaticSpec::parse(
+                   ScriptAbility::parse(QStringLiteral("DB$ Effect | StaticAbilities$ %1").arg(QLatin1String(svar))),
+                   svars)
+            .reasons;
+    };
+    EXPECT_EQ(reasons("Conv"), QStringList{});
+    EXPECT_FALSE(reasons("Dawn").isEmpty());
+    EXPECT_FALSE(reasons("Once").isEmpty());
 }
 
 int main(int argc, char **argv)

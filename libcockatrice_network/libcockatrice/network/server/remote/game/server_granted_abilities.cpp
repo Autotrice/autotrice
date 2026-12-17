@@ -18,6 +18,13 @@
 
 namespace
 {
+/// J2d: the grant sits on a `RemoveAllAbilities$` line, which removes first and grants after ("loses all abilities and
+/// has ..."), so the grant outlives that line's own removal.
+bool lineRemovesAbilities(const ContinuousStatic &line)
+{
+    return !line.effect && line.ability && line.ability->has(QStringLiteral("RemoveAllAbilities"));
+}
+
 /// `G:<controllerId>:<grantorCardId>:<SVar>`. Card ids are per player, so the grantor's controller is part of the key:
 /// two players' grantors can share an id and an SVar name.
 QString grantKey(const ContinuousStatic &line, const QString &svar)
@@ -323,7 +330,7 @@ GrantedManaSet grantedManaOf(Server_Game *game, const rules::CardScriptLibrary &
             result.unknown = true;
             return;
         }
-        const GrantedSurvival survival = grantedSurvives(loss, line.timestamp);
+        const GrantedSurvival survival = grantedSurvives(loss, line.timestamp, lineRemovesAbilities(line));
         if (survival == GrantedSurvival::Lost) {
             return;
         }
@@ -389,7 +396,7 @@ GrantedTriggerSet grantedTriggersOf(Server_Game *game, const rules::CardScriptLi
     ContinuousWalk walk(game, library, card);
     walk.forEach([&](const ContinuousStatic &line) {
         if (line.uncertain || !line.ability->has(QStringLiteral("AddTrigger")) ||
-            grantedSurvives(loss, line.timestamp) != GrantedSurvival::Survives) {
+            grantedSurvives(loss, line.timestamp, lineRemovesAbilities(line)) != GrantedSurvival::Survives) {
             return; // cheap test first: most statics grant nothing
         }
         const rules::AbilityGrant grant = rules::AbilityGrant::parse(*line.ability, *line.face);
@@ -506,7 +513,7 @@ grantedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, c
     ContinuousWalk walk(game, library, card);
     walk.forEach([&](const ContinuousStatic &line) {
         if (line.effect || line.uncertain || !line.ability->has(QStringLiteral("AddAbility")) ||
-            grantedSurvives(loss, line.timestamp) != GrantedSurvival::Survives) {
+            grantedSurvives(loss, line.timestamp, lineRemovesAbilities(line)) != GrantedSurvival::Survives) {
             return; // cheap test first: most statics grant nothing
         }
         const rules::AbilityGrant grant = rules::AbilityGrant::parse(*line.ability, *line.face);

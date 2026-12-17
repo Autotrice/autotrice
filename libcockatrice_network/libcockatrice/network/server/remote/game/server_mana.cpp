@@ -298,6 +298,32 @@ rules::ManaConversion boardSpendConversion(Server_Game *game,
             }
         }
     }
+    // An Effect's static ("until end of turn, you may spend white mana as though it were mana of any color"): the
+    // card that made it is not on the battlefield, so it is read from the game's effect statics.
+    for (const serverrules::EffectStaticSource &effect : serverrules::effectStaticSources(game, library)) {
+        const rules::ManaConvertStatic spec = rules::ManaConvertStatic::parse(effect.ability);
+        if (!spec.present || !effect.controller) {
+            continue;
+        }
+        const bool byController = effect.controller == payer;
+        if (spec.youOnly && !byController) {
+            continue;
+        }
+        rules::SpendPurpose seen = purpose;
+        seen.facts.youControl = byController;
+        seen.facts.isSource = false;
+        const rules::Match answer = spec.covers(seen, byController);
+        if (answer == rules::Match::Yes) {
+            conversion.merge(spec.conversion);
+        } else if (answer == rules::Match::Unknown) {
+            if (unread) {
+                unread->append(effect.card ? effect.card->getName() : QString());
+            }
+            if (restricts) {
+                *restricts = *restricts || spec.restricts;
+            }
+        }
+    }
     return conversion;
 }
 
@@ -3367,6 +3393,18 @@ rules::ManaPool CostPayer::countersOf(Server_Player *player)
         }
     }
     return pool;
+}
+
+rules::ManaConversion
+CostPayer::unlessConversion(Server_Game *game, const rules::CardScriptLibrary *library, Server_Player *payer)
+{
+    // Paying an UnlessCost$ or ward is spending mana, but it is no spell and no ability: only a line that covers every
+    // cost its player pays applies (covers() answers No to the ones that name spells or a source). A permission on a
+    // spell (MayPlayIgnoreColor$) is for casting that spell and is not read here.
+    if (!game || !library || !payer || !game->getAutomateCardEffects()) {
+        return {};
+    }
+    return boardSpendConversion(game, *library, payer, rules::SpendPurpose(), nullptr);
 }
 
 rules::ManaPool CostPayer::poolOf(Server_Player *player)

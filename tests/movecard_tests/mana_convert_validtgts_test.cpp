@@ -10,6 +10,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_prompt.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -22,6 +23,7 @@
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
@@ -89,6 +91,15 @@ public:
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    // I10: an UnlessCost$ is paid from the pool; a ManaConvert on the board or in an Effect applies to it too.
+    {"tithe", "Name:Test Tithe\nManaCost:1\nTypes:Sorcery\nA:SP$ GainLife | LifeAmount$ 5 | UnlessCost$ R | "
+              "UnlessSwitched$ True\n"},
+    {"lens", "Name:Test Lens\nManaCost:2\nTypes:Artifact\nS:Mode$ ManaConvert | ValidPlayer$ You | ManaConversion$ "
+             "AnyType->AnyColor\n"},
+    {"spellonly", "Name:Test Spell Lens\nManaCost:2\nTypes:Artifact\nS:Mode$ ManaConvert | ValidPlayer$ You | ValidSA$ "
+                  "Spell | ManaConversion$ AnyType->AnyColor\n"},
+    {"dawnfx", "Name:Test Dawn Effect\nManaCost:1\nTypes:Sorcery\nA:SP$ Effect | StaticAbilities$ Conv\n"
+               "SVar:Conv:Mode$ ManaConvert | ValidPlayer$ You | ManaConversion$ White->AnyColor\n"},
     {"boon", "Name:Test Boon\nManaCost:R\nTypes:Instant\nA:SP$ Mana | ValidTgts$ Player | Produced$ R | Amount$ 2\n"},
 };
 
@@ -100,6 +111,9 @@ std::string makeDeck()
     }
     for (int i = 0; i < 2; ++i) {
         deck.addCard("Test Boon", "main");
+    }
+    for (const char *name : {"Test Tithe", "Test Lens", "Test Spell Lens", "Test Dawn Effect"}) {
+        deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -219,6 +233,35 @@ protected:
         return player->cmdUndoResolve(cmd, rc, ges);
     }
 
+    static void setPool(Server_Player *player, const QString &counterName, int amount)
+    {
+        for (Server_Counter *c : player->getCounters()) {
+            if (c->getName() == counterName) {
+                (void)c->setCount(amount);
+            }
+        }
+    }
+
+    /// Resolves Test Tithe and answers "pay"; the spell gains 5 life only when the payer paid.
+    int tithe(Server_Player *p)
+    {
+        Server_Card *spell = put(p, "Test Tithe", ZoneNames::STACK);
+        GameEventStorage ges;
+        EXPECT_EQ(resolve(p, spell, ges), Response::RespOk);
+        if (!game->getPendingResolve()) {
+            return p->getLifeTotal(); // nothing was asked: the payer couldn't pay
+        }
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_PromptResponse::ext);
+        cmd->set_prompt_id(game->getPendingResolve()->promptId);
+        cmd->add_option(0);
+        ResponseContainer rc2(0);
+        GameEventStorage ges2;
+        EXPECT_EQ(p->processGameCommand(command, rc2, ges2), Response::RespOk);
+        ges2.sendToGame(game);
+        return p->getLifeTotal();
+    }
+
     static int pool(Server_Player *player, const QString &counterName)
     {
         for (const Server_Counter *c : player->getCounters()) {
@@ -256,6 +299,51 @@ TEST_F(ManaConvertValidtgtsTest, TargetPlayerGetsTheManaAndUndoTakesItBack)
     GameEventStorage undoGes;
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
     EXPECT_EQ(pool(players[1], "r"), 0);
+}
+
+TEST_F(ManaConvertValidtgtsTest, UnlessCostIsNotPayableWithTheWrongColourWithoutAConvertingPermanent)
+{
+    startGame();
+    setPool(players[0], "g", 1);
+    tithe(players[0]);
+    // The payer pays by hand: nothing is taken from the pool for a colour that can't pay it.
+    EXPECT_EQ(pool(players[0], "g"), 1);
+}
+
+TEST_F(ManaConvertValidtgtsTest, UnlessCostIsPaidWithAnotherColourThroughABoardManaConvert)
+{
+    startGame();
+    put(players[0], "Test Lens");
+    setPool(players[0], "g", 1);
+    const int life = players[0]->getLifeTotal();
+    EXPECT_EQ(tithe(players[0]), life + 5);
+    EXPECT_EQ(pool(players[0], "g"), 0);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "g"), 1);
+}
+
+TEST_F(ManaConvertValidtgtsTest, ALineForSpellsOnlyDoesNotReachAnUnlessCost)
+{
+    startGame();
+    put(players[0], "Test Spell Lens");
+    setPool(players[0], "g", 1);
+    tithe(players[0]);
+    // The payer pays by hand: nothing is taken from the pool for a colour that can't pay it.
+    EXPECT_EQ(pool(players[0], "g"), 1);
+}
+
+TEST_F(ManaConvertValidtgtsTest, AnEffectsManaConvertPaysAnUnlessCostThisTurn)
+{
+    startGame();
+    Server_Card *fx = put(players[0], "Test Dawn Effect", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], fx, ges), Response::RespOk);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    setPool(players[0], "w", 1);
+    const int life = players[0]->getLifeTotal();
+    EXPECT_EQ(tithe(players[0]), life + 5);
+    EXPECT_EQ(pool(players[0], "w"), 0);
 }
 
 } // namespace

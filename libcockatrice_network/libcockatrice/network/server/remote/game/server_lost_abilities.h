@@ -24,6 +24,8 @@ struct AbilityLoss
     AbilityLossKind kind = AbilityLossKind::None;
     /// Highest timestamp among removals that definitely apply (0 when none or missing).
     quint64 maxRemovalStamp = 0;
+    /// How many removals that definitely apply carry `maxRemovalStamp`.
+    int removalsAtMaxStamp = 0;
     /// Highest timestamp among removals whose applicability is Unknown (0 when none or missing).
     quint64 maxUnknownStamp = 0;
     /// True when any removal affecting (or potentially affecting) the card has a missing (0) timestamp.
@@ -45,7 +47,9 @@ bool abilityLossWalkActive();
 /// right now, using `printedFaceOf` and Layer 4/5 facts (CR 613.6).
 AbilityLoss abilityLossOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
 
-/// Evaluates whether a grant with timestamp @p grantStamp survives @p loss.
-GrantedSurvival grantedSurvives(const AbilityLoss &loss, quint64 grantStamp);
+/// Evaluates whether a grant with timestamp @p grantStamp survives @p loss. @p sameLineAsRemoval: the grant sits on a
+/// `RemoveAllAbilities$` line, which applies the removal first and the grant after it ("loses all abilities and has
+/// ..."), so it outlives that line's own removal when no other removal shares the stamp.
+GrantedSurvival grantedSurvives(const AbilityLoss &loss, quint64 grantStamp, bool sameLineAsRemoval = false);
 
 #endif
