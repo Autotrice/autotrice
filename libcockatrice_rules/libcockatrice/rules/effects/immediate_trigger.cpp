@@ -63,6 +63,14 @@ bool readsCarriedObjects(const QString &execute,
     return false;
 }
 
+/// DR2j: the RememberObjects$ values other than the remembered cards that the server carries into the reflexive
+/// trigger.
+bool carriesNamedObjects(const QString &rem)
+{
+    return rem == QLatin1String("Targeted") || rem == QLatin1String("ParentTarget") ||
+           rem == QLatin1String("TriggeredAttacker") || rem == QLatin1String("TriggeredAttackerLKICopy");
+}
+
 QStringList checkImmediateTrigger(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {"Execute", "ConditionDefined", "ConditionPresent", "ConditionCompare",
@@ -100,14 +108,17 @@ QStringList checkImmediateTrigger(const ScriptAbility &ability, bool playerChose
     if (ability.has(QStringLiteral("RememberObjects"))) {
         const QString rem = ability.param(QStringLiteral("RememberObjects")).trimmed();
         // TriggeredCardLKICopy carries the spell's mana value. Any other value is accepted only when the chain never
-        // reads what would be carried; the server keeps no objects for a reflexive trigger.
-        // Remembered / RememberedCard (a condition on Remembered is required) carry the remembered cards' mana value.
-        const bool carriesRememberedCmc =
-            (rem == QLatin1String("Remembered") || rem == QLatin1String("RememberedCard")) && hasCondDef;
+        // reads what would be carried, or when the server carries the named objects itself (DR2j): the remembered
+        // cards (Remembered, RememberedCard, RememberedLKI), the parent link's target (Targeted, ParentTarget) and the
+        // attacker that set the trigger off (TriggeredAttacker, TriggeredAttackerLKICopy). Each is read back as
+        // `Remembered` / `TriggerRemembered$` in the chain.
+        // Remembered forms carry the remembered cards' mana value only with a condition on Remembered.
+        const bool rememberedForm = rem == QLatin1String("Remembered") || rem == QLatin1String("RememberedCard") ||
+                                    rem == QLatin1String("RememberedLKI");
+        const bool carriesObjects = rememberedForm || carriesNamedObjects(rem);
+        const bool carriesCmc = rememberedForm ? hasCondDef : carriesObjects;
         if (rem != QLatin1String("TriggeredCardLKICopy") &&
-            (!svars ||
-             readsCarriedObjects(execute, *svars, carriesRememberedCmc,
-                                 rem == QLatin1String("Remembered") || rem == QLatin1String("RememberedCard")))) {
+            (!svars || readsCarriedObjects(execute, *svars, carriesCmc, carriesObjects))) {
             reasons.append(QStringLiteral("param:ImmediateTrigger.RememberObjects"));
         }
     }

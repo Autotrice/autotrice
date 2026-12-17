@@ -2,7 +2,6 @@
 // Evaluates an optional condition against this resolve's remembered cards and, when it holds, puts a reflexive
 // trigger token (rules::kImmediateTriggerOffer) on the controller's stack that runs Execute$ on its own.
 
-#include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
@@ -13,6 +12,7 @@
 
 #include <QPointer>
 #include <QRegularExpression>
+#include <algorithm>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script.h>
@@ -232,12 +232,41 @@ public:
 
         const QString rememberObjects = link.param(QStringLiteral("RememberObjects")).trimmed();
         QList<QPointer<Server_ArrowTarget>> carried;
-        const bool carriesCards =
-            rememberObjects == QLatin1String("Remembered") || rememberObjects == QLatin1String("RememberedCard");
+        // DR2j: the remembered cards (Remembered, RememberedCard, RememberedLKI), the parent link's target card
+        // (Targeted, ParentTarget) and the attacker that set the trigger off (TriggeredAttacker[LKICopy]) are copied
+        // into the offer; it re-checks each by zone-change count when it is read (CR 400.7).
+        const bool carriesRemembered = rememberObjects == QLatin1String("Remembered") ||
+                                       rememberObjects == QLatin1String("RememberedCard") ||
+                                       rememberObjects == QLatin1String("RememberedLKI");
+        const bool carriesTargeted =
+            rememberObjects == QLatin1String("Targeted") || rememberObjects == QLatin1String("ParentTarget");
+        const bool carriesAttacker = rememberObjects == QLatin1String("TriggeredAttacker") ||
+                                     rememberObjects == QLatin1String("TriggeredAttackerLKICopy");
+        bool carriesCards = carriesRemembered || carriesTargeted || carriesAttacker;
         if (carriesCards) {
-            // The cards this resolve remembered, else the source permanent's stored memory (F3-5).
             QList<Server_Card *> cards;
-            if (ctx.remembered && ctx.remembered->produced) {
+            const QString whyNot = carriesTargeted ? QStringLiteral("this reflexive trigger reads the target of an "
+                                                                    "earlier link, which isn't a card here; "
+                                                                    "resolve it by hand")
+                                   : carriesAttacker
+                                       ? QStringLiteral("the attacker that set this trigger off has moved since (or no "
+                                                        "longer exists); resolve it by hand")
+                                       : QStringLiteral("this reflexive trigger reads a remembered card from another "
+                                                        "resolve; resolve it by hand");
+            if (carriesTargeted) {
+                for (const EffectTarget &target : ctx.parentTargets) {
+                    if (target.card) {
+                        cards.append(target.card);
+                    }
+                }
+            } else if (carriesAttacker) {
+                if (ctx.spell && ctx.spell->isOfferedTrigger()) {
+                    if (Server_Card *attacker = ctx.spell->getOfferedEvent().attackerPtr()) {
+                        cards.append(attacker);
+                    }
+                }
+            } else if (ctx.remembered && ctx.remembered->produced) {
+                // The cards this resolve remembered, else the source permanent's stored memory (F3-5).
                 cards = ctx.remembered->cards;
             } else if (const Server_Card *holder = ctx.sourcePermanent;
                        holder && holder->isRememberedKnown() && holder->getZone() &&
@@ -246,8 +275,20 @@ public:
             } else {
                 gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
                                   QStringLiteral("param:ImmediateTrigger.RememberObjects"), QStringLiteral("resolve"));
-                return QStringLiteral("this reflexive trigger reads a remembered card from another resolve; "
-                                      "resolve it by hand");
+                return whyNot;
+            }
+            if (cards.isEmpty() && (carriesTargeted || carriesAttacker)) {
+                // Nothing to carry: fine while the chain never reads it (a player target, a trigger the chain ignores).
+                const bool reads = std::any_of(ctx.svars->cbegin(), ctx.svars->cend(), [](const QString &text) {
+                    return text.contains(QLatin1String("Remembered"));
+                });
+                if (reads) {
+                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                      QStringLiteral("param:ImmediateTrigger.RememberObjects"),
+                                      QStringLiteral("resolve"));
+                    return whyNot;
+                }
+                carriesCards = false;
             }
             // TriggerRemembered$CardManaCost: the cards' total mana value, only when a chain SVar reads it.
             bool readsCmc = false;

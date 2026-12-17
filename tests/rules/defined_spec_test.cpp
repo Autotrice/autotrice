@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/effect_registry.h>
 
 using rules::DefinedSpec;
 
@@ -462,4 +463,49 @@ TEST(DefinedSpecTest, FallbackAbilityNeedsARealSVarAndATempRemember)
                            "SVar:Sac:DB$ LoseLife | Defined$ You | LifeAmount$ 3 | SpellDescription$ a\n"
                            "SVar:Disc:DB$ GainLife | Defined$ You | LifeAmount$ 3 | SpellDescription$ b\n"
                            "SVar:Fall:DB$ LoseLife | Defined$ You | LifeAmount$ 3\n"));
+}
+
+// DR2j: the reflexive trigger of an ImmediateTrigger carries the objects RememberObjects$ names, so a chain that reads
+// them as Remembered is supported where those objects exist. Scripts are made-up cards.
+namespace
+{
+bool reflexiveSupported(const char *carried, const char *trigger, const char *head)
+{
+    const QString text = QStringLiteral("Name:Test\nManaCost:W\nTypes:Enchantment\n") + QString::fromLatin1(trigger) +
+                         QStringLiteral("\nSVar:Imm:") + QString::fromLatin1(head) +
+                         QStringLiteral(" | RememberObjects$ ") + QString::fromLatin1(carried) +
+                         QStringLiteral(" | Execute$ Go\nSVar:Go:DB$ PutCounter | Defined$ Remembered | "
+                                        "CounterType$ P1P1 | CounterNum$ 1\n");
+    const rules::CardFace face = rules::CardScript::parse(text).faces[0];
+    return face.triggers.size() == 1 && rules::checkTriggerLine(face, face.triggers[0]).isEmpty();
+}
+const char *kAttackTrigger =
+    "T:Mode$ Attacks | ValidCard$ Creature | TriggerZones$ Battlefield | Execute$ Imm | TriggerDescription$ x";
+const char *kEnterTrigger =
+    "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ Imm | "
+    "TriggerDescription$ x";
+} // namespace
+
+TEST(DefinedSpecTest, ReflexiveTriggerCarriesTheTriggeringAttacker)
+{
+    EXPECT_TRUE(reflexiveSupported("TriggeredAttackerLKICopy", kAttackTrigger, "DB$ ImmediateTrigger"));
+    EXPECT_TRUE(reflexiveSupported("TriggeredAttacker", kAttackTrigger, "DB$ ImmediateTrigger"));
+    // No attacker exists for a trigger of another event, so the chain's read of it stays manual.
+    EXPECT_FALSE(reflexiveSupported("TriggeredAttackerLKICopy", kEnterTrigger, "DB$ ImmediateTrigger"));
+}
+
+TEST(DefinedSpecTest, ReflexiveTriggerCarriesTheParentTargetOnlyAfterATargetingLink)
+{
+    const auto card = [](const char *first) {
+        const QString text = QStringLiteral("Name:Test\nManaCost:W\nTypes:Sorcery\nA:SP$ ") +
+                             QString::fromLatin1(first) +
+                             QStringLiteral(" | SubAbility$ Imm\n"
+                                            "SVar:Imm:DB$ ImmediateTrigger | RememberObjects$ Targeted | Execute$ Go\n"
+                                            "SVar:Go:DB$ PutCounter | Defined$ Remembered | CounterType$ P1P1 | "
+                                            "CounterNum$ 1\n");
+        const rules::FaceSupport s = rules::checkSupport(rules::CardScript::parse(text).faces[0]);
+        return s.abilities.size() == 1 && s.abilities[0].supported;
+    };
+    EXPECT_TRUE(card("Pump | ValidTgts$ Creature | NumAtt$ 1"));
+    EXPECT_FALSE(card("Pump | Defined$ Self | NumAtt$ 1")); // nothing was targeted: the chain reads nothing
 }
