@@ -183,6 +183,10 @@ struct Writes
         } else if (api == QLatin1String("Tap") || api == QLatin1String("Untap") || api == QLatin1String("TapAll") ||
                    api == QLatin1String("UntapAll")) {
             written.bits = Tapped;
+        } else if (movesOffBattlefield(link)) {
+            // H6: a move between hidden zones and the graveyard or exile ("return target creature card from your
+            // graveyard to your hand") leaves the battlefield as it was: who is on it, who controls it, tapped state.
+            written.bits = Hand | Library | Other;
         } else if (movesOwnTargets(link)) {
             // The chosen targets leave the battlefield: a condition about them uses their last-known state, but
             // anything else on the battlefield changes. A destroyed permanent may regenerate: it stays, tapped, out of
@@ -209,6 +213,28 @@ struct Writes
             }
         }
         general.add(written);
+    }
+
+    /// A ChangeZone whose origin and destination (each a plain zone name or a comma list) are all outside the
+    /// battlefield and the stack. A replacement effect can't send such a card to the battlefield.
+    static bool movesOffBattlefield(const ScriptAbility &link)
+    {
+        if (link.api != QLatin1String("ChangeZone") || link.has(QStringLiteral("GainControl"))) {
+            return false;
+        }
+        static const QStringList plain = {"Hand", "Library", "Graveyard", "Exile"};
+        for (const char *key : {"Origin", "Destination"}) {
+            const QStringList zones = link.param(QString::fromLatin1(key)).split(QLatin1Char(','), Qt::SkipEmptyParts);
+            if (zones.isEmpty()) {
+                return false;
+            }
+            for (const QString &zone : zones) {
+                if (!plain.contains(zone.trimmed())) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     /// A ChangeZone from the battlefield, or a Destroy, of the targets this very link chose.

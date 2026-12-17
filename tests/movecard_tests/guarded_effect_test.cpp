@@ -17,8 +17,8 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -27,7 +27,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 namespace
 {
 
@@ -80,32 +80,35 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"hatchery", "Name:Test Hatchery\nManaCost:1 G\nTypes:Creature Human\nPT:1/1\n"
-           "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
-           "Execute$ TrigMint | TriggerDescription$ When this enters, make a snake; then if there are three or more "
-           "creatures, transform it.\n"
-           "SVar:TrigMint:DB$ Token | TokenAmount$ 1 | TokenScript$ g_1_1_snake_test | TokenOwner$ You | "
-           "SubAbility$ DBTurn\n"
-           "SVar:DBTurn:DB$ SetState | Defined$ Self | Mode$ Transform | ConditionCheckSVar$ X | "
-           "ConditionSVarCompare$ GE3\nSVar:X:Count$Valid Creature\n"
-           "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Hatched\nTypes:Creature Werewolf\nPT:3/3\n"},
-    {"hatchery4", "Name:Test Hatchery Four\nManaCost:1 G\nTypes:Creature Human\nPT:1/1\n"
-           "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
-           "Execute$ TrigMint | TriggerDescription$ When this enters, make a snake; then if there are four or more "
-           "creatures, transform it.\n"
-           "SVar:TrigMint:DB$ Token | TokenAmount$ 1 | TokenScript$ g_1_1_snake_test | TokenOwner$ You | "
-           "SubAbility$ DBTurn\n"
-           "SVar:DBTurn:DB$ SetState | Defined$ Self | Mode$ Transform | ConditionCheckSVar$ X | "
-           "ConditionSVarCompare$ GE4\nSVar:X:Count$Valid Creature\n"
-           "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Hatched Four\nTypes:Creature Werewolf\nPT:3/3\n"},
-    {"icebox", "Name:Test Icebox\nManaCost:1 U\nTypes:Creature Human\nPT:1/1\n"
-               "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
-               "Execute$ TrigIce | TriggerDescription$ When this enters, put an ice counter on it; then if it has an ice "
-               "counter, transform it.\n"
-               "SVar:TrigIce:DB$ PutCounter | Defined$ Self | CounterType$ ICE | CounterNum$ 1 | SubAbility$ DBTurn\n"
-               "SVar:DBTurn:DB$ SetState | Defined$ Self | Mode$ Transform | ConditionCheckSVar$ X | "
-               "ConditionSVarCompare$ GE1\nSVar:X:Count$CardCounters.ICE\n"
-               "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Iced\nTypes:Creature Werewolf\nPT:3/3\n"},
+    {"hatchery",
+     "Name:Test Hatchery\nManaCost:1 G\nTypes:Creature Human\nPT:1/1\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+     "Execute$ TrigMint | TriggerDescription$ When this enters, make a snake; then if there are three or more "
+     "creatures, transform it.\n"
+     "SVar:TrigMint:DB$ Token | TokenAmount$ 1 | TokenScript$ g_1_1_snake_test | TokenOwner$ You | "
+     "SubAbility$ DBTurn\n"
+     "SVar:DBTurn:DB$ SetState | Defined$ Self | Mode$ Transform | ConditionCheckSVar$ X | "
+     "ConditionSVarCompare$ GE3\nSVar:X:Count$Valid Creature\n"
+     "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Hatched\nTypes:Creature Werewolf\nPT:3/3\n"},
+    {"hatchery4",
+     "Name:Test Hatchery Four\nManaCost:1 G\nTypes:Creature Human\nPT:1/1\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+     "Execute$ TrigMint | TriggerDescription$ When this enters, make a snake; then if there are four or more "
+     "creatures, transform it.\n"
+     "SVar:TrigMint:DB$ Token | TokenAmount$ 1 | TokenScript$ g_1_1_snake_test | TokenOwner$ You | "
+     "SubAbility$ DBTurn\n"
+     "SVar:DBTurn:DB$ SetState | Defined$ Self | Mode$ Transform | ConditionCheckSVar$ X | "
+     "ConditionSVarCompare$ GE4\nSVar:X:Count$Valid Creature\n"
+     "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Hatched Four\nTypes:Creature Werewolf\nPT:3/3\n"},
+    {"icebox",
+     "Name:Test Icebox\nManaCost:1 U\nTypes:Creature Human\nPT:1/1\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+     "Execute$ TrigIce | TriggerDescription$ When this enters, put an ice counter on it; then if it has an ice "
+     "counter, transform it.\n"
+     "SVar:TrigIce:DB$ PutCounter | Defined$ Self | CounterType$ ICE | CounterNum$ 1 | SubAbility$ DBTurn\n"
+     "SVar:DBTurn:DB$ SetState | Defined$ Self | Mode$ Transform | ConditionCheckSVar$ X | "
+     "ConditionSVarCompare$ GE1\nSVar:X:Count$CardCounters.ICE\n"
+     "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Iced\nTypes:Creature Werewolf\nPT:3/3\n"},
     {"icebox2", "Name:Test Icebox Gate\nManaCost:1 U\nTypes:Creature Human\nPT:1/1\n"
                 "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
                 "Execute$ TrigIce | TriggerDescription$ When this enters, put an ice counter on it; then if it has an "
@@ -122,12 +125,27 @@ const char *kScripts[][2] = {
                "SVar:DBClue:DB$ Investigate | ConditionCheckSVar$ X | ConditionSVarCompare$ GE2\n"
                "SVar:X:Count$ValidHand Card.YouOwn\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"trinket", "Name:Test Trinket\nManaCost:1\nTypes:Artifact\n"},
+    // H6: a move that leaves the battlefield alone, then a step gated on the battlefield.
+    {"recall", "Name:Test Recall\nManaCost:1 B\nTypes:Sorcery\n"
+               "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ValidTgts$ Creature.YouOwn | "
+               "SubAbility$ DBDraw | SpellDescription$ Return target creature card from your graveyard to your hand. "
+               "If you control an artifact, draw a card.\n"
+               "SVar:DBDraw:DB$ Draw | NumCards$ 1 | ConditionPresent$ Artifact.YouCtrl | ConditionCompare$ GE1\n"},
+    // The same shape, but the move puts the card onto the battlefield: the gate may read it, so it stays manual.
+    {"raise", "Name:Test Raise\nManaCost:1 B\nTypes:Sorcery\n"
+              "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature.YouOwn | "
+              "SubAbility$ DBDraw | SpellDescription$ Return target creature card from your graveyard to the "
+              "battlefield. If you control an artifact, you may draw a card.\n"
+              "SVar:DBDraw:DB$ Draw | NumCards$ 1 | Optional$ True | ConditionPresent$ Artifact.YouCtrl | "
+              "ConditionCompare$ GE1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Hatchery", "Test Hatchery Four", "Test Icebox", "Test Icebox Gate", "Test Sleuth", "Test Bear"}) {
+    for (const char *name : {"Test Hatchery", "Test Hatchery Four", "Test Icebox", "Test Icebox Gate", "Test Sleuth",
+                             "Test Bear", "Test Trinket", "Test Recall", "Test Raise"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -137,7 +155,6 @@ std::string makeDeck()
     }
     return deck.writeToString_Native().toStdString();
 }
-
 
 int snakesOn(Server_Player *player)
 {
@@ -154,7 +171,8 @@ int partialNotices(const GameEventStorage &ges)
     for (const auto *item : ges.getGameEventList()) {
         const GameEvent &event = item->getGameEvent();
         if (event.HasExtension(Event_GameLogNotice::ext) &&
-            event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::CARD_PARTIALLY_RESOLVED) {
+            event.GetExtension(Event_GameLogNotice::ext).notice_type() ==
+                Event_GameLogNotice::CARD_PARTIALLY_RESOLVED) {
             ++n;
         }
     }
@@ -196,8 +214,8 @@ protected:
             server.library.addScript(script[0], script[1]);
         }
         server.library.addTokenScript("c_a_clue_draw", "Name:Clue Token\nManaCost:no cost\nTypes:Artifact Clue\n");
-        server.library.addTokenScript("g_1_1_snake_test",
-                                      "Name:Snake Token\nManaCost:no cost\nTypes:Creature Snake\nPT:1/1\nColors:green\n");
+        server.library.addTokenScript(
+            "g_1_1_snake_test", "Name:Snake Token\nManaCost:no cost\nTypes:Creature Snake\nPT:1/1\nColors:green\n");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -477,6 +495,52 @@ TEST_F(GuardedEffectTest, ARegisteredFamilyConditionIsNotReadBeforeTheEarlierSte
     }
     EXPECT_EQ(hand->getCards().size(), 2);
     EXPECT_EQ(clues, 1);
+}
+
+/// H6: the support check no longer calls the gate "after-changezone" when the earlier move stays off the battlefield.
+TEST_F(GuardedEffectTest, AMoveOffTheBattlefieldDoesNotDisturbABattlefieldGate)
+{
+    const auto reasonsOf = [&](const char *key) {
+        const auto found = server.library.find(QLatin1String(key));
+        QStringList reasons;
+        if (found.script) {
+            for (const rules::CardFace &face : found.script->faces) {
+                for (const auto &ability : rules::checkSupport(face).abilities) {
+                    reasons += ability.reasons;
+                }
+            }
+        } else {
+            ADD_FAILURE() << key;
+        }
+        return reasons;
+    };
+    EXPECT_FALSE(reasonsOf("Test Recall").contains("condition:after-changezone"));
+    EXPECT_TRUE(reasonsOf("Test Raise").contains("condition:after-changezone"));
+}
+
+TEST_F(GuardedEffectTest, AGraveyardReturnThenAGateOnTheBoardRunsBothSteps)
+{
+    startGame();
+    put(players[0], "Test Trinket", ZoneNames::TABLE);
+    Server_Card *dead = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    Server_CardZone *hand = players[0]->getZones().value(ZoneNames::HAND);
+    const int before = int(hand->getCards().size());
+    ASSERT_EQ(castAt(players[0], "Test Recall", dead), Response::RespOk);
+    EXPECT_EQ(int(hand->getCards().size()), before + 2);  // the creature, and the card the gate allowed
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk); // both steps undo as one unit
+    EXPECT_EQ(int(hand->getCards().size()), before);
+}
+
+TEST_F(GuardedEffectTest, AGraveyardReturnThenAFailingBoardGateStillReturnsTheCard)
+{
+    startGame();
+    Server_Card *dead = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    Server_CardZone *hand = players[0]->getZones().value(ZoneNames::HAND);
+    const int before = int(hand->getCards().size());
+    ASSERT_EQ(castAt(players[0], "Test Recall", dead), Response::RespOk);
+    EXPECT_EQ(int(hand->getCards().size()), before + 1); // no artifact: no draw
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(int(hand->getCards().size()), before);
 }
 
 } // namespace
