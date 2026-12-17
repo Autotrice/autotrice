@@ -158,11 +158,12 @@ QString onceLine(const QString &source, const QString &target = QString())
 const QString kChosen = QStringLiteral("Card.ChosenCardStrict,Emblem.ChosenCard");
 } // namespace
 
-TEST(EffectOnceShieldSpec, ChosenSourceNoVictimIsSupportedAndStaysNextOnly)
+TEST(EffectOnceShieldSpec, ChosenSourceNoVictimStaysRefused)
 {
-    // Form 1: Penance / Pilgrim of Justice: no ValidTarget (any victim), a narrowed source.
+    // Penance / Pilgrim of Justice: no ValidTarget (any victim). One event can hit several victims at once and the
+    // shield would be used up by the first, so it stays manual.
     const EffectStaticSpec spec = effectSpec("", onceLine("Card.ChosenCardStrict+BlackSource,Card.ChosenCardStrict+RedSource"));
-    EXPECT_TRUE(spec.supported()) << spec.reasons.join(",").toStdString();
+    EXPECT_FALSE(spec.supported());
     const EffectReplacementLine read = effectReplacementLine(
         onceLine("Card.ChosenCardStrict+RedSource"), {{"ExileEffect", kTail}});
     EXPECT_TRUE(read.retiresEffect);
@@ -171,8 +172,7 @@ TEST(EffectOnceShieldSpec, ChosenSourceNoVictimIsSupportedAndStaysNextOnly)
     const ReplacementSpec parsed = ReplacementSpec::parse(face, read.line);
     EXPECT_TRUE(parsed.prevention.chosenSource);
     EXPECT_TRUE(parsed.prevention.nextOnly) << "the rewritten line must still be a once-only shield";
-    EXPECT_TRUE(parsed.prevention.anyTarget);
-    EXPECT_TRUE(parsed.prevention.supported());
+    EXPECT_FALSE(parsed.prevention.supported());
 }
 
 TEST(EffectOnceShieldSpec, ChosenSourceImprintedCardVictim)
@@ -223,11 +223,11 @@ TEST(EffectOnceShieldSpec, NonChosenOncePreventionReadsHeldSets)
     EXPECT_TRUE(parsed.prevention.targetYou);
 }
 
-TEST(EffectOnceShieldSpec, ChosenTypeSourceIsSupportedForTheSourceCardsChoice)
+TEST(EffectOnceShieldSpec, ChosenTypeSourceStaysRefused)
 {
-    // Circle of Solace: "Card.ChosenType+inZoneBattlefield" against the chosen creature type of the Effect's card.
+    // Circle of Solace: the type the host card chose is not kept when the Effect is made, so it stays manual.
     const EffectStaticSpec spec = effectSpec("", onceLine("Card.ChosenType+inZoneBattlefield", "You"));
-    EXPECT_TRUE(spec.supported()) << spec.reasons.join(",").toStdString();
+    EXPECT_FALSE(spec.supported());
 }
 
 TEST(EffectOnceShieldSpec, PlainOnceLineWithoutTailIsNotRetiring)

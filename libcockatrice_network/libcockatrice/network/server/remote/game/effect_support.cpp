@@ -1990,7 +1990,8 @@ bool effectPreventsDamage(Server_Game *game,
                           const Server_Card *victimCard,
                           int amount,
                           bool combat,
-                          QString *effectName)
+                          QString *effectName,
+                          PreventingEffect *by)
 {
     if (amount <= 0 || !victim || !game->getAutomateCardEffects()) {
         return false;
@@ -2062,6 +2063,10 @@ bool effectPreventsDamage(Server_Game *game,
         return damageLineHits(library, p, holder, holderId, source, sourceControllerId, victim, victimCard, combat,
                               amount, game->getActivePlayer(), game->getCombat());
     };
+    // RX1: a once-only line is only the answer when nothing else prevents the damage; it is used up by the caller.
+    int retiringId = -1;
+    int retiringHits = 0;
+    QString retiringName;
     for (const serverrules::EffectReplacementSource &entry : serverrules::effectReplacementSources(game, library)) {
         for (int i = 0; i < entry.lines.size(); ++i) {
             const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*entry.face, entry.lines[i]);
@@ -2074,10 +2079,20 @@ bool effectPreventsDamage(Server_Game *game,
                 !lineHits(spec.prevention, nullptr, entry.controller->getPlayerId())) {
                 continue;
             }
-            if (effectName) {
-                *effectName = entry.card->getName();
+            const bool retires = i < entry.retiresEffect.size() && entry.retiresEffect[i];
+            if (!retires || !by) {
+                if (effectName) {
+                    *effectName = entry.card->getName();
+                }
+                return true;
             }
-            return true;
+            if (by->spent.contains(entry.effectId)) {
+                continue; // used up earlier in this resolve
+            }
+            if (++retiringHits == 1) {
+                retiringId = entry.effectId;
+                retiringName = entry.card->getName();
+            }
         }
     }
     // A face-up permanent's own supported `Prevent$ True` line.
@@ -2112,6 +2127,38 @@ bool effectPreventsDamage(Server_Game *game,
                 return true;
             }
         }
+    }
+    if (retiringHits > 0) {
+        by->effectId = retiringId;
+        by->contested = retiringHits > 1 || game->preventShieldOf(victim->getPlayerId(),
+                                                                  victimCard ? victimCard->getId() : -1, source) > 0;
+        if (effectName) {
+            *effectName = retiringName;
+        }
+        return true;
+    }
+    return false;
+}
+
+bool retireEffectStatic(Server_Game *game, int effectId, ResolveUndoStep &step)
+{
+    const QList<EffectStatic> &entries = game->getEffectStatics();
+    for (int i = 0; i < entries.size(); ++i) {
+        if (entries[i].id != effectId) {
+            continue;
+        }
+        const EffectStatic entry = entries[i];
+        game->removeEffectStaticById(effectId);
+        serverrules::invalidateActiveEvalCache(game);
+        step = ResolveUndoStep();
+        step.kind = ResolveUndoStep::Handler;
+        step.handler = QStringLiteral("EffectStatic");
+        step.playerId = entry.controllerId;
+        step.cardId = entry.sourceCardId;
+        step.data.insert(QStringLiteral("ended"), true);
+        step.data.insert(QStringLiteral("endedIndex"), i);
+        step.data.insert(QStringLiteral("endedEntry"), QVariant::fromValue(entry));
+        return true;
     }
     return false;
 }

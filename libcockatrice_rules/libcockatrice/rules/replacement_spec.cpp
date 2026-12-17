@@ -816,11 +816,6 @@ parsePrevention(const ScriptAbility &r, bool amountForm = false, bool allowGate 
     };
     QString source = r.param(QStringLiteral("ValidSource")).trimmed();
     QString chosenCheck = source;
-    if (out.retiresEffect) {
-        static const QRegularExpression chosenType(QStringLiteral("(?<=[.+])ChosenType(?=\\+|,|$)"));
-        out.sourceChosenType = chosenCheck.contains(chosenType);
-        chosenCheck.remove(chosenType);
-    }
     if (chosenCheck.contains(QLatin1String("Chosen"))) {
         reasons.append(QStringLiteral("prevent:ValidSource"));
     }
@@ -1035,7 +1030,7 @@ static ReplacementSpec::Prevention parsePreventionNextFromChosen(const CardFace 
     // caller's effectReplacementLine stripped `.IsImprinted`; the server checks the held set). Neither is read for a
     // shield that lasts the turn.
     const bool onlyCard = out.hasTargetCard && !out.targetYou && !out.targetPlayer && !out.targetOpponent;
-    const bool victimRead = (out.targetYou && !out.hasTargetCard) || (out.nextOnly && (out.anyTarget || onlyCard));
+    const bool victimRead = (out.targetYou && !out.hasTargetCard) || (out.nextOnly && onlyCard);
     if (out.combatOnly || out.nonCombatOnly || !out.amountOp.isEmpty() || out.blockedByHolder || out.blockingHolder ||
         out.hellbent || out.playerTurn || !victimRead || !out.tokenScript.isEmpty()) {
         out.reasons.append(QStringLiteral("prevent:ValidTarget"));

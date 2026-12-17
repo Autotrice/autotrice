@@ -2254,6 +2254,45 @@ QString CombatResolver::deal(Server_Player *dealer,
         }
     }
 
+    // RX1: a once-only Effect line is used up by the damage it prevents. All the damage of the step is one event, so a
+    // line that two assignments would both hit, or one that competes with another prevention, is the player's to
+    // order: refused before anything changes.
+    {
+        QList<int> seen;
+        for (int i = 0; i < plan.assignment_size(); ++i) {
+            const CombatAssignment &a = plan.assignment(i);
+            Server_Player *victim = findLivePlayer(game, a.target_player_id());
+            Server_Player *controller = findLivePlayer(game, a.source_player_id());
+            const Server_Card *source = tableCard(game, a.source_player_id(), a.source_card_id());
+            Server_Card *victimCard =
+                a.target_card_id() != -1 ? tableCard(game, a.target_player_id(), a.target_card_id()) : nullptr;
+            if (a.amount() <= 0 || !victim || !controller || !source || (a.target_card_id() != -1 && !victimCard) ||
+                redirects.contains(i)) {
+                continue;
+            }
+            effectsupport::PreventingEffect once;
+            QString byEffect;
+            if (!effectsupport::effectPreventsDamage(game, library, source, controller->getPlayerId(), victim,
+                                                     victimCard, a.amount(), true, &byEffect, &once) ||
+                (once.effectId < 0 && !once.contested)) {
+                continue;
+            }
+            if (once.contested || seen.contains(once.effectId)) {
+                const QString reason = once.contested
+                                           ? QStringLiteral("%1 and another prevention would both stop this damage; "
+                                                            "send the damage by hand")
+                                                 .arg(byEffect)
+                                           : QStringLiteral("%1 would stop the damage of more than one source at once; "
+                                                            "send the damage by hand")
+                                                 .arg(byEffect);
+                gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), byEffect, {}, QStringLiteral("DamageDone"),
+                                  QStringLiteral("once-effect:order"), QStringLiteral("combat"));
+                return reason;
+            }
+            seen.append(once.effectId);
+        }
+    }
+
     // C3b: assignments whose damage a `ReplaceWith$ Mill/GainLife` line replaces ("that many cards"), planned
     // before anything changes: the players the body works on are fixed here and any cards it would mill must go
     // to the graveyard unhindered.
@@ -2433,8 +2472,15 @@ QString CombatResolver::deal(Server_Player *dealer,
                 continue;
             }
             QString byEffect;
+            effectsupport::PreventingEffect once;
             if (effectsupport::effectPreventsDamage(game, library, source, controller->getPlayerId(), victim,
-                                                    victimCard, a.amount(), true, &byEffect)) {
+                                                    victimCard, a.amount(), true, &byEffect, &once)) {
+                if (once.effectId >= 0) {
+                    ResolveUndoStep retired;
+                    if (effectsupport::retireEffectStatic(game, once.effectId, retired)) {
+                        record.steps.append(retired);
+                    }
+                }
                 effectsupport::noticeEffectPrevented(ges, game->getActivePlayer(), victimCard, a.amount(), byEffect);
                 preventedTotal += a.amount();
                 continue;

@@ -287,9 +287,6 @@ struct ReplacementSpec
         /// RX1: the Effect's line ended with the self-exile tail (`effectReplacementLine` dropped it): the Effect is
         /// used up once the line prevented a damage event. For a chosen-source shield it only means @ref nextOnly.
         bool retiresEffect = false;
-        /// RX1: with @ref retiresEffect, `ChosenType` in ValidSource$ (the type the Effect's card chose; Circle of
-        /// Solace): the server judges it against that type, kept when the Effect is made.
-        bool sourceChosenType = false;
         bool combatOnly = false;      ///< `IsCombat$ True`
         bool nonCombatOnly = false;   ///< `IsCombat$ False`
         bool anySource = true;        ///< no ValidSource$
