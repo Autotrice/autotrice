@@ -188,7 +188,10 @@ void collectCandidates(Server_Game *game,
             candidates = {candidates.first()};
         }
         for (const Server_Card *card : candidates) {
-            if (card->getFaceDown()) {
+            // A face-down card in exile (Gonti, Lord of Luxury) may be cast by the one the permission is for, who may
+            // look at it. The list is that player's own and names the card by id only. In any other zone a face-down
+            // card says nothing of itself.
+            if (card->getFaceDown() && zone != ZoneNames::EXILE) {
                 continue;
             }
             const bool yours = owner == host;

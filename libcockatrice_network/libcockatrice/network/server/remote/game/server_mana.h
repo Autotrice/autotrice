@@ -410,6 +410,11 @@ public:
                       const QList<ManaRecord> &history,
                       GameEventStorage *ges) const;
 
+    /// The ways @p payer may spend mana "as though it were" another kind on a cost that is no spell or ability (an
+    /// UnlessCost$, ward): the board's and the Effects' ManaConvert statics that cover every cost.
+    static rules::ManaConversion unlessConversion(Server_Game *game,
+                                                  const rules::CardScriptLibrary *library,
+                                                  Server_Player *payer);
     /// The player's FREE mana: the six pool counters less the restricted mana the ledger holds (F4-S3).
     static rules::ManaPool poolOf(Server_Player *player);
     /// All six pool counters as a ManaPool, restricted mana included.

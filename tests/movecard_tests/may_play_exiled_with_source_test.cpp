@@ -103,6 +103,9 @@ const char *kScripts[][2] = {
     {"limited", "Name:Test Limited Wills\nManaCost:2 R\nTypes:Sorcery\nA:SP$ Effect | StaticAbilities$ STPlay\n"
                 "SVar:STPlay:Mode$ Continuous | Affected$ Card.YouCtrl | MayPlay$ True | MayPlayLimit$ 1 | "
                 "AffectedZone$ Graveyard\n"},
+    // MAYPLAY-FACEDOWN: a permission over exile reaches the cards put there face down (Gonti, Lord of Luxury).
+    {"peek", "Name:Test Peek\nManaCost:2 R\nTypes:Sorcery\nA:SP$ Effect | StaticAbilities$ STPlay\n"
+             "SVar:STPlay:Mode$ Continuous | Affected$ Card.nonLand | MayPlay$ True | AffectedZone$ Exile\n"},
     // MAYPLAY-AFTERSTACK: lands stay playable, a spell must be cheap (mana value 2 or less).
     {"after", "Name:Test After Stack\nManaCost:2 R\nTypes:Sorcery\nA:SP$ Effect | StaticAbilities$ STPlay\n"
               "SVar:STPlay:Mode$ Continuous | Affected$ Card.YouCtrl | ValidAfterStack$ Spell.cmcLE2 | MayPlay$ True | "
@@ -118,9 +121,10 @@ std::string makeDeck()
     deck.addCard("Test A Land", "main");
     deck.addCard("Test Wills", "main");
     deck.addCard("Test Wills", "main");
+    deck.addCard("Test Peek", "main");
     deck.addCard("Test Limited Wills", "main");
     deck.addCard("Test After Stack", "main");
-    for (int i = 0; i < 16; ++i) {
+    for (int i = 0; i < 15; ++i) {
         deck.addCard("Test Filler", "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -376,4 +380,35 @@ int main(int argc, char **argv)
 {
     ::testing::InitGoogleTest(&argc, argv);
     return RUN_ALL_TESTS();
+}
+
+TEST_F(MayPlayExiledWithSourceTest, ACardExiledFaceDownIsPlayableByTheHolderAndOnlyListedToThem)
+{
+    startGame();
+    const int me = players[0]->getPlayerId();
+    Server_Card *hidden = put(players[1], "Test Costly Nonland", ZoneNames::EXILE);
+    Server_Card *shown = put(players[1], "Test Cheap Nonland", ZoneNames::EXILE);
+    hidden->setFaceDown(true);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Peek", ZoneNames::STACK), ges), Response::RespOk)
+        << refusalOf(ges).toStdString();
+    EXPECT_EQ(namesGranted(me), (QStringList{"Test Cheap Nonland", "Test Costly Nonland"}));
+    EXPECT_TRUE(permissions(players[1]->getPlayerId()).isEmpty()); // the owner is offered nothing
+    bool listedHidden = false;
+    for (const serverrules::PlayPermission &p : permissions(me)) {
+        listedHidden = listedHidden || (p.cardId == hidden->getId() && p.zone == ZoneNames::EXILE);
+    }
+    EXPECT_TRUE(listedHidden);
+    Q_UNUSED(shown);
+}
+
+TEST_F(MayPlayExiledWithSourceTest, ACardFaceDownInAnotherZoneIsStillNotOffered)
+{
+    startGame();
+    const int me = players[0]->getPlayerId();
+    Server_Card *hidden = put(players[0], "Test Cheap Nonland", ZoneNames::GRAVE);
+    hidden->setFaceDown(true);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Wills", ZoneNames::STACK), ges), Response::RespOk);
+    EXPECT_EQ(namesGranted(me), QStringList{"Test Wills"});
 }
