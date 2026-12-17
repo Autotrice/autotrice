@@ -1367,10 +1367,9 @@ void checkParams(const ScriptAbility &ability,
             continue;
         }
         if (key == QLatin1String("RememberDamaged") && allowed.contains(key)) {
-            // DAMAGE-PARAMS: the server reads the damaged creatures only for ReplaceDyingDefined$ Remembered; it
-            // fills no Remembered list, so any other use (a later link's Defined$ Remembered) stays manual.
-            const QString who = ability.param(QStringLiteral("ReplaceDyingDefined")).trimmed();
-            if (who != QLatin1String("Remembered") && who != QLatin1String("Remembered.Creature")) {
+            // DR2g: the damage arm appends each damaged permanent to the chain's Remembered list, so a later link
+            // reads it (Defined$ Remembered, ConditionDefined$ Remembered, ReplaceDyingDefined$ Remembered).
+            if (value.trimmed() != QLatin1String("True")) {
                 reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
             }
             continue;
@@ -1656,7 +1655,34 @@ struct ChainFlow
     /// (`RememberChanged$`), so `ConditionDefined$ Remembered` can be read where the move left those cards.
     bool rememberedByMove = false;
     bool rememberedOther = false; ///< some other earlier link remembers cards
+    /// DR2g: an earlier `RememberDamaged$ True` link can damage a player. The Remembered list holds permanents only,
+    /// so its size (`Remembered$Amount`) would miss them.
+    bool rememberedMayMissPlayers = false;
 };
+
+/// DR2g: whether a DealDamage / DamageAll link can damage a player (its list of damaged permanents then omits them).
+static bool damageMayHitPlayers(const ScriptAbility &ability)
+{
+    if (ability.api == QLatin1String("DamageAll")) {
+        return ability.has(QStringLiteral("ValidPlayers"));
+    }
+    if (ability.has(QStringLiteral("ValidTgts"))) {
+        for (const QString &word : ability.param(QStringLiteral("ValidTgts")).split(QLatin1Char(','))) {
+            const QString w = word.trimmed();
+            if (!(w.startsWith(QLatin1String("Creature")) || w.startsWith(QLatin1String("Planeswalker")) ||
+                  w.startsWith(QLatin1String("Battle")) || w.startsWith(QLatin1String("Permanent")) ||
+                  w.startsWith(QLatin1String("Card")))) {
+                return true;
+            }
+        }
+        return false;
+    }
+    using Kind = DefinedSpec::Kind;
+    const Kind kind = DefinedSpec::parse(ability.param(QStringLiteral("Defined"))).kind;
+    return kind != Kind::Self && kind != Kind::Enchanted && kind != Kind::Equipped && kind != Kind::Remembered &&
+           kind != Kind::Triggered && kind != Kind::TriggeredAttacker && kind != Kind::TriggeredBlocker &&
+           kind != Kind::TriggeredTarget;
+}
 
 /// COST-PAID-LKI: the server records the facts of the cards an activated ability's cost sacrifices only when the cost
 /// has exactly one Sac/Discard/Return part and it is a Sac the pick reader accepts (server_mana.cpp, abilityPicked).
@@ -1908,7 +1934,9 @@ void checkChain(const CardFace &face,
             count.contains(QLatin1String("Remembered")) || operand.contains(QLatin1String("Remembered"));
         const bool rememberedOnlyBySize = (!count.contains(QLatin1String("Remembered")) || rememberedSize(count)) &&
                                           (!operand.contains(QLatin1String("Remembered")) || rememberedSize(operand));
-        if (readsRemembered && !(flow.remembers && rememberedOnlyBySize)) {
+        if (readsRemembered &&
+            !(flow.remembers && rememberedOnlyBySize &&
+              !(flow.rememberedMayMissPlayers && (rememberedSize(count) || rememberedSize(operand))))) {
             reasons.append(QStringLiteral("condition:Remembered"));
         }
         if (ability.has(QStringLiteral("Optional"))) {
@@ -1928,7 +1956,7 @@ void checkChain(const CardFace &face,
         if (!flow.earlier.isEmpty()) {
             const auto stable = [&](const QString &text) {
                 return text.isEmpty() || isInteger(text) || text.startsWith(QLatin1String("Number$")) ||
-                       (flow.remembers && rememberedSize(text)) ||
+                       (flow.remembers && !flow.rememberedMayMissPlayers && rememberedSize(text)) ||
                        text.startsWith(QLatin1String("Count$ResolvedThisTurn")) ||
                        text.startsWith(QLatin1String("Count$Monarch")) ||
                        text.startsWith(QLatin1String("Count$PromisedGift")) ||
@@ -2319,10 +2347,11 @@ void checkChain(const CardFace &face,
         reasons.append(QStringLiteral("valid:IsRemembered-without-producer"));
     }
     for (const auto &[key, value] : ability.params) {
-        // RememberDamaged fills no Remembered list (DAMAGE-PARAMS reads the damage directly), so it is no producer.
-        if (key.startsWith(QLatin1String("Remember")) && key != QLatin1String("RememberDamaged") &&
-            value.trimmed() != QLatin1String("False")) {
+        if (key.startsWith(QLatin1String("Remember")) && value.trimmed() != QLatin1String("False")) {
             flow.remembers = true;
+            if (key == QLatin1String("RememberDamaged") && damageMayHitPlayers(ability)) {
+                flow.rememberedMayMissPlayers = true;
+            }
             const bool toBattlefield =
                 ability.api == QLatin1String("ChangeZone") && key == QLatin1String("RememberChanged") &&
                 ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Battlefield") &&
@@ -4136,8 +4165,9 @@ bool FaceSupport::hasAutomatedEtb(const CardFace &face) const
 
 const QSet<QString> &playerDefinedApis()
 {
-    static const QSet<QString> apis = {"Draw",   "LoseLife", "GainLife", "DealDamage",  "Discard",  "Sacrifice", "Mill",
-                                       "Poison", "Shuffle",  "Seek",     "Investigate", "SkipTurn", "LosesGame"};
+    static const QSet<QString> apis = {
+        "Draw",    "LoseLife", "GainLife",    "DealDamage", "Discard",   "Sacrifice",  "Mill",   "Poison",
+        "Shuffle", "Seek",     "Investigate", "SkipTurn",   "LosesGame", "RevealHand", "Reveal", "PeekAndReveal"};
     return apis;
 }
 
