@@ -170,6 +170,8 @@ struct Parser
             spec.duration = CopySpec::Duration::Permanent;
         } else if (value == QLatin1String("UntilEndOfTurn") || value == QLatin1String("EOT")) {
             spec.duration = CopySpec::Duration::EndOfTurn;
+        } else if (value == QLatin1String("UntilYourNextTurn") && spec.api == CopySpec::Api::Clone) {
+            spec.duration = CopySpec::Duration::UntilYourNextTurn;
         } else {
             spec.duration = CopySpec::Duration::Other;
             refuse(QStringLiteral("duration:") + value);
