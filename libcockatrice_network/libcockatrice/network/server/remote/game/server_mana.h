@@ -93,6 +93,8 @@ struct ManaRecord
     /// PayCost (KW-MORPH): the payment turned permanent `cardId` on the payer's battlefield face up (Command_FlipCard
     /// pay_cost); undoing it turns the permanent face down again, while it is still face up there.
     bool turnedUpRecorded = false;
+    /// PayCost (Megamorph): the turn-up put a +1/+1 counter on `cardId`; undoing it takes the counter off again.
+    bool megamorphRecorded = false;
     bool manaSpentRecorded =
         false; ///< PayCost (K-TAIL): the payment recorded the mana spent on the spell; undoing it forgets it
     /// CS3: the payment recorded whether the alternative cost was the one paid (`Count$AltCost`); undoing it forgets
