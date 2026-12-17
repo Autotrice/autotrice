@@ -594,7 +594,13 @@ public:
             out.effects.append(plain);
             return {};
         }
-        if (spec.remembersPlayer) {
+        // M2-1: `ValidTgts$ Any` + `RememberObjects$ Targeted` remembers a targeted player as it would for a
+        // player-only target; a targeted card takes the card path below.
+        const bool targetedPlayerOnly = !spec.remembersPlayer && form == QLatin1String("Targeted") &&
+                                        link.has(QStringLiteral("ValidTgts")) && !ctx.targets.isEmpty() &&
+                                        std::all_of(ctx.targets.cbegin(), ctx.targets.cend(),
+                                                    [](const EffectTarget &t) { return t.player && !t.card; });
+        if (spec.remembersPlayer || targetedPlayerOnly) {
             // FX-S4-PLAYER: the effect remembers the triggering event's player (no card list to carry).
             QList<int> playerIds;
             if (form == QLatin1String("Targeted")) {
