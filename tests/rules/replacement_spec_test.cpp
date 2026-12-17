@@ -554,12 +554,14 @@ TEST(ReplacementUntapPrevent, DamagePreventionOnPermanents)
     // Conditional or unreadable shields stay manual.
     for (const char *line :
          {"Event$ DamageDone | Prevent$ True | ValidTarget$ Card.Self | PlayerTurn$ False",
-          "Event$ DamageDone | Prevent$ True | ValidTarget$ Creature.Self | IsPresent$ "
-          "Artifact.Creature+YouCtrl+attacking",
           "Event$ DamageDone | ActiveZones$ Command | Prevent$ True | ValidTarget$ Creature.YouCtrl"}) {
         const ReplacementSpec s = parse(face(line));
         EXPECT_EQ(s.kind, ReplacementSpec::Unsupported) << line;
     }
+    // An IsPresent$ gate on the shield's own permanent is read by the selector code now (it is no longer manual).
+    const ReplacementSpec present = parse(face("Event$ DamageDone | Prevent$ True | ValidTarget$ Creature.Self | "
+                                               "IsPresent$ Artifact.Creature+YouCtrl+attacking"));
+    EXPECT_EQ(present.kind, ReplacementSpec::DamagePrevention);
 }
 
 TEST(ReplacementRedirect, ValidLkiNamesTheDyingCard)
@@ -618,9 +620,11 @@ TEST(ReplacementEnterTapped, LiteralEntryCounters)
     EXPECT_EQ(s.enterTapped.counterType, "CHARGE");
     EXPECT_EQ(s.enterTapped.counterCount, 2);
 
-    // Stun counters and computed amounts stay manual.
+    // Stun counters are entry counters too (the server applies the stun untap rule); computed amounts stay manual.
     f.svars.insert("Put", "DB$ PutCounter | ETB$ True | Defined$ Self | CounterType$ STUN | CounterNum$ 2");
-    expectStillManual(parse(f));
+    const ReplacementSpec stun = parse(f);
+    EXPECT_EQ(stun.kind, ReplacementSpec::SelfEntersTapped);
+    EXPECT_EQ(stun.enterTapped.counterType, "STUN");
     f.svars.insert("Put", "DB$ PutCounter | ETB$ True | Defined$ Self | CounterType$ CHARGE | CounterNum$ X");
     expectStillManual(parse(f));
 }
@@ -821,6 +825,50 @@ TEST(ReplacementRunChain, GatedWinsGameWithUnreadableConditionStaysRefused)
                              "ConditionSVarCompare$ EQ0"}) {
         EXPECT_TRUE(abilityVetoed(gatedWinFace(QString::fromLatin1(line)))) << line;
     }
+}
+
+namespace
+{
+CardFace highestLifeWinFace(const QString &winLine,
+                            const QString &tiedText = QStringLiteral("PlayerCountPlayers$TiedForHighestLife"))
+{
+    CardFace f;
+    f.svars.insert("Win", winLine);
+    f.svars.insert("X", "PlayerCountPlayers$HighestLifeTotal");
+    f.svars.insert("NumHighest", tiedText);
+    f.abilities.append(ScriptAbility::parse("SP$ WinsGame | Defined$ Player.lifeEQX | ConditionCheckSVar$ NumHighest | "
+                                            "ConditionSVarCompare$ LT2"));
+    return f;
+}
+} // namespace
+
+// C1-5: "the player with the highest life total wins; a tie wins nothing" reads both life counts from the board.
+TEST(ReplacementRunChain, HighestLifeWinnerGatedByTieCountIsSupported)
+{
+    const CardFace f = highestLifeWinFace("unused");
+    EXPECT_FALSE(abilityVetoed(f));
+}
+
+TEST(ReplacementRunChain, HighestLifeWinnerWithUnreadableTieCountStaysRefused)
+{
+    EXPECT_TRUE(abilityVetoed(highestLifeWinFace("unused", "PlayerCountPlayers$MadeUpCount")));
+}
+
+TEST(ReplacementRunChain, HighestAndTiedLifeCountsReadTheBoard)
+{
+    const QMap<QString, QString> svars{{"X", "PlayerCountPlayers$HighestLifeTotal"},
+                                       {"T", "PlayerCountPlayers$TiedForHighestLife"}};
+    const CountExpr highest = CountExpr::parseAmount("X", svars);
+    const CountExpr tied = CountExpr::parseAmount("T", svars);
+    ASSERT_TRUE(highest.isSupported());
+    ASSERT_TRUE(tied.isSupported());
+    BoardView board;
+    EXPECT_EQ(highest.evaluate(board), std::nullopt);
+    EXPECT_EQ(tied.evaluate(board), std::nullopt);
+    board.highestLife = 31;
+    board.tiedForHighestLife = 2;
+    EXPECT_EQ(highest.evaluate(board), 31);
+    EXPECT_EQ(tied.evaluate(board), 2);
 }
 
 TEST(ReplacementPreventChosen, EmblemWithExtraPropertiesIsRefused)

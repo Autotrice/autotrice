@@ -217,6 +217,10 @@ struct BoardView
     std::optional<QPair<quintptr, int>> sourceKey;
     int viewerId = -1;
     QList<int> opponentIds;
+    /// The highest life total among players still in the game, and how many share it (`PlayerCountPlayers$
+    /// HighestLifeTotal` / `$TiedForHighestLife`); unset when the server did not fill them.
+    std::optional<int> highestLife;
+    std::optional<int> tiedForHighestLife;
     /// Every opponent's player id whether or not the game keeps history, and the controller of each `battlefield` card
     /// (same index), for `PlayerCountOpponents$HighestValid <sel>`; empty when the server did not fill them.
     QList<int> allOpponentIds;
