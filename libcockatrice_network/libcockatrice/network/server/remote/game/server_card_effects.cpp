@@ -6544,7 +6544,24 @@ QString runResolveSegment(SegmentContext &seg,
             if (targeted && !targetedPlayers(affected)) {
                 return QStringLiteral("this spell targets a player, not a card");
             }
-            if (!targeted && !earliertargets::names(defined)) {
+            if (!targeted && api == QLatin1String("GainLife") && defined == QLatin1String("RememberedController")) {
+                // S4c2: each player who owns a card the earlier Draw remembered gains the life, once. The drawn
+                // cards are still in their owner's library while the chain is planned, so the zone names the owner.
+                if (!remembered.produced) {
+                    const QString why = QStringLiteral("this gains life by what was remembered, which the server "
+                                                       "doesn't have; resolve it by hand");
+                    gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api, why,
+                                      QStringLiteral("resolve"));
+                    return why;
+                }
+                for (const Server_Card *rc : remembered.cards) {
+                    Server_Player *owner =
+                        (rc && rc->getZone()) ? qobject_cast<Server_Player *>(rc->getZone()->getPlayer()) : nullptr;
+                    if (owner && !affected.contains(owner)) {
+                        affected.append(owner);
+                    }
+                }
+            } else if (!targeted && !earliertargets::names(defined)) {
                 affected = definedPlayers(defined);
             } else if (!targeted) {
                 if (const QString why = earliertargets::players(handlerContext, affected); !why.isEmpty()) {

@@ -835,6 +835,10 @@ void checkParams(const ScriptAbility &ability,
                // that producer).
                (who == QLatin1String("Remembered") && ability.api == QLatin1String("Draw") &&
                 !ability.has(QStringLiteral("ValidTgts"))) ||
+               // S4c2: each player who owns one of the cards an earlier remembered Draw drew gains life (checkChain
+               // wants that producer).
+               (who == QLatin1String("RememberedController") && ability.api == QLatin1String("GainLife") &&
+                !ability.has(QStringLiteral("ValidTgts"))) ||
                (who == QLatin1String("TargetedAndYou") && ability.api == QLatin1String("Draw") &&
                 ability.has(QStringLiteral("ValidTgts"))) ||
                (who == QLatin1String("Targeted") && hasTarget && !ability.has(QStringLiteral("ValidTgts")) &&
@@ -1614,6 +1618,7 @@ struct ChainFlow
     bool remembers = false;     ///< an earlier link of the chain remembers cards (`Remember...$`)
     bool remembersPlayers =
         false; ///< an earlier Discard remembers the players who discarded (RememberDiscardingPlayers$)
+    bool rememberedDraw = false;   ///< an earlier Draw remembers the cards it drew (RememberDrawn$)
     bool insideSpellCast = false;  ///< the chain is the Execute$ of a Mode$ SpellCast trigger
     bool sacRecorded = false;      ///< an activated ability whose cost records the card it sacrifices (Sacrificed)
     bool hasRememberedCmc = false; ///< an ImmediateTrigger carried TriggeredCardLKICopy's mana value into this chain
@@ -1743,6 +1748,10 @@ static bool drawRememberChainSupported(const CardFace &face, const ScriptAbility
             }
             if (key == QLatin1String("ConditionDefined") && text == QLatin1String("Remembered") &&
                 link.param(QStringLiteral("ConditionPresent")).trimmed() == QLatin1String("Card")) {
+                continue;
+            }
+            if (link.api == QLatin1String("GainLife") && key == QLatin1String("Defined") &&
+                text == QLatin1String("RememberedController")) {
                 continue;
             }
             const QString body = face.svars.value(text, text).trimmed();
@@ -2263,6 +2272,16 @@ void checkChain(const CardFace &face,
     if (ability.api == QLatin1String("Discard") &&
         ability.param(QStringLiteral("RememberDiscardingPlayers")).trimmed() == QLatin1String("True")) {
         flow.remembersPlayers = true;
+    }
+    // S4c2: `Defined$ RememberedController` is the owner of each drawn card, so it needs a remembered Draw before it.
+    if (ability.api == QLatin1String("GainLife") &&
+        ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("RememberedController") &&
+        !flow.rememberedDraw) {
+        reasons.append(QStringLiteral("defined:GainLife.RememberedController-without-producer"));
+    }
+    if (ability.api == QLatin1String("Draw") && ability.has(QStringLiteral("RememberDrawn")) &&
+        ability.param(QStringLiteral("RememberDrawn")).trimmed() != QLatin1String("False")) {
+        flow.rememberedDraw = true;
     }
     // DAMAGE-DEFINED: DealDamage is not in takesDefinedCards (its Defined$ also names players), so its own
     // Remembered-without-producer check sits here instead.
