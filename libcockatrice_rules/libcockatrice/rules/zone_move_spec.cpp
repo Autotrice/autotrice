@@ -282,7 +282,7 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             }
         } else if (key == QLatin1String("Imprint") && !spec.all) {
             isTrue(key, value, spec.imprint); // CHOSEN-STATE: the moved cards are imprinted on the source
-        } else if (key == QLatin1String("Duration") && value == QLatin1String("UntilHostLeavesPlay") && !spec.all) {
+        } else if (key == QLatin1String("Duration") && value == QLatin1String("UntilHostLeavesPlay")) {
             spec.untilHostLeaves =
                 true; // CHANGEZONE-DURATION: the exiled card returns when the source leaves the battlefield
         } else if (key == QLatin1String("TargetsWithDefinedController") && !spec.all) {
