@@ -5926,9 +5926,11 @@ TEST_F(PtStaticsTest, ALockedEditDropsAnEarlierAdjustment)
     ASSERT_EQ(setPT(players[0], bear, "*/2"), Response::RespOk);
     EXPECT_TRUE(bear->getPtOverride());
     EXPECT_FALSE(bear->hasManualPtDelta());
+    EXPECT_EQ(pt(bear), "*/2");
     ASSERT_EQ(setPT(players[0], bear, "4/4"), Response::RespOk); // over "*/2": nothing to count from
     EXPECT_TRUE(bear->getPtOverride());
     EXPECT_FALSE(bear->hasManualPtDelta());
+    EXPECT_EQ(pt(bear), "4/4") << "locked: no stale +1/+1 on top";
     ASSERT_EQ(setPT(players[0], bear, ""), Response::RespOk);
     EXPECT_EQ(pt(bear), "2/2") << "cleared: no old +1/+1 comes back";
 }
