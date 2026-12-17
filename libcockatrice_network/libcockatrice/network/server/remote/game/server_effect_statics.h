@@ -49,14 +49,17 @@ struct EffectStatic
     QList<RememberedObject> remembered; ///< FX-S4: `RememberObjects$`, what `IsRemembered` in the static means
     bool exileOnMoved = false;          ///< FX-S4: the effect ends when a remembered card leaves its zone
     bool forgetOnMoved = false;         ///< FX-S4: a remembered card that leaves its zone is dropped from the set
+    /// CE6: the effect ends when an imprinted card leaves the zone it was imprinted in (an end trigger on
+    /// `IsImprinted`; `exileOnMoved` is the same for the remembered set).
+    bool exileOnImprintedMoved = false;
     /// CS6: `ForgetOnCast$ <selector>`: the effect waits for the next spell its controller casts that the selector
     /// matches, then is bound to it (@ref boundSpell): its statics apply to that spell only, and it ends when the spell
     /// leaves the stack. Unbound, its statics apply to nothing.
     QString forgetOnCast;
     bool castBound = false;
     RememberedObject boundSpell; ///< the spell (object, zone, zone-change count at the cast) once @ref castBound
-    QString forgetCounter;  ///< `ForgetCounter$`: a remembered card with none of this counter type left is dropped
-    bool remembers = false; ///< the effect has a remembered set (it may have emptied)
+    QString forgetCounter;       ///< `ForgetCounter$`: a remembered card with none of this counter type left is dropped
+    bool remembers = false;      ///< the effect has a remembered set (it may have emptied)
     /// F3-9: `ImprintCards$`: the effect keeps an imprinted set (@ref imprinted), read as `IsImprinted`.
     bool imprints = false;
     /// CE5: `ImprintCards$`, kept apart from @ref remembered so one effect can hold both
@@ -137,8 +140,8 @@ struct EffectStaticSource
     QList<const Server_Card *> remembered = {}; ///< the remembered cards still in their zones
     bool remembersPlayer =
         false; ///< FX-S4-PLAYER: the static reads `ControlledBy Remembered` from @ref rememberedPlayers
-    QList<int> rememberedPlayers = {};         ///< the remembered players still in the game
-    quint64 timestamp = 0;                     ///< TIMESTAMPS (CR 613.7): from EffectStatic::timestamp
+    QList<int> rememberedPlayers = {}; ///< the remembered players still in the game
+    quint64 timestamp = 0;             ///< TIMESTAMPS (CR 613.7): from EffectStatic::timestamp
     /// CS6: a `ForgetOnCast$` effect bound to a spell: its statics apply to that card only (null for any other effect).
     const Server_Card *scopedTo = nullptr;
     bool imprints = false;                     ///< F3-9/CE5: the static reads `IsImprinted` from @ref imprinted

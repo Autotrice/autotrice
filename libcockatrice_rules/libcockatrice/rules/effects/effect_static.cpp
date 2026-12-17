@@ -329,15 +329,11 @@ ScriptAbility effectTriggerLine(const QString &svarValue, bool oneOffOk)
     return line;
 }
 
-bool effectTriggerEndsEffect(const QMap<QString, QString> &svars, const QString &name)
+namespace
 {
-    const ScriptAbility line = ScriptAbility::parse(svars.value(name));
-    if (!line.isValid() || line.kind != QLatin1String("Mode") ||
-        line.param(QStringLiteral("Static")).trimmed() != QLatin1String("True") ||
-        line.param(QStringLiteral("TriggerZones")).trimmed() != QLatin1String("Command")) {
-        return false;
-    }
-    const QString execute = line.param(QStringLiteral("Execute")).trimmed();
+/// Whether the Execute chain @p execute of an Effect's trigger is only "the Effect exiles itself".
+bool executeExilesEffect(const QMap<QString, QString> &svars, const QString &execute)
+{
     if (execute.isEmpty() || !svars.contains(execute)) {
         return false;
     }
@@ -360,6 +356,62 @@ bool effectTriggerEndsEffect(const QMap<QString, QString> &svars, const QString 
         return false; // a SubAbility, a target, a choice: not a plain "the effect exiles itself"
     }
     return true;
+}
+} // namespace
+
+bool effectTriggerEndsEffect(const QMap<QString, QString> &svars, const QString &name)
+{
+    const ScriptAbility line = ScriptAbility::parse(svars.value(name));
+    if (!line.isValid() || line.kind != QLatin1String("Mode") ||
+        line.param(QStringLiteral("Static")).trimmed() != QLatin1String("True") ||
+        line.param(QStringLiteral("TriggerZones")).trimmed() != QLatin1String("Command")) {
+        return false;
+    }
+    return executeExilesEffect(svars, line.param(QStringLiteral("Execute")).trimmed());
+}
+
+EffectLeaveEnd effectTriggerEndsOnLeave(const QMap<QString, QString> &svars, const QString &name)
+{
+    EffectLeaveEnd end;
+    const ScriptAbility line = ScriptAbility::parse(svars.value(name));
+    if (!line.isValid() || line.kind != QLatin1String("Mode") || line.api != QLatin1String("ChangesZone") ||
+        line.param(QStringLiteral("Static")).trimmed() != QLatin1String("True") ||
+        line.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Battlefield") ||
+        (line.has(QStringLiteral("Destination")) &&
+         line.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Any")) ||
+        (line.has(QStringLiteral("TriggerZones")) &&
+         line.param(QStringLiteral("TriggerZones")).trimmed() != QLatin1String("Command")) ||
+        !executeExilesEffect(svars, line.param(QStringLiteral("Execute")).trimmed())) {
+        return end;
+    }
+    // Nothing but the keys this form is read by: any other filter (ExcludedDestinations, a count, a condition) is not
+    // "the card left the battlefield" and keeps the trigger on the event matcher.
+    for (const auto &pair : line.params) {
+        const QString &key = pair.first;
+        if (key != QLatin1String("Mode") && key != QLatin1String("Origin") && key != QLatin1String("Destination") &&
+            key != QLatin1String("ValidCard") && key != QLatin1String("Execute") && key != QLatin1String("Static") &&
+            key != QLatin1String("TriggerZones") && key != QLatin1String("TriggerDescription")) {
+            return end;
+        }
+    }
+    // `<Type>.IsRemembered` / `<Type>.IsImprinted` alternatives, with nothing else on the selector.
+    static const QSet<QString> types = {"Card", "Creature", "Permanent", "Artifact", "Enchantment", "Land"};
+    bool any = false;
+    for (const QString &raw : line.param(QStringLiteral("ValidCard")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QStringList parts = raw.trimmed().split(QLatin1Char('.'));
+        if (parts.size() != 2 || !types.contains(parts[0])) {
+            return EffectLeaveEnd{};
+        }
+        if (parts[1] == QLatin1String("IsRemembered")) {
+            end.remembered = true;
+        } else if (parts[1] == QLatin1String("IsImprinted")) {
+            end.imprinted = true;
+        } else {
+            return EffectLeaveEnd{};
+        }
+        any = true;
+    }
+    return any ? end : EffectLeaveEnd{};
 }
 
 ScriptAbility effectEndsTriggerLine(const QString &svarValue)
@@ -784,6 +836,19 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 }
                 if (!svars.contains(triggerName)) {
                     spec.reasons.append(QStringLiteral("svar-missing:") + triggerName);
+                    continue;
+                }
+                // CE6: "when the remembered / imprinted card leaves the battlefield, exile this Effect" is a lapse
+                // condition of the entry (the set is watched like `ExileOnMoved$`), not a trigger the server offers.
+                // Anything the watch can't read (a Self set, a player, a set the link keeps none of) is judged below
+                // as an ordinary trigger, which refuses it.
+                const EffectLeaveEnd leaveEnd = effectTriggerEndsOnLeave(svars, triggerName);
+                if (leaveEnd.any() && !spec.remembersPlayer && !link.has(QStringLiteral("ForgetOnMoved")) &&
+                    spec.rememberObjects != QLatin1String("Self") && spec.imprintObjects != QLatin1String("Self") &&
+                    (!leaveEnd.remembered || link.has(QStringLiteral("RememberObjects"))) &&
+                    (!leaveEnd.imprinted || !spec.imprintObjects.isEmpty())) {
+                    spec.endsWhenRememberedLeave = spec.endsWhenRememberedLeave || leaveEnd.remembered;
+                    spec.endsWhenImprintedLeave = spec.endsWhenImprintedLeave || leaveEnd.imprinted;
                     continue;
                 }
                 const bool endsEffect = effectTriggerEndsEffect(svars, triggerName);
