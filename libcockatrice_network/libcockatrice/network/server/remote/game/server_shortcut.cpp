@@ -95,7 +95,8 @@ Response::ResponseCode refuse(Server_Game *game,
                               Server_AbstractParticipant *who,
                               GameEventStorage &ges,
                               const QString &name,
-                              const QString &reason)
+                              const QString &reason,
+                              Response::ResponseCode code = Response::RespContextError)
 {
     gaplog::recordGap(game, QStringLiteral("refused:shortcut"), name, {}, {}, reason, QStringLiteral("shortcut"));
     Event_GameLogNotice event;
@@ -103,7 +104,7 @@ Response::ResponseCode refuse(Server_Game *game,
     event.set_card_name(name.toStdString());
     event.set_reason(reason.toStdString());
     ges.enqueueGameEvent(event, who->getPlayerId());
-    return Response::RespContextError;
+    return code;
 }
 
 int alivePlayers(const Server_Game *game)
@@ -140,14 +141,17 @@ Response::ResponseCode propose(Server_AbstractParticipant *who,
     Server_Game *game = who->getGame();
     ServerJournal &journal = game->getJournal();
     if (who->isSpectator()) {
-        return Response::RespFunctionNotAllowed;
+        return refuse(game, who, ges, {}, QStringLiteral("spectators cannot repeat commands"),
+                      Response::RespFunctionNotAllowed);
     }
     if (!game->getGameStarted()) {
-        return Response::RespGameNotStarted;
+        return refuse(game, who, ges, {}, QStringLiteral("the game has not started"), Response::RespGameNotStarted);
     }
     if (ges.getForcedByJudge() != -1) {
-        return Response::RespFunctionNotAllowed;
+        return refuse(game, who, ges, {}, QStringLiteral("a judge cannot repeat commands for a player"),
+                      Response::RespFunctionNotAllowed);
     }
+    journal.expire(game);
     if (!game->getAutomateCardEffects()) {
         return refuse(game, who, ges, {}, QStringLiteral("card effects are not automated in this game"));
     }
@@ -249,10 +253,12 @@ Response::ResponseCode propose(Server_AbstractParticipant *who,
     return Response::RespOk;
 }
 
-Response::ResponseCode stop(Server_AbstractParticipant *who, const Command_StopShortcut & /*cmd*/)
+Response::ResponseCode
+stop(Server_AbstractParticipant *who, const Command_StopShortcut & /*cmd*/, GameEventStorage &ges)
 {
     if (who->isSpectator()) {
-        return Response::RespFunctionNotAllowed;
+        return refuse(who->getGame(), who, ges, {}, QStringLiteral("spectators cannot stop a shortcut"),
+                      Response::RespFunctionNotAllowed);
     }
     ServerJournal &journal = who->getGame()->getJournal();
     if (journal.running) {

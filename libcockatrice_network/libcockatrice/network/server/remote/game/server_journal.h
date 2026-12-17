@@ -55,6 +55,8 @@ public:
     /// Appends the command that just returned RespOk. Clears the list first when the turn changed. Does nothing
     /// while a shortcut runs (its repeats are not journaled).
     void record(const Server_Game *game, int senderId, const GameCommand &command, const Pending &pending);
+    /// Drops the entries of an earlier turn, so a read before the first gated command of a turn sees none.
+    void expire(const Server_Game *game);
     void clear();
 
     int size() const

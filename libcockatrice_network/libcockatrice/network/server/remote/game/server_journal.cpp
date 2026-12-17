@@ -115,6 +115,14 @@ void ServerJournal::record(const Server_Game *game, int senderId, const GameComm
     }
 }
 
+void ServerJournal::expire(const Server_Game *game)
+{
+    if (turn != game->getTurnNumber()) {
+        entries.clear();
+        turn = game->getTurnNumber();
+    }
+}
+
 void ServerJournal::clear()
 {
     entries.clear();

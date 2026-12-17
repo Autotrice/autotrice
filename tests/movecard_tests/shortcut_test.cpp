@@ -559,6 +559,30 @@ TEST_F(ShortcutTest, TheJournalClearsWhenTheTurnChanges)
     EXPECT_EQ(game->getJournal().last()->senderId, players[1]->getPlayerId());
 }
 
+TEST_F(ShortcutTest, ANewTurnHasNothingToRepeatBeforeItsFirstCommand)
+{
+    startGame();
+    Server_Card *lever = put(players[0], "Test Lever");
+    GameEventStorage first;
+    ASSERT_EQ(activate(players[0], lever, first), Response::RespOk);
+    game->nextTurn();
+    GameEventStorage ges;
+    EXPECT_NE(propose(players[0], 2, ges), Response::RespOk);
+    EXPECT_EQ(notices(ges, Event_GameLogNotice::SHORTCUT_REFUSED).size(), 1);
+}
+
+TEST_F(ShortcutTest, SpectatorAndStopRefusalsAreStillRecorded)
+{
+    startGame();
+    GameEventStorage ges;
+    // a judge-forced propose is refused with a notice
+    GameCommand propose;
+    propose.MutableExtension(Command_ProposeShortcut::ext)->set_iterations(2);
+    ges.setForcedByJudge(players[0]->getPlayerId());
+    EXPECT_EQ(send(players[0], propose, ges), Response::RespFunctionNotAllowed);
+    EXPECT_EQ(notices(ges, Event_GameLogNotice::SHORTCUT_REFUSED).size(), 1);
+}
+
 TEST_F(ShortcutTest, ManualGamesRefuseAndSayWhy)
 {
     startGame(false, false);

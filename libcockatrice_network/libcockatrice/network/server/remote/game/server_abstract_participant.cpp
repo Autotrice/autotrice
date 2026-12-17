@@ -1113,7 +1113,7 @@ Response::ResponseCode Server_AbstractParticipant::dispatchGameCommand(const Gam
         case GameCommand::PROPOSE_SHORTCUT:
             return shortcut::propose(this, command.GetExtension(Command_ProposeShortcut::ext), rc, ges);
         case GameCommand::STOP_SHORTCUT:
-            return shortcut::stop(this, command.GetExtension(Command_StopShortcut::ext));
+            return shortcut::stop(this, command.GetExtension(Command_StopShortcut::ext), ges);
         case GameCommand::DECLARE_ATTACKER:
             return cmdDeclareAttacker(command.GetExtension(Command_DeclareAttacker::ext), rc, ges);
             break;

@@ -21,7 +21,7 @@ Response::ResponseCode propose(Server_AbstractParticipant *who,
                                ResponseContainer &rc,
                                GameEventStorage &ges);
 /// Command_StopShortcut: the running shortcut halts at the end of its current iteration. No effect when none runs.
-Response::ResponseCode stop(Server_AbstractParticipant *who, const Command_StopShortcut &cmd);
+Response::ResponseCode stop(Server_AbstractParticipant *who, const Command_StopShortcut &cmd, GameEventStorage &ges);
 } // namespace shortcut
 
 #endif
