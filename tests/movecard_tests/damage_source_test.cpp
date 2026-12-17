@@ -31,6 +31,7 @@
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/script_support.h>
