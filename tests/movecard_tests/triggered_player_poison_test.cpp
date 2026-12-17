@@ -45,12 +45,14 @@
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/response_combat_damage_plan.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -58,6 +60,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -129,6 +132,10 @@ const char *kScripts[][2] = {
                "T:Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | CombatDamage$ True | "
                "Execute$ TrigLook | TriggerZones$ Battlefield | TriggerDescription$ That player reveals their hand.\n"
                "SVar:TrigLook:DB$ RevealHand | Defined$ TriggeredTarget\n"},
+    {"assassin", "Name:Test Assassin\nManaCost:1 B\nTypes:Creature Assassin\nPT:1/1\n"
+                 "T:Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | CombatDamage$ True | "
+                 "Execute$ TrigLose | TriggerZones$ Battlefield | TriggerDescription$ That player loses the game.\n"
+                 "SVar:TrigLose:DB$ LosesGame | Defined$ TriggeredTarget\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -137,6 +144,7 @@ std::string makeDeck()
     DeckList deck;
     deck.addCard("Test Viper", "main");
     deck.addCard("Test Walker", "main");
+    deck.addCard("Test Assassin", "main");
     for (int i = 0; i < 20; ++i) {
         deck.addCard("Forest", "main");
     }
@@ -237,7 +245,8 @@ protected:
                 for (Server_Card *card : zone(player, to)->getCards()) {
                     if (!before.contains(card)) {
                         // The server only knows P/T from the client's card database; tests set it.
-                        static const QMap<QString, QString> pts = {{"Test Viper", "1/1"}, {"Test Walker", "1/1"}};
+                        static const QMap<QString, QString> pts = {
+                            {"Test Viper", "1/1"}, {"Test Walker", "1/1"}, {"Test Assassin", "1/1"}};
                         card->setPT(pts.value(name));
                         return card;
                     }
@@ -367,7 +376,7 @@ static Response::ResponseCode resolveOffer(Server_Game *game, Server_Player *pla
 
 TEST_F(TriggeredPlayerPoisonTest, SupportCheck)
 {
-    for (const char *name : {"Test Viper", "Test Walker"}) {
+    for (const char *name : {"Test Viper", "Test Walker", "Test Assassin"}) {
         const auto lookup = server.library.find(name);
         ASSERT_TRUE(lookup);
         EXPECT_TRUE(rules::checkSupport(lookup.script->faces[lookup.face]).abilities.value(0).supported) << name;
@@ -412,4 +421,32 @@ TEST_F(TriggeredPlayerPoisonTest, CombatDamageRevealsTheDamagedPlayersHand)
                 std::any_of(uis[0]->reasons.begin(), uis[0]->reasons.end(),
                             [](const QString &r) { return r.startsWith("B revealed their hand"); }))
         << qPrintable(uis[0]->reasons.join(" | "));
+}
+
+// DR2e: LosesGame names the damaged player; only that player is asked whether to concede.
+TEST_F(TriggeredPlayerPoisonTest, CombatDamageMakesTheDamagedPlayerTheOneAskedToLose)
+{
+    startGame();
+    game->setActivePhase(kDeclareAttackers);
+    attack("Test Assassin");
+    toDamage();
+    ASSERT_EQ(deal(), Response::RespOk);
+    const QList<Server_Card *> mine = offers(players[0]);
+    ASSERT_EQ(mine.size(), 1);
+    Command_ResolveCard cmd;
+    cmd.set_card_id(mine[0]->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+    QList<int> responders;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_PromptRequest::ext)) {
+            responders.append(event.GetExtension(Event_PromptRequest::ext).prompt().responder_player_id());
+        }
+    }
+    ASSERT_FALSE(responders.isEmpty());
+    for (int who : responders) {
+        EXPECT_EQ(who, players[1]->getPlayerId());
+    }
+    EXPECT_FALSE(players[1]->getConceded());
 }
