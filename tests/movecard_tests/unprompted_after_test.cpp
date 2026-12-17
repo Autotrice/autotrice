@@ -7,7 +7,6 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
-#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -18,9 +17,10 @@
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -29,6 +29,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -120,6 +121,15 @@ const char *kScripts[][2] = {
                "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Golem | Hidden$ True | "
                "Mandatory$ True | SubAbility$ DBDiscard\n"
                "SVar:DBDiscard:DB$ Discard | Defined$ You | Mode$ TgtChoose | NumCards$ 1\n"},
+    {"sweep", "Name:Test Sweep\nManaCost:2 R\nTypes:Sorcery\n"
+              "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Golem | Hidden$ True | "
+              "Mandatory$ True | SubAbility$ DBHand\n"
+              "SVar:DBHand:DB$ Discard | Mode$ Hand\n"},
+    {"cull", "Name:Test Cull\nManaCost:2 R\nTypes:Sorcery\n"
+             "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Golem | Hidden$ True | "
+             "Mandatory$ True | SubAbility$ DBSac\n"
+             "SVar:DBSac:DB$ Sacrifice | SacValid$ Creature | SacMessage$ creature | TgtPrompt$ Choose a creature | "
+             "Amount$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"golem", "Name:Test Golem\nManaCost:4\nTypes:Artifact Creature Golem\nPT:3/3\n"},
 };
@@ -127,7 +137,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bomber", "Test Bomber Gain", "Test Mixer", "Test Leaver", "Test Gamble", "Test Wheel", "Test Chosen"}) {
+    for (const char *name : {"Test Bomber", "Test Bomber Gain", "Test Mixer", "Test Leaver", "Test Gamble",
+                             "Test Wheel", "Test Chosen", "Test Sweep", "Test Cull"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -154,7 +165,8 @@ int partialNotices(const GameEventStorage &ges)
     for (const auto *item : ges.getGameEventList()) {
         const GameEvent &event = item->getGameEvent();
         if (event.HasExtension(Event_GameLogNotice::ext) &&
-            event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::CARD_PARTIALLY_RESOLVED) {
+            event.GetExtension(Event_GameLogNotice::ext).notice_type() ==
+                Event_GameLogNotice::CARD_PARTIALLY_RESOLVED) {
             ++n;
         }
     }
@@ -187,8 +199,8 @@ protected:
         for (const auto &script : kScripts) {
             server.library.addScript(script[0], script[1]);
         }
-        server.library.addTokenScript("g_1_1_snake_test",
-                                      "Name:Snake Token\nManaCost:no cost\nTypes:Creature Snake\nPT:1/1\nColors:green\n");
+        server.library.addTokenScript(
+            "g_1_1_snake_test", "Name:Snake Token\nManaCost:no cost\nTypes:Creature Snake\nPT:1/1\nColors:green\n");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -330,7 +342,6 @@ protected:
         return nullptr;
     }
 };
-
 
 /// Puts the whole hand back into the library, so the hand is only what the test adds and the one golem is findable.
 void clearHand(Server_Player *player)
@@ -531,6 +542,59 @@ TEST_F(UnpromptedAfterTest, ChosenDiscardAsksAfterTheFetch)
     EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Bear"), 0);
     EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Chosen"), 0);
     EXPECT_EQ(countNamed(players[0], ZoneNames::STACK, "Test Chosen"), 1);
+}
+
+/// P1b: a Discard with no Defined$ is the controller's, so it needs no pick: "discard your hand" after a fetch
+/// discards the fetched card too, and one undo takes both steps back.
+TEST_F(UnpromptedAfterTest, DiscardWithoutDefinedMeansTheControllerAfterTheFetch)
+{
+    startGame();
+    clearHand(players[0]);
+    put(players[0], "Test Bear", ZoneNames::HAND);
+    put(players[0], "Test Golem", ZoneNames::GRAVE);
+    CAST(players[0], "Test Sweep", spell)
+    if (game->getPendingResolve()) {
+        ASSERT_EQ(answer(game, {0}), Response::RespOk); // fetch the golem
+    }
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size(), 0);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Golem"), 1) << "fetched, then discarded again";
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::HAND, "Test Bear"), 1);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size(), 1);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Golem"), 1);
+}
+
+/// P1b: SacMessage$ and TgtPrompt$ only word the question, so a chosen sacrifice behind a fetch is still asked.
+TEST_F(UnpromptedAfterTest, SacrificeWithQuestionWordingAsksAfterTheFetch)
+{
+    startGame();
+    clearHand(players[0]);
+    Server_Card *first = put(players[0], "Test Bear", ZoneNames::TABLE);
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    put(players[0], "Test Golem", ZoneNames::GRAVE);
+    Server_Card *spell = put(players[0], "Test Cull", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::HAND, "Test Golem"), 1) << "the fetch has run";
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr);
+    EXPECT_EQ(pending->spec.options.size(), 2);
+    int firstOption = -1;
+    for (int i = 0; i < pending->spec.options.size(); ++i) {
+        if (pending->spec.options[i].cardId == first->getId()) {
+            firstOption = i;
+        }
+    }
+    ASSERT_GE(firstOption, 0);
+    ASSERT_EQ(answer(game, {firstOption}), Response::RespOk);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Bear"), 2);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::HAND, "Test Golem"), 0);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::STACK, "Test Cull"), 1);
 }
 
 } // namespace

@@ -74,3 +74,27 @@ TEST(UnpromptedAfter, SecondPickAfterAPickStaysRefused)
     face.svars.insert("B", "DB$ Discard | Defined$ Player.Opponent | Mode$ TgtChoose | Optional$ True");
     EXPECT_EQ(checkSupport(face).abilities[0].reasons, QStringList{"prompt:after-discard"});
 }
+
+// P1b: Forge reads a missing Defined$ as the controller, so "discard your hand" and "discard N at random" need no
+// Defined$ to be picked when the step runs.
+TEST(UnpromptedAfter, DiscardWithoutDefinedMeansTheController)
+{
+    EXPECT_TRUE(reasonsOf(kFetch, "DB$ Discard | Mode$ Hand").isEmpty());
+    EXPECT_TRUE(reasonsOf(kFetch, "DB$ Discard | Mode$ Random | NumCards$ 3").isEmpty());
+    EXPECT_TRUE(reasonsOf(kToken, "DB$ Discard | Mode$ Hand").isEmpty());
+}
+
+// P1b: the wording of the question (TgtPrompt$, SacMessage$) doesn't change who is asked or what.
+TEST(UnpromptedAfter, QuestionWordingDoesNotKeepAPickManual)
+{
+    EXPECT_TRUE(reasonsOf(kToken, "DB$ Sacrifice | ValidTgts$ Opponent | TgtPrompt$ Select an opponent | "
+                                  "SacValid$ Creature | Amount$ 1")
+                    .isEmpty());
+    EXPECT_TRUE(
+        reasonsOf(kToken,
+                  "DB$ Sacrifice | Defined$ Opponent | SacValid$ Creature.!token | SacMessage$ nontoken creature")
+            .isEmpty());
+    EXPECT_EQ(
+        reasonsOf(kToken, "DB$ Sacrifice | Defined$ Opponent | SacValid$ Creature | SacMessage$ x | Optional$ True"),
+        QStringList{"prompt:after-token"});
+}

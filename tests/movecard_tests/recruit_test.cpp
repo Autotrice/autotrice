@@ -64,6 +64,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -641,7 +642,7 @@ TEST_F(RecruitTest, ConniveStillCountersAndMakesNoToken)
 {
     startGame();
     Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
-    place(players[0], "Test Ogre", ZoneNames::HAND);
+    Server_Card *ogre = place(players[0], "Test Ogre", ZoneNames::HAND);
     Server_Card *spell = place(players[0], "Test Connive", ZoneNames::STACK);
     Command_CreateArrow arrow;
     arrow.set_start_player_id(players[0]->getPlayerId());
@@ -659,8 +660,18 @@ TEST_F(RecruitTest, ConniveStillCountersAndMakesNoToken)
     cmd.set_card_id(spell->getId());
     GameEventStorage ges;
     ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+    // Connive draws first, so the discard is a paused question over the real hand.
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr);
+    Command_PromptResponse answer;
+    answer.set_prompt_id(pending->promptId);
+    for (int i = 0; i < pending->spec.options.size(); ++i) {
+        if (pending->spec.options[i].cardId == ogre->getId()) {
+            answer.add_option(i);
+        }
+    }
     GameEventStorage second;
-    ASSERT_TRUE(answerLabel(players[0], rc, ges, "Test Ogre", second));
+    ASSERT_EQ(players[0]->cmdPromptResponse(answer, rc, second), Response::RespOk);
     EXPECT_EQ(bear->getCounter(bear->counterIdForType(QStringLiteral("P1P1"))), 1);
     EXPECT_EQ(soldiers(players[0]), 0);
 }
