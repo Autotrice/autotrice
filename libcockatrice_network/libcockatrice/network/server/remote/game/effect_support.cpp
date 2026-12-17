@@ -222,6 +222,26 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary)
             }
         }
     }
+    // C1-5: the highest life total among players still in the game, and how many share it.
+    {
+        int highest = 0;
+        int tied = 0;
+        for (const Server_Player *player : ctx.players) {
+            if (!player || player->getConceded()) {
+                continue;
+            }
+            if (tied == 0 || player->getLifeTotal() > highest) {
+                highest = player->getLifeTotal();
+                tied = 1;
+            } else if (player->getLifeTotal() == highest) {
+                ++tied;
+            }
+        }
+        if (tied > 0) {
+            board.highestLife = highest;
+            board.tiedForHighestLife = tied;
+        }
+    }
     // Tokens earlier links of this resolve will make count as permanents for a later amount (Token, then a pump
     // counted from the board).
     if (ctx.plannedTokenFacts) {

@@ -106,13 +106,17 @@ const char *kScripts[][2] = {
     // Celestial Convergence shaped: the player with the highest life total wins.
     {"champion", "Name:Test Champion\nManaCost:U\nTypes:Sorcery\nA:SP$ WinsGame | Defined$ Player.lifeEQX\n"
                  "SVar:X:PlayerCountPlayers$HighestLifeTotal\n"},
+    // C1-5: the same win, gated on nobody tying for the highest life total (Celestial Convergence shaped).
+    {"tiegate", "Name:Test Tiegate\nManaCost:U\nTypes:Sorcery\nA:SP$ WinsGame | Defined$ Player.lifeEQX | "
+                "ConditionCheckSVar$ NumTop | ConditionSVarCompare$ LT2\n"
+                "SVar:X:PlayerCountPlayers$HighestLifeTotal\nSVar:NumTop:PlayerCountPlayers$TiedForHighestLife\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Bear", "Test Ogre", "Test Melt", "Test Yle", "Test Yeq", "Test Xeq", "Test Noy", "Test Champion"}) {
+    for (const char *name : {"Test Bear", "Test Ogre", "Test Melt", "Test Yle", "Test Yeq", "Test Xeq", "Test Noy",
+                             "Test Champion", "Test Tiegate"}) {
         for (int i = 0; i < 5; ++i) {
             deck.addCard(name, "main");
         }
@@ -374,6 +378,30 @@ TEST_F(ValuesInComparisonsTest, HighestLifeWinnerIsTheOnlyPlayerNotOfferedTheCon
     EXPECT_TRUE(hasGameEndNotice(done));
     for (auto *p : players) {
         EXPECT_FALSE(p->getConceded()); // the server never ends the game by itself
+    }
+    GameEventStorage undone;
+    EXPECT_EQ(undoResolve(players[0], undone), Response::RespOk);
+}
+
+TEST_F(ValuesInComparisonsTest, TieGatedHighestLifeWinOffersTheConcedeOnlyWhenOnePlayerLeads)
+{
+    startGame();
+    GameEventStorage lifeEvents;
+    players[2]->changeLife(-10, lifeEvents); // A and B tie at the top: the gate fails and nothing is asked
+    Server_Card *tied = put(players[0], "Test Tiegate", ZoneNames::STACK);
+    GameEventStorage tiedEvents;
+    ASSERT_EQ(resolve(players[0], tied, tiedEvents), Response::RespOk);
+    EXPECT_FALSE(requestOf(tiedEvents).has_prompt());
+    EXPECT_FALSE(hasGameEndNotice(tiedEvents));
+
+    players[0]->changeLife(-5, lifeEvents); // B (40) now leads alone: A is asked first
+    Server_Card *lead = put(players[0], "Test Tiegate", ZoneNames::STACK);
+    GameEventStorage leadEvents;
+    ASSERT_EQ(resolve(players[0], lead, leadEvents), Response::RespOk);
+    const Event_PromptRequest first = requestOf(leadEvents);
+    ASSERT_TRUE(first.has_prompt());
+    for (auto *p : players) {
+        EXPECT_FALSE(p->getConceded());
     }
     GameEventStorage undone;
     EXPECT_EQ(undoResolve(players[0], undone), Response::RespOk);

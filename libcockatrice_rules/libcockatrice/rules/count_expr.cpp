@@ -119,6 +119,8 @@ struct CountExpr::Node
                                 ///< controls
         HighestOppLifeLost,     ///< PlayerCount*Opponents$HighestLifeLostThisTurn
         HighestAnyLifeLost,     ///< PlayerCountDefinedRegistered$HighestLifeLostThisTurn (any player, incl. eliminated)
+        HighestLifeTotal,       ///< PlayerCountPlayers$HighestLifeTotal: the biggest life total among players in the game
+        TiedForHighestLife,     ///< PlayerCountPlayers$TiedForHighestLife: how many players share that life total
         PlayersLostLife,        ///< PlayerCount*$HasPropertyLostLifeThisTurn: `listName` players who lost life
         Devotion,               ///< Count$Devotion.<Color>, Count$DevotionDual.<Color>.<Color>: coloured symbols in the
                                 ///< mana costs of permanents you control
@@ -1121,6 +1123,12 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 value = best;
             }
             break;
+        case Node::HighestLifeTotal:
+            value = board.highestLife;
+            break;
+        case Node::TiedForHighestLife:
+            value = board.tiedForHighestLife;
+            break;
         case Node::HighestAnyLifeLost:
             if (board.turnHistory) {
                 int best = 0;
@@ -2031,6 +2039,14 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         head == QLatin1String("PlayerCountPlayers$HighestLifeLostThisTurn") ||
         head == QLatin1String("PlayerCountRegisteredPlayers$HighestLifeLostThisTurn")) {
         node->kind = Node::HighestAnyLifeLost;
+        return node;
+    }
+    if (head == QLatin1String("PlayerCountPlayers$HighestLifeTotal")) {
+        node->kind = Node::HighestLifeTotal;
+        return node;
+    }
+    if (head == QLatin1String("PlayerCountPlayers$TiedForHighestLife")) {
+        node->kind = Node::TiedForHighestLife;
         return node;
     }
     static const QRegularExpression tallyForm{
