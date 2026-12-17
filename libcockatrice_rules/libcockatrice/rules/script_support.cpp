@@ -4135,8 +4135,9 @@ bool FaceSupport::hasAutomatedEtb(const CardFace &face) const
 
 const QSet<QString> &playerDefinedApis()
 {
-    static const QSet<QString> apis = {"Draw",   "LoseLife", "GainLife", "DealDamage",  "Discard",  "Sacrifice", "Mill",
-                                       "Poison", "Shuffle",  "Seek",     "Investigate", "SkipTurn", "LosesGame"};
+    static const QSet<QString> apis = {
+        "Draw",    "LoseLife", "GainLife",    "DealDamage", "Discard",   "Sacrifice",  "Mill",   "Poison",
+        "Shuffle", "Seek",     "Investigate", "SkipTurn",   "LosesGame", "RevealHand", "Reveal", "PeekAndReveal"};
     return apis;
 }
 
