@@ -5,6 +5,7 @@
 #include "server_cardzone.h"
 #include "server_effect_statics.h"
 #include "server_game.h"
+#include "server_gap_recorder.h"
 #include "server_player.h"
 #include "server_rules_support.h"
 
@@ -458,6 +459,16 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
             one(ctx.targetedOwner);
             return {};
         case Kind::TargetedPlayer:
+            // DR2c: a card target is not a player; reading it as "nobody" would let the effect silently do nothing.
+            if (!ctx.targetPlayer && (ctx.targetCard || !ctx.targets.isEmpty())) {
+                gaplog::recordGap(
+                    ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, spec.form,
+                    QStringLiteral("Defined$ %1 names a player, but the earlier target is a card").arg(spec.form),
+                    QStringLiteral("resolve"));
+                return QStringLiteral(
+                           "Defined$ %1 names a player, but the earlier target is a card; resolve it by hand")
+                    .arg(spec.form);
+            }
             one(ctx.targetPlayer);
             return {};
         case Kind::TargetedOrController:
@@ -585,6 +596,14 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
             if (spec.form == QLatin1String("ParentTarget") && ctx.targetPlayer) {
                 one(ctx.targetPlayer);
                 return {};
+            }
+            if (spec.form == QLatin1String("ParentTarget") && (ctx.targetCard || !ctx.targets.isEmpty())) {
+                gaplog::recordGap(
+                    ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, spec.form,
+                    QStringLiteral("Defined$ ParentTarget names a player, but the earlier target is a card"),
+                    QStringLiteral("resolve"));
+                return QStringLiteral(
+                    "Defined$ ParentTarget names a player, but the earlier target is a card; resolve it by hand");
             }
             break;
     }

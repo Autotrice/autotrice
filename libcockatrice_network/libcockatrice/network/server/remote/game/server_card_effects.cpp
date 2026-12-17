@@ -5932,9 +5932,8 @@ QString runResolveSegment(SegmentContext &seg,
                        (api == QLatin1String("Destroy") || api == QLatin1String("DealDamage")) ? QStringLiteral("Self")
                                                                                                : QStringLiteral("You"))
                 .trimmed();
-        if (defined == QLatin1String("ParentTarget") &&
-            (api == QLatin1String("Discard") || api == QLatin1String("Sacrifice"))) {
-            defined = QStringLiteral("Targeted"); // H10a: the lone targeting parent is the chain's target
+        if (defined == QLatin1String("ParentTarget") && rules::playerDefinedApis().contains(api)) {
+            defined = QStringLiteral("Targeted"); // H10a/DR2c: the lone targeting parent is the chain's target
         }
         const bool targeted = link.has(QStringLiteral("ValidTgts"));
         if (api == QLatin1String("Nothing")) {

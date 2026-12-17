@@ -223,14 +223,6 @@ bool definedAllowsValid(const QString &api)
            api == QLatin1String("Detain") || api == QLatin1String("Explore") || api == QLatin1String("MultiplyCounter");
 }
 
-/// H10a: the effects whose handler reads the chain's one targeted player for `Defined$ ParentTarget`
-/// (life_end_handler, the DealDamage arm's earliertargets and the Discard/Sacrifice arm's Targeted mapping).
-bool parentTargetPlayerApi(const QString &api)
-{
-    return api == QLatin1String("LoseLife") || api == QLatin1String("GainLife") || api == QLatin1String("Draw") ||
-           api == QLatin1String("DealDamage") || api == QLatin1String("Discard") || api == QLatin1String("Sacrifice");
-}
-
 /// Players a non-targeted effect may name with Defined$.
 const QSet<QString> &supportedDefinedPlayers()
 {
@@ -851,13 +843,11 @@ void checkParams(const ScriptAbility &ability,
                 !ability.has(QStringLiteral("ValidTgts"))) ||
                (who == QLatin1String("TargetedAndYou") && ability.api == QLatin1String("Draw") &&
                 ability.has(QStringLiteral("ValidTgts"))) ||
-               (who == QLatin1String("Targeted") && hasTarget && !ability.has(QStringLiteral("ValidTgts")) &&
-                (ability.api == QLatin1String("LoseLife") || ability.api == QLatin1String("GainLife") ||
-                 ability.api == QLatin1String("DealDamage") || ability.api == QLatin1String("Draw"))) ||
-               // H10a: `ParentTarget` is the parent link's target player. The life/draw handlers read the chain's one
-               // target for it, so checkChain also wants a lone targeting link right before this one.
-               (who == QLatin1String("ParentTarget") && hasTarget && !ability.has(QStringLiteral("ValidTgts")) &&
-                parentTargetPlayerApi(ability.api)) ||
+               // DR2c: `Targeted` / `ParentTarget` name the player an earlier link of the chain chose, for every effect
+               // in playerDefinedApis (the resolver reads the same table). `ParentTarget` also needs a lone targeting
+               // link right before this one (checkChain).
+               ((who == QLatin1String("Targeted") || who == QLatin1String("ParentTarget")) && hasTarget &&
+                !ability.has(QStringLiteral("ValidTgts")) && playerDefinedApis().contains(ability.api)) ||
                (who == QLatin1String("Targeted") && targetAvailable &&
                 ability.api == QLatin1String("TakeInitiative")) ||
                // L6a: DamageAll's own player target ("target player and each creature that player controls").
@@ -2355,7 +2345,7 @@ void checkChain(const CardFace &face,
         (!flow.parentTargets || targeted != 1 || ability.has(QStringLiteral("ValidTgts")))) {
         reasons.append(QStringLiteral("token-owner:ParentTarget")); // only a lone parent target
     }
-    if (parentTargetPlayerApi(ability.api) &&
+    if (playerDefinedApis().contains(ability.api) &&
         ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ParentTarget") &&
         (!flow.parentTargets || targeted != 1 || ability.has(QStringLiteral("ValidTgts")))) {
         const QString reason = QStringLiteral("defined:%1.ParentTarget").arg(ability.api); // only a lone parent target
@@ -3050,6 +3040,20 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
             !ability.has(QStringLiteral("ValidTgts")) &&
             ability.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("TargetedController")) {
             registeredReasons.removeAll(QStringLiteral("param:%1.DefinedPlayer").arg(ability.api));
+        }
+        // DR2c: a registered effect in playerDefinedApis reads the player an earlier targeting link chose, by
+        // `Targeted` / `ParentTarget`, or that link's card's controller by `TargetedController`, the same way the
+        // built-in effects do. The family check cannot see the chain, so the reasons it raised for the form are
+        // dropped here when an earlier link did target (checkChain wants the lone parent for ParentTarget).
+        if (hasTarget && !ability.has(QStringLiteral("ValidTgts")) && playerDefinedApis().contains(ability.api)) {
+            const QString who = ability.param(QStringLiteral("Defined")).trimmed();
+            if (who == QLatin1String("Targeted") || who == QLatin1String("ParentTarget") ||
+                who == QLatin1String("TargetedController")) {
+                registeredReasons.removeAll(QStringLiteral("defined:%1.%2").arg(ability.api, who));
+                if (ability.api == QLatin1String("Seek")) {
+                    registeredReasons.removeAll(QStringLiteral("seek:player"));
+                }
+            }
         }
         // A Play's `cmcLEX` bound read from the trigger's event stands only when this trigger fills the value.
         if (ability.api == QLatin1String("Play") && svars &&
@@ -4100,6 +4104,13 @@ bool FaceSupport::hasAutomatedEtb(const CardFace &face) const
         }
     }
     return EtbCopySpec::parse(face).isReadable() || EtbChooseSpec::parse(face).present;
+}
+
+const QSet<QString> &playerDefinedApis()
+{
+    static const QSet<QString> apis = {"Draw", "LoseLife", "GainLife", "DealDamage", "Discard",     "Sacrifice",
+                                       "Mill", "Poison",   "Shuffle",  "Seek",       "Investigate", "SkipTurn"};
+    return apis;
 }
 
 } // namespace rules

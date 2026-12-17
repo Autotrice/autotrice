@@ -3,14 +3,14 @@
 // the same token planner (effectsupport::planTokens), so the missing-script reason and the 100 token cap are the
 // Token effect's own. The undo step is the existing CreateTokens one, undone by the resolver.
 
+#include "../../server_response_containers.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
-#include "token_replace.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
-#include "../server_player.h"
-#include "../../server_response_containers.h"
 #include "../server_mutators.h"
+#include "../server_player.h"
+#include "token_replace.h"
 
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/rules/card_script.h>
@@ -90,25 +90,38 @@ public:
             return QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api);
         }
         const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+        // DR2c: Defined$ Targeted / ParentTarget / TargetedController names the player who makes the tokens.
+        Server_Player *tokenMaker = ctx.caster;
         if (!defined.isEmpty() && defined != QLatin1String("You")) {
-            return QStringLiteral("%1 for %2 is not resolved by the server yet").arg(link.api, defined);
+            if (!ctx.definedPlayers ||
+                (defined != QLatin1String("Targeted") && defined != QLatin1String("ParentTarget") &&
+                 defined != QLatin1String("TargetedController"))) {
+                return QStringLiteral("%1 for %2 is not resolved by the server yet").arg(link.api, defined);
+            }
+            const QList<Server_Player *> named = ctx.definedPlayers(defined);
+            if (named.size() != 1) {
+                return QStringLiteral("%1 for %2 names no single player; resolve it by hand").arg(link.api, defined);
+            }
+            tokenMaker = named.first();
         }
         int amount = 1;
         if (link.has(QString::fromLatin1(maker->amountParam)) &&
-            !effectsupport::amountOf(link, QString::fromLatin1(maker->amountParam), ctx, &amount, QStringLiteral("1"))) {
+            !effectsupport::amountOf(link, QString::fromLatin1(maker->amountParam), ctx, &amount,
+                                     QStringLiteral("1"))) {
             return QStringLiteral("%1 with a computed amount is not resolved by the server yet").arg(link.api);
         }
-        const rules::ScriptAbility token = rules::ScriptAbility::parse(
-            QStringLiteral("DB$ Token | TokenScript$ %1 | TokenAmount$ %2")
-                .arg(QString::fromLatin1(maker->tokenScript))
-                .arg(amount));
+        const rules::ScriptAbility token =
+            rules::ScriptAbility::parse(QStringLiteral("DB$ Token | TokenScript$ %1 | TokenAmount$ %2")
+                                            .arg(QString::fromLatin1(maker->tokenScript))
+                                            .arg(amount));
         effectsupport::TokenPlan tokenPlan;
         tokenPlan.total = ctx.tokensPlanned ? *ctx.tokensPlanned : 0;
         if (const QString reason = effectsupport::planTokens(*ctx.library, token, tokenPlan); !reason.isEmpty()) {
             return reason;
         }
-        // DOUBLE-TOKEN: the maker of these tokens is the caster.
-        if (const QString reason = effectsupport::applyTokenReplacements(*ctx.library, ctx.players, ctx.caster, tokenPlan);
+        // DOUBLE-TOKEN: the maker of these tokens is the caster, or the named player.
+        if (const QString reason =
+                effectsupport::applyTokenReplacements(*ctx.library, ctx.players, tokenMaker, tokenPlan);
             !reason.isEmpty()) {
             return reason;
         }
@@ -119,7 +132,7 @@ public:
         for (const auto &[script, count] : tokenPlan.tokens) {
             batches.append({script, rules::tokenAppearance(ctx.library->findToken(script)->faces[0]), count});
         }
-        out.effects.append(std::make_shared<FixedTokensEffect>(ctx.caster, batches, tokenPlan.tapped));
+        out.effects.append(std::make_shared<FixedTokensEffect>(tokenMaker, batches, tokenPlan.tapped));
         return {};
     }
 
