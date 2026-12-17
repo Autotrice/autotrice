@@ -108,9 +108,9 @@ public:
     }
 };
 
-
 const char *kScripts[][2] = {
-    {"giant", "Name:Test Giant\nManaCost:G\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | NumAtt$ +3 | NumDef$ +3\n"},
+    {"giant",
+     "Name:Test Giant\nManaCost:G\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | NumAtt$ +3 | NumDef$ +3\n"},
     {"gust", "Name:Test Gust\nManaCost:1 U\nTypes:Instant\n"
              "A:SP$ Pump | ValidTgts$ Creature | KW$ Flying & Trample | IsCurse$ False\n"},
     {"overrun", "Name:Test Overrun\nManaCost:4 G\nTypes:Sorcery\n"
