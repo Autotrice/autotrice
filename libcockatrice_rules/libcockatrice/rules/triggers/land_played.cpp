@@ -1,8 +1,11 @@
 // Mode$ LandPlayed: a land was played (CR 305.1: a land drop, not a land put onto the battlefield by an effect).
-// ValidCard$ is judged against the land on the battlefield. Origin$ names the zone it was played from. ValidSA$ (the
-// permission it was played by) is not tracked and keeps the trigger manual.
+// ValidCard$ is judged against the land on the battlefield. Origin$ names the zone it was played from. ValidSA$ is read
+// only as `SpellAbility.MayPlaySource` (CS7: the land was played through this permanent's own play permission, judged
+// by the server like `Spell.MayPlaySource` on a SpellCast); any other ValidSA$ keeps the trigger manual.
 
+#include "../gap_report.h"
 #include "../trigger_mode.h"
+#include "../trigger_spellcast.h"
 #include "event_params.h"
 
 namespace rules
@@ -15,7 +18,14 @@ void parseLandPlayed(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     spec.event = TriggerSpec::Event::LandPlayed;
     eventparams::checkParams(trigger, spec, QStringLiteral("LandPlayed"),
-                             {"ValidCard", "Origin", "Execute", "TriggerZones", "OptionalDecider"});
+                             {"ValidCard", "Origin", "Execute", "TriggerZones", "OptionalDecider", "ValidSA"});
+    if (trigger.has(QStringLiteral("ValidSA"))) {
+        if (trigger.param(QStringLiteral("ValidSA")).trimmed() == QLatin1String("SpellAbility.MayPlaySource")) {
+            spec.spellFilter = SpellFilter::parse(QStringLiteral("Card.MayPlaySource"));
+        } else {
+            spec.unsupported.append(QStringLiteral("trigger-param:LandPlayed.ValidSA"));
+        }
+    }
     const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
     spec.selfOnly = valid == QLatin1String("Card.Self");
     spec.validCard =
@@ -27,6 +37,15 @@ bool landPlayedMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
     if (!spec.originZones.isEmpty() && !spec.originZones.contains(context.originZone)) {
         return false;
+    }
+    if (spec.spellFilter.usesSource()) {
+        if (!context.spell.sourceKnown) {
+            reportGap(QStringLiteral("trigger:spell-source-unknown"), QStringLiteral("MayPlaySource"));
+            return false;
+        }
+        if (!context.spell.throughSource) {
+            return false;
+        }
     }
     return spec.validCard.matches(context.facts) == Match::Yes;
 }

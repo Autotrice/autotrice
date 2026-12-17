@@ -935,6 +935,12 @@ PlayCheck beginManualPlay(Server_Game *game, int playerId, const GameCommand &co
         }
     }
     check.startZone = QString::fromStdString(move.start_zone());
+    // CS7: a land played through a permission notes its sources like a spell cast through one (the move is one zone
+    // change; finishManualPlay raises LandPlayed once it has happened).
+    if (move.start_zone() == ZoneNames::GRAVE || move.start_zone() == ZoneNames::EXILE ||
+        move.start_zone() == ZoneNames::DECK) {
+        noteCastThroughSources(game, *library, playerId, startId, move);
+    }
     return check;
 }
 
