@@ -1,6 +1,7 @@
 #include "server_mana.h"
 
 #include "effect_support.h"
+#include "server_abilities.h"
 #include "server_arrow.h"
 #include "server_card.h"
 #include "server_cardzone.h"
@@ -1102,6 +1103,17 @@ void ManaTapper::apply(const ManaTapResult &checked, GameEventStorage &ges) cons
     }
     if (checked.record.lifePaid > 0) {
         mutators::changeLife(player, ges, -checked.record.lifePaid);
+    }
+    // CS10: a mana ability is an activated ability too; only a watcher that names no ValidSA$ hears it (AbilityCast).
+    if (!checked.convoke) {
+        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
+        if (Server_Card *source = table ? table->getCard(checked.record.cardId) : nullptr) {
+            QStringList kinds = {QStringLiteral("ManaAbility")};
+            if (!checked.record.notTapped) {
+                kinds.append(QStringLiteral("TapCost"));
+            }
+            noteAbilityActivated(player, library, source, nullptr, kinds);
+        }
     }
     // Whenever a permanent is tapped for mana (the mana itself, and any triggered mana ability, is already added).
     // A permanent sacrificed for running out of counters was still tapped for mana first (only those pay counters and

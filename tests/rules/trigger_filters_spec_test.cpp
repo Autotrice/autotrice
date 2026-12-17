@@ -240,3 +240,95 @@ TEST(TriggerFiltersSpecTest, CastCostCountsAreEvaluatedFromTheRecord)
     EXPECT_EQ(colours.evaluate(board), 3);
     EXPECT_FALSE(CountExpr::parseAmount("Count$EachSpentToCast.Q", svars).isSupported());
 }
+
+// CS10: AbilityCast kinds. Made-up faces only.
+namespace
+{
+bool activationMatches(const TriggerSpec &spec, const QStringList &kinds, const QString &zone = QStringLiteral("table"))
+{
+    const TriggerEventRule *rule = nullptr;
+    for (const TriggerMode &m : TriggerModeRegistry::instance().modes()) {
+        for (const TriggerEventRule &e : m.events) {
+            if (e.event == TriggerSpec::Event::AbilityActivated && m.name == QLatin1String("AbilityCast")) {
+                rule = &e;
+            }
+        }
+    }
+    if (!rule) {
+        ADD_FAILURE() << "no AbilityActivated rule";
+        return false;
+    }
+    TriggerContext ctx;
+    ctx.activationKinds = kinds;
+    ctx.originZone = zone;
+    ctx.facts.youControl = true;
+    return rule->matches(spec, ctx);
+}
+} // namespace
+
+TEST(TriggerFiltersSpecTest, AbilityCastNotManaAbilityFromAnyZoneIsSupported)
+{
+    const TriggerSpec s =
+        specOf("Mode$ AbilityCast | ValidActivatingPlayer$ Player | ValidSA$ SpellAbility.!ManaAbility | "
+               "TriggerZones$ Battlefield | Execute$ X");
+    EXPECT_EQ(s.unsupported, QStringList{});
+    EXPECT_FALSE(s.activationFromBattlefield);
+    EXPECT_TRUE(activationMatches(s, {}, "hand"));
+    EXPECT_TRUE(activationMatches(s, {}, "grave"));
+    EXPECT_FALSE(activationMatches(s, {"ManaAbility", "TapCost"})) << "a mana ability is not heard";
+}
+
+TEST(TriggerFiltersSpecTest, AbilityCastWithoutValidSaHearsManaAbilities)
+{
+    const TriggerSpec s = specOf("Mode$ AbilityCast | ValidActivatingPlayer$ You | ValidCard$ Land | Execute$ X");
+    EXPECT_EQ(s.unsupported, QStringList{});
+    EXPECT_TRUE(s.activationIncludesMana);
+    // Judged against the source's facts: a typeless context is not a Land, so only the kinds are checked here.
+    const TriggerSpec any = specOf("Mode$ AbilityCast | ValidActivatingPlayer$ You | Execute$ X");
+    EXPECT_EQ(any.unsupported, QStringList{});
+    EXPECT_TRUE(activationMatches(any, {"ManaAbility", "TapCost"}));
+    EXPECT_TRUE(activationMatches(any, {}));
+}
+
+TEST(TriggerFiltersSpecTest, AbilityCastTapCostKinds)
+{
+    const TriggerSpec with = specOf("Mode$ AbilityCast | ValidSA$ Activated.hasTapCost | Execute$ X");
+    EXPECT_EQ(with.unsupported, QStringList{});
+    EXPECT_TRUE(activationMatches(with, {"TapCost"}));
+    EXPECT_TRUE(activationMatches(with, {"ManaAbility", "TapCost"})) << "a mana ability with a tap cost counts";
+    EXPECT_FALSE(activationMatches(with, {}));
+    const TriggerSpec without = specOf("Mode$ AbilityCast | ValidSA$ Activated.!hasTapCost+!ManaAbility | Execute$ X");
+    EXPECT_EQ(without.unsupported, QStringList{});
+    EXPECT_TRUE(activationMatches(without, {}));
+    EXPECT_FALSE(activationMatches(without, {"TapCost"}));
+    EXPECT_FALSE(activationMatches(without, {"ManaAbility"}));
+}
+
+TEST(TriggerFiltersSpecTest, AbilityCastCostKindsAreRead)
+{
+    const TriggerSpec sac =
+        specOf("Mode$ AbilityCast | ValidSA$ SpellAbility.!ManaAbility+SacrificedToPay | Execute$ X");
+    EXPECT_EQ(sac.unsupported, QStringList{});
+    EXPECT_TRUE(activationMatches(sac, {"SacrificedToPay"}));
+    EXPECT_FALSE(activationMatches(sac, {"TapCost"}));
+    const TriggerSpec counters =
+        specOf("Mode$ AbilityCast | ValidSA$ SpellAbility.!ManaAbility+CountersRemovedToPayGE2 | Execute$ X");
+    EXPECT_EQ(counters.unsupported, QStringList{});
+    EXPECT_TRUE(activationMatches(counters, {"CountersRemovedToPayGE2"}));
+    EXPECT_FALSE(activationMatches(counters, {}));
+    const TriggerSpec exhaust = specOf("Mode$ AbilityCast | ValidSA$ Activated.Exhaust+!ManaAbility | Execute$ X");
+    EXPECT_EQ(exhaust.unsupported, QStringList{});
+    EXPECT_TRUE(activationMatches(exhaust, {"Exhaust"}));
+    EXPECT_FALSE(activationMatches(exhaust, {}));
+}
+
+TEST(TriggerFiltersSpecTest, AbilityCastKindsTheServerDoesNotRaiseStayManual)
+{
+    for (const char *sa : {"Activated.Ninjutsu", "Activated.Outlast", "Activated.Embalm", "SpellAbility.Bogus",
+                           "Activated.hasTapCost+Bogus", "Activated"}) {
+        EXPECT_TRUE(
+            specOf(QStringLiteral("Mode$ AbilityCast | ValidSA$ %1 | Execute$ X").arg(sa).toLatin1().constData())
+                .unsupported.contains("trigger-param:AbilityCast.ValidSA"))
+            << sa;
+    }
+}
