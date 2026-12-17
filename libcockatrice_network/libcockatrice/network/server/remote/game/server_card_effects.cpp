@@ -5381,6 +5381,7 @@ QString runResolveSegment(SegmentContext &seg,
         }
         return true;
     };
+    QList<Server_Card *> damagedByLink; // DR2g: the permanents the current DealDamage / DamageAll link really damages
     auto damageCardDirect = [&](Server_Card *permanent, Server_Player *battlefield, int amount) {
         if (leaving.contains(permanent)) {
             return QStringLiteral("%1 would be damaged after leaving the battlefield; resolve it by hand")
@@ -5436,6 +5437,9 @@ QString runResolveSegment(SegmentContext &seg,
                     damageController.insert(permanent, battlefield);
                 }
                 plannedDamage[permanent] += amount;
+                if (!damagedByLink.contains(permanent)) {
+                    damagedByLink.append(permanent);
+                }
                 Step step{Step::Damage, {}, amount};
                 step.card = permanent;
                 step.controller = battlefield;
@@ -5445,6 +5449,9 @@ QString runResolveSegment(SegmentContext &seg,
             return QString();
         }
         if (loyaltyCounterOf(library, permanent, counterId)) {
+            if (amount > 0 && !damagedByLink.contains(permanent)) {
+                damagedByLink.append(permanent);
+            }
             Step step{Step::CardCounter, {}, amount};
             step.card = permanent;
             step.controller = battlefield;
@@ -7017,6 +7024,7 @@ QString runResolveSegment(SegmentContext &seg,
             if (!refusal.isEmpty()) {
                 return refusal;
             }
+            damagedByLink.clear();
             int amount = 0;
             if (!effectsupport::amountOf(link, QStringLiteral("NumDmg"), handlerContext, &amount)) {
                 return QStringLiteral("this spell has no damage amount the server can read");
@@ -7227,6 +7235,7 @@ QString runResolveSegment(SegmentContext &seg,
             if (const QString dying = resolvearms::planDyingExile(armContext, link); !dying.isEmpty()) {
                 return dying;
             }
+            resolvearms::rememberDamaged(armContext, link, damagedByLink);
             ++supportedEffects;
         } else if (api == QLatin1String("PutCounter") || api == QLatin1String("RemoveCounter") ||
                    api == QLatin1String("PutCounterAll")) {

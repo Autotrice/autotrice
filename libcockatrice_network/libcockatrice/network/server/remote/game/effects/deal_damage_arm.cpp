@@ -104,6 +104,19 @@ QString planDyingExile(PlanArmContext &arm, const rules::ScriptAbility &link)
     return {};
 }
 
+void rememberDamaged(PlanArmContext &arm, const rules::ScriptAbility &link, const QList<Server_Card *> &damaged)
+{
+    if (link.param(QStringLiteral("RememberDamaged")).trimmed() != QLatin1String("True")) {
+        return;
+    }
+    arm.remembered.produced = true;
+    for (Server_Card *card : damaged) {
+        if (!arm.remembered.cards.contains(card)) {
+            arm.remembered.cards.append(card);
+        }
+    }
+}
+
 bool triggeredTargetPermanent(const PlanArmContext &arm, const QString &defined, Target &out)
 {
     if (defined != QLatin1String("TriggeredTarget") || !arm.card || !arm.card->isOfferedTrigger() ||

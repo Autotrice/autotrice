@@ -94,13 +94,24 @@ const char *kScripts[][2] = {
               "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ 1 | NumDef$ 1 | SubAbility$ DBFx\n"
               "SVar:DBFx:DB$ Effect | RememberObjects$ Targeted | StaticAbilities$ Big | Duration$ EndOfTurn\n"
               "SVar:Big:Mode$ Continuous | Affected$ Card.IsRemembered | AddPower$ 2 | AddToughness$ 2\n"},
+    // DR2g: RememberDamaged$ True fills the chain's Remembered list with the permanents the link damaged.
+    {"hit", "Name:Test Hit\nManaCost:R\nTypes:Instant\n"
+            "A:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 1 | RememberDamaged$ True | SubAbility$ DBPump\n"
+            "SVar:DBPump:DB$ Pump | Defined$ Remembered | NumAtt$ 3 | NumDef$ 3 | SubAbility$ DBClean\n"
+            "SVar:DBClean:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"sweep",
+     "Name:Test Sweep\nManaCost:R\nTypes:Sorcery\n"
+     "A:SP$ DamageAll | ValidCards$ Creature.YouCtrl | NumDmg$ 1 | RememberDamaged$ True | SubAbility$ DBPump\n"
+     "SVar:DBPump:DB$ Pump | Defined$ Remembered | NumAtt$ 1 | NumDef$ 1 | SubAbility$ DBClean\n"
+     "SVar:DBClean:DB$ Cleanup | ClearRemembered$ True\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 30; ++i) {
-        deck.addCard(i % 2 ? "Test Chain" : "Test Bear", "main");
+        static const char *const names[] = {"Test Bear", "Test Chain", "Test Hit", "Test Sweep"};
+        deck.addCard(names[i % 4], "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -275,6 +286,50 @@ TEST_F(ConditionRememberedTest, UndoResolveTakesTheKeptTargetEffectBack)
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
     GameEventStorage ges2;
     game->recomputeStatics(ges2);
+    EXPECT_EQ(mine->getPT(), QString("2/2"));
+}
+
+TEST_F(ConditionRememberedTest, DealDamageRemembersOnlyTheCreatureItDamaged)
+{
+    startGame();
+    Server_Card *hurt = put(players[0], "Test Bear");
+    Server_Card *other = put(players[0], "Test Bear");
+    Server_Card *spell = put(players[0], "Test Hit", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, hurt), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
+    GameEventStorage ges2;
+    game->recomputeStatics(ges2);
+    EXPECT_EQ(hurt->getDamage(), 1);
+    EXPECT_EQ(hurt->getPT(), QString("5/5")); // the Pump after the damage read the Remembered list
+    EXPECT_EQ(other->getPT(), QString("2/2"));
+    EXPECT_EQ(other->getDamage(), 0);
+    // Undo takes the damage and the Pump back as one unit.
+    ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
+    GameEventStorage ges3;
+    game->recomputeStatics(ges3);
+    EXPECT_EQ(hurt->getDamage(), 0);
+    EXPECT_EQ(hurt->getPT(), QString("2/2"));
+}
+
+TEST_F(ConditionRememberedTest, DamageAllRemembersEveryCreatureItDamaged)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear");
+    Server_Card *theirs = put(players[1], "Test Bear");
+    Server_Card *spell = put(players[0], "Test Sweep", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
+    GameEventStorage ges2;
+    game->recomputeStatics(ges2);
+    EXPECT_EQ(mine->getDamage(), 1);
+    EXPECT_EQ(mine->getPT(), QString("3/3"));
+    EXPECT_EQ(theirs->getDamage(), 0); // YouCtrl: not damaged, not remembered
+    EXPECT_EQ(theirs->getPT(), QString("2/2"));
+    ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
+    GameEventStorage ges3;
+    game->recomputeStatics(ges3);
+    EXPECT_EQ(mine->getDamage(), 0);
     EXPECT_EQ(mine->getPT(), QString("2/2"));
 }
 
