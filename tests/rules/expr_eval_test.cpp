@@ -49,7 +49,7 @@ TEST(ExprEval, NegativeAndPositiveSigns)
     EXPECT_EQ(eval("-X", svars, board), -3);
     EXPECT_EQ(eval("+X", svars, board), 3);
     EXPECT_EQ(eval("-Count$CardPower/Plus.1", svars, board), -4);
-    EXPECT_FALSE(CountExpr::parseAmount("-Y", svars).isSupported());        // unknown SVar
+    EXPECT_FALSE(CountExpr::parseAmount("-Y", svars).isSupported()); // unknown SVar
 }
 
 TEST(ExprEval, Compare)
@@ -100,8 +100,10 @@ TEST(ExprEval, RememberedAndTargetedLists)
     a.cmc = 2;
     b.cmc = 5;
     BoardView board;
-    const QMap<QString, QString> svars = {{"A", "Remembered$Amount"},       {"P", "Remembered$CardPower"},
-                                          {"M", "Remembered$CardManaCost"}, {"S", "Count$RememberedSize/Twice"},
+    const QMap<QString, QString> svars = {{"A", "Remembered$Amount"},
+                                          {"P", "Remembered$CardPower"},
+                                          {"M", "Remembered$CardManaCost"},
+                                          {"S", "Count$RememberedSize/Twice"},
                                           {"T", "Targeted$CardToughness"}};
     EXPECT_EQ(eval("A", svars, board), std::nullopt); // no earlier link remembered anything: manual
     board.remembered = QList<CardFacts>{a, b};
@@ -120,8 +122,10 @@ TEST(ExprEval, RememberedAndTargetedLists)
 TEST(ExprEval, CountersPlayersAndHands)
 {
     BoardView board;
-    const QMap<QString, QString> svars = {{"C", "Count$CardCounters.P1P1"}, {"O", "PlayerCountOpponents$Amount/Plus.1"},
-                                          {"H", "TargetedPlayer$CardsInHand"}, {"Y", "Count$CardsInYourHand"}};
+    const QMap<QString, QString> svars = {{"C", "Count$CardCounters.P1P1"},
+                                          {"O", "PlayerCountOpponents$Amount/Plus.1"},
+                                          {"H", "TargetedPlayer$CardsInHand"},
+                                          {"Y", "Count$CardsInYourHand"}};
     EXPECT_EQ(eval("C", svars, board), std::nullopt);
     board.sourceCounters = QMap<QString, int>{{"P1P1", 3}};
     EXPECT_EQ(eval("C", svars, board), 3);
@@ -199,8 +203,7 @@ TEST(ExprEval, PartyFillsEachRoleOnceAndChangelingFillsAny)
     // A Cleric-Rogue and a second Rogue fill two roles (the multi-role creature takes Cleric).
     board.battlefield = {creature({"Cleric", "Rogue"}), creature({"Rogue"})};
     EXPECT_EQ(eval("X", svars, board), 2);
-    board.battlefield = {creature({"Cleric", "Rogue"}), creature({"Rogue"}), creature({"Warrior"}),
-                         creature({}, true)};
+    board.battlefield = {creature({"Cleric", "Rogue"}), creature({"Rogue"}), creature({"Warrior"}), creature({}, true)};
     EXPECT_EQ(eval("X", svars, board), 4);
     board.battlefield.append(creature({"Wizard"})); // never more than four
     EXPECT_EQ(eval("X", svars, board), 4);
@@ -362,7 +365,8 @@ TEST(ExprEval, RealScriptGreatestPowerSVars)
         return svars;
     };
     BoardView board;
-    board.battlefield = {creature({"Creature", "Human"}, 6, true, false, true), creature({"Creature", "Elf"}, 3, true, false, true),
+    board.battlefield = {creature({"Creature", "Human"}, 6, true, false, true),
+                         creature({"Creature", "Elf"}, 3, true, false, true),
                          creature({"Creature", "Bear"}, 7, false, true, true)};
     const QMap<QString, QString> wild = svarsOf("r/return_of_the_wildspeaker.txt");
     ASSERT_TRUE(wild.contains("X"));
@@ -396,7 +400,8 @@ TEST(ExprEval, TriggeredCardCountersAndColors)
 
 TEST(ExprEval, TriggeredSpellManaValueAndTargetedPlayerZones)
 {
-    // Bounteous Kirin: X = TriggeredSpellAbility$CardManaCostLKI. Kitsune's Technique: TargetedPlayer$CardsInLibrary/HalfUp.
+    // Bounteous Kirin: X = TriggeredSpellAbility$CardManaCostLKI. Kitsune's Technique:
+    // TargetedPlayer$CardsInLibrary/HalfUp.
     const QMap<QString, QString> svars = {{"X", "TriggeredSpellAbility$CardManaCostLKI"},
                                           {"L", "TargetedPlayer$CardsInLibrary/HalfUp"},
                                           {"G", "TargetedPlayer$CardsInGraveyard"}};
@@ -498,6 +503,33 @@ TEST(ExprEval, WasCastFromHand)
     EXPECT_EQ(eval("B", svars, board), 1);
     history->addCast(cast(1, QString(), false));
     EXPECT_EQ(eval("A", svars, board), std::nullopt);
+}
+
+// CS4: the two-way cast-origin counts, each answering from its own board fact and staying unknown without it.
+TEST(ExprEval, CastOriginCounts)
+{
+    const QMap<QString, QString> svars = {{"E", "Count$wasCastFromExile.3.1"},
+                                          {"L", "Count$wasCastFromYourLibrary.2.1"},
+                                          {"P", "Count$IfCastInOwnMainPhase.4.2"},
+                                          {"N", "Count$IfCastInOwnMainPhase.N.0"},
+                                          {"S", "Count$wasCastFromExile.X.1"}};
+    BoardView board;
+    for (const char *name : {"E", "L", "P"}) {
+        EXPECT_EQ(eval(name, svars, board), std::nullopt) << name; // not recorded: manual
+    }
+    board.castFromExile = true;
+    board.castFromLibrary = false;
+    board.castInOwnMainPhase = true;
+    EXPECT_EQ(eval("E", svars, board), 3);
+    EXPECT_EQ(eval("L", svars, board), 1);
+    EXPECT_EQ(eval("P", svars, board), 4);
+    board.castFromExile = false;
+    board.castFromLibrary = true;
+    board.castInOwnMainPhase = false;
+    EXPECT_EQ(eval("E", svars, board), 1);
+    EXPECT_EQ(eval("L", svars, board), 2);
+    EXPECT_EQ(eval("P", svars, board), 2);
+    EXPECT_FALSE(CountExpr::parseAmount("Count$IfCastInOwnMainPhase.4", {}).isSupported()); // needs both results
 }
 
 namespace
@@ -679,7 +711,8 @@ TEST(ExprEval, DevotionCountsColouredSymbolsOfYourPermanents)
         return f;
     };
     BoardView board;
-    board.battlefield = {perm("2 B B"), perm("1 B/R"), perm("X B"), perm("R P", true), perm("B B B B", false), perm("")};
+    board.battlefield = {perm("2 B B"),     perm("1 B/R"),          perm("X B"),
+                         perm("R P", true), perm("B B B B", false), perm("")};
     board.battlefield[3].manaCost = QStringLiteral("R/P");
     const QMap<QString, QString> svars = {{"B", "Count$Devotion.Black"},
                                           {"R", "Count$Devotion.Red"},

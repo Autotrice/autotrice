@@ -101,11 +101,11 @@ TEST(NameCardSpecTest, RandomAndListShapesStayRefused)
 {
     // N3: no list and no filter is a free name of any card, typed like a filtered one.
     EXPECT_TRUE(supportedAb("NameCard | Cost$ T | Defined$ You"));
-    EXPECT_FALSE(supportedAb("NameCard | Cost$ T | Defined$ You | ValidCards$ Card | AtRandom$ True"));
+    EXPECT_TRUE(supportedAb("NameCard | Cost$ T | Defined$ You | ValidCards$ Card | AtRandom$ True")); // Q3c
     EXPECT_FALSE(supportedAb("NameCard | Cost$ T | Defined$ You | ValidCards$ Card | ExcludeChosen$ True"));
     EXPECT_FALSE(supportedAb("NameCard | Cost$ T | Defined$ You | ChooseFromList$ A,B | ValidCards$ Card.nonLand"));
     EXPECT_FALSE(supportedAb("NameCard | Cost$ T | Defined$ Opponent | ValidCards$ Card.nonLand"));
-    EXPECT_FALSE(supportedAb("NameCard | Cost$ T | Defined$ You | AtRandom$ True | ChooseFromList$ A,B"));
+    EXPECT_TRUE(supportedAb("NameCard | Cost$ T | Defined$ You | AtRandom$ True | ChooseFromList$ A,B")); // Q3c
     EXPECT_FALSE(supportedAb("NameCard | Cost$ T | Defined$ You | ChooseFromList$ A,B | ExcludeChosen$ True"));
     EXPECT_FALSE(
         supportedAb("NameCard | Cost$ T | Defined$ You | ValidCards$ Card | ChooseFromDefinedCards$ Remembered"));
@@ -163,7 +163,7 @@ TEST(NameCardSpecTest, ASpellLinkTheServerCannotHandTheNameToIsRefused)
 
 TEST(NameCardSpecTest, SpellShapesOutsideTheSliceStayRefused)
 {
-    EXPECT_FALSE(spellSupported("NameCard | Defined$ You | ValidCards$ Card | AtRandom$ True"));
+    EXPECT_TRUE(spellSupported("NameCard | Defined$ You | ValidCards$ Card | AtRandom$ True")); // Q3c
     EXPECT_FALSE(spellSupported("NameCard | Defined$ Opponent | ValidCards$ Card.nonLand"));
     EXPECT_FALSE(spellSupported("NameCard | Defined$ You | ValidCards$ Card.cmcEQ3"));
 }
@@ -215,4 +215,161 @@ TEST(NameCardSpecTest, AnEntersNameTheServerCannotAskStaysRefusedWithAReason)
                                          "SVar:DBN:DB$ NameCard | Defined$ You\n"))
             .faces[0];
     EXPECT_FALSE(EtbChooseSpec::parse(variant).isReadable());
+}
+
+// Q3c: NameCard at random, mana value filters, and the conjure that reads the name. Made-up cards.
+namespace
+{
+ChooseSpec specWith(const char *link, const QMap<QString, QString> &svars)
+{
+    return ChooseSpec::parse(ScriptAbility::parse(QStringLiteral("DB$ ") + QString::fromLatin1(link)), nullptr, &svars);
+}
+
+const QMap<QString, QString> kX = {{"X", "Count$xPaid"}};
+
+FaceSupport supportOf(const char *text)
+{
+    return checkSupport(CardScript::parse(QString::fromLatin1(text)).faces[0]);
+}
+
+/// The reasons the SVar @p name of the card @p text gives as a link, judged with the face's SVars.
+QStringList svarReasons(const char *text, const char *name)
+{
+    const CardFace face = CardScript::parse(QString::fromLatin1(text)).faces[0];
+    return checkAbilityLink(ScriptAbility::parse(face.svars.value(QString::fromLatin1(name))), false, &face.svars);
+}
+
+const char *kConjurer =
+    "Name:Test Conjurer\nManaCost:2 G\nTypes:Creature Elf\nPT:1/1\n"
+    "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigName\n"
+    "SVar:TrigName:DB$ NameCard | AtRandom$ True | ValidCards$ Creature.cmcEQX | SubAbility$ DBConjure\n"
+    "SVar:DBConjure:DB$ MakeCard | Name$ ChosenName | Conjure$ True | Zone$ Battlefield | "
+    "SubAbility$ DBClear\n"
+    "SVar:DBClear:DB$ Cleanup | ClearNamedCard$ True\n"
+    "SVar:X:Count$Valid Creature.YouCtrl\n";
+} // namespace
+
+TEST(NameCardSpecTest, ARandomNameFromAListNeedsNoPrompt)
+{
+    const ChooseSpec spec = specOf("NameCard | Defined$ You | AtRandom$ True | ChooseFromList$ Alpha One,Beta Two");
+    EXPECT_TRUE(spec.reasons.isEmpty());
+    EXPECT_TRUE(spec.random);
+    EXPECT_FALSE(spec.open);
+    EXPECT_EQ(spec.options, (QStringList{"Alpha One", "Beta Two"}));
+    EXPECT_TRUE(supportedAb("NameCard | Cost$ T | AtRandom$ True | ChooseFromList$ Alpha One,Beta Two"));
+    // Another value is not a random pick, and ExcludeChosen stays manual.
+    EXPECT_FALSE(specOf("NameCard | AtRandom$ False | ChooseFromList$ A,B").reasons.isEmpty());
+    EXPECT_TRUE(specOf("NameCard | AtRandom$ True | ChooseFromList$ A,B | ExcludeChosen$ True")
+                    .reasons.contains("choose:name-excludechosen"));
+}
+
+TEST(NameCardSpecTest, ARandomNameFromTheLibraryReadsAManaValueTest)
+{
+    const ChooseSpec spec = specWith("NameCard | AtRandom$ True | ValidCards$ Creature.cmcEQX", kX);
+    EXPECT_TRUE(spec.reasons.isEmpty());
+    EXPECT_TRUE(spec.random);
+    EXPECT_TRUE(spec.open);
+    EXPECT_EQ(spec.validCards, QStringLiteral("Creature.cmcEQX"));
+    EXPECT_TRUE(
+        specWith("NameCard | AtRandom$ True | ValidCards$ Artifact.cmcEQM", {{"M", "Count$xPaid"}}).reasons.isEmpty());
+    EXPECT_TRUE(specWith("NameCard | AtRandom$ True | ValidCards$ Planeswalker.Nissa", {}).reasons.isEmpty());
+    EXPECT_TRUE(specWith("NameCard | AtRandom$ True | ValidCards$ Creature.cmcLE3", {}).reasons.isEmpty());
+}
+
+TEST(NameCardSpecTest, AVariableThePlanCannotFixStaysRefused)
+{
+    // No SVar of that name, none at all, or one that is not an amount the server computes.
+    EXPECT_TRUE(specWith("NameCard | AtRandom$ True | ValidCards$ Creature.cmcEQY", kX)
+                    .reasons.contains("choose:name-validcards"));
+    EXPECT_TRUE(ChooseSpec::parse(ScriptAbility::parse("DB$ NameCard | AtRandom$ True | ValidCards$ Creature.cmcEQX"))
+                    .reasons.contains("choose:name-validcards"));
+    EXPECT_TRUE(specWith("NameCard | AtRandom$ True | ValidCards$ Creature.cmcEQX", {{"X", "Hocus$Pocus"}})
+                    .reasons.contains("choose:name-validcards"));
+    // A typed name (a prompt) still reads no mana value test, and a random pick needs a filter or a list.
+    EXPECT_TRUE(specWith("NameCard | ValidCards$ Creature.cmcEQX", kX).reasons.contains("choose:name-validcards"));
+    EXPECT_TRUE(specWith("NameCard | AtRandom$ True", kX).reasons.contains("choose:name-atrandom"));
+    EXPECT_TRUE(specWith("NameCard | AtRandom$ True | ValidCards$ Creature.cmcZZX", kX)
+                    .reasons.contains("choose:name-validcards"));
+}
+
+TEST(NameCardSpecTest, TheFaceFilterReadsManaValueAndSubtypes)
+{
+    const QHash<QString, int> three = {{"X", 3}};
+    EXPECT_TRUE(nameFilterMatchesFace("Creature.cmcEQX", "Creature Bear", 3, three));
+    EXPECT_FALSE(nameFilterMatchesFace("Creature.cmcEQX", "Creature Bear", 4, three));
+    EXPECT_FALSE(nameFilterMatchesFace("Creature.cmcEQX", "Artifact", 3, three));
+    EXPECT_FALSE(nameFilterMatchesFace("Creature.cmcEQX", "Creature Bear", 3, {})); // X unknown: fails
+    EXPECT_TRUE(nameFilterMatchesFace("Card.cmcLE2", "Land", 2, {}));
+    EXPECT_FALSE(nameFilterMatchesFace("Card.cmcLT2", "Land", 2, {}));
+    EXPECT_TRUE(nameFilterMatchesFace("Card.cmcGE2+cmcNE5", "Land", 4, {}));
+    EXPECT_TRUE(nameFilterMatchesFace("Planeswalker.Nissa", "Legendary Planeswalker Nissa", 0, {}));
+    EXPECT_FALSE(nameFilterMatchesFace("Planeswalker.Nissa", "Legendary Planeswalker Chandra", 0, {}));
+    EXPECT_EQ(nameFilterVariables("Creature.cmcEQX,Artifact.cmcLEY+cmcGEX,Card.cmcEQ3"), (QStringList{"X", "Y"}));
+    // The old reader has no mana value to compare, so such a filter never passes it.
+    EXPECT_FALSE(nameFilterMatches("Creature.cmcEQ0", "Creature Bear"));
+}
+
+TEST(NameCardSpecTest, RandomCandidatesComeFromTheLibraryFaces)
+{
+    CardScriptLibrary library;
+    library.addScript("a", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n");
+    library.addScript("b", "Name:Test Ogre\nManaCost:2 R\nTypes:Creature Ogre\nPT:3/3\n");
+    library.addScript("c", "Name:Test Rock\nManaCost:3\nTypes:Artifact\n");
+    library.addScript("d", "Name:Test Nissa\nManaCost:2 G G\nTypes:Legendary Planeswalker Nissa\nLoyalty:4\n");
+    library.addScript(
+        "e",
+        "Name:Test Fire\nManaCost:R\nTypes:Instant\nAlternateMode:Split\nName:Test Ice\nManaCost:U\nTypes:Instant\n");
+    EXPECT_EQ(randomNameCandidates(library, "Creature.cmcEQX", {{"X", 3}}), QStringList{"Test Ogre"});
+    EXPECT_EQ(randomNameCandidates(library, "Creature.cmcEQX", {{"X", 2}}), QStringList{"Test Bear"});
+    EXPECT_EQ(randomNameCandidates(library, "Creature.cmcEQX", {{"X", 4}}), QStringList{});
+    EXPECT_EQ(randomNameCandidates(library, "Planeswalker.Nissa", {}), QStringList{"Test Nissa"});
+    EXPECT_EQ(randomNameCandidates(library, "Artifact,Planeswalker", {}), (QStringList{"Test Nissa", "Test Rock"}));
+    EXPECT_EQ(randomNameCandidates(library, "Instant", {}), QStringList{}); // a split card is not offered
+}
+
+TEST(NameCardSpecTest, ANameConjuredByAMakeCardOfTheSameChainIsSupported)
+{
+    EXPECT_TRUE(svarReasons(kConjurer, "TrigName").isEmpty());
+    EXPECT_TRUE(svarReasons(kConjurer, "DBConjure").isEmpty())
+        << svarReasons(kConjurer, "DBConjure").join(",").toStdString();
+    EXPECT_TRUE(svarReasons(kConjurer, "DBClear").isEmpty());
+    EXPECT_TRUE(supportedAb("NameCard | Cost$ T | AtRandom$ True | ValidCards$ Creature.cmcEQX | SubAbility$ DBM",
+                            "SVar:DBM:DB$ MakeCard | Name$ ChosenName | Conjure$ True | Zone$ Battlefield\n"
+                            "SVar:X:Count$Valid Creature.YouCtrl"));
+}
+
+TEST(NameCardSpecTest, OtherReadersOfTheNameKeepTheReaderReason)
+{
+    const QMap<QString, QString> play = {{"X", "Count$xPaid"}, {"DBP", "DB$ Play | CopyFromChosenName$ True"}};
+    EXPECT_TRUE(specWith("NameCard | AtRandom$ True | ValidCards$ Creature.cmcEQX", play)
+                    .reasons.contains("choose:name-reader"));
+    const QMap<QString, QString> token = {{"X", "Count$xPaid"},
+                                          {"DBM", "DB$ MakeCard | Name$ ChosenName | Zone$ None"}};
+    EXPECT_TRUE(specWith("NameCard | AtRandom$ True | ValidCards$ Creature.cmcEQX", token)
+                    .reasons.contains("choose:name-reader"));
+    const QMap<QString, QString> notConjure = {{"X", "Count$xPaid"},
+                                               {"DBM", "DB$ MakeCard | Name$ ChosenName | Zone$ Hand"}};
+    EXPECT_TRUE(specWith("NameCard | AtRandom$ True | ValidCards$ Creature.cmcEQX", notConjure)
+                    .reasons.contains("choose:name-reader"));
+    const QMap<QString, QString> conjure = {{"X", "Count$xPaid"},
+                                            {"DBM", "DB$ MakeCard | Name$ ChosenName | Conjure$ True | Zone$ Hand"}};
+    EXPECT_FALSE(specWith("NameCard | AtRandom$ True | ValidCards$ Creature.cmcEQX", conjure)
+                     .reasons.contains("choose:name-reader"));
+}
+
+TEST(NameCardSpecTest, AMakeCardNeedsANameCardInItsFaceToReadChosenName)
+{
+    const char *noName = "Name:Test\nManaCost:1\nTypes:Artifact\nA:AB$ MakeCard | Cost$ T | Name$ ChosenName | "
+                         "Conjure$ True | Zone$ Hand\n";
+    const FaceSupport s = supportOf(noName);
+    ASSERT_EQ(s.abilities.size(), 1);
+    EXPECT_TRUE(s.abilities[0].reasons.contains("makecard:name"));
+    const char *other = "Name:Test\nManaCost:1\nTypes:Artifact\nA:AB$ MakeCard | Cost$ T | Name$ Other Card | Conjure$ "
+                        "True | Zone$ Hand\n";
+    EXPECT_TRUE(supportOf(other).abilities[0].reasons.isEmpty());
+    EXPECT_TRUE(supportOf("Name:Test\nManaCost:1\nTypes:Artifact\nA:AB$ MakeCard | Cost$ T | Name$ ChosenName | "
+                          "Conjure$ True | Zone$ None\n"
+                          "SVar:N:DB$ NameCard | AtRandom$ True | ChooseFromList$ A,B\n")
+                    .abilities[0]
+                    .reasons.contains("zone:MakeCard.None"));
 }

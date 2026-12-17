@@ -48,6 +48,7 @@
 #include <QRegularExpression>
 #include <QSet>
 #include <QWriteLocker>
+#include <algorithm>
 
 namespace rules
 {
@@ -375,6 +376,8 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         case TriggerSpec::Event::Surveil:
         case TriggerSpec::Event::Clashed:
         case TriggerSpec::Event::RolledDie:
+        case TriggerSpec::Event::RolledDieOnce:
+        case TriggerSpec::Event::FlippedCoin:
         case TriggerSpec::Event::ManaExpend:
         case TriggerSpec::Event::Phase: // the turn player whose phase began (controllerId of the phase event)
             scope.hasTriggeredPlayer = true;
@@ -444,6 +447,9 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
 TriggerScope triggerScopeForSpec(const TriggerSpec &spec)
 {
     TriggerScope scope = triggerScopeForEvent(spec.event);
+    scope.newCardInGraveyard =
+        spec.event == TriggerSpec::Event::Dies || (spec.event == TriggerSpec::Event::ZoneChanged &&
+                                                   spec.destinationZones == QStringList{QStringLiteral("grave")});
     // TriggeredTarget names a player only (the record is -1 for a permanent), so it is supported only when ValidTarget$
     // accepts nothing but players; DamageDealtOnce folds every thing one source hit into one offer.
     if (spec.event == TriggerSpec::Event::DamageDone) {
@@ -1187,8 +1193,11 @@ void checkParams(const ScriptAbility &ability,
             // D4: a named SVar (`cmcLEFoo`) works the same when the count parser reads it.
             const bool destroyAll = ability.api == QLatin1String("DestroyAll");
             // J5c: DestroyAll fills `blockingSource` / `blockedBySource` for every permanent it scans.
-            const QStringList badParts = destroyAll ? ValidSelector::unsupportedWithSVars(value, svars, true)
-                                                    : ValidSelector::parse(value, false).unsupported;
+            // Q3c: a NameCard filter names cards, not permanents; ChooseSpec judges it (nameFilterSupported*).
+            const bool nameFilter = ability.api == QLatin1String("NameCard");
+            const QStringList badParts = nameFilter   ? QStringList()
+                                         : destroyAll ? ValidSelector::unsupportedWithSVars(value, svars, true)
+                                                      : ValidSelector::parse(value, false).unsupported;
             for (const QString &part : badParts) {
                 reasons.append(QStringLiteral("valid:") + part);
             }
@@ -2742,9 +2751,16 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
     }
     // UnlessCost$ (PROMPT-S6) is a prompt in front of the effect: the effect is judged without it.
     const UnlessSpec unless = UnlessSpec::parse(withUnless, svars);
-    if (unless.stopsChain && (!unless.isSupported() || !unless.switched ||
-                              withUnless.param(QStringLiteral("UnlessCost")).trimmed() !=
-                                  withUnless.param(QStringLiteral("UnlessTriggerCost")).trimmed())) {
+    // P3d1: `ExileAnyGrave<1/Card.TriggeredNewCard>` exiles the event card, so the trigger must leave it in a
+    // graveyard.
+    const QList<CostPart> costParts = unless.allParts();
+    const bool exilesEventCard = std::any_of(costParts.cbegin(), costParts.cend(), [](const CostPart &each) {
+        return each.kind == QLatin1String("ExileAnyGrave");
+    });
+    if (unless.stopsChain &&
+        (!unless.isSupported() || !unless.switched || (exilesEventCard && !triggerScope.newCardInGraveyard) ||
+         withUnless.param(QStringLiteral("UnlessCost")).trimmed() !=
+             withUnless.param(QStringLiteral("UnlessTriggerCost")).trimmed())) {
         // G9a: a trigger's or chapter's own Cost$ that the Unless payment can't make (tapXType, an X the server can't
         // read, parts that could pick the same card) stays manual rather than running free.
         reasons.append(QStringLiteral("trigger-cost:") +
