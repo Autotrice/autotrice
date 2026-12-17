@@ -9,6 +9,7 @@
 #include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_granted_abilities.h"
+#include "server_lost_abilities.h"
 #include "server_player.h"
 #include "server_rules_support.h"
 
@@ -18,6 +19,7 @@
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_play_state.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_playerproperties.pb.h>
+#include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cost.h>
@@ -664,6 +666,44 @@ int maxLandPlays(Server_Game *game, int playerId)
                     continue;
                 }
                 checkCard(isController, card);
+            }
+        }
+    }
+    // AG3: an Animate's `staticAbilities$` AdjustLandPlays line. The buff is the grant (it ends with its duration, the
+    // permanent leaving or the resolve being undone); the line is the animating card's SVar, held by the permanent's
+    // controller. A later lose-all-abilities on the permanent drops it.
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        if (buff.addStatics.isEmpty() || buff.sourceName.isEmpty() || buff.targetCardId < 0) {
+            continue;
+        }
+        const Server_Card *host = findCard(game, buff.targetPlayerId, ZoneNames::TABLE, buff.targetCardId);
+        if (!host || host->getFaceDown()) {
+            continue;
+        }
+        const rules::CardScriptLibrary::Lookup lookup = library->find(buff.sourceName);
+        if (!lookup) {
+            continue;
+        }
+        const int index = lookup.script->faceIndex(buff.sourceName);
+        const rules::CardFace &source = lookup.script->faces[index >= 0 ? index : lookup.face];
+        for (const QString &name : buff.addStatics) {
+            if (!source.svars.contains(name)) {
+                continue;
+            }
+            const rules::LandPlayStatic spec = rules::LandPlayStatic::parse(rules::grantedAbilityLine(source, name));
+            if (!spec.isSupported() || !spec.affects(buff.targetPlayerId == playerId)) {
+                continue;
+            }
+            if (grantedSurvives(abilityLossOf(game, *library, host), buff.timestamp) !=
+                GrantedSurvival::Survives) {
+                continue; // lost, or only maybe kept: never grant a land play on a guess
+            }
+            if (spec.forbids) {
+                forbidden = true;
+            } else if (spec.unlimited) {
+                unlimited = true;
+            } else {
+                extra += spec.extra;
             }
         }
     }
