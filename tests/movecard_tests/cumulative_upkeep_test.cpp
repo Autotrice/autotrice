@@ -62,6 +62,7 @@
 
 namespace
 {
+// The `RNG_Abstract *rng` global this test sets comes from the shared movecard test library.
 
 class LowestRng : public RNG_Abstract
 {
