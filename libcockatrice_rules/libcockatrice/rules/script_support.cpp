@@ -3058,7 +3058,22 @@ QStringList pumpKeywords(const QString &kw, QStringList *unsupported)
                                          // like a printed one (server_combat.cpp refreshIssues).
                                          "Fear", "Intimidate", "Skulk", "Shadow", "Horsemanship",
                                          // PUMP-PROTECT-EACH-COLOR: ProtectionSpec reads it from the granted list.
-                                         "Protection from each color"};
+                                         "Protection from each color",
+                                         // PUMP-PROTECT-COLOR: protectedFrom reads the granted colour for targeting,
+                                         // blocking and damage (ProtectionSpec colour word).
+                                         "Protection from white", "Protection from blue", "Protection from black",
+                                         "Protection from red", "Protection from green",
+                                         // PUMP-BANDING: combat reads a granted Banding like a printed one
+                                         // (hasBandingKeyword): the damage of a banded fight stays manual.
+                                         "Banding",
+                                         // PUMP-PREVENT: effectPreventsDamage reads the granted line for the
+                                         // permanent that has it (to / by / both, any damage or combat only).
+                                         "Prevent all damage that would be dealt to CARDNAME.",
+                                         "Prevent all damage that would be dealt by CARDNAME.",
+                                         "Prevent all damage that would be dealt to and dealt by CARDNAME.",
+                                         "Prevent all combat damage that would be dealt to CARDNAME.",
+                                         "Prevent all combat damage that would be dealt by CARDNAME.",
+                                         "Prevent all combat damage that would be dealt to and dealt by CARDNAME."};
     QStringList result;
     for (const QString &part : kw.split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
         const QString keyword = part.trimmed();

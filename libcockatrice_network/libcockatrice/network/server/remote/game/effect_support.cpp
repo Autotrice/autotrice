@@ -1956,6 +1956,35 @@ bool effectPreventsDamage(Server_Game *game,
         }
         return true;
     }
+    // PUMP-PREVENT: a Pump's `KW$ Prevent all [combat] damage that would be dealt to / by CARDNAME.` is an
+    // until-end-of-turn grant on the permanent: damage to it, or from it, is prevented while the buff holds.
+    if (victimCard || source) {
+        const auto holds = [&](const Server_Card *card, const char *suffix) {
+            const Server_CardZone *zone = card ? card->getZone() : nullptr;
+            const Server_AbstractPlayer *owner = zone ? zone->getPlayer() : nullptr;
+            if (!owner) {
+                return false;
+            }
+            const QString any = QStringLiteral("Prevent all damage that would be dealt ") + QLatin1String(suffix);
+            const QString combatOnly =
+                QStringLiteral("Prevent all combat damage that would be dealt ") + QLatin1String(suffix);
+            for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+                if (buff.targetPlayerId == owner->getPlayerId() && buff.targetCardId == card->getId() &&
+                    (!buff.duration.tiedToSource() || game->buffSourceHolds(buff)) &&
+                    (buff.addKeywords.contains(any) || (combat && buff.addKeywords.contains(combatOnly)))) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        if (holds(victimCard, "to CARDNAME.") || holds(victimCard, "to and dealt by CARDNAME.") ||
+            holds(source, "by CARDNAME.") || holds(source, "to and dealt by CARDNAME.")) {
+            if (effectName) {
+                *effectName = QStringLiteral("damage prevention");
+            }
+            return true;
+        }
+    }
     // PLAYER-PROTECTION: a player who gained protection from everything (Pump `Defined$ You`) takes no damage, and one
     // who gained protection from a colour (ProtectionAll `ValidPlayers$ You`) takes none from a source of that colour.
     if (!victimCard) {

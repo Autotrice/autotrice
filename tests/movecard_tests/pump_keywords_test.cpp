@@ -55,6 +55,7 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
+// The global RNG_Abstract *rng these tests set is defined once in movecard_rng.cpp (grouped target).
 
 
 namespace
@@ -115,6 +116,16 @@ const char *kScripts[][2] = {
     {"sting", "Name:Test Sting\nManaCost:G\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | KW$ Toxic:1\n"},
     {"walk", "Name:Test Walk\nManaCost:G\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | KW$ Landwalk:Forest\n"},
     {"rot", "Name:Test Rot\nManaCost:G\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | KW$ Wither\n"},
+    {"ward", "Name:Test Ward\nManaCost:G\nTypes:Instant\n"
+             "A:SP$ Pump | ValidTgts$ Creature | KW$ Prevent all damage that would be dealt by CARDNAME.\n"},
+    {"cward", "Name:Test Combat Ward\nManaCost:G\nTypes:Instant\n"
+              "A:SP$ Pump | ValidTgts$ Creature | KW$ Prevent all combat damage that would be dealt by CARDNAME.\n"},
+    {"shield", "Name:Test Shield\nManaCost:G\nTypes:Instant\n"
+               "A:SP$ Pump | ValidTgts$ Creature | KW$ Prevent all damage that would be dealt to CARDNAME.\n"},
+    {"aegis", "Name:Test Aegis\nManaCost:G\nTypes:Instant\n"
+              "A:SP$ Pump | ValidTgts$ Creature | KW$ Protection from green\n"},
+    {"band", "Name:Test Band\nManaCost:G\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | KW$ Banding\n"},
+    {"wall", "Name:Test Wall\nManaCost:1 W\nTypes:Creature Wall\nPT:0/5\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -123,12 +134,14 @@ std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 3; ++i) {
-        for (const char *name : {"Test Venom", "Test Sting", "Test Rot", "Test Walk"}) {
+        for (const char *name : {"Test Venom", "Test Sting", "Test Rot", "Test Walk", "Test Shield", "Test Ward",
+                                 "Test Combat Ward", "Test Aegis", "Test Band"}) {
             deck.addCard(name, "main");
         }
     }
     for (int i = 0; i < 6; ++i) {
         deck.addCard("Test Bear", "main");
+        deck.addCard("Test Wall", "main");
     }
     for (int i = 0; i < 10; ++i) {
         deck.addCard("Forest", "main");
@@ -380,6 +393,41 @@ protected:
         blocks.set_step(Command_ConfirmCombat::BLOCKERS);
         ASSERT_EQ(players[1]->cmdConfirmCombat(blocks, rc, ges), Response::RespOk);
     }
+
+    /// A bear attacks and a wall blocks it, optionally after "Test Shield" went on the wall; the wall's damage after
+    /// combat damage (-1 when the command refused).
+    int wallDamageAfterBlockedAttack(bool shield)
+    {
+        Server_Card *attacker = put(players[0], "Test Bear", ZoneNames::TABLE);
+        Server_Card *wall = put(players[1], "Test Wall", ZoneNames::TABLE);
+        if (shield) {
+            castOk("Test Shield", wall);
+        }
+        game->setActivePhase(5);
+        GameEventStorage a;
+        Command_DeclareAttacker declare;
+        declare.set_card_id(attacker->getId());
+        declare.set_defender_player_id(1);
+        declare.set_defender_card_id(-1);
+        EXPECT_EQ(players[0]->cmdDeclareAttacker(declare, rc, a), Response::RespOk);
+        Command_ConfirmCombat attackers;
+        attackers.set_step(Command_ConfirmCombat::ATTACKERS);
+        EXPECT_EQ(players[0]->cmdConfirmCombat(attackers, rc, a), Response::RespOk);
+        game->setActivePhase(6);
+        Command_DeclareBlocker block;
+        block.set_card_id(wall->getId());
+        block.set_attacker_player_id(0);
+        block.set_attacker_card_id(attacker->getId());
+        EXPECT_EQ(players[1]->cmdDeclareBlocker(block, rc, a), Response::RespOk);
+        Command_ConfirmCombat blocks;
+        blocks.set_step(Command_ConfirmCombat::BLOCKERS);
+        EXPECT_EQ(players[1]->cmdConfirmCombat(blocks, rc, a), Response::RespOk);
+        GameEventStorage ges;
+        if (players[0]->cmdDealCombatDamage(Command_DealCombatDamage(), rc, ges) != Response::RespOk) {
+            return -1;
+        }
+        return wall->getDamage();
+    }
 };
 
 QStringList kwReasons(const char *kw)
@@ -405,9 +453,127 @@ TEST_F(PumpKeywordsTest, SupportCheckAcceptsTheCombatKeywordsAndKeepsTheParamete
 TEST_F(PumpKeywordsTest, SupportCheckRefusesWhatCombatDoesNotUnderstand)
 {
     for (const char *kw : {"Landwalk:Snow", "Landwalk:Legendary", "Landwalk:", "Landwalk", "Toxic", "Toxic:x",
-                           "Toxic:0", "Toxic:-1", "Persist", "Undying", "Myriad", "Melee", "Banding", "Infect:1"}) {
+                           "Toxic:0", "Toxic:-1", "Persist", "Undying", "Myriad", "Melee", "Suspend", "Infect:1",
+                           "Protection from everything", "Protection from red and from blue"}) {
         EXPECT_FALSE(kwReasons(kw).isEmpty()) << kw;
     }
+}
+
+TEST_F(PumpKeywordsTest, SupportCheckAcceptsPreventionColourProtectionAndBanding)
+{
+    for (const char *kw :
+         {"Banding", "Protection from red", "Protection from white", "Protection from blue", "Protection from black",
+          "Protection from green", "Flying & Protection from red",
+          "Prevent all damage that would be dealt to CARDNAME.", "Prevent all damage that would be dealt by CARDNAME.",
+          "Prevent all damage that would be dealt to and dealt by CARDNAME.",
+          "Prevent all combat damage that would be dealt to CARDNAME.",
+          "Prevent all combat damage that would be dealt by CARDNAME.",
+          "Prevent all combat damage that would be dealt to and dealt by CARDNAME."}) {
+        EXPECT_TRUE(kwReasons(kw).isEmpty()) << kw;
+    }
+    EXPECT_FALSE(kwReasons("Prevent all damage that would be dealt to you.").isEmpty());
+}
+
+TEST_F(PumpKeywordsTest, PreventDamageDealtByGrantStopsTheCreaturesCombatDamage)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    bear->setPT("2/2");
+    castOk("Test Ward", bear);
+    attack(bear);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdDealCombatDamage(Command_DealCombatDamage(), rc, ges), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+}
+
+TEST_F(PumpKeywordsTest, CombatOnlyPreventionStopsCombatDamageAndUndoRestoresIt)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    bear->setPT("2/2");
+    GameEventStorage cast1;
+    Server_Card *spell = nullptr;
+    ASSERT_EQ(cast(players[0], "Test Combat Ward", bear, cast1, &spell), Response::RespOk);
+    ASSERT_TRUE(resolved(cast1));
+    EXPECT_FALSE(game->eotKeywordsOf(0, bear->getId()).isEmpty());
+    GameEventStorage undone;
+    ASSERT_EQ(undo(players[0], undone), Response::RespOk);
+    EXPECT_TRUE(game->eotKeywordsOf(0, bear->getId()).isEmpty());
+    attack(bear);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdDealCombatDamage(Command_DealCombatDamage(), rc, ges), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 38) << "after undo the damage is dealt";
+}
+
+TEST_F(PumpKeywordsTest, WithoutThePreventionGrantTheBlockerTakesTheDamage)
+{
+    startGame();
+    EXPECT_EQ(wallDamageAfterBlockedAttack(false), 2);
+}
+
+TEST_F(PumpKeywordsTest, PreventDamageDealtToGrantProtectsTheBlocker)
+{
+    startGame();
+    EXPECT_EQ(wallDamageAfterBlockedAttack(true), 0);
+}
+
+TEST_F(PumpKeywordsTest, ProtectionFromAColourGrantIsJudgedLikeThePrintedKeyword)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    bear->setPT("2/2");
+    castOk("Test Aegis", bear);
+    EXPECT_TRUE(game->eotKeywordsOf(0, bear->getId()).contains(QStringLiteral("Protection from green")));
+    // Test Bear is green (cost 1 G), so it cannot block a green creature that has the protection.
+    Server_Card *blocker = put(players[1], "Test Bear", ZoneNames::TABLE);
+    attack(bear);
+    GameEventStorage ges;
+    Command_ConfirmCombat reopen;
+    reopen.set_step(Command_ConfirmCombat::BLOCKERS);
+    reopen.set_unconfirm(true);
+    ASSERT_EQ(players[1]->cmdConfirmCombat(reopen, rc, ges), Response::RespOk);
+    Command_DeclareBlocker cmd;
+    cmd.set_card_id(blocker->getId());
+    cmd.set_attacker_player_id(0);
+    cmd.set_attacker_card_id(bear->getId());
+    EXPECT_EQ(players[1]->cmdDeclareBlocker(cmd, rc, ges), Response::RespContextError);
+}
+
+TEST_F(PumpKeywordsTest, BandingGrantKeepsABlockedFightsDamageManual)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    bear->setPT("2/2");
+    Server_Card *blocker = put(players[1], "Test Bear", ZoneNames::TABLE);
+    blocker->setPT("2/2");
+    castOk("Test Band", bear);
+    EXPECT_TRUE(game->eotKeywordsOf(0, bear->getId()).contains(QStringLiteral("Banding")));
+    game->setActivePhase(5);
+    GameEventStorage a;
+    {
+        Command_DeclareAttacker cmd;
+        cmd.set_card_id(bear->getId());
+        cmd.set_defender_player_id(1);
+        cmd.set_defender_card_id(-1);
+        ASSERT_EQ(players[0]->cmdDeclareAttacker(cmd, rc, a), Response::RespOk);
+        Command_ConfirmCombat confirm;
+        confirm.set_step(Command_ConfirmCombat::ATTACKERS);
+        ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, a), Response::RespOk);
+    }
+    game->setActivePhase(6);
+    {
+        Command_DeclareBlocker cmd;
+        cmd.set_card_id(blocker->getId());
+        cmd.set_attacker_player_id(0);
+        cmd.set_attacker_card_id(bear->getId());
+        ASSERT_EQ(players[1]->cmdDeclareBlocker(cmd, rc, a), Response::RespOk);
+        Command_ConfirmCombat confirm;
+        confirm.set_step(Command_ConfirmCombat::BLOCKERS);
+        ASSERT_EQ(players[1]->cmdConfirmCombat(confirm, rc, a), Response::RespOk);
+    }
+    GameEventStorage ges;
+    EXPECT_NE(players[0]->cmdDealCombatDamage(Command_DealCombatDamage(), rc, ges), Response::RespOk);
+    EXPECT_EQ(blocker->getDamage(), 0);
 }
 
 TEST_F(PumpKeywordsTest, InfectGrantGivesPoisonLikeThePrintedKeyword)

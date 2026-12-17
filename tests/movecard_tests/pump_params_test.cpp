@@ -39,6 +39,7 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
+// The global RNG_Abstract *rng these tests set is defined once in movecard_rng.cpp (grouped target).
 
 
 namespace
@@ -363,10 +364,10 @@ TEST_F(PumpParamsTest, SupportCheck)
         EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(line), false, nullptr).isEmpty()) << line;
     }
     // A choice with a keyword the server can't grant names that keyword.
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Pump | ValidTgts$ Creature | KWChoice$ Flying,Banding"),
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Pump | ValidTgts$ Creature | KWChoice$ Flying,Suspend"),
                                  false, nullptr)
-                    .contains("pump-param:KW.Banding"));
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ PumpAll | ValidCards$ Creature | KWChoice$ Flying,Banding"),
+                    .contains("pump-param:KW.Suspend"));
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ PumpAll | ValidCards$ Creature | KWChoice$ Flying,Suspend"),
                                   false, nullptr)
                      .isEmpty());
     EXPECT_FALSE(

@@ -336,3 +336,30 @@ TEST(KeywordGrantJ2a, ShownTriggerKeywordsBandingAndPhasingAreGrantable)
         EXPECT_FALSE(j2aReasons(line.constData()).isEmpty()) << kw;
     }
 }
+
+// L7: Pump KW$ grants the server reads from the granted list (made-up lines).
+TEST(KeywordGrantL7, PumpGrantsOfColourProtectionBandingAndDamagePreventionAreRead)
+{
+    for (const char *kw :
+         {"Banding", "Protection from red", "Protection from black", "Protection from green", "Protection from blue",
+          "Protection from white", "Prevent all damage that would be dealt to CARDNAME.",
+          "Prevent all damage that would be dealt by CARDNAME.",
+          "Prevent all damage that would be dealt to and dealt by CARDNAME.",
+          "Prevent all combat damage that would be dealt to CARDNAME.",
+          "Prevent all combat damage that would be dealt by CARDNAME.",
+          "Prevent all combat damage that would be dealt to and dealt by CARDNAME."}) {
+        QStringList unsupported;
+        EXPECT_EQ(pumpKeywords(QString::fromLatin1(kw), &unsupported), QStringList{QString::fromLatin1(kw)}) << kw;
+        EXPECT_TRUE(unsupported.isEmpty()) << kw;
+    }
+}
+
+TEST(KeywordGrantL7, SuspendAndOtherProtectionFormsStayRefusedWithAReason)
+{
+    for (const char *kw : {"Suspend", "Protection from everything", "Protection from red and from blue",
+                           "Prevent all damage that would be dealt to you."}) {
+        QStringList unsupported;
+        EXPECT_TRUE(pumpKeywords(QString::fromLatin1(kw), &unsupported).isEmpty()) << kw;
+        EXPECT_EQ(unsupported, QStringList{QString::fromLatin1(kw)}) << kw;
+    }
+}
