@@ -88,7 +88,7 @@ bool attackedThisTurn(const Server_Game *game, const Server_Card *card)
 }
 
 /// The one ActivationPhases$ check: @p restriction's phases (any player's turn) and, with ActivationFirstCombat$, no
-/// attack on record before the declare attackers step. @p unsure is set when extra phases blur the combat number.
+/// attack on record before the declare attackers step and no second combat begun. @p unsure is always cleared.
 QString phaseRefusal(const Server_Game *game,
                      const rules::ActivationRestriction &restriction,
                      const QString &cardName,
@@ -108,7 +108,13 @@ QString phaseRefusal(const Server_Game *game,
     if (restriction.firstCombat && phase < combat::FIRST_PHASE && anyAttackThisTurn(game)) {
         return QStringLiteral("%1 can only %2 before or during the turn's first combat").arg(cardName, what);
     }
-    unsure = restriction.firstCombat && phase >= combat::FIRST_PHASE && game->getExtraPhaseQueueSize() > 0;
+    // A combat after the first has begun (counted when each combat's steps start), with or without attackers.
+    if (restriction.firstCombat) {
+        const auto history = game->getTurnHistory();
+        if (history && history->combatsBegun > 1) {
+            return QStringLiteral("%1 can only %2 before or during the turn's first combat").arg(cardName, what);
+        }
+    }
     return {};
 }
 } // namespace
