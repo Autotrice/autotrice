@@ -2,11 +2,12 @@
 
 #include <QFile>
 #include <gtest/gtest.h>
-#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/pt_static.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/statics/static_checks.h>
 
 using namespace rules;
 
@@ -136,7 +137,8 @@ TEST(KeywordGrant, OtherConditionsKeepItManual)
 TEST(KeywordGrant, UnsupportedSelectorOrAffected)
 {
     // Angelic Cub
-    const KeywordGrant g = grant("Mode$ Continuous | AffectedDefined$ Remembered | AddKeyword$ Flying | Description$ x");
+    const KeywordGrant g =
+        grant("Mode$ Continuous | AffectedDefined$ Remembered | AddKeyword$ Flying | Description$ x");
     EXPECT_FALSE(g.supported());
     EXPECT_FALSE(grant("Mode$ Continuous | AddKeyword$ Flying").supported());
 }
@@ -176,7 +178,8 @@ TEST(PtStaticAffectedDefined, EnchantedAndEquippedReadAsAttachedTo)
 TEST(KeywordGrant, SelfWhileAttackingReadsTheFilter)
 {
     // Ainok Artillerist style: AffectedDefined$ Self narrowed by Affected$
-    const KeywordGrant g = grant("Mode$ Continuous | AffectedDefined$ Self | Affected$ Card.attacking | AddKeyword$ Trample");
+    const KeywordGrant g =
+        grant("Mode$ Continuous | AffectedDefined$ Self | Affected$ Card.attacking | AddKeyword$ Trample");
     EXPECT_TRUE(g.supported());
     CardFacts self = creature();
     self.isSource = true;
@@ -283,4 +286,53 @@ TEST(KeywordGrantRealCards, ProtectionFromAComputedQualityStaysRefused)
         GTEST_SKIP() << "set FORGE_CARDSFOLDER to a Forge cardsfolder";
     }
     EXPECT_TRUE(checkSupport(face).vetoed);
+}
+
+// J2a: made-up faces. Plain and parameterised keywords the server only shows (or keeps manual) are now grantable.
+namespace
+{
+QStringList j2aReasons(const char *line)
+{
+    CardFace face;
+    QStringList reasons;
+    statics::checkContinuous(face, ScriptAbility::parse(QString::fromLatin1(line)), reasons);
+    return reasons;
+}
+} // namespace
+
+TEST(KeywordGrantJ2a, HostExceptionOnProtectionIsReadAndOtherExceptionsStayRefused)
+{
+    for (const char *kw : {"Protection:Card.Black:black:Card.CardUID_HostCardUID",
+                           "Protection:Card.ChosenColor:chosenColor:Card.CardUID_HostCardUID",
+                           "Protection:Enchantment:enchantments:Card.CardUID_HostCardUID"}) {
+        const QString line =
+            QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | AddKeyword$ ") + QString::fromLatin1(kw);
+        const KeywordGrant g = KeywordGrant::parse(ScriptAbility::parse(line), {}, true);
+        EXPECT_TRUE(g.supported()) << kw << ' ' << g.unsupported.join(',').toStdString();
+        EXPECT_TRUE(j2aReasons(line.toLatin1().constData()).isEmpty()) << kw;
+    }
+    const QString other = QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | AddKeyword$ "
+                                         "Protection:Card.Black:black:Aura.YouCtrl");
+    EXPECT_FALSE(KeywordGrant::parse(ScriptAbility::parse(other), {}, true).supported());
+    EXPECT_FALSE(j2aReasons(other.toLatin1().constData()).isEmpty());
+    const QString five = QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | AddKeyword$ "
+                                        "Protection:Card.Black:black:Card.CardUID_HostCardUID:extra");
+    EXPECT_FALSE(KeywordGrant::parse(ScriptAbility::parse(five), {}, true).supported());
+}
+
+TEST(KeywordGrantJ2a, ShownTriggerKeywordsBandingAndPhasingAreGrantable)
+{
+    for (const char *kw : {"Banding", "Phasing", "Flanking", "Provoke", "Unleash", "Extort", "Annihilator:2",
+                           "Afflict:3", "Renown:1", "Modular:1", "Afterlife:1", "Poisonous:3", "Absorb:1",
+                           "Bands with other:Creature.Legendary:legendary creatures"}) {
+        const QByteArray line = QByteArray("Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ ") + kw;
+        EXPECT_TRUE(j2aReasons(line.constData()).isEmpty())
+            << kw << ' ' << j2aReasons(line.constData()).join(',').toStdString();
+    }
+    // A variable amount, a cost-bearing keyword and keywords with their own machinery stay refused.
+    for (const char *kw : {"Annihilator:X", "Afflict:0", "Cumulative upkeep:1", "Equip:1", "Exploit",
+                           "Bands with other", "Prevent all damage that would be dealt to CARDNAME."}) {
+        const QByteArray line = QByteArray("Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ ") + kw;
+        EXPECT_FALSE(j2aReasons(line.constData()).isEmpty()) << kw;
+    }
 }

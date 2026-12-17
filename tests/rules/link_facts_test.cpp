@@ -129,6 +129,20 @@ TEST(LinkFacts, MovedTargetsAreLastKnownButTheBoardIsNot)
     EXPECT_FALSE(afterReason(reasonsOf(destroy, {{"B", about.arg("Card.YouCtrl")}})));
 }
 
+TEST(LinkFacts, AMoveBetweenZonesOffTheBattlefieldLeavesTheBoardGateAlone)
+{
+    const QString back = QStringLiteral("SP$ ChangeZone | ValidTgts$ Creature.YouOwn | Origin$ Graveyard | "
+                                        "Destination$ Hand | SubAbility$ B");
+    EXPECT_FALSE(afterReason(reasonsOf(back, {{"B", kDraw.arg("Artifact.YouCtrl")}})));
+    // the gate still sees a move into the hand
+    EXPECT_TRUE(afterReason(reasonsOf(back, {{"B", kDraw.arg("Card.inZoneHand")}})));
+    for (const char *forms : {"Origin$ Graveyard | Destination$ Battlefield", "Origin$ Hand | Destination$ Battlefield",
+                              "Origin$ Graveyard | Destination$ Hand | GainControl$ True", "Destination$ Hand"}) {
+        const QString move = QStringLiteral("SP$ ChangeZone | ValidTgts$ Creature | %1 | SubAbility$ B").arg(forms);
+        EXPECT_TRUE(afterReason(reasonsOf(move, {{"B", kDraw.arg("Artifact.YouCtrl")}}))) << forms;
+    }
+}
+
 TEST(LinkFacts, BranchCountIsReadAgainstWhatEarlierLinksWrite)
 {
     const QString branch = QStringLiteral("DB$ Branch | BranchConditionSVar$ X | BranchConditionSVarCompare$ GT0 | "

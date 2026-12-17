@@ -27,13 +27,15 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
-#include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -478,4 +480,106 @@ TEST_F(ManaEffectTest, UnrestrictedManaPostsNoRestrictionNotice)
             EXPECT_NE(event.GetExtension(Event_GameLogNotice::ext).notice_type(), Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
         }
     }
+}
+
+namespace
+{
+
+/// The reasons the one ability of a made-up face is refused for (empty when it is supported).
+QStringList reasonsOf(const QString &script)
+{
+    rules::CardScriptLibrary library;
+    library.addScript(QStringLiteral("h7"), QStringLiteral("Name:H7 Probe\nManaCost:1\nTypes:Instant\n") + script);
+    const auto parsed = library.find(QStringLiteral("H7 Probe")).script;
+    if (!parsed) {
+        return {QStringLiteral("no-script")};
+    }
+    const rules::FaceSupport support = rules::checkSupport(parsed->faces.first());
+    QStringList all;
+    for (const rules::AbilitySupport &ability : support.abilities) {
+        all += ability.reasons;
+    }
+    return all;
+}
+
+} // namespace
+
+// H7: `Count$TriggerRememberAmount` is the number a DelayedTrigger | RememberNumber$ True chain carries (Mana Drain).
+TEST(ManaAmountExprTest, TriggerRememberAmountIsTheDelayedTriggersNumber)
+{
+    EXPECT_EQ(reasonsOf(QStringLiteral(
+                  "A:SP$ Counter | TargetType$ Spell | RememberCounteredCMC$ True | ValidTgts$ Card | "
+                  "SubAbility$ DBDelTrig\n"
+                  "SVar:DBDelTrig:DB$ DelayedTrigger | Mode$ Phase | Phase$ Main1,Main2 | ValidPlayer$ You | "
+                  "Execute$ AddMana | RememberNumber$ True | SubAbility$ DBCleanup\n"
+                  "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+                  "SVar:AddMana:DB$ Mana | Produced$ C | Amount$ X\n"
+                  "SVar:X:Count$TriggerRememberAmount\n")),
+              QStringList{});
+    // Read on a number that was never recorded: unknown, so the amount stays manual.
+    rules::BoardView board;
+    const rules::CountExpr expr = rules::CountExpr::parseAmount(QStringLiteral("Count$TriggerRememberAmount"), {});
+    ASSERT_TRUE(expr.isSupported());
+    EXPECT_EQ(expr.evaluate(board), std::nullopt);
+    board.rememberedAmount = 4;
+    EXPECT_EQ(expr.evaluate(board), 4);
+}
+
+// H7: `Minus.Remembered$Amount`: an operand that is an expression rather than an SVar name (Cruel Grimnarch).
+TEST(ManaAmountExprTest, MathOperandMayBeAnExpression)
+{
+    rules::BoardView board;
+    board.opponentCount = 3;
+    const rules::CountExpr expr =
+        rules::CountExpr::parseAmount(QStringLiteral("PlayerCountOpponents$Amount/Minus.Remembered$Amount"), {});
+    ASSERT_TRUE(expr.isSupported());
+    EXPECT_EQ(expr.evaluate(board), std::nullopt) << "nothing remembered yet";
+    board.remembered = QList<rules::CardFacts>{rules::CardFacts{}};
+    EXPECT_EQ(expr.evaluate(board), 2) << "three opponents, one discarded";
+    board.remembered = QList<rules::CardFacts>{};
+    EXPECT_EQ(expr.evaluate(board), 3) << "nobody could discard";
+    EXPECT_FALSE(
+        rules::CountExpr::parseAmount(QStringLiteral("PlayerCountOpponents$Amount/Minus.Bogus"), {}).isSupported());
+    EXPECT_FALSE(rules::CountExpr::parseAmount(QStringLiteral("PlayerCountOpponents$Amount/Minus.Bogus$Thing"), {})
+                     .isSupported());
+}
+
+TEST(ManaAmountExprTest, GainLifeAndDrawReadTheRememberedDiscards)
+{
+    EXPECT_EQ(reasonsOf(QStringLiteral(
+                  "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                  "Execute$ TrigDiscard | TriggerDescription$ x\n"
+                  "SVar:TrigDiscard:DB$ Discard | Mode$ TgtChoose | Defined$ Opponent | NumCards$ 1 | "
+                  "RememberDiscarded$ True | SubAbility$ DBDraw\n"
+                  "SVar:DBDraw:DB$ Draw | NumCards$ X | SubAbility$ DBGain\n"
+                  "SVar:DBGain:DB$ GainLife | LifeAmount$ Y | SubAbility$ DBCleanup\n"
+                  "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+                  "SVar:X:PlayerCountOpponents$Amount/Minus.Remembered$Amount\n"
+                  "SVar:Y:SVar$X/Times.4\n")),
+              QStringList{});
+}
+
+// H7: "that much damage" off a DiscardedAll trigger reads the batch's size.
+TEST(ManaAmountExprTest, DiscardedAllAmountFeedsDamage)
+{
+    const QString trigger =
+        QStringLiteral("T:Mode$ DiscardedAll | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigDmg | "
+                       "TriggerDescription$ x\n"
+                       "SVar:TrigDmg:DB$ DealDamage | ValidTgts$ Any | NumDmg$ X\nSVar:X:TriggerCount$Amount\n");
+    EXPECT_EQ(reasonsOf(trigger), QStringList{});
+    // One card at a time carries no batch size.
+    QString single = trigger;
+    single.replace(QStringLiteral("DiscardedAll"), QStringLiteral("Discarded"));
+    EXPECT_TRUE(reasonsOf(single).contains(QStringLiteral("expr:DealDamage.NumDmg")));
+}
+
+// Forms that stay manual: counters paid by the cost and snow mana have no recorded count.
+TEST(ManaAmountExprTest, CostCountersRemovedStaysManual)
+{
+    EXPECT_TRUE(reasonsOf(QStringLiteral("A:AB$ DealDamage | Cost$ T SubCounter<All/P1P1> | ValidTgts$ Any | "
+                                         "NumDmg$ X\nSVar:X:SVar$CostCountersRemoved\n"))
+                    .contains(QStringLiteral("expr:DealDamage.NumDmg")));
+    EXPECT_TRUE(reasonsOf(QStringLiteral("A:SP$ Mana | Produced$ C | Amount$ X\n"
+                                         "SVar:X:Count$CastTotalManaSpent Snow\n"))
+                    .contains(QStringLiteral("expr:Mana.Amount")));
 }

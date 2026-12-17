@@ -616,7 +616,7 @@ void Server_Player::emptyManaPool(int retainedMask, GameEventStorage &ges, bool 
     }
 }
 
-void Server_Player::onCounterChanged(int counterId, int oldValue, int newValue, GameEventStorage &ges)
+void Server_Player::onCounterChanged(int counterId, int oldValue, int newValue, GameEventStorage &ges, bool mirrorLife)
 {
     // F4-S3: a hand edit of a pool counter. Raising adds free mana; lowering takes free mana first (the lots that no
     // longer fit are dropped, newest first); zero drops them all. This runs for every game, commander rules or not.
@@ -636,7 +636,7 @@ void Server_Player::onCounterChanged(int counterId, int oldValue, int newValue, 
 
     // Commander damage is also ordinary damage: mirror the change onto life so players track it once.
     // Lowering the tally (fixing a misclick) gives the life back.
-    if (Server_Counter *life = counters.value(LIFE_COUNTER_ID, nullptr)) {
+    if (Server_Counter *life = mirrorLife ? counters.value(LIFE_COUNTER_ID, nullptr) : nullptr) {
         const int oldLife = life->getCount();
         setCounterValue(life, oldLife - (newValue - oldValue), ges);
         if (life->getCount() < oldLife) {
@@ -1769,7 +1769,7 @@ void Server_Player::changeLife(int delta, GameEventStorage &ges)
     }
 }
 
-bool Server_Player::changeCounter(int counterId, int delta, GameEventStorage &ges)
+bool Server_Player::changeCounter(int counterId, int delta, GameEventStorage &ges, bool mirrorLife)
 {
     Server_Counter *c = counters.value(counterId, nullptr);
     if (!c) {
@@ -1781,7 +1781,7 @@ bool Server_Player::changeCounter(int counterId, int delta, GameEventStorage &ge
         event.set_counter_id(c->getId());
         event.set_value(c->getCount());
         ges.enqueueGameEvent(event, playerId);
-        onCounterChanged(c->getId(), oldValue, c->getCount(), ges);
+        onCounterChanged(c->getId(), oldValue, c->getCount(), ges, mirrorLife);
     }
     return true;
 }
