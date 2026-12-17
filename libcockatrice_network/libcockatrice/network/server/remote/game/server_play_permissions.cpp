@@ -715,6 +715,33 @@ QList<PlayPermission> playPermissionsOf(Server_Game *game, const rules::CardScri
     return result;
 }
 
+void PlayPermissionBook::noteCastSources(const Server_Card *card, const QList<QPointer<QObject>> &sources)
+{
+    castSources.removeIf([card](const CastSources &known) {
+        const auto *c = qobject_cast<const Server_Card *>(known.card.data());
+        return !c || c == card || c->getZoneChanges() > known.zoneChanges + 1;
+    });
+    if (!sources.isEmpty()) {
+        castSources.append({QPointer<QObject>(const_cast<Server_Card *>(card)), card->getZoneChanges(), sources});
+    }
+}
+
+QList<const Server_Card *> PlayPermissionBook::castSourcesOf(const Server_Card *spell) const
+{
+    QList<const Server_Card *> result;
+    for (const CastSources &known : castSources) {
+        if (known.card.data() != spell || spell->getZoneChanges() != known.zoneChanges + 1) {
+            continue;
+        }
+        for (const QPointer<QObject> &source : known.sources) {
+            if (const auto *card = qobject_cast<const Server_Card *>(source.data())) {
+                result.append(card);
+            }
+        }
+    }
+    return result;
+}
+
 rules::ManaConversion castSpendConversion(Server_Game *game, int casterId, const Server_Card *spell)
 {
     if (!game->getAutomateCardEffects()) {
@@ -844,6 +871,40 @@ void fillPlayState(Server_Game *game, int playerId, ServerInfo_PlayerProperties 
     props.mutable_play_state()->CopyFrom(stateOf(game, *library, playerId));
 }
 
+namespace
+{
+/// M1-4: notes, for each card of @p move, the permanents whose permission lets @p playerId play it from where it is.
+void noteCastThroughSources(Server_Game *game,
+                            const rules::CardScriptLibrary &library,
+                            int playerId,
+                            int startId,
+                            const Command_MoveCard &move)
+{
+    const QString zone = QString::fromStdString(move.start_zone());
+    const QList<PlayPermission> permissions = playPermissionsOf(game, library, playerId);
+    PlayPermissionBook &book = game->getPlayBook();
+    for (const CardToMove &entry : move.cards_to_move().card()) {
+        const Server_Card *card = findCard(game, startId, zone, entry.card_id());
+        if (!card) {
+            continue;
+        }
+        QList<QPointer<QObject>> sources;
+        for (const PlayPermission &p : permissions) {
+            if (p.cardPlayerId != startId || p.zone != zone || p.cardId != card->getId() || p.sourceCardId < 0) {
+                continue;
+            }
+            const Server_Card *source = qobject_cast<const Server_Card *>(p.source.data())
+                                            ? qobject_cast<const Server_Card *>(p.source.data())
+                                            : findCard(game, p.sourcePlayerId, p.sourceZone, p.sourceCardId);
+            if (source && !sources.contains(const_cast<Server_Card *>(source))) {
+                sources.append(const_cast<Server_Card *>(source));
+            }
+        }
+        book.noteCastSources(card, sources);
+    }
+}
+} // namespace
+
 PlayCheck beginManualPlay(Server_Game *game, int playerId, const GameCommand &command)
 {
     PlayCheck check;
@@ -853,6 +914,14 @@ PlayCheck beginManualPlay(Server_Game *game, int playerId, const GameCommand &co
     }
     const Command_MoveCard &move = command.GetExtension(Command_MoveCard::ext);
     const int startId = move.has_start_player_id() ? move.start_player_id() : playerId;
+    // M1-4: a card put on the caster's stack from a zone it may be cast from through a permission. The permitting
+    // sources are noted now: "exiled with this" and a spent once-per-turn permission cannot be read after the move.
+    if (move.target_zone() == ZoneNames::STACK && move.target_player_id() == playerId &&
+        (move.start_zone() == ZoneNames::GRAVE || move.start_zone() == ZoneNames::EXILE ||
+         move.start_zone() == ZoneNames::DECK)) {
+        noteCastThroughSources(game, *library, playerId, startId, move);
+        return check;
+    }
     if (move.target_zone() != ZoneNames::TABLE || move.target_player_id() != playerId || startId != playerId ||
         move.start_zone() == ZoneNames::TABLE) {
         return check;

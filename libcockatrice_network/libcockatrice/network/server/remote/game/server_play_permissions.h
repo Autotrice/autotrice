@@ -23,7 +23,7 @@ namespace rules
 class CardScriptLibrary;
 struct ManaConversion;
 struct StaticCondition;
-}
+} // namespace rules
 
 /**
  * PLAY-PERMISSION: "this player may play this card from zone Z" and the per-turn land-play count.
@@ -165,8 +165,22 @@ public:
     /// MANA-CONVERT: what the permission @p spell was cast with lets @p playerId do with mana for it. Call after
     /// pruneExpired().
     [[nodiscard]] rules::ManaConversion castSpendOf(int playerId, const Server_Card *spell) const;
+    /// M1-4: the permanents whose play permission let a card be put on a stack (judged before it moved, when a
+    /// once-per-turn or exiled-with-source permission can still be read). Replaces an earlier note for @p card, which
+    /// must be the card as it sat in its zone: the spell is exactly one zone change later.
+    void noteCastSources(const Server_Card *card, const QList<QPointer<QObject>> &sources);
+    /// The sources noted for @p spell, empty unless it is the card noted, still one change after the move. Valid
+    /// until the spell leaves its stack.
+    [[nodiscard]] QList<const Server_Card *> castSourcesOf(const Server_Card *spell) const;
 
 private:
+    struct CastSources
+    {
+        QPointer<QObject> card;
+        int zoneChanges = -1; ///< before the move
+        QList<QPointer<QObject>> sources;
+    };
+    QList<CastSources> castSources;
     friend QList<PlayPermission> playPermissionsOf(Server_Game *, const rules::CardScriptLibrary &, int);
     friend void flushPlayState(Server_Game *, GameEventStorage &);
     QList<PlayPermission> grants;
@@ -236,7 +250,7 @@ void fillPlayState(Server_Game *game, int playerId, ServerInfo_PlayerProperties 
 /// has left its zone).
 struct PlayCheck
 {
-    bool relevant = false;
+    bool relevant = false; ///< a move to the player's own battlefield (lands are counted afterwards)
     QSet<int> permittedCardIds;
     QString startZone;
 };
