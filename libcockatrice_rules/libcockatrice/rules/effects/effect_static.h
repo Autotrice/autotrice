@@ -139,6 +139,9 @@ struct EffectReplacementLine
     /// `Prevent$ True` with `RetiresEffect$ True`, judged like any prevention (the Effect is used up once it
     /// prevented).
     bool retiresEffect = false;
+    /// RX2: the body before the tail was `DB$ GainLife | Defined$ You | LifeAmount$ <ReplaceCount$DamageAmount>`: the
+    /// line is the same plain prevention with `GainsLife$ True`, and its controller gains the prevented amount.
+    bool gainsLife = false;
 };
 /// @p svars lets the line's `ReplaceWith$` body be read (RX1); without it only the plain `Prevent$ True` form is.
 EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap<QString, QString> &svars = {});

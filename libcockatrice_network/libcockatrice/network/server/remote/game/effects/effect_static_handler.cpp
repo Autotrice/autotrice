@@ -357,9 +357,10 @@ public:
                              const QString &_name,
                              bool _once,
                              Server_Card *_victim = nullptr,
-                             Server_Player *_victimController = nullptr)
+                             Server_Player *_victimController = nullptr,
+                             bool _gainsLife = false)
         : game(_game), player(_player), source(_source), name(_name), once(_once), victim(_victim),
-          victimController(_victimController)
+          victimController(_victimController), gainsLife(_gainsLife)
     {
     }
 
@@ -372,6 +373,7 @@ public:
         shield.sourceName = name;
         shield.preventAmount = EndOfTurnBuff::kPreventAll;
         shield.preventOnce = once;
+        shield.preventGainLifePlayerId = gainsLife ? player->getPlayerId() : -1; // RX2
         shield.preventSourcePlayerId = source->getZone() ? source->getZone()->getPlayer()->getPlayerId() : -1;
         shield.preventSourceCardId = source->getId();
         shield.preventSourceZoneChanges = source->getZoneChanges();
@@ -394,6 +396,7 @@ private:
     bool once;
     Server_Card *victim;
     Server_Player *victimController;
+    bool gainsLife;
 };
 
 class EffectStaticHandler : public EffectHandler
@@ -494,7 +497,8 @@ public:
                 }
                 const QString by = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
                 out.effects.append(std::make_shared<ChosenSourceShieldEffect>(
-                    ctx.game, ctx.caster, chosenCard, by, line.prevention.nextOnly, victim, victimController));
+                    ctx.game, ctx.caster, chosenCard, by, line.prevention.nextOnly, victim, victimController,
+                    line.prevention.gainsLife));
                 return {};
             }
         }

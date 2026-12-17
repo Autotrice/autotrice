@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/replacement_spec.h>
 
 using namespace rules;
@@ -133,4 +134,53 @@ TEST(DamageRunchainSpecTest, PutCounterUnsupportedForms)
                                              "CounterNum$ 0"))
                   .kind,
               ReplacementSpec::Unsupported);
+}
+
+// RX2: an Effect's once-only line with a GainLife body then the self-exile tail is judged as a plain prevention.
+namespace
+{
+const QString kOnceLine =
+    QStringLiteral("Event$ DamageDone | ValidSource$ Card.IsRemembered | ReplaceWith$ Gain | PreventionEffect$ True");
+QMap<QString, QString> onceSvars(const QString &gain)
+{
+    return {{"Gain", gain},
+            {"Exile", QStringLiteral("DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile")},
+            {"X", QStringLiteral("ReplaceCount$DamageAmount")}};
+}
+} // namespace
+
+TEST(DamageRunchainSpecTest, OnceEffectLineWithGainLifeBodyRetiresAndGainsLife)
+{
+    const EffectReplacementLine read = effectReplacementLine(
+        kOnceLine, onceSvars(QStringLiteral("DB$ GainLife | Defined$ You | LifeAmount$ X | SubAbility$ Exile")));
+    EXPECT_TRUE(read.retiresEffect);
+    EXPECT_TRUE(read.gainsLife);
+    EXPECT_TRUE(read.sourceRemembered);
+    CardFace face;
+    const ReplacementSpec spec = ReplacementSpec::parse(face, read.line);
+    ASSERT_TRUE(spec.prevention.present);
+    EXPECT_TRUE(spec.prevention.supported()) << spec.prevention.reasons.join(",").toStdString();
+    EXPECT_TRUE(spec.prevention.retiresEffect);
+    EXPECT_TRUE(spec.prevention.gainsLife);
+}
+
+TEST(DamageRunchainSpecTest, OnceEffectLineOtherBodiesStayUnread)
+{
+    // A fixed amount, another player, another API, and a body with no self-exile tail are not read.
+    for (const QString &gain : {QStringLiteral("DB$ GainLife | Defined$ You | LifeAmount$ 3 | SubAbility$ Exile"),
+                                QStringLiteral("DB$ GainLife | Defined$ Opponent | LifeAmount$ X | SubAbility$ Exile"),
+                                QStringLiteral("DB$ GainLife | Defined$ You | LifeAmount$ X"),
+                                QStringLiteral("DB$ LoseLife | Defined$ You | LifeAmount$ X | SubAbility$ Exile")}) {
+        const EffectReplacementLine read = effectReplacementLine(kOnceLine, onceSvars(gain));
+        EXPECT_FALSE(read.gainsLife) << gain.toStdString();
+        EXPECT_FALSE(read.retiresEffect) << gain.toStdString();
+    }
+}
+
+TEST(DamageRunchainSpecTest, GainsLifeOnAPermanentsOwnLineIsRefused)
+{
+    const ReplacementSpec spec = parseLine(
+        QStringLiteral("Event$ DamageDone | Prevent$ True | GainsLife$ True | RetiresEffect$ True"), QString());
+    ASSERT_TRUE(spec.prevention.present);
+    EXPECT_FALSE(spec.prevention.permanentSupported());
 }

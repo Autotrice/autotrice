@@ -744,9 +744,9 @@ parsePrevention(const ScriptAbility &r, bool amountForm = false, bool allowGate 
     // `reasons` rule it out as an Effect's line, `perm` as a permanent's own line.
     QStringList &reasons = out.reasons;
     QStringList &perm = out.permanentReasons;
-    static const QSet<QString> keys = {"Event",       "Prevent",      "IsCombat",    "ActiveZones",
-                                       "ValidSource", "ValidTarget",  "Description", "Secondary",
-                                       "PlayerTurn",  "DamageAmount", "Hellbent",    "RetiresEffect"};
+    static const QSet<QString> keys = {"Event",       "Prevent",       "IsCombat",  "ActiveZones", "ValidSource",
+                                       "ValidTarget", "Description",   "Secondary", "PlayerTurn",  "DamageAmount",
+                                       "Hellbent",    "RetiresEffect", "GainsLife"};
     for (const auto &[key, value] : r.params) {
         if (!keys.contains(key) && !((!amountForm || allowGate) && StaticCondition::isGateKey(key)) &&
             !(amountForm && (key == QLatin1String("ReplaceWith") || key == QLatin1String("PreventionEffect")))) {
@@ -758,6 +758,11 @@ parsePrevention(const ScriptAbility &r, bool amountForm = false, bool allowGate 
     out.retiresEffect = r.param(QStringLiteral("RetiresEffect")).trimmed() == QLatin1String("True");
     if (out.retiresEffect) {
         perm.append(QStringLiteral("prevent:RetiresEffect")); // only an Effect's line retires anything
+    }
+    out.gainsLife = r.param(QStringLiteral("GainsLife")).trimmed() == QLatin1String("True");
+    if (out.gainsLife && !out.retiresEffect) {
+        reasons.append(QStringLiteral("prevent:GainsLife")); // only the once-only Effect line gains life
+        perm.append(QStringLiteral("prevent:GainsLife"));
     }
     const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
     if (!zones.isEmpty() && zones != QLatin1String("Command")) {

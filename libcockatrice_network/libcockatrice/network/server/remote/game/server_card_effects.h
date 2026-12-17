@@ -147,6 +147,8 @@ struct EndOfTurnBuff
     int preventSourceZoneChanges = -1;
     /// CHOOSESOURCE-PREVENT: the shield ends after it prevented one damage event, whatever its amount.
     bool preventOnce = false;
+    /// RX2: "you gain life equal to the damage prevented this way": the player who gains it (-1: nobody).
+    int preventGainLifePlayerId = -1;
     [[nodiscard]] bool preventsOnlyFromSource() const
     {
         return preventSourceCardId >= 0;
@@ -244,16 +246,16 @@ struct EndOfTurnBuff
                regenShield == o.regenShield && exileIfDies == o.exileIfDies && exileIfLeaves == o.exileIfLeaves &&
                preventAmount == o.preventAmount && preventSourcePlayerId == o.preventSourcePlayerId &&
                preventSourceCardId == o.preventSourceCardId && preventSourceZoneChanges == o.preventSourceZoneChanges &&
-               preventOnce == o.preventOnce && setsPT == o.setsPT && setsPower == o.setsPower &&
-               setsToughness == o.setsToughness && setPower == o.setPower && setToughness == o.setToughness &&
-               livePower == o.livePower && liveToughness == o.liveToughness && liveCda == o.liveCda &&
-               livePowerExpr == o.livePowerExpr && liveToughnessExpr == o.liveToughnessExpr && addTypes == o.addTypes &&
-               duration == o.duration && addTriggers == o.addTriggers && addAbilities == o.addAbilities &&
-               addStatics == o.addStatics && grantProviderId == o.grantProviderId &&
-               removeCardTypes == o.removeCardTypes && removeSubTypes == o.removeSubTypes &&
-               removeCreatureTypes == o.removeCreatureTypes && removeLandTypes == o.removeLandTypes &&
-               allCreatureTypes == o.allCreatureTypes && changesColors == o.changesColors &&
-               overwriteColors == o.overwriteColors && colors == o.colors;
+               preventOnce == o.preventOnce && preventGainLifePlayerId == o.preventGainLifePlayerId &&
+               setsPT == o.setsPT && setsPower == o.setsPower && setsToughness == o.setsToughness &&
+               setPower == o.setPower && setToughness == o.setToughness && livePower == o.livePower &&
+               liveToughness == o.liveToughness && liveCda == o.liveCda && livePowerExpr == o.livePowerExpr &&
+               liveToughnessExpr == o.liveToughnessExpr && addTypes == o.addTypes && duration == o.duration &&
+               addTriggers == o.addTriggers && addAbilities == o.addAbilities && addStatics == o.addStatics &&
+               grantProviderId == o.grantProviderId && removeCardTypes == o.removeCardTypes &&
+               removeSubTypes == o.removeSubTypes && removeCreatureTypes == o.removeCreatureTypes &&
+               removeLandTypes == o.removeLandTypes && allCreatureTypes == o.allCreatureTypes &&
+               changesColors == o.changesColors && overwriteColors == o.overwriteColors && colors == o.colors;
     }
 };
 

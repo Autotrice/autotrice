@@ -388,9 +388,10 @@ const Server_Card *unreadPreventionExtra(Server_Game *game,
 /// and the caller refuses.
 struct PreventingEffect
 {
-    int effectId = -1;      ///< out: the Effect whose once-only line prevented the damage, -1 when nothing retires
-    bool contested = false; ///< out: another prevention competes with the once-only line
-    QList<int> spent;       ///< in: Effects already used up earlier in this resolve or combat step
+    int effectId = -1;         ///< out: the Effect whose once-only line prevented the damage, -1 when nothing retires
+    bool contested = false;    ///< out: another prevention competes with the once-only line
+    int gainLifePlayerId = -1; ///< out (RX2): the player who gains life equal to the damage prevented, -1 for nobody
+    QList<int> spent;          ///< in: Effects already used up earlier in this resolve or combat step
 };
 
 bool effectPreventsDamage(Server_Game *game,

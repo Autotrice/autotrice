@@ -250,10 +250,41 @@ bool isSelfExileTail(const QString &svarValue)
 }
 } // namespace
 
+namespace
+{
+/// RX2: whether @p svarName is `DB$ GainLife | Defined$ You | LifeAmount$ X | SubAbility$ <self-exile tail>` with X the
+/// prevented damage (`ReplaceCount$DamageAmount`): "you gain life equal to the damage prevented this way".
+bool isGainLifeThenTail(const QString &svarName, const QMap<QString, QString> &svars)
+{
+    const ScriptAbility body = ScriptAbility::parse(svars.value(svarName.trimmed()));
+    if (!body.isValid() || body.kind != QLatin1String("DB") || body.api != QLatin1String("GainLife") ||
+        body.params.size() != 3 || body.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You") ||
+        svars.value(body.param(QStringLiteral("LifeAmount")).trimmed()).trimmed() !=
+            QLatin1String("ReplaceCount$DamageAmount")) {
+        return false;
+    }
+    return isSelfExileTail(svars.value(body.param(QStringLiteral("SubAbility")).trimmed()));
+}
+} // namespace
+
 EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap<QString, QString> &svars)
 {
     EffectReplacementLine out;
     out.line = ScriptAbility::parse(svarValue);
+    // RX2: "prevent that damage. You gain life equal to the damage prevented this way", then the self-exile tail.
+    if (out.line.api == QLatin1String("DamageDone") &&
+        out.line.param(QStringLiteral("PreventionEffect")).trimmed() == QLatin1String("True") &&
+        !out.line.has(QStringLiteral("Prevent")) && out.line.has(QStringLiteral("ReplaceWith")) &&
+        isGainLifeThenTail(out.line.param(QStringLiteral("ReplaceWith")), svars)) {
+        out.line.params.removeIf([](const QPair<QString, QString> &pair) {
+            return pair.first == QLatin1String("ReplaceWith") || pair.first == QLatin1String("PreventionEffect");
+        });
+        out.line.params.append({QStringLiteral("Prevent"), QStringLiteral("True")});
+        out.line.params.append({QStringLiteral("RetiresEffect"), QStringLiteral("True")});
+        out.line.params.append({QStringLiteral("GainsLife"), QStringLiteral("True")});
+        out.retiresEffect = true;
+        out.gainsLife = true;
+    }
     // RX1: "the next time ... prevent that damage": the tail only ends the Effect. Judge the line without it, as a
     // plain prevention that retires its Effect once it prevented something.
     if (out.line.api == QLatin1String("DamageDone") &&

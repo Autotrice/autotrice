@@ -249,6 +249,8 @@ struct EffectReplacementSource
     /// RX1: parallel to @ref lines: a once-only prevention line (`ReplaceWith` ending in the self-exile tail): the
     /// effect is used up when the line prevents damage.
     QList<bool> retiresEffect;
+    /// RX2: parallel to @ref lines: the once-only line also gives its controller life equal to the damage prevented.
+    QList<bool> gainsLife;
 };
 
 /// F3-12: what a permanent's own replacement line reads as remembered: the cards it stored that are still the objects
