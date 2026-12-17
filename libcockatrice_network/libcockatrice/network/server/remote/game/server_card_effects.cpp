@@ -4471,15 +4471,27 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                                "taken; resolve it by hand"));
         }
         const rules::ScriptAbility &producerLink = supportedLinks.at(producer);
-        if (plan.directRemembered &&
-            !(producerLink.api == QLatin1String("ChangeZone") &&
-              (producerLink.param(QStringLiteral("RememberLKI")).trimmed() == QLatin1String("True") ||
-               producerLink.param(QStringLiteral("RememberChanged")).trimmed() == QLatin1String("True") ||
-               producerLink.param(QStringLiteral("RememberTargets")).trimmed() == QLatin1String("True")))) {
-            return refuseRepeat(QStringLiteral("repeat:RepeatEach.remembered-from:") + producerLink.api,
-                                QStringLiteral("the cards this effect repeats for aren't known until %1 has run; "
-                                               "resolve it by hand")
-                                    .arg(producerLink.api));
+        const auto remembersCards = [](const rules::ScriptAbility &link) {
+            return link.api == QLatin1String("ChangeZone") &&
+                   (link.param(QStringLiteral("RememberLKI")).trimmed() == QLatin1String("True") ||
+                    link.param(QStringLiteral("RememberChanged")).trimmed() == QLatin1String("True") ||
+                    link.param(QStringLiteral("RememberTargets")).trimmed() == QLatin1String("True"));
+        };
+        if (plan.directRemembered) {
+            // The cards are the ones the nearest remembering link before the marker remembered; it must be the
+            // targeted producer, or the targets read would belong to a different link.
+            int remembering = -1;
+            for (int i = marker - 1; i >= 0 && remembering < 0; --i) {
+                if (remembersCards(supportedLinks.at(i))) {
+                    remembering = i;
+                }
+            }
+            if (remembering != producer) {
+                return refuseRepeat(QStringLiteral("repeat:RepeatEach.remembered-from:") + producerLink.api,
+                                    QStringLiteral("the cards this effect repeats for aren't known until %1 has run; "
+                                                   "resolve it by hand")
+                                        .arg(producerLink.api));
+            }
         }
         const QList<Target> found = linkTargets.value(producer);
         QList<rules::ScriptAbility> spliced;
