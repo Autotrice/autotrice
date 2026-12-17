@@ -349,17 +349,38 @@ public:
         buff.removeCreatureTypes = spec.removeCreatureTypes;
         buff.removeLandTypes = spec.removeLandTypes;
         buff.allCreatureTypes = spec.addAllCreatureTypes;
+        // Q3a: an instant or sorcery keeps its choice for the resolve (RememberedCards), so the type and colour are
+        // known while planned and go straight into the buff; a permanent's choice is read as the effect runs.
+        const bool spellType =
+            spec.chosenType && !ctx.sourcePermanent && ctx.remembered && ctx.remembered->spellChosenType;
+        const bool spellColor =
+            spec.chosenColor && !ctx.sourcePermanent && ctx.remembered && ctx.remembered->spellChosenColor;
         if (spec.chosenType) {
-            if (!ctx.sourcePermanent) {
+            if (spellType) {
+                buff.addTypes.append(*ctx.remembered->spellChosenType);
+            } else if (!ctx.sourcePermanent) {
                 return QStringLiteral("no permanent holds the chosen type; animate by hand");
+            } else {
+                buff.chosenType = true;
             }
-            buff.chosenType = true;
         }
         if (spec.chosenColor) {
-            if (!ctx.sourcePermanent) {
+            if (spellColor) {
+                for (const QString &part : ctx.remembered->spellChosenColor->split(QLatin1Char(','))) {
+                    const QString name = part.trimmed();
+                    const QString color = name.left(1).toUpper() + name.mid(1).toLower();
+                    if (!QStringList{"White", "Blue", "Black", "Red", "Green"}.contains(color)) {
+                        return QStringLiteral("the chosen color is not one the server can read; animate by hand");
+                    }
+                    if (!buff.colors.contains(color)) {
+                        buff.colors.append(color);
+                    }
+                }
+            } else if (!ctx.sourcePermanent) {
                 return QStringLiteral("no permanent holds the chosen color; animate by hand");
             }
         }
+        const bool readsPermanent = (spec.chosenType && !spellType) || (spec.chosenColor && !spellColor);
         buff.changesColors = !spec.colors.isEmpty() || spec.overwriteColors || spec.chosenColor;
         buff.overwriteColors = spec.overwriteColors;
         for (const QString &color : spec.colors) {
@@ -478,8 +499,8 @@ public:
         if (spec.defineRemembered || !arriving.isEmpty()) {
             out.effects.append(std::make_shared<AnimateRememberedEffect>(
                 ctx.game, ctx.players, spec.defineRemembered ? ctx.remembered->cards : arriving, buff,
-                spec.chosenType || spec.chosenColor ? ctx.sourcePermanent : nullptr, spec.noteRemembered, spec.atEot,
-                spec.chosenColor));
+                readsPermanent ? ctx.sourcePermanent : nullptr, spec.noteRemembered, spec.atEot,
+                spec.chosenColor && !spellColor));
             return {};
         }
         QList<EndOfTurnBuff> buffs;
@@ -489,9 +510,9 @@ public:
             one.targetCardId = entry.second->getId();
             buffs.append(one);
         }
-        out.effects.append(std::make_shared<AnimateEffect>(
-            ctx.game, buffs, spec.chosenType || spec.chosenColor ? ctx.sourcePermanent : nullptr, spec.atEot,
-            spec.chosenColor));
+        out.effects.append(std::make_shared<AnimateEffect>(ctx.game, buffs,
+                                                           readsPermanent ? ctx.sourcePermanent : nullptr, spec.atEot,
+                                                           spec.chosenColor && !spellColor));
         return {};
     }
 

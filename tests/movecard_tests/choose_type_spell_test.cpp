@@ -154,22 +154,35 @@ const char *kScripts[][2] = {
     {"cull", "Name:Test Cull\nManaCost:2\nTypes:Sorcery\n"
              "A:SP$ ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBNext\n"
              "SVar:DBNext:DB$ DestroyAll | ValidCards$ Creature.ChosenType\n"},
+    // Q3a: the dig-until, the discard pick and the animation read the type too.
+    {"delve", "Name:Test Delve\nManaCost:2\nTypes:Sorcery\n"
+              "A:SP$ ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBNext\n"
+              "SVar:DBNext:DB$ DigUntil | Valid$ Creature.ChosenType | ValidDescription$ creature | "
+              "FoundDestination$ Hand | RevealedDestination$ Graveyard\n"},
+    {"purgehand", "Name:Test Purgehand\nManaCost:2\nTypes:Sorcery\n"
+                  "A:SP$ ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBNext\n"
+                  "SVar:DBNext:DB$ Discard | Defined$ Player.Opponent | Mode$ RevealDiscardAll | "
+                  "DiscardValid$ Creature.ChosenType\n"},
+    {"morph", "Name:Test Morph\nManaCost:2\nTypes:Instant\n"
+              "A:SP$ ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBNext\n"
+              "SVar:DBNext:DB$ Animate | ValidTgts$ Creature | Types$ ChosenType\n"},
     // The server can't hand the type to this link yet.
     {"wipe", "Name:Test Wipe\nManaCost:2\nTypes:Sorcery\n"
              "A:SP$ ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBNext\n"
-             "SVar:DBNext:DB$ Discard | Defined$ You | Mode$ RevealDiscardAll | DiscardValid$ Creature.ChosenType\n"},
+             "SVar:DBNext:DB$ Play | Valid$ Card.ChosenType | Amount$ 1\n"},
     // The choice comes second, after a link that does something.
     {"late", "Name:Test Late\nManaCost:2\nTypes:Sorcery\n"
              "A:SP$ GainLife | LifeAmount$ 1 | SubAbility$ DBChoose\n"
              "SVar:DBChoose:DB$ ChooseType | Type$ Creature | SubAbility$ DBNext\n"
-             "SVar:DBNext:DB$ Discard | Defined$ You | Mode$ RevealDiscardAll | DiscardValid$ Creature.ChosenType\n"},
+             "SVar:DBNext:DB$ Play | Valid$ Card.ChosenType | Amount$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Palisade", "Test Fear", "Test Cheer", "Test Melody", "Test Leech", "Test Wipe",
-                             "Test Purge", "Test Cull", "Test Late", "Pact of the Serpent", "Raise the Palisade"}) {
+                             "Test Purge", "Test Cull", "Test Late", "Test Delve", "Test Purgehand", "Test Morph",
+                             "Pact of the Serpent", "Raise the Palisade"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -583,6 +596,52 @@ TEST_F(ChooseTypeSpellTest, ALinkThatCannotBeGivenTheTypeIsRefusedBeforeAsking)
         rules::checkSupport(wipe.script->faces.first()).abilities.first().reasons.contains("choose:spell-reader"));
     const auto palisade = server.library.find("Test Palisade");
     EXPECT_TRUE(rules::checkSupport(palisade.script->faces.first()).abilities.first().reasons.isEmpty());
+}
+
+TEST_F(ChooseTypeSpellTest, ADigUntilFindsTheChosenTypeAndUndoes)
+{
+    startGame();
+    Server_CardZone *library = players[0]->getZones().value(ZoneNames::DECK);
+    const int libraryBefore = library->getCards().size();
+    const int hand = handSize(players[0]);
+    Server_Card *spell = put(players[0], "Test Delve", ZoneNames::STACK);
+    ASSERT_NO_FATAL_FAILURE(resolveChoosing(spell, "Elf"));
+    EXPECT_GE(handSize(players[0]), hand + 1);
+    EXPECT_LT(library->getCards().size(), libraryBefore - 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(handSize(players[0]), hand);
+}
+
+TEST_F(ChooseTypeSpellTest, ADiscardAllOfTheChosenTypeLeavesTheRestAndUndoes)
+{
+    startGame();
+    put(players[1], "Test Elf", ZoneNames::HAND);
+    put(players[1], "Test Elf", ZoneNames::HAND);
+    put(players[1], "Test Bear", ZoneNames::HAND);
+    const int bears = count(players[1], ZoneNames::HAND, "Test Bear");
+    const int elves = count(players[1], ZoneNames::HAND, "Test Elf");
+    ASSERT_GE(elves, 2);
+    Server_Card *spell = put(players[0], "Test Purgehand", ZoneNames::STACK);
+    ASSERT_NO_FATAL_FAILURE(resolveChoosing(spell, "Elf"));
+    EXPECT_EQ(count(players[1], ZoneNames::HAND, "Test Elf"), 0);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Elf"), elves);
+    EXPECT_EQ(count(players[1], ZoneNames::HAND, "Test Bear"), bears);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::HAND, "Test Elf"), elves);
+}
+
+TEST_F(ChooseTypeSpellTest, AnAnimationTakesTheChosenTypeAndUndoes)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Morph", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    ASSERT_NO_FATAL_FAILURE(resolveChoosing(spell, "Elf"));
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_TRUE(game->getEotBuffs().first().addTypes.contains("Elf"));
+    EXPECT_EQ(game->getEotBuffs().first().targetCardId, bear->getId());
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
 }
 
 TEST_F(ChooseTypeSpellTest, TheRealScriptsOfTheShape)
