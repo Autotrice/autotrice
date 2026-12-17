@@ -120,9 +120,9 @@ const struct
     {"p/packs_disdain.txt", "Pack's Disdain", true},
     {"r/roar_of_the_crowd.txt", "Roar of the Crowd", false},
     {"p/pact_of_the_serpent.txt", "Pact of the Serpent", true},
-    {"k/kindred_dominance.txt", "Kindred Dominance", false},
-    {"k/kindred_judgment.txt", "Kindred Judgment", false},
-    {"e/extinction.txt", "Extinction", false},
+    {"k/kindred_dominance.txt", "Kindred Dominance", true},
+    {"k/kindred_judgment.txt", "Kindred Judgment", true},
+    {"e/extinction.txt", "Extinction", true},
 };
 
 const char *kScripts[][2] = {
@@ -147,22 +147,29 @@ const char *kScripts[][2] = {
     // No choice of its own: it must not read the one an earlier spell made.
     {"leech", "Name:Test Leech\nManaCost:2\nTypes:Sorcery\n"
               "A:SP$ ChangeZoneAll | ChangeType$ Creature.IsNotChosenType | Origin$ Battlefield | Destination$ Hand\n"},
+    // J8: the mass destroy reads the type (kept apart from the refused ones below).
+    {"purge", "Name:Test Purge\nManaCost:2\nTypes:Sorcery\n"
+              "A:SP$ ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBNext\n"
+              "SVar:DBNext:DB$ DestroyAll | ValidCards$ Creature.IsNotChosenType\n"},
+    {"cull", "Name:Test Cull\nManaCost:2\nTypes:Sorcery\n"
+             "A:SP$ ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBNext\n"
+             "SVar:DBNext:DB$ DestroyAll | ValidCards$ Creature.ChosenType\n"},
     // The server can't hand the type to this link yet.
     {"wipe", "Name:Test Wipe\nManaCost:2\nTypes:Sorcery\n"
              "A:SP$ ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBNext\n"
-             "SVar:DBNext:DB$ DestroyAll | ValidCards$ Creature.IsNotChosenType\n"},
+             "SVar:DBNext:DB$ Discard | Defined$ You | Mode$ RevealDiscardAll | DiscardValid$ Creature.ChosenType\n"},
     // The choice comes second, after a link that does something.
     {"late", "Name:Test Late\nManaCost:2\nTypes:Sorcery\n"
              "A:SP$ GainLife | LifeAmount$ 1 | SubAbility$ DBChoose\n"
              "SVar:DBChoose:DB$ ChooseType | Type$ Creature | SubAbility$ DBNext\n"
-             "SVar:DBNext:DB$ DestroyAll | ValidCards$ Creature.IsNotChosenType\n"},
+             "SVar:DBNext:DB$ Discard | Defined$ You | Mode$ RevealDiscardAll | DiscardValid$ Creature.ChosenType\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Palisade", "Test Fear", "Test Cheer", "Test Melody", "Test Leech", "Test Wipe",
-                             "Test Late", "Pact of the Serpent", "Raise the Palisade"}) {
+                             "Test Purge", "Test Cull", "Test Late", "Pact of the Serpent", "Raise the Palisade"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -400,6 +407,36 @@ TEST_F(ChooseTypeSpellTest, AMassBounceOfWhatIsNotTheChosenTypeReachesEveryPlaye
         EXPECT_EQ(count(players[i], ZoneNames::TABLE, "Test Bear"), 1) << i;
         EXPECT_EQ(handSize(players[i]), hands[i]) << i;
     }
+}
+
+TEST_F(ChooseTypeSpellTest, AMassDestroyReadsTheTypeBothWaysAndUndoes)
+{
+    startGame();
+    put(players[0], "Test Elf", ZoneNames::TABLE);
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    put(players[2], "Test Elf", ZoneNames::TABLE);
+    put(players[2], "Test Shifter", ZoneNames::TABLE);
+    put(players[1], "Test Forest", ZoneNames::TABLE);
+    Server_Card *cull = put(players[0], "Test Cull", ZoneNames::STACK);
+    ASSERT_NO_FATAL_FAILURE(resolveChoosing(cull, "Elf"));
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Elf"), 0);
+    EXPECT_EQ(count(players[2], ZoneNames::TABLE, "Test Elf"), 0);
+    EXPECT_EQ(count(players[2], ZoneNames::TABLE, "Test Shifter"), 0) << "a changeling is every creature type";
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Forest"), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Elf"), 1);
+    EXPECT_EQ(count(players[2], ZoneNames::TABLE, "Test Elf"), 1);
+    EXPECT_EQ(count(players[2], ZoneNames::TABLE, "Test Shifter"), 1);
+
+    Server_Card *purge = put(players[0], "Test Purge", ZoneNames::STACK);
+    ASSERT_NO_FATAL_FAILURE(resolveChoosing(purge, "Elf"));
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Elf"), 1);
+    EXPECT_EQ(count(players[2], ZoneNames::TABLE, "Test Shifter"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 0);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Forest"), 1) << "a land is not a creature";
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
 }
 
 TEST_F(ChooseTypeSpellTest, AnUndoneChoiceIsForgottenAndAskedAgain)

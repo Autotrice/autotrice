@@ -164,6 +164,15 @@ TEST(CloneSpec, TargetedAndOtherCloneTargets)
     const CopySpec valid =
         parseLine("DB$ Clone | Defined$ Self | CloneTarget$ Valid Creature.YouCtrl+NotDefinedTargeted");
     EXPECT_EQ(valid.unsupported, QStringList{}); // read since CLONE-TARGET; the server checks the shape
+    const CopySpec nextTurn =
+        parseLine("DB$ Clone | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 1 | "
+                  "Duration$ UntilYourNextTurn | NewName$ Test Mimic | AddTypes$ Legendary & Creature");
+    EXPECT_EQ(nextTurn.unsupported, QStringList{});
+    EXPECT_EQ(nextTurn.duration, CopySpec::Duration::UntilYourNextTurn);
+    // a granted ability needs a permanent copy: the temporary form with it stays manual
+    const CopySpec nextTurnGain =
+        parseLine("AB$ Clone | Cost$ 1 | ValidTgts$ Creature | Duration$ UntilYourNextTurn | GainThisAbility$ True");
+    EXPECT_EQ(nextTurnGain.unsupported, (QStringList{"param:Clone.GainThisAbility"}));
     const CopySpec longer = parseLine("DB$ Clone | Choices$ Creature | Duration$ UntilHostLeavesPlay");
     EXPECT_EQ(longer.unsupported, (QStringList{"duration:UntilHostLeavesPlay"}));
     const CopySpec zone = parseLine("DB$ Clone | Choices$ Creature | ChoiceZone$ Graveyard | AddKeywords$ Flying | "

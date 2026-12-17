@@ -776,6 +776,7 @@ public:
     /// the turn hooks, in that order, and include the seats of departed players the change passed over
     /// (turnEndMoments / turnStartMoments). EndOfCombat: see serverrules::expireEndOfCombatEffects.
     void sweepDurations(const serverrules::DurationMoment &moment, GameEventStorage &ges);
+    bool endTempCopies(GameEventStorage &ges, const QList<int> &untilPlayers);
     /// The moments at which the turn that just ended ended, in order: the outgoing player's turn, then the turn of
     /// every departed seat passed over (CR 800.4m: it would have begun and is over at once). Valid inside turn hooks.
     QList<serverrules::DurationMoment> turnEndMoments() const;

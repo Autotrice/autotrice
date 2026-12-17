@@ -495,8 +495,10 @@ TEST_F(CopyTest, CloneTargetFormsSupportCheck)
                      .isEmpty());
     EXPECT_FALSE(
         reasons("DB$ Clone | CloneTarget$ ParentTarget | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 1").isEmpty());
-    EXPECT_FALSE(
+    EXPECT_TRUE(
         reasons("DB$ Clone | CloneTarget$ ParentTarget | ValidTgts$ Creature | Duration$ UntilYourNextTurn").isEmpty());
+    EXPECT_FALSE(
+        reasons("DB$ Clone | CloneTarget$ ParentTarget | ValidTgts$ Creature | Duration$ UntilUnattached").isEmpty());
     EXPECT_FALSE(reasons("DB$ Clone | Defined$ Targeted | CloneTarget$ Valid Land.Bogus+YouCtrl | ValidTgts$ Creature")
                      .isEmpty());
     EXPECT_FALSE(reasons("DB$ Clone | Defined$ ReplacedCard | CloneTarget$ ReplacedCard").isEmpty());

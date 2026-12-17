@@ -2990,6 +2990,33 @@ void Server_Game::runDuties(DutyMoment moment)
     ges.sendToGame(this);
 }
 
+/// Puts every temporary Clone back to what the card was: with @p untilPlayers empty, those that last until end of turn;
+/// otherwise those that last until the turn of one of those players begins. True when any ended.
+bool Server_Game::endTempCopies(GameEventStorage &ges, const QList<int> &untilPlayers)
+{
+    bool ended = false;
+    for (Server_AbstractPlayer *abstractPlayer : getPlayers().values()) {
+        auto *player = qobject_cast<Server_Player *>(abstractPlayer);
+        const Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+        for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+            if (!card->isTempCopy()) {
+                continue;
+            }
+            const int until = card->getTempCopyUntilPlayer();
+            if (untilPlayers.isEmpty() ? until >= 0 : !untilPlayers.contains(until)) {
+                continue;
+            }
+            card->clearTempCopy();
+            card->setCopyOf(card->getTempBeforeCopyOf());
+            card->setCopyMods(card->getTempBeforeMods());
+            player->setCardAttrHelper(ges, player->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrAnnotation,
+                                      card->getTempBeforeNote());
+            ended = true;
+        }
+    }
+    return ended;
+}
+
 void Server_Game::sweepDurations(const serverrules::DurationMoment &moment, GameEventStorage &ges)
 {
     using serverrules::DurationMoment;
@@ -3026,23 +3053,7 @@ void Server_Game::sweepDurations(const serverrules::DurationMoment &moment, Game
             const QList<DurationMoment> ends = turnEndMoments();
             const int buffsEnded = dropBuffs(ends);
             // A Clone `Duration$ UntilEndOfTurn` ends with the turn: each such permanent goes back to what it was.
-            bool copiesEnded = false;
-            for (Server_AbstractPlayer *abstractPlayer : getPlayers().values()) {
-                auto *player = qobject_cast<Server_Player *>(abstractPlayer);
-                const Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
-                for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
-                    if (!card->isTempCopy()) {
-                        continue;
-                    }
-                    card->clearTempCopy();
-                    card->setCopyOf(card->getTempBeforeCopyOf());
-                    card->setCopyMods(card->getTempBeforeMods());
-                    player->setCardAttrHelper(ges, player->getPlayerId(), ZoneNames::TABLE, card->getId(),
-                                              AttrAnnotation, card->getTempBeforeNote());
-                    copiesEnded = true;
-                }
-            }
-            if (copiesEnded) {
+            if (endTempCopies(ges, {})) {
                 recomputeStatics(ges);
                 ges.flushToGame(this);
             }
@@ -3078,6 +3089,15 @@ void Server_Game::sweepDurations(const serverrules::DurationMoment &moment, Game
             // DURATIONS: `UntilYourNextTurn` ends at its controller's next untap. CR 800.4m: so does what a player who
             // has left made, when the turn of their seat would have begun.
             const QList<DurationMoment> starts = turnStartMoments();
+            QList<int> startingPlayers;
+            for (const DurationMoment &when : starts) {
+                startingPlayers.append(when.activePlayer);
+            }
+            // A Clone `Duration$ UntilYourNextTurn` ends as its controller's turn begins.
+            if (endTempCopies(ges, startingPlayers)) {
+                recomputeStatics(ges);
+                ges.flushToGame(this);
+            }
             int ended = 0;
             for (int i = rules->effectStatics.size() - 1; i >= 0; --i) {
                 if (lapsesAt(rules->effectStatics[i].duration, starts)) {

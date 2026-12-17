@@ -18,13 +18,14 @@
 // enters-as-a-copy line) is a copy exception the copy keeps (CR 707.9b); `GainThisAbility$ True` on an activated Clone
 // is kept as the copy's own ability (CopyMods::grantedAbility); the triggered `DB$` form (`AddSVars$` naming its own
 // SVar) keeps the host's trigger and the listed SVars, the handler refuses at resolve when the host has no such
-// trigger; `AddSVars$` without it and a Clone `Duration$` other than `UntilEndOfTurn` stay manual (an end-of-turn Clone
-// reverts at cleanup). `RememberTokens$ True` is read only when no later link of the chain names the remembered tokens
-// (they do not exist while the chain is planned); see CopySpec::rememberTokens. `PumpKeywords$` with `AtEOT$` is
-// applied as keywords on the tokens; without it, other durations) and CopySpellAbility stay manual. A Clone's
-// `CloneTarget$ Targeted` (its own target becomes a copy of a `Choices$` pick), `Self`, `ParentTarget` and `Valid
-// <selector>` are read; other `CloneTarget$` values stay manual. The handler also refuses, per resolve, sources that
-// are face down, tokens, copies or not on the battlefield.
+// trigger; `AddSVars$` without it and a Clone `Duration$` other than `UntilEndOfTurn` / `UntilYourNextTurn` stay manual
+// (an end-of-turn Clone reverts at cleanup, an until-your-next-turn one at the controller's next turn start).
+// `RememberTokens$ True` is read only when no later link of the chain names the remembered tokens (they do not exist
+// while the chain is planned); see CopySpec::rememberTokens. `PumpKeywords$` with `AtEOT$` is applied as keywords on
+// the tokens; without it, other durations) and CopySpellAbility stay manual. A Clone's `CloneTarget$ Targeted` (its own
+// target becomes a copy of a `Choices$` pick), `Self`, `ParentTarget` and `Valid <selector>` are read; other
+// `CloneTarget$` values stay manual. The handler also refuses, per resolve, sources that are face down, tokens, copies
+// or not on the battlefield.
 
 #include "../copy_spec.h"
 #include "../effect_registry.h"
@@ -75,7 +76,8 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
         spec.api == CopySpec::Api::CopyPermanent && !spec.pumpKeywords.isEmpty() &&
         ((spec.atEot != TokenEffect::EndStep::None && !spec.populate) || spec.pumpIsHasteUntilEot());
     // A Clone that lasts until end of turn is undone at cleanup (Server_Card::setTempCopy).
-    const bool tempClone = spec.api == CopySpec::Api::Clone && spec.duration == CopySpec::Duration::EndOfTurn;
+    const bool tempClone = spec.api == CopySpec::Api::Clone && (spec.duration == CopySpec::Duration::EndOfTurn ||
+                                                                spec.duration == CopySpec::Duration::UntilYourNextTurn);
     if (spec.duration != CopySpec::Duration::Permanent && !tempClone &&
         !(pumpAsKeywords && spec.duration == CopySpec::Duration::EndOfTurn)) {
         reasons.append(QStringLiteral("duration:%1").arg(ability.api));
