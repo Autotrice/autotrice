@@ -299,6 +299,16 @@ public:
                 if (subjects.isEmpty()) {
                     subjects.append({nullptr, ctx.targetCard, ctx.targetController});
                 }
+            } else if (spec.defineTriggered) {
+                // DR2d: the permanent whose entering or tap for mana set the trigger off, from the offer's record.
+                if (const QString reason = definedresolver::resolveCards(
+                        rules::DefinedSpec::parse(QStringLiteral("TriggeredCard")), ctx, ZoneNames::TABLE, subjects);
+                    !reason.isEmpty()) {
+                    return reason;
+                }
+                if (subjects.isEmpty()) {
+                    return QStringLiteral("this Animate needs a permanent; animate it by hand");
+                }
             } else if (spec.defineTargeted) {
                 // The permanents an earlier link of the chain targeted (a Pump's, say).
                 if (const QString reason = definedresolver::resolveCards(

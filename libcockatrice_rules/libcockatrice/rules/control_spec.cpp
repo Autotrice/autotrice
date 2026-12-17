@@ -12,12 +12,23 @@ namespace
 bool isBenignParam(const QString &key)
 {
     static const QStringList benign = {
-        QStringLiteral("SpellDescription"), QStringLiteral("StackDescription"), QStringLiteral("TgtPrompt"),
-        QStringLiteral("ValidTgtsDesc"),    QStringLiteral("AILogic"),          QStringLiteral("AITgts"),
-        QStringLiteral("AITgtsStrict"),     QStringLiteral("CostDesc"),         QStringLiteral("PrecostDesc"),
-        QStringLiteral("ChoiceTitle"),      QStringLiteral("Cost"),             QStringLiteral("SorcerySpeed"),
-        QStringLiteral("ActivationLimit"),  QStringLiteral("Planeswalker"),     QStringLiteral("Ultimate"),
-        QStringLiteral("SubAbility"),       QStringLiteral("Description"),
+        QStringLiteral("SpellDescription"),
+        QStringLiteral("StackDescription"),
+        QStringLiteral("TgtPrompt"),
+        QStringLiteral("ValidTgtsDesc"),
+        QStringLiteral("AILogic"),
+        QStringLiteral("AITgts"),
+        QStringLiteral("AITgtsStrict"),
+        QStringLiteral("CostDesc"),
+        QStringLiteral("PrecostDesc"),
+        QStringLiteral("ChoiceTitle"),
+        QStringLiteral("Cost"),
+        QStringLiteral("SorcerySpeed"),
+        QStringLiteral("ActivationLimit"),
+        QStringLiteral("Planeswalker"),
+        QStringLiteral("Ultimate"),
+        QStringLiteral("SubAbility"),
+        QStringLiteral("Description"),
     };
     return benign.contains(key);
 }
@@ -46,8 +57,13 @@ bool isPlayerRef(const QString &v)
 bool isCardRef(const QString &v)
 {
     static const QStringList refs = {
-        QStringLiteral("Self"),     QStringLiteral("Targeted"),       QStringLiteral("ParentTarget"),
-        QStringLiteral("Enchanted"), QStringLiteral("Equipped"),      QStringLiteral("TriggeredCard"),
+        QStringLiteral("Self"),
+        QStringLiteral("Targeted"),
+        QStringLiteral("ParentTarget"),
+        QStringLiteral("Enchanted"),
+        QStringLiteral("Equipped"),
+        QStringLiteral("TriggeredCard"),
+        QStringLiteral("TriggeredCardLKICopy"),
         QStringLiteral("TriggeredTarget"),
     };
     return refs.contains(v);
@@ -155,7 +171,8 @@ void flagUnknownParams(const ScriptAbility &line, const QStringList &known, Cont
     }
 }
 
-ControlSpec parseGainControl(const ScriptAbility &line, bool allowX, ControlSpec::Api api = ControlSpec::Api::GainControl)
+ControlSpec
+parseGainControl(const ScriptAbility &line, bool allowX, ControlSpec::Api api = ControlSpec::Api::GainControl)
 {
     ControlSpec s;
     s.api = api;
@@ -312,8 +329,7 @@ ControlSpec parseControlPlayer(const ScriptAbility &line)
     s.api = ControlSpec::Api::ControlPlayer;
     s.kind = line.kind;
     s.duration = ControlSpec::Duration::NextTurn;
-    flagUnknownParams(line,
-                      {QStringLiteral("ValidTgts"), QStringLiteral("Defined"), QStringLiteral("Controller")}, s);
+    flagUnknownParams(line, {QStringLiteral("ValidTgts"), QStringLiteral("Defined"), QStringLiteral("Controller")}, s);
     readValidTgts(line, s);
     s.defined = line.param(QStringLiteral("Defined")).trimmed();
     if (line.has(QStringLiteral("Controller"))) {
