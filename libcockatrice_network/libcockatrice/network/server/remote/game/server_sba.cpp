@@ -281,19 +281,22 @@ int cancelCounters(Server_Game *game,
     return firstController;
 }
 
-/// The loyalty counters on @p card, by name (counters of any other name don't count).
+/// The loyalty and defense counters on @p card, by name (counters of any other name don't count): what a planeswalker
+/// or a battle is tracked by.
 int loyaltyCountersOf(const Server_Card *card)
 {
     int sum = 0;
     for (auto it = card->getCounters().cbegin(); it != card->getCounters().cend(); ++it) {
-        if (card->getCounterType(it.key()) == QLatin1String("loyalty")) {
+        const QString type = card->getCounterType(it.key());
+        if (type == QLatin1String("loyalty") || type == QLatin1String("defense")) {
             sum += it.value();
         }
     }
     return sum;
 }
 
-/// CR 704.5i: face-up planeswalkers that had loyalty counters last pass and have none now.
+/// CR 704.5i, 704.5v: face-up planeswalkers that had loyalty counters, and battles that had defense counters, last pass
+/// and have none now.
 QList<QPair<Server_Player *, Server_Card *>>
 zeroLoyaltyWalkers(Server_Game *game, const rules::CardScriptLibrary &library, const SbaState &state)
 {
@@ -314,7 +317,7 @@ zeroLoyaltyWalkers(Server_Game *game, const rules::CardScriptLibrary &library, c
     }
     for (const auto &entry : zeroed) {
         const rules::CardFacts facts = serverrules::factsOf(library, entry.second, true, false, false, nullptr, false);
-        if (facts.types.contains(QStringLiteral("Planeswalker"))) {
+        if (facts.types.contains(QStringLiteral("Planeswalker")) || facts.types.contains(QStringLiteral("Battle"))) {
             out.append(entry);
         }
     }
@@ -864,10 +867,11 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
         pending.notice.set_card_id(m.cardId);
         pending.notice.set_card_name(m.name.toStdString());
         pending.notice.set_zone_name(ZoneNames::TABLE);
-        pending.notice.set_reason(QStringLiteral("%1 has no loyalty left and was put into its owner's graveyard; "
-                                                 "undo the last resolve to take it back")
-                                      .arg(m.name)
-                                      .toStdString());
+        pending.notice.set_reason(
+            QStringLiteral("%1 has no loyalty or defense counters left and was put into its owner's graveyard; "
+                           "undo the last resolve to take it back")
+                .arg(m.name)
+                .toStdString());
         notices.append(pending);
     }
     for (const Moved &m : movedAuras) {
