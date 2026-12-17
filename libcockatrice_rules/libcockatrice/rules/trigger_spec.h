@@ -74,6 +74,8 @@ struct TriggerSpec
         Clashed,            ///< a player clashed and the outcome is known (CR 701.30; triggers/clashed.cpp)
         Exploited,          ///< a creature was sacrificed to an exploit ability (CR 702.110; triggers/exploited.cpp)
         RolledDie,          ///< a player rolled a die (Mode$ RolledDie; triggers/rolled_die.cpp)
+        RolledDieOnce,      ///< a player rolled one or more dice together, one event per roll (same file)
+        FlippedCoin,        ///< a player flipped a coin (Mode$ FlippedCoin; triggers/flipped_coin.cpp)
         CommitCrime,  ///< a player committed a crime: targeted an opponent or their things (triggers/commit_crime.cpp)
         FullyUnlock,  ///< a Room had its second door unlocked (triggers/fully_unlock.cpp)
         TokenCreated, ///< a token permanent was created on a battlefield (triggers/token_created.cpp)
@@ -281,6 +283,15 @@ struct TriggerSpec
         int value = 0;
     };
     QList<RollTest> rolledResults; ///< empty: any result
+    int rolledSides = 0;           ///< RolledDie: `ValidSides$ N`, only a die with N sides; 0 for any die
+    /// FlippedCoin: `ValidResult$ Win` / `Lose`, narrowing to a won or lost called flip; Any matches every flip.
+    enum class CoinResult
+    {
+        Any,
+        Win,
+        Lose
+    };
+    CoinResult coinResult = CoinResult::Any;
     /// TokenCreatedOnce: `OnlyFirst$ You / Opponent`, only the first token-creation batch that player performs this
     /// turn.
     bool onlyFirstToken = false;

@@ -48,6 +48,7 @@
 #include <QRegularExpression>
 #include <QSet>
 #include <QWriteLocker>
+#include <algorithm>
 
 namespace rules
 {
@@ -375,6 +376,8 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         case TriggerSpec::Event::Surveil:
         case TriggerSpec::Event::Clashed:
         case TriggerSpec::Event::RolledDie:
+        case TriggerSpec::Event::RolledDieOnce:
+        case TriggerSpec::Event::FlippedCoin:
         case TriggerSpec::Event::ManaExpend:
         case TriggerSpec::Event::Phase: // the turn player whose phase began (controllerId of the phase event)
             scope.hasTriggeredPlayer = true;
@@ -444,6 +447,9 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
 TriggerScope triggerScopeForSpec(const TriggerSpec &spec)
 {
     TriggerScope scope = triggerScopeForEvent(spec.event);
+    scope.newCardInGraveyard =
+        spec.event == TriggerSpec::Event::Dies || (spec.event == TriggerSpec::Event::ZoneChanged &&
+                                                   spec.destinationZones == QStringList{QStringLiteral("grave")});
     // TriggeredTarget names a player only (the record is -1 for a permanent), so it is supported only when ValidTarget$
     // accepts nothing but players; DamageDealtOnce folds every thing one source hit into one offer.
     if (spec.event == TriggerSpec::Event::DamageDone) {
@@ -728,9 +734,16 @@ void checkParams(const ScriptAbility &ability,
     if (ability.api == QLatin1String("Token")) {
         const TokenEffect token = TokenEffect::parse(ability, svars);
         reasons.append(token.unsupported);
-        if (token.owner.kind == PlayerSpec::Kind::TargetedPlayer) {
-            if (!ability.has(QStringLiteral("ValidTgts"))) {
-                reasons.append(QStringLiteral("token-owner:Targeted"));
+        if (token.owner.kind == PlayerSpec::Kind::TargetedPlayer ||
+            token.owner.kind == PlayerSpec::Kind::TargetedAndYou) {
+            // An earlier link's target also serves (`Targeted` / `ParentTarget` with no ValidTgts of its own).
+            if (!ability.has(QStringLiteral("ValidTgts")) &&
+                (!hasTarget || token.owner.kind == PlayerSpec::Kind::TargetedAndYou)) {
+                reasons.append(QStringLiteral("token-owner:") + token.owner.form);
+            }
+        } else if (token.owner.kind == PlayerSpec::Kind::ChosenAndYou) {
+            if (!playerChosen) {
+                reasons.append(QStringLiteral("token-owner:ChosenPlayer"));
             }
         } else if (token.owner.kind == PlayerSpec::Kind::TargetedController) {
             if (!hasTarget) {
@@ -762,8 +775,13 @@ void checkParams(const ScriptAbility &ability,
         }
         for (const auto &[expr, reason] : {std::pair{token.powerExpr, "token-param:TokenPower"},
                                            std::pair{token.toughnessExpr, "token-param:TokenToughness"}}) {
-            if (!expr.isEmpty() && !isInteger(expr) && svars &&
-                !triggerValuesAvailable(CountExpr::parseAmount(expr, *svars), triggerScope)) {
+            if (expr.isEmpty() || isInteger(expr) || !svars) {
+                continue;
+            }
+            const CountExpr size = CountExpr::parseAmount(expr, *svars);
+            // "its power is equal to that creature's power" reads the target an earlier link of the chain took.
+            const bool noTarget = size.usesTarget() && (!hasTarget || ability.has(QStringLiteral("ValidTgts")));
+            if (noTarget || !triggerValuesAvailable(size, triggerScope)) {
                 reasons.append(QString::fromLatin1(reason));
             }
         }
@@ -1186,8 +1204,11 @@ void checkParams(const ScriptAbility &ability,
             // D4: a named SVar (`cmcLEFoo`) works the same when the count parser reads it.
             const bool destroyAll = ability.api == QLatin1String("DestroyAll");
             // J5c: DestroyAll fills `blockingSource` / `blockedBySource` for every permanent it scans.
-            const QStringList badParts = destroyAll ? ValidSelector::unsupportedWithSVars(value, svars, true)
-                                                    : ValidSelector::parse(value, false).unsupported;
+            // Q3c: a NameCard filter names cards, not permanents; ChooseSpec judges it (nameFilterSupported*).
+            const bool nameFilter = ability.api == QLatin1String("NameCard");
+            const QStringList badParts = nameFilter   ? QStringList()
+                                         : destroyAll ? ValidSelector::unsupportedWithSVars(value, svars, true)
+                                                      : ValidSelector::parse(value, false).unsupported;
             for (const QString &part : badParts) {
                 reasons.append(QStringLiteral("valid:") + part);
             }
@@ -1565,6 +1586,7 @@ struct ChainFlow
         earlier; ///< the first earlier link that may change the board, a hand or a count (Branch reads counts up front)
     QString earlierNotToken;  ///< as `earlier`, passing over Token links (board counts see the planned tokens)
     QString earlierNotMove;   ///< as `earlier`, passing over ChangeZone links (player counters survive moves)
+    bool paused = false;      ///< an earlier link already pauses the resolve (Scry/Surveil/pick)
     bool plain = true;        ///< every earlier link runs straight through (plainBeforePause), so a pick may pause
     linkfacts::Writes writes; ///< what the earlier links write; a condition that reads none of it stands
     bool targetMoved = false; ///< an earlier link does more than pump or add counters, so the target may have left
@@ -1752,21 +1774,23 @@ void checkChain(const CardFace &face,
                 (flow.targetMoved || flow.writes.targetLinks > 1 || ability.has(QStringLiteral("ValidTgts")));
             const bool isPausingLink = pausedPick(ungifted, &face.svars) || ability.api == QLatin1String("Scry") ||
                                        ability.api == QLatin1String("Surveil");
-            const bool pausesConditionHere = flow.plain && !ability.has(QStringLiteral("Optional")) && !remembered &&
-                                             !targetMovedGate && isPausingLink;
-            const bool pausedMovedTarget = flow.plain && !ability.has(QStringLiteral("Optional")) && !remembered &&
-                                           targetMovedGate && flow.targetMoved &&
-                                           !ability.has(QStringLiteral("ValidTgts")) && isPausingLink;
-            if ((disturbed || xMayChange || pausedMovedTarget) &&
-                !((guardedWhenReached(face, ability,
-                                      !flow.targetMoved && flow.writes.targetLinks <= 1 &&
-                                          !ability.has(QStringLiteral("ValidTgts")),
-                                      rememberedMoveGate) &&
-                   (!remembered || rememberedMoveGate) && !targetMovedGate) ||
-                  pausesConditionHere)) {
-                reasons.append(
-                    QStringLiteral("condition:after-") +
-                    ((afterBoard || (pausedMovedTarget && !flow.board.isEmpty())) ? flow.board : flow.earlier));
+            const bool pausesConditionHere = flow.plain && !flow.paused && !ability.has(QStringLiteral("Optional")) &&
+                                             !remembered && !targetMovedGate && isPausingLink;
+            // P1a: a pausing link's gate on the chain's target is measured when the pause is planned, before the
+            // earlier links have run (the target is then as it was before it moved, CR 608.2h), and the saved link
+            // carries no gate. Only the first pause of a chain does that (flow.plain); a later one stays manual. What
+            // the earlier links write still refuses through `disturbed` above.
+            if ((disturbed || xMayChange) && !((guardedWhenReached(face, ability,
+                                                                   !flow.targetMoved && flow.writes.targetLinks <= 1 &&
+                                                                       !ability.has(QStringLiteral("ValidTgts")),
+                                                                   rememberedMoveGate) &&
+                                                (!remembered || rememberedMoveGate) && !targetMovedGate) ||
+                                               pausesConditionHere)) {
+                reasons.append(QStringLiteral("condition:after-") + (afterBoard ? flow.board : flow.earlier));
+            } else if (targetMovedGate && flow.targetMoved && flow.paused && isPausingLink) {
+                // A second or later pause is a resume-segment link: the server measures no gate there, so it would
+                // read the moved target where it now is (CR 608.2h). It stays manual.
+                reasons.append(QStringLiteral("condition:after-") + flow.earlier);
             }
             if (gate.sacrificed && !flow.sacRecorded) {
                 reasons.append(QStringLiteral("defined:Sacrificed"));
@@ -1790,7 +1814,8 @@ void checkChain(const CardFace &face,
         // F1-3: the resolver reads it again when the step runs, except a Remembered count (the guard is handed the
         // cards as planned).
         const bool reread = guardedWhenReached(face, ability) && !count.contains(QLatin1String("Remembered"));
-        if (!reread && (!count.startsWith(QLatin1String("Count$Valid ")) || !flow.earlierNotToken.isEmpty())) {
+        if (!reread && !linkfacts::svarStableAfter(count, flow.writes) &&
+            (!count.startsWith(QLatin1String("Count$Valid ")) || !flow.earlierNotToken.isEmpty())) {
             reasons.append(QStringLiteral("condition:after-") + flow.earlier);
         }
     }
@@ -1844,6 +1869,7 @@ void checkChain(const CardFace &face,
                        // (effect_support board.timesKicked), so an earlier link cannot change it.
                        text.startsWith(QLatin1String("Count$TimesKicked")) ||
                        text.startsWith(QLatin1String("TriggerCount$")) ||
+                       linkfacts::svarStableAfter(text, flow.writes) ||
                        text.startsWith(QLatin1String("TriggeredCard$CastTotalManaSpent"));
             };
             const QString amountKey = ability.api == QLatin1String("Mana")          ? QStringLiteral("Amount")
@@ -1919,6 +1945,9 @@ void checkChain(const CardFace &face,
         }
         if (api == QLatin1String("Sacrifice") && !flow.board.isEmpty() && !unpromptedPick(ability) && !asksLate) {
             reasons.append(QStringLiteral("prompt:after-") + flow.board);
+        }
+        if (api == QLatin1String("Scry") || api == QLatin1String("Surveil") || pausedPick(pickAbility, &face.svars)) {
+            flow.paused = true;
         }
         flow.plain = flow.plain && plainBeforePause(api);
         // A Draw doesn't count: the resolve knows the library's top cards, so it asks a later hand pick
@@ -2251,6 +2280,11 @@ void checkChain(const CardFace &face,
                 reasons.append(QStringLiteral("param:ChangeZone.") + key);
             }
         }
+    }
+    if (ability.api == QLatin1String("Token") &&
+        ability.param(QStringLiteral("TokenOwner")).trimmed() == QLatin1String("ParentTarget") &&
+        (!flow.parentTargets || targeted != 1 || ability.has(QStringLiteral("ValidTgts")))) {
+        reasons.append(QStringLiteral("token-owner:ParentTarget")); // only a lone parent target
     }
     if (parentTargetPlayerApi(ability.api) &&
         ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ParentTarget") &&
@@ -2750,9 +2784,16 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
     }
     // UnlessCost$ (PROMPT-S6) is a prompt in front of the effect: the effect is judged without it.
     const UnlessSpec unless = UnlessSpec::parse(withUnless, svars);
-    if (unless.stopsChain && (!unless.isSupported() || !unless.switched ||
-                              withUnless.param(QStringLiteral("UnlessCost")).trimmed() !=
-                                  withUnless.param(QStringLiteral("UnlessTriggerCost")).trimmed())) {
+    // P3d1: `ExileAnyGrave<1/Card.TriggeredNewCard>` exiles the event card, so the trigger must leave it in a
+    // graveyard.
+    const QList<CostPart> costParts = unless.allParts();
+    const bool exilesEventCard = std::any_of(costParts.cbegin(), costParts.cend(), [](const CostPart &each) {
+        return each.kind == QLatin1String("ExileAnyGrave");
+    });
+    if (unless.stopsChain &&
+        (!unless.isSupported() || !unless.switched || (exilesEventCard && !triggerScope.newCardInGraveyard) ||
+         withUnless.param(QStringLiteral("UnlessCost")).trimmed() !=
+             withUnless.param(QStringLiteral("UnlessTriggerCost")).trimmed())) {
         // G9a: a trigger's or chapter's own Cost$ that the Unless payment can't make (tapXType, an X the server can't
         // read, parts that could pick the same card) stays manual rather than running free.
         reasons.append(QStringLiteral("trigger-cost:") +

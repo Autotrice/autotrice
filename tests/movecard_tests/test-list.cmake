@@ -77,6 +77,7 @@ set(MOVECARD_STANDARD_TESTS
   cast_caster_qualifier_test
   cast_loyalty_flash_test
   cast_modes_test
+  cast_origin_readers_test
   cast_others_cards_test
   cast_paid_facts_test
   cast_phase_restrict_test
@@ -335,6 +336,7 @@ set(MOVECARD_STANDARD_TESTS
   mobilizekw_test
   movecounter_extra_test
   moved_runchain_test
+  name_card_random_test
   name_card_test
   named_card_readers_test
   noted_play_test
@@ -637,6 +639,7 @@ set(MOVECARD_STANDARD_TESTS
   token_identity_test
   token_mana_amount_test
   token_order_test
+  token_owner_target_test
   token_pump_test
   token_row_test
   token_unread_test

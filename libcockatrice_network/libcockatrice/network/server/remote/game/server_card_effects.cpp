@@ -920,6 +920,14 @@ bool hasComputableX(const QMap<QString, QString> &svars)
 }
 
 /// Reads what one arrow points at, for @p link. Sets @p reasonOut when not Legal.
+/// A Token link whose TokenOwner$ is the chain's targeted player (`Targeted`, `ThisTargetedPlayer`, `TargetedAndYou`)
+/// may carry the ValidTgts$ that player comes from.
+bool tokenOwnerReadsTarget(const rules::ScriptAbility &link)
+{
+    const rules::PlayerSpec::Kind kind = rules::PlayerSpec::parse(link.param(QStringLiteral("TokenOwner"))).kind;
+    return kind == rules::PlayerSpec::Kind::TargetedPlayer || kind == rules::PlayerSpec::Kind::TargetedAndYou;
+}
+
 Legality readTarget(const rules::CardScriptLibrary &library,
                     Server_Player *caster,
                     const Server_Card *spell,
@@ -5538,6 +5546,7 @@ QString runResolveSegment(SegmentContext &seg,
         plannedTokenFacts = armSnapshot->plannedTokenFacts;
     };
     int pausedAtLink = -1;
+    bool gateMeasuredAtPause = false; // P1a: the paused link's gate was read when the pause was planned
     QString pauseApiName;
     QList<int> linkStarts; // where each link's steps begin
     const bool allowPause = prompts.canPause && skippedWarnings.isEmpty() && branchTags.isEmpty() &&
@@ -5746,6 +5755,28 @@ QString runResolveSegment(SegmentContext &seg,
                 // C1-5: "draw seven, then if your library has no cards in it, you win": the gate is read after the
                 // earlier steps ran, so the concede question is only planned (and asked) when the game really ends.
                 shouldPause = true;
+            }
+            // P1a: a gate on the chain's own target behind an earlier move can't be read when the paused link is
+            // reached (the target has left: CR 608.2h). The earlier links are only planned here, so the target is still
+            // as it was: measure the gate now, skip the link if it fails, and save the link without its gate otherwise.
+            // Only the first segment does this; a resumed one reads the board after earlier links ran and keeps
+            // refusing.
+            if (shouldPause && !seg.isResume && !targetedLink) {
+                const rules::LinkGate pauseGate = rules::LinkGate::parse(linkGates.at(linkIndex));
+                if (pauseGate.present && !pauseGate.onBattlefield && !pauseGate.parentTarget &&
+                    pauseGate.defined.kind == rules::DefinedSpec::Kind::Targeted) {
+                    const QString now = linkgate::check(linkGates, linkIndex, handlerContext);
+                    if (now == linkgate::skip()) {
+                        // The gate fails as measured now: skip the link here. Never leave it to the reach-time check,
+                        // which would read the target after the earlier move (CR 608.2h).
+                        ++supportedEffects;
+                        continue;
+                    } else if (!now.isEmpty()) {
+                        return now;
+                    } else {
+                        gateMeasuredAtPause = true;
+                    }
+                }
             }
             if (shouldPause) {
                 pausedAtLink = linkIndex;
@@ -7095,8 +7126,15 @@ QString runResolveSegment(SegmentContext &seg,
                         if (!serverrules::exists(permanent)) {
                             continue; // PHASING
                         }
-                        const rules::Match m = selector.matches(
-                            factsOf(library, permanent, p == caster, sourcePermanent && permanent == sourcePermanent));
+                        rules::CardFacts facts =
+                            factsOf(library, permanent, p == caster, sourcePermanent && permanent == sourcePermanent);
+                        if (!remembered.pendingTokenGroups.isEmpty()) {
+                            // W16-REMEMBER-TOKENS: the remembered tokens aren't made yet, so nothing here is one of
+                            // them.
+                            facts.rememberedKnown = true;
+                            facts.isRemembered = remembered.cards.contains(permanent);
+                        }
+                        const rules::Match m = selector.matches(facts);
                         if (m == rules::Match::Unknown) {
                             return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
                                 .arg(nameOf(permanent), valid);
@@ -7227,8 +7265,7 @@ QString runResolveSegment(SegmentContext &seg,
                 return reason;
             }
             ++supportedEffects;
-        } else if (api == QLatin1String("Token") &&
-                   (!targeted || link.param(QStringLiteral("TokenOwner")).trimmed() == QLatin1String("Targeted"))) {
+        } else if (api == QLatin1String("Token") && (!targeted || tokenOwnerReadsTarget(link))) {
             const int baseTokensPlanned = tokensPlanned;
             effectsupport::TokenPlan tokenPlan;
             tokenPlan.total = tokensPlanned;
@@ -7244,6 +7281,9 @@ QString runResolveSegment(SegmentContext &seg,
                     definedresolver::resolvePlayers(tokenPlan.owner, handlerContext, tokenOwners);
                 !ownerRefusal.isEmpty()) {
                 return ownerRefusal;
+            }
+            if (tokenPlan.owner.kind == rules::PlayerSpec::Kind::TargetedAndYou && !handlerContext.targetPlayer) {
+                return QStringLiteral("the targeted player is not here; create the tokens by hand");
             }
             if (tokenPlan.owner.kind == rules::PlayerSpec::Kind::TargetedPlayer && tokenOwners.isEmpty()) {
                 return QStringLiteral("the targeted player is not here; create the tokens by hand");
@@ -8465,6 +8505,9 @@ QString runResolveSegment(SegmentContext &seg,
         resume->sourceCardId = srcRef.cardId;
         resume->links = supportedLinks;
         resume->gates = linkGates;
+        if (gateMeasuredAtPause && pausedAtLink >= 0 && pausedAtLink < resume->gates.size()) {
+            resume->gates[pausedAtLink] = rules::LinkGate::without(resume->gates.at(pausedAtLink));
+        }
         resume->nextLinkIndex = pausedAtLink;
         resume->segmentAnswers.clear();
         resume->linkTargets.clear();

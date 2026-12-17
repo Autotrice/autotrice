@@ -60,6 +60,7 @@ struct TriggerEvent
     int controllerId = -1; ///< the battlefield the card entered or left; for Drawn, LifeGained, LifeLost, the player
     int ownerId = -1;      ///< the owner of the card when known (ChangesZone, Dies, Discarded, Cycled); -1 unknown
     int priorThisTurn = -1; ///< LifeGained: life the player had gained earlier this turn (FirstTime$); -1 unknown
+    int rollSides = 0;      ///< RolledDie events: sides of the die
     int eventAmount = -1;   ///< LifeGained / LifeLost: positive amount of life changed; Drawn: which card this turn it
                             ///< was (1 = first); -1 when not applicable
     ///< SpellCast: the spells every player cast this turn before this one (TriggerCount$CurrentStormCount); -1 unknown

@@ -2480,7 +2480,16 @@ private:
     {
         const QString manual = QStringLiteral("this ChangeZone is not resolved by the server yet");
         const bool fromHand = origin == QLatin1String(ZoneNames::HAND);
-        const bool destinationOk = destination == QLatin1String(ZoneNames::TABLE) ||
+        // P3d1: "put a card an opponent owns from exile into its owner's graveyard": the caster picks among the other
+        // players' exile, and each card goes to its owner's graveyard.
+        const QStringList oppAlternatives = spec.changeType.split(QLatin1Char(','));
+        const bool oppExilePick =
+            origin == QLatin1String(ZoneNames::EXILE) && destination == QLatin1String(ZoneNames::GRAVE) &&
+            spec.origins.size() == 1 && !who && !spec.changeType.isEmpty() &&
+            std::all_of(oppAlternatives.cbegin(), oppAlternatives.cend(), [](const QString &each) {
+                return each.contains(QLatin1String("OppOwn")) && !each.contains(QLatin1String("!OppOwn"));
+            });
+        const bool destinationOk = oppExilePick || destination == QLatin1String(ZoneNames::TABLE) ||
                                    destination == QLatin1String(ZoneNames::DECK) ||
                                    destination == QLatin1String(ZoneNames::EXILE) ||
                                    (!fromHand && destination == QLatin1String(ZoneNames::HAND));
@@ -2556,7 +2565,14 @@ private:
         QHash<Server_Card *, Server_Player *> holders; // only the cards of another player's graveyard
         QHash<const Server_Card *, QString> otherZone; // only the cards that are not in `origin`
         QList<Server_Player *> owners{caster};
-        if (anyGrave || exiledWithPick) {
+        if (oppExilePick) {
+            owners.clear();
+            for (Server_Player *p : ctx.players) {
+                if (p != caster) {
+                    owners.append(p);
+                }
+            }
+        } else if (anyGrave || exiledWithPick) {
             for (Server_Player *p : ctx.players) {
                 if (p != caster) {
                     owners.append(p);
@@ -2761,12 +2777,13 @@ private:
             prompt.max = most;
             const QString what = wanted == 1 ? QStringLiteral("a card") : QStringLiteral("up to %1 cards").arg(wanted);
             const QString whose = own ? QStringLiteral("your") : QStringLiteral("that player's");
-            const QString where = anyGrave ? QStringLiteral("a graveyard")
-                                           : whose + (handOrGrave    ? QStringLiteral(" hand or graveyard")
-                                                      : fromHand     ? QStringLiteral(" hand")
-                                                      : graveOrExile ? QStringLiteral(" graveyard or exile")
-                                                      : commandOnly  ? QStringLiteral(" command zone")
-                                                                     : QStringLiteral(" graveyard"));
+            const QString where = oppExilePick ? QStringLiteral("an opponent's exile")
+                                  : anyGrave   ? QStringLiteral("a graveyard")
+                                               : whose + (handOrGrave    ? QStringLiteral(" hand or graveyard")
+                                                          : fromHand     ? QStringLiteral(" hand")
+                                                          : graveOrExile ? QStringLiteral(" graveyard or exile")
+                                                          : commandOnly  ? QStringLiteral(" command zone")
+                                                                         : QStringLiteral(" graveyard"));
             prompt.text =
                 destination == QLatin1String(ZoneNames::TABLE)
                     ? QStringLiteral("Choose %1 from %2 to put onto the battlefield").arg(what, where)
@@ -2775,6 +2792,8 @@ private:
                           .arg(what, where, own ? QStringLiteral("your") : QStringLiteral("their"))
                 : destination == QLatin1String(ZoneNames::EXILE)
                     ? QStringLiteral("Choose %1 from %2 to exile").arg(what, where)
+                : destination == QLatin1String(ZoneNames::GRAVE)
+                    ? QStringLiteral("Choose %1 from %2 to put into its owner's graveyard").arg(what, where)
                     : QStringLiteral("Choose %1 from %2 to put %3 %4 library")
                           .arg(what, where, x == -1 ? QStringLiteral("on the bottom of") : QStringLiteral("on top of"),
                                own ? QStringLiteral("your") : QStringLiteral("their"));

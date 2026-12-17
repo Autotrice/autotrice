@@ -19,6 +19,7 @@
 #include <QPair>
 #include <algorithm>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/event_game_say.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -84,16 +85,52 @@ void applyNameChoice(Server_Card *card,
                      GameEventStorage &ges,
                      QList<ResolveUndoStep> &undoSteps);
 
+/// Q3c: tells every player the name the game picked at random (a plain table line; nothing to undo).
+void announceRandomName(GameEventStorage &ges, Server_Player *controller, Server_Card *source, const QString &name)
+{
+    Event_GameSay event;
+    event.set_message(QStringLiteral("%1 names %2 at random.").arg(nameOf(source), name).toStdString());
+    ges.enqueueGameEvent(event, controller->getPlayerId());
+}
+
+class RandomNameNotice : public PlannedEffect
+{
+public:
+    RandomNameNotice(Server_Card *_source, Server_Player *_controller, QString _name)
+        : source(_source), controller(_controller), name(std::move(_name))
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &) override
+    {
+        announceRandomName(ges, controller, source, name);
+    }
+
+private:
+    Server_Card *source;
+    Server_Player *controller;
+    QString name;
+};
+
 class ChooseEffect : public PlannedEffect
 {
 public:
-    ChooseEffect(Server_Card *_card, Server_Player *_controller, bool _isColor, QString _value, bool _isName = false)
-        : card(_card), controller(_controller), isColor(_isColor), isName(_isName), value(std::move(_value))
+    ChooseEffect(Server_Card *_card,
+                 Server_Player *_controller,
+                 bool _isColor,
+                 QString _value,
+                 bool _isName = false,
+                 bool _announce = false)
+        : card(_card), controller(_controller), isColor(_isColor), isName(_isName), announce(_announce),
+          value(std::move(_value))
     {
     }
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
+        if (announce) {
+            announceRandomName(ges, controller, card, value);
+        }
         if (isName) {
             applyNameChoice(card, controller, value, ges, undoSteps);
         } else {
@@ -106,6 +143,7 @@ private:
     Server_Player *controller;
     bool isColor;
     bool isName;
+    bool announce;
     QString value;
 };
 
@@ -178,7 +216,49 @@ public:
         }
         const bool isColor = spec.kind == rules::ChooseSpec::Color;
         QString value;
-        if (spec.random) {
+        const bool randomName = isName && spec.random;
+        if (randomName) {
+            // Q3c: `AtRandom$ True`: one name from the list, or from the card scripts whose face passes `ValidCards$`
+            // (a mana value test reads its SVar now). The draw is kept on the spell, so planning this link again
+            // after a prompt answer elsewhere gives the same name.
+            const auto refuse = [&](const QString &reason) {
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                  QStringLiteral("resolve"));
+                return reason;
+            };
+            if (!ctx.spell || !rng) {
+                return refuse(QStringLiteral("the server can't draw a random card name here; choose by hand"));
+            }
+            QStringList pool = spec.options;
+            if (spec.open) {
+                QHash<QString, int> variables;
+                for (const QString &variable : rules::nameFilterVariables(spec.validCards)) {
+                    int amount = 0;
+                    if (!effectsupport::evalAmount(variable, ctx, &amount)) {
+                        return refuse(
+                            QStringLiteral("can't work out %1 for the card name; choose by hand").arg(variable));
+                    }
+                    variables.insert(variable, amount);
+                }
+                if (!ctx.library) {
+                    return refuse(
+                        QStringLiteral("the card scripts are not available to pick a name from; choose by hand"));
+                }
+                pool = rules::randomNameCandidates(*ctx.library, spec.validCards, variables);
+            }
+            if (pool.isEmpty()) {
+                return refuse(QStringLiteral("no card can be named here; choose by hand"));
+            }
+            QString shape = link.param(QStringLiteral("ChooseFromList")) + QLatin1Char('|') +
+                            link.param(QStringLiteral("ValidCards"));
+            const int key = -(7000000 + int(qHash(shape) % 900000)); // negative: dice rolls count from 0
+            std::optional<int> rank = ctx.spell->getRolledResult(key);
+            if (!rank) {
+                rank = static_cast<int>(rng->rand(0, 1000000));
+                ctx.spell->setRolledResult(key, *rank);
+            }
+            value = pool.at(*rank % int(pool.size()));
+        } else if (spec.random) {
             // The game picks, nobody is asked: one of the options, with the game's own RNG.
             value = spec.options.value(int(rng->rand(0, int(spec.options.size()) - 1)));
         } else if (spec.open) {
@@ -246,6 +326,9 @@ public:
                     return QStringLiteral("the name chosen is not on offer; choose by hand");
                 }
                 ctx.remembered->plannedChosenName = value; // nothing on the board changes and nothing outlives this
+                if (randomName) {
+                    out.effects.append(std::make_shared<RandomNameNotice>(source, controller, value));
+                }
                 out.counts = false;
                 return {};
             }
@@ -269,7 +352,7 @@ public:
             // the planned type or colour the way a spell's links do. The source still keeps it (ChooseEffect below).
             (isColor ? ctx.remembered->spellChosenColor : ctx.remembered->spellChosenType) = value;
         }
-        out.effects.append(std::make_shared<ChooseEffect>(source, controller, isColor, value, isName));
+        out.effects.append(std::make_shared<ChooseEffect>(source, controller, isColor, value, isName, randomName));
         return {};
     }
 

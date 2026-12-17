@@ -737,7 +737,21 @@ checkChangeZoneFromExilePick(const ScriptAbility &ability, bool playerChosen, co
         reasons.append(QStringLiteral("param:ChangeZone.ForgetChanged"));
     }
     const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
-    if (destination != QLatin1String("Hand") && destination != QLatin1String("Battlefield")) {
+    // P3d1: "put a card an opponent owns from exile into its owner's graveyard": Origin$ Exile only, every alternative
+    // of ChangeType$ naming `OppOwn` so the pick spans the opponents' exile, and nothing that decides how it moves.
+    bool oppOwnToGrave = false;
+    if (destination == QLatin1String("Graveyard") &&
+        ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Exile") &&
+        ability.param(QStringLiteral("Hidden")).trimmed() == QLatin1String("True")) {
+        const QStringList alternatives = ability.param(QStringLiteral("ChangeType")).split(QLatin1Char(','));
+        oppOwnToGrave = std::all_of(alternatives.cbegin(), alternatives.cend(), [](const QString &each) {
+            return each.contains(QLatin1String("OppOwn")) && !each.contains(QLatin1String("!OppOwn"));
+        });
+        for (const char *key : {"GainControl", "ForgetChanged", "RememberChanged", "Tapped"}) {
+            oppOwnToGrave = oppOwnToGrave && !ability.has(QLatin1String(key));
+        }
+    }
+    if (destination != QLatin1String("Hand") && destination != QLatin1String("Battlefield") && !oppOwnToGrave) {
         reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
     }
     const QString tapped = ability.param(QStringLiteral("Tapped"), QStringLiteral("False")).trimmed();

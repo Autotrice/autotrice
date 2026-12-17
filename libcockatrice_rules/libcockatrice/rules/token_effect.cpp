@@ -17,11 +17,13 @@ namespace
 /// Same limit as the client's text fields (MAX_TEXT_LENGTH in libcockatrice_utility).
 constexpr int kMaxAnnotation = 0xfff;
 
-/// `DB$ DestroyAll | ValidCards$ Creature.!IsRemembered`: "destroy all other creatures". The new tokens don't exist
-/// while the chain is planned, so the sweep never includes them.
+/// `DB$ DestroyAll | ValidCards$ Creature.!IsRemembered`: "destroy all other creatures"; `DB$ PutCounterAll |
+/// ValidCards$ Wizard.!IsRemembered+token`: "each other Wizard token". The new tokens don't exist while the chain is
+/// planned, so the sweep never includes them.
 bool sparesTokens(const ScriptAbility &link)
 {
-    if (link.api != QLatin1String("DestroyAll") || link.has(QStringLiteral("ValidTgts"))) {
+    if ((link.api != QLatin1String("DestroyAll") && link.api != QLatin1String("PutCounterAll")) ||
+        link.has(QStringLiteral("ValidTgts"))) {
         return false;
     }
     for (const auto &[key, value] : link.params) {
@@ -122,12 +124,13 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
                 effect.amount = amount;
             }
         } else if (key == QLatin1String("TokenPower") || key == QLatin1String("TokenToughness")) {
-            // EXPR-COUNT-2: an X/X token (Forge sets the made token's base power and toughness). A count of the
-            // target isn't read here: the amount is worked out once for every token made.
+            // EXPR-COUNT-2: an X/X token (Forge sets the made token's base power and toughness). The amount is worked
+            // out once for every token made (CR 111.4: as the token is created). A count of the target reads the target
+            // an earlier link took (checkParams decides whether one exists).
             bool ok = false;
             const int fixed = value.toInt(&ok);
             const CountExpr expr = ok || !svars ? CountExpr() : CountExpr::parseAmount(value, *svars);
-            if ((ok && fixed >= 0) || (!ok && expr.isSupported() && !expr.usesTarget())) {
+            if ((ok && fixed >= 0) || (!ok && expr.isSupported())) {
                 (key == QLatin1String("TokenPower") ? effect.powerExpr : effect.toughnessExpr) = value;
             } else {
                 refuse(QStringLiteral("token-param:") + key);
@@ -135,7 +138,10 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
         } else if (key == QLatin1String("TokenOwner")) {
             // `Targeted` and `TargetedPlayer` both parse to Kind::TargetedPlayer now (PlayerSpec::parse);
             // the ValidTgts gate above still decides whether this link's own target is actually available.
-            const PlayerSpec parsed = PlayerSpec::parse(value);
+            // `ParentTarget`: the player the lone targeting link before this one took (checkChain judges the chain).
+            PlayerSpec parsed =
+                PlayerSpec::parse(value == QLatin1String("ParentTarget") ? QStringLiteral("Targeted") : value);
+            parsed.form = value;
             if (parsed.kind == PlayerSpec::Kind::Unsupported) {
                 refuse(QStringLiteral("token-owner:") + value);
             } else {
@@ -208,11 +214,13 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
                     for (const auto &[k, v] : link.params) {
                         reads = reads || v.contains(QLatin1String("Remembered"));
                     }
-                    const bool counterOnTokens = link.api == QLatin1String("PutCounter") &&
-                                                 link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered") &&
-                                                 !link.has(QStringLiteral("ValidTgts"));
-                    const bool cleanup = link.api == QLatin1String("Cleanup") &&
-                                         link.param(QStringLiteral("ClearRemembered")).trimmed() == QLatin1String("True");
+                    const bool counterOnTokens =
+                        link.api == QLatin1String("PutCounter") &&
+                        link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered") &&
+                        !link.has(QStringLiteral("ValidTgts"));
+                    const bool cleanup =
+                        link.api == QLatin1String("Cleanup") &&
+                        link.param(QStringLiteral("ClearRemembered")).trimmed() == QLatin1String("True");
                     // TOKEN-TAIL: `DB$ Attach | Defined$ Remembered` (the equipment or Aura goes onto the new token) or
                     // `Object$ Remembered | Defined$ Self` (the new token goes onto this permanent). `Optional$` and a
                     // condition on another object are the resolver's own; a card pick or a condition on the
@@ -256,6 +264,12 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
             }
         } else if (key == QLatin1String("ValidTgts")) {
             sawValidTgts = true; // judged below: only AttachedTo$ Targeted reads the target
+        } else if (key == QLatin1String("TargetUnique")) {
+            // "Each mode must target a different player": the resolver leaves out what an earlier link already
+            // targets (wantsUniqueTargets), as for every other targeting link.
+            if (value != QLatin1String("True") || !ability.has(QStringLiteral("ValidTgts"))) {
+                refuse(QStringLiteral("token-param:") + key);
+            }
         } else if (key == QLatin1String("TargetMin") || key == QLatin1String("TargetMax")) {
             if (key == QLatin1String("TargetMax") ? value != QLatin1String("1")
                                                   : (value != QLatin1String("0") && value != QLatin1String("1"))) {
@@ -292,7 +306,8 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
         refuse(QStringLiteral("token-script:"));
     }
     if (sawValidTgts && effect.attachedTo != QLatin1String("Targeted") &&
-        effect.owner.kind != PlayerSpec::Kind::TargetedPlayer) {
+        effect.owner.kind != PlayerSpec::Kind::TargetedPlayer &&
+        effect.owner.kind != PlayerSpec::Kind::TargetedAndYou) {
         refuse(QStringLiteral("token-param:ValidTgts"));
     }
     if (effect.pumpKeywords.isEmpty() && ability.has(QStringLiteral("PumpDuration"))) {
@@ -313,7 +328,8 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
         refuse(QStringLiteral("token-param:AttachedTo")); // an attached token is made alone: nothing else reads it
     }
     if (effect.powerExpr.isEmpty() != effect.toughnessExpr.isEmpty()) {
-        refuse(effect.powerExpr.isEmpty() ? QStringLiteral("token-param:TokenPower") : QStringLiteral("token-param:TokenToughness"));
+        refuse(effect.powerExpr.isEmpty() ? QStringLiteral("token-param:TokenPower")
+                                          : QStringLiteral("token-param:TokenToughness"));
     }
     return effect;
 }
@@ -324,8 +340,8 @@ TokenAppearance tokenAppearance(const CardFace &face)
     look.name = face.name;
     look.pt = face.pt;
 
-    static const QHash<QString, QString> letters = {{"white", "w"}, {"blue", "u"},  {"black", "b"},
-                                                    {"red", "r"},   {"green", "g"}};
+    static const QHash<QString, QString> letters = {
+        {"white", "w"}, {"blue", "u"}, {"black", "b"}, {"red", "r"}, {"green", "g"}};
     QStringList colors;
     for (const QString &part : face.colors.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
         const QString name = part.trimmed().toLower();

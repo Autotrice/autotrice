@@ -14,6 +14,7 @@
 #include "../server_game.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
+#include "../server_trigger_offers.h"
 #include "server_response_containers.h"
 
 #include <QRegularExpression>
@@ -27,8 +28,8 @@ namespace
 class RollEffect : public PlannedEffect
 {
 public:
-    RollEffect(Server_Player *_roller, int _sides, int _value, bool _isDie, QList<int> _dice)
-        : roller(_roller), sides(_sides), value(_value), isDie(_isDie), dice(std::move(_dice))
+    RollEffect(Server_Player *_roller, int _sides, int _value, bool _isDie, QList<int> _dice, bool _called)
+        : roller(_roller), sides(_sides), value(_value), isDie(_isDie), dice(std::move(_dice)), called(_called)
     {
     }
 
@@ -46,22 +47,40 @@ public:
         ges.enqueueGameEvent(event, roller->getPlayerId());
         // Mode$ RolledDie: a die was rolled (a coin flip is not one). The result rides as the event amount.
         // Each die of a multi-die roll is a roll of its own for the trigger.
-        if (isDie && roller->getGame()) {
+        Server_Game *game = roller->getGame();
+        if (isDie && game && game->getAutomateCardEffects()) {
             if (dice.isEmpty()) {
-                roller->getGame()->notePlayerEvent(rules::TriggerSpec::Event::RolledDie, roller->getPlayerId(), value);
+                noteRoll(game, rules::TriggerSpec::Event::RolledDie, value);
             }
             for (const int one : std::as_const(dice)) {
-                roller->getGame()->notePlayerEvent(rules::TriggerSpec::Event::RolledDie, roller->getPlayerId(), one);
+                noteRoll(game, rules::TriggerSpec::Event::RolledDie, one);
             }
+            // Mode$ RolledDieOnce: the whole roll is one event, however many dice it had.
+            noteRoll(game, rules::TriggerSpec::Event::RolledDieOnce, value);
+        } else if (!isDie && game && game->getAutomateCardEffects()) {
+            // Mode$ FlippedCoin: 1 heads is a won call, 2 tails a lost one; a flip nobody called has no winner (0).
+            noteRoll(game, rules::TriggerSpec::Event::FlippedCoin, called ? value : 0);
         }
     }
 
 private:
+    void noteRoll(Server_Game *game, rules::TriggerSpec::Event kind, int amount) const
+    {
+        TriggerEvent event;
+        event.kind = kind;
+        event.controllerId = roller->getPlayerId();
+        event.eventAmount = amount;
+        event.rollSides = sides;
+        event.turnPlayerId = game->getActivePlayer();
+        game->noteTriggerEvent(event);
+    }
+
     Server_Player *roller;
     int sides;
     int value;
     bool isDie;
     QList<int> dice;
+    bool called;
 };
 
 class DiceHandler : public EffectHandler
@@ -117,8 +136,9 @@ public:
         if (!dice.isCoin && each.isEmpty() && link.has(rules::rolledDiceParam())) {
             return {}; // no dice were rolled
         }
-        out.effects.append(std::make_shared<RollEffect>(ctx.caster, dice.sides, announced,
-                                                        link.api == QLatin1String("RollDice"), each));
+        out.effects.append(
+            std::make_shared<RollEffect>(ctx.caster, dice.sides, announced, link.api == QLatin1String("RollDice"), each,
+                                         link.param(QStringLiteral("NoCall")).trimmed() != QLatin1String("True")));
         return {};
     }
 

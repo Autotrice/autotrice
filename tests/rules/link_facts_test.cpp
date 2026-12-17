@@ -168,3 +168,95 @@ TEST(LinkFacts, BranchCountIsReadAgainstWhatEarlierLinksWrite)
         return m;
     }())));
 }
+
+// P1a: a pausing link's gate on the chain's target is read when the pause is planned, before the earlier link has moved
+// the target, so it is no longer "after" that move. What the earlier link writes can still disturb the read.
+TEST(LinkFacts, PausingGateOnAMovedTargetIsReadBeforeTheMove)
+{
+    for (const char *move : {"SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Hand",
+                             "SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile",
+                             "SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Library"}) {
+        for (const char *pick : {"DB$ Scry | ScryNum$ 1", "DB$ Surveil | Amount$ 2"}) {
+            const QString gated = QString::fromLatin1(pick) +
+                                  QStringLiteral(" | ConditionDefined$ Targeted | ConditionPresent$ Card.cmcLE3");
+            const QString spell = QString::fromLatin1(move) + QStringLiteral(" | SubAbility$ B");
+            EXPECT_FALSE(afterReason(reasonsOf(spell, {{"B", gated}}))) << move << ' ' << pick;
+        }
+    }
+}
+
+TEST(LinkFacts, PausingGateOnAMovedTargetStaysManualWhenTheEarlierLinkChangesIt)
+{
+    // A destroyed creature may regenerate: it stays, tapped and out of combat, so a combat read is disturbed.
+    const QString spell = QStringLiteral("SP$ Destroy | ValidTgts$ Creature | SubAbility$ B");
+    EXPECT_TRUE(afterReason(
+        reasonsOf(spell, {{"B", QStringLiteral("DB$ Scry | ScryNum$ 1 | ConditionDefined$ Targeted | ConditionPresent$ "
+                                               "Card.attacking")}})));
+    EXPECT_FALSE(afterReason(
+        reasonsOf(spell, {{"B", QStringLiteral("DB$ Scry | ScryNum$ 1 | ConditionDefined$ Targeted | ConditionPresent$ "
+                                               "Card.cmcLE3")}})));
+}
+
+// P1a: a registered link's ConditionCheckSVar count is read when the link is planned, before the earlier links have
+// run. It stands when no earlier link writes a fact the count reads (link_facts.h svarReads), whatever the earlier link
+// is. A later ungated link keeps the step from being guarded, so the count has to stand on its own. Made-up scripts.
+namespace
+{
+QStringList svarGateReasons(const QString &first, const QString &count, const QString &gated = QString())
+{
+    const QString link =
+        gated.isEmpty() ? QStringLiteral("DB$ Dig | DigNum$ 2 | ChangeNum$ 1 | Destination$ Hand") : gated;
+    return reasonsOf(
+        first + QStringLiteral(" | SubAbility$ B"),
+        {{"B", link + QStringLiteral(" | ConditionCheckSVar$ X | ConditionSVarCompare$ GE2 | SubAbility$ C")},
+         {"C", QStringLiteral("DB$ GainLife | LifeAmount$ 2")},
+         {"X", count}});
+}
+const QString kPut = QStringLiteral("SP$ PutCounter | Defined$ Self | CounterType$ TIME | CounterNum$ 1");
+const QString kRemove = QStringLiteral("SP$ RemoveCounter | Defined$ Self | CounterType$ TIME | CounterNum$ 1");
+const QString kSac = QStringLiteral("SP$ Sacrifice | SacValid$ Self");
+const QString kDamage = QStringLiteral("SP$ DealDamage | Defined$ You | NumDmg$ 2");
+const QString kCounter = QStringLiteral("SP$ Counter | TargetType$ Spell | ValidTgts$ Card");
+const QString kDig = QStringLiteral("SP$ Dig | DigNum$ 2 | ChangeNum$ 1 | Destination$ Hand");
+} // namespace
+
+TEST(LinkFacts, SvarCountOfAnotherCounterKindStandsAfterACounterLink)
+{
+    for (const QString &first : {kPut, kRemove}) {
+        EXPECT_FALSE(afterReason(svarGateReasons(first, QStringLiteral("Count$CardCounters.CHARGE"))))
+            << first.toStdString();
+        EXPECT_TRUE(afterReason(svarGateReasons(first, QStringLiteral("Count$CardCounters.TIME"))))
+            << first.toStdString();
+    }
+}
+
+TEST(LinkFacts, SvarBoardCountStandsAfterWritersThatLeaveTheBattlefieldAlone)
+{
+    const QString count = QStringLiteral("Count$Valid Dragon.YouCtrl");
+    for (const QString &first : {kPut, kRemove, kDamage, kCounter, kDig}) {
+        EXPECT_FALSE(afterReason(svarGateReasons(first, count))) << first.toStdString();
+    }
+    // A sacrifice leaves the battlefield.
+    EXPECT_TRUE(afterReason(svarGateReasons(kSac, count)));
+}
+
+TEST(LinkFacts, SvarLifeAndLibraryCountsAreDisturbedOnlyByTheirWriters)
+{
+    EXPECT_TRUE(afterReason(svarGateReasons(kDamage, QStringLiteral("Count$YourLifeTotal"))));
+    EXPECT_FALSE(afterReason(svarGateReasons(kPut, QStringLiteral("Count$YourLifeTotal"))));
+    EXPECT_TRUE(afterReason(svarGateReasons(kDig, QStringLiteral("Count$InYourLibrary"))));
+    EXPECT_TRUE(afterReason(svarGateReasons(kCounter, QStringLiteral("Count$InYourLibrary"))));
+    EXPECT_FALSE(afterReason(svarGateReasons(kSac, QStringLiteral("Count$YourLifeTotal"))));
+    // A Dig that can put a card onto the battlefield may change the board as well.
+    EXPECT_TRUE(
+        afterReason(svarGateReasons(QStringLiteral("SP$ Dig | DigNum$ 2 | ChangeNum$ 1 | DestinationZone$ Battlefield"),
+                                    QStringLiteral("Count$Valid Dragon.YouCtrl"))));
+    EXPECT_FALSE(afterReason(svarGateReasons(kCounter, QStringLiteral("Count$YourLifeTotal"))));
+}
+
+TEST(LinkFacts, SvarCountThatCannotBeReadStaysManual)
+{
+    EXPECT_TRUE(afterReason(svarGateReasons(kPut, QStringLiteral("Count$SomethingUnknown"))));
+    EXPECT_TRUE(afterReason(svarGateReasons(kPut, QStringLiteral("Count$CardCounters.TIME"),
+                                            QStringLiteral("DB$ Dig | DigNum$ 2 | ChangeNum$ 1 | Optional$ True"))));
+}

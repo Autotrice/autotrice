@@ -378,9 +378,16 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary)
         if (zoneName == QLatin1String(ZoneNames::STACK) && !ctx.spell->getCastFromZone().isEmpty()) {
             board.castFromHand = ctx.spell->getCastFromZone() == QLatin1String(ZoneNames::HAND);
             board.castFromGraveyard = ctx.spell->getCastFromZone() == QLatin1String(ZoneNames::GRAVE);
+            board.castFromExile = ctx.spell->getCastFromZone() == QLatin1String(ZoneNames::EXILE);
+            board.castFromLibrary = ctx.spell->getCastFromZone() == QLatin1String(ZoneNames::DECK);
+            if (ctx.spell->getCastInOwnMainPhase() >= 0) {
+                board.castInOwnMainPhase = ctx.spell->getCastInOwnMainPhase() > 0;
+            }
         } else if (zoneName == QLatin1String(ZoneNames::TABLE)) {
             board.castFromHand = ctx.spell->getEnteredCastFrom() == QLatin1String(ZoneNames::HAND);
             board.castFromGraveyard = ctx.spell->getEnteredCastFrom() == QLatin1String(ZoneNames::GRAVE);
+            board.castFromExile = ctx.spell->getEnteredCastFrom() == QLatin1String(ZoneNames::EXILE);
+            board.castFromLibrary = ctx.spell->getEnteredCastFrom() == QLatin1String(ZoneNames::DECK);
         }
     }
     if (ctx.spell && ctx.spell->getGiftPromisedTo() != -2) {
