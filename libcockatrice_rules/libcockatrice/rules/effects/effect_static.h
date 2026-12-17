@@ -184,6 +184,9 @@ struct EffectStaticSpec
     /// is dropped from the remembered set instead. Zone is Battlefield, Exile or Graveyard; empty when absent.
     QString exileOnMoved;
     QString forgetOnMoved;
+    /// `ForgetCounter$ Type`: a remembered card is dropped from the set once it has no counter of that type left
+    /// (normalized name). Needs `RememberObjects$` cards; empty when absent.
+    QString forgetCounter;
     QStringList reasons; ///< why the link can't be run; empty when it can
 
     [[nodiscard]] bool supported() const

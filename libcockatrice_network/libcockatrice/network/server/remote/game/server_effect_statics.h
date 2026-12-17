@@ -48,7 +48,8 @@ struct EffectStatic
     QList<RememberedObject> remembered; ///< FX-S4: `RememberObjects$`, what `IsRemembered` in the static means
     bool exileOnMoved = false;          ///< FX-S4: the effect ends when a remembered card leaves its zone
     bool forgetOnMoved = false;         ///< FX-S4: a remembered card that leaves its zone is dropped from the set
-    bool remembers = false;             ///< the effect has a remembered set (it may have emptied)
+    QString forgetCounter;  ///< `ForgetCounter$`: a remembered card with none of this counter type left is dropped
+    bool remembers = false; ///< the effect has a remembered set (it may have emptied)
     /// F3-9: `ImprintCards$`. The set in @ref remembered is read as `IsImprinted`, not `IsRemembered`.
     bool imprints = false;
     /// `DelayedTrigger | RememberNumber$ True`: the number the setting-up resolve remembered (a countered spell's mana

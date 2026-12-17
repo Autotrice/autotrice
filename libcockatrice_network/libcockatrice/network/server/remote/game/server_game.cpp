@@ -2014,6 +2014,14 @@ void Server_Game::pruneEffectStatics()
         EffectStatic &entry = rules->effectStatics[i];
         for (int r = entry.remembered.size() - 1; r >= 0; --r) {
             if (serverrules::rememberedObjectPresent(this, entry.remembered[r])) {
+                // ForgetCounter$: still there, but it no longer has the counter the effect depends on.
+                if (!entry.forgetCounter.isEmpty()) {
+                    const Server_Card *held = serverrules::rememberedCard(this, entry.remembered[r]);
+                    const int id = held ? held->counterIdForType(entry.forgetCounter) : -1;
+                    if (held && id >= 0 && held->getCounter(id) <= 0) {
+                        entry.remembered.removeAt(r);
+                    }
+                }
                 continue;
             }
             if (entry.exileOnMoved) {
