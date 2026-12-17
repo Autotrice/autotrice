@@ -38,6 +38,9 @@ struct PlayerSpec
         TriggeredDefendingPlayer,    ///< the player (or planeswalker controller) an attacker is attacking
         TriggeredAttackerController, ///< the controller of the attacking creature
         TriggeredTarget,             ///< the player a DamageDone trigger's damage went to
+        /// `TriggeredSourceController`: the controller of the object that dealt a DamageDone trigger's damage, or of
+        /// the spell or ability a BecomesTarget trigger is about, as recorded when it happened (last known, CR 608.2h)
+        TriggeredSourceController,
         /// `TriggeredBlockerController`: the controller of the creature that blocked, as recorded when the block was
         /// declared (last-known: the blocker may have left or changed controller since)
         TriggeredBlockerController,

@@ -114,6 +114,10 @@ struct TriggerEventRecord
     /// TriggeredSource*). Z: n/a (on the offer token); R: no; U: yes (whole record).
     QPointer<Server_ArrowTarget> damageSource;
     int damageSourceZoneChanges = -1;
+    /// DR2b: who controlled the source when it dealt the damage (DamageDone) or controlled the targeting spell or
+    /// ability (BecomesTarget): last known, kept after the source leaves or changes hands (CR 608.2h); -1 unknown.
+    /// Defined$ TriggeredSourceController. Z: n/a (on the offer token); R: no; U: yes (whole record).
+    int damageSourceController = -1;
 
     /// COPY-BATCH: a ChangesZoneAll trigger's own matching cards (Defined$ TriggeredCards), as they were when the
     /// event fired. Parallel to batchZoneChanges. Z: n/a (on the offer token); R: no; U: yes (whole record).
