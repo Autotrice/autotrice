@@ -14,6 +14,7 @@
 #include "game/server_effect_statics.h"
 #include "game/server_eval_cache.h"
 #include "game/server_game.h"
+#include "game/server_granted_abilities.h"
 #include "game/server_keyword_statics.h"
 #include "game/server_play_permissions.h"
 #include "game/server_player.h"
@@ -177,6 +178,17 @@ const char *kScripts[][2] = {
     {"tithe", "Name:Test Tithe\nManaCost:1 W\nTypes:Instant\nA:SP$ Effect | EffectOwner$ Opponent | Duration$ "
               "Permanent | StaticAbilities$ Pump\n"
               "SVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
+    // EFFECT-GRANTS / EFFECT-GOAD: an Effect that gives the targeted creature abilities, a trigger, or a goad.
+    {"lode", "Name:Test Lode\nManaCost:1 G\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Creature | RememberObjects$ "
+             "Targeted | Duration$ Permanent | StaticAbilities$ Gift\n"
+             "SVar:Gift:Mode$ Continuous | Affected$ Card.IsRemembered | AddAbility$ Tap | AddTrigger$ Watch\n"
+             "SVar:Tap:AB$ Mana | Cost$ T | Produced$ G | SpellDescription$ Add {G}.\n"
+             "SVar:Watch:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ "
+             "Heal | TriggerDescription$ At the beginning of your upkeep, you gain 1 life.\n"
+             "SVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"taunt", "Name:Test Taunt\nManaCost:1 R\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Creature | RememberObjects$ "
+              "Targeted | Duration$ Permanent | StaticAbilities$ Lure\n"
+              "SVar:Lure:Mode$ Continuous | Affected$ Card.IsRemembered | Goad$ True\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     // EFFECT-TYPES: an Effect whose static adds a type (and drops the land subtypes) until end of turn.
     {"mire", "Name:Test Mire\nManaCost:1 B\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Bog\nSVar:Bog:Mode$ "
@@ -218,12 +230,12 @@ std::string makeDeck()
         deck.addCard(forge[1], "main");
         deck.addCard(forge[1], "main");
     }
-    for (const char *name :
-         {"Test Rally", "Test Rally", "Test Rally", "Test Bond",   "Test Bond",  "Test Charter", "Test Vow",
-          "Test Seal",  "Test Odd",   "Test Smoke", "Test Junk",   "Test Gust",  "Test Boon",    "Test Gift",
-          "Test Pall",  "Test Twin",  "Test Hush",  "Test Lend",   "Test Mark",  "Test Link",    "Test Imprint",
-          "Test Pack",  "Test Pack",  "Test Ward",  "Test Spark",  "Test Spark", "Test Spark",   "Test Spark",
-          "Test Spark", "Test Spark", "Test Roam",  "Test Muzzle", "Test Loan",  "Test Tithe"}) {
+    for (const char *name : {"Test Rally", "Test Rally",  "Test Rally",   "Test Bond",  "Test Bond",  "Test Charter",
+                             "Test Vow",   "Test Seal",   "Test Odd",     "Test Smoke", "Test Junk",  "Test Gust",
+                             "Test Boon",  "Test Gift",   "Test Pall",    "Test Twin",  "Test Hush",  "Test Lend",
+                             "Test Mark",  "Test Link",   "Test Imprint", "Test Pack",  "Test Pack",  "Test Ward",
+                             "Test Spark", "Test Spark",  "Test Spark",   "Test Spark", "Test Spark", "Test Spark",
+                             "Test Roam",  "Test Muzzle", "Test Loan",    "Test Tithe", "Test Lode",  "Test Taunt"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -1520,4 +1532,54 @@ TEST(EffectStaticTypeForms, ParseSupportsPlainTypeLinesAndRefusesTheRest)
     EXPECT_FALSE(reasons("Mode$ Continuous | AffectedDefined$ Self | AddType$ Artifact").isEmpty());
     EXPECT_FALSE(
         reasons("Mode$ Continuous | Affected$ Land.YouCtrl | AddType$ Artifact | Condition$ PlayerTurn").isEmpty());
+}
+
+TEST_F(EffectStaticTest, AnEffectGivesTheTargetedCreatureAnAbilityAndATriggerAndUndoTakesThemBack)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *other = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Lode", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, mine), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    const rules::CardScriptLibrary &library = server.library;
+    EXPECT_EQ(grantedManaOf(game, library, mine).lines.size(), 1);
+    EXPECT_EQ(grantedTriggersOf(game, library, mine).lines.size(), 1);
+    EXPECT_TRUE(grantedManaOf(game, library, other).lines.isEmpty());
+    EXPECT_TRUE(grantedTriggersOf(game, library, other).lines.isEmpty());
+    EXPECT_TRUE(grantedAbilitiesOf(game, library, mine).isEmpty()); // a mana ability is not an activated one
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+    EXPECT_TRUE(grantedManaOf(game, library, mine).lines.isEmpty());
+    EXPECT_TRUE(grantedTriggersOf(game, library, mine).lines.isEmpty());
+}
+
+TEST_F(EffectStaticTest, AnEffectGoadsTheTargetedCreatureAndUndoTakesItBack)
+{
+    startGame();
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *bystander = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Taunt", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, theirs), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    game->setActivePlayer(1);
+    // Only the bystander attacks: the goaded creature should have, and the report says so.
+    auto report = [&]() {
+        CombatAttack attack;
+        attack.attackerPlayerId = 1;
+        attack.attackerCardId = bystander->getId();
+        attack.defenderPlayerId = 0;
+        QStringList reasons;
+        for (const CombatIssue &issue : combatRestrictionIssues(game, server.library, {attack}, false)) {
+            reasons.append(issue.reason);
+        }
+        return reasons.join("|");
+    };
+    EXPECT_TRUE(report().contains("is goaded and must attack if able"));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_FALSE(report().contains("goaded"));
 }

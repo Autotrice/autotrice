@@ -181,3 +181,78 @@ TEST(EffectStaticContinuousGrants, UnknownHiddenKeywordStaysManual)
         parseWith("Mode$ Continuous | Affected$ Creature.YouCtrl | AddHiddenKeyword$ Something odd");
     EXPECT_FALSE(spec.supported());
 }
+
+namespace
+{
+EffectStaticSpec parseLink(const QString &link, const QMap<QString, QString> &svars)
+{
+    return EffectStaticSpec::parse(ScriptAbility::parse(link), svars);
+}
+const QMap<QString, QString> kGrantSvars{
+    {"Give", "Mode$ Continuous | Affected$ Card.IsRemembered | AddAbility$ Ping | AffectedZone$ Battlefield"},
+    {"GiveMana", "Mode$ Continuous | Affected$ Card.IsRemembered | AddAbility$ Tap | AffectedZone$ Battlefield"},
+    {"GiveTrig", "Mode$ Continuous | Affected$ Permanent.IsRemembered | AddTrigger$ Watch"},
+    {"GiveStatic", "Mode$ Continuous | Affected$ Creature.IsRemembered | AddStaticAbility$ MustAtk"},
+    {"Ping", "AB$ DealDamage | Cost$ T | ValidTgts$ Any | NumDmg$ 1"},
+    {"Tap", "AB$ Mana | Cost$ T | Produced$ B"},
+    {"Watch",
+     "Mode$ ChangesZone | ValidCard$ Card.Self | Origin$ Battlefield | Destination$ Graveyard | Execute$ Gain"},
+    {"Gain", "DB$ GainLife | LifeAmount$ 1"},
+    {"MustAtk", "Mode$ MustAttack | ValidCreature$ Creature.Self"},
+    {"Look", "Mode$ Continuous | Affected$ Card.IsRemembered | MayLookAt$ You | AffectedZone$ Exile"},
+    {"LookHand", "Mode$ Continuous | AffectedZone$ Hand | Affected$ Card.RememberedPlayerOwn | MayLookAt$ Player"},
+    {"PlayHand", "Mode$ Continuous | Affected$ Card.RememberedPlayerOwn | AffectedZone$ Hand | MayPlay$ True"},
+    {"Block", "Mode$ Continuous | Affected$ Player.Opponent | DeclaresBlockers$ You"},
+    {"Atk", "Mode$ Continuous | Affected$ Player | DeclaresAttackers$ You | DeclaresBlockers$ You"},
+    {"Goaded", "Mode$ Continuous | Affected$ Creature.IsRemembered | Goad$ True"},
+};
+} // namespace
+
+namespace
+{
+void expectSupported(const QString &link, const QMap<QString, QString> &svars)
+{
+    const EffectStaticSpec spec = parseLink(link, svars);
+    EXPECT_TRUE(spec.reasons.isEmpty()) << spec.reasons.join(",").toStdString() << " FOR " << link.toStdString();
+}
+} // namespace
+
+TEST(EffectStaticContinuousAbilityGrants, ActivatedManaTriggerAndStaticGrantsAreSupported)
+{
+    for (const char *svar : {"Give", "GiveMana", "GiveTrig"}) {
+        expectSupported(
+            QString("DB$ Effect | RememberObjects$ Remembered | StaticAbilities$ %1 | Duration$ Permanent").arg(svar),
+            kGrantSvars);
+    }
+}
+
+TEST(EffectStaticContinuousAbilityGrants, GrantedStaticAndSourceRelativeGrantsStayManual)
+{
+    const EffectStaticSpec spec = parseLink(
+        "DB$ Effect | RememberObjects$ Remembered | StaticAbilities$ GiveStatic | Duration$ Permanent", kGrantSvars);
+    EXPECT_FALSE(spec.supported());
+    EXPECT_TRUE(spec.reasons.contains("static:grant"));
+}
+
+TEST(EffectStaticContinuousLookGrants, MayLookAtAndLiveHandPlayStayManual)
+{
+    // No reader yet for a look permission on exiled/hand cards, or a live hand play permission on another player's
+    // hand.
+    for (const char *link : {"DB$ Effect | RememberObjects$ Remembered | StaticAbilities$ Look | Duration$ Permanent",
+                             "DB$ Effect | ValidTgts$ Opponent | RememberObjects$ Targeted | StaticAbilities$ "
+                             "LookHand,PlayHand"}) {
+        const EffectStaticSpec spec = parseLink(link, kGrantSvars);
+        EXPECT_FALSE(spec.supported()) << link;
+        EXPECT_FALSE(spec.reasons.isEmpty()) << link;
+    }
+}
+
+TEST(EffectStaticContinuousCombatDuties, GoadIsSupportedAndDeclaresBlockersStaysManual)
+{
+    expectSupported("DB$ Effect | RememberObjects$ Targeted | StaticAbilities$ Goaded | Duration$ UntilHostLeavesPlay",
+                    kGrantSvars);
+    for (const char *svar : {"Block", "Atk"}) {
+        const EffectStaticSpec spec = parseLink(QString("DB$ Effect | StaticAbilities$ %1").arg(svar), kGrantSvars);
+        EXPECT_FALSE(spec.supported()) << svar; // no server code lets one player declare another's blockers
+    }
+}
