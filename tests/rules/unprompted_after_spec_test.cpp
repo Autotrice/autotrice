@@ -98,3 +98,43 @@ TEST(UnpromptedAfter, QuestionWordingDoesNotKeepAPickManual)
         reasonsOf(kToken, "DB$ Sacrifice | Defined$ Opponent | SacValid$ Creature | SacMessage$ x | Optional$ True"),
         QStringList{"prompt:after-token"});
 }
+
+namespace
+{
+QStringList faceReasons(const QString &text)
+{
+    const CardScript script = CardScript::parse(text);
+    QStringList all;
+    for (const AbilitySupport &a : checkSupport(script.faces[0]).abilities) {
+        all += a.reasons;
+    }
+    return all;
+}
+} // namespace
+
+// P1b: a revealed-hand pick (the caster chooses) asks after an earlier link, like a plain chosen discard.
+TEST(UnpromptedAfter, RevealYouChooseAfterAnEarlierLinkIsAccepted)
+{
+    EXPECT_TRUE(
+        reasonsOf(kFetch, "DB$ Discard | Defined$ Player.Opponent | Mode$ RevealYouChoose | NumCards$ 1").isEmpty());
+    EXPECT_EQ(reasonsOf(kFetch, "DB$ Discard | Defined$ Player.Opponent | Mode$ RevealYouChoose | Optional$ True"),
+              QStringList{"prompt:after-changezone"});
+}
+
+// P1b: Condition$ Kicked is decided when the chain is expanded, so a kicked pick behind another pick is judged alone.
+TEST(UnpromptedAfter, KickedPickAfterAPickIsAccepted)
+{
+    CardFace face;
+    face.abilities.append(ScriptAbility::parse("SP$ Draw | NumCards$ 1 | SubAbility$ B"));
+    face.svars.insert("B", "DB$ Discard | Defined$ You | Mode$ TgtChoose | NumCards$ 1 | SubAbility$ C");
+    face.svars.insert("C", "DB$ Discard | Condition$ Kicked | Defined$ Player.Opponent | Mode$ TgtChoose");
+    EXPECT_TRUE(checkSupport(face).abilities[0].reasons.isEmpty());
+}
+
+// P1b: a Remembered-gated sacrifice of the source asks nobody, so it follows the move that remembered.
+TEST(UnpromptedAfter, RememberedGatedSelfSacrificeAfterAMoveIsNotAPrompt)
+{
+    EXPECT_FALSE(reasonsOf(kFetch, "DB$ Sacrifice | SacValid$ Self | ConditionDefined$ Remembered | "
+                                   "ConditionPresent$ Card | ConditionCompare$ EQ0")
+                     .contains("prompt:after-changezone"));
+}

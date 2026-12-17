@@ -2049,13 +2049,20 @@ void checkChain(const CardFace &face,
             reasons.append(QStringLiteral("param:Effect.RememberObjects.TriggeredCard"));
         }
         // F1-6 / F1-7: chosen picks (and Scry/Surveil) may pause after plain earlier effects and resume later links.
-        const ScriptAbility pickAbility = giftGateOf(ability) != GiftGate::None ? withoutGiftGate(ability) : ability;
+        // P1b: a `Condition$ Kicked` is decided when the chain is expanded (the link is dropped or kept), so the pick
+        // is judged without it; a Remembered gate is read when the link is reached, so an unprompted pick is too.
+        ScriptAbility pickAbility = giftGateOf(ability) != GiftGate::None ? withoutGiftGate(ability) : ability;
+        if (hasKickedCondition(pickAbility)) {
+            pickAbility = withoutKickedCondition(pickAbility);
+        }
         const bool asksLate =
             flow.plain && !ability.has(QStringLiteral("Optional")) && pausedPick(pickAbility, &face.svars);
-        if (api == QLatin1String("Discard") && !flow.hand.isEmpty() && !unpromptedPick(ability) && !asksLate) {
+        if (api == QLatin1String("Discard") && !flow.hand.isEmpty() &&
+            !unpromptedPick(LinkGate::without(pickAbility)) && !asksLate) {
             reasons.append(QStringLiteral("prompt:after-") + flow.hand);
         }
-        if (api == QLatin1String("Sacrifice") && !flow.board.isEmpty() && !unpromptedPick(ability) && !asksLate) {
+        if (api == QLatin1String("Sacrifice") && !flow.board.isEmpty() &&
+            !unpromptedPick(LinkGate::without(pickAbility)) && !asksLate) {
             reasons.append(QStringLiteral("prompt:after-") + flow.board);
         }
         if (api == QLatin1String("Scry") || api == QLatin1String("Surveil") || pausedPick(pickAbility, &face.svars)) {
