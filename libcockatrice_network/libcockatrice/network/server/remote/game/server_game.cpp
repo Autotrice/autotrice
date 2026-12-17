@@ -3602,9 +3602,9 @@ void Server_Game::setActivePhase(int newPhase)
     activePhase = newPhase;
     // A combat begins at its beginning of combat step, or by a jump straight into the later combat steps.
     if (gameStarted && newPhase != previousPhase &&
-        (newPhase == combat::FIRST_PHASE - 1 || (newPhase >= combat::FIRST_PHASE && newPhase <= combat::LAST_PHASE &&
-                                                 (previousPhase < combat::FIRST_PHASE - 1 ||
-                                                  previousPhase > combat::LAST_PHASE)))) {
+        (newPhase == combat::FIRST_PHASE - 1 ||
+         (newPhase >= combat::FIRST_PHASE && newPhase <= combat::LAST_PHASE &&
+          (previousPhase < combat::FIRST_PHASE - 1 || previousPhase > combat::LAST_PHASE)))) {
         ++editTurnHistory().combatsBegun;
     }
     if (previousPhase == 0 && newPhase != 0) {
