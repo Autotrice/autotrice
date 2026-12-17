@@ -648,8 +648,9 @@ TEST(TriggerModeTable, ScryLandPlayedAndCounterAddedOnceReadTheirParameters)
 
 TEST(TriggerModeTable, BecomesTargetValiantTrueIsOncePerTurnOtherValuesStayManual)
 {
-    const TriggerSpec valiant = specOf("Mode$ BecomesTarget | ValidTarget$ Card.Self | ValidSource$ SpellAbility.YouCtrl | "
-                                       "TriggerZones$ Battlefield | Valiant$ True | Execute$ X");
+    const TriggerSpec valiant =
+        specOf("Mode$ BecomesTarget | ValidTarget$ Card.Self | ValidSource$ SpellAbility.YouCtrl | "
+               "TriggerZones$ Battlefield | Valiant$ True | Execute$ X");
     EXPECT_EQ(valiant.event, TriggerSpec::Event::BecomesTarget);
     EXPECT_TRUE(valiant.unsupported.isEmpty()) << valiant.unsupported.join(",").toStdString();
     EXPECT_EQ(valiant.activationLimit, 1);
@@ -658,4 +659,47 @@ TEST(TriggerModeTable, BecomesTargetValiantTrueIsOncePerTurnOtherValuesStayManua
     EXPECT_EQ(odd.activationLimit, 0);
     const TriggerSpec first = specOf("Mode$ BecomesTarget | ValidTarget$ Card.Self | FirstTime$ True | Execute$ X");
     EXPECT_TRUE(first.unsupported.contains("trigger-param:BecomesTarget.FirstTime"));
+}
+
+// M1-3: Phase$ Untap and Phase$ Cleanup are read only on `Static$ True` lines (and an Effect's own ending line).
+TEST(TriggerSpec, UntapAndCleanupNeedStaticTrue)
+{
+    const TriggerSpec untap = specOf("Mode$ Phase | Phase$ Untap | ValidPlayer$ You | Static$ True | Execute$ X");
+    EXPECT_EQ(untap.phase, 0);
+    EXPECT_TRUE(untap.staticCleanup);
+    EXPECT_TRUE(untap.staticRuns);
+    EXPECT_TRUE(untap.unsupported.isEmpty());
+    const TriggerSpec cleanup = specOf("Mode$ Phase | Phase$ Cleanup | Static$ True | Execute$ X");
+    EXPECT_EQ(cleanup.phase, 11);
+    EXPECT_TRUE(cleanup.staticRuns);
+    for (const char *step : {"Untap", "Cleanup"}) {
+        const TriggerSpec plain = specOf(QStringLiteral("Mode$ Phase | Phase$ %1 | Execute$ X").arg(step));
+        EXPECT_FALSE(plain.phaseReady) << step;
+        EXPECT_TRUE(plain.unsupported.contains("trigger-param:Phase.Phase")) << step;
+        EXPECT_FALSE(plain.staticRuns) << step;
+    }
+}
+
+TEST(TriggerSpec, EndsEffectLineReadsUntapWithoutStatic)
+{
+    const TriggerSpec spec = specOf("Mode$ Phase | Phase$ Untap | Execute$ EndsEffectNoop");
+    EXPECT_EQ(spec.phase, 0);
+    EXPECT_TRUE(spec.unsupported.isEmpty());
+    EXPECT_TRUE(spec.phaseReady);
+}
+
+TEST(TriggerSpec, UntapAndCleanupMatchOnlyTheirOwnStep)
+{
+    const TriggerSpec untap = specOf("Mode$ Phase | Phase$ Untap | ValidPlayer$ You | Static$ True | Execute$ X");
+    const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Phase);
+    ASSERT_NE(rule, nullptr);
+    TriggerContext context;
+    context.controllerIsTurnPlayer = true;
+    context.phase = 0;
+    EXPECT_TRUE(rule->matches(untap, context));
+    context.phase = 1;
+    EXPECT_FALSE(rule->matches(untap, context));
+    context.phase = 0;
+    context.controllerIsTurnPlayer = false;
+    EXPECT_FALSE(rule->matches(untap, context));
 }

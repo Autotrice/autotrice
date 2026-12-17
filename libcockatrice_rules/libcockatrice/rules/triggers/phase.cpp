@@ -1,5 +1,6 @@
 // Mode$ Phase: offered by the server when the turn reaches the phase (TRIG-S3b).
 
+#include "../effects/effect_static.h"
 #include "../script_support.h"
 #include "../static_condition.h"
 #include "../trigger_mode.h"
@@ -65,6 +66,13 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
     if (step == QLatin1String("Main") || step == QLatin1String("Main1,Main2")) {
         spec.phase = 3;
         spec.secondPhase = 9;
+    } else if ((step == QLatin1String("Untap") || step == QLatin1String("Cleanup")) &&
+               (trigger.param(QStringLiteral("Static")).trimmed() == QLatin1String("True") ||
+                trigger.param(QStringLiteral("Execute")).trimmed() == QLatin1String(kEndsEffectNoopSvar))) {
+        // M1-3: no player gets priority in these steps, so only a `Static$ True` line (one the server runs, or an
+        // Effect's that ends itself, which effectEndsTriggerLine rewrites to Execute$ EndsEffectNoop) has a number:
+        // Untap 0, Cleanup 11. An ordinary line stays manual.
+        spec.phase = step == QLatin1String("Untap") ? 0 : 11;
     } else {
         spec.phase = phases.value(step, -1);
     }

@@ -250,6 +250,8 @@ private:
     void notifyPhaseStops(int fromPhase, int toPhase);
     static constexpr int UPKEEP_PHASE = 1;
     static constexpr int END_PHASE = 10;
+    /// M1-3: the cleanup step has no Cockatrice phase; Phase$ Cleanup lines use this number.
+    static constexpr int CLEANUP_PHASE = 11;
     static constexpr int MAXIMUM_HAND_SIZE = 7;
     void runCleanupHooks(GameEventStorage &ges);
     /// UntapOtherPlayer statics: untaps what they name during the new active player's untap step (cards on the
