@@ -290,6 +290,16 @@ protected:
         return result;
     }
 
+    /// G1a: how many triggers @p player's offers stand for (identical ones from one event share a token).
+    static int memberCount(Server_Player *player)
+    {
+        int members = 0;
+        for (const Server_Card *offer : offers(player)) {
+            members += offer->getOfferCount();
+        }
+        return members;
+    }
+
     int noticeCount(Event_GameLogNotice::NoticeType type) const
     {
         return int(uis[0]->notices.count(int(type)));
@@ -475,7 +485,7 @@ TEST_F(TriggerModes4Test, OneTargetOffersOncePerDefender)
     ASSERT_EQ(confirm(players[0], true), Response::RespOk);
     attacker("Test Bear", 2);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
-    EXPECT_EQ(offers(players[0]).size(), 2) << "a second defender: a second trigger";
+    EXPECT_EQ(memberCount(players[0]), 2) << "a second defender: a second trigger";
 }
 
 TEST_F(TriggerModes4Test, AmountGateNeedsThreeAttackers)

@@ -529,7 +529,7 @@ TEST_F(MadnessMoreTest, EachCardFiresItsDiscardTriggerOnce)
     resolveSpell(spell);
     int offers = 0;
     for (const Server_Card *c : zone(players[0], ZoneNames::STACK)->getCards()) {
-        offers += c->isOfferedTrigger();
+        offers += c->isOfferedTrigger() ? c->getOfferCount() : 0; // G1a: identical offers share a token
     }
     EXPECT_EQ(offers, 2);
 }

@@ -516,6 +516,16 @@ protected:
         return result;
     }
 
+    /// G1a: how many triggers @p player's offers stand for (identical ones from one event share a token).
+    static int memberCount(Server_Player *player)
+    {
+        int members = 0;
+        for (const Server_Card *offer : offers(player)) {
+            members += offer->getOfferCount();
+        }
+        return members;
+    }
+
     static QList<Server_Card *> triggerOffers(Server_Player *player)
     {
         QList<Server_Card *> result;
@@ -536,8 +546,8 @@ TEST_F(EventTriggersTest, DrawnOffersWatchersByWhoDrew)
     place(players[1], "Test Draw Any", ZoneNames::TABLE);
 
     ASSERT_EQ(drawCmd(players[0], 2), Response::RespOk);
-    EXPECT_EQ(offers(players[0]).size(), 3) << "one offer per card drawn, plus Number$ 2 on the second card only";
-    EXPECT_EQ(offers(players[1]).size(), 2) << "the any-player watcher sees both";
+    EXPECT_EQ(memberCount(players[0]), 3) << "one offer per card drawn, plus Number$ 2 on the second card only";
+    EXPECT_EQ(memberCount(players[1]), 2) << "the any-player watcher sees both";
     int second = 0;
     for (Server_Card *offer : offers(players[0])) {
         second += offer->getName() == "Test Draw Second" ? 1 : 0;
@@ -546,8 +556,8 @@ TEST_F(EventTriggersTest, DrawnOffersWatchersByWhoDrew)
     EXPECT_EQ(second, 1);
 
     ASSERT_EQ(drawCmd(players[1], 1), Response::RespOk);
-    EXPECT_EQ(offers(players[0]).size(), 3) << "an opponent's draw is not 'you draw'";
-    EXPECT_EQ(offers(players[1]).size(), 3);
+    EXPECT_EQ(memberCount(players[0]), 3) << "an opponent's draw is not 'you draw'";
+    EXPECT_EQ(memberCount(players[1]), 3);
 }
 
 TEST_F(EventTriggersTest, IsPresentGatesAnEventTriggerAtOfferTime)
@@ -1058,20 +1068,20 @@ TEST_F(EventTriggersTest, PanharmoniconOffersAnEntersTriggerOneExtraTime)
     // Panharmonicon enters (an artifact): the creature trigger is still single at that moment only for cards that
     // entered before it; the bear that enters next triggers twice.
     Server_Card *panha = place(players[0], "Test Panha", ZoneNames::HAND);
-    const int before = offers(players[0]).size();
+    const int before = memberCount(players[0]);
     ASSERT_EQ(moveCmd(players[0], {panha}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
-    EXPECT_EQ(offers(players[0]).size(), before) << "an artifact enters but no trigger watches it";
+    EXPECT_EQ(memberCount(players[0]), before) << "an artifact enters but no trigger watches it";
 
     Server_Card *bear2 = place(players[0], "Test Bear", ZoneNames::HAND);
-    const int beforeDouble = offers(players[0]).size();
+    const int beforeDouble = memberCount(players[0]);
     ASSERT_EQ(moveCmd(players[0], {bear2}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
-    EXPECT_EQ(offers(players[0]).size(), beforeDouble + 2) << "a creature entering triggers the watcher an extra time";
+    EXPECT_EQ(memberCount(players[0]), beforeDouble + 2) << "a creature entering triggers the watcher an extra time";
 
     // A land is not an artifact or creature: its trigger is not doubled.
     Server_Card *forest = place(players[0], "Forest", ZoneNames::HAND);
-    const int beforeLand = offers(players[0]).size();
+    const int beforeLand = memberCount(players[0]);
     ASSERT_EQ(moveCmd(players[0], {forest}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
-    EXPECT_EQ(offers(players[0]).size(), beforeLand + 1);
+    EXPECT_EQ(memberCount(players[0]), beforeLand + 1);
 }
 
 TEST_F(EventTriggersTest, TwoPanharmoniconsStackToThreeOffersAndUndoWithdrawsThem)
@@ -1082,14 +1092,14 @@ TEST_F(EventTriggersTest, TwoPanharmoniconsStackToThreeOffersAndUndoWithdrawsThe
     place(players[0], "Test Etb Creature", ZoneNames::TABLE);
     Server_Card *bear = place(players[0], "Test Bear", ZoneNames::HAND);
     ASSERT_EQ(moveCmd(players[0], {bear}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
-    EXPECT_EQ(offers(players[0]).size(), 3) << "1 + 2 doublers";
+    EXPECT_EQ(memberCount(players[0]), 3) << "1 + 2 doublers";
     const int life = players[0]->getCounters().value(0)->getCount();
     ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
     EXPECT_EQ(players[0]->getCounters().value(0)->getCount(), life + 1);
-    EXPECT_EQ(offers(players[0]).size(), 2) << "the other two offers stay";
+    EXPECT_EQ(memberCount(players[0]), 2) << "the other two offers stay";
     ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
     EXPECT_EQ(players[0]->getCounters().value(0)->getCount(), life) << "undo takes the life back";
-    EXPECT_EQ(offers(players[0]).size(), 3) << "undo restores the resolved offer";
+    EXPECT_EQ(memberCount(players[0]), 3) << "undo restores the resolved offer";
 }
 
 TEST_F(EventTriggersTest, PanharmoniconWithoutValidModeDoublesEveryModeOfItsPermanentsButNotOthers)
@@ -1099,12 +1109,12 @@ TEST_F(EventTriggersTest, PanharmoniconWithoutValidModeDoublesEveryModeOfItsPerm
     place(players[0], "Test Dies Power Gain", ZoneNames::TABLE); // a dies trigger, not an enters trigger
     Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
     ASSERT_EQ(moveCmd(players[0], {bear}, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
-    EXPECT_EQ(offers(players[0]).size(), 2) << "a dies trigger of a permanent they control triggers twice";
+    EXPECT_EQ(memberCount(players[0]), 2) << "a dies trigger of a permanent they control triggers twice";
     const int life = players[0]->getCounters().value(0)->getCount();
     ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
     ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
     EXPECT_EQ(players[0]->getCounters().value(0)->getCount(), life);
-    EXPECT_EQ(offers(players[0]).size(), 2) << "undo restores the resolved offer";
+    EXPECT_EQ(memberCount(players[0]), 2) << "undo restores the resolved offer";
 
     place(players[1], "Test Dies Power Gain", ZoneNames::TABLE); // opponent's permanent: not covered
     Server_Card *theirs = place(players[1], "Test Bear", ZoneNames::TABLE);
@@ -1119,13 +1129,13 @@ TEST_F(EventTriggersTest, PanharmoniconDyingFormDoublesDiesTriggersOnlyForADying
     place(players[0], "Test Dies Power Gain", ZoneNames::TABLE);
     Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
     ASSERT_EQ(moveCmd(players[0], {bear}, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
-    EXPECT_EQ(offers(players[0]).size(), 2);
+    EXPECT_EQ(memberCount(players[0]), 2);
     // An entering creature is not a death: an enters trigger stays single.
     place(players[0], "Test Etb Creature", ZoneNames::TABLE);
-    const int before = offers(players[0]).size();
+    const int before = memberCount(players[0]);
     Server_Card *bear2 = place(players[0], "Test Bear", ZoneNames::HAND);
     ASSERT_EQ(moveCmd(players[0], {bear2}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
-    EXPECT_EQ(offers(players[0]).size(), before + 1);
+    EXPECT_EQ(memberCount(players[0]), before + 1);
 }
 
 TEST_F(EventTriggersTest, PanharmoniconOnlyCoversItsControllersPermanents)
