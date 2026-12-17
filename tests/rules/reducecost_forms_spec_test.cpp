@@ -51,14 +51,30 @@ TEST(ReducecostFormsSpecTest, ConditionedAmountIsSupported)
             .isEmpty());
 }
 
-TEST(ReducecostFormsSpecTest, OnlyFirstSpellStaysManual)
+TEST(ReducecostFormsSpecTest, OnlyFirstSpellIsSupportedForSpellPrices)
 {
-    // "The first <kind> spell you cast each turn": the server keeps no per-turn cast count for it, so pricing every
-    // spell would over-reduce.
+    // "The first <kind> spell you cast each turn": the server counts the activator's earlier matching casts.
     const char *line =
         "Mode$ ReduceCost | ValidCard$ Artifact | Activator$ You | Type$ Spell | OnlyFirstSpell$ True | Amount$ 1";
-    EXPECT_EQ(reasons(line), QStringList{"static:ReduceCost:cond:OnlyFirstSpell"});
-    EXPECT_FALSE(mod(line).isSupported());
+    EXPECT_TRUE(reasons(line).isEmpty());
+    EXPECT_TRUE(mod(line).isSupported());
+    EXPECT_TRUE(mod(line).onlyFirstSpell);
+    const char *raise =
+        "Mode$ RaiseCost | ValidCard$ Card | Activator$ Opponent | Type$ Spell | OnlyFirstSpell$ True | Amount$ 1";
+    EXPECT_TRUE(reasons(raise).isEmpty());
+    EXPECT_TRUE(mod(raise).onlyFirstSpell);
+    EXPECT_FALSE(mod("Mode$ ReduceCost | ValidCard$ Artifact | Type$ Spell | Amount$ 1").onlyFirstSpell);
+}
+
+TEST(ReducecostFormsSpecTest, OnlyFirstSpellStaysManualOffASpellPriceOrWithAnotherValue)
+{
+    EXPECT_EQ(
+        reasons("Mode$ ReduceCost | ValidCard$ Artifact | Activator$ You | Type$ Ability | OnlyFirstSpell$ True | "
+                "Amount$ 1"),
+        QStringList{"static:ReduceCost:cond:OnlyFirstSpell"});
+    EXPECT_EQ(reasons("Mode$ ReduceCost | ValidCard$ Artifact | Activator$ You | Type$ Spell | OnlyFirstSpell$ False | "
+                      "Amount$ 1"),
+              QStringList{"static:ReduceCost:cond:OnlyFirstSpell"});
 }
 
 TEST(ReducecostFormsSpecTest, StaticReasonsMatchWhatTheFaceCheckReports)
@@ -106,10 +122,10 @@ TEST(ReducecostFormsSpecTest, EffectHostedCostStaticsAreSupportedLikePrintedOnes
 
 TEST(ReducecostFormsSpecTest, EffectHostedCostStaticsKeepTheSameReasons)
 {
-    EXPECT_EQ(
-        effectReasons("Mode$ ReduceCost | ValidCard$ Artifact | Type$ Spell | Activator$ You | OnlyFirstSpell$ True | "
-                      "Amount$ 1"),
-        QStringList{"static:ReduceCost:cond:OnlyFirstSpell"});
+    EXPECT_EQ(effectReasons(
+                  "Mode$ ReduceCost | ValidCard$ Artifact | Type$ Ability | Activator$ You | OnlyFirstSpell$ True | "
+                  "Amount$ 1"),
+              QStringList{"static:ReduceCost:cond:OnlyFirstSpell"});
     EXPECT_EQ(effectReasons("Mode$ ReduceCost | ValidCard$ Card | ValidSpell$ Spell.Dash | Activator$ You | Amount$ 2"),
               QStringList{"static:ReduceCost:validSpell:Spell.Dash"});
     EXPECT_EQ(effectReasons("Mode$ ReduceCost | ValidCard$ Card | Type$ Spell | Activator$ You | Amount$ X",
