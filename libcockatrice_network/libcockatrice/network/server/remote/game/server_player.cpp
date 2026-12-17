@@ -957,6 +957,9 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
             }
         }
         card->setCastInfo(startzone->getName(), taxOwed); // X and the kicker were reset by resetOnZoneChange
+        // CS4: main phases are 3 and 9; the caster is the player whose stack it lands on.
+        card->setCastInOwnMainPhase(game->getActivePlayer() == getPlayerId() &&
+                                    (game->getActivePhase() == 3 || game->getActivePhase() == 9));
         // Automated card effects: a card cast from its owner's hand, command zone, graveyard, library or exile may set
         // off "whenever a spell is cast" triggers; they are offered once the command is done. A face-down cast, and
         // anything a script does not describe, offers nothing that names it.
@@ -2861,6 +2864,8 @@ Response::ResponseCode Server_Player::castPreparedFromTable(const Command_Activa
     copy->setCopyOf(spellName);
     copy->setActiveFace(spellName);
     copy->setCastInfo(ZoneNames::EXILE, 0); // CR 723.3c: the copy is cast from exile
+    copy->setCastInOwnMainPhase(game->getActivePlayer() == getPlayerId() &&
+                                (game->getActivePhase() == 3 || game->getActivePhase() == 9));
     const int copyId = copy->getId();
     auto dropCopy = [&]() {
         CardToMove gone;

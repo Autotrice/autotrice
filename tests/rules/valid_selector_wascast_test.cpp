@@ -26,7 +26,59 @@ TEST(ValidSelectorWasCast, Supported)
                              "Card.!wasCast", "Card.YouCtrl+wasCastFromGraveyard"}) {
         EXPECT_TRUE(ValidSelector::parse(QString::fromLatin1(text)).isSupported()) << text;
     }
-    EXPECT_FALSE(ValidSelector::parse("Card.wasCastFromTheirHand").isSupported());
+}
+
+// CS4: the cast origin readers added on top of the WASCAST-SELECTORS ones.
+TEST(ValidSelectorWasCast, CastOriginReadersAreSupported)
+{
+    for (const char *text :
+         {"Card.wasCastFromTheirHand", "Card.!wasCastFromTheirHand", "Instant.wasCastFromTheirHand",
+          "Card.wasCastFromYourLibrary", "Creature.wasCastFromYourLibrary", "Card.Self+wasCastFromGraveyardByYou",
+          "Creature.YouCtrl+Other+wasCastFromGraveyardByYou", "Card.Self+wasCastFromCommand"}) {
+        EXPECT_TRUE(ValidSelector::parse(QString::fromLatin1(text)).isSupported()) << text;
+    }
+}
+
+TEST(ValidSelectorWasCast, FromTheirHand)
+{
+    const ValidSelector s = ValidSelector::parse("Card.wasCastFromTheirHand");
+    EXPECT_EQ(s.matches(spell(true, "hand", true)), Match::Yes);
+    EXPECT_EQ(s.matches(spell(true, "hand", false)), Match::Yes); // their hand is the caster's, whoever "you" is
+    EXPECT_EQ(s.matches(spell(true, "grave", true)), Match::No);
+    EXPECT_EQ(s.matches(spell(true, "rfg", true)), Match::No);
+    EXPECT_EQ(s.matches(spell(false, "", true)), Match::Unknown);
+    const ValidSelector n = ValidSelector::parse("Card.!wasCastFromTheirHand");
+    EXPECT_EQ(n.matches(spell(true, "hand", true)), Match::No);
+    EXPECT_EQ(n.matches(spell(true, "deck", true)), Match::Yes);
+    EXPECT_EQ(n.matches(spell(false, "", true)), Match::Unknown);
+}
+
+TEST(ValidSelectorWasCast, FromYourLibrary)
+{
+    const ValidSelector s = ValidSelector::parse("Instant.wasCastFromYourLibrary");
+    CardFacts f = spell(true, "deck", true);
+    f.types = {QStringLiteral("Instant")};
+    EXPECT_EQ(s.matches(f), Match::Yes);
+    f.youControl = false;
+    EXPECT_EQ(s.matches(f), Match::No);
+    f.youControl = true;
+    f.castFromZone = QStringLiteral("hand");
+    EXPECT_EQ(s.matches(f), Match::No);
+    f.castFromKnown = false;
+    EXPECT_EQ(s.matches(f), Match::Unknown);
+}
+
+TEST(ValidSelectorWasCast, FromGraveyardByYouAndFromCommand)
+{
+    const ValidSelector g = ValidSelector::parse("Card.wasCastFromGraveyardByYou");
+    EXPECT_EQ(g.matches(spell(true, "grave", true)), Match::Yes);
+    EXPECT_EQ(g.matches(spell(true, "grave", false)), Match::No);
+    EXPECT_EQ(g.matches(spell(true, "rfg", true)), Match::No);
+    EXPECT_EQ(g.matches(spell(false, "", true)), Match::Unknown);
+    const ValidSelector c = ValidSelector::parse("Card.wasCastFromCommand");
+    EXPECT_EQ(c.matches(spell(true, "command", true)), Match::Yes);
+    EXPECT_EQ(c.matches(spell(true, "hand", true)), Match::No);
+    EXPECT_EQ(c.matches(spell(false, "", true)), Match::Unknown);
 }
 
 TEST(ValidSelectorWasCast, WasCast)

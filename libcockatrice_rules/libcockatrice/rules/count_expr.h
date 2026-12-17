@@ -84,6 +84,12 @@ struct BoardView
     std::optional<bool> castFromHand;
     /// Whether it was cast from a graveyard (`Count$wasCastFromGraveyard.A.B`); unset like castFromHand.
     std::optional<bool> castFromGraveyard;
+    /// CS4: cast from exile (`Count$wasCastFromExile.A.B`), from the controller's library
+    /// (`Count$wasCastFromYourLibrary.A.B`), and cast during its controller's own main phase
+    /// (`Count$IfCastInOwnMainPhase.A.B`); unset like castFromHand.
+    std::optional<bool> castFromExile;
+    std::optional<bool> castFromLibrary;
+    std::optional<bool> castInOwnMainPhase;
     /// How often the controller has cast their commanders from the command zone this game
     /// (`Count$TotalCommanderCastFromCommandZone`), read from the commander tax counters; unset when one is missing.
     std::optional<int> commanderCasts;

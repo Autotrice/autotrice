@@ -94,6 +94,9 @@ struct CountExpr::Node
         Party, ///< Count$Party: how many of Cleric, Rogue, Warrior, Wizard your creatures can fill, one creature each
         CastFromHand,      ///< Count$wasCastFromYourHandByYou.A.B
         CastFromGraveyard, ///< Count$wasCastFromGraveyard.A.B
+        CastFromExile,     ///< Count$wasCastFromExile.A.B
+        CastFromLibrary,   ///< Count$wasCastFromYourLibrary.A.B
+        CastOwnMainPhase,  ///< Count$IfCastInOwnMainPhase.A.B
         CommanderCasts,    ///< Count$TotalCommanderCastFromCommandZone
         HistoryRevolt,     ///< Count$Revolt.A.B: a permanent you controlled left the battlefield this turn
         HistoryVoid,       ///< Count$Void.A.B: a nonland permanent left the battlefield or a spell was warped this turn
@@ -1236,6 +1239,21 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::CastFromGraveyard:
             if (board.castFromGraveyard) {
                 value = branch(node, *board.castFromGraveyard, board);
+            }
+            break;
+        case Node::CastFromExile:
+            if (board.castFromExile) {
+                value = branch(node, *board.castFromExile, board);
+            }
+            break;
+        case Node::CastFromLibrary:
+            if (board.castFromLibrary) {
+                value = branch(node, *board.castFromLibrary, board);
+            }
+            break;
+        case Node::CastOwnMainPhase:
+            if (board.castInOwnMainPhase) {
+                value = branch(node, *board.castInOwnMainPhase, board);
             }
             break;
         case Node::CommanderCasts:
@@ -2575,6 +2593,19 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         }
         node->kind = Node::CastFromGraveyard;
         return node;
+    }
+    // CS4: the same two-way count for the other cast facts.
+    for (const auto &[name, kind] : {std::pair{"wasCastFromExile", Node::CastFromExile},
+                                     std::pair{"wasCastFromYourLibrary", Node::CastFromLibrary},
+                                     std::pair{"IfCastInOwnMainPhase", Node::CastOwnMainPhase}}) {
+        if (keyword.startsWith(QLatin1String(name) + QLatin1Char('.')) && arg.isEmpty()) {
+            const QStringList amounts = keyword.section(QLatin1Char('.'), 1).split(QLatin1Char('.'));
+            if (!parseResults(amounts, name, svars, depth, reasons, *node)) {
+                return nullptr;
+            }
+            node->kind = kind;
+            return node;
+        }
     }
     if (keyword == QLatin1String("TotalCommanderCastFromCommandZone") && arg.isEmpty()) {
         node->kind = Node::CommanderCasts;

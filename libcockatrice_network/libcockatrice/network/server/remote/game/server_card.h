@@ -294,6 +294,11 @@ struct CardRulesState
     /// Z: on any move to a zone other than the stack; R: no; U: yes.
     QString castFromZone;
     int castTaxOwed = 0;
+    /// CS4: whether the spell was cast during its caster's own main phase (`Count$IfCastInOwnMainPhase`): 1 yes, 0 no,
+    /// -1 not recorded (never cast through the server). Set beside castFromZone at the cast site. Z: same as
+    /// castFromZone (cleared on any move off the stack, reset on a new cast); R: no (server-only); U: yes
+    /// (whole-struct snapshot).
+    int castInOwnMainPhase = -1;
     /// KW-MADNESS (CR 702.35), server-only: 1 while the card sits in exile after a discard waiting for its owner to
     /// choose whether to cast it for its madness cost; 2 while it is on the stack cast that way (priced at the madness
     /// cost). Z: Pending on any zone change, Cast on any move off the stack; R: no (server-only, the open prompt is the
@@ -1021,6 +1026,15 @@ public:
     const QString &getCastFromZone() const
     {
         return rules.castFromZone;
+    }
+    /// CS4: -1 when the cast phase was not recorded, else 0 / 1.
+    int getCastInOwnMainPhase() const
+    {
+        return rules.castInOwnMainPhase;
+    }
+    void setCastInOwnMainPhase(bool value)
+    {
+        rules.castInOwnMainPhase = value ? 1 : 0;
     }
     int getCastTaxOwed() const
     {
