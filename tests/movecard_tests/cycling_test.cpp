@@ -4,6 +4,7 @@
  *  @ingroup Tests
  */
 
+#include "game/effect_support.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -21,27 +22,27 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
-#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/event_set_counter.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/response_card_support.pb.h>
-#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
-#include <libcockatrice/protocol/pb/response_card_support.pb.h>
 #include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/response_tap_for_mana.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -108,15 +109,37 @@ const char *kScripts[][2] = {
     {"cycler", "Name:Test Cycler\nManaCost:3 G\nTypes:Creature Beast\nPT:3/3\nK:Cycling:2\n"},
     {"fetcher", "Name:Test Fetcher\nManaCost:2\nTypes:Artifact\nK:TypeCycling:Basic:1\n"},
     {"plain", "Name:Test Plain\nManaCost:1\nTypes:Artifact\n"},
-    {"watcher", "Name:Test Watcher\nManaCost:2\nTypes:Enchantment\nT:Mode$ Cycled | ValidCard$ Card.YouOwn | TriggerZones$ Battlefield | Execute$ TrigLife | TriggerDescription$ Whenever you cycle a card, gain 1 life.\nSVar:TrigLife:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
-    {"selfcycler", "Name:Test Self Cycler\nManaCost:2\nTypes:Artifact\nK:Cycling:1\nT:Mode$ Cycled | ValidCard$ Card.Self | Execute$ TrigLife | TriggerDescription$ When you cycle this, gain 1 life.\nSVar:TrigLife:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"watcher", "Name:Test Watcher\nManaCost:2\nTypes:Enchantment\nT:Mode$ Cycled | ValidCard$ Card.YouOwn | "
+                "TriggerZones$ Battlefield | Execute$ TrigLife | TriggerDescription$ Whenever you cycle a card, gain 1 "
+                "life.\nSVar:TrigLife:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"selfcycler", "Name:Test Self Cycler\nManaCost:2\nTypes:Artifact\nK:Cycling:1\nT:Mode$ Cycled | ValidCard$ "
+                   "Card.Self | Execute$ TrigLife | TriggerDescription$ When you cycle this, gain 1 "
+                   "life.\nSVar:TrigLife:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
     {"odd", "Name:Test Odd\nManaCost:2\nTypes:Artifact\nK:Cycling:PayLife<2>\n"},
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"winrep", "Name:Test Win Rep\nManaCost:1 U\nTypes:Enchantment\n"
+               "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ Win\n"
+               "SVar:Win:DB$ WinsGame | Defined$ You\n"},
+    {"causerep", "Name:Test Cause Rep\nManaCost:1 U\nTypes:Enchantment\n"
+                 "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ValidCause$ Cycling | "
+                 "ReplaceWith$ Win\nSVar:Win:DB$ WinsGame | Defined$ You\n"},
+    {"digrep", "Name:Test Dig Rep\nManaCost:1 U\nTypes:Enchantment\n"
+               "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ Body\n"
+               "SVar:Body:DB$ Dig | DigNum$ 2 | ChangeNum$ All | ChangeValid$ Creature\n"},
+    {"optrep", "Name:Test Opt Rep\nManaCost:1 U\nTypes:Enchantment\n"
+               "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | Optional$ True | ReplaceWith$ Win\n"
+               "SVar:Win:DB$ WinsGame | Defined$ You\n"},
+    {"oddrep", "Name:Test Odd Rep\nManaCost:1 U\nTypes:Enchantment\n"
+               "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ Body\n"
+               "SVar:Body:DB$ MadeUpApi | Defined$ You\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Cycler", "Test Fetcher", "Test Plain", "Test Odd", "Test Watcher", "Test Self Cycler"}) {
+    for (const char *name :
+         {"Test Cycler", "Test Fetcher", "Test Plain", "Test Odd", "Test Watcher", "Test Self Cycler", "Test Bear",
+          "Test Win Rep", "Test Cause Rep", "Test Dig Rep", "Test Opt Rep", "Test Odd Rep"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -586,3 +609,152 @@ TEST_F(CyclingTest, CardSupportListsCyclingWithTheIndexActivationExpects)
 }
 
 } // namespace
+
+// CY1: a replacement body on the draw puts the cycling draw on the stack instead of drawing at once.
+class CyclingDrawOfferTest : public CyclingTest
+{
+protected:
+    Server_Card *startCycle(GameEventStorage &ges)
+    {
+        startGame();
+        Server_Card *card = inHand(QStringLiteral("Test Cycler"));
+        EXPECT_NE(card, nullptr);
+        addPool("g", 2);
+        return card;
+    }
+
+    void TearDown() override
+    {
+        effectsupport::setDrawBodiesTrustedForTest(false);
+        CyclingTest::TearDown();
+    }
+
+    Server_Card *offerOn(Server_Player *p)
+    {
+        Server_CardZone *stack = zone(p, ZoneNames::STACK);
+        return stack->getCards().size() == 1 ? stack->getCards().first() : nullptr;
+    }
+};
+
+TEST_F(CyclingDrawOfferTest, WinBodyPutsTheDrawOnTheStackAndTheResolveRunsIt)
+{
+    GameEventStorage none;
+    Server_Card *card = startCycle(none);
+    put(players[0], QStringLiteral("Test Win Rep"));
+    const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
+    const int deckBefore = zone(players[0], ZoneNames::DECK)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(cycle(card, ges, true), Response::RespOk);
+    const auto notices = noticesOf(ges, Event_GameLogNotice::CYCLED);
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_EQ(notices[0].value(), 0);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore - 1);
+    EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), deckBefore);
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr);
+    EXPECT_TRUE(offer->isOfferedTrigger());
+
+    // The resolve runs the WinsGame body: the opponent is asked whether to concede.
+    GameEventStorage resolved;
+    ASSERT_EQ(resolve(offer, resolved), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), deckBefore); // the replaced draw did not draw
+}
+
+TEST_F(CyclingDrawOfferTest, ValidCauseCyclingLineAppliesToTheOffersDraw)
+{
+    GameEventStorage none;
+    Server_Card *card = startCycle(none);
+    put(players[0], QStringLiteral("Test Cause Rep"));
+    const int deckBefore = zone(players[0], ZoneNames::DECK)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(cycle(card, ges, true), Response::RespOk);
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr);
+    GameEventStorage resolved;
+    ASSERT_EQ(resolve(offer, resolved), Response::RespOk);
+    // The cause is Cycling when the offer resolves too, so the body replaced the draw again.
+    EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), deckBefore);
+}
+
+TEST_F(CyclingDrawOfferTest, DigBodyRunsOnResolveAndUndoRestoresTheLibrary)
+{
+    GameEventStorage none;
+    Server_Card *card = startCycle(none);
+    effectsupport::setDrawBodiesTrustedForTest(true);
+    put(players[0], QStringLiteral("Test Dig Rep"));
+    {
+        // A creature on top of the library, so the Dig body has something to take.
+        Server_CardZone *deck = zone(players[0], ZoneNames::DECK);
+        for (int i = 0; i < deck->getCards().size(); ++i) {
+            if (deck->getCards()[i]->getName() == QLatin1String("Test Bear")) {
+                CardToMove move;
+                move.set_card_id(i);
+                GameEventStorage moveGes;
+                ASSERT_EQ(players[0]->moveCard(moveGes, deck, {&move}, deck, 0, 0), Response::RespOk);
+                break;
+            }
+        }
+    }
+    QList<int> deckBefore;
+    for (const Server_Card *c : zone(players[0], ZoneNames::DECK)->getCards()) {
+        deckBefore.append(c->getId());
+    }
+    const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(cycle(card, ges, true), Response::RespOk);
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr);
+    GameEventStorage resolved;
+    const Response::ResponseCode code = resolve(offer, resolved);
+    ASSERT_EQ(code, Response::RespOk);
+    const Event_PromptRequest pick = requestOf(resolved);
+    if (pick.has_prompt()) {
+        GameEventStorage picked;
+        ASSERT_EQ(answer(pick.prompt().prompt_id(), {0}, picked), Response::RespOk);
+    }
+    // The Dig body, not a plain draw, decided what moved: the Bear came to the hand.
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore);
+    GameEventStorage undone;
+    Command_UndoResolve undo;
+    ResponseContainer rc(0);
+    const Response::ResponseCode undoCode = players[0]->cmdUndoResolve(undo, rc, undone);
+    EXPECT_EQ(int(undoCode), int(Response::RespOk)) << "prompt: " << requestOf(resolved).has_prompt();
+    QList<int> deckAfter;
+    for (const Server_Card *c : zone(players[0], ZoneNames::DECK)->getCards()) {
+        deckAfter.append(c->getId());
+    }
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore - 1);
+    EXPECT_EQ(deckAfter, deckBefore);
+}
+
+TEST_F(CyclingDrawOfferTest, OptionalBodyAsksTheReplacersController)
+{
+    GameEventStorage none;
+    Server_Card *card = startCycle(none);
+    put(players[0], QStringLiteral("Test Opt Rep"));
+    GameEventStorage ges;
+    ASSERT_EQ(cycle(card, ges, true), Response::RespOk);
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr);
+    GameEventStorage resolved;
+    ASSERT_EQ(resolve(offer, resolved), Response::RespOk);
+    EXPECT_TRUE(requestOf(resolved).has_prompt());
+}
+
+TEST_F(CyclingDrawOfferTest, UnsupportedBodyStaysRefused)
+{
+    GameEventStorage none;
+    Server_Card *card = startCycle(none);
+    put(players[0], QStringLiteral("Test Odd Rep"));
+    const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
+    const int deckBefore = zone(players[0], ZoneNames::DECK)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(cycle(card, ges, true), Response::RespOk);
+    const auto notices = noticesOf(ges, Event_GameLogNotice::CYCLED);
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_EQ(notices[0].value(), 0);
+    EXPECT_FALSE(notices[0].reason().empty());
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().isEmpty());
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore - 1);
+    EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), deckBefore);
+}
