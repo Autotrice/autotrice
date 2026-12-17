@@ -121,6 +121,9 @@ const char *kScripts[][2] = {
                      "A:AB$ Mana | Cost$ T | Produced$ U\n"
                      "T:Mode$ Attacks | ValidCard$ Card.Self | Execute$ TrigDraw\n"
                      "SVar:TrigDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"},
+    {"wall_field", "Name:Test Wall Field\nManaCost:1 U\nTypes:Enchantment\n"
+                   "S:Mode$ Continuous | Affected$ Creature.YouDontCtrl | SetPower$ 0 | SetToughness$ 2 | "
+                   "RemoveAllAbilities$ True | AddKeyword$ Defender\n"},
     {"wings", "Name:Test Wings\nManaCost:1 W\nTypes:Enchantment\n"
               "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying\n"},
     {"grant_draw", "Name:Test Grant Draw\nManaCost:2 U\nTypes:Enchantment\n"
@@ -663,6 +666,40 @@ TEST_F(LoseAbilitiesServerTest, SetPtStillAppliesOverZero)
     GameEventStorage gesSba;
     game->applyAdvisorySbas(gesSba);
     EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(star));
+}
+
+TEST_F(LoseAbilitiesServerTest, KeywordOnTheRemovingLineSurvivesItsOwnRemoval)
+{
+    startGame();
+    Server_Card *hero = put(players[0], QStringLiteral("Test Printed Hero"));
+    put(players[1], QStringLiteral("Test Wall Field"));
+
+    EXPECT_FALSE(recompute().contains(hero));
+    EXPECT_EQ(hero->getPT(), QStringLiteral("0/2"));
+    const QStringList kws = combatKeywordsOf(server.library, hero);
+    EXPECT_TRUE(kws.contains(QStringLiteral("Defender"))) << kws.join(',').toStdString();
+    EXPECT_FALSE(kws.contains(QStringLiteral("Flying")));
+}
+
+TEST_F(LoseAbilitiesServerTest, KeywordOnTheRemovingLineGoesWithTheSource)
+{
+    startGame();
+    Server_Card *hero = put(players[0], QStringLiteral("Test Printed Hero"));
+    Server_Card *field = put(players[1], QStringLiteral("Test Wall Field"));
+    recompute();
+    ASSERT_EQ(hero->getPT(), QStringLiteral("0/2"));
+
+    CardToMove away;
+    away.set_card_id(field->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[1]->moveCard(ges, zone(players[1], ZoneNames::TABLE), {&away}, zone(players[1], ZoneNames::GRAVE),
+                                   0, 0),
+              Response::RespOk);
+    recompute();
+    EXPECT_EQ(hero->getPT(), QStringLiteral("2/3"));
+    const QStringList kws = combatKeywordsOf(server.library, hero);
+    EXPECT_TRUE(kws.contains(QStringLiteral("Flying")));
+    EXPECT_FALSE(kws.contains(QStringLiteral("Defender")));
 }
 
 TEST_F(LoseAbilitiesServerTest, ChangelingKeepsItsTypes)

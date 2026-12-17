@@ -7,6 +7,7 @@
 #include <QStringList>
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/lose_abilities.h>
 #include <libcockatrice/rules/pt_static.h>
 #include <libcockatrice/rules/script_support.h>
@@ -157,4 +158,39 @@ TEST(LoseAbilitiesTest, StrippedCdaPtParsesReadableAndRejectsUnreadable)
     EXPECT_TRUE(parseStrippedCdaPt(QStringLiteral("2/2"), power, toughness));
     EXPECT_EQ(power, 2);
     EXPECT_EQ(toughness, 2);
+}
+
+TEST(LoseAbilitiesTest, KeywordBesideRemovalAndSetPtIsRead)
+{
+    // Stasis-Field-shaped: base P/T, loses all abilities, then has a keyword (layer 6 grant after the removal).
+    const QString stasis = QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | SetPower$ 0 | "
+                                          "SetToughness$ 2 | RemoveAllAbilities$ True | AddKeyword$ Defender");
+    EXPECT_TRUE(reasonsFor(stasis).isEmpty()) << reasonsFor(stasis).join(',').toStdString();
+    EXPECT_TRUE(LoseAbilitiesStatic::parse(ScriptAbility::parse(stasis)).supported());
+    EXPECT_EQ(PtStatic::parse(ScriptAbility::parse(stasis)).kind, PtStatic::Set);
+
+    // Darksteel-Mutation-shaped: type change and removal beside the keyword.
+    const QString mutation = QStringLiteral(
+        "Mode$ Continuous | AffectedDefined$ Enchanted | SetPower$ 0 | SetToughness$ 1 | AddType$ Artifact & Creature "
+        "& Insect | RemoveCreatureTypes$ True | RemoveCardTypes$ True | RemoveAllAbilities$ True | AddKeyword$ "
+        "Indestructible");
+    EXPECT_TRUE(reasonsFor(mutation).isEmpty()) << reasonsFor(mutation).join(',').toStdString();
+    EXPECT_FALSE(
+        supportOf(QStringLiteral("Name:Test Mutation\nManaCost:1 W\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
+                                 "S:") +
+                  mutation + QStringLiteral("\n"))
+            .vetoed);
+}
+
+TEST(LoseAbilitiesTest, KeywordBesideRemovalStillRefusesWhatItCannotRead)
+{
+    // A colour added beside the removal is still not read.
+    const QString color = QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | SetPower$ 0 | "
+                                         "SetToughness$ 4 | AddColor$ Blue | RemoveAllAbilities$ True | "
+                                         "AddKeyword$ Defender");
+    EXPECT_FALSE(reasonsFor(color).isEmpty());
+    // A keyword the grant reader refuses keeps the line manual.
+    const QString odd = QStringLiteral("Mode$ Continuous | Affected$ Creature | RemoveAllAbilities$ True | "
+                                       "AddKeyword$ Cycling:2");
+    EXPECT_FALSE(KeywordGrant::parse(ScriptAbility::parse(odd)).keywords.isEmpty());
 }
