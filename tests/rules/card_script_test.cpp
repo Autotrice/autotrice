@@ -1204,7 +1204,8 @@ TEST(TokenEffectParse, ComputedPowerAndToughness)
     EXPECT_EQ(parse("SP$ Token | TokenPower$ Y | TokenToughness$ X | TokenScript$ a").unsupported,
               QStringList{"token-param:TokenPower"});
     // S4b1: a count of the target parses (one amount for every token); support checks an earlier link took a target.
-    EXPECT_TRUE(parse("SP$ Token | TokenPower$ Targeted$CardPower | TokenToughness$ 1 | TokenScript$ a").unsupported.isEmpty());
+    EXPECT_TRUE(
+        parse("SP$ Token | TokenPower$ Targeted$CardPower | TokenToughness$ 1 | TokenScript$ a").unsupported.isEmpty());
 }
 
 TEST(TokenEffectParse, TokenOwnerPlayerSpecFormsAndScope)

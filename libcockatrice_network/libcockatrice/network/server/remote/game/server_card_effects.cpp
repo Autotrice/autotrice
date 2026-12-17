@@ -7048,7 +7048,8 @@ QString runResolveSegment(SegmentContext &seg,
                         rules::CardFacts facts =
                             factsOf(library, permanent, p == caster, sourcePermanent && permanent == sourcePermanent);
                         if (!remembered.pendingTokenGroups.isEmpty()) {
-                            // W16-REMEMBER-TOKENS: the remembered tokens aren't made yet, so nothing here is one of them.
+                            // W16-REMEMBER-TOKENS: the remembered tokens aren't made yet, so nothing here is one of
+                            // them.
                             facts.rememberedKnown = true;
                             facts.isRemembered = remembered.cards.contains(permanent);
                         }

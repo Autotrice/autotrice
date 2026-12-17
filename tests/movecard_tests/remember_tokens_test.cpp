@@ -36,7 +36,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 // RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 namespace
 {
@@ -108,7 +107,8 @@ const char *kScripts[][2] = {
                "ConditionDefined$ TriggeredCardLKICopy | ConditionPresent$ Aura | ConditionCompare$ GE1 | "
                "SubAbility$ C\nSVar:C:DB$ Cleanup | ClearRemembered$ True\n"},
     {"stage", "Name:Test Stage\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Token | TokenScript$ g_1_1_saproling | "
-              "RememberTokens$ True | SubAbility$ S\nSVar:S:DB$ PutCounterAll | ValidCards$ Saproling.!IsRemembered+token+YouCtrl | "
+              "RememberTokens$ True | SubAbility$ S\nSVar:S:DB$ PutCounterAll | ValidCards$ "
+              "Saproling.!IsRemembered+token+YouCtrl | "
               "CounterType$ P1P1 | CounterNum$ 1 | SubAbility$ C\nSVar:C:DB$ Cleanup | ClearRemembered$ True\n"},
     {"visage", "Name:Test Visage\nManaCost:1 B\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature | SubAbility$ T\n"
                "SVar:T:DB$ Token | TokenScript$ b_x_x_spirit | TokenOwner$ You | TokenPower$ dX | TokenToughness$ dY\n"
@@ -131,8 +131,8 @@ static ServerInfo_Prompt promptOf(const GameEventStorage &ges)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Coup", "Test Charm", "Test Appeal", "Test Chosen", "Test Ward", "Test Stage", "Test Stage",
-                                  "Test Visage"}) {
+    for (const char *name : {"Test Coup", "Test Charm", "Test Appeal", "Test Chosen", "Test Ward", "Test Stage",
+                             "Test Stage", "Test Visage"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
