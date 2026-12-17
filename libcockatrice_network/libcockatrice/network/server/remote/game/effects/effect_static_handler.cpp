@@ -633,6 +633,8 @@ public:
             if (spec.remembersSelfToo) {
                 Server_Card *self = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
                 if (!self || !self->getZone() || self->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
+                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell),
+                                      {}, link.api, QStringLiteral("self:left-battlefield"), QStringLiteral("resolve"));
                     return QStringLiteral(
                         "the permanent this effect remembers has left the battlefield; apply it by hand");
                 }
