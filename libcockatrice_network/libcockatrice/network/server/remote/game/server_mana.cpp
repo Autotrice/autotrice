@@ -2420,6 +2420,14 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
     if (record.turnedUpRecorded && record.kind == ManaRecord::PayCost && table) {
         // KW-MORPH: the permanent goes back face down, as it was before the payment (its P/T is recomputed as a 2/2).
         if (Server_Card *permanent = table->getCard(record.cardId); permanent && !permanent->getFaceDown()) {
+            if (record.megamorphRecorded) {
+                const QString plusOne = QStringLiteral("+1/+1");
+                const int id = permanent->counterIdForType(plusOne);
+                if (id >= 0 && permanent->getCounter(id) > 0) {
+                    mutators::setCardCounterByType(ges, player->getPlayerId(), table, permanent, plusOne,
+                                                   permanent->getCounter(id) - 1);
+                }
+            }
             permanent->setFaceDown(true);
             Event_FlipCard event;
             event.set_zone_name(ZoneNames::TABLE);
@@ -2747,6 +2755,40 @@ void considerCostStatic(CostChanges &out,
             return;
         case rules::Match::Yes:
             break;
+    }
+    // CS5: `OnlyFirstSpell$ True` applies only while the caster has cast no earlier matching spell this turn, counted
+    // from the turn's cast history as server_cast_restrictions' numLimit does. A truncated history, a spell the
+    // history doesn't hold (face down, put on the stack without being cast) or an earlier cast the selector can't judge
+    // vetoes automatic pricing.
+    if (mod.onlyFirstSpell) {
+        const auto history = game->getTurnHistory();
+        if (!history || history->castsTruncated || spell->getFaceDown() || spell->getCastFromZone().isEmpty()) {
+            veto();
+            return;
+        }
+        int earlier = 0;
+        bool unknown = false;
+        for (const rules::TurnCast &cast : history->casts) {
+            if (cast.casterId != caster->getPlayerId()) {
+                continue;
+            }
+            const rules::Match m = mod.validCard.matches(cast.spell.card);
+            earlier += m == rules::Match::Yes ? 1 : 0;
+            unknown = unknown || m == rules::Match::Unknown;
+        }
+        if (unknown) {
+            veto();
+            return;
+        }
+        // The spell being priced is already in the history (it was recorded when it reached the stack): without it
+        // the count can't be trusted, and with it any other match means it is not the first.
+        if (earlier == 0) {
+            veto();
+            return;
+        }
+        if (earlier > 1) {
+            return;
+        }
     }
     std::optional<rules::BoardView> board;
     auto boardNow = [&]() -> const rules::BoardView & {

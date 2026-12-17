@@ -762,8 +762,13 @@ void checkParams(const ScriptAbility &ability,
         }
         for (const auto &[expr, reason] : {std::pair{token.powerExpr, "token-param:TokenPower"},
                                            std::pair{token.toughnessExpr, "token-param:TokenToughness"}}) {
-            if (!expr.isEmpty() && !isInteger(expr) && svars &&
-                !triggerValuesAvailable(CountExpr::parseAmount(expr, *svars), triggerScope)) {
+            if (expr.isEmpty() || isInteger(expr) || !svars) {
+                continue;
+            }
+            const CountExpr size = CountExpr::parseAmount(expr, *svars);
+            // "its power is equal to that creature's power" reads the target an earlier link of the chain took.
+            const bool noTarget = size.usesTarget() && (!hasTarget || ability.has(QStringLiteral("ValidTgts")));
+            if (noTarget || !triggerValuesAvailable(size, triggerScope)) {
                 reasons.append(QString::fromLatin1(reason));
             }
         }

@@ -3,6 +3,7 @@
  *         face-down permanent is a 2/2, and Command_FlipCard pay_cost turns it face up for its cost (undone with
  *         Command_UndoMana). Real Forge scripts are read from FORGE_CARDSFOLDER.
  *  @ingroup Tests
+ *  Grouped test: the shared `RNG_Abstract *rng = nullptr;` comes from the group.
  */
 
 #include "game/game_config.h"
@@ -102,6 +103,8 @@ const char *kScripts[][2] = {
     {"plains", "Name:Plains\nTypes:Basic Land Plains\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"lifemorph", "Name:Test Life Morph\nManaCost:3 B\nTypes:Creature Horror\nPT:3/3\nK:Morph:PayLife<4>\n"},
+    {"megamorph", "Name:Test Mega Morph\nManaCost:3 G\nTypes:Creature Beast\nPT:3/3\nK:Megamorph:1 G\n"},
+    {"discardmorph", "Name:Test Discard Morph\nManaCost:3 R\nTypes:Creature Goblin\nPT:3/3\nK:Morph:Discard<1/Card>\n"},
 };
 
 /// The real script of @p file ("f/fierce_guardianship.txt"), or an empty string.
@@ -120,7 +123,8 @@ const char *kRealScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Life Morph", "Exalted Angel", "Alley Assailant"}) {
+    for (const char *name : {"Test Bear", "Test Life Morph", "Test Mega Morph", "Test Discard Morph", "Exalted Angel",
+                             "Alley Assailant"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
@@ -594,15 +598,79 @@ TEST_F(MorphTest, TurnFaceUpDisguiseFiresTurnFaceUpTrigger)
     EXPECT_EQ(offers(p).size(), 1);
 }
 
-// A morph cost that isn't mana is turned up by hand: the server refuses to pay it.
-TEST_F(MorphTest, NonManaMorphCostStaysManual)
+// Morph:PayLife<n>: turning it up pays the life, and undo gives it back and turns it face down again.
+TEST_F(MorphTest, PayLifeMorphCostIsPaidAndUndone)
 {
-    NEED_MORPH_SCRIPTS();
     startGame();
     Server_Player *p = players[0];
     MORPH_ONTO_TABLE(horror, "Test Life Morph", p);
-    EXPECT_EQ(turnFaceUp(p, horror, true), Response::RespFunctionNotAllowed);
+    const int life = p->getLifeTotal();
+    ASSERT_EQ(turnFaceUp(p, horror, true), Response::RespOk);
+    EXPECT_FALSE(horror->getFaceDown());
+    EXPECT_EQ(p->getLifeTotal(), life - 4);
+    GameEventStorage ges;
+    EXPECT_EQ(undoMana(p, ges), Response::RespOk);
     EXPECT_TRUE(horror->getFaceDown());
+    EXPECT_EQ(p->getLifeTotal(), life);
+}
+
+// A morph cost with a card pick (Discard, Sac, Return, Reveal) is not paid by the server yet: it refuses, changes
+// nothing and the plain flip still works.
+TEST_F(MorphTest, CardPickMorphCostStaysManual)
+{
+    startGame();
+    Server_Player *p = players[0];
+    MORPH_ONTO_TABLE(goblin, "Test Discard Morph", p);
+    EXPECT_EQ(turnFaceUp(p, goblin, true), Response::RespFunctionNotAllowed);
+    EXPECT_TRUE(goblin->getFaceDown());
+    EXPECT_EQ(turnFaceUp(p, goblin, false), Response::RespOk);
+}
+
+// Megamorph (CR 702.37b): cast face down for {3}, turned up for its cost it gets a +1/+1 counter; undo takes the
+// counter off and turns it face down again.
+TEST_F(MorphTest, MegamorphTurnUpPutsCounterAndUndoRemovesIt)
+{
+    startGame();
+    Server_Player *p = players[0];
+    MORPH_ONTO_TABLE(beast, "Test Mega Morph", p);
+    setPool(p, "g", 1);
+    setPool(p, "x", 1);
+    ASSERT_EQ(turnFaceUp(p, beast, true), Response::RespOk);
+    EXPECT_FALSE(beast->getFaceDown());
+    EXPECT_EQ(beast->getCounter(beast->counterIdForType(QStringLiteral("+1/+1"))), 1);
+    EXPECT_EQ(pool(p, "g"), 0);
+    EXPECT_EQ(pool(p, "x"), 0);
+    GameEventStorage ges;
+    EXPECT_EQ(undoMana(p, ges), Response::RespOk);
+    EXPECT_TRUE(beast->getFaceDown());
+    EXPECT_EQ(beast->getCounter(beast->counterIdForType(QStringLiteral("+1/+1"))), 0);
+    EXPECT_EQ(pool(p, "g"), 1);
+    EXPECT_EQ(pool(p, "x"), 1);
+}
+
+// A refused Megamorph turn-up (no mana) puts no counter.
+TEST_F(MorphTest, MegamorphRefusedWithoutManaPutsNoCounter)
+{
+    startGame();
+    Server_Player *p = players[0];
+    MORPH_ONTO_TABLE(beast, "Test Mega Morph", p);
+    EXPECT_NE(turnFaceUp(p, beast, true), Response::RespOk);
+    EXPECT_TRUE(beast->getFaceDown());
+    EXPECT_EQ(beast->getCounter(beast->counterIdForType(QStringLiteral("+1/+1"))), 0);
+}
+
+// A face-down Megamorph spell costs {3} like any Morph.
+TEST_F(MorphTest, FaceDownMegamorphSpellCostsThree)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *beast = put(p, "Test Mega Morph", ZoneNames::HAND);
+    ASSERT_NE(beast, nullptr);
+    ASSERT_EQ(moveByCommand(p, beast, ZoneNames::HAND, ZoneNames::STACK, true), Response::RespOk);
+    setPool(p, "x", 3);
+    GameEventStorage ges;
+    EXPECT_EQ(pay(p, beast, ges).code, Response::RespOk);
+    EXPECT_EQ(pool(p, "x"), 0);
 }
 
 // Automation off: pay_cost is refused, the plain flip works.

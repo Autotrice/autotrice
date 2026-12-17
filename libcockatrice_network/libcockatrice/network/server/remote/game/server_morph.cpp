@@ -14,6 +14,7 @@
 #include "server_game.h"
 #include "server_gap_recorder.h"
 #include "server_mana.h"
+#include "server_mutators.h"
 #include "server_player.h"
 #include "server_room.h"
 #include "server_rules_support.h"
@@ -110,6 +111,16 @@ Server_Player::cmdFlipCard(const Command_FlipCard &cmd, ResponseContainer &rc, G
     record.cardId = card->getId();
     record.cardName = card->getName();
     record.turnedUpRecorded = true;
+    record.megamorphRecorded = spec.megamorph;
     recordManaAction(record);
-    return Server_AbstractPlayer::cmdFlipCard(cmd, rc, ges);
+    const Response::ResponseCode flipped = Server_AbstractPlayer::cmdFlipCard(cmd, rc, ges);
+    if (spec.megamorph && flipped == Response::RespOk && !card->getFaceDown()) {
+        // CR 702.37b: a Megamorph permanent turned face up gets a +1/+1 counter. Command_UndoMana takes it off again.
+        const QString plusOne = QStringLiteral("+1/+1");
+        const int id = card->counterIdForType(plusOne);
+        if (id >= 0) {
+            mutators::setCardCounterByType(ges, playerId, table, card, plusOne, card->getCounter(id) + 1);
+        }
+    }
+    return flipped;
 }

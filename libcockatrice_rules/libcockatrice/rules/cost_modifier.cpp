@@ -310,8 +310,16 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
                                probe.contains(QLatin1String("CheckTgt"));
         }
     }
+    // CS5: "the first <kind> spell you cast each turn". The server counts the activator's earlier matching casts when
+    // it prices the spell; only a spell price (`Type$ Spell`) has a cast history to read.
+    const bool firstSpellOnly =
+        ability.param(key("OnlyFirstSpell")).trimmed() == QLatin1String("True") && mod.applies == Applies::Spell;
+    mod.onlyFirstSpell = firstSpellOnly;
     for (const auto &param : ability.params) {
         if (relativeIsSelf && !paidWhileCasting && param.first == QLatin1String("Relative")) {
+            continue;
+        }
+        if (firstSpellOnly && param.first == QLatin1String("OnlyFirstSpell")) {
             continue;
         }
         if (conditionKeys.contains(param.first)) {
