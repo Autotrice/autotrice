@@ -5630,11 +5630,15 @@ QString runResolveSegment(SegmentContext &seg,
         const rules::EffectCheck *registeredCheck = rules::EffectRegistry::instance().find(api);
         // A1: Destroy and DealDamage with neither ValidTgts$ nor Defined$ act on the effect's own permanent (Defined$
         // Self); every other effect still reads a missing Defined$ as You.
-        const QString defined =
+        QString defined =
             link.param(QStringLiteral("Defined"),
                        (api == QLatin1String("Destroy") || api == QLatin1String("DealDamage")) ? QStringLiteral("Self")
                                                                                                : QStringLiteral("You"))
                 .trimmed();
+        if (defined == QLatin1String("ParentTarget") &&
+            (api == QLatin1String("Discard") || api == QLatin1String("Sacrifice"))) {
+            defined = QStringLiteral("Targeted"); // H10a: the lone targeting parent is the chain's target
+        }
         const bool targeted = link.has(QStringLiteral("ValidTgts"));
         if (api == QLatin1String("Nothing")) {
             choiceResolvedToNoOp = true;

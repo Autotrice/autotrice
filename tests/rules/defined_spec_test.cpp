@@ -115,3 +115,21 @@ TEST(DefinedSpecTest, ParentTargetPlayerNeedsALoneTargetingParent)
     EXPECT_TRUE(reasonsOf("Draw | NumCards$ 1 | SubAbility$ D", "SVar:D:DB$ LoseLife | Defined$ ParentTarget")
                     .contains(QStringLiteral("defined:LoseLife.ParentTarget")));
 }
+
+// H10a: DealDamage, Discard and Sacrifice read `ParentTarget` the same way, behind a lone targeting parent.
+TEST(DefinedSpecTest, ParentTargetOnDealDamageDiscardSacrifice)
+{
+    for (const char *api :
+         {"DealDamage | NumDmg$ 2", "Discard | NumCards$ 1 | Mode$ TgtChoose", "Sacrifice | SacValid$ Creature"}) {
+        const QByteArray sub = QByteArray("SVar:D:DB$ ") + api + " | Defined$ ParentTarget";
+        EXPECT_TRUE(supported("GainLife | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ D", sub.constData()))
+            << api
+            << reasonsOf("GainLife | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ D", sub.constData())
+                   .join(",")
+                   .toStdString();
+        EXPECT_FALSE(supported("Draw | NumCards$ 1 | SubAbility$ D", sub.constData())) << api;
+        EXPECT_FALSE(supported("GainLife | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ M",
+                               (QByteArray("SVar:M:DB$ Draw | NumCards$ 1 | SubAbility$ D\n") + sub).constData()))
+            << api;
+    }
+}
