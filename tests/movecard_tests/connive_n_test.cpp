@@ -9,6 +9,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_prompt.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -95,6 +96,14 @@ const char *kScripts[][2] = {
     {"connive2", "Name:Test Connive Two\nManaCost:1 U\nTypes:Sorcery\nA:SP$ Connive | ValidTgts$ Creature.YouCtrl | "
                  "ConniveNum$ 2\n"},
     {"connive1", "Name:Test Connive One\nManaCost:1 U\nTypes:Sorcery\nA:SP$ Connive | ValidTgts$ Creature.YouCtrl\n"},
+    {"chain", "Name:Test Connive Chain\nManaCost:1 U\nTypes:Sorcery\nA:SP$ Connive | ValidTgts$ Creature.YouCtrl | "
+              "SubAbility$ DBGain\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"drawbody", "Name:Test Draw Body\nManaCost:1 U\nTypes:Enchantment\n"
+                 "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ Body\n"
+                 "SVar:Body:DB$ Draw | Defined$ You | NumCards$ 1\n"},
+    {"digbody", "Name:Test Dig Body\nManaCost:1 U\nTypes:Enchantment\n"
+                "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ Body\n"
+                "SVar:Body:DB$ Dig | DigNum$ 2 | ChangeNum$ All | ChangeValid$ Creature\n"},
 };
 
 std::string makeDeck()
@@ -107,6 +116,9 @@ std::string makeDeck()
         deck.addCard("Forest", "main");
     }
     deck.addCard("Test Bear", "main");
+    deck.addCard("Test Dig Body", "main");
+    deck.addCard("Test Draw Body", "main");
+    deck.addCard("Test Connive Chain", "main");
     for (int i = 0; i < 2; ++i) {
         deck.addCard("Test Connive Two", "main");
         deck.addCard("Test Connive One", "main");
@@ -292,8 +304,10 @@ protected:
                 return false;
             }
         }
+        GameCommand command;
+        *command.MutableExtension(Command_PromptResponse::ext) = response;
         GameEventStorage next;
-        return players[0]->cmdPromptResponse(response, rc, next) == Response::RespOk;
+        return players[0]->processGameCommand(command, rc, next) == Response::RespOk;
     }
 
     int plusCounters(Server_Card *card)
@@ -321,10 +335,45 @@ protected:
         return n;
     }
 
+    /// The question a paused resolve asks now (not in the resolve's own events), or null.
+    const PendingResolve *pendingQuestion() const
+    {
+        return game->getPendingResolve();
+    }
+
+    /// Answers the open question with the options labelled @p labels.
+    bool answerPending(const QStringList &labels)
+    {
+        const PendingResolve *pending = pendingQuestion();
+        if (!pending) {
+            ADD_FAILURE() << "no question is open";
+            return false;
+        }
+        Command_PromptResponse response;
+        response.set_prompt_id(pending->promptId);
+        for (const QString &label : labels) {
+            bool found = false;
+            for (int i = 0; i < pending->spec.options.size() && !found; ++i) {
+                if (pending->spec.options[i].label == label) {
+                    response.add_option(i);
+                    found = true;
+                }
+            }
+            if (!found) {
+                ADD_FAILURE() << "no option " << label.toStdString();
+                return false;
+            }
+        }
+        GameEventStorage next;
+        return players[0]->cmdPromptResponse(response, rc, next) == Response::RespOk;
+    }
+
     Response::ResponseCode undo()
     {
+        GameCommand command;
+        command.MutableExtension(Command_UndoResolve::ext);
         GameEventStorage ges;
-        return undoResolve(players[0], ges);
+        return players[0]->processGameCommand(command, rc, ges);
     }
 };
 
@@ -446,6 +495,90 @@ TEST_F(ConniveNFlowTest, PlainConniveCanDiscardTheDrawnCard)
     ASSERT_TRUE(answer(ges, {"The card you draw"}));
     EXPECT_EQ(idsIn(players[0], ZoneNames::HAND), handBefore);
     EXPECT_EQ(plusCounters(bear), nonlandIn(players[0], ZoneNames::GRAVE, graveBefore));
+}
+
+/// CY3: a Dig body replaces the connive's draw. The discard is asked afterwards, against the hand the body left, and
+/// undo of the whole resolve restores hand, library and counter.
+TEST_F(ConniveNFlowTest, ReplacedDrawAsksTheDiscardAgainstTheLiveHand)
+{
+    Server_Card *bear = startWithBear();
+    put(players[0], "Test Dig Body");
+    put(players[0], "Test Ogre", ZoneNames::HAND);
+    Server_Card *spell = stackSpell("Test Connive One");
+    const QSet<int> handBefore = idsIn(players[0], ZoneNames::HAND);
+    QList<int> libraryBefore;
+    for (const Server_Card *c : zone(players[0], ZoneNames::DECK)->getCards()) {
+        libraryBefore.append(c->getId());
+    }
+    const QSet<int> graveBefore = idsIn(players[0], ZoneNames::GRAVE);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const PendingResolve *pending = pendingQuestion();
+    ASSERT_NE(pending, nullptr) << "the discard is asked";
+    EXPECT_EQ(pending->spec.min, 1);
+    EXPECT_EQ(pending->spec.max, 1);
+    const QSet<int> handNow = idsIn(players[0], ZoneNames::HAND);
+    EXPECT_GT(handNow.size(), handBefore.size()) << "the Dig body already put creatures into the hand";
+    EXPECT_EQ(pending->spec.options.size(), handNow.size()) << "every live hand card is offered, no unseen draw";
+    for (const auto &option : pending->spec.options) {
+        EXPECT_NE(option.label, QStringLiteral("The card you draw"));
+    }
+    ASSERT_TRUE(answerPending({"Test Ogre"}));
+    EXPECT_EQ(plusCounters(bear), 1);
+    EXPECT_EQ(idsIn(players[0], ZoneNames::HAND).size(), handNow.size() - 1);
+    EXPECT_GT(idsIn(players[0], ZoneNames::GRAVE).size(), graveBefore.size());
+
+    ASSERT_EQ(undo(), Response::RespOk);
+    EXPECT_EQ(idsIn(players[0], ZoneNames::HAND), handBefore);
+    EXPECT_EQ(plusCounters(bear), 0);
+    QList<int> libraryAfter;
+    for (const Server_Card *c : zone(players[0], ZoneNames::DECK)->getCards()) {
+        libraryAfter.append(c->getId());
+    }
+    EXPECT_EQ(libraryAfter, libraryBefore);
+}
+
+/// CY3: connive 2 with a replaced draw discards two cards from the live hand, one counter per nonland card.
+TEST_F(ConniveNFlowTest, ConniveTwoWithAReplacedDrawDiscardsTwoFromTheLiveHand)
+{
+    Server_Card *bear = startWithBear();
+    put(players[0], "Test Draw Body");
+    put(players[0], "Test Ogre", ZoneNames::HAND);
+    put(players[0], "Forest", ZoneNames::HAND);
+    Server_Card *spell = stackSpell("Test Connive Two");
+    const QSet<int> handBefore = idsIn(players[0], ZoneNames::HAND);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const PendingResolve *pending = pendingQuestion();
+    ASSERT_NE(pending, nullptr);
+    EXPECT_EQ(pending->spec.min, 2);
+    EXPECT_EQ(pending->spec.max, 2);
+    ASSERT_TRUE(answerPending({"Forest", "Test Ogre"}));
+    EXPECT_EQ(plusCounters(bear), 1) << "the Forest gives none, the Ogre one";
+    ASSERT_EQ(undo(), Response::RespOk);
+    EXPECT_EQ(idsIn(players[0], ZoneNames::HAND), handBefore);
+    EXPECT_EQ(plusCounters(bear), 0);
+}
+
+/// CY3: a chain that cannot pause after the connive (another link follows) refuses and changes nothing.
+TEST_F(ConniveNFlowTest, ReplacedDrawInAChainThatCannotPauseStaysManual)
+{
+    Server_Card *bear = startWithBear();
+    put(players[0], "Test Dig Body");
+    Server_Card *spell = stackSpell("Test Connive Chain");
+    const QSet<int> handBefore = idsIn(players[0], ZoneNames::HAND);
+    const int deckBefore = zone(players[0], ZoneNames::DECK)->getCards().size();
+    const int life = players[0]->getLifeTotal();
+
+    GameEventStorage ges;
+    resolve(players[0], spell, ges);
+    EXPECT_EQ(pendingQuestion(), nullptr);
+    EXPECT_EQ(idsIn(players[0], ZoneNames::HAND), handBefore);
+    EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), deckBefore);
+    EXPECT_EQ(plusCounters(bear), 0);
+    EXPECT_EQ(players[0]->getLifeTotal(), life);
 }
 
 } // namespace

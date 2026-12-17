@@ -49,8 +49,11 @@ TEST(ValidPlayerYouSpecTest, PlayerKeywordStaticDoesNotVetoItsCardsAbility)
 
 TEST(ValidPlayerYouSpecTest, StaticsThatAreNotPurelyAPlayerKeywordStayManual)
 {
-    // A mixed line also grants the keyword to permanents: KeywordGrant judges those, and still refuses `You`.
+    // A mixed line also grants the keyword to permanents (KeywordGrant judges those; M2-3 reads the `You` part
+    // as the player's keyword), but a keyword a player can't hold keeps the `You` refusal.
     EXPECT_TRUE(reasonsOf("S:Mode$ Continuous | Affected$ You,Creature.YouCtrl | AddKeyword$ Hexproof | Description$ x")
+                    .isEmpty());
+    EXPECT_TRUE(reasonsOf("S:Mode$ Continuous | Affected$ You,Creature.YouCtrl | AddKeyword$ Flying | Description$ x")
                     .contains(QStringLiteral("valid:You")));
     // A keyword a player can't hold.
     EXPECT_TRUE(reasonsOf("S:Mode$ Continuous | Affected$ You | AddKeyword$ Flying | Description$ x")

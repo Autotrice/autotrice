@@ -121,6 +121,11 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     const ColorStatic color = ColorStatic::parse(ability, face.svars);
     const bool colorOk = color.supported();
     const bool hasAddColor = ability.has(QStringLiteral("AddColor"));
+    // PLAYER-UNTAP-ADJUST: `Affected$ You|Player|Player.Opponent | AddKeyword$ UntapAdjust:<sel>:<n>` is read by
+    // the server's untap step.
+    const PlayerUntapAdjust untapAdjust = PlayerUntapAdjust::parse(ability);
+    const bool untapKeyword = untapAdjust.supported() && !ability.has(QStringLiteral("AddPower")) &&
+                              !ability.has(QStringLiteral("AddToughness"));
     // A pure keyword grant (no P/T in the same line) the server evaluates from the board each call.
     const KeywordGrant grant = KeywordGrant::parse(ability, face.svars, true);
     // A keyword grant may share its line with additive P/T ("gets +1/+1 and has flying"); PtStatic judges that half.
@@ -133,7 +138,7 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             }
         }
     }
-    if (grant.present && !grant.supported()) {
+    if (grant.present && !grant.supported() && !untapKeyword) {
         for (const QString &why : grant.unsupported) {
             if (!why.startsWith(QLatin1String("valid:"))) { // the Affected$ loop below reports those
                 reasons.append(why);
@@ -242,9 +247,19 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     const bool youKeyword = playerKeyword.supported() &&
                             ability.param(QStringLiteral("Affected")).trimmed() == QLatin1String("You") &&
                             !ability.has(QStringLiteral("AddPower")) && !ability.has(QStringLiteral("AddToughness"));
+    // PLAYER-KEYWORD-MIXED: `Affected$ You,Creature.YouCtrl | AddKeyword$ Hexproof` also grants the keyword to
+    // permanents; KeywordGrant judges those, so the Affected$ check below sees only the permanent parts.
+    const QString affectedParam = ability.param(QStringLiteral("Affected")).trimmed();
+    const bool mixedYouKeyword = playerKeyword.supported() && !youKeyword && grant.supported() &&
+                                 !ability.has(QStringLiteral("AffectedDefined")) &&
+                                 affectedParam.contains(QLatin1Char(','));
     for (const auto &[key, value] : ability.params) {
         if (isIgnoredParam(key)) {
             continue;
+        }
+        if (untapKeyword && (key == QLatin1String("Affected") || key == QLatin1String("AddKeyword") ||
+                             key == QLatin1String("EffectZone") || StaticCondition::isGateKey(key))) {
+            continue; // PlayerUntapAdjust has read these
         }
         // AG1: `Secondary$ True` on the outer line is a text marker; AddSVar$ is an AI hint that never refuses a line.
         if ((key == QLatin1String("Secondary") && value.trimmed() == QLatin1String("True")) ||
@@ -264,7 +279,10 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
                 ValidSelector::parsePlayerWord(value) != ValidSelector::PlayerWord::None) {
                 continue;
             }
-            for (const QString &part : ValidSelector::parse(value).unsupported) {
+            const QString selector = mixedYouKeyword && !PlayerKeywordStatic::permanentPartsOf(value).isEmpty()
+                                         ? PlayerKeywordStatic::permanentPartsOf(value)
+                                         : value;
+            for (const QString &part : ValidSelector::parse(selector).unsupported) {
                 reasons.append(QStringLiteral("valid:") + part);
             }
         } else if (key == QLatin1String("RemoveKeyword")) {
