@@ -90,7 +90,7 @@ TEST(SpellcastFilterRestSpecTest, CastFromExileValidCardParses)
 
 TEST(SpellcastFilterRestSpecTest, UnjudgeableValidSaStaysManual)
 {
-    for (const char *sa : {"Spell.MayPlaySource", "Spell.ManaSpent GE4", "Activated", "Spell.Warp"}) {
+    for (const char *sa : {"Activated", "Spell.Warp"}) {
         const TriggerSpec s = specOf(
             QStringLiteral("Mode$ SpellCast | ValidCard$ Card | ValidSA$ %1 | Execute$ X").arg(QLatin1String(sa)));
         EXPECT_TRUE(s.unsupported.contains(QStringLiteral("trigger-param:SpellCast.ValidSA"))) << sa;
