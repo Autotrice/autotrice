@@ -374,7 +374,7 @@ static bool isGrantedInfoKeyword(const QString &keyword)
     return names.contains(keyword.section(QLatin1Char(':'), 0, 0).trimmed());
 }
 
-ZoneKeywordGrant ZoneKeywordGrant::parse(const ScriptAbility &ability)
+ZoneKeywordGrant ZoneKeywordGrant::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars)
 {
     ZoneKeywordGrant result;
     if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous") ||
@@ -389,8 +389,18 @@ ZoneKeywordGrant ZoneKeywordGrant::parse(const ScriptAbility &ability)
     result.graveyard = ability.param(QStringLiteral("AffectedZone")).trimmed() == QLatin1String("Graveyard");
     static const QSet<QString> allowed = {"Affected", "AddKeyword", "AffectedZone", "EffectZone"};
     for (const auto &param : ability.params) {
-        if (!isIgnoredParam(param.first) && !allowed.contains(param.first)) {
+        if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
+            !(result.stack && StaticCondition::isGateKey(param.first))) {
             result.unsupported.append(QStringLiteral("param:") + param.first);
+        }
+    }
+    if (result.stack) {
+        result.condition = StaticCondition::parse(ability);
+        if (result.condition.conditional) {
+            result.unsupported.append(result.condition.reasons);
+            if (result.condition.isSupported()) {
+                result.unsupported.append(result.condition.unmeasurable(svars));
+            }
         }
     }
     if (ability.has(QStringLiteral("EffectZone")) &&

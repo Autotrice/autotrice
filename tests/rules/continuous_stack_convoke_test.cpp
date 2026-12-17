@@ -40,6 +40,46 @@ TEST(ContinuousStackConvokeTest, ImproviseAndOtherKeywordsStayManual)
     }
 }
 
+namespace
+{
+QStringList vetoOfWithSvar(const char *staticLine, const char *svar)
+{
+    const QString text = QStringLiteral("Name:Test\nManaCost:2\nTypes:Enchantment\nS:") +
+                         QString::fromLatin1(staticLine) + QStringLiteral("\nSVar:") + QString::fromLatin1(svar) +
+                         QLatin1Char('\n');
+    return checkSupport(CardScript::parse(text).faces[0]).vetoReasons;
+}
+} // namespace
+
+TEST(ContinuousStackConvokeTest, AMeasurableGateOnAStackGrantIsRead)
+{
+    const char *gated = "Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ Stack | CheckSVar$ X | "
+                        "SVarCompare$ EQ0 | AddKeyword$ Convoke";
+    const char *svar = "X:Count$Valid Artifact.YouCtrl";
+    const QString text = QStringLiteral("Name:Test\nManaCost:2\nTypes:Enchantment\nS:") + QString::fromLatin1(gated) +
+                         QStringLiteral("\nSVar:") + QString::fromLatin1(svar);
+    const CardFace face = CardScript::parse(text).faces[0];
+    const ZoneKeywordGrant g = ZoneKeywordGrant::parse(ScriptAbility::parse(QString::fromLatin1(gated)), face.svars);
+    EXPECT_TRUE(g.supported()) << g.unsupported.join(',').toStdString();
+    EXPECT_TRUE(g.condition.conditional);
+    EXPECT_TRUE(vetoOfWithSvar(gated, svar).isEmpty()) << vetoOfWithSvar(gated, svar).join(',').toStdString();
+    const char *turn = "Mode$ Continuous | Condition$ PlayerTurn | Affected$ Card.YouCtrl | AffectedZone$ Stack | "
+                       "AddKeyword$ Cascade";
+    EXPECT_TRUE(vetoOf(turn).isEmpty()) << vetoOf(turn).join(',').toStdString();
+}
+
+TEST(ContinuousStackConvokeTest, AGateTheServerCannotMeasureStaysManual)
+{
+    const char *gated = "Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ Stack | CheckSVar$ Missing | "
+                        "SVarCompare$ EQ0 | AddKeyword$ Convoke";
+    EXPECT_FALSE(vetoOf(gated).isEmpty());
+    // A gate on a Hand grant is still refused: only the stack reader measures it.
+    EXPECT_FALSE(vetoOfWithSvar("Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ Hand | CheckSVar$ X | "
+                                "SVarCompare$ EQ0 | AddKeyword$ Cycling:2",
+                                "X:Count$Valid Artifact.YouCtrl")
+                     .isEmpty());
+}
+
 TEST(ContinuousStackConvokeTest, GatesAndOtherZonesStayManual)
 {
     EXPECT_FALSE(vetoOf("Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ Stack | AddKeyword$ Convoke | "
