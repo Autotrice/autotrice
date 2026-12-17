@@ -91,8 +91,8 @@ TEST(TargetsManySpecTest, CounterTakesUpToNTargets)
     EXPECT_TRUE(supported("Counter | TargetType$ Spell | ValidTgts$ Card | TargetMin$ 0 | TargetMax$ 4"));
     EXPECT_TRUE(supported("Counter | TargetType$ Spell,Activated,Triggered | ValidTgts$ Card | TargetMin$ 0 | "
                           "TargetMax$ 4"));
-    EXPECT_TRUE(supported("Counter | TargetType$ Spell | ValidTgts$ Card | TargetMin$ 0 | TargetMax$ X",
-                          "SVar:X:Count$xPaid"));
+    EXPECT_TRUE(
+        supported("Counter | TargetType$ Spell | ValidTgts$ Card | TargetMin$ 0 | TargetMax$ X", "SVar:X:Count$xPaid"));
     EXPECT_FALSE(supported("Counter | TargetType$ Spell | ValidTgts$ Card | TargetMin$ 3 | TargetMax$ 2"));
     EXPECT_FALSE(supported("Counter | TargetType$ Spell | ValidTgts$ Card | TargetMin$ 0 | TargetMax$ 0"));
 }

@@ -21,12 +21,12 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -34,7 +34,6 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 // RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
@@ -90,15 +89,25 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"volley", "Name:Test Volley\nManaCost:2 R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | TargetMin$ 1 | TargetMax$ 3 | NumDmg$ 2\n"},
-    {"pair", "Name:Test Pair\nManaCost:2 B\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2\n"},
-    {"split", "Name:Test Split\nManaCost:2 R\nTypes:Instant\nA:SP$ DealDamage | Defined$ You | TargetMax$ 2 | NumDmg$ 2 | DividedAsYouChoose$ 2\n"},
-    {"xtargets", "Name:Test X Targets\nManaCost:2 R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | TargetMax$ X | NumDmg$ 2\n"},
-    {"tapper", "Name:Test Tapper\nManaCost:2 U\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | TargetMax$ 2 | NumAtt$ 1\n"},
-    {"samectl", "Name:Test Same Controller\nManaCost:2 B\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | TargetsWithSameController$ True\n"},
-    {"countx", "Name:Test Count X\nManaCost:2 U\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | TargetMax$ X | NumAtt$ 1\nSVar:X:Count$Valid Creature.YouCtrl\n"},
-    {"strike", "Name:Test Strike\nManaCost:1 R\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature.YouDontCtrl | SubAbility$ DBHit\nSVar:DBHit:DB$ DealDamage | ValidTgts$ Player | NumDmg$ 3\n"},
-    {"flex", "Name:Test Flex\nManaCost:1 R\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 2 | NumAtt$ 1 | SubAbility$ DBHit\nSVar:DBHit:DB$ DealDamage | ValidTgts$ Player | NumDmg$ 3\n"},
+    {"volley", "Name:Test Volley\nManaCost:2 R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | TargetMin$ 1 | "
+               "TargetMax$ 3 | NumDmg$ 2\n"},
+    {"pair", "Name:Test Pair\nManaCost:2 B\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature | TargetMin$ 2 | "
+             "TargetMax$ 2\n"},
+    {"split", "Name:Test Split\nManaCost:2 R\nTypes:Instant\nA:SP$ DealDamage | Defined$ You | TargetMax$ 2 | NumDmg$ "
+              "2 | DividedAsYouChoose$ 2\n"},
+    {"xtargets", "Name:Test X Targets\nManaCost:2 R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | TargetMax$ X | "
+                 "NumDmg$ 2\n"},
+    {"tapper",
+     "Name:Test Tapper\nManaCost:2 U\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | TargetMax$ 2 | NumAtt$ 1\n"},
+    {"samectl", "Name:Test Same Controller\nManaCost:2 B\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature | "
+                "TargetMin$ 2 | TargetMax$ 2 | TargetsWithSameController$ True\n"},
+    {"countx", "Name:Test Count X\nManaCost:2 U\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | TargetMax$ X | "
+               "NumAtt$ 1\nSVar:X:Count$Valid Creature.YouCtrl\n"},
+    {"strike", "Name:Test Strike\nManaCost:1 R\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature.YouDontCtrl | "
+               "SubAbility$ DBHit\nSVar:DBHit:DB$ DealDamage | ValidTgts$ Player | NumDmg$ 3\n"},
+    {"flex",
+     "Name:Test Flex\nManaCost:1 R\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 2 | "
+     "NumAtt$ 1 | SubAbility$ DBHit\nSVar:DBHit:DB$ DealDamage | ValidTgts$ Player | NumDmg$ 3\n"},
     {"crown", "Name:Test Crown\nManaCost:1 W\nTypes:Instant\nA:SP$ BecomeMonarch | ValidTgts$ Opponent\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"golem", "Name:Test Golem\nManaCost:4\nTypes:Creature Golem\nPT:4/4\n"},
@@ -107,7 +116,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Volley", "Test Pair", "Test Split", "Test X Targets", "Test Tapper", "Test Same Controller", "Test Count X", "Test Strike", "Test Flex", "Test Crown"}) {
+    for (const char *name : {"Test Volley", "Test Pair", "Test Split", "Test X Targets", "Test Tapper",
+                             "Test Same Controller", "Test Count X", "Test Strike", "Test Flex", "Test Crown"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {

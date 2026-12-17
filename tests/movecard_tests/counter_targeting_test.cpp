@@ -123,8 +123,9 @@ const char *kScripts[][2] = {
     {"hinder", "Name:Test Hinder\nManaCost:W U\nTypes:Instant\n"
                "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | "
                "TargetValidTargeting$ Permanent.YouCtrl+inRealZoneBattlefield,You\n"},
-    {"fate", "Name:Test Fate\nManaCost:G\nTypes:Instant\n"
-             "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | TargetValidTargeting$ Creature.inRealZoneBattlefield\n"},
+    {"fate",
+     "Name:Test Fate\nManaCost:G\nTypes:Instant\n"
+     "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | TargetValidTargeting$ Creature.inRealZoneBattlefield\n"},
     {"pair", "Name:Test Pair\nManaCost:U U\nTypes:Instant\n"
              "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | TargetMin$ 0 | TargetMax$ 2\n"},
     {"bear", "Name:Test Bear\nManaCost:1\nTypes:Creature Bear\nPT:2/2\n"},
