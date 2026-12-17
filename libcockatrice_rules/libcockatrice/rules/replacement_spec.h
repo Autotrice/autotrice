@@ -284,6 +284,9 @@ struct ReplacementSpec
         bool narrowsSource = false;
         /// `PreventionEffect$ True | ReplaceWith$ <exile the Effect>`: prevents one damage event, then the Effect ends.
         bool nextOnly = false;
+        /// RX1: the Effect's line ended with the self-exile tail (`effectReplacementLine` dropped it): the Effect is
+        /// used up once the line prevented a damage event. For a chosen-source shield it only means @ref nextOnly.
+        bool retiresEffect = false;
         bool combatOnly = false;      ///< `IsCombat$ True`
         bool nonCombatOnly = false;   ///< `IsCombat$ False`
         bool anySource = true;        ///< no ValidSource$

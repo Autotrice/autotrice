@@ -245,6 +245,10 @@ struct EffectReplacementSource
     /// against @ref remembered).
     QList<bool> needsRememberedCard;
     QList<int> rememberedPlayers; ///< F3-12: the remembered players still in the game, as EffectStaticSource has them
+    int effectId = -1;            ///< RX1: the EffectStatic this came from (what a once-only line retires)
+    /// RX1: parallel to @ref lines: a once-only prevention line (`ReplaceWith` ending in the self-exile tail): the
+    /// effect is used up when the line prevents damage.
+    QList<bool> retiresEffect;
 };
 
 /// F3-12: what a permanent's own replacement line reads as remembered: the cards it stored that are still the objects

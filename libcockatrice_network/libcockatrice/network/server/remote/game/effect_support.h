@@ -380,6 +380,19 @@ const Server_Card *unreadPreventionExtra(Server_Game *game,
 /// True` lines (rules::ReplacementSpec::DamagePrevention), with the permanent carrying the line as `Self` and
 /// `EnchantedBy`'s host.
 /// @p nonCombatOnly lines (`IsCombat$ False`) skip combat damage.
+/// RX1: the query step. A once-only Effect line (`retiresEffect`) that prevents the damage is reported through @p by
+/// when it is given: the Effect it belongs to (effectId) is then used up by the caller, with retireEffectStatic, only
+/// when the damage really is prevented (CR 609.7b, 615.8). A caller that passes no @p by only asks whether the damage
+/// is prevented and must not apply the answer. Another prevention that would also apply (a shield on the victim, a
+/// second once-only line, one more source from @p spent) sets @p by->contested: the order is the player's to choose
+/// and the caller refuses.
+struct PreventingEffect
+{
+    int effectId = -1;      ///< out: the Effect whose once-only line prevented the damage, -1 when nothing retires
+    bool contested = false; ///< out: another prevention competes with the once-only line
+    QList<int> spent;       ///< in: Effects already used up earlier in this resolve or combat step
+};
+
 bool effectPreventsDamage(Server_Game *game,
                           const rules::CardScriptLibrary &library,
                           const Server_Card *source,
@@ -388,7 +401,12 @@ bool effectPreventsDamage(Server_Game *game,
                           const Server_Card *victimCard,
                           int amount,
                           bool combat,
-                          QString *effectName);
+                          QString *effectName,
+                          PreventingEffect *by = nullptr);
+
+/// RX1: the use step. Takes the Effect @p effectId off the game in this command and fills @p step, the undo step that
+/// puts it back at the same index with the same id. False: no such Effect (nothing changed).
+bool retireEffectStatic(Server_Game *game, int effectId, ResolveUndoStep &step);
 
 /// DAMAGE-AMOUNT: the damage that really lands when @p amount from @p source (controlled by @p sourceControllerId) is
 /// dealt to @p victim, or to @p victimCard on its battlefield, after every face-up permanent's DamageAmountLine

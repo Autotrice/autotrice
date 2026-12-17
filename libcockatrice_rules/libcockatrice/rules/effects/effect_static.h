@@ -134,8 +134,14 @@ struct EffectReplacementLine
     bool sourceImprinted = false;
     bool targetImprinted = false;
     bool cardRemembered = false; ///< `Event$ Moved`'s `ValidCard$` reads the remembered set as `IsRemembered`.
+    /// RX1: a `PreventionEffect$ True` line whose `ReplaceWith$` is exactly the self-exile tail (`DB$ ChangeZone |
+    /// Defined$ Self | Origin$ Command | Destination$ Exile`). @ref line is then the line without the tail: a plain
+    /// `Prevent$ True` with `RetiresEffect$ True`, judged like any prevention (the Effect is used up once it
+    /// prevented).
+    bool retiresEffect = false;
 };
-EffectReplacementLine effectReplacementLine(const QString &svarValue);
+/// @p svars lets the line's `ReplaceWith$` body be read (RX1); without it only the plain `Prevent$ True` form is.
+EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap<QString, QString> &svars = {});
 
 /// Whether the effect trigger line @p svarValue carries `OneOff$ True` (the trigger is spent after it offers once).
 /// effectTriggerLine drops the key, so the mode's own parse never sees it.
