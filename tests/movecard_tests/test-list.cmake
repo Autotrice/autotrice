@@ -506,6 +506,7 @@ set(MOVECARD_STANDARD_TESTS
   reconnect_test
   recruit_test
   reducecost_amount_test
+  reducecost_first_spell_test
   reducecost_relative_test
   regenerate_remember_test
   regenerate_test
