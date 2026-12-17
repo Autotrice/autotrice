@@ -149,7 +149,9 @@ struct EffectStaticSpec
     /// controller is still active makes no second copy.
     bool stackable = true;
     bool ownedByTarget = false; ///< `EffectOwner$ Targeted`: the targeted player controls the effect
-    /// `EffectOwner$ TargetedOwner` (the owner of the targeted card) or `Opponent` (the one opponent); empty otherwise.
+    /// CE7: any other `EffectOwner$` word the server reads as a player reference (rules::PlayerSpec: `TargetedOwner`,
+    /// `TargetedController`, `Opponent` / `Player.Opponent` (one entry per opponent), the `Triggered*` players); empty
+    /// otherwise.
     QString ownerWord;
     /// `RememberObjects$ Targeted & Self`: @ref rememberObjects reads Targeted and the source joins the set.
     bool remembersSelfToo = false;

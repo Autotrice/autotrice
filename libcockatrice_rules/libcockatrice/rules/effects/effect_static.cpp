@@ -19,6 +19,7 @@
 #include "../life_static.h"
 #include "../mana_convert_spec.h"
 #include "../play_permission_static.h"
+#include "../player_spec.h"
 #include "../pt_static.h"
 #include "../replacement_spec.h"
 #include "../script_support.h"
@@ -747,36 +748,53 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     } else if (link.has(QStringLiteral("ValidTgts")) && !link.has(QStringLiteral("EffectOwner"))) {
         spec.reasons.append(QStringLiteral("param:Effect.ValidTgts")); // a target nothing reads
     }
-    // `EffectOwner$ Targeted`: the one targeted player is the effect's "you". Only durations that mean the same for
-    // either player are run: "until your next turn" would have to pick between the activator and the owner.
+    // CE7: `EffectOwner$` is a player reference (PlayerSpec), resolved by the server with
+    // definedresolver::resolvePlayers. `Targeted` / `TargetedPlayer`: the one targeted player is the effect's "you".
+    // The word's own player is the controller, so "until your next turn" reads for that player.
     if (link.has(QStringLiteral("EffectOwner")) && !ownerYou) {
         const QString length = link.param(QStringLiteral("Duration")).trimmed();
         const TargetSpec target = TargetSpec::parse(link.param(QStringLiteral("ValidTgts")));
         const QString ownerWord = link.param(QStringLiteral("EffectOwner")).trimmed();
-        spec.ownedByTarget = (ownerWord == QLatin1String("Targeted") || ownerWord == QLatin1String("TargetedPlayer")) &&
-                             link.has(QStringLiteral("ValidTgts")) && target.players != TargetSpec::None &&
-                             !target.hasCards && target.unsupported.isEmpty() &&
-                             !link.has(QStringLiteral("TargetMin")) && !link.has(QStringLiteral("TargetMax")) &&
-                             !link.has(QStringLiteral("RememberObjects")) &&
-                             (length == QLatin1String("Permanent") || endOfTurnDuration(length));
-        // `TargetedOwner`: the owner of the one targeted card. `Opponent`: the one opponent (the server refuses when
-        // there are several). Both only for the durations that read the same for either player.
-        const bool plainLength = length == QLatin1String("Permanent") || endOfTurnDuration(length);
-        if (ownerWord == QLatin1String("TargetedOwner")) {
-            spec.ownerWord = ownerWord;
-        } else if (ownerWord == QLatin1String("Opponent")) {
+        const PlayerSpec ownerSpec = PlayerSpec::parse(ownerWord);
+        using Kind = PlayerSpec::Kind;
+        const bool plainLength = length == QLatin1String("Permanent") || endOfTurnDuration(length) ||
+                                 length == QLatin1String("UntilYourNextTurn");
+        const bool noCounts = !link.has(QStringLiteral("TargetMin")) && !link.has(QStringLiteral("TargetMax"));
+        const bool hasTarget = link.has(QStringLiteral("ValidTgts"));
+        spec.ownedByTarget = ownerSpec.kind == Kind::TargetedPlayer && hasTarget &&
+                             target.players != TargetSpec::None && !target.hasCards && target.unsupported.isEmpty() &&
+                             noCounts && !link.has(QStringLiteral("RememberObjects")) && plainLength;
+        bool ownerWordOk = false;
+        switch (ownerSpec.kind) {
+            case Kind::TargetedOwner:
+            case Kind::TargetedController:
+                // The owner / controller of the one targeted card, or of the parent link's target (no target of its
+                // own; the server refuses when it has none).
+                ownerWordOk = plainLength && noCounts &&
+                              (!hasTarget ||
+                               (target.hasCards && target.players == TargetSpec::None && target.unsupported.isEmpty()));
+                break;
+            case Kind::Opponents:
+                // One entry per opponent; a remembered set would differ per entry, so that stays manual.
+                ownerWordOk = plainLength && !hasTarget && !link.has(QStringLiteral("RememberObjects")) &&
+                              !link.has(QStringLiteral("ImprintCards"));
+                break;
+            case Kind::TriggeredPlayer:
+            case Kind::TriggeredActivator:
+            case Kind::TriggeredTarget:
+            case Kind::TriggeredDefendingPlayer:
+            case Kind::TriggeredCardController:
+            case Kind::TriggeredAttackerController:
+                // The offered trigger's player; the server refuses when the link is not run from an offered trigger.
+                ownerWordOk = plainLength && !hasTarget;
+                break;
+            default:
+                break;
+        }
+        if (ownerWordOk) {
             spec.ownerWord = ownerWord;
         }
-        const bool ownerWordOk =
-            plainLength && !link.has(QStringLiteral("TargetMin")) && !link.has(QStringLiteral("TargetMax")) &&
-            (spec.ownerWord == QLatin1String("TargetedOwner")
-                 ? link.has(QStringLiteral("ValidTgts")) && target.hasCards && target.players == TargetSpec::None &&
-                       target.unsupported.isEmpty()
-             : spec.ownerWord == QLatin1String("Opponent")
-                 ? !link.has(QStringLiteral("ValidTgts")) && !link.has(QStringLiteral("RememberObjects"))
-                 : false);
         if (!spec.ownedByTarget && !ownerWordOk) {
-            spec.ownerWord.clear();
             spec.reasons.append(QStringLiteral("param:Effect.EffectOwner"));
         }
     }
