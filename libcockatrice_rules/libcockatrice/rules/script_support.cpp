@@ -3118,6 +3118,41 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
                 registeredReasons.removeAll(QStringLiteral("expr:Dig.DigNum"));
             }
         }
+        // P2a: `ChangeNum$ X` with `X = TargetedPlayer$CardsInHand` (`CardsInLibrary`, `CardsInGraveyard`): "search
+        // target player's hand and library for any number of cards". The pick is on the targeted player's own zone
+        // (`DefinedPlayer$ Targeted`), so the amount reads the player an earlier link targeted; the family refuses it
+        // because it can't see the chain. Other target-bound amounts stay refused.
+        if (ability.api == QLatin1String("ChangeZone") && svars && hasTarget &&
+            ability.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("Targeted") &&
+            registeredReasons.contains(QStringLiteral("expr:ChangeZone.ChangeNum"))) {
+            const QString num = ability.param(QStringLiteral("ChangeNum")).trimmed();
+            const QString body = svars->value(num, num);
+            const CountExpr expr = CountExpr::parseAmount(num, *svars);
+            if (expr.isSupported() && expr.usesTarget() && !expr.usesParentTarget() &&
+                triggerValuesAvailable(expr, triggerScope) &&
+                (body == QLatin1String("TargetedPlayer$CardsInHand") ||
+                 body == QLatin1String("TargetedPlayer$CardsInLibrary") ||
+                 body == QLatin1String("TargetedPlayer$CardsInGraveyard"))) {
+                registeredReasons.removeAll(QStringLiteral("expr:ChangeZone.ChangeNum"));
+            }
+        }
+        // P2a: a TargetOnly's TargetMax$ / TargetMin$ that is an amount (`X`, `Count$Valid ...`,
+        // `PlayerCountPlayers$Amount`). The family checks without the face's SVars, so it refuses every non-integer
+        // bound; the server works the bound out from the board when the spell resolves (the targetRange override in
+        // server_card_effects.cpp), so it stands when the expression is supported and reads no target.
+        if (ability.api == QLatin1String("TargetOnly") && svars && ability.has(QStringLiteral("ValidTgts"))) {
+            for (const char *key : {"TargetMax", "TargetMin"}) {
+                const QString reason = QStringLiteral("expr:TargetOnly.") + QLatin1String(key);
+                const QString bound = ability.param(QLatin1String(key)).trimmed();
+                if (!registeredReasons.contains(reason) || isInteger(bound)) {
+                    continue;
+                }
+                const CountExpr expr = CountExpr::parseAmount(bound, *svars);
+                if (expr.isSupported() && !expr.usesTarget() && triggerValuesAvailable(expr, triggerScope)) {
+                    registeredReasons.removeAll(reason);
+                }
+            }
+        }
         // TAP-GOAD-DEFINED-CONTROLLER: the family checks without the trigger, so it refuses "targets controlled by the
         // triggered defending player / triggered target". The server reads that one player from the offered trigger
         // (namedTargetController) when it reads the targets, so the form stands when this trigger's event fills it.
