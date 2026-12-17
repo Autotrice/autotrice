@@ -26,8 +26,9 @@ FaceSupport supportOf(const char *line)
 
 TEST(ZoneKeywordGrant, PlainCyclingInHandIsSupported)
 {
-    const ZoneKeywordGrant g = grant("Mode$ Continuous | Affected$ Land.YouOwn | AffectedZone$ Hand | "
-                                     "AddKeyword$ Cycling:R | Description$ Each land card in your hand has cycling {R}.");
+    const ZoneKeywordGrant g =
+        grant("Mode$ Continuous | Affected$ Land.YouOwn | AffectedZone$ Hand | "
+              "AddKeyword$ Cycling:R | Description$ Each land card in your hand has cycling {R}.");
     EXPECT_TRUE(g.supported());
     EXPECT_EQ(g.keywords, QStringList({"Cycling:R"}));
     EXPECT_TRUE(supportOf("Mode$ Continuous | Affected$ Land.YouOwn | AffectedZone$ Hand | AddKeyword$ Cycling:R")
@@ -47,7 +48,8 @@ TEST(ZoneKeywordGrant, OtherKeywordsStayManualWithAReason)
         CardFace face;
         face.statics.append(ScriptAbility::parse(line));
         const FaceSupport s = checkSupport(face);
-        const QString name = QString::fromLatin1(keyword).section(QLatin1Char(':'), 0, 0).section(QLatin1Char(' '), 0, 0);
+        const QString name =
+            QString::fromLatin1(keyword).section(QLatin1Char(':'), 0, 0).section(QLatin1Char(' '), 0, 0);
         EXPECT_TRUE(s.vetoReasons.contains(QStringLiteral("zone-keyword:") + name)) << keyword;
     }
 }
@@ -60,16 +62,68 @@ TEST(ZoneKeywordGrant, GatesAndOtherZonesStayManual)
     EXPECT_FALSE(grant("Mode$ Continuous | Affected$ Card | AffectedZone$ Hand | EffectZone$ Command | "
                        "AddKeyword$ Cycling:2")
                      .supported());
-    EXPECT_FALSE(grant("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Hand | AddKeyword$ Cycling:CardManaCost")
-                     .supported());
-    EXPECT_FALSE(grant("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Hand,Graveyard | AddKeyword$ Cycling:2")
-                     .present);
+    EXPECT_FALSE(
+        grant("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Hand | AddKeyword$ Cycling:CardManaCost")
+            .supported());
+    EXPECT_FALSE(
+        grant("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Hand,Graveyard | AddKeyword$ Cycling:2")
+            .present);
     EXPECT_FALSE(grant("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Graveyard | AddKeyword$ Cycling:2")
-                     .present);
+                     .supported());
     // Granting Flashback to graveyard cards is read since PLAY-PERMISSIONS (#1111); other graveyard grants stay manual.
     EXPECT_FALSE(supportOf("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Graveyard | AddKeyword$ Flashback")
                      .vetoReasons.contains("zone:Continuous.AffectedZone.Graveyard"));
     EXPECT_FALSE(supportOf("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Hand | AddKeyword$ Cycling:2 | "
                            "Condition$ PlayerTurn")
                      .vetoReasons.isEmpty());
+}
+
+// GRANTED-INFO: the listed keywords pass in all three zones like their printed K: lines; others still refuse.
+TEST(ZoneKeywordGrant, GrantedInfoKeywordsPassInEveryZone)
+{
+    for (const char *zone : {"Stack", "Graveyard", "Hand"}) {
+        for (const char *keyword :
+             {"Replicate:1 R", "Replicate", "Demonstrate", "Conspire", "Casualty:2", "Split second",
+              "Scavenge:CardManaCost", "Encore:3 R", "Retrace", "Ripple:4", "Prowl:1 B", "Mayhem:CardManaCost"}) {
+            const QString line = QStringLiteral("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ ") +
+                                 QString::fromLatin1(zone) + QStringLiteral(" | AddKeyword$ ") +
+                                 QString::fromLatin1(keyword);
+            const ZoneKeywordGrant g = ZoneKeywordGrant::parse(ScriptAbility::parse(line));
+            EXPECT_TRUE(g.supported()) << zone << " " << keyword << ": " << g.unsupported.join(',').toStdString();
+            CardFace face;
+            face.statics.append(ScriptAbility::parse(line));
+            EXPECT_TRUE(checkSupport(face).vetoReasons.isEmpty()) << zone << " " << keyword;
+        }
+    }
+}
+
+TEST(ZoneKeywordGrant, KeywordsOutsideTheInfoSetStillRefuse)
+{
+    for (const char *zone : {"Stack", "Graveyard", "Hand"}) {
+        for (const char *keyword : {"Flashback:2 R", "Ninjutsu:1 U", "Foretell", "Blitz:2 R", "Evoke:2", "Deathtouch",
+                                    "Embalm:3 W", "Warp:3", "Storm", "Rebound", "Dredge:2", "Delve", "Improvise"}) {
+            const QString line = QStringLiteral("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ ") +
+                                 QString::fromLatin1(zone) + QStringLiteral(" | AddKeyword$ ") +
+                                 QString::fromLatin1(keyword);
+            const ZoneKeywordGrant g = ZoneKeywordGrant::parse(ScriptAbility::parse(line));
+            EXPECT_FALSE(g.supported()) << zone << " " << keyword;
+            EXPECT_TRUE(g.unsupported.contains(QStringLiteral("zone-keyword:") +
+                                               QString::fromLatin1(keyword).section(QLatin1Char(':'), 0, 0)))
+                << zone << " " << keyword;
+        }
+    }
+}
+
+TEST(ZoneKeywordGrant, InfoKeywordWithAGateOrExtraParamStaysManual)
+{
+    EXPECT_FALSE(grant("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Stack | AddKeyword$ Replicate | "
+                       "Condition$ PlayerTurn")
+                     .supported());
+    EXPECT_FALSE(grant("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Hand | AddKeyword$ Casualty:2 | "
+                       "AddPower$ 1")
+                     .supported());
+    // One refused keyword still refuses the line.
+    EXPECT_FALSE(
+        grant("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Stack | AddKeyword$ Replicate & Ninjutsu:1")
+            .supported());
 }

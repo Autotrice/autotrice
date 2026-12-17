@@ -1721,9 +1721,12 @@ Response::ResponseCode Server_AbstractPlayer::playBorrowedCard(const Command_Mov
         }
     }
     for (const EffectStatic &entry : game->getEffectStatics()) {
-        if (std::any_of(entry.remembered.begin(), entry.remembered.end(), [&](const RememberedObject &object) {
+        const auto holdsCard = [&](const QList<RememberedObject> &list) {
+            return std::any_of(list.begin(), list.end(), [&](const RememberedObject &object) {
                 return object.card == card && object.cardId == card->getId() && object.zone == startZone->getName();
-            })) {
+            });
+        };
+        if (holdsCard(entry.remembered) || holdsCard(entry.imprinted)) { // CE5: the imprinted set too
             cast->effects.append(entry);
         }
     }
@@ -1827,23 +1830,33 @@ Response::ResponseCode Server_AbstractPlayer::takeBackBorrowedCast(const QShared
             if (game->getEffectStatics().at(i).id == entry.id) {
                 // Still there, without the card or with the id it had.
                 QList<RememberedObject> remembered = game->getEffectStatics().at(i).remembered;
+                QList<RememberedObject> imprinted = game->getEffectStatics().at(i).imprinted;
                 remembered.removeIf([&](const RememberedObject &object) { return object.card == card; });
+                imprinted.removeIf([&](const RememberedObject &object) { return object.card == card; });
                 for (const RememberedObject &object : entry.remembered) {
                     if (object.card == card) {
                         remembered.append(object);
                     }
                 }
+                for (const RememberedObject &object : entry.imprinted) {
+                    if (object.card == card) {
+                        imprinted.append(object);
+                    }
+                }
                 entry = game->getEffectStatics().at(i);
                 entry.remembered = remembered;
+                entry.imprinted = imprinted;
                 game->removeEffectStaticById(entry.id);
                 index = i;
                 break;
             }
         }
-        for (RememberedObject &object : entry.remembered) {
-            if (object.card == card && object.cardId == cast->cardIdBefore) {
-                object.cardId = card->getId();
-                object.zoneChanges = object.zoneChanges < 0 ? -1 : card->getZoneChanges();
+        for (QList<RememberedObject> *list : {&entry.remembered, &entry.imprinted}) {
+            for (RememberedObject &object : *list) {
+                if (object.card == card && object.cardId == cast->cardIdBefore) {
+                    object.cardId = card->getId();
+                    object.zoneChanges = object.zoneChanges < 0 ? -1 : card->getZoneChanges();
+                }
             }
         }
         game->insertEffectStaticAt(index, entry);

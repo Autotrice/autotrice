@@ -1298,7 +1298,10 @@ TEST(EffectStaticImprintForms, ParseSupportsTheBoundedFormsAndRefusesTheRest)
     // Other forms, a second memory on the same link, and readers of an imprint the link never made stay manual.
     EXPECT_TRUE(parse("DB$ Effect | ImprintCards$ Enchanted | StaticAbilities$ Big")
                     .reasons.contains("param:Effect.ImprintCards.Enchanted"));
-    EXPECT_TRUE(parse("DB$ Effect | ImprintCards$ Self | RememberObjects$ Self | StaticAbilities$ Big")
+    // CE5: Self/Targeted imprints beside a remembered set are supported now; an imprint read from an earlier link
+    // beside a remembered set still is not.
+    EXPECT_TRUE(parse("DB$ Effect | ImprintCards$ Self | RememberObjects$ Self | StaticAbilities$ Big").supported());
+    EXPECT_TRUE(parse("DB$ Effect | ImprintCards$ Imprinted | RememberObjects$ Self | StaticAbilities$ Big")
                     .reasons.contains("param:Effect.ImprintCards.remembers"));
     EXPECT_TRUE(parse("DB$ Effect | StaticAbilities$ Big").reasons.contains("static:imprinted"));
     EXPECT_TRUE(parse("DB$ Effect | ImprintCards$ Self | StaticAbilities$ Rem").reasons.contains("static:remembered"));
