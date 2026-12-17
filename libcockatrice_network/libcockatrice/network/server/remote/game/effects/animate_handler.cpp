@@ -231,8 +231,7 @@ public:
         const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
         static const QMap<QString, QString> none;
         const rules::AnimateSpec spec = rules::AnimateSpec::parse(link, svars ? *svars : none);
-        if (!spec.isSupported() || spec.duration == rules::AnimateSpec::UntilHostLeavesPlay ||
-            spec.targetPtUnavailable()) {
+        if (!spec.isSupported() || spec.targetPtUnavailable()) {
             return QStringLiteral("this Animate is applied by hand");
         }
         // The permanents to animate: (controller, card).
@@ -373,6 +372,24 @@ public:
                 return QStringLiteral("nobody controls this animation; apply it by hand");
             }
             buff.duration = serverrules::Duration::untilTurnOf(ctx.caster->getPlayerId());
+        }
+        if (spec.duration == rules::AnimateSpec::UntilEndOfYourNextTurn ||
+            spec.duration == rules::AnimateSpec::UntilYourNextUpkeep) {
+            if (!ctx.caster) {
+                return QStringLiteral("nobody controls this animation; apply it by hand");
+            }
+            // "Your" is the owner of the card whose ability this is, not whoever controls the ability.
+            Server_Card *host = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
+            Server_Player *own = effectsupport::cardOwner(ctx.game, host, ctx.caster);
+            const int yourId = own ? own->getPlayerId() : ctx.caster->getPlayerId();
+            if (spec.duration == rules::AnimateSpec::UntilEndOfYourNextTurn) {
+                buff.duration = serverrules::Duration::untilEndOfTurnOf(yourId, ctx.game->getTurnNumber());
+            } else {
+                buff.duration = serverrules::Duration::untilUpkeepOf(yourId, ctx.game->getTurnNumber());
+            }
+        }
+        if (spec.duration == rules::AnimateSpec::UntilEndOfCombat) {
+            buff.duration = serverrules::Duration::endOfCombat();
         }
         if (spec.tiedToSource()) {
             // Like Pump: kept past the turn's end while the source stays (tapped / under this controller). CR 611.2b:

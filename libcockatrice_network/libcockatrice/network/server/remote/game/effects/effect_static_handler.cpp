@@ -604,9 +604,9 @@ public:
             grant.duration = spec.untilEndOfNextTurn ? serverrules::PlayDuration::UntilEndOfYourNextTurn
                              : link.param(QStringLiteral("Duration")).trimmed() == QLatin1String("UntilYourNextEndStep")
                                  ? serverrules::PlayDuration::UntilYourNextEndStep
-                             : spec.untilNextTurn                     ? serverrules::PlayDuration::UntilYourNextTurn
-                             : spec.permanent || spec.whileControlled ? serverrules::PlayDuration::WhileSource
-                                                                      : serverrules::PlayDuration::ThisTurn;
+                             : spec.untilNextTurn || spec.untilNextUpkeep ? serverrules::PlayDuration::UntilYourNextTurn
+                             : spec.permanent || spec.whileControlled     ? serverrules::PlayDuration::WhileSource
+                                                                          : serverrules::PlayDuration::ThisTurn;
             if (grant.spec.condition.conditional) {
                 auto gate = std::make_shared<serverrules::PlayGate>();
                 gate->condition = std::make_shared<const rules::StaticCondition>(grant.spec.condition);
@@ -620,6 +620,16 @@ public:
         entry.triggers = spec.triggers;
         // A permission-only effect keeps no entry of its own, so the lapse flags belong to the stored grants.
         const bool permissionsOnly = entry.statics.isEmpty() && spec.triggers.isEmpty() && spec.replacements.isEmpty();
+        // "Your" in UntilTheEndOfYourNextTurn / UntilYourNextUpkeep is the effect's owner: the EffectOwner$ player when
+        // the link names one, else the source card's owner (not whoever controls it now).
+        const auto yourPlayer = [&](const EffectStatic &e) {
+            if (spec.ownedByTarget || !spec.ownerWord.isEmpty()) {
+                return e.controllerId;
+            }
+            Server_Player *own = effectsupport::cardOwner(
+                ctx.game, source, qobject_cast<Server_Player *>(ctx.game->getPlayer(entry.sourcePlayerId)));
+            return own ? own->getPlayerId() : e.controllerId;
+        };
         const auto applyDuration = [&](EffectStatic &e) {
             if (spec.permanent && !permissionsOnly) {
                 e.duration = serverrules::Duration::permanent();
@@ -629,6 +639,11 @@ public:
                 // AsLongAsControl / UntilUntaps / AsLongAsInPlay: kept while the source holds (effectSourceCard).
                 e.duration =
                     serverrules::Duration::whileSource(spec.whileControlled ? e.sourcePlayerId : -1, spec.untilUntaps);
+            } else if (spec.untilNextUpkeep && !permissionsOnly) {
+                e.duration = serverrules::Duration::untilUpkeepOf(yourPlayer(e), ctx.game->getTurnNumber());
+            } else if (spec.untilEndOfNextTurn && !permissionsOnly) {
+                // R1: "until the end of your next turn": its owner's turn, later than the one this was made in.
+                e.duration = serverrules::Duration::untilEndOfTurnOf(yourPlayer(e), ctx.game->getTurnNumber());
             } else if (spec.untilEndOfCombat) {
                 e.duration = serverrules::Duration::endOfCombat();
             } else if (spec.untilEndOfNextUntap) {

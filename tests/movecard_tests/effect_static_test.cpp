@@ -545,7 +545,8 @@ TEST_F(EffectStaticTest, ReplacementAndMultiStaticSupportCheck)
     EXPECT_EQ(pall.replacements, QStringList{"Void"});
     EXPECT_TRUE(parse("SP$ Effect | ReplacementEffects$ Void | Duration$ Permanent").permanent);
     EXPECT_TRUE(parse("SP$ Effect | ReplacementEffects$ Void | StaticAbilities$ Pump").supported());
-    EXPECT_FALSE(parse("SP$ Effect | ReplacementEffects$ Void | Duration$ UntilHostLeavesPlay").supported());
+    // R1: UntilHostLeavesPlay is a source-tied duration for statics, triggers and replacements alike
+    EXPECT_TRUE(parse("SP$ Effect | ReplacementEffects$ Void | Duration$ UntilHostLeavesPlay").asLongAsInPlay);
     const EffectStaticSpec self = parse("SP$ Effect | ReplacementEffects$ Self");
     EXPECT_FALSE(self.supported());
     const EffectStaticSpec shield = parse("SP$ Effect | ReplacementEffects$ Shield");

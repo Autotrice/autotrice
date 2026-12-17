@@ -29,13 +29,16 @@ struct AnimateSpec
 {
     enum Duration
     {
-        EndOfTurn,           ///< no `Duration$`, or `UntilEndOfTurn`
-        Permanent,           ///< `Permanent`
-        UntilHostLeavesPlay, ///< `UntilHostLeavesPlay`
-        UntilYourNextTurn,   ///< `UntilYourNextTurn`: lapses when the controller's next turn begins
-        UntilUntaps,         ///< `UntilUntaps`: while the source stays tapped (and on the battlefield)
-        AsLongAsControl,     ///< `AsLongAsControl`: while the controller controls the source
-        AsLongAsInPlay       ///< `AsLongAsInPlay`: while the source stays on the battlefield
+        EndOfTurn,              ///< no `Duration$`, or `UntilEndOfTurn`
+        Permanent,              ///< `Permanent`
+        UntilHostLeavesPlay,    ///< `UntilHostLeavesPlay`
+        UntilYourNextTurn,      ///< `UntilYourNextTurn`: lapses when the controller's next turn begins
+        UntilUntaps,            ///< `UntilUntaps`: while the source stays tapped (and on the battlefield)
+        AsLongAsControl,        ///< `AsLongAsControl`: while the controller controls the source
+        AsLongAsInPlay,         ///< `AsLongAsInPlay`: while the source stays on the battlefield
+        UntilEndOfYourNextTurn, ///< `UntilTheEndOfYourNextTurn`: through the end of the controller's next turn
+        UntilYourNextUpkeep,    ///< `UntilYourNextUpkeep`: lapses as the controller's next upkeep begins
+        UntilEndOfCombat        ///< `UntilEndOfCombat`: lapses as the combat phase ends
     };
 
     bool present = false; ///< the line is an Animate or AnimateAll
@@ -97,10 +100,12 @@ struct AnimateSpec
     /// with grants in the same line.
     bool removeAllAbilities = false;
     Duration duration = EndOfTurn;
-    /// UntilUntaps / AsLongAsControl / AsLongAsInPlay: the animation lapses when its source stops holding.
+    /// UntilUntaps / AsLongAsControl / AsLongAsInPlay / UntilHostLeavesPlay: the animation lapses when its source
+    /// stops holding.
     [[nodiscard]] bool tiedToSource() const
     {
-        return duration == UntilUntaps || duration == AsLongAsControl || duration == AsLongAsInPlay;
+        return duration == UntilUntaps || duration == AsLongAsControl || duration == AsLongAsInPlay ||
+               duration == UntilHostLeavesPlay;
     }
     /// `AtEOT$ Sacrifice|Exile|Destroy` with `Duration$ Permanent`: each animated permanent is dealt with at the
     /// beginning of the next end step (an EndStepDuty kept by Server_Game). Other values and other durations refuse.

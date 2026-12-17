@@ -117,13 +117,32 @@ const char *kScripts[][2] = {
              "A:SP$ TargetOnly | ValidTgts$ Opponent | SubAbility$ DBGive\n"
              "SVar:DBGive:DB$ GainControl | ValidTgts$ Creature | NewController$ ParentTarget | "
              "LoseControl$ UntilTheEndOfYourNextTurn\n"},
+    // R1: shared durations
+    {"relay", "Name:Test Relay\nManaCost:2\nTypes:Artifact\nA:AB$ Animate | Cost$ 0 | Defined$ Self | Power$ 2 | "
+              "Toughness$ 2 | Types$ Creature | Duration$ UntilTheEndOfYourNextTurn\n"},
+    {"dawn", "Name:Test Dawn\nManaCost:2\nTypes:Artifact\nA:AB$ Animate | Cost$ 0 | Defined$ Self | Power$ 2 | "
+             "Toughness$ 2 | Types$ Creature | Duration$ UntilYourNextUpkeep\n"},
+    {"skirmish", "Name:Test Skirmish\nManaCost:2\nTypes:Artifact\nA:AB$ Animate | Cost$ 0 | Defined$ Self | Power$ 2 | "
+                 "Toughness$ 2 | Types$ Creature | Duration$ UntilEndOfCombat\n"},
+    {"tether", "Name:Test Tether\nManaCost:2\nTypes:Artifact\nA:AB$ Animate | Cost$ 0 | Defined$ Self | Power$ 2 | "
+               "Toughness$ 2 | Types$ Creature | Duration$ UntilHostLeavesPlay\n"},
+    {"relayfx", "Name:Test Relay Fx\nManaCost:2\nTypes:Artifact\nA:AB$ Effect | Cost$ 0 | StaticAbilities$ Pump | "
+                "Duration$ UntilTheEndOfYourNextTurn\n"
+                "SVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
+    {"dawnfx", "Name:Test Dawn Fx\nManaCost:2\nTypes:Artifact\nA:AB$ Effect | Cost$ 0 | StaticAbilities$ Pump | "
+               "Duration$ UntilYourNextUpkeep\n"
+               "SVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
+    {"tetherfx", "Name:Test Tether Fx\nManaCost:2\nTypes:Artifact\nA:AB$ Effect | Cost$ 0 | StaticAbilities$ Pump | "
+                 "Duration$ UntilHostLeavesPlay\n"
+                 "SVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Bond", "Test Charter", "Test Lease", "Test Gift", "Test Totem", "Test Idol", "Test Shrine"}) {
+    for (const char *name : {"Test Bond", "Test Charter", "Test Lease", "Test Gift", "Test Totem", "Test Idol",
+                             "Test Shrine", "Test Relay", "Test Dawn", "Test Skirmish", "Test Tether", "Test Relay Fx",
+                             "Test Dawn Fx", "Test Tether Fx"}) {
         for (int i = 0; i < 3; ++i) {
             deck.addCard(name, "main");
         }
@@ -759,4 +778,169 @@ TEST_F(DurationEffectsTest, AnimateAsLongAsInPlayStaysWhileTheSourceDoes)
     ASSERT_EQ(game->getEotBuffs().size(), 1);
     sendToGraveyard(shrine);
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+// R1: Duration$ UntilTheEndOfYourNextTurn on Animate: survives the turn it was made in and the opponents' turns.
+TEST_F(DurationEffectsTest, AnimateUntilTheEndOfYourNextTurnEndsWithThatTurn)
+{
+    startGame();
+    Server_Card *relay = put(players[0], "Test Relay", ZoneNames::TABLE);
+    animate(relay);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    advance(3); // the end of turns 1 (mine), 2 and 3 (theirs)
+    EXPECT_EQ(game->getEotBuffs().size(), 1);
+    advance(1); // the end of my next turn
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(DurationEffectsTest, AnimateUntilTheEndOfYourNextTurnMadeOnAnOpponentsTurn)
+{
+    startGame();
+    Server_Card *relay = put(players[0], "Test Relay", ZoneNames::TABLE);
+    advance(1); // player B's turn; the owner animates at instant speed
+    ASSERT_EQ(game->getActivePlayer(), 1);
+    animate(relay);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    advance(1); // the end of B's turn: not mine
+    EXPECT_EQ(game->getEotBuffs().size(), 1);
+    advance(1);
+    EXPECT_EQ(game->getEotBuffs().size(), 1);
+    advance(1); // the end of my turn 4
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+// R1: "your" is the card's owner, not whoever controls the ability: a card owned by A, held by B, ends at A's turn end.
+TEST_F(DurationEffectsTest, AnimateUntilTheEndOfYourNextTurnReadsTheOwnerNotTheController)
+{
+    startGame();
+    Server_Card *relay = put(players[1], "Test Relay", ZoneNames::TABLE);
+    relay->setAnnotation(QStringLiteral("Owner: A"));
+    Command_ActivateAbility cmd;
+    cmd.set_card_id(relay->getId());
+    cmd.set_ability_index(0);
+    ResponseContainer rc(0);
+    GameEventStorage activated;
+    ASSERT_EQ(players[1]->cmdActivateAbility(cmd, rc, activated), Response::RespOk);
+    Server_Card *ability = players[1]->getZones().value(ZoneNames::STACK)->getCards().last();
+    ASSERT_EQ(resolve(players[1], ability), Response::RespOk);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->getEotBuffs().first().duration.playerId, players[0]->getPlayerId());
+    advance(3); // the end of turns 1, 2 (B's, the controller) and 3
+    EXPECT_EQ(game->getEotBuffs().size(), 1);
+    advance(1); // the end of A's next turn
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(DurationEffectsTest, AnimateUntilTheEndOfYourNextTurnUndoesAsOneUnit)
+{
+    startGame();
+    Server_Card *relay = put(players[0], "Test Relay", ZoneNames::TABLE);
+    animate(relay);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(DurationEffectsTest, UpkeepDurationRoundTripsThroughUndoData)
+{
+    const serverrules::Duration upkeep = serverrules::Duration::untilUpkeepOf(2, 5);
+    const serverrules::Duration back = serverrules::durationFrom(serverrules::toVariant(upkeep));
+    EXPECT_EQ(back.kind, serverrules::Duration::Kind::UntilUpkeep);
+    EXPECT_EQ(back.playerId, 2);
+    EXPECT_EQ(back.sinceTurn, 5);
+    EXPECT_TRUE(serverrules::expiredAt(back, {serverrules::DurationMoment::UpkeepStart, 2, 6}));
+    EXPECT_FALSE(serverrules::expiredAt(back, {serverrules::DurationMoment::UpkeepStart, 2, 5}))
+        << "the turn it was made in";
+    EXPECT_FALSE(serverrules::expiredAt(back, {serverrules::DurationMoment::UpkeepStart, 1, 6}))
+        << "someone else's upkeep";
+}
+
+// R1: Duration$ UntilYourNextUpkeep ends as the owner's next upkeep begins, not before.
+TEST_F(DurationEffectsTest, AnimateUntilYourNextUpkeepEndsWhenThatUpkeepBegins)
+{
+    startGame();
+    Server_Card *dawn = put(players[0], "Test Dawn", ZoneNames::TABLE);
+    animate(dawn);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    advance(3); // my turn 4 has begun, in its untap step
+    ASSERT_EQ(game->getActivePlayer(), 0);
+    EXPECT_EQ(game->getEotBuffs().size(), 1) << "still there through the untap step";
+    game->setActivePhase(1 /* upkeep */);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(DurationEffectsTest, AnimateUntilYourNextUpkeepIgnoresAnOpponentsUpkeep)
+{
+    startGame();
+    Server_Card *dawn = put(players[0], "Test Dawn", ZoneNames::TABLE);
+    animate(dawn);
+    advance(1);
+    game->setActivePhase(1 /* upkeep */); // B's upkeep
+    EXPECT_EQ(game->getEotBuffs().size(), 1);
+}
+
+TEST_F(DurationEffectsTest, EffectUntilYourNextUpkeepAndEndOfNextTurnSweepStatics)
+{
+    startGame();
+    Server_Card *dawn = put(players[0], "Test Dawn Fx", ZoneNames::TABLE);
+    Server_Card *relay = put(players[0], "Test Relay Fx", ZoneNames::TABLE);
+    animate(dawn);
+    animate(relay);
+    ASSERT_EQ(staticCount(), 2);
+    advance(3);
+    EXPECT_EQ(staticCount(), 2);
+    game->setActivePhase(1 /* upkeep */);
+    EXPECT_EQ(staticCount(), 1) << "the upkeep one ended; the end-of-turn one is still there";
+    game->setActivePhase(3);
+    advance(1);
+    EXPECT_EQ(staticCount(), 0);
+}
+
+// R1: Animate Duration$ UntilEndOfCombat ends with the combat, or with the turn when no combat happens.
+TEST_F(DurationEffectsTest, AnimateUntilEndOfCombatEndsWithTheTurnWhenNoCombatHappens)
+{
+    startGame();
+    Server_Card *skirmish = put(players[0], "Test Skirmish", ZoneNames::TABLE);
+    animate(skirmish);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    advance(1);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(DurationEffectsTest, AnimateUntilEndOfCombatEndsWhenTheCombatPhaseIsLeft)
+{
+    startGame();
+    Server_Card *skirmish = put(players[0], "Test Skirmish", ZoneNames::TABLE);
+    game->setActivePhase(combat::FIRST_PHASE);
+    animate(skirmish);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    serverrules::expireEndOfCombatEffects(game, combat::FIRST_PHASE, combat::FIRST_PHASE + 1); // inside the combat
+    EXPECT_EQ(game->getEotBuffs().size(), 1);
+    serverrules::expireEndOfCombatEffects(game, combat::LAST_PHASE, combat::LAST_PHASE + 1); // the combat ends
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+// R1: Duration$ UntilHostLeavesPlay on Animate and Effect lasts while the source stays on the battlefield.
+TEST_F(DurationEffectsTest, AnimateUntilHostLeavesPlayStaysWhileTheSourceDoes)
+{
+    startGame();
+    Server_Card *tether = put(players[0], "Test Tether", ZoneNames::TABLE);
+    animate(tether);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    advance(3);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    sendToGraveyard(tether);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(DurationEffectsTest, EffectUntilHostLeavesPlayStaysWhileTheSourceDoes)
+{
+    startGame();
+    Server_Card *tether = put(players[0], "Test Tether Fx", ZoneNames::TABLE);
+    animate(tether);
+    ASSERT_EQ(staticCount(), 1);
+    advance(3);
+    ASSERT_EQ(staticCount(), 1);
+    sendToGraveyard(tether);
+    EXPECT_EQ(staticCount(), 0);
 }

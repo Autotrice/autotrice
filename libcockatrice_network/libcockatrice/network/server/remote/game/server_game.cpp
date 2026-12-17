@@ -3128,6 +3128,22 @@ void Server_Game::sweepDurations(const serverrules::DurationMoment &moment, Game
             effecthandlers::returnGainedControl(*this);
             break;
         }
+        case DurationMoment::UpkeepStart: {
+            // R1: `UntilYourNextUpkeep` ends as its owner's upkeep begins. That hop (untap to upkeep) has no undo of
+            // its own, like the turn change before it.
+            int ended = 0;
+            for (int i = rules->effectStatics.size() - 1; i >= 0; --i) {
+                if (lapsesAt(rules->effectStatics[i].duration, {moment})) {
+                    rules->effectStatics.removeAt(i);
+                    ++ended;
+                }
+            }
+            ended += dropBuffs({moment});
+            if (automateCardEffects && gameStarted) {
+                announce(Event_GameLogNotice::EFFECT_STATICS_ENDED, ended);
+            }
+            break;
+        }
         case DurationMoment::EndOfCombat: {
             QList<int> ids;
             for (const EffectStatic &entry : rules->effectStatics) {
@@ -3629,6 +3645,11 @@ void Server_Game::setActivePhase(int newPhase)
     }
     if (activePhase == combat::LAST_PHASE && previousPhase != combat::LAST_PHASE) {
         runDuties(DutyMoment::EndOfCombat); // the beginning of the end of combat step; its effects end with the phase
+    }
+    if (gameStarted && previousPhase < UPKEEP_PHASE && newPhase >= UPKEEP_PHASE) {
+        GameEventStorage upkeepGes;
+        sweepDurations({serverrules::DurationMoment::UpkeepStart, activePlayer, turnNumber}, upkeepGes); // R1
+        upkeepGes.sendToGame(this);
     }
     if (activePhase == UPKEEP_PHASE && previousPhase != UPKEEP_PHASE) {
         runDuties(DutyMoment::Upkeep);

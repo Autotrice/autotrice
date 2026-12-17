@@ -105,6 +105,11 @@ const char *kScripts[][2] = {
      " | Duration$ Permanent\n"
      "SVar:Stay:Event$ Untap | ValidCard$ Creature.IsRemembered | ValidStepTurnToController$ You"
      " | Layer$ CantHappen\n"},
+    // R1: no RememberObjects; a selector of the owner's creatures, held through the owner's next untap step.
+    {"bontu", "Name:Test Bontu\nManaCost:1 B\nTypes:Sorcery\n"
+              "A:SP$ Effect | ReplacementEffects$ Stay | Duration$ UntilTheEndOfYourNextUntap\n"
+              "SVar:Stay:Event$ Untap | ValidCard$ Creature.YouCtrl | ValidStepTurnToController$ Player.Activator"
+              " | Layer$ CantHappen\n"},
     // Not read: the step of a remembered player.
     {"odd", "Name:Test Odd\nManaCost:1 U\nTypes:Sorcery\n"
             "A:SP$ Tap | ValidTgts$ Creature | SubAbility$ DBHold\n"
@@ -117,7 +122,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 30; ++i) {
-        deck.addCard(i % 4 == 1   ? "Test Brace"
+        deck.addCard(i % 7 == 0   ? "Test Bontu"
+                     : i % 4 == 1 ? "Test Brace"
                      : i % 4 == 2 ? "Test Freeze"
                      : i % 4 == 3 ? "Test Odd"
                                   : "Test Bear",
@@ -366,3 +372,47 @@ TEST_F(ReplacementUntapRememberedTest, NothingIsHeldWithAutomationOff)
 }
 
 } // namespace
+
+// R1: an Effect that holds a selector of its owner's permanents (no remembered cards) through the owner's untap step.
+TEST_F(ReplacementUntapRememberedTest, ASelectorHoldHoldsEveryMatchingPermanentOfTheOwnersNextUntapStep)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear");
+    Server_Card *theirs = put(players[1], "Test Bear");
+    mine->setTapped(true);
+    theirs->setTapped(true);
+    Server_Card *spell = put(players[0], "Test Bontu", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    game->setActivePlayer(1); // an opponent's untap step: the hold is not in it
+    EXPECT_FALSE(mine->getDoesntUntap());
+    EXPECT_FALSE(theirs->getDoesntUntap()) << "not the owner's permanent";
+    game->setActivePlayer(0);
+    EXPECT_TRUE(mine->getDoesntUntap());
+    EXPECT_FALSE(theirs->getDoesntUntap());
+    game->setActivePhase(1);
+    EXPECT_FALSE(mine->getDoesntUntap()) << "the untap step is over";
+}
+
+TEST_F(ReplacementUntapRememberedTest, ASelectorHoldUndoesAndLapsesWithTheOwnersNextTurn)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear");
+    mine->setTapped(true);
+    Server_Card *spell = put(players[0], "Test Bontu", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+    spell = put(players[0], "Test Bontu", ZoneNames::STACK);
+    GameEventStorage again;
+    ASSERT_EQ(resolve(players[0], spell, again), Response::RespOk);
+    for (int i = 0; i < 3; ++i) {
+        game->nextTurn(); // turns 1 (mine, made in), 2, 3 end
+    }
+    EXPECT_EQ(game->getEffectStatics().size(), 1);
+    game->nextTurn(); // my next turn ends
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}

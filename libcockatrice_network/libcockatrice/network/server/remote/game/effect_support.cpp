@@ -749,6 +749,11 @@ static Server_Player *ownerOf(Server_Game *game, const Server_Card *card, Server
     return nullptr;
 }
 
+Server_Player *cardOwner(Server_Game *game, const Server_Card *card, Server_Player *battlefield)
+{
+    return card && game ? ownerOf(game, card, battlefield) : battlefield;
+}
+
 /// Finds the owner of @p permanent on @p battlefield and checks that it can go to one of the owner's
 /// zones. Returns the reason it can't, or an empty string.
 QString findOwner(Server_Game *game, const Server_Card *permanent, Server_Player *battlefield, Server_Player *&owner)
@@ -2853,12 +2858,14 @@ untapRestrictedCards(Server_Game *game, const rules::CardScriptLibrary &library,
             }
             for (const Server_Card *card : activeTable->getCards()) {
                 if (!card->getTapped() || card->getFaceDown() || card->isOfferedTrigger() ||
-                    !effect.remembered.contains(card)) {
+                    (block.rememberedCards && !effect.remembered.contains(card))) {
                     continue;
                 }
                 rules::CardFacts facts = serverrules::factsOf(library, card, effect.controller == active, false, false);
-                facts.rememberedKnown = true;
-                facts.isRemembered = true;
+                if (block.rememberedCards) {
+                    facts.rememberedKnown = true;
+                    facts.isRemembered = true;
+                }
                 const std::pair<int, int> entry{activePlayerId, card->getId()};
                 if (block.validCard.matches(facts) == rules::Match::Yes && !out.contains(entry)) {
                     out.append(entry);

@@ -40,5 +40,5 @@ TEST(AnimateRemoveAllSpecTest, OtherFormsStayManual)
 {
     EXPECT_FALSE(supported("Animate | ValidTgts$ Creature | RemoveAllAbilities$ False"));
     EXPECT_FALSE(supported("Animate | ValidTgts$ Creature | RemoveAllAbilities$ True | Keywords$ Flying"));
-    EXPECT_FALSE(supported("Animate | ValidTgts$ Creature | RemoveAllAbilities$ True | Duration$ UntilHostLeavesPlay"));
+    EXPECT_FALSE(supported("Animate | ValidTgts$ Creature | RemoveAllAbilities$ True | Duration$ Perpetual"));
 }
