@@ -57,6 +57,11 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
         }
         return false;
     }
+    if (part.kind == QLatin1String("ExileAnyGrave")) {
+        // P3d1: the event card the trigger is about. Whether it is still in a graveyard is the ChangeZone link's to
+        // judge (it refuses with its own reason); the rules side only offers this for an event that leaves it there.
+        return true;
+    }
     if (part.kind == QLatin1String("Draw")) {
         const Server_CardZone *deck = payer->getZones().value(ZoneNames::DECK, nullptr);
         return deck && deck->getCards().size() >= part.amount; // can't draw from a short library: not paid
