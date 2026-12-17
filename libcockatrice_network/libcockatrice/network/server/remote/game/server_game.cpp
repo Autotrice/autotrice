@@ -3874,7 +3874,7 @@ void Server_Game::runEndStepHooks()
     if (automateCardEffects) {
         if (const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary()) {
             const effectsupport::DrawReplacementPlan plan =
-                effectsupport::planDrawReplacement(this, *library, monarch, 1);
+                effectsupport::planDrawReplacement(this, *library, monarch, 1, {}, effectsupport::DrawBodies::Allow);
             if (plan.refusedBy) {
                 gaplog::recordGap(this, QStringLiteral("refused:monarch-draw"), plan.refusedBy->getName(), {},
                                   plan.gapApi, plan.refusalReason, QStringLiteral("monarch"));
@@ -3883,6 +3883,12 @@ void Server_Game::runEndStepHooks()
                 notice.set_card_name("Monarch draw");
                 notice.set_reason(plan.refusalReason.toStdString());
                 ges.enqueueGameEvent(notice, rules->monarchId);
+                ges.sendToGame(this);
+                return;
+            }
+            if (!plan.outcomes.isEmpty()) {
+                // CY2: a replacement body changes the draw, so it waits on the stack and resolves through the Draw arm.
+                effecthandlers::offerMonarchEndStepDraw(this, monarch, ges);
                 ges.sendToGame(this);
                 return;
             }

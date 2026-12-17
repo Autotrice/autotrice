@@ -638,6 +638,30 @@ Server_Card *offerMonarchCombatSteal(Server_Game *game, Server_Player *attacker,
     return offer;
 }
 
+Server_Card *offerMonarchEndStepDraw(Server_Game *game, Server_Player *monarch, GameEventStorage &ges)
+{
+    if (!game || !game->getAutomateCardEffects() || !game->getCommanderRules() || !monarch || monarch->getConceded()) {
+        return nullptr;
+    }
+    Server_CardZone *stack = monarch->getZones().value(ZoneNames::STACK);
+    if (!stack) {
+        return nullptr;
+    }
+    const QString annotation = QStringLiteral(
+        "At the beginning of the monarch's end step, that player draws a card. Resolve it, or move it away to decline.");
+    Server_Card *offer = monarch->createTokenCard(
+        stack, {QStringLiteral("The Monarch"), QString()}, int(stack->getCards().size()), 0, annotation, true, ges,
+        false, QString(), QString(), AbilityTokenMark{nullptr, -1, rules::kImmediateTriggerOffer});
+    offer->setOfferedTriggerSvar(kMonarchDrawSvar);
+
+    Event_GameLogNotice notice;
+    notice.set_notice_type(Event_GameLogNotice::TRIGGER_OFFERED);
+    notice.set_card_id(offer->getId());
+    notice.set_card_name("The Monarch");
+    ges.enqueueGameEvent(notice, monarch->getPlayerId());
+    return offer;
+}
+
 void completeDungeonIfDone(Server_Game *game,
                            const rules::CardScriptLibrary &library,
                            Server_Player *caster,

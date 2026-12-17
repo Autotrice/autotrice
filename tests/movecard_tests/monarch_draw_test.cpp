@@ -4,6 +4,7 @@
  *  @ingroup Tests
  */
 
+#include "game/effect_handler.h"
 #include "game/effect_support.h"
 #include "game/game_config.h"
 #include "game/server_arrow.h"
@@ -157,16 +158,22 @@ const char *kScripts[][2] = {
                "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | IsPresent$ Card.YouOwn | "
                "PresentZone$ Library | PresentCompare$ EQ0 | ReplaceWith$ Win\n"
                "SVar:Win:DB$ WinsGame | Defined$ You\n"},
+    {"winrep", "Name:Test Win Rep\nManaCost:1 U\nTypes:Enchantment\n"
+               "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ Win\n"
+               "SVar:Win:DB$ WinsGame | Defined$ You\n"},
+    {"oddrep", "Name:Test Odd Rep\nManaCost:1 U\nTypes:Enchantment\n"
+               "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ Body\n"
+               "SVar:Body:DB$ MadeUpApi | Defined$ You\n"},
     {"dredger", "Name:Test Dredger\nManaCost:2 B\nTypes:Creature Imp\nPT:1/2\nK:Dredge:5\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Reflection", "Test Maniac", "Test Dredger"}) {
+    for (const char *name : {"Test Reflection", "Test Maniac", "Test Dredger", "Test Win Rep", "Test Odd Rep"}) {
         deck.addCard(name, "main");
     }
-    for (int i = 0; i < 25; ++i) {
+    for (int i = 0; i < 23; ++i) {
         deck.addCard("Forest", "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -336,14 +343,94 @@ TEST_F(MonarchDrawTest, OpponentsThoughtReflectionDoesNotStopTheDraw)
     EXPECT_EQ(refusals(), 0);
 }
 
-TEST_F(MonarchDrawTest, EmptyLibraryWithLaboratoryManiacAnnouncesNoLoss)
+TEST_F(MonarchDrawTest, EmptyLibraryWithLaboratoryManiacOffersTheDrawInsteadOfAnnouncingALoss)
 {
     startGame();
     put(players[0], "Test Maniac", ZoneNames::TABLE);
     emptyLibrary(players[0]);
     uis[0]->all.clear();
     game->setActivePhase(kEndStep);
-    expectOneRefusalNaming("Test Maniac");
+    // CY2: the Win body replaces the draw, so the draw is offered on the stack and no loss is announced.
+    EXPECT_EQ(uis[0]->count(Event_GameLogNotice::EMPTY_LIBRARY_DRAW), 0);
+    EXPECT_EQ(uis[0]->count(Event_GameLogNotice::MONARCH_DRAW), 0);
+    EXPECT_EQ(refusals(), 0);
+    EXPECT_EQ(uis[0]->count(Event_GameLogNotice::TRIGGER_OFFERED), 1);
+    ASSERT_EQ(size(players[0], ZoneNames::STACK), 1);
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().first()->getOfferedTriggerSvar(),
+              effecthandlers::kMonarchDrawSvar);
+}
+
+TEST_F(MonarchDrawTest, BodyReplacementOffersOneDrawEvenWhenTheEndStepIsReentered)
+{
+    startGame();
+    put(players[0], "Test Win Rep", ZoneNames::TABLE);
+    const int hand = size(players[0], ZoneNames::HAND);
+    const int library = size(players[0], ZoneNames::DECK);
+    game->setActivePhase(kEndStep);
+    game->setActivePhase(9);
+    game->setActivePhase(kEndStep);
+    game->nextTurn();
+    EXPECT_EQ(uis[0]->count(Event_GameLogNotice::TRIGGER_OFFERED), 1);
+    EXPECT_EQ(size(players[0], ZoneNames::STACK), 1);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), hand);
+    EXPECT_EQ(size(players[0], ZoneNames::DECK), library);
+    EXPECT_EQ(uis[0]->count(Event_GameLogNotice::MONARCH_DRAW), 0);
+    EXPECT_EQ(refusals(), 0);
+}
+
+TEST_F(MonarchDrawTest, ResolvingTheOfferRunsTheBodyNotAPlainDraw)
+{
+    startGame();
+    put(players[0], "Test Win Rep", ZoneNames::TABLE);
+    const int library = size(players[0], ZoneNames::DECK);
+    const int hand = size(players[0], ZoneNames::HAND);
+    game->setActivePhase(kEndStep);
+    ASSERT_EQ(size(players[0], ZoneNames::STACK), 1);
+    Server_Card *offer = zone(players[0], ZoneNames::STACK)->getCards().first();
+    Command_ResolveCard cmd;
+    cmd.set_card_id(offer->getId());
+    ResponseContainer resolveRc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdResolveCard(cmd, resolveRc, ges), Response::RespOk);
+    EXPECT_EQ(size(players[0], ZoneNames::DECK), library); // the replaced draw did not draw
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), hand);
+}
+
+TEST_F(MonarchDrawTest, BodyReplacementOffersTheDrawInAThreePlayerGame)
+{
+    playerCount = 3;
+    startGame();
+    put(players[0], "Test Win Rep", ZoneNames::TABLE);
+    const int hand = size(players[0], ZoneNames::HAND);
+    game->setActivePhase(kEndStep);
+    EXPECT_EQ(uis[0]->count(Event_GameLogNotice::TRIGGER_OFFERED), 1);
+    EXPECT_EQ(size(players[0], ZoneNames::STACK), 1);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), hand);
+    EXPECT_EQ(size(players[1], ZoneNames::STACK), 0);
+    EXPECT_EQ(size(players[2], ZoneNames::STACK), 0);
+}
+
+TEST_F(MonarchDrawTest, OpponentsBodyReplacementDoesNotOfferInAThreePlayerGame)
+{
+    playerCount = 3;
+    startGame();
+    put(players[2], "Test Win Rep", ZoneNames::TABLE);
+    const int hand = size(players[0], ZoneNames::HAND);
+    game->setActivePhase(kEndStep);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), hand + 1);
+    EXPECT_EQ(size(players[0], ZoneNames::STACK), 0);
+    EXPECT_EQ(uis[0]->count(Event_GameLogNotice::MONARCH_DRAW), 1);
+}
+
+TEST_F(MonarchDrawTest, UnsupportedBodyStaysRefused)
+{
+    startGame();
+    put(players[0], "Test Odd Rep", ZoneNames::TABLE);
+    const int hand = size(players[0], ZoneNames::HAND);
+    game->setActivePhase(kEndStep);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), hand);
+    EXPECT_EQ(size(players[0], ZoneNames::STACK), 0);
+    expectOneRefusalNaming("Test Odd Rep");
 }
 
 TEST_F(MonarchDrawTest, LaboratoryManiacWithCardsInLibraryStillDraws)

@@ -2309,7 +2309,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     const bool syntheticInitiativeOffer = immediateSvar == effecthandlers::kInitiativeUpkeepSvar ||
                                           immediateSvar == effecthandlers::kInitiativeStealSvar ||
                                           immediateSvar == effecthandlers::kMonarchStealSvar ||
-                                          immediateSvar == effecthandlers::kCyclingDrawSvar;
+                                          immediateSvar == effecthandlers::kCyclingDrawSvar ||
+                                          immediateSvar == effecthandlers::kMonarchDrawSvar;
     // KW-MORPH: the Ward {2} offer of a face-down Disguise permanent is named "a face-down card" (the hidden name must
     // not leak), so it has no script of its own: its keyword is read from the permanent, not from a face.
     // Even if the source leaves or turns face-up before resolution, the Ward branch handles it cleanly.
@@ -2463,7 +2464,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 firstLink = rules::ScriptAbility::parse(QStringLiteral("DB$ TakeInitiative"));
             } else if (execute == effecthandlers::kMonarchStealSvar) {
                 firstLink = rules::ScriptAbility::parse(QStringLiteral("DB$ BecomeMonarch"));
-            } else if (execute == effecthandlers::kCyclingDrawSvar) {
+            } else if (execute == effecthandlers::kCyclingDrawSvar || execute == effecthandlers::kMonarchDrawSvar) {
                 firstLink = rules::ScriptAbility::parse(QStringLiteral("DB$ Draw | Defined$ You | NumCards$ 1"));
             } else if (execute.isEmpty() || !face.svars.contains(execute)) {
                 return QStringLiteral("this trigger's effect (%1) is missing from the card").arg(execute);
@@ -8892,7 +8893,8 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
     if (spell->isOfferedTrigger() && spell->getOfferedTrigger() == rules::kImmediateTriggerOffer) {
         const QString svar = spell->getOfferedTriggerSvar().trimmed();
         if (svar == effecthandlers::kInitiativeUpkeepSvar || svar == effecthandlers::kInitiativeStealSvar ||
-            svar == effecthandlers::kMonarchStealSvar || svar == effecthandlers::kCyclingDrawSvar) {
+            svar == effecthandlers::kMonarchStealSvar || svar == effecthandlers::kCyclingDrawSvar ||
+            svar == effecthandlers::kMonarchDrawSvar) {
             refuse(Response_ValidTargets::NO_TARGETS, QStringLiteral("this trigger has no target"));
             return;
         }
