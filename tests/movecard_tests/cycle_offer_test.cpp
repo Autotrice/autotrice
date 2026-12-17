@@ -51,6 +51,8 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// The grouped movecard target already defines `RNG_Abstract *rng`; a second definition would not link.
+
 namespace
 {
 
