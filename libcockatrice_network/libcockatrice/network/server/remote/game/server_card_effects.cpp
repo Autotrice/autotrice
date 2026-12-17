@@ -5427,7 +5427,8 @@ QString runResolveSegment(SegmentContext &seg,
             QList<int> passOf; // for each spliced link, its pass
             int pass = 0;
             for (Server_Card *each : remembered.cards) {
-                for (const rules::ScriptAbility &eachLink : plan.instantiateCard(each->getZone()->getPlayer()->getPlayerId())) {
+                for (const rules::ScriptAbility &eachLink :
+                     plan.instantiateCard(each->getZone()->getPlayer()->getPlayerId())) {
                     spliced.append(eachLink);
                     passOf.append(pass);
                 }
