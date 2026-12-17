@@ -620,6 +620,16 @@ public:
         entry.triggers = spec.triggers;
         // A permission-only effect keeps no entry of its own, so the lapse flags belong to the stored grants.
         const bool permissionsOnly = entry.statics.isEmpty() && spec.triggers.isEmpty() && spec.replacements.isEmpty();
+        // "Your" in UntilTheEndOfYourNextTurn / UntilYourNextUpkeep is the effect's owner: the EffectOwner$ player when
+        // the link names one, else the source card's owner (not whoever controls it now).
+        const auto yourPlayer = [&](const EffectStatic &e) {
+            if (spec.ownedByTarget || !spec.ownerWord.isEmpty()) {
+                return e.controllerId;
+            }
+            Server_Player *own = effectsupport::cardOwner(
+                ctx.game, source, qobject_cast<Server_Player *>(ctx.game->getPlayer(entry.sourcePlayerId)));
+            return own ? own->getPlayerId() : e.controllerId;
+        };
         const auto applyDuration = [&](EffectStatic &e) {
             if (spec.permanent && !permissionsOnly) {
                 e.duration = serverrules::Duration::permanent();
@@ -630,10 +640,10 @@ public:
                 e.duration =
                     serverrules::Duration::whileSource(spec.whileControlled ? e.sourcePlayerId : -1, spec.untilUntaps);
             } else if (spec.untilNextUpkeep && !permissionsOnly) {
-                e.duration = serverrules::Duration::untilUpkeepOf(e.controllerId, ctx.game->getTurnNumber());
+                e.duration = serverrules::Duration::untilUpkeepOf(yourPlayer(e), ctx.game->getTurnNumber());
             } else if (spec.untilEndOfNextTurn && !permissionsOnly) {
                 // R1: "until the end of your next turn": its owner's turn, later than the one this was made in.
-                e.duration = serverrules::Duration::untilEndOfTurnOf(e.controllerId, ctx.game->getTurnNumber());
+                e.duration = serverrules::Duration::untilEndOfTurnOf(yourPlayer(e), ctx.game->getTurnNumber());
             } else if (spec.untilEndOfCombat) {
                 e.duration = serverrules::Duration::endOfCombat();
             } else if (spec.untilEndOfNextUntap) {

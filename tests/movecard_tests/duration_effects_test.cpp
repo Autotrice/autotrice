@@ -809,6 +809,28 @@ TEST_F(DurationEffectsTest, AnimateUntilTheEndOfYourNextTurnMadeOnAnOpponentsTur
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
 }
 
+// R1: "your" is the card's owner, not whoever controls the ability: a card owned by A, held by B, ends at A's turn end.
+TEST_F(DurationEffectsTest, AnimateUntilTheEndOfYourNextTurnReadsTheOwnerNotTheController)
+{
+    startGame();
+    Server_Card *relay = put(players[1], "Test Relay", ZoneNames::TABLE);
+    relay->setAnnotation(QStringLiteral("Owner: A"));
+    Command_ActivateAbility cmd;
+    cmd.set_card_id(relay->getId());
+    cmd.set_ability_index(0);
+    ResponseContainer rc(0);
+    GameEventStorage activated;
+    ASSERT_EQ(players[1]->cmdActivateAbility(cmd, rc, activated), Response::RespOk);
+    Server_Card *ability = players[1]->getZones().value(ZoneNames::STACK)->getCards().last();
+    ASSERT_EQ(resolve(players[1], ability), Response::RespOk);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->getEotBuffs().first().duration.playerId, players[0]->getPlayerId());
+    advance(3); // the end of turns 1, 2 (B's, the controller) and 3
+    EXPECT_EQ(game->getEotBuffs().size(), 1);
+    advance(1); // the end of A's next turn
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
 TEST_F(DurationEffectsTest, AnimateUntilTheEndOfYourNextTurnUndoesAsOneUnit)
 {
     startGame();

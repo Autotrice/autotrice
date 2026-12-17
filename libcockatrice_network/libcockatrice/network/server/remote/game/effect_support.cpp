@@ -749,6 +749,11 @@ static Server_Player *ownerOf(Server_Game *game, const Server_Card *card, Server
     return nullptr;
 }
 
+Server_Player *cardOwner(Server_Game *game, const Server_Card *card, Server_Player *battlefield)
+{
+    return card && game ? ownerOf(game, card, battlefield) : battlefield;
+}
+
 /// Finds the owner of @p permanent on @p battlefield and checks that it can go to one of the owner's
 /// zones. Returns the reason it can't, or an empty string.
 QString findOwner(Server_Game *game, const Server_Card *permanent, Server_Player *battlefield, Server_Player *&owner)

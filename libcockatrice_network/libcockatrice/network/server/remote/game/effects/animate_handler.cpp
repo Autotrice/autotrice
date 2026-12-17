@@ -378,12 +378,14 @@ public:
             if (!ctx.caster) {
                 return QStringLiteral("nobody controls this animation; apply it by hand");
             }
+            // "Your" is the owner of the card whose ability this is, not whoever controls the ability.
+            Server_Card *host = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
+            Server_Player *own = effectsupport::cardOwner(ctx.game, host, ctx.caster);
+            const int yourId = own ? own->getPlayerId() : ctx.caster->getPlayerId();
             if (spec.duration == rules::AnimateSpec::UntilEndOfYourNextTurn) {
-                buff.duration =
-                    serverrules::Duration::untilEndOfTurnOf(ctx.caster->getPlayerId(), ctx.game->getTurnNumber());
+                buff.duration = serverrules::Duration::untilEndOfTurnOf(yourId, ctx.game->getTurnNumber());
             } else {
-                buff.duration =
-                    serverrules::Duration::untilUpkeepOf(ctx.caster->getPlayerId(), ctx.game->getTurnNumber());
+                buff.duration = serverrules::Duration::untilUpkeepOf(yourId, ctx.game->getTurnNumber());
             }
         }
         if (spec.duration == rules::AnimateSpec::UntilEndOfCombat) {

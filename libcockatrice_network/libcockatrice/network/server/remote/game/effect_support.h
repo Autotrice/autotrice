@@ -157,6 +157,9 @@ QList<Server_Player *> inTurnOrderFrom(const Server_Game *game,
 /// Finds the owner of @p permanent on @p battlefield and checks that it can go to one of the owner's
 /// zones. Returns the reason it can't, or an empty string.
 QString findOwner(Server_Game *game, const Server_Card *permanent, Server_Player *battlefield, Server_Player *&owner);
+/// The owner of @p card (the "Owner: name" annotation of a card that changed hands), else @p battlefield; null when the
+/// annotation names nobody in the game. Unlike findOwner it refuses nothing: "your" in a duration reads it.
+Server_Player *cardOwner(Server_Game *game, const Server_Card *card, Server_Player *battlefield);
 
 /// Moves @p cards from @p from to @p to (position @p x) through the ordinary move primitive. A non-empty
 /// @p activeFace is the face the cards enter the battlefield (or stack) showing; it is ignored for other zones.
