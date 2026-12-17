@@ -116,7 +116,7 @@ rules::Match ContinuousWalk::affects(const ContinuousStatic &line,
     return line.uncertain && match == rules::Match::Yes ? rules::Match::Unknown : match;
 }
 
-StaticGrants::StaticGrants(Server_Game *_game, const rules::CardScriptLibrary &_library)
+StaticGrants::StaticGrants(Server_Game *_game, const rules::CardScriptLibrary &_library, bool costLines)
     : game(_game), library(_library)
 {
     auto scanSource = [&](const Server_Player *player, const Server_Card *source) {
@@ -130,7 +130,7 @@ StaticGrants::StaticGrants(Server_Game *_game, const rules::CardScriptLibrary &_
                 continue; // cheap test first; a Station line is the source's own (liveStaticsOf)
             }
             rules::AbilityGrant grant = rules::AbilityGrant::parse(line, *face);
-            if (grant.otherStatics) {
+            if (costLines ? grant.costStatics : grant.otherStatics) {
                 const bool uncertain = abilityLossOf(game, library, source).kind == AbilityLossKind::Unknown;
                 grantors.append({player, source, face, &line, std::move(grant), uncertain});
             }
@@ -287,7 +287,8 @@ void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)>
                             continue;
                         }
                         for (const rules::ScriptAbility &ability : face->statics) {
-                            if (ability.has(QStringLiteral("EffectZone")) && rules::effectZoneNames(ability, zoneWord)) {
+                            if (ability.has(QStringLiteral("EffectZone")) &&
+                                rules::effectZoneNames(ability, zoneWord)) {
                                 visit({player, source, face, &ability, nullptr});
                             }
                         }

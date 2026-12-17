@@ -50,6 +50,10 @@ struct AbilityGrant
     /// receiver's own static, on a line without `Station$`. The grantor's face holds the names and SVars; "Self",
     /// "You" and "Equipped" in the granted line mean the receiver's.
     bool otherStatics = false;
+    /// GRANT-COST: every AddStaticAbility$ line is a `ReduceCost` / `RaiseCost` mode, on a line without `Station$`,
+    /// from the battlefield. The server prices spells and abilities with it as the receiver's own cost static ("Self"
+    /// is the receiver). Never set together with otherStatics: the keyword and P/T readers do not see these lines.
+    bool costStatics = false;
     /// CONT-GRANTS-2: the server runs every part of the grant: each AddAbility$ line is a mana or activated line its
     /// reader runs, each AddTrigger$ line passes, AddStaticAbility$ only as stationStatics or otherStatics (mixed
     /// grants included). AddSVar$ is fine beside them: the granted lines are always read from the grantor face, where
