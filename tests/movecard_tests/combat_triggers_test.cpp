@@ -309,6 +309,16 @@ protected:
         return result;
     }
 
+    /// G1a: how many triggers @p player's offers stand for (identical ones from one event share a token).
+    static int memberCount(Server_Player *player)
+    {
+        int members = 0;
+        for (const Server_Card *offer : offers(player)) {
+            members += offer->getOfferCount();
+        }
+        return members;
+    }
+
     int noticeCount(Event_GameLogNotice::NoticeType type) const
     {
         return int(uis[0]->notices.count(int(type)));
@@ -426,7 +436,7 @@ TEST_F(CombatTriggersTest, BlockedByCreatureOffersPerBlocker)
     ASSERT_EQ(block(players[1], place(players[1], "Test Bear", ZoneNames::TABLE), biter), Response::RespOk);
     ASSERT_EQ(block(players[1], place(players[1], "Test Bear", ZoneNames::TABLE), biter), Response::RespOk);
     ASSERT_EQ(confirmBlockers(players[1]), Response::RespOk);
-    EXPECT_EQ(offers(players[0]).size(), 2);
+    EXPECT_EQ(memberCount(players[0]), 2);
 }
 
 TEST_F(CombatTriggersTest, BlockerWatchesItsOwnBlockOnly)

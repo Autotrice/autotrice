@@ -68,3 +68,34 @@ TEST(DelayedRefsSpec, AnEffectThatDoesNotCheckTheObjectStaysManual)
         parse("TriggeredNewCardLKICopy", kEndStep, "DB$ LoseLife | Defined$ You | LifeAmount$ 1 | SubAbility$ Return");
     EXPECT_TRUE(chain.supported()) << chain.reasons.join(",").toStdString();
 }
+
+namespace
+{
+DelayedTriggerSpec parseCondition(const QString &extra)
+{
+    const QString line = QStringLiteral("DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | Execute$ Act | "
+                                        "RememberObjects$ Remembered | ConditionDefined$ Remembered | %1")
+                             .arg(extra);
+    const QMap<QString, QString> svars = {{"Delay", line}, {"Act", "DB$ Destroy | Defined$ Remembered"}};
+    return DelayedTriggerSpec::parse(ScriptAbility::parse(line), svars);
+}
+} // namespace
+
+TEST(DelayedRefsSpec, ConditionPresentNamesASelectorOfTheCarriedCards)
+{
+    const DelayedTriggerSpec spec = parseCondition("ConditionPresent$ Creature | ConditionCompare$ GE1");
+    EXPECT_TRUE(spec.supported()) << spec.reasons.join(",").toStdString();
+    EXPECT_EQ(spec.conditionSelector, QString("Creature"));
+    EXPECT_TRUE(spec.onlyIfRemembered);
+    const DelayedTriggerSpec plain = parseCondition("ConditionPresent$ Card");
+    EXPECT_TRUE(plain.supported());
+    EXPECT_TRUE(plain.conditionSelector.isEmpty());
+}
+
+TEST(DelayedRefsSpec, OtherConditionFormsStayManual)
+{
+    EXPECT_TRUE(
+        parseCondition("ConditionPresent$ Creature | ConditionCompare$ EQ0").reasons.contains("delayed:Condition"));
+    EXPECT_TRUE(
+        parseCondition("ConditionPresent$ Creature | ConditionZone$ Stack").reasons.contains("delayed:Condition"));
+}

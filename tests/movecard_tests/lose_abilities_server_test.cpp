@@ -742,7 +742,11 @@ TEST_F(LoseAbilitiesServerTest, PanharmoniconDoublerAndDisablerRespectRemoveAllA
     put(players[0], QStringLiteral("Test Bear"));
     GameEventStorage gesBase;
     game->offerTriggers(gesBase);
-    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 2);
+    int baseMembers = 0; // G1a: identical offers share a token; count the triggers it stands for
+    for (const Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+        baseMembers += card->isOfferedTrigger() ? card->getOfferCount() : 1;
+    }
+    EXPECT_EQ(baseMembers, 2);
     zone(players[0], ZoneNames::STACK)->clear();
 
     // Dress Down removes the doubler's printed Panharmonicon static -> only 1 offer.

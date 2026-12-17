@@ -317,8 +317,9 @@ protected:
     int resolveAll(Server_Player *player)
     {
         const int before = life(player);
-        for (Server_Card *offer : offers(player)) {
-            EXPECT_EQ(resolve(player, offer), Response::RespOk);
+        // G1a: identical offers share a token and each Resolve takes one member, so resolve until none are left.
+        for (int guard = 0; guard < 100 && !offers(player).isEmpty(); ++guard) {
+            EXPECT_EQ(resolve(player, offers(player).first()), Response::RespOk);
         }
         return life(player) - before;
     }
@@ -425,7 +426,9 @@ TEST_F(CopyTriggersTest, ACopyOfAWatcherWatchesOtherCreatures)
     ASSERT_EQ(clone->getCopyOf(), QString("Test Watcher"));
     resolveAll(players[1]);
     put(players[1], "Test Bear");
-    EXPECT_EQ(offers(players[1]).size(), 2) << "the Watcher and the copy of it each see the Bear enter";
+    ASSERT_EQ(offers(players[1]).size(), 1) << "G1a: identical triggers share one token";
+    EXPECT_EQ(offers(players[1]).first()->getOfferCount(), 2)
+        << "the Watcher and the copy of it each see the Bear enter";
     EXPECT_EQ(resolveAll(players[1]), 10);
 }
 

@@ -94,7 +94,7 @@ QStringList checkDigUntil(const ScriptAbility &ability, bool playerChosen, const
         }
     }
     if (ability.has(QStringLiteral("Valid"))) {
-        for (const QString &part : ValidSelector::parse(ability.param(QStringLiteral("Valid"))).unsupported) {
+        for (const QString &part : ValidSelector::unsupportedWithSVars(ability.param(QStringLiteral("Valid")), svars)) {
             reasons.append(QStringLiteral("valid:") + part);
         }
     }

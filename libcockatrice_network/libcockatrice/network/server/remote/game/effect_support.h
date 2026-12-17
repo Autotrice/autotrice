@@ -136,7 +136,22 @@ void repeatPasses(const rules::ScriptAbility &link,
                   const QList<Server_Player *> &players,
                   bool *halted,
                   QString *refusal,
-                  const std::function<void(const rules::ScriptAbility &pass)> &pass);
+                  const std::function<void(const rules::ScriptAbility &pass)> &pass,
+                  bool *lazy = nullptr);
+
+/// RP1: a Repeat with a stop param (RepeatCheckSVar$, RepeatDefined$, RepeatPresent$). repeatPasses plans its first
+/// pass and the resolver keeps the link as a marker; at the marker repeatVerdict measures the planned state.
+bool hasRepeatStop(const rules::ScriptAbility &link);
+
+enum class RepeatVerdict
+{
+    Stop,
+    Again,
+    Refuse, ///< @p why is the gap key
+};
+
+/// RP1: whether the marker's loop plans another pass, after @p passes passes, with @p ctx reading the planned state.
+RepeatVerdict repeatVerdict(const rules::ScriptAbility &marker, EffectPlanContext ctx, int passes, QString *why);
 
 /// REPEAT-REMEMBERED (effects/repeat_expand.cpp): why a RepeatEach at @p marker in @p links can't iterate over @p
 /// cards, the cards the planner has remembered so far; empty when it can. Only the producers the planner tracks

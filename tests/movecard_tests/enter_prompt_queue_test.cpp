@@ -393,6 +393,16 @@ protected:
         return found;
     }
 
+    /// G1a: how many triggers @p player's offers stand for (identical ones from one event share a token).
+    static int memberCount(Server_Player *player)
+    {
+        int members = 0;
+        for (const Server_Card *offer : offers(player)) {
+            members += offer->getOfferCount();
+        }
+        return members;
+    }
+
     static int plusCounters(const Server_Card *card)
     {
         return card->getCounters().value(card->counterIdForType(QStringLiteral("P1P1")), 0);
@@ -424,7 +434,7 @@ TEST_F(EnterPromptQueueTest, TwoPayLifeLandsEnteringTogetherWithLifeForOnlyOne)
     EXPECT_EQ(players[0]->getLifeTotal(), 1);
     EXPECT_EQ(asked(), -1) << "1 life does not pay for the second";
     EXPECT_NE(first->getTapped(), second->getTapped()) << "one was paid for, the other entered tapped";
-    EXPECT_EQ(offers(players[2]).size(), 2) << "each land entered once";
+    EXPECT_EQ(memberCount(players[2]), 2) << "each land entered once";
 }
 
 TEST_F(EnterPromptQueueTest, QuestionsOfSeveralPlayersAreAskedInTurnOrder)
@@ -722,7 +732,7 @@ TEST_F(EnterPromptQueueTest, UndoWhileTheQuestionsWaitTakesBackTheWholeBatchAndT
     ASSERT_EQ(asked(), 0);
     answer({"Enter tapped"});
     EXPECT_EQ(asked(), -1);
-    EXPECT_EQ(offers(players[2]).size(), 2);
+    EXPECT_EQ(memberCount(players[2]), 2);
     undo();
     EXPECT_TRUE(cards(players[0], ZoneNames::GRAVE).contains(land));
     EXPECT_TRUE(cards(players[1], ZoneNames::GRAVE).contains(chooser));

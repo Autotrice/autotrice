@@ -279,3 +279,38 @@ TEST_F(PhasingImprintTest, OtherCardsImprintIsUntouched)
 }
 
 } // namespace
+
+TEST_F(PhasingImprintTest, PhasingOutKeepsRememberedCardsAndPlayers)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *kept = put(players[0], "Test Bear", ZoneNames::EXILE);
+    ASSERT_TRUE(bear && kept);
+    bear->setRemembered({kept}, {1}, true);
+
+    GameEventStorage ges;
+    phasing::phaseOut(ges, bear);
+    EXPECT_EQ(bear->getRememberedCards(), QList<Server_Card *>({kept})); // phasing is not a zone change
+    phasing::phaseIn(ges, bear);
+    EXPECT_EQ(bear->getRememberedCards(), QList<Server_Card *>({kept}));
+    EXPECT_EQ(bear->getRememberedPlayers(), QList<int>({1}));
+    EXPECT_TRUE(bear->isRememberedKnown());
+}
+
+TEST_F(PhasingImprintTest, AttachedCardPhasedOutWithItKeepsItsRememberedCards)
+{
+    startGame();
+    Server_Card *host = put(players[0], "Test Bear");
+    Server_Card *aura = put(players[0], "Test Bear");
+    Server_Card *kept = put(players[0], "Test Bear", ZoneNames::EXILE);
+    ASSERT_TRUE(host && aura && kept);
+    aura->setRemembered({kept}, {}, true);
+    aura->setParentCard(host);
+
+    GameEventStorage ges;
+    phasing::phaseOut(ges, host);
+    ASSERT_TRUE(aura->getPhasedOutIndirectly());
+    phasing::phaseIn(ges, host);
+    EXPECT_EQ(aura->getRememberedCards(), QList<Server_Card *>({kept}));
+    EXPECT_TRUE(aura->isRememberedKnown());
+}
