@@ -23,27 +23,28 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
-#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
+// The global `RNG_Abstract *rng` is defined once for every movecard test in movecard_rng.cpp.
 namespace
 {
 
@@ -97,25 +98,70 @@ public:
 
 const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
-    {"drain", "Name:Test Drain\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Player.Opponent | RepeatSubAbility$ DBLose\nSVar:DBLose:DB$ LoseLife | Defined$ Player.IsRemembered | LifeAmount$ 3\n"},
-    {"all", "Name:Test All\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBLose | SubAbility$ DBYou\nSVar:DBLose:DB$ LoseLife | Defined$ Player.IsRemembered | LifeAmount$ 2 | SubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | Defined$ Remembered | NumCards$ 1\nSVar:DBYou:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
-    {"halve", "Name:Test Halve\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBDmg\nSVar:DBDmg:DB$ DealDamage | Defined$ Remembered | NumDmg$ HX\nSVar:HX:PlayerCountRemembered$LifeTotal/HalfDown\n"},
-    {"mill", "Name:Test Mill\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Player.Opponent | RepeatSubAbility$ DBMill\nSVar:DBMill:DB$ Mill | Defined$ Remembered | NumCards$ Y\nSVar:Y:PlayerCountRemembered$CardsInHand\n"},
-    {"late", "Name:Test Late\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | Defined$ Player.IsRemembered | NumCards$ 1 | SubAbility$ DBLose\nSVar:DBLose:DB$ LoseLife | Defined$ Player.IsRemembered | LifeAmount$ HX\nSVar:HX:PlayerCountRemembered$LifeTotal\n"},
-    {"cards", "Name:Test Cards\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatCards$ Creature | RepeatSubAbility$ DBLose\nSVar:DBLose:DB$ LoseLife | Defined$ Player.IsRemembered | LifeAmount$ 1\n"},
+    {"drain", "Name:Test Drain\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Player.Opponent | "
+              "RepeatSubAbility$ DBLose\nSVar:DBLose:DB$ LoseLife | Defined$ Player.IsRemembered | LifeAmount$ 3\n"},
+    {"all", "Name:Test All\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ "
+            "DBLose | SubAbility$ DBYou\nSVar:DBLose:DB$ LoseLife | Defined$ Player.IsRemembered | LifeAmount$ 2 | "
+            "SubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | Defined$ Remembered | NumCards$ 1\nSVar:DBYou:DB$ GainLife | "
+            "Defined$ You | LifeAmount$ 1\n"},
+    {"halve", "Name:Test Halve\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Player | "
+              "RepeatSubAbility$ DBDmg\nSVar:DBDmg:DB$ DealDamage | Defined$ Remembered | NumDmg$ "
+              "HX\nSVar:HX:PlayerCountRemembered$LifeTotal/HalfDown\n"},
+    {"mill",
+     "Name:Test Mill\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Player.Opponent | RepeatSubAbility$ "
+     "DBMill\nSVar:DBMill:DB$ Mill | Defined$ Remembered | NumCards$ Y\nSVar:Y:PlayerCountRemembered$CardsInHand\n"},
+    {"late",
+     "Name:Test Late\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ "
+     "DBDraw\nSVar:DBDraw:DB$ Draw | Defined$ Player.IsRemembered | NumCards$ 1 | SubAbility$ DBLose\nSVar:DBLose:DB$ "
+     "LoseLife | Defined$ Player.IsRemembered | LifeAmount$ HX\nSVar:HX:PlayerCountRemembered$LifeTotal\n"},
+    {"cards", "Name:Test Cards\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatCards$ Creature | "
+              "RepeatSubAbility$ DBLose\nSVar:DBLose:DB$ LoseLife | Defined$ Player.IsRemembered | LifeAmount$ 1\n"},
     {"bare", "Name:Test Bare\nManaCost:B\nTypes:Sorcery\nA:SP$ LoseLife | Defined$ RememberedPlayer | LifeAmount$ 1\n"},
+    {"exiler", "Name:Test Exiler\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Battlefield | Destination$ "
+               "Exile | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 3 | RememberLKI$ True | SubAbility$ "
+               "DBEach\nSVar:DBEach:DB$ RepeatEach | DefinedCards$ DirectRemembered | Zone$ Exile | UseImprinted$ True "
+               "| RepeatSubAbility$ DBHurt | SubAbility$ DBClean\nSVar:DBHurt:DB$ LoseLife | Defined$ "
+               "ImprintedController | LifeAmount$ 3\nSVar:DBClean:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"bouncer", "Name:Test Bouncer\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Battlefield | Destination$ "
+                "Hand | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 3 | SubAbility$ DBEach\nSVar:DBEach:DB$ "
+                "RepeatEach | DefinedCards$ Targeted | RepeatSubAbility$ DBHurt\nSVar:DBHurt:DB$ LoseLife | Defined$ "
+                "RememberedController | LifeAmount$ 2\n"},
+    {"forgetful", "Name:Test Forgetful\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Battlefield | "
+                  "Destination$ Hand | ValidTgts$ Creature | SubAbility$ DBEach\nSVar:DBEach:DB$ RepeatEach | "
+                  "DefinedCards$ DirectRemembered | UseImprinted$ True | RepeatSubAbility$ DBHurt\nSVar:DBHurt:DB$ "
+                  "LoseLife | Defined$ ImprintedController | LifeAmount$ 2\n"},
+    {"imprint",
+     "Name:Test Imprint\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatCards$ Creature | UseImprinted$ True | "
+     "RepeatSubAbility$ DBHurt\nSVar:DBHurt:DB$ LoseLife | Defined$ ImprintedController | LifeAmount$ 2\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"leech", "Name:Test Leech\nManaCost:1 B\nTypes:Creature Leech\nPT:1/1\nK:Lifelink\n"},
-    {"each", "Name:Test Each\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatCards$ Creature.YouCtrl | RepeatSubAbility$ DBLose\nSVar:DBLose:DB$ LoseLife | Defined$ RememberedController | LifeAmount$ 1\n"},
-    {"ordered", "Name:Test Ordered\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatCards$ Creature | ChooseOrder$ True | RepeatSubAbility$ DBLose\nSVar:DBLose:DB$ LoseLife | Defined$ RememberedController | LifeAmount$ 1\n"},
-    {"grave", "Name:Test Grave\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatCards$ Creature | Zone$ Graveyard | RepeatSubAbility$ DBLose\nSVar:DBLose:DB$ LoseLife | Defined$ RememberedController | LifeAmount$ 2\n"},
-    {"selfie", "Name:Test Selfie\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | DefinedCards$ Self | RepeatSubAbility$ DBLose\nSVar:DBLose:DB$ LoseLife | Defined$ RememberedController | LifeAmount$ 4\n"},
-    {"recall", "Name:Test Recall\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | DefinedCards$ Remembered | RepeatSubAbility$ DBLose\nSVar:DBLose:DB$ LoseLife | Defined$ RememberedController | LifeAmount$ 1\n"},
-    {"nest", "Name:Test Nest\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatCards$ Creature | RepeatSubAbility$ DBInner\nSVar:DBInner:DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBLose\nSVar:DBLose:DB$ LoseLife | Defined$ Player.IsRemembered | LifeAmount$ 1\n"},
-    {"power", "Name:Test Power\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatCards$ Creature | RepeatSubAbility$ DBHit\nSVar:DBHit:DB$ DealDamage | Defined$ RememberedController | DamageSource$ Remembered | NumDmg$ X\nSVar:X:Remembered$CardPower\n"},
-    {"mv", "Name:Test Value\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatCards$ Creature | RepeatSubAbility$ DBHit\nSVar:DBHit:DB$ DealDamage | Defined$ RememberedController | DamageSource$ Remembered | NumDmg$ X\nSVar:X:Remembered$CardManaCost\n"},
-    {"both", "Name:Test Both\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatCards$ Creature | RepeatSubAbility$ DBPow\nSVar:DBPow:DB$ DealDamage | Defined$ RememberedController | DamageSource$ Remembered | NumDmg$ X | SubAbility$ DBMv\nSVar:DBMv:DB$ DealDamage | Defined$ RememberedController | DamageSource$ Remembered | NumDmg$ Y\nSVar:X:Remembered$CardPower\nSVar:Y:Remembered$CardManaCost\n"},
-    {"remember", "Name:Test Remember\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBDiscard\nSVar:DBDiscard:DB$ Discard | Defined$ Player.IsRemembered | Mode$ Hand | RememberDiscarded$ True\n"},
+    {"each", "Name:Test Each\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatCards$ Creature.YouCtrl | "
+             "RepeatSubAbility$ DBLose\nSVar:DBLose:DB$ LoseLife | Defined$ RememberedController | LifeAmount$ 1\n"},
+    {"ordered",
+     "Name:Test Ordered\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatCards$ Creature | ChooseOrder$ True | "
+     "RepeatSubAbility$ DBLose\nSVar:DBLose:DB$ LoseLife | Defined$ RememberedController | LifeAmount$ 1\n"},
+    {"grave", "Name:Test Grave\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatCards$ Creature | Zone$ Graveyard "
+              "| RepeatSubAbility$ DBLose\nSVar:DBLose:DB$ LoseLife | Defined$ RememberedController | LifeAmount$ 2\n"},
+    {"selfie", "Name:Test Selfie\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | DefinedCards$ Self | RepeatSubAbility$ "
+               "DBLose\nSVar:DBLose:DB$ LoseLife | Defined$ RememberedController | LifeAmount$ 4\n"},
+    {"recall", "Name:Test Recall\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | DefinedCards$ Remembered | "
+               "RepeatSubAbility$ DBLose\nSVar:DBLose:DB$ LoseLife | Defined$ RememberedController | LifeAmount$ 1\n"},
+    {"nest", "Name:Test Nest\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatCards$ Creature | RepeatSubAbility$ "
+             "DBInner\nSVar:DBInner:DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBLose\nSVar:DBLose:DB$ "
+             "LoseLife | Defined$ Player.IsRemembered | LifeAmount$ 1\n"},
+    {"power", "Name:Test Power\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatCards$ Creature | "
+              "RepeatSubAbility$ DBHit\nSVar:DBHit:DB$ DealDamage | Defined$ RememberedController | DamageSource$ "
+              "Remembered | NumDmg$ X\nSVar:X:Remembered$CardPower\n"},
+    {"mv", "Name:Test Value\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatCards$ Creature | RepeatSubAbility$ "
+           "DBHit\nSVar:DBHit:DB$ DealDamage | Defined$ RememberedController | DamageSource$ Remembered | NumDmg$ "
+           "X\nSVar:X:Remembered$CardManaCost\n"},
+    {"both", "Name:Test Both\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatCards$ Creature | RepeatSubAbility$ "
+             "DBPow\nSVar:DBPow:DB$ DealDamage | Defined$ RememberedController | DamageSource$ Remembered | NumDmg$ X "
+             "| SubAbility$ DBMv\nSVar:DBMv:DB$ DealDamage | Defined$ RememberedController | DamageSource$ Remembered "
+             "| NumDmg$ Y\nSVar:X:Remembered$CardPower\nSVar:Y:Remembered$CardManaCost\n"},
+    {"remember",
+     "Name:Test Remember\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ "
+     "DBDiscard\nSVar:DBDiscard:DB$ Discard | Defined$ Player.IsRemembered | Mode$ Hand | RememberDiscarded$ True\n"},
 };
 
 /// The real script of @p file ("r/rakdos_charm.txt"), or an empty string (FORGE_CARDSFOLDER unset).
@@ -146,7 +192,11 @@ Event_PromptRequest requestOf(const GameEventStorage &ges)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Drain", "Test All", "Test Halve", "Test Mill", "Test Late", "Test Cards", "Test Remember", "Test Each", "Test Ordered", "Test Grave", "Test Selfie", "Test Recall", "Test Nest", "Test Power", "Test Value", "Test Both", "Test Leech", "Rakdos Charm", "Sylvan Library"}) {
+    for (const char *name :
+         {"Test Drain",    "Test All",       "Test Halve",   "Test Mill",    "Test Late",     "Test Cards",
+          "Test Remember", "Test Each",      "Test Ordered", "Test Grave",   "Test Selfie",   "Test Exiler",
+          "Test Bouncer",  "Test Forgetful", "Test Imprint", "Test Recall",  "Test Nest",     "Test Power",
+          "Test Value",    "Test Both",      "Test Leech",   "Rakdos Charm", "Sylvan Library"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
@@ -312,10 +362,8 @@ protected:
         return player->cmdUndoResolve(cmd, rc, ges);
     }
 
-    static Response::ResponseCode answer(Server_Player *player,
-                                         unsigned promptId,
-                                         std::initializer_list<unsigned> options,
-                                         GameEventStorage &ges)
+    static Response::ResponseCode
+    answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
@@ -332,7 +380,9 @@ protected:
     }
 };
 
-#define CAST(spell, name, p) Server_Card *spell = put(p, name, ZoneNames::STACK); ASSERT_NE(spell, nullptr)
+#define CAST(spell, name, p)                                                                                           \
+    Server_Card *spell = put(p, name, ZoneNames::STACK);                                                               \
+    ASSERT_NE(spell, nullptr)
 
 TEST_F(RepeatEachTest, EachOpponentLosesLife)
 {
@@ -590,3 +640,95 @@ TEST_F(RepeatEachTest, ChainReadingPowerAndManaValueUsesBoth)
 }
 
 } // namespace
+
+namespace
+{
+void aim(Server_Player *by, Server_Card *spell, Server_Player *owner, Server_Card *at)
+{
+    Command_CreateArrow arrow;
+    arrow.set_start_player_id(by->getPlayerId());
+    arrow.set_start_zone(ZoneNames::STACK);
+    arrow.set_start_card_id(spell->getId());
+    arrow.set_target_player_id(owner->getPlayerId());
+    arrow.set_target_zone(ZoneNames::TABLE);
+    arrow.set_target_card_id(at->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(by->cmdCreateArrow(arrow, rc, ges), Response::RespOk);
+}
+} // namespace
+
+TEST_F(RepeatEachTest, DirectRememberedUseImprintedHitsEachExiledCardsController)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear");
+    Server_Card *theirs = put(players[1], "Test Bear");
+    CAST(spell, "Test Exiler", players[0]);
+    aim(players[0], spell, players[0], mine);
+    aim(players[0], spell, players[1], theirs);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 37);
+    EXPECT_EQ(players[1]->getLifeTotal(), 37);
+    EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 1);
+    EXPECT_EQ(zone(players[1], ZoneNames::EXILE)->getCards().size(), 1);
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 0);
+    EXPECT_EQ(zone(players[1], ZoneNames::EXILE)->getCards().size(), 0);
+}
+
+TEST_F(RepeatEachTest, DirectRememberedWithNoTargetsDoesNothing)
+{
+    startGame();
+    CAST(spell, "Test Exiler", players[0]);
+    GameEventStorage ges;
+    resolve(players[0], spell, ges); // whether a no-target spell is run or left to the caster, nobody loses life
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+}
+
+TEST_F(RepeatEachTest, TargetedRunsOncePerTargetAndUndoesAsOne)
+{
+    startGame();
+    Server_Card *a = put(players[0], "Test Bear");
+    Server_Card *b = put(players[0], "Test Bear");
+    Server_Card *c = put(players[1], "Test Bear");
+    CAST(spell, "Test Bouncer", players[0]);
+    aim(players[0], spell, players[0], a);
+    aim(players[0], spell, players[0], b);
+    aim(players[0], spell, players[1], c);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 36);
+    EXPECT_EQ(players[1]->getLifeTotal(), 38);
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 2);
+}
+
+TEST_F(RepeatEachTest, DirectRememberedNeedsAProducerThatRemembers)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    CAST(spell, "Test Forgetful", players[0]);
+    aim(players[0], spell, players[0], bear);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 1) << "a refusal changes nothing";
+}
+
+TEST_F(RepeatEachTest, UseImprintedOutsideTargetedFormsStaysManual)
+{
+    startGame();
+    put(players[0], "Test Bear");
+    CAST(spell, "Test Imprint", players[0]);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+}
