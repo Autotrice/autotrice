@@ -1,17 +1,17 @@
-Generated 2026-12-16 from commander-rules 2acaced6e (FORGE_COVERAGE_SHA) against the Forge cardsfolder. Regenerate with FORGE_CARDSFOLDER, FORGE_COVERAGE_SHA and FORGE_COVERAGE_OUT=docs/forge-coverage.md set, running forge_coverage_test.
+Generated 2026-12-17 from commander-rules 53a5eb8c8 (FORGE_COVERAGE_SHA) against the Forge cardsfolder. Regenerate with FORGE_CARDSFOLDER, FORGE_COVERAGE_SHA and FORGE_COVERAGE_OUT=docs/forge-coverage.md set, running forge_coverage_test.
 
 ## Totals
 
-- Fully automated (no blocking reason; includes faces with nothing to do): 27997 (78.9%)
-- Partly automated (something automated, something blocked): 1810 (5.1%)
-- Manual (nothing automated, something blocked): 5664 (16.0%)
+- Fully automated (no blocking reason; includes faces with nothing to do): 28068 (79.1%)
+- Partly automated (something automated, something blocked): 1812 (5.1%)
+- Manual (nothing automated, something blocked): 5591 (15.8%)
 - Files: 34482, faces: 35471
-- Faces with anything automated: 27417 (77.3%)
+- Faces with anything automated: 27490 (77.5%)
 - Faces with no abilities, statics or replacements: 2384 (6.7%)
-- Faces with abilities, all automated: 25613 (72.2%)
-- Faces vetoed by a static or replacement: 1319 (3.7%)
-- Abilities supported: 29760 / 37214 (80.0%)
-- Spell abilities (SP$) supported: 6019 / 7774 (77.4%)
+- Faces with abilities, all automated: 25684 (72.4%)
+- Faces vetoed by a static or replacement: 1276 (3.6%)
+- Abilities supported: 29840 / 37214 (80.2%)
+- Spell abilities (SP$) supported: 6027 / 7774 (77.5%)
 
 ## Top 25 refusal reasons by card face
 
@@ -23,37 +23,38 @@ Every blocking reason counted once per face, whether or not it is the only one. 
 | 124 | `duration:Perpetual` |
 | 90 | `replacement:remembered` |
 | 90 | `static:mode.Continuous` |
-| 90 | `trigger:remembered` |
 | 88 | `makecard:name` |
 | 84 | `trigger:SetInMotion` |
 | 79 | `static-param:Continuous.EffectZone` |
-| 72 | `zone:ChangeZone.Origin.Command` |
+| 79 | `trigger:remembered` |
 | 68 | `valid:Player` |
-| 65 | `targets:none` |
 | 63 | `grants:staticAbilities` |
 | 62 | `param:ChangeZone.DefinedPlayer` |
 | 58 | `api:Bookkeeping` |
 | 58 | `trigger:PlaneswalkedTo` |
-| 56 | `trigger-param:SpellCast.Static` |
+| 54 | `targets:none` |
 | 52 | `param:ChangeZone.ChangeType` |
-| 48 | `static-param:Continuous.AddTrigger` |
-| 48 | `static-param:Continuous.IsPresent` |
-| 47 | `zone:Continuous.AffectedZone.Stack` |
+| 50 | `zone:ChangeZone.Origin.Command` |
+| 47 | `static-param:Continuous.AddTrigger` |
 | 45 | `static-param:Continuous.AddKeyword` |
 | 45 | `trigger:CrankContraption` |
-| 42 | `static-param:Continuous.CheckSVar` |
+| 44 | `static-param:Continuous.IsPresent` |
+| 43 | `trigger-param:SpellCast.Static` |
 | 42 | `trigger:Specializes` |
 | 41 | `choose:spell-reader` |
+| 41 | `param:MakeCard.DefinedName` |
+| 41 | `static-param:Continuous.CheckSVar` |
 
 ## Sole blockers
 
-4120 faces have exactly one blocking reason (fixing it automates the face); 3354 have two or more. A reason is counted once per face. Counts only, no card names.
+4102 faces have exactly one blocking reason (fixing it automates the face); 3301 have two or more. A reason is counted once per face. Counts only, no card names.
 
 ### Top 40: Spells (SP$ abilities)
 
 | Faces | Reason |
 |---:|---|
 | 23 | `choose:spell-reader` |
+| 9 | `static:mode.Continuous` |
 | 9 | `targets:many` |
 | 8 | `expr:ChangeZone.ChangeNum` |
 | 8 | `param:Branch.BranchConditionSVar` |
@@ -66,7 +67,6 @@ Every blocking reason counted once per face, whether or not it is the only one. 
 | 6 | `duration:Perpetual` |
 | 6 | `param:ChangeZone.RememberChanged` |
 | 6 | `param:TgtZone` |
-| 6 | `static:mode.Continuous` |
 | 5 | `api:AssignGroup` |
 | 5 | `expr:Token.TokenAmount` |
 | 5 | `param:Dig.WithMayLook` |
@@ -101,19 +101,19 @@ Every blocking reason counted once per face, whether or not it is the only one. 
 | 82 | `trigger:SetInMotion` |
 | 45 | `trigger:CrankContraption` |
 | 39 | `trigger:Specializes` |
-| 32 | `trigger:ChaosEnsues` |
+| 33 | `trigger:ChaosEnsues` |
 | 32 | `trigger:Mutates` |
-| 23 | `static:mode.Continuous` |
+| 25 | `static:mode.Continuous` |
 | 22 | `api:Draft` |
+| 15 | `trigger-param:Phase.CheckSVar` |
 | 14 | `param:SubAbility` |
-| 14 | `trigger-param:Phase.CheckSVar` |
 | 14 | `trigger-param:SpellCast.ValidSA` |
 | 14 | `trigger:PlaneswalkedTo` |
-| 13 | `count:TriggeredTarget` |
 | 12 | `api:AssembleContraption` |
+| 12 | `param:ImmediateTrigger.RememberObjects` |
 | 12 | `trigger-cost:ExileAnyGrave<1/Card.TriggeredNewCard>` |
+| 12 | `trigger-param:AbilityCast.ValidSA` |
 | 11 | `api:PutSticker` |
-| 11 | `trigger-param:AbilityCast.ValidSA` |
 | 11 | `trigger-param:ChangesZone.CheckSVar` |
 | 10 | `api:OpenAttraction` |
 | 9 | `grants:staticAbilities` |
@@ -125,6 +125,7 @@ Every blocking reason counted once per face, whether or not it is the only one. 
 | 8 | `defined:ChangeZone.TriggeredCard` |
 | 8 | `expr:Token.TokenAmount` |
 | 8 | `param:CopyPermanent.RememberTokens` |
+| 8 | `param:Dig.WithMayLook` |
 | 8 | `replacement:prevent:ValidTarget` |
 | 8 | `trigger:DamageAll` |
 | 8 | `unless:per-counter` |
@@ -134,7 +135,6 @@ Every blocking reason counted once per face, whether or not it is the only one. 
 | 7 | `api:VillainousChoice` |
 | 7 | `branch:after-putcounter` |
 | 7 | `defined:DealDamage.TriggeredDefender.Opponent & Valid Planeswalker.TriggeredDefender` |
-| 7 | `defined:Destroy.TriggeredSourceLKICopy` |
 | 7 | `param:AtEOT` |
 | 7 | `param:Branch.BranchConditionSVar` |
 | 7 | `param:ChangeZone.StaticEffect` |
@@ -143,11 +143,11 @@ Every blocking reason counted once per face, whether or not it is the only one. 
 
 | Faces | Reason |
 |---:|---|
-| 21 | `static-param:Continuous.AddTrigger` |
 | 12 | `zone:Continuous.AffectedZone.All` |
 | 10 | `affected:AttachedBy Self` |
 | 10 | `static-param:Continuous.AddStaticAbility` |
 | 10 | `static:Panharmonicon` |
+| 9 | `static:IgnoreLegendRule` |
 | 9 | `static:ReduceCost:amount:X` |
 | 8 | `replacement:Moved.PayBeforeETB` |
 | 8 | `static:CantPutCounter` |
@@ -155,7 +155,6 @@ Every blocking reason counted once per face, whether or not it is the only one. 
 | 7 | `replacement:Moved.DBExile` |
 | 7 | `replacement:Moved.Exile` |
 | 7 | `static:CantPlayLand` |
-| 7 | `static:IgnoreLegendRule` |
 | 7 | `static:ReduceCost:cond:OnlyFirstSpell` |
 | 6 | `replacement:Untap` |
 | 6 | `static-param:Continuous.AddAbility.DealDamage` |
@@ -173,16 +172,17 @@ Every blocking reason counted once per face, whether or not it is the only one. 
 | 5 | `static:CantBlockBy` |
 | 5 | `static:CantDraw` |
 | 5 | `static:MayPlay:mayplay:valid-sa` |
-| 4 | `replacement:DamageDone.DBReplace` |
 | 4 | `replacement:DamageDone.Prevent` |
 | 4 | `replacement:Moved.LandTapped` |
 | 4 | `replacement:Moved.Prevent` |
 | 4 | `replacement:Moved.SurpriseETB` |
 | 4 | `static-param:Continuous.AddHiddenKeyword` |
 | 4 | `static-param:Continuous.AddReplacementEffect` |
-| 4 | `static-param:Continuous.Secondary` |
 | 4 | `static:CanBlockIfShadow` |
 | 4 | `static:CantBlock` |
+| 4 | `static:MayPlay:mayplay:look-at` |
+| 4 | `static:ReduceCost:cond:Relative` |
+| 3 | `count:AffectedX` |
 
 ### Sole blockers grouped by effect API
 
@@ -190,24 +190,24 @@ Spells, abilities, triggers and statics combined; grouped by the API named in th
 
 | Faces | API | Reasons |
 |---:|---|---|
-| 419 | `(trigger)` | `trigger:SetInMotion` 82, `trigger:CrankContraption` 45, `trigger:Specializes` 39 |
+| 423 | `(trigger)` | `trigger:SetInMotion` 82, `trigger:CrankContraption` 45, `trigger:Specializes` 39 |
 | 333 | `(valid)` | `valid:cmcEQX` 12, `valid:suspended` 7, `valid:blockingSource` 6 |
-| 323 | `(static)` | `static:mode.Continuous` 29, `static:Panharmonicon` 10, `static:ReduceCost:amount:X` 9 |
-| 312 | `(defined)` | `defined:ChangeZone.TriggeredCard` 8, `defined:Destroy.TriggeredSourceLKICopy` 8, `defined:DealDamage.TriggeredDefender.Opponent & Valid Planeswalker.TriggeredDefender` 7 |
-| 303 | `(replacement)` | `replacement:Moved.Exile` 12, `replacement:prevent:ValidTarget` 10, `replacement:Moved.DBExile` 8 |
-| 208 | `(trigger-param)` | `trigger-param:Phase.CheckSVar` 14, `trigger-param:SpellCast.ValidSA` 14, `trigger-param:AbilityCast.ValidSA` 11 |
-| 191 | `(count)` | `count:TriggeredTarget` 13, `count:Exiled` 9, `count:TriggerCount` 8 |
+| 331 | `(static)` | `static:mode.Continuous` 34, `static:Panharmonicon` 10, `static:IgnoreLegendRule` 9 |
+| 307 | `(defined)` | `defined:ChangeZone.TriggeredCard` 8, `defined:DealDamage.TriggeredDefender.Opponent & Valid Planeswalker.TriggeredDefender` 7, `defined:DealDamage.TriggeredSourceController` 6 |
+| 300 | `(replacement)` | `replacement:Moved.Exile` 12, `replacement:prevent:ValidTarget` 10, `replacement:Moved.DBExile` 8 |
+| 209 | `(trigger-param)` | `trigger-param:Phase.CheckSVar` 15, `trigger-param:SpellCast.ValidSA` 14, `trigger-param:AbilityCast.ValidSA` 12 |
+| 183 | `(count)` | `count:Exiled` 9, `count:TriggerCount` 8, `count:Teamwork` 7 |
 | 154 | `ChangeZone` | `param:ChangeZone.AttachedTo` 11, `param:ChangeZone.RememberChanged` 11, `param:ChangeZone.StaticEffect` 8 |
-| 106 | `(trigger-valid)` | `trigger-valid:Card.Self+bargained` 6, `trigger-valid:Card.Adventure` 3, `trigger-valid:Creature.AdventureCard` 3 |
-| 101 | `(static-param)` | `static-param:Continuous.AddTrigger` 21, `static-param:Continuous.AddStaticAbility` 10, `static-param:Continuous.AddAbility.DealDamage` 6 |
+| 108 | `(trigger-valid)` | `trigger-valid:Card.Self+bargained` 6, `trigger-valid:ValidSource.Spell.Aura` 5, `trigger-valid:Card.Adventure` 3 |
 | 87 | `(unless)` | `unless:per-counter` 8, `unless:payer:TriggeredSourceSAController` 6, `unless:cost:Return<1/Land.nonLair/non-Lair land>` 5 |
+| 86 | `(expr)` | `expr:Token.TokenAmount` 13, `expr:ChangeZone.ChangeNum` 10, `expr:Dig.DigNum` 5 |
 | 86 | `(trigger-cost)` | `trigger-cost:ExileAnyGrave<1/Card.TriggeredNewCard>` 12, `trigger-cost:Draw<X/You>` 7, `trigger-cost:ExiledMoveToGrave<1/Card.OppOwn/card an opponent owns>` 5 |
-| 85 | `(expr)` | `expr:Token.TokenAmount` 13, `expr:ChangeZone.ChangeNum` 10, `expr:Dig.DigNum` 5 |
+| 67 | `(static-param)` | `static-param:Continuous.AddStaticAbility` 10, `static-param:Continuous.AddAbility.DealDamage` 6, `static-param:Continuous.AddAbility.Token` 5 |
 | 61 | `(repeat)` | `repeat:StoreSVar.UnlessPayer` 5, `repeat:LoseLife.LifeAmount.expr` 4, `repeat:Sacrifice.Amount.after-iteration` 4 |
-| 60 | `(zone)` | `zone:Continuous.AffectedZone.All` 12, `zone:ChangeZone.Origin.Exile` 5, `zone:ChangeZone.Origin.(none)` 4 |
+| 61 | `(zone)` | `zone:Continuous.AffectedZone.All` 12, `zone:ChangeZone.Origin.Exile` 5, `zone:ChangeZone.Origin.(none)` 4 |
 | 51 | `(pump-param)` | `pump-param:KW.Persist` 5, `pump-param:KW.Myriad` 4, `pump-param:KW.HIDDEN CARDNAME can't attack.` 3 |
-| 45 | `Effect` | `param:Effect.ForgetOnCast` 8, `param:Effect.Boon` 5, `param:Effect.ExileOnMoved.nothing-remembered` 4 |
-| 43 | `Dig` | `param:Dig.WithMayLook` 12, `param:Dig.RememberRevealed` 4, `param:Dig.Choser` 3 |
+| 46 | `Effect` | `param:Effect.ForgetOnCast` 8, `param:Effect.Boon` 6, `param:Effect.ExileOnMoved.nothing-remembered` 4 |
+| 44 | `Dig` | `param:Dig.WithMayLook` 13, `param:Dig.RememberRevealed` 4, `param:Dig.Choser` 3 |
 | 40 | `(token-param)` | `token-param:CheckSVar` 6, `token-param:IsPresent` 5, `token-param:Condition` 4 |
 | 39 | `(condition)` | `condition:after-changezone` 7, `condition:after-putcounter` 5, `condition:Optional` 4 |
 | 37 | `(grants)` | `grants:staticAbilities` 10, `grants:Triggers.targeted` 9, `grants:Replacements` 7 |
@@ -216,20 +216,20 @@ Spells, abilities, triggers and statics combined; grouped by the API named in th
 | 35 | `DealDamage` | `param:DealDamage.ExcessDamage` 4, `param:DealDamage.DamageSource` 3, `param:DealDamage.Radiance` 3 |
 | 33 | `(prompt)` | `prompt:after-changezone` 10, `prompt:after-sacrifice` 7, `prompt:after-discard` 5 |
 | 32 | `Draw` | `param:Draw.RememberDrawn` 9, `param:Draw.OptionalDecider` 6, `param:Draw.Forecast` 2 |
-| 31 | `Play` | `param:Play.Valid` 7, `param:Play.PlayCost` 4, `param:Play.ValidSA` 4 |
+| 32 | `Play` | `param:Play.Valid` 7, `param:Play.ValidSA` 5, `param:Play.PlayCost` 4 |
 | 29 | `CopyPermanent` | `param:CopyPermanent.RememberTokens` 9, `param:CopyPermanent.Controller` 5, `param:CopyPermanent.AtEOTTrig` 4 |
 | 23 | `(choose)` | `choose:spell-reader` 23 |
 | 23 | `(targets)` | `targets:many` 12, `targets:ChangeZoneAll` 4, `targets:none` 3 |
 | 23 | `Draft` | `api:Draft` 23 |
+| 21 | `ChangeZoneAll` | `param:ChangeZoneAll.Duration` 6, `param:ChangeZoneAll.ExileFaceDown` 6, `param:ChangeZoneAll.Shuffle` 3 |
 | 21 | `Destroy` | `param:Destroy.RememberLKI` 4, `param:Destroy.TargetingPlayer` 4, `param:Destroy.CheckSVar` 3 |
-| 20 | `ChangeZoneAll` | `param:ChangeZoneAll.ExileFaceDown` 6, `param:ChangeZoneAll.Duration` 5, `param:ChangeZoneAll.Shuffle` 3 |
 | 20 | `CopySpellAbility` | `param:CopySpellAbility.NonLegendary` 5, `param:CopySpellAbility.Controller` 2, `param:CopySpellAbility.CopyForEachCanTarget` 2 |
 | 19 | `(duration)` | `duration:Perpetual` 9, `duration:UntilTheEndOfYourNextTurn` 4, `duration:UntilYourNextUpkeep` 2 |
 | 19 | `AssembleContraption` | `api:AssembleContraption` 19 |
 | 19 | `Branch` | `param:Branch.BranchConditionSVar` 15, `param:Branch.ActivationLimit` 1, `param:Branch.Defined` 1 |
+| 18 | `ImmediateTrigger` | `param:ImmediateTrigger.RememberObjects` 13, `param:ImmediateTrigger.RememberSVarAmount` 4, `param:ImmediateTrigger.Secondary` 1 |
 | 17 | `(keyword)` | `keyword:Enchant:Creature` 3, `keyword:Debuff.Indestructible` 2, `keyword:Debuff.Prevent all damage that would be dealt to CARDNAME.` 2 |
 | 14 | `(delayed)` | `delayed:Condition` 4, `delayed:ability-line` 4, `delayed:ChangesZone.Origin` 1 |
-| 14 | `(trigger-mana)` | `trigger-mana:unread` 3, `trigger-mana:effect` 2, `trigger-mana:produced:Chosen` 2 |
 
 ## Keyword lines (`K:`)
 
