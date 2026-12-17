@@ -20,23 +20,24 @@
 #include <QFile>
 #include <QProcessEnvironment>
 #include <gtest/gtest.h>
-#include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+
+// RNG_Abstract *rng = nullptr; comes from the shared movecard_rng.cpp (grouped test), so it is not redefined here.
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {
@@ -93,15 +94,15 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"golem", "Name:Test Golem\nManaCost:4\nTypes:Creature Golem\nPT:4/4\n"},
     {"drain", "Name:Test Drain\nManaCost:2 B\nTypes:Sorcery\n"
-        "A:SP$ Sacrifice | ValidTgts$ Opponent | SacValid$ Creature | SubAbility$ DBLoseLife\n"
-        "SVar:DBLoseLife:DB$ LoseLife | Defined$ Targeted | LifeAmount$ 3 | SubAbility$ DBGain\n"
-        "SVar:DBGain:DB$ GainLife | Defined$ Targeted | LifeAmount$ 1\n"},
+              "A:SP$ Sacrifice | ValidTgts$ Opponent | SacValid$ Creature | SubAbility$ DBLoseLife\n"
+              "SVar:DBLoseLife:DB$ LoseLife | Defined$ Targeted | LifeAmount$ 3 | SubAbility$ DBGain\n"
+              "SVar:DBGain:DB$ GainLife | Defined$ Targeted | LifeAmount$ 1\n"},
     {"burn", "Name:Test Burn\nManaCost:1 R\nTypes:Sorcery\n"
-        "A:SP$ Tap | ValidTgts$ Creature | SubAbility$ DBDamage\n"
-        "SVar:DBDamage:DB$ DealDamage | Defined$ Targeted | NumDmg$ 3\n"},
+             "A:SP$ Tap | ValidTgts$ Creature | SubAbility$ DBDamage\n"
+             "SVar:DBDamage:DB$ DealDamage | Defined$ Targeted | NumDmg$ 3\n"},
     {"hunter", "Name:Test Hunter\nManaCost:1 R\nTypes:Sorcery\n"
-        "A:SP$ DealDamage | ValidTgts$ Player | NumDmg$ 1 | SubAbility$ DBHit\n"
-        "SVar:DBHit:DB$ DealDamage | Defined$ Targeted | NumDmg$ 2\n"},
+               "A:SP$ DealDamage | ValidTgts$ Player | NumDmg$ 1 | SubAbility$ DBHit\n"
+               "SVar:DBHit:DB$ DealDamage | Defined$ Targeted | NumDmg$ 2\n"},
 };
 
 std::string makeDeck()
@@ -266,7 +267,6 @@ protected:
     }
 };
 
-
 } // namespace
 
 TEST_F(LifeTargetedTest, SupportCheck)
@@ -280,7 +280,9 @@ TEST_F(LifeTargetedTest, SupportCheck)
     EXPECT_EQ(link("DB$ DealDamage | Defined$ Targeted | NumDmg$ 3", true), QStringList{});
     EXPECT_TRUE(link("DB$ LoseLife | Defined$ Targeted | LifeAmount$ 3", false).contains("defined:LoseLife.Targeted"));
     EXPECT_TRUE(link("DB$ DealDamage | Defined$ Targeted | NumDmg$ 3", false).contains("defined:DealDamage.Targeted"));
-    EXPECT_TRUE(link("DB$ Draw | Defined$ Targeted | NumCards$ 1", true).contains("defined:Draw.Targeted"));
+    // H10a: Draw reads the chain's targeted player too; without a target it stays refused.
+    EXPECT_EQ(link("DB$ Draw | Defined$ Targeted | NumCards$ 1", true), QStringList{});
+    EXPECT_TRUE(link("DB$ Draw | Defined$ Targeted | NumCards$ 1", false).contains("defined:Draw.Targeted"));
 }
 
 TEST_F(LifeTargetedTest, EarlierPlayerTargetLosesAndGainsLifeAndUndoRestores)

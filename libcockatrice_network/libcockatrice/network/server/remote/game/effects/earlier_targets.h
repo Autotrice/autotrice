@@ -13,10 +13,12 @@
 namespace earliertargets
 {
 
-/// True for the form this helper reads. Only valid on a link without its own ValidTgts$ (the rules check refuses the rest).
+/// True for the forms this helper reads. Only valid on a link without its own ValidTgts$ (the rules check refuses the
+/// rest). H10a: `ParentTarget` is the same record when the parent is the lone targeting link right before this one
+/// (checkChain refuses the other shapes).
 inline bool names(const QString &defined)
 {
-    return defined == QLatin1String("Targeted");
+    return defined == QLatin1String("Targeted") || defined == QLatin1String("ParentTarget");
 }
 
 /// The players among the earlier link's targets, for an effect on players (LoseLife, GainLife). A card target is not a

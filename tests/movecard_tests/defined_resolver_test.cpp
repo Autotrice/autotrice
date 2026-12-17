@@ -22,17 +22,19 @@
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+
+// RNG_Abstract *rng = nullptr; comes from the shared movecard_rng.cpp (grouped test), so it is not redefined here.
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/player_spec.h>
@@ -40,7 +42,6 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {
@@ -125,22 +126,38 @@ const char *kScripts[][2] = {
                    "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.OppCtrl | "
                    "TriggerZones$ Battlefield | Execute$ TrigSteal\n"
                    "SVar:TrigSteal:DB$ GainControl | Defined$ TriggeredCard & TriggeredCard\n"},
-    {"turnwatch", "Name:Test Turn Watcher\nManaCost:2\nTypes:Creature Human\nPT:1/1\n"
-                  "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.OppCtrl | "
-                  "TriggerZones$ Battlefield | Execute$ TrigTurn\n"
-                  "SVar:TrigTurn:DB$ SetState | Defined$ TriggeredCard & Self | Mode$ Transform\n"
-                  "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Turned Watcher\nTypes:Creature Werewolf\nPT:3/3\n"},
+    {"turnwatch",
+     "Name:Test Turn Watcher\nManaCost:2\nTypes:Creature Human\nPT:1/1\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.OppCtrl | "
+     "TriggerZones$ Battlefield | Execute$ TrigTurn\n"
+     "SVar:TrigTurn:DB$ SetState | Defined$ TriggeredCard & Self | Mode$ Transform\n"
+     "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Turned Watcher\nTypes:Creature Werewolf\nPT:3/3\n"},
     {"villager", "Name:Test Villager\nManaCost:1 G\nTypes:Creature Human\nPT:1/1\n"
                  "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Wolf\nTypes:Creature Werewolf\nPT:3/3\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    // H10a: `Defined$ Targeted` / `ParentTarget` naming the player an earlier link targeted.
+    {"playerdraw", "Name:Test Player Drawer\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+                   "A:AB$ GainLife | Cost$ 0 | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ DBDraw\n"
+                   "SVar:DBDraw:DB$ Draw | Defined$ Targeted | NumCards$ 2\n"},
+    {"parentdrain", "Name:Test Parent Drainer\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+                    "A:AB$ GainLife | Cost$ 0 | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ DBLose\n"
+                    "SVar:DBLose:DB$ LoseLife | Defined$ ParentTarget | LifeAmount$ 3\n"},
+    {"parentdraw", "Name:Test Parent Drawer\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+                   "A:AB$ GainLife | Cost$ 0 | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ DBDraw\n"
+                   "SVar:DBDraw:DB$ Draw | Defined$ ParentTarget | NumCards$ 2\n"},
+    {"cardparent", "Name:Test Card Parent Drainer\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+                   "A:AB$ Pump | Cost$ 0 | ValidTgts$ Creature | NumAtt$ 1 | SubAbility$ DBLose\n"
+                   "SVar:DBLose:DB$ LoseLife | Defined$ ParentTarget | LifeAmount$ 3\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Self Pumper", "Test Lord", "Test Pump Aura", "Test Self Bouncer", "Test Self Grave",
-                             "Test Self Destroyer", "Test Implicit Bouncer", "Test Chainer", "Test Rememberer", "Test Trigger Pumper",
-                             "Test Fight Watcher", "Test Steal Watcher", "Test Turn Watcher", "Test Villager"}) {
+    for (const char *name :
+         {"Test Self Pumper", "Test Lord", "Test Pump Aura", "Test Self Bouncer", "Test Self Grave",
+          "Test Self Destroyer", "Test Implicit Bouncer", "Test Chainer", "Test Rememberer", "Test Trigger Pumper",
+          "Test Fight Watcher", "Test Steal Watcher", "Test Turn Watcher", "Test Villager", "Test Player Drawer",
+          "Test Parent Drawer", "Test Parent Drainer", "Test Card Parent Drainer"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -274,10 +291,8 @@ protected:
         return player->processGameCommand(command, rc, ges);
     }
 
-    static Response::ResponseCode answer(Server_Player *player,
-                                         unsigned promptId,
-                                         std::initializer_list<unsigned> options,
-                                         GameEventStorage &ges)
+    static Response::ResponseCode
+    answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
@@ -391,6 +406,23 @@ protected:
         return player->cmdCreateArrow(cmd, rc, ges);
     }
 
+    static Response::ResponseCode arrowAtPlayer(Server_Player *player, const Server_Card *from, Server_Player *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(from->getZone()->getPlayer()->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(from->getId());
+        cmd.set_target_player_id(target->getPlayerId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdCreateArrow(cmd, rc, ges);
+    }
+
+    static int lifeOf(Server_Player *player)
+    {
+        return player->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
+    }
+
     static QString refusalOf(const GameEventStorage &ges)
     {
         const QList<Event_GameLogNotice> refused = noticesOf(ges, Event_GameLogNotice::RESOLVE_REFUSED);
@@ -431,9 +463,11 @@ TEST(DefinedSpecSupport, TheFormsTheResolverReadsAreSupportedAndTheRestNameTheir
     using rules::ScriptAbility;
     auto reasons = [](const char *line) { return checkAbilityLink(ScriptAbility::parse(line)); };
     for (const char *form : {"Self", "Targeted", "ParentTarget", "Enchanted", "Equipped", "Remembered"}) {
-        EXPECT_TRUE(reasons(QStringLiteral("DB$ Pump | Defined$ %1 | NumAtt$ 1").arg(form).toUtf8().constData()).isEmpty())
+        EXPECT_TRUE(
+            reasons(QStringLiteral("DB$ Pump | Defined$ %1 | NumAtt$ 1").arg(form).toUtf8().constData()).isEmpty())
             << form;
-        EXPECT_TRUE(reasons(QStringLiteral("DB$ Destroy | Defined$ %1").arg(form).toUtf8().constData()).isEmpty()) << form;
+        EXPECT_TRUE(reasons(QStringLiteral("DB$ Destroy | Defined$ %1").arg(form).toUtf8().constData()).isEmpty())
+            << form;
     }
     EXPECT_TRUE(reasons("DB$ Pump | Defined$ Valid Creature.YouCtrl | NumAtt$ 1").isEmpty());
     EXPECT_TRUE(reasons("DB$ ChangeZone | Defined$ Self | Origin$ Battlefield | Destination$ Exile").isEmpty());
@@ -444,13 +478,15 @@ TEST(DefinedSpecSupport, TheFormsTheResolverReadsAreSupportedAndTheRestNameTheir
     EXPECT_TRUE(reasons("DB$ Pump | Defined$ TriggeredCard | NumAtt$ 1").contains("defined:Pump.TriggeredCard"));
     rules::TriggerScope entered;
     entered.hasTriggeredCard = true;
-    for (const char *line : {"DB$ Pump | Defined$ TriggeredCard | NumAtt$ 1", "DB$ Fight | Defined$ Self & TriggeredCardLKICopy",
-                             "DB$ GainControl | Defined$ TriggeredCard", "DB$ SetState | Defined$ TriggeredCard | Mode$ Transform"}) {
+    for (const char *line :
+         {"DB$ Pump | Defined$ TriggeredCard | NumAtt$ 1", "DB$ Fight | Defined$ Self & TriggeredCardLKICopy",
+          "DB$ GainControl | Defined$ TriggeredCard", "DB$ SetState | Defined$ TriggeredCard | Mode$ Transform"}) {
         EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(line), false, nullptr, entered, false).isEmpty()) << line;
         EXPECT_FALSE(reasons(line).isEmpty()) << line;
     }
     EXPECT_TRUE(reasons("DB$ Fight | Defined$ Self & Targeted").contains("defined:Fight.Self & Targeted") == false);
-    EXPECT_TRUE(reasons("DB$ GainControl | Defined$ Valid Creature & Self").contains("defined:GainControl.Valid Creature & Self"));
+    EXPECT_TRUE(reasons("DB$ GainControl | Defined$ Valid Creature & Self")
+                    .contains("defined:GainControl.Valid Creature & Self"));
     EXPECT_TRUE(reasons("DB$ Pump | Defined$ Self & Valid Creature.YouCtrl | NumAtt$ 1").isEmpty());
     // ChosenCard and Imprinted read chosen/imprinted state (CHOSEN-STATE), so they are supported now.
     EXPECT_TRUE(reasons("DB$ Pump | Defined$ Self & ChosenCard | NumAtt$ 1").isEmpty());
@@ -476,20 +512,23 @@ TEST(DefinedSpecSupport, AChangeZoneWithoutADefinedReadsAsSelf)
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
     auto reasons = [](const char *line) { return checkAbilityLink(ScriptAbility::parse(line)); };
-    EXPECT_EQ(ScriptAbility::parse("AB$ ChangeZone | Cost$ 0 | Origin$ Battlefield | Destination$ Hand").param("Defined"),
-              QStringLiteral("Self"));
+    EXPECT_EQ(
+        ScriptAbility::parse("AB$ ChangeZone | Cost$ 0 | Origin$ Battlefield | Destination$ Hand").param("Defined"),
+        QStringLiteral("Self"));
     EXPECT_TRUE(reasons("AB$ ChangeZone | Cost$ 0 | Origin$ Battlefield | Destination$ Hand").isEmpty());
-    EXPECT_TRUE(reasons("AB$ ChangeZone | Cost$ 0 | Origin$ Graveyard | Destination$ Battlefield")
-                    .isEmpty());
+    EXPECT_TRUE(reasons("AB$ ChangeZone | Cost$ 0 | Origin$ Graveyard | Destination$ Battlefield").isEmpty());
     // Targeted, searching, picking and other-origin forms are left as they were.
     EXPECT_FALSE(ScriptAbility::parse("AB$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Hand")
                      .has("Defined"));
-    EXPECT_FALSE(ScriptAbility::parse("AB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Creature | Hidden$ True")
+    EXPECT_FALSE(ScriptAbility::parse(
+                     "AB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Creature | Hidden$ True")
                      .has("Defined"));
     EXPECT_FALSE(ScriptAbility::parse("AB$ ChangeZone | Origin$ Stack | Destination$ Exile").has("Defined"));
-    EXPECT_FALSE(ScriptAbility::parse("AB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | RememberChanged$ True")
-                     .has("Defined"));
-    EXPECT_TRUE(reasons("AB$ Destroy | Cost$ 0").contains("targets:none"));
+    EXPECT_FALSE(
+        ScriptAbility::parse("AB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | RememberChanged$ True")
+            .has("Defined"));
+    // A Destroy with neither ValidTgts$ nor Defined$ acts on its own permanent (A1), so it no longer lacks a target.
+    EXPECT_FALSE(reasons("AB$ Destroy | Cost$ 0").contains("targets:none"));
 }
 
 TEST(DefinedSpecSupport, ChainsNeedTheirProducers)
@@ -511,10 +550,14 @@ TEST(DefinedSpecSupport, ChainsNeedTheirProducers)
     };
     const QString head = QStringLiteral("Name:Test Spell\nManaCost:G\nTypes:Instant\n");
     auto check = [&](const QString &ability) { return reasonsFor((head + ability).toUtf8().constData()); };
-    EXPECT_TRUE(check("A:SP$ Pump | ValidTgts$ Creature | NumAtt$ 1 | SubAbility$ B\nSVar:B:DB$ Destroy | Defined$ Targeted\n").isEmpty());
+    EXPECT_TRUE(
+        check("A:SP$ Pump | ValidTgts$ Creature | NumAtt$ 1 | SubAbility$ B\nSVar:B:DB$ Destroy | Defined$ Targeted\n")
+            .isEmpty());
     EXPECT_TRUE(check("A:SP$ Pump | Defined$ Targeted | NumAtt$ 1\n").contains("defined:Pump.Targeted-without-target"));
-    EXPECT_TRUE(check("A:SP$ Pump | Defined$ Remembered | NumAtt$ 1\n").contains("defined:Pump.Remembered-without-producer"));
-    EXPECT_TRUE(check("A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | RememberChanged$ True | "
+    EXPECT_TRUE(
+        check("A:SP$ Pump | Defined$ Remembered | NumAtt$ 1\n").contains("defined:Pump.Remembered-without-producer"));
+    EXPECT_TRUE(check("A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | "
+                      "RememberChanged$ True | "
                       "SubAbility$ B\nSVar:B:DB$ Pump | Defined$ Remembered | NumAtt$ 1\n")
                     .isEmpty());
 }
@@ -640,6 +683,70 @@ TEST_F(DefinedResolverTest, ACardThatLeavesInAnEarlierLinkIsNotPumpedAfterwards)
     GameEventStorage ges;
     EXPECT_EQ(resolve(players[0], token, ges), Response::RespContextError); // refused as a whole
     EXPECT_TRUE(inZone(players[1], ZoneNames::TABLE, "Test Bear"));
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+// H10a: `Defined$ Targeted` on Draw reads the player an earlier link targeted; undo gives the cards back.
+TEST_F(DefinedResolverTest, DrawTargetedDrawsForTheEarlierPlayerTargetAndUndoRestores)
+{
+    startGame();
+    Server_Card *drawer = put(players[0], "Test Player Drawer", ZoneNames::TABLE);
+    Server_Card *token = activate(players[0], drawer, 0);
+    ASSERT_EQ(arrowAtPlayer(players[0], token, players[1]), Response::RespOk);
+    const int handBefore = zone(players[1], ZoneNames::HAND)->getCards().size();
+    const int ownHand = zone(players[0], ZoneNames::HAND)->getCards().size();
+    const int lifeBefore = lifeOf(players[1]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), handBefore + 2);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), ownHand);
+    EXPECT_EQ(lifeOf(players[1]), lifeBefore + 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), handBefore);
+    EXPECT_EQ(lifeOf(players[1]), lifeBefore);
+}
+
+// H10a: `Defined$ ParentTarget` is the parent link's target player.
+TEST_F(DefinedResolverTest, ParentTargetLosesLifeForThePlayerTheParentTargetedAndUndoRestores)
+{
+    startGame();
+    Server_Card *drainer = put(players[0], "Test Parent Drainer", ZoneNames::TABLE);
+    Server_Card *token = activate(players[0], drainer, 0);
+    ASSERT_EQ(arrowAtPlayer(players[0], token, players[1]), Response::RespOk);
+    const int before = lifeOf(players[1]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(lifeOf(players[1]), before + 1 - 3);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(lifeOf(players[1]), before);
+}
+
+TEST_F(DefinedResolverTest, ParentTargetDrawsForThePlayerTheParentTargeted)
+{
+    startGame();
+    Server_Card *drawer = put(players[0], "Test Parent Drawer", ZoneNames::TABLE);
+    Server_Card *token = activate(players[0], drawer, 0);
+    ASSERT_EQ(arrowAtPlayer(players[0], token, players[2]), Response::RespOk);
+    const int before = zone(players[2], ZoneNames::HAND)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(zone(players[2], ZoneNames::HAND)->getCards().size(), before + 2);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(zone(players[2], ZoneNames::HAND)->getCards().size(), before);
+}
+
+// A parent that targeted a card names no player: the resolve refuses as a whole and changes nothing.
+TEST_F(DefinedResolverTest, ParentTargetNamingACardRefusesAndChangesNothing)
+{
+    startGame();
+    Server_Card *drainer = put(players[0], "Test Card Parent Drainer", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *token = activate(players[0], drainer, 0);
+    ASSERT_EQ(arrow(players[0], token, bear), Response::RespOk);
+    const int before = lifeOf(players[1]);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], token, ges), Response::RespOk);
+    EXPECT_EQ(lifeOf(players[1]), before);
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
 }
 

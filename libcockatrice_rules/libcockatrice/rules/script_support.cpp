@@ -221,6 +221,13 @@ bool definedAllowsValid(const QString &api)
            api == QLatin1String("Detain") || api == QLatin1String("Explore") || api == QLatin1String("MultiplyCounter");
 }
 
+/// H10a: the effects whose handler reads the chain's one targeted player for `Defined$ ParentTarget`
+/// (life_end_handler).
+bool parentTargetPlayerApi(const QString &api)
+{
+    return api == QLatin1String("LoseLife") || api == QLatin1String("GainLife") || api == QLatin1String("Draw");
+}
+
 /// Players a non-targeted effect may name with Defined$.
 const QSet<QString> &supportedDefinedPlayers()
 {
@@ -777,7 +784,11 @@ void checkParams(const ScriptAbility &ability,
                 ability.has(QStringLiteral("ValidTgts"))) ||
                (who == QLatin1String("Targeted") && hasTarget && !ability.has(QStringLiteral("ValidTgts")) &&
                 (ability.api == QLatin1String("LoseLife") || ability.api == QLatin1String("GainLife") ||
-                 ability.api == QLatin1String("DealDamage"))) ||
+                 ability.api == QLatin1String("DealDamage") || ability.api == QLatin1String("Draw"))) ||
+               // H10a: `ParentTarget` is the parent link's target player. The life/draw handlers read the chain's one
+               // target for it, so checkChain also wants a lone targeting link right before this one.
+               (who == QLatin1String("ParentTarget") && hasTarget && !ability.has(QStringLiteral("ValidTgts")) &&
+                parentTargetPlayerApi(ability.api)) ||
                (who == QLatin1String("Targeted") && targetAvailable &&
                 ability.api == QLatin1String("TakeInitiative")) ||
                // L6a: DamageAll's own player target ("target player and each creature that player controls").
@@ -2198,6 +2209,14 @@ void checkChain(const CardFace &face,
             if (spec.kind == PlayerSpec::Kind::ChosenPlayer && !playerChosen) {
                 reasons.append(QStringLiteral("param:ChangeZone.") + key);
             }
+        }
+    }
+    if (parentTargetPlayerApi(ability.api) &&
+        ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ParentTarget") &&
+        (!flow.parentTargets || targeted != 1 || ability.has(QStringLiteral("ValidTgts")))) {
+        const QString reason = QStringLiteral("defined:%1.ParentTarget").arg(ability.api); // only a lone parent target
+        if (!reasons.contains(reason)) {
+            reasons.append(reason);
         }
     }
     if (ability.api == QLatin1String("Animate") &&
