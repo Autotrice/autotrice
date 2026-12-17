@@ -111,6 +111,9 @@ struct TurnHistory
     /// did not enter its zone this turn. Being part of the history it is cleared when a turn begins and put back with
     /// it when a resolve is undone.
     QHash<quintptr, QString> entered;
+    /// J5d (`DrawnThisTurn`): cards drawn this turn that have not changed zone since, keyed by card identity (only
+    /// compared). A card leaving the hand is dropped (noteCardEntered), so one that comes back is a new object.
+    QSet<quintptr> drawnCards;
     /// DAMAGED-BY: for each creature damaged this turn, the sources that damaged it (`Creature.DamagedBy`). Both are
     /// keyed by card identity and zone-change count, so a card that left and came back is a new object.
     QHash<QPair<quintptr, int>, QList<QPair<quintptr, int>>> damagedBy;

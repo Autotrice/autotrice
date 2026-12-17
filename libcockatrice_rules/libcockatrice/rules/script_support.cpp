@@ -591,7 +591,17 @@ static bool guardedWhenReached(const CardFace &face, const ScriptAbility &abilit
         if (linkfacts::Writes::isNeutral(current.api)) {
             continue;
         }
-        if (condition.isEmpty() || conditionTextOf(current) != condition || !guardable(current)) {
+        // H8: a later link may carry a gate of its own when its amounts are literals (mirrors standsAlone).
+        bool standsAlone = !conditionTextOf(current).isEmpty();
+        for (const char *key : {"NumCards", "LifeAmount", "NumDmg", "CounterNum", "NumAtt", "NumDef", "ScryNum",
+                                "Amount", "TokenAmount"}) {
+            bool ok = false;
+            if (current.has(QString::fromLatin1(key)) &&
+                (current.param(QString::fromLatin1(key)).trimmed().toInt(&ok), !ok)) {
+                standsAlone = false;
+            }
+        }
+        if (condition.isEmpty() || !guardable(current) || (conditionTextOf(current) != condition && !standsAlone)) {
             return false;
         }
     }
@@ -796,11 +806,10 @@ void checkParams(const ScriptAbility &ability,
                 continue;
             }
         }
-        if (key == QLatin1String("Activator") && ability.api == QLatin1String("Pump") &&
-            ability.kind == QLatin1String("AB") && value.trimmed() == QLatin1String("Player")) {
-            // PUMP-ACTIVATOR: "any player may activate this ability". Command_ActivateAbility.player_id names the
-            // controller, and activateAbility lets another player run only a Pump that says `Activator$ Player`; the
-            // pump lands on the source as usual. Other Activator$ values stay manual.
+        if (key == QLatin1String("Activator") && ability.kind == QLatin1String("AB") &&
+            ability.api != QLatin1String("Mana") && ability.api != QLatin1String("ManaReflected")) {
+            // I6: who may activate a printed activated ability is judged by ActivationRestriction (a form it can't
+            // read, or a granted line, is a reason there) and enforced by activateAbility.
             continue;
         }
         if (isIgnoredParam(key)) {
@@ -3121,9 +3130,49 @@ ActivationRestriction ActivationRestriction::parse(const ScriptAbility &ability)
     printedOnly(QStringLiteral("GameActivationLimit"), r.oncePerGame);
     r.phases = activationPhases(ability.param(QStringLiteral("ActivationPhases")));
     printedOnly(QStringLiteral("ActivationPhases"), !r.phases.isEmpty());
+    if (ability.has(QStringLiteral("Activator"))) {
+        // I6: read only where the server checks who activates (a printed activated ability), so a granted line with
+        // one stays manual (printedOnly). Player.Owner / Player.EnchantedController need facts the server lacks.
+        const QString who = ability.param(QStringLiteral("Activator")).trimmed();
+        const bool readable = who == QLatin1String("Player") || who == QLatin1String("Player.Opponent") ||
+                              who == QLatin1String("Opponent") || who == QLatin1String("You.!Active") ||
+                              who == QLatin1String("You");
+        if (who == QLatin1String("Player")) {
+            r.activator = ActivationRestriction::Activator::AnyPlayer;
+        } else if (who == QLatin1String("Player.Opponent") || who == QLatin1String("Opponent")) {
+            r.activator = ActivationRestriction::Activator::Opponents;
+        } else if (who == QLatin1String("You.!Active")) {
+            r.activator = ActivationRestriction::Activator::ControllerNotActive;
+        }
+        const QString reason = QStringLiteral("param:%1.Activator").arg(ability.api);
+        r.reasons.append(reason);
+        if (readable && ability.api != QLatin1String("Mana") && ability.api != QLatin1String("ManaReflected") &&
+            ability.param(QStringLiteral("Planeswalker"))
+                    .trimmed()
+                    .compare(QLatin1String("True"), Qt::CaseInsensitive) != 0) {
+            r.printedOnly.append(reason);
+        } else {
+            r.activator = ActivationRestriction::Activator::Controller;
+        }
+    }
     r.firstCombat = isTrue(QStringLiteral("ActivationFirstCombat"));
     printedOnly(QStringLiteral("ActivationFirstCombat"), r.firstCombat && !r.phases.isEmpty());
     return r;
+}
+
+bool ActivationRestriction::activatorAllows(bool isController, bool isActivePlayer) const
+{
+    switch (activator) {
+        case Activator::AnyPlayer:
+            return true;
+        case Activator::Opponents:
+            return !isController;
+        case Activator::ControllerNotActive:
+            return isController && !isActivePlayer;
+        case Activator::Controller:
+            break;
+    }
+    return isController;
 }
 
 bool isIgnoredParam(const QString &key)

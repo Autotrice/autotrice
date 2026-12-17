@@ -74,27 +74,29 @@ struct TriggerScope
     bool hasTriggeredPlayer = false;         ///< Defined$ TriggeredPlayer
     bool hasTriggeredCardController = false; ///< Defined$ TriggeredCardController
     bool hasTriggeredCardOwner = false;      ///< Defined$ TriggeredCardOwner
-    bool hasTriggeredCard = false;           ///< Defined$ TriggeredCard / TriggeredCardLKICopy: the permanent that entered, still on a battlefield
+    bool hasTriggeredCard =
+        false; ///< Defined$ TriggeredCard / TriggeredCardLKICopy: the permanent that entered, still on a battlefield
     bool hasTriggeredNewCard =
         false; ///< Defined$ TriggeredNewCard(LKICopy): the event card in the zone it moved to (LKI-TRIGGERED)
     bool hasTriggeredAttacker = false; ///< Defined$ TriggeredAttacker(LKICopy): the attacking creature (LKI-TRIGGERED)
     bool hasTriggeredBlocker = false;  ///< the record names the one blocking creature and its controller
-    bool hasTriggeredSource = false; ///< Defined$ TriggeredSource(LKICopy): the one object that dealt the damage
-    bool hasTriggeredDefendingPlayer = false;   ///< Defined$ TriggeredDefendingPlayer: the attacked player
+    bool hasTriggeredSource = false;   ///< Defined$ TriggeredSource(LKICopy): the one object that dealt the damage
+    bool hasTriggeredDefendingPlayer = false;    ///< Defined$ TriggeredDefendingPlayer: the attacked player
     bool hasTriggeredAttackerController = false; ///< Defined$ TriggeredAttackerController: the attacker's controller
     bool hasTriggeredTargetCard = false;         ///< Defined$ TriggeredTarget(LKICopy) as a card: the permanent damaged
     bool hasTriggeredTarget = false;             ///< Defined$ TriggeredTarget: the player damaged
-    bool hasTriggeredActivator = false;      ///< UnlessPayer$ TriggeredActivator: the player who cast the spell
-    bool hasTriggeredSpell = false;          ///< TriggeredSpellAbility$CardManaCostLKI: the trigger is a SpellCast
-    bool hasTriggeredCardFacts = false;      ///< TriggeredCard$CardPower and kin: the event card's last-known facts (kept after it leaves)
-    bool hasLifeAmount = false;              ///< TriggerCount$LifeAmount
-    bool hasDamageAmount = false;            ///< TriggerCount$DamageAmount
-    bool hasTriggerAmount = false;           ///< TriggerCount$Amount
-    bool hasStormCount = false;              ///< TriggerCount$CurrentStormCount: the trigger is a SpellCast
+    bool hasTriggeredActivator = false;          ///< UnlessPayer$ TriggeredActivator: the player who cast the spell
+    bool hasTriggeredSpell = false;              ///< TriggeredSpellAbility$CardManaCostLKI: the trigger is a SpellCast
+    bool hasTriggeredCardFacts =
+        false; ///< TriggeredCard$CardPower and kin: the event card's last-known facts (kept after it leaves)
+    bool hasLifeAmount = false;    ///< TriggerCount$LifeAmount
+    bool hasDamageAmount = false;  ///< TriggerCount$DamageAmount
+    bool hasTriggerAmount = false; ///< TriggerCount$Amount
+    bool hasStormCount = false;    ///< TriggerCount$CurrentStormCount: the trigger is a SpellCast
     bool hasAttackerCount = false; ///< TriggerObjectsAttackers$Amount: the trigger is an AttackersDeclared one
     bool hasOpponentsAttackedCount =
         false; ///< PlayerCountPropertyYou$OpponentsAttackedThisCombat: the trigger is an AttackersDeclared one
-    bool hasGift = false;                    ///< the face has `K:Gift`: `Promised`, Count$PromisedGift and the gift gate are readable
+    bool hasGift = false; ///< the face has `K:Gift`: `Promised`, Count$PromisedGift and the gift gate are readable
     bool hasTriggeredCards =
         false; ///< Defined$ TriggeredCards: the ChangesZoneAll batch's cards that matched this trigger's ValidCards$
     bool replacementBody = false; ///< C1-5: a `ReplaceWith$ <DB$>` body is being checked: Defined$ ReplacedPlayer names
@@ -114,7 +116,8 @@ bool triggerValuesReadable(const CountExpr &expr, const TriggerScope &scope);
 /// reasons for this link, or an empty list when the link can be automated.
 /// @p svars (the face's SVars) lets amount parameters such as `NumDmg$ X` be judged as computed amounts; without
 /// them only plain integers pass.
-QStringList checkAbilityLink(const ScriptAbility &ability, bool playerChosen = false,
+QStringList checkAbilityLink(const ScriptAbility &ability,
+                             bool playerChosen = false,
                              const QMap<QString, QString> *svars = nullptr,
                              const TriggerScope &triggerScope = {},
                              bool hasTarget = false);
@@ -172,6 +175,18 @@ struct ActivationRestriction
     bool oncePerGame = false;
     QSet<int> phases; ///< server phase numbers (1 = upkeep .. 10 = end step) it may be activated in; empty = any
     bool firstCombat = false;
+    /// I6: who may activate it, from `Activator$`. Effects read "you" as the player who activated, so the form only
+    /// decides permission; the cost and the effect are the activator's.
+    enum class Activator
+    {
+        Controller,          ///< no `Activator$` (or `You`): only the permanent's controller
+        AnyPlayer,           ///< `Player`: any player
+        Opponents,           ///< `Player.Opponent` / `Opponent`: only an opponent of the controller
+        ControllerNotActive, ///< `You.!Active`: the controller, but not during their own turn
+    };
+    Activator activator = Activator::Controller;
+    /// Whether a player may activate it, given their relation to the permanent's controller and the turn.
+    bool activatorAllows(bool isController, bool isActivePlayer) const;
     QStringList reasons;
     /// The part of `reasons` that only a printed ability gets past: these restrictions were read, but only the
     /// activation of a printed ability enforces them, so a granted or animated line carrying one stays manual.

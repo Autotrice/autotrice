@@ -397,11 +397,19 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
     }
     rules::ScriptAbility ability;
     rules::AttachSpec::activatedAbility(face, abilityIndex, ability);
-    if (source->getZone() && source->getZone()->getPlayer() != player &&
-        (ability.kind != QLatin1String("AB") || ability.api != QLatin1String("Pump") ||
-         ability.param(QStringLiteral("Activator")).trimmed() != QLatin1String("Player"))) {
-        // PUMP-ACTIVATOR: only "any player may activate" abilities run for a player who doesn't control the source.
-        return refused(result, QStringLiteral("only %1's controller can activate that").arg(source->getName()), false);
+    const rules::ActivationRestriction restriction = rules::ActivationRestriction::parse(ability);
+    {
+        // I6: `Activator$` says who may activate (any player, only opponents, the controller off their own turn);
+        // without it only the controller does. Effects read "you" as the activator.
+        const auto *controller = source->getZone() ? source->getZone()->getPlayer() : player;
+        if (!restriction.activatorAllows(controller == player,
+                                         player->getGame()->getActivePlayer() == player->getPlayerId())) {
+            return refused(result,
+                           controller == player
+                               ? QStringLiteral("%1 can't be activated by its controller now").arg(source->getName())
+                               : QStringLiteral("only %1's controller can activate that").arg(source->getName()),
+                           false);
+        }
     }
     if (!activationZoneAllows(ability, sourceZone)) {
         // Manual play still works; this only keeps an ability from being put on the stack from a zone it cannot use.
@@ -450,7 +458,6 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
         return refused(result, QStringLiteral("%1 already used a loyalty ability this turn").arg(source->getName()),
                        false);
     }
-    const rules::ActivationRestriction restriction = rules::ActivationRestriction::parse(ability);
     const int epoch = player->getGame()->getTurnEpoch();
     if (restriction.limit > 0 && source->getActivationCount(abilityIndex, epoch) >= restriction.limit) {
         // ACTIVATION-LIMIT: refused like the loyalty limit; the counters are not touched, and play by hand still works.

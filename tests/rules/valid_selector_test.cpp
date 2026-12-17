@@ -511,3 +511,87 @@ TEST(ValidSelectorCombatRefs, TargetSpecAndSVarParsersForwardTheOptIn)
     c.blockingSource = false;
     EXPECT_EQ(TargetSpec::parse("Creature.Green+blockingSource", false, true).cards.matches(c), Match::No);
 }
+
+// J5d: chosen-card, zone, colour and keyword selectors.
+TEST(ValidSelectorJ5d, NonChosenCardIsTheNegatedChosenCard)
+{
+    for (const char *sel : {"Creature.nonChosenCard", "Permanent.nonLand+OppCtrl+nonChosenCard",
+                            "Creature.nonChosenCard+TargetedPlayerCtrl"}) {
+        EXPECT_TRUE(ValidSelector::parse(sel).isSupported()) << sel;
+    }
+    CardFacts c = creature(1, 1, 1);
+    EXPECT_EQ(test("Creature.nonChosenCard", c), Match::Unknown); // no source: nothing is chosen
+    c.chosenCardKnown = true;
+    EXPECT_EQ(test("Creature.nonChosenCard", c), Match::Yes);
+    c.isChosenCard = true;
+    EXPECT_EQ(test("Creature.nonChosenCard", c), Match::No);
+}
+
+TEST(ValidSelectorJ5d, ChosenCtrlReadsTheChosenPlayer)
+{
+    CardFacts c = creature(1, 1, 1);
+    EXPECT_EQ(test("Creature.ChosenCtrl", c), Match::Unknown);
+    c.chosenPlayerKnown = true;
+    EXPECT_EQ(test("Creature.ChosenCtrl", c), Match::No);
+    c.controlledByChosenPlayer = true;
+    EXPECT_EQ(test("Creature.ChosenCtrl", c), Match::Yes);
+    EXPECT_EQ(test("Permanent.!token+ChosenCtrl", c), Match::Yes);
+    EXPECT_EQ(test("Creature.!ChosenCtrl", c), Match::No);
+}
+
+TEST(ValidSelectorJ5d, InZoneBattlefieldExcludesStackAndOtherZones)
+{
+    CardFacts c = creature(1, 1, 1);
+    EXPECT_EQ(test("Creature.YouCtrl+inZoneBattlefield", c), Match::No); // not controlled
+    c.youControl = true;
+    EXPECT_EQ(test("Creature.YouCtrl+inZoneBattlefield", c), Match::Yes);
+    c.offBattlefield = true; // counted from a graveyard or hand
+    EXPECT_EQ(test("Creature.inZoneBattlefield", c), Match::No);
+    c.offBattlefield = false;
+    c.onStackZone = true;
+    EXPECT_EQ(test("Creature.inZoneBattlefield", c), Match::No);
+}
+
+TEST(ValidSelectorJ5d, NonColorlessNeedsAColour)
+{
+    CardFacts c = creature(1, 1, 1);
+    EXPECT_EQ(test("Permanent.nonColorless", c), Match::Unknown);
+    c.colorsKnown = true;
+    EXPECT_EQ(test("Permanent.nonColorless", c), Match::No);
+    EXPECT_EQ(test("Permanent.Colorless", c), Match::Yes);
+    c.colors = {"Red"};
+    EXPECT_EQ(test("Permanent.nonColorless", c), Match::Yes);
+    c.colors = {"Red", "Blue"};
+    EXPECT_EQ(test("Artifact.nonColorless+cmcLE3", c), Match::No); // not an artifact
+}
+
+TEST(ValidSelectorJ5d, KeywordNamesWithASpace)
+{
+    const CardFacts c = creature(1, 1, 1, {"First Strike", "Flying"});
+    EXPECT_EQ(test("Creature.withFirst Strike", c), Match::Yes);
+    EXPECT_EQ(test("Creature.withoutFirst Strike", c), Match::No);
+    EXPECT_EQ(test("Creature.withDouble Strike", c), Match::No);
+    EXPECT_EQ(test("Creature.withoutDouble Strike", c), Match::Yes);
+    EXPECT_EQ(test("Creature.YouCtrl+withFirst Strike,Creature.withFlying", c), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Creature.withFirst Strike,Creature.withDouble Strike").keywordsRead(),
+              (QStringList{"First Strike", "Double Strike"}));
+    // Player and card-set tests that share the prefix are not keywords.
+    for (const char *sel : {"Creature.withMostLife", "Land.withTypeCycling", "Creature.withSharedCardType"}) {
+        EXPECT_FALSE(ValidSelector::parse(sel).isSupported()) << sel;
+    }
+}
+
+TEST(ValidSelectorJ5d, DrawnThisTurnReadsTheTurnHistoryFact)
+{
+    CardFacts c = creature(1, 1, 1);
+    c.ownerKnown = true;
+    c.youOwn = true;
+    EXPECT_EQ(test("Card.YouOwn+DrawnThisTurn", c), Match::Unknown);
+    c.drawnKnown = true;
+    EXPECT_EQ(test("Card.YouOwn+DrawnThisTurn", c), Match::No);
+    c.drawnThisTurn = true;
+    EXPECT_EQ(test("Card.YouOwn+DrawnThisTurn", c), Match::Yes);
+    c.youOwn = false;
+    EXPECT_EQ(test("Card.OppOwn+DrawnThisTurn", c), Match::Yes);
+    EXPECT_EQ(test("Card.YouOwn+DrawnThisTurn", c), Match::No);
+}

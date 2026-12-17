@@ -137,9 +137,27 @@ inline QString conditionOf(const rules::ScriptAbility &link)
     return parts.join(QLatin1Char('|'));
 }
 
-/// True when every link after @p index is either one that changes nothing a condition can read, or a guarded link with
-/// the very same condition, so that skipping this step cannot leave a later step working from a result that never
-/// happened (rule 4 of the design).
+/// H8: true when @p link has a gate of its own and every amount it names is a literal, so it stands on its own whether
+/// or not an earlier link ran: its gate is measured fresh and nothing it adds up was planned from the skipped step.
+inline bool standsAlone(const rules::ScriptAbility &link)
+{
+    if (conditionOf(link).isEmpty()) {
+        return false;
+    }
+    static const QStringList amounts = {"NumCards", "LifeAmount", "NumDmg", "CounterNum", "NumAtt",
+                                        "NumDef",   "ScryNum",    "Amount", "TokenAmount"};
+    for (const QString &key : amounts) {
+        bool ok = false;
+        if (link.has(key) && (link.param(key).trimmed().toInt(&ok), !ok)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// True when every link after @p index is either one that changes nothing a condition can read, a guarded link with
+/// the very same condition, or a guarded link with a gate and literal amounts of its own (H8), so that skipping this
+/// step cannot leave a later step working from a result that never happened (rule 4 of the design).
 inline bool
 laterLinksAgree(const QList<rules::ScriptAbility> &links, int index, const QMap<QString, QString> *svars = nullptr)
 {
@@ -149,7 +167,7 @@ laterLinksAgree(const QList<rules::ScriptAbility> &links, int index, const QMap<
         if (rules::linkfacts::Writes::isNeutral(next.api)) {
             continue;
         }
-        if (condition.isEmpty() || conditionOf(next) != condition || !canGuard(next, svars)) {
+        if (condition.isEmpty() || !canGuard(next, svars) || (conditionOf(next) != condition && !standsAlone(next))) {
             return false;
         }
     }
