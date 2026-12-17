@@ -4486,6 +4486,20 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     remembering = i;
                 }
             }
+            // A link between the producer and the marker that adds to or clears the same Remembered list (a
+            // Destroy/DestroyAll, any Remember*/Forget*/ClearRemembered param) makes the list wider than the targets.
+            for (int i = producer + 1; i < marker && remembering == producer; ++i) {
+                const rules::ScriptAbility &between = supportedLinks.at(i);
+                bool touches = between.api == QLatin1String("Destroy") || between.api == QLatin1String("DestroyAll");
+                for (const auto &param : between.params) {
+                    touches = touches || param.first.startsWith(QLatin1String("Remember")) ||
+                              param.first.startsWith(QLatin1String("Forget")) ||
+                              param.first.startsWith(QLatin1String("ClearRemembered"));
+                }
+                if (touches) {
+                    remembering = -1;
+                }
+            }
             if (remembering != producer) {
                 return refuseRepeat(QStringLiteral("repeat:RepeatEach.remembered-from:") + producerLink.api,
                                     QStringLiteral("the cards this effect repeats for aren't known until %1 has run; "

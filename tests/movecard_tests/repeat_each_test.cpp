@@ -136,6 +136,12 @@ const char *kScripts[][2] = {
      "ChangeZone | Defined$ Remembered | Origin$ Hand | Destination$ Exile | RememberChanged$ True | "
      "SubAbility$ DBEach\nSVar:DBEach:DB$ RepeatEach | DefinedCards$ DirectRemembered | UseImprinted$ True "
      "| RepeatSubAbility$ DBHurt\nSVar:DBHurt:DB$ LoseLife | Defined$ ImprintedController | LifeAmount$ 2\n"},
+    {"sweeper",
+     "Name:Test Sweeper\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | "
+     "ValidTgts$ Creature | RememberLKI$ True | SubAbility$ DBAll\nSVar:DBAll:DB$ DestroyAll | ValidCards$ Land | "
+     "RememberDestroyed$ True | SubAbility$ DBEach\nSVar:DBEach:DB$ RepeatEach | DefinedCards$ DirectRemembered | "
+     "UseImprinted$ True | RepeatSubAbility$ DBHurt\nSVar:DBHurt:DB$ LoseLife | Defined$ ImprintedController | "
+     "LifeAmount$ 2\n"},
     {"imprint",
      "Name:Test Imprint\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatCards$ Creature | UseImprinted$ True | "
      "RepeatSubAbility$ DBHurt\nSVar:DBHurt:DB$ LoseLife | Defined$ ImprintedController | LifeAmount$ 2\n"},
@@ -198,11 +204,11 @@ Event_PromptRequest requestOf(const GameEventStorage &ges)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Drain",    "Test All",       "Test Halve",   "Test Mill",    "Test Late",    "Test Cards",
-          "Test Remember", "Test Each",      "Test Ordered", "Test Grave",   "Test Selfie",  "Test Exiler",
-          "Test Bouncer",  "Test Forgetful", "Test Relayer", "Test Imprint", "Test Recall",  "Test Nest",
-          "Test Power",    "Test Value",     "Test Both",    "Test Leech",   "Rakdos Charm", "Sylvan Library"}) {
+    for (const char *name : {"Test Drain",   "Test All",      "Test Halve",   "Test Mill",      "Test Late",
+                             "Test Cards",   "Test Remember", "Test Each",    "Test Ordered",   "Test Grave",
+                             "Test Selfie",  "Test Exiler",   "Test Bouncer", "Test Forgetful", "Test Relayer",
+                             "Test Sweeper", "Test Imprint",  "Test Recall",  "Test Nest",      "Test Power",
+                             "Test Value",   "Test Both",     "Test Leech",   "Rakdos Charm",   "Sylvan Library"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
@@ -739,6 +745,19 @@ TEST_F(RepeatEachTest, DirectRememberedFromALaterRememberingLinkStaysManual)
     EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
     EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 1) << "a refusal changes nothing";
+}
+
+TEST_F(RepeatEachTest, DirectRememberedAfterADestroyAllThatRemembersStaysManual)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    put(players[0], "Forest");
+    CAST(spell, "Test Sweeper", players[0]);
+    aim(players[0], spell, players[0], bear);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 2) << "a refusal changes nothing";
 }
 
 TEST_F(RepeatEachTest, UseImprintedOutsideTargetedFormsStaysManual)
