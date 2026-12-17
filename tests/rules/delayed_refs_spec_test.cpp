@@ -176,3 +176,36 @@ TEST(DelayedRefsSpec, TheSourceLeavingWithNothingCarriedOrAnotherFilterStaysManu
     EXPECT_TRUE(parseLeaves("Creature.Other", "Targeted").reasons.contains("delayed:ChangesZone.ValidCard"));
     EXPECT_TRUE(parseLeaves("Card.Self+YouCtrl", "Targeted").reasons.contains("delayed:ChangesZone.ValidCard"));
 }
+
+namespace
+{
+QStringList effectReasons(const QString &link, const QString &trigger, const QString &chain)
+{
+    const QMap<QString, QString> svars = {{"T", trigger}, {"Act", chain}};
+    return EffectStaticSpec::parse(ScriptAbility::parse(link), svars).reasons;
+}
+const QString kRememberLink =
+    QStringLiteral("DB$ Effect | Triggers$ T | RememberObjects$ Targeted | ValidTgts$ Creature");
+const QString kAttackT = QStringLiteral("Mode$ Attacks | ValidCard$ Creature.IsRemembered | Execute$ Act");
+const QString kEotT = QStringLiteral("Mode$ Phase | Phase$ End of Turn | Execute$ Act");
+const QString kBuff = QStringLiteral("DB$ PutCounter | Defined$ Remembered | CounterType$ P1P1 | CounterNum$ 1");
+} // namespace
+
+TEST(DelayedRefsSpec, AnEffectTriggerChainMayReadTheCardsTheEffectRemembers)
+{
+    // The chain of a trigger that names the set (an attack of the remembered creature) and of one that does not (the
+    // end step) both read `Remembered`: the server seeds the offer with the entry's set.
+    const QStringList attack = effectReasons(kRememberLink, kAttackT, kBuff);
+    EXPECT_FALSE(attack.contains("trigger:remembered")) << attack.join(",").toStdString();
+    EXPECT_TRUE(attack.isEmpty()) << attack.join(",").toStdString();
+    const QStringList eot = effectReasons(kRememberLink, kEotT, kBuff);
+    EXPECT_TRUE(eot.isEmpty()) << eot.join(",").toStdString();
+}
+
+TEST(DelayedRefsSpec, AChainReadingASetTheLinkDoesNotKeepStaysManual)
+{
+    // No RememberObjects$: nothing to seed. A remembered player is not a card.
+    EXPECT_FALSE(effectReasons("DB$ Effect | Triggers$ T", kEotT, kBuff).isEmpty());
+    EXPECT_TRUE(effectReasons("DB$ Effect | Triggers$ T | RememberObjects$ TriggeredPlayer", kEotT, kBuff)
+                    .contains("trigger:remembered"));
+}

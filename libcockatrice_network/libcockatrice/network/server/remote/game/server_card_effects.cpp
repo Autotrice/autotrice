@@ -2619,7 +2619,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 delayedRemembers = true; // RememberNumber$: the number the setting-up resolve recorded
                 delayedAmount = *entry->rememberedNumber;
             }
-            if (entry->delayed && entry->remembers) {
+            // P3c: a resolved Effect's own trigger reads the cards the Effect remembers the same way.
+            if (entry->remembers) {
                 delayedRemembers = true;
                 for (const RememberedObject &object : entry->remembered) {
                     Server_Card *live = serverrules::rememberedCard(game, object);
