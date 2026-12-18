@@ -11,6 +11,7 @@
 #include <libcockatrice/rules/trigger_spellcast.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <memory>
+#include <optional>
 
 class GameEventStorage;
 class CombatState;
@@ -171,7 +172,10 @@ public:
                           const Server_Card *triggeredAttacker,
                           const Server_Card *triggeredNewCard,
                           const Server_Card *triggeredTarget,
-                          bool triggeredTargetKnown);
+                          bool triggeredTargetKnown,
+                          const QList<Server_Card *> &triggeredCards = {},
+                          bool triggeredCardsKnown = false,
+                          std::optional<int> xValue = std::nullopt);
     ~TriggeredObjectsScope();
     TriggeredObjectsScope(const TriggeredObjectsScope &) = delete;
     TriggeredObjectsScope &operator=(const TriggeredObjectsScope &) = delete;
@@ -182,6 +186,13 @@ public:
     const Server_Card *triggeredNewCard = nullptr;
     const Server_Card *triggeredTarget = nullptr;
     bool triggeredTargetKnown = false;
+    /// `TriggeredCards`: the batch cards of a ChangesZoneAll trigger (`Defined$ TriggeredCards`), so a ValidCard$
+    /// selector can tell whether it is judging one of them.
+    QList<const Server_Card *> triggeredCards;
+    bool triggeredCardsKnown = false;
+    /// The trigger's count value (Forge's X: the amount of a life/damage/counter event, the batch size), read by
+    /// `cmcEQX`-style tests in selectors the resolve evaluates.
+    std::optional<int> xValue;
 
 private:
     const TriggeredObjectsScope *previous;

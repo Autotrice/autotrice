@@ -458,6 +458,10 @@ struct CardRulesState
     /// ability is taken back. Z: cleared when the token leaves the stack other than by resolving; U: yes.
     QString exhaustKey;
     int exhaustSourceZoneChanges = 0;
+    /// DIG-WITHMAYLOOK: the players who may look at this card while it is face down in exile (Forge's
+    /// addMayLookFaceDownExile, for WithMayLook$). Their zone view shows the real card; everyone else keeps a card
+    /// back. Z: any zone change; R: no (server-only); U: yes (the move back to the library clears it).
+    QSet<int> mayLookFaceDownPlayers;
 
     /// What Server_Card::resetState() does to the rules fields: a new object as far as the rules are concerned.
     /// @p keepAnnotations keeps the chosen type and colour (a move onto the stack keeps them).
@@ -636,6 +640,17 @@ public:
     bool getFaceDown() const
     {
         return facedown;
+    }
+    /// DIG-WITHMAYLOOK: @p playerId may look at this card while it is face down in exile.
+    void addMayLookFaceDown(int playerId)
+    {
+        if (playerId >= 0) {
+            rules.mayLookFaceDownPlayers.insert(playerId);
+        }
+    }
+    bool mayLookFaceDown(int playerId) const
+    {
+        return playerId >= 0 && rules.mayLookFaceDownPlayers.contains(playerId);
     }
     QString getColor() const
     {
@@ -1675,7 +1690,9 @@ public:
     QString setAttribute(CardAttribute attribute, const QString &avalue, bool allCards);
     QString setAttribute(CardAttribute attribute, const QString &avalue, Event_SetCardAttr *event = nullptr);
 
-    void getInfo(ServerInfo_Card *info);
+    /// @p revealFaceDown shows the card's face to a player allowed to look at it (DIG-WITHMAYLOOK), as if it were
+    /// face up, without changing the card itself.
+    void getInfo(ServerInfo_Card *info, bool revealFaceDown = false);
 };
 
 inline Server_Card *TriggerEventRecord::cardPtr() const
