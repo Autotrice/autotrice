@@ -48,6 +48,37 @@ bool endOfTurnDuration(const QString &value)
            duration == QLatin1String("UntilEndOfTurn");
 }
 
+/// The text an Effect link's own lines read: the SVars it names, and what their Execute / ReplaceWith / SubAbility
+/// name, so an object named inside a helper SVar (`Defined$ EffectSource` in a replacement body) is found too.
+QString effectLinesText(const ScriptAbility &link, const QMap<QString, QString> &svars)
+{
+    QStringList texts;
+    QStringList queue;
+    for (const char *key : {"StaticAbilities", "Triggers", "ReplacementEffects"}) {
+        for (const QString &name : link.param(QString::fromLatin1(key)).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            queue.append(name.trimmed());
+        }
+    }
+    QSet<QString> seen;
+    while (!queue.isEmpty()) {
+        const QString name = queue.takeFirst();
+        if (name.isEmpty() || seen.contains(name) || !svars.contains(name)) {
+            continue;
+        }
+        seen.insert(name);
+        const QString text = svars.value(name);
+        texts.append(text);
+        const ScriptAbility line = ScriptAbility::parse(text);
+        for (const char *key : {"Execute", "ReplaceWith", "SubAbility"}) {
+            for (const QString &next :
+                 line.param(QString::fromLatin1(key)).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                queue.append(next.trimmed());
+            }
+        }
+    }
+    return texts.join(QLatin1Char('\n'));
+}
+
 } // namespace
 
 namespace
@@ -727,8 +758,17 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         "StaticAbilities", "Triggers",      "ReplacementEffects", "IsCurse",      "Duration",      "Name",
         "Defined",         "Image",         "RememberObjects",    "ExileOnMoved", "ForgetOnMoved", "ValidTgts",
         "TargetMin",       "TargetMax",     "EffectOwner",        "Stackable",    "TgtZone",       "ImprintCards",
-        "ForgetOnCast",    "ForgetCounter", "SetChosenNumber"};
+        "ForgetOnCast",    "ForgetCounter", "SetChosenNumber",    "Boon"};
     spec.reasons = checkLinkParams(link, allowed, false);
+    // `Boon$ True`: the effect's trigger is a one-time boon, removed once it resolves. `False` is Forge's default.
+    if (link.has(QStringLiteral("Boon"))) {
+        const QString value = link.param(QStringLiteral("Boon")).trimmed();
+        if (value == QLatin1String("True")) {
+            spec.boon = true;
+        } else if (value != QLatin1String("False")) {
+            spec.reasons.append(QStringLiteral("param:Effect.Boon"));
+        }
+    }
     // `ForgetOnCast$ False` is Forge's default (the effect is not dropped when a spell is cast). A selector asks for a
     // "next spell you cast" effect: it binds to the first spell its controller casts that the selector matches (CS6).
     if (link.has(QStringLiteral("ForgetOnCast")) &&
@@ -921,15 +961,34 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     if (!spec.stackable && (link.has(QStringLiteral("RememberObjects")) || link.has(QStringLiteral("ImprintCards")))) {
         spec.reasons.append(QStringLiteral("param:Effect.Stackable.False.remembers"));
     }
+    static const QSet<QString> exileZones = {"Battlefield", "Exile", "Graveyard", "Stack"};
+    QString watchText; // read once, only for a watch with nothing remembered
     for (const auto &[key, zone] : {std::pair<QString, QString>{QStringLiteral("ExileOnMoved"), spec.exileOnMoved},
                                     std::pair<QString, QString>{QStringLiteral("ForgetOnMoved"), spec.forgetOnMoved}}) {
         if (!link.has(key)) {
             continue;
         }
+        const bool knowsZone = (key == QLatin1String("ExileOnMoved") ? exileZones : moveZones).contains(zone);
         if (!link.has(QStringLiteral("RememberObjects"))) {
+            // `ExileOnMoved` alone watches the card its lines read: `EffectSource` (the effect's source card) or
+            // `ChosenCard` (the card the source keeps as chosen). Anything else has no object to watch.
+            if (key == QLatin1String("ExileOnMoved") && knowsZone) {
+                if (watchText.isEmpty()) {
+                    watchText = effectLinesText(link, svars);
+                }
+                if (watchText.contains(QLatin1String("EffectSource"))) {
+                    spec.watchesEffectSource = true;
+                    continue;
+                }
+                if (watchText.contains(QLatin1String("ChosenCard"))) {
+                    // The chosen card is watched like a remembered one: the handler keeps it in the set.
+                    spec.rememberObjects = QStringLiteral("ChosenCard");
+                    continue;
+                }
+            }
             spec.reasons.append(QStringLiteral("param:Effect.%1.nothing-remembered").arg(key)); // no object to watch
-        } else if (!moveZones.contains(zone)) {
-            spec.reasons.append(QStringLiteral("param:Effect.%1.%2").arg(key, zone)); // Stack, Hand, Library, ...
+        } else if (!knowsZone) {
+            spec.reasons.append(QStringLiteral("param:Effect.%1.%2").arg(key, zone)); // Hand, Library, ...
         }
     }
     // `ForgetCounter$ Type`: the remembered cards are forgotten as they lose that counter. Only for remembered cards
@@ -1134,6 +1193,10 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             }
             --depth;
         }
+    }
+    // A boon is one trigger that fires once: with none (or several) the removal after it has no one moment.
+    if (spec.boon && spec.triggers.size() != 1) {
+        spec.reasons.append(QStringLiteral("param:Effect.Boon"));
     }
 
     int untapLines = 0; // C4: the Untap lines among the replacements

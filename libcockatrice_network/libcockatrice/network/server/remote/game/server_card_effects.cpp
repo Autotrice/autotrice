@@ -6299,7 +6299,7 @@ QString runResolveSegment(SegmentContext &seg,
                 return QStringLiteral("this effect has a condition the server can't read; resolve it by hand");
             }
             int left = 0;
-            if (!effectsupport::amountOf(link, QStringLiteral("ConditionCheckSVar"), handlerContext, &left)) {
+            if (!guardedeffect::conditionAmount(link, handlerContext, &left)) {
                 return QStringLiteral("this effect's condition can't be counted; resolve it by hand");
             }
             int right = cmp.value;
@@ -8162,6 +8162,19 @@ QString runResolveSegment(SegmentContext &seg,
 
     for (const Step &redirected : redirectedSteps) {
         steps.append(redirected);
+    }
+    // BOON: the one-shot trigger of a boon Effect has resolved; the Effect is used up with it. The step is last, so
+    // undo restores the Effect after the trigger's own steps are taken back.
+    if (!pausing && card->isOfferedTrigger() && rules::isEffectTriggerOffer(card->getOfferedTrigger())) {
+        const int boonId = rules::effectIdOfOffer(card->getOfferedTrigger());
+        for (const EffectStatic &entry : game->getEffectStatics()) {
+            if (entry.id == boonId && entry.boon) {
+                Step retire{Step::Handler, {}, 0};
+                retire.effect = std::make_shared<RetireEffectEffect>(game, boonId);
+                steps.append(retire);
+                break;
+            }
+        }
     }
 
     // The spell itself goes from the stack to the graveyard (offered triggers are ability tokens, not spells).
