@@ -28,8 +28,10 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/event_reveal_cards.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_zone.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
@@ -96,7 +98,8 @@ const char *kScripts[][2] = {
             "Draw | Defined$ You | NumCards$ 1\n"},
     {"surveil", "Name:Test Surveil\nManaCost:B\nTypes:Sorcery\nA:SP$ Surveil | Amount$ 2\n"},
     {"surveilx", "Name:Test Surveil X\nManaCost:B\nTypes:Sorcery\nA:SP$ Surveil | Amount$ X\nSVar:X:Number$3\n"},
-    {"surveilzero", "Name:Test Surveil Zero\nManaCost:B\nTypes:Sorcery\nA:SP$ Surveil | Amount$ X\nSVar:X:Number$2/Minus.2\n"},
+    {"surveilzero",
+     "Name:Test Surveil Zero\nManaCost:B\nTypes:Sorcery\nA:SP$ Surveil | Amount$ X\nSVar:X:Number$2/Minus.2\n"},
     {"sleight",
      "Name:Test Sleight\nManaCost:U\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | NoReveal$ True\n"},
     {"digexile", "Name:Test Dig Exile\nManaCost:R\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 3 | ChangeNum$ All | "
@@ -117,6 +120,12 @@ const char *kScripts[][2] = {
               "ExileFaceDown$ True | NoReveal$ True | RestRandomOrder$ True\n"},
     {"maylook", "Name:Test Dig May Look\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 2 | ChangeNum$ All | "
                 "DestinationZone$ Exile | ExileFaceDown$ True | WithMayLook$ True\n"},
+    {"maylooktgt", "Name:Test Dig May Look Target\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Dig | ValidTgts$ Opponent | "
+                   "DigNum$ 2 | ChangeNum$ All | DestinationZone$ Exile | ExileFaceDown$ True | WithMayLook$ "
+                   "True\n"},
+    {"forcereveal", "Name:Test Dig Force Reveal\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Dig | ValidTgts$ Opponent | "
+                    "DigNum$ 2 | ChangeNum$ 1 | Choser$ Targeted | DestinationZone$ Hand | DestinationZone2$ "
+                    "Graveyard | NoReveal$ True | ForceRevealToController$ True\n"},
     {"digtapped", "Name:Test Dig Tapped\nManaCost:G\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | "
                   "DestinationZone$ Battlefield | "
                   "Tapped$ True | DestinationZone2$ Graveyard\n"},
@@ -130,10 +139,10 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Scry", "Test Scry Three", "Test Opt", "Test Surveil", "Test Surveil X", "Test Surveil Zero", "Test Sleight", "Test Dig Exile",
-          "Test Dig Imprint", "Test Dig Field", "Test Dig X", "Test Gonti Dig", "Test Dig Tapped",
-          "Test Dig May Look", "Test Dig Targeted"}) {
+    for (const char *name : {"Test Scry", "Test Scry Three", "Test Opt", "Test Surveil", "Test Surveil X",
+                             "Test Surveil Zero", "Test Sleight", "Test Dig Exile", "Test Dig Imprint",
+                             "Test Dig Field", "Test Dig X", "Test Gonti Dig", "Test Dig Tapped", "Test Dig May Look",
+                             "Test Dig May Look Target", "Test Dig Force Reveal", "Test Dig Targeted"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -151,6 +160,21 @@ QList<Event_GameLogNotice> noticesOf(const GameEventStorage &ges, Event_GameLogN
         if (event.HasExtension(Event_GameLogNotice::ext) &&
             event.GetExtension(Event_GameLogNotice::ext).notice_type() == type) {
             result.append(event.GetExtension(Event_GameLogNotice::ext));
+        }
+    }
+    return result;
+}
+
+/// The private reveals sent to @p recipient (ForceRevealToController$ / WithMayLook$).
+QList<Event_RevealCards> privateRevealsOf(const GameEventStorage &ges, int recipient)
+{
+    QList<Event_RevealCards> result;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_RevealCards::ext) &&
+            item->getRecipients().testFlag(GameEventStorageItem::SendToPrivate) &&
+            item->getPrivatePlayerId() == recipient) {
+            result.append(event.GetExtension(Event_RevealCards::ext));
         }
     }
     return result;
@@ -348,20 +372,34 @@ TEST_F(LibraryLookTest, SupportCheck)
                   "SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | DestinationZone$ Exile | ExileFaceDown$ True | "
                   "NoReveal$ True | ValidTgts$ Opponent")),
               QStringList{});
+    // DIG-WITHMAYLOOK: the look permission is per card and player, so another player's library (a targeted or
+    // Defined$ dig) is fine too.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | DestinationZone$ Exile | "
                                                     "ExileFaceDown$ True | WithMayLook$ True")),
               QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | DestinationZone$ Exile | "
+                                                    "ExileFaceDown$ True | Defined$ Opponent | WithMayLook$ True")),
+              QStringList{});
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | ValidTgts$ Opponent | "
+                                              "DestinationZone$ Exile | ExileFaceDown$ True | WithMayLook$ True")),
+        QStringList{});
     for (const char *bad : {"SP$ Dig | DigNum$ 3 | DestinationZone$ Exile | WithMayLook$ True",
                             "SP$ Dig | DigNum$ 3 | DestinationZone$ Exile | ExileFaceDown$ True | WithMayLook$ False",
-                            "SP$ Dig | DigNum$ 3 | DestinationZone$ Exile | ExileFaceDown$ True | Defined$ Opponent | "
-                            "WithMayLook$ True",
-                            "SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | ValidTgts$ Opponent | DestinationZone$ Exile | "
-                            "ExileFaceDown$ True | WithMayLook$ True",
                             "SP$ Dig | DigNum$ 3 | DestinationZone$ Hand | ExileFaceDown$ True | WithMayLook$ True"}) {
         EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(QString::fromLatin1(bad)))
                         .contains(QStringLiteral("param:Dig.WithMayLook")))
             << bad;
     }
+    // ForceRevealToController$ / ForceRevealToChoser$ show the looked cards to that player privately.
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | ForceRevealToController$ True")),
+        QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | ForceRevealToChoser$ True")),
+              QStringList{});
+    EXPECT_TRUE(
+        checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | ForceRevealToController$ False"))
+            .contains(QStringLiteral("param:Dig.ForceRevealToController")));
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | ValidTgts$ Opponent"))
                     .contains(QStringLiteral("dig:targeted-destination")));
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
@@ -658,6 +696,108 @@ TEST_F(LibraryLookTest, DigWithMayLookExilesFaceDownIntoTheOwnersExileAndUndoes)
     EXPECT_EQ(library(players[0]), before.mid(2));
     EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(library(players[0]), before);
+}
+
+TEST_F(LibraryLookTest, TargetedDigMayLookShowsTheExiledCardsToTheCasterOnly)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Dig May Look Target");
+    Command_CreateArrow arrow;
+    arrow.set_start_player_id(players[0]->getPlayerId());
+    arrow.set_start_zone(ZoneNames::STACK);
+    arrow.set_start_card_id(spell->getId());
+    arrow.set_target_player_id(players[1]->getPlayerId());
+    {
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdCreateArrow(arrow, rc, ges), Response::RespOk);
+    }
+    const QList<int> before = library(players[1]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    Server_CardZone *exile = players[1]->getZones().value(ZoneNames::EXILE);
+    ASSERT_EQ(exile->getCards().size(), 2);
+    for (Server_Card *card : exile->getCards()) {
+        EXPECT_TRUE(card->getFaceDown());
+        EXPECT_TRUE(card->mayLookFaceDown(players[0]->getPlayerId())) << "the caster may look";
+        EXPECT_FALSE(card->mayLookFaceDown(players[1]->getPlayerId())) << "not even the library's owner";
+        EXPECT_FALSE(card->mayLookFaceDown(players[2]->getPlayerId()));
+    }
+    // The zone view shows the faces to the caster and card backs to everyone else.
+    const auto namesFor = [&](Server_Player *viewer) {
+        ServerInfo_Zone info;
+        exile->getInfo(&info, viewer, false);
+        QStringList names;
+        for (const ServerInfo_Card &card : info.card_list()) {
+            names.append(QString::fromStdString(card.name()));
+        }
+        return names;
+    };
+    QStringList faces;
+    for (const Server_Card *card : exile->getCards()) {
+        faces.append(card->getName());
+    }
+    EXPECT_EQ(namesFor(players[0]), faces);
+    EXPECT_EQ(namesFor(players[1]), QStringList({QString(), QString()}));
+    EXPECT_EQ(namesFor(players[2]), QStringList({QString(), QString()}));
+    // The caster was also sent the faces right away (the move event hides them), nobody else was: first the looked
+    // cards, then the exiled faces.
+    const QList<Event_RevealCards> reveals = privateRevealsOf(ges, players[0]->getPlayerId());
+    ASSERT_EQ(reveals.size(), 2);
+    EXPECT_EQ(reveals.last().zone_name(), std::string(ZoneNames::EXILE));
+    QStringList revealedNames;
+    for (const ServerInfo_Card &card : reveals.last().cards()) {
+        revealedNames.append(QString::fromStdString(card.name()));
+    }
+    // The exile zone stacks each moved card on top, so only the set is the looked order.
+    EXPECT_EQ(revealedNames.size(), faces.size());
+    for (const QString &name : faces) {
+        EXPECT_TRUE(revealedNames.contains(name)) << name.toStdString();
+    }
+    EXPECT_TRUE(privateRevealsOf(ges, players[1]->getPlayerId()).isEmpty());
+    // Undo puts the cards back and drops the look permission with the zone change.
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(library(players[1]), before);
+    EXPECT_TRUE(exile->getCards().isEmpty());
+    for (const Server_Card *card : players[1]->getZones().value(ZoneNames::DECK)->getCards()) {
+        EXPECT_FALSE(card->mayLookFaceDown(players[0]->getPlayerId()));
+    }
+}
+
+TEST_F(LibraryLookTest, ForceRevealToControllerShowsTheLookedCardsToTheCaster)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Dig Force Reveal");
+    Command_CreateArrow arrow;
+    arrow.set_start_player_id(players[0]->getPlayerId());
+    arrow.set_start_zone(ZoneNames::STACK);
+    arrow.set_start_card_id(spell->getId());
+    arrow.set_target_player_id(players[1]->getPlayerId());
+    {
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdCreateArrow(arrow, rc, ges), Response::RespOk);
+    }
+    Server_CardZone *opponentDeck = players[1]->getZones().value(ZoneNames::DECK);
+    QStringList topNames;
+    for (int i = 0; i < 2 && i < opponentDeck->getCards().size(); ++i) {
+        topNames.append(opponentDeck->getCards().at(i)->getName());
+    }
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest pick = requestOf(ges);
+    ASSERT_NE(pick.prompt().prompt_id(), 0u) << "the targeted opponent picks";
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[1], pick.prompt().prompt_id(), {0}, done), Response::RespOk);
+    // Choser$ Targeted: the opponent picked, but the caster is the one ForceRevealToController$ shows the cards to.
+    const QList<Event_RevealCards> toCaster = privateRevealsOf(done, players[0]->getPlayerId());
+    ASSERT_EQ(toCaster.size(), 1);
+    QStringList revealedNames;
+    for (const ServerInfo_Card &card : toCaster.first().cards()) {
+        revealedNames.append(QString::fromStdString(card.name()));
+    }
+    EXPECT_EQ(revealedNames, topNames);
+    EXPECT_TRUE(privateRevealsOf(done, players[1]->getPlayerId()).isEmpty());
 }
 
 TEST_F(LibraryLookTest, DigTappedPutsThePickOntoTheBattlefieldTappedAndUndoes)

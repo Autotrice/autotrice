@@ -32,8 +32,8 @@ TEST(DigMultipleRules, PlainFormsAreSupported)
 
 TEST(DigMultipleRules, FormsTheServerCannotRunStayManualWithAReason)
 {
-    EXPECT_TRUE(check("SP$ DigMultiple | DigNum$ 4 | ChangeValid$ Creature,Land | Optional$ True")
-                    .contains(QStringLiteral("dig:optional-confirm")));
+    // Optional$ is the pick's minimum 0 now, not a refusal.
+    EXPECT_EQ(check("SP$ DigMultiple | DigNum$ 4 | ChangeValid$ Creature,Land | Optional$ True"), QStringList{});
     EXPECT_TRUE(check("SP$ DigMultiple | DigNum$ 4 | ChangeValid$ Creature,Land | ChangeLater$ True | "
                       "RememberChanged$ True")
                     .contains(QStringLiteral("param:DigMultiple.ChangeLater")));
