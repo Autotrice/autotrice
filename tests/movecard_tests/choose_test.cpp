@@ -509,7 +509,7 @@ TEST_F(ChooseTest, ChoosingATypeStoresItAndUndoClearsIt)
     ASSERT_EQ(run(cave, 0, ges), Response::RespOk);
     ASSERT_NE(pendingId(), 0u);
     EXPECT_TRUE(cave->getChosenType().isEmpty()); // nothing changes until answered
-    const int elf = server.library.creatureTypes().indexOf(QStringLiteral("Elf"));
+    const int elf = pendingOptionIndex(game, QStringLiteral("Elf"));
     ASSERT_GE(elf, 0);
     GameEventStorage done;
     ASSERT_EQ(answer(unsigned(elf), done), Response::RespOk);
@@ -522,6 +522,38 @@ TEST_F(ChooseTest, ChoosingATypeStoresItAndUndoClearsIt)
     ASSERT_EQ(undoResolve(), Response::RespOk);
     EXPECT_TRUE(cave->getChosenType().isEmpty());
     EXPECT_FALSE(cave->getAnnotation().contains(QStringLiteral("Chosen:")));
+}
+
+/// Autotrice/autotrice-web#410: the creature types on the chooser's own cards come first, most common first (Elf: Test
+/// Elf and Test Pol), then the types one card has, then any other type, each group in the library's order.
+TEST_F(ChooseTest, TheChoosersOwnCreatureTypesAreOfferedFirst)
+{
+    startGame();
+    Server_Card *cave = put(players[0], QStringLiteral("Test Cave"));
+    ASSERT_NE(cave, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(run(cave, 0, ges), Response::RespOk);
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr);
+    QStringList offered;
+    for (const PromptOption &option : pending->spec.options) {
+        offered.append(option.key);
+    }
+    const QStringList own = {"Elf", "Bear", "Construct", "Goblin", "Illusion", "Wizard"};
+    ASSERT_GE(offered.size(), own.size()); // this library's only types are the deck's own
+    EXPECT_EQ(offered.mid(0, own.size()), own);
+    QStringList rest = server.library.creatureTypes();
+    for (const QString &type : own) {
+        rest.removeAll(type);
+    }
+    EXPECT_EQ(offered.mid(own.size()), rest);
+
+    // Answering by the option's place in this list picks that type.
+    const int elf = pendingOptionIndex(game, QStringLiteral("Elf"));
+    EXPECT_EQ(elf, 0);
+    GameEventStorage done;
+    ASSERT_EQ(answer(unsigned(elf), done), Response::RespOk);
+    EXPECT_EQ(cave->getChosenType(), QStringLiteral("Elf"));
 }
 
 TEST_F(ChooseTest, ColorAndTypeAreKeptSeparately)
@@ -605,7 +637,7 @@ TEST_F(ChooseTest, EntersChoiceAsksAsTheCardEntersAndStaticsReadIt)
     recomputePtStatics(game, server.library, before);
     EXPECT_EQ(elf->getPT(), QStringLiteral("1/1")); // the static is inactive until a type is chosen
 
-    const int elfIndex = server.library.creatureTypes().indexOf(QStringLiteral("Elf"));
+    const int elfIndex = pendingOptionIndex(game, QStringLiteral("Elf"));
     ASSERT_GE(elfIndex, 0);
     GameEventStorage done;
     ASSERT_EQ(answer(unsigned(elfIndex), done), Response::RespOk);

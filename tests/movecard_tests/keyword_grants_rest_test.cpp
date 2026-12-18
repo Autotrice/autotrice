@@ -425,7 +425,7 @@ TEST_F(KeywordGrantsRestTest, ChosenTypeProtectionFiltersByChosenCreatureTypeAnd
     // Before a type is chosen, protection is Unknown.
     EXPECT_EQ(protectedFrom(LIB, bear, goblinSpell), rules::Match::Unknown);
 
-    const int goblinIdx = LIB.creatureTypes().indexOf(QStringLiteral("Goblin"));
+    const int goblinIdx = pendingOptionIndex(game, QStringLiteral("Goblin"));
     ASSERT_GE(goblinIdx, 0);
     GameEventStorage done;
     ASSERT_EQ(answerPrompt(players[0], unsigned(goblinIdx), done), Response::RespOk);
