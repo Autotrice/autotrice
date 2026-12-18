@@ -33,4 +33,7 @@ message Event_ServerIdentification {
     optional string server_icon_hash = 10;
     // True when the server stores player-uploaded custom playmat images.
     optional bool supports_playmat_art = 11;
+    // Where this server's art packs are ([artpacks] url): the absolute URL of the folder holding index.json. Absent or
+    // empty: the server announces none and the client looks for art-packs/ next to itself.
+    optional string art_packs_url = 12;
 }

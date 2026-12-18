@@ -409,6 +409,14 @@ forge_cardsfolder=
 ; How many images one account may upload. Default 500.
 ;max_per_account=500
 
+[artpacks]
+; Custom card art every player sees: Cockatrice card XML files listed by an index.json, with their images. The
+; server only tells clients where they are; serve the folder over HTTPS next to the server (e.g. from the reverse
+; proxy) and, when the client is hosted on another site, with an Access-Control-Allow-Origin header.
+; The folder holding index.json, e.g. https://autotrice-server.example/art-packs/. Empty (the default): clients look
+; for art-packs/ next to themselves.
+;url=
+
 [playmatart]
 ; Player-uploaded custom playmat images stored in SQL (needs SQL authentication).
 ; How many playmat images one account may upload. Default 20.
