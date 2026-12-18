@@ -80,8 +80,9 @@ all preconditions before mutating the board.
 Effects run when a player asks for them: resolve, confirm combat, deal damage, tap for mana. Moving a
 card by hand never resolves a spell or trigger effect. On a manual move, the server only applies
 enter-state replacements (`SelfEntersTapped` / `SelfDoesntUntap`, because skipping them would leave the
-board wrong), offers matching triggers as stack tokens (never auto-running them), and recomputes
-continuous statics.
+board wrong) and a `Moved` redirect the move verdict supports (a replacement that sends the card to
+another zone instead), offers matching triggers as stack tokens (never auto-running them), and
+recomputes continuous statics.
 
 ### 7. Hidden information stays hidden
 

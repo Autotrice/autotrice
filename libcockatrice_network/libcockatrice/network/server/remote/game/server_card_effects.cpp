@@ -49,6 +49,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
+#include <libcockatrice/protocol/pb/command_shuffle.pb.h>
 #include <libcockatrice/protocol/pb/event_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
@@ -1595,6 +1596,27 @@ void resolvearms::runLeaveStep(Server_Game *game,
         undoSteps.append(undoStep);
         if (step.redirector) {
             notices.append(redirectNotice(step.redirector, step.destination, undoStep.leftBattlefield));
+        }
+        // Shuffled into a library: the old order is gone, so undo refuses (the Shuffle handler says why) instead of
+        // pulling the wrong card back.
+        if (step.shuffle && step.destination == QLatin1String(ZoneNames::DECK)) {
+            QList<Server_Player *> shuffled;
+            for (auto it = step.cards.cbegin(); it != step.cards.cend(); ++it) {
+                if (it.key().second && !shuffled.contains(it.key().second)) {
+                    shuffled.append(it.key().second);
+                }
+            }
+            for (Server_Player *owner : shuffled) {
+                Command_Shuffle shuffle;
+                shuffle.set_zone_name(ZoneNames::DECK);
+                ResponseContainer rc(0);
+                owner->cmdShuffle(shuffle, rc, ges);
+                ResolveUndoStep shuffleStep;
+                shuffleStep.kind = ResolveUndoStep::Handler;
+                shuffleStep.handler = QStringLiteral("Shuffle");
+                shuffleStep.playerId = owner->getPlayerId();
+                undoSteps.append(shuffleStep);
+            }
         }
     }
 }
@@ -5384,6 +5406,7 @@ QString runResolveSegment(SegmentContext &seg,
                     Step redirected{Step::LeaveBattlefield, {}, 0};
                     redirected.destination = verdict.zone;
                     redirected.x = verdict.libraryPosition;
+                    redirected.shuffle = verdict.shuffle;
                     redirected.redirector = verdict.redirector;
                     redirected.sacrificed = step.sacrificed;
                     redirected.exploiter = step.exploiter;
@@ -8649,22 +8672,26 @@ QString runResolveSegment(SegmentContext &seg,
                     undoStep.playerId = p->getPlayerId();
                     // by redirector and the zone it sends to
                     QMap<std::pair<const Server_Card *, QString>, QList<ResolveSnapshotCard>> redirected;
+                    bool shuffleLibrary = false;
                     for (int i = 0; i < n; ++i) {
                         Server_Card *milled = deck->getCards().at(0);
                         // Judged against the board as it is now, card by card.
                         const effectsupport::MoveVerdict verdict = moveVerdict(
                             library, players, milled, p, p, QStringLiteral("Library"), QStringLiteral("Graveyard"));
                         // A blocker that turned up since planning, or a library-top redirect: to the graveyard.
-                        const bool toBottom = verdict.zone == QLatin1String(ZoneNames::DECK);
+                        const bool toLibrary = verdict.zone == QLatin1String(ZoneNames::DECK);
                         Server_CardZone *to = nullptr;
-                        if (!verdict.blocker && verdict.redirector && (!toBottom || verdict.libraryPosition == -1)) {
+                        if (!verdict.blocker && verdict.redirector &&
+                            (!toLibrary || verdict.libraryPosition == -1 || verdict.shuffle)) {
                             to = p->getZones().value(verdict.zone);
                         }
                         const bool isRedirected = to != nullptr;
+                        shuffleLibrary = shuffleLibrary || (isRedirected && verdict.shuffle);
                         CardToMove top;
                         top.set_card_id(0); // the library is addressed by position, not card id
                         if (mutators::moveCard(p, ges, deck, {&top}, isRedirected ? to : grave,
-                                               isRedirected && toBottom ? -1 : 0, 0) != Response::RespOk) {
+                                               isRedirected && toLibrary && !verdict.shuffle ? -1 : 0,
+                                               0) != Response::RespOk) {
                             break; // record only the cards that actually moved
                         }
                         stepRemaps.insert(milled, {p->getPlayerId(),
@@ -8695,6 +8722,19 @@ QString runResolveSegment(SegmentContext &seg,
                     }
                     if (!undoStep.milledCardIds.isEmpty()) {
                         record.steps.append(undoStep);
+                    }
+                    if (shuffleLibrary) {
+                        // The old library order is gone: the Shuffle handler's undo refuses, which keeps the mill
+                        // undo from pulling the wrong card back.
+                        Command_Shuffle shuffleCmd;
+                        shuffleCmd.set_zone_name(ZoneNames::DECK);
+                        ResponseContainer shuffleRc(0);
+                        p->cmdShuffle(shuffleCmd, shuffleRc, ges);
+                        ResolveUndoStep shuffleStep;
+                        shuffleStep.kind = ResolveUndoStep::Handler;
+                        shuffleStep.handler = QStringLiteral("Shuffle");
+                        shuffleStep.playerId = p->getPlayerId();
+                        record.steps.append(shuffleStep);
                     }
                     for (auto it = redirected.cbegin(); it != redirected.cend(); ++it) {
                         Event_GameLogNotice notice = redirectNotice(it.key().first, it.key().second, it.value());
