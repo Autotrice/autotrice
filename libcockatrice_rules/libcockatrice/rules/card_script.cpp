@@ -923,29 +923,41 @@ CardScript CardScript::parse(const QString &text)
     }
     // STACK-CASCADE: `S:Mode$ Continuous | AffectedZone$ Stack | AddKeyword$ Cascade` gives the spells it names the
     // Cascade trigger. The grantor's face holds the trigger and its chain; the server offers it, in the grantor's name,
-    // when an affected spell is cast (the same SVar shape an Animate-granted trigger uses).
+    // when an affected spell is cast (the same SVar shape an Animate-granted trigger uses). An Effect's static lives in
+    // an SVar (`DB$ Effect | StaticAbilities$ GrantCascade`), so the SVar lines are read too.
     for (CardFace &face : script.faces) {
-        for (const ScriptAbility &line : std::as_const(face.statics)) {
+        const auto grantsStackCascade = [](const ScriptAbility &line) {
             if (line.api != QLatin1String("Continuous") ||
                 line.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Stack")) {
+                return false;
+            }
+            for (const QString &keyword : line.param(QStringLiteral("AddKeyword")).split(QLatin1Char('&'))) {
+                if (keyword.trimmed() == QLatin1String("Cascade")) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        bool cascade = false;
+        for (const ScriptAbility &line : std::as_const(face.statics)) {
+            cascade = cascade || grantsStackCascade(line);
+        }
+        for (auto it = face.svars.cbegin(); !cascade && it != face.svars.cend(); ++it) {
+            if (!it.value().contains(QLatin1String("Mode$ Continuous"))) {
                 continue;
             }
-            bool cascade = false;
-            for (const QString &keyword : line.param(QStringLiteral("AddKeyword")).split(QLatin1Char('&'))) {
-                cascade = cascade || keyword.trimmed() == QLatin1String("Cascade");
-            }
-            if (cascade) {
-                face.svars.insert(
-                    QString::fromLatin1(kStackCascadeTrigger),
-                    QStringLiteral("Mode$ SpellCast | ValidCard$ Card.Self | Execute$ %1 | "
-                                   "TriggerDescription$ Cascade (When you cast this spell, exile cards "
-                                   "from the top of your library until you exile a nonland card that costs "
-                                   "less. You may cast it without paying its mana cost.)")
-                        .arg(QString::fromLatin1(kStackCascadeRun)));
-                face.svars.insert(QString::fromLatin1(kStackCascadeRun), QStringLiteral("DB$ Cascade"));
-                break;
-            }
+            cascade = grantsStackCascade(ScriptAbility::parse(it.value()));
         }
+        if (!cascade) {
+            continue;
+        }
+        face.svars.insert(QString::fromLatin1(kStackCascadeTrigger),
+                          QStringLiteral("Mode$ SpellCast | ValidCard$ Card.Self | Execute$ %1 | "
+                                         "TriggerDescription$ Cascade (When you cast this spell, exile cards "
+                                         "from the top of your library until you exile a nonland card that costs "
+                                         "less. You may cast it without paying its mana cost.)")
+                              .arg(QString::fromLatin1(kStackCascadeRun)));
+        face.svars.insert(QString::fromLatin1(kStackCascadeRun), QStringLiteral("DB$ Cascade"));
     }
     // KW-REBOUND (CR 702.88): a bare `K:Rebound`. The server exiles a spell cast from hand as it resolves and puts a
     // REBOUND counter on it (CardEffectResolver, ReboundExile). The card then has an upkeep trigger in exile: clear the
