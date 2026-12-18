@@ -1689,6 +1689,9 @@ void Server_Game::recordTurnHistory(const TriggerEvent &event)
         case rules::TriggerSpec::Event::Discarded:
             ++editTurnHistory().discarded[event.controllerId];
             break;
+        case rules::TriggerSpec::Event::CommitCrime:
+            ++editTurnHistory().crimes[event.controllerId];
+            break;
         case rules::TriggerSpec::Event::SpellCast: {
             if (event.spellTargetEvent || event.spellPaidEvent) {
                 break; // a target chosen or a cost paid for a spell already counted when it was cast
@@ -1960,6 +1963,27 @@ void Server_Game::offerZoneBatches(GameEventStorage &ges, QList<QPair<int, int>>
     rules->departedTriggerBuffs.clear();
 }
 
+QList<QPair<int, int>> Server_Game::offerCastTriggers(GameEventStorage &ges, int cardId)
+{
+    QList<TriggerEvent> casts;
+    for (int i = 0; i < pendingTriggerEvents.size();) {
+        const TriggerEvent &event = pendingTriggerEvents.at(i);
+        const auto *spell = qobject_cast<const Server_Card *>(event.subject.data());
+        if (event.kind == rules::TriggerSpec::Event::SpellCast && !event.spellPaidEvent && !event.spellTargetEvent &&
+            spell && spell->getId() == cardId) {
+            casts.append(event);
+            pendingTriggerEvents.removeAt(i);
+        } else {
+            ++i;
+        }
+    }
+    QList<QPair<int, int>> made;
+    if (!casts.isEmpty()) {
+        ::offerTriggers(this, casts, ges, &made);
+    }
+    return made;
+}
+
 void Server_Game::removeEotBuffs(const QList<EndOfTurnBuff> &buffs)
 {
     followBuffTargets(rules->eotBuffs);
@@ -2078,6 +2102,17 @@ void Server_Game::pruneEffectStatics()
             }
             if (entry.forgetOnMoved) {
                 entry.remembered.removeAt(r);
+            }
+        }
+        // `ExileOnMoved$` with nothing remembered watches the card its lines read as `EffectSource`: the effect ends
+        // when that card leaves the named zone (a card that left and came back is a new object).
+        if (entry.exileOnMovedSource) {
+            const Server_Card *watched = serverrules::effectSourceCard(this, entry);
+            const Server_CardZone *zone = watched ? watched->getZone() : nullptr;
+            if (!zone || zone->getName() != entry.exileOnMovedSourceZone ||
+                (entry.watchedSourceZoneChanges >= 0 && watched->getZoneChanges() != entry.watchedSourceZoneChanges)) {
+                rules->effectStatics.removeAt(i);
+                continue;
             }
         }
         // CE6: an imprinted card that left ends the effect as well (a returned card is a new object: its zone-change
@@ -3846,7 +3881,7 @@ void Server_Game::offerPhaseTriggers(int fromPhase, int toPhase, int turnPlayerI
     ::offerTriggers(this, events, ges);
     runStaticOffers(ges, false); // M1-2: phase offers are made outside any command's own resolve
     for (const TriggerEvent &event : events) {
-        if (event.phase == 1 && commanderRules && rules->initiativeId == turnPlayerId) {
+        if (event.phase == 1 && rules->initiativeId == turnPlayerId) {
             if (auto *holder = qobject_cast<Server_Player *>(getPlayers().value(turnPlayerId, nullptr));
                 holder && !holder->getConceded()) {
                 effecthandlers::offerInitiativeUpkeepVenture(this, holder, ges);
@@ -6082,7 +6117,7 @@ void Server_Game::removeEffectStatic(const EffectStatic &entry)
 void Server_Game::markEffectStaticFired(int id)
 {
     for (EffectStatic &entry : rules->effectStatics) {
-        if (entry.id == id && (entry.delayed || entry.oneOff)) {
+        if (entry.id == id && (entry.delayed || entry.oneOff || entry.boon)) {
             entry.fired = true;
         }
     }

@@ -315,17 +315,33 @@ bool hasCreatureTypes(const QStringList &types)
            types.contains(QLatin1String("Tribal"));
 }
 
-/// The grants over @p facts: the types, and Changeling, which a removal of the creature types ends.
+/// The grants over @p facts: the types, and Changeling, which a grant of every creature type gives and a removal of
+/// the creature types ends.
 void applyTypeGrantsTo(rules::CardFacts &facts, const QList<TypeGrantStep> &steps)
 {
     applyTypeGrants(facts.types, steps);
-    for (const TypeGrantStep &step : steps) {
-        if (step.removal.creatureTypes || (step.removal.touchesCardTypes() && !hasCreatureTypes(facts.types))) {
-            facts.changeling = false;
-        }
-    }
+    facts.changeling = changelingAfter(facts.types, facts.changeling, steps);
 }
 } // namespace
+
+bool changelingAfter(const QStringList &types, bool changeling, const QList<TypeGrantStep> &steps)
+{
+    bool everyCreatureType = false;
+    for (const TypeGrantStep &step : steps) {
+        if (step.allCreatureTypes) {
+            everyCreatureType = true;
+        }
+        if (step.removal.creatureTypes || (step.removal.touchesCardTypes() && !hasCreatureTypes(types))) {
+            changeling = false;
+            everyCreatureType = false;
+        }
+    }
+    // A permanent that is no creature has no creature types at all (CR 205.3m), so the grant gives nothing.
+    if (everyCreatureType && hasCreatureTypes(types)) {
+        changeling = true;
+    }
+    return changeling;
+}
 
 rules::TypeGrant
 typeGrantOf(const rules::ScriptAbility &ability, const QMap<QString, QString> &svars, bool *removesLandTypes)
@@ -451,8 +467,7 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
     auto visitAbility = [&](const Server_Player *player, const Server_Card *source, const rules::CardFace *face,
                             const rules::ScriptAbility &ability, const EffectStaticSource *effect) {
         {
-            if (ability.api != QLatin1String("Continuous") ||
-                !(ability.has(QStringLiteral("AddType")) || rules::TypeRemoval::isOn(ability))) {
+            if (ability.api != QLatin1String("Continuous") || !rules::TypeGrant::isOn(ability)) {
                 return;
             }
             const QString affectedDef = ability.param(QStringLiteral("AffectedDefined")).trimmed();
@@ -511,7 +526,7 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
             } else if (grant.chosenType && grant.removal.any()) {
                 return; // nothing chosen to become yet: it keeps its types
             }
-            granted.append({types, removesLand, grant.removal});
+            granted.append({types, removesLand, grant.removal, grant.allCreatureTypes});
         }
     };
     auto visitSource = [&](const Server_Player *player, const Server_Card *source, const rules::CardFace *face) {
@@ -1326,7 +1341,7 @@ bool anyKeywordGrantOnBoard(Server_Game *game, const rules::CardScriptLibrary &l
         return finish(true);
     }
     for (const Server_Player *player : livePlayers(game)) {
-        for (const char *name : {ZoneNames::TABLE, ZoneNames::GRAVE, ZoneNames::EXILE}) {
+        for (const char *name : {ZoneNames::TABLE, ZoneNames::GRAVE, ZoneNames::EXILE, ZoneNames::COMMAND}) {
             const Server_CardZone *zone = player->getZones().value(name);
             for (const Server_Card *source : zone ? zone->getCards() : QList<Server_Card *>()) {
                 const rules::CardFace *face =

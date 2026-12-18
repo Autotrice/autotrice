@@ -99,6 +99,9 @@ const char *kScripts[][2] = {
     {"forest", "Name:Test Forest\nTypes:Basic Land Forest\n"},
     {"cheap", "Name:Test Cheap\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"big", "Name:Test Big\nManaCost:4 G G\nTypes:Creature Wurm\nPT:6/6\n"},
+    {"watcher", "Name:Test Cast Watcher\nManaCost:5\nTypes:Artifact\n"
+                "T:Mode$ SpellCast | ValidCard$ Card | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+                "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
 };
 
 const char *kRealFiles[][2] = {
@@ -117,7 +120,7 @@ QString realScript(const QString &file)
 std::string makeDeck(bool withCarnosaur)
 {
     DeckList deck;
-    for (const char *name : {"Test Discover 3", "Test Discover 0"}) {
+    for (const char *name : {"Test Discover 3", "Test Discover 0", "Test Cast Watcher"}) {
         deck.addCard(name, "main");
     }
     if (withCarnosaur) {
@@ -281,6 +284,42 @@ protected:
         }
     }
 
+    /// Moves the first card called @p name from the library to the battlefield.
+    static Server_Card *placeOnTable(Server_Player *player, const QString &name)
+    {
+        Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+        const QList<Server_Card *> cards = deck->getCards();
+        for (int i = 0; i < cards.size(); ++i) {
+            if (cards[i]->getName() != name) {
+                continue;
+            }
+            CardToMove move;
+            move.set_card_id(i);
+            GameEventStorage ges;
+            EXPECT_EQ(player->moveCard(ges, deck, {&move}, table, 0, 0), Response::RespOk);
+            for (Server_Card *moved : table->getCards()) {
+                if (moved->getName() == name) {
+                    return moved;
+                }
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    /// The trigger offers sitting on @p player's stack (an activated ability token is not one).
+    static QList<Server_Card *> offers(Server_Player *player)
+    {
+        QList<Server_Card *> result;
+        for (Server_Card *card : player->getZones().value(ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger() && !card->isOfferedAbility()) {
+                result.append(card);
+            }
+        }
+        return result;
+    }
+
     static QList<int> ids(const Server_CardZone *zone)
     {
         QList<int> result;
@@ -392,6 +431,33 @@ TEST_F(DiscoverTest, CastTheFoundCardAndTheRestGoToTheBottom)
     EXPECT_EQ(library(players[0]), before);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::STACK)->getCard(before[2]), nullptr);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::EXILE)->getCards().size(), 0);
+}
+
+TEST_F(DiscoverTest, ACastByDiscoverOffersSpellCastTriggers)
+{
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_NE(placeOnTable(p, "Test Cast Watcher"), nullptr);
+    Server_Card *spell = cast(p, "Test Discover 3");
+    arrange(p, {"Test Big", "Test Forest", "Test Cheap", "Test Cheap"});
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+    const Event_PromptRequest ask = requestOf(ges);
+    ASSERT_TRUE(ask.has_prompt());
+    GameEventStorage done;
+    ASSERT_EQ(answer(p, ask.prompt().prompt_id(), {0}, done), Response::RespOk);
+    int watchers = 0;
+    for (const Server_Card *offer : offers(p)) {
+        watchers += offer->getName() == QStringLiteral("Test Cast Watcher") ? 1 : 0;
+    }
+    EXPECT_EQ(watchers, 1) << "whenever you cast a spell fires for the discovered cast";
+    // The offer is kept with the cast: undoing the discover takes it back.
+    EXPECT_EQ(undoResolve(p), Response::RespOk);
+    watchers = 0;
+    for (const Server_Card *offer : offers(p)) {
+        watchers += offer->getName() == QStringLiteral("Test Cast Watcher") ? 1 : 0;
+    }
+    EXPECT_EQ(watchers, 0) << "undo withdraws the cast's trigger";
 }
 
 TEST_F(DiscoverTest, PutTheFoundCardIntoTheHand)

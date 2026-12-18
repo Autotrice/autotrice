@@ -274,6 +274,9 @@ public:
     /// `Number$3`), or the name of an SVar holding one. A leading `-` negates it (`NumAtt$ -X`) and a leading `+`
     /// is ignored (`+X`). Plain integers are the caller's business.
     static CountExpr parseAmount(const QString &text, const QMap<QString, QString> &svars);
+    /// CS3: `Count$AltCost.A.B`'s chosen result, A when @p altCostPaid else B. Unset when @p text is not that count.
+    /// For callers that hold the alternative-cost fact outside a BoardView (the resolving spell's cost record).
+    static std::optional<QString> altCostResult(const QString &text, bool altCostPaid);
     /// The expression reads the targeted card (`Targeted$CardPower`), so it needs the effect to have a target.
     [[nodiscard]] bool usesTarget() const;
     /// True when the amount reads a target other than the controller of the targeted card

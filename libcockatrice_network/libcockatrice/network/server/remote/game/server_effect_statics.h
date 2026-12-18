@@ -49,6 +49,14 @@ struct EffectStatic
     QList<RememberedObject> remembered; ///< FX-S4: `RememberObjects$`, what `IsRemembered` in the static means
     bool exileOnMoved = false;          ///< FX-S4: the effect ends when a remembered card leaves its zone
     bool forgetOnMoved = false;         ///< FX-S4: a remembered card that leaves its zone is dropped from the set
+    /// `ExileOnMoved$ Zone` with nothing remembered: the effect ends when its source card leaves that zone
+    /// (@ref exileOnMovedSourceZone), the object its lines read as `EffectSource`.
+    bool exileOnMovedSource = false;
+    QString exileOnMovedSourceZone; ///< the zone name (ZoneNames) the source is watched in
+    /// The source's zone-change count when the effect was made: a card that left and came back is a new object.
+    int watchedSourceZoneChanges = -1;
+    /// `Boon$ True`: the effect's one-shot trigger; once it resolves the effect is removed (undo puts it back).
+    bool boon = false;
     /// CE6: the effect ends when an imprinted card leaves the zone it was imprinted in (an end trigger on
     /// `IsImprinted`; `exileOnMoved` is the same for the remembered set).
     bool exileOnImprintedMoved = false;

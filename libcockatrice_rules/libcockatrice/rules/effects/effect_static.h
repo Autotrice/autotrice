@@ -87,16 +87,18 @@ inline constexpr const char *kEndsEffectNoopSvar = "EndsEffectNoop";
 struct DelayedTriggerSpec
 {
     QString svar; ///< the SVar of the face that holds this link (the trigger line is read from it)
-    /// `RememberObjects$`: Targeted, ParentTarget, Remembered, RememberedLKI, Self, one of the trigger event's cards
-    /// (see triggeredObject), or empty.
+    /// `RememberObjects$`: Targeted, ParentTarget, Remembered, RememberedLKI, ImprintedLKI, Self, one of the trigger
+    /// event's cards (see triggeredObject), or empty.
     QString rememberObjects;
     /// DELAYED-REFS: the trigger event's card `RememberObjects$` names: the card in its new zone
-    /// (`TriggeredNewCardLKICopy`), the attacker, the blocker or the damaged permanent. The line alone doesn't say
-    /// which event set the outer trigger off, so the server refuses when that event supplied no such card.
+    /// (`TriggeredNewCardLKICopy`), the triggering card itself (`TriggeredCardLKICopy`), the attacker, the blocker or
+    /// the damaged permanent. The line alone doesn't say which event set the outer trigger off, so the server refuses
+    /// when that event supplied no such card.
     enum class TriggeredObject
     {
         None,
         NewCard,
+        Card,
         Attacker,
         Blocker,
         Target
@@ -233,6 +235,13 @@ struct EffectStaticSpec
     QString imprintObjects;
     /// `OneOff$ True` on the single trigger this link adds: the effect's trigger offers once, then is spent.
     bool oneOff = false;
+    /// `Boon$ True`: the single trigger this link adds is a one-shot boon. It offers once, and the effect is removed
+    /// once that offer resolves (undo puts it back).
+    bool boon = false;
+    /// `ExileOnMoved$ Zone` with nothing remembered: the effect ends when the card its lines read as `EffectSource`
+    /// leaves that zone. @ref exileOnMoved keeps the zone; this flag says the source card is watched, not a remembered
+    /// set.
+    bool watchesEffectSource = false;
     /// EFFECT-REMEMBERED: a trigger fires as a remembered card leaves the battlefield, so the set is not pruned by
     /// moves.
     bool watchesLeaving = false;
@@ -241,7 +250,8 @@ struct EffectStaticSpec
     bool endsWhenRememberedLeave = false;
     bool endsWhenImprintedLeave = false;
     /// `ExileOnMoved$ Zone`: the effect ends when a remembered card leaves that zone. `ForgetOnMoved$ Zone`: that card
-    /// is dropped from the remembered set instead. Zone is Battlefield, Exile or Graveyard; empty when absent.
+    /// is dropped from the remembered set instead. Zone is Battlefield, Exile, Graveyard or (ExileOnMoved only) Stack;
+    /// empty when absent.
     QString exileOnMoved;
     QString forgetOnMoved;
     /// `ForgetCounter$ Type`: a remembered card is dropped from the set once it has no counter of that type left

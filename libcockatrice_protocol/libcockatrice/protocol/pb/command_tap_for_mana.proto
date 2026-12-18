@@ -1,5 +1,6 @@
 syntax = "proto2";
 import "game_commands.proto";
+import "serverinfo_mana_pool.proto";
 
 // Automated card effects: tap a permanent for mana using its Forge mana ability, adding the mana to the
 // sender's pool counters in one batch. When a colour must be chosen and `choice` is missing, the server
@@ -21,4 +22,8 @@ message Command_TapForMana {
     // MANA-SAC: the permanent to sacrifice for a `Sac<1/Valid>` cost (Ashnod's Altar). When the ability has such a
     // cost and this is missing, the server answers needs_choice with sacrifice_candidates and changes nothing.
     optional sint32 sacrifice_card_id = 5 [default = -1];
+    // The mana to spend on the ability's own mana cost (a Signet's {1}) when the pool can pay it more than one way.
+    // When the choice matters and this is missing, the server answers needs_choice with spend_options and changes
+    // nothing; send one of them back (with the same ability_index / ability_key and choice).
+    optional ServerInfo_ManaPool spend = 6;
 }

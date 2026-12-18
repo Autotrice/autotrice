@@ -70,6 +70,8 @@ struct Step
     /// LeaveBattlefield: the owner's zone the cards go to, and where in it (-1 is the bottom)
     QString destination = ZoneNames::GRAVE;
     int x = 0;
+    /// LeaveBattlefield: the cards are shuffled into `destination` after the move (undo then refuses)
+    bool shuffle = false;
     /// LeaveBattlefield: the cards are sacrificed (noted for Mode$ Sacrificed triggers and TurnHistory::sacrifices)
     bool sacrificed = false;
     /// LeaveBattlefield: the permanent whose exploit ability this sacrifice is (Mode$ Exploited); null otherwise
@@ -101,6 +103,8 @@ struct Step
     QList<std::pair<int, int>> noUntap = {};
     /// Handler: an effect planned by a registered EffectHandler
     std::shared_ptr<PlannedEffect> effect = {};
+    /// LeaveBattlefield: the follow-up links of a Moved replacement, run after the move with their own undo
+    QList<std::shared_ptr<PlannedEffect>> followUps = {};
     /// Damage, CardCounter (loyalty), Life: the step is damage dealt by a DealDamage / DamageAll link, so
     /// DamageDone triggers watch it
     bool dealsDamage = false;

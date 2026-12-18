@@ -115,6 +115,7 @@ struct CountExpr::Node
         HistoryDamageTaken,     ///< damage to players; `listName` says whose, `listProp` Combat / NonCombat / empty
         HistorySourceDamage,    ///< Count$TotalDamage{DoneBy,Received}ThisTurn (listProp DoneBy / Received)
         HistoryMorbid,          ///< Count$Morbid.A.B: a creature died this turn
+        HistoryCrime,           ///< Count$CommittedCrimeThisTurn.A.B: you committed a crime this turn
         HistoryEntered,         ///< Count$ThisTurnEntered_<To>[_from_<From>]_<Valid>
         HistoryCast,            ///< Count$ThisTurnCast_<Valid>
         HistorySacrificed,      ///< PlayerCount*$SacrificedThisTurn <Valid>
@@ -145,8 +146,10 @@ struct CountExpr::Node
         HighestNonTriggered,   ///< PlayerCountDefinedNonTriggeredPlayer$HighestValid <Valid>: most matching permanents
                                ///< any other player controls
         HistoryLandsPlayed,    ///< PlayerCountPropertyYou$LandsPlayed
-        HistoryOpponentsAttacked, ///< PlayerCountPropertyYou$OpponentsAttackedThisTurn
-        DungeonsCompleted,        ///< DungeonsCompleted$Amount / $DifferentCardNames / $Valid Card.named<Name>
+        HistoryOpponentsAttacked,     ///< PlayerCountPropertyYou$OpponentsAttackedThisTurn
+        DungeonsCompleted,            ///< DungeonsCompleted$Amount / $DifferentCardNames / $Valid Card.named<Name>
+        EnchantedControllerCreatures, ///< Count$EnchantedControllerCreatures
+        SecondMostProminentColor,     ///< Count$SecondMostProminentColor <selector>
     };
     struct Op
     {
@@ -168,7 +171,8 @@ struct CountExpr::Node
     QString devotionColors;      ///< Devotion: colour letters in WUBRG whose symbols count
     bool devotionChosen = false; ///< `Count$Devotion.Chosen`: the colour comes from BoardView::chosenColor
     bool cardTypes = false; ///< `$CardTypes`: the number of distinct card types among the matching cards (delirium)
-    QString counterType;    ///< non-empty: add up this counter type (`ALL` for every type) instead of counting cards
+    bool distinctCounterKinds = false; ///< `DifferentCounterKinds_<sel>`: the distinct counter kinds among the cards
+    QString counterType; ///< non-empty: add up this counter type (`ALL` for every type) instead of counting cards
     std::shared_ptr<const Node> ref;
     QString cmpOp; ///< Compare: EQ NE GE GT LE LT
     int cmpN = 0;  ///< Compare: what the referenced value is tested against
@@ -338,6 +342,7 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
     QSet<QString> colorsSeen;
     QSet<int> distinctSeen;
     QSet<QString> typesSeen;
+    QSet<QString> counterKindsSeen;
     const auto statKnown = [&node](const CardFacts &card) {
         return node.extremeProp == QLatin1String("CardPower") ? card.powerKnown : card.cmcKnown;
     };
@@ -392,6 +397,17 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
                 for (const QString &word : cardTypeWords()) {
                     if (card.types.contains(word)) {
                         typesSeen.insert(word);
+                    }
+                }
+                continue;
+            }
+            if (node.distinctCounterKinds) {
+                if (!card.countersKnown) {
+                    return false; // an unnamed counter could be a new kind
+                }
+                for (auto it = card.counters.cbegin(); it != card.counters.cend(); ++it) {
+                    if (it.value() > 0) {
+                        counterKindsSeen.insert(it.key());
                     }
                 }
                 continue;
@@ -502,6 +518,9 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
     if (node.cardTypes) {
         return static_cast<int>(typesSeen.size());
     }
+    if (node.distinctCounterKinds) {
+        return static_cast<int>(counterKindsSeen.size());
+    }
     return node.colors ? static_cast<int>(colorsSeen.size()) : total;
 }
 
@@ -610,6 +629,66 @@ std::optional<int> partySize(const BoardView &board)
     return best;
 }
 
+/// `Count$EnchantedControllerCreatures`: the creatures the controller of the enchanted permanent controls (the host
+/// itself included). Unknown when the host isn't known or, with several opponents, when the host isn't yours.
+std::optional<int> enchantedControllerCreatures(const BoardView &board)
+{
+    if (!board.attachedHostCard) {
+        return std::nullopt;
+    }
+    const bool hostIsYours = board.attachedHostCard->youControl;
+    if (!hostIsYours && board.opponentCount != 1) {
+        return std::nullopt; // can't tell which opponent controls the host
+    }
+    int total = 0;
+    for (const CardFacts &card : board.battlefield) {
+        if (card.youControl != hostIsYours) {
+            continue;
+        }
+        if (!card.typesKnown || card.typesMutable) {
+            return std::nullopt;
+        }
+        if (card.types.contains(QStringLiteral("Creature"))) {
+            ++total;
+        }
+    }
+    return total;
+}
+
+/// `Count$SecondMostProminentColor <selector>`: the number of matching permanents of the second most common colour.
+/// A multicolour permanent counts for each of its colours; a tie for most common makes the second value equal the
+/// first. 0 when fewer than two colours appear.
+std::optional<int> secondMostProminentColor(const Node &node, const BoardView &board)
+{
+    QMap<QString, int> byColor;
+    for (const CardFacts &card : board.battlefield) {
+        const Match m = node.selector.matches(card);
+        if (m == Match::Unknown) {
+            return std::nullopt;
+        }
+        if (m != Match::Yes) {
+            continue;
+        }
+        if (!card.colorsKnown) {
+            return std::nullopt;
+        }
+        for (const QString &color : card.colors) {
+            ++byColor[color];
+        }
+    }
+    int best = 0;
+    int second = 0;
+    for (int n : byColor) {
+        if (n > best) {
+            second = best;
+            best = n;
+        } else if (n > second) {
+            second = n;
+        }
+    }
+    return second;
+}
+
 /// The highest or lowest of one public number among the players the node names; unknown when no player has it.
 std::optional<int> playerStat(const Node &node, const BoardView &board)
 {
@@ -649,8 +728,9 @@ std::optional<int> allPlayerCounters(const BoardView &board)
     if (board.playerStats.isEmpty()) {
         return std::nullopt;
     }
-    static const QSet<QString> known = {QStringLiteral("life"), QStringLiteral("poison"), QStringLiteral("energy"),
-                                        QStringLiteral("experience"), QStringLiteral("ticket")};
+    static const QSet<QString> known = {QStringLiteral("life"),   QStringLiteral("poison"),
+                                        QStringLiteral("energy"), QStringLiteral("experience"),
+                                        QStringLiteral("ticket"), QStringLiteral("rad")};
     int total = 0;
     for (const PlayerStats &player : board.playerStats) {
         for (auto it = player.counters.cbegin(); it != player.counters.cend(); ++it) {
@@ -1081,6 +1161,12 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::HighestOppControlled:
             value = highestControlled(node, board, board.allOpponentIds);
             break;
+        case Node::EnchantedControllerCreatures:
+            value = enchantedControllerCreatures(board);
+            break;
+        case Node::SecondMostProminentColor:
+            value = secondMostProminentColor(node, board);
+            break;
         case Node::HighestNonTriggered:
             // You and your opponents, less the triggered player; viewerId says who "you" are.
             if (board.triggeredPlayerId && board.viewerId >= 0) {
@@ -1419,6 +1505,11 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 if (died) {
                     value = *died ? node.number : node.number2;
                 }
+            }
+            break;
+        case Node::HistoryCrime:
+            if (board.turnHistory) {
+                value = board.turnHistory->crimes.value(board.viewerId, 0) > 0 ? node.number : node.number2;
             }
             break;
         case Node::HistoryEntered:
@@ -1972,6 +2063,14 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::HighestOppControlled;
         return node;
     }
+    if (head == QLatin1String("PlayerCountPlayers$LowestValidLibrary Card.YouOwn")) {
+        // Every card of a player's library is one they own, so the smallest valid library is the smallest library.
+        node->kind = Node::PlayerStat;
+        node->listName = QStringLiteral("Players");
+        node->cmpOp = QStringLiteral("Lowest");
+        node->listProp = QStringLiteral("CardsInLibrary");
+        return node;
+    }
     if (head.startsWith(QLatin1String("PlayerCountDefinedNonTriggeredPlayer$HighestValid "))) {
         const QString selText = head.section(QLatin1Char(' '), 1).trimmed();
         if (selText.isEmpty() || !parseCountSelector(selText, false, *node, reasons)) {
@@ -2325,6 +2424,30 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     const int space = body.indexOf(QLatin1Char(' '));
     const QString keyword = (space < 0 ? body : body.left(space)).trimmed();
     const QString arg = space < 0 ? QString() : body.mid(space + 1).trimmed();
+    // DifferentCounterKinds_<selector>: how many different counter kinds the matching cards have between them.
+    if (keyword.startsWith(QLatin1String("DifferentCounterKinds_")) && arg.isEmpty()) {
+        const QString selector = keyword.mid(22);
+        if (!parseCountSelector(selector, false, *node, reasons)) {
+            return nullptr;
+        }
+        node->kind = Node::Cards;
+        node->battlefield = true;
+        node->distinctCounterKinds = true;
+        return node;
+    }
+    // The creatures controlled by the enchanted permanent's controller (an Aura's own host).
+    if (keyword == QLatin1String("EnchantedControllerCreatures") && arg.isEmpty()) {
+        node->kind = Node::EnchantedControllerCreatures;
+        return node;
+    }
+    // The size of the second most common colour among the permanents matching the selector.
+    if (keyword == QLatin1String("SecondMostProminentColor")) {
+        if (!parseCountSelector(arg, false, *node, reasons)) {
+            return nullptr;
+        }
+        node->kind = Node::SecondMostProminentColor;
+        return node;
+    }
     if ((keyword.startsWith(QLatin1String("Devotion")) || keyword.startsWith(QLatin1String("Chroma."))) &&
         arg.isEmpty()) {
         // `Count$Devotion.Blue`, `Count$DevotionDual.White.Black`; `Count$Chroma.White` counts the same symbols.
@@ -2599,8 +2722,11 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         }
         return node;
     }
-    static const QRegularExpression ownCounters{QStringLiteral("^YourCounters(Poison|Energy|Experience|Ticket)$")};
-    if (const auto own = ownCounters.match(keyword); own.hasMatch() && arg.isEmpty()) {
+    static const QRegularExpression ownCounters{QStringLiteral("^YourCounters([A-Za-z]+)$")};
+    if (const auto own = ownCounters.match(keyword);
+        own.hasMatch() && arg.isEmpty() && own.captured(1) != QLatin1String("Life")) {
+        // Any player counter kind (poison, energy, experience, ticket, rad, ...): the server lists the
+        // counters it keeps for players, and a kind a player doesn't have is 0.
         node->kind = Node::PlayerStat;
         node->listName = QStringLiteral("You");
         node->cmpOp = QStringLiteral("Highest");
@@ -2640,6 +2766,13 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::Blessing;
         node->number = city.captured(1).toInt();
         node->number2 = city.captured(2).toInt();
+        return node;
+    }
+    static const QRegularExpression crimeForm{QStringLiteral("^CommittedCrimeThisTurn\\.(\\d+)\\.(\\d+)$")};
+    if (const auto crime = crimeForm.match(keyword); crime.hasMatch() && arg.isEmpty()) {
+        node->kind = Node::HistoryCrime;
+        node->number = crime.captured(1).toInt();
+        node->number2 = crime.captured(2).toInt();
         return node;
     }
     if (keyword.startsWith(QLatin1String("Void.")) && arg.isEmpty()) {
@@ -3101,6 +3234,20 @@ CountExpr CountExpr::parse(const QString &text, const QMap<QString, QString> &sv
         expr.unsupported.append(QStringLiteral("count:?"));
     }
     return expr;
+}
+
+std::optional<QString> CountExpr::altCostResult(const QString &text, bool altCostPaid)
+{
+    const QString trimmed = text.trimmed();
+    static const QString prefix = QStringLiteral("Count$AltCost.");
+    if (!trimmed.startsWith(prefix)) {
+        return std::nullopt;
+    }
+    const QStringList results = trimmed.mid(prefix.size()).split(QLatin1Char('.'));
+    if (results.size() != 2 || results[0].isEmpty() || results[1].isEmpty()) {
+        return std::nullopt;
+    }
+    return altCostPaid ? results[0] : results[1];
 }
 
 CountExpr CountExpr::parseAmount(const QString &text, const QMap<QString, QString> &svars)

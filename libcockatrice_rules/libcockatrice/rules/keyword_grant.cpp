@@ -231,7 +231,7 @@ bool effectZoneNames(const ScriptAbility &ability, const QString &zoneWord)
 
 bool effectZonesWalked(const ScriptAbility &ability)
 {
-    static const QSet<QString> walked = {"Battlefield", "Graveyard", "Exile"};
+    static const QSet<QString> walked = {"Battlefield", "Graveyard", "Exile", "Command"};
     const QString zones = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield"));
     for (const QString &zone : zones.split(QLatin1Char(','))) {
         if (!walked.contains(zone.trimmed())) {
@@ -269,11 +269,15 @@ KeywordGrant::parse(const ScriptAbility &ability, const QMap<QString, QString> &
             param.first == QLatin1String("Secondary") && param.second.trimmed() == QLatin1String("True");
         // REMOVE-TYPES: the Remove keys are TypeGrant's; a line it refuses grants no keyword either.
         const bool typeRemoval = TypeRemoval::isKey(param.first) && TypeGrant::parse(ability, svars).supported();
+        // CONT-GRANTS-4: AddAllCreatureTypes$ (layer 4) is TypeGrant's; the keyword half still applies.
+        const bool allCreatureTypes =
+            param.first == QLatin1String("AddAllCreatureTypes") && TypeGrant::parse(ability, svars).supported();
         // R2c2: RemoveAllAbilities$ True beside the grant is LoseAbilitiesStatic's; the keyword outlives it.
         const bool loseAbilities = param.first == QLatin1String("RemoveAllAbilities") &&
                                    LoseAbilitiesStatic::parse(ability, svars).supported();
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
-            !StaticCondition::isGateKey(param.first) && !staticGrant && !typeRemoval && !marker && !loseAbilities) {
+            !StaticCondition::isGateKey(param.first) && !staticGrant && !typeRemoval && !allCreatureTypes && !marker &&
+            !loseAbilities) {
             result.unsupported.append(QStringLiteral("param:") + param.first);
         }
     }

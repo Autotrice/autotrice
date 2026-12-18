@@ -1246,7 +1246,8 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
                                               spec.kind == rules::ReplacementSpec::DamageCounterRemovalLine)) ||
                     // C3b: only combat damage runs the body (damageBody); every other damage path refuses.
                     spec.kind == rules::ReplacementSpec::DamageBodyLine ||
-                    (redirectsBlock && spec.kind == rules::ReplacementSpec::GraveyardRedirect);
+                    (redirectsBlock && (spec.kind == rules::ReplacementSpec::GraveyardRedirect ||
+                                        spec.kind == rules::ReplacementSpec::MoveBodyLine));
                 if (blocks && (spec.events & events) && (!spec.selfOnly || permanent == affected) &&
                     spec.matchesMove(origin, destination)) {
                     // C2a: an enters-the-battlefield exile/shuffle line whose selector certainly rejects this card
@@ -1280,7 +1281,8 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
                      (spec.kind == rules::ReplacementSpec::Unsupported ||
                       spec.kind == rules::ReplacementSpec::DamagePrevention) &&
                      spec.prevention.supported()) ||
-                    (!redirectsBlock && spec.kind == rules::ReplacementSpec::GraveyardRedirect) ||
+                    (!redirectsBlock && (spec.kind == rules::ReplacementSpec::GraveyardRedirect ||
+                                         spec.kind == rules::ReplacementSpec::MoveBodyLine)) ||
                     spec.kind == rules::ReplacementSpec::RememberedEntersWithCounters || spec.isInert();
                 const bool blocks = !effectApplied;
                 if (blocks && (spec.events & events) && !spec.selfOnly && spec.matchesMove(origin, destination)) {
@@ -1549,6 +1551,22 @@ bool exiledIfLeaves(const Server_Card *card, const Server_Player *controller)
     return false;
 }
 
+QString planMoveFollowUp(MoveVerdict &verdict, const MoveFollowUpPlanner &planFollowUp)
+{
+    if (verdict.followUp.svar.isEmpty()) {
+        return {};
+    }
+    if (!planFollowUp) {
+        verdict.blocker = verdict.redirector; // the caller has no way to run the second link
+        return QStringLiteral("this replacement has a follow-up the caller cannot run");
+    }
+    const QString reason = planFollowUp(verdict.followUp);
+    if (!reason.isEmpty()) {
+        verdict.blocker = verdict.redirector;
+    }
+    return reason;
+}
+
 MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                         const QList<Server_Player *> &players,
                         const Server_Card *affected,
@@ -1556,7 +1574,9 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                         const Server_Player *affectedOwner,
                         const QString &origin,
                         const QString &destination,
-                        DiscardCause cause)
+                        DiscardCause cause,
+                        bool cycled,
+                        const MoveFollowUpPlanner &planFollowUp)
 {
     std::optional<serverrules::BoardEvalScope> evalScope;
     if (!players.isEmpty() && players.first()->getGame()) {
@@ -1572,16 +1592,31 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         verdict.zone = QString::fromLatin1(ZoneNames::EXILE);
         return verdict;
     }
-    if (verdict.blocker || destination != QLatin1String("Graveyard")) {
+    if (verdict.blocker) {
         return verdict;
     }
-    // F2-5: every line that would send the card somewhere (CR 616.1: all in class 5, each applies to the move to the
-    // graveyard and replaces it, so each gives one result); equal results count once.
+    const bool toGraveyard = destination == QLatin1String("Graveyard");
+    // C1-1: with a scope active, no replacement line anywhere in these events means neither scan below can find one.
+    bool noReplacementForEvents = false;
+    if (!players.isEmpty() && players.first()->getGame()) {
+        if (serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(players.first()->getGame(), library)) {
+            serverrules::ensureReplacementIndex(*cache);
+            noReplacementForEvents = (rules::ReplacementSpec::MoveEvent & cache->replacementEventsMask) == 0;
+        }
+    }
+    // F2-5: every line that would send the card somewhere (CR 616.1: all in class 5, each applies to the move and
+    // replaces it, so each gives one result); equal results count once. A Moved body (S2a1) applies to any move its
+    // line matches, a graveyard redirect only to a move to a graveyard.
     QList<MoveChoice> results;
-    auto addResult = [&results](const Server_Card *redirector, const QString &zone, int position, bool madness,
-                                bool replaceSame) {
+    auto addResult = [&results, &verdict](const Server_Card *redirector, const QString &zone, int position,
+                                          bool madness, bool replaceSame, bool shuffle = false,
+                                          const MoveFollowUp &followUp = {}) {
         for (MoveChoice &have : results) {
-            if (have.zone == zone && have.libraryPosition == position && have.madness == madness) {
+            if (have.zone == zone && have.libraryPosition == position && have.madness == madness &&
+                have.shuffle == shuffle) {
+                if (have.followUp.svar != followUp.svar) {
+                    verdict.blocker = redirector; // two lines with different follow-ups: not decided here
+                }
                 if (replaceSame) {
                     have.redirector = redirector;
                 }
@@ -1592,7 +1627,9 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         result.redirector = redirector;
         result.zone = zone;
         result.libraryPosition = position;
+        result.shuffle = shuffle;
         result.madness = madness;
+        result.followUp = followUp;
         results.append(result);
     };
     // DISCARD-LIBRARY: the holder of an optional line that applies; the owner may decline it (the card then goes to the
@@ -1604,10 +1641,22 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                         const rules::ScriptAbility &r, bool fromEffect,
                         const QList<const Server_Card *> *remembered = nullptr) {
         const rules::ReplacementSpec spec = rules::cachedReplacementSpec(face, r);
-        if (spec.kind != rules::ReplacementSpec::GraveyardRedirect || !spec.matchesMove(origin, destination)) {
+        const bool graveyard = spec.kind == rules::ReplacementSpec::GraveyardRedirect;
+        const bool body = spec.kind == rules::ReplacementSpec::MoveBodyLine;
+        if ((!graveyard && !body) || !spec.matchesMove(origin, destination)) {
             return false;
         }
-        if (spec.redirect.effectDiscardOnly) {
+        // The two redirect shapes read the same fields; a Moved body also says where it sends the card and how.
+        const bool selfOnly = graveyard ? spec.redirect.selfOnly : spec.moveBody.selfOnly;
+        const bool excludeHolder = graveyard ? spec.redirect.excludeHolder : spec.moveBody.excludeHolder;
+        const rules::ValidSelector &validCard = graveyard ? spec.redirect.validCard : spec.moveBody.validCard;
+        const QString &dest = graveyard ? spec.redirect.newDestination : spec.moveBody.newDestination;
+        const int position = graveyard ? spec.redirect.libraryPosition : spec.moveBody.libraryPosition;
+        const bool shuffle = body && spec.moveBody.shuffle;
+        if (body && spec.moveBody.notCycled && cycled) {
+            return false;
+        }
+        if (graveyard && spec.redirect.effectDiscardOnly) {
             // Only a card leaving a hand can be discarded; whether an effect makes it is the caller's to say.
             if (origin != QLatin1String("Hand")) {
                 return false;
@@ -1617,12 +1666,12 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                 return true;
             }
         }
-        if (spec.redirect.selfOnly) {
+        if (selfOnly) {
             if (fromEffect || holder != affected) {
                 return false;
             }
         } else {
-            if (spec.redirect.excludeHolder) {
+            if (excludeHolder) {
                 if (fromEffect) {
                     verdict.blocker = holder; // "another" has no holder to be other than: by hand
                     return true;
@@ -1640,7 +1689,7 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                 facts.rememberedKnown = true;
                 facts.isRemembered = remembered && remembered->contains(affected);
             }
-            const rules::Match match = spec.redirect.validCard.matches(facts);
+            const rules::Match match = validCard.matches(facts);
             if (match == rules::Match::Unknown) {
                 verdict.blocker = holder; // can't tell whether it applies
                 return true;
@@ -1649,7 +1698,6 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                 return false;
             }
         }
-        const QString &dest = spec.redirect.newDestination;
         const QString zone = dest == QLatin1String("Exile")     ? QString::fromLatin1(ZoneNames::EXILE)
                              : dest == QLatin1String("Hand")    ? QString::fromLatin1(ZoneNames::HAND)
                              : dest == QLatin1String("Library") ? QString::fromLatin1(ZoneNames::DECK)
@@ -1658,8 +1706,23 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
             verdict.blocker = holder; // a destination the server can't send the card to
             return true;
         }
-        addResult(holder, zone, dest == QLatin1String("Library") ? spec.redirect.libraryPosition : 0, false, false);
-        if (spec.redirect.optional) {
+        // A redirect to the zone the card is already going to changes nothing (the position is only known for a
+        // library move, where it can still matter, so a library redirect is kept).
+        if (dest == destination && dest != QLatin1String("Library")) {
+            return false;
+        }
+        MoveFollowUp followUp;
+        if (body && spec.moveBody.hasFollowUp()) {
+            followUp.face = &face;
+            followUp.svar = spec.moveBody.followUpSvar;
+            followUp.source = holder;
+            followUp.moved = affected;
+        }
+        addResult(holder, zone, dest == QLatin1String("Library") ? position : 0, false, false, shuffle, followUp);
+        if (verdict.blocker) {
+            return true;
+        }
+        if (graveyard && spec.redirect.optional) {
             if (optionalHolder) {
                 verdict.blocker = holder; // two optional lines: not decided here
                 return true;
@@ -1668,7 +1731,7 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         }
         return false;
     };
-    for (Server_Player *p : players) {
+    for (Server_Player *p : noReplacementForEvents ? QList<Server_Player *>() : players) {
         Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
         for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
             if (permanent->getFaceDown()) {
@@ -1687,7 +1750,7 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         }
     }
     // FX-REPL: the replacement lines of resolved Effects count beside the permanents' own.
-    if (!players.isEmpty() && players.first()->getGame()) {
+    if (!noReplacementForEvents && !players.isEmpty() && players.first()->getGame()) {
         for (const serverrules::EffectReplacementSource &source :
              serverrules::effectReplacementSources(players.first()->getGame(), library)) {
             for (const rules::ScriptAbility &r : source.lines) {
@@ -1697,33 +1760,35 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
             }
         }
     }
-    // KW-MADNESS (CR 702.35a): a card with madness that would be discarded is exiled instead, the card's own
-    // replacement from the hand. It differs from another exile in what its owner may do next (cast it).
-    if (affected && origin == QLatin1String("Hand") && !affected->getFaceDown()) {
-        const rules::CardFace *madnessFace = faceOf(library, affected);
-        if (madnessFace && rules::AltCastSpec::firstSupported(*madnessFace, rules::AltCastSpec::Madness).kind !=
-                               rules::AltCastSpec::None) {
-            addResult(affected, QString::fromLatin1(ZoneNames::EXILE), 0, true, false);
+    if (toGraveyard) {
+        // KW-MADNESS (CR 702.35a): a card with madness that would be discarded is exiled instead, the card's own
+        // replacement from the hand. It differs from another exile in what its owner may do next (cast it).
+        if (affected && origin == QLatin1String("Hand") && !affected->getFaceDown()) {
+            const rules::CardFace *madnessFace = faceOf(library, affected);
+            if (madnessFace && rules::AltCastSpec::firstSupported(*madnessFace, rules::AltCastSpec::Madness).kind !=
+                                   rules::AltCastSpec::None) {
+                addResult(affected, QString::fromLatin1(ZoneNames::EXILE), 0, true, false);
+            }
         }
-    }
-    // ALT-S2: an unearthed permanent that would go to the graveyard is exiled instead (the card's own replacement).
-    if (affected && affected->isUnearthed() && origin == QLatin1String("Battlefield")) {
-        addResult(affected, QString::fromLatin1(ZoneNames::EXILE), 0, false, true);
-    }
-    // DAMAGE-PARAMS: a permanent marked by `ReplaceDyingDefined$` (EndOfTurnBuff::exileIfDies, until end of turn),
-    // one with a finality counter, or one granted "exile it instead" that would die is exiled instead. These are not
-    // self-replacement effects (CR 616.1a): they rank with every other line.
-    if (affected && affectedController && affectedController->getGame() && origin == QLatin1String("Battlefield")) {
-        bool dying = false;
-        for (const EndOfTurnBuff &buff : affectedController->getGame()->getEotBuffs()) {
-            dying = dying || (buff.exileIfDies && buff.targetPlayerId == affectedController->getPlayerId() &&
-                              buff.targetCardId == affected->getId());
+        // ALT-S2: an unearthed permanent that would go to the graveyard is exiled instead (the card's own replacement).
+        if (affected && affected->isUnearthed() && origin == QLatin1String("Battlefield")) {
+            addResult(affected, QString::fromLatin1(ZoneNames::EXILE), 0, false, true);
         }
-        const int finalityId = affected->counterIdForType(QStringLiteral("finality"));
-        const bool finality = finalityId >= 0 && affected->getCounter(finalityId) > 0;
-        dying = dying || leaving || finality;
-        if (dying) {
-            addResult(affected, QString::fromLatin1(ZoneNames::EXILE), 0, false, false);
+        // DAMAGE-PARAMS: a permanent marked by `ReplaceDyingDefined$` (EndOfTurnBuff::exileIfDies, until end of turn),
+        // one with a finality counter, or one granted "exile it instead" that would die is exiled instead. These are
+        // not self-replacement effects (CR 616.1a): they rank with every other line.
+        if (affected && affectedController && affectedController->getGame() && origin == QLatin1String("Battlefield")) {
+            bool dying = false;
+            for (const EndOfTurnBuff &buff : affectedController->getGame()->getEotBuffs()) {
+                dying = dying || (buff.exileIfDies && buff.targetPlayerId == affectedController->getPlayerId() &&
+                                  buff.targetCardId == affected->getId());
+            }
+            const int finalityId = affected->counterIdForType(QStringLiteral("finality"));
+            const bool finality = finalityId >= 0 && affected->getCounter(finalityId) > 0;
+            dying = dying || leaving || finality;
+            if (dying) {
+                addResult(affected, QString::fromLatin1(ZoneNames::EXILE), 0, false, false);
+            }
         }
     }
     if (optionalHolder) {
@@ -1739,7 +1804,10 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         verdict.redirector = results.first().redirector;
         verdict.zone = results.first().zone;
         verdict.libraryPosition = results.first().libraryPosition;
+        verdict.shuffle = results.first().shuffle;
         verdict.madness = results.first().madness;
+        verdict.followUp = results.first().followUp;
+        planMoveFollowUp(verdict, planFollowUp);
     } else if (results.size() > 1) {
         // CR 616.1: no line comes first by rule (all rank equally) and the results differ: the affected player picks.
         for (MoveChoice &each : results) {
@@ -1748,8 +1816,12 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                          : each.zone == QLatin1String(ZoneNames::GRAVE)
                              ? QStringLiteral("Put it into its owner's graveyard")
                          : each.zone == QLatin1String(ZoneNames::HAND) ? QStringLiteral("Return it to its owner's hand")
+                         : each.shuffle             ? QStringLiteral("Shuffle it into its owner's library")
                          : each.libraryPosition < 0 ? QStringLiteral("Put it on the bottom of its owner's library")
                                                     : QStringLiteral("Put it on top of its owner's library");
+            if (!each.followUp.svar.isEmpty()) {
+                each.label += QStringLiteral(" and run its extra effect");
+            }
         }
         verdict.choices = results;
         verdict.blocker = results.first().redirector; // a caller that can't ask refuses
@@ -1793,7 +1865,9 @@ bool askMoveChoice(MoveVerdict &verdict,
     verdict.redirector = picked.redirector;
     verdict.zone = picked.zone;
     verdict.libraryPosition = picked.libraryPosition;
+    verdict.shuffle = picked.shuffle;
     verdict.madness = picked.madness;
+    verdict.followUp = picked.followUp;
     verdict.blocker = nullptr;
     verdict.choices.clear();
     return true;

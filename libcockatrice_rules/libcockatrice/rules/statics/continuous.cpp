@@ -357,6 +357,15 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
                 reasons.append(why);
                 genericAffectedDefined = why.isEmpty();
             }
+        } else if (key == QLatin1String("AddAllCreatureTypes")) {
+            // CONT-GRANTS-4: TypeGrant reads it (the affected creature is every creature type). A defining static
+            // changes types in an earlier layer, so it stays out; P/T and keywords judge their own part.
+            if (!typeGrant.present) {
+                continue; // a static on another zone: judged by AffectedZone above
+            }
+            if (!typeGrant.supported() || pt.defining) {
+                reasons.append(QStringLiteral("static-param:Continuous.AddAllCreatureTypes"));
+            }
         } else if (key == QLatin1String("AddType")) {
             // A plain type grant the server reads (grantedTypesOf), alone or beside P/T and keywords.
             if (!typeGrant.present) {
@@ -419,8 +428,11 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
         } else if (key == QLatin1String("RemoveLandTypes") && removesLandTypes && typeGrant.supported() &&
                    !pt.defining) {
             continue; // TypeGrant has read it with AddType$ (grantedTypesOf)
-        } else if (key == QLatin1String("EffectZone") && value.trimmed() == QLatin1String("Battlefield")) {
-            continue; // the default zone: the server already evaluates a Continuous static on the battlefield
+        } else if (key == QLatin1String("EffectZone") &&
+                   (value.trimmed() == QLatin1String("Battlefield") ||
+                    (!pt.defining && pt.kind != PtStatic::None && pt.reasons.isEmpty() &&
+                     value.trimmed() == QLatin1String("Command")))) {
+            continue; // the default zone, or the command zone a hosted P/T static applies from
         } else if (!allowed.contains(key)) {
             reasons.append(pt.defining ? QStringLiteral("cda:param.") + key
                                        : QStringLiteral("static-param:Continuous.") + key);
