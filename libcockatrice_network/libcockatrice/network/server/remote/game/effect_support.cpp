@@ -213,7 +213,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary)
         board.yourTurn = ctx.game->getActivePlayer() == ctx.caster->getPlayerId();
         board.commanderCasts = serverrules::commanderCastCount(ctx.caster);
         if (ctx.game->getAutomateCardEffects()) {
-            board.turnHistory = ctx.game->getTurnHistory();
+            board.turnHistory = serverrules::turnHistoryFor(ctx.game);
             board.viewerId = ctx.caster->getPlayerId();
             for (const Server_Player *player : ctx.players) {
                 if (player != ctx.caster) {

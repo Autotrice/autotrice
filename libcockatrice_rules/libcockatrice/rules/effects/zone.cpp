@@ -810,10 +810,20 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability,
                                       bool playerChosen,
                                       const QMap<QString, QString> *svars = nullptr)
 {
-    static const QSet<QString> allowed = {"ForgetOtherRemembered", "Origin",      "Destination",
-                                          "LibraryPosition",       "Defined",     "Tapped",
-                                          "Transformed",           "GainControl", "WithCountersType",
-                                          "WithCountersAmount",    "Attacking",   "RememberChanged"};
+    static const QSet<QString> allowed = {"ForgetOtherRemembered",
+                                          "Origin",
+                                          "Destination",
+                                          "LibraryPosition",
+                                          "Defined",
+                                          "Tapped",
+                                          "Transformed",
+                                          "GainControl",
+                                          "WithCountersType",
+                                          "WithCountersAmount",
+                                          "Attacking",
+                                          "RememberChanged",
+                                          "AttachedTo",
+                                          "AttachedToPlayer"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     if (ability.has(QStringLiteral("RememberChanged")) &&
         ability.param(QStringLiteral("RememberChanged")).trimmed() != QLatin1String("True")) {
@@ -863,8 +873,27 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability,
         (!transformed || origin != QLatin1String("Exile") || destination != QLatin1String("Battlefield"))) {
         reasons.append(QStringLiteral("param:ChangeZone.Transformed"));
     }
+    // CHANGEZONE-HOST: a remembered card returned transformed may enter attached to the parent link's target (a
+    // permanent or a player) or to the permanent that set the trigger off. The server finds that host when the move
+    // runs; a different host or shape stays manual.
+    if (ability.has(QStringLiteral("AttachedTo")) || ability.has(QStringLiteral("AttachedToPlayer"))) {
+        const bool one = ability.has(QStringLiteral("AttachedTo")) != ability.has(QStringLiteral("AttachedToPlayer"));
+        const QString host =
+            one ? ability
+                      .param(ability.has(QStringLiteral("AttachedTo")) ? QStringLiteral("AttachedTo")
+                                                                       : QStringLiteral("AttachedToPlayer"))
+                      .trimmed()
+                : QString();
+        const bool hostOk = ability.has(QStringLiteral("AttachedTo"))
+                                ? host == QLatin1String("ParentTarget") || host == QLatin1String("TriggeredCardLKICopy")
+                                : host == QLatin1String("ParentTarget");
+        if (!one || !hostOk || !transformed || origin != QLatin1String("Exile") ||
+            destination != QLatin1String("Battlefield")) {
+            reasons.append(QStringLiteral("param:ChangeZone.AttachedTo"));
+        }
+    }
     // BLINK: `GainControl$ True` on a move to the battlefield puts the card under the caster's control ("return it
-    // under your control"); with Transformed$ the card must also be the caster's own (the resolver checks).
+    // under your control"); without it a returned card stays under its owner's control, whichever player runs it.
     if (ability.has(QStringLiteral("GainControl")) &&
         (ability.param(QStringLiteral("GainControl")).trimmed() != QLatin1String("True") ||
          destination != QLatin1String("Battlefield") || origin == QLatin1String("Hand"))) {

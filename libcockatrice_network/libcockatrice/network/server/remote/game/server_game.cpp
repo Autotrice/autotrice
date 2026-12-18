@@ -1656,6 +1656,7 @@ void Server_Game::noteTokenCreated(const Server_Card *card, const QString &zoneN
     move.to = zoneName;
     move.controllerId = playerId;
     move.ownerId = playerId;
+    move.card = reinterpret_cast<quintptr>(card);
     if (library && !card->getFaceDown()) {
         serverrules::BoardEvalScope evalScope(this, *library);
         move.facts = serverrules::factsOf(*library, card, true);
@@ -1708,6 +1709,7 @@ void Server_Game::recordTurnHistory(const TriggerEvent &event)
             move.controllerId = event.controllerId;
             move.ownerId = event.ownerId;
             move.facts = event.facts; // typesKnown is false for a hidden or face-down card
+            move.card = reinterpret_cast<quintptr>(event.subject.data());
             editTurnHistory().addMove(move);
             break;
         }

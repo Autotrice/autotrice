@@ -486,10 +486,14 @@ Stack zones stay per player: a spell lives in its owner's stack zone and every e
 
 `effects/zone.cpp` and `effects/zone_handler.cpp` resolve one fixed pair: an untargeted self exile (`Origin$ Battlefield |
 Destination$ Exile | RememberChanged$ True`) whose `SubAbility$` is `Defined$ Remembered | Origin$ Exile | Destination$
-Battlefield | Transformed$ True` (with `GainControl$ True`). That is the last chapter of a double-faced Saga. The card returns
-through the ordinary move with the second face of its script up, as a new object (no lore counters), so the Saga sacrifice
-notice never fires for it. One undo unit. Stays manual: a self exile with any other next link, a card with no back face, a
-back face that needs counters or a host, a card the caster does not own, any other chapter shape.
+Battlefield | Transformed$ True` (with or without `GainControl$ True`). That is the last chapter of a double-faced Saga.
+The card returns through the ordinary move with the second face of its script up, as a new object (no lore counters), so
+the Saga sacrifice notice never fires for it. Without `GainControl$ True` it returns under its owner's control even when
+another player ran the chapter (a stolen Saga); with it, under the chapter's controller. `WithCountersType$` /
+`WithCountersAmount$` counters and `AttachedTo$` or `AttachedToPlayer$` hosts (`ParentTarget`,
+`TriggeredCardLKICopy`) are placed or attached as it enters. One undo unit, including the control it was under. Stays
+manual: a self exile with any other next link, a card with no back face, a host the server can't find, any other chapter
+shape.
 
 ## Dice and coins (DICE-AND-COINS)
 

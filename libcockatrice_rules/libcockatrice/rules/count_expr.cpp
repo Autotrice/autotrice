@@ -650,8 +650,9 @@ std::optional<int> allPlayerCounters(const BoardView &board)
     if (board.playerStats.isEmpty()) {
         return std::nullopt;
     }
-    static const QSet<QString> known = {QStringLiteral("life"), QStringLiteral("poison"), QStringLiteral("energy"),
-                                        QStringLiteral("experience"), QStringLiteral("ticket")};
+    static const QSet<QString> known = {QStringLiteral("life"),   QStringLiteral("poison"),
+                                        QStringLiteral("energy"), QStringLiteral("experience"),
+                                        QStringLiteral("ticket"), QStringLiteral("rad")};
     int total = 0;
     for (const PlayerStats &player : board.playerStats) {
         for (auto it = player.counters.cbegin(); it != player.counters.cend(); ++it) {
@@ -2605,8 +2606,11 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         }
         return node;
     }
-    static const QRegularExpression ownCounters{QStringLiteral("^YourCounters(Poison|Energy|Experience|Ticket)$")};
-    if (const auto own = ownCounters.match(keyword); own.hasMatch() && arg.isEmpty()) {
+    static const QRegularExpression ownCounters{QStringLiteral("^YourCounters([A-Za-z]+)$")};
+    if (const auto own = ownCounters.match(keyword);
+        own.hasMatch() && arg.isEmpty() && own.captured(1) != QLatin1String("Life")) {
+        // Any player counter kind (poison, energy, experience, ticket, rad, ...): the server lists the
+        // counters it keeps for players, and a kind a player doesn't have is 0.
         node->kind = Node::PlayerStat;
         node->listName = QStringLiteral("You");
         node->cmpOp = QStringLiteral("Highest");
