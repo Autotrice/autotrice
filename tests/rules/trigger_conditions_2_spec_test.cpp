@@ -119,8 +119,9 @@ TEST(PresenceGateSpec, YourBattlefieldAndGraveyardTogether)
     for (const QString &line : {base.arg("Desert", zones), base.arg("Desert", zones + " | PresentPlayer$ Opponent"),
                                 base.arg("Desert.tapped", zones + yours),
                                 base.arg("Desert", zones + yours + " | CheckSVar$ Count$CardPower")}) {
-        EXPECT_FALSE(parse(line).unsupported.isEmpty()) << line.toStdString();
+        EXPECT_TRUE(parse(line).unsupported.isEmpty()) << line.toStdString();
     }
+    EXPECT_FALSE(parse(base.arg("Desert", QStringLiteral(" | PresentZone$ Battlefield,Stack") + yours)).unsupported.isEmpty());
 }
 
 } // namespace
