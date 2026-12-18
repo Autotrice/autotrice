@@ -2061,10 +2061,12 @@ TEST(ReplacementClassTest, SelfEnterStateLinesAreSupportedAndOthersAreNot)
     EXPECT_EQ(ReplacementSpec::parse(behold, behold.replacements[0]).kind, ReplacementSpec::Unsupported);
     EXPECT_TRUE(checkSupport(behold).vetoed);
     EXPECT_TRUE(ReplacementSpec::parse(tapped, tapped.replacements[0]).isApplied());
+    // S2a2: a global enter-tapped line is applied from the battlefield (or an Effect) with or without ActiveZones$.
     CardFace global =
         face("Event$ Moved | ValidCard$ Creature.OppCtrl | Destination$ Battlefield | ReplaceWith$ ETBTapped",
              "DB$ Tap | Defined$ ReplacedCard | ETB$ True");
-    EXPECT_TRUE(checkSupport(global).vetoed);
+    EXPECT_EQ(ReplacementSpec::parse(global, global.replacements[0]).kind, ReplacementSpec::EntersTappedLine);
+    EXPECT_FALSE(checkSupport(global).vetoed);
     CardFace untap =
         face("Event$ Untap | ValidCard$ Card.Self | ValidStepTurnToController$ You | Layer$ CantHappen", {});
     EXPECT_EQ(ReplacementSpec::parse(untap, untap.replacements[0]).kind, ReplacementSpec::SelfDoesntUntap);
