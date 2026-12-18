@@ -2436,8 +2436,12 @@ void checkChain(const CardFace &face,
                 refFlow.remembersPlayers =
                     flow.remembersPlayers || triggerScope.hasTriggeredPlayer || flow.parentTargets || playerChosen;
             }
+            // TriggerAmount$ gives the reflexive trigger's event the number its Execute$ chain reads as
+            // `TriggerCount$Amount`.
+            TriggerScope refScope;
+            refScope.hasTriggerAmount = ability.has(QStringLiteral("TriggerAmount"));
             checkChain(face, ScriptAbility::parse(face.svars.value(execute)), reasons, refTargeted, refChosen, refFlow,
-                       depth + 1);
+                       depth + 1, refScope);
         }
     }
     // REMEMBERED-PLAY: a `Valid$` without IsRemembered plus a `ValidZone$` picks from a zone (Baral's Expertise) and

@@ -1068,6 +1068,11 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 } else if (board.remembered) {
                     value = listProp(*board.remembered, node);
                 }
+            } else if (node.listName == QLatin1String("Imprinted")) {
+                // The cards imprinted on the source; an empty list is a real zero, an unset one stays manual.
+                if (board.imprinted) {
+                    value = listProp(*board.imprinted, node);
+                }
             } else if (node.listName == QLatin1String("TriggerRemembered")) {
                 // The cards a reflexive trigger carried (ImmediateTrigger RememberObjects$ Remembered); unset
                 // elsewhere.
@@ -2509,6 +2514,12 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     if (keyword == QLatin1String("RememberedSize") && arg.isEmpty()) {
         node->kind = Node::ListProp;
         node->listName = QStringLiteral("Remembered");
+        node->listProp = QStringLiteral("Amount");
+        return node;
+    }
+    if (keyword == QLatin1String("ImprintedSize") && arg.isEmpty()) {
+        node->kind = Node::ListProp;
+        node->listName = QStringLiteral("Imprinted");
         node->listProp = QStringLiteral("Amount");
         return node;
     }
