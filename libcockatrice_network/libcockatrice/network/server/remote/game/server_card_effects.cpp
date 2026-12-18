@@ -6276,7 +6276,7 @@ QString runResolveSegment(SegmentContext &seg,
                 return QStringLiteral("this effect has a condition the server can't read; resolve it by hand");
             }
             int left = 0;
-            if (!effectsupport::amountOf(link, QStringLiteral("ConditionCheckSVar"), handlerContext, &left)) {
+            if (!guardedeffect::conditionAmount(link, handlerContext, &left)) {
                 return QStringLiteral("this effect's condition can't be counted; resolve it by hand");
             }
             int right = cmp.value;
