@@ -1574,6 +1574,11 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         }
         if (card->getZone()) {
             facts.zoneName = card->getZone()->getName(); // Q1c: `inZoneHand` / `inZoneGraveyard` / `inZoneExile`
+            // `suspended`: face up in exile with a time counter (how the server keeps suspend; a card that left exile
+            // is not suspended any more).
+            facts.suspendedKnown = true;
+            facts.suspended = facts.zoneName == QLatin1String(ZoneNames::EXILE) && !card->getFaceDown() &&
+                              card->getCounter(card->counterIdForType(QStringLiteral("time"))) > 0;
         }
         // CARDFACTS-NAME-MANACOST: a face-down card has no name, and a copy's name isn't tracked here.
         facts.nameless = card->getFaceDown(); // CR 708.2: a face-down card has no name, so it is named nothing
@@ -1581,6 +1586,13 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             facts.nameKnown = true;
             facts.name = card->getName();
             facts.nameBothHalves = splitAwayFromStack(library, card) != nullptr;
+            // `AdventureCard`: the card has an Adventure half. The library indexes the whole script, so its alternate
+            // mode answers it; a card with no script stays Unknown.
+            const rules::CardScriptLibrary::Lookup lookup = library.find(card->getName());
+            if (lookup.script) {
+                facts.adventureCardKnown = true;
+                facts.adventureCard = lookup.script->alternateMode == QLatin1String("Adventure");
+            }
         }
         facts.kickedKnown = card->getTimesKicked() >= 0; // recorded by CostPayer when the kicker was paid or declined
         facts.kicked = card->getTimesKicked() > 0;
@@ -1865,6 +1877,11 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 if (const Server_Game *game = zone->getPlayer()->getGame();
                     game && card->isSaddled(game->getTurnEpoch())) {
                     facts.keywords.append(rules::TriggerSelfState::saddledMarker());
+                }
+                if (const Server_Game *game = zone->getPlayer()->getGame()) {
+                    // KW-CREW: crewed in the current turn (the epoch ends it without a cleanup step).
+                    facts.crewedThisTurnKnown = true;
+                    facts.crewedThisTurn = card->isCrewed(game->getTurnEpoch());
                 }
                 if (!card->getEnteredCastFrom().isEmpty()) {
                     facts.keywords.append(rules::TriggerSelfState::castMarker());
@@ -2189,6 +2206,14 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 }
                 facts.otherYourBattlefieldNames.known = otherKnown;
                 facts.roomYouCtrlNames.known = roomKnown;
+            }
+            // ThisTurnEnteredYourHand: the card is in your hand now and entered its zone this turn. Anywhere else the
+            // history does not record whose hand it entered, so it stays unknown there.
+            if (const Server_CardZone *zone = card->getZone();
+                zone && zone->getName() == QLatin1String(ZoneNames::HAND) &&
+                qobject_cast<Server_Player *>(zone->getPlayer()) == youPlayer) {
+                facts.enteredYourHandKnown = facts.enteredKnown;
+                facts.enteredYourHand = facts.enteredKnown && facts.enteredThisTurn;
             }
         }
     }

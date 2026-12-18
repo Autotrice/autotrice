@@ -16,6 +16,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/count_expr.h>
+#include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/play_permission_static.h>
@@ -921,7 +922,9 @@ grantedStackKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &librar
     ContinuousWalk walk(game, library, card);
     walk.forEach([&](const ContinuousStatic &line) {
         const rules::ZoneKeywordGrant grant = rules::ZoneKeywordGrant::parse(*line.ability, line.face->svars);
-        if (!grant.supported() || !grant.stack) {
+        // R5a: an Effect-hosted stack grant carries every keyword (the cast cost, payment and trigger readers below
+        // run the ones they know); a printed static keeps the shared reader's verdict.
+        if (line.effect ? !rules::effectStackKeywordGrantSupported(grant) : (!grant.supported() || !grant.stack)) {
             return;
         }
         // STACK-GATE: read from the board on every call; a gate that fails grants nothing, one that can't be decided
@@ -949,7 +952,7 @@ grantedStackKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &librar
             result.unknown = true;
         } else if (match == rules::Match::Yes) {
             for (const QString &keyword : grant.keywords) {
-                if (keyword == QLatin1String("Cascade") && !line.effect && line.source) {
+                if (keyword == QLatin1String("Cascade") && line.source) {
                     result.cascadeGrantors.append(line.source); // each grantor is its own trigger (CR 702.85)
                 }
                 if (!result.keywords.contains(keyword)) {

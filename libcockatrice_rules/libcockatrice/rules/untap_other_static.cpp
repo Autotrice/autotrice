@@ -1,5 +1,6 @@
 #include "untap_other_static.h"
 
+#include "keyword_grant.h"
 #include "script_support.h"
 
 #include <QSet>
@@ -44,6 +45,75 @@ UntapOtherStatic UntapOtherStatic::parse(const ScriptAbility &ability)
             result.reasons.append(QStringLiteral("valid:") + part);
         }
     }
+    return result;
+}
+
+bool isNoUntapHiddenKeyword(const QString &keyword)
+{
+    QString text = keyword.trimmed();
+    if (text.startsWith(QLatin1String("HIDDEN "), Qt::CaseInsensitive)) {
+        text = text.mid(7).trimmed();
+    }
+    return text == QLatin1String("This card doesn't untap during your next untap step.") ||
+           text == QLatin1String("This card doesn't untap during your next untap step") ||
+           text == QLatin1String("CARDNAME doesn't untap during your next untap step.");
+}
+
+UntapHoldStatic UntapHoldStatic::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars)
+{
+    UntapHoldStatic result;
+    if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous")) {
+        return result;
+    }
+    const QString hidden = ability.param(QStringLiteral("AddHiddenKeyword")).trimmed();
+    const bool hiddenHold = !hidden.isEmpty() && isNoUntapHiddenKeyword(hidden);
+    const bool dontUntap = ability.has(QStringLiteral("DontUntap")) &&
+                           ability.param(QStringLiteral("DontUntap")).trimmed() == QLatin1String("True");
+    if (!hiddenHold && !dontUntap) {
+        return result;
+    }
+    result.present = true;
+
+    static const QSet<QString> allowed = {"Affected",         "AffectedDefined", "AffectedZone", "EffectZone",
+                                          "AddHiddenKeyword", "DontUntap",       "Description"};
+    for (const auto &[key, value] : ability.params) {
+        if (isIgnoredParam(key) || key == QLatin1String("Secondary") || allowed.contains(key) ||
+            StaticCondition::isGateKey(key)) {
+            continue;
+        }
+        result.reasons.append(QStringLiteral("param:") + key);
+    }
+    if (ability.has(QStringLiteral("AddHiddenKeyword")) && !hiddenHold) {
+        result.reasons.append(QStringLiteral("keyword:") + hidden);
+    }
+
+    const QString affectedZone = ability.param(QStringLiteral("AffectedZone"), QStringLiteral("Battlefield")).trimmed();
+    if (affectedZone != QLatin1String("Battlefield")) {
+        result.reasons.append(QStringLiteral("zone:") + affectedZone);
+    }
+    const QString zone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
+    if (zone != QLatin1String("Battlefield") && zone != QLatin1String("Command")) {
+        result.reasons.append(QStringLiteral("zone:") + zone);
+    }
+
+    QStringList affectedReasons;
+    const QString selector = continuousAffectedSelector(ability, affectedReasons);
+    result.reasons.append(affectedReasons);
+    if (selector.isEmpty()) {
+        result.reasons.append(QStringLiteral("valid:missing"));
+    } else {
+        result.affected = ValidSelector::parse(selector);
+        for (const QString &part : result.affected.unsupported) {
+            result.reasons.append(QStringLiteral("valid:") + part);
+        }
+    }
+
+    result.condition = StaticCondition::parseParams(ability);
+    result.reasons.append(result.condition.reasons);
+    if (result.condition.conditional) {
+        result.reasons.append(result.condition.unmeasurable(svars));
+    }
+    result.reasons.removeDuplicates();
     return result;
 }
 

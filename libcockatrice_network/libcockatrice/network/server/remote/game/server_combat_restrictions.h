@@ -58,6 +58,11 @@ BlockVerdict blockVerdict(Server_Game *game,
 /// `Mountainwalk`) blockable as though they didn't have it.
 bool landwalkIgnored(Server_Game *game, const rules::CardScriptLibrary &library, const QString &keyword);
 
+/// DECLARES-COMBAT: the player who declares @p ownerId's attackers (@p attackers true) or blockers because of a
+/// `DeclaresAttackers$` / `DeclaresBlockers$` static, or @p ownerId itself when none applies. `You` makes the
+/// static's controller the declarer; `AttackingPlayer` makes the active player the declarer.
+int declarationController(Server_Game *game, const rules::CardScriptLibrary &library, int ownerId, bool attackers);
+
 /// Whether a `Mode$ CanAttackDefender` static (condition holding, attacker matching) lets @p attacker, controlled by
 /// @p attackerPlayerId, attack despite the defender keyword. Only battlefield statics of face-up permanents count.
 bool combatIgnoresDefender(Server_Game *game,

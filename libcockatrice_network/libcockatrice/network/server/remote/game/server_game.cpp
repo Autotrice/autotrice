@@ -3362,6 +3362,71 @@ void Server_Game::holdUntapRestricted()
         owner->setCardAttrHelper(ges, ownerId, ZoneNames::TABLE, cardId, AttrDoesntUntap, QStringLiteral("1"));
         rules->untapHolds.append({ownerId, cardId});
     }
+    // UNTAP-HOLD: `AddHiddenKeyword$ This card doesn't untap during your next untap step.` (printed, or hosted by an
+    // Effect: Exhaustion, Imaginary Threats, Icebreaker Kraken) holds the active player's matching permanents for this
+    // untap step. The hold is released after the step like the replacement holds above, so it lasts exactly one step
+    // and expires with the Effect's own duration.
+    if (auto *active = qobject_cast<Server_Player *>(getPlayers().value(activePlayer, nullptr))) {
+        Server_CardZone *activeTable = active->getZones().value(ZoneNames::TABLE);
+        QList<Server_Card *> held;
+        if (activeTable) {
+            serverrules::BoardEvalScope evalScope(this, *library);
+            // Cheap pre-scan: without a single hold line on the board no permanent is walked.
+            bool anyHold = false;
+            const auto holds = [&anyHold](const rules::ScriptAbility &line, const QMap<QString, QString> &svars) {
+                anyHold = anyHold || rules::UntapHoldStatic::parse(line, svars).present;
+            };
+            for (const Server_Player *holderPlayer : serverrules::livePlayers(this)) {
+                const Server_CardZone *table = holderPlayer->getZones().value(ZoneNames::TABLE);
+                for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
+                    const rules::CardFace *printed = (holder->getFaceDown() || !serverrules::exists(holder))
+                                                         ? nullptr
+                                                         : serverrules::printedFaceOf(*library, holder);
+                    for (const rules::ScriptAbility &line :
+                         printed ? printed->statics : QList<rules::ScriptAbility>()) {
+                        holds(line, printed->svars);
+                    }
+                }
+            }
+            for (const serverrules::EffectStaticSource &effect : serverrules::effectStaticSources(this, *library)) {
+                if (effect.face) {
+                    holds(effect.ability, effect.face->svars);
+                }
+            }
+            if (anyHold) {
+                for (Server_Card *card : activeTable->getCards()) {
+                    if (!card->getTapped() || card->getFaceDown() || card->isOfferedTrigger() ||
+                        !serverrules::exists(card) || card->getDoesntUntap()) {
+                        continue;
+                    }
+                    ContinuousWalk walk(this, *library, card);
+                    bool hold = false;
+                    walk.forEach([&](const ContinuousStatic &line) {
+                        if (hold) {
+                            return;
+                        }
+                        const rules::UntapHoldStatic spec =
+                            rules::UntapHoldStatic::parse(*line.ability, line.face->svars);
+                        if (!spec.isSupported()) {
+                            return;
+                        }
+                        if (spec.condition.conditional && walk.gate(line, spec.condition) != rules::Match::Yes) {
+                            return;
+                        }
+                        hold = walk.affects(line, spec.affected) == rules::Match::Yes;
+                    });
+                    if (hold) {
+                        held.append(card);
+                    }
+                }
+            }
+        }
+        for (Server_Card *card : held) {
+            active->setCardAttrHelper(ges, activePlayer, ZoneNames::TABLE, card->getId(), AttrDoesntUntap,
+                                      QStringLiteral("1"));
+            rules->untapHolds.append({activePlayer, card->getId()});
+        }
+    }
     // PLAYER-UNTAP-ADJUST: `AddKeyword$ UntapAdjust:<sel>:<n>` on a player. When more than <n> matching permanents
     // of the active player are tapped, all of them are held through the step; that player untaps the <n> they
     // choose by hand (the choice is theirs, so the server does not pick).

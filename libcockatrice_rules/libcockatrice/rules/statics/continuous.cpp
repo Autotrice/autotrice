@@ -10,6 +10,7 @@
 #include "../pt_static.h"
 #include "../script_support.h"
 #include "../static_condition.h"
+#include "../untap_other_static.h"
 #include "../valid_selector.h"
 #include "static_checks.h"
 
@@ -171,6 +172,16 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     if (zoneGrant.present && !zoneGrant.supported()) {
         for (const QString &why : zoneGrant.unsupported) {
             if (why.startsWith(QLatin1String("zone-keyword:"))) {
+                reasons.append(why);
+            }
+        }
+    }
+    // UNTAP-HOLD: `AddHiddenKeyword$ This card doesn't untap during your next untap step.` (or `DontUntap$ True`)
+    // is read by the untap step (Server_Game::holdUntapRestricted).
+    const UntapHoldStatic hold = UntapHoldStatic::parse(ability, face.svars);
+    if (hold.present && !hold.isSupported()) {
+        for (const QString &why : hold.reasons) {
+            if (!reasons.contains(why)) {
                 reasons.append(why);
             }
         }
@@ -441,6 +452,9 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
                     (!pt.defining && pt.kind != PtStatic::None && pt.reasons.isEmpty() &&
                      value.trimmed() == QLatin1String("Command")))) {
             continue; // the default zone, or the command zone a hosted P/T static applies from
+        } else if (hold.isSupported() &&
+                   (key == QLatin1String("AddHiddenKeyword") || key == QLatin1String("DontUntap"))) {
+            continue; // UNTAP-HOLD: UntapHoldStatic has read it
         } else if (!allowed.contains(key)) {
             reasons.append(pt.defining ? QStringLiteral("cda:param.") + key
                                        : QStringLiteral("static-param:Continuous.") + key);
