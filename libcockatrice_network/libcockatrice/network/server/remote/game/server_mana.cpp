@@ -3279,7 +3279,8 @@ void applyAltPicks(Server_Game *game,
                    QStringList &issues,
                    QList<rules::CardFacts> *paidFacts = nullptr,
                    int abilityTokenId = -1,
-                   bool exileFromTable = false)
+                   bool exileFromTable = false,
+                   QList<RememberedObject> *paidObjects = nullptr)
 {
     if (pick.kind == rules::AltCostPick::OpponentGainsLife) {
         auto *opponent = qobject_cast<Server_Player *>(game->getPlayers().value(chosen.value(0), nullptr));
@@ -3357,6 +3358,9 @@ void applyAltPicks(Server_Game *game,
                         player->queueMadness(id);
                     }
                     game->noteDiscard(gone, player->getPlayerId());
+                    if (paidObjects) { // DR2j: the card as it is now, for RememberObjects$ Discarded
+                        paidObjects->append(recordObject(gone));
+                    }
                 }
             }
             record.altExiled.append(moved);
@@ -3443,6 +3447,9 @@ void applyAltPicks(Server_Game *game,
         effectsupport::moveCards(ges, owner, ownerTable, {card}, to, 0);
         if (sacrifice) {
             game->noteSacrificed(player->getPlayerId(), owner->getPlayerId(), sacFacts);
+            if (paidObjects) { // DR2j: the card as it is now, for RememberObjects$ Sacrificed
+                paidObjects->append(recordObject(card));
+            }
         }
         if (!step.leftBattlefield.last().wasToken) {
             step.leftBattlefield.last().movedCardId = card->getId();
@@ -4848,14 +4855,18 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     }
     if (altPickSpec && !altChosen.isEmpty()) {
         QList<rules::CardFacts> paidFacts;
+        QList<RememberedObject> paidObjects;
         applyAltPicks(game, player, *library, *altPickSpec, altChosen, *ges, record, result.issues,
-                      abilityPicked ? &paidFacts : nullptr, abilityPicked ? spell->getId() : -1);
+                      abilityPicked ? &paidFacts : nullptr, abilityPicked ? spell->getId() : -1, false,
+                      abilityPicked ? &paidObjects : nullptr);
         if (abilityPicked && altPickSpec->kind == rules::AltCostPick::ReturnToHand) {
             record.paidRecorded = false; // nothing was paid with cards LKI-wise; the return is undone by altLeft
         } else if (abilityPicked) {
             const bool discard = altPickSpec->kind == rules::AltCostPick::Discard;
             spell->setPaidCards(discard ? std::nullopt : std::optional<QList<rules::CardFacts>>(paidFacts),
-                                discard ? std::optional<QList<rules::CardFacts>>(paidFacts) : std::nullopt);
+                                discard ? std::optional<QList<rules::CardFacts>>(paidFacts) : std::nullopt,
+                                discard ? QList<RememberedObject>{} : paidObjects,
+                                discard ? paidObjects : QList<RememberedObject>{});
             record.paidRecorded = true;
         }
     }

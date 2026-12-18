@@ -18,10 +18,12 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_query_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -146,13 +148,50 @@ const char *kScripts[][2] = {
              "ManaCost:1 G\n"
              "Types:Creature Bear\n"
              "PT:2/2\n"},
+    // DR2j: the player forms. The reflexive chain reads the carried player as `Defined$ Remembered`.
+    {"player_returner", "Name:Test Player Returner\n"
+                        "ManaCost:U\n"
+                        "Types:Sorcery\n"
+                        "A:SP$ GainLife | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ DBImm\n"
+                        "SVar:DBImm:DB$ ImmediateTrigger | RememberObjects$ TargetedPlayer | Execute$ TrigDraw\n"
+                        "SVar:TrigDraw:DB$ Draw | Defined$ Remembered | NumCards$ 1\n"},
+    {"chosen_player", "Name:Test Chosen Player\n"
+                      "ManaCost:U\n"
+                      "Types:Sorcery\n"
+                      "A:SP$ ChoosePlayer | Defined$ You | Choices$ Player | SubAbility$ DBImm\n"
+                      "SVar:DBImm:DB$ ImmediateTrigger | RememberObjects$ ChosenPlayer | Execute$ TrigDraw\n"
+                      "SVar:TrigDraw:DB$ Draw | Defined$ Remembered | NumCards$ 1\n"},
+    {"chosen_carder", "Name:Test Chosen Carder\n"
+                      "ManaCost:U\n"
+                      "Types:Sorcery\n"
+                      "A:SP$ ChooseCard | Defined$ You | Choices$ Creature | Amount$ 1 | AtRandom$ True | "
+                      "SubAbility$ DBImm\n"
+                      "SVar:DBImm:DB$ ImmediateTrigger | RememberObjects$ ChosenCard | Execute$ TrigGain\n"
+                      "SVar:TrigGain:DB$ GainLife | LifeAmount$ X\n"
+                      "SVar:X:TriggerRemembered$CardPower\n"},
+    // The reflexive trigger's own cost records the card it sacrifices / discards.
+    {"sac_imm", "Name:Test Sac Imm\n"
+                "ManaCost:2\n"
+                "Types:Artifact\n"
+                "A:AB$ ImmediateTrigger | Cost$ Sac<1/Creature.Other> | RememberObjects$ Sacrificed | "
+                "Execute$ TrigGain\n"
+                "SVar:TrigGain:DB$ GainLife | LifeAmount$ X\n"
+                "SVar:X:TriggerRemembered$CardPower\n"},
+    {"discard_imm", "Name:Test Discard Imm\n"
+                    "ManaCost:1\n"
+                    "Types:Artifact\n"
+                    "A:AB$ ImmediateTrigger | Cost$ Discard<1/Card> | RememberObjects$ Discarded | "
+                    "Execute$ TrigGain\n"
+                    "SVar:TrigGain:DB$ GainLife | LifeAmount$ X\n"
+                    "SVar:X:TriggerRemembered$CardManaCost\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Recycler", "Test Returner", "Test Powerer", "Test Cheap Bolt",
-                             "Test Target Returner", "Test Lki Biter"}) {
+    for (const char *name :
+         {"Test Recycler", "Test Returner", "Test Powerer", "Test Cheap Bolt", "Test Target Returner", "Test Lki Biter",
+          "Test Player Returner", "Test Chosen Player", "Test Chosen Carder", "Test Sac Imm", "Test Discard Imm"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -339,6 +378,59 @@ protected:
     {
         return p->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
     }
+
+    static int handSize(const Server_Player *p)
+    {
+        return p->getZones().value(ZoneNames::HAND)->getCards().size();
+    }
+
+    /// Draws an arrow from @p from to a player (no target zone: the target is the player itself).
+    static int drawPlayerArrow(Server_Player *caster, const Server_Card *from, Server_Player *targetPlayer)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(caster->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(from->getId());
+        cmd.set_target_player_id(targetPlayer->getPlayerId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(caster->cmdCreateArrow(cmd, rc, ges), Response::RespOk);
+        return caster->getArrows().last()->getId();
+    }
+
+    static Response::ResponseCode payCost(Server_Player *player, const Server_Card *card, GameEventStorage &ges)
+    {
+        Command_PayCost cmd;
+        cmd.set_card_id(card->getId());
+        ResponseContainer rc(0);
+        return player->cmdPayCost(cmd, rc, ges);
+    }
+
+    /// Activates ability 0 of @p source with pay_cost and returns the ability token on the stack (or null).
+    static Server_Card *activate(Server_Player *player, const Server_Card *source, GameEventStorage &ges)
+    {
+        Command_ActivateAbility cmd;
+        cmd.set_card_id(source->getId());
+        cmd.set_ability_index(0);
+        cmd.set_pay_cost(true);
+        ResponseContainer rc(0);
+        EXPECT_EQ(player->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
+        for (Server_Card *c : player->getZones().value(ZoneNames::STACK)->getCards()) {
+            if (c->isOfferedAbility()) {
+                return c;
+            }
+        }
+        return nullptr;
+    }
+
+    static Response::ResponseCode answerAltPay(Server_Game *game, Server_Player *player, int cardId)
+    {
+        if (!game->getPendingResolve()) {
+            return Response::RespContextError;
+        }
+        GameEventStorage ges;
+        return player->answerAltCostPay(*game->getPendingResolve(), {QStringLiteral("c%1").arg(cardId)}, ges);
+    }
 };
 
 TEST_F(ImmediateTriggerRememberTest, ReflexiveTriggerCarriesRememberedManaValueAndUndoWithdraws)
@@ -519,12 +611,25 @@ TEST_F(ImmediateTriggerRememberTest, SupportCheckAcceptsTheOtherCarriedForms)
         const QByteArray line = QByteArray("DB$ ImmediateTrigger | Execute$ Go | RememberObjects$ ") + rem;
         EXPECT_FALSE(reasons(line.constData(), reads).contains(key)) << rem;
     }
-    // A carried object that the server does not hold (a player, a sacrificed card) stays manual when the chain reads
-    // it.
-    for (const char *rem : {"TargetedPlayer", "ChosenPlayer", "Sacrificed", "Discarded", "TriggeredCard"}) {
+    // DR2j: the card-carrying forms the server holds too (the chosen card, the paid cards).
+    for (const char *rem : {"ChosenCard", "Sacrificed", "Discarded"}) {
+        const QByteArray line = QByteArray("DB$ ImmediateTrigger | Execute$ Go | RememberObjects$ ") + rem;
+        EXPECT_FALSE(reasons(line.constData(), reads).contains(key)) << rem;
+    }
+    // A carried object that the server does not hold (the trigger's card) stays manual when the chain reads it.
+    for (const char *rem : {"TriggeredCard"}) {
         const QByteArray line = QByteArray("DB$ ImmediateTrigger | Execute$ Go | RememberObjects$ ") + rem;
         EXPECT_TRUE(reasons(line.constData(), reads).contains(key)) << rem;
     }
+    // A player read needs a player-carrying form, a card read a card-carrying one.
+    const QMap<QString, QString> draws{{"Go", "DB$ Draw | Defined$ Remembered | NumCards$ 1"}};
+    for (const char *rem : {"TargetedPlayer", "ChosenPlayer", "TriggeredPlayer"}) {
+        const QByteArray line = QByteArray("DB$ ImmediateTrigger | Execute$ Go | RememberObjects$ ") + rem;
+        EXPECT_FALSE(reasons(line.constData(), draws).contains(key)) << rem;
+        EXPECT_TRUE(reasons(line.constData(), reads).contains(key)) << rem << " carries no card";
+    }
+    EXPECT_TRUE(
+        reasons("DB$ ImmediateTrigger | Execute$ Go | RememberObjects$ TriggeredAttacker", draws).contains(key));
     // Facts of the carried cards are read for the targeted forms as well, but only the listed ones.
     QMap<QString, QString> mana{{"Go", "DB$ DealDamage | ValidTgts$ Any | NumDmg$ X"},
                                 {"X", "TriggerRemembered$CardManaCost"}};
@@ -560,6 +665,140 @@ TEST_F(ImmediateTriggerRememberTest, SupportCheckAcceptsOnlyTheManaValueRead)
     svars["Go"] = "DB$ ChangeZone | Defined$ Remembered | Destination$ Hand";
     svars["Go"] = "DB$ DealDamage | ValidTgts$ Any | NumDmg$ X";
     EXPECT_TRUE(reasons("DB$ ImmediateTrigger | Execute$ Go | RememberObjects$ Remembered", svars).contains(key));
+}
+
+// DR2j: a condition on the carried card (ConditionDefined$ Remembered, from DelayTriggerRememberedLKI) is measured
+// against the reflexive trigger's own memory.
+TEST_F(ImmediateTriggerRememberTest, SupportCheckReadsAConditionOnTheCarriedSacrificedCard)
+{
+    const QString text =
+        QStringLiteral("Name:Test\nManaCost:2\nTypes:Creature Giant\nPT:2/2\n"
+                       "A:AB$ ImmediateTrigger | Cost$ Sac<1/Creature.Other/another creature> | RememberObjects$ "
+                       "Sacrificed | Execute$ TrigDamage\n"
+                       "SVar:TrigDamage:DB$ DealDamage | ConditionDefined$ DelayTriggerRememberedLKI | "
+                       "ConditionPresent$ Giant | ConditionCompare$ EQ0 | ValidTgts$ Any | NumDmg$ X | SubAbility$ "
+                       "DBGiantDamage\n"
+                       "SVar:DBGiantDamage:DB$ DealDamage | ConditionDefined$ DelayTriggerRememberedLKI | "
+                       "ConditionPresent$ Giant | ConditionCompare$ GE1 | Defined$ Targeted | NumDmg$ Y\n"
+                       "SVar:X:TriggerRemembered$CardPower\n"
+                       "SVar:Y:TriggerRemembered$CardPower/Times.2\n");
+    const rules::FaceSupport s = rules::checkSupport(rules::CardScript::parse(text).faces[0]);
+    ASSERT_EQ(s.abilities.size(), 1);
+    EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(",").toStdString();
+}
+
+// DR2j: the reflexive trigger carries the remaining RememberObjects$ objects into its own memory, where its chain
+// reads them as `Remembered` / `ChosenCard`. Made-up cards.
+TEST_F(ImmediateTriggerRememberTest, ReflexiveTriggerCarriesTheTargetedPlayer)
+{
+    Server_Player *p0 = players[0];
+    Server_Player *p1 = players[1];
+    Server_Card *returner = moveFromDeck(p0, QStringLiteral("Test Player Returner"), ZoneNames::HAND);
+    ASSERT_NE(returner, nullptr);
+    Server_Card *spell = castFromHand(p0, returner);
+    ASSERT_NE(spell, nullptr);
+    drawPlayerArrow(p0, spell, p1);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(p0, spell, ges), Response::RespOk);
+    Server_Card *reflex = reflexiveOnStack(p0);
+    ASSERT_NE(reflex, nullptr);
+    EXPECT_TRUE(reflex->isRememberedKnown());
+    EXPECT_TRUE(reflex->getRememberedPlayers().contains(p1->getPlayerId()));
+    const int before = handSize(p1);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolveCard(p0, reflex, ges2), Response::RespOk);
+    EXPECT_EQ(handSize(p1), before + 1);
+}
+
+TEST_F(ImmediateTriggerRememberTest, ReflexiveTriggerCarriesTheChosenPlayer)
+{
+    Server_Player *p0 = players[0];
+    Server_Player *p1 = players[1];
+    Server_Card *chooser = moveFromDeck(p0, QStringLiteral("Test Chosen Player"), ZoneNames::HAND);
+    ASSERT_NE(chooser, nullptr);
+    Server_Card *spell = castFromHand(p0, chooser);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(p0, spell, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "ChoosePlayer asks";
+    const int promptId = game->getPendingResolve()->promptId;
+    GameEventStorage answer;
+    ASSERT_EQ(answerPrompt(p0, promptId, 1, answer), Response::RespOk); // players[1]
+    Server_Card *reflex = reflexiveOnStack(p0);
+    ASSERT_NE(reflex, nullptr);
+    EXPECT_TRUE(reflex->getRememberedPlayers().contains(p1->getPlayerId()));
+    const int before = handSize(p1);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolveCard(p0, reflex, ges2), Response::RespOk);
+    EXPECT_EQ(handSize(p1), before + 1);
+}
+
+TEST_F(ImmediateTriggerRememberTest, ReflexiveTriggerCarriesTheChosenCard)
+{
+    Server_Player *p0 = players[0];
+    Server_Card *bear = moveFromDeck(p0, QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    Server_Card *chooser = moveFromDeck(p0, QStringLiteral("Test Chosen Carder"), ZoneNames::HAND);
+    ASSERT_NE(chooser, nullptr);
+    Server_Card *spell = castFromHand(p0, chooser);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(p0, spell, ges), Response::RespOk);
+    Server_Card *reflex = reflexiveOnStack(p0);
+    ASSERT_NE(reflex, nullptr);
+    EXPECT_TRUE(reflex->getChosenCards().contains(bear));
+    const int before = lifeOf(p0);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolveCard(p0, reflex, ges2), Response::RespOk);
+    EXPECT_EQ(lifeOf(p0), before + 2); // the chosen bear's power
+}
+
+TEST_F(ImmediateTriggerRememberTest, ReflexiveTriggerCarriesTheSacrificedCard)
+{
+    Server_Player *p0 = players[0];
+    Server_Card *artifact = moveFromDeck(p0, QStringLiteral("Test Sac Imm"), ZoneNames::TABLE);
+    Server_Card *bear = moveFromDeck(p0, QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    ASSERT_NE(artifact, nullptr);
+    ASSERT_NE(bear, nullptr);
+    GameEventStorage act;
+    Server_Card *token = activate(p0, artifact, act);
+    ASSERT_NE(token, nullptr);
+    GameEventStorage pay;
+    ASSERT_EQ(payCost(p0, token, pay), Response::RespOk);
+    ASSERT_EQ(answerAltPay(game, p0, bear->getId()), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(p0, token, ges), Response::RespOk);
+    Server_Card *reflex = reflexiveOnStack(p0);
+    ASSERT_NE(reflex, nullptr);
+    EXPECT_TRUE(reflex->getRememberedCards().contains(bear));
+    const int before = lifeOf(p0);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolveCard(p0, reflex, ges2), Response::RespOk);
+    EXPECT_EQ(lifeOf(p0), before + 2); // the sacrificed bear's power
+}
+
+TEST_F(ImmediateTriggerRememberTest, ReflexiveTriggerCarriesTheDiscardedCard)
+{
+    Server_Player *p0 = players[0];
+    Server_Card *artifact = moveFromDeck(p0, QStringLiteral("Test Discard Imm"), ZoneNames::TABLE);
+    Server_Card *bolt = moveFromDeck(p0, QStringLiteral("Test Cheap Bolt"), ZoneNames::HAND);
+    ASSERT_NE(artifact, nullptr);
+    ASSERT_NE(bolt, nullptr);
+    GameEventStorage act;
+    Server_Card *token = activate(p0, artifact, act);
+    ASSERT_NE(token, nullptr);
+    GameEventStorage pay;
+    ASSERT_EQ(payCost(p0, token, pay), Response::RespOk);
+    ASSERT_EQ(answerAltPay(game, p0, bolt->getId()), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(p0, token, ges), Response::RespOk);
+    Server_Card *reflex = reflexiveOnStack(p0);
+    ASSERT_NE(reflex, nullptr);
+    EXPECT_TRUE(reflex->getRememberedCards().contains(bolt));
+    const int before = lifeOf(p0);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolveCard(p0, reflex, ges2), Response::RespOk);
+    EXPECT_EQ(lifeOf(p0), before + 2); // the discarded bolt's mana value
 }
 
 } // namespace

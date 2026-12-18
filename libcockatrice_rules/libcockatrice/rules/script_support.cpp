@@ -1710,10 +1710,12 @@ struct ChainFlow
     bool parentTargets = false; ///< the link just before this one has its own ValidTgts$ (ParentTarget names it)
     bool remembers = false;     ///< an earlier link of the chain remembers cards (`Remember...$`)
     bool remembersPlayers =
-        false; ///< an earlier Discard remembers the players who discarded (RememberDiscardingPlayers$)
+        false;              ///< an earlier Discard remembers the players who discarded (RememberDiscardingPlayers$)
+    bool choseCard = false; ///< an earlier ChooseCard chose a card (`ChosenCard` names it)
     bool rememberedDraw = false;   ///< an earlier Draw remembers the cards it drew (RememberDrawn$)
     bool insideSpellCast = false;  ///< the chain is the Execute$ of a Mode$ SpellCast trigger
     bool sacRecorded = false;      ///< an activated ability whose cost records the card it sacrifices (Sacrificed)
+    bool discardRecorded = false;  ///< an activated ability whose cost records the card it discards (Discarded)
     bool hasRememberedCmc = false; ///< an ImmediateTrigger carried TriggeredCardLKICopy's mana value into this chain
     QString
         earlier; ///< the first earlier link that may change the board, a hand or a count (Branch reads counts up front)
@@ -1756,27 +1758,37 @@ static bool damageMayHitPlayers(const ScriptAbility &ability)
            kind != Kind::TriggeredTarget;
 }
 
-/// COST-PAID-LKI: the server records the facts of the cards an activated ability's cost sacrifices only when the cost
-/// has exactly one Sac/Discard/Return part and it is a Sac the pick reader accepts (server_mana.cpp, abilityPicked).
-/// A spell's sacrifice isn't recorded.
-static bool costRecordsSacrifice(const ScriptAbility &ability)
+/// COST-PAID-LKI: the server records the facts of the cards an activated ability's cost sacrifices or discards only
+/// when the cost has exactly one Sac/Discard/Return part of @p kind and the pick reader accepts it (server_mana.cpp,
+/// abilityPicked). A spell's sacrifice isn't recorded.
+static bool costRecordsPick(const ScriptAbility &ability, const QString &kind)
 {
     if (ability.kind != QLatin1String("AB") || !ability.has(QStringLiteral("Cost"))) {
         return false;
     }
     int picks = 0;
-    const CostPart *sac = nullptr;
+    const CostPart *named = nullptr;
     const Cost cost = Cost::parse(ability.param(QStringLiteral("Cost")).trimmed());
     for (const CostPart &part : cost.parts) {
         if (part.kind == QLatin1String("Sac") || part.kind == QLatin1String("Discard") ||
             part.kind == QLatin1String("Return")) {
             ++picks;
-            sac = part.kind == QLatin1String("Sac") ? &part : nullptr;
+            named = part.kind == kind ? &part : nullptr;
         }
     }
     AltCostPick pick;
     QStringList why;
-    return picks == 1 && sac && AltCostPick::fromAbilityCostPart(*sac, pick, why);
+    return picks == 1 && named && AltCostPick::fromAbilityCostPart(*named, pick, why);
+}
+
+static bool costRecordsSacrifice(const ScriptAbility &ability)
+{
+    return costRecordsPick(ability, QStringLiteral("Sac"));
+}
+
+static bool costRecordsDiscard(const ScriptAbility &ability)
+{
+    return costRecordsPick(ability, QStringLiteral("Discard"));
 }
 
 /// F1-4: a pick that asks nobody, so it may follow an earlier effect (the server collects the cards when the step
@@ -2059,6 +2071,9 @@ void checkChain(const CardFace &face,
     }
     if (ability.api == QLatin1String("ChoosePlayer")) {
         playerChosen = true;
+    }
+    if (ability.api == QLatin1String("ChooseCard")) {
+        flow.choseCard = true;
     }
     // BRANCH-SUB: the resolver works the condition out before any link runs, so a Branch after an effect that may
     // change what it counts stays manual.
@@ -2361,17 +2376,53 @@ void checkChain(const CardFace &face,
             refFlow.plain = false; // F1-6: the resolver never pauses an immediate trigger
             refFlow.hasRememberedCmc = carriesSpellCmc && flow.insideSpellCast;
             // The reflexive trigger carries the remembered cards themselves (checkImmediateTrigger vets the chain).
-            // DR2j: so does the parent link's target (Targeted) and the attacker that set the trigger off; each needs
-            // the object to exist where this link runs, else the chain's reads of it stay refused.
+            // DR2j: so does the parent link's target (Targeted), the attacker that set the trigger off, the card
+            // chosen earlier (ChosenCard), the sacrificed / discarded cards and the named players; each needs the
+            // object to exist where this link runs, else the chain's reads of it stay refused.
             const QString carried = ability.param(QStringLiteral("RememberObjects")).trimmed();
-            if (carried == QLatin1String("Remembered") || carried == QLatin1String("RememberedCard") ||
-                carried == QLatin1String("RememberedLKI")) {
+            bool anyRemembered = false;
+            bool anyTargeted = false;
+            bool anyAttacker = false;
+            bool anyPlayer = false;
+            bool anyChosenCard = false;
+            bool anySacrificed = false;
+            bool anyDiscarded = false;
+            for (const QString &raw : carried.split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
+                const QString form = raw.trimmed().section(QLatin1Char('.'), 0, 0);
+                anyRemembered = anyRemembered || form == QLatin1String("Remembered") ||
+                                form == QLatin1String("RememberedCard") || form == QLatin1String("RememberedLKI");
+                anyTargeted = anyTargeted || form == QLatin1String("Targeted") || form == QLatin1String("ParentTarget");
+                anyAttacker = anyAttacker || form == QLatin1String("TriggeredAttacker") ||
+                              form == QLatin1String("TriggeredAttackerLKICopy");
+                anyPlayer = anyPlayer || form == QLatin1String("TargetedPlayer") ||
+                            form == QLatin1String("TriggeredPlayer") || form == QLatin1String("ChosenPlayer") ||
+                            form == QLatin1String("Remembered") || form == QLatin1String("Targeted") ||
+                            form == QLatin1String("ParentTarget");
+                anyChosenCard = anyChosenCard || form == QLatin1String("ChosenCard");
+                anySacrificed = anySacrificed || form == QLatin1String("Sacrificed");
+                anyDiscarded = anyDiscarded || form == QLatin1String("Discarded");
+            }
+            if (anyRemembered) {
                 refFlow.remembers = flow.remembers || readsStoredMemory(face);
-            } else if (carried == QLatin1String("Targeted") || carried == QLatin1String("ParentTarget")) {
-                refFlow.remembers = flow.parentTargets && targeted == 1;
-            } else if (carried == QLatin1String("TriggeredAttacker") ||
-                       carried == QLatin1String("TriggeredAttackerLKICopy")) {
-                refFlow.remembers = triggerScope.hasTriggeredAttacker;
+            }
+            if (anyTargeted) {
+                refFlow.remembers = refFlow.remembers || (flow.parentTargets && targeted == 1);
+            }
+            if (anyAttacker) {
+                refFlow.remembers = refFlow.remembers || triggerScope.hasTriggeredAttacker;
+            }
+            if (anyChosenCard) {
+                refFlow.remembers = refFlow.remembers || flow.choseCard;
+            }
+            if (anySacrificed) {
+                refFlow.remembers = refFlow.remembers || flow.sacRecorded;
+            }
+            if (anyDiscarded) {
+                refFlow.remembers = refFlow.remembers || flow.remembers || flow.discardRecorded;
+            }
+            if (anyPlayer) {
+                refFlow.remembersPlayers =
+                    flow.remembersPlayers || triggerScope.hasTriggeredPlayer || flow.parentTargets || playerChosen;
             }
             checkChain(face, ScriptAbility::parse(face.svars.value(execute)), reasons, refTargeted, refChosen, refFlow,
                        depth + 1);
@@ -4217,6 +4268,7 @@ FaceSupport checkSupport(const CardFace &face)
         bool playerChosen = false;
         ChainFlow flow;
         flow.sacRecorded = costRecordsSacrifice(a);
+        flow.discardRecorded = costRecordsDiscard(a);
         // GIFT: a spell with `K:Gift` reads the promised player, the gift gate and Count$PromisedGift; its GiftAbility
         // chain runs first when the gift is promised, so it is judged with the spell.
         TriggerScope giftScope;

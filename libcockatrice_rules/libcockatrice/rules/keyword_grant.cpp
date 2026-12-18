@@ -231,7 +231,7 @@ bool effectZoneNames(const ScriptAbility &ability, const QString &zoneWord)
 
 bool effectZonesWalked(const ScriptAbility &ability)
 {
-    static const QSet<QString> walked = {"Battlefield", "Graveyard", "Exile"};
+    static const QSet<QString> walked = {"Battlefield", "Graveyard", "Exile", "Command"};
     const QString zones = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield"));
     for (const QString &zone : zones.split(QLatin1Char(','))) {
         if (!walked.contains(zone.trimmed())) {

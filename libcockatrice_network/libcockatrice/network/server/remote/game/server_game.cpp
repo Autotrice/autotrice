@@ -1689,6 +1689,9 @@ void Server_Game::recordTurnHistory(const TriggerEvent &event)
         case rules::TriggerSpec::Event::Discarded:
             ++editTurnHistory().discarded[event.controllerId];
             break;
+        case rules::TriggerSpec::Event::CommitCrime:
+            ++editTurnHistory().crimes[event.controllerId];
+            break;
         case rules::TriggerSpec::Event::SpellCast: {
             if (event.spellTargetEvent || event.spellPaidEvent) {
                 break; // a target chosen or a cost paid for a spell already counted when it was cast

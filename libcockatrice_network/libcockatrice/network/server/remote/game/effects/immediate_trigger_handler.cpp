@@ -81,11 +81,14 @@ public:
                            TriggerEventRecord _eventPlayers,
                            int _eventCmc,
                            QString _annotation,
-                           QList<QPointer<Server_ArrowTarget>> _carried)
+                           QList<QPointer<Server_ArrowTarget>> _carried,
+                           QList<int> _carriedPlayers,
+                           QList<QPointer<Server_ArrowTarget>> _carriedChosen)
         : caster(_caster), name(std::move(_name)), providerId(std::move(_providerId)),
           activeFace(std::move(_activeFace)), sourcePermanent(_sourcePermanent), executeSvar(std::move(_executeSvar)),
           eventPlayers(std::move(_eventPlayers)), eventCmc(_eventCmc), annotation(std::move(_annotation)),
-          carried(std::move(_carried))
+          carried(std::move(_carried)), carriedPlayers(std::move(_carriedPlayers)),
+          carriedChosen(std::move(_carriedChosen))
     {
     }
 
@@ -106,8 +109,8 @@ public:
         TriggerEventRecord record = eventPlayers;
         record.cmc = eventCmc;
         offer->setOfferedEvent(record);
-        // RememberObjects$ Remembered|RememberedCard: the offer keeps the cards, as they are now, so its chain reads
-        // them as `Remembered` after the setting-up chain has cleared its own memory.
+        // RememberObjects$: the offer keeps the cards and players, as they are now, so its chain reads them as
+        // `Remembered` after the setting-up chain has cleared its own memory.
         if (carriedKnown) {
             QList<Server_Card *> cards;
             for (const QPointer<Server_ArrowTarget> &target : carried) {
@@ -115,7 +118,15 @@ public:
                     cards.append(card);
                 }
             }
-            offer->setRemembered(cards, {}, true);
+            offer->setRemembered(cards, carriedPlayers, true);
+            // RememberObjects$ ChosenCard: kept apart so the reflexive chain's `ChosenCard` reads name them.
+            QList<Server_Card *> chosen;
+            for (const QPointer<Server_ArrowTarget> &target : carriedChosen) {
+                if (auto *card = qobject_cast<Server_Card *>(target.data())) {
+                    chosen.append(card);
+                }
+            }
+            offer->setChosenCards(chosen);
         }
 
         Event_GameLogNotice notice;
@@ -142,9 +153,11 @@ private:
     TriggerEventRecord eventPlayers; ///< only the player fields are kept (see playersOf)
     int eventCmc;
     QString annotation;
-    QList<QPointer<Server_ArrowTarget>> carried; ///< the remembered cards the offer carries
+    QList<QPointer<Server_ArrowTarget>> carried;       ///< the cards the offer carries
+    QList<int> carriedPlayers;                         ///< the player ids the offer carries
+    QList<QPointer<Server_ArrowTarget>> carriedChosen; ///< `RememberObjects$ ChosenCard` cards
 public:
-    bool carriedKnown = false; ///< RememberObjects$ named remembered cards: the offer carries @ref carried
+    bool carriedKnown = false; ///< the offer carries @ref carried and @ref carriedPlayers
 };
 
 class ImmediateTriggerHandler : public EffectHandler
@@ -232,76 +245,200 @@ public:
 
         const QString rememberObjects = link.param(QStringLiteral("RememberObjects")).trimmed();
         QList<QPointer<Server_ArrowTarget>> carried;
-        // DR2j: the remembered cards (Remembered, RememberedCard, RememberedLKI), the parent link's target card
-        // (Targeted, ParentTarget) and the attacker that set the trigger off (TriggeredAttacker[LKICopy]) are copied
-        // into the offer; it re-checks each by zone-change count when it is read (CR 400.7).
-        const bool carriesRemembered = rememberObjects == QLatin1String("Remembered") ||
-                                       rememberObjects == QLatin1String("RememberedCard") ||
-                                       rememberObjects == QLatin1String("RememberedLKI");
-        const bool carriesTargeted =
-            rememberObjects == QLatin1String("Targeted") || rememberObjects == QLatin1String("ParentTarget");
-        const bool carriesAttacker = rememberObjects == QLatin1String("TriggeredAttacker") ||
-                                     rememberObjects == QLatin1String("TriggeredAttackerLKICopy");
-        bool carriesCards = carriesRemembered || carriesTargeted || carriesAttacker;
-        if (carriesCards) {
+        QList<int> carriedPlayers;
+        QList<QPointer<Server_ArrowTarget>> carriedChosen;
+        bool carriesCards = false;
+        bool carriesPlayers = false;
+        // DR2j: the objects RememberObjects$ names are copied into the offer; it re-checks each card by zone-change
+        // count when it is read (CR 400.7). The support check (rules/effects/immediate_trigger.cpp) vets the same
+        // forms; keep the two in step.
+        const auto refuse = [&](const QString &why) {
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                              QStringLiteral("param:ImmediateTrigger.RememberObjects"), QStringLiteral("resolve"));
+            return why;
+        };
+        const auto readsRemembered = [&]() {
+            return std::any_of(ctx.svars->cbegin(), ctx.svars->cend(), [](const QString &text) {
+                return text.contains(QLatin1String("Remembered")) || text.contains(QLatin1String("DelayTrigger"));
+            });
+        };
+        // A form with nothing to carry: fine while the chain never reads it, refused when it does.
+        bool missing = false;
+        QString missingWhy;
+        for (const QString &raw : rememberObjects.split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
+            // `Remembered.nonLand` and kin: the filter narrows the carried objects, the base form carries them.
+            const QString form = raw.trimmed().section(QLatin1Char('.'), 0, 0);
             QList<Server_Card *> cards;
-            const QString whyNot = carriesTargeted ? QStringLiteral("this reflexive trigger reads the target of an "
-                                                                    "earlier link, which isn't a card here; "
-                                                                    "resolve it by hand")
-                                   : carriesAttacker
-                                       ? QStringLiteral("the attacker that set this trigger off has moved since (or no "
-                                                        "longer exists); resolve it by hand")
-                                       : QStringLiteral("this reflexive trigger reads a remembered card from another "
-                                                        "resolve; resolve it by hand");
-            if (carriesTargeted) {
-                for (const EffectTarget &target : ctx.parentTargets) {
+            QList<int> playerIds;
+            if (form == QLatin1String("Remembered") || form == QLatin1String("RememberedCard") ||
+                form == QLatin1String("RememberedLKI")) {
+                carriesCards = true;
+                if (form == QLatin1String("Remembered")) {
+                    carriesPlayers = true;
+                }
+                if (ctx.remembered && ctx.remembered->produced) {
+                    // The cards this resolve remembered, else the source permanent's stored memory (F3-5).
+                    cards = ctx.remembered->cards;
+                    if (ctx.remembered->playersProduced) {
+                        for (const Server_Player *p : ctx.remembered->players) {
+                            if (p) {
+                                playerIds.append(p->getPlayerId());
+                            }
+                        }
+                    }
+                } else if (const Server_Card *holder = ctx.sourcePermanent;
+                           holder && holder->isRememberedKnown() && holder->getZone() &&
+                           holder->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+                    cards = holder->getRememberedCards();
+                    playerIds = holder->getRememberedPlayers();
+                } else {
+                    return refuse(QStringLiteral("this reflexive trigger reads a remembered card from another "
+                                                 "resolve; resolve it by hand"));
+                }
+            } else if (form == QLatin1String("Targeted") || form == QLatin1String("ParentTarget")) {
+                carriesCards = true;
+                carriesPlayers = true;
+                QList<EffectTarget> named = ctx.parentTargets;
+                if (named.isEmpty() && (ctx.targetCard || ctx.targetPlayer)) {
+                    named.append({ctx.targetPlayer, ctx.targetCard, ctx.targetController});
+                }
+                for (const EffectTarget &target : named) {
                     if (target.card) {
                         cards.append(target.card);
+                    } else if (target.player) {
+                        playerIds.append(target.player->getPlayerId());
                     }
                 }
-            } else if (carriesAttacker) {
+                if (named.isEmpty()) {
+                    missing = true;
+                    missingWhy = QStringLiteral("this reflexive trigger reads the target of an earlier link, and "
+                                                "there is none; resolve it by hand");
+                }
+            } else if (form == QLatin1String("TriggeredAttacker") ||
+                       form == QLatin1String("TriggeredAttackerLKICopy")) {
+                carriesCards = true;
                 if (ctx.spell && ctx.spell->isOfferedTrigger()) {
                     if (Server_Card *attacker = ctx.spell->getOfferedEvent().attackerPtr()) {
                         cards.append(attacker);
                     }
                 }
-            } else if (ctx.remembered && ctx.remembered->produced) {
-                // The cards this resolve remembered, else the source permanent's stored memory (F3-5).
-                cards = ctx.remembered->cards;
-            } else if (const Server_Card *holder = ctx.sourcePermanent;
-                       holder && holder->isRememberedKnown() && holder->getZone() &&
-                       holder->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
-                cards = holder->getRememberedCards();
-            } else {
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                                  QStringLiteral("param:ImmediateTrigger.RememberObjects"), QStringLiteral("resolve"));
-                return whyNot;
-            }
-            if (cards.isEmpty() && (carriesTargeted || carriesAttacker)) {
-                // Nothing to carry: fine while the chain never reads it (a player target, a trigger the chain ignores).
-                const bool reads = std::any_of(ctx.svars->cbegin(), ctx.svars->cend(), [](const QString &text) {
-                    return text.contains(QLatin1String("Remembered"));
-                });
-                if (reads) {
-                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                                      QStringLiteral("param:ImmediateTrigger.RememberObjects"),
-                                      QStringLiteral("resolve"));
-                    return whyNot;
+                if (cards.isEmpty()) {
+                    missing = true;
+                    missingWhy = QStringLiteral("the attacker that set this trigger off has moved since (or no "
+                                                "longer exists); resolve it by hand");
                 }
-                carriesCards = false;
+            } else if (form == QLatin1String("TargetedPlayer") || form == QLatin1String("TriggeredPlayer") ||
+                       form == QLatin1String("ChosenPlayer")) {
+                carriesPlayers = true;
+                if (form == QLatin1String("ChosenPlayer")) {
+                    if (ctx.chosenPlayer) {
+                        playerIds.append(ctx.chosenPlayer->getPlayerId());
+                    }
+                } else if (form == QLatin1String("TriggeredPlayer")) {
+                    if (ctx.spell && ctx.spell->isOfferedTrigger() && ctx.spell->getOfferedEvent().player >= 0) {
+                        playerIds.append(ctx.spell->getOfferedEvent().player);
+                    }
+                } else {
+                    for (const EffectTarget &target : ctx.parentTargets) {
+                        if (target.player) {
+                            playerIds.append(target.player->getPlayerId());
+                        }
+                    }
+                    if (playerIds.isEmpty() && ctx.targetPlayer) {
+                        playerIds.append(ctx.targetPlayer->getPlayerId());
+                    }
+                }
+                if (playerIds.isEmpty()) {
+                    missing = true;
+                    missingWhy = QStringLiteral("the player this reflexive trigger reads isn't known here; "
+                                                "resolve it by hand");
+                }
+            } else if (form == QLatin1String("ChosenCard")) {
+                carriesCards = true;
+                if (ctx.remembered && ctx.remembered->chosenProduced) {
+                    cards = ctx.remembered->chosen;
+                } else if (ctx.sourcePermanent) {
+                    cards = ctx.sourcePermanent->getChosenCards();
+                }
+                for (Server_Card *card : cards) {
+                    if (card) {
+                        carriedChosen.append(card);
+                    }
+                }
+            } else if (form == QLatin1String("Sacrificed") || form == QLatin1String("Discarded")) {
+                carriesCards = true;
+                // The cards an earlier link remembered, else the objects the cost payment recorded (COST-PAID-LKI).
+                if (ctx.remembered && ctx.remembered->produced) {
+                    cards = ctx.remembered->cards;
+                } else if (ctx.spell) {
+                    const QList<RememberedObject> &objects = form == QLatin1String("Sacrificed")
+                                                                 ? ctx.spell->getPaidSacrificedObjects()
+                                                                 : ctx.spell->getPaidDiscardedObjects();
+                    if (objects.isEmpty() && readsRemembered()) {
+                        return refuse(QStringLiteral("this reflexive trigger reads a %1 card the server did not "
+                                                     "record; resolve it by hand")
+                                          .arg(form.toLower()));
+                    }
+                    for (const RememberedObject &object : objects) {
+                        // Same object only (CR 400.7): a card that moved again since the cost is not it.
+                        Server_Card *card = sameObject(object);
+                        if (!card) {
+                            return refuse(QStringLiteral("the %1 card has moved since it was paid; resolve it by "
+                                                         "hand")
+                                              .arg(form.toLower()));
+                        }
+                        cards.append(card);
+                    }
+                }
             }
+            // `Remembered.nonLand` and kin: keep only the cards the suffix selector matches.
+            const QString suffix = raw.trimmed().section(QLatin1Char('.'), 1);
+            if (!suffix.isEmpty() && ctx.library) {
+                const rules::ValidSelector selector = rules::ValidSelector::parse(suffix);
+                if (selector.isSupported()) {
+                    QList<Server_Card *> kept;
+                    for (Server_Card *card : cards) {
+                        if (!card) {
+                            continue;
+                        }
+                        const bool mine = card->getZone() && card->getZone()->getPlayer() == ctx.caster;
+                        if (selector.matches(serverrules::factsOf(*ctx.library, card, mine)) == rules::Match::Yes) {
+                            kept.append(card);
+                        }
+                    }
+                    cards = kept;
+                }
+            }
+            for (Server_Card *card : cards) {
+                if (card) {
+                    carried.append(card);
+                }
+            }
+            for (const int id : playerIds) {
+                if (!carriedPlayers.contains(id)) {
+                    carriedPlayers.append(id);
+                }
+            }
+        }
+        if (missing) {
+            if (readsRemembered()) {
+                return refuse(missingWhy);
+            }
+            if (carried.isEmpty() && carriedPlayers.isEmpty()) {
+                carriesCards = false; // nothing to carry, and the chain never reads it
+                carriesPlayers = false;
+            }
+        }
+        if (carriesCards || carriesPlayers) {
             // TriggerRemembered$CardManaCost: the cards' total mana value, only when a chain SVar reads it.
             bool readsCmc = false;
             for (auto it = ctx.svars->cbegin(); it != ctx.svars->cend() && !readsCmc; ++it) {
                 readsCmc = it.value().contains(QLatin1String("TriggerRemembered$CardManaCost"));
             }
             int total = 0;
-            for (Server_Card *card : cards) {
-                if (!card) {
-                    continue;
-                }
-                carried.append(card);
-                if (!readsCmc) {
+            for (const QPointer<Server_ArrowTarget> &target : carried) {
+                auto *card = qobject_cast<Server_Card *>(target.data());
+                if (!card || !readsCmc) {
                     continue;
                 }
                 if (!ctx.library) {
@@ -331,10 +468,11 @@ public:
                             : QStringLiteral("Trigger: %1 — %2").arg(sourceName, desc))
                 .left(kMaxAnnotationLength);
 
-        auto effect = std::make_shared<ImmediateTriggerEffect>(
-            ctx.caster, sourceName, ctx.spell->getProviderId(), ctx.spell->getActiveFace(), ctx.sourcePermanent,
-            execute, playersOf(ctx.spell->getOfferedEvent()), eventCmc, annotation, carried);
-        effect->carriedKnown = carriesCards;
+        auto effect = std::make_shared<ImmediateTriggerEffect>(ctx.caster, sourceName, ctx.spell->getProviderId(),
+                                                               ctx.spell->getActiveFace(), ctx.sourcePermanent, execute,
+                                                               playersOf(ctx.spell->getOfferedEvent()), eventCmc,
+                                                               annotation, carried, carriedPlayers, carriedChosen);
+        effect->carriedKnown = carriesCards || carriesPlayers;
         out.effects.append(effect);
         return {};
     }
