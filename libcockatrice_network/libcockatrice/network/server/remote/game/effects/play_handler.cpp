@@ -583,6 +583,11 @@ public:
             if (imprintedPool) {
                 facts.imprintedKnown = true;
                 facts.isImprinted = true; // every source is one the source (or an earlier link) imprinted
+                if (namesTerm(link.param(QStringLiteral("Valid")), QStringLiteral("ExiledWithSource"))) {
+                    // PLAY-IMPRINTED: an imprinted card is one exiled with the source, so the term holds for them.
+                    facts.exiledWithSourceKnown = true;
+                    facts.exiledWithSource = true;
+                }
             }
             // `Permanent` must not match an instant or sorcery sitting in exile, hand or a graveyard.
             facts.offBattlefield = zone && zone->getName() != QLatin1String(ZoneNames::TABLE) &&

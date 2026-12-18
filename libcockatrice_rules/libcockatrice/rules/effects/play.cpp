@@ -273,15 +273,18 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
             reasons.append(QStringLiteral("param:Play.Valid"));
         } else if (namesTerm(valid, QStringLiteral("IsImprinted"))) {
             // PLAY-IMPRINTED: the cards kept (imprinted) on the source or by this resolve's earlier link, still in the
-            // named zone. The ValidZone$ is required (a bare form would search every zone) and ExiledWithSource, which
-            // the server does not read for them, stays manual.
+            // named zone. The ValidZone$ is required (a bare form would search every zone). ExiledWithSource is the
+            // same store when it is positive and only exile is read; a negated form stays manual.
             static const QSet<QString> imprintZones = {"Hand", "Graveyard", "Exile"};
             const QStringList zones = ability.param(QStringLiteral("ValidZone")).split(QLatin1Char(','));
             const bool zonesOk = ability.has(QStringLiteral("ValidZone")) &&
                                  std::all_of(zones.begin(), zones.end(),
                                              [](const QString &z) { return imprintZones.contains(z.trimmed()); });
-            if (!zonesOk || valid.contains(QLatin1String("ExiledWithSource")) ||
-                namesTerm(valid, QStringLiteral("IsRemembered"))) {
+            const bool exiledWithOk =
+                !valid.contains(QLatin1String("ExiledWithSource")) ||
+                (namesTerm(valid, QStringLiteral("ExiledWithSource")) &&
+                 ability.param(QStringLiteral("ValidZone")).trimmed() == QLatin1String("Exile"));
+            if (!zonesOk || !exiledWithOk || namesTerm(valid, QStringLiteral("IsRemembered"))) {
                 reasons.append(QStringLiteral("param:Play.Valid"));
             }
         } else if (!namesTerm(valid, QStringLiteral("IsRemembered"))) {
