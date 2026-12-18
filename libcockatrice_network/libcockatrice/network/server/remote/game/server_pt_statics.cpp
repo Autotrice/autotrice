@@ -11,6 +11,7 @@
 #include "server_lost_abilities.h"
 #include "server_player.h"
 #include "server_rules_support.h"
+#include "server_top_card_statics.h"
 
 #include <QList>
 #include <QPair>
@@ -159,6 +160,11 @@ void recomputePtStatics(Server_Game *game,
         serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library);
         const QList<Server_Player *> players = serverrules::livePlayers(game);
         const bool typesMutable = serverrules::anyTypeChangingStatic(players, library);
+        // TOP-CARD-GATE: "as long as the top card of your library is a creature card" is read from the live library.
+        const auto topCardOf = [&](const rules::PtStatic &ptStatic, const Server_Player *who) {
+            return ptStatic.hasTopCard ? serverrules::topCardOfLibraryMatches(library, who, ptStatic.topCard)
+                                       : rules::Match::Yes;
+        };
 
         // The statics of every face-up permanent, then those of each Effect that lasts until end of turn (FX-S1).
         struct Holder
@@ -319,6 +325,16 @@ void recomputePtStatics(Server_Game *game,
                     // SET-PT-STATION: a static that sets base P/T (Set) is gated and counted like one that adds.
                     const bool onOthers = resolved.ptStatic.kind == rules::PtStatic::Additive ||
                                           resolved.ptStatic.kind == rules::PtStatic::Set;
+                    // TOP-CARD-GATE is read whether or not the line also has a StaticCondition gate.
+                    if (onOthers && resolved.ptStatic.hasTopCard) {
+                        const rules::Match top = topCardOf(resolved.ptStatic, player);
+                        if (top == rules::Match::No) {
+                            continue;
+                        }
+                        if (top == rules::Match::Unknown) {
+                            resolved.known = false;
+                        }
+                    }
                     const bool gated = onOthers && resolved.ptStatic.condition.conditional;
                     const bool needsSourceCount = onOthers && usesSourceCount(resolved.ptStatic);
                     if (gated && !needsSourceCount &&
@@ -448,6 +464,14 @@ void recomputePtStatics(Server_Game *game,
                             }
                             const rules::BoardView empty;
                             const rules::BoardView &view = board ? *board : empty;
+                            const rules::Match top = topCardOf(cda, player);
+                            if (top == rules::Match::No) {
+                                continue; // the top card doesn't match: this line sets nothing
+                            }
+                            if (top == rules::Match::Unknown) {
+                                unknown = true;
+                                continue;
+                            }
                             if (cda.condition.conditional) {
                                 const rules::Match gate =
                                     cda.condition.evaluate(cda.condition.measure(view, face->svars));

@@ -89,6 +89,10 @@ struct PtStatic
     /// Additive / Set / Cda: the `Condition$` / `CheckSVar$` / `IsPresent$` / `Station$` gate (not conditional
     /// when the static is unconditional; a Cda whose gate fails or is Unknown keeps the printed P/T, below).
     StaticCondition condition;
+    /// TOP-CARD-GATE: `TopCardOfLibraryIs$ <selector>`: the static applies only while the top card of the controller's
+    /// library matches (Mul Daya Channelers, Vampire Nocturnus). The server matches it against the live library.
+    bool hasTopCard = false;
+    ValidSelector topCard;
     /// Why an amount can't be used (`svar-missing:X`, `count:CardCounters`, ...), for the coverage report.
     QStringList reasons;
 
