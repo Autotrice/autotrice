@@ -430,8 +430,15 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary)
         board.paidExiled = ctx.spell->getPaidExiled();
     }
     if (source) {
-        // The cards imprinted on the source (`Count$ImprintedSize`, `Imprinted$CardManaCost`), read as facts.
-        board.imprinted = serverrules::imprintedFacts(library, source, ctx.caster);
+        // The cards imprinted on the source (`Count$ImprintedSize`, `Imprinted$CardManaCost`), read as facts. An
+        // ability token carries no imprint of its own: read its source permanent, and stay manual when that is gone.
+        const Server_Card *imprintSource =
+            ctx.sourcePermanent                             ? ctx.sourcePermanent
+            : (ctx.spell && !ctx.spell->isOfferedTrigger()) ? ctx.spell
+                                                            : nullptr;
+        if (imprintSource) {
+            board.imprinted = serverrules::imprintedFacts(library, imprintSource, ctx.caster);
+        }
     }
     if (ctx.spell && ctx.spell->getOfferedEventCmc() >= 0) {
         board.triggerRememberedCmc = ctx.spell->getOfferedEventCmc();
