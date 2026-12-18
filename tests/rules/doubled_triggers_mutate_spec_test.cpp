@@ -33,27 +33,31 @@ TEST(DoubledTriggersMutateSpecTest, SupportedPanharmoniconModesCoverExpectedTrig
         panhaOf("Mode$ Panharmonicon | ValidMode$ ChangesZone,ChangesZoneAll | ValidCard$ Permanent.YouCtrl | "
                 "ValidCause$ Artifact,Creature | Destination$ Battlefield");
     EXPECT_TRUE(entered.isSupported());
-    EXPECT_EQ(entered.mode, PanharmoniconStatic::Mode::Entered);
+    EXPECT_EQ(entered.cause, PanharmoniconStatic::Cause::Moved);
+    EXPECT_EQ(entered.destinationZones, QStringList{"table"});
 
     const PanharmoniconStatic dying =
         panhaOf("Mode$ Panharmonicon | ValidMode$ ChangesZone,ChangesZoneAll | ValidCard$ Permanent.YouCtrl | "
                 "ValidCause$ Creature | Origin$ Battlefield | Destination$ Graveyard");
     EXPECT_TRUE(dying.isSupported());
-    EXPECT_EQ(dying.mode, PanharmoniconStatic::Mode::Dying);
+    EXPECT_EQ(dying.cause, PanharmoniconStatic::Cause::Moved);
+    EXPECT_EQ(dying.originZones, QStringList{"table"});
+    EXPECT_EQ(dying.destinationZones, QStringList{"grave"});
 
     const PanharmoniconStatic attacks =
         panhaOf("Mode$ Panharmonicon | ValidMode$ Attacks,AttackersDeclared,AttackersDeclaredOneTarget | "
                 "ValidCard$ Permanent.YouCtrl | ValidCause$ Creature");
     EXPECT_TRUE(attacks.isSupported());
-    EXPECT_EQ(attacks.mode, PanharmoniconStatic::Mode::Attacks);
+    EXPECT_EQ(attacks.cause, PanharmoniconStatic::Cause::Attacker);
 
     const PanharmoniconStatic drawn = panhaOf("Mode$ Panharmonicon | ValidMode$ Drawn | ValidCard$ Permanent.YouCtrl");
     EXPECT_TRUE(drawn.isSupported());
-    EXPECT_EQ(drawn.mode, PanharmoniconStatic::Mode::Drawn);
+    EXPECT_EQ(drawn.cause, PanharmoniconStatic::Cause::None);
 
     const PanharmoniconStatic any = panhaOf("Mode$ Panharmonicon | ValidCard$ Creature.YouCtrl+Legendary");
     EXPECT_TRUE(any.isSupported());
-    EXPECT_EQ(any.mode, PanharmoniconStatic::Mode::Any);
+    EXPECT_TRUE(any.modes.isEmpty());
+    EXPECT_EQ(any.cause, PanharmoniconStatic::Cause::None);
 }
 
 TEST(DoubledTriggersMutateSpecTest, ZoneChangeAndBatchTriggerShapesParseForDoubling)
