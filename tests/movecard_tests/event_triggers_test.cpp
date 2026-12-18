@@ -18,46 +18,46 @@
 #include "server_test_helpers.h"
 
 #include <QFile>
-#include <libcockatrice/rules/script_support.h>
 #include <QList>
 #include <QProcessEnvironment>
-#include <iostream>
 #include <QString>
 #include <gtest/gtest.h>
+#include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
-#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_draw.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
-#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
-#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
-#include <libcockatrice/rules/script_support.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -121,17 +121,20 @@ const char *kScripts[][2] = {
     {"draw_mine", "Name:Test Draw Mine\nManaCost:2\nTypes:Artifact\n"
                   "T:Mode$ Drawn | ValidCard$ Card.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigLife\n"
                   "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
-    {"draw_gated", "Name:Test Draw Gated\nManaCost:2\nTypes:Artifact\n"
-                   "T:Mode$ Drawn | ValidCard$ Card.YouCtrl | TriggerZones$ Battlefield | IsPresent$ Creature.YouCtrl | "
-                   "Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"draw_gated",
+     "Name:Test Draw Gated\nManaCost:2\nTypes:Artifact\n"
+     "T:Mode$ Drawn | ValidCard$ Card.YouCtrl | TriggerZones$ Battlefield | IsPresent$ Creature.YouCtrl | "
+     "Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"draw_any", "Name:Test Draw Any\nManaCost:2\nTypes:Artifact\n"
                  "T:Mode$ Drawn | ValidPlayer$ Player | TriggerZones$ Battlefield | Execute$ TrigLife\n"
                  "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
-    {"draw_second", "Name:Test Draw Second\nManaCost:2\nTypes:Artifact\n"
-                    "T:Mode$ Drawn | ValidCard$ Card.YouCtrl | Number$ 2 | TriggerZones$ Battlefield | Execute$ TrigLife\n"
-                    "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
-    {"taps_self", "Name:Test Taps Self\nManaCost:2\nTypes:Artifact\n"
-                  "T:Mode$ Taps | ValidCard$ Card.Self | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"draw_second",
+     "Name:Test Draw Second\nManaCost:2\nTypes:Artifact\n"
+     "T:Mode$ Drawn | ValidCard$ Card.YouCtrl | Number$ 2 | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+     "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"taps_self",
+     "Name:Test Taps Self\nManaCost:2\nTypes:Artifact\n"
+     "T:Mode$ Taps | ValidCard$ Card.Self | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"taps_opp", "Name:Test Taps Opp\nManaCost:2\nTypes:Artifact\n"
                  "T:Mode$ Taps | ValidCard$ Artifact.OppCtrl | TriggerZones$ Battlefield | Execute$ TrigLife\n"
                  "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
@@ -156,9 +159,10 @@ const char *kScripts[][2] = {
     {"zall_dies", "Name:Test Zall Dies\nManaCost:2\nTypes:Artifact\n"
                   "T:Mode$ ChangesZoneAll | ValidCards$ Card.YouCtrl | Origin$ Battlefield | Destination$ Graveyard | "
                   "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
-    {"zall_limit", "Name:Test Zall Limit\nManaCost:2\nTypes:Artifact\n"
-                   "T:Mode$ ChangesZoneAll | ValidCards$ Land.YouCtrl | Destination$ Battlefield | ActivationLimit$ 1 | "
-                   "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"zall_limit",
+     "Name:Test Zall Limit\nManaCost:2\nTypes:Artifact\n"
+     "T:Mode$ ChangesZoneAll | ValidCards$ Land.YouCtrl | Destination$ Battlefield | ActivationLimit$ 1 | "
+     "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"zall_draw_any", "Name:Test Zall Draw Any\nManaCost:2\nTypes:Artifact\n"
                       "T:Mode$ ChangesZoneAll | ValidCards$ Card.YouOwn | Origin$ Library | Destination$ Hand | "
                       "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
@@ -184,9 +188,10 @@ const char *kScripts[][2] = {
                       "T:Mode$ LifeLost | ValidPlayer$ Opponent | TriggerZones$ Battlefield | Execute$ TrigMill\n"
                       "SVar:TrigMill:DB$ Mill | Defined$ TriggeredPlayer | NumCards$ X\n"
                       "SVar:X:TriggerCount$LifeAmount\n"},
-    {"lifelost_turn", "Name:Test Life Lost Your Turn\nManaCost:2\nTypes:Artifact\n"
-                      "T:Mode$ LifeLost | ValidPlayer$ Opponent | PlayerTurn$ True | TriggerZones$ Battlefield | Execute$ TrigLife\n"
-                      "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"lifelost_turn",
+     "Name:Test Life Lost Your Turn\nManaCost:2\nTypes:Artifact\n"
+     "T:Mode$ LifeLost | ValidPlayer$ Opponent | PlayerTurn$ True | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+     "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"magecraft", "Name:Test Magecraft\nManaCost:2 U\nTypes:Creature Wizard\nPT:2/2\n"
                   "T:Mode$ SpellCastOrCopy | ValidCard$ Instant,Sorcery | ValidActivatingPlayer$ You | "
                   "TriggerZones$ Battlefield | Execute$ TrigDraw\n"
@@ -224,18 +229,20 @@ const char *kScripts[][2] = {
     {"etb_land", "Name:Test Etb Land\nManaCost:2\nTypes:Artifact\n"
                  "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Land.YouCtrl | "
                  "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
-    {"dies_power_gain", "Name:Test Dies Power Gain\nManaCost:2\nTypes:Artifact\n"
-                        "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature.YouCtrl | "
-                        "TriggerZones$ Battlefield | Execute$ TrigGain\nSVar:TrigGain:DB$ GainLife | LifeAmount$ X\n"
-                        "SVar:X:TriggeredCard$CardPower\n"},
+    {"dies_power_gain",
+     "Name:Test Dies Power Gain\nManaCost:2\nTypes:Artifact\n"
+     "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature.YouCtrl | "
+     "TriggerZones$ Battlefield | Execute$ TrigGain\nSVar:TrigGain:DB$ GainLife | LifeAmount$ X\n"
+     "SVar:X:TriggeredCard$CardPower\n"},
     {"etb_power_gain", "Name:Test Etb Power Gain\nManaCost:2\nTypes:Artifact\n"
                        "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.YouCtrl | "
                        "TriggerZones$ Battlefield | Execute$ TrigGain\nSVar:TrigGain:DB$ GainLife | LifeAmount$ X\n"
                        "SVar:X:TriggeredCard$CardPower\n"},
-    {"etb_counter", "Name:Test Etb Counter\nManaCost:2\nTypes:Artifact\n"
-                    "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.YouCtrl | "
-                    "TriggerZones$ Battlefield | Execute$ TrigPut\nSVar:TrigPut:DB$ PutCounter | Defined$ TriggeredCard | "
-                    "CounterType$ P1P1 | CounterNum$ 1\n"},
+    {"etb_counter",
+     "Name:Test Etb Counter\nManaCost:2\nTypes:Artifact\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.YouCtrl | "
+     "TriggerZones$ Battlefield | Execute$ TrigPut\nSVar:TrigPut:DB$ PutCounter | Defined$ TriggeredCard | "
+     "CounterType$ P1P1 | CounterNum$ 1\n"},
     {"dies_token", "Name:Test Dies Token\nManaCost:2\nTypes:Artifact\n"
                    "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature | "
                    "TriggerZones$ Battlefield | Execute$ TrigTok\nSVar:TrigTok:DB$ Token | TokenScript$ w_1_1_test | "
@@ -277,14 +284,52 @@ QString realScript(const QString &file)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Draw Mine", "Test Draw Gated", "Test Draw Any", "Test Draw Second", "Test Taps Self", "Test Taps Opp",
-                             "Test Life You", "Test Life Opp", "Test Target Self", "Test Target First", "Test Bolt",
-                             "Test One Target", "Test Two Targets", "Test Single Watcher",
-                             "Test Zall Enter", "Test Zall Graveyard", "Test Zall Dies", "Test Zall Limit",
-                             "Test Zall Draw Any", "Test Zall Draw Land", "Test Zall Exile", "Test Bear",
-                             "Test Untap Mill", "Test Life Lost Mill", "Test Life Lost Your Turn", "Test Magecraft",
-                             "Test Mill Watcher", "Test Leave Gy", "Test Leave Table", "Test Grave Effect", "Test Cantrip",
-                             "Test Limited Effect", "Test Hurt", "Test Mill Spell", "Test Sting", "Test Panha", "Test Panha", "Test Panha Any", "Test Panha Dies", "Test Etb Creature", "Test Etb Land", "Test Bear", "Test Dies Power Gain", "Test Etb Power Gain", "Test Etb Counter", "Test Dies Token"}) {
+    for (const char *name : {"Test Draw Mine",
+                             "Test Draw Gated",
+                             "Test Draw Any",
+                             "Test Draw Second",
+                             "Test Taps Self",
+                             "Test Taps Opp",
+                             "Test Life You",
+                             "Test Life Opp",
+                             "Test Target Self",
+                             "Test Target First",
+                             "Test Bolt",
+                             "Test One Target",
+                             "Test Two Targets",
+                             "Test Single Watcher",
+                             "Test Zall Enter",
+                             "Test Zall Graveyard",
+                             "Test Zall Dies",
+                             "Test Zall Limit",
+                             "Test Zall Draw Any",
+                             "Test Zall Draw Land",
+                             "Test Zall Exile",
+                             "Test Bear",
+                             "Test Untap Mill",
+                             "Test Life Lost Mill",
+                             "Test Life Lost Your Turn",
+                             "Test Magecraft",
+                             "Test Mill Watcher",
+                             "Test Leave Gy",
+                             "Test Leave Table",
+                             "Test Grave Effect",
+                             "Test Cantrip",
+                             "Test Limited Effect",
+                             "Test Hurt",
+                             "Test Mill Spell",
+                             "Test Sting",
+                             "Test Panha",
+                             "Test Panha",
+                             "Test Panha Any",
+                             "Test Panha Dies",
+                             "Test Etb Creature",
+                             "Test Etb Land",
+                             "Test Bear",
+                             "Test Dies Power Gain",
+                             "Test Etb Power Gain",
+                             "Test Etb Counter",
+                             "Test Dies Token"}) {
         deck.addCard(name, "main");
     }
     if (!realScript(kRealCards[0]).isEmpty()) {
@@ -449,8 +494,8 @@ protected:
     }
 
     /// A client's Command_MoveCard of @p cards in one command, from @p from to the same player's @p to.
-    Response::ResponseCode moveCmd(Server_Player *player, const QList<Server_Card *> &cards, const char *from,
-                                   const char *to)
+    Response::ResponseCode
+    moveCmd(Server_Player *player, const QList<Server_Card *> &cards, const char *from, const char *to)
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_MoveCard::ext);
@@ -491,8 +536,11 @@ protected:
     }
 
     /// `sender` (default `from`) is the player who draws the arrow; `from` owns the stack the source sits on.
-    Response::ResponseCode
-    arrowCmd(Server_Player *from, Server_Card *source, Server_Player *to, Server_Card *target, Server_Player *sender = nullptr)
+    Response::ResponseCode arrowCmd(Server_Player *from,
+                                    Server_Card *source,
+                                    Server_Player *to,
+                                    Server_Card *target,
+                                    Server_Player *sender = nullptr)
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_CreateArrow::ext);
@@ -573,7 +621,10 @@ TEST_F(EventTriggersTest, IsPresentGatesAnEventTriggerAtOfferTime)
     EXPECT_EQ(offers(players[0])[0]->getName(), "Test Draw Gated");
 }
 
-#define NEED_FORGE()                                                                                                       if (realScript(kRealCards[0]).isEmpty()) {                                                                                 GTEST_SKIP() << "FORGE_CARDSFOLDER not set";                                                                       }
+#define NEED_FORGE()                                                                                                   \
+    if (realScript(kRealCards[0]).isEmpty()) {                                                                         \
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";                                                                   \
+    }
 
 TEST_F(EventTriggersTest, RecheckEnchantmentGoneBeforeResolveDoesNothing)
 {
@@ -681,7 +732,8 @@ TEST_F(EventTriggersTest, LifeGainedOffersOnlyForGains)
 
     ASSERT_EQ(lifeCmd(players[1], 2), Response::RespOk);
     EXPECT_EQ(offers(players[0]).size(), 1) << "my watcher wants my own gain";
-    EXPECT_EQ(offers(players[1]).size(), 1) << "the opponent watcher wants an opponent's gain; player 1 is not their own opponent";
+    EXPECT_EQ(offers(players[1]).size(), 1)
+        << "the opponent watcher wants an opponent's gain; player 1 is not their own opponent";
 }
 
 TEST_F(EventTriggersTest, BecomesTargetNeedsAnArrowFromAStackCard)
@@ -1187,7 +1239,8 @@ TEST_F(EventTriggersTest, TriggeredCardAmountForAnEnteredCreatureThatLeftBeforeR
     ASSERT_EQ(moveCmd(players[0], {bear}, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
     const int life = players[0]->getCounters().value(0)->getCount();
     ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
-    EXPECT_EQ(players[0]->getCounters().value(0)->getCount(), life + 2) << "gone from the battlefield: last-known power";
+    EXPECT_EQ(players[0]->getCounters().value(0)->getCount(), life + 2)
+        << "gone from the battlefield: last-known power";
 }
 
 TEST_F(EventTriggersTest, TriggeredCardAmountOffNothingIsOffered)
@@ -1205,7 +1258,8 @@ TEST_F(EventTriggersTest, RealTriggeredCardPowerScriptsNoLongerReportTheirAmount
     if (folder.isEmpty()) {
         GTEST_SKIP() << "FORGE_CARDSFOLDER is not set";
     }
-    for (const char *path : {"d/death_watch.txt", "c/cacophony_scamp.txt", "d/dreadhorde_butcher.txt", "d/dying_wish.txt"}) {
+    for (const char *path :
+         {"d/death_watch.txt", "c/cacophony_scamp.txt", "d/dreadhorde_butcher.txt", "d/dying_wish.txt"}) {
         QFile file(QString::fromLocal8Bit(folder) + QLatin1Char('/') + QLatin1String(path));
         ASSERT_TRUE(file.open(QIODevice::ReadOnly)) << path;
         server.library.addScript(QString::fromLatin1(path), QString::fromUtf8(file.readAll()));
@@ -1234,9 +1288,13 @@ TEST_F(EventTriggersTest, TriggeredCardCounterLandsOnTheEnteredCreatureAndUndoes
     ASSERT_EQ(moveCmd(players[0], {bear}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
     ASSERT_EQ(offers(players[0]).size(), 1);
     ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
-    EXPECT_EQ(bear->getCounter(Server_Card::canonicalCounterId(Server_Card::normalizeCounterType(QStringLiteral("P1P1")))), 1);
+    EXPECT_EQ(
+        bear->getCounter(Server_Card::canonicalCounterId(Server_Card::normalizeCounterType(QStringLiteral("P1P1")))),
+        1);
     ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
-    EXPECT_EQ(bear->getCounter(Server_Card::canonicalCounterId(Server_Card::normalizeCounterType(QStringLiteral("P1P1")))), 0);
+    EXPECT_EQ(
+        bear->getCounter(Server_Card::canonicalCounterId(Server_Card::normalizeCounterType(QStringLiteral("P1P1")))),
+        0);
 }
 
 TEST_F(EventTriggersTest, TriggeredCardCounterFizzlesWhenTheCardLeftAndCameBack)
@@ -1251,21 +1309,26 @@ TEST_F(EventTriggersTest, TriggeredCardCounterFizzlesWhenTheCardLeftAndCameBack)
     ASSERT_EQ(moveCmd(players[0], {bear}, ZoneNames::TABLE, ZoneNames::HAND), Response::RespOk);
     ASSERT_EQ(moveCmd(players[0], {bear}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
     ASSERT_EQ(resolveCmd(players[0], first), Response::RespOk);
-    EXPECT_EQ(bear->getCounter(Server_Card::canonicalCounterId(Server_Card::normalizeCounterType(QStringLiteral("P1P1")))), 0) << "the bear that came back is a new object (rule 400.7)";
+    EXPECT_EQ(
+        bear->getCounter(Server_Card::canonicalCounterId(Server_Card::normalizeCounterType(QStringLiteral("P1P1")))), 0)
+        << "the bear that came back is a new object (rule 400.7)";
 }
 
 TEST_F(EventTriggersTest, TriggeredCardControllerOwnsTheTokensEvenAfterTheCardLeft)
 {
     startGame();
-    server.library.addTokenScript("w_1_1_test", "Name:Test Soldier Token\nColors:white\nTypes:Creature Soldier\nPT:1/1\nOracle:\n");
+    server.library.addTokenScript("w_1_1_test",
+                                  "Name:Test Soldier Token\nColors:white\nTypes:Creature Soldier\nPT:1/1\nOracle:\n");
     place(players[0], "Test Dies Token", ZoneNames::TABLE);
     Server_Card *bear = place(players[1], "Test Bear", ZoneNames::TABLE);
     ASSERT_NE(bear, nullptr);
     ASSERT_EQ(moveCmd(players[1], {bear}, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
     ASSERT_EQ(offers(players[0]).size(), 1);
     ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
-    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1) << "the dead creature's controller gets the token";
-    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 1) << "only the watcher itself on the resolver's side";
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1)
+        << "the dead creature's controller gets the token";
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 1)
+        << "only the watcher itself on the resolver's side";
     ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
     EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 0);
 }
@@ -1282,7 +1345,8 @@ TEST_F(EventTriggersTest, RealTriggeredCardDefinedScriptsNoLongerReportTheirCode
         ASSERT_TRUE(file.open(QIODevice::ReadOnly)) << path;
         server.library.addScript(QString::fromLatin1(path), QString::fromUtf8(file.readAll()));
     }
-    for (const char *name : {"Experiment Twelve", "Goldvein Hydra", "Aerid Konstrari", "Grakmaw, Skyclave Ravager", "Hooded Hydra"}) {
+    for (const char *name :
+         {"Experiment Twelve", "Goldvein Hydra", "Aerid Konstrari", "Grakmaw, Skyclave Ravager", "Hooded Hydra"}) {
         const auto script = server.library.find(QString::fromLatin1(name)).script;
         ASSERT_NE(script, nullptr) << name;
         for (const auto &face : script->faces) {
@@ -1442,7 +1506,8 @@ TEST_F(EventTriggersTest, FaerieMastermindOffersOnTheOpponentsSecondDrawAndUndoR
     EXPECT_EQ(game->getTurnHistory()->drawn.value(players[0]->getPlayerId(), 0), ownDrawn + 1);
     ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand);
-    EXPECT_EQ(game->getTurnHistory()->drawn.value(players[0]->getPlayerId(), 0), ownDrawn) << "undo restores the draw count";
+    EXPECT_EQ(game->getTurnHistory()->drawn.value(players[0]->getPlayerId(), 0), ownDrawn)
+        << "undo restores the draw count";
 }
 
 TEST_F(EventTriggersTest, AlandraOffersTheDrakeOnYourSecondDrawOnly)
@@ -1474,7 +1539,8 @@ TEST_F(EventTriggersTest, DrawSpellOffersDrawnWatchersPerCardAndUndoWithdrawsThe
     auto count = [&](const char *name) {
         int n = 0;
         for (Server_Card *offer : offers(players[0])) {
-            n += offer->getName() == name ? 1 : 0;
+            // G1a: identical offers from one event share a token; count the triggers it stands for.
+            n += offer->getName() == name ? offer->getOfferCount() : 0;
         }
         return n;
     };

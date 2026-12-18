@@ -361,9 +361,11 @@ bool parseSelfDamageSubAbility(const ScriptAbility &ability, const QMap<QString,
 /// already added), judged by the same checks as any ability chain.
 bool riderRunnable(const CardFace &face, const QString &name, bool sacrificesSelf)
 {
-    static const QSet<QString> apis = {"GainLife",        "LoseLife", "Draw",   "DealDamage", "PutCounter",
-                                       "RemoveCounter",   "Mill",     "Poison", "Effect",     "DelayedTrigger",
-                                       "ImmediateTrigger"};
+    // RollDice only announces the roll: the triggers it makes are kept with the mana action, so undoing the mana
+    // withdraws them too.
+    static const QSet<QString> apis = {"GainLife",         "LoseLife", "Draw",   "DealDamage", "PutCounter",
+                                       "RemoveCounter",    "Mill",     "Poison", "Effect",     "DelayedTrigger",
+                                       "ImmediateTrigger", "RollDice"};
     static const QStringList questions = {"ValidTgts", "Optional", "OptionalDecider", "UnlessCost", "TargetMin",
                                           "TargetMax", "Choices",  "ChooseCounter",   "TgtPrompt",  "UpTo"};
     QString next = name;
