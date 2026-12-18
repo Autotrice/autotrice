@@ -916,8 +916,7 @@ static QString confirmBlockers(Server_Game *game,
     QList<int> forPlayers;
     for (const CombatAttack &attack : state.getAttacks()) {
         const int defenderId = attack.defenderPlayerId;
-        if (declarationController(game, library, defenderId, false) == callerId &&
-            !forPlayers.contains(defenderId)) {
+        if (declarationController(game, library, defenderId, false) == callerId && !forPlayers.contains(defenderId)) {
             forPlayers.append(defenderId);
         }
     }
