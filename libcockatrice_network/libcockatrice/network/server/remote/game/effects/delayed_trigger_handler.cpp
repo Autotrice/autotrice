@@ -7,6 +7,7 @@
 // `ThisTurn$`, or when its controller leaves. The cards `RememberObjects$` names travel on the entry and seed the
 // offer's Execute chain as `Remembered`. Generic over every card: nothing here looks at a card name.
 
+#include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
@@ -147,6 +148,7 @@ public:
             return QStringLiteral("this delayed trigger needs the event of an offered trigger; do it by hand");
         }
         QList<Server_Card *> cards;
+        QList<int> rememberedPlayerIds;
         const QString filter =
             spec.rememberObjects.startsWith(QLatin1String("Targeted.")) ? spec.rememberObjects.mid(9) : QString();
         if (spec.rememberObjects == QLatin1String("Targeted") ||
@@ -207,6 +209,20 @@ public:
                     }
                 }
             }
+        } else if (spec.rememberObjects == QLatin1String("RememberedController")) {
+            // The controller of the cards an earlier link of this resolve remembered, carried as a player (its Draw
+            // reads it as `Remembered`). Read now: the card may have left before the trigger fires.
+            QList<Server_Player *> named;
+            if (const QString reason =
+                    definedresolver::resolvePlayers(rules::PlayerSpec::parse(spec.rememberObjects), ctx, named);
+                !reason.isEmpty()) {
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                  QStringLiteral("resolve"));
+                return reason;
+            }
+            for (Server_Player *p : named) {
+                rememberedPlayerIds.append(p->getPlayerId());
+            }
         } else if (!spec.rememberObjects.isEmpty()) { // Remembered, RememberedLKI
             if (!ctx.remembered || !ctx.remembered->produced) {
                 return QStringLiteral(
@@ -262,7 +278,12 @@ public:
         entry.delayed = true;
         entry.duration = spec.thisTurn ? serverrules::Duration() : serverrules::Duration::permanent();
         entry.armed = !spec.nextTurn;
-        entry.remembers = !spec.rememberObjects.isEmpty();
+        // A player carried by `RememberObjects$ RememberedController` is kept apart from the remembered cards.
+        entry.remembers = !spec.rememberObjects.isEmpty() && rememberedPlayerIds.isEmpty();
+        if (!rememberedPlayerIds.isEmpty()) {
+            entry.remembersPlayer = true;
+            entry.rememberedPlayers = rememberedPlayerIds;
+        }
         if (spec.rememberNumber) {
             // RememberNumber$ True: carry the number an earlier link of this resolve remembered (a countered spell's
             // mana value). Without one the trigger could only guess its amount, so it stays manual.

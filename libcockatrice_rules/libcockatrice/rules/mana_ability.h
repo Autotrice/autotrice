@@ -106,6 +106,9 @@ struct ManaAbility
     bool reflectType = false; ///< `ColorOrType$ Type`: colourless counts
     /// MANA-QW: `ReflectProperty$ Is`: a colour the matching permanents are (Mox Amber), not one they could produce.
     bool reflectIs = false;
+    /// `Valid$ Defined.Imprinted` (Chrome Mox): the colours of the cards imprinted on the source, not of permanents on
+    /// the table. reflectValid is then unused.
+    bool reflectImprinted = false;
     ValidSelector reflectValid;
     /// MANA-EACHCOLOR: `Produced$ Special EachColorAmong_Valid <sel>`: one mana of each colour among the permanents
     /// matching `eachColorValid`, read from the board at tap time (colourless does not count).

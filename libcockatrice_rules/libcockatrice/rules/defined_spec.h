@@ -32,6 +32,8 @@ namespace rules
  *  - `ChosenCard`: the cards a `ChooseCard` link of the same resolve chose, else the ones the source permanent keeps
  *    from an earlier resolve (CHOSEN-STATE).
  *  - `Imprinted`: the cards imprinted on the source permanent (`Imprint$ True` moves, `ImprintChosen$`; CHOSEN-STATE).
+ *  - `DiscardedCards`: the cards an activated ability's discard cost paid, as the objects they became
+ *    (COST-PAID-LKI). Only ChangeZone reads it.
  *
  * Anything else (`ImprintedController`, `You`...) is unsupported, and the reason names the form, so the ability
  * stays manual.
@@ -74,7 +76,10 @@ struct DefinedSpec
         TopOfLibrary,
         /// `ValidGraveyard <selector>`: every card in any player's graveyard matching the selector when the link
         /// resolves. Only `ChangeZone | Origin$ Graveyard` reads it (reasons() refuses it for every other API).
-        ValidGraveyard
+        ValidGraveyard,
+        /// COST-PAID-LKI: `DiscardedCards`: the cards the activated ability's discard cost paid, as the objects they
+        /// became. Only ChangeZone reads it (reasons() refuses it for every other API).
+        DiscardedCards
     };
 
     Kind kind = Unsupported;

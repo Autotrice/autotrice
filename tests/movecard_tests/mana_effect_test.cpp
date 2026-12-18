@@ -573,13 +573,13 @@ TEST(ManaAmountExprTest, DiscardedAllAmountFeedsDamage)
     EXPECT_TRUE(reasonsOf(single).contains(QStringLiteral("expr:DealDamage.NumDmg")));
 }
 
-// Forms that stay manual: counters paid by the cost and snow mana have no recorded count.
+// Counters paid by the cost have no recorded count; the mana spent of one source kind does (CS9).
 TEST(ManaAmountExprTest, CostCountersRemovedStaysManual)
 {
     EXPECT_TRUE(reasonsOf(QStringLiteral("A:AB$ DealDamage | Cost$ T SubCounter<All/P1P1> | ValidTgts$ Any | "
                                          "NumDmg$ X\nSVar:X:SVar$CostCountersRemoved\n"))
                     .contains(QStringLiteral("expr:DealDamage.NumDmg")));
-    EXPECT_TRUE(reasonsOf(QStringLiteral("A:SP$ Mana | Produced$ C | Amount$ X\n"
-                                         "SVar:X:Count$CastTotalManaSpent Snow\n"))
-                    .contains(QStringLiteral("expr:Mana.Amount")));
+    EXPECT_FALSE(reasonsOf(QStringLiteral("A:SP$ Mana | Produced$ C | Amount$ X\n"
+                                          "SVar:X:Count$CastTotalManaSpent Snow\n"))
+                     .contains(QStringLiteral("expr:Mana.Amount")));
 }

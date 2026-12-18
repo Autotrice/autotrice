@@ -106,6 +106,9 @@ struct TriggerScope
     bool hasGift = false; ///< the face has `K:Gift`: `Promised`, Count$PromisedGift and the gift gate are readable
     bool hasTriggeredCards =
         false; ///< Defined$ TriggeredCards: the ChangesZoneAll batch's cards that matched this trigger's ValidCards$
+    /// A delayed trigger carries a player (`RememberObjects$ RememberedController`): its chain reads it as
+    /// `Remembered` for a player effect (Draw).
+    bool hasRememberedPlayer = false;
     bool replacementBody = false; ///< C1-5: a `ReplaceWith$ <DB$>` body is being checked: Defined$ ReplacedPlayer names
                                   ///< the replaced player
 };

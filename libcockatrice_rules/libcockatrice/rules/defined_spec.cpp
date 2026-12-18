@@ -64,6 +64,8 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         spec.kind = TopOfLibrary;
     } else if (v == QLatin1String("Imprinted")) {
         spec.kind = Imprinted;
+    } else if (v == QLatin1String("DiscardedCards")) {
+        spec.kind = DiscardedCards;
     } else if (v.startsWith(QLatin1String("Valid "))) {
         const QString rest = v.mid(6).trimmed();
         // Combined forms (`A & B`) and zone-scoped forms are not read.
@@ -104,6 +106,9 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
             out.append(QStringLiteral("valid:") + part);
         }
         return out;
+    }
+    if (kind == DiscardedCards && api != QLatin1String("ChangeZone")) {
+        return {QStringLiteral("defined:%1.%2").arg(api, form)}; // the discarded card is read by ChangeZone only
     }
     if (kind == Combined && !allowValid) {
         for (const DefinedSpec &part : parts) {

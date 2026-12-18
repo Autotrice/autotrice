@@ -258,11 +258,13 @@ QString planPumpArm(PlanArmContext &arm,
         }
     };
     // PLAYER-HEXPROOF-2: the Hexproof and Shroud among the keywords: all a player can hold from a Pump (no other
-    // keyword means anything on a player, and a quality hexproof is not read by the server).
+    // keyword means anything on a player). A quality hexproof (`Hexproof:Black`) is kept too: the targeting check
+    // reads its quality against the source.
     auto playerKeywords = [&]() {
         QStringList kept;
         for (const QString &keyword : proto.addKeywords) {
-            if (keyword == QLatin1String("Hexproof") || keyword == QLatin1String("Shroud")) {
+            if (keyword == QLatin1String("Hexproof") || keyword == QLatin1String("Shroud") ||
+                keyword.startsWith(QLatin1String("Hexproof:"))) {
                 kept.append(keyword);
             }
         }

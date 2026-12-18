@@ -432,6 +432,10 @@ private:
     static Match matchTerm(const Term &term, const CardFacts &card, const std::optional<int> &boundX);
 };
 
+/// The selector a keyword's quality word names (`Hexproof:Black`, `Hexproof:Instant`): a bare colour word (or its
+/// `non`/`Colorless`/`MonoColor` kin) is the card's colour property (`Card.Black`), anything else is read as written.
+ValidSelector keywordQualitySelector(const QString &quality);
+
 } // namespace rules
 
 #endif

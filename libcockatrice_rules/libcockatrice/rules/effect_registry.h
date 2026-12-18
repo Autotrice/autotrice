@@ -77,7 +77,10 @@ QStringList checkLinkParams(const ScriptAbility &ability,
 
 /// Why a trigger line (the value of an SVar a `Triggers$` list names, or a `T:` line) can't be offered and run on
 /// @p face, whose `svars` hold its Execute$ chain. Empty when it can. Used by the Effect-with-triggers check (FX-S3).
-QStringList checkTriggerLine(const CardFace &face, const ScriptAbility &trigger, bool remembers = false);
+QStringList checkTriggerLine(const CardFace &face,
+                             const ScriptAbility &trigger,
+                             bool remembers = false,
+                             bool remembersPlayers = false);
 /// Why an ability line (an `AB$` / `SP$` / `DB$` SVar, with its SubAbility$ chain read from @p face's SVars) can't be
 /// run as written, with no trigger or target context. Empty when it can (GRANTED-ABILITIES S1).
 QStringList checkAbilityChain(const CardFace &face, const ScriptAbility &ability);

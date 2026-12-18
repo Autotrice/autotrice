@@ -93,7 +93,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // UnlessCost$ (COUNTER-UNLESS) is read by UnlessSpec, not here.
         {"Counter",
          {"ValidTgts", "TargetType", "Destination", "LibraryPosition", "TargetMin", "TargetMax", "TargetValidTargeting",
-          "RememberCounteredCMC", "Defined"}},
+          "RememberCounteredCMC", "RememberTargets", "Defined"}},
         // Named counters on cards (Server_Card::counterIdForType); the player counters (poison, energy) are not.
         {"PutCounter",
          {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax", "DividedAsYouChoose",
@@ -2509,7 +2509,7 @@ void checkChain(const CardFace &face,
     }
     if (ability.api == QLatin1String("Draw") &&
         PlayerSpec::parse(ability.param(QStringLiteral("Defined"))).kind == PlayerSpec::Kind::RememberedPlayers &&
-        !flow.remembersPlayers && !readsStoredMemory(face)) {
+        !flow.remembersPlayers && !triggerScope.hasRememberedPlayer && !readsStoredMemory(face)) {
         reasons.append(QStringLiteral("defined:Draw.Remembered-without-producer"));
     }
     if (ability.api == QLatin1String("Discard") &&
@@ -2895,7 +2895,8 @@ void checkTrigger(const CardFace &face,
                   const ScriptAbility &trigger,
                   QStringList &reasons,
                   bool remembers = false,
-                  bool allowStaticRun = true)
+                  bool allowStaticRun = true,
+                  bool remembersPlayers = false)
 {
     if (staticTriggerIsNoop(face, trigger)) {
         return;
@@ -3001,6 +3002,9 @@ void checkTrigger(const CardFace &face,
     bool playerChosen = false;
     ChainFlow flow;
     flow.remembers = remembers; // a delayed trigger carries cards its chain reads as Remembered
+    // ... or a player, read by a player effect (Draw). The carried form isn't known here; the resolve reads it
+    // exactly (TriggerScope::hasRememberedPlayer) and refuses when no player was carried.
+    flow.remembersPlayers = remembers || remembersPlayers;
     flow.insideSpellCast = spec.event == TriggerSpec::Event::SpellCast;
     // G9a: the root link's own Cost$ is charged through the Unless payment (see UnlessSpec::fromTriggerCost).
     checkChain(face, UnlessSpec::fromTriggerCost(ScriptAbility::parse(face.svars.value(execute))), reasons, targeted,
@@ -3477,10 +3481,10 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
     return reasons;
 }
 
-QStringList checkTriggerLine(const CardFace &face, const ScriptAbility &trigger, bool remembers)
+QStringList checkTriggerLine(const CardFace &face, const ScriptAbility &trigger, bool remembers, bool remembersPlayers)
 {
     QStringList reasons;
-    checkTrigger(face, trigger, reasons, remembers, false);
+    checkTrigger(face, trigger, reasons, remembers, false, remembersPlayers);
     return reasons;
 }
 
@@ -3524,6 +3528,17 @@ bool isPlayerProtectionPump(const ScriptAbility &ability)
            !ability.has(QStringLiteral("NumAtt")) && !ability.has(QStringLiteral("NumDef"));
 }
 
+/// PUMP-QUALITY-KW: a keyword with a quality the server reads, `Hexproof:<quality>[:<description>]`, when the quality
+/// is a selector ValidSelector understands (the targeting check parses it the same way).
+bool qualifiedKeyword(const QString &keyword)
+{
+    if (!keyword.startsWith(QLatin1String("Hexproof:"))) {
+        return false;
+    }
+    const QString quality = keyword.mid(9).section(QLatin1Char(':'), 0, 0).trimmed();
+    return !quality.isEmpty() && keywordQualitySelector(quality).isSupported();
+}
+
 bool isPlayerKeywordPump(const ScriptAbility &ability)
 {
     const QString who = ability.param(QStringLiteral("Defined")).trimmed();
@@ -3535,7 +3550,7 @@ bool isPlayerKeywordPump(const ScriptAbility &ability)
     bool any = false;
     for (const QString &part : ability.param(QStringLiteral("KW")).split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
         const QString keyword = part.trimmed();
-        if (keyword != QLatin1String("Hexproof") && keyword != QLatin1String("Shroud")) {
+        if (keyword != QLatin1String("Hexproof") && keyword != QLatin1String("Shroud") && !qualifiedKeyword(keyword)) {
             return false;
         }
         any = true;
@@ -3632,7 +3647,8 @@ QStringList pumpKeywords(const QString &kw, QStringList *unsupported)
             if (!result.contains(hidden)) {
                 result.append(hidden);
             }
-        } else if (simple.contains(keyword) || combatParamKeyword(keyword)) {
+        } else if (simple.contains(keyword) || combatParamKeyword(keyword) || qualifiedKeyword(keyword)) {
+            // PUMP-QUALITY-KW: `Hexproof:Black` keeps its quality so targeting reads it (hexproof from black).
             if (!result.contains(keyword)) {
                 result.append(keyword);
             }
