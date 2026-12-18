@@ -2393,8 +2393,15 @@ QString CardEffectResolver::resolve(Server_Card *card,
         const TriggerEventRecord &event = card->getOfferedEvent();
         // The target is known when the event aimed at a player or at a card: a DamageDone trigger that hit a
         // permanent carries damagedCard and leaves damagedPlayer at -1.
+        // Q7a: the trigger's count value (X for `cmcEQX`-style tests) and its ChangesZoneAll batch (`TriggeredCards`).
+        const QList<Server_Card *> batch = event.batchPtrs();
+        std::optional<int> xValue = event.amount >= 0 ? std::optional<int>(event.amount) : std::nullopt;
+        if (!xValue && !batch.isEmpty()) {
+            xValue = static_cast<int>(batch.size()); // TriggerCount$Amount of a batch trigger
+        }
         triggeredObjects.emplace(event.cardPtr(), event.attackerPtr(), event.newCardPtr(), event.damagedCardPtr(),
-                                 event.damagedPlayer >= 0 || event.damagedCardPtr() != nullptr);
+                                 event.damagedPlayer >= 0 || event.damagedCardPtr() != nullptr, batch, !batch.isEmpty(),
+                                 xValue);
     }
     // GAP-LOG: every refusal and partial resolve passes through here. Reasons recorded with codes further in are
     // not repeated as free text.
@@ -9625,9 +9632,16 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
     std::optional<serverrules::TriggeredObjectsScope> triggeredObjects;
     if (spell->isOfferedTrigger()) {
         const TriggerEventRecord &event = spell->getOfferedEvent();
-        // See resolve(): a target card counts as known too, not only a damaged player.
+        // See resolve(): a target card counts as known too, not only a damaged player; Q7a adds the trigger's count
+        // value and ChangesZoneAll batch.
+        const QList<Server_Card *> batch = event.batchPtrs();
+        std::optional<int> xValue = event.amount >= 0 ? std::optional<int>(event.amount) : std::nullopt;
+        if (!xValue && !batch.isEmpty()) {
+            xValue = static_cast<int>(batch.size());
+        }
         triggeredObjects.emplace(event.cardPtr(), event.attackerPtr(), event.newCardPtr(), event.damagedCardPtr(),
-                                 event.damagedPlayer >= 0 || event.damagedCardPtr() != nullptr);
+                                 event.damagedPlayer >= 0 || event.damagedCardPtr() != nullptr, batch, !batch.isEmpty(),
+                                 xValue);
     }
     auto refuse = [&out](Response_ValidTargets::Status status, const QString &reason) {
         out.set_status(status);
