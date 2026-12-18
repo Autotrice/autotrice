@@ -4020,13 +4020,13 @@ Server_Player::cmdDealCombatDamage(const Command_DealCombatDamage &cmd, Response
 void Server_Player::getPlayerProperties(ServerInfo_PlayerProperties &result)
 {
     Server_AbstractPlayer::getPlayerProperties(result);
-    if (game->getCommanderRules()) {
-        result.set_monarch(game->getDesignationHolder(Command_SetDesignation::MONARCH) == playerId);
-        result.set_initiative(game->getDesignationHolder(Command_SetDesignation::INITIATIVE) == playerId);
-        result.set_dungeons_completed_count(static_cast<unsigned int>(completedDungeons.size()));
-        for (const QString &name : completedDungeons) {
-            result.add_completed_dungeons(name.toStdString());
-        }
+    // Monarch, the initiative and completed dungeons are ordinary Magic state (CR 724, 725, 309.7), not
+    // Commander-only: a non-Commander game shows the right holder too.
+    result.set_monarch(game->getDesignationHolder(Command_SetDesignation::MONARCH) == playerId);
+    result.set_initiative(game->getDesignationHolder(Command_SetDesignation::INITIATIVE) == playerId);
+    result.set_dungeons_completed_count(static_cast<unsigned int>(completedDungeons.size()));
+    for (const QString &name : completedDungeons) {
+        result.add_completed_dungeons(name.toStdString());
     }
     if (game->getCommanderRules() || game->getAutomateCardEffects()) {
         result.set_citys_blessing(game->hasCitysBlessing(playerId));

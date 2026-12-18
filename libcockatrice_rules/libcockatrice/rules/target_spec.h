@@ -99,6 +99,21 @@ struct CounterKinds
  */
 QStringList targetCountReasons(const ScriptAbility &ability, const QMap<QString, QString> &svars);
 
+/**
+ * How many targets a link takes: `TargetMax$` (default 1) and `TargetMin$` (Forge's default: 0 when the link may take
+ * several targets, else 1). A bound written as an amount (`X`, `Count$Valid Creature`) is not an integer: it keeps its
+ * default and its key is listed in @ref amounts, so the caller can work it out from the board (the valid-target
+ * answer) or judge whether it can (targetCountReasons).
+ */
+struct TargetCountBounds
+{
+    int min = 1;
+    int max = 1;
+    QStringList amounts; ///< "TargetMin" / "TargetMax" when written as an amount
+};
+
+TargetCountBounds targetCountBounds(const ScriptAbility &ability);
+
 /// True when the link may take more than one target.
 bool mayTakeSeveralTargets(const ScriptAbility &ability);
 
