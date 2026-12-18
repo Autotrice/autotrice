@@ -9685,6 +9685,26 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
     queryContext.plannedAscend =
         !spell->isOfferedTrigger() && !spell->isOfferedAbility() && face.keywords.contains(QStringLiteral("Ascend")) &&
         !game->hasCitysBlessing(caster->getPlayerId()) && serverrules::countControlledPermanents(caster) >= 10;
+    // U6-S: the range of the first targeted link's targets, for the client's pick mode. An amount (X, Count$) is
+    // worked out from the board as resolve() does; one that can't be worked out now keeps the default.
+    const rules::TargetCountBounds bounds = rules::targetCountBounds(link);
+    int minTargets = bounds.min;
+    int maxTargets = bounds.max;
+    for (const QString &key : bounds.amounts) {
+        int computed = 0;
+        if (effectsupport::amountOf(link, key, queryContext, &computed, QStringLiteral("1"))) {
+            (key == QLatin1String("TargetMax") ? maxTargets : minTargets) = qMax(0, computed);
+        }
+    }
+    if (link.has(QStringLiteral("DividedAsYouChoose"))) {
+        int divided = 0;
+        if (effectsupport::amountOf(link, QStringLiteral("DividedAsYouChoose"), queryContext, &divided) &&
+            divided > maxTargets) {
+            maxTargets = divided; // a divided link needs one target per point it splits
+        }
+    }
+    out.set_min_targets(qMin(minTargets, maxTargets));
+    out.set_max_targets(maxTargets);
     // A registered family can answer the query itself, or widen it to other zones.
     QStringList otherZones;
     if (const EffectHandler *handler = EffectHandlerRegistry::instance().find(link.api)) {
