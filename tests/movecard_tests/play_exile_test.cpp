@@ -120,6 +120,31 @@ const char *const kScripts[][2] = {
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigPlay\n"
      "SVar:TrigPlay:DB$ Play | Valid$ Card.IsImprinted+YouOwn | ValidZone$ Exile | ValidSA$ Spell | "
      "WithoutManaCost$ True\n"},
+    {"pool_other",
+     "Name:Test Pool Other\nManaCost:2\nTypes:Artifact\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigChoose\n"
+     "SVar:TrigChoose:DB$ ChoosePlayer | Defined$ You | Choices$ Player.Opponent | SubAbility$ DBPlay\n"
+     "SVar:DBPlay:DB$ Play | Valid$ Card.IsImprinted+nonLand | ValidZone$ Exile | Controller$ ChosenPlayer | "
+     "WithoutManaCost$ True\n"},
+    {"copy_other",
+     "Name:Test Copy Other\nManaCost:2\nTypes:Artifact\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigChoose\n"
+     "SVar:TrigChoose:DB$ ChoosePlayer | Defined$ You | Choices$ Player.Opponent | SubAbility$ DBPlay\n"
+     "SVar:DBPlay:DB$ Play | Valid$ Card.IsImprinted | ValidZone$ Exile | Controller$ ChosenPlayer | CopyCard$ True | "
+     "WithoutManaCost$ True\n"},
+    {"hand_pool_other",
+     "Name:Test Hand Pool Other\nManaCost:2\nTypes:Artifact\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigChoose\n"
+     "SVar:TrigChoose:DB$ ChoosePlayer | Defined$ You | Choices$ Player.Opponent | SubAbility$ DBPlay\n"
+     "SVar:DBPlay:DB$ Play | Valid$ Card.ControlledBy ChosenPlayer | ValidZone$ Hand | ValidSA$ Spell | "
+     "Controller$ ChosenPlayer | WithoutManaCost$ True | Amount$ All\n"},
+    {"cast_target_hand",
+     "Name:Test Cast Target Hand\nManaCost:2 U\nTypes:Sorcery\n"
+     "A:SP$ Play | ValidTgts$ Player.Opponent | Valid$ Card.ControlledBy Targeted | ValidZone$ Hand | "
+     "ValidSA$ Spell | Controller$ Targeted | WithoutManaCost$ True | Amount$ All\n"},
+    {"cast_their_hand", "Name:Test Cast Their Hand\nManaCost:2 U\nTypes:Sorcery\n"
+                        "A:SP$ Play | ValidTgts$ Player.Opponent | Valid$ Card.TargetedPlayerCtrl | ValidZone$ Hand | "
+                        "ValidSA$ Spell | WithoutManaCost$ True | Amount$ All\n"},
     {"keeper",
      "Name:Test Keeper\nManaCost:2\nTypes:Creature Golem\nPT:1/1\n"
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigExile\n"
@@ -153,9 +178,10 @@ QString cardsFolder()
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Exile Choose", "Test Exile Pool", "Test Three Drop", "Test Five Drop", "Test Forget Others",
-          "Test Vessel", "Test Keeper", "Test Two Drop", "Test Digger", "Test Digger Zero", "Test Pooler"}) {
+    for (const char *name : {"Test Exile Choose", "Test Exile Pool", "Test Three Drop", "Test Five Drop",
+                             "Test Forget Others", "Test Vessel", "Test Keeper", "Test Two Drop", "Test Digger",
+                             "Test Digger Zero", "Test Pooler", "Test Pool Other", "Test Copy Other",
+                             "Test Hand Pool Other", "Test Cast Target Hand", "Test Cast Their Hand"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -247,6 +273,18 @@ protected:
         ASSERT_TRUE(game->getGameStarted());
     }
 
+    static void emptyHand(Server_Player *player)
+    {
+        Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
+        while (!hand->getCards().isEmpty()) {
+            CardToMove move;
+            move.set_card_id(0);
+            GameEventStorage ges;
+            EXPECT_EQ(player->moveCard(ges, hand, {&move}, player->getZones().value(ZoneNames::DECK), 0, 0),
+                      Response::RespOk);
+        }
+    }
+
     static Server_Card *moveFromDeck(Server_Player *player, const QString &name, const QString &destZoneName)
     {
         for (const char *fromName : {ZoneNames::DECK, ZoneNames::HAND}) {
@@ -276,6 +314,19 @@ protected:
         cmd.set_card_id(card->getId());
         ResponseContainer rc(0);
         return caster->cmdResolveCard(cmd, rc, ges);
+    }
+
+    /// A spell on @p caster's stack aimed at @p target player, as a client draws it.
+    static Response::ResponseCode aimAtPlayer(Server_Player *caster, Server_Card *spell, Server_Player *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(caster->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        cmd.set_target_player_id(target->getPlayerId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return caster->cmdCreateArrow(cmd, rc, ges);
     }
 
     static Response::ResponseCode
@@ -575,6 +626,132 @@ TEST_F(PlayExileTest, AutomationOffCastsNothing)
     resolveCard(players[0], spell, ges);
     EXPECT_FALSE(promptRequestOf(ges).has_prompt());
     EXPECT_TRUE(inZone(players[0], ZoneNames::EXILE, "Test Three Drop"));
+}
+
+TEST_F(PlayExileTest, ChosenPlayerCastsFromAnImprintedPoolAndUndoes)
+{
+    startGame(true);
+    Server_Player *me = players[0];
+    Server_Card *three = moveFromDeck(me, "Test Three Drop", ZoneNames::EXILE);
+    Server_Card *five = moveFromDeck(me, "Test Five Drop", ZoneNames::EXILE);
+    Server_Card *pooler = enter("Test Pool Other");
+    pooler->setImprintedCards({three, five});
+    Server_Card *offer = offeredTrigger();
+    ASSERT_NE(offer, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(me, offer, ges), Response::RespOk);
+    // ChoosePlayer: the opponent cast it.
+    Event_PromptRequest req = promptRequestOf(ges);
+    ASSERT_TRUE(req.has_prompt());
+    GameEventStorage chooseGes;
+    ASSERT_EQ(answerPrompt(me, req.prompt().prompt_id(), 0, chooseGes), Response::RespOk);
+    // The chosen player picks which imprinted card to cast.
+    req = promptRequestOf(chooseGes);
+    ASSERT_TRUE(req.has_prompt());
+    EXPECT_EQ(req.prompt().responder_player_id(), players[1]->getPlayerId());
+    EXPECT_EQ(req.prompt().options_size(), 2);
+    GameEventStorage castGes;
+    ASSERT_EQ(answerPrompt(players[1], req.prompt().prompt_id(), 0, castGes), Response::RespOk);
+    const bool threeCast = inZone(players[1], ZoneNames::STACK, "Test Three Drop");
+    const bool fiveCast = inZone(players[1], ZoneNames::STACK, "Test Five Drop");
+    EXPECT_NE(threeCast, fiveCast) << "exactly one card is cast, by the chosen player";
+    EXPECT_FALSE(inZone(me, ZoneNames::STACK, "Test Three Drop"));
+    ASSERT_EQ(undoResolve(me), Response::RespOk);
+    EXPECT_TRUE(inZone(me, ZoneNames::EXILE, "Test Three Drop"));
+    EXPECT_TRUE(inZone(me, ZoneNames::EXILE, "Test Five Drop"));
+}
+
+TEST_F(PlayExileTest, ChosenPlayerCopiesFromAnImprintedPoolAndUndoRemovesTheCopy)
+{
+    startGame(true);
+    Server_Player *me = players[0];
+    Server_Card *three = moveFromDeck(me, "Test Three Drop", ZoneNames::EXILE);
+    Server_Card *five = moveFromDeck(me, "Test Five Drop", ZoneNames::EXILE);
+    Server_Card *pooler = enter("Test Copy Other");
+    pooler->setImprintedCards({three, five});
+    Server_Card *offer = offeredTrigger();
+    ASSERT_NE(offer, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(me, offer, ges), Response::RespOk);
+    Event_PromptRequest req = promptRequestOf(ges);
+    ASSERT_TRUE(req.has_prompt());
+    GameEventStorage chooseGes;
+    ASSERT_EQ(answerPrompt(me, req.prompt().prompt_id(), 0, chooseGes), Response::RespOk);
+    req = promptRequestOf(chooseGes);
+    ASSERT_TRUE(req.has_prompt());
+    EXPECT_EQ(req.prompt().responder_player_id(), players[1]->getPlayerId());
+    GameEventStorage castGes;
+    ASSERT_EQ(answerPrompt(players[1], req.prompt().prompt_id(), 0, castGes), Response::RespOk);
+    // A token copy is on the chosen player's stack; the imprinted cards stay in exile.
+    Server_CardZone *theirStack = players[1]->getZones().value(ZoneNames::STACK);
+    ASSERT_EQ(theirStack->getCards().size(), 1);
+    EXPECT_FALSE(theirStack->getCards().first()->getCopyOf().isEmpty());
+    EXPECT_TRUE(inZone(me, ZoneNames::EXILE, "Test Three Drop"));
+    EXPECT_TRUE(inZone(me, ZoneNames::EXILE, "Test Five Drop"));
+    ASSERT_EQ(undoResolve(me), Response::RespOk);
+    EXPECT_TRUE(players[1]->getZones().value(ZoneNames::STACK)->getCards().isEmpty());
+}
+
+TEST_F(PlayExileTest, PoolSearchesEveryPlayersZonesAndTheChosenPlayerCastsTheirOwnCard)
+{
+    startGame(true);
+    Server_Player *me = players[0];
+    emptyHand(players[1]);
+    moveFromDeck(players[1], "Test Three Drop", ZoneNames::HAND);
+    moveFromDeck(players[1], "Test Five Drop", ZoneNames::HAND);
+    enter("Test Hand Pool Other");
+    Server_Card *offer = offeredTrigger();
+    ASSERT_NE(offer, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(me, offer, ges), Response::RespOk);
+    Event_PromptRequest req = promptRequestOf(ges);
+    ASSERT_TRUE(req.has_prompt());
+    GameEventStorage chooseGes;
+    ASSERT_EQ(answerPrompt(me, req.prompt().prompt_id(), 0, chooseGes), Response::RespOk);
+    // Both of the chosen player's spells are cast, from their own hand.
+    EXPECT_TRUE(inZone(players[1], ZoneNames::STACK, "Test Three Drop"));
+    EXPECT_TRUE(inZone(players[1], ZoneNames::STACK, "Test Five Drop"));
+    ASSERT_EQ(undoResolve(me), Response::RespOk);
+    EXPECT_TRUE(inZone(players[1], ZoneNames::HAND, "Test Three Drop"));
+    EXPECT_TRUE(inZone(players[1], ZoneNames::HAND, "Test Five Drop"));
+}
+
+TEST_F(PlayExileTest, TargetedPlayerCastsFromTheirOwnHandAndUndoes)
+{
+    startGame(true);
+    Server_Player *me = players[0];
+    emptyHand(players[1]);
+    moveFromDeck(players[1], "Test Three Drop", ZoneNames::HAND);
+    moveFromDeck(players[1], "Test Five Drop", ZoneNames::HAND);
+    Server_Card *spell = moveFromDeck(me, "Test Cast Target Hand", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(aimAtPlayer(me, spell, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(me, spell, ges), Response::RespOk);
+    EXPECT_TRUE(inZone(players[1], ZoneNames::STACK, "Test Three Drop"));
+    EXPECT_TRUE(inZone(players[1], ZoneNames::STACK, "Test Five Drop"));
+    ASSERT_EQ(undoResolve(me), Response::RespOk);
+    EXPECT_TRUE(inZone(players[1], ZoneNames::HAND, "Test Three Drop"));
+    EXPECT_TRUE(inZone(players[1], ZoneNames::HAND, "Test Five Drop"));
+}
+
+TEST_F(PlayExileTest, CasterCastsFromTheTargetedPlayersHandAndUndoes)
+{
+    startGame(true);
+    Server_Player *me = players[0];
+    emptyHand(players[1]);
+    moveFromDeck(players[1], "Test Three Drop", ZoneNames::HAND);
+    moveFromDeck(players[1], "Test Five Drop", ZoneNames::HAND);
+    Server_Card *spell = moveFromDeck(me, "Test Cast Their Hand", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(aimAtPlayer(me, spell, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(me, spell, ges), Response::RespOk);
+    EXPECT_TRUE(inZone(me, ZoneNames::STACK, "Test Three Drop"));
+    EXPECT_TRUE(inZone(me, ZoneNames::STACK, "Test Five Drop"));
+    ASSERT_EQ(undoResolve(me), Response::RespOk);
+    EXPECT_TRUE(inZone(players[1], ZoneNames::HAND, "Test Three Drop"));
+    EXPECT_TRUE(inZone(players[1], ZoneNames::HAND, "Test Five Drop"));
 }
 
 } // namespace
