@@ -1,17 +1,17 @@
 /** @file protection_test.cpp
- *  @brief Tests for combat slices S3 and S4: Command_DealCombatDamage to players and creatures (plan, deal, undo). Scripts are made-up cards in Forge syntax.
+ *  @brief Tests for combat slices S3 and S4: Command_DealCombatDamage to players and creatures (plan, deal, undo).
+ * Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
 
 #include "game/game_config.h"
-#include "game/server_combat.h"
-#include "game/server_card_effects.h"
 #include "game/server_card.h"
+#include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
+#include "game/server_combat.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_keyword_statics.h"
-#include <libcockatrice/rules/protection_spec.h>
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -19,40 +19,42 @@
 #include "server_test_helpers.h"
 
 #include <QFile>
-#include <QProcessEnvironment>
-#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <QList>
+#include <QProcessEnvironment>
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
-#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
-#include <libcockatrice/protocol/pb/response_combat_damage_plan.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_combat_changed.pb.h>
-#include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
-#include <libcockatrice/protocol/pb/event_game_joined.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
-#include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_combat_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
+#include <libcockatrice/protocol/pb/event_game_joined.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/response_combat_damage_plan.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/protection_spec.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -109,15 +111,20 @@ public:
 
 const char *kScripts[][2] = {
     {"prored", "Name:Test Pro Red\nManaCost:1 W\nTypes:Creature Knight\nPT:2/2\nK:Protection from red\n"},
-    {"proart", "Name:Test Pro Artifact\nManaCost:1 W\nTypes:Creature Knight\nPT:2/2\nK:Protection:Artifact:artifacts\n"},
-    {"promulti", "Name:Test Pro Multi\nManaCost:1 W\nTypes:Creature Knight\nPT:2/2\nK:Protection from red\nK:Protection from green\n"},
-    {"proevery", "Name:Test Pro Everything\nManaCost:1 W\nTypes:Creature Knight\nPT:2/2\nK:Protection from everything\n"},
+    {"proart",
+     "Name:Test Pro Artifact\nManaCost:1 W\nTypes:Creature Knight\nPT:2/2\nK:Protection:Artifact:artifacts\n"},
+    {"promulti", "Name:Test Pro Multi\nManaCost:1 W\nTypes:Creature Knight\nPT:2/2\nK:Protection from "
+                 "red\nK:Protection from green\n"},
+    {"proevery",
+     "Name:Test Pro Everything\nManaCost:1 W\nTypes:Creature Knight\nPT:2/2\nK:Protection from everything\n"},
     {"prosub", "Name:Test Pro Vampire\nManaCost:1 W\nTypes:Creature Knight\nPT:2/2\nK:Protection:Vampire:Vampires\n"},
     {"redbear", "Name:Test Red Bear\nManaCost:1 R\nTypes:Creature Bear\nPT:2/2\n"},
     {"whitebear", "Name:Test White Bear\nManaCost:1 W\nTypes:Creature Bear\nPT:2/2\n"},
     {"golem", "Name:Test Golem\nManaCost:3\nTypes:Artifact Creature Golem\nPT:3/3\n"},
-    {"redbolt", "Name:Test Red Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 2 | TgtPrompt$ Choose a creature\n"},
-    {"whitebolt", "Name:Test White Bolt\nManaCost:W\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 2 | TgtPrompt$ Choose a creature\n"},
+    {"redbolt", "Name:Test Red Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 2 | "
+                "TgtPrompt$ Choose a creature\n"},
+    {"whitebolt", "Name:Test White Bolt\nManaCost:W\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 2 "
+                  "| TgtPrompt$ Choose a creature\n"},
     {"blade", "Name:Test Blade\nManaCost:1\nTypes:Artifact Equipment\nK:Equip:2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -125,9 +132,10 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Pro Red", "Test Pro Artifact", "Test Pro Multi", "Test Pro Everything", "Test Pro Vampire",
-                             "Test Red Bear", "Test White Bear", "Test Golem", "Test Red Bolt", "Test Red Bolt", "Test Red Bolt", "Test Red Bolt", "Test White Bolt", "Test White Bolt", "Test White Bolt", "Test White Bolt",
-                             "Test Blade", "White Knight", "Black Knight"}) {
+    for (const char *name : {"Test Pro Red", "Test Pro Artifact", "Test Pro Multi", "Test Pro Everything",
+                             "Test Pro Vampire", "Test Red Bear", "Test White Bear", "Test Golem", "Test Red Bolt",
+                             "Test Red Bolt", "Test Red Bolt", "Test Red Bolt", "Test White Bolt", "Test White Bolt",
+                             "Test White Bolt", "Test White Bolt", "Test Blade", "White Knight", "Black Knight"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -188,7 +196,8 @@ protected:
             for (const QString &base : {root, root + QStringLiteral("/forge-gui/res/cardsfolder")}) {
                 QFile file(base + QStringLiteral("/") + rel);
                 if (!root.isEmpty() && file.open(QIODevice::ReadOnly)) {
-                    server.library.addScript(rel.toStdString().c_str(), QString::fromUtf8(file.readAll()).toStdString().c_str());
+                    server.library.addScript(rel.toStdString().c_str(),
+                                             QString::fromUtf8(file.readAll()).toStdString().c_str());
                     realCards = true;
                     break;
                 }
@@ -273,9 +282,9 @@ protected:
                         if (!before.contains(moved)) {
                             // The server only knows P/T from the client's card database; tests set it.
                             static const QMap<QString, QString> pts = {
-                                {"Test Pro Red", "2/4"}, {"Test Pro Artifact", "2/4"}, {"Test Pro Multi", "2/4"},
-                                {"Test Pro Everything", "2/4"}, {"Test Pro Vampire", "2/4"}, {"Test Red Bear", "2/4"},
-                                {"Test White Bear", "2/4"}, {"Test Golem", "3/3"}, {"White Knight", "2/4"},
+                                {"Test Pro Red", "2/4"},        {"Test Pro Artifact", "2/4"}, {"Test Pro Multi", "2/4"},
+                                {"Test Pro Everything", "2/4"}, {"Test Pro Vampire", "2/4"},  {"Test Red Bear", "2/4"},
+                                {"Test White Bear", "2/4"},     {"Test Golem", "3/3"},        {"White Knight", "2/4"},
                                 {"Black Knight", "2/4"}};
                             moved->setPT(pts.value(name));
                             return moved;
@@ -315,9 +324,13 @@ protected:
         return player->cmdConfirmCombat(cmd, rc, ges);
     }
 
-    static Response::ResponseCode
-    block(Server_Player *player, const Server_Card *card, int attackerPlayer, int attackerCard, GameEventStorage &ges,
-          bool force = false, bool remove = false)
+    static Response::ResponseCode block(Server_Player *player,
+                                        const Server_Card *card,
+                                        int attackerPlayer,
+                                        int attackerCard,
+                                        GameEventStorage &ges,
+                                        bool force = false,
+                                        bool remove = false)
     {
         Command_DeclareBlocker cmd;
         cmd.set_card_id(card->getId());
@@ -366,10 +379,11 @@ protected:
     }
 };
 
-
-static Response::ResponseCode
-dealRaw(Server_Player *player, GameEventStorage &ges, ResponseContainer &rc, bool preview = false,
-        const QList<CombatAssignment> &assignments = {})
+static Response::ResponseCode dealRaw(Server_Player *player,
+                                      GameEventStorage &ges,
+                                      ResponseContainer &rc,
+                                      bool preview = false,
+                                      const QList<CombatAssignment> &assignments = {})
 {
     Command_DealCombatDamage cmd;
     cmd.set_preview(preview);
@@ -379,8 +393,8 @@ dealRaw(Server_Player *player, GameEventStorage &ges, ResponseContainer &rc, boo
     return player->cmdDealCombatDamage(cmd, rc, ges);
 }
 
-CombatAssignment assignment(int sourcePlayer, int sourceCard, int targetPlayer, int amount, bool poison = false,
-                            bool lifelink = false)
+CombatAssignment
+assignment(int sourcePlayer, int sourceCard, int targetPlayer, int amount, bool poison = false, bool lifelink = false)
 {
     CombatAssignment a;
     a.set_source_player_id(sourcePlayer);
@@ -391,7 +405,6 @@ CombatAssignment assignment(int sourcePlayer, int sourceCard, int targetPlayer, 
     a.set_lifelink(lifelink);
     return a;
 }
-
 
 static Response::ResponseCode arrowTo(Server_Player *player, const Server_Card *spell, const Server_Card *card)
 {
@@ -432,11 +445,10 @@ static Server_Card *stackTop(Server_Player *player)
     return cards.isEmpty() ? nullptr : cards.last();
 }
 
-
 /// Player 0 casts @p bolt (a spell they own, moved to their stack) at @p target and tries to resolve it.
-#define CAST(boltName, target, out) \
-    Server_Card *out = put(players[0], boltName, ZoneNames::STACK); \
-    ASSERT_NE(out, nullptr); \
+#define CAST(boltName, target, out)                                                                                    \
+    Server_Card *out = put(players[0], boltName, ZoneNames::STACK);                                                    \
+    ASSERT_NE(out, nullptr);                                                                                           \
     arrowTo(players[0], out, target)
 
 TEST_F(ProtectionTest, DamageIsPreventedFromTheProtectedColourOnly)
@@ -576,6 +588,49 @@ TEST_F(ProtectionTest, ParseShapes)
     ASSERT_EQ(unread.size(), 1);
     EXPECT_TRUE(unread.first().unreadable);
     EXPECT_EQ(unread.first().matches(rules::CardFacts{}), rules::Match::Unknown);
+}
+
+TEST_F(ProtectionTest, TrailingExceptions)
+{
+    using rules::Match;
+    using rules::ProtectionSpec;
+    // `Protection from red.Doesn't remove ...`: the text after the period is not part of the quality.
+    const ProtectionSpec fromRed = ProtectionSpec::parse("Protection from red.Doesn't remove CARDNAME");
+    EXPECT_TRUE(fromRed.present);
+    EXPECT_EQ(fromRed.quality, QStringLiteral("red"));
+    rules::CardFacts red;
+    red.colorsKnown = true;
+    red.colors = {QStringLiteral("Red")};
+    rules::CardFacts white;
+    white.colorsKnown = true;
+    white.colors = {QStringLiteral("White")};
+    EXPECT_EQ(fromRed.matches(red), Match::Yes);
+    EXPECT_EQ(fromRed.matches(white), Match::No);
+    // `Protection:<quality>:<text>:<exception>`: a source the exception names is not stopped.
+    const ProtectionSpec except = ProtectionSpec::parse("Protection:Card.Red:red:Creature");
+    EXPECT_EQ(except.exceptions.size(), 1);
+    rules::CardFacts redInstant;
+    redInstant.colorsKnown = true;
+    redInstant.colors = {QStringLiteral("Red")};
+    redInstant.typesKnown = true;
+    redInstant.types = {QStringLiteral("Instant")};
+    EXPECT_EQ(except.matches(redInstant), Match::Yes);
+    rules::CardFacts redCreature = redInstant;
+    redCreature.types = {QStringLiteral("Creature")};
+    EXPECT_EQ(except.matches(redCreature), Match::No);
+    // The host exception only exempts the card that grants the protection; other sources keep it.
+    const ProtectionSpec host = ProtectionSpec::parse("Protection:Card.Black:black:Card.CardUID_HostCardUID");
+    EXPECT_TRUE(host.hostException);
+    rules::CardFacts black;
+    black.colorsKnown = true;
+    black.colors = {QStringLiteral("Black")};
+    EXPECT_EQ(host.matches(black), Match::Yes);
+    black.isSource = true;
+    EXPECT_EQ(host.matches(black), Match::No);
+    // An exception the server can't read is not "no exception": a protected source is Unknown.
+    const ProtectionSpec unread = ProtectionSpec::parse("Protection:Card.Red:red:Odd.Thing");
+    EXPECT_TRUE(unread.exceptionUnreadable);
+    EXPECT_EQ(unread.matches(redInstant), Match::Unknown);
 }
 
 TEST_F(ProtectionTest, RealKnights)

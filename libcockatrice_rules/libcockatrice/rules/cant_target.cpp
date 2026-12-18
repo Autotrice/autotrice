@@ -163,7 +163,13 @@ PlayerKeywordStatic PlayerKeywordStatic::parse(const ScriptAbility &ability)
             out.shroud = true;
         } else if (keyword.startsWith(QLatin1String("Protection:"))) {
             // `Protection:<selector>:<text>`. A quality the server can't judge gives no protection (no objection).
-            const QString quality = keyword.section(QLatin1Char(':'), 1, 1).trimmed();
+            QString quality = keyword.section(QLatin1Char(':'), 1, 1).trimmed();
+            if (quality == QLatin1String("Player.Opponent")) {
+                // The protected player's opponent controls the source: facts are relative to that player.
+                quality = QStringLiteral("Card.OppCtrl");
+            } else if (quality == QLatin1String("Player.You")) {
+                quality = QStringLiteral("Card.YouCtrl");
+            }
             if (quality.isEmpty() || quality.contains(QLatin1String("Chosen")) ||
                 quality.startsWith(QLatin1String("Player")) || quality.contains(QLatin1String("Remembered"))) {
                 continue;
