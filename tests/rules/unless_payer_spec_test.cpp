@@ -89,14 +89,15 @@ TEST(UnlessPayerSpec, OtherCostsPerCounterStayManual)
                      .isSupported());
 }
 
-TEST(UnlessPayerSpec, TriggeredSourceControllersStayRefusedWithTheirReason)
+TEST(UnlessPayerSpec, TriggeredSourceControllersAreReadWhereTheTriggerRecordsOne)
 {
-    for (const char *who : {"TriggeredSourceSAController", "TriggeredSourceController", "TriggeredTargetController"}) {
-        const UnlessSpec spec = parse(QStringLiteral("DB$ Draw | UnlessCost$ 1 | UnlessPayer$ %1")
-                                          .arg(QString::fromLatin1(who))
-                                          .toLatin1()
-                                          .constData());
-        EXPECT_FALSE(spec.isSupported()) << who;
-        EXPECT_EQ(spec.unsupported, QStringList{QStringLiteral("unless:payer:") + QString::fromLatin1(who)});
-    }
+    EXPECT_EQ(parse("DB$ Draw | UnlessCost$ 1 | UnlessPayer$ TriggeredSourceController").payer,
+              UnlessSpec::Payer::Defined);
+    // The triggering spell ability's controller is the controller of its source.
+    EXPECT_EQ(parse("DB$ Draw | UnlessCost$ 1 | UnlessPayer$ TriggeredSourceSAController").payerText,
+              QStringLiteral("TriggeredSourceController"));
+    // The controller of a trigger's target is not a player the PlayerSpec reads.
+    const UnlessSpec target = parse("DB$ Draw | UnlessCost$ 1 | UnlessPayer$ TriggeredTargetController");
+    EXPECT_FALSE(target.isSupported());
+    EXPECT_EQ(target.unsupported, QStringList{QStringLiteral("unless:payer:TriggeredTargetController")});
 }
