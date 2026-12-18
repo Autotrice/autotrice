@@ -52,6 +52,17 @@ bool parseCompare(const QString &text, ConditionCompare &out)
     return true;
 }
 
+/// Whether a comma-separated `PresentZone$` list names @p zone.
+bool zoneListContains(const QString &zones, const QString &zone)
+{
+    for (const QString &raw : zones.split(QLatin1Char(','))) {
+        if (raw.trimmed() == zone) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Parameters that gate a static in ways this type doesn't express.
 bool isOtherConditionKey(const QString &key)
 {
@@ -169,12 +180,12 @@ void parsePresenceScope(const ScriptAbility &ability, StaticCondition &result)
     }
     if (ability.has(QStringLiteral("PresentDefined"))) {
         result.presentSelfOnly = ability.param(QStringLiteral("PresentDefined")).trimmed() == QLatin1String("Self") &&
-                                 result.presentZone != QLatin1String("Hand");
+                                 !zoneListContains(result.presentZone, QStringLiteral("Hand"));
         if (!result.presentSelfOnly) {
             result.reasons.append(QStringLiteral("param:PresentDefined"));
         }
     }
-    if (result.presentZone == QLatin1String("Hand")) {
+    if (zoneListContains(result.presentZone, QStringLiteral("Hand"))) {
         const QString selector = ability.param(QStringLiteral("IsPresent")).trimmed();
         if (selector == QLatin1String("Card.YouOwn") || selector == QLatin1String("Card.YouCtrl")) {
             if (result.presentPlayer == QLatin1String("Opponent")) {
@@ -402,12 +413,21 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
             }
         }
         if (ability.has(QStringLiteral("PresentZone"))) {
-            const QString zone = ability.param(QStringLiteral("PresentZone")).trimmed();
-            if (zone == QLatin1String("Battlefield") || zone == QLatin1String("Graveyard") ||
-                zone == QLatin1String("Hand")) {
-                result.presentZone = zone;
-            } else {
-                result.reasons.append(QStringLiteral("zone:") + zone);
+            // A zone list: "as long as you control a Desert or there is one in your graveyard" is
+            // `PresentZone$ Battlefield,Graveyard`. Every listed zone must be one the board can see.
+            static const QSet<QString> known = {QStringLiteral("Battlefield"), QStringLiteral("Graveyard"),
+                                                QStringLiteral("Hand"), QStringLiteral("Exile")};
+            QStringList zones;
+            for (const QString &raw : ability.param(QStringLiteral("PresentZone")).split(QLatin1Char(','))) {
+                const QString zone = raw.trimmed();
+                if (!known.contains(zone)) {
+                    result.reasons.append(QStringLiteral("zone:") + zone);
+                } else if (!zones.contains(zone)) {
+                    zones.append(zone);
+                }
+            }
+            if (!zones.isEmpty()) {
+                result.presentZone = zones.join(QLatin1Char(','));
             }
         }
         parsePresenceScope(ability, result);
@@ -502,24 +522,51 @@ StaticConditionCounts StaticCondition::measure(const BoardView &board, const QMa
                     }
                 }
             }
-        } else if (presentZone == QLatin1String("Hand")) {
-            total += yours ? board.yourHandSize : 0;
-            for (const int size : board.oppHandSizes) {
-                total += theirs ? size : 0;
+            if (board.exileKnown) {
+                for (const QList<CardFacts> *cards : {&board.yourExile, &board.oppExiles}) {
+                    for (const CardFacts &card : *cards) {
+                        if (card.isSource) {
+                            scan({card});
+                        }
+                    }
+                }
             }
-        } else if (presentZone == QLatin1String("Graveyard")) {
-            if (yours) {
-                scan(board.yourGraveyard);
-            }
-            if (theirs) {
-                scan(board.oppGraveyards);
-            }
-        } else if (presentPlayer.isEmpty()) {
-            scan(board.battlefield);
         } else {
-            for (const CardFacts &card : board.battlefield) {
-                if (card.youControl == yours) {
-                    scan({card});
+            // PresentZone$ may list several zones (a Desert on the battlefield or in the graveyard); every
+            // matching card in any of them counts.
+            for (const QString &raw : presentZone.split(QLatin1Char(','))) {
+                const QString zone = raw.trimmed();
+                if (zone == QLatin1String("Hand")) {
+                    total += yours ? board.yourHandSize : 0;
+                    for (const int size : board.oppHandSizes) {
+                        total += theirs ? size : 0;
+                    }
+                } else if (zone == QLatin1String("Graveyard")) {
+                    if (yours) {
+                        scan(board.yourGraveyard);
+                    }
+                    if (theirs) {
+                        scan(board.oppGraveyards);
+                    }
+                } else if (zone == QLatin1String("Exile")) {
+                    if (!board.exileKnown) {
+                        known = false; // the server did not list the exile
+                    } else {
+                        if (yours) {
+                            scan(board.yourExile);
+                        }
+                        if (theirs) {
+                            scan(board.oppExiles);
+                        }
+                    }
+                } else if (presentPlayer.isEmpty()) {
+                    scan(board.battlefield);
+                } else {
+                    for (const CardFacts &card : board.battlefield) {
+                        if (card.youControl == yours) {
+                            scan({card});
+                        }
+                    }
                 }
             }
         }

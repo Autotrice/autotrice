@@ -155,10 +155,11 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
     const bool hasStation = ability.has(QStringLiteral("Station"));
     result.stationStatics = !result.statics.isEmpty() && hasStation &&
                             ability.param(QStringLiteral("AffectedDefined")).trimmed() == QLatin1String("Self");
-    // GRANT-STATIC: no Station$, and only the battlefield (a static granted from another zone is not walked).
+    // GRANT-STATIC: no Station$, and only a zone the server walks (a static granted from another zone is not
+    // walked). The command zone is walked for vanguard, plane and commander statics.
+    const QString grantorZone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
     result.otherStatics = !result.statics.isEmpty() && !hasStation &&
-                          ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed() ==
-                              QLatin1String("Battlefield");
+                          (grantorZone == QLatin1String("Battlefield") || grantorZone == QLatin1String("Command"));
     result.costStatics = result.otherStatics;
     result.combatStatics = result.otherStatics;
     for (const QString &name : result.statics) {

@@ -69,7 +69,7 @@ struct StaticCondition
     ConditionCompare secondSvarCompare;
     bool hasPresence = false;
     ValidSelector presentSelector;
-    QString presentZone = QStringLiteral("Battlefield"); ///< Battlefield, Graveyard or Hand
+    QString presentZone = QStringLiteral("Battlefield"); ///< a zone list: Battlefield, Graveyard, Hand or Exile
     QString presentPlayer;        ///< PresentPlayer$ You or Opponent; empty counts every player's
     bool presentSelfOnly = false; ///< PresentDefined$ Self
     std::shared_ptr<const StaticCondition> secondPresence; ///< IsPresent2$ and its companions

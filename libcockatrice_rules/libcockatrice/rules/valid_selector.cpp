@@ -178,7 +178,7 @@ const QSet<QString> &subtypeProps()
         "Unicorn", "Ajani", "Chandra", "Garruk", "Gideon", "Jace", "Karn", "Liliana", "Nissa", "Sorin", "Teferi",
         "Ugin", "Vraska", "Elspeth", "Nahiri", "Kaya", "Narset", "Ral", "Saheeli", "Sarkhan", "Tezzeret", "Domri",
         "Kiora", "Huatli", "Koth", "Nixilis", "Tamiyo", "Venser", "Vivien", "Xenagos", "Daretti", "Dovin", "Freyalise",
-        "Oko", "Samut", "Tibalt", "Wrenn", "Basri", "Lukka", "Davriel", "Ashiok", "Bolas",
+        "Oko", "Samut", "Tibalt", "Wrenn", "Basri", "Lukka", "Davriel", "Ashiok", "Bolas", "Yanling", "Rowan", "Angrath",
         // Tribal filters on creature subtypes (and a few non-creature ones, which a changeling is not).
         "Mercenary", "Rebel", "Ally", "Assembly-Worker", "Hero", "Gate", "Zubera", "Chimera", "Samurai", "Kithkin",
         "Ninja", "Myr", "Fungus", "Kavu", "Aurochs", "Barbarian", "Nightmare", "Citizen", "Klingon", "Arcane", "Borg",

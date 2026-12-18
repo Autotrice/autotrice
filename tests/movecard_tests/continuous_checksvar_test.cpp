@@ -6,6 +6,7 @@
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_combat.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "game/server_rules_support.h"
@@ -87,6 +88,17 @@ public:
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"sigil", "Name:Test Sigil\nManaCost:1\nTypes:Artifact\n"},
+    // EffectZone$ Command: the static applies from the command zone, gated by a count of the board.
+    {"cmdsvar", "Name:Test Cmd Svar\nManaCost:0\nTypes:Enchantment\n"
+                "S:Mode$ Continuous | EffectZone$ Command | Affected$ Creature.YouCtrl | AddKeyword$ Flying | "
+                "CheckSVar$ X | SVarCompare$ GE2\nSVar:X:Count$Valid Artifact.YouCtrl\n"},
+    {"cmdpresent", "Name:Test Cmd Present\nManaCost:0\nTypes:Enchantment\n"
+                   "S:Mode$ Continuous | EffectZone$ Command | Affected$ Creature.YouCtrl | AddKeyword$ Trample | "
+                   "IsPresent$ Artifact.YouCtrl | PresentCompare$ GE2\n"},
+    {"cmdexile", "Name:Test Cmd Exile\nManaCost:0\nTypes:Enchantment\n"
+                 "S:Mode$ Continuous | EffectZone$ Command | Affected$ Creature.YouCtrl | AddKeyword$ Menace | "
+                 "IsPresent$ Card.OppOwn | PresentZone$ Exile\n"},
     // Devotion-threshold shape: a creature only while devotion to green and white is 7 or more.
     {"god", "Name:Test God\nManaCost:2 G W\nTypes:Legendary Enchantment Creature God\nPT:6/7\nK:Indestructible\n"
             "S:Mode$ Continuous | Affected$ Card.Self | RemoveType$ Creature | CheckSVar$ X | SVarCompare$ LT7\n"
@@ -102,7 +114,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test God", "Test Lesser", "Test Shrine", "Test Altar"}) {
+    for (const char *name : {"Test Bear", "Test God", "Test Lesser", "Test Shrine", "Test Altar", "Test Sigil",
+                             "Test Cmd Svar", "Test Cmd Present", "Test Cmd Exile"}) {
         for (int i = 0; i < 6; ++i) {
             deck.addCard(name, "main");
         }
@@ -265,6 +278,51 @@ TEST_F(ContinuousChecksvarTest, SingleColourLessOrEqualGate)
     EXPECT_FALSE(typesOf(lesser).contains("Creature"));
     put(players[0], "Test Shrine"); // 5: above 3, the static drops
     EXPECT_TRUE(typesOf(lesser).contains("Creature"));
+}
+
+TEST_F(ContinuousChecksvarTest, CommandZoneSVarGateFollowsTheBoard)
+{
+    startGame(true); // commander rules: a card can enter the command zone (a known move bug otherwise)
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(put(players[0], "Test Cmd Svar", ZoneNames::COMMAND), nullptr);
+    EXPECT_FALSE(combatKeywordsOf(server.library, bear).contains("Flying"));
+    put(players[0], "Test Sigil");
+    EXPECT_FALSE(combatKeywordsOf(server.library, bear).contains("Flying"));
+    put(players[0], "Test Sigil"); // two artifacts: GE2 holds
+    EXPECT_TRUE(combatKeywordsOf(server.library, bear).contains("Flying"));
+}
+
+TEST_F(ContinuousChecksvarTest, CommandZonePresenceGateFollowsTheBoard)
+{
+    startGame(true);
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(put(players[0], "Test Cmd Present", ZoneNames::COMMAND), nullptr);
+    EXPECT_FALSE(combatKeywordsOf(server.library, bear).contains("Trample"));
+    put(players[0], "Test Sigil");
+    put(players[1], "Test Sigil"); // not yours: still one
+    EXPECT_FALSE(combatKeywordsOf(server.library, bear).contains("Trample"));
+    put(players[0], "Test Sigil");
+    EXPECT_TRUE(combatKeywordsOf(server.library, bear).contains("Trample"));
+}
+
+TEST_F(ContinuousChecksvarTest, PresentZoneExileIsCounted)
+{
+    startGame(true);
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(put(players[0], "Test Cmd Exile", ZoneNames::COMMAND), nullptr);
+    EXPECT_FALSE(combatKeywordsOf(server.library, bear).contains("Menace"));
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::EXILE);
+    ASSERT_NE(theirs, nullptr);
+    EXPECT_TRUE(combatKeywordsOf(server.library, bear).contains("Menace"));
+    // Leaving exile ends it.
+    CardToMove move;
+    move.set_card_id(theirs->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[1]->moveCard(ges, zone(players[1], ZoneNames::EXILE), {&move},
+                                  zone(players[1], ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
+    EXPECT_FALSE(combatKeywordsOf(server.library, bear).contains("Menace"));
 }
 
 } // namespace
