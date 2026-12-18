@@ -23,10 +23,12 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_query_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -109,6 +111,10 @@ const char *kScripts[][2] = {
      "Name:Test Flex\nManaCost:1 R\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 2 | "
      "NumAtt$ 1 | SubAbility$ DBHit\nSVar:DBHit:DB$ DealDamage | ValidTgts$ Player | NumDmg$ 3\n"},
     {"crown", "Name:Test Crown\nManaCost:1 W\nTypes:Instant\nA:SP$ BecomeMonarch | ValidTgts$ Opponent\n"},
+    {"divide", "Name:Test Divide\nManaCost:2 R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | "
+               "DividedAsYouChoose$ 2 | NumDmg$ 2\n"},
+    {"counter", "Name:Test Counter\nManaCost:1 U\nTypes:Instant\nA:SP$ Counter | TargetType$ Spell | TgtZone$ Stack | "
+                "ValidTgts$ Card\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"golem", "Name:Test Golem\nManaCost:4\nTypes:Creature Golem\nPT:4/4\n"},
 };
@@ -116,8 +122,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Volley", "Test Pair", "Test Split", "Test X Targets", "Test Tapper",
-                             "Test Same Controller", "Test Count X", "Test Strike", "Test Flex", "Test Crown"}) {
+    for (const char *name :
+         {"Test Volley", "Test Pair", "Test Split", "Test X Targets", "Test Tapper", "Test Same Controller",
+          "Test Count X", "Test Strike", "Test Flex", "Test Crown", "Test Divide", "Test Counter"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -267,6 +274,25 @@ protected:
             }
         }
         return {};
+    }
+
+    /// Asks for @p card's valid targets as @p player (the card is on their stack). @p out is filled when the command
+    /// succeeds.
+    static Response::ResponseCode query(Server_Player *player, const Server_Card *card, Response_ValidTargets &out)
+    {
+        Command_QueryValidTargets cmd;
+        cmd.set_card_id(card->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        const auto code = player->cmdQueryValidTargets(cmd, rc, ges);
+        if (code == Response::RespOk) {
+            const auto *re = dynamic_cast<const Response_ValidTargets *>(rc.getResponseExtension());
+            EXPECT_NE(re, nullptr);
+            if (re) {
+                out = *re;
+            }
+        }
+        return code;
     }
 
     static Response::ResponseCode undoResolve(Server_Player *player)
@@ -528,6 +554,66 @@ TEST_F(MultiTargetsTest, BecomeMonarchGivesTheCrownToTheTargetedPlayerAndUndoes)
     EXPECT_EQ(game->getDesignationHolder(Command_SetDesignation::MONARCH), players[2]->getPlayerId());
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(game->getDesignationHolder(Command_SetDesignation::MONARCH), -1);
+}
+
+// U6-S: the valid-target answer carries how many targets the first targeted link takes.
+
+TEST_F(MultiTargetsTest, ValidTargetsAnswerOfASingleTargetLinkIsOneToOne)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Crown", ZoneNames::STACK);
+    Response_ValidTargets answer;
+    ASSERT_EQ(query(players[0], spell, answer), Response::RespOk);
+    ASSERT_EQ(answer.status(), Response_ValidTargets::OK);
+    EXPECT_EQ(answer.min_targets(), 1);
+    EXPECT_EQ(answer.max_targets(), 1);
+}
+
+TEST_F(MultiTargetsTest, ValidTargetsAnswerOfAnAnyNumberLinkAllowsNone)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Tapper", ZoneNames::STACK);
+    Response_ValidTargets answer;
+    ASSERT_EQ(query(players[0], spell, answer), Response::RespOk);
+    ASSERT_EQ(answer.status(), Response_ValidTargets::OK);
+    EXPECT_EQ(answer.min_targets(), 0);
+    EXPECT_EQ(answer.max_targets(), 2);
+}
+
+TEST_F(MultiTargetsTest, ValidTargetsAnswerKeepsADividedLinkAboveOne)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Divide", ZoneNames::STACK);
+    Response_ValidTargets answer;
+    ASSERT_EQ(query(players[0], spell, answer), Response::RespOk);
+    ASSERT_EQ(answer.status(), Response_ValidTargets::OK);
+    EXPECT_EQ(answer.min_targets(), 0); // several targets may be picked, so Forge's minimum is 0
+    EXPECT_EQ(answer.max_targets(), 2); // the divided amount, though TargetMax$ is not written
+}
+
+TEST_F(MultiTargetsTest, ValidTargetsAnswerOfACounterspellIsOneToOne)
+{
+    startGame();
+    put(players[1], "Test Volley", ZoneNames::STACK); // something to counter
+    Server_Card *spell = put(players[0], "Test Counter", ZoneNames::STACK);
+    Response_ValidTargets answer;
+    ASSERT_EQ(query(players[0], spell, answer), Response::RespOk);
+    ASSERT_EQ(answer.status(), Response_ValidTargets::OK);
+    EXPECT_EQ(answer.min_targets(), 1);
+    EXPECT_EQ(answer.max_targets(), 1);
+}
+
+TEST_F(MultiTargetsTest, ValidTargetsAnswerWorksOutAnAmountMax)
+{
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Count X", ZoneNames::STACK);
+    Response_ValidTargets answer;
+    ASSERT_EQ(query(players[0], spell, answer), Response::RespOk);
+    ASSERT_EQ(answer.status(), Response_ValidTargets::OK);
+    EXPECT_EQ(answer.min_targets(), 0);
+    EXPECT_EQ(answer.max_targets(), 2); // X = the caster's two creatures
 }
 
 } // namespace

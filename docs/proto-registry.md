@@ -156,3 +156,4 @@ extendee, so the same number may appear under different extendees.
 - TRIGGER-GROUP-1 (train-sg1a-trigger-groups, 2026-12-17): ServerInfo_Card field 50 `offer_count`. Event_GameLogNotice TRIGGER_OFFERED now sets the existing `value` (no new number). No others.
 - TRIGGER-GROUP-2 (train-sg1b-group-resolve-n, 2026-12-17): NoticeType 73 `OFFER_GROUP_STOPPED`. Message-local: Command_ResolveCard field 3 `count`, Event_GameLogNotice field 9 `remaining`. No others.
 - SHORTCUT-L1 (train-sl1-single-command-repeat, 2026-12-17): GameCommand ext 1366 `Command_ProposeShortcut` (PROPOSE_SHORTCUT), 1367 `Command_StopShortcut` (STOP_SHORTCUT); NoticeType 74 `SHORTCUT_DONE`, 75 `SHORTCUT_REFUSED`. Message-local: Command_ProposeShortcut fields 1-3. No others.
+- U6S-VALID-MINMAX (train-u6s-validtargets-minmax, 2026-12-18): message-local only: Response_ValidTargets fields 6 `min_targets`, 7 `max_targets`. No global numbers.

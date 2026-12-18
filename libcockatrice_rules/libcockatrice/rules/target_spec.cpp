@@ -119,25 +119,18 @@ CounterKinds CounterKinds::parse(const QString &text)
 QStringList targetCountReasons(const ScriptAbility &ability, const QMap<QString, QString> &svars)
 {
     QStringList reasons;
-    const auto read = [&](const QString &key, int *number) {
-        const QString text = ability.param(key, QStringLiteral("1")).trimmed();
-        bool isNumber = false;
-        *number = text.toInt(&isNumber);
-        if (!isNumber) {
-            const CountExpr expr = CountExpr::parseAmount(text, svars);
-            if (!ability.has(QStringLiteral("ValidTgts")) || !expr.isSupported() || expr.usesTarget() ||
-                expr.usesParentTarget()) {
-                reasons.append(QStringLiteral("expr:%1.%2").arg(ability.api, key));
-            }
+    const TargetCountBounds bounds = targetCountBounds(ability);
+    const bool minIsNumber = !bounds.amounts.contains(QStringLiteral("TargetMin"));
+    const bool maxIsNumber = !bounds.amounts.contains(QStringLiteral("TargetMax"));
+    for (const QString &key : bounds.amounts) {
+        const CountExpr expr = CountExpr::parseAmount(ability.param(key).trimmed(), svars);
+        if (!ability.has(QStringLiteral("ValidTgts")) || !expr.isSupported() || expr.usesTarget() ||
+            expr.usesParentTarget()) {
+            reasons.append(QStringLiteral("expr:%1.%2").arg(ability.api, key));
         }
-        return isNumber;
-    };
-    int min = 0;
-    int max = 0;
-    const bool minIsNumber = read(QStringLiteral("TargetMin"), &min);
-    const bool maxIsNumber = read(QStringLiteral("TargetMax"), &max);
-    if ((minIsNumber && min < 0) || (maxIsNumber && max < 1) ||
-        (minIsNumber && maxIsNumber && ability.has(QStringLiteral("TargetMin")) && min > max)) {
+    }
+    if ((minIsNumber && bounds.min < 0) || (maxIsNumber && bounds.max < 1) ||
+        (minIsNumber && maxIsNumber && ability.has(QStringLiteral("TargetMin")) && bounds.min > bounds.max)) {
         reasons.append(QStringLiteral("targets:many"));
     }
     // "X target lands" with a cost of X: nothing ties the X that was paid to the number of targets.
@@ -147,6 +140,29 @@ QStringList targetCountReasons(const ScriptAbility &ability, const QMap<QString,
         reasons.append(QStringLiteral("expr:%1.Cost").arg(ability.api));
     }
     return reasons;
+}
+
+TargetCountBounds targetCountBounds(const ScriptAbility &ability)
+{
+    TargetCountBounds bounds;
+    // Forge's default minimum: none when the link may take several targets, one otherwise. A divided link takes
+    // several even without TargetMax$ (DividedAsYouChoose$ N splits N among them).
+    bounds.min = mayTakeSeveralTargets(ability) || ability.has(QStringLiteral("DividedAsYouChoose")) ? 0 : 1;
+    const auto read = [&](const QString &key, int *number) {
+        if (!ability.has(key)) {
+            return;
+        }
+        bool isNumber = false;
+        const int value = ability.param(key).trimmed().toInt(&isNumber);
+        if (isNumber) {
+            *number = value;
+        } else {
+            bounds.amounts.append(key);
+        }
+    };
+    read(QStringLiteral("TargetMax"), &bounds.max);
+    read(QStringLiteral("TargetMin"), &bounds.min);
+    return bounds;
 }
 
 TargetZones TargetZones::parse(const ScriptAbility &ability)
