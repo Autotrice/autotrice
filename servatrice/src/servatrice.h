@@ -370,6 +370,8 @@ public:
     int getMaxMessageSizePerInterval() const override;
     /** @brief Where proxy art images are stored ([proxyart] path); empty turns proxy art off. */
     QString getProxyArtPath() const;
+    /** @brief Where the art packs are for clients ([artpacks] url); empty when the server announces none. */
+    QString getArtPacksUrl() const;
     /** @brief Uploads allowed per account ([proxyart] max_per_account, default 500). */
     int getMaxProxyArtPerAccount() const;
     bool isPlaymatArtReady() const
