@@ -116,13 +116,35 @@ const char *kScripts[][2] = {
     {"burn", "Name:Test Burn\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ C | SubAbility$ DBHurt\n"
              "SVar:DBHurt:DB$ DealDamage | Defined$ You | NumDmg$ 1 | SubAbility$ DBGain\n"
              "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 5\n"},
+    {"roller", "Name:Test Roller\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ C | SubAbility$ DBRoll\n"
+               "SVar:DBRoll:DB$ RollDice | Sides$ 20\n"
+               "T:Mode$ RolledDieOnce | ValidPlayer$ You | Execute$ TrigCharge | TriggerDescription$ Whenever you roll "
+               "one or more dice, put a charge counter on CARDNAME.\n"
+               "SVar:TrigCharge:DB$ PutCounter | Defined$ Self | CounterType$ CHARGE | CounterNum$ 1\n"},
+    {"camp", "Name:Test Camp\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ C | SubAbility$ DBEffect\n"
+             "SVar:DBEffect:DB$ Effect | Triggers$ CastTrig\n"
+             "SVar:CastTrig:Mode$ SpellCast | ValidCard$ Bird | ValidActivatingPlayer$ You | Execute$ TrigCounter | "
+             "OneOff$ True\n"
+             "SVar:TrigCounter:DB$ Effect | ReplacementEffects$ ETBCounters | RememberObjects$ TriggeredCard | "
+             "ForgetOnMoved$ Stack\n"
+             "SVar:ETBCounters:Event$ Moved | Origin$ Stack | Destination$ Battlefield | ValidCard$ Card.IsRemembered "
+             "| ReplaceWith$ ETBAddExtraCounter | ReplacementResult$ Updated\n"
+             "SVar:ETBAddExtraCounter:DB$ PutCounter | ETB$ True | Defined$ ReplacedCard | CounterType$ P1P1 | "
+             "CounterNum$ 1\n"},
+    {"bird", "Name:Test Bird\nManaCost:1 G\nTypes:Creature Bird\nPT:1/1\n"},
+    {"delayer", "Name:Test Delayer\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ C | SubAbility$ DBTrig\n"
+                "SVar:DBTrig:DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | Execute$ DBGain\n"
+                "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
+    {"bouncer", "Name:Test Bouncer\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ C | SubAbility$ DBBounce\n"
+                "SVar:DBBounce:DB$ ChangeZone | Defined$ Self | Origin$ Battlefield | Destination$ Hand\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Gainer", "Test Drawer", "Test Leech", "Test Chain", "Test Cryptex", "Test Bauble",
-                             "Test Targeter", "Test Sacker", "Test Burn"}) {
+                             "Test Targeter", "Test Sacker", "Test Burn", "Test Roller", "Test Camp", "Test Bird",
+                             "Test Delayer", "Test Bouncer"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -220,20 +242,23 @@ protected:
         return player->getZones().value(name, nullptr);
     }
 
-    /// Moves the first card called @p name from hand or library to the battlefield and returns it.
-    static Server_Card *put(Server_Player *player, const QString &name)
+    /// Moves the first card called @p name from hand or library to @p to (the battlefield by default) and returns it.
+    static Server_Card *put(Server_Player *player, const QString &name, const char *to = ZoneNames::TABLE)
     {
         for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
             const QList<Server_Card *> cards = zone(player, from)->getCards();
             for (int i = 0; i < cards.size(); ++i) {
                 if (cards[i]->getName() == name) {
-                    const QList<Server_Card *> before = zone(player, ZoneNames::TABLE)->getCards();
+                    if (qstrcmp(from, to) == 0) {
+                        return cards[i];
+                    }
+                    const QList<Server_Card *> before = zone(player, to)->getCards();
                     CardToMove move;
                     move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
                     GameEventStorage ges;
-                    EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, ZoneNames::TABLE), 0, 0),
+                    EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0),
                               Response::RespOk);
-                    for (Server_Card *moved : zone(player, ZoneNames::TABLE)->getCards()) {
+                    for (Server_Card *moved : zone(player, to)->getCards()) {
                         if (!before.contains(moved)) {
                             return moved;
                         }
@@ -300,6 +325,72 @@ protected:
         return player->cmdUndoMana(cmd, rc, ges);
     }
 
+    /// A command through the participant's entry point, so trigger offers are made and kept with the mana action
+    /// (the direct cmd... calls above skip that).
+    static Response::ResponseCode send(Server_Player *player, const GameCommand &command)
+    {
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->processGameCommand(command, rc, ges);
+    }
+
+    static Response::ResponseCode tapForMana(Server_Player *player, Server_Card *card, int ability = 0)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_TapForMana::ext);
+        cmd->set_card_id(card ? card->getId() : 12345);
+        cmd->set_ability_index(ability);
+        return send(player, command);
+    }
+
+    static Response::ResponseCode undoLastMana(Server_Player *player)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_UndoMana::ext);
+        return send(player, command);
+    }
+
+    static Response::ResponseCode moveToStack(Server_Player *player, Server_Card *card)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(player->getPlayerId());
+        cmd->set_start_zone(card->getZone()->getName().toStdString());
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        cmd->set_target_player_id(player->getPlayerId());
+        cmd->set_target_zone(ZoneNames::STACK);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        return send(player, command);
+    }
+
+    static Response::ResponseCode resolve(Server_Player *player, Server_Card *card)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_ResolveCard::ext)->set_card_id(card ? card->getId() : 12345);
+        return send(player, command);
+    }
+
+    /// The first trigger offer on @p player's stack (a mana ability resolving at once leaves its triggers there).
+    static Server_Card *offerOn(Server_Player *player)
+    {
+        for (Server_Card *card : zone(player, ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger()) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+
+    static int countersOn(const Server_Card *card)
+    {
+        int total = 0;
+        for (auto it = card->getCounters().cbegin(); it != card->getCounters().cend(); ++it) {
+            total += it.value();
+        }
+        return total;
+    }
+
     static QString reasonOf(const GameEventStorage &ges, Event_GameLogNotice::NoticeType type)
     {
         const auto notices = noticesOf(ges, type);
@@ -316,7 +407,7 @@ TEST(ManaSubParseTest, RidersTheResolverRunsAreSupportedAndTheRestKeepRefusing)
 {
     const auto one = [](const char *text) { return rules::manaAbilities(rules::CardScript::parse(text).faces[0]).value(0); };
     for (const char *name : {"Test Gainer", "Test Drawer", "Test Leech", "Test Chain", "Test Cryptex", "Test Bauble",
-                             "Test Burn"}) {
+                             "Test Burn", "Test Roller", "Test Camp", "Test Delayer"}) {
         for (const auto &[path, text] : kScripts) {
             if (QString::fromLatin1(text).startsWith(QStringLiteral("Name:%1\n").arg(QLatin1String(name)))) {
                 const rules::ManaAbility ability = one(text);
@@ -325,7 +416,7 @@ TEST(ManaSubParseTest, RidersTheResolverRunsAreSupportedAndTheRestKeepRefusing)
             }
         }
     }
-    for (const char *name : {"Test Targeter", "Test Sacker"}) {
+    for (const char *name : {"Test Targeter", "Test Sacker", "Test Bouncer"}) {
         for (const auto &[path, text] : kScripts) {
             if (QString::fromLatin1(text).startsWith(QStringLiteral("Name:%1\n").arg(QLatin1String(name)))) {
                 const rules::ManaAbility ability = one(text);
@@ -436,6 +527,78 @@ TEST_F(ManaTest, PutCounterRiderCountsOnTheSourceAndUndoRemovesIt)
     EXPECT_EQ(total, 0);
 }
 
+TEST_F(ManaTest, RollRiderRollsAndUndoWithdrawsTheTriggerItMade)
+{
+    startGame();
+    Server_Card *roller = put(players[0], "Test Roller");
+    ASSERT_NE(roller, nullptr);
+    ASSERT_EQ(tapForMana(players[0], roller), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "x"), 1);
+    ASSERT_NE(offerOn(players[0]), nullptr) << "the roll's trigger is offered";
+
+    ASSERT_EQ(undoLastMana(players[0]), Response::RespOk);
+    EXPECT_FALSE(roller->getTapped());
+    EXPECT_EQ(pool(players[0], "x"), 0);
+    EXPECT_EQ(offerOn(players[0]), nullptr) << "undo withdraws the offer the roll made";
+}
+
+TEST_F(ManaTest, ForgetOnMovedStackCountersTheNextBird)
+{
+    startGame();
+    Server_Card *camp = put(players[0], "Test Camp");
+    ASSERT_NE(camp, nullptr);
+    ASSERT_EQ(tapForMana(players[0], camp), Response::RespOk);
+    Server_Card *bird = put(players[0], "Test Bird", ZoneNames::HAND);
+    ASSERT_NE(bird, nullptr);
+    ASSERT_EQ(moveToStack(players[0], bird), Response::RespOk);
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr) << "the next Bird cast is offered";
+    ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], bird), Response::RespOk);
+    ASSERT_EQ(bird->getZone()->getName(), QString(ZoneNames::TABLE));
+    EXPECT_EQ(countersOn(bird), 1) << "the Bird enters with an extra +1/+1 counter";
+}
+
+TEST_F(ManaTest, ForgetOnMovedStackUndoLeavesNoEffect)
+{
+    startGame();
+    Server_Card *camp = put(players[0], "Test Camp");
+    ASSERT_NE(camp, nullptr);
+    ASSERT_EQ(tapForMana(players[0], camp), Response::RespOk);
+    ASSERT_EQ(undoLastMana(players[0]), Response::RespOk);
+    Server_Card *bird = put(players[0], "Test Bird", ZoneNames::HAND);
+    ASSERT_NE(bird, nullptr);
+    ASSERT_EQ(moveToStack(players[0], bird), Response::RespOk);
+    EXPECT_EQ(offerOn(players[0]), nullptr) << "the undone tap left no delayed trigger";
+}
+
+TEST_F(ManaTest, DelayedRiderRunsAtTheEndStep)
+{
+    startGame();
+    Server_Card *rock = put(players[0], "Test Delayer");
+    ASSERT_NE(rock, nullptr);
+    const int life = players[0]->getLifeTotal();
+    ASSERT_EQ(tapForMana(players[0], rock), Response::RespOk);
+    game->setActivePhase(10);
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr) << "the delayed trigger is offered at the end step";
+    ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), life + 2);
+}
+
+TEST_F(ManaTest, DelayedRiderUndoRemovesItBeforeTheEndStep)
+{
+    startGame();
+    Server_Card *rock = put(players[0], "Test Delayer");
+    ASSERT_NE(rock, nullptr);
+    const int life = players[0]->getLifeTotal();
+    ASSERT_EQ(tapForMana(players[0], rock), Response::RespOk);
+    ASSERT_EQ(undoLastMana(players[0]), Response::RespOk);
+    game->setActivePhase(10);
+    EXPECT_EQ(offerOn(players[0]), nullptr) << "the undone tap left no delayed trigger";
+    EXPECT_EQ(players[0]->getLifeTotal(), life);
+}
+
 TEST_F(ManaTest, SacrificeCostWithARiderUndoesBoth)
 {
     startGame();
@@ -458,7 +621,7 @@ TEST_F(ManaTest, SacrificeCostWithARiderUndoesBoth)
 TEST_F(ManaTest, RidersTheResolverCannotRunAreRefusedAndChangeNothing)
 {
     startGame();
-    for (const char *name : {"Test Targeter", "Test Sacker"}) {
+    for (const char *name : {"Test Targeter", "Test Sacker", "Test Bouncer"}) {
         Server_Card *card = put(players[0], QString::fromLatin1(name));
         GameEventStorage ges;
         EXPECT_EQ(tap(players[0], card, ges, 0).code, Response::RespFunctionNotAllowed) << name;
@@ -484,7 +647,8 @@ TEST_F(ManaTest, UndoRefusesWhileTheRiderCannotBeTakenBack)
     players[0]->changeLife(-10, ges); // the life the rider gave is no longer what it was
     GameEventStorage undone;
     const Response::ResponseCode code = undoMana(players[0], undone);
-    // Either undo is refused whole (nothing changes) or it ran whole; it never leaves the mana undone with the life kept.
+    // Either undo is refused whole (nothing changes) or it ran whole; it never leaves the mana undone with the life
+    // kept.
     if (code != Response::RespOk) {
         EXPECT_TRUE(land->getTapped());
         EXPECT_EQ(pool(players[0], "g"), 1);
