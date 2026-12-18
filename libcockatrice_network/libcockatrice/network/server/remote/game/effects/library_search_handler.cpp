@@ -350,7 +350,8 @@ QString planSearchBy(const rules::ScriptAbility &link,
     // card, ETB for the owner) and other origin zones stay manual; so does a library move that isn't a position.
     if (otherChooser &&
         ((spec.destination == Zone::Battlefield && (spec.gainControl || link.has(QStringLiteral("GainControl")))) ||
-         !spec.originAlternatives.isEmpty() || (spec.destination == Zone::Library && !remembersInLibrary) ||
+         !spec.originAlternatives.isEmpty() ||
+         (spec.destination == Zone::Library && !remembersInLibrary && (!spec.hasLibraryPosition || spec.rememberChanged)) ||
          (spec.reorder && spec.destination != Zone::Library))) {
         return manual;
     }
