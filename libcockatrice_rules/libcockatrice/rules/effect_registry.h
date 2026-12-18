@@ -93,6 +93,10 @@ QStringList checkChangeZoneFromLibrary(const ScriptAbility &ability,
 /// / `Count$` amount the server works out when the effect resolves (needs the face's @p svars). Empty when it can.
 QStringList checkChangeNum(const ScriptAbility &ability, const QMap<QString, QString> *svars);
 
+/// E1: `RemoveCounter | ValidTgts$ Player` with a player counter kind (or `CounterType$ All`): the counters come off
+/// the targeted player. The support check (effects/counter_pick.cpp) and the resolve handler both read this.
+bool removesPlayerCounters(const ScriptAbility &ability);
+
 /// ASSIMILATE (effects/assimilate.cpp): the graveyard-to-battlefield `ChangeZone` an `Assimilate` link stands for, and
 /// @p svars plus the SVar that move's `StaticEffect$` names (the Borg artifact type change). Both sides use them.
 ScriptAbility assimilateAsChangeZone(const ScriptAbility &link);

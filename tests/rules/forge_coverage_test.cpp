@@ -204,6 +204,10 @@ TEST(ForgeCoverage, Report)
                         ++rRedirects;
                         hasSupportedR = true;
                         break;
+                    case ReplacementSpec::MoveBodyLine:
+                        ++rRedirects;
+                        hasSupportedR = true;
+                        break;
                     case ReplacementSpec::UntapPrevention:
                     case ReplacementSpec::DamagePrevention:
                         ++rDoesntUntap;

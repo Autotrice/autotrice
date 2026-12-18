@@ -10,13 +10,16 @@
 #include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_counter.h"
 #include "../server_player.h"
 #include "server_response_containers.h"
 
 #include <QMap>
+#include <algorithm>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -134,6 +137,72 @@ struct Permanent
     Server_AbstractPlayer *controller = nullptr;
 };
 
+/// E1: RemoveCounter from players (a player counter kind, or every counter with `CounterType$ All`). Each change is
+/// the resolver's own Counter undo step.
+class PlayerCounterRemoveEffect : public PlannedEffect
+{
+public:
+    PlayerCounterRemoveEffect(QList<Server_Player *> _players, QString _name, QList<int> _amounts)
+        : players(std::move(_players)), name(std::move(_name)), amounts(std::move(_amounts))
+    {
+    }
+
+    static int idByName(const Server_Player *p, const QString &name)
+    {
+        for (const Server_Counter *counter : p->getCounters()) {
+            if (counter->getName().compare(name, Qt::CaseInsensitive) == 0) {
+                return counter->getId();
+            }
+        }
+        return -1;
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        for (int i = 0; i < players.size(); ++i) {
+            Server_Player *p = players.at(i);
+            if (name.isEmpty()) {
+                // CounterType$ All: every counter, each kind as its own undo step.
+                for (const int id : p->getCounters().keys()) {
+                    const Server_Counter *counter = p->getCounters().value(id, nullptr);
+                    if (counter && counter->getCount() > 0) {
+                        take(p, id, -counter->getCount(), ges, undoSteps);
+                    }
+                }
+                continue;
+            }
+            const int id = name == QLatin1String("poison") ? p->getPoisonCounterId() : idByName(p, name);
+            if (id >= 0) {
+                take(p, id, amounts.value(i), ges, undoSteps);
+            }
+        }
+    }
+
+private:
+    static void take(Server_Player *p, int id, int amount, GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps)
+    {
+        const Server_Counter *counter = p->getCounters().value(id, nullptr);
+        if (!counter || amount == 0) {
+            return;
+        }
+        const int before = counter->getCount();
+        p->changeCounter(id, amount, ges);
+        const int change = counter->getCount() - before;
+        if (change != 0) {
+            ResolveUndoStep step;
+            step.kind = ResolveUndoStep::Counter;
+            step.playerId = p->getPlayerId();
+            step.counterId = id;
+            step.delta = change;
+            undoSteps.append(step);
+        }
+    }
+
+    QList<Server_Player *> players;
+    QString name; ///< empty: every counter kind
+    QList<int> amounts;
+};
+
 /// RemoveCounter | UpTo$ True (zero to a fixed number of counters, any kind or one fixed kind).
 bool isUpTo(const rules::ScriptAbility &link)
 {
@@ -168,7 +237,7 @@ public:
     bool handles(const rules::ScriptAbility &link) const override
     {
         const QString num = link.param(QStringLiteral("CounterNum")).trimmed();
-        return link.api == QLatin1String("MoveCounter") || isUpTo(link) ||
+        return rules::removesPlayerCounters(link) || link.api == QLatin1String("MoveCounter") || isUpTo(link) ||
                link.api == QLatin1String("AddOrRemoveCounter") ||
                link.param(QStringLiteral("CounterType")).trimmed() == QLatin1String("Any") ||
                num == QLatin1String("All") || num == QLatin1String("Any") ||
@@ -176,8 +245,55 @@ public:
                 link.param(QStringLiteral("RememberRemoved")).trimmed() == QLatin1String("True"));
     }
 
+    /// E1: RemoveCounter from the players its `ValidTgts$` targets; `CounterType$ All` takes every counter.
+    QString planPlayerRemoval(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
+    {
+        if (!ctx.targeted) {
+            return QStringLiteral("this effect needs a targeted player; remove the counters by hand");
+        }
+        const rules::TargetSpec spec = rules::TargetSpec::parse(link.param(QStringLiteral("ValidTgts")));
+        QList<Server_Player *> who;
+        for (const EffectTarget &target : ctx.targets) {
+            if (!target.player || target.card) {
+                return QStringLiteral("this effect needs a targeted player; remove the counters by hand");
+            }
+            if (spec.players == rules::TargetSpec::OpponentsOnly && target.player == ctx.caster) {
+                return QStringLiteral("this effect targets an opponent, not you");
+            }
+            who.append(target.player);
+        }
+        if (who.isEmpty()) {
+            return {};
+        }
+        const QString kind = rules::playerCounterName(link.param(QStringLiteral("CounterType")));
+        const bool allKinds = kind.isEmpty();
+        const QString number = link.param(QStringLiteral("CounterNum")).trimmed();
+        bool ok = false;
+        const int wanted = number.toInt(&ok);
+        const bool allOfKind = number.isEmpty() || number == QLatin1String("All");
+        QList<int> amounts;
+        for (Server_Player *p : who) {
+            if (allKinds) {
+                amounts.append(-1); // every kind, read when the step runs
+                continue;
+            }
+            const int id = kind == QLatin1String("poison") ? p->getPoisonCounterId()
+                                                           : PlayerCounterRemoveEffect::idByName(p, kind);
+            const Server_Counter *have = id >= 0 ? p->getCounters().value(id, nullptr) : nullptr;
+            const int held = have ? have->getCount() : 0;
+            amounts.append(-(allOfKind ? held : ok ? qMin(held, wanted) : 0));
+        }
+        if (std::any_of(amounts.cbegin(), amounts.cend(), [](int amount) { return amount != 0; })) {
+            out.effects.append(std::make_shared<PlayerCounterRemoveEffect>(who, allKinds ? QString() : kind, amounts));
+        }
+        return {};
+    }
+
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        if (rules::removesPlayerCounters(link)) {
+            return planPlayerRemoval(link, ctx, out);
+        }
         const bool move = link.api == QLatin1String("MoveCounter");
         const QString num = link.param(QStringLiteral("CounterNum")).trimmed();
         const bool upTo = isUpTo(link);
