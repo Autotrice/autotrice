@@ -306,6 +306,19 @@ struct CardFacts
     NameRef triggeredCardNames;
     CreatureTypeRef targetedTypeRef;
     CreatureTypeRef triggeredCardTypeRef;
+    /// Q1b: `TriggeredCard` / `TriggeredAttacker` / `TriggeredNewCard` / `TriggeredTarget` as selector properties: the
+    /// card is that object of the offered trigger being resolved. known is true only while that trigger's event
+    /// supplied the object (a damage trigger that hit a player supplies no target card: it is known and matches no
+    /// card); outside a trigger's resolve it is false, so the property is unanswerable rather than "every card".
+    struct TriggerObjectRef
+    {
+        bool known = false;
+        bool isObject = false;
+    };
+    TriggerObjectRef triggeredCardObject;     ///< `TriggeredCard`: the event's card
+    TriggerObjectRef triggeredAttackerObject; ///< `TriggeredAttacker`: the attack or block trigger's attacker
+    TriggerObjectRef triggeredNewCardObject;  ///< `TriggeredNewCard`: the event's card in the zone it moved to
+    TriggerObjectRef triggeredTargetObject;   ///< `TriggeredTarget`: the permanent the event was aimed at
 };
 
 /// CHOSEN-STATE: a face's colours as full names in WUBRG order, from its `Colors:` line (`red`, `white,blue`) when it
