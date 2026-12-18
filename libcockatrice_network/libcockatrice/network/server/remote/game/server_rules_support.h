@@ -122,13 +122,19 @@ typeGrantOf(const rules::CardFace &face, const rules::ScriptAbility &ability, bo
 /// E3: names the card an effect targets and/or the card that set a trigger off, for the duration of a resolve, so
 /// `sharesNameWith Targeted|TriggeredCard` (and the creature/card type forms) read them in factsOf. Without a scope the
 /// references stay unknown. A null card with the matching `has` flag set means "none": nothing shares with nothing.
+/// Q1b adds the resolve's memory: the cards an earlier link remembered or exiled and the facts of the cards its cost
+/// sacrificed or discarded, so `shares...With Remembered|Exiled|Sacrificed|Discarded` read them too.
 class RefCardsScope
 {
 public:
     RefCardsScope(const Server_Card *targetedCard,
                   bool hasTargeted,
                   const Server_Card *triggeredCard,
-                  bool hasTriggered);
+                  bool hasTriggered,
+                  const QList<Server_Card *> *rememberedCards = nullptr,
+                  const QList<rules::CardFacts> *sacrificedFacts = nullptr,
+                  const QList<rules::CardFacts> *discardedFacts = nullptr,
+                  const QList<Server_Card *> *exiledCards = nullptr);
     ~RefCardsScope();
     RefCardsScope(const RefCardsScope &) = delete;
     RefCardsScope &operator=(const RefCardsScope &) = delete;
@@ -138,6 +144,11 @@ public:
     const Server_Card *triggered;
     bool targetedSet;
     bool triggeredSet;
+    /// The resolve's live memory lists; a pointer stays valid while the resolve runs and its list grows.
+    const QList<Server_Card *> *rememberedCards = nullptr;
+    const QList<rules::CardFacts> *sacrificedFacts = nullptr;
+    const QList<rules::CardFacts> *discardedFacts = nullptr;
+    const QList<Server_Card *> *exiledCards = nullptr;
 
 private:
     const RefCardsScope *previous;
@@ -157,7 +168,8 @@ public:
                           const Server_Card *triggeredAttacker,
                           const Server_Card *triggeredNewCard,
                           const Server_Card *triggeredTarget,
-                          bool triggeredTargetKnown);
+                          bool triggeredTargetKnown,
+                          const QList<Server_Card *> &triggeredCards = {});
     ~TriggeredObjectsScope();
     TriggeredObjectsScope(const TriggeredObjectsScope &) = delete;
     TriggeredObjectsScope &operator=(const TriggeredObjectsScope &) = delete;
@@ -168,6 +180,14 @@ public:
     const Server_Card *triggeredNewCard = nullptr;
     const Server_Card *triggeredTarget = nullptr;
     bool triggeredTargetKnown = false;
+    /// The event's batch (ChangesZoneAll and kin): every card the trigger is about together.
+    QList<Server_Card *> triggeredCards;
+    /// Q1b: the shares-<Attr> reference sets, the same for every judged card of this resolve. factsOf builds them
+    /// on first use (mutable: the scope is read through a const pointer).
+    mutable bool refsBuilt = false;
+    mutable rules::CardFacts::CardSetRef triggeredCardRefCache;
+    mutable rules::CardFacts::CardSetRef triggeredAttackerRefCache;
+    mutable rules::CardFacts::CardSetRef triggeredCardsRefCache;
 
 private:
     const TriggeredObjectsScope *previous;

@@ -2357,7 +2357,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
         // The target is known when the event aimed at a player or at a card: a DamageDone trigger that hit a
         // permanent carries damagedCard and leaves damagedPlayer at -1.
         triggeredObjects.emplace(event.cardPtr(), event.attackerPtr(), event.newCardPtr(), event.damagedCardPtr(),
-                                 event.damagedPlayer >= 0 || event.damagedCardPtr() != nullptr);
+                                 event.damagedPlayer >= 0 || event.damagedCardPtr() != nullptr, event.batchPtrs());
     }
     // GAP-LOG: every refusal and partial resolve passes through here. Reasons recorded with codes further in are
     // not repeated as free text.
@@ -5799,6 +5799,42 @@ QString runResolveSegment(SegmentContext &seg,
     RememberedCards remembered = seg.remembered; // planning-time / segment-local; serialized by ID across pauses
     handlerContext.remembered = &remembered;
     rememberedForPlayers = &remembered;
+    // Q1b: the resolve's memory for `shares...With Remembered|Sacrificed|Discarded|TriggeredCards|TriggeredAttacker`.
+    // The scope turns off the facts fast path, so it is opened only when the chain can name one of those references
+    // (the lists are held by pointer and grow as links are planned, so factsOf reads them live).
+    const auto usesResolveRefs = [&]() {
+        static const char *const words[] = {"Remembered", "Sacrificed",     "Discarded",
+                                            "Exiled",     "TriggeredCards", "TriggeredAttacker"};
+        const auto namesOne = [](const QString &text) {
+            for (const char *word : words) {
+                if (text.contains(QLatin1String(word))) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        for (auto it = face.svars.cbegin(); it != face.svars.cend(); ++it) {
+            if (namesOne(it.value())) {
+                return true;
+            }
+        }
+        for (const rules::ScriptAbility &link : supportedLinks) {
+            for (const auto &param : link.params) {
+                if (namesOne(param.second)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+    const auto &paidSacrificed = card->getPaidSacrificed();
+    const auto &paidDiscarded = card->getPaidDiscarded();
+    std::optional<serverrules::RefCardsScope> sharesRefs;
+    if (paidSacrificed || paidDiscarded || usesResolveRefs()) {
+        sharesRefs.emplace(nullptr, false, nullptr, false, &remembered.cards,
+                           paidSacrificed ? &*paidSacrificed : nullptr, paidDiscarded ? &*paidDiscarded : nullptr,
+                           nullptr);
+    }
     handlerContext.chosenPlayer = chosenPlayer;
     handlerContext.targetedController = targetedController;
     handlerContext.targetedOwner = targetedOwner;
@@ -9451,7 +9487,7 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
         const TriggerEventRecord &event = spell->getOfferedEvent();
         // See resolve(): a target card counts as known too, not only a damaged player.
         triggeredObjects.emplace(event.cardPtr(), event.attackerPtr(), event.newCardPtr(), event.damagedCardPtr(),
-                                 event.damagedPlayer >= 0 || event.damagedCardPtr() != nullptr);
+                                 event.damagedPlayer >= 0 || event.damagedCardPtr() != nullptr, event.batchPtrs());
     }
     auto refuse = [&out](Response_ValidTargets::Status status, const QString &reason) {
         out.set_status(status);
