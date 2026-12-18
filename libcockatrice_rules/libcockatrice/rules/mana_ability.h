@@ -170,16 +170,18 @@ struct TypeRemoval
     static bool isOn(const ScriptAbility &ability);
 };
 
-/// A plain `S:Mode$ Continuous | AddType$ ...` line (MANA-S7), for the types it gives the cards it affects, and the
-/// types it takes away (`removal`). `unsupported` lists why the server can't run it. A grant may be gated
-/// (`condition`); the caller evaluates it.
+/// A plain `S:Mode$ Continuous | AddType$ ...` line (MANA-S7), for the types it gives the cards it affects, the
+/// creature types it gives (`AddAllCreatureTypes$ True`), and the types it takes away (`removal`). `unsupported`
+/// lists why the server can't run it. A grant may be gated (`condition`); the caller evaluates it.
 struct TypeGrant
 {
-    bool present = false; ///< a Continuous static with AddType$ or a TypeRemoval key
+    bool present = false; ///< a Continuous static with AddType$, AddAllCreatureTypes$ or a TypeRemoval key
     ValidSelector affected;
     TypeRemoval removal;     ///< taken away before `types` are added
     QStringList types;       ///< each type word added, `AllBasicLandType` expanded
     bool chosenType = false; ///< `AddType$ ChosenType`: also the type the source chose (Server_Card::chosenType)
+    /// CONT-GRANTS-4: `AddAllCreatureTypes$ True`: each affected creature is every creature type (changeling).
+    bool allCreatureTypes = false;
     int station = 0; ///< SET-PT-STATION: `Station$ N`, the grant holds only while the source has N+ charge counters
     QStringList unsupported;
 
@@ -187,9 +189,13 @@ struct TypeGrant
     /// whose combination with a type change is not applied end-to-end (those stay manual).
     [[nodiscard]] static bool removesLandTypesOf(const ScriptAbility &ability);
 
+    /// True for a Continuous line that changes types: `AddType$`, `AddAllCreatureTypes$` or a Remove key.
+    static bool isOn(const ScriptAbility &ability);
+
     [[nodiscard]] bool supported() const
     {
-        return present && unsupported.isEmpty() && (!types.isEmpty() || chosenType || removal.any());
+        return present && unsupported.isEmpty() &&
+               (!types.isEmpty() || chosenType || removal.any() || allCreatureTypes);
     }
     StaticCondition condition; ///< the shared gate (Condition$, IsPresent$, CheckSVar$); not conditional when none
     static TypeGrant parse(const ScriptAbility &ability, const QMap<QString, QString> &svars = {});

@@ -776,6 +776,12 @@ bool TypeRemoval::isOn(const ScriptAbility &ability)
     return false;
 }
 
+bool TypeGrant::isOn(const ScriptAbility &ability)
+{
+    return ability.has(QStringLiteral("AddType")) || ability.has(QStringLiteral("AddAllCreatureTypes")) ||
+           TypeRemoval::isOn(ability);
+}
+
 void TypeRemoval::apply(QStringList &types, const QStringList &add, const QStringList &planeswalkerTypes) const
 {
     static const QSet<QString> supertypes = {"Legendary", "Snow", "Basic", "World"};
@@ -929,7 +935,7 @@ TypeGrant TypeGrant::parse(const ScriptAbility &ability, const QMap<QString, QSt
 {
     TypeGrant result;
     if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous") ||
-        !(ability.has(QStringLiteral("AddType")) || TypeRemoval::isOn(ability))) {
+        !isOn(ability)) {
         return result;
     }
     if (ability.has(QStringLiteral("AffectedZone")) &&
@@ -937,12 +943,12 @@ TypeGrant TypeGrant::parse(const ScriptAbility &ability, const QMap<QString, QSt
         return result; // a static on cards in another zone changes nothing on the battlefield
     }
     result.present = true;
-    // All but Station: other readers (KeywordGrant, PtStatic).
-    static const QSet<QString> allowed = {"Secondary",         "Affected",   "AffectedDefined", "AddType",
-                                          "AffectedZone",      "EffectZone", "AddKeyword",      "AddPower",
-                                          "AddToughness",      "SetPower",   "SetToughness",    "Station",
-                                          "AddAbility",        "AddTrigger", "AddSVar",         "SetColor",
-                                          "RemoveAllAbilities"}; // the last two: ColorStatic, LoseAbilities
+    // All but Station: other readers (KeywordGrant, PtStatic). SetColor$ is ColorStatic's, RemoveAllAbilities$
+    // LoseAbilities', AddAllCreatureTypes$ read here.
+    static const QSet<QString> allowed = {
+        "Secondary",  "Affected",   "AffectedDefined", "AddType",  "AffectedZone",        "EffectZone",
+        "AddKeyword", "AddPower",   "AddToughness",    "SetPower", "SetToughness",        "Station",
+        "AddAbility", "AddTrigger", "AddSVar",         "SetColor", "AddAllCreatureTypes", "RemoveAllAbilities"};
     for (const auto &param : ability.params) {
         // STATION-ADDSTATIC: a Station line's AddStaticAbility$ is AbilityGrant's to judge.
         const bool stationGrant =
@@ -1007,6 +1013,14 @@ TypeGrant TypeGrant::parse(const ScriptAbility &ability, const QMap<QString, QSt
     }
     static const QStringList basics = {QStringLiteral("Plains"), QStringLiteral("Island"), QStringLiteral("Swamp"),
                                        QStringLiteral("Mountain"), QStringLiteral("Forest")};
+    if (ability.has(QStringLiteral("AddAllCreatureTypes"))) {
+        // CONT-GRANTS-4: every creature type, i.e. changeling: only `True` is a grant the server can run.
+        if (ability.param(QStringLiteral("AddAllCreatureTypes")).trimmed() == QLatin1String("True")) {
+            result.allCreatureTypes = true;
+        } else {
+            result.unsupported.append(QStringLiteral("param:AddAllCreatureTypes"));
+        }
+    }
     for (const QString &raw : ability.param(QStringLiteral("AddType")).split(QLatin1Char('&'))) {
         const QString type = raw.trimmed();
         if (type.isEmpty()) {

@@ -3878,7 +3878,7 @@ void Server_Game::offerPhaseTriggers(int fromPhase, int toPhase, int turnPlayerI
     ::offerTriggers(this, events, ges);
     runStaticOffers(ges, false); // M1-2: phase offers are made outside any command's own resolve
     for (const TriggerEvent &event : events) {
-        if (event.phase == 1 && commanderRules && rules->initiativeId == turnPlayerId) {
+        if (event.phase == 1 && rules->initiativeId == turnPlayerId) {
             if (auto *holder = qobject_cast<Server_Player *>(getPlayers().value(turnPlayerId, nullptr));
                 holder && !holder->getConceded()) {
                 effecthandlers::offerInitiativeUpkeepVenture(this, holder, ges);
