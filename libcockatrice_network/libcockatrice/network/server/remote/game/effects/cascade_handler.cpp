@@ -163,6 +163,7 @@ public:
             moveFromLibrary(player, ges, id, exile, 0);
         }
         bool found = false;
+        QList<QPair<int, int>> castOffers; // the cast's SpellCast triggers, raised here and withdrawn by the undo
         if (result.cast && result.foundId >= 0) {
             if (Server_Card *card = exile->getCard(result.foundId)) {
                 moveCards(ges, player, exile, {card}, foundTo, int(foundTo->getCards().size()));
@@ -172,6 +173,10 @@ public:
                     card->setManaSpent(QList<int>(6, 0));
                     if (Server_Game *game = player->getGame()) {
                         game->noteSpellCostPaid(card);
+                        // SPELLCAST-ORIGINS: the free cast is a cast like any other, but the prompt answer that
+                        // finishes this resolve offers only the automated-command events, so its "whenever a spell
+                        // is cast" triggers are raised here and kept with the undo below.
+                        castOffers = game->offerCastTriggers(ges, card->getId());
                     }
                 }
             }
@@ -194,6 +199,13 @@ public:
         step.data.insert(QStringLiteral("found"), found ? result.foundId : -1);
         step.data.insert(QStringLiteral("foundZone"), foundZone);
         step.data.insert(QStringLiteral("rest"), toVariants(placed));
+        QStringList offers;
+        for (const auto &offer : castOffers) {
+            offers.append(QStringLiteral("%1:%2").arg(offer.first).arg(offer.second));
+        }
+        if (!offers.isEmpty()) {
+            step.data.insert(QStringLiteral("offers"), offers);
+        }
         undoSteps.append(step);
 
         notice.set_value(result.revealed.size());
@@ -350,6 +362,15 @@ public:
 
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
     {
+        // The cast's triggers go with the cast, like the offers a record made.
+        QList<QPair<int, int>> offers;
+        for (const QString &offer : step.data.value(QStringLiteral("offers")).toStringList()) {
+            const int sep = offer.indexOf(QLatin1Char(':'));
+            if (sep > 0) {
+                offers.append({offer.left(sep).toInt(), offer.mid(sep + 1).toInt()});
+            }
+        }
+        effectsupport::withdrawOffers(game, offers, ges);
         Server_Player *p = findLivePlayer(game, step.playerId);
         const int found = step.data.value(QStringLiteral("found")).toInt();
         if (found >= 0) {

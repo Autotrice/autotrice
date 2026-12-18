@@ -1960,6 +1960,27 @@ void Server_Game::offerZoneBatches(GameEventStorage &ges, QList<QPair<int, int>>
     rules->departedTriggerBuffs.clear();
 }
 
+QList<QPair<int, int>> Server_Game::offerCastTriggers(GameEventStorage &ges, int cardId)
+{
+    QList<TriggerEvent> casts;
+    for (int i = 0; i < pendingTriggerEvents.size();) {
+        const TriggerEvent &event = pendingTriggerEvents.at(i);
+        const auto *spell = qobject_cast<const Server_Card *>(event.subject.data());
+        if (event.kind == rules::TriggerSpec::Event::SpellCast && !event.spellPaidEvent && !event.spellTargetEvent &&
+            spell && spell->getId() == cardId) {
+            casts.append(event);
+            pendingTriggerEvents.removeAt(i);
+        } else {
+            ++i;
+        }
+    }
+    QList<QPair<int, int>> made;
+    if (!casts.isEmpty()) {
+        ::offerTriggers(this, casts, ges, &made);
+    }
+    return made;
+}
+
 void Server_Game::removeEotBuffs(const QList<EndOfTurnBuff> &buffs)
 {
     followBuffTargets(rules->eotBuffs);
