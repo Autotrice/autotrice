@@ -101,8 +101,9 @@ bool selectorMatches(const rules::ValidSelector &selector,
                      Server_Player *controller,
                      const Server_Card *source)
 {
-    return selector.matches(factsOf(library, target, controlledBy(target, controller), target == source, false,
-                                    source)) == rules::Match::Yes;
+    const bool sourceAttachedTo = source && target && source->getParentCard() == target;
+    return selector.matches(factsOf(library, target, controlledBy(target, controller), target == source,
+                                    sourceAttachedTo, source)) == rules::Match::Yes;
 }
 
 } // namespace
