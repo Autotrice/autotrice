@@ -241,18 +241,24 @@ bool effectZonesWalked(const ScriptAbility &ability)
     return true;
 }
 
-KeywordGrant
-KeywordGrant::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars, bool battlefieldStatic)
+KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
+                                 const QMap<QString, QString> &svars,
+                                 bool battlefieldStatic,
+                                 bool anyZone)
 {
     KeywordGrant result;
     if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous") ||
         !ability.has(QStringLiteral("AddKeyword"))) {
         return result;
     }
-    // A static that works on cards in another zone does not change what is on the battlefield.
-    if (ability.has(QStringLiteral("AffectedZone")) &&
-        ability.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Battlefield")) {
+    result.zones = AffectedZones::parse(ability);
+    // A static that works only on cards in another zone changes nothing on the battlefield. `anyZone` is the
+    // server's cross-zone reader, which matches the card's own zone and keeps the grant for it.
+    if (!anyZone && !result.zones.names(QStringLiteral("Battlefield"))) {
         return result;
+    }
+    if (!result.zones.isSupported()) {
+        result.unsupported.append(QStringLiteral("param:AffectedZone"));
     }
     result.present = true;
 

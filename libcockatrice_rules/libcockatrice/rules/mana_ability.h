@@ -4,6 +4,7 @@
 #include "card_script.h"
 #include "cost.h"
 #include "count_expr.h"
+#include "pt_static.h"
 #include "restricted_mana.h"
 #include "static_condition.h"
 #include "valid_selector.h"
@@ -176,6 +177,9 @@ struct TypeRemoval
 struct TypeGrant
 {
     bool present = false; ///< a Continuous static with AddType$, AddAllCreatureTypes$ or a TypeRemoval key
+    /// `AffectedZone$`: the zones the line applies in (Battlefield by default). The battlefield readers use the
+    /// grant when it names Battlefield; the cross-zone reader in the server also reads it for the other zones.
+    AffectedZones zones;
     ValidSelector affected;
     TypeRemoval removal;     ///< taken away before `types` are added
     QStringList types;       ///< each type word added, `AllBasicLandType` expanded
@@ -198,7 +202,10 @@ struct TypeGrant
                (!types.isEmpty() || chosenType || removal.any() || allCreatureTypes);
     }
     StaticCondition condition; ///< the shared gate (Condition$, IsPresent$, CheckSVar$); not conditional when none
-    static TypeGrant parse(const ScriptAbility &ability, const QMap<QString, QString> &svars = {});
+    /// @p anyZone: read the line even when its `AffectedZone$` names no battlefield (the server's cross-zone reader,
+    /// which matches the card's own zone). The default keeps a line that changes nothing on the battlefield absent.
+    static TypeGrant
+    parse(const ScriptAbility &ability, const QMap<QString, QString> &svars = {}, bool anyZone = false);
 
     /// J2d: true when the server can work out what this grant does from the grants before it alone: supported, no gate,
     /// no chosen type, and its `Affected$` reads no type another grant could change. Then a type test on the board

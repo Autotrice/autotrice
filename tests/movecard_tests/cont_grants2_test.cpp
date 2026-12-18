@@ -10,7 +10,9 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_keyword_statics.h"
 #include "game/server_player.h"
+#include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -58,6 +60,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in the grouped suite).
 
 namespace
 {
@@ -172,7 +175,7 @@ protected:
         rng = nullptr;
     }
 
-    void startGame(bool automate = true)
+    void startGame(bool automate = true, const std::string &deck = makeDeck())
     {
         GameConfig config{.creatorInfo = users[0],
                           .gameId = 1,
@@ -200,7 +203,7 @@ protected:
             players[i] = qobject_cast<Server_Player *>(all.value(i));
             ASSERT_NE(players[i], nullptr);
             Command_DeckSelect cmd;
-            cmd.set_deck(makeDeck());
+            cmd.set_deck(deck);
             GameEventStorage ges;
             ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
             players[i]->setReadyStart(true);
@@ -237,6 +240,29 @@ protected:
             }
         }
         ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    /// Moves the first card called @p name from @p from to @p to, outside any command, and returns it there.
+    static Server_Card *moveTo(Server_Player *player, const QString &name, const char *from, const char *to)
+    {
+        Server_CardZone *fromZone = zone(player, from);
+        const QList<Server_Card *> cards = fromZone->getCards();
+        for (int i = 0; i < cards.size(); ++i) {
+            if (cards[i]->getName() != name) {
+                continue;
+            }
+            CardToMove move;
+            move.set_card_id(QLatin1String(from) == QLatin1String(ZoneNames::DECK) ? i : cards[i]->getId());
+            GameEventStorage ges;
+            EXPECT_EQ(player->moveCard(ges, fromZone, {&move}, zone(player, to), 0, 0), Response::RespOk);
+            for (Server_Card *card : zone(player, to)->getCards()) {
+                if (card->getName() == name) {
+                    return card;
+                }
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString() << " in " << from;
         return nullptr;
     }
 
@@ -489,6 +515,212 @@ TEST_F(ContGrants2ActivateTest, AutomationOffChangesNothing)
     EXPECT_EQ(activate(players[0], other, keyOf(grantor, "GainLife"), true), Response::RespFunctionNotAllowed);
     EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().isEmpty());
     EXPECT_TRUE(zone(players[0], ZoneNames::GRAVE)->getCards().isEmpty());
+}
+
+// ---------------------------------------------------------------------------
+// ZONE-SET: Continuous AddType / AddColor / AddKeyword with AffectedZone$ All
+// (Pillar 03 / R5b). The grant is worked out from the live battlefield for a
+// card in any zone, and ends the moment its host leaves.
+// ---------------------------------------------------------------------------
+
+namespace
+{
+const char *kZoneScripts[][2] = {
+    {"test_adaptation", "Name:Test Adaptation\nManaCost:2\nTypes:Enchantment\n"
+                        "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AffectedZone$ All | AddType$ ChosenType\n"},
+    {"test_artifactifier", "Name:Test Artifactifier\nManaCost:2\nTypes:Enchantment\n"
+                           "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AffectedZone$ All | AddType$ Artifact\n"},
+    {"test_table_booster", "Name:Test Table Booster\nManaCost:2\nTypes:Enchantment\n"
+                           "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddType$ Artifact\n"},
+    {"test_flash_grant", "Name:Test Flash Grant\nManaCost:2\nTypes:Enchantment\n"
+                         "S:Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ All | AddKeyword$ Flash\n"},
+    {"test_table_flash", "Name:Test Table Flash\nManaCost:2\nTypes:Enchantment\n"
+                         "S:Mode$ Continuous | Affected$ Card.YouCtrl | AddKeyword$ Flash\n"},
+    {"test_painting", "Name:Test Painting\nManaCost:2\nTypes:Enchantment\n"
+                      "S:Mode$ Continuous | Affected$ Card | AffectedZone$ All | AddColor$ ChosenColor\n"},
+    {"test_colorless", "Name:Test Colorless\nManaCost:2\nTypes:Enchantment\n"
+                       "S:Mode$ Continuous | Affected$ Card | AffectedZone$ All | SetColor$ Colorless\n"},
+    {"test_two_zones",
+     "Name:Test Two Zones\nManaCost:2\nTypes:Enchantment\n"
+     "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AffectedZone$ Graveyard,Hand | AddType$ Artifact\n"},
+    {"test_bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+};
+
+std::string makeZoneDeck()
+{
+    DeckList deck;
+    for (int i = 0; i < 8; ++i) {
+        for (const char *name :
+             {"Test Adaptation", "Test Artifactifier", "Test Table Booster", "Test Flash Grant", "Test Table Flash",
+              "Test Painting", "Test Colorless", "Test Two Zones", "Test Bear"}) {
+            deck.addCard(name, "main");
+        }
+    }
+    for (int i = 0; i < 30; ++i) {
+        deck.addCard("Forest", "main");
+    }
+    return deck.writeToString_Native().toStdString();
+}
+
+class ContGrants2ZoneTest : public ContGrants2Test
+{
+protected:
+    void SetUp() override
+    {
+        ContGrants2Test::SetUp();
+        for (const auto &script : kZoneScripts) {
+            server.library.addScript(script[0], script[1]);
+        }
+        server.library.addScript("forest", "Name:Forest\nTypes:Basic Land Forest\n");
+    }
+
+    void startZoneGame()
+    {
+        startGame(true, makeZoneDeck());
+    }
+
+    rules::CardFacts facts(const Server_Card *card) const
+    {
+        return serverrules::factsOf(server.library, card, true);
+    }
+};
+} // namespace
+
+TEST_F(ContGrants2ZoneTest, AllZoneTypeGrantReachesEveryZone)
+{
+    startZoneGame();
+    Server_Card *host = put(players[0], "Test Adaptation");
+    ASSERT_NE(host, nullptr);
+    host->setChosenType("Elf");
+    Server_Card *inHand = moveTo(players[0], "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
+    Server_Card *inGrave = moveTo(players[0], "Test Bear", ZoneNames::DECK, ZoneNames::GRAVE);
+    Server_Card *inExile = moveTo(players[0], "Test Bear", ZoneNames::DECK, ZoneNames::EXILE);
+    Server_Card *onStack = moveTo(players[0], "Test Bear", ZoneNames::DECK, ZoneNames::STACK);
+    Server_Card *inLibrary = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::DECK)->getCards()) {
+        if (card->getName() == QLatin1String("Test Bear")) {
+            inLibrary = card;
+            break;
+        }
+    }
+    const QList<Server_Card *> bears = {inHand, inGrave, inExile, onStack, inLibrary};
+    for (Server_Card *bear : bears) {
+        ASSERT_NE(bear, nullptr);
+        EXPECT_TRUE(facts(bear).types.contains("Elf")) << bear->getZone()->getName().toStdString();
+    }
+    // The host leaves: the layer is gone from every zone, recomputed from the live board (never stored).
+    moveTo(players[0], "Test Adaptation", ZoneNames::TABLE, ZoneNames::GRAVE);
+    for (Server_Card *bear : bears) {
+        EXPECT_FALSE(facts(bear).types.contains("Elf")) << bear->getZone()->getName().toStdString();
+    }
+}
+
+TEST_F(ContGrants2ZoneTest, AllZoneTypeGrantChangesGraveyardSelectors)
+{
+    startZoneGame();
+    ASSERT_NE(put(players[0], "Test Artifactifier"), nullptr);
+    Server_Card *bear = moveTo(players[0], "Test Bear", ZoneNames::DECK, ZoneNames::GRAVE);
+    ASSERT_NE(bear, nullptr);
+    const rules::ValidSelector artifact = rules::ValidSelector::parse("Artifact");
+    EXPECT_EQ(artifact.matches(facts(bear)), rules::Match::Yes);
+    moveTo(players[0], "Test Artifactifier", ZoneNames::TABLE, ZoneNames::GRAVE);
+    EXPECT_NE(artifact.matches(facts(bear)), rules::Match::Yes);
+}
+
+TEST_F(ContGrants2ZoneTest, BattlefieldOnlyTypeGrantStaysOnTheBattlefield)
+{
+    startZoneGame();
+    ASSERT_NE(put(players[0], "Test Table Booster"), nullptr);
+    Server_Card *inGrave = moveTo(players[0], "Test Bear", ZoneNames::DECK, ZoneNames::GRAVE);
+    ASSERT_NE(inGrave, nullptr);
+    EXPECT_FALSE(facts(inGrave).types.contains("Artifact"));
+    Server_Card *onTable = put(players[0], "Test Bear");
+    ASSERT_NE(onTable, nullptr);
+    EXPECT_TRUE(facts(onTable).types.contains("Artifact"));
+}
+
+TEST_F(ContGrants2ZoneTest, CommaListAppliesInEachNamedZone)
+{
+    startZoneGame();
+    ASSERT_NE(put(players[0], "Test Two Zones"), nullptr);
+    Server_Card *inHand = moveTo(players[0], "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
+    Server_Card *inGrave = moveTo(players[0], "Test Bear", ZoneNames::DECK, ZoneNames::GRAVE);
+    Server_Card *inExile = moveTo(players[0], "Test Bear", ZoneNames::DECK, ZoneNames::EXILE);
+    ASSERT_NE(inHand, nullptr);
+    ASSERT_NE(inGrave, nullptr);
+    ASSERT_NE(inExile, nullptr);
+    EXPECT_TRUE(facts(inHand).types.contains("Artifact"));
+    EXPECT_TRUE(facts(inGrave).types.contains("Artifact"));
+    EXPECT_FALSE(facts(inExile).types.contains("Artifact"));
+}
+
+TEST_F(ContGrants2ZoneTest, AllZoneColorGrantReachesOtherZones)
+{
+    startZoneGame();
+    Server_Card *host = put(players[0], "Test Painting");
+    ASSERT_NE(host, nullptr);
+    host->setChosenColor("Blue");
+    Server_Card *inHand = moveTo(players[0], "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
+    Server_Card *inGrave = moveTo(players[0], "Test Bear", ZoneNames::DECK, ZoneNames::GRAVE);
+    ASSERT_NE(inHand, nullptr);
+    ASSERT_NE(inGrave, nullptr);
+    EXPECT_TRUE(facts(inHand).colors.contains("Blue"));
+    EXPECT_TRUE(facts(inGrave).colors.contains("Blue"));
+    moveTo(players[0], "Test Painting", ZoneNames::TABLE, ZoneNames::GRAVE);
+    EXPECT_FALSE(facts(inHand).colors.contains("Blue"));
+    EXPECT_FALSE(facts(inGrave).colors.contains("Blue"));
+}
+
+TEST_F(ContGrants2ZoneTest, AllZoneSetColorOverwritesInOtherZones)
+{
+    startZoneGame();
+    Server_Card *inHand = moveTo(players[0], "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
+    ASSERT_NE(inHand, nullptr);
+    ASSERT_TRUE(facts(inHand).colors.contains("Green")); // the printed colour of Test Bear
+    ASSERT_NE(put(players[0], "Test Colorless"), nullptr);
+    EXPECT_FALSE(facts(inHand).colors.contains("Green")) << "SetColor$ Colorless";
+    moveTo(players[0], "Test Colorless", ZoneNames::TABLE, ZoneNames::GRAVE);
+    EXPECT_TRUE(facts(inHand).colors.contains("Green"));
+}
+
+TEST_F(ContGrants2ZoneTest, AllZoneKeywordGrantReachesOtherZones)
+{
+    startZoneGame();
+    ASSERT_NE(put(players[0], "Test Flash Grant"), nullptr);
+    Server_Card *inHand = moveTo(players[0], "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
+    Server_Card *inGrave = moveTo(players[0], "Test Bear", ZoneNames::DECK, ZoneNames::GRAVE);
+    ASSERT_NE(inHand, nullptr);
+    ASSERT_NE(inGrave, nullptr);
+    EXPECT_TRUE(grantedKeywordsOf(game, server.library, inHand).keywords.contains("Flash"));
+    EXPECT_TRUE(grantedKeywordsOf(game, server.library, inGrave).keywords.contains("Flash"));
+    moveTo(players[0], "Test Flash Grant", ZoneNames::TABLE, ZoneNames::GRAVE);
+    EXPECT_FALSE(grantedKeywordsOf(game, server.library, inHand).keywords.contains("Flash"));
+    EXPECT_FALSE(grantedKeywordsOf(game, server.library, inGrave).keywords.contains("Flash"));
+}
+
+TEST_F(ContGrants2ZoneTest, BattlefieldOnlyKeywordGrantDoesNotReachOtherZones)
+{
+    startZoneGame();
+    ASSERT_NE(put(players[0], "Test Table Flash"), nullptr);
+    Server_Card *inHand = moveTo(players[0], "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
+    ASSERT_NE(inHand, nullptr);
+    EXPECT_FALSE(grantedKeywordsOf(game, server.library, inHand).keywords.contains("Flash"));
+}
+
+TEST_F(ContGrants2ZoneTest, AllZoneParserReadsTheZoneWithoutAVeto)
+{
+    const auto lookup = server.library.find("Test Adaptation");
+    ASSERT_TRUE(lookup);
+    const rules::FaceSupport check = rules::checkSupport(lookup.script->faces[lookup.face]);
+    EXPECT_FALSE(check.vetoed) << check.vetoReasons.join(',').toStdString();
+    // A zone word the server does not know still vetoes.
+    const rules::FaceSupport bad = rules::checkSupport(
+        rules::CardScript::parse("Name:Test\nManaCost:1\nTypes:Enchantment\n"
+                                 "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AffectedZone$ Foo | "
+                                 "AddType$ Artifact\n")
+            .faces[0]);
+    EXPECT_TRUE(bad.vetoReasons.contains("zone:Continuous.AffectedZone.Foo"))
+        << bad.vetoReasons.join(',').toStdString();
 }
 
 } // namespace
