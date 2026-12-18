@@ -40,6 +40,32 @@ bool exists(const Server_Card *card)
     return card && !card->getPhasedOut();
 }
 
+QString affectedZoneWordOf(const QString &zoneName)
+{
+    if (zoneName == QLatin1String(ZoneNames::TABLE)) {
+        return QStringLiteral("Battlefield");
+    }
+    if (zoneName == QLatin1String(ZoneNames::STACK)) {
+        return QStringLiteral("Stack");
+    }
+    if (zoneName == QLatin1String(ZoneNames::GRAVE)) {
+        return QStringLiteral("Graveyard");
+    }
+    if (zoneName == QLatin1String(ZoneNames::DECK)) {
+        return QStringLiteral("Library");
+    }
+    if (zoneName == QLatin1String(ZoneNames::HAND)) {
+        return QStringLiteral("Hand");
+    }
+    if (zoneName == QLatin1String(ZoneNames::EXILE)) {
+        return QStringLiteral("Exile");
+    }
+    if (zoneName == QLatin1String(ZoneNames::COMMAND)) {
+        return QStringLiteral("Command");
+    }
+    return {}; // a sideboard and anything else no Continuous line names
+}
+
 QList<Server_Card *> permanentsOf(const Server_Player *player)
 {
     QList<Server_Card *> out;
@@ -439,16 +465,22 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
 {
     QList<TypeGrantStep> granted;
     const Server_CardZone *zone = card->getZone();
-    if (grantingTypes || card->getFaceDown() || !zone || zone->getName() != ZoneNames::TABLE || !zone->getPlayer() ||
+    const QString zoneWord = zone ? affectedZoneWordOf(zone->getName()) : QString();
+    // ZONE-SET: a card off the battlefield is still judged, for a line whose AffectedZone$ names its zone (`All` or a
+    // list); a line that does not name it changes nothing there.
+    if (grantingTypes || card->getFaceDown() || !zone || zoneWord.isEmpty() || !zone->getPlayer() ||
         !zone->getPlayer()->getGame()) {
         return granted;
     }
+    const bool onTable = zone->getName() == ZoneNames::TABLE;
     Server_Game *game = zone->getPlayer()->getGame();
     BoardEvalCache *cache = activeEvalCache(game, library);
     // EFFECT-TYPES: the active effects whose static line changes types (an Effect's `AddType$`).
     QList<EffectStaticSource> effectTypeSources = effectStaticSources(game, library);
     effectTypeSources.removeIf([](const EffectStaticSource &e) { return !rules::changesTypes(e.ability); });
-    const bool canCacheResult = cache && !abilityLossWalkActive();
+    // An off-battlefield card's result depends on its zone, which the per-card cache key does not carry: only the
+    // battlefield result is cached (the base facts of the card are cached by buildFacts anyway).
+    const bool canCacheResult = cache && onTable && !abilityLossWalkActive();
     QHash<const Server_Card *, QList<TypeGrantStep>> *typeCache =
         canCacheResult ? (keywordWalkActive() ? &cache->typeGrantsPrintedKw : &cache->typeGrants) : nullptr;
     if (cache) {
@@ -482,9 +514,12 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
                 return;
             }
             bool removesLand = false;
-            const rules::TypeGrant grant =
-                effect ? typeGrantOf(ability, face->svars, &removesLand) : typeGrantOf(*face, ability, &removesLand);
-            if (!grant.supported()) {
+            // Off the battlefield the line is read for any zone it names (the cached parse only keeps battlefield
+            // lines); on it the cached parse is exactly the grant the other readers see.
+            const rules::TypeGrant grant = onTable ? (effect ? typeGrantOf(ability, face->svars, &removesLand)
+                                                             : typeGrantOf(*face, ability, &removesLand))
+                                                   : rules::TypeGrant::parse(ability, face->svars, true);
+            if (!grant.supported() || !grant.zones.names(zoneWord)) {
                 return;
             }
             // SET-PT-STATION: `Station$ N` grants only while the source has N or more charge counters.
@@ -495,6 +530,15 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
             const bool needKeywords = !grant.affected.keywordsRead().isEmpty();
             rules::CardFacts facts = factsOf(library, card, zone->getPlayer() == player, source == card,
                                              source->getParentCard() == card, source, needKeywords);
+            if (!onTable) {
+                // A card outside the battlefield is not a permanent (unless it has a permanent type on the stack),
+                // and only a graveyard / hand / library / exile / command card belongs to its owner.
+                facts.offBattlefield = true;
+                if (zone->getName() != ZoneNames::STACK) {
+                    facts.ownerKnown = true;
+                    facts.youOwn = zone->getPlayer() == player;
+                }
+            }
             // A selector sees the types the grants before this one gave (Conversion's `Affected$ Mountain` meets
             // a land an earlier grant made a Mountain). Later grants stay hidden, so the read cannot cycle.
             if (effect) {
@@ -612,6 +656,7 @@ struct AddColorStatic
     bool all = false;
     bool chosen = false;
     QStringList colors;
+    rules::AffectedZones zones;
     rules::ValidSelector affected;
     rules::StaticCondition condition;
 };
@@ -647,9 +692,9 @@ AddColorStatic parseAddColorStatic(const rules::ScriptAbility &ability, const QM
         }
     }
     result.present = true;
-    if (ability.has(QStringLiteral("AffectedZone")) &&
-        ability.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Battlefield")) {
-        return result;
+    result.zones = rules::AffectedZones::parse(ability);
+    if (!result.zones.isSupported() || !result.zones.names(QStringLiteral("Battlefield"))) {
+        return result; // the battlefield reader, and the cross-zone one reads All on the card's facts
     }
     if (ability.has(QStringLiteral("EffectZone")) &&
         ability.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Battlefield")) {
@@ -715,16 +760,19 @@ void fillGateBoardStats(rules::BoardView &board, const QList<Server_Player *> &p
         static_cast<int>(players.size()) - (players.contains(const_cast<Server_Player *>(controller)) ? 1 : 0);
 }
 
-/// SET-COLOR-STATIC: layer 5 on the battlefield. Applies CR 613.3a characteristic-defining `SetColor$` abilities
-/// first, then non-CDA `SetColor$` / standalone `AddColor$` statics and `Animate` color buffs ordered by F3 PR 4
-/// timestamps (CR 613.7); ties or missing stamps stay manual (`colorsKnown = false`) when results differ.
-void applyBattlefieldColors(const rules::CardScriptLibrary &library, const Server_Card *card, rules::CardFacts &facts)
+/// SET-COLOR-STATIC: layer 5. Applies CR 613.3a characteristic-defining `SetColor$` abilities first, then non-CDA
+/// `SetColor$` / standalone `AddColor$` statics and `Animate` color buffs ordered by F3 PR 4 timestamps (CR 613.7);
+/// ties or missing stamps stay manual (`colorsKnown = false`) when results differ. A line applies only in the zones
+/// its `AffectedZone$` names (Battlefield by default): `All` reaches cards in every zone, read on the card's facts.
+void applyColorStatics(const rules::CardScriptLibrary &library, const Server_Card *card, rules::CardFacts &facts)
 {
     const Server_CardZone *zone = card->getZone();
-    if (grantingTypes || card->getFaceDown() || !zone || zone->getName() != ZoneNames::TABLE || !zone->getPlayer() ||
+    const QString zoneWord = zone ? affectedZoneWordOf(zone->getName()) : QString();
+    if (grantingTypes || card->getFaceDown() || !zone || zoneWord.isEmpty() || !zone->getPlayer() ||
         !zone->getPlayer()->getGame()) {
         return;
     }
+    const bool onTable = zone->getName() == ZoneNames::TABLE;
     Server_Game *game = zone->getPlayer()->getGame();
     const int playerId = zone->getPlayer()->getPlayerId();
     BoardEvalCache *cache = activeEvalCache(game, library);
@@ -752,8 +800,8 @@ void applyBattlefieldColors(const rules::CardScriptLibrary &library, const Serve
                 continue;
             }
             const rules::ColorStatic color = rules::cachedColorStatic(*ownFace, ability);
-            if (!color.supported() || !color.defining) {
-                continue;
+            if (!color.supported() || !color.defining || (!onTable && color.cdaBattlefieldOnly)) {
+                continue; // a CDA restricted to the battlefield does not apply in another zone
             }
             if (color.condition.conditional) {
                 if (!ownBoard) {
@@ -825,13 +873,13 @@ void applyBattlefieldColors(const rules::CardScriptLibrary &library, const Serve
         AddColorStatic addColor;
         if (ability.has(QStringLiteral("SetColor"))) {
             setColor = rules::cachedColorStatic(*face, ability);
-            if (!setColor.supported() || setColor.defining) {
+            if (!setColor.supported() || setColor.defining || !setColor.zones.names(zoneWord)) {
                 return;
             }
             isSet = true;
         } else if (ability.has(QStringLiteral("AddColor"))) {
             addColor = parseAddColorStatic(ability, face->svars);
-            if (!addColor.supported) {
+            if (!addColor.supported || !addColor.zones.names(zoneWord)) {
                 return;
             }
             isAdd = true;
@@ -905,9 +953,11 @@ void applyBattlefieldColors(const rules::CardScriptLibrary &library, const Serve
         std::optional<rules::BoardView> board;
         evalLine(effect.controller, effect.card, effect.face, effect.ability, &effect, effect.timestamp, board);
     }
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-        if (buff.changesColors && buff.targetPlayerId == playerId && buff.targetCardId == card->getId()) {
-            effects.append({buff.timestamp, buff.overwriteColors, buff.colors});
+    if (onTable) { // an until-end-of-turn colour change is a battlefield buff
+        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            if (buff.changesColors && buff.targetPlayerId == playerId && buff.targetCardId == card->getId()) {
+                effects.append({buff.timestamp, buff.overwriteColors, buff.colors});
+            }
         }
     }
 
@@ -1774,13 +1824,10 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 }
             }
         }
-        // SET-COLOR-STATIC: layer 5 (CDAs first, then non-CDA statics and Animate color changes ordered by timestamp).
+        // SET-COLOR-STATIC: layer 5 (CDAs first, then non-CDA statics and Animate color changes ordered by timestamp),
+        // in the zones each line names.
         if (readHost && !card->getFaceDown()) {
-            if (const Server_CardZone *zone = card->getZone(); zone && zone->getName() == ZoneNames::TABLE) {
-                applyBattlefieldColors(library, card, facts);
-            } else {
-                applySelfColorCdas(library, card, facts.colors, facts.colorsKnown);
-            }
+            applyColorStatics(library, card, facts);
         }
         facts.isEmblem = !card->getFaceDown() && facts.typesKnown && facts.types.contains(QStringLiteral("Emblem"));
         // TRIGGER-VALID-SADDLE: card history the `IsSaddled` / `wasCastByYou` trigger terms read

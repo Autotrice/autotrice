@@ -80,7 +80,77 @@ bool parseAmount(const ScriptAbility &ability,
     return true;
 }
 
+/// The zone words `AffectedZone$` may name, as Forge writes them.
+const QStringList &knownZoneWords()
+{
+    static const QStringList known = {
+        QStringLiteral("Battlefield"), QStringLiteral("Stack"), QStringLiteral("Graveyard"), QStringLiteral("Library"),
+        QStringLiteral("Hand"),        QStringLiteral("Exile"), QStringLiteral("Command")};
+    return known;
+}
+
 } // namespace
+
+AffectedZones AffectedZones::parse(const ScriptAbility &ability)
+{
+    AffectedZones result;
+    if (!ability.has(QStringLiteral("AffectedZone"))) {
+        result.words.append(QStringLiteral("Battlefield"));
+        return result;
+    }
+    for (const QString &raw : ability.param(QStringLiteral("AffectedZone")).split(QLatin1Char(','))) {
+        const QString part = raw.trimmed();
+        if (part.compare(QLatin1String("All"), Qt::CaseInsensitive) == 0) {
+            result.all = true;
+            continue;
+        }
+        QString canonical = part;
+        for (const QString &known : knownZoneWords()) {
+            if (known.compare(part, Qt::CaseInsensitive) == 0) {
+                canonical = known;
+                break;
+            }
+        }
+        result.words.append(canonical);
+    }
+    return result;
+}
+
+bool AffectedZones::isSupported() const
+{
+    for (const QString &word : words) {
+        if (!knownZoneWords().contains(word)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool AffectedZones::names(const QString &zoneWord) const
+{
+    if (all) {
+        return true;
+    }
+    for (const QString &word : words) {
+        if (word.compare(zoneWord, Qt::CaseInsensitive) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool AffectedZones::battlefieldOnly() const
+{
+    return !all && words.size() == 1 && words.first() == QLatin1String("Battlefield");
+}
+
+QString AffectedZones::text() const
+{
+    if (all) {
+        return words.isEmpty() ? QStringLiteral("All") : QStringLiteral("All,") + words.join(QLatin1Char(','));
+    }
+    return words.join(QLatin1Char(','));
+}
 
 PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars)
 {
@@ -97,9 +167,9 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
     if (!touchesPt) {
         return result;
     }
-    // A static that works on cards in another zone does not change what is on the battlefield.
-    if (ability.has(QStringLiteral("AffectedZone")) &&
-        ability.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Battlefield")) {
+    // A static that works only on cards in another zone does not change what is on the battlefield. `All` (or a list
+    // naming Battlefield) does, so its battlefield half is read; P/T in the other zones is not applied.
+    if (!AffectedZones::parse(ability).names(QStringLiteral("Battlefield"))) {
         return result;
     }
 
@@ -243,12 +313,12 @@ ColorStatic ColorStatic::parse(const ScriptAbility &ability, const QMap<QString,
     if (!ability.isValid() || ability.api != QLatin1String("Continuous") || !ability.has(QStringLiteral("SetColor"))) {
         return result;
     }
-    // A static that works on cards in another zone does not change what is on the battlefield.
+    // A static that works only on cards in another zone does not change what is on the battlefield. `All` (or a list
+    // naming Battlefield) does, so its battlefield half is read; the server also applies it in the other zones.
     result.present = true;
-    if (ability.has(QStringLiteral("AffectedZone")) &&
-        ability.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Battlefield")) {
-        result.unsupported.append(QStringLiteral("zone:Continuous.AffectedZone.") +
-                                  ability.param(QStringLiteral("AffectedZone")).trimmed());
+    result.zones = AffectedZones::parse(ability);
+    if (!result.zones.isSupported() || !result.zones.names(QStringLiteral("Battlefield"))) {
+        result.unsupported.append(QStringLiteral("zone:Continuous.AffectedZone.") + result.zones.text());
         return result;
     }
     static const QSet<QString> known = {"White", "Blue", "Black", "Red", "Green"};
