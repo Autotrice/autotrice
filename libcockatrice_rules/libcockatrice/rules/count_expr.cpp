@@ -3103,6 +3103,20 @@ CountExpr CountExpr::parse(const QString &text, const QMap<QString, QString> &sv
     return expr;
 }
 
+std::optional<QString> CountExpr::altCostResult(const QString &text, bool altCostPaid)
+{
+    const QString trimmed = text.trimmed();
+    static const QString prefix = QStringLiteral("Count$AltCost.");
+    if (!trimmed.startsWith(prefix)) {
+        return std::nullopt;
+    }
+    const QStringList results = trimmed.mid(prefix.size()).split(QLatin1Char('.'));
+    if (results.size() != 2 || results[0].isEmpty() || results[1].isEmpty()) {
+        return std::nullopt;
+    }
+    return altCostPaid ? results[0] : results[1];
+}
+
 CountExpr CountExpr::parseAmount(const QString &text, const QMap<QString, QString> &svars)
 {
     QString trimmed = text.trimmed();
