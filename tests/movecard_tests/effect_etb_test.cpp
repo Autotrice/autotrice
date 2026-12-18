@@ -37,6 +37,7 @@
 #include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
+#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -59,6 +60,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -132,16 +134,75 @@ const char *kScripts[][2] = {
               "A:SP$ ChangeZoneAll | Origin$ Graveyard | Destination$ Battlefield | ChangeType$ Creature.YouOwn\n"},
     {"brood", "Name:Test Brood\nManaCost:G\nTypes:Sorcery\n"
               "A:SP$ Token | TokenScript$ test_egg | TokenOwner$ You\n"},
+    // Panharmonicon-style doublers: one per covered cause / mode / condition.
+    {"panha", "Name:Test Panha\nManaCost:4\nTypes:Artifact\n"
+              "S:Mode$ Panharmonicon | ValidMode$ ChangesZone,ChangesZoneAll | ValidCard$ Permanent.YouCtrl | "
+              "ValidCause$ Creature | Destination$ Battlefield | Description$ doubles creature ETBs\n"},
+    {"panha_land", "Name:Test Panha Land\nManaCost:4\nTypes:Artifact\n"
+                   "S:Mode$ Panharmonicon | ValidMode$ ChangesZone,ChangesZoneAll | ValidCard$ Permanent.YouCtrl | "
+                   "ValidCause$ Land | Destination$ Battlefield | Description$ doubles land ETBs\n"},
+    {"etb_land", "Name:Test Etb Land\nManaCost:2\nTypes:Artifact\n"
+                 "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Land.YouCtrl | "
+                 "TriggerZones$ Battlefield | Execute$ TrigNoop\nSVar:TrigNoop:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"life_watch", "Name:Test Life Watch\nManaCost:2\nTypes:Artifact\n"
+                   "T:Mode$ LifeGained | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigNoop\n"
+                   "SVar:TrigNoop:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"panha_life_you",
+     "Name:Test Panha Life You\nManaCost:4\nTypes:Artifact\n"
+     "S:Mode$ Panharmonicon | ValidMode$ LifeGained | ValidPlayer$ You | ValidCard$ Permanent.YouCtrl | "
+     "Description$ doubles my life gain triggers\n"},
+    {"panha_life_opp",
+     "Name:Test Panha Life Opp\nManaCost:4\nTypes:Artifact\n"
+     "S:Mode$ Panharmonicon | ValidMode$ LifeGained | ValidPlayer$ Opponent | ValidCard$ Permanent.YouCtrl | "
+     "Description$ doubles opposing life gain triggers\n"},
+    {"spell_watch", "Name:Test Spell Watch\nManaCost:2\nTypes:Artifact\n"
+                    "T:Mode$ SpellCast | ValidCard$ Card | TriggerZones$ Battlefield | Execute$ TrigNoop\n"
+                    "SVar:TrigNoop:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"panha_spell",
+     "Name:Test Panha Spell\nManaCost:4\nTypes:Artifact\n"
+     "S:Mode$ Panharmonicon | ValidMode$ SpellCast | ValidCause$ Instant,Sorcery | ValidActivator$ You | "
+     "ValidCard$ Permanent.YouCtrl | Description$ doubles my instant and sorcery casts\n"},
+    {"counter_watch", "Name:Test Counter Watch\nManaCost:2\nTypes:Artifact\n"
+                      "T:Mode$ CounterAddedOnce | ValidCard$ Permanent.YouCtrl | TriggerZones$ Battlefield | "
+                      "Execute$ TrigNoop\nSVar:TrigNoop:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"panha_counter", "Name:Test Panha Counter\nManaCost:4\nTypes:Artifact\n"
+                      "S:Mode$ Panharmonicon | ValidMode$ CounterAdded,CounterAddedOnce | ValidCard$ "
+                      "Permanent.YouCtrl | Description$ doubles counter triggers\n"},
+    {"sac_watch", "Name:Test Sac Watch\nManaCost:2\nTypes:Artifact\n"
+                  "T:Mode$ Sacrificed | ValidCard$ Creature | TriggerZones$ Battlefield | Execute$ TrigNoop\n"
+                  "SVar:TrigNoop:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"panha_sac", "Name:Test Panha Sac\nManaCost:4\nTypes:Artifact\n"
+                  "S:Mode$ Panharmonicon | ValidMode$ Sacrificed | ValidCard$ Permanent.YouCtrl | "
+                  "Description$ doubles sacrifice triggers\n"},
+    {"edict", "Name:Test Edict\nManaCost:1 B\nTypes:Sorcery\nA:SP$ Sacrifice | Defined$ You | SacValid$ Creature\n"},
+    {"discard_watch", "Name:Test Discard Watch\nManaCost:2\nTypes:Artifact\n"
+                      "T:Mode$ Discarded | ValidCard$ Card | TriggerZones$ Battlefield | Execute$ TrigNoop\n"
+                      "SVar:TrigNoop:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"panha_discard", "Name:Test Panha Discard\nManaCost:4\nTypes:Artifact\n"
+                      "S:Mode$ Panharmonicon | ValidMode$ Discarded | ValidCard$ Permanent.YouCtrl | "
+                      "Description$ doubles discard triggers\n"},
+    {"churner", "Name:Test Churner\nManaCost:B\nTypes:Sorcery\n"
+                "A:SP$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose | DiscardValid$ Card.Creature\n"},
+    {"panha_gated", "Name:Test Panha Gated\nManaCost:4\nTypes:Artifact\n"
+                    "S:Mode$ Panharmonicon | ValidMode$ ChangesZone | ValidCard$ Permanent.YouCtrl | "
+                    "ValidCause$ Land | Destination$ Battlefield | IsPresent$ Creature.YouCtrl | "
+                    "PresentCompare$ GE2 | Description$ doubles while you control two creatures\n"},
 };
 
-const char *kNames[] = {"Test Bear", "Test Warden", "Test Sloth", "Test Rally", "Test Brood"};
+const char *kNames[] = {"Test Bear",        "Test Warden",         "Test Sloth",          "Test Rally",
+                        "Test Brood",       "Test Panha",          "Test Panha Land",     "Test Etb Land",
+                        "Test Life Watch",  "Test Panha Life You", "Test Panha Life Opp", "Test Spell Watch",
+                        "Test Panha Spell", "Test Counter Watch",  "Test Panha Counter",  "Test Sac Watch",
+                        "Test Panha Sac",   "Test Edict",          "Test Discard Watch",  "Test Panha Discard",
+                        "Test Churner",     "Test Panha Gated"};
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : kNames) {
-        deck.addCard(name, "main");
-        deck.addCard(name, "main");
+        for (int i = 0; i < 4; ++i) {
+            deck.addCard(name, "main");
+        }
     }
     for (int i = 0; i < 20; ++i) {
         deck.addCard("Forest", "main");
@@ -308,6 +369,16 @@ protected:
         return send(player, command);
     }
 
+    /// A client's Command_IncCounter on the life counter (counter 0).
+    Response::ResponseCode lifeCmd(Server_Player *player, int delta)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_IncCounter::ext);
+        cmd->set_counter_id(0);
+        cmd->set_delta(delta);
+        return send(player, command);
+    }
+
     static Server_Card *stackTop(Server_Player *player)
     {
         const QList<Server_Card *> cards = zone(player, ZoneNames::STACK)->getCards();
@@ -323,6 +394,16 @@ protected:
             }
         }
         return result;
+    }
+
+    /// G1a: identical offers from one event share a token; this counts the triggers they stand for.
+    static int offerCount(Server_Player *player)
+    {
+        int count = 0;
+        for (Server_Card *card : offers(player)) {
+            count += card->getOfferCount();
+        }
+        return count;
     }
 
     static QList<Server_Card *> tokensNamed(Server_Player *player, const QString &name)
@@ -387,6 +468,145 @@ TEST_F(EffectEtbTest, AutomationOffAppliesNothing)
     ASSERT_NE(sloth, nullptr);
     ASSERT_EQ(moveCmd(players[0], sloth, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+TEST_F(EffectEtbTest, PanharmoniconDoublesAndTriplesEnterTriggers)
+{
+    startGame();
+    place(players[0], "Test Warden", ZoneNames::TABLE);
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::HAND);
+    int before = offerCount(players[0]);
+    ASSERT_EQ(moveCmd(players[0], bear, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    EXPECT_EQ(offerCount(players[0]) - before, 1) << "no doubler: the Warden's trigger is single";
+
+    place(players[0], "Test Panha", ZoneNames::TABLE);
+    bear = place(players[0], "Test Bear", ZoneNames::HAND);
+    before = offerCount(players[0]);
+    ASSERT_EQ(moveCmd(players[0], bear, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    EXPECT_EQ(offerCount(players[0]) - before, 2) << "one Panharmonicon doubles it";
+
+    place(players[0], "Test Panha", ZoneNames::TABLE);
+    bear = place(players[0], "Test Bear", ZoneNames::HAND);
+    before = offerCount(players[0]);
+    ASSERT_EQ(moveCmd(players[0], bear, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    EXPECT_EQ(offerCount(players[0]) - before, 3) << "two Panharmonicons double it twice";
+}
+
+TEST_F(EffectEtbTest, PanharmoniconValidCauseExcludesOtherEnteringCards)
+{
+    startGame();
+    place(players[0], "Test Etb Land", ZoneNames::TABLE);
+    place(players[0], "Test Panha", ZoneNames::TABLE); // creature causes only
+    Server_Card *forest = place(players[0], "Forest", ZoneNames::HAND);
+    int before = offerCount(players[0]);
+    ASSERT_EQ(moveCmd(players[0], forest, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    EXPECT_EQ(offerCount(players[0]) - before, 1) << "a land entering is not a creature cause";
+
+    place(players[0], "Test Panha Land", ZoneNames::TABLE);
+    forest = place(players[0], "Forest", ZoneNames::HAND);
+    before = offerCount(players[0]);
+    ASSERT_EQ(moveCmd(players[0], forest, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    EXPECT_EQ(offerCount(players[0]) - before, 2) << "the land doubler covers it";
+}
+
+TEST_F(EffectEtbTest, PanharmoniconLifeGainedJudgesValidModeAndValidPlayer)
+{
+    startGame();
+    place(players[0], "Test Life Watch", ZoneNames::TABLE);
+    place(players[0], "Test Panha Life Opp", ZoneNames::TABLE);
+    ASSERT_EQ(lifeCmd(players[0], 2), Response::RespOk);
+    EXPECT_EQ(offerCount(players[0]), 1) << "the opponent-only life doubler does not cover my gain";
+
+    place(players[0], "Test Panha Life You", ZoneNames::TABLE);
+    ASSERT_EQ(lifeCmd(players[0], 2), Response::RespOk);
+    EXPECT_EQ(offerCount(players[0]), 1 + 2) << "my doubler adds one more offer";
+}
+
+TEST_F(EffectEtbTest, PanharmoniconSpellCastJudgesValidCauseAndActivator)
+{
+    startGame();
+    place(players[0], "Test Spell Watch", ZoneNames::TABLE);
+    place(players[0], "Test Panha Spell", ZoneNames::TABLE);
+    ASSERT_EQ(cast(players[0], "Test Bear"), Response::RespOk);
+    EXPECT_EQ(offerCount(players[0]), 1) << "a creature spell is not an instant or sorcery";
+    ASSERT_EQ(cast(players[0], "Test Brood"), Response::RespOk);
+    EXPECT_EQ(offerCount(players[0]), 1 + 2) << "a sorcery is doubled";
+}
+
+TEST_F(EffectEtbTest, PanharmoniconCounterTriggerIsDoubled)
+{
+    startGame();
+    place(players[0], "Test Counter Watch", ZoneNames::TABLE);
+    place(players[0], "Test Panha Counter", ZoneNames::TABLE);
+    Server_Card *sloth = place(players[0], "Test Sloth", ZoneNames::HAND);
+    ASSERT_NE(sloth, nullptr);
+    ASSERT_EQ(moveCmd(players[0], sloth, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    EXPECT_EQ(offerCount(players[0]), 2) << "the counters put on entering offer their trigger twice";
+}
+
+TEST_F(EffectEtbTest, PanharmoniconSacrificeTriggerIsDoubled)
+{
+    startGame();
+    place(players[0], "Test Sac Watch", ZoneNames::TABLE);
+    place(players[0], "Test Panha Sac", ZoneNames::TABLE);
+    place(players[0], "Test Bear", ZoneNames::TABLE); // the only creature: no sacrifice question
+    Server_Card *edict = place(players[0], "Test Edict", ZoneNames::STACK);
+    ASSERT_NE(edict, nullptr);
+    ASSERT_EQ(resolve(players[0], edict), Response::RespOk);
+    EXPECT_EQ(offerCount(players[0]), 2);
+}
+
+TEST_F(EffectEtbTest, PanharmoniconDiscardTriggerIsDoubled)
+{
+    startGame();
+    place(players[0], "Test Discard Watch", ZoneNames::TABLE);
+    place(players[0], "Test Panha Discard", ZoneNames::TABLE);
+    // Empty the hand, then hold exactly one creature so the discard needs no question.
+    while (!zone(players[0], ZoneNames::HAND)->getCards().isEmpty()) {
+        CardToMove move;
+        move.set_card_id(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::HAND), {&move},
+                                       zone(players[0], ZoneNames::DECK), 0, 0),
+                  Response::RespOk);
+    }
+    place(players[0], "Test Bear", ZoneNames::HAND);
+    Server_Card *churner = place(players[0], "Test Churner", ZoneNames::STACK);
+    ASSERT_NE(churner, nullptr);
+    ASSERT_EQ(resolve(players[0], churner), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 2)
+        << "the discarded creature and the resolved discard spell";
+    EXPECT_EQ(offerCount(players[0]), 2);
+}
+
+TEST_F(EffectEtbTest, PanharmoniconStaticConditionGateIsMeasured)
+{
+    startGame();
+    place(players[0], "Test Etb Land", ZoneNames::TABLE);
+    place(players[0], "Test Panha Gated", ZoneNames::TABLE);
+    Server_Card *forest = place(players[0], "Forest", ZoneNames::HAND);
+    int before = offerCount(players[0]);
+    ASSERT_EQ(moveCmd(players[0], forest, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    EXPECT_EQ(offerCount(players[0]) - before, 1) << "fewer than two creatures: the gate is closed";
+
+    place(players[0], "Test Bear", ZoneNames::TABLE);
+    place(players[0], "Test Bear", ZoneNames::TABLE);
+    forest = place(players[0], "Forest", ZoneNames::HAND);
+    before = offerCount(players[0]);
+    ASSERT_EQ(moveCmd(players[0], forest, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    EXPECT_EQ(offerCount(players[0]) - before, 2) << "two creatures: the gate holds and the trigger doubles";
+}
+
+TEST_F(EffectEtbTest, PanharmoniconOffersAreUndoneWithTheResolve)
+{
+    startGame();
+    place(players[0], "Test Panha", ZoneNames::TABLE);
+    place(players[0], "Test Warden", ZoneNames::TABLE);
+    ASSERT_EQ(cast(players[0], "Test Brood"), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], stackTop(players[0])), Response::RespOk);
+    ASSERT_EQ(offerCount(players[0]), 2) << "the token entering is doubled";
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_EQ(offerCount(players[0]), 0);
 }
 
 } // namespace
