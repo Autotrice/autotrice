@@ -142,6 +142,35 @@ private:
     const RefCardsScope *previous;
 };
 
+/// Q1b: the offered trigger's objects for the selector properties `TriggeredCard`, `TriggeredAttacker`,
+/// `TriggeredNewCard` and `TriggeredTarget`, for the duration of that trigger's resolve (and its target query).
+/// The server opens it around an offer's resolve; factsOf then marks every candidate card that is one of them.
+/// A null object with its known flag set means the event had none of that kind (a damage trigger that hit a player
+/// has no target card), which answers No; a null object that is not known leaves the property unanswerable.
+/// Like RefCardsScope it is thread-local and nests (the innermost resolve wins).
+class TriggeredObjectsScope
+{
+public:
+    TriggeredObjectsScope(const Server_Card *triggeredCard,
+                          const Server_Card *triggeredAttacker,
+                          const Server_Card *triggeredNewCard,
+                          const Server_Card *triggeredTarget,
+                          bool triggeredTargetKnown);
+    ~TriggeredObjectsScope();
+    TriggeredObjectsScope(const TriggeredObjectsScope &) = delete;
+    TriggeredObjectsScope &operator=(const TriggeredObjectsScope &) = delete;
+    static const TriggeredObjectsScope *current();
+
+    const Server_Card *triggeredCard = nullptr;
+    const Server_Card *triggeredAttacker = nullptr;
+    const Server_Card *triggeredNewCard = nullptr;
+    const Server_Card *triggeredTarget = nullptr;
+    bool triggeredTargetKnown = false;
+
+private:
+    const TriggeredObjectsScope *previous;
+};
+
 /// What selectors need to know about @p card. @p isSource marks the card whose effect is being
 /// evaluated and @p sourceAttachedTo that the source is attached to @p card. With @p source, the type and colour
 /// that card chose (ChooseType / ChooseColor) are in the facts for `ChosenType` selectors.

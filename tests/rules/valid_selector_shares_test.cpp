@@ -217,3 +217,42 @@ TEST(ValidSelectorSharesTest, FirstTurnControlled)
     EXPECT_EQ(plain.matches(f), Match::No);
     EXPECT_EQ(neg.matches(f), Match::Yes);
 }
+
+TEST(ValidSelectorSharesTest, TriggerObjectProperties)
+{
+    // `TriggeredCard|Attacker|NewCard|Target` are properties (bare, after a base, or as the base) and the generic `!`
+    // negates them.
+    for (const char *sel :
+         {"Card.TriggeredCard", "Card.!TriggeredCard", "TriggeredCard", "TriggeredAttacker", "TriggeredNewCard",
+          "TriggeredTarget", "TriggeredAttacker.Creature", "Creature.!TriggeredTarget"}) {
+        const ValidSelector parsed = ValidSelector::parse(QString::fromLatin1(sel));
+        EXPECT_TRUE(parsed.isSupported()) << sel << " -> " << parsed.unsupported.join(", ").toStdString();
+    }
+
+    CardFacts card = makeCard(QStringLiteral("Test Bear"), {"Creature", "Bear"});
+    const ValidSelector triggeredCard = ValidSelector::parse(QStringLiteral("Card.TriggeredCard"));
+    // Outside an offered trigger's resolve nothing supplied the object: Unknown, never a match.
+    EXPECT_EQ(triggeredCard.matches(card), Match::Unknown);
+    card.triggeredCardObject.known = true;
+    EXPECT_EQ(triggeredCard.matches(card), Match::No);
+    card.triggeredCardObject.isObject = true;
+    EXPECT_EQ(triggeredCard.matches(card), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse(QStringLiteral("Card.!TriggeredCard")).matches(card), Match::No);
+
+    // As a base it still takes other properties: the attacker must also be a creature.
+    const ValidSelector attackerCreature = ValidSelector::parse(QStringLiteral("TriggeredAttacker.Creature"));
+    card.triggeredAttackerObject.known = true;
+    EXPECT_EQ(attackerCreature.matches(card), Match::No) << "a Bear is a creature but not the attacker";
+    card.triggeredAttackerObject.isObject = true;
+    EXPECT_EQ(attackerCreature.matches(card), Match::Yes);
+    card.types = {"Artifact"};
+    EXPECT_EQ(attackerCreature.matches(card), Match::No) << "the attacker is not a creature";
+    card.types = {"Creature", "Bear"};
+
+    // A target the event had (damage to a player) is known and matches no card: `!TriggeredTarget` is Yes, not Unknown.
+    card.triggeredTargetObject.known = true;
+    EXPECT_EQ(ValidSelector::parse(QStringLiteral("Card.TriggeredTarget")).matches(card), Match::No);
+    EXPECT_EQ(ValidSelector::parse(QStringLiteral("Card.!TriggeredTarget")).matches(card), Match::Yes);
+    card.triggeredTargetObject.isObject = true;
+    EXPECT_EQ(ValidSelector::parse(QStringLiteral("Card.!TriggeredTarget")).matches(card), Match::No);
+}

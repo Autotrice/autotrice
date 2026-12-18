@@ -2094,6 +2094,32 @@ const RefCardsScope *RefCardsScope::current()
     return activeRefCards;
 }
 
+namespace
+{
+thread_local const TriggeredObjectsScope *activeTriggeredObjects = nullptr;
+}
+
+TriggeredObjectsScope::TriggeredObjectsScope(const Server_Card *triggeredCard,
+                                             const Server_Card *triggeredAttacker,
+                                             const Server_Card *triggeredNewCard,
+                                             const Server_Card *triggeredTarget,
+                                             bool triggeredTargetKnown)
+    : triggeredCard(triggeredCard), triggeredAttacker(triggeredAttacker), triggeredNewCard(triggeredNewCard),
+      triggeredTarget(triggeredTarget), triggeredTargetKnown(triggeredTargetKnown), previous(activeTriggeredObjects)
+{
+    activeTriggeredObjects = this;
+}
+
+TriggeredObjectsScope::~TriggeredObjectsScope()
+{
+    activeTriggeredObjects = previous;
+}
+
+const TriggeredObjectsScope *TriggeredObjectsScope::current()
+{
+    return activeTriggeredObjects;
+}
+
 Server_Card *livePartnerOf(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
     Server_Card *partner = card ? card->getPairedWith() : nullptr;
@@ -2126,7 +2152,29 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
                          const Server_Card *source,
                          bool needKeywords)
 {
-    return buildFacts(library, card, youControl, isSource, sourceAttachedTo, source, true, nullptr, needKeywords);
+    rules::CardFacts facts =
+        buildFacts(library, card, youControl, isSource, sourceAttachedTo, source, true, nullptr, needKeywords);
+    // Q1b: `TriggeredCard` / `TriggeredAttacker` / `TriggeredNewCard` / `TriggeredTarget` say whether this card IS
+    // the offered trigger's object. Overlaid after the caches, which know nothing of the resolving trigger.
+    if (const TriggeredObjectsScope *objects = TriggeredObjectsScope::current()) {
+        if (objects->triggeredCard) {
+            facts.triggeredCardObject.known = true;
+            facts.triggeredCardObject.isObject = objects->triggeredCard == card;
+        }
+        if (objects->triggeredAttacker) {
+            facts.triggeredAttackerObject.known = true;
+            facts.triggeredAttackerObject.isObject = objects->triggeredAttacker == card;
+        }
+        if (objects->triggeredNewCard) {
+            facts.triggeredNewCardObject.known = true;
+            facts.triggeredNewCardObject.isObject = objects->triggeredNewCard == card;
+        }
+        if (objects->triggeredTargetKnown) {
+            facts.triggeredTargetObject.known = true;
+            facts.triggeredTargetObject.isObject = objects->triggeredTarget && objects->triggeredTarget == card;
+        }
+    }
+    return facts;
 }
 
 namespace

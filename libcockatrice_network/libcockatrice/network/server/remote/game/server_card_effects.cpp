@@ -2348,6 +2348,15 @@ QString CardEffectResolver::resolve(Server_Card *card,
                                     PromptCursor *cursor,
                                     const QString &faceName)
 {
+    // Q1b: the offered trigger's objects, so `TriggeredCard` / `TriggeredAttacker` / `TriggeredNewCard` /
+    // `TriggeredTarget` in any selector this resolve reads name the trigger's own card. The scope is a copy of the
+    // pointers: the offer may move while it resolves.
+    std::optional<serverrules::TriggeredObjectsScope> triggeredObjects;
+    if (card->isOfferedTrigger()) {
+        const TriggerEventRecord &event = card->getOfferedEvent();
+        triggeredObjects.emplace(event.cardPtr(), event.attackerPtr(), event.newCardPtr(), event.damagedCardPtr(),
+                                 event.damagedPlayer >= 0);
+    }
     // GAP-LOG: every refusal and partial resolve passes through here. Reasons recorded with codes further in are
     // not repeated as free text.
     gaplog::GapScope scope(game, card->getName(), card->isOfferedTrigger() ? QStringLiteral("T") : QStringLiteral("SP"),
@@ -9433,6 +9442,14 @@ static bool targetedLink(const rules::CardFace &face,
 void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTargets &out) const
 {
     serverrules::BoardEvalScope evalScope(game, library);
+    // Q1b: the offered trigger's objects, so a `ValidTgts$ Creature.!TriggeredTarget` style filter can name them
+    // while the client picks targets (the same scope the resolve opens).
+    std::optional<serverrules::TriggeredObjectsScope> triggeredObjects;
+    if (spell->isOfferedTrigger()) {
+        const TriggerEventRecord &event = spell->getOfferedEvent();
+        triggeredObjects.emplace(event.cardPtr(), event.attackerPtr(), event.newCardPtr(), event.damagedCardPtr(),
+                                 event.damagedPlayer >= 0);
+    }
     auto refuse = [&out](Response_ValidTargets::Status status, const QString &reason) {
         out.set_status(status);
         out.set_reason(reason.toStdString());
