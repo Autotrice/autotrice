@@ -151,6 +151,9 @@ const char *kScripts[][2] = {
      "Name:Test Snubdx\nManaCost:1 U\nTypes:Instant\n"
      "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ DamageYou<X> | UnlessPayer$ Targeted\n"
      "SVar:X:Count$Valid Creature.YouCtrl\n"},
+    {"snubdisc", "Name:Test Snubdisc\nManaCost:1 U\nTypes:Instant\n"
+                 "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ Discard<1/Card> | UnlessPayer$ "
+                 "Targeted\n"},
     {"sink", "Name:Test Sink\nManaCost:X U\nTypes:Instant\n"
              "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ X\nSVar:X:Count$xPaid\n"},
     {"tariff", "Name:Test Tariff\nManaCost:X\nTypes:Sorcery\n"
@@ -172,6 +175,25 @@ const char *kScripts[][2] = {
     {"subsd", "Name:Test Subsd\nManaCost:1 U\nTypes:Instant\n"
               "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ 3 | UnlessPayer$ Targeted | "
               "UnlessResolveSubs$ WhenPaid | SubAbility$ DBGain\nSVar:DBGain:DB$ GainLife | LifeAmount$ 4\n"},
+    // V3b: the remaining UnlessCost$ parts pay through ordinary effect links.
+    {"revunless", "Name:Test Revunless\nManaCost:3 W\nTypes:Enchantment\n"
+                  "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+                  "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ Reveal<1/Bear> | UnlessPayer$ You\n"},
+    {"tapunless", "Name:Test Tapunless\nManaCost:3 W\nTypes:Enchantment\n"
+                  "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+                  "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ tapXType<1/Bear> | UnlessPayer$ You\n"},
+    {"lairunless", "Name:Test Lairunless\nManaCost:3 W\nTypes:Enchantment\n"
+                   "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+                   "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ Return<1/Land.nonLair/non-Lair land> | "
+                   "UnlessPayer$ You\n"},
+    {"discunless", "Name:Test Discunless\nManaCost:3 W\nTypes:Enchantment\n"
+                   "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+                   "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ Discard<1/Card> | UnlessPayer$ "
+                   "TriggeredCardController\n"},
+    {"addother", "Name:Test Addother\nManaCost:3 W\nTypes:Enchantment\n"
+                 "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+                 "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ AddCounter<1/OIL/Bear/a bear you control> | "
+                 "UnlessPayer$ You | UnlessSwitched$ True\n"},
     {"bear", "Name:Test Bear\nManaCost:1\nTypes:Creature Bear\nPT:2/2\n"},
     {"insight", "Name:Test Insight\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
@@ -190,12 +212,15 @@ QString cardsFolder()
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Tithe",          "Test Levy",    "Test Toll",    "Test Tax",    "Test Hard",  "Test Leak",
-          "Test Snub",           "Test Snubsac", "Test Snubdmg", "Test Snubdx", "Test Sink",  "Test Tariff",
-          "Test Pick",           "Test Insight", "Test Energy",  "Test Bear",   "Test Bear",  "Test Bear",
-          "Abandon Attachments", "Crypt Lurker", "Test Subsa",   "Test Subsb",  "Test Subsc", "Test Subsd",
-          "Test Subsb",          "Test Subsd",   "Test Insight"}) {
+    for (const char *name : {"Test Tithe",     "Test Levy",       "Test Toll",           "Test Tax",
+                             "Test Hard",      "Test Leak",       "Test Snub",           "Test Snubsac",
+                             "Test Snubdmg",   "Test Snubdx",     "Test Sink",           "Test Tariff",
+                             "Test Pick",      "Test Insight",    "Test Energy",         "Test Bear",
+                             "Test Bear",      "Test Bear",       "Abandon Attachments", "Crypt Lurker",
+                             "Test Subsa",     "Test Subsb",      "Test Subsc",          "Test Subsd",
+                             "Test Subsb",     "Test Subsd",      "Test Insight",        "Test Revunless",
+                             "Test Tapunless", "Test Lairunless", "Test Addother",       "Test Discunless",
+                             "Test Snubdisc"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -558,9 +583,9 @@ TEST(UnlessSpecTest, ParsesWhatTheServerCanAsk)
     EXPECT_FALSE(parse("DB$ Tap | UnlessCost$ Sac<1/Artifact;Bogus.nope> | UnlessPayer$ You").isSupported());
     EXPECT_FALSE(parse("DB$ Tap | UnlessCost$ Sac<1/CARDNAME> | UnlessPayer$ Player").isSupported())
         << "only the source's controller sacrifices it";
-    EXPECT_FALSE(parse("DB$ Tap | UnlessCost$ Discard<1/Card> | UnlessPayer$ Player").isSupported());
-    EXPECT_FALSE(parse("DB$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ Discard<1/Card>").isSupported())
-        << "the countered spell's controller is asked after planning, which pays mana only";
+    EXPECT_TRUE(parse("DB$ Tap | UnlessCost$ Discard<1/Card> | UnlessPayer$ Player").isSupported());
+    EXPECT_TRUE(parse("DB$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ Discard<1/Card>").isSupported())
+        << "the countered spell's controller discards their own card";
     EXPECT_EQ(parse("DB$ GainLife | UnlessCost$ X").unsupported, QStringList{QStringLiteral("unless:cost:X")});
     // UNLESS-VARIABLE-MANA: with the face's SVars an X the evaluator reads is a variable amount.
     const QMap<QString, QString> svars{{"X", "Count$xPaid"}, {"Y", "Count$NoSuchCount"}};
@@ -582,14 +607,14 @@ TEST(UnlessSpecTest, ParsesWhatTheServerCanAsk)
     EXPECT_TRUE(parse("DB$ GainLife | UnlessCost$ 2 | UnlessPayer$ Targeted").isSupported());
     EXPECT_EQ(parse("DB$ GainLife | UnlessCost$ 2 | UnlessPayer$ Player").payer, UnlessSpec::Payer::Any);
     EXPECT_TRUE(parse("DB$ GainLife | UnlessCost$ 2 | UnlessPayer$ Player").isSupported());
-    EXPECT_FALSE(parse("DB$ GainLife | UnlessCost$ PayLife<3> | UnlessPayer$ Player").isSupported())
-        << "every player in turn pays mana only";
+    EXPECT_TRUE(parse("DB$ GainLife | UnlessCost$ PayLife<3> | UnlessPayer$ Player").isSupported())
+        << "the one who pays loses their own life";
     // L1a: the opponents are a Defined payer now (asked in turn order); a form the player resolver doesn't read isn't.
     EXPECT_EQ(parse("DB$ GainLife | UnlessCost$ 2 | UnlessPayer$ Player.Opponent").payer, UnlessSpec::Payer::Defined);
     EXPECT_EQ(parse("DB$ GainLife | UnlessCost$ 2 | UnlessPayer$ Nobody").unsupported,
               QStringList{QStringLiteral("unless:payer:Nobody")});
-    EXPECT_FALSE(parse("DB$ GainLife | UnlessCost$ PayLife<3> | UnlessPayer$ Targeted").isSupported())
-        << "a targeted payer pays mana only";
+    EXPECT_TRUE(parse("DB$ GainLife | UnlessCost$ PayLife<3> | UnlessPayer$ Targeted").isSupported())
+        << "the targeted player pays their own life";
     const rules::ScriptAbility stripped = UnlessSpec::stripped(
         rules::ScriptAbility::parse("DB$ GainLife | LifeAmount$ 2 | UnlessCost$ 2 | UnlessPayer$ You | SubAbility$ X"));
     EXPECT_FALSE(stripped.has(QStringLiteral("UnlessCost")));
@@ -1476,4 +1501,183 @@ TEST_F(UnlessPaysTest, ResolveSubsWhenPaidOnCounterRunsTheSubsOnlyWhenPaid)
     ASSERT_EQ(resolveCmd(players[0], counter2), Response::RespOk);
     answer(0);
     EXPECT_EQ(lifeOf(players[0]), life + 4) << "paid: WhenPaid subs run";
+}
+
+// V3b: the remaining cost parts and payer spellings are read.
+TEST(UnlessSpecTest, V3bReadsTheRemainingCostPartsAndPayers)
+{
+    using rules::UnlessSpec;
+    const auto parse = [](const char *text) { return UnlessSpec::parse(rules::ScriptAbility::parse(text)); };
+    // tapXType: the payer taps exactly N permanents of the type.
+    UnlessSpec spec = parse("DB$ GainLife | UnlessCost$ tapXType<2/Creature> | UnlessPayer$ You");
+    EXPECT_TRUE(spec.isSupported()) << spec.unsupported.join(',').toStdString();
+    ASSERT_TRUE(spec.hasPart);
+    EXPECT_EQ(spec.paymentLink().api, QStringLiteral("Tap"));
+    EXPECT_EQ(spec.paymentLink().param(QStringLiteral("CardChoices")), QStringLiteral("Creature.YouCtrl"));
+    EXPECT_EQ(spec.paymentLink().param(QStringLiteral("ChoiceExactly")), QStringLiteral("True"));
+    EXPECT_EQ(spec.partText(), QStringLiteral("tap 2 Creature"));
+    // Tap asks the caster, so another payer stays manual.
+    EXPECT_FALSE(parse("DB$ GainLife | UnlessCost$ tapXType<1/Creature> | UnlessPayer$ Opponent").isSupported());
+    // Reveal: the named player shows N cards of the type from their hand.
+    spec = parse("DB$ GainLife | UnlessCost$ Reveal<1/Bear> | UnlessPayer$ Opponent");
+    EXPECT_TRUE(spec.isSupported()) << spec.unsupported.join(',').toStdString();
+    EXPECT_EQ(spec.paymentLink().api, QStringLiteral("Reveal"));
+    EXPECT_EQ(spec.paymentLink().param(QStringLiteral("RevealValid")), QStringLiteral("Bear"));
+    EXPECT_EQ(spec.paymentLink().param(QStringLiteral("NumCards")), QStringLiteral("1"));
+    EXPECT_EQ(spec.partText(), QStringLiteral("reveal 1 Bear"));
+    // Lair is a land subtype the server reads, so a non-Lair land can be returned.
+    EXPECT_TRUE(
+        parse("DB$ GainLife | UnlessCost$ Return<1/Land.nonLair/non-Lair land> | UnlessPayer$ You").isSupported());
+    // AddCounter with no third argument is the source; another permanent is chosen, then counted.
+    spec = parse("DB$ GainLife | UnlessCost$ AddCounter<1/M1M1> | UnlessPayer$ You");
+    EXPECT_TRUE(spec.isSupported());
+    EXPECT_EQ(spec.paymentLink().api, QStringLiteral("PutCounter"));
+    spec = parse("DB$ GainLife | UnlessCost$ AddCounter<1/OIL/Bear/a bear you control> | UnlessPayer$ You");
+    EXPECT_TRUE(spec.isSupported()) << spec.unsupported.join(',').toStdString();
+    const QList<rules::ScriptAbility> links = spec.paymentLinks();
+    ASSERT_EQ(links.size(), 2);
+    EXPECT_EQ(links[0].api, QStringLiteral("ChooseCard"));
+    EXPECT_EQ(links[0].param(QStringLiteral("Choices")), QStringLiteral("Bear"));
+    EXPECT_EQ(links[0].param(QStringLiteral("ControlledByPlayer")), QStringLiteral("Chooser"));
+    EXPECT_EQ(links[1].api, QStringLiteral("PutCounter"));
+    EXPECT_EQ(links[1].param(QStringLiteral("Defined")), QStringLiteral("Remembered"));
+    // The triggering ability's controller is the source's controller.
+    EXPECT_EQ(parse("DB$ GainLife | UnlessCost$ 2 | UnlessPayer$ TriggeredSourceController").payer,
+              UnlessSpec::Payer::Defined);
+    EXPECT_EQ(parse("DB$ GainLife | UnlessCost$ 2 | UnlessPayer$ TriggeredSourceSAController").payer,
+              UnlessSpec::Payer::Defined);
+    EXPECT_EQ(parse("DB$ GainLife | UnlessCost$ 2 | UnlessPayer$ TriggeredSourceSAController").payerText,
+              QStringLiteral("TriggeredSourceController"));
+    // X and ChosenNumber amounts are read from the face's SVars.
+    const QMap<QString, QString> svars{{QStringLiteral("X"), QStringLiteral("Count$xPaid")},
+                                       {QStringLiteral("Y"), QStringLiteral("Count$ChosenNumber")}};
+    const auto withSvars = [&svars](const char *text) {
+        return UnlessSpec::parse(rules::ScriptAbility::parse(text), &svars);
+    };
+    EXPECT_TRUE(withSvars("DB$ GainLife | UnlessCost$ PayEnergy<Y> | UnlessPayer$ You").isSupported());
+    EXPECT_TRUE(withSvars("DB$ GainLife | UnlessCost$ Y | UnlessPayer$ You").isSupported());
+}
+
+TEST_F(UnlessPaysTest, RevealUnlessShowsACardAndSkipsTheEffect)
+{
+    startGame();
+    place(players[0], "Test Revunless", ZoneNames::TABLE);
+    place(players[0], "Test Bear", ZoneNames::HAND);
+    place(players[0], "Test Bear", ZoneNames::HAND);
+    ASSERT_EQ(drawCmd(players[1], 1), Response::RespOk);
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answer(0); // pay
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the reveal asks which card";
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[0]->getPlayerId());
+    answer();
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(lifeOf(players[0]), life) << "paid: the effect does not happen";
+    EXPECT_EQ(countIn(players[0], ZoneNames::HAND, "Test Bear"), 2) << "revealing moves nothing";
+}
+
+TEST_F(UnlessPaysTest, DiscardUnlessDiscardsThePayersPickAndSkipsTheEffect)
+{
+    startGame();
+    place(players[0], "Test Discunless", ZoneNames::TABLE);
+    ASSERT_EQ(drawCmd(players[1], 2), Response::RespOk); // two cards to choose from
+    const int life = lifeOf(players[0]);
+    const int hand = zone(players[1], ZoneNames::HAND)->getCards().size();
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
+    answer(0); // pay
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the discard asks which card";
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
+    answer();
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(lifeOf(players[0]), life) << "paid: the effect does not happen";
+    EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), hand - 1);
+}
+
+TEST_F(UnlessPaysTest, CounterUnlessTargetedPayerDiscardsTheirOwnCardAndKeepsTheSpell)
+{
+    startGame();
+    ASSERT_EQ(drawCmd(players[1], 2), Response::RespOk); // cards to discard
+    Server_Card *victim = place(players[1], "Test Insight", ZoneNames::STACK);
+    Server_Card *counter = place(players[0], "Test Snubdisc", ZoneNames::STACK);
+    ASSERT_EQ(stackArrowCmd(players[0], counter, players[1], victim), Response::RespOk);
+    const int hand = zone(players[1], ZoneNames::HAND)->getCards().size();
+    ASSERT_EQ(resolveCmd(players[0], counter), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
+    answer(0); // pay
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the discard asks which card";
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
+    answer();
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(countIn(players[1], ZoneNames::STACK, "Test Insight"), 1) << "paid: not countered";
+    EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), hand - 1);
+    EXPECT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), hand);
+}
+
+TEST_F(UnlessPaysTest, TapXTypeUnlessTapsThePickAndUndoUntaps)
+{
+    startGame();
+    place(players[0], "Test Tapunless", ZoneNames::TABLE);
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(drawCmd(players[1], 1), Response::RespOk);
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answer(0); // pay
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the tap asks which permanent";
+    answer();
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(bear->getTapped());
+    EXPECT_EQ(lifeOf(players[0]), life);
+    // One undo unit: the permanent untaps.
+    EXPECT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_FALSE(bear->getTapped());
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(UnlessPaysTest, ReturnNonLairLandUnlessReturnsItAndSkipsTheEffect)
+{
+    startGame();
+    place(players[0], "Test Lairunless", ZoneNames::TABLE);
+    place(players[0], "Forest", ZoneNames::TABLE);
+    place(players[0], "Forest", ZoneNames::TABLE);
+    ASSERT_EQ(drawCmd(players[1], 1), Response::RespOk);
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answer(0); // pay
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the return asks which land";
+    answer();
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(lifeOf(players[0]), life) << "paid: the effect does not happen";
+    EXPECT_EQ(countIn(players[0], ZoneNames::HAND, "Forest"), 1);
+    EXPECT_EQ(countIn(players[0], ZoneNames::TABLE, "Forest"), 1);
+}
+
+TEST_F(UnlessPaysTest, AddCounterOnAnotherPermanentCountsItAndUndoRemovesIt)
+{
+    startGame();
+    place(players[0], "Test Addother", ZoneNames::TABLE);
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *bear2 = place(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(drawCmd(players[1], 1), Response::RespOk);
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answer(0); // pay
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the choice asks which permanent";
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[0]->getPlayerId());
+    answer();
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    const int oil = bear->counterIdForType(QStringLiteral("OIL"));
+    ASSERT_GE(oil, 0);
+    EXPECT_EQ(bear->getCounter(oil) + bear2->getCounter(oil), 1);
+    EXPECT_EQ(lifeOf(players[0]), life + 3) << "switched: paying lets the effect happen";
+    EXPECT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_EQ(bear->getCounter(oil) + bear2->getCounter(oil), 0);
+    EXPECT_EQ(lifeOf(players[0]), life);
 }

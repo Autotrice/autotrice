@@ -84,16 +84,72 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
         const Server_CardZone *table = payer->getZones().value(ZoneNames::TABLE, nullptr);
         return sourcePermanent && table && table->getCards().contains(const_cast<Server_Card *>(sourcePermanent));
     }
-    if (part.kind == QLatin1String("SubCounter") || part.kind == QLatin1String("AddCounter")) {
+    if (part.kind == QLatin1String("SubCounter")) {
         // UNLESS-W24-6: the source's own counters. Without the source the link refuses with its own reason.
         if (!sourcePermanent) {
             return true;
         }
         const int id = sourcePermanent->counterIdForType(part.selector);
-        if (part.kind == QLatin1String("AddCounter")) {
-            return id >= 0; // a permanent that can't hold the counter can't pay it (rule 118.3)
-        }
         return id >= 0 && sourcePermanent->getCounter(id) >= part.amount;
+    }
+    if (part.kind == QLatin1String("AddCounter")) {
+        const QString where = part.description.section(QLatin1Char('/'), 0, 0);
+        if (where.isEmpty() || where == QLatin1String("CARDNAME")) {
+            // On the source. Without it the link refuses with its own reason.
+            return !sourcePermanent || sourcePermanent->counterIdForType(part.selector) >= 0;
+        }
+        // On another permanent of that type the payer picks: one that can hold the counter.
+        const Server_CardZone *table = payer->getZones().value(ZoneNames::TABLE, nullptr);
+        if (!table) {
+            return false;
+        }
+        const rules::ValidSelector selector = rules::ValidSelector::parse(where);
+        for (const Server_Card *card : table->getCards()) {
+            if (card->counterIdForType(part.selector) < 0) {
+                continue;
+            }
+            const rules::Match m = selector.matches(
+                serverrules::factsOf(library, card, payer == caster, sourcePermanent && card == sourcePermanent));
+            if (m != rules::Match::No) {
+                return true;
+            }
+        }
+        return false;
+    }
+    if (part.kind == QLatin1String("Reveal")) {
+        // N cards of the type in the payer's hand, shown through the Reveal link.
+        const Server_CardZone *hand = payer->getZones().value(ZoneNames::HAND, nullptr);
+        if (!hand) {
+            return false;
+        }
+        QString type = part.selector;
+        type.replace(QLatin1Char(';'), QLatin1Char(','));
+        const rules::ValidSelector selector = rules::ValidSelector::parse(type);
+        int matching = 0;
+        for (const Server_Card *card : hand->getCards()) {
+            matching += selector.matches(serverrules::factsOf(library, card, true)) != rules::Match::No ? 1 : 0;
+        }
+        return matching >= part.amount;
+    }
+    if (part.kind == QLatin1String("tapXType")) {
+        // N untapped permanents of the type the payer controls, tapped through the Tap link.
+        const Server_CardZone *table = payer->getZones().value(ZoneNames::TABLE, nullptr);
+        if (!table) {
+            return false;
+        }
+        QString type = part.selector;
+        type.replace(QLatin1Char(';'), QLatin1Char(','));
+        const rules::ValidSelector selector = rules::ValidSelector::parse(type);
+        int matching = 0;
+        for (const Server_Card *card : table->getCards()) {
+            if (card->getTapped()) {
+                continue;
+            }
+            const rules::Match m = selector.matches(
+                serverrules::factsOf(library, card, payer == caster, sourcePermanent && card == sourcePermanent));
+            matching += m != rules::Match::No ? 1 : 0;
+        }
+        return matching >= part.amount;
     }
     if (part.kind == QLatin1String("Return") || part.kind == QLatin1String("ExileFromGrave")) {
         // UNLESS-W24-6: the payer picks N of their OWN permanents or graveyard cards; a card the server can't judge

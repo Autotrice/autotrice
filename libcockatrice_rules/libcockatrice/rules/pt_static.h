@@ -12,6 +12,28 @@
 namespace rules
 {
 
+/**
+ * ZONE-SET: the zones a Continuous line's `AffectedZone$` names, in Forge's words: Battlefield (the default when the
+ * key is absent), Stack, Graveyard, Library, Hand, Exile, Command, or All. A comma list names several. A reader that
+ * applies in more than one zone matches the zone word of the card it is judging against this set.
+ */
+struct AffectedZones
+{
+    bool all = false;  ///< `All`: every zone
+    QStringList words; ///< each named zone in canonical capitalisation, without All
+
+    /// The `AffectedZone$` of @p ability; just Battlefield when it has none.
+    static AffectedZones parse(const ScriptAbility &ability);
+    /// Every word is a zone the server knows (a typo stays unsupported).
+    [[nodiscard]] bool isSupported() const;
+    /// Whether @p zoneWord (e.g. "Graveyard") is named; All names every zone.
+    [[nodiscard]] bool names(const QString &zoneWord) const;
+    /// Names the battlefield and nothing else.
+    [[nodiscard]] bool battlefieldOnly() const;
+    /// As written, canonicalised: "All", "Graveyard,Hand".
+    [[nodiscard]] QString text() const;
+};
+
 /// A power or toughness amount: a plain integer, or a count expression (negated for `-X`).
 struct PtAmount
 {
@@ -58,8 +80,8 @@ struct PtStatic
     /// Additive and Unsupported: the cards it applies to (every card without an Affected$, only the
     /// card itself for a characteristic-defining static, supported or not).
     ValidSelector affected;
-    PtAmount power;     ///< Additive: bonus to power. Cda / Set: the power, when setsPower
-    PtAmount toughness; ///< Additive: bonus to toughness. Cda: the toughness, when setsToughness
+    PtAmount power;             ///< Additive: bonus to power. Cda / Set: the power, when setsPower
+    PtAmount toughness;         ///< Additive: bonus to toughness. Cda: the toughness, when setsToughness
     bool setsPower = false;     ///< Cda / Set: SetPower$ present
     bool setsToughness = false; ///< Cda / Set: SetToughness$ present
     bool defining = false;      ///< CharacteristicDefining$ True, whatever the kind
@@ -81,12 +103,13 @@ struct PtStatic
  */
 struct ColorStatic
 {
-    bool present = false;            ///< `SetColor$` on a Continuous line
-    bool defining = false;           ///< `CharacteristicDefining$ True` (applies in all zones unless EffectZone$ Battlefield)
+    bool present = false;  ///< `SetColor$` on a Continuous line
+    bool defining = false; ///< `CharacteristicDefining$ True` (applies in all zones unless EffectZone$ Battlefield)
     bool cdaBattlefieldOnly = false; ///< defining static restricted to `EffectZone$ Battlefield`
     bool all = false;                ///< `All`: every colour
     bool chosen = false;             ///< `ChosenColor`: the colour the source chose
-    QStringList colors;   ///< `White`, `Blue`, ... ; empty (and no all / chosen) means colourless
+    QStringList colors;              ///< `White`, `Blue`, ... ; empty (and no all / chosen) means colourless
+    AffectedZones zones;             ///< `AffectedZone$`: the zones the line applies in (Battlefield by default)
     ValidSelector affected;
     StaticCondition condition;
     QStringList unsupported; ///< why the server can't apply it (`color:Foo`, `selector:...`, `param:Condition`)

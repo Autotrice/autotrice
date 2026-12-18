@@ -931,16 +931,21 @@ bool TypeGrant::decidedInLayerOrder(const ScriptAbility &ability) const
     return selector.isEmpty() || selectorTestsNoType(selector, keepsCreature);
 }
 
-TypeGrant TypeGrant::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars)
+TypeGrant TypeGrant::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars, bool anyZone)
 {
     TypeGrant result;
     if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous") ||
         !isOn(ability)) {
         return result;
     }
-    if (ability.has(QStringLiteral("AffectedZone")) &&
-        ability.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Battlefield")) {
-        return result; // a static on cards in another zone changes nothing on the battlefield
+    result.zones = AffectedZones::parse(ability);
+    // A static on cards in another zone changes nothing on the battlefield unless the list names it. `anyZone` is
+    // the server's cross-zone reader, which matches the card's own zone and keeps the grant for it.
+    if (!anyZone && !result.zones.names(QStringLiteral("Battlefield"))) {
+        return result;
+    }
+    if (!result.zones.isSupported()) {
+        result.unsupported.append(QStringLiteral("zone:Continuous.AffectedZone.") + result.zones.text());
     }
     result.present = true;
     // All but Station: other readers (KeywordGrant, PtStatic). SetColor$ is ColorStatic's, RemoveAllAbilities$

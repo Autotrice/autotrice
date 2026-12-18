@@ -40,6 +40,12 @@ message Response_CardSupport {
         // Command_ActivateAbility zone "hand", cycle = true and this entry's ability_index: 0 is plain Cycling (else the
         // first TypeCycling), N is the N-th TypeCycling line. `text` is a short label ("Cycling {2}"), `cost` the cost.
         optional bool is_cycling = 7;
+        // The zone the ability is activated from: "table", "hand", "grave", "exile" or "command", the same spelling as
+        // Command_ActivateAbility.zone.
+        optional string zone = 8;
+        // For an ability a static grants: the key Command_ActivateAbility.ability_key accepts
+        // (`G:<controllerId>:<grantorCardId>:<SVar>` for a static's grant). Empty for a printed ability.
+        optional string ability_key = 9;
     }
     // The activated abilities of the face asked for, or of the single face the name resolves to; empty for a
     // multi-face card queried without a face. Answered whether or not the game automates card effects (the

@@ -385,7 +385,16 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
     if (!game || !card || card->getFaceDown()) {
         return result;
     }
-    const bool canCache = !keywordWalkActive() && !abilityLossWalkActive() && !serverrules::isGrantingTypes();
+    // ZONE-SET: a keyword line applies only in the zones its AffectedZone$ names; All reaches every zone.
+    const Server_CardZone *cardZone = card->getZone();
+    const QString zoneWord = cardZone ? serverrules::affectedZoneWordOf(cardZone->getName()) : QString();
+    if (zoneWord.isEmpty()) {
+        return result;
+    }
+    const bool onTable = cardZone && cardZone->getName() == ZoneNames::TABLE;
+    // A card in another zone is judged on every call: the cached grant entries are battlefield lines only.
+    const bool canCache =
+        onTable && !keywordWalkActive() && !abilityLossWalkActive() && !serverrules::isGrantingTypes();
     serverrules::BoardEvalCache *cache = canCache ? serverrules::activeEvalCache(game, library) : nullptr;
     if (cache) {
         if (const auto it = cache->grantedKeywords.constFind(card); it != cache->grantedKeywords.cend()) {
@@ -473,8 +482,6 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
     if (!anyKeywordLine(game, library)) {
         return storeAndReturn(std::move(result)); // nothing on the board can grant a keyword: skip the walk
     }
-    const Server_CardZone *cardZone = card->getZone();
-    const bool onTable = cardZone && cardZone->getName() == ZoneNames::TABLE;
     std::shared_ptr<const CachedKeywordGrants> cachedGrants;
     if (cache && onTable) {
         serverrules::ensureStaticIndex(*cache);
@@ -701,8 +708,11 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
         if (!line.ability->has(QStringLiteral("AddKeyword"))) {
             return;
         }
-        const rules::KeywordGrant grant = rules::cachedKeywordGrant(*line.face, *line.ability, line.effect == nullptr);
-        if (!grant.present) {
+        // Off the battlefield the line is read for any zone it names (the cached parse only keeps battlefield lines).
+        const rules::KeywordGrant grant =
+            onTable ? rules::cachedKeywordGrant(*line.face, *line.ability, line.effect == nullptr)
+                    : rules::KeywordGrant::parse(*line.ability, line.face->svars, line.effect == nullptr, true);
+        if (!grant.present || !grant.zones.names(zoneWord)) {
             return;
         }
         const QStringList selectorReads = grant.supported() ? grant.affected.keywordsRead() : QStringList();
@@ -715,6 +725,9 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
         sawReader = cachedGrants->anyReader;
         auto runCached = [&](bool secondPass) {
             for (const CachedKeywordGrantEntry &entry : cachedGrants->entries) {
+                if (!entry.grant.zones.names(zoneWord)) {
+                    continue; // this entry's AffectedZone$ does not name the card's zone
+                }
                 if (entry.onlySelf && entry.source != card) {
                     continue;
                 }

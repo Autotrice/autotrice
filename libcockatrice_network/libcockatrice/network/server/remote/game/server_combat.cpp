@@ -2813,13 +2813,11 @@ QString CombatResolver::deal(Server_Player *dealer,
                                    .arg(toxic);
                 }
             }
-            if (game->getCommanderRules() &&
-                game->getDesignationHolder(Command_SetDesignation::INITIATIVE) == victim->getPlayerId() &&
+            if (game->getDesignationHolder(Command_SetDesignation::INITIATIVE) == victim->getPlayerId() &&
                 controller->getPlayerId() != victim->getPlayerId()) {
                 hitInitiativeHolder.insert(controller->getPlayerId());
             }
-            if (game->getCommanderRules() &&
-                game->getDesignationHolder(Command_SetDesignation::MONARCH) == victim->getPlayerId() &&
+            if (game->getDesignationHolder(Command_SetDesignation::MONARCH) == victim->getPlayerId() &&
                 controller->getPlayerId() != victim->getPlayerId()) {
                 hitMonarch.insert(controller->getPlayerId());
             }
