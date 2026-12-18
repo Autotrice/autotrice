@@ -262,6 +262,7 @@ void collectCandidates(Server_Game *game,
                 p.epoch = epoch;
                 p.limitGroup = group;
                 p.card = const_cast<Server_Card *>(card);
+                p.cardZoneChanges = card->getZoneChanges();
                 fresh.append(p);
             } else {
                 p.duration = PlayDuration::WhileSource;
@@ -551,11 +552,13 @@ void PlayPermissionBook::pruneExpired(Server_Game *game)
         const bool known = std::any_of(members.cbegin(), members.cend(),
                                        [card](const LimitMember &member) { return member.card.data() == card; });
         if (!known) {
-            members.append({QPointer<QObject>(const_cast<Server_Card *>(card)), g.zone});
+            members.append({QPointer<QObject>(const_cast<Server_Card *>(card)), g.zone,
+                            g.cardZoneChanges >= 0 ? g.cardZoneChanges : card->getZoneChanges()});
         }
     }
-    // LIVE-LIMIT: a member that is on the stack or the battlefield has been played; one that is back in the zone
-    // it was offered from has not (a cast that was taken back).
+    // LIVE-LIMIT: a member that is on the stack or the battlefield has been played, and so has one that left the
+    // zone it was offered from and came back (a resolved spell, a destroyed permanent). A slot stays spent for the
+    // turn: only a cast actually taken back (giveBackLimit) gives it back.
     for (auto it = limitMembers.begin(); it != limitMembers.end(); ++it) {
         for (LimitMember &member : it.value()) {
             const auto *card = qobject_cast<const Server_Card *>(member.card.data());
@@ -563,10 +566,10 @@ void PlayPermissionBook::pruneExpired(Server_Game *game)
             if (!zone) {
                 continue;
             }
-            if (zone->getName() == ZoneNames::STACK || zone->getName() == ZoneNames::TABLE) {
+            if (zone->getName() == ZoneNames::STACK || zone->getName() == ZoneNames::TABLE ||
+                (zone->getName() == member.zone && member.zoneChanges >= 0 &&
+                 card->getZoneChanges() != member.zoneChanges)) {
                 member.spent = true;
-            } else if (zone->getName() == member.zone) {
-                member.spent = false;
             }
         }
     }
@@ -751,7 +754,38 @@ bool PlayPermissionBook::liveLimitSpent(int group) const
 void PlayPermissionBook::setLiveLimitGrants(int group, const QList<PlayPermission> &fresh)
 {
     grants.removeIf([group](const PlayPermission &g) { return g.limitGroup == group; });
-    grants.append(fresh);
+    for (const PlayPermission &g : fresh) {
+        const auto *card = qobject_cast<const Server_Card *>(g.card.data());
+        if (card && limitMemberSpent(group, card)) {
+            continue; // already played this turn: a fresh offer of it is not listed again
+        }
+        grants.append(g);
+    }
+}
+
+bool PlayPermissionBook::limitMemberSpent(int group, const Server_Card *card) const
+{
+    for (const LimitMember &member : limitMembers.value(group)) {
+        if (member.spent && member.card.data() == card) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void PlayPermissionBook::giveBackLimit(const Server_Card *card)
+{
+    if (!card) {
+        return;
+    }
+    for (QList<LimitMember> &members : limitMembers) {
+        for (LimitMember &member : members) {
+            if (member.card.data() == card) {
+                member.spent = false;
+                member.zoneChanges = card->getZoneChanges();
+            }
+        }
+    }
 }
 
 int maxLandPlays(Server_Game *game, int playerId)

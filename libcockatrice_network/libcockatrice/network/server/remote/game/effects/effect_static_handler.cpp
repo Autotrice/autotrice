@@ -348,6 +348,7 @@ private:
                     g.sourceZoneChanges = m.whileControlled->getZoneChanges();
                 }
                 g.card = const_cast<Server_Card *>(card);
+                g.cardZoneChanges = card->getZoneChanges();
                 out.append(g);
             }
         }

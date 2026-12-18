@@ -166,6 +166,9 @@ public:
     int liveLimitGroup(const QString &key, int limit);
     /// LIVE-LIMIT: whether @p group has used up its N plays this turn (nothing more is offered for it).
     [[nodiscard]] bool liveLimitSpent(int group) const;
+    /// LIVE-LIMIT: gives the slot of @p card back (a cast that was actually taken back), so it may be played again
+    /// this turn.
+    void giveBackLimit(const Server_Card *card);
     /// Replaces the grants of live limit @p group with @p fresh: the board as it is right now. A permanent
     /// static's permissions are never stored past the moment they are computed, so every call that still offers
     /// them replaces what the previous call put there.
@@ -209,17 +212,19 @@ private:
     int lastCastKeyword = 0;
     QHash<int, QByteArray> sent;    ///< last state broadcast per player; delivery dedupe only
     QHash<QString, int> liveGroups; ///< LIVE-LIMIT: key -> group id, for this turn only
-    /// LIVE-LIMIT: how many plays each group allows this turn, and every card it has offered (spent or not, so an
-    /// undone play can give its slot back).
+    /// LIVE-LIMIT: how many plays each group allows this turn, and every card it has offered (spent or not, so a
+    /// cast taken back can give its slot back).
     QHash<int, int> limitBudget;
     struct LimitMember
     {
         QPointer<QObject> card;
-        QString zone; ///< the zone it was offered from
+        QString zone;         ///< the zone it was offered from
+        int zoneChanges = -1; ///< the card's count when it was offered; a later visit is a played card
         bool spent = false;
     };
     QHash<int, QList<LimitMember>> limitMembers;
     [[nodiscard]] int spentInLimitGroup(int group) const;
+    [[nodiscard]] bool limitMemberSpent(int group, const Server_Card *card) const;
 };
 
 /// Lands a player may play with an "any number of lands" static in play (sent as -1 in max_land_plays).

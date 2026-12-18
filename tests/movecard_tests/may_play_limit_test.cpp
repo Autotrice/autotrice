@@ -23,6 +23,7 @@
 #include <QDir>
 #include <QFile>
 #include <QProcessEnvironment>
+#include <algorithm>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
@@ -510,8 +511,9 @@ TEST_F(MayPlayLimitTest, LimitOfTwoOffersTwoPlaysThenStopsUntilTheNextTurn)
     EXPECT_EQ(after.first().cardId, c->getId());
 }
 
-// LIVE-LIMIT: a play taken back (the card returns to its zone) gives its slot to the group again.
-TEST_F(MayPlayLimitTest, MovingAPlayedCardBackRestoresItsSlot)
+// LIVE-LIMIT: a card that was played and came back (a resolved spell, a destroyed permanent) stays spent for the
+// turn. Only a cast actually taken back gives its slot to the group again, and the next turn starts over.
+TEST_F(MayPlayLimitTest, APlayedCardThatComesBackStaysSpent)
 {
     startGameWith(makeLimitDeck());
     Server_Player *p = players[0];
@@ -525,7 +527,57 @@ TEST_F(MayPlayLimitTest, MovingAPlayedCardBackRestoresItsSlot)
     moveFrom(p, ZoneNames::GRAVE, a, ZoneNames::TABLE);
     ASSERT_EQ(permissions(me).size(), 2);
     moveFrom(p, ZoneNames::TABLE, a, ZoneNames::GRAVE);
-    EXPECT_EQ(permissions(me).size(), 3);
+    EXPECT_EQ(permissions(me).size(), 2) << "a played card that returns is not offered again this turn";
+
+    ASSERT_EQ(nextTurn(playerById(game->getActivePlayer())), Response::RespOk);
+    EXPECT_EQ(permissions(me).size(), 3) << "the next turn gives the budget back";
+}
+
+// LIVE-LIMIT: the reported repro. Test Keeper offers cards from the graveyard; a sorcery cast from there and
+// resolved back to the graveyard must not be offered again in the same turn.
+TEST_F(MayPlayLimitTest, ACastSorceryThatResolvesBackToTheGraveyardIsNotOfferedAgain)
+{
+    startGameWith(makeLimitDeck());
+    Server_Player *p = players[0];
+    const int me = p->getPlayerId();
+    put(p, "Test Keeper", ZoneNames::TABLE);
+    for (int i = 0; i < 4; ++i) {
+        put(p, "Test Trinket", ZoneNames::GRAVE); // what Test Gather Two exiles
+    }
+    Server_Card *gather = put(p, "Test Gather Two", ZoneNames::GRAVE);
+    const auto isOffered = [&](const Server_Card *card) {
+        const auto perms = permissions(me);
+        return std::any_of(perms.cbegin(), perms.cend(),
+                           [card](const serverrules::PlayPermission &perm) { return perm.cardId == card->getId(); });
+    };
+    ASSERT_TRUE(isOffered(gather));
+
+    moveFrom(p, ZoneNames::GRAVE, gather, ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, gather, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(gather->getZone()->getName(), QString(ZoneNames::GRAVE));
+    EXPECT_FALSE(isOffered(gather)) << "the played card is spent for the turn";
+}
+
+// LIVE-LIMIT: a creature cast from the graveyard and then destroyed is spent too, not offered again.
+TEST_F(MayPlayLimitTest, ACreatureCastFromTheGraveyardAndDestroyedIsNotOfferedAgain)
+{
+    startGameWith(makeLimitDeck());
+    Server_Player *p = players[0];
+    const int me = p->getPlayerId();
+    put(p, "Test Keeper", ZoneNames::TABLE);
+    Server_Card *bear = put(p, "Test Bear", ZoneNames::GRAVE);
+    const auto isOffered = [&](const Server_Card *card) {
+        const auto perms = permissions(me);
+        return std::any_of(perms.cbegin(), perms.cend(),
+                           [card](const serverrules::PlayPermission &perm) { return perm.cardId == card->getId(); });
+    };
+    ASSERT_TRUE(isOffered(bear));
+
+    moveFrom(p, ZoneNames::GRAVE, bear, ZoneNames::STACK);
+    moveFrom(p, ZoneNames::STACK, bear, ZoneNames::TABLE); // it resolves
+    moveFrom(p, ZoneNames::TABLE, bear, ZoneNames::GRAVE); // and is destroyed
+    EXPECT_FALSE(isOffered(bear)) << "the played card is spent for the turn";
 }
 
 // LIVE-LIMIT: an Effect's `MayPlayLimit$ 2` over remembered exiled cards is also a budget of two.
