@@ -657,6 +657,39 @@ QString pickCostText(const rules::ManaAbility &ability)
     return ability.sacDescription.isEmpty() ? ability.sacValid : ability.sacDescription;
 }
 
+/// cockatrice-commander#1164: every spend from @p pool that pays @p cost exactly (checkPayment accepts it), each
+/// listed once. A mana ability's pool is a few mana, so this tries every sub-pool; empty when that would be too many.
+QList<rules::ManaPool>
+payableSpends(const rules::Cost &cost, const rules::ManaPool &pool, int life, const rules::ManaConversion &conversion)
+{
+    constexpr int kMaxTries = 4096;
+    qint64 tries = 1;
+    QList<int> caps;
+    for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
+        caps << pool.at(i);
+        tries *= pool.at(i) + 1;
+    }
+    QList<rules::ManaPool> out;
+    if (tries > kMaxTries) {
+        return out;
+    }
+    rules::ManaPool spend;
+    for (qint64 n = 0; n < tries; ++n) {
+        qint64 rest = n;
+        for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
+            spend.at(i) = static_cast<int>(rest % (caps[i] + 1));
+            rest /= caps[i] + 1;
+        }
+        rules::PaymentChoice chosen;
+        chosen.spend = spend;
+        chosen.life = life;
+        if (rules::checkPayment(cost, pool, chosen, conversion).isEmpty()) {
+            out << spend;
+        }
+    }
+    return out;
+}
+
 ManaTapResult refused(const QString &reason, bool unsupported = false)
 {
     ManaTapResult r;
@@ -1590,9 +1623,36 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
             replaced.at(i) = qBound(0, pool.at(i), static_cast<int>(produced.count(rules::ManaPool::letter(i))));
         }
-        manaPlan = rules::planPayment(ability.manaCost, replaced, 0, {}, conversion);
-        if (manaPlan.status != rules::PaymentPlan::Forced) {
-            return refused(QStringLiteral("more than one way to pay its mana cost; pay it by hand"), true);
+        const rules::PaymentPlan filtered = rules::planPayment(ability.manaCost, replaced, 0, {}, conversion);
+        if (filtered.status == rules::PaymentPlan::Forced) {
+            manaPlan = filtered;
+        } else if (spendChoice) {
+            // cockatrice-commander#1164: the player said which mana pays (a Signet's {1} from {U} or {B}).
+            rules::PaymentChoice chosen;
+            chosen.spend = *spendChoice;
+            chosen.life = manaPlan.payment.life;
+            const QString problem = rules::checkPayment(manaPlan.effectiveCost, pool, chosen, conversion);
+            if (!problem.isEmpty()) {
+                return refused(QStringLiteral("that mana doesn't pay its cost: %1").arg(problem));
+            }
+            manaPlan.status = rules::PaymentPlan::Forced;
+            manaPlan.payment = chosen;
+        } else {
+            // cockatrice-commander#1164: ask which mana pays, listing each different spend the pool allows.
+            const QList<rules::ManaPool> spends =
+                payableSpends(manaPlan.effectiveCost, pool, manaPlan.payment.life, conversion);
+            if (spends.size() < 2) {
+                return refused(QStringLiteral("more than one way to pay its mana cost; pay it by hand"), true);
+            }
+            ManaTapResult r;
+            r.status = ManaTapResult::NeedsChoice;
+            r.spendOptions = spends;
+            r.amount = amount;
+            r.abilityIndex = abilityIndex;
+            r.abilityKey = isGranted(ability) ? ability.source : QString();
+            r.restricted = ability.restricted;
+            r.restriction = ability.restriction;
+            return r;
         }
     }
     if (ability.doublePool) {

@@ -336,13 +336,17 @@ protected:
                       GameEventStorage &ges,
                       int ability = 0,
                       const QStringList &choice = {},
-                      int sacrifice = -1)
+                      int sacrifice = -1,
+                      const ServerInfo_ManaPool *spend = nullptr)
     {
         Command_TapForMana cmd;
         cmd.set_card_id(card ? card->getId() : 12345);
         cmd.set_ability_index(ability);
         if (sacrifice >= 0) {
             cmd.set_sacrifice_card_id(sacrifice);
+        }
+        if (spend) {
+            *cmd.mutable_spend() = *spend;
         }
         for (const QString &c : choice) {
             cmd.add_choice(c.toStdString());
@@ -1560,7 +1564,7 @@ TEST_F(ManaTest, SignetPaysItsOneFromASingleFloatingMana)
     EXPECT_EQ(pool(players[0], "b"), 1);
 }
 
-TEST_F(ManaTest, SignetPaysFromTheBlueOrBlackAnotherSignetAdded)
+TEST_F(ManaTest, ASecondSignetAsksWhetherBlueOrBlackPaysItsOne)
 {
     startGame();
     Server_Card *forest = put(players[0], "Forest");
@@ -1568,16 +1572,38 @@ TEST_F(ManaTest, SignetPaysFromTheBlueOrBlackAnotherSignetAdded)
     Server_Card *second = put(players[0], "Test Dimir Signet");
     GameEventStorage g;
     ASSERT_EQ(tap(players[0], forest, g).code, Response::RespOk);
-    ASSERT_EQ(tap(players[0], first, g).code, Response::RespOk);
-    GameEventStorage g2;
-    const Tapped tapped = tap(players[0], second, g2);
-    ASSERT_EQ(tapped.code, Response::RespOk) << tapped.response.DebugString();
-    if (tapped.response.needs_choice()) {
-        ASSERT_GT(tapped.response.options_size(), 0);
-        GameEventStorage g3;
-        ASSERT_EQ(tap(players[0], second, g3, 0, {QString::fromStdString(tapped.response.options(0))}).code,
-                  Response::RespOk);
-    }
+    ASSERT_EQ(tap(players[0], first, g).code, Response::RespOk); // {G} pays it: {U}{B} floating
+
+    // Blue or black can pay the second one's {1}, and the pool ends differently, so the player is asked.
+    GameEventStorage asked;
+    const Tapped question = tap(players[0], second, asked);
+    ASSERT_EQ(question.code, Response::RespOk) << question.response.reason();
+    ASSERT_TRUE(question.response.needs_choice());
+    ASSERT_EQ(question.response.spend_options_size(), 2);
+    EXPECT_EQ(question.response.spend_options(0).u() + question.response.spend_options(0).b(), 1);
+    EXPECT_EQ(question.response.spend_options(1).u() + question.response.spend_options(1).b(), 1);
+    EXPECT_FALSE(second->getTapped());
+    EXPECT_EQ(totalPool(players[0]), 2);
+
+    // A spend that doesn't pay it, or isn't in the pool, is refused and changes nothing.
+    ServerInfo_ManaPool green;
+    green.set_g(1);
+    GameEventStorage wrong;
+    EXPECT_NE(tap(players[0], second, wrong, 0, {}, -1, &green).code, Response::RespOk);
+    EXPECT_FALSE(second->getTapped());
+
+    // Paying with blue leaves {B} plus the new {U}{B}.
+    ServerInfo_ManaPool blue;
+    blue.set_u(1);
+    GameEventStorage paid;
+    ASSERT_EQ(tap(players[0], second, paid, 0, {}, -1, &blue).code, Response::RespOk);
     EXPECT_TRUE(second->getTapped());
-    EXPECT_EQ(totalPool(players[0]), 3);
+    EXPECT_EQ(pool(players[0], "u"), 1);
+    EXPECT_EQ(pool(players[0], "b"), 2);
+
+    GameEventStorage undo;
+    EXPECT_EQ(undoMana(players[0], undo), Response::RespOk);
+    EXPECT_FALSE(second->getTapped());
+    EXPECT_EQ(pool(players[0], "u"), 1);
+    EXPECT_EQ(pool(players[0], "b"), 1);
 }

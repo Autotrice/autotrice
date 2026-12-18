@@ -196,6 +196,9 @@ struct ManaTapResult
     /// MANA-SAC (NeedsChoice): the permanents the ability's `Sac<1/Valid>` cost may sacrifice (MANA-TAPX: that
     /// its `tapXType<1/Valid>` cost may tap); send one back.
     QList<int> sacrificeCandidates;
+    /// cockatrice-commander#1164 (NeedsChoice): the different ways the pool can pay the ability's own mana cost; send
+    /// one back as the spend.
+    QList<rules::ManaPool> spendOptions;
     int amount = 0;
     int abilityIndex = 0;
     QString abilityKey;                 ///< set when the ability is a granted one
@@ -272,6 +275,13 @@ public:
         sacrificeChoice = cardId;
     }
 
+    /// cockatrice-commander#1164: the mana to spend on the ability's own mana cost (Command_TapForMana::spend), used
+    /// when the pool can pay it more than one way; unset, check() answers NeedsChoice with the spend options.
+    void setSpendChoice(const std::optional<rules::ManaPool> &spend)
+    {
+        spendChoice = spend;
+    }
+
     /// Pool counter id for a mana letter (W U B R G C), or -1.
     static int counterIdFor(const Server_Player *player, QChar letter);
 
@@ -294,6 +304,7 @@ private:
     Server_Player *player;
     const rules::CardScriptLibrary &library;
     int sacrificeChoice = -1;
+    std::optional<rules::ManaPool> spendChoice;
 };
 
 /// A cost-changing static the planner applied to a spell's cost (CM-S2).
