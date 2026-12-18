@@ -13,6 +13,39 @@ namespace rules
 {
 
 /**
+ * `Mode$ Continuous | Affected$ Player... | DeclaresAttackers$ You|AttackingPlayer [| DeclaresBlockers$ ...]`: who
+ * chooses the affected players' attackers and blockers (a controller override, e.g. "you choose which creatures
+ * attack and block this turn"). Only player selectors the server can judge (Player, You, Opponent, Other) and the
+ * declarers `You` (the static's controller) and `AttackingPlayer` are read; anything else is a reason.
+ */
+struct DeclaresCombat
+{
+    enum Declarer
+    {
+        Controller,      ///< `You`: the static's controller declares
+        AttackingPlayer, ///< `AttackingPlayer`: the player who is attacking declares
+    };
+
+    bool present = false; ///< a Continuous static with DeclaresAttackers$ or DeclaresBlockers$
+    bool attackers = false;
+    bool blockers = false;
+    Declarer attackerDeclarer = Controller;
+    Declarer blockerDeclarer = Controller;
+    QString affected; ///< the Affected$ player selector as written
+    StaticCondition condition;
+    QStringList reasons;
+
+    [[nodiscard]] bool isSupported() const
+    {
+        return present && reasons.isEmpty();
+    }
+
+    /// Parses one static line; present is false for any other line (or one that also grants a hidden keyword,
+    /// which the hidden-keyword reader owns).
+    static DeclaresCombat parse(const ScriptAbility &ability);
+};
+
+/**
  * What one combat `S:` line restricts (Mode$ CantBlockBy, CantAttack, CantBlock, MustAttack,
  * CantAttackUnless, CantBlockUnless, MinMaxBlocker, CanAttackDefender, CombatDamageToughness). Parser only: the server
  * reports these as advisory combat issues in a later slice.
@@ -41,6 +74,7 @@ struct CombatRestriction
         MustBeBlocked,   ///< hidden keyword: `attacker` must be blocked if able
         AllMustBlock,    ///< hidden keyword: every creature able to block `attacker` does so
         OnlyAttackAlone, ///< hidden keyword: `attacker` can attack only when no other creature attacks
+        Declares,        ///< DeclaresAttackers$ / DeclaresBlockers$: whose declarations the static's controller makes
     };
 
     enum DefenderBit
@@ -81,6 +115,7 @@ struct CombatRestriction
             Keyword,             ///< `hasKeyword<K:V>` / `!...`, granted keywords included
             EnchantedByYourAura, ///< `EnchantedBy Aura.YouCtrl`
             ToughnessAbovePower, ///< `powerLTtoughness`
+            ManaValueEven,       ///< `cmcEven`: the creature's mana value is even (and known)
             // ValidBlocker$ only:
             NoName,                     ///< `noName`
             ControllerIsMonarch,        ///< `ControlledBy Player.isMonarch`
@@ -105,6 +140,8 @@ struct CombatRestriction
     static constexpr const char *HandSizeX = "Count$ValidHand Card.YouOwn";
 
     Kind kind = None;
+    /// DECLARES-COMBAT: who declares the affected players' attackers / blockers (kind Declares).
+    DeclaresCombat declares;
     /// The gate (IsPresent$/PresentCompare$/PresentZone$, CheckSVar$/SVarCompare$, Condition$): the restriction
     /// applies only while it holds. The server evaluates it at declare time; unsupported ones are in `reasons`.
     StaticCondition condition;
@@ -140,6 +177,7 @@ struct CombatRestriction
     int maxBlockers = 0;
     bool hasMin = false; ///< Min$ present
     bool hasMax = false; ///< Max$ present
+    bool minAll = false; ///< `Min$ All`: every creature able to block does so (Tromokratis)
     /// Target$ as written (who or what may be attacked), and the parsed DefenderBit mask when supported.
     QString defender;
     int defenderMask = AnyDefender;
@@ -184,7 +222,8 @@ struct CombatRestriction
 
 /// LANDWALK-FORMS: the land selector of a `Landwalk:<ValidLand>[:reminder text]` keyword (`Landwalk:Forest`,
 /// `Landwalk:Land.Snow`, `Landwalk:Land.nonBasic:Nonbasic land`) or of a basic `<Type>walk` keyword; empty when
-/// @p keyword is neither (or names no land).
+/// @p keyword is neither (or names no land), and for `Landwalk:ChosenType` / `Landwalk:YourBasic`, which are
+/// resolved from the board (the chosen type, the basics of the controller).
 QString landwalkSelectorText(const QString &keyword);
 
 } // namespace rules
