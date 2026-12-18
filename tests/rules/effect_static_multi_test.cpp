@@ -99,6 +99,93 @@ TEST(EffectStaticMultiTest, SetChosenNumberNeedsAComputableAmount)
                     .reasons.contains("param:Effect.SetChosenNumber.amount"));
 }
 
+TEST(EffectStaticMultiTest, BoonIsAOneShotTrigger)
+{
+    const QMap<QString, QString> svars = {
+        {"Up", "Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Command | Execute$ Heal"},
+        {"Heal", "DB$ GainLife | Defined$ You | LifeAmount$ 2"},
+        {"Other", "Mode$ Phase | Phase$ End of Turn | ValidPlayer$ You | TriggerZones$ Command | Execute$ Heal"},
+        {"Pump", "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1"},
+    };
+    const auto parseBoon = [&](const char *text) { return EffectStaticSpec::parse(ScriptAbility::parse(text), svars); };
+    const EffectStaticSpec boon = parseBoon("DB$ Effect | Boon$ True | Duration$ Permanent | Triggers$ Up");
+    EXPECT_EQ(boon.reasons, QStringList{});
+    EXPECT_TRUE(boon.boon);
+    EXPECT_TRUE(boon.permanent);
+    EXPECT_FALSE(parseBoon("DB$ Effect | Boon$ False | Triggers$ Up").boon);
+    EXPECT_FALSE(parseBoon("DB$ Effect | Triggers$ Up").boon);
+    // A boon is one trigger that fires once: none or several has no single moment to remove it.
+    EXPECT_TRUE(parseBoon("DB$ Effect | Boon$ True | StaticAbilities$ Pump").reasons.contains("param:Effect.Boon"));
+    EXPECT_TRUE(parseBoon("DB$ Effect | Boon$ True | Triggers$ Up,Other").reasons.contains("param:Effect.Boon"));
+    EXPECT_TRUE(parseBoon("DB$ Effect | Boon$ Sometimes | Triggers$ Up").reasons.contains("param:Effect.Boon"));
+}
+
+TEST(EffectStaticMultiTest, BoonSpellCastChainIsSupported)
+{
+    // The shape of a boon: a permanent Effect whose one trigger chains a second Effect that remembers the cast
+    // spell and watches it leave the stack.
+    const QMap<QString, QString> svars{
+        {"SpellCast", "Mode$ SpellCast | ValidCard$ Creature | ValidActivatingPlayer$ You | TriggerZones$ Command | "
+                      "Execute$ Repl"},
+        {"Repl", "DB$ Effect | ReplacementEffects$ ETB | RememberObjects$ TriggeredCard | ExileOnMoved$ Stack"},
+        {"ETB", "Event$ Moved | Origin$ Stack | Destination$ Battlefield | ValidCard$ Card.IsRemembered | "
+                "ReplaceWith$ Add | ReplacementResult$ Updated"},
+        {"Add", "DB$ PutCounter | ETB$ True | Defined$ ReplacedCard | CounterType$ P1P1 | CounterNum$ 1 | SubAbility$ "
+                "RemoveSelf"},
+        {"RemoveSelf", "DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile"},
+    };
+    const auto parse = [&](const char *text) { return EffectStaticSpec::parse(ScriptAbility::parse(text), svars); };
+    const EffectStaticSpec boon = parse("DB$ Effect | Boon$ True | Duration$ Permanent | Triggers$ SpellCast");
+    EXPECT_EQ(boon.reasons, QStringList{});
+    EXPECT_TRUE(boon.boon);
+    const EffectStaticSpec watched = parse("DB$ Effect | ReplacementEffects$ ETB | RememberObjects$ TriggeredCard | "
+                                           "ExileOnMoved$ Stack");
+    EXPECT_EQ(watched.reasons, QStringList{});
+    EXPECT_EQ(watched.exileOnMoved, QString("Stack"));
+}
+
+TEST(EffectStaticMultiTest, ExileOnMovedWatchesTheStackForRememberedSpells)
+{
+    const QMap<QString, QString> svars = {
+        {"Big", "Mode$ Continuous | Affected$ Card.IsRemembered | AddPower$ 2 | AddToughness$ 2"}};
+    const auto parseMoved = [&](const char *text) {
+        return EffectStaticSpec::parse(ScriptAbility::parse(text), svars);
+    };
+    const EffectStaticSpec stack =
+        parseMoved("DB$ Effect | RememberObjects$ Self | ExileOnMoved$ Stack | StaticAbilities$ Big");
+    EXPECT_EQ(stack.reasons, QStringList{});
+    EXPECT_EQ(stack.exileOnMoved, QString("Stack"));
+    // ForgetOnMoved still knows only the card zones the server prunes in place.
+    EXPECT_TRUE(parseMoved("DB$ Effect | RememberObjects$ Self | ForgetOnMoved$ Stack | StaticAbilities$ Big")
+                    .reasons.contains("param:Effect.ForgetOnMoved.Stack"));
+    // An unknown zone is still refused.
+    EXPECT_TRUE(parseMoved("DB$ Effect | RememberObjects$ Self | ExileOnMoved$ Hand | StaticAbilities$ Big")
+                    .reasons.contains("param:Effect.ExileOnMoved.Hand"));
+}
+
+TEST(EffectStaticMultiTest, ExileOnMovedWithNothingRememberedWatchesTheCardItsLinesRead)
+{
+    const QMap<QString, QString> svars = {
+        {"Plain", "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1"},
+        {"Limited", "Mode$ MinMaxBlocker | ValidCard$ Card.EffectSource | Max$ 1"},
+        {"Play", "Mode$ Continuous | Affected$ Card.ChosenCard | AffectedZone$ Exile | MayPlay$ True"},
+    };
+    const auto parseMoved = [&](const char *text) {
+        return EffectStaticSpec::parse(ScriptAbility::parse(text), svars);
+    };
+    // The card the static names as EffectSource (here a spell on the stack).
+    const EffectStaticSpec source = parseMoved("DB$ Effect | ExileOnMoved$ Stack | StaticAbilities$ Limited");
+    EXPECT_EQ(source.reasons, QStringList{});
+    EXPECT_TRUE(source.watchesEffectSource);
+    // The card the source keeps as ChosenCard, watched like a remembered one.
+    const EffectStaticSpec chosen = parseMoved("DB$ Effect | ExileOnMoved$ Exile | StaticAbilities$ Play");
+    EXPECT_EQ(chosen.reasons, QStringList{});
+    EXPECT_EQ(chosen.rememberObjects, QString("ChosenCard"));
+    // A line that names neither has no object to watch: still refused.
+    EXPECT_TRUE(parseMoved("DB$ Effect | ExileOnMoved$ Battlefield | StaticAbilities$ Plain")
+                    .reasons.contains("param:Effect.ExileOnMoved.nothing-remembered"));
+}
+
 TEST(EffectStaticMultiTest, ForgetOnCastFalseIsOrdinary)
 {
     const EffectStaticSpec spec = parse("DB$ Effect | StaticAbilities$ Cheaper | ForgetOnCast$ False");
