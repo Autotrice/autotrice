@@ -285,9 +285,13 @@ private:
     /// At a turn change, with the new active player set: drops the skips that ended with the turn and starts the
     /// WholeNextTurn ones of the new active player.
     void turnOverPhaseSkips();
-    /// Uses a skip of the active player when moving from @p origin to @p newPhase enters a step or phase they skip.
-    /// Returns the last phase number of what is skipped, or -1.
-    int takePhaseSkip(int origin, int newPhase);
+    /// Uses a skip of the active player when moving from @p origin to @p newPhase enters or passes a step or phase
+    /// they skip. Returns the last phase of what is skipped and sets @p redirect when the move lands in it; -1 when
+    /// no skip applies.
+    int takePhaseSkip(int origin, int newPhase, bool *redirect = nullptr);
+    /// The untap step that begins a turn is entered from no phase: uses a skip of the new active player for it, and
+    /// reports whether the step is skipped (its untap-step work must not run).
+    bool takeUntapStepSkip();
     /// Where a move to @p intendedPhase really ends up, after inserted extra phases and skipped ones.
     int redirectPhase(int intendedPhase);
     QDateTime startTime;
@@ -851,12 +855,21 @@ public:
     /// Turn change: the snapshots of an earlier turn can never be used.
     void dropCombatAdvances();
     /// COMBAT-UNDO: the rewind of an automatic step change. Sets the phase without any hook (no trigger offers, no
-    /// stop notices, no expiry), gives back the per-turn "already offered / announced" bits, and tells the clients.
-    void rewindStep(int phase, int offeredPhases, int stopsNotified, GameEventStorage &ges);
+    /// stop notices, no expiry), gives back the per-turn "already offered / announced" bits and the pending phase
+    /// skips, and tells the clients.
+    void rewindStep(int phase,
+                    int offeredPhases,
+                    int stopsNotified,
+                    const QList<PhaseSkipState> &phaseSkips,
+                    GameEventStorage &ges);
     /// Whether this turn's history was edited since @p snapshot was taken (an edit copies it, see editTurnHistory).
     bool turnHistoryChangedSince(const std::shared_ptr<const rules::TurnHistory> &snapshot) const;
     int getOfferedPhasesThisTurn() const;
     int getStopsNotifiedThisTurn() const;
+    /// SKIP-PHASE: the pending skips, and putting them back (COMBAT-UNDO takes a hop that used one back). The game's
+    /// lock is held by the caller.
+    QList<PhaseSkipState> phaseSkipsSnapshot() const;
+    void restorePhaseSkips(const QList<PhaseSkipState> &entries);
     /// Text that changes when a step change did more than move on: extra or skipped phases used, anything waiting.
     QString stepBookkeepingDigest() const;
     /// COMBAT-UNDO: put an expired effect back at the place it had in its list.
@@ -892,16 +905,17 @@ public:
     {
         return secondsElapsed;
     }
-    /// EXTRA-TURNS: queue @p count extra turns for @p playerId, taken after the current turn, most recent first.
-    void addExtraTurns(int playerId, int count);
+    /// EXTRA-TURNS: queue @p count extra turns for @p playerId, taken after the current turn, most recent first;
+    /// @p skipUntap starts each without its untap step (`AddTurn | SkipUntap$ True`).
+    void addExtraTurns(int playerId, int count, bool skipUntap = false);
     /// Removes the @p count most recently queued extra turns of @p playerId (undo). False, changing nothing, when
     /// fewer are still queued (one of them already started).
     bool removeExtraTurns(int playerId, int count);
+    QList<int> getExtraTurnQueue() const;
     /// Makes @p playerId skip their next @p count turns (extra turns included).
     void addTurnsToSkip(int playerId, int count);
     /// Undo of addTurnsToSkip; false, changing nothing, when fewer than @p count are left to skip.
     bool removeTurnsToSkip(int playerId, int count);
-    const QList<int> &getExtraTurnQueue() const;
     int getTurnsToSkip(int playerId) const;
     /// EXTRA-PHASES: queues @p count copies of an extra phase (`ExtraPhase$` @p startPhase, exiting @p exitPhase)
     /// to insert the next @p count times the game leaves @p afterPhase forward (`AfterPhase$`), resuming at
@@ -919,9 +933,12 @@ public:
     /// checkUndo()'s read-only half of removeExtraPhase().
     bool extraPhaseStarted(int id) const;
     int getExtraPhaseQueueSize() const;
-    /// SKIP-PHASE: @p playerId skips the step or phase @p firstPhase..@p lastPhase as @p span says. Only entering it
-    /// from an earlier phase uses a skip; a manual jump past it does not. Returns the entry id, for undo.
+    /// SKIP-PHASE: @p playerId skips the step or phase @p firstPhase..@p lastPhase as @p span says. The next move
+    /// into or past it uses a skip (a manual jump past it included). Returns the entry id, for undo.
     int addPhaseSkip(int playerId, int firstPhase, int lastPhase, PhaseSkipSpan span);
+    /// Same, for a skip that covers several separate phases at once (`Phase$ Main`: 3 and 9): one bit per server
+    /// phase number.
+    int addPhaseSkip(int playerId, quint32 phaseMask, PhaseSkipSpan span);
     /// Undo of addPhaseSkip. False, changing nothing, once it has skipped something or is over.
     bool removePhaseSkip(int id);
     /// True while the skip @p id is still there and has skipped nothing: checkUndo()'s half of removePhaseSkip().

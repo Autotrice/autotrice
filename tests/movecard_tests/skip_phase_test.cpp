@@ -38,6 +38,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -334,16 +335,15 @@ protected:
 
 TEST_F(SkipPhaseTest, WholeCardsAreSupportedOrKeepTheirReason)
 {
-    for (const char *name :
-         {"Test Patriarch", "Test Sanctuary", "Test Fatigue", "Test Rest", "Test Silence", "Test Peace"}) {
+    for (const char *name : {"Test Patriarch", "Test Sanctuary", "Test Fatigue", "Test Rest", "Test Silence",
+                             "Test Peace", "Test Untapper"}) {
         EXPECT_EQ(reasonsOf(name), QStringList{}) << name;
     }
-    EXPECT_EQ(reasonsOf("Test Untapper"), QStringList{"phase:SkipPhase.Untap"});
     // TRIGGERED-PLAYER-DEFINED: a combat-damage trigger names the damaged player, so TriggeredTarget stands.
     EXPECT_EQ(reasonsOf("Test Angel"), QStringList{});
     startGame();
-    EXPECT_NE(cast("Test Untapper", 1), Response::RespOk);
-    EXPECT_EQ(skips(1), 0);
+    EXPECT_EQ(cast("Test Untapper", 1), Response::RespOk);
+    EXPECT_EQ(skips(1), 1);
 }
 
 TEST_F(SkipPhaseTest, ATargetSkipsTheirNextDrawStepOnce)
@@ -388,13 +388,14 @@ TEST_F(SkipPhaseTest, YouSkipYourNextCombatAcrossTheOpponentsTurns)
     EXPECT_EQ(skips(0), 0);
 }
 
-TEST_F(SkipPhaseTest, AJumpPastCombatKeepsTheSkipAndGoingStraightToAttackersUsesIt)
+TEST_F(SkipPhaseTest, AJumpPastCombatUsesTheSkipAndGoingStraightToAttackersSkips)
 {
     startGame();
     game->addPhaseSkip(0, kBeginCombat, kEndCombat, Span::NextOne);
     go(kMain1);
     EXPECT_EQ(go(kMain2), kMain2);
-    EXPECT_EQ(skips(0), 1);
+    EXPECT_EQ(skips(0), 0) << "a manual jump past combat uses the skip";
+    game->addPhaseSkip(0, kBeginCombat, kEndCombat, Span::NextOne);
     EXPECT_EQ(go(kMain1), kMain1);
     EXPECT_EQ(go(kDeclareAttackers), kMain2);
     EXPECT_EQ(skips(0), 0);

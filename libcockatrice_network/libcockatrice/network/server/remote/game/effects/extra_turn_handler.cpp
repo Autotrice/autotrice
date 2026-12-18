@@ -1,12 +1,14 @@
 // AddTurn, SkipTurn and SkipPhase: the resolve side. The support side is libcockatrice/rules/effects/extra_turn.cpp.
 //
 // AddTurn queues NumTurns$ extra turns for each named player (CR 500.7): they are taken right after the current turn,
-// the most recently added first. SkipTurn makes each named player skip their next NumTurns$ turns (CR 500.11). The
-// state is Server_Game::extraTurnQueue / turnsToSkip; undo takes back exactly what the resolve added, and refuses
-// once one of those extra turns has started or one of those skips has been used.
+// the most recently added first. `SkipUntap$ True` starts each of those turns without its untap step. SkipTurn makes
+// each named player skip their next NumTurns$ turns (CR 500.11). The state is Server_Game::extraTurnQueue /
+// turnsToSkip; undo takes back exactly what the resolve added, and refuses once one of those extra turns has started
+// or one of those skips has been used.
 //
-// SkipPhase makes each named player skip a draw step or combat phase (Server_Game::addPhaseSkip); undo removes the
-// skip, and refuses once it has skipped something or ended with its turn.
+// SkipPhase makes each named player skip a draw step, an untap step, a combat phase or a main phase
+// (Server_Game::addPhaseSkip); undo removes the skip, and refuses once it has skipped something or ended with its
+// turn.
 
 #include "../effect_handler.h"
 #include "../effect_support.h"
@@ -28,8 +30,8 @@ constexpr int kMaxTurns = 20;
 class ExtraTurnEffect : public PlannedEffect
 {
 public:
-    ExtraTurnEffect(Server_Game *_game, QList<int> _players, int _count, bool _skip)
-        : game(_game), players(std::move(_players)), count(_count), skip(_skip)
+    ExtraTurnEffect(Server_Game *_game, QList<int> _players, int _count, bool _skip, bool _skipUntap)
+        : game(_game), players(std::move(_players)), count(_count), skip(_skip), skipUntap(_skipUntap)
     {
     }
 
@@ -40,7 +42,7 @@ public:
             if (skip) {
                 game->addTurnsToSkip(id, count);
             } else {
-                game->addExtraTurns(id, count);
+                game->addExtraTurns(id, count, skipUntap);
             }
             entries.append(QString::number(id));
         }
@@ -59,20 +61,27 @@ private:
     QList<int> players;
     int count;
     bool skip;
+    bool skipUntap;
 };
 
 using PhaseSkipSpan = Server_Game::PhaseSkipSpan;
 
 /// What a SkipPhase link skips and when. False for the shapes the support side (extra_turn.cpp) refuses.
-bool readPhaseSkip(const rules::ScriptAbility &link, int &firstPhase, int &lastPhase, PhaseSkipSpan &span)
+bool readPhaseSkip(const rules::ScriptAbility &link, quint32 &phaseMask, PhaseSkipSpan &span)
 {
     const QString step = link.param(QStringLiteral("Step")).trimmed();
     const QString phase = link.param(QStringLiteral("Phase")).trimmed();
     if (step == QLatin1String("Draw") && phase.isEmpty()) {
-        firstPhase = lastPhase = 2;
+        phaseMask = 1u << 2;
+    } else if (step == QLatin1String("Untap") && phase.isEmpty()) {
+        phaseMask = 1u << 0;
     } else if (step.isEmpty() && phase == QLatin1String("BeginCombat")) {
-        firstPhase = 4; // beginning of combat through end of combat
-        lastPhase = 8;
+        phaseMask = 0; // beginning of combat through end of combat
+        for (int p = 4; p <= 8; ++p) {
+            phaseMask |= 1u << p;
+        }
+    } else if (step.isEmpty() && phase == QLatin1String("Main")) {
+        phaseMask = (1u << 3) | (1u << 9); // both main phases
     } else {
         return false;
     }
@@ -97,8 +106,8 @@ bool readPhaseSkip(const rules::ScriptAbility &link, int &firstPhase, int &lastP
 class SkipPhaseEffect : public PlannedEffect
 {
 public:
-    SkipPhaseEffect(Server_Game *_game, QList<int> _players, int _firstPhase, int _lastPhase, PhaseSkipSpan _span)
-        : game(_game), players(std::move(_players)), firstPhase(_firstPhase), lastPhase(_lastPhase), span(_span)
+    SkipPhaseEffect(Server_Game *_game, QList<int> _players, quint32 _phaseMask, PhaseSkipSpan _span)
+        : game(_game), players(std::move(_players)), phaseMask(_phaseMask), span(_span)
     {
     }
 
@@ -106,7 +115,7 @@ public:
     {
         QStringList entries;
         for (int id : players) {
-            entries.append(QString::number(game->addPhaseSkip(id, firstPhase, lastPhase, span)));
+            entries.append(QString::number(game->addPhaseSkip(id, phaseMask, span)));
         }
         ResolveUndoStep step;
         step.kind = ResolveUndoStep::Handler;
@@ -119,8 +128,7 @@ public:
 private:
     Server_Game *game;
     QList<int> players;
-    int firstPhase;
-    int lastPhase;
+    quint32 phaseMask;
     PhaseSkipSpan span;
 };
 
@@ -149,10 +157,9 @@ public:
             affected = ctx.definedPlayers(link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed());
         }
         if (link.api == QLatin1String("SkipPhase")) {
-            int firstPhase = -1;
-            int lastPhase = -1;
+            quint32 phaseMask = 0;
             PhaseSkipSpan span = PhaseSkipSpan::NextOne;
-            if (!readPhaseSkip(link, firstPhase, lastPhase, span)) {
+            if (!readPhaseSkip(link, phaseMask, span)) {
                 return QStringLiteral("%1 skips something the server can't follow; resolve it by hand").arg(link.api);
             }
             QList<int> ids;
@@ -170,7 +177,7 @@ public:
                         return gate.reason;
                     }
                 }
-                out.effects.append(std::make_shared<SkipPhaseEffect>(ctx.game, ids, firstPhase, lastPhase, span));
+                out.effects.append(std::make_shared<SkipPhaseEffect>(ctx.game, ids, phaseMask, span));
             }
             return {};
         }
@@ -202,8 +209,9 @@ public:
         for (const Server_Player *p : affected) {
             ids.append(p->getPlayerId());
         }
-        out.effects.append(
-            std::make_shared<ExtraTurnEffect>(ctx.game, ids, count, link.api == QLatin1String("SkipTurn")));
+        out.effects.append(std::make_shared<ExtraTurnEffect>(
+            ctx.game, ids, count, link.api == QLatin1String("SkipTurn"),
+            link.param(QStringLiteral("SkipUntap")).trimmed() == QLatin1String("True")));
         return {};
     }
 

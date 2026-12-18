@@ -7,16 +7,18 @@
 // in), `NumPhases$` (an integer, or an SVar the server can count, default 1) and `FollowedBy$` (one of the same
 // names; where to resume once every inserted phase is done, default wherever the game would otherwise have gone)
 // and `ConditionPlayerTurn$` (`True`/`False`; gates the insertion on whether it is the resolving player's own turn
-// when the insertion point is reached). `ExtraPhaseDelayedTrigger$` + `ExtraPhaseDelayedTriggerExecute$` are
-// supported for a `Mode$ Phase | Static$ True | Phase$ BeginCombat` line on an extra combat: the Execute chain runs,
-// without the stack, as each inserted combat begins. The chain may only hold untargeted, unconditional `Effect`,
-// `TapAll` and `UntapAll` links that are supported themselves. A delayed trigger without `Static$ True` uses the stack
-// in the rules and stays manual. Everything else is refused with its own reason.
+// when the insertion point is reached) and `ConditionPhases$` (a comma list of phase names, `Main` standing for both
+// main phases). `ExtraPhaseDelayedTrigger$` + `ExtraPhaseDelayedTriggerExecute$` are supported for a
+// `Mode$ Phase | Phase$ BeginCombat` line on an extra combat, with `Static$ True` or `ValidPlayer$ You` (the extra
+// combat's beginning, without the stack, for its controller): the Execute chain runs as each inserted combat begins.
+// The chain may only hold untargeted, unconditional `Effect`, `TapAll` and `UntapAll` links that are supported
+// themselves. Anything else is refused with its own reason.
+
+#include "add_phase.h"
 
 #include "../count_expr.h"
 #include "../effect_registry.h"
 #include "../script_support.h"
-#include "add_phase.h"
 
 namespace rules
 {
@@ -40,16 +42,21 @@ QStringList checkDelayedTrigger(const ScriptAbility &ability, const QMap<QString
     int start = -1;
     addphase::phaseNumber(ability.param(QStringLiteral("ExtraPhase")), &start);
     const ScriptAbility trigger = ScriptAbility::parse(svars->value(triggerName));
-    static const QSet<QString> triggerKeys = {"Static", "Phase", "TriggerDescription"};
+    static const QSet<QString> triggerKeys = {"Static", "Phase", "ValidPlayer", "TriggerDescription"};
+    const QString validPlayer = trigger.param(QStringLiteral("ValidPlayer")).trimmed();
     bool shape = trigger.kind == QLatin1String("Mode") && trigger.api == QLatin1String("Phase") &&
-                 trigger.param(QStringLiteral("Phase")).trimmed() == QLatin1String("BeginCombat") && start == 4;
+                 trigger.param(QStringLiteral("Phase")).trimmed() == QLatin1String("BeginCombat") && start == 4 &&
+                 (validPlayer.isEmpty() || validPlayer == QLatin1String("You"));
     for (const auto &pair : trigger.params) {
         shape = shape && triggerKeys.contains(pair.first);
     }
     if (!shape) {
         reasons.append(QStringLiteral("trigger:AddPhase.ExtraPhaseDelayedTrigger.shape"));
     }
-    if (trigger.param(QStringLiteral("Static")).trimmed() != QLatin1String("True")) {
+    // A delayed trigger that would use the stack can't be run this way; one that names its player (Moraug's
+    // `ValidPlayer$ You`) is run for them as the combat begins, like the Static$ True form.
+    if (trigger.param(QStringLiteral("Static")).trimmed() != QLatin1String("True") &&
+        validPlayer != QLatin1String("You")) {
         reasons.append(QStringLiteral("trigger:AddPhase.ExtraPhaseDelayedTrigger.stack"));
     }
     static const QSet<QString> immediateApis = {"Effect", "TapAll", "UntapAll"};
@@ -76,15 +83,18 @@ QStringList checkDelayedTrigger(const ScriptAbility &ability, const QMap<QString
     return reasons;
 }
 
-/// `ConditionPhases$` is a comma list of phase names. Plain "Main" is refused: phaseNumber() reads it as Main1
-/// only, and it would have to stand for both main phases.
+/// `ConditionPhases$` is a comma list of phase names; `Main` stands for both main phases.
 bool parseConditionPhases(const QString &list, QList<int> *out)
 {
     QList<int> phases;
     for (const QString &raw : list.split(QLatin1Char(','))) {
         const QString name = raw.trimmed();
+        if (name == QLatin1String("Main")) {
+            phases << 3 << 9;
+            continue;
+        }
         int number = -1;
-        if (name == QLatin1String("Main") || !addphase::phaseNumber(name, &number)) {
+        if (!addphase::phaseNumber(name, &number)) {
             return false;
         }
         phases.append(number);
@@ -106,13 +116,16 @@ QStringList checkAddPhase(const ScriptAbility &ability, bool playerChosen, const
                                           "ExtraPhaseDelayedTrigger",
                                           "ExtraPhaseDelayedTriggerExecute"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
-    if (!ability.has(QStringLiteral("ExtraPhase")) || !addphase::phaseNumber(ability.param(QStringLiteral("ExtraPhase")))) {
+    if (!ability.has(QStringLiteral("ExtraPhase")) ||
+        !addphase::phaseNumber(ability.param(QStringLiteral("ExtraPhase")))) {
         reasons.append(QStringLiteral("phase:AddPhase.ExtraPhase"));
     }
-    if (ability.has(QStringLiteral("AfterPhase")) && !addphase::phaseNumber(ability.param(QStringLiteral("AfterPhase")))) {
+    if (ability.has(QStringLiteral("AfterPhase")) &&
+        !addphase::phaseNumber(ability.param(QStringLiteral("AfterPhase")))) {
         reasons.append(QStringLiteral("phase:AddPhase.AfterPhase"));
     }
-    if (ability.has(QStringLiteral("FollowedBy")) && !addphase::phaseNumber(ability.param(QStringLiteral("FollowedBy")))) {
+    if (ability.has(QStringLiteral("FollowedBy")) &&
+        !addphase::phaseNumber(ability.param(QStringLiteral("FollowedBy")))) {
         reasons.append(QStringLiteral("phase:AddPhase.FollowedBy"));
     }
     if (ability.has(QStringLiteral("NumPhases"))) {
@@ -146,11 +159,19 @@ namespace addphase
 bool phaseNumber(const QString &name, int *out)
 {
     static const QHash<QString, int> names = {
-        {QStringLiteral("Untap"), 0},        {QStringLiteral("Upkeep"), 1},     {QStringLiteral("Draw"), 2},
-        {QStringLiteral("Main1"), 3},        {QStringLiteral("Main"), 3},       {QStringLiteral("BeginCombat"), 4},
-        {QStringLiteral("Combat"), 4},       {QStringLiteral("DeclareAttackers"), 5},
-        {QStringLiteral("DeclareBlockers"), 6}, {QStringLiteral("CombatDamage"), 7},
-        {QStringLiteral("EndCombat"), 8},    {QStringLiteral("Main2"), 9},      {QStringLiteral("End"), 10},
+        {QStringLiteral("Untap"), 0},
+        {QStringLiteral("Upkeep"), 1},
+        {QStringLiteral("Draw"), 2},
+        {QStringLiteral("Main1"), 3},
+        {QStringLiteral("Main"), 3},
+        {QStringLiteral("BeginCombat"), 4},
+        {QStringLiteral("Combat"), 4},
+        {QStringLiteral("DeclareAttackers"), 5},
+        {QStringLiteral("DeclareBlockers"), 6},
+        {QStringLiteral("CombatDamage"), 7},
+        {QStringLiteral("EndCombat"), 8},
+        {QStringLiteral("Main2"), 9},
+        {QStringLiteral("End"), 10},
         {QStringLiteral("Cleanup"), 10},
     };
     const auto it = names.constFind(name.trimmed());
