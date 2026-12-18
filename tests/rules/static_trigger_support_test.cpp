@@ -133,6 +133,16 @@ const QMap<QString, QString> kEndSvars{
                 "Static$ True"},
     {"CastMore", "Mode$ SpellCast | TriggerZones$ Command | Execute$ ExileMore | Static$ True"},
     {"CastHand", "Mode$ SpellCast | TriggerZones$ Command | Execute$ ExileHand | Static$ True"},
+    // P3b: an Effect-hosted static line whose body can run without asking, and one that asks.
+    {"HostedRun", "Mode$ SpellCast | ValidCard$ Card | Static$ True | Execute$ DBRun"},
+    {"HostedAsk", "Mode$ SpellCast | ValidCard$ Card | Static$ True | Execute$ DBAsk"},
+    {"HostedExile", "Mode$ SpellCast | ValidCard$ Card | Static$ True | Execute$ DBExileAfterDraw"},
+    {"DBExileAfterDraw", "DB$ Draw | Defined$ You | NumCards$ 1 | SubAbility$ ExileSelf"},
+    {"HostedRemember", "Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.IsRemembered | "
+                       "Static$ True | Execute$ DBReturn"},
+    {"DBRun", "DB$ Draw | Defined$ You | NumCards$ 1"},
+    {"DBAsk", "DB$ Draw | Defined$ You | NumCards$ 1 | Optional$ True"},
+    {"DBReturn", "DB$ ChangeZone | Origin$ Exile | Destination$ Hand | Defined$ Remembered"},
 };
 
 EffectStaticSpec parseEnds(const QString &link)
@@ -181,6 +191,37 @@ TEST(StaticTriggerSupport, NearMissEndsStayRefused)
     const EffectStaticSpec noPermission = parseEnds("DB$ Effect | Triggers$ Play1 | RememberObjects$ Remembered");
     EXPECT_FALSE(noPermission.playLimitOne);
     EXPECT_EQ(noPermission.triggers, QStringList{"Play1"});
+}
+
+// ---- P3b: Effect-hosted static triggers the runner resolves ------------------------------------------------
+
+TEST(StaticTriggerSupport, EffectHostedStaticLineThatAsksNothingIsSupported)
+{
+    const EffectStaticSpec spec = parseEnds("DB$ Effect | Triggers$ HostedRun");
+    EXPECT_EQ(spec.reasons, QStringList{});
+    EXPECT_EQ(spec.triggers, QStringList{"HostedRun"});
+}
+
+TEST(StaticTriggerSupport, EffectHostedStaticLineThatAsksStaysRefused)
+{
+    const EffectStaticSpec spec = parseEnds("DB$ Effect | Triggers$ HostedAsk");
+    EXPECT_TRUE(spec.reasons.contains("trigger-param:SpellCast.Static"));
+}
+
+TEST(StaticTriggerSupport, EffectHostedStaticLineReadsTheEffectsRememberedCards)
+{
+    // The trigger names the remembered set and its chain reads it: the Effect keeps the set, so both are read.
+    const EffectStaticSpec spec = parseEnds("DB$ Effect | Triggers$ HostedRemember | RememberObjects$ Remembered");
+    EXPECT_EQ(spec.reasons, QStringList{});
+    EXPECT_EQ(spec.triggers, QStringList{"HostedRemember"});
+}
+
+TEST(StaticTriggerSupport, EffectHostedStaticThatExilesTheEffectIsSupported)
+{
+    // The Effect exiling itself is the server retiring it, not a card move it can't plan.
+    const EffectStaticSpec spec = parseEnds("DB$ Effect | Triggers$ HostedExile");
+    EXPECT_EQ(spec.reasons, QStringList{});
+    EXPECT_EQ(spec.triggers, QStringList{"HostedExile"});
 }
 
 // ---- M1-2: static lines the runner resolves at the end of the command --------------------------------------------
@@ -245,13 +286,13 @@ TEST(StaticTriggerSupport, TargetedOrChosenStaticStaysManual)
 
 TEST(StaticTriggerSupport, OtherModesKeepTheirReason)
 {
-    // A mode the runner does not cover, and the phases it never runs (untap, cleanup), keep the static reason.
+    // A mode the runner does not cover keeps the static reason; a Phase line runs in every step since M1-3.
     EXPECT_TRUE(reasonsFor("Mode$ Drawn | ValidCard$ Card.YouCtrl | Static$ True | Execute$ DBRun",
                            {"DBRun:DB$ Draw | Defined$ You | NumCards$ 1"})
                     .contains(kStaticReason.arg("Drawn")));
-    EXPECT_FALSE(reasonsFor("Mode$ Phase | Phase$ Untap | ValidPlayer$ You | Static$ True | Execute$ DBRun",
-                            {"DBRun:DB$ Draw | Defined$ You | NumCards$ 1"})
-                     .isEmpty());
+    EXPECT_TRUE(reasonsFor("Mode$ Phase | Phase$ Untap | ValidPlayer$ You | Static$ True | Execute$ DBRun",
+                           {"DBRun:DB$ Draw | Defined$ You | NumCards$ 1"})
+                    .isEmpty());
 }
 
 TEST(StaticTriggerSupport, RunnableLineIsRecognizedOnlyForRunnableChains)

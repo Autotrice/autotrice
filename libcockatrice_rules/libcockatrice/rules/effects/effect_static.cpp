@@ -477,6 +477,17 @@ bool executeExilesEffect(const QMap<QString, QString> &svars, const QString &exe
 }
 } // namespace
 
+bool effectExileLink(const ScriptAbility &link)
+{
+    if (link.api != QLatin1String("ChangeZone") ||
+        link.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Command") ||
+        link.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile")) {
+        return false;
+    }
+    const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+    return defined.isEmpty() || defined == QLatin1String("Self");
+}
+
 bool effectTriggerEndsEffect(const QMap<QString, QString> &svars, const QString &name)
 {
     const ScriptAbility line = ScriptAbility::parse(svars.value(name));
@@ -633,7 +644,8 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
                                         "Destination",
                                         "ValidCard",
                                         "RememberNumber",
-                                        "ConditionCompare"};
+                                        "ConditionCompare",
+                                        "Static"};
     for (const auto &pair : link.params) {
         if (!isIgnoredParam(pair.first) && !known.contains(pair.first)) {
             r << QStringLiteral("param:DelayedTrigger.") + pair.first;
@@ -743,8 +755,8 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
             }
             return parts.join(QStringLiteral(" | "));
         }());
-        r.append(
-            checkTriggerLine(scratch, trigger, link.has(QStringLiteral("RememberObjects")) || spec.rememberNumber));
+        r.append(checkEffectTriggerLine(scratch, trigger,
+                                        link.has(QStringLiteral("RememberObjects")) || spec.rememberNumber));
         // F3-10: a delayed trigger carries cards or a number, never a player.
         if (TriggerSpec::parse(trigger).player == TriggerSpec::PlayerFilter::Remembered) {
             r << QStringLiteral("delayed:Phase.ValidPlayer");
@@ -868,7 +880,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         "Targeted",      "Self",       "Remembered", "RememberedCard",          "TriggeredPlayer",
         "TriggeredCard", "ChosenCard", "Imprinted",  "TriggeredAttackerLKICopy"};
     spec.remembersTriggered = spec.rememberObjects == QLatin1String("TriggeredCard");
-    static const QSet<QString> moveZones = {"Battlefield", "Exile", "Graveyard"};
+    // Zones an `ExileOnMoved` / `ForgetOnMoved` watch may name: the card is watched where it sits, a spell on the
+    // Stack included (an effect that forgets itself once the spell it remembered resolves).
+    static const QSet<QString> moveZones = {"Battlefield", "Exile", "Graveyard", "Stack"};
     // `RememberObjects$ Valid <selector>`: the permanents matching the selector when the effect resolves.
     if (spec.rememberObjects.startsWith(QLatin1String("Valid "))) {
         spec.rememberValid = spec.rememberObjects.mid(6).trimmed();
@@ -1190,7 +1204,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                         spec.reasons.append(QStringLiteral("trigger-zone:TriggerZones.") + zone.trimmed());
                     }
                 }
-                spec.reasons.append(checkTriggerLine(
+                spec.reasons.append(checkEffectTriggerLine(
                     scratch, trigger, effectTriggerRemembers(svars.value(triggerName)) || chainReadsRemembered));
                 spec.triggers.append(triggerName);
             }

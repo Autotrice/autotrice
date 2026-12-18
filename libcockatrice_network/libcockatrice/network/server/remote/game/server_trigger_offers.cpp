@@ -574,15 +574,20 @@ void offerTriggers(Server_Game *game,
         watcher.effectPrep.face = source.face;
         for (const QString &name : source.triggers) {
             // STATIC-ENDS: a `Static$` trigger that exiles its Effect is matched like a watcher; the match ends it.
+            const QString svarValue = source.face->svars.value(name);
             const bool endsEffect = rules::effectTriggerEndsEffect(source.face->svars, name);
-            const rules::ScriptAbility line = endsEffect
-                                                  ? rules::effectEndsTriggerLine(source.face->svars.value(name))
-                                                  : rules::effectTriggerLine(source.face->svars.value(name), true);
+            const rules::ScriptAbility line =
+                endsEffect ? rules::effectEndsTriggerLine(svarValue) : rules::effectTriggerLine(svarValue, true);
             rules::TriggerSpec spec = rules::TriggerSpec::parse(line);
-            if (!endsEffect && !rules::checkTriggerLine(*source.face, line,
-                                                        rules::effectTriggerRemembers(source.face->svars.value(name)))
-                                    .isEmpty()) {
-                spec.unsupported.append(QStringLiteral("chain")); // never matches
+            const bool remembers = rules::effectTriggerRemembers(svarValue);
+            if (!endsEffect) {
+                // P3b: an Effect's `Static$ True` line whose chain asks nothing is offered, then run at the end of the
+                // command (runStaticOffers), as a printed one is.
+                if (!rules::checkEffectTriggerLine(*source.face, line, remembers).isEmpty()) {
+                    spec.unsupported.append(QStringLiteral("chain")); // never matches
+                } else if (rules::effectStaticTriggerRuns(*source.face, line, remembers)) {
+                    spec.staticCleanup = false;
+                }
             }
             watcher.effectPrep.specs.append(spec);
         }
@@ -1735,7 +1740,7 @@ void offerTriggers(Server_Game *game,
             face = prep.face;
             const rules::TriggerSpec &spec = prep.specs.value(c.trigger);
             grantSvar = granted ? watcher.grantSvars.value(c.trigger) : QString();
-            staticRun = !fromEffect && !granted && spec.staticRuns && !spec.staticCleanup;
+            staticRun = !granted && spec.staticRuns && !spec.staticCleanup;
             // M1-4: a spell cast through several permissions gets an ordinary offer from each; the player keeps the
             // right one, so none of them runs by itself.
             if (staticRun && event.kind == rules::TriggerSpec::Event::SpellCast &&
