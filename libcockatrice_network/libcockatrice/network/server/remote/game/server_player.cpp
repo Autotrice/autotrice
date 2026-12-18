@@ -3662,6 +3662,11 @@ Server_Player::answerMadness(const PendingResolve &pending, const QStringList &k
     if (spell) {
         spell->setMadness(Server_Card::MadnessCast);
     }
+    // SPELLCAST-ORIGINS: the move onto the stack is a cast from exile, so it sets off the same "whenever a spell is
+    // cast" triggers as a cast from hand. A prompt answer offers only zone batches (offeredByAutomation), so raise
+    // them here. They are ordinary offers on the stack: each one resolves or is declined on its own, and undoing its
+    // resolve brings it back, as for a cast from hand.
+    game->offerTriggers(ges);
     askNextMadness(ges); // MADNESS-MORE: the question is over; the next waiting card is asked
     return Response::RespOk;
 }
