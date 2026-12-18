@@ -92,20 +92,30 @@ std::optional<Server_Card::DepartedView> departedMemoryOf(const EffectPlanContex
 }
 } // namespace
 
-QString resolveCards(const rules::DefinedSpec &spec,
-                     const EffectPlanContext &ctx,
-                     const QString &zoneName,
-                     QList<EffectTarget> &out)
+namespace
 {
-    const QString where = zoneName == QLatin1String(ZoneNames::TABLE)     ? QStringLiteral("battlefield")
+QString resolveCardsIn(const rules::DefinedSpec &spec,
+                       const EffectPlanContext &ctx,
+                       const QString &zoneName,
+                       bool anywhere,
+                       QList<EffectTarget> &out)
+{
+    const QString where = anywhere                                        ? QStringLiteral("game")
+                          : zoneName == QLatin1String(ZoneNames::TABLE)   ? QStringLiteral("battlefield")
                           : zoneName == QLatin1String(ZoneNames::EXILE)   ? QStringLiteral("exile")
                           : zoneName == QLatin1String(ZoneNames::HAND)    ? QStringLiteral("hand")
                           : zoneName == QLatin1String(ZoneNames::DECK)    ? QStringLiteral("library")
                           : zoneName == QLatin1String(ZoneNames::COMMAND) ? QStringLiteral("command zone")
                                                                           : QStringLiteral("graveyard");
-    // One named card: it must be in the zone the link works on, and not already leaving it.
+    // One named card: it must be in the zone the link works on (any zone for a reveal), and not already leaving it.
     auto add = [&](Server_Card *card) -> QString {
-        if (card && zoneName == QLatin1String(ZoneNames::TABLE) && ctx.remembered &&
+        Server_CardZone *zone = card ? card->getZone() : nullptr;
+        auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+        if (!card || !zone || !holder || (!anywhere && zone->getName() != zoneName)) {
+            return QStringLiteral("%1 is not in the %2; resolve it by hand")
+                .arg(card ? nameOf(card) : spec.form, where);
+        }
+        if (zone->getName() == QLatin1String(ZoneNames::TABLE) && ctx.remembered &&
             ctx.remembered->enteringBattlefield.contains(card)) {
             Server_Player *enterer = ctx.remembered->enteringBattlefield.value(card);
             if (!enterer) {
@@ -118,12 +128,6 @@ QString resolveCards(const rules::DefinedSpec &spec,
             out.append({nullptr, card, enterer});
             return {};
         }
-        Server_CardZone *zone = card ? card->getZone() : nullptr;
-        auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
-        if (!card || !zone || !holder || zone->getName() != zoneName) {
-            return QStringLiteral("%1 is not on the %2; resolve it by hand")
-                .arg(card ? nameOf(card) : spec.form, where);
-        }
         if (ctx.isLeaving && ctx.isLeaving(card)) {
             return QStringLiteral("%1 would leave the %2 before this effect; resolve it by hand")
                 .arg(nameOf(card), where);
@@ -134,10 +138,13 @@ QString resolveCards(const rules::DefinedSpec &spec,
     using Kind = rules::DefinedSpec::Kind;
     switch (spec.kind) {
         case Kind::Self:
-            if (!ctx.sourcePermanent) {
-                return QStringLiteral("this effect needs its own card (Defined$ Self); resolve it by hand");
+            if (ctx.sourcePermanent) {
+                return add(ctx.sourcePermanent);
             }
-            return add(ctx.sourcePermanent);
+            if (anywhere && ctx.spell && !ctx.spell->isOfferedTrigger()) {
+                return add(ctx.spell); // the spell itself, on the stack
+            }
+            return QStringLiteral("this effect needs its own card (Defined$ Self); resolve it by hand");
         case Kind::Targeted: {
             QList<EffectTarget> named = ctx.targets;
             if (named.isEmpty() && (ctx.targetCard || ctx.targetPlayer)) {
@@ -235,7 +242,7 @@ QString resolveCards(const rules::DefinedSpec &spec,
             // The union of the parts, in order, each card once. A part that can't be read refuses the whole value.
             for (const rules::DefinedSpec &part : spec.parts) {
                 QList<EffectTarget> found;
-                if (const QString reason = resolveCards(part, ctx, zoneName, found); !reason.isEmpty()) {
+                if (const QString reason = resolveCardsIn(part, ctx, zoneName, anywhere, found); !reason.isEmpty()) {
                     return reason;
                 }
                 for (const EffectTarget &each : found) {
@@ -375,7 +382,7 @@ QString resolveCards(const rules::DefinedSpec &spec,
             return {};
         }
         case Kind::ValidCards: {
-            if (zoneName != QLatin1String(ZoneNames::TABLE) || !spec.isSupported() || !ctx.library) {
+            if ((!anywhere && zoneName != QLatin1String(ZoneNames::TABLE)) || !spec.isSupported() || !ctx.library) {
                 return QStringLiteral("Defined$ %1 is not resolved by the server yet").arg(spec.form);
             }
             for (Server_Player *player : ctx.players) {
@@ -428,6 +435,20 @@ QString resolveCards(const rules::DefinedSpec &spec,
             break;
     }
     return QStringLiteral("Defined$ %1 is not resolved by the server yet").arg(spec.form);
+}
+} // namespace
+
+QString resolveCards(const rules::DefinedSpec &spec,
+                     const EffectPlanContext &ctx,
+                     const QString &zoneName,
+                     QList<EffectTarget> &out)
+{
+    return resolveCardsIn(spec, ctx, zoneName, false, out);
+}
+
+QString resolveCardsAnywhere(const rules::DefinedSpec &spec, const EffectPlanContext &ctx, QList<EffectTarget> &out)
+{
+    return resolveCardsIn(spec, ctx, QString(), true, out);
 }
 
 QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &ctx, QList<Server_Player *> &out)
