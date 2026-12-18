@@ -196,6 +196,27 @@ const char *kScripts[][2] = {
     {"taunt", "Name:Test Taunt\nManaCost:1 R\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Creature | RememberObjects$ "
               "Targeted | Duration$ Permanent | StaticAbilities$ Lure\n"
               "SVar:Lure:Mode$ Continuous | Affected$ Card.IsRemembered | Goad$ True\n"},
+    // R4a: a boon (a one-shot trigger whose Effect is removed once it resolves), an effect watching a remembered
+    // spell leave the stack, and one watching its source leave the battlefield (nothing remembered).
+    {"bounty",
+     "Name:Test Bounty\nManaCost:W\nTypes:Instant\nA:SP$ Effect | Boon$ True | Duration$ Permanent | Triggers$ "
+     "Upkeep\nSVar:Upkeep:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Command | Execute$ "
+     "Heal | TriggerDescription$ At the beginning of your upkeep, you gain 2 life.\n"
+     "SVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
+    {"summoner", "Name:Test Summoner\nManaCost:1 G\nTypes:Creature Human\nPT:1/1\nT:Mode$ SpellCast | ValidCard$ "
+                 "Creature | ValidActivatingPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigEffect | "
+                 "TriggerDescription$ Whenever you cast a creature spell, it gets +1/+1.\n"
+                 "SVar:TrigEffect:DB$ Effect | RememberObjects$ TriggeredCard | ExileOnMoved$ Stack | StaticAbilities$ "
+                 "Watch\nSVar:Watch:Mode$ Continuous | Affected$ Card.IsRemembered | AddPower$ 1 | AddToughness$ 1\n"},
+    {"anchor", "Name:Test Anchor\nManaCost:1 W\nTypes:Creature Human\nPT:2/2\nT:Mode$ Phase | Phase$ Upkeep | "
+               "ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ DBEffect | TriggerDescription$ At the "
+               "beginning of your upkeep, you can't be blocked by more than one creature this turn.\n"
+               "SVar:DBEffect:DB$ Effect | StaticAbilities$ Limited | ExileOnMoved$ Battlefield\n"
+               "SVar:Limited:Mode$ MinMaxBlocker | ValidCard$ Card.EffectSource | Max$ 1\n"},
+    {"picker", "Name:Test Picker\nManaCost:W\nTypes:Sorcery\nA:SP$ ChooseCard | Amount$ 1 | Mandatory$ True | Choices$ "
+               "Card | ChoiceZone$ Exile | SubAbility$ DBEffect\n"
+               "SVar:DBEffect:DB$ Effect | ExileOnMoved$ Exile | StaticAbilities$ Play\n"
+               "SVar:Play:Mode$ Continuous | Affected$ Card.ChosenCard | AffectedZone$ Exile | MayPlay$ True\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     // EFFECT-TYPES: an Effect whose static adds a type (and drops the land subtypes) until end of turn.
     {"mire", "Name:Test Mire\nManaCost:1 B\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Bog\nSVar:Bog:Mode$ "
@@ -238,12 +259,13 @@ std::string makeDeck()
         deck.addCard(forge[1], "main");
     }
     for (const char *name :
-         {"Test Rally", "Test Rally", "Test Rally", "Test Bond",  "Test Bond",  "Test Charter", "Test Vow",
-          "Test Seal",  "Test Odd",   "Test Smoke", "Test Junk",  "Test Gust",  "Test Boon",    "Test Gift",
-          "Test Pall",  "Test Twin",  "Test Hush",  "Test Lend",  "Test Mark",  "Test Link",    "Test Imprint",
-          "Test Pack",  "Test Pack",  "Test Ward",  "Test Spark", "Test Spark", "Test Spark",   "Test Spark",
-          "Test Spark", "Test Spark", "Test Toll",  "Test Heft",  "Test Roam",  "Test Muzzle",  "Test Loan",
-          "Test Tithe", "Test Lode",  "Test Taunt"}) {
+         {"Test Rally", "Test Rally", "Test Rally", "Test Bond",   "Test Bond",   "Test Charter",  "Test Vow",
+          "Test Seal",  "Test Odd",   "Test Smoke", "Test Junk",   "Test Gust",   "Test Boon",     "Test Gift",
+          "Test Pall",  "Test Twin",  "Test Hush",  "Test Lend",   "Test Mark",   "Test Link",     "Test Imprint",
+          "Test Pack",  "Test Pack",  "Test Ward",  "Test Spark",  "Test Spark",  "Test Spark",    "Test Spark",
+          "Test Spark", "Test Spark", "Test Toll",  "Test Heft",   "Test Roam",   "Test Muzzle",   "Test Loan",
+          "Test Tithe", "Test Lode",  "Test Taunt", "Test Bounty", "Test Bounty", "Test Summoner", "Test Anchor",
+          "Test Picker"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -432,6 +454,25 @@ protected:
         GameEventStorage ges;
         return player->cmdUndoResolve(cmd, rc, ges);
     }
+
+    /// A client's move of @p card from @p from to @p to, its events sent: trigger offers come from those events.
+    Response::ResponseCode moveCardCmd(Server_Player *player, Server_Card *card, const char *from, const char *to)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(player->getPlayerId());
+        cmd->set_start_zone(from);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        cmd->set_target_player_id(player->getPlayerId());
+        cmd->set_target_zone(to);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        const Response::ResponseCode response = player->processGameCommand(command, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    }
 };
 
 namespace
@@ -490,6 +531,7 @@ TEST_F(EffectStaticTest, RememberObjectsSupportCheck)
     const QMap<QString, QString> svars = {
         {"Big", "Mode$ Continuous | Affected$ Card.IsRemembered | AddPower$ 2 | AddToughness$ 2"},
         {"Plain", "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1"},
+        {"Limited", "Mode$ MinMaxBlocker | ValidCard$ Card.EffectSource | Max$ 1"},
     };
     auto parse = [&](const char *text) { return EffectStaticSpec::parse(ScriptAbility::parse(text), svars); };
     const EffectStaticSpec boon = parse("SP$ Effect | ValidTgts$ Creature | RememberObjects$ Targeted | ExileOnMoved$ "
@@ -500,14 +542,16 @@ TEST_F(EffectStaticTest, RememberObjectsSupportCheck)
         parse("AB$ Effect | RememberObjects$ Self | ExileOnMoved$ Battlefield | StaticAbilities$ Big").supported());
     EXPECT_TRUE(parse("SP$ Effect | RememberObjects$ RememberedCard | ForgetOnMoved$ Exile | StaticAbilities$ Big")
                     .supported());
+    // R4a: a remembered spell may be watched on the stack.
+    EXPECT_TRUE(parse("AB$ Effect | RememberObjects$ Self | ExileOnMoved$ Stack | StaticAbilities$ Big").supported());
     // Forms the server can't read name themselves.
     EXPECT_TRUE(parse("SP$ Effect | RememberObjects$ TriggeredCardLKICopy | StaticAbilities$ Big")
                     .reasons.contains("param:Effect.RememberObjects.TriggeredCardLKICopy"));
-    EXPECT_TRUE(parse("AB$ Effect | RememberObjects$ Self | ExileOnMoved$ Stack | StaticAbilities$ Big")
-                    .reasons.contains("param:Effect.ExileOnMoved.Stack"));
     // F1: no ValidTgts keeps the parent link's target; the chain check refuses it when no earlier link targets.
     EXPECT_TRUE(parse("SP$ Effect | RememberObjects$ Targeted | StaticAbilities$ Big").remembersParentTarget);
     EXPECT_TRUE(parse("SP$ Effect | StaticAbilities$ Big").reasons.contains("static:remembered"));
+    // R4a: with nothing remembered, the effect can watch the card its lines name as EffectSource.
+    EXPECT_TRUE(parse("SP$ Effect | ExileOnMoved$ Battlefield | StaticAbilities$ Limited").supported());
     EXPECT_TRUE(parse("SP$ Effect | ExileOnMoved$ Battlefield | StaticAbilities$ Plain")
                     .reasons.contains("param:Effect.ExileOnMoved.nothing-remembered"));
 }
@@ -532,6 +576,116 @@ TEST_F(EffectStaticTest, ARememberedCardIsBuffedAndMovingItEndsTheEffect)
     move.set_card_id(mine->getId());
     GameEventStorage ges3;
     ASSERT_EQ(players[0]->moveCard(ges3, table, {&move}, players[0]->getZones().value(ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
+    game->recomputeStatics(ges3);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+TEST_F(EffectStaticTest, BoonTriggerResolvesOnceAndTheEffectIsRemovedWithUndo)
+{
+    startGame();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Bounty", ZoneNames::STACK), ges), Response::RespOk)
+        << refusalOf(ges).toStdString();
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    EXPECT_TRUE(game->getEffectStatics()[0].boon);
+    game->setActivePhase(1);
+    Server_Card *offer = nullptr;
+    for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+        offer = card->isOfferedTrigger() ? card : offer;
+    }
+    ASSERT_NE(offer, nullptr);
+    const int before = life(players[0]);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], offer, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
+    EXPECT_EQ(life(players[0]), before + 2);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty()) << "a boon is removed once its trigger resolved";
+    // Undo puts the spent boon back with the life it gained; it was already offered, so it offers no second time.
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(life(players[0]), before);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    EXPECT_TRUE(game->getEffectStatics()[0].boon);
+    EXPECT_TRUE(game->getEffectStatics()[0].fired);
+}
+
+TEST_F(EffectStaticTest, ExileOnMovedStackEndsTheEffectWhenTheRememberedSpellLeaves)
+{
+    startGame();
+    put(players[0], "Test Summoner", ZoneNames::TABLE);
+    Server_Card *bearSpell = put(players[0], "Test Bear", ZoneNames::HAND);
+    ASSERT_EQ(moveCardCmd(players[0], bearSpell, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    Server_Card *offer = nullptr;
+    for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+        offer = card->isOfferedTrigger() ? card : offer;
+    }
+    ASSERT_NE(offer, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    // The remembered spell is still on the stack: the effect stays.
+    GameEventStorage ges2;
+    game->recomputeStatics(ges2);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    // It leaves the stack: the effect ends.
+    Server_CardZone *stack = players[0]->getZones().value(ZoneNames::STACK);
+    CardToMove move;
+    move.set_card_id(bearSpell->getId());
+    GameEventStorage ges3;
+    ASSERT_EQ(players[0]->moveCard(ges3, stack, {&move}, players[0]->getZones().value(ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
+    game->recomputeStatics(ges3);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+TEST_F(EffectStaticTest, ExileOnMovedWithNothingRememberedWatchesTheEffectSource)
+{
+    startGame();
+    Server_Card *anchor = put(players[0], "Test Anchor", ZoneNames::TABLE);
+    game->setActivePhase(1);
+    Server_Card *offer = nullptr;
+    for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+        offer = card->isOfferedTrigger() ? card : offer;
+    }
+    ASSERT_NE(offer, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    EXPECT_TRUE(game->getEffectStatics()[0].exileOnMovedSource);
+    // The source is still on the battlefield: the effect stays.
+    GameEventStorage ges2;
+    game->recomputeStatics(ges2);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    // It leaves: the effect ends.
+    Server_CardZone *table = players[0]->getZones().value(ZoneNames::TABLE);
+    CardToMove move;
+    move.set_card_id(anchor->getId());
+    GameEventStorage ges3;
+    ASSERT_EQ(players[0]->moveCard(ges3, table, {&move}, players[0]->getZones().value(ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
+    game->recomputeStatics(ges3);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+TEST_F(EffectStaticTest, ExileOnMovedWithNothingRememberedWatchesTheChosenCard)
+{
+    startGame();
+    Server_Card *chosen = put(players[0], "Test Bear", ZoneNames::EXILE);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Picker", ZoneNames::STACK), ges), Response::RespOk)
+        << refusalOf(ges).toStdString();
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    ASSERT_EQ(game->getEffectStatics()[0].remembered.size(), 1);
+    EXPECT_EQ(game->getEffectStatics()[0].remembered[0].card, chosen);
+    // Still in exile: the effect stays.
+    GameEventStorage ges2;
+    game->recomputeStatics(ges2);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    // It leaves: the effect ends.
+    Server_CardZone *exile = players[0]->getZones().value(ZoneNames::EXILE);
+    CardToMove move;
+    move.set_card_id(chosen->getId());
+    GameEventStorage ges3;
+    ASSERT_EQ(players[0]->moveCard(ges3, exile, {&move}, players[0]->getZones().value(ZoneNames::GRAVE), 0, 0),
               Response::RespOk);
     game->recomputeStatics(ges3);
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
