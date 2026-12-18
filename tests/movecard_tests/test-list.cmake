@@ -140,6 +140,7 @@ set(MOVECARD_STANDARD_TESTS
   damage_replace_effect_test
   damage_runchain_test
   delayed_trigger_number_test
+  dfc_saga_transform_test
   dice_coins_upkeep_test
   dice_modifiers_test
   dig_attacking_test
