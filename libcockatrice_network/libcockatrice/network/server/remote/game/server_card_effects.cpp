@@ -10946,6 +10946,13 @@ creaturedamage::undoLeaveStep(Server_Game *game, const ResolveUndoStep &step, Ga
         }
         if (restored) {
             restoreCardState(controller, ZoneNames::TABLE, restored, snap, ges);
+            // The control the card had before it left is not a battlefield state the snapshot keeps: a permanent
+            // dragged under another player's control would fall back to its owner on the next Layer 2 pass. Record
+            // the same manual override a drag between battlefields does, so an undo restores who controlled it.
+            const int restoreControl = step.data.value(QStringLiteral("restoreControl"), -1).toInt();
+            if (restoreControl >= 0) {
+                game->noteManualControlOverride(restored, restoreControl);
+            }
             restoredIds.insert({snap.playerId, snap.cardId}, restored->getId());
         }
     }
