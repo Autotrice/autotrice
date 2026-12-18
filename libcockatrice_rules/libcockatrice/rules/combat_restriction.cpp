@@ -1,6 +1,7 @@
 #include "combat_restriction.h"
 
 #include "count_expr.h"
+#include "goad_static.h"
 #include "keyword_grant.h"
 #include "script_support.h"
 
@@ -61,6 +62,8 @@ void extractCardTests(ScriptAbility &ability,
                 test.test = Test::EnchantedByYourAura;
             } else if (prop == QLatin1String("powerLTtoughness")) {
                 test.test = Test::ToughnessAbovePower;
+            } else if (prop == QLatin1String("cmcEven")) {
+                test.test = Test::ManaValueEven;
             } else if (forBlocker && prop == QLatin1String("noName")) {
                 test.test = Test::NoName;
             } else if (forBlocker && prop == QLatin1String("ControlledBy Player.isMonarch")) {
@@ -164,6 +167,71 @@ QStringList CombatRestriction::unreadableX(const QMap<QString, QString> &svars) 
     return out;
 }
 
+DeclaresCombat DeclaresCombat::parse(const ScriptAbility &ability)
+{
+    DeclaresCombat result;
+    if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous") ||
+        (!ability.has(QStringLiteral("DeclaresAttackers")) && !ability.has(QStringLiteral("DeclaresBlockers"))) ||
+        ability.has(QStringLiteral("AddHiddenKeyword"))) {
+        return result;
+    }
+    result.present = true;
+    ScriptAbility rest = ability;
+    auto read = [&rest, &result](const QString &key, bool &flag, Declarer &declarer) {
+        if (!rest.has(key)) {
+            return;
+        }
+        flag = true;
+        const QString value = rest.param(key).trimmed();
+        if (value == QLatin1String("You")) {
+            declarer = Controller;
+        } else if (value == QLatin1String("AttackingPlayer")) {
+            declarer = AttackingPlayer;
+        } else {
+            result.reasons.append(QStringLiteral("declares:") + value);
+        }
+        rest.params.removeIf([&key](const auto &param) { return param.first == key; });
+    };
+    read(QStringLiteral("DeclaresAttackers"), result.attackers, result.attackerDeclarer);
+    read(QStringLiteral("DeclaresBlockers"), result.blockers, result.blockerDeclarer);
+
+    QStringList affectedReasons;
+    result.affected = continuousAffectedSelector(rest, affectedReasons);
+    result.reasons.append(affectedReasons);
+    // Only the player forms the server judges (declaresAppliesTo).
+    static const QSet<QString> playerForms = {"Player",          "You",         "Opponent", "Player.You",
+                                              "Player.Opponent", "Player.Other"};
+    const QStringList affectedParts = result.affected.split(QLatin1Char(','), Qt::SkipEmptyParts);
+    if (affectedParts.isEmpty()) {
+        result.reasons.append(QStringLiteral("affected:missing"));
+    }
+    for (const QString &raw : affectedParts) {
+        if (!playerForms.contains(raw.trimmed())) {
+            result.reasons.append(QStringLiteral("affected:") + raw.trimmed());
+        }
+    }
+    // "As long as ...": judged when a declaration is made.
+    result.condition = StaticCondition::parseParams(rest);
+    result.reasons.append(result.condition.reasons);
+    static const QSet<QString> allowed = {"Affected", "AffectedDefined", "AffectedZone", "EffectZone"};
+    for (const auto &[key, value] : rest.params) {
+        if (isIgnoredParam(key) || key == QLatin1String("Secondary") || allowed.contains(key) ||
+            StaticCondition::isGateKey(key) || result.condition.reasons.contains(QStringLiteral("param:") + key)) {
+            continue;
+        }
+        result.reasons.append(QStringLiteral("param:") + key);
+    }
+    const QString affectedZone = rest.param(QStringLiteral("AffectedZone"), QStringLiteral("Battlefield")).trimmed();
+    if (affectedZone != QLatin1String("Battlefield")) {
+        result.reasons.append(QStringLiteral("param:AffectedZone"));
+    }
+    const QString zone = rest.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
+    if (zone != QLatin1String("Battlefield") && zone != QLatin1String("Command")) {
+        result.reasons.append(QStringLiteral("zone:") + zone);
+    }
+    return result;
+}
+
 CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
 {
     CombatRestriction result;
@@ -173,14 +241,22 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
     if (ability.api == QLatin1String("Continuous") && ability.has(QStringLiteral("AddHiddenKeyword"))) {
         // HIDDEN-KW: a static that only grants a combat-restricting hidden keyword. Anything else it also does
         // (power, keywords, ...) stays with the other parsers.
+        // A keyword grant on the same line is read by KeywordGrant: judge it without the hidden keyword, which is
+        // this reader's.
+        ScriptAbility keywordLine = ability;
+        keywordLine.params.removeIf([](const auto &param) { return param.first == QLatin1String("AddHiddenKeyword"); });
         for (const auto &[key, value] : ability.params) {
             if (key.startsWith(QLatin1String("Add")) || key.startsWith(QLatin1String("Remove")) ||
                 key.startsWith(QLatin1String("Set")) || key == QLatin1String("GainControl") ||
                 key == QLatin1String("CharacteristicDefining")) {
                 // Additive P/T rides along ("gets +1/+1 and can only attack alone"); PtStatic reads that half and
-                // checkCombatRestriction refuses the line when it can't.
-                if (key != QLatin1String("AddHiddenKeyword") && key != QLatin1String("AddPower") &&
-                    key != QLatin1String("AddToughness")) {
+                // checkCombatRestriction refuses the line when it can't. A keyword grant does the same through
+                // KeywordGrant.
+                if (key == QLatin1String("AddPower") || key == QLatin1String("AddToughness") ||
+                    (key == QLatin1String("AddKeyword") && KeywordGrant::parse(keywordLine).supported())) {
+                    continue;
+                }
+                if (key != QLatin1String("AddHiddenKeyword")) {
                     return result;
                 }
             }
@@ -200,10 +276,18 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
         }
         static const QSet<QString> allowed = {"Affected",   "AffectedDefined", "AffectedZone", "AddHiddenKeyword",
                                               "EffectZone", "AddPower",        "AddToughness"};
+        // A keyword grant or Goad on the same line is read by its own server path (KeywordGrant / GoadStatic).
+        const bool keywordGranted =
+            ability.has(QStringLiteral("AddKeyword")) && KeywordGrant::parse(keywordLine).supported();
+        const bool goadGranted = ability.has(QStringLiteral("Goad")) && GoadStatic::parse(ability).supported();
         for (const auto &[key, value] : ability.params) {
             if (!isIgnoredParam(key) && key != QLatin1String("Secondary") && !allowed.contains(key) &&
                 !StaticCondition::isGateKey(key) &&
                 !result.condition.reasons.contains(QStringLiteral("param:") + key)) {
+                if ((key == QLatin1String("AddKeyword") && keywordGranted) ||
+                    (key == QLatin1String("Goad") && goadGranted)) {
+                    continue;
+                }
                 result.reasons.append(QStringLiteral("param:") + key);
             }
         }
@@ -217,6 +301,16 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
             result.reasons.append(QStringLiteral("zone:") + zone);
         }
         return result;
+    }
+    if (ability.api == QLatin1String("Continuous")) {
+        // DECLARES-COMBAT: who chooses the affected players' attackers / blockers (a controller override).
+        result.declares = DeclaresCombat::parse(ability);
+        if (result.declares.present) {
+            result.kind = Declares;
+            result.condition = result.declares.condition;
+            result.reasons = result.declares.reasons;
+            return result;
+        }
     }
     // Which parameter names the attacker and the blocker, and the other keys each mode understands.
     QString attackerKey;
@@ -470,7 +564,12 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
         result.hasMin = ability.has(QStringLiteral("Min"));
         result.hasMax = ability.has(QStringLiteral("Max"));
         if (result.hasMin) {
-            parseCount(ability, QStringLiteral("Min"), result.minBlockers, result.reasons);
+            // `Min$ All`: can't be blocked unless every creature the defender controls blocks it.
+            if (ability.param(QStringLiteral("Min")).trimmed() == QLatin1String("All")) {
+                result.minAll = true;
+            } else {
+                parseCount(ability, QStringLiteral("Min"), result.minBlockers, result.reasons);
+            }
         }
         if (result.hasMax) {
             parseCount(ability, QStringLiteral("Max"), result.maxBlockers, result.reasons);
@@ -505,6 +604,9 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability, const Q
 QString landwalkSelectorText(const QString &keyword)
 {
     const QString text = keyword.trimmed();
+    if (isChosenTypeLandwalk(text) || isYourBasicLandwalk(text)) {
+        return {}; // resolved from the board by the caller (the chosen type, the controller's basics)
+    }
     if (text.startsWith(QLatin1String("Landwalk:"))) {
         // The reminder text ("Landwalk:Land.nonBasic:Nonbasic land") is the third field.
         return text.section(QLatin1Char(':'), 1, 1).trimmed();

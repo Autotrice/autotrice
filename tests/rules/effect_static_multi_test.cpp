@@ -363,13 +363,13 @@ TEST(EffectStaticContinuousLookGrants, MayLookAtAndLiveHandPlayStayManual)
     }
 }
 
-TEST(EffectStaticContinuousCombatDuties, GoadIsSupportedAndDeclaresBlockersStaysManual)
+TEST(EffectStaticContinuousCombatDuties, GoadAndDeclaresAreSupported)
 {
     expectSupported("DB$ Effect | RememberObjects$ Targeted | StaticAbilities$ Goaded | Duration$ UntilHostLeavesPlay",
                     kGrantSvars);
+    // DECLARES-COMBAT: the server lets one player declare another's attackers / blockers.
     for (const char *svar : {"Block", "Atk"}) {
-        const EffectStaticSpec spec = parseLink(QString("DB$ Effect | StaticAbilities$ %1").arg(svar), kGrantSvars);
-        EXPECT_FALSE(spec.supported()) << svar; // no server code lets one player declare another's blockers
+        expectSupported(QString("DB$ Effect | StaticAbilities$ %1").arg(svar), kGrantSvars);
     }
 }
 

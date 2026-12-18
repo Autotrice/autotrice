@@ -464,6 +464,9 @@ int blockCapacity(Server_Game *game, const rules::CardScriptLibrary &library, co
     if (!game->getAutomateCardEffects() || card->getFaceDown()) {
         return capacity;
     }
+    const Server_CardZone *zone = card->getZone();
+    Server_Player *controller = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+    std::optional<bool> typesMutable;
     ContinuousWalk walk(game, library, card);
     walk.forEach([&](const ContinuousStatic &line) {
         const rules::BlockCountGrant grant = rules::BlockCountGrant::parse(*line.ability, line.face->svars);
@@ -474,8 +477,25 @@ int blockCapacity(Server_Game *game, const rules::CardScriptLibrary &library, co
         }
         if (grant.any) {
             capacity = std::numeric_limits<int>::max();
-        } else if (capacity <= std::numeric_limits<int>::max() - grant.extra) {
-            capacity += grant.extra;
+            return;
+        }
+        int extra = grant.extra;
+        if (grant.extraExpr.isSupported()) {
+            // `CanBlockAmount$ X`: a count of the board, read now.
+            if (!controller) {
+                return;
+            }
+            const QList<Server_Player *> players = serverrules::livePlayers(game);
+            if (!typesMutable) {
+                typesMutable = serverrules::anyTypeChangingStatic(players, library);
+            }
+            extra = grant.amount(serverrules::buildBoard(players, library, controller, line.source, *typesMutable));
+            if (extra <= 0) {
+                return;
+            }
+        }
+        if (capacity <= std::numeric_limits<int>::max() - extra) {
+            capacity += extra;
         }
     });
     return capacity;
@@ -685,16 +705,29 @@ QString declareAttacker(Server_Game *game,
                         QString &cardName)
 {
     CombatState &state = game->getCombat();
-    const int playerId = player->getPlayerId();
-    Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+    const int callerId = player->getPlayerId();
+    // The creature is normally the caller's; a DeclaresAttackers static lets another player declare for the active
+    // player (whose card ids are the ones the command names).
+    Server_Player *owner = player;
+    const int activePlayer = game->getActivePlayer();
+    if (callerId != activePlayer && declarationController(game, library, activePlayer, true) == callerId) {
+        if (Server_Player *active = findLivePlayer(game, activePlayer)) {
+            owner = active;
+        }
+    }
+    Server_CardZone *table = owner->getZones().value(ZoneNames::TABLE);
     Server_Card *card = table ? table->getCard(cmd.card_id()) : nullptr;
     if (!card) {
         return QStringLiteral("that creature is not on your battlefield");
     }
+    const int playerId = owner->getPlayerId();
     cardName = card->getFaceDown() ? QString() : card->getName();
     const QString name = nameOf(card);
     if (state.getAttackersConfirmed()) {
         return QStringLiteral("the attackers are confirmed; unconfirm them to change the declaration");
+    }
+    if (!cmd.force() && !cmd.remove() && declarationController(game, library, playerId, true) != callerId) {
+        return QStringLiteral("another player declares attackers for %1").arg(name);
     }
 
     if (cmd.remove()) {
@@ -708,7 +741,7 @@ QString declareAttacker(Server_Game *game,
         }
         const bool declared = state.removeAttack(playerId, card->getId());
         if (card->getAttacking()) {
-            setAttr(ges, player, card->getId(), AttrAttacking, "0");
+            setAttr(ges, owner, card->getId(), AttrAttacking, "0");
         }
         if (declared) {
             refreshIssues(game, library);
@@ -742,7 +775,7 @@ QString declareAttacker(Server_Game *game,
 
     // The state can only hold a real defender, so these hold even when forced.
     Server_Player *defender = findLivePlayer(game, cmd.defender_player_id());
-    if (!defender || defender == player) {
+    if (!defender || defender == owner) {
         return QStringLiteral("choose a player who is still in the game and isn't you to attack");
     }
     if (cmd.defender_card_id() != -1) {
@@ -780,7 +813,7 @@ QString declareAttacker(Server_Game *game,
     // ATTACKED-BY-SOURCE: remember so a later `Target$ Player.attackedBySourceThisTurn` static can see it.
     game->noteAttackedPlayer({quintptr(card), card->getZoneChanges()}, defender->getPlayerId(), true, playerId);
     if (!card->getAttacking()) {
-        setAttr(ges, player, card->getId(), AttrAttacking, "1");
+        setAttr(ges, owner, card->getId(), AttrAttacking, "1");
     }
     refreshIssues(game, library);
     sendChanged(game, ges);
@@ -878,16 +911,22 @@ static QString confirmBlockers(Server_Game *game,
                                GameEventStorage &ges)
 {
     CombatState &state = game->getCombat();
-    const int playerId = player->getPlayerId();
-    bool defends = false;
+    const int callerId = player->getPlayerId();
+    // Normally each defender confirms their own blocks; a DeclaresBlockers static lets another player do it for them.
+    QList<int> forPlayers;
     for (const CombatAttack &attack : state.getAttacks()) {
-        defends |= attack.defenderPlayerId == playerId;
+        const int defenderId = attack.defenderPlayerId;
+        if (declarationController(game, library, defenderId, false) == callerId &&
+            !forPlayers.contains(defenderId)) {
+            forPlayers.append(defenderId);
+        }
     }
-    if (!defends) {
+    if (forPlayers.isEmpty()) {
         return QStringLiteral("only a player who is being attacked confirms the blockers");
     }
     if (cmd.unconfirm()) {
-        if (!state.getBlockConfirmedBy().contains(playerId)) {
+        forPlayers.removeIf([&](int id) { return !state.getBlockConfirmedBy().contains(id); });
+        if (forPlayers.isEmpty()) {
             return QStringLiteral("your blockers are not confirmed");
         }
         if (state.getDamageStep() != 0) {
@@ -898,11 +937,14 @@ static QString confirmBlockers(Server_Game *game,
             withdrawBlockOffers(game, ges);
             state.setBlockersConfirmed(false);
         }
-        state.setBlockConfirmedBy(playerId, false);
+        for (const int id : forPlayers) {
+            state.setBlockConfirmedBy(id, false);
+        }
         sendChanged(game, ges);
         return {};
     }
-    if (state.getBlockConfirmedBy().contains(playerId)) {
+    forPlayers.removeIf([&](int id) { return state.getBlockConfirmedBy().contains(id); });
+    if (forPlayers.isEmpty()) {
         return QStringLiteral("your blockers are already confirmed");
     }
     if (!state.getAttackersConfirmed()) {
@@ -914,7 +956,7 @@ static QString confirmBlockers(Server_Game *game,
     if (!cmd.force()) {
         // Each defender answers for the attacks on them; the others check their own when they confirm.
         for (const CombatAttack &attack : state.getAttacks()) {
-            if (attack.defenderPlayerId != playerId) {
+            if (!forPlayers.contains(attack.defenderPlayerId)) {
                 continue;
             }
             Server_Player *owner = findLivePlayer(game, attack.attackerPlayerId);
@@ -925,7 +967,9 @@ static QString confirmBlockers(Server_Game *game,
             }
         }
     }
-    state.setBlockConfirmedBy(playerId, true);
+    for (const int id : forPlayers) {
+        state.setBlockConfirmedBy(id, true);
+    }
     if (state.getBlockConfirmedBy().contains(state.defendingPlayers())) {
         // The last defending player confirmed: blocks are locked for everyone.
         state.setBlockersConfirmed(true);
@@ -944,16 +988,30 @@ QString declareBlocker(Server_Game *game,
                        QString &cardName)
 {
     CombatState &state = game->getCombat();
-    const int playerId = player->getPlayerId();
-    Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+    const int callerId = player->getPlayerId();
+    const CombatAttack *attack = state.findAttack(cmd.attacker_player_id(), cmd.attacker_card_id());
+    // The blocking creature is normally the caller's; a DeclaresBlockers static lets another player declare for
+    // the defending player, and the attack names whose creature it must be.
+    Server_Player *owner = player;
+    if (attack && attack->defenderPlayerId != callerId &&
+        declarationController(game, library, attack->defenderPlayerId, false) == callerId) {
+        if (Server_Player *defender = findLivePlayer(game, attack->defenderPlayerId)) {
+            owner = defender;
+        }
+    }
+    Server_CardZone *table = owner->getZones().value(ZoneNames::TABLE);
     Server_Card *card = table ? table->getCard(cmd.card_id()) : nullptr;
     if (!card) {
         return QStringLiteral("that creature is not on your battlefield");
     }
+    const int playerId = owner->getPlayerId();
     cardName = card->getFaceDown() ? QString() : card->getName();
     const QString name = nameOf(card);
     if (state.getBlockersConfirmed() || state.getBlockConfirmedBy().contains(playerId)) {
         return QStringLiteral("your blockers are confirmed; unconfirm them to change the declaration");
+    }
+    if (!cmd.force() && !cmd.remove() && declarationController(game, library, playerId, false) != callerId) {
+        return QStringLiteral("another player declares blockers for %1").arg(name);
     }
 
     if (cmd.remove()) {
@@ -966,7 +1024,6 @@ QString declareBlocker(Server_Game *game,
         return {};
     }
 
-    const CombatAttack *attack = state.findAttack(cmd.attacker_player_id(), cmd.attacker_card_id());
     if (!attack) {
         return QStringLiteral("that creature is not attacking");
     }

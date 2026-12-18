@@ -44,11 +44,13 @@
 #include <libcockatrice/protocol/pb/response_combat_damage_plan.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/block_count_grant.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -112,14 +114,17 @@ const char *kScripts[][2] = {
               "S:Mode$ Continuous | AffectedDefined$ Self | CanBlockAny$ True\n"},
     {"drill", "Name:Test Drill\nManaCost:2 W\nTypes:Enchantment\n"
               "S:Mode$ Continuous | Affected$ Creature.YouCtrl | CanBlockAmount$ 1\n"},
+    {"marshal", "Name:Test Marshal\nManaCost:3 W\nTypes:Creature Soldier\nPT:4/4\n"
+                "S:Mode$ Continuous | AffectedDefined$ Self | CanBlockAmount$ X\n"
+                "SVar:X:Count$Valid Creature.YouCtrl\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Bear", "Test Bear", "Test Ogre", "Test Guard", "Test Hydra", "Test Drill", "Test Drill"}) {
+    for (const char *name : {"Test Bear", "Test Bear", "Test Ogre", "Test Guard", "Test Hydra", "Test Drill",
+                             "Test Drill", "Test Marshal"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -254,6 +259,7 @@ protected:
                             static const QMap<QString, QString> pts = {{"Test Bear", "2/2"},
                                                                        {"Test Ogre", "3/3"},
                                                                        {"Test Guard", "5/5"},
+                                                                       {"Test Marshal", "4/4"},
                                                                        {"Test Hydra", "1/9"}};
                             moved->setPT(pts.value(name));
                             return moved;
@@ -444,6 +450,34 @@ TEST_F(BlockCountTest, AnyNumberAndTheOrdinaryCreatureStillMovesItsBlock)
     ASSERT_EQ(block(players[1], plain, 0, c->getId(), b), Response::RespOk);
     EXPECT_EQ(game->getCombat().blockedAttackCount(1, hydra->getId()), 2);
     EXPECT_EQ(game->getCombat().blockedAttackCount(1, plain->getId()), 1);
+}
+
+TEST_F(BlockCountTest, CountedAdditionalBlocksAreReadFromTheBoard)
+{
+    startGame();
+    Server_Card *marshal = put(players[1], "Test Marshal");
+    Server_Card *a = put(players[0], "Test Bear");
+    Server_Card *b = put(players[0], "Test Ogre");
+    Server_Card *c = put(players[0], "Test Bear");
+    attackAndAdvance({a, b, c});
+    GameEventStorage ges;
+    ASSERT_EQ(block(players[1], marshal, 0, a->getId(), ges), Response::RespOk);
+    ASSERT_EQ(block(players[1], marshal, 0, b->getId(), ges), Response::RespOk);
+    // X counts P1's creatures: the marshal alone gives one extra, so a third block is refused.
+    EXPECT_NE(block(players[1], marshal, 0, c->getId(), ges), Response::RespOk);
+    // A second creature raises X to 2: the third block is allowed.
+    put(players[1], "Test Bear");
+    EXPECT_EQ(block(players[1], marshal, 0, c->getId(), ges), Response::RespOk);
+    EXPECT_EQ(game->getCombat().blockedAttackCount(1, marshal->getId()), 3);
+}
+
+TEST(BlockCountSupport, CountedNumbersAreSupported)
+{
+    const QMap<QString, QString> svars{{QStringLiteral("X"), QStringLiteral("Count$Valid Creature.YouCtrl")}};
+    const auto line =
+        rules::ScriptAbility::parse(QStringLiteral("Mode$ Continuous | AffectedDefined$ Self | CanBlockAmount$ X"));
+    EXPECT_TRUE(rules::BlockCountGrant::parse(line, svars).supported());
+    EXPECT_FALSE(rules::BlockCountGrant::parse(line, {}).supported()) << "X with no SVar stays manual";
 }
 
 TEST(BlockCountSupport, FixedNumbersAreSupported)
