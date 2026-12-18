@@ -120,6 +120,11 @@ const char *const kScripts[][2] = {
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigPlay\n"
      "SVar:TrigPlay:DB$ Play | Valid$ Card.IsImprinted+YouOwn | ValidZone$ Exile | ValidSA$ Spell | "
      "WithoutManaCost$ True\n"},
+    {"pooler_record",
+     "Name:Test Pooler Record\nManaCost:2\nTypes:Creature Golem\nPT:1/1\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigPlay\n"
+     "SVar:TrigPlay:DB$ Play | Valid$ Card.IsImprinted+ExiledWithSource | ValidZone$ Exile | ValidSA$ Spell | "
+     "WithoutManaCost$ True\n"},
     {"pool_other",
      "Name:Test Pool Other\nManaCost:2\nTypes:Artifact\n"
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigChoose\n"
@@ -178,10 +183,11 @@ QString cardsFolder()
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Exile Choose", "Test Exile Pool", "Test Three Drop", "Test Five Drop",
-                             "Test Forget Others", "Test Vessel", "Test Keeper", "Test Two Drop", "Test Digger",
-                             "Test Digger Zero", "Test Pooler", "Test Pool Other", "Test Copy Other",
-                             "Test Hand Pool Other", "Test Cast Target Hand", "Test Cast Their Hand"}) {
+    for (const char *name :
+         {"Test Exile Choose", "Test Exile Pool", "Test Three Drop", "Test Five Drop", "Test Forget Others",
+          "Test Vessel", "Test Keeper", "Test Two Drop", "Test Digger", "Test Digger Zero", "Test Pooler",
+          "Test Pooler Record", "Test Pool Other", "Test Copy Other", "Test Hand Pool Other", "Test Cast Target Hand",
+          "Test Cast Their Hand"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -487,6 +493,24 @@ TEST_F(PlayExileTest, ImprintedValidPoolCastsOnlyImprintedCardsStillInExile)
     Server_Card *five = moveFromDeck(me, "Test Five Drop", ZoneNames::EXILE);
     moveFromDeck(me, "Test Two Drop", ZoneNames::EXILE); // exiled but never imprinted
     Server_Card *pooler = enter("Test Pooler");
+    pooler->setImprintedCards({three, five});
+    Server_Card *offer = offeredTrigger();
+    ASSERT_NE(offer, nullptr);
+    resolveAndPick(offer);
+    EXPECT_TRUE(inZone(me, ZoneNames::EXILE, "Test Two Drop"));
+    ASSERT_EQ(undoResolve(me), Response::RespOk);
+    EXPECT_TRUE(inZone(me, ZoneNames::EXILE, "Test Three Drop"));
+    EXPECT_TRUE(inZone(me, ZoneNames::EXILE, "Test Five Drop"));
+}
+
+TEST_F(PlayExileTest, ImprintedExiledWithSourcePoolCastsTheImprintedCardsAndUndoes)
+{
+    startGame(true);
+    Server_Player *me = players[0];
+    Server_Card *three = moveFromDeck(me, "Test Three Drop", ZoneNames::EXILE);
+    Server_Card *five = moveFromDeck(me, "Test Five Drop", ZoneNames::EXILE);
+    moveFromDeck(me, "Test Two Drop", ZoneNames::EXILE); // exiled but never imprinted
+    Server_Card *pooler = enter("Test Pooler Record");
     pooler->setImprintedCards({three, five});
     Server_Card *offer = offeredTrigger();
     ASSERT_NE(offer, nullptr);
