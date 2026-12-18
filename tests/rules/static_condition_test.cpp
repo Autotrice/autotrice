@@ -79,7 +79,8 @@ TEST(StaticCondition, EveryOperator)
 
 TEST(StaticCondition, CountExpressionIsKeptAsWritten)
 {
-    const StaticCondition c = parse("Mode$ Continuous | CheckSVar$ Count$CommittedCrimeThisTurn.1.0 | SVarCompare$ GE1");
+    const StaticCondition c =
+        parse("Mode$ Continuous | CheckSVar$ Count$CommittedCrimeThisTurn.1.0 | SVarCompare$ GE1");
     EXPECT_TRUE(c.isSupported());
     EXPECT_EQ(c.svarName, "Count$CommittedCrimeThisTurn.1.0");
 }
@@ -116,8 +117,8 @@ TEST(StaticCondition, SVarOperand)
 
 TEST(StaticCondition, PresenceWithCompare)
 {
-    const StaticCondition c =
-        parse("Mode$ Continuous | Affected$ Card.Self | AddPower$ 1 | IsPresent$ Artifact.YouCtrl | PresentCompare$ GE3");
+    const StaticCondition c = parse(
+        "Mode$ Continuous | Affected$ Card.Self | AddPower$ 1 | IsPresent$ Artifact.YouCtrl | PresentCompare$ GE3");
     ASSERT_TRUE(c.isSupported());
     EXPECT_TRUE(c.hasPresence);
     EXPECT_EQ(c.presentZone, "Battlefield");
@@ -143,8 +144,8 @@ TEST(StaticCondition, PresenceDefaultsToAtLeastOneAndZoneCanBeGraveyard)
 
 TEST(StaticCondition, BothPartsMustHold)
 {
-    const StaticCondition c = parse(
-        "Mode$ Continuous | CheckSVar$ X | SVarCompare$ GE2 | IsPresent$ Land.YouCtrl | PresentCompare$ EQ0");
+    const StaticCondition c =
+        parse("Mode$ Continuous | CheckSVar$ X | SVarCompare$ GE2 | IsPresent$ Land.YouCtrl | PresentCompare$ EQ0");
     ASSERT_TRUE(c.isSupported());
     StaticConditionCounts counts;
     counts.svar = 2;
@@ -159,7 +160,8 @@ TEST(StaticCondition, BothPartsMustHold)
 
 TEST(StaticCondition, NamedConditionIsUnsupportedAndUnknown)
 {
-    const StaticCondition c = parse("Mode$ Continuous | Affected$ Card.Self | AddPower$ 1 | Condition$ TestNeverSupported");
+    const StaticCondition c =
+        parse("Mode$ Continuous | Affected$ Card.Self | AddPower$ 1 | Condition$ TestNeverSupported");
     EXPECT_TRUE(c.conditional);
     EXPECT_FALSE(c.isSupported());
     EXPECT_TRUE(c.reasons.contains("param:Condition"));
@@ -175,7 +177,7 @@ TEST(StaticCondition, UnsupportedShapesReportReasons)
     EXPECT_TRUE(parse("Mode$ Continuous | CheckSVar$ X | SVarCompare$ GE").reasons.contains("compare:GE"));
     EXPECT_TRUE(parse("Mode$ Continuous | IsPresent$ Card | PresentZone$ Stack").reasons.contains("zone:Stack"));
     EXPECT_TRUE(parse("Mode$ Continuous | IsPresent$ Card | IsPresent3$ Card").reasons.contains("param:IsPresent3"));
-    EXPECT_TRUE(parse("Mode$ Continuous | CheckSVar$ X | CheckThirdSVar$ Y").reasons.contains("param:CheckThirdSVar"));
+    EXPECT_TRUE(parse("Mode$ Continuous | ThirdSVarCompare$ GE2").reasons.contains("param:ThirdSVarCompare"));
     EXPECT_TRUE(parse("Mode$ Continuous | SVarCompare$ GE2").reasons.contains("param:SVarCompare"));
     EXPECT_TRUE(parse("Mode$ Continuous | PresentCompare$ GE2").reasons.contains("param:PresentCompare"));
 }
@@ -279,8 +281,8 @@ TEST(StaticCondition, MeasuresCountersAmongMatchingPermanents)
 
 TEST(StaticCondition, MeasuresPresenceInAZone)
 {
-    const StaticCondition condition = StaticCondition::parse(ScriptAbility::parse(
-        "Mode$ Continuous | AddPower$ 1 | IsPresent$ Creature.YouCtrl | PresentCompare$ GE2"));
+    const StaticCondition condition = StaticCondition::parse(
+        ScriptAbility::parse("Mode$ Continuous | AddPower$ 1 | IsPresent$ Creature.YouCtrl | PresentCompare$ GE2"));
     ASSERT_TRUE(condition.isSupported());
     CardFacts creature;
     creature.typesKnown = true;
@@ -303,14 +305,16 @@ TEST(StaticCondition, MissingSVarIsUnmeasurable)
 
 TEST(StaticCondition, UnknownNamedConditionNamesItself)
 {
-    const StaticCondition c = parse("Mode$ Continuous | Affected$ Card.Self | AddPower$ 1 | Condition$ TestNeverSupported");
+    const StaticCondition c =
+        parse("Mode$ Continuous | Affected$ Card.Self | AddPower$ 1 | Condition$ TestNeverSupported");
     EXPECT_TRUE(c.reasons.contains("condition:TestNeverSupported"));
 }
 
 TEST(StaticCondition, PlayerTurnAndNotPlayerTurn)
 {
     const StaticCondition mine = parse("Mode$ Continuous | Affected$ Card.Self | AddPower$ 1 | Condition$ PlayerTurn");
-    const StaticCondition theirs = parse("Mode$ Continuous | Affected$ Card.Self | AddPower$ 1 | Condition$ NotPlayerTurn");
+    const StaticCondition theirs =
+        parse("Mode$ Continuous | Affected$ Card.Self | AddPower$ 1 | Condition$ NotPlayerTurn");
     ASSERT_TRUE(mine.isSupported());
     BoardView board;
     EXPECT_EQ(mine.evaluate(mine.measure(board, {})), Match::Unknown); // the server did not say whose turn it is
@@ -325,10 +329,13 @@ TEST(StaticCondition, PlayerTurnAndNotPlayerTurn)
 TEST(StaticCondition, ThresholdHellbentMetalcraftDelirium)
 {
     BoardView board;
-    const StaticCondition threshold = parse("Mode$ Continuous | Affected$ Card.Self | AddPower$ 1 | Condition$ Threshold");
-    const StaticCondition hellbent = parse("Mode$ Continuous | Affected$ Card.Self | AddPower$ 1 | Condition$ Hellbent");
+    const StaticCondition threshold =
+        parse("Mode$ Continuous | Affected$ Card.Self | AddPower$ 1 | Condition$ Threshold");
+    const StaticCondition hellbent =
+        parse("Mode$ Continuous | Affected$ Card.Self | AddPower$ 1 | Condition$ Hellbent");
     const StaticCondition metal = parse("Mode$ Continuous | Affected$ Card.Self | AddPower$ 1 | Condition$ Metalcraft");
-    const StaticCondition delirium = parse("Mode$ Continuous | Affected$ Card.Self | AddPower$ 1 | Condition$ Delirium");
+    const StaticCondition delirium =
+        parse("Mode$ Continuous | Affected$ Card.Self | AddPower$ 1 | Condition$ Delirium");
     EXPECT_EQ(threshold.evaluate(threshold.measure(board, {})), Match::No);
     EXPECT_EQ(hellbent.evaluate(hellbent.measure(board, {})), Match::Yes);
     board.yourHandSize = 1;
@@ -519,4 +526,129 @@ TEST(StaticCondition, EffectZoneStackStaysManual)
         continuousReasons("Mode$ Continuous | EffectZone$ Stack | Affected$ Card.Self | AffectedZone$ Stack | "
                           "AddKeyword$ Cascade | Condition$ Delirium");
     EXPECT_TRUE(reasons.contains("static-param:Continuous.EffectZone")) << reasons.join(',').toStdString();
+}
+
+TEST(StaticCondition, ThirdSVarIsAndedWithTheOthers)
+{
+    const StaticCondition c =
+        parse("Mode$ Continuous | CheckSVar$ X | CheckSecondSVar$ Y | CheckThirdSVar$ Z | ThirdSVarCompare$ GE2");
+    EXPECT_TRUE(c.isSupported()) << c.reasons.join(',').toStdString();
+    EXPECT_TRUE(c.hasThirdSVarCheck);
+    StaticConditionCounts counts;
+    counts.svar = 1;
+    counts.secondSvar = 1;
+    counts.thirdSvar = 2;
+    EXPECT_EQ(c.evaluate(counts), Match::Yes);
+    counts.thirdSvar = 1;
+    EXPECT_EQ(c.evaluate(counts), Match::No);
+    counts.thirdSvar.reset();
+    EXPECT_EQ(c.evaluate(counts), Match::Unknown);
+    EXPECT_TRUE(parse("Mode$ Continuous | ThirdSVarCompare$ GE2").reasons.contains("param:ThirdSVarCompare"));
+}
+
+TEST(StaticCondition, CombatReferencesInIsPresentAreRead)
+{
+    const StaticCondition c = parse("Mode$ Continuous | IsPresent$ Creature.blockingSource");
+    ASSERT_TRUE(c.isSupported()) << c.reasons.join(',').toStdString();
+    BoardView board;
+    CardFacts creature;
+    creature.typesKnown = true;
+    creature.types = {QStringLiteral("Creature")};
+    board.battlefield = {creature};
+    // The facts did not read the combat state: the presence stays unknown, not zero.
+    EXPECT_EQ(c.evaluate(c.measure(board, {})), Match::Unknown);
+    board.battlefield[0].blockingSourceKnown = true;
+    board.battlefield[0].blockingSource = true;
+    EXPECT_EQ(c.evaluate(c.measure(board, {})), Match::Yes);
+}
+
+TEST(StaticCondition, DifferentCounterKinds)
+{
+    const CountExpr expr = CountExpr::parse(QStringLiteral("Count$DifferentCounterKinds_Permanent.YouCtrl"), {});
+    ASSERT_TRUE(expr.isSupported()) << expr.unsupported.join(',').toStdString();
+    BoardView board;
+    CardFacts a;
+    a.typesKnown = true;
+    a.types = {QStringLiteral("Creature")};
+    a.youControl = true;
+    a.countersKnown = true;
+    a.counters = {{QStringLiteral("P1P1"), 2}};
+    CardFacts b = a;
+    b.counters = {{QStringLiteral("P1P1"), 1}, {QStringLiteral("LORE"), 1}};
+    board.battlefield = {a, b};
+    EXPECT_EQ(expr.evaluate(board), 2);
+    b.countersKnown = false; // an unnamed counter could be a new kind
+    board.battlefield = {a, b};
+    EXPECT_FALSE(expr.evaluate(board).has_value());
+}
+
+TEST(StaticCondition, EnchantedControllerCreatures)
+{
+    const CountExpr expr = CountExpr::parse(QStringLiteral("Count$EnchantedControllerCreatures"), {});
+    ASSERT_TRUE(expr.isSupported()) << expr.unsupported.join(',').toStdString();
+    BoardView board;
+    board.opponentCount = 1;
+    CardFacts host;
+    host.youControl = true;
+    host.typesKnown = true;
+    host.types = {QStringLiteral("Creature")};
+    board.attachedHostCard = host;
+    CardFacts mine;
+    mine.youControl = true;
+    mine.typesKnown = true;
+    mine.types = {QStringLiteral("Creature")};
+    CardFacts theirs;
+    theirs.youControl = false;
+    theirs.typesKnown = true;
+    theirs.types = {QStringLiteral("Creature")};
+    CardFacts rock;
+    rock.youControl = true;
+    rock.typesKnown = true;
+    rock.types = {QStringLiteral("Artifact")};
+    board.battlefield = {mine, theirs, rock};
+    EXPECT_EQ(expr.evaluate(board), 1);
+    board.attachedHostCard->youControl = false;
+    EXPECT_EQ(expr.evaluate(board), 1);
+    board.opponentCount = 2; // which opponent controls the host is unknown
+    EXPECT_FALSE(expr.evaluate(board).has_value());
+}
+
+TEST(StaticCondition, SecondMostProminentColor)
+{
+    const CountExpr expr = CountExpr::parse(QStringLiteral("Count$SecondMostProminentColor Permanent.!token"), {});
+    ASSERT_TRUE(expr.isSupported()) << expr.unsupported.join(',').toStdString();
+    const auto card = [](const QStringList &colors) {
+        CardFacts facts;
+        facts.typesKnown = true;
+        facts.types = {QStringLiteral("Creature")};
+        facts.tokenKnown = true;
+        facts.colorsKnown = true;
+        facts.colors = colors;
+        return facts;
+    };
+    BoardView board;
+    board.battlefield = {card({QStringLiteral("White")}), card({QStringLiteral("White")}),
+                         card({QStringLiteral("Blue")})};
+    EXPECT_EQ(expr.evaluate(board), 1);
+    board.battlefield = {card({QStringLiteral("White")}), card({QStringLiteral("Blue")})};
+    EXPECT_EQ(expr.evaluate(board), 1); // tied for most common: the second value equals the first
+    board.battlefield = {card({QStringLiteral("White")})};
+    EXPECT_EQ(expr.evaluate(board), 0);
+    board.battlefield = {card({})};
+    board.battlefield[0].colorsKnown = false;
+    EXPECT_FALSE(expr.evaluate(board).has_value());
+}
+
+TEST(StaticCondition, LowestValidLibraryIsTheSmallestLibrary)
+{
+    const CountExpr expr = CountExpr::parse(QStringLiteral("PlayerCountPlayers$LowestValidLibrary Card.YouOwn"), {});
+    ASSERT_TRUE(expr.isSupported()) << expr.unsupported.join(',').toStdString();
+    BoardView board;
+    PlayerStats mine;
+    mine.you = true;
+    mine.library = 12;
+    PlayerStats theirs;
+    theirs.library = 7;
+    board.playerStats = {mine, theirs};
+    EXPECT_EQ(expr.evaluate(board), 7);
 }
