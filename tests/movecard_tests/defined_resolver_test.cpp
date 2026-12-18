@@ -108,6 +108,11 @@ const char *kScripts[][2] = {
     {"gravereturn", "Name:Test Grave Returner\nManaCost:G\nTypes:Creature Bear\nPT:1/1\n"
                     "A:AB$ ChangeZone | Cost$ 0 | Origin$ Graveyard | Destination$ Hand | "
                     "Defined$ ValidGraveyard Creature.YouOwn\n"},
+    // Q7a: a negated selector across zones.
+    {"colorreturn", "Name:Test Color Returner\nManaCost:G\nTypes:Creature Bear\nPT:1/1\n"
+                    "A:AB$ ChangeZone | Cost$ 0 | Origin$ Graveyard | Destination$ Hand | "
+                    "Defined$ ValidGraveyard Creature.!White\n"},
+    {"whitebear", "Name:Test White Bear\nManaCost:W\nTypes:Creature Bear\nPT:2/2\n"},
     {"implicit", "Name:Test Implicit Bouncer\nManaCost:G\nTypes:Creature Bear\nPT:1/1\n"
                  "A:AB$ ChangeZone | Cost$ 0 | Origin$ Battlefield | Destination$ Hand\n"},
     {"suicide", "Name:Test Self Destroyer\nManaCost:G\nTypes:Creature Bear\nPT:1/1\n"
@@ -209,7 +214,8 @@ std::string makeDeck()
                              "Test Targeted Loser",    "Test Targeted Investigator",
                              "Test Targeted Seeker",   "Test Targeted Shuffler",
                              "Test Targeted Skipper",  "Test Controller Miller",
-                             "Test Card Investigator", "Test Card Miller"}) {
+                             "Test Card Investigator", "Test Card Miller",
+                             "Test Color Returner",    "Test White Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -718,6 +724,25 @@ TEST_F(DefinedResolverTest, ValidGraveyardReturnsEveryMatchingCardAndUndoPutsThe
     EXPECT_TRUE(inZone(players[0], ZoneNames::HAND, "Test Bear"));
     EXPECT_FALSE(inZone(players[0], ZoneNames::GRAVE, "Test Bear"));
     EXPECT_TRUE(inZone(players[1], ZoneNames::GRAVE, "Test Bear")); // not YouOwn
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(inZone(players[0], ZoneNames::GRAVE, "Test Bear"));
+    EXPECT_FALSE(inZone(players[0], ZoneNames::HAND, "Test Bear"));
+}
+
+// Q7a: a negated selector across zones: only the non-white card in the graveyard is returned, and undo puts it back.
+TEST_F(DefinedResolverTest, ValidGraveyardNegatedColorReturnsOnlyTheNonWhiteCardAndUndoPutsItBack)
+{
+    startGame();
+    Server_Card *returner = put(players[0], "Test Color Returner", ZoneNames::TABLE);
+    Server_Card *white = put(players[0], "Test White Bear", ZoneNames::TABLE);
+    Server_Card *green = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(move(players[0], white, ZoneNames::GRAVE), nullptr);
+    ASSERT_NE(move(players[0], green, ZoneNames::GRAVE), nullptr);
+    Server_Card *token = activate(players[0], returner, 0);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(inZone(players[0], ZoneNames::HAND, "Test Bear"));
+    EXPECT_TRUE(inZone(players[0], ZoneNames::GRAVE, "Test White Bear"));
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_TRUE(inZone(players[0], ZoneNames::GRAVE, "Test Bear"));
     EXPECT_FALSE(inZone(players[0], ZoneNames::HAND, "Test Bear"));

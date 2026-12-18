@@ -1370,6 +1370,20 @@ void fillTypeRefFromFacts(const rules::CardFacts &src, bool cardMutable, rules::
     out.types = src.types;
 }
 
+/// Q7a: the reference's colours for `SharesColorWith <ref>`; a card whose colours can't be read leaves it unknown.
+void fillColorRefFromFacts(const rules::CardFacts &src, rules::CardFacts::ColorRef &out)
+{
+    out.known = src.colorsKnown;
+    if (!src.colorsKnown) {
+        return;
+    }
+    for (const QString &color : src.colors) {
+        if (!out.colors.contains(color)) {
+            out.colors.append(color);
+        }
+    }
+}
+
 bool anyKeywordGrantOnBoard(Server_Game *game, const rules::CardScriptLibrary &library)
 {
     BoardEvalCache *cache = activeEvalCache(game, library);
@@ -1451,6 +1465,19 @@ void overlayTriggeredObjects(rules::CardFacts &facts, const Server_Card *card)
     if (objects->triggeredTargetKnown) {
         facts.triggeredTargetObject.known = true;
         facts.triggeredTargetObject.isObject = objects->triggeredTarget && objects->triggeredTarget == card;
+    }
+    if (objects->xValue) {
+        facts.xValue = objects->xValue; // the trigger's count value, for `cmcEQX`-style tests
+    }
+    // `TriggeredCards`: the card is one of the ChangesZoneAll trigger's batch cards.
+    if (objects->triggeredCardsKnown) {
+        facts.triggeredCardsKnown = true;
+        for (const Server_Card *batchCard : objects->triggeredCards) {
+            if (batchCard == card) {
+                facts.isTriggeredCardsMember = true;
+                break;
+            }
+        }
     }
 }
 
@@ -1974,9 +2001,10 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         };
         // E3: `sharesNameWith ChosenCard|Imprinted` and `sharesCreatureTypeWith ChosenCard|Imprinted`.
         auto fillCardSetRefs = [&](const QList<Server_Card *> &cards, rules::CardFacts::NameRef &names,
-                                   rules::CardFacts::CreatureTypeRef &typeRef) {
+                                   rules::CardFacts::CreatureTypeRef &typeRef, rules::CardFacts::ColorRef &colorRef) {
             bool namesKnown = true;
             typeRef.known = true;
+            colorRef.known = true;
             for (const Server_Card *c : cards) {
                 if (!c || !exists(c)) {
                     continue;
@@ -1992,6 +2020,12 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                         typeRef.types.append(t);
                     }
                 }
+                colorRef.known = colorRef.known && cf.colorsKnown;
+                for (const QString &color : cf.colors) {
+                    if (!colorRef.colors.contains(color)) {
+                        colorRef.colors.append(color);
+                    }
+                }
             }
             names.known = namesKnown;
         };
@@ -1999,21 +2033,27 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             if (source == card) {
                 fillNameRefFromFacts(facts, facts.sourceNameRef);
                 fillTypeRefFromFacts(facts, onTable(source) && isTableMutable(), facts.sourceTypeRef);
+                fillColorRefFromFacts(facts, facts.sourceColorRef);
             } else {
                 const rules::CardFacts src = buildFacts(library, source, false, true, false, nullptr, false);
                 fillNameRefFromFacts(src, facts.sourceNameRef);
                 fillTypeRefFromFacts(src, onTable(source) && isTableMutable(), facts.sourceTypeRef);
+                fillColorRefFromFacts(src, facts.sourceColorRef);
             }
-            fillCardSetRefs(source->getChosenCards(), facts.chosenCardNames, facts.chosenCardTypeRef);
-            fillCardSetRefs(source->getImprintedCards(), facts.imprintedNames, facts.imprintedTypeRef);
+            fillCardSetRefs(source->getChosenCards(), facts.chosenCardNames, facts.chosenCardTypeRef,
+                            facts.chosenCardColorRef);
+            fillCardSetRefs(source->getImprintedCards(), facts.imprintedNames, facts.imprintedTypeRef,
+                            facts.imprintedColorRef);
             if (const Server_Card *hostCard = source->getParentCard(); hostCard && exists(hostCard)) {
                 if (hostCard == card) {
                     fillNameRefFromFacts(facts, facts.attachedHostNameRef);
                     fillTypeRefFromFacts(facts, onTable(hostCard) && isTableMutable(), facts.attachedHostTypeRef);
+                    fillColorRefFromFacts(facts, facts.attachedHostColorRef);
                 } else {
                     const rules::CardFacts host = buildFacts(library, hostCard, false, false, false, nullptr, false);
                     fillNameRefFromFacts(host, facts.attachedHostNameRef);
                     fillTypeRefFromFacts(host, onTable(hostCard) && isTableMutable(), facts.attachedHostTypeRef);
+                    fillColorRefFromFacts(host, facts.attachedHostColorRef);
                 }
             }
         }
@@ -2034,12 +2074,12 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             if (refs->targetedSet) {
                 fillCardSetRefs(refs->targeted ? QList<Server_Card *>{const_cast<Server_Card *>(refs->targeted)}
                                                : QList<Server_Card *>{},
-                                facts.targetedNames, facts.targetedTypeRef);
+                                facts.targetedNames, facts.targetedTypeRef, facts.targetedColorRef);
             }
             if (refs->triggeredSet) {
                 fillCardSetRefs(refs->triggered ? QList<Server_Card *>{const_cast<Server_Card *>(refs->triggered)}
                                                 : QList<Server_Card *>{},
-                                facts.triggeredCardNames, facts.triggeredCardTypeRef);
+                                facts.triggeredCardNames, facts.triggeredCardTypeRef, facts.triggeredCardColorRef);
             }
         }
         BoardEvalCache *cache_unused = cache;
@@ -2194,10 +2234,17 @@ TriggeredObjectsScope::TriggeredObjectsScope(const Server_Card *triggeredCard,
                                              const Server_Card *triggeredAttacker,
                                              const Server_Card *triggeredNewCard,
                                              const Server_Card *triggeredTarget,
-                                             bool triggeredTargetKnown)
+                                             bool triggeredTargetKnown,
+                                             const QList<Server_Card *> &triggeredCards,
+                                             bool triggeredCardsKnown,
+                                             std::optional<int> xValue)
     : triggeredCard(triggeredCard), triggeredAttacker(triggeredAttacker), triggeredNewCard(triggeredNewCard),
-      triggeredTarget(triggeredTarget), triggeredTargetKnown(triggeredTargetKnown), previous(activeTriggeredObjects)
+      triggeredTarget(triggeredTarget), triggeredTargetKnown(triggeredTargetKnown),
+      triggeredCardsKnown(triggeredCardsKnown), xValue(xValue), previous(activeTriggeredObjects)
 {
+    for (const Server_Card *batchCard : triggeredCards) {
+        this->triggeredCards.append(batchCard);
+    }
     activeTriggeredObjects = this;
 }
 
