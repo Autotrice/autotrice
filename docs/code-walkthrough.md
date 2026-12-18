@@ -1,6 +1,6 @@
 # Autotrice Code Walkthrough
 
-This guide walks through how **Autotrice** (`DanFLewis/autotrice`) turns Forge card scripts into live, undoable Commander rules automation inside Servatrice without breaking manual Cockatrice play.
+This guide walks through how **Autotrice** (`Autotrice/autotrice`) turns Forge card scripts into live, undoable Commander rules automation inside Servatrice without breaking manual Cockatrice play.
 
 ---
 
@@ -10,7 +10,7 @@ This guide walks through how **Autotrice** (`DanFLewis/autotrice`) turns Forge c
 |---|---|
 | `libcockatrice_rules/libcockatrice/rules/` | Pure C++ Forge script parser, spec structs, support checks, and `EffectRegistry` (**zero server dependencies**) |
 | `libcockatrice_rules/libcockatrice/rules/effects/` | Per-API support/static check modules (`70` files registered into `EffectRegistry`) |
-| `libcockatrice_protocol/libcockatrice/protocol/pb/` | Protobuf commands, responses, and game events shared with [autotrice-web](https://github.com/DanFLewis/autotrice-web) |
+| `libcockatrice_protocol/libcockatrice/protocol/pb/` | Protobuf commands, responses, and game events shared with [autotrice-web](https://github.com/Autotrice/autotrice-web) |
 | `libcockatrice_network/libcockatrice/network/server/remote/game/` | Server game loop, command handlers, two-phase effect resolver, prompts/pause, triggers, statics, combat, mana, and `BoardEvalCache` |
 | `servatrice/src/` | Servatrice daemon, DB/auth, rate limits, room management, and runtime Forge folder configuration |
 | `servatrice/dev/` | `servatrice-dev` in-memory development server binary |
@@ -77,7 +77,7 @@ Cockatrice's protobuf messages are extended cleanly in dedicated `.proto` files 
 - **Responses (`response.proto` & `response_*.proto`):** `Response_ValidTargets`, `Response_CardSupport`, `Response_CardSupportBatch`, `Response_TapForMana`, `Response_CombatDamagePlan`, `Response_PayCost`, `Response_Activate`.
 - **Events (`game_event.proto` & `event_*.proto`):** `Event_PromptRequest`, `Event_GameLogNotice`, `Event_StackChanged`, `Event_ChangeZoneProperties`, `Event_ReverseTurn`, `Event_PlayerOrderChanged`.
 
-When `libcockatrice_protocol/**` changes on `commander-rules`, `.github/workflows/webatrice-submodule.yml` opens a PR bumping the `vendor/cockatrice` submodule in `DanFLewis/autotrice-web`.
+When `libcockatrice_protocol/**` changes on `commander-rules`, `.github/workflows/webatrice-submodule.yml` opens a PR bumping the `vendor/cockatrice` submodule in `Autotrice/autotrice-web`.
 
 ---
 

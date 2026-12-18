@@ -1,6 +1,6 @@
 # Autotrice
 
-**Autotrice** (`DanFLewis/autotrice`) is a rules-assisted Magic: The Gathering server and C++ rules engine forked from [Cockatrice](https://github.com/Cockatrice/Cockatrice). Its default branch is `commander-rules`, and its companion web client is [autotrice-web](https://github.com/DanFLewis/autotrice-web) (live at https://commander.tasogare.moe/).
+**Autotrice** (`Autotrice/autotrice`) is a rules-assisted Magic: The Gathering server and C++ rules engine forked from [Cockatrice](https://github.com/Cockatrice/Cockatrice). Its default branch is `commander-rules`, and its companion web client is [autotrice-web](https://github.com/Autotrice/autotrice-web) (live at https://commander.tasogare.moe/).
 
 Servatrice automates card effects, triggers, static abilities, replacements, combat rules, and mana payments by interpreting [Forge](https://github.com/Card-Forge/forge) card scripts directly in C++ at runtime behind an opt-in per-game flag (**Automate card effects**), while keeping full manual Cockatrice table play available at all times.
 

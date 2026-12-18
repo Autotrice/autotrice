@@ -133,6 +133,6 @@ python scripts/triage_issues.py --pull wss://host:4748/servatrice --cursor-file 
 python scripts/triage_issues.py --issues inbox/issue --out triage-issues.md --file   # file unseen reports
 ```
 
-Each unseen report creates an issue on `--repo` (default `DanFLewis/cockatrice-commander`) with labels `bug`,
+Each unseen report creates an issue on `--repo` (default `Autotrice/autotrice`) with labels `bug`,
 `player-report`, and `needs-triage`, carrying a hidden `<!-- submission-id: <id> -->` dedupe marker and recording filed
 ids in `--state-file` (`triage-issues-state.json`). Player names, IPs, and emails are always stripped. Needs `gh auth login`.

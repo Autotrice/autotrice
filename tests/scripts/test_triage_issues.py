@@ -30,7 +30,7 @@ class FakeGh:
             return json.dumps(self.issues)
         if args[:2] == ["issue", "create"]:
             self.next += 1
-            return "https://github.com/DanFLewis/cockatrice-commander/issues/%d\n" % self.next
+            return "https://github.com/Autotrice/autotrice/issues/%d\n" % self.next
         raise AssertionError("unexpected gh call: %r" % args)
 
     def creates(self):
