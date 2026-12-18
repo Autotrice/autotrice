@@ -3776,10 +3776,18 @@ bool changesTypes(const ScriptAbility &ability)
 /// server has no phase of its own for it, so it shares the end-of-turn phase (the end step covers both).
 static QSet<int> activationPhases(const QString &text)
 {
-    static const QHash<QString, int> numbers = {
-        {"Untap", 0},            {"Upkeep", 1},        {"Draw", 2},      {"Main1", 3},       {"BeginCombat", 4},
-        {"Declare Attackers", 5}, {"Declare Blockers", 6}, {"Combat Damage", 7}, {"EndCombat", 8}, {"Main2", 9},
-        {"End of Turn", 10},     {"Cleanup", 10}};
+    static const QHash<QString, int> numbers = {{"Untap", 0},
+                                                {"Upkeep", 1},
+                                                {"Draw", 2},
+                                                {"Main1", 3},
+                                                {"BeginCombat", 4},
+                                                {"Declare Attackers", 5},
+                                                {"Declare Blockers", 6},
+                                                {"Combat Damage", 7},
+                                                {"EndCombat", 8},
+                                                {"Main2", 9},
+                                                {"End of Turn", 10},
+                                                {"Cleanup", 10}};
     QSet<int> phases;
     for (const QString &part : text.split(QLatin1Char(','))) {
         const QStringList ends = part.split(QStringLiteral("->"));
