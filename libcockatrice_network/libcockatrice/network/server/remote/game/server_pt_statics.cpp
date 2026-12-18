@@ -543,6 +543,25 @@ void recomputePtStatics(Server_Game *game,
                 QList<Layer7bSetter> setters;
                 bool setManual = false;
                 bool manualCdaClash = false;
+                // A per-affected amount (`AddPower$ AffectedX`, `SetPower$ AffectedX`) reads this card's own counters,
+                // colours, mana value and mana symbols, and "Other" / "Self" from it, while "You" / "YouCtrl" /
+                // "OppCtrl" still mean the static holder's controller (CR 109.5).
+                QHash<const Server_Player *, rules::BoardView> affectedBoards;
+                const auto affectedBoardFor = [&](const Source &source) -> const rules::BoardView & {
+                    auto boardIt = affectedBoards.find(source.controller);
+                    if (boardIt == affectedBoards.end()) {
+                        rules::BoardView board =
+                            serverrules::buildBoard(players, library, source.controller, card, typesMutable);
+                        const rules::CardFacts own =
+                            serverrules::factsOf(library, card, source.controller == player, true);
+                        board.sourceCard = own;
+                        if (own.countersKnown) {
+                            board.sourceCounters = own.counters;
+                        }
+                        boardIt = affectedBoards.insert(source.controller, std::move(board));
+                    }
+                    return *boardIt;
+                };
                 for (const Source &source : sources) {
                     if (!source.hasSet) {
                         continue;
@@ -560,8 +579,29 @@ void recomputePtStatics(Server_Game *game,
                             setManual = true;
                             continue;
                         }
-                        setters.append({source.timestamp, resolved.ptStatic.setsPower, resolved.power,
-                                        resolved.ptStatic.setsToughness, resolved.toughness});
+                        int setPower = resolved.power;
+                        int setToughness = resolved.toughness;
+                        if (usesAffectedCount(resolved.ptStatic)) {
+                            const rules::BoardView &board = affectedBoardFor(source);
+                            if (resolved.ptStatic.power.perAffected) {
+                                const std::optional<int> value = resolved.ptStatic.power.evaluate(board);
+                                if (!value) {
+                                    setManual = true;
+                                    continue;
+                                }
+                                setPower = *value;
+                            }
+                            if (resolved.ptStatic.toughness.perAffected) {
+                                const std::optional<int> value = resolved.ptStatic.toughness.evaluate(board);
+                                if (!value) {
+                                    setManual = true;
+                                    continue;
+                                }
+                                setToughness = *value;
+                            }
+                        }
+                        setters.append({source.timestamp, resolved.ptStatic.setsPower, setPower,
+                                        resolved.ptStatic.setsToughness, setToughness});
                     }
                 }
                 // A6: a live count (an Animate's `staticAbilities$` SetPower$ X) is read off the board, with this card
@@ -673,10 +713,6 @@ void recomputePtStatics(Server_Game *game,
                 }
                 const QString base = QStringLiteral("%1/%2").arg(power).arg(toughness);
                 bool manual = setManual;
-                // A per-affected-card amount reads this card's own counters, colours and mana symbols, and "Other" /
-                // "Self" from it, while "You" / "YouCtrl" / "OppCtrl" still mean the static holder's controller (CR
-                // 109.5).
-                QHash<const Server_Player *, rules::BoardView> affectedBoards;
                 for (const Source &source : sources) {
                     if (!source.hasNonSet) {
                         continue;
@@ -699,24 +735,13 @@ void recomputePtStatics(Server_Game *game,
                                     manual = true; // a face-down card's counters/colours/mana cost can't be counted
                                     continue;
                                 }
-                                auto boardIt = affectedBoards.find(source.controller);
-                                if (boardIt == affectedBoards.end()) {
-                                    rules::BoardView board = serverrules::buildBoard(
-                                        players, library, source.controller, card, typesMutable);
-                                    const rules::CardFacts own =
-                                        serverrules::factsOf(library, card, source.controller == player, true);
-                                    board.sourceCard = own;
-                                    if (own.countersKnown) {
-                                        board.sourceCounters = own.counters;
-                                    }
-                                    boardIt = affectedBoards.insert(source.controller, std::move(board));
-                                }
+                                const rules::BoardView &board = affectedBoardFor(source);
                                 const std::optional<int> perPower = resolved.ptStatic.power.perAffected
-                                                                        ? resolved.ptStatic.power.evaluate(*boardIt)
+                                                                        ? resolved.ptStatic.power.evaluate(board)
                                                                         : std::optional<int>(addPower);
                                 const std::optional<int> perToughness =
                                     resolved.ptStatic.toughness.perAffected
-                                        ? resolved.ptStatic.toughness.evaluate(*boardIt)
+                                        ? resolved.ptStatic.toughness.evaluate(board)
                                         : std::optional<int>(addToughness);
                                 if (!perPower || !perToughness) {
                                     manual = true; // this card's own count can't be known
