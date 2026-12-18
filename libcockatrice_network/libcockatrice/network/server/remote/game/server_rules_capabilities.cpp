@@ -1,6 +1,12 @@
 #include "server_rules_capabilities.h"
 
+#include "../server.h"
+#include "../server_room.h"
 #include "server_abilities.h"
+#include "server_card.h"
+#include "server_eval_cache.h"
+#include "server_game.h"
+#include "server_granted_abilities.h"
 
 #include <QSet>
 #include <QStringList>
@@ -11,6 +17,7 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/utility/string_limits.h>
+#include <libcockatrice/utility/zone_names.h>
 
 namespace serverrules
 {
@@ -89,6 +96,28 @@ int rank(Response_CardSupport::SupportStatus s)
 void listCycling(const rules::CardFace &face, Response_CardSupport &out);
 void listAltCosts(const rules::CardFace &face, Response_CardSupport &out);
 
+/// The text of an ability entry: its description, else the cost and API name.
+QString abilityText(const rules::ScriptAbility &ability, const QString &name)
+{
+    QString text = ability.param(QStringLiteral("SpellDescription")).trimmed();
+    if (text.isEmpty()) {
+        text = ability.param(QStringLiteral("StackDescription")).trimmed();
+    }
+    if (text.isEmpty()) {
+        const QString cost = ability.param(QStringLiteral("Cost")).trimmed();
+        text = cost.isEmpty() ? ability.api : QStringLiteral("%1: %2").arg(cost, ability.api);
+    }
+    text.replace(QLatin1String("CARDNAME"), name);
+    text.replace(QLatin1String("NICKNAME"), name);
+    return text;
+}
+
+/// A mana ability: it stays on Command_TapForMana, never in the ability list.
+bool isManaAbilityLine(const rules::ScriptAbility &line)
+{
+    return line.api == QLatin1String("Mana") || line.api == QLatin1String("ManaReflected");
+}
+
 void listAbilities(const rules::CardFace &face, Response_CardSupport &out)
 {
     for (int i = 0; i < rules::AttachSpec::activatedAbilityCount(face); ++i) {
@@ -99,18 +128,10 @@ void listAbilities(const rules::CardFace &face, Response_CardSupport &out)
         }
         const AbilityRefusal refusal = checkAbility(face, i);
         const QString cost = ability.param(QStringLiteral("Cost")).trimmed();
-        QString text = ability.param(QStringLiteral("SpellDescription")).trimmed();
-        if (text.isEmpty()) {
-            text = ability.param(QStringLiteral("StackDescription")).trimmed();
-        }
-        if (text.isEmpty()) {
-            text = cost.isEmpty() ? ability.api : QStringLiteral("%1: %2").arg(cost, ability.api);
-        }
-        text.replace(QLatin1String("CARDNAME"), face.name);
-        text.replace(QLatin1String("NICKNAME"), face.name);
         Response_CardSupport::Ability *entry = out.add_abilities();
         entry->set_ability_index(static_cast<quint32>(i));
-        entry->set_text(text.left(MAX_TEXT_LENGTH).toStdString());
+        entry->set_zone(ZoneNames::TABLE);
+        entry->set_text(abilityText(ability, face.name).left(MAX_TEXT_LENGTH).toStdString());
         entry->set_cost(cost.left(MAX_TEXT_LENGTH).toStdString());
         entry->set_is_mana_ability(refusal.mana);
         entry->set_automated(refusal.reason.isEmpty());
@@ -182,6 +203,7 @@ void listCycling(const rules::CardFace &face, Response_CardSupport &out)
         }
         Response_CardSupport::Ability *entry = out.add_abilities();
         entry->set_ability_index(plain ? 0u : static_cast<quint32>(typeIndex));
+        entry->set_zone(ZoneNames::HAND);
         const QString name = plain ? QStringLiteral("Cycling") : typeCyclingName(spec.cardType);
         entry->set_text(QStringLiteral("%1 %2").arg(name, costLabel(cost)).left(MAX_TEXT_LENGTH).toStdString());
         entry->set_cost(cost.left(MAX_TEXT_LENGTH).toStdString());
@@ -364,6 +386,43 @@ bool describeCardSupport(const rules::CardScriptLibrary *library,
     }
     out.set_summary(summary.toStdString());
     return true;
+}
+
+void appendGrantedAbilities(Server_Game *game, int activatorId, const Server_Card *card, Response_CardSupport &out)
+{
+    if (!game || !card || card->getFaceDown()) {
+        return;
+    }
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (!library) {
+        return;
+    }
+    serverrules::BoardEvalScope evalScope(game, *library);
+    QSet<QString> listed;
+    const auto append = [&](const QString &key, const rules::ScriptAbility &line, const QString &reason) {
+        if (key.isEmpty() || listed.contains(key) || isManaAbilityLine(line)) {
+            return;
+        }
+        listed.insert(key);
+        Response_CardSupport::Ability *entry = out.add_abilities();
+        entry->set_zone(ZoneNames::TABLE);
+        entry->set_ability_key(key.left(MAX_TEXT_LENGTH).toStdString());
+        entry->set_text(abilityText(line, card->getName()).left(MAX_TEXT_LENGTH).toStdString());
+        entry->set_cost(line.param(QStringLiteral("Cost")).trimmed().left(MAX_TEXT_LENGTH).toStdString());
+        entry->set_is_mana_ability(false);
+        entry->set_automated(reason.isEmpty());
+        if (!reason.isEmpty()) {
+            entry->set_reason(reason.left(MAX_TEXT_LENGTH).toStdString());
+        }
+    };
+    // What the activation path would run by key, judged by the same checks.
+    for (const GrantedActivatedAbility &granted : grantedAbilitiesOf(game, *library, card)) {
+        append(granted.key, granted.line, grantedAbilityRefusal(game, *library, activatorId, card, granted));
+    }
+    // A gained ability the grant path does not offer right now: listed, but activating its key would be refused.
+    for (const GainedAbility &gained : gainedAbilitiesOf(game, *library, card)) {
+        append(gained.key, gained.line, QStringLiteral("%1 does not have that ability right now").arg(card->getName()));
+    }
 }
 
 } // namespace serverrules
