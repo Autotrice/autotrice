@@ -31,10 +31,12 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/link_condition.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -324,6 +326,16 @@ TEST(ConditionXGateSupportTest, TheChainIsSupportedAndAnXAnEarlierEffectMayChang
     // and the form no longer needs a hand-resolve reason.
     EXPECT_FALSE(reasons("Test Late").contains("condition:after-putcounter"))
         << reasons("Test Late").join(' ').toStdString();
+}
+
+TEST(ConditionXGateSupportTest, CastFixedCountsDoNotChangeAfterLinks)
+{
+    // P6a: the paid X, an optional additional cost's answer and the kick count are fixed when the spell was cast.
+    for (const char *count : {"Count$xPaid", "Count$OptionalGenericCostPaid.1.0", "Count$TimesKicked"}) {
+        EXPECT_TRUE(rules::LinkGate::xStableAfter(QString::fromLatin1(count), false)) << count;
+    }
+    // A board count is not: a link may change the board it counts.
+    EXPECT_FALSE(rules::LinkGate::xStableAfter(QStringLiteral("Count$Valid Creature.YouCtrl"), false));
 }
 
 } // namespace

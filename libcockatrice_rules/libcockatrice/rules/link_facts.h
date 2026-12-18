@@ -372,6 +372,15 @@ inline Reads branchReads(const ScriptAbility &branch, const QMap<QString, QStrin
     return out;
 }
 
+/// P6a: a count fixed when the spell was cast (or the ability activated): the paid X, an optional additional cost's
+/// answer, an alternative cost, and how often it was kicked. No link of the resolve can change it.
+inline bool castFixedCount(const QString &text)
+{
+    static const QRegularExpression castFixed(
+        QStringLiteral("^Count\\$(xPaid|OptionalGenericCostPaid|AltCost|Kicked|TimesKicked)(\\b|[.])"));
+    return castFixed.match(text.trimmed()).hasMatch();
+}
+
 /// P1a: what a `ConditionCheckSVar$` count reads, for the forms whose reads are known: the battlefield (`Count$Valid`),
 /// the counters on the source (`Count$CardCounters.<KIND>`), life totals, and the hand and library sizes. Returns false
 /// for anything else (remembered, chosen or targeted cards, computed values), which the caller treats as read by every
@@ -385,6 +394,9 @@ inline bool svarReads(const QString &text, Reads &out)
         return false;
     }
     out = Reads();
+    if (castFixedCount(body)) {
+        return true;
+    }
     static const QString valid = QStringLiteral("Count$Valid ");
     if (body.startsWith(valid)) {
         out.facts = selectorFacts(body.mid(valid.size()));
