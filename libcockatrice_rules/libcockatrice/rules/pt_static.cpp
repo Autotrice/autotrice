@@ -147,6 +147,9 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
         // REMOVE-TYPES: the Remove keys are TypeGrant's; a line it refuses changes no P/T either.
         const bool typeRemoval =
             TypeRemoval::isKey(key) && !result.defining && TypeGrant::parse(ability, svars).supported();
+        // CONT-GRANTS-4: AddAllCreatureTypes$ (layer 4) is TypeGrant's too; the P/T half still applies.
+        const bool allCreatureTypes = key == QLatin1String("AddAllCreatureTypes") && !result.defining &&
+                                      TypeGrant::parse(ability, svars).supported();
         // LOSE-ABILITIES: RemoveAllAbilities$ True shares a line with P/T when LoseAbilitiesStatic supports it.
         const bool loseAbilities = key == QLatin1String("RemoveAllAbilities") && !result.defining &&
                                    LoseAbilitiesStatic::parse(ability, svars).supported();
@@ -156,7 +159,7 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
             key == QLatin1String("AddHiddenKeyword") && !result.defining && !sets &&
             CombatRestriction::fromHiddenKeyword(value, ValidSelector()).kind != CombatRestriction::None;
         if (!isIgnoredParam(key) && !allowed.contains(key) && !gate && !stationGrant && !typeRemoval &&
-            !loseAbilities && !combatKeyword && !marker) {
+            !allCreatureTypes && !loseAbilities && !combatKeyword && !marker) {
             return result;
         }
     }
