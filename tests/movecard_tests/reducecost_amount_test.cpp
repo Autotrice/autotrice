@@ -128,6 +128,20 @@ const char *kScripts[][2] = {
     {"fastforward", "Name:Test Fast Forward\nManaCost:3 R\nTypes:Sorcery\n"
                     "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ X | EffectZone$ All\n"
                     "SVar:X:PlayerCountPropertyYou$OpponentsAttackedThisTurn\n"},
+    // "costs {1} less to cast for each counter among players and permanents" (Lumbering Megasloth's shape).
+    {"sloth", "Name:Test Sloth\nManaCost:10 G G\nTypes:Creature Sloth\nPT:8/8\n"
+              "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ X | EffectZone$ All\n"
+              "SVar:X:SVar$Y/Plus.Z\n"
+              "SVar:Y:Count$Valid Card.Permanent$CardCounters.ALL\n"
+              "SVar:Z:PlayerCountPlayers$Counters.ALL\n"},
+    // An ability whose ReduceCost$ counts a player counter.
+    {"counterfont", "Name:Test Counter Font\nManaCost:3\nTypes:Artifact\n"
+                    "A:AB$ Draw | Cost$ 5 T | NumCards$ 1 | ReduceCost$ X\n"
+                    "SVar:X:Count$YourCountersPoison\n"},
+    // `ValidTarget$Spell.Creature`: only a creature spell, not a creature permanent.
+    {"dispute", "Name:Test Dispute\nManaCost:4 U\nTypes:Instant\n"
+                "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 2 | ValidTarget$Spell.Creature | "
+                "EffectZone$ All\n"},
 };
 
 std::string makeDeck(bool withBanner)
@@ -138,7 +152,8 @@ std::string makeDeck(bool withBanner)
         deck.addCard("Test Leader", "main");
     }
     for (const char *name : {"Test Charm", "Test Bear", "Test Font", "Test Unbound", "Test Husk", "Test Dismissal",
-                             "Test Rock", "Test Oiled", "Test Fast Forward", "Test Boon", "Test Tax"}) {
+                             "Test Rock", "Test Oiled", "Test Fast Forward", "Test Boon", "Test Tax", "Test Sloth",
+                             "Test Counter Font", "Test Dispute"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -344,6 +359,21 @@ protected:
         ResponseContainer rc(0);
         return player->cmdUndoMana(cmd, rc, ges);
     }
+
+    /// Draws an arrow from the spell @p spell on the stack to @p target.
+    static Response::ResponseCode arrow(Server_Player *player, const Server_Card *spell, Server_Card *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(spell->getZone()->getPlayer()->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        cmd.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+        cmd.set_target_zone(target->getZone()->getName().toStdString());
+        cmd.set_target_card_id(target->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdCreateArrow(cmd, rc, ges);
+    }
 };
 
 /// The generic cost PayCost plans for @p spell, as text.
@@ -505,6 +535,76 @@ TEST_F(ReduceCostAmountTest, OpponentsAttackedCountsDistinctAndSurvivesAttackerL
     // Moving an attacker to the graveyard later in the turn must not veto or erase the reduction.
     move(p, bear1, ZoneNames::TABLE, ZoneNames::GRAVE);
     EXPECT_EQ(priced(p, put(p, "Test Fast Forward", ZoneNames::STACK)), "2 R");
+}
+
+TEST_F(ReduceCostAmountTest, CountersAmongPlayersAndPermanentsSkipBookkeepingCounters)
+{
+    startGame(true); // commander game: tax, poison and mana pool counters sit on every player
+    Server_Player *p = players[0];
+    ASSERT_EQ(p->getCommanders().size(), 1);
+    Server_Counter *tax = p->getCounters().value(p->getCommanderTaxCounterId(p->getCommanders().first()));
+    ASSERT_NE(tax, nullptr);
+    ASSERT_TRUE(tax->setCount(4) || tax->getCount() == 4); // a tally, not a counter among players
+    Server_Card *rock = put(p, "Test Rock");
+    ASSERT_NE(rock, nullptr);
+    ASSERT_TRUE(rock->setCounterByType(QStringLiteral("CHARGE"), 1));
+    EXPECT_EQ(priced(p, put(p, "Test Sloth", ZoneNames::STACK)), "9 G G");
+
+    Server_Counter *poison = nullptr;
+    for (Server_Counter *counter : p->getCounters()) {
+        if (counter->getName() == QLatin1String("poison")) {
+            poison = counter;
+        }
+    }
+    ASSERT_NE(poison, nullptr);
+    ASSERT_TRUE(poison->setCount(1) || poison->getCount() == 1); // a real player counter
+    EXPECT_EQ(priced(p, zone(p, ZoneNames::STACK)->getCards().first()), "8 G G");
+}
+
+TEST_F(ReduceCostAmountTest, AbilityOwnReduceCostReadsAPlayerCounter)
+{
+    startGame(true);
+    Server_Player *p = players[0];
+    Server_Card *font = put(p, "Test Counter Font");
+    ASSERT_NE(font, nullptr);
+    Server_Counter *poison = nullptr;
+    for (Server_Counter *counter : p->getCounters()) {
+        if (counter->getName() == QLatin1String("poison")) {
+            poison = counter;
+        }
+    }
+    ASSERT_NE(poison, nullptr);
+    ASSERT_TRUE(poison->setCount(2) || poison->getCount() == 2);
+    Command_ActivateAbility act;
+    act.set_card_id(font->getId());
+    act.set_ability_index(0);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(p->cmdActivateAbility(act, rc, ges), Response::RespOk);
+    const QList<Server_Card *> stack = zone(p, ZoneNames::STACK)->getCards();
+    ASSERT_FALSE(stack.isEmpty());
+    const Paid planned = pay(p, stack.last(), ges, Pay{.preview = true});
+    ASSERT_EQ(planned.code, Response::RespOk);
+    EXPECT_EQ(planned.response.base_cost(), "5");
+    EXPECT_EQ(planned.response.cost(), "3");
+}
+
+TEST_F(ReduceCostAmountTest, SpellTargetFilterMatchesOnlySpellsOnTheStack)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *permanent = put(p, "Test Bear");
+    ASSERT_NE(permanent, nullptr);
+    Server_Card *toPermanent = put(p, "Test Dispute", ZoneNames::STACK);
+    ASSERT_NE(toPermanent, nullptr);
+    ASSERT_EQ(arrow(p, toPermanent, permanent), Response::RespOk);
+    EXPECT_EQ(priced(p, toPermanent), "4 U"); // a creature permanent is not a creature spell
+
+    Server_Card *bearSpell = put(p, "Test Bear", ZoneNames::STACK);
+    Server_Card *toSpell = put(p, "Test Dispute", ZoneNames::STACK);
+    ASSERT_TRUE(bearSpell && toSpell);
+    ASSERT_EQ(arrow(p, toSpell, bearSpell), Response::RespOk);
+    EXPECT_EQ(priced(p, toSpell), "2 U");
 }
 
 } // namespace

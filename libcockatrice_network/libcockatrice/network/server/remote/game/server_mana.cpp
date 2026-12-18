@@ -2585,6 +2585,22 @@ bool zoneListHas(const QString &list, const char *zone)
     return false;
 }
 
+/// Whether @p counter is one the game keeps on a player for bookkeeping - the mana pool, speed, the X/storm
+/// tallies, commander tax and commander damage - rather than a counter the rules put on a player (CR 122.1).
+/// A count of "counters among players" must not see them.
+bool isBookkeepingPlayerCounter(const Server_Player *player, const Server_Counter *counter)
+{
+    const int id = counter->getId();
+    if (id == Server_Player::LIFE_COUNTER_ID || player->manaTypeForCounter(id) >= 0) {
+        return true;
+    }
+    // The pool counters ManaPool does not name, the speed marker, and the commander tax/damage tallies
+    // (server_player's fixed starting counters and its "Tax:"/"Cmdr dmg:" ones).
+    const QString name = counter->getName().toLower();
+    return name == QLatin1String("x") || name == QLatin1String("storm") || name == QLatin1String("speed") ||
+           name.startsWith(QLatin1String("tax: ")) || name.startsWith(QLatin1String("cmdr dmg: "));
+}
+
 /// What a cost's "for each ..." counts see from @p controller's side: the usual board, plus the numbers of the static's
 /// own source (`Count$CardPower`, `Count$CardCounters.OIL`) and how many players there are.
 rules::BoardView costBoard(Server_Game *game,
@@ -2595,6 +2611,17 @@ rules::BoardView costBoard(Server_Game *game,
     const QList<Server_Player *> players = serverrules::livePlayers(game);
     rules::BoardView board = serverrules::buildBoard(players, library, controller, source,
                                                      serverrules::anyTypeChangingStatic(players, library));
+    // A player's counters also hold the game's bookkeeping (see isBookkeepingPlayerCounter): a count of
+    // counters among players reads the rules counters only. playerStats has one entry per live player, in order.
+    for (int i = 0; i < board.playerStats.size() && i < players.size(); ++i) {
+        QMap<QString, int> counters;
+        for (const Server_Counter *counter : players.at(i)->getCounters()) {
+            if (!isBookkeepingPlayerCounter(players.at(i), counter)) {
+                counters.insert(counter->getName().toLower(), counter->getCount());
+            }
+        }
+        board.playerStats[i].counters = counters;
+    }
     if (source && !source->getFaceDown()) {
         const rules::CardFacts own = serverrules::factsOf(library, source, true, true);
         if (own.powerKnown) {
@@ -2886,6 +2913,11 @@ void considerCostStatic(CostChanges &out,
                 const rules::CardFacts targetFacts =
                     serverrules::factsOf(library, card, owner == controller, card == source, false, source);
                 m = mod.validTarget.matches(targetFacts);
+                // `ValidTarget$Spell...`: only a spell on the stack, never a permanent with the same types.
+                if (mod.validTargetSpellOnly &&
+                    (!card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::STACK))) {
+                    m = rules::Match::No;
+                }
             } else if (dynamic_cast<const Server_Player *>(item) &&
                        !mod.validTargetText.contains(QLatin1String("Player")) &&
                        !mod.validTargetText.contains(QLatin1String("Any"))) {
