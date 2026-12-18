@@ -418,6 +418,56 @@ bool parseSharesProp(const QString &prop, SharesKind &kind, QString &ref)
     return false;
 }
 
+/// Q1b: `TriggeredCard`, `TriggeredAttacker`, `TriggeredNewCard`, `TriggeredTarget` as selector words: the card is
+/// that object of the offered trigger being resolved. Each answers Unknown unless the resolve supplied the object.
+enum class TriggerObject
+{
+    None,
+    Card,
+    Attacker,
+    NewCard,
+    Target,
+};
+
+TriggerObject triggerObjectOf(const QString &word)
+{
+    if (word == QLatin1String("TriggeredCard")) {
+        return TriggerObject::Card;
+    }
+    if (word == QLatin1String("TriggeredAttacker")) {
+        return TriggerObject::Attacker;
+    }
+    if (word == QLatin1String("TriggeredNewCard")) {
+        return TriggerObject::NewCard;
+    }
+    if (word == QLatin1String("TriggeredTarget")) {
+        return TriggerObject::Target;
+    }
+    return TriggerObject::None;
+}
+
+const CardFacts::TriggerObjectRef &triggerObjectRef(const CardFacts &card, TriggerObject object)
+{
+    switch (object) {
+        case TriggerObject::Attacker:
+            return card.triggeredAttackerObject;
+        case TriggerObject::NewCard:
+            return card.triggeredNewCardObject;
+        case TriggerObject::Target:
+            return card.triggeredTargetObject;
+        case TriggerObject::Card:
+        case TriggerObject::None:
+            break;
+    }
+    return card.triggeredCardObject;
+}
+
+Match matchTriggerObject(const CardFacts &card, TriggerObject object)
+{
+    const CardFacts::TriggerObjectRef &ref = triggerObjectRef(card, object);
+    return !ref.known ? Match::Unknown : ref.isObject ? Match::Yes : Match::No;
+}
+
 /// E3: `ChosenMode<Name>`: the source's chosen mode (a GenericChoice with `SetChosenMode$ True`) is `<Name>`.
 bool parseChosenModeProp(const QString &prop, QString &mode)
 {
@@ -944,8 +994,9 @@ ValidSelector ValidSelector::parse(const QString &text,
                 QString sref;
                 QString mode;
                 return props.contains(p) || parseChosenModeProp(p, mode) || stateProps.contains(p) ||
-                       !attachedToWord(p).isEmpty() || negType || isColorProp(p) || typeProps().contains(p) ||
-                       subtypeProps().contains(p) || parseCounterProp(p, o, n, ck) || parsePowerVsToughness(p, o) ||
+                       triggerObjectOf(p) != TriggerObject::None || !attachedToWord(p).isEmpty() || negType ||
+                       isColorProp(p) || typeProps().contains(p) || subtypeProps().contains(p) ||
+                       parseCounterProp(p, o, n, ck) || parsePowerVsToughness(p, o) ||
                        parseNumeric(p, s, o, n, ix, xOk && allowX, allowY, allowNamedVar) ||
                        parseKeywordProp(p, k, f) || parseEnteredProp(p, ef, f) || parseNamedProp(p, named) ||
                        parseSharesProp(p, sk, sref);
@@ -1008,6 +1059,9 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card, const st
         result = (!card.isEmblem && card.onStackZone && !card.abilityOnStack) ? Match::Yes : Match::No;
     } else if (isAnyBase(term.base)) {
         result = card.isEmblem ? Match::No : Match::Yes;
+    } else if (const TriggerObject object = triggerObjectOf(term.base); object != TriggerObject::None) {
+        // Q1b: `TriggeredAttacker.Creature`: the card is the trigger's attacker, then the other props apply.
+        result = matchTriggerObject(card, object);
     } else if (!card.isEmblem) {
         // On the battlefield every card is a permanent, so Card and Permanent match anything.
         // A spell on the stack is a permanent spell only with a permanent type (an instant or sorcery spell is not).
@@ -1461,6 +1515,9 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
                 m = notType(hasType(card, prop.mid(3)));
             } else if (QString name; parseNamedProp(prop, name)) {
                 m = namedMatch(card, name);
+            } else if (const TriggerObject object = triggerObjectOf(prop); object != TriggerObject::None) {
+                // Q1b: the card is that object of the offered trigger; `!` negates it generically below.
+                m = matchTriggerObject(card, object);
             } else if (SharesKind sk = SharesKind::None; true) {
                 if (QString sref; parseSharesProp(prop, sk, sref)) {
                     m = sk == SharesKind::SharesName         ? matchSharesName(card, sref)
