@@ -872,8 +872,14 @@ public:
         // The receiver makes the move, so the card is noted as entered (see LeaveGraveyardEffect).
         // A commander an ability takes out of the command zone was not cast: no tax.
         owner->commanderMoveIsNotACast = origin == QLatin1String(ZoneNames::COMMAND);
-        moveCards(ges, enterer, from, {card}, to, x,
-                  enterFace); // enterFace: a card returned transformed shows its back
+        // A hidden source zone (a library) addresses its cards by position, not by id.
+        CardToMove move;
+        move.set_card_id(from->getType() == ServerInfo_Zone::HiddenZone ? slot : card->getId());
+        if (!enterFace.isEmpty()) {
+            move.set_active_face(enterFace.toStdString());
+        }
+        const bool toTable = to->getName() == QLatin1String(ZoneNames::TABLE);
+        mutators::moveCard(enterer, ges, from, {&move}, to, x, toTable ? kAutoTableRow : 0);
         owner->commanderMoveIsNotACast = false;
         if (counterAmount > 0 && !counterType.isEmpty() && destination == QLatin1String(ZoneNames::TABLE)) {
             // W13-COUNTERS: "return it with a counter on it". State of this battlefield visit, so undo needs no step
@@ -1400,7 +1406,21 @@ public:
                                  rules::TargetSpec::parse(link.param(QStringLiteral("ValidTgts")), true).players !=
                                      rules::TargetSpec::None &&
                                  !rules::TargetSpec::parse(link.param(QStringLiteral("ValidTgts")), true).hasCards;
-        if (handOrGrave) {
+        // Q2a: `Origin$ Graveyard,Hand,Library` on a target player: one pick across all three zones, to exile
+        // (Memoricide).
+        const bool threeZone = ctx.targeted && spec.defined.isEmpty() && spec.origins.size() == 3 &&
+                               spec.origins.contains(rules::ZoneMoveSpec::Zone::Hand) &&
+                               spec.origins.contains(rules::ZoneMoveSpec::Zone::Graveyard) &&
+                               spec.origins.contains(rules::ZoneMoveSpec::Zone::Library) && spec.hasDestination &&
+                               spec.destination == rules::ZoneMoveSpec::Zone::Exile && !spec.tapped &&
+                               !spec.attacking && !spec.hasLibraryPosition && !spec.reorder && !spec.shuffle &&
+                               spec.withCountersType.isEmpty() && !spec.atRandom && spec.attachedTo.isEmpty() &&
+                               !spec.imprint && !spec.forgetOtherRemembered &&
+                               !effecthandlers::targetedPlayers(ctx).isEmpty() &&
+                               rules::TargetSpec::parse(link.param(QStringLiteral("ValidTgts")), true).players !=
+                                   rules::TargetSpec::None &&
+                               !rules::TargetSpec::parse(link.param(QStringLiteral("ValidTgts")), true).hasCards;
+        if (handOrGrave || threeZone) {
             playerPick = true;
         } else if (ctx.targeted && spec.defined.isEmpty() && spec.origins.size() == 1 &&
                    !effecthandlers::targetedPlayers(ctx).isEmpty()) {
@@ -1425,8 +1445,10 @@ public:
                                   spec.origins.contains(rules::ZoneMoveSpec::Zone::Graveyard) &&
                                   spec.origins.contains(rules::ZoneMoveSpec::Zone::Exile);
         // ZONE-S3: a pick from the caster's hand, graveyard or library reads ChangeNum$ as an X / Count$ amount itself.
-        if (picking && spec.defined.isEmpty() && (spec.origins.size() == 1 || graveOrExile || handOrGrave) &&
-            (graveOrExile || handOrGrave || exilePick || spec.origins.first() == rules::ZoneMoveSpec::Zone::Hand ||
+        if (picking && spec.defined.isEmpty() &&
+            (spec.origins.size() == 1 || graveOrExile || handOrGrave || threeZone) &&
+            (graveOrExile || handOrGrave || threeZone || exilePick ||
+             spec.origins.first() == rules::ZoneMoveSpec::Zone::Hand ||
              spec.origins.first() == rules::ZoneMoveSpec::Zone::Graveyard ||
              spec.origins.first() == rules::ZoneMoveSpec::Zone::Battlefield ||
              spec.origins.first() == rules::ZoneMoveSpec::Zone::Library)) {
@@ -1437,12 +1459,13 @@ public:
         if (stackLink) {
             unsupported.removeAll(QStringLiteral("zone-param:TargetType")); // the support check allows `Spell` only
         }
-        if (!unsupported.isEmpty() || (spec.origins.size() != 1 && !stackLink && !graveOrExile && !handOrGrave) ||
+        if (!unsupported.isEmpty() ||
+            (spec.origins.size() != 1 && !stackLink && !graveOrExile && !handOrGrave && !threeZone) ||
             !spec.hasDestination || (stackLink && (spec.gainControl || spec.transformed || spec.imprint))) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
         const QString origin = graveOrExile  ? QString(ZoneNames::GRAVE)
-                               : handOrGrave ? QString(ZoneNames::HAND)
+                               : (handOrGrave || threeZone) ? QString(ZoneNames::HAND)
                                              : zoneNameFor(spec.origins.first());
         const QString destination = zoneNameFor(spec.destination);
         // CHANGEZONE-V7: `LibraryPosition$ N` (N >= 1, "N cards down from the top") is carried out only for a targeted
@@ -1499,11 +1522,20 @@ public:
         // R1b: a battlefield pick (Glorious Protector) or a hand pick (Brain Maggot) into exile carries the link.
         const bool hostPick = (origin == QLatin1String(ZoneNames::TABLE) || origin == QLatin1String(ZoneNames::HAND)) &&
                               destination == QLatin1String(ZoneNames::EXILE);
+        // Q2a: `Imprint$ True` on another player's pick (`DefinedPlayer$ Targeted / TargetedOwner /
+        // TriggeredTarget`) is read: the picked cards are kept on the source once the pick is answered.
+        const QString pickOwner = link.param(QStringLiteral("DefinedPlayer")).trimmed();
+        const bool keepsPick = pickOwner == QLatin1String("Targeted") || pickOwner == QLatin1String("TargetedOwner") ||
+                               rules::PlayerSpec::parse(pickOwner).kind == rules::PlayerSpec::Kind::TriggeredTarget;
+        const bool remembersLibraryPick =
+            keepsPick && spec.rememberChanged && destination == QLatin1String(ZoneNames::DECK) &&
+            !spec.hasLibraryPosition && !spec.tapped;
         if ((!spec.chooser.isEmpty() && !pickLink && !ownSearch && !targetedYou && !targetedSearch) ||
             // A target player's pick is remembered only from a hand or graveyard into a public zone, and never with
-            // ForgetOtherRemembered$ (each of several players would forget the one before).
-            (playerPick && (spec.imprint || spec.forgetOtherRemembered ||
-                            (spec.rememberChanged &&
+            // ForgetOtherRemembered$ (each of several players would forget the one before). Q2a: or a library card
+            // the caster searches for and remembers in place (Knowledge Exploitation).
+            (playerPick && ((!keepsPick && spec.imprint) || spec.forgetOtherRemembered ||
+                            (spec.rememberChanged && !remembersLibraryPick &&
                              ((origin != QLatin1String(ZoneNames::HAND) && origin != QLatin1String(ZoneNames::GRAVE)) ||
                               (destination != QLatin1String(ZoneNames::TABLE) &&
                                destination != QLatin1String(ZoneNames::EXILE)))))) ||
@@ -2636,6 +2668,11 @@ private:
         const bool handOrGrave = fromHand && spec.origins.size() == 2 &&
                                  spec.origins.contains(rules::ZoneMoveSpec::Zone::Hand) &&
                                  spec.origins.contains(rules::ZoneMoveSpec::Zone::Graveyard);
+        // Q2a: `Origin$ Graveyard,Hand,Library`: the same pick widened to the holder's library (Memoricide).
+        const bool threeZone = fromHand && spec.origins.size() == 3 &&
+                               spec.origins.contains(rules::ZoneMoveSpec::Zone::Hand) &&
+                               spec.origins.contains(rules::ZoneMoveSpec::Zone::Graveyard) &&
+                               spec.origins.contains(rules::ZoneMoveSpec::Zone::Library);
         const bool graveOrExile = spec.origins.size() == 2 && !handOrGrave;
         if (graveOrExile && (!rememberedPick || destination == QLatin1String(ZoneNames::EXILE))) {
             return manual;
@@ -2680,6 +2717,13 @@ private:
                 Server_CardZone *grave = p->getZones().value(ZoneNames::GRAVE);
                 for (Server_Card *card : grave ? grave->getCards() : QList<Server_Card *>()) {
                     otherZone.insert(card, QString(ZoneNames::GRAVE));
+                    cards.append(card);
+                }
+            }
+            if (threeZone) {
+                Server_CardZone *library = p->getZones().value(ZoneNames::DECK);
+                for (Server_Card *card : library ? library->getCards() : QList<Server_Card *>()) {
+                    otherZone.insert(card, QString(ZoneNames::DECK));
                     cards.append(card);
                 }
             }

@@ -309,6 +309,24 @@ Server_Card *cardIn(const Server_CardZone *zone, int id)
     return nullptr;
 }
 
+/// The names of @p cards for a `sharesNameWith <ref>` test (Q2a: Forge's `sameName` is relative to the base word the
+/// script writes, such as `TargetedCard.sameName`). Known only when every card's name is.
+rules::CardFacts::NameRef nameRefOf(const QList<Server_Card *> &cards, bool known)
+{
+    rules::CardFacts::NameRef ref;
+    ref.known = known;
+    for (const Server_Card *card : cards) {
+        if (!card) {
+            continue;
+        }
+        const QString name = card->getName();
+        if (!name.isEmpty() && !ref.names.contains(name)) {
+            ref.names.append(name);
+        }
+    }
+    return ref;
+}
+
 /// "Shuffle your ... into your library" shuffles even when nothing was there to move: true when every
 /// alternative of @p valid names only the caster's cards.
 bool onlyCastersCards(const QString &valid, bool fromBattlefield)
@@ -627,8 +645,15 @@ public:
             }
             valid = spec.changeType;
         }
-        const QList<SelectorAlt> alts =
-            parseSelectorAlts(valid.isEmpty() ? QStringLiteral("Card") : valid, playerTargeted);
+        // Q2a: Forge's `<reference>.sameName` compares a candidate with the reference card, not with the candidate's
+        // own base: rewrite it to the shares-name test that names that reference.
+        QString selectorText = valid.isEmpty() ? QStringLiteral("Card") : valid;
+        selectorText.replace(QLatin1String("TargetedCard.sameName"), QLatin1String("Card.sharesNameWith Targeted"));
+        selectorText.replace(QLatin1String("Targeted.sameName"), QLatin1String("Card.sharesNameWith Targeted"));
+        selectorText.replace(QLatin1String("TriggeredCard.sameName"),
+                             QLatin1String("Card.sharesNameWith TriggeredCard"));
+        selectorText.replace(QLatin1String("Remembered.sameName"), QLatin1String("Card.sameName"));
+        const QList<SelectorAlt> alts = parseSelectorAlts(selectorText, playerTargeted);
         bool anyTargetedPlayerOwn = false;
         bool usesX = false;
         for (const SelectorAlt &alt : alts) {
@@ -669,6 +694,9 @@ public:
                 ? (fromBattlefield && anyTargetedPlayerOwn ? ctx.players : QList<Server_Player *>{ctx.targetPlayer})
                 : ctx.players;
         // Defined$ You / Opponent / Player: only those players' zones are looked at.
+        // Q2a: the player an earlier link targeted (Targeted / TargetedController / ParentTarget) and the trigger's
+        // players (TriggeredCardOwner / TriggeredCardController / TriggeredDefendingPlayer) are resolved from the
+        // chain's target or the offered trigger's record.
         const QString definedWho =
             link.api == QLatin1String("ChangeZoneAll") ? link.param(QStringLiteral("Defined")).trimmed() : QString();
         if (!definedWho.isEmpty()) {
@@ -682,15 +710,8 @@ public:
                     }
                 }
             } else {
-                // Targeted / TargetedPlayer / TargetedController / TriggeredPlayer: the player the earlier link or the
-                // trigger named. Nobody named (no target, or a card where a player is wanted) is a refusal, never a
-                // no-op.
+                // Nobody named (no target, or a card where a player is wanted) is a refusal, never a no-op.
                 const rules::PlayerSpec who = rules::PlayerSpec::parse(definedWho);
-                if (who.kind != rules::PlayerSpec::Kind::TargetedPlayer &&
-                    who.kind != rules::PlayerSpec::Kind::TargetedController &&
-                    who.kind != rules::PlayerSpec::Kind::TriggeredPlayer) {
-                    return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
-                }
                 if (const QString reason = definedresolver::resolvePlayers(who, ctx, scanned); !reason.isEmpty()) {
                     return reason;
                 }
@@ -758,6 +779,17 @@ public:
             if (ctx.remembered && ctx.remembered->chosenProduced) {
                 facts.chosenCardKnown = true;
                 facts.isChosenCard = ctx.remembered->chosen.contains(card);
+            }
+            // Q2a: the card an earlier link targeted (`TargetedCard`, `NotDefinedTargeted`, `sharesNameWith Targeted`).
+            facts.targetedCardKnown = true;
+            facts.isTargetedCard = ctx.targetCard && card == ctx.targetCard;
+            facts.targetedNames =
+                nameRefOf(ctx.targetCard ? QList<Server_Card *>{ctx.targetCard} : QList<Server_Card *>(), true);
+            // Forge's `sameName` compares with the base word the script writes, not with the source:
+            // `Remembered.sameName` was rewritten to `Card.sameName`, which reads this reference.
+            if (valid.contains(QLatin1String("Remembered.sameName"))) {
+                facts.sourceNameRef = nameRefOf(ctx.remembered ? ctx.remembered->cards : QList<Server_Card *>(),
+                                                ctx.remembered && ctx.remembered->produced);
             }
             return facts;
         };

@@ -101,15 +101,20 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
         "Tapped",     "Defined",         "TargetMin",       "TargetMax",   "Duration"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     // Defined$ You / Opponent / Player: whose zone is acted on (the caster's, each opponent's, every player's).
-    // TargetedPlayer / TargetedController / TriggeredPlayer / Remembered stay manual until script_support chain
-    // visibility is wired.
+    // Q2a: the player an earlier link targeted (Targeted / TargetedController / ParentTarget) and the trigger's
+    // players (TriggeredCardOwner / TriggeredCardController / TriggeredDefendingPlayer) are read at resolve;
+    // checkChain keeps them to chains that supply them. A link with its own ValidTgts keeps the form manual.
     if (ability.has(QStringLiteral("Defined"))) {
         const QString who = ability.param(QStringLiteral("Defined")).trimmed();
+        const PlayerSpec spec = PlayerSpec::parse(who);
         const bool namedPlayer =
             who == QLatin1String("You") || who == QLatin1String("Opponent") || who == QLatin1String("Player");
-        if (!namedPlayer || ability.has(QStringLiteral("ValidTgts"))) {
+        const bool chainPlayer = who == QLatin1String("Targeted") || who == QLatin1String("TargetedPlayer") ||
+                                 who == QLatin1String("TargetedController") || who == QLatin1String("ParentTarget") ||
+                                 spec.usesTriggered();
+        if (ability.has(QStringLiteral("ValidTgts")) || (!namedPlayer && !chainPlayer)) {
             reasons.append(QStringLiteral("param:ChangeZoneAll.Defined"));
-        } else {
+        } else if (namedPlayer) {
             reasons.removeAll(QStringLiteral("defined:ChangeZoneAll.") + who);
         }
     }

@@ -183,11 +183,12 @@ TEST(ChangezoneChangenumExprSpecTest, TestCounterAndSameNameExile)
         "SVar:NumInHand:TargetedController$CardsInHand\n"
         "SVar:NumInLib:TargetedController$CardsInLibrary\n");
     ASSERT_EQ(s.abilities.size(), 1);
-    EXPECT_FALSE(s.abilities[0].supported);
-    // The ChangeNum$ amounts are read now; only the P4b ChangeZoneAll Defined$ TargetedController link stays manual.
+    // Q2a: the ChangeZoneAll `Defined$ TargetedController` link is read now, so the whole chain is supported.
+    EXPECT_TRUE(s.abilities[0].supported);
+    // The ChangeNum$ amounts are read, and nothing refuses the ChangeZoneAll link.
     const QStringList all = allReasons(s);
     EXPECT_FALSE(all.contains(QStringLiteral("expr:ChangeZone.ChangeNum")));
-    EXPECT_TRUE(all.contains(QStringLiteral("defined:ChangeZoneAll.TargetedController")));
+    EXPECT_FALSE(all.contains(QStringLiteral("defined:ChangeZoneAll.TargetedController")));
 }
 
 TEST(ChangezoneChangenumExprSpecTest, OutOfScopeShapesStayManual)

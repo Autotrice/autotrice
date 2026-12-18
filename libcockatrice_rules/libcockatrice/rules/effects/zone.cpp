@@ -292,6 +292,9 @@ bool attachedPlayerForm(const QString &who)
 /// Opponent, Player.Opponent, Player.Other) and the targeted spell's or permanent's controller; another player's pick
 /// can't be imprinted, and is remembered only for a publicPick(). CHANGEZONE-V6 adds the
 /// trigger's players (TriggeredPlayer, TriggeredCardController...) and the parent link's target.
+/// Q2a: a pick from another player's hidden zone (hand or library) may be imprinted or remembered for
+/// `Targeted` / `TargetedOwner` / `TriggeredTarget`: the server keeps the picked cards on the source once the pick is
+/// answered.
 QStringList definedPlayerReasons(const ScriptAbility &ability)
 {
     if (!ability.has(QStringLiteral("DefinedPlayer"))) {
@@ -300,14 +303,21 @@ QStringList definedPlayerReasons(const ScriptAbility &ability)
     const QString who = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
     static const QSet<QString> forms = {
         "You",      "Player",         "Opponent",     "Player.Opponent", "Player.Other", "TargetedController",
-        "Targeted", "TargetedPlayer", "ParentTarget", "ChosenPlayer"}; // J4c: ChosenPlayer needs a ChoosePlayer link
+        "Targeted", "TargetedPlayer", "TargetedOwner", "ParentTarget",   "ChosenPlayer"}; // J4c: ChosenPlayer needs a ChoosePlayer link
     const bool others = who != QLatin1String("You");
+    const PlayerSpec spec = PlayerSpec::parse(who);
     // CHANGEZONE-V6: a Triggered* form; checkChain keeps them to the chains that have one.
     // L1a: `RepeatEachPlayer:<id>` is how an unless cost names the one player who paid it (UnlessSpec::paymentLinks).
-    const bool chained = PlayerSpec::parse(who).usesTriggered() || attachedPlayerForm(who) || isRememberedPlayer(who);
+    const bool chained = spec.usesTriggered() || attachedPlayerForm(who) || isRememberedPlayer(who);
+    const bool keepsPick = who == QLatin1String("Targeted") || who == QLatin1String("TargetedOwner") ||
+                           spec.kind == PlayerSpec::Kind::TriggeredTarget;
+    const bool remembersPick =
+        keepsPick &&
+        (ability.has(QStringLiteral("Imprint")) || ability.has(QStringLiteral("RememberChanged")));
     if (!(forms.contains(who) || chained) ||
-        (others && (ability.has(QStringLiteral("Imprint")) ||
-                    (!publicPick(ability) && ability.has(QStringLiteral("RememberChanged")))))) {
+        (others && !remembersPick &&
+         (ability.has(QStringLiteral("Imprint")) ||
+          (!publicPick(ability) && ability.has(QStringLiteral("RememberChanged")))))) {
         return {QStringLiteral("param:ChangeZone.DefinedPlayer")};
     }
     return {};
@@ -389,9 +399,14 @@ QStringList chooserReasons(const ScriptAbility &ability, bool ownOnly)
     const bool toPosition = destination == QLatin1String("Library") &&
                             (position == QLatin1String("0") || position == QLatin1String("-1")) &&
                             !ability.has(QStringLiteral("RememberChanged")) && !ability.has(QStringLiteral("Tapped"));
+    // Q2a: another chooser picks a card to keep in the library and remember (`Reveal$ True`, no position): the copy
+    // link plays it later (Knowledge Exploitation).
+    const bool rememberInLibrary = destination == QLatin1String("Library") && !ability.has(QStringLiteral("LibraryPosition")) &&
+                                   !ability.has(QStringLiteral("Tapped")) &&
+                                   ability.param(QStringLiteral("RememberChanged")).trimmed() == QLatin1String("True");
     const bool otherSearch =
         (you || opponent) && !ability.has(QStringLiteral("OriginAlternative")) &&
-        (toPosition ||
+        (toPosition || rememberInLibrary ||
          (!ability.has(QStringLiteral("Reorder")) &&
           (destination == QLatin1String("Hand") || destination == QLatin1String("Graveyard") ||
            destination == QLatin1String("Exile") ||
@@ -416,10 +431,20 @@ QSet<QString> pickParams(const ScriptAbility &ability, QSet<QString> allowed)
 
 QStringList playerTargetPickReasons(const ScriptAbility &ability)
 {
-    if (targetsPlayersOnly(ability) &&
-        (ability.has(QStringLiteral("Imprint")) || ability.has(QStringLiteral("ForgetOtherRemembered")) ||
-         ability.has(QStringLiteral("ForgetOtherTargets")) ||
-         (!publicPick(ability) && ability.has(QStringLiteral("RememberChanged"))))) {
+    if (!targetsPlayersOnly(ability)) {
+        return {};
+    }
+    // Q2a: another player's hidden pick may be imprinted or remembered for these forms (definedPlayerReasons).
+    const QString who = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
+    const bool keepsPick = who == QLatin1String("Targeted") || who == QLatin1String("TargetedOwner") ||
+                           PlayerSpec::parse(who).kind == PlayerSpec::Kind::TriggeredTarget;
+    const bool remembersPick =
+        keepsPick &&
+        (ability.has(QStringLiteral("Imprint")) || ability.has(QStringLiteral("RememberChanged")));
+    if ((!remembersPick && (ability.has(QStringLiteral("Imprint")) ||
+                            (!publicPick(ability) && ability.has(QStringLiteral("RememberChanged"))))) ||
+        ability.has(QStringLiteral("ForgetOtherRemembered")) ||
+        ability.has(QStringLiteral("ForgetOtherTargets"))) {
         return {QStringLiteral("param:ChangeZone.DefinedPlayer")};
     }
     return {};
@@ -517,6 +542,18 @@ bool handOrGravePlayerPick(const ScriptAbility &ability)
     zones.sort();
     return zones == QStringList{QStringLiteral("Graveyard"), QStringLiteral("Hand")} && targetsPlayersOnly(ability) &&
            !ability.has(QStringLiteral("Defined"));
+}
+
+/// Whether `Origin$` names exactly @p zones, in any order.
+bool originIs(const ScriptAbility &ability, QStringList zones)
+{
+    QStringList written = ability.param(QStringLiteral("Origin")).split(QLatin1Char(','));
+    for (QString &zone : written) {
+        zone = zone.trimmed();
+    }
+    written.sort();
+    zones.sort();
+    return written == zones;
 }
 
 /// The untargeted hand-origin move: one card of a hand (the caster's, or DefinedPlayer$'s), picked by it or by
@@ -1317,6 +1354,20 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
         (zones == QLatin1String("Graveyard,Exile") || zones == QLatin1String("Exile,Graveyard"))) {
         return checkChangeZoneFromGraveyardOrExile(ability, playerChosen, svars);
     }
+    // Q2a: "search target player's graveyard, hand, and library": the caster picks named cards across the three zones
+    // of the targeted player, to exile (the server reads the same shape in planChosen).
+    if (targetsPlayersOnly(ability) && !ability.has(QStringLiteral("Defined")) &&
+        originIs(ability, {QStringLiteral("Graveyard"), QStringLiteral("Hand"), QStringLiteral("Library")}) &&
+        ability.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("Targeted") &&
+        ability.param(QStringLiteral("Chooser")).trimmed() == QLatin1String("You")) {
+        QStringList reasons = checkChangeZoneFromHand(ability, playerChosen, svars);
+        if (ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile")) {
+            reasons.append(QStringLiteral("zone:ChangeZone.Origin.") +
+                           ability.param(QStringLiteral("Origin")).trimmed());
+        }
+        reasons.removeDuplicates();
+        return reasons;
+    }
     if (picks && !ability.has(QStringLiteral("Defined")) && ability.has(QStringLiteral("ChangeType")) &&
         ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Battlefield")) {
         return checkChangeZoneFromBattlefieldPick(ability, playerChosen, svars);
@@ -1345,8 +1396,19 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
             const bool otherZone =
                 to != QLatin1String("Hand") && to != QLatin1String("Graveyard") && to != QLatin1String("Exile") &&
                 !(ownSearch && (to == QLatin1String("Battlefield") || to == QLatin1String("Library")));
-            if (otherZone || (ability.has(QStringLiteral("DefinedPlayer")) && !eachTargetSearches) ||
-                ability.has(QStringLiteral("OriginAlternative")) || ability.has(QStringLiteral("RememberChanged")) ||
+            // Q2a: the caster searches the target's library and remembers a card that stays there (no position), for a
+            // later link of the resolve to play or copy (Knowledge Exploitation).
+            const bool rememberInLibrary =
+                to == QLatin1String("Library") && who == QLatin1String("You") &&
+                (owner == QLatin1String("Targeted") || owner == QLatin1String("TargetedPlayer") ||
+                 owner == QLatin1String("TargetedOwner")) &&
+                !ability.has(QStringLiteral("LibraryPosition")) && !ability.has(QStringLiteral("Tapped")) &&
+                !ability.has(QStringLiteral("Reorder")) && !ability.has(QStringLiteral("OriginAlternative")) &&
+                ability.param(QStringLiteral("RememberChanged")).trimmed() == QLatin1String("True");
+            if ((otherZone && !rememberInLibrary) ||
+                (ability.has(QStringLiteral("DefinedPlayer")) && !eachTargetSearches && !rememberInLibrary) ||
+                ability.has(QStringLiteral("OriginAlternative")) ||
+                (ability.has(QStringLiteral("RememberChanged")) && !rememberInLibrary) ||
                 ability.has(QStringLiteral("AttachedTo")) || ability.has(QStringLiteral("AttachedToPlayer")) ||
                 ability.has(QStringLiteral("Reorder")) || (!ownSearch && ability.has(QStringLiteral("Tapped")))) {
                 reasons.append(QStringLiteral("param:ChangeZone.DefinedPlayer"));
