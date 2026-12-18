@@ -16,6 +16,7 @@
 #include "dice_spec.h"
 #include "effect_registry.h"
 #include "effects/alter_attribute.h"
+#include "effects/effect_static.h"
 #include "effects/fixed_tokens.h"
 #include "etb_counter.h"
 #include "hand_size_static.h"
@@ -2813,8 +2814,12 @@ bool staticTriggerIsNoop(const CardFace &face, const ScriptAbility &trigger)
 
 /// M1-2: a `Static$ True` chain the server can run at the end of the command with nobody to ask: every link is one of a
 /// small set of effects, and none targets, chooses, is optional, or charges a cost. Anything else stays an ordinary
-/// (or manual) trigger.
-bool staticChainAsksNothing(const CardFace &face, const ScriptAbility &trigger)
+/// (or manual) trigger. @p remembers lets a chain an Effect hosts read the cards the Effect keeps as `Remembered`;
+/// @p effectHosted leaves "the Effect exiles itself" to the end-trigger reading (effectTriggerEndsEffect).
+bool staticChainAsksNothing(const CardFace &face,
+                            const ScriptAbility &trigger,
+                            bool remembers = false,
+                            bool effectHosted = false)
 {
     static const QSet<QString> apis = {"Effect", "Animate",    "Pump",      "Draw",   "Intensify", "PutCounter",
                                        "Token",  "ChangeZone", "Sacrifice", "Phases", "Cleanup"};
@@ -2841,15 +2846,18 @@ bool staticChainAsksNothing(const CardFace &face, const ScriptAbility &trigger)
         if (!apis.contains(link.api)) {
             return false;
         }
-        doesSomething = doesSomething || link.api != QLatin1String("Cleanup");
+        doesSomething =
+            doesSomething || (link.api != QLatin1String("Cleanup") && !(effectHosted && effectExileLink(link)));
         for (const auto &param : link.params) {
             // Defined$ names who or what is acted on; only the printed player words are decided without asking.
             if (param.first == QLatin1String("Defined")) {
                 const QString v = param.second.trimmed();
-                if (v != QLatin1String("You") && v != QLatin1String("Self") && v != QLatin1String("TriggeredCard") &&
-                    v != QLatin1String("TriggeredCardLKICopy") && v != QLatin1String("TriggeredSource") &&
-                    v != QLatin1String("TriggeredSourceLKICopy") && v != QLatin1String("TriggeredPlayer") &&
-                    v != QLatin1String("TriggeredTarget") && v != QLatin1String("Player")) {
+                const bool kept = remembers && v == QLatin1String("Remembered");
+                if (!kept && v != QLatin1String("You") && v != QLatin1String("Self") &&
+                    v != QLatin1String("TriggeredCard") && v != QLatin1String("TriggeredCardLKICopy") &&
+                    v != QLatin1String("TriggeredSource") && v != QLatin1String("TriggeredSourceLKICopy") &&
+                    v != QLatin1String("TriggeredPlayer") && v != QLatin1String("TriggeredTarget") &&
+                    v != QLatin1String("Player")) {
                     return false;
                 }
                 continue;
@@ -2868,23 +2876,58 @@ bool staticChainAsksNothing(const CardFace &face, const ScriptAbility &trigger)
     return false;
 }
 
+/// The SVars of @p face with every "the Effect exiles itself" link replaced by a no-op that keeps its SubAbility: the
+/// server retires the Effect for that link instead of moving a card, so the chain is judged without it.
+QMap<QString, QString> withoutEffectExileLinks(const QMap<QString, QString> &svars, const QString &execute)
+{
+    QMap<QString, QString> out = svars;
+    QStringList pending{execute};
+    while (!pending.isEmpty()) {
+        const QString name = pending.takeFirst();
+        if (!out.contains(name)) {
+            continue;
+        }
+        const ScriptAbility link = ScriptAbility::parse(out.value(name));
+        const QString next = link.param(QStringLiteral("SubAbility")).trimmed();
+        if (effectExileLink(link)) {
+            out.insert(name, next.isEmpty() ? QStringLiteral("DB$ Cleanup")
+                                            : QStringLiteral("DB$ Cleanup | SubAbility$ ") + next);
+        }
+        if (!next.isEmpty()) {
+            pending.append(next);
+        }
+    }
+    return out;
+}
+
 /// The chain of a spec.staticRuns line as the server would run it: no other blocker on the line, the chain supported
-/// and asking nothing.
-bool staticLineRuns(const CardFace &face, const ScriptAbility &trigger, const TriggerSpec &spec)
+/// and asking nothing. @p remembers is set for a line an Effect hosts: its chain may read the cards the Effect keeps.
+/// @p effectHosted also lets a link that exiles the Effect itself pass: the server retires the Effect for it.
+bool staticLineRuns(const CardFace &face,
+                    const ScriptAbility &trigger,
+                    const TriggerSpec &spec,
+                    bool remembers = false,
+                    bool effectHosted = false)
 {
     if (!spec.staticRuns || !spec.unsupported.isEmpty() || staticTriggerIsNoop(face, trigger)) {
         return false;
     }
     const QString execute = trigger.param(QStringLiteral("Execute")).trimmed();
-    if (execute.isEmpty() || !face.svars.contains(execute) || !staticChainAsksNothing(face, trigger)) {
+    if (execute.isEmpty() || !face.svars.contains(execute) ||
+        !staticChainAsksNothing(face, trigger, remembers, effectHosted)) {
         return false;
+    }
+    CardFace scratch = face;
+    if (effectHosted) {
+        scratch.svars = withoutEffectExileLinks(face.svars, execute);
     }
     QStringList chainReasons;
     int targeted = 0;
     bool playerChosen = false;
     ChainFlow flow;
+    flow.remembers = remembers;
     flow.insideSpellCast = spec.event == TriggerSpec::Event::SpellCast;
-    checkChain(face, UnlessSpec::fromTriggerCost(ScriptAbility::parse(face.svars.value(execute))), chainReasons,
+    checkChain(scratch, UnlessSpec::fromTriggerCost(ScriptAbility::parse(scratch.svars.value(execute))), chainReasons,
                targeted, playerChosen, flow, 0, triggerScopeForSpec(spec));
     return chainReasons.isEmpty() && targeted == 0 && !playerChosen;
 }
@@ -2895,7 +2938,8 @@ void checkTrigger(const CardFace &face,
                   const ScriptAbility &trigger,
                   QStringList &reasons,
                   bool remembers = false,
-                  bool allowStaticRun = true)
+                  bool allowStaticRun = true,
+                  bool effectHosted = false)
 {
     if (staticTriggerIsNoop(face, trigger)) {
         return;
@@ -2992,7 +3036,8 @@ void checkTrigger(const CardFace &face,
         // question, or an event the runner doesn't cover, keeps the reason. Lines carried by an effect or granted to
         // a card (allowStaticRun false) are never run.
         const QString staticReason = QStringLiteral("trigger-param:") + trigger.api + QStringLiteral(".Static");
-        if (!(allowStaticRun && staticLineRuns(face, trigger, spec)) && !reasons.contains(staticReason)) {
+        if (!(allowStaticRun && staticLineRuns(face, trigger, spec, remembers, effectHosted)) &&
+            !reasons.contains(staticReason)) {
             // The static reason stays, and the chain is still judged so the dump shows its real blockers.
             reasons.append(staticReason);
         }
@@ -3002,9 +3047,14 @@ void checkTrigger(const CardFace &face,
     ChainFlow flow;
     flow.remembers = remembers; // a delayed trigger carries cards its chain reads as Remembered
     flow.insideSpellCast = spec.event == TriggerSpec::Event::SpellCast;
+    // P3b: the Effect exiling itself is a retirement the server plans, so the chain is judged without that link.
+    CardFace chainFace = face;
+    if (effectHosted) {
+        chainFace.svars = withoutEffectExileLinks(face.svars, execute);
+    }
     // G9a: the root link's own Cost$ is charged through the Unless payment (see UnlessSpec::fromTriggerCost).
-    checkChain(face, UnlessSpec::fromTriggerCost(ScriptAbility::parse(face.svars.value(execute))), reasons, targeted,
-               playerChosen, flow, 0, triggerScopeForSpec(spec));
+    checkChain(chainFace, UnlessSpec::fromTriggerCost(ScriptAbility::parse(chainFace.svars.value(execute))), reasons,
+               targeted, playerChosen, flow, 0, triggerScopeForSpec(spec));
 }
 
 } // namespace
@@ -3484,9 +3534,23 @@ QStringList checkTriggerLine(const CardFace &face, const ScriptAbility &trigger,
     return reasons;
 }
 
+QStringList checkEffectTriggerLine(const CardFace &face, const ScriptAbility &trigger, bool remembers)
+{
+    // P3b: an Effect's own trigger is run at the end of the causing command when its chain asks nothing, like a
+    // printed `Static$ True` line (a granted trigger is not: it has no Effect entry to read or end).
+    QStringList reasons;
+    checkTrigger(face, trigger, reasons, remembers, true, true);
+    return reasons;
+}
+
 bool staticTriggerRuns(const CardFace &face, const ScriptAbility &trigger)
 {
     return staticLineRuns(face, trigger, TriggerSpec::parse(trigger));
+}
+
+bool effectStaticTriggerRuns(const CardFace &face, const ScriptAbility &trigger, bool remembers)
+{
+    return staticLineRuns(face, trigger, TriggerSpec::parse(trigger), remembers, true);
 }
 
 QStringList checkAbilityChain(const CardFace &face, const ScriptAbility &ability)
