@@ -28,6 +28,7 @@
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
@@ -107,6 +108,23 @@ const char *kScripts[][2] = {
      "SVar:STPlay:Mode$ Continuous | AffectedZone$ Exile,Stack | Affected$ Card.IsRemembered+Artifact+nonLand "
      "| MayPlay$ True | MayPlayLimit$ 1\n"
      "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"gather_two",
+     "Name:Test Gather Two\nManaCost:1 U\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | "
+     "Hidden$ True | ChangeType$ Artifact.YouOwn | ChangeNum$ 4 | Mandatory$ True | RememberChanged$ True | "
+     "SubAbility$ DBEffect\n"
+     "SVar:DBEffect:DB$ Effect | StaticAbilities$ STPlay | RememberObjects$ Remembered | ForgetOnMoved$ Exile\n"
+     "SVar:STPlay:Mode$ Continuous | AffectedZone$ Exile | Affected$ Card.IsRemembered+Artifact | MayPlay$ True | "
+     "MayPlayLimit$ 2\n"},
+    {"bear", "Name:Test Bear\nManaCost:2 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"keeper",
+     "Name:Test Keeper\nManaCost:2\nTypes:Enchantment\n"
+     "S:Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Graveyard | MayPlay$ True | MayPlayLimit$ 2\n"},
+    {"freegrant", "Name:Test Free Grant\nManaCost:1 U\nTypes:Sorcery\nA:SP$ Effect | StaticAbilities$ STPlay\n"
+                  "SVar:STPlay:Mode$ Continuous | AffectedZone$ Exile | Affected$ Card.YouOwn | MayPlay$ True | "
+                  "MayPlayWithoutManaCost$ True\n"},
+    {"altowner", "Name:Test Alt Owner\nManaCost:2\nTypes:Enchantment\n"
+                 "S:Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Graveyard | MayPlay$ True | "
+                 "MayPlayAltManaCost$ 1 U | MayPlayPlayer$ ActivePlayer\n"},
     {"forge_tyrant",
      "Name:Test Tyrant\nManaCost:R\nTypes:Sorcery\nA:SP$ Dig | Defined$ You | DigNum$ 3 | ChangeNum$ All | "
      "DestinationZone$ Exile | RememberChanged$ True | SubAbility$ DBEffect\n"
@@ -144,6 +162,22 @@ std::string makeDeck()
         deck.addCard("Test Trinket", "main");
     }
     deck.addCard("Test Tyrant", "main");
+    return deck.writeToString_Native().toStdString();
+}
+
+/// The deck of the limit tests: the limited statics, an effect that exiles from the graveyard, and cards to play.
+std::string makeLimitDeck()
+{
+    DeckList deck;
+    for (const char *name : {"Test Gather Two", "Test Keeper", "Test Free Grant", "Test Alt Owner"}) {
+        deck.addCard(name, "main");
+    }
+    for (int i = 0; i < 20; ++i) {
+        deck.addCard("Test Trinket", "main");
+    }
+    for (int i = 0; i < 4; ++i) {
+        deck.addCard("Test Bear", "main");
+    }
     return deck.writeToString_Native().toStdString();
 }
 
@@ -194,6 +228,11 @@ protected:
 
     void startGame()
     {
+        startGameWith(makeDeck());
+    }
+
+    void startGameWith(const std::string &deckText)
+    {
         GameConfig config{.creatorInfo = users[0],
                           .gameId = 1,
                           .description = QString(),
@@ -221,7 +260,7 @@ protected:
             players[i] = qobject_cast<Server_Player *>(all.value(i));
             ASSERT_NE(players[i], nullptr);
             Command_DeckSelect cmd;
-            cmd.set_deck(makeDeck());
+            cmd.set_deck(deckText);
             GameEventStorage ges;
             ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
             players[i]->setReadyStart(true);
@@ -314,6 +353,27 @@ protected:
         GameEventStorage ges;
         return player->cmdUndoResolve(cmd, rc, ges);
     }
+
+    Response::ResponseCode nextTurn(Server_Player *player)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_NextTurn::ext);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        const auto response = player->processGameCommand(command, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    }
+
+    Server_Player *playerById(int id) const
+    {
+        for (Server_Player *p : players) {
+            if (p && p->getPlayerId() == id) {
+                return p;
+            }
+        }
+        return nullptr;
+    }
 };
 
 namespace
@@ -405,6 +465,119 @@ TEST_F(MayPlayLimitTest, TheRealScriptWithACastAffinityIsSupported)
     for (const auto &ability : rules::checkSupport(found.script->faces.first()).abilities) {
         EXPECT_TRUE(ability.reasons.isEmpty()) << ability.reasons.join(' ').toStdString();
     }
+}
+
+namespace
+{
+void moveFrom(Server_Player *player, const char *from, Server_Card *card, const char *to)
+{
+    CardToMove move;
+    move.set_card_id(card->getId());
+    GameEventStorage ges;
+    EXPECT_EQ(player->moveCard(ges, player->getZones().value(from), {&move}, player->getZones().value(to), 0, 0),
+              Response::RespOk);
+}
+} // namespace
+
+// LIVE-LIMIT: MayPlayLimit$ 2 on a permanent's own static is a budget of two plays, not one. The third card is
+// hidden once both are spent, and the next turn gives the budget back.
+TEST_F(MayPlayLimitTest, LimitOfTwoOffersTwoPlaysThenStopsUntilTheNextTurn)
+{
+    startGameWith(makeLimitDeck());
+    Server_Player *p = players[0];
+    const int me = p->getPlayerId();
+    put(p, "Test Keeper", ZoneNames::TABLE);
+    Server_Card *a = put(p, "Test Trinket", ZoneNames::GRAVE);
+    Server_Card *b = put(p, "Test Trinket", ZoneNames::GRAVE);
+    Server_Card *c = put(p, "Test Trinket", ZoneNames::GRAVE);
+
+    auto perms = permissions(me);
+    ASSERT_EQ(perms.size(), 3);
+    const int group = perms.first().limitGroup;
+    EXPECT_GT(group, 0);
+    for (const auto &perm : perms) {
+        EXPECT_EQ(perm.limitGroup, group) << "one static line, one group";
+    }
+
+    moveFrom(p, ZoneNames::GRAVE, a, ZoneNames::TABLE);
+    EXPECT_EQ(permissions(me).size(), 2) << "one of two spent: the rest are still offered";
+    moveFrom(p, ZoneNames::GRAVE, b, ZoneNames::TABLE);
+    EXPECT_TRUE(permissions(me).isEmpty()) << "both plays spent: the third card is hidden";
+
+    ASSERT_EQ(nextTurn(playerById(game->getActivePlayer())), Response::RespOk);
+    const auto after = permissions(me);
+    ASSERT_EQ(after.size(), 1) << "a new turn resets the budget";
+    EXPECT_EQ(after.first().cardId, c->getId());
+}
+
+// LIVE-LIMIT: a play taken back (the card returns to its zone) gives its slot to the group again.
+TEST_F(MayPlayLimitTest, MovingAPlayedCardBackRestoresItsSlot)
+{
+    startGameWith(makeLimitDeck());
+    Server_Player *p = players[0];
+    const int me = p->getPlayerId();
+    put(p, "Test Keeper", ZoneNames::TABLE);
+    Server_Card *a = put(p, "Test Trinket", ZoneNames::GRAVE);
+    put(p, "Test Trinket", ZoneNames::GRAVE);
+    put(p, "Test Trinket", ZoneNames::GRAVE);
+    ASSERT_EQ(permissions(me).size(), 3);
+
+    moveFrom(p, ZoneNames::GRAVE, a, ZoneNames::TABLE);
+    ASSERT_EQ(permissions(me).size(), 2);
+    moveFrom(p, ZoneNames::TABLE, a, ZoneNames::GRAVE);
+    EXPECT_EQ(permissions(me).size(), 3);
+}
+
+// LIVE-LIMIT: an Effect's `MayPlayLimit$ 2` over remembered exiled cards is also a budget of two.
+TEST_F(MayPlayLimitTest, AnEffectsLimitOfTwoAllowsTwoCasts)
+{
+    startGameWith(makeLimitDeck());
+    Server_Player *p = players[0];
+    const int me = p->getPlayerId();
+    for (int i = 0; i < 4; ++i) {
+        put(p, "Test Trinket", ZoneNames::GRAVE);
+    }
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, put(p, "Test Gather Two", ZoneNames::STACK), ges), Response::RespOk)
+        << refusalOf(ges).toStdString();
+    auto perms = permissions(me);
+    ASSERT_EQ(perms.size(), 4);
+    const int group = perms.first().limitGroup;
+    EXPECT_GT(group, 0);
+    for (const auto &perm : perms) {
+        EXPECT_EQ(perm.limitGroup, group);
+    }
+
+    QList<Server_Card *> exiled = p->getZones().value(ZoneNames::EXILE)->getCards();
+    ASSERT_EQ(exiled.size(), 4);
+    moveFromExile(p, exiled[0], ZoneNames::STACK);
+    EXPECT_EQ(permissions(me).size(), 3) << "one of two spent: the rest are still offered";
+    moveFromExile(p, exiled[1], ZoneNames::STACK);
+    EXPECT_TRUE(permissions(me).isEmpty()) << "both plays spent: the rest is hidden";
+}
+
+// MAYPLAY-FREE from an Effect: its own static waives the mana cost of what it lets the player cast.
+TEST_F(MayPlayLimitTest, AnEffectsFreePermissionWaivesTheManaCost)
+{
+    startGameWith(makeLimitDeck());
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Free Grant", ZoneNames::STACK), ges), Response::RespOk)
+        << refusalOf(ges).toStdString();
+    Server_Card *trinket = put(players[0], "Test Trinket", ZoneNames::EXILE);
+    moveFrom(players[0], ZoneNames::EXILE, trinket, ZoneNames::STACK);
+    EXPECT_EQ(costOf(players[0], trinket), "0");
+}
+
+// MAYPLAY-ALT: a static hosted by another player still prices the cast it permits (`MayPlayPlayer$`).
+TEST_F(MayPlayLimitTest, AnotherPlayersAltCostAppliesToTheActivePlayer)
+{
+    startGameWith(makeLimitDeck());
+    Server_Player *active = playerById(game->getActivePlayer());
+    Server_Player *other = players[0] == active ? players[1] : players[0];
+    put(other, "Test Alt Owner", ZoneNames::TABLE);
+    Server_Card *bear = put(active, "Test Bear", ZoneNames::GRAVE);
+    moveFrom(active, ZoneNames::GRAVE, bear, ZoneNames::STACK);
+    EXPECT_EQ(costOf(active, bear), "1 U"); // its own 2 G would be the cost without the permission
 }
 
 int main(int argc, char **argv)

@@ -8,7 +8,7 @@ namespace statics
 {
 
 /// MayPlay$ on a Continuous static (PLAY-PERMISSION): the server feeds it into the play-permission state.
-/// LIVE-LIMIT: a `MayPlayLimit$ 1` static is spent against a per-turn count the server keeps itself (see
+/// LIVE-LIMIT: a `MayPlayLimit$ N` static is spent against a per-turn count the server keeps itself (see
 /// server_play_permissions.cpp), whether this is a card's own static or an Effect's. The one thing that still
 /// stays manual here is `X` in the selector when the host's own SVar X is not an expression the server can read
 /// at all: the server binds it from the board each time the permission is listed, but only when it can.
@@ -30,8 +30,9 @@ bool checkMayPlay(const CardFace &face, const ScriptAbility &ability, QStringLis
     return true;
 }
 
-/// MayLookAt$ on a Continuous static (MAYLOOKAT-TOPLIB): the server derives the library's top-card properties from
-/// it. Lines that also say MayPlay$ are taken by checkMayPlay, which reads this part through LookTopStatic.
+/// MayLookAt$ on a Continuous static (MAYLOOKAT): the server derives the library's top-card properties from it, and
+/// marks the hidden exiled cards a combined MayPlay line lets its player look at. Lines that also say MayPlay$ are
+/// taken by checkMayPlay, which reads this part through LookTopStatic.
 bool checkMayLookAt(const CardFace &, const ScriptAbility &ability, QStringList &reasons)
 {
     const LookTopStatic look = LookTopStatic::parse(ability);

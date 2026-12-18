@@ -21,10 +21,10 @@ namespace rules
  * by `ValidSA$` or grant a look the server can't show keep a specific reason and stay manual. Lines without `MayPlay$`
  * are not this static (kind None).
  *
- * `MayPlayLimit$ 1` ("once each turn, play one of them") is read into `limit`; the server tracks the per-turn count
- * itself, keyed by the host card and which static line this is (LIVE-LIMIT), whether the selector remembers specific
- * cards (`IsRemembered`, `ExiledWithSource`) or just names every matching card in the zone (Muldrotha, Karador).
- * Only `MayPlayLimit$ 1` is read; any other value keeps the `mayplay:limit` reason.
+ * `MayPlayLimit$ N` ("play N of them each turn") is read into `limit`; the server tracks the per-turn count itself,
+ * keyed by the host card and which static line this is (LIVE-LIMIT), whether the selector remembers specific cards
+ * (`IsRemembered`, `ExiledWithSource`) or just names every matching card in the zone (Muldrotha, Karador). A value
+ * that is not a positive whole number keeps the `mayplay:limit` reason.
  * `AffectedZone$ Exile,Stack` is the Exile permission: the Stack half only keeps Forge's effect on the cast spell.
  * `cmcLEX` (and other `X` numeric tests) are read too; the server binds `X` from SVar X on the host's own face,
  * worked out from the board when the permission is listed (Maralen, Fae Ascendant).
@@ -59,6 +59,12 @@ struct PlayPermissionStatic
     bool ignoreType = false;  ///< mana is spent as though it were of any type
     bool ignoreColor = false; ///< ... of any color
     int limit = 0;            ///< MayPlayLimit$: how many of the affected cards may be played; 0 means no limit
+    /// `MayLookAt$ Player` on this line: everyone may look at the affected cards, so a MayPlay from them needs no
+    /// separate reveal.
+    bool mayLookPublic = false;
+    /// `MayLookAt$ You` on this line: only the host's controller looks. Enough to play from their own hidden zone
+    /// (their library top), not from another player's.
+    bool mayLookPrivate = false;
     /// `MayPlayDontGrantZonePermissions$ True`: the line only changes a price, it grants no play-from-zone right. It is
     /// read cleanly (no reasons) but lists no permission, so `isSupported()` stays false for the server.
     bool costOnly = false;
@@ -89,13 +95,20 @@ struct PlayPermissionStatic
 [[nodiscard]] bool hasPayableManaCost(const QString &manaCost);
 
 /**
- * MAYLOOKAT-TOPLIB: a static that shows the top card of a library while its host is on the battlefield:
- * `S:Mode$ Continuous | Affected$ Card.TopLibrary[+YouCtrl|+YouOwn] | AffectedZone$ Library | MayLookAt$ You|Player`.
+ * MAYLOOKAT: a static that shows hidden cards while its host is in the right zone:
+ * `S:Mode$ Continuous | Affected$ Card.TopLibrary[+YouCtrl|+YouOwn] | AffectedZone$ Library | MayLookAt$ You|Player`,
+ * or the exile form `Affected$ Card.IsRemembered | AffectedZone$ Exile | MayLookAt$ You`.
  *
- * `MayLookAt$ You` lets the host's controller look at the top card of their own library any time (the library's
- * "always look at top card" property). `MayLookAt$ Player` plays with it revealed to everyone ("always reveal top
- * card"). With no owner word the static covers every player's library. Anything else (a typed selector, another
- * zone, a remembered player, a condition, a host outside the battlefield) keeps a specific reason and stays manual.
+ * For a library, `MayLookAt$ You` lets the host's controller look at the top card of their own library any time (the
+ * library's "always look at top card" property). `MayLookAt$ Player` plays with it revealed to everyone ("always
+ * reveal top card"). With no owner word the static covers every player's library. Anything else (a typed selector, a
+ * remembered player, a condition, a host outside the battlefield) keeps a specific reason and stays manual.
+ *
+ * For exile, a private look (`MayLookAt$ You`) at the selector's cards is read on a line that also plays them: it is
+ * what lets the player see the face of a face-down exiled card they may play. A shared look at exiled cards
+ * (`MayLookAt$ Player`) is not: the server cannot turn a face-down card face up for everyone from a static, and a
+ * look with nothing to play stays manual too. The hand is not read here.
+ *
  * Lines that also carry `MayPlay$` are read here for their look part; PlayPermissionStatic reads the play part.
  */
 struct LookTopStatic
@@ -108,6 +121,8 @@ struct LookTopStatic
     bool present = false;
     Show show = Show::Look;
     bool allLibraries = false; ///< no YouCtrl/YouOwn: every player's library, not only the controller's
+    /// AffectedZone$: Library reads the top card, Exile reads the hidden exiled cards.
+    QString zone = QStringLiteral("Library");
     QStringList reasons;
 
     [[nodiscard]] bool isSupported() const
