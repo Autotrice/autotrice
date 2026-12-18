@@ -1,8 +1,16 @@
 #ifndef COCKATRICE_SERVER_TOP_CARD_STATICS_H
 #define COCKATRICE_SERVER_TOP_CARD_STATICS_H
 
+#include <libcockatrice/rules/valid_selector.h>
+
 class Server_Game;
+class Server_Player;
 class GameEventStorage;
+
+namespace rules
+{
+class CardScriptLibrary;
+}
 
 namespace serverrules
 {
@@ -19,6 +27,15 @@ namespace serverrules
  * command, whose own event carries only the player's setting).
  */
 void applyTopCardStatics(Server_Game *game, GameEventStorage &ges, bool resend = false);
+
+/**
+ * TOP-CARD-GATE: whether the top card of @p player's library matches @p selector (TopCardOfLibraryIs$). No when the
+ * library is empty (there is no top card), Unknown when the top card is face down (its types are hidden) or the
+ * selector can't be decided.
+ */
+rules::Match topCardOfLibraryMatches(const rules::CardScriptLibrary &library,
+                                     const Server_Player *player,
+                                     const rules::ValidSelector &selector);
 
 } // namespace serverrules
 

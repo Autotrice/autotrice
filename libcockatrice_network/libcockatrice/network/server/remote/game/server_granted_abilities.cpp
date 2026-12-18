@@ -308,39 +308,37 @@ void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)>
             }
         }
     }
-    // EffectZone$ Graveyard / Exile: a card there whose static says it works from that zone. Such a line has no
-    // AffectedZone$, so it changes permanents only.
-    const Server_CardZone *cardZone = card->getZone();
-    if (cardZone && cardZone->getName() == ZoneNames::TABLE) {
-        if (cache) {
-            for (const serverrules::BoardEvalCache::OffBoardStaticRef &ref : cache->offBoardStaticCards) {
-                for (const rules::ScriptAbility &ability : ref.printedFace->statics) {
-                    if (ability.has(QStringLiteral("EffectZone")) && rules::effectZoneNames(ability, ref.zoneWord)) {
-                        visit({ref.player, ref.card, ref.printedFace, &ability, nullptr});
-                    }
+    // EffectZone$ Graveyard / Exile / Command / Stack: a card hosted there whose static says it works from that
+    // zone. The affected cards may be anywhere (an emblem in the command zone grants cycling to cards in hand, a
+    // spell's own static works from the stack), so this is read wherever the walked card is.
+    if (cache) {
+        for (const serverrules::BoardEvalCache::OffBoardStaticRef &ref : cache->offBoardStaticCards) {
+            for (const rules::ScriptAbility &ability : ref.printedFace->statics) {
+                if (ability.has(QStringLiteral("EffectZone")) && rules::effectZoneNames(ability, ref.zoneWord)) {
+                    visit({ref.player, ref.card, ref.printedFace, &ability, nullptr});
                 }
             }
-        } else {
-            const std::pair<const char *, QString> offBoard[] = {{ZoneNames::GRAVE, QStringLiteral("Graveyard")},
-                                                                 {ZoneNames::EXILE, QStringLiteral("Exile")},
-                                                                 {ZoneNames::COMMAND, QStringLiteral("Command")}};
-            for (const Server_Player *player : players) {
-                for (const auto &[zoneName, zoneWord] : offBoard) {
-                    const Server_CardZone *zone = player->getZones().value(zoneName);
-                    if (!zone) {
+        }
+    } else {
+        const std::pair<const char *, QString> offBoard[] = {{ZoneNames::GRAVE, QStringLiteral("Graveyard")},
+                                                             {ZoneNames::EXILE, QStringLiteral("Exile")},
+                                                             {ZoneNames::COMMAND, QStringLiteral("Command")},
+                                                             {ZoneNames::STACK, QStringLiteral("Stack")}};
+        for (const Server_Player *player : players) {
+            for (const auto &[zoneName, zoneWord] : offBoard) {
+                const Server_CardZone *zone = player->getZones().value(zoneName);
+                if (!zone) {
+                    continue;
+                }
+                for (const Server_Card *source : zone->getCards()) {
+                    const rules::CardFace *face =
+                        source->getFaceDown() ? nullptr : serverrules::printedFaceOf(library, source);
+                    if (!face) {
                         continue;
                     }
-                    for (const Server_Card *source : zone->getCards()) {
-                        const rules::CardFace *face =
-                            source->getFaceDown() ? nullptr : serverrules::printedFaceOf(library, source);
-                        if (!face) {
-                            continue;
-                        }
-                        for (const rules::ScriptAbility &ability : face->statics) {
-                            if (ability.has(QStringLiteral("EffectZone")) &&
-                                rules::effectZoneNames(ability, zoneWord)) {
-                                visit({player, source, face, &ability, nullptr});
-                            }
+                    for (const rules::ScriptAbility &ability : face->statics) {
+                        if (ability.has(QStringLiteral("EffectZone")) && rules::effectZoneNames(ability, zoneWord)) {
+                            visit({player, source, face, &ability, nullptr});
                         }
                     }
                 }

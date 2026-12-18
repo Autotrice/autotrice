@@ -20,6 +20,28 @@
 namespace serverrules
 {
 
+rules::Match topCardOfLibraryMatches(const rules::CardScriptLibrary &library,
+                                     const Server_Player *player,
+                                     const rules::ValidSelector &selector)
+{
+    if (!player) {
+        return rules::Match::Unknown;
+    }
+    const Server_CardZone *deck = player->getZones().value(ZoneNames::DECK, nullptr);
+    if (!deck || deck->getCards().isEmpty()) {
+        return rules::Match::No; // no top card: "as long as the top card is ..." does not hold
+    }
+    const Server_Card *top = deck->getCards().first();
+    if (top->getFaceDown()) {
+        return rules::Match::Unknown; // a face-down card's types and text are hidden
+    }
+    // The top card of your library is yours (its owner's); it is not a battlefield permanent, so no control.
+    rules::CardFacts facts = factsOf(library, top, true, false, false, nullptr);
+    facts.ownerKnown = true;
+    facts.youOwn = top->getZone() && top->getZone()->getPlayer() == player;
+    return selector.matches(facts);
+}
+
 namespace
 {
 struct Wanted
