@@ -128,6 +128,29 @@ TEST(RepeatUntilSpecTest, UnknownRememberProducerIsRefused)
     EXPECT_FALSE(r.isEmpty());
 }
 
+TEST(RepeatUntilSpecTest, MathSuffixOnALiveCountIsRead)
+{
+    EXPECT_TRUE(supported("Repeat | RepeatSubAbility$ DBLose | RepeatCheckSVar$ Z | RepeatSVarCompare$ GE1",
+                          "SVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 1\n"
+                          "SVar:Z:Count$Valid Creature.YouCtrl/HalfUp\n"));
+}
+
+TEST(RepeatUntilSpecTest, MathSuffixDoesNotHideWhatTheCountReads)
+{
+    const QStringList r = reasonsOf("Repeat | RepeatSubAbility$ DBDraw | RepeatCheckSVar$ Z | RepeatSVarCompare$ LT7",
+                                    "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"
+                                    "SVar:Z:Count$InYourHand/HalfUp\n");
+    EXPECT_TRUE(r.contains(QStringLiteral("repeat:check:after-pass"))) << r.join(',').toStdString();
+}
+
+TEST(RepeatUntilSpecTest, RememberedSetCheckWithAChangeZoneAllProducerIsSupported)
+{
+    EXPECT_TRUE(supported(
+        "Repeat | RepeatSubAbility$ DBMove | RepeatDefined$ Remembered | RepeatPresent$ Card | RepeatCompare$ EQ1",
+        "SVar:DBMove:DB$ ChangeZoneAll | ChangeType$ Creature.YouCtrl | Origin$ Battlefield | Destination$ Exile | "
+        "RememberChanged$ True\n"));
+}
+
 TEST(RepeatUntilSpecTest, RememberedSelectorComparingToRememberedIsRefusedAtPlanTime)
 {
     const QStringList r = reasonsOf("Repeat | RepeatSubAbility$ DBLose | RepeatCheckSVar$ Z | RepeatSVarCompare$ GE1",
