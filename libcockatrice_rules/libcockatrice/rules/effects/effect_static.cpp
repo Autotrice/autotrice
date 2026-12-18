@@ -1137,8 +1137,8 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     }
 
     int untapLines = 0; // C4: the Untap lines among the replacements
-    // ReplacementEffects$: each named SVar is a replacement line. Only a global graveyard redirect (the one shape the
-    // server's move verdict applies for an effect) is run; any other event or shape keeps the link manual.
+    // ReplacementEffects$: each named SVar is a replacement line. Only a global graveyard redirect or Moved body (the
+    // shapes the server's move verdict applies for an effect) is run; any other event or shape keeps the link manual.
     if (link.has(QStringLiteral("ReplacementEffects"))) {
         const QStringList names =
             link.param(QStringLiteral("ReplacementEffects")).split(QLatin1Char(','), Qt::SkipEmptyParts);
@@ -1217,8 +1217,10 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                     continue;
                 }
             } else if ((parsed.kind != ReplacementSpec::GraveyardRedirect &&
+                        parsed.kind != ReplacementSpec::MoveBodyLine &&
                         parsed.kind != ReplacementSpec::RememberedEntersWithCounters) ||
-                       (parsed.kind == ReplacementSpec::GraveyardRedirect && parsed.redirect.selfOnly)) {
+                       (parsed.kind == ReplacementSpec::GraveyardRedirect && parsed.redirect.selfOnly) ||
+                       (parsed.kind == ReplacementSpec::MoveBodyLine && parsed.moveBody.selfOnly)) {
                 spec.reasons.append(parsed.reason());
                 continue;
             }

@@ -300,6 +300,7 @@ struct MoveChoice
         nullptr;             ///< the permanent whose line gives this result (the card itself for madness)
     QString zone;            ///< the owner's zone (`ZoneNames`) the card goes to
     int libraryPosition = 0; ///< for the library: 0 top, -1 bottom
+    bool shuffle = false;    ///< for the library: the card is shuffled in (no fixed position)
     bool madness = false;    ///< exiled by madness: its owner may cast it for the madness cost
     QString label;           ///< what the player sees ("Exile it")
 };
@@ -323,6 +324,8 @@ struct MoveVerdict
     const Server_Card *redirector = nullptr;
     QString zone;
     int libraryPosition = 0;
+    /// The redirect shuffles the card into its owner's library (Shuffle$ True); the caller shuffles after the move.
+    bool shuffle = false;
     /// The redirect is the card's madness (CR 702.35a).
     bool madness = false;
     /// F2-5: two or more different results (CR 616.1: the affected player picks). Then `blocker` is also set, so a
@@ -345,9 +348,10 @@ bool askMoveChoice(MoveVerdict &verdict,
 bool exiledIfLeaves(const Server_Card *card, const Server_Player *controller);
 
 /// The verdict for an automated move of @p affected from @p origin to @p destination (Forge zone names), judged
-/// as seen from the live board per call. Apart from exiledIfLeaves() and unearthed permanents, only moves to the
-/// graveyard are redirected (self "would die" and global graveyard-to-exile lines); one applicable redirect applies,
-/// conditional, optional and two-replacer cases refuse through `blocker`. Manual moves never call this.
+/// as seen from the live board per call. Apart from exiledIfLeaves() and unearthed permanents, a move a Moved
+/// replacement sends elsewhere is redirected (self "would die" / "would leave" and global lines); one applicable
+/// redirect applies, conditional, optional and two-replacer cases refuse through `blocker`. Manual moves never call
+/// this. @p cycled: the move is a card discarded by a cycling ability (a `Cycling$ False` line skips it).
 MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                         const QList<Server_Player *> &players,
                         const Server_Card *affected,
@@ -355,7 +359,8 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                         const Server_Player *affectedOwner,
                         const QString &origin,
                         const QString &destination,
-                        DiscardCause cause = DiscardCause::Unknown);
+                        DiscardCause cause = DiscardCause::Unknown,
+                        bool cycled = false);
 
 /// REPL-S4: damage of @p amount is about to be dealt to @p card on @p controller's battlefield. Uses up the card's
 /// prevention shields (PreventDamage) against it, records one undo step per shield touched in @p record, tells the

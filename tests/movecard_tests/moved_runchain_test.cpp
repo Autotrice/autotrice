@@ -101,6 +101,44 @@ const char *kScripts[][2] = {
      "| ValidCause$ Spell\nSVar:Exile:DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Exile | Defined$ "
      "ReplacedCard\n"},
     {"field", "Name:Test Field\nTypes:Land\n"},
+    // S2a1: the named Moved bodies. Every script is made up.
+    {"colossus",
+     "Name:Test Colossus\nManaCost:8\nTypes:Artifact Creature Golem\nPT:11/11\n"
+     "R:Event$ Moved | Destination$ Graveyard | ValidCard$ Card.Self | ReplaceWith$ DBShuffle\n"
+     "SVar:DBShuffle:DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Library | Defined$ ReplacedCard | "
+     "Reveal$ True | Shuffle$ True\n"},
+    {"doomed", "Name:Test Doomed\nManaCost:2 B\nTypes:Creature Human\nPT:2/2\n"
+               "R:Event$ Moved | ActiveZones$ Battlefield | Origin$ Battlefield | Destination$ Graveyard | "
+               "ValidCard$ Card.Self | ReplaceWith$ DBExileR\n"
+               "SVar:DBExileR:DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | Defined$ ReplacedCard | "
+               "Reveal$ True\n"},
+    {"snatcher",
+     "Name:Test Snatcher\nManaCost:2\nTypes:Artifact\n"
+     "R:Event$ Moved | ActiveZones$ Battlefield | Origin$ Stack | Destination$ Graveyard | ValidCard$ Card | "
+     "ReplaceWith$ DBExileR\n"
+     "SVar:DBExileR:DB$ ChangeZone | Origin$ Stack | Destination$ Exile | Defined$ ReplacedCard | Reveal$ True\n"},
+    {"wipe", "Name:Test Wipe\nManaCost:B\nTypes:Sorcery\nA:SP$ DestroyAll | ValidCards$ Creature\n"},
+    {"cantrip", "Name:Test Cantrip\nManaCost:B\nTypes:Instant\nA:SP$ GainLife | LifeAmount$ 1\n"},
+    {"void", "Name:Test Void\nManaCost:2\nTypes:Artifact\n"
+             "R:Event$ Moved | ActiveZones$ Battlefield | Destination$ Graveyard | ValidCard$ Card.!token | "
+             "ReplaceWith$ ExileR\n"
+             "SVar:ExileR:DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Exile | Defined$ ReplacedCard | "
+             "Reveal$ True\n"},
+    {"gatekeeper",
+     "Name:Test Gatekeeper\nManaCost:2\nTypes:Artifact\n"
+     "R:Event$ Moved | ActiveZones$ Battlefield | Destination$ Graveyard | Cycling$ False | ValidCard$ Card.Creature "
+     "| ReplaceWith$ ExileR\n"
+     "SVar:ExileR:DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Exile | Defined$ ReplacedCard\n"},
+    {"will",
+     "Name:Test Will\nManaCost:1 B\nTypes:Sorcery\nA:SP$ Effect | ReplacementEffects$ GraveExile | Duration$ EOT\n"
+     "SVar:GraveExile:Event$ Moved | ActiveZones$ Command | Destination$ Graveyard | ValidCard$ Card.!token+YouOwn | "
+     "ReplaceWith$ ExileR\n"
+     "SVar:ExileR:DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Exile | Defined$ ReplacedCard\n"},
+    {"decoy",
+     "Name:Test Decoy\nManaCost:2\nTypes:Artifact Creature\nPT:1/1\n"
+     "R:Event$ Moved | ActiveZones$ Battlefield | Origin$ Battlefield | ExcludeDestination$ Exile | "
+     "ValidCard$ Card.Self | ReplaceWith$ ExileR\n"
+     "SVar:ExileR:DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | Defined$ ReplacedCard\n"},
 };
 
 std::string makeDeck()
@@ -109,7 +147,10 @@ std::string makeDeck()
     for (int i = 0; i < 30; ++i) {
         deck.addCard(i % 3 == 0 ? "Test Warden" : i % 3 == 1 ? "Test Field" : "Test Bear", "main");
     }
-    deck.addCard("Test Mystery", "main");
+    for (const char *name : {"Test Mystery", "Test Colossus", "Test Doomed", "Test Snatcher", "Test Wipe",
+                             "Test Cantrip", "Test Void", "Test Gatekeeper", "Test Will", "Test Decoy"}) {
+        deck.addCard(name, "main");
+    }
     return deck.writeToString_Native().toStdString();
 }
 
@@ -227,6 +268,42 @@ protected:
         ResponseContainer rc(0);
         return player->cmdUndoResolve(cmd, rc, ges);
     }
+
+    /// A client's Command_MoveCard of @p card from @p from to the same player's @p to.
+    static Response::ResponseCode manualMove(Server_Player *player, Server_Card *card, const char *from, const char *to)
+    {
+        Command_MoveCard cmd;
+        cmd.set_start_player_id(player->getPlayerId());
+        cmd.set_start_zone(from);
+        cmd.set_target_player_id(player->getPlayerId());
+        cmd.set_target_zone(to);
+        cmd.set_x(0);
+        cmd.set_y(0);
+        cmd.mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdMoveCard(cmd, rc, ges);
+    }
+
+    static int count(Server_Player *player, const char *zoneName, const QString &name)
+    {
+        int n = 0;
+        for (const Server_Card *card : zone(player, zoneName)->getCards()) {
+            n += card->getName() == name ? 1 : 0;
+        }
+        return n;
+    }
+
+    static QString noticeText(const GameEventStorage &ges)
+    {
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_GameLogNotice::ext)) {
+                return QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason());
+            }
+        }
+        return {};
+    }
 };
 
 // A move into the battlefield that the exile line certainly does not touch is no longer refused; one it might touch,
@@ -266,6 +343,141 @@ TEST_F(MovedRunchainTest, UnparsedEnterLineStillBlocksEverything)
     EXPECT_EQ(effectsupport::blockingReplacer(server.library, live, rules::ReplacementSpec::MoveEvent, land,
                                               QStringLiteral("Hand"), QStringLiteral("Battlefield")),
               mystery); // ValidCause$ is not read: the line keeps refusing, whatever the card is
+}
+
+// S2a1: a Moved replacement that sends the card elsewhere also applies to a move made by hand.
+
+TEST_F(MovedRunchainTest, ManualMoveOfASelfShufflerGoesToItsLibrary)
+{
+    startGame();
+    Server_Card *colossus = put(players[0], "Test Colossus");
+    ASSERT_NE(colossus, nullptr);
+    EXPECT_EQ(manualMove(players[0], colossus, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Colossus"), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::DECK, "Test Colossus"), 1);
+}
+
+TEST_F(MovedRunchainTest, ManualMoveWithoutAReplacementStillGoesToTheGraveyard)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    EXPECT_EQ(manualMove(players[0], bear, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
+}
+
+TEST_F(MovedRunchainTest, ManualDiscardUnderAGlobalLineIsExiled)
+{
+    startGame();
+    put(players[0], "Test Void");
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::HAND);
+    ASSERT_NE(bear, nullptr);
+    EXPECT_EQ(manualMove(players[0], bear, ZoneNames::HAND, ZoneNames::GRAVE), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::EXILE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Bear"), 0);
+}
+
+TEST_F(MovedRunchainTest, AnEnterExileLineStaysManualOnAManualMove)
+{
+    startGame();
+    ASSERT_NE(put(players[1], "Test Warden"), nullptr);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::HAND);
+    ASSERT_NE(bear, nullptr);
+    EXPECT_EQ(manualMove(players[0], bear, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::EXILE, "Test Bear"), 0);
+}
+
+TEST_F(MovedRunchainTest, AResolveExilesInsteadOfTheGraveyardAndUndoRestoresIt)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Doomed"), nullptr);
+    Server_Card *wipe = put(players[0], "Test Wipe", ZoneNames::STACK);
+    ASSERT_NE(wipe, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], wipe, ges), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::EXILE, "Test Doomed"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Doomed"), 0);
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk) << noticeText(undo).toStdString();
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Doomed"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::EXILE, "Test Doomed"), 0);
+}
+
+TEST_F(MovedRunchainTest, AShuffleIntoTheLibraryRefusesUndo)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Colossus"), nullptr);
+    Server_Card *wipe = put(players[0], "Test Wipe", ZoneNames::STACK);
+    ASSERT_NE(wipe, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], wipe, ges), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::DECK, "Test Colossus"), 1);
+    GameEventStorage undo;
+    EXPECT_EQ(undoResolve(players[0], undo), Response::RespContextError);
+    EXPECT_EQ(count(players[0], ZoneNames::DECK, "Test Colossus"), 1); // the refused undo changed nothing
+}
+
+TEST_F(MovedRunchainTest, AResolvingSpellGoesToExileInsteadOfTheGraveyard)
+{
+    startGame();
+    ASSERT_NE(put(players[1], "Test Snatcher"), nullptr);
+    Server_Card *cantrip = put(players[0], "Test Cantrip", ZoneNames::STACK);
+    ASSERT_NE(cantrip, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], cantrip, ges), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::EXILE, "Test Cantrip"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Cantrip"), 0);
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk) << noticeText(undo).toStdString();
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Cantrip"), 1);
+}
+
+TEST_F(MovedRunchainTest, ACyclingGateSkipsTheCycledDiscard)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Gatekeeper"), nullptr);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::HAND);
+    ASSERT_NE(bear, nullptr);
+    const QList<Server_Player *> live = serverrules::livePlayers(game);
+    // A discard that is not a cycle is redirected...
+    effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
+        server.library, live, bear, players[0], players[0], QStringLiteral("Hand"), QStringLiteral("Graveyard"));
+    EXPECT_EQ(verdict.zone, QLatin1String(ZoneNames::EXILE));
+    // ...and the same move as a cycling discard is not (Cycling$ False).
+    verdict = effectsupport::moveVerdict(server.library, live, bear, players[0], players[0], QStringLiteral("Hand"),
+                                         QStringLiteral("Graveyard"), effectsupport::DiscardCause::Unknown, true);
+    EXPECT_EQ(verdict.redirector, nullptr);
+}
+
+TEST_F(MovedRunchainTest, AnEffectHeldLineFromTheCommandZoneExilesAManualDiscard)
+{
+    startGame();
+    Server_Card *will = put(players[0], "Test Will", ZoneNames::STACK);
+    ASSERT_NE(will, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], will, ges), Response::RespOk) << noticeText(ges).toStdString();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::HAND);
+    ASSERT_NE(bear, nullptr);
+    EXPECT_EQ(manualMove(players[0], bear, ZoneNames::HAND, ZoneNames::GRAVE), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::EXILE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Bear"), 0);
+}
+
+TEST_F(MovedRunchainTest, AnExcludedDestinationIsNoRedirect)
+{
+    startGame();
+    Server_Card *decoy = put(players[0], "Test Decoy");
+    ASSERT_NE(decoy, nullptr);
+    const QList<Server_Player *> live = serverrules::livePlayers(game);
+    // Leaving to anywhere but exile is redirected to exile...
+    effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
+        server.library, live, decoy, players[0], players[0], QStringLiteral("Battlefield"), QStringLiteral("Graveyard"));
+    EXPECT_EQ(verdict.zone, QLatin1String(ZoneNames::EXILE));
+    // ...and a move that already goes to exile is left alone (no redirect that would only change its bookkeeping).
+    verdict = effectsupport::moveVerdict(server.library, live, decoy, players[0], players[0],
+                                        QStringLiteral("Battlefield"), QStringLiteral("Exile"));
+    EXPECT_EQ(verdict.redirector, nullptr);
 }
 
 } // namespace
