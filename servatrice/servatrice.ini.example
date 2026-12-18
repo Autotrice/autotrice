@@ -216,12 +216,12 @@ minpasswordlength = 6
 ; enablechallenge=false
 
 ; Email subject for the reset password emails
-; subject="Cockatrice reset password token"
+; subject="Your Autotrice password reset code"
 
 ; Reset password email body. You can use these tags here: %username %token
 ; They will be substituted with the actual values in the email
 ;
-; body="Hi %username,\r\nthanks for reaching out to us with your password reset request for our Cockatrice server.\r\nHere's your unique token in order to reset your account password in the app:\r\n\r\n%token\r\n\r\nHappy gaming!"
+; body="Hi %username,\r\n\r\nSomeone asked to reset the password for your Autotrice account. Your reset code is:\r\n\r\n%token\r\n\r\nEnter it on the password reset screen at https://commander.tasogare.moe within the next hour. If you didn't ask for this, you can ignore this e-mail; your password stays as it is.\r\n\r\nThis address doesn't read replies."
 
 
 [smtp]
@@ -244,6 +244,8 @@ acceptallcerts=false
 ; ehlo_domain=mail.example.com
 
 ; Hostname or IP addres of the smtp server
+; Google Workspace (see docs/registration-email.md): host=smtp.gmail.com, port=587, connection=tcp,
+; username and email = the sending account, password = an app password for that account
 host=localhost
 
 ; Smtp port number of the smtp server. Usual values are 25 or 587 for tcp, 465 for ssl
@@ -259,7 +261,7 @@ password=foobar
 email=root@localhost
 
 ; Sender email name
-name="Cockatrice server"
+name="Autotrice"
 
 ; Maximum number of attempts to deliver a given e-mail before giving up.
 ; If the smtp server is unreachable or repeatedly rejects a message, the server
@@ -272,12 +274,12 @@ maxretries=5
 retrydelay=60
 
 ; Email subject
-subject="Cockatrice server account activation token"
+subject="Your Autotrice activation code"
 
 ; Email body. You can use these tags here: %username %token
 ; They will be substituted with the actual values in the email
 ;
-body="Hi %username, thank our for registering on our Cockatrice server\r\nHere's the activation token you need to supply for activating your account:\r\n\r\n%token\r\n\r\nHappy gaming!"
+body="Hi %username,\r\n\r\nThanks for registering on Autotrice. Your activation code is:\r\n\r\n%token\r\n\r\nEnter it in the Activate Account screen at https://commander.tasogare.moe to finish setting up your account. If you didn't register, you can ignore this e-mail.\r\n\r\nThis address doesn't read replies."
 
 [database]
 
