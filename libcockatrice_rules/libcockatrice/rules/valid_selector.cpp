@@ -356,6 +356,7 @@ enum class SharesKind
     DoesNotShareName,
     SharesCreatureType,
     SharesCardType,
+    SharesColor,
 };
 
 bool parseSharesProp(const QString &prop, SharesKind &kind, QString &ref)
@@ -414,6 +415,16 @@ bool parseSharesProp(const QString &prop, SharesKind &kind, QString &ref)
             return false;
         }
         kind = SharesKind::SharesCardType;
+        return true;
+    }
+    // Forge writes the colour form capitalised (`SharesColorWith`), unlike the other shares tests.
+    if (prop.startsWith(QLatin1String("SharesColorWith")) || prop.startsWith(QLatin1String("sharesColorWith"))) {
+        const QString refText = prop.mid(15).trimmed();
+        ref = refText.isEmpty() ? QStringLiteral("Self") : refText;
+        if (!typeRefs.contains(ref)) {
+            return false;
+        }
+        kind = SharesKind::SharesColor;
         return true;
     }
     return false;
@@ -698,6 +709,55 @@ Match matchSharesCreatureType(const CardFacts &card, const QString &ref)
     return Match::No;
 }
 
+const CardFacts::ColorRef *colorRefFor(const CardFacts &card, const QString &ref)
+{
+    if (ref == QLatin1String("Self")) {
+        return &card.sourceColorRef;
+    }
+    if (ref == QLatin1String("Enchanted") || ref == QLatin1String("Equipped")) {
+        return &card.attachedHostColorRef;
+    }
+    if (ref == QLatin1String("ChosenCard")) {
+        return &card.chosenCardColorRef;
+    }
+    if (ref == QLatin1String("Imprinted")) {
+        return &card.imprintedColorRef;
+    }
+    if (ref == QLatin1String("Targeted")) {
+        return &card.targetedColorRef;
+    }
+    if (ref == QLatin1String("TriggeredCard") || ref == QLatin1String("TriggeredCardLKICopy")) {
+        return &card.triggeredCardColorRef;
+    }
+    return nullptr;
+}
+
+/// CR 105.2: `SharesColorWith`: the card and the reference share at least one colour (two colourless cards share none).
+Match matchSharesColor(const CardFacts &card, const QString &ref)
+{
+    if (!card.colorsKnown) {
+        return Match::Unknown;
+    }
+    CardFacts::ColorRef effective;
+    if (ref == QLatin1String("Self") && card.isSource && !card.sourceColorRef.known) {
+        effective.known = card.colorsKnown;
+        effective.colors = card.colors;
+    } else if (const CardFacts::ColorRef *slot = colorRefFor(card, ref)) {
+        effective = *slot;
+    } else {
+        return Match::Unknown;
+    }
+    if (!effective.known) {
+        return Match::Unknown;
+    }
+    for (const QString &color : card.colors) {
+        if (effective.colors.contains(color)) {
+            return Match::Yes;
+        }
+    }
+    return Match::No;
+}
+
 Match notType(Match m)
 {
     return m == Match::Yes ? Match::No : m == Match::No ? Match::Yes : Match::Unknown;
@@ -873,7 +933,10 @@ ValidSelector ValidSelector::parse(const QString &text,
                                         "IsNotChosenType",
                                         "ChosenColor",
                                         "NamedCard",
+                                        "Remembered",
                                         "IsRemembered",
+                                        "IsTriggerRemembered",
+                                        "TriggeredCards",
                                         "!IsRemembered",
                                         "ChosenCard",
                                         "!ChosenCard",
@@ -1063,6 +1126,10 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card, const st
     } else if (const TriggerObject object = triggerObjectOf(term.base); object != TriggerObject::None) {
         // Q1b: `TriggeredAttacker.Creature`: the card is the trigger's attacker, then the other props apply.
         result = matchTriggerObject(card, object);
+    } else if (term.base == QLatin1String("TriggeredCards")) {
+        // Q7a: `TriggeredCards.Artifact`: the card is one of the ChangesZoneAll trigger's batch cards, then the other
+        // props apply (isTypeWord would otherwise read it as a type name).
+        result = !card.triggeredCardsKnown ? Match::Unknown : card.isTriggeredCardsMember ? Match::Yes : Match::No;
     } else if (!card.isEmblem) {
         // On the battlefield every card is a permanent, so Card and Permanent match anything.
         // A spell on the stack is a permanent spell only with a permanent type (an instant or sorcery spell is not).
@@ -1343,10 +1410,14 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
         } else if (prop == QLatin1String("inZoneBattlefield")) {
             // On the battlefield: neither on the stack nor counted from a graveyard / hand (see `Permanent`).
             m = (!card.onStackZone && !card.offBattlefield) ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("IsRemembered")) {
+        } else if (prop == QLatin1String("IsRemembered") || prop == QLatin1String("Remembered") ||
+                   prop == QLatin1String("IsTriggerRemembered")) {
             m = !card.rememberedKnown ? Match::Unknown : card.isRemembered ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("!IsRemembered")) {
             m = !card.rememberedKnown ? Match::Unknown : card.isRemembered ? Match::No : Match::Yes;
+        } else if (prop == QLatin1String("TriggeredCards")) {
+            // One of the ChangesZoneAll batch cards the trigger matched; unanswerable outside such a trigger.
+            m = !card.triggeredCardsKnown ? Match::Unknown : card.isTriggeredCardsMember ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("IsImprinted")) {
             m = !card.imprintedKnown ? Match::Unknown : card.isImprinted ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("!IsImprinted")) {
@@ -1524,6 +1595,7 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
                     m = sk == SharesKind::SharesName         ? matchSharesName(card, sref)
                         : sk == SharesKind::DoesNotShareName ? notType(matchSharesName(card, sref))
                         : sk == SharesKind::SharesCardType   ? matchSharesCardType(card, sref)
+                        : sk == SharesKind::SharesColor      ? matchSharesColor(card, sref)
                                                              : matchSharesCreatureType(card, sref);
                 } else if (prop.size() > 1 && prop.startsWith(QLatin1Char('!'))) {
                     m = notType(matchProp(prop.mid(1), card, boundX)); // generic negation: Unknown stays Unknown
