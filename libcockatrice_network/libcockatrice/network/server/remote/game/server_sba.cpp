@@ -1,13 +1,11 @@
 #include "server_sba.h"
-#include <libcockatrice/rules/copy_spec.h>
-#include <libcockatrice/rules/etb_counter.h>
 
-#include "server_card.h"
 #include "server_cant_actions.h"
-#include "server_exile_links.h"
-#include "server_cardzone.h"
+#include "server_card.h"
 #include "server_card_effects.h"
+#include "server_cardzone.h"
 #include "server_eval_cache.h"
+#include "server_exile_links.h"
 #include "server_game.h"
 #include "server_gap_recorder.h"
 #include "server_mutators.h"
@@ -19,13 +17,15 @@
 
 #include <QMap>
 #include <algorithm>
-#include <utility>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/copy_spec.h>
+#include <libcockatrice/rules/etb_counter.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <utility>
 
 namespace
 {

@@ -198,12 +198,33 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Rule of Law", "Null Lock", "Test Rock", "Combo Pin",
-                             "Flash Walker", "Test Cage", "Tap Rock", "Life Rock", "Tap Bear", "Serra Pin",
-                             "Loyalty Lock", "Test Walker", "Vedalken Orrery", "Tap Curse", "Test Binder",
-                             "Test Chill", "Test Narset", "Test Sac Guard", "Test Sacrifice Spell",
-                             "Test Sacrifice Spell", "Test Counter Ward", "Test Grower", "Test Exp Giver",
-                             "Test Exp Giver", "Test Exp Lock"}) {
+    for (const char *name : {"Test Bear",
+                             "Test Bear",
+                             "Rule of Law",
+                             "Null Lock",
+                             "Test Rock",
+                             "Combo Pin",
+                             "Flash Walker",
+                             "Test Cage",
+                             "Tap Rock",
+                             "Life Rock",
+                             "Tap Bear",
+                             "Serra Pin",
+                             "Loyalty Lock",
+                             "Test Walker",
+                             "Vedalken Orrery",
+                             "Tap Curse",
+                             "Test Binder",
+                             "Test Chill",
+                             "Test Narset",
+                             "Test Sac Guard",
+                             "Test Sacrifice Spell",
+                             "Test Sacrifice Spell",
+                             "Test Counter Ward",
+                             "Test Grower",
+                             "Test Exp Giver",
+                             "Test Exp Giver",
+                             "Test Exp Lock"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 8; ++i) {
@@ -905,7 +926,7 @@ TEST_F(CastRestrictTest, CantDrawLimitCapsEachTurnAndResetsOnTheNextTurn)
     const int theirs = zone(other, ZoneNames::HAND)->getCards().size();
     EXPECT_EQ(drawCmd(other, 3), Response::RespOk);
     EXPECT_EQ(zone(other, ZoneNames::HAND)->getCards().size(), theirs + 1); // DrawLimit$ 1
-    ASSERT_EQ(nextTurn(p), Response::RespOk); // a new turn resets the count
+    ASSERT_EQ(nextTurn(p), Response::RespOk);                               // a new turn resets the count
     EXPECT_EQ(drawCmd(other, 1), Response::RespOk);
     EXPECT_EQ(zone(other, ZoneNames::HAND)->getCards().size(), theirs + 2);
 }
