@@ -22,6 +22,8 @@ struct TurnMove
     int controllerId = -1; ///< who controlled it on the battlefield side of the move, or the owner otherwise
     int ownerId = -1;      ///< -1 when not known
     CardFacts facts;       ///< typesKnown is false when the card was hidden (a face-down card, a hand or library move)
+    /// The moved card's identity (only compared, never followed), for the Triggered* selector overlay. 0: unknown.
+    quintptr card = 0;
     /// A created token's identity and zone-change count ({0, 0}: not a created token). It is noted before its script is
     /// set, so its facts are filled in again when its enters replacements apply.
     QPair<quintptr, int> token = {0, 0};
@@ -61,6 +63,19 @@ struct TurnCounters
     CardFacts facts;
 };
 
+/// The trigger objects a resolving ability is about, as identities (card addresses, only compared), for the
+/// `TriggeredCard` / `TriggeredAttacker` / `TriggeredNewCard` / `TriggeredTarget` selector properties when a
+/// selector matches this turn's stored snapshots. 0 is not that object; targetKnown says the event supplied a
+/// target at all (a damage trigger that hit a player has none, so `!TriggeredTarget` holds for every card).
+struct TriggeredObjectIds
+{
+    quintptr card = 0;
+    quintptr attacker = 0;
+    quintptr newCard = 0;
+    quintptr target = 0;
+    bool targetKnown = false;
+};
+
 /**
  * What happened this turn, for the Forge counts that look back (`Count$LifeYouGainedThisTurn`, `Count$Morbid`,
  * `Count$ThisTurnEntered_...`, `Count$ThisTurnCast_...`, `Count$YouDrewThisTurn`, `Count$AttackersDeclared`,
@@ -79,12 +94,17 @@ struct TurnHistory
         Opponents,
     };
 
+    /// The trigger objects matched selectors should see (`Count$ThisTurnEntered_... +!TriggeredCard`). The server
+    /// sets it on the shallow copy a BoardView holds while a trigger resolves, never on the game's own history.
+    TriggeredObjectIds triggeredObjects;
+
     QHash<int, int> lifeGained; ///< by player id
     QHash<int, int> lifeLost;
     QHash<int, int> drawn;
     QHash<int, int> landPlays; ///< lands each player has played this turn (PLAY-PERMISSION); advisory, see Server_Game
     QHash<int, int> attackersDeclared; ///< creatures declared as attackers by each player
     QHash<int, int> discarded;         ///< cards each player discarded this turn
+    QHash<int, int> crimes;            ///< crimes each player committed this turn (CR 700.13, `CommittedCrimeThisTurn`)
     /// TokenCreatedOnce (OnlyFirst$): each player's first token-creation batch id this turn (absent if none yet).
     QHash<int, int> firstTokenBatch;
     /// ManaExpend (CR 700.14): total mana each player has spent this turn to cast spells.

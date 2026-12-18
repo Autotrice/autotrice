@@ -11,6 +11,7 @@
 #include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/pt_static.h>
 #include <libcockatrice/rules/static_condition.h>
+#include <libcockatrice/rules/statics/static_checks.h>
 
 using namespace rules;
 
@@ -81,6 +82,22 @@ TEST(StaticCondition, CountExpressionIsKeptAsWritten)
     const StaticCondition c = parse("Mode$ Continuous | CheckSVar$ Count$CommittedCrimeThisTurn.1.0 | SVarCompare$ GE1");
     EXPECT_TRUE(c.isSupported());
     EXPECT_EQ(c.svarName, "Count$CommittedCrimeThisTurn.1.0");
+}
+
+TEST(StaticCondition, CommittedCrimeCountReadsTheTurnHistory)
+{
+    const StaticCondition c = parse("Mode$ Continuous | CheckSVar$ Count$CommittedCrimeThisTurn.1.0");
+    ASSERT_TRUE(c.isSupported());
+    auto history = std::make_shared<TurnHistory>();
+    BoardView board;
+    board.turnHistory = history;
+    board.viewerId = 7;
+    EXPECT_EQ(c.evaluate(c.measure(board, {})), Match::No);
+    history->crimes[7] = 1;
+    EXPECT_EQ(c.evaluate(c.measure(board, {})), Match::Yes);
+    history->crimes[8] = 1; // someone else's crime does not count
+    board.viewerId = 9;
+    EXPECT_EQ(c.evaluate(c.measure(board, {})), Match::No);
 }
 
 TEST(StaticCondition, SVarOperand)
@@ -390,4 +407,116 @@ TEST(StaticCondition, TypeGrantsAndPtStaticsShareTheGate)
                         {});
     EXPECT_EQ(pt.kind, PtStatic::Additive);
     EXPECT_EQ(pt.condition.presentPlayer, "Opponent");
+}
+
+TEST(StaticCondition, PresenceInExileCountsListedCards)
+{
+    const StaticCondition c = parse("Mode$ Continuous | AffectedDefined$ Self | AddPower$ 2 | AddToughness$ 2 | "
+                                    "IsPresent$ Card.OppOwn | PresentZone$ Exile");
+    ASSERT_TRUE(c.isSupported());
+    EXPECT_EQ(c.presentZone, "Exile");
+    BoardView board;
+    // The board did not list exile: the count is unknown, not zero.
+    EXPECT_EQ(c.evaluate(c.measure(board, {})), Match::Unknown);
+    board.exileKnown = true;
+    CardFacts mine;
+    mine.ownerKnown = true;
+    mine.youOwn = true;
+    CardFacts theirs;
+    theirs.ownerKnown = true;
+    board.yourExile = {mine};
+    EXPECT_EQ(c.evaluate(c.measure(board, {})), Match::No);
+    board.oppExiles = {theirs};
+    EXPECT_EQ(c.evaluate(c.measure(board, {})), Match::Yes);
+}
+
+TEST(StaticCondition, PresentZoneListCountsEveryZone)
+{
+    const StaticCondition c =
+        parse("Mode$ Continuous | IsPresent$ Desert.YouCtrl | PresentZone$ Battlefield,Graveyard");
+    ASSERT_TRUE(c.isSupported());
+    EXPECT_EQ(c.presentZone, "Battlefield,Graveyard");
+    BoardView board;
+    CardFacts desert;
+    desert.typesKnown = true;
+    desert.types = {QStringLiteral("Land"), QStringLiteral("Desert")};
+    desert.youControl = true;
+    board.battlefield = {desert};
+    EXPECT_EQ(c.evaluate(c.measure(board, {})), Match::Yes);
+    board.battlefield.clear();
+    board.yourGraveyard = {desert};
+    EXPECT_EQ(c.evaluate(c.measure(board, {})), Match::Yes);
+    board.yourGraveyard.clear();
+    EXPECT_EQ(c.evaluate(c.measure(board, {})), Match::No);
+}
+
+TEST(StaticCondition, PresentPlayerFiltersTheExile)
+{
+    const StaticCondition c =
+        parse("Mode$ Continuous | IsPresent$ Card | PresentZone$ Exile | PresentPlayer$ Opponent");
+    ASSERT_TRUE(c.isSupported());
+    BoardView board;
+    board.exileKnown = true;
+    CardFacts card;
+    board.yourExile = {card};
+    EXPECT_EQ(c.evaluate(c.measure(board, {})), Match::No);
+    board.oppExiles = {card};
+    EXPECT_EQ(c.evaluate(c.measure(board, {})), Match::Yes);
+}
+
+TEST(StaticCondition, UnlistedPresentZonesStayManual)
+{
+    EXPECT_TRUE(parse("Mode$ Continuous | IsPresent$ Card | PresentZone$ Stack").reasons.contains("zone:Stack"));
+    EXPECT_TRUE(parse("Mode$ Continuous | IsPresent$ Card | PresentZone$ Library").reasons.contains("zone:Library"));
+    EXPECT_TRUE(
+        parse("Mode$ Continuous | IsPresent$ Card | PresentZone$ Battlefield,Ante").reasons.contains("zone:Ante"));
+}
+
+namespace
+{
+QStringList continuousReasons(const char *line, const QMap<QString, QString> &svars = {})
+{
+    CardFace face;
+    face.svars = svars;
+    QStringList reasons;
+    statics::checkContinuous(face, ScriptAbility::parse(QString::fromUtf8(line)), reasons);
+    return reasons;
+}
+} // namespace
+
+TEST(StaticCondition, EffectZoneCommandHostsKeywordAndPtStatics)
+{
+    // A vanguard/plane/commander static applies from the command zone: keyword and P/T grants are read there.
+    const QStringList keyword =
+        continuousReasons("Mode$ Continuous | EffectZone$ Command | Affected$ Creature | AddKeyword$ Exalted");
+    EXPECT_TRUE(keyword.isEmpty()) << keyword.join(',').toStdString();
+    const QStringList pt = continuousReasons(
+        "Mode$ Continuous | EffectZone$ Command | Affected$ Creature.YouCtrl | AddPower$ 2 | AddToughness$ 2");
+    EXPECT_TRUE(pt.isEmpty()) << pt.join(',').toStdString();
+}
+
+TEST(StaticCondition, EffectZoneCommandHostsGrantedAbilities)
+{
+    const QStringList reasons =
+        continuousReasons("Mode$ Continuous | EffectZone$ Command | Affected$ Creature | AddAbility$ AnyMana",
+                          {{"AnyMana", "AB$ Mana | Cost$ T | Produced$ Any"}});
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(',').toStdString();
+}
+
+TEST(StaticCondition, EffectZoneCommandDoesNotHostUnreadKeys)
+{
+    // A hidden keyword has no reader, so the line stays manual and names the key; the zone is reported too
+    // because nothing hosted it.
+    const QStringList reasons = continuousReasons(
+        "Mode$ Continuous | EffectZone$ Command | Affected$ Creature.YouCtrl | AddHiddenKeyword$ CARDNAME must be "
+        "blocked if able.");
+    EXPECT_TRUE(reasons.contains("static-param:Continuous.AddHiddenKeyword")) << reasons.join(',').toStdString();
+}
+
+TEST(StaticCondition, EffectZoneStackStaysManual)
+{
+    const QStringList reasons =
+        continuousReasons("Mode$ Continuous | EffectZone$ Stack | Affected$ Card.Self | AffectedZone$ Stack | "
+                          "AddKeyword$ Cascade | Condition$ Delirium");
+    EXPECT_TRUE(reasons.contains("static-param:Continuous.EffectZone")) << reasons.join(',').toStdString();
 }

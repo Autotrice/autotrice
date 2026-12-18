@@ -2370,6 +2370,17 @@ QString CardEffectResolver::resolve(Server_Card *card,
                                     PromptCursor *cursor,
                                     const QString &faceName)
 {
+    // Q1b: the offered trigger's objects, so `TriggeredCard` / `TriggeredAttacker` / `TriggeredNewCard` /
+    // `TriggeredTarget` in any selector this resolve reads name the trigger's own card. The scope is a copy of the
+    // pointers: the offer may move while it resolves.
+    std::optional<serverrules::TriggeredObjectsScope> triggeredObjects;
+    if (card->isOfferedTrigger()) {
+        const TriggerEventRecord &event = card->getOfferedEvent();
+        // The target is known when the event aimed at a player or at a card: a DamageDone trigger that hit a
+        // permanent carries damagedCard and leaves damagedPlayer at -1.
+        triggeredObjects.emplace(event.cardPtr(), event.attackerPtr(), event.newCardPtr(), event.damagedCardPtr(),
+                                 event.damagedPlayer >= 0 || event.damagedCardPtr() != nullptr);
+    }
     // GAP-LOG: every refusal and partial resolve passes through here. Reasons recorded with codes further in are
     // not repeated as free text.
     gaplog::GapScope scope(game, card->getName(), card->isOfferedTrigger() ? QStringLiteral("T") : QStringLiteral("SP"),
@@ -9501,6 +9512,15 @@ static bool targetedLink(const rules::CardFace &face,
 void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTargets &out) const
 {
     serverrules::BoardEvalScope evalScope(game, library);
+    // Q1b: the offered trigger's objects, so a `ValidTgts$ Creature.!TriggeredTarget` style filter can name them
+    // while the client picks targets (the same scope the resolve opens).
+    std::optional<serverrules::TriggeredObjectsScope> triggeredObjects;
+    if (spell->isOfferedTrigger()) {
+        const TriggerEventRecord &event = spell->getOfferedEvent();
+        // See resolve(): a target card counts as known too, not only a damaged player.
+        triggeredObjects.emplace(event.cardPtr(), event.attackerPtr(), event.newCardPtr(), event.damagedCardPtr(),
+                                 event.damagedPlayer >= 0 || event.damagedCardPtr() != nullptr);
+    }
     auto refuse = [&out](Response_ValidTargets::Status status, const QString &reason) {
         out.set_status(status);
         out.set_reason(reason.toStdString());
@@ -11001,6 +11021,13 @@ creaturedamage::undoLeaveStep(Server_Game *game, const ResolveUndoStep &step, Ga
         }
         if (restored) {
             restoreCardState(controller, ZoneNames::TABLE, restored, snap, ges);
+            // The control the card had before it left is not a battlefield state the snapshot keeps: a permanent
+            // dragged under another player's control would fall back to its owner on the next Layer 2 pass. Record
+            // the same manual override a drag between battlefields does, so an undo restores who controlled it.
+            const int restoreControl = step.data.value(QStringLiteral("restoreControl"), -1).toInt();
+            if (restoreControl >= 0) {
+                game->noteManualControlOverride(restored, restoreControl);
+            }
             restoredIds.insert({snap.playerId, snap.cardId}, restored->getId());
         }
     }

@@ -354,12 +354,14 @@ std::shared_ptr<const EffectHandler> makeShuffleHandler();
 /// @p attaching: the card is being attached to a host as it enters (an Aura's `Enchant` is then not left to players).
 QString entersBattlefieldReason(const EffectPlanContext &ctx, const Server_Card *card, bool attaching = false);
 /// CHANGEZONE-ATTACHED: why @p card can't enter the battlefield attached to @p host (on @p hostController's
-/// battlefield), or an empty string (effects/zone_handler.cpp).
+/// battlefield), or an empty string (effects/zone_handler.cpp). @p enterFace, when set, is the face the card enters
+/// with (a transformed return), whose types and `Enchant` restriction are the ones that matter.
 QString attachedToRefusal(const EffectPlanContext &ctx,
                           Server_Card *card,
                           Server_Player *owner,
                           Server_Card *host,
-                          Server_Player *hostController);
+                          Server_Player *hostController,
+                          const rules::CardFace *enterFace = nullptr);
 /// Attaches @p card, just entered on @p enterer's battlefield, to @p host and logs it for @p logPlayer. Does nothing
 /// when either card is no longer where it was planned.
 void attachEnteredCard(GameEventStorage &ges,

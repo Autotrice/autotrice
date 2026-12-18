@@ -140,6 +140,7 @@ set(MOVECARD_STANDARD_TESTS
   damage_replace_effect_test
   damage_runchain_test
   delayed_trigger_number_test
+  dfc_saga_transform_test
   dice_coins_upkeep_test
   dice_modifiers_test
   dig_attacking_test
@@ -337,6 +338,7 @@ set(MOVECARD_STANDARD_TESTS
   filter_mana_test
   live_animate_pt_test
   lose_abilities_server_test
+  madness_exile_triggers_test
   madness_spell_cost_test
   make_card_seek_test
   mana_convert_validtgts_test

@@ -95,6 +95,10 @@ const char *kScripts[][2] = {
     {"spell", "Name:Test Spell\nManaCost:2\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\n"},
     {"banner", "Name:Test Banner\nManaCost:1\nTypes:Enchantment\n"
                "S:Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ Stack | AddKeyword$ Affinity:Artifact\n"},
+    // EffectZone$ Command: a vanguard-style static that applies from the command zone.
+    {"commandlord", "Name:Test Command Lord\nManaCost:1\nTypes:Enchantment\n"
+                    "S:Mode$ Continuous | EffectZone$ Command | Affected$ Creature.YouCtrl | AddKeyword$ Haste | "
+                    "AddPower$ 1 | AddToughness$ 1\n"},
 };
 
 const char *kLifelinkScripts[][2] = {
@@ -118,7 +122,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Gizmo", "Test Spell", "Test Banner", "Test Zap", "Test Leech",
-                             "Test Torch", "Test Gate Torch", "Test Typecycling Banner"}) {
+                             "Test Torch", "Test Gate Torch", "Test Typecycling Banner", "Test Command Lord"}) {
         for (int i = 0; i < 6; ++i) {
             deck.addCard(name, "main");
         }
@@ -521,4 +525,28 @@ TEST_F(ContinuousKeywordZonesTest, WithoutTheBannerThereIsNoTypeCycling)
     }
     ASSERT_NE(bear, nullptr);
     EXPECT_FALSE(checkCycling(server.library, bear, 1).reason.isEmpty());
+}
+
+TEST_F(ContinuousKeywordZonesTest, ACommandZoneStaticAppliesFromTheCommandZone)
+{
+    // Commander rules: a card can enter the command zone (without them the move crashes, a known server bug).
+    startGame(true);
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    EXPECT_FALSE(combatKeywordsOf(server.library, bear).contains("Haste"));
+    Server_Card *lord = put(players[0], "Test Command Lord", ZoneNames::COMMAND);
+    ASSERT_NE(lord, nullptr);
+    EXPECT_TRUE(combatKeywordsOf(server.library, bear).contains("Haste"));
+    GameEventStorage ges;
+    game->recomputeStatics(ges); // the P/T half of the same static
+    EXPECT_EQ(bear->getPT(), "3/3");
+    // Leaving the command zone ends it.
+    CardToMove move;
+    move.set_card_id(lord->getId());
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::COMMAND), {&move},
+                                   zone(players[0], ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
+    EXPECT_FALSE(combatKeywordsOf(server.library, bear).contains("Haste"));
+    game->recomputeStatics(ges);
+    EXPECT_EQ(bear->getPT(), "2/2");
 }
