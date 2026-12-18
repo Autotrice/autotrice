@@ -2221,6 +2221,7 @@ struct SegmentContext
     bool nonDrawStepPlanned = false;
     int nextTokenGroup = 0;
     bool spellSelfExile = false;
+    bool retireOfferedEffect = false; ///< P3b: the static chain of an Effect trigger exiles the Effect itself
     rules::ZoneMoveSpec exileCounters;
     RememberedCards remembered;
     QHash<int, QList<Server_Card *>> tokenGroupCards;
@@ -2697,7 +2698,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     }
                 }
             }
-            if (const QStringList why = rules::checkTriggerLine(
+            if (const QStringList why = rules::checkEffectTriggerLine(
                     face, triggerLine, rules::effectTriggerRemembers(face.svars.value(triggerSvar)));
                 !why.isEmpty()) {
                 return QStringLiteral("not automated yet (%1)").arg(why.join(QStringLiteral(", ")));
@@ -2876,6 +2877,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     QList<std::tuple<int, int, int>> unlessSubRanges;
     bool halted = false;
     bool stoppedExpand = false;
+    bool retireOfferedEffect = false; // P3b: the Effect's static chain exiles the Effect itself
     bool playerWasChosen = false;
     bool expandedHasTarget = false;
     bool choiceResolvedToNoOp = false;
@@ -2997,6 +2999,14 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 followSubAbility(rawLink);
                 return;
             }
+        }
+        // P3b: an Effect's static trigger that exiles the Effect itself retires it instead of moving a card; the
+        // retirement is planned as a step after the chain.
+        if (card->isOfferedTrigger() && rules::isEffectTriggerOffer(card->getOfferedTrigger()) &&
+            rules::effectExileLink(link)) {
+            retireOfferedEffect = true;
+            followSubAbility(link);
+            return;
         }
         QStringList keys;
         bool stopChain = false; // G9a: a trigger's own cost was declined: the SubAbility links don't run either
@@ -5278,6 +5288,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     seg.remembered.chosenProduced = !delayedChosen.isEmpty();
     seg.definedRefusal = definedRefusal;
     seg.hasCursor = (cursor != nullptr);
+    seg.retireOfferedEffect = retireOfferedEffect;
     evalScope.reset();
     return runResolveSegment(seg, ges, recordOut, warningOut, prompts);
 }
@@ -8066,6 +8077,13 @@ QString runResolveSegment(SegmentContext &seg,
     }
     flushDeferredTokens();
     flushGuard(); // F1-5: the last link's steps get their guard
+    // P3b: the Effect exiles itself after its static body ran; undo puts the Effect back.
+    if (seg.retireOfferedEffect && pausedAtLink < 0) {
+        Step retire{Step::Handler, {}, 0};
+        retire.effect = std::make_shared<RetireEffectEffect>(game, rules::effectIdOfOffer(card->getOfferedTrigger()));
+        steps.append(retire);
+        ++supportedEffects;
+    }
     // F3-4: a permanent whose other ability reads what this chain remembered keeps it. The write is the last planned
     // step, so the cards are recorded where this resolve left them. Refused chains never get here (see
     // noteRefusedRemember).
