@@ -301,9 +301,12 @@ QStringList definedPlayerReasons(const ScriptAbility &ability)
         return {};
     }
     const QString who = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
-    static const QSet<QString> forms = {
-        "You",      "Player",         "Opponent",     "Player.Opponent", "Player.Other", "TargetedController",
-        "Targeted", "TargetedPlayer", "TargetedOwner", "ParentTarget",   "ChosenPlayer"}; // J4c: ChosenPlayer needs a ChoosePlayer link
+    static const QSet<QString> forms = {"You",           "Player",
+                                        "Opponent",      "Player.Opponent",
+                                        "Player.Other",  "TargetedController",
+                                        "Targeted",      "TargetedPlayer",
+                                        "TargetedOwner", "ParentTarget",
+                                        "ChosenPlayer"}; // J4c: ChosenPlayer needs a ChoosePlayer link
     const bool others = who != QLatin1String("You");
     const PlayerSpec spec = PlayerSpec::parse(who);
     // CHANGEZONE-V6: a Triggered* form; checkChain keeps them to the chains that have one.
@@ -312,8 +315,7 @@ QStringList definedPlayerReasons(const ScriptAbility &ability)
     const bool keepsPick = who == QLatin1String("Targeted") || who == QLatin1String("TargetedOwner") ||
                            spec.kind == PlayerSpec::Kind::TriggeredTarget;
     const bool remembersPick =
-        keepsPick &&
-        (ability.has(QStringLiteral("Imprint")) || ability.has(QStringLiteral("RememberChanged")));
+        keepsPick && (ability.has(QStringLiteral("Imprint")) || ability.has(QStringLiteral("RememberChanged")));
     if (!(forms.contains(who) || chained) ||
         (others && !remembersPick &&
          (ability.has(QStringLiteral("Imprint")) ||
@@ -401,7 +403,8 @@ QStringList chooserReasons(const ScriptAbility &ability, bool ownOnly)
                             !ability.has(QStringLiteral("RememberChanged")) && !ability.has(QStringLiteral("Tapped"));
     // Q2a: another chooser picks a card to keep in the library and remember (`Reveal$ True`, no position): the copy
     // link plays it later (Knowledge Exploitation).
-    const bool rememberInLibrary = destination == QLatin1String("Library") && !ability.has(QStringLiteral("LibraryPosition")) &&
+    const bool rememberInLibrary = destination == QLatin1String("Library") &&
+                                   !ability.has(QStringLiteral("LibraryPosition")) &&
                                    !ability.has(QStringLiteral("Tapped")) &&
                                    ability.param(QStringLiteral("RememberChanged")).trimmed() == QLatin1String("True");
     const bool otherSearch =
@@ -439,12 +442,10 @@ QStringList playerTargetPickReasons(const ScriptAbility &ability)
     const bool keepsPick = who == QLatin1String("Targeted") || who == QLatin1String("TargetedOwner") ||
                            PlayerSpec::parse(who).kind == PlayerSpec::Kind::TriggeredTarget;
     const bool remembersPick =
-        keepsPick &&
-        (ability.has(QStringLiteral("Imprint")) || ability.has(QStringLiteral("RememberChanged")));
+        keepsPick && (ability.has(QStringLiteral("Imprint")) || ability.has(QStringLiteral("RememberChanged")));
     if ((!remembersPick && (ability.has(QStringLiteral("Imprint")) ||
                             (!publicPick(ability) && ability.has(QStringLiteral("RememberChanged"))))) ||
-        ability.has(QStringLiteral("ForgetOtherRemembered")) ||
-        ability.has(QStringLiteral("ForgetOtherTargets"))) {
+        ability.has(QStringLiteral("ForgetOtherRemembered")) || ability.has(QStringLiteral("ForgetOtherTargets"))) {
         return {QStringLiteral("param:ChangeZone.DefinedPlayer")};
     }
     return {};

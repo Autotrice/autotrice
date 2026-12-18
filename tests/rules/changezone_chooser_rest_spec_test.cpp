@@ -88,20 +88,19 @@ TEST(ChangezoneChooserRestSpecTest, ChangeZoneAllReadsTheEarlierTargetsPlayer)
         EXPECT_TRUE(faceReasons(parent + child).isEmpty()) << who;
     }
     // ParentTarget names the same lone target.
-    EXPECT_TRUE(faceReasons(parent + QStringLiteral("SVar:DBMove:DB$ ChangeZoneAll | Defined$ ParentTarget") + tail)
-                    .isEmpty());
+    EXPECT_TRUE(
+        faceReasons(parent + QStringLiteral("SVar:DBMove:DB$ ChangeZoneAll | Defined$ ParentTarget") + tail).isEmpty());
     // Without an earlier target they stay manual.
     for (const char *who : {"Targeted", "TargetedController", "ParentTarget"}) {
         EXPECT_FALSE(faceReasons(face(QStringLiteral("SP$ ChangeZoneAll | Defined$ %1").arg(who) + tail)).isEmpty())
             << who;
     }
     // A link that has its own target keeps the form manual.
-    EXPECT_FALSE(
-        faceReasons(face(QStringLiteral("SP$ ChangeZoneAll | Defined$ Targeted | ValidTgts$ Player") + tail)).isEmpty());
+    EXPECT_FALSE(faceReasons(face(QStringLiteral("SP$ ChangeZoneAll | Defined$ Targeted | ValidTgts$ Player") + tail))
+                     .isEmpty());
     // Forms the slice does not cover stay manual even after a target.
-    EXPECT_FALSE(
-        faceReasons(parent + QStringLiteral("SVar:DBMove:DB$ ChangeZoneAll | Defined$ TargetedOwner") + tail)
-            .isEmpty());
+    EXPECT_FALSE(faceReasons(parent + QStringLiteral("SVar:DBMove:DB$ ChangeZoneAll | Defined$ TargetedOwner") + tail)
+                     .isEmpty());
 }
 
 // Q2a 1): ChangeZoneAll `Defined$ TriggeredCardOwner | TriggeredCardController | TriggeredDefendingPlayer` reads the
@@ -111,7 +110,8 @@ TEST(ChangezoneChooserRestSpecTest, ChangeZoneAllReadsTheTriggersPlayer)
     const QString tail = QStringLiteral(" | ChangeType$ Card | Origin$ Graveyard | Destination$ Exile");
     auto triggerFace = [&](const QString &trigger, const QString &who) {
         return QStringLiteral("Name:Test\nManaCost:1\nTypes:Enchantment\nT:") + trigger +
-               QStringLiteral(" | Execute$ Trig\nSVar:Trig:DB$ ChangeZoneAll | Defined$ ") + who + tail + QLatin1Char('\n');
+               QStringLiteral(" | Execute$ Trig\nSVar:Trig:DB$ ChangeZoneAll | Defined$ ") + who + tail +
+               QLatin1Char('\n');
     };
     const QString dies =
         QStringLiteral("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature");
@@ -154,10 +154,12 @@ TEST(ChangezoneChooserRestSpecTest, RemembersAnotherPlayersLibraryPick)
         faceReasons(face(QStringLiteral("SP$ ChangeZone | ValidTgts$ Opponent | ") + search, shuffle));
     EXPECT_TRUE(reasonsOfSearch.isEmpty()) << reasonsOfSearch.join(",").toStdString();
     // `TargetedOwner` names the same player for a player target.
-    const QStringList reasonsOfOwner = faceReasons(face(QStringLiteral(
-        "SP$ ChangeZone | ValidTgts$ Opponent | Origin$ Library | Destination$ Library | ChangeType$ Card | "
-        "ChangeNum$ 1 | RememberChanged$ True | Reveal$ True | Shuffle$ False | DefinedPlayer$ TargetedOwner | "
-        "Chooser$ You | SubAbility$ DBShuffle"), shuffle));
+    const QStringList reasonsOfOwner = faceReasons(face(
+        QStringLiteral(
+            "SP$ ChangeZone | ValidTgts$ Opponent | Origin$ Library | Destination$ Library | ChangeType$ Card | "
+            "ChangeNum$ 1 | RememberChanged$ True | Reveal$ True | Shuffle$ False | DefinedPlayer$ TargetedOwner | "
+            "Chooser$ You | SubAbility$ DBShuffle"),
+        shuffle));
     EXPECT_TRUE(reasonsOfOwner.isEmpty()) << reasonsOfOwner.join(",").toStdString();
 }
 
@@ -176,11 +178,11 @@ TEST(ChangezoneChooserRestSpecTest, TriggeredTargetRemembersItsLibraryPick)
 // Q2a 3): a pick across a hand and a graveyard (already read) and across a graveyard, hand and library.
 TEST(ChangezoneChooserRestSpecTest, MultiZoneTargetedPicks)
 {
-    EXPECT_TRUE(faceReasons(face(QStringLiteral(
-                                "SP$ ChangeZone | Origin$ Hand,Graveyard | Destination$ Exile | DefinedPlayer$ "
-                                "Targeted | Chooser$ You | ValidTgts$ Opponent | ChangeType$ Card.nonLand | "
-                                "ChangeNum$ 1 | Mandatory$ True")))
-                    .isEmpty());
+    EXPECT_TRUE(
+        faceReasons(face(QStringLiteral("SP$ ChangeZone | Origin$ Hand,Graveyard | Destination$ Exile | DefinedPlayer$ "
+                                        "Targeted | Chooser$ You | ValidTgts$ Opponent | ChangeType$ Card.nonLand | "
+                                        "ChangeNum$ 1 | Mandatory$ True")))
+            .isEmpty());
     EXPECT_TRUE(faceReasons(face(QStringLiteral(
                                 "SP$ ChangeZone | ValidTgts$ Player | ChangeType$ Card.NamedCard | Origin$ "
                                 "Graveyard,Hand,Library | DefinedPlayer$ Targeted | Chooser$ You | Destination$ "

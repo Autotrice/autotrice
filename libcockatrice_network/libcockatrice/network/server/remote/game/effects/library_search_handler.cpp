@@ -344,8 +344,8 @@ QString planSearchBy(const rules::ScriptAbility &link,
     const bool otherChooser = chooser && chooser != searcher;
     // Q2a: another chooser may pick a card that stays in the library and is remembered for a later link
     // (Knowledge Exploitation: `Reveal$ True`, no position).
-    const bool remembersInLibrary = spec.destination == Zone::Library && spec.rememberChanged &&
-                                    !spec.hasLibraryPosition && !spec.tapped;
+    const bool remembersInLibrary =
+        spec.destination == Zone::Library && spec.rememberChanged && !spec.hasLibraryPosition && !spec.tapped;
     // Another chooser: the owner's hand, graveyard, exile or library top/bottom. The battlefield (who controls the
     // card, ETB for the owner) and other origin zones stay manual; so does a library move that isn't a position.
     if (otherChooser &&

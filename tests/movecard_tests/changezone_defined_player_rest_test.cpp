@@ -139,9 +139,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Sweep Controller", "Test Sweep Target", "Test Sweep Parent", "Test Sweep Owner",
-                             "Test Triggerer", "Test Imprinter", "Test Three Zone Picker", "Test Lib Remember",
-                             "Test Name Sweeper"}) {
+    for (const char *name :
+         {"Test Sweep Controller", "Test Sweep Target", "Test Sweep Parent", "Test Sweep Owner", "Test Triggerer",
+          "Test Imprinter", "Test Three Zone Picker", "Test Lib Remember", "Test Name Sweeper"}) {
         for (int i = 0; i < 3; ++i) {
             deck.addCard(name, "main");
         }
@@ -284,7 +284,10 @@ protected:
         return player->cmdUndoResolve(cmd, rc, ges);
     }
 
-    static void aim(Server_Player *caster, Server_Card *spell, Server_Player *targetPlayer, Server_Card *targetCard,
+    static void aim(Server_Player *caster,
+                    Server_Card *spell,
+                    Server_Player *targetPlayer,
+                    Server_Card *targetCard,
                     const char *targetZone)
     {
         Command_CreateArrow arrow;

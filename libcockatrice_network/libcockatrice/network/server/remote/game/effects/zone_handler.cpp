@@ -1464,9 +1464,9 @@ public:
             !spec.hasDestination || (stackLink && (spec.gainControl || spec.transformed || spec.imprint))) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
-        const QString origin = graveOrExile  ? QString(ZoneNames::GRAVE)
+        const QString origin = graveOrExile                 ? QString(ZoneNames::GRAVE)
                                : (handOrGrave || threeZone) ? QString(ZoneNames::HAND)
-                                             : zoneNameFor(spec.origins.first());
+                                                            : zoneNameFor(spec.origins.first());
         const QString destination = zoneNameFor(spec.destination);
         // CHANGEZONE-V7: `LibraryPosition$ N` (N >= 1, "N cards down from the top") is carried out only for a targeted
         // or Defined$ Self permanent put into a library without a search, shuffle or choice, where the library insert
@@ -1527,9 +1527,9 @@ public:
         const QString pickOwner = link.param(QStringLiteral("DefinedPlayer")).trimmed();
         const bool keepsPick = pickOwner == QLatin1String("Targeted") || pickOwner == QLatin1String("TargetedOwner") ||
                                rules::PlayerSpec::parse(pickOwner).kind == rules::PlayerSpec::Kind::TriggeredTarget;
-        const bool remembersLibraryPick =
-            keepsPick && spec.rememberChanged && destination == QLatin1String(ZoneNames::DECK) &&
-            !spec.hasLibraryPosition && !spec.tapped;
+        const bool remembersLibraryPick = keepsPick && spec.rememberChanged &&
+                                          destination == QLatin1String(ZoneNames::DECK) && !spec.hasLibraryPosition &&
+                                          !spec.tapped;
         if ((!spec.chooser.isEmpty() && !pickLink && !ownSearch && !targetedYou && !targetedSearch) ||
             // A target player's pick is remembered only from a hand or graveyard into a public zone, and never with
             // ForgetOtherRemembered$ (each of several players would forget the one before). Q2a: or a library card
