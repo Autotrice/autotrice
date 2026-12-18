@@ -880,7 +880,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         "Targeted",      "Self",       "Remembered", "RememberedCard",          "TriggeredPlayer",
         "TriggeredCard", "ChosenCard", "Imprinted",  "TriggeredAttackerLKICopy"};
     spec.remembersTriggered = spec.rememberObjects == QLatin1String("TriggeredCard");
-    static const QSet<QString> moveZones = {"Battlefield", "Exile", "Graveyard"};
+    // Zones an `ExileOnMoved` / `ForgetOnMoved` watch may name: the card is watched where it sits, a spell on the
+    // Stack included (an effect that forgets itself once the spell it remembered resolves).
+    static const QSet<QString> moveZones = {"Battlefield", "Exile", "Graveyard", "Stack"};
     // `RememberObjects$ Valid <selector>`: the permanents matching the selector when the effect resolves.
     if (spec.rememberObjects.startsWith(QLatin1String("Valid "))) {
         spec.rememberValid = spec.rememberObjects.mid(6).trimmed();
