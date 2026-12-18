@@ -357,6 +357,15 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
                 reasons.append(why);
                 genericAffectedDefined = why.isEmpty();
             }
+        } else if (key == QLatin1String("AddAllCreatureTypes")) {
+            // CONT-GRANTS-4: TypeGrant reads it (the affected creature is every creature type). A defining static
+            // changes types in an earlier layer, so it stays out; P/T and keywords judge their own part.
+            if (!typeGrant.present) {
+                continue; // a static on another zone: judged by AffectedZone above
+            }
+            if (!typeGrant.supported() || pt.defining) {
+                reasons.append(QStringLiteral("static-param:Continuous.AddAllCreatureTypes"));
+            }
         } else if (key == QLatin1String("AddType")) {
             // A plain type grant the server reads (grantedTypesOf), alone or beside P/T and keywords.
             if (!typeGrant.present) {

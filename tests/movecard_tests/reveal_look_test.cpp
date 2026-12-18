@@ -18,6 +18,7 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
@@ -35,6 +36,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -111,6 +113,23 @@ const char *kScripts[][2] = {
     {"revealzero", "Name:Test Revealzero\nManaCost:U\nTypes:Sorcery\n"
                    "A:SP$ Reveal | Defined$ You | RevealValid$ Creature | NumCards$ X\n"
                    "SVar:X:Count$Valid Artifact.YouCtrl\n"},
+    {"revealself", "Name:Test Revealself\nManaCost:U\nTypes:Sorcery\nA:SP$ Reveal | RevealDefined$ Self\n"},
+    {"millreveal", "Name:Test Millreveal\nManaCost:U\nTypes:Sorcery\n"
+                   "A:SP$ Mill | NumCards$ 3 | Defined$ You | RememberMilled$ True | SubAbility$ DBReveal\n"
+                   "SVar:DBReveal:DB$ Reveal | RevealDefined$ Remembered\n"},
+    {"allvalidgrave", "Name:Test Allvalidgrave\nManaCost:U\nTypes:Sorcery\n"
+                      "A:SP$ Reveal | ValidTgts$ Player | RevealAllValid$ Bear.inZoneGraveyard | RememberRevealed$ "
+                      "True | SubAbility$ DBDraw\n"
+                      "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ X | SubAbility$ DBCleanup\n"
+                      "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+                      "SVar:X:Remembered$Amount\n"},
+    {"allvalidhand", "Name:Test Allvalidhand\nManaCost:U\nTypes:Sorcery\n"
+                     "A:SP$ Reveal | ValidTgts$ Player | RevealAllValid$ Card.nonLand+TargetedPlayerCtrl\n"},
+    {"selfremember", "Name:Test Selfremember\nManaCost:U\nTypes:Sorcery\n"
+                     "A:SP$ Reveal | RevealDefined$ Self | RememberRevealed$ True | SubAbility$ DBDraw\n"
+                     "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ X | SubAbility$ DBCleanup\n"
+                     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+                     "SVar:X:Remembered$Amount\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -123,6 +142,12 @@ std::string makeDeck()
     }
     for (int i = 0; i < 40; ++i) {
         deck.addCard("Test Bear", "main");
+    }
+    // After the bears: the tests above read a fixed order (the test RNG always answers the lowest index), so new
+    // cards go at the bottom of the deck to keep their hands as they were.
+    for (const char *name :
+         {"Test Revealself", "Test Millreveal", "Test Allvalidgrave", "Test Allvalidhand", "Test Selfremember"}) {
+        deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -255,6 +280,46 @@ protected:
                 EXPECT_EQ(player->moveCard(ges, deck, {&move}, hand, 0, 0), Response::RespOk);
             }
         }
+    }
+
+    /// Moves the first card called @p name from @p player's library to @p to and returns it there.
+    static Server_Card *moveFromLibrary(Server_Player *player, const QString &name, const char *to)
+    {
+        Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+        Server_CardZone *destination = player->getZones().value(to);
+        const QList<Server_Card *> cards = deck->getCards();
+        for (int i = 0; i < cards.size(); ++i) {
+            if (cards[i]->getName() != name) {
+                continue;
+            }
+            const int id = cards[i]->getId();
+            CardToMove move;
+            move.set_card_id(i); // the library addresses cards by position
+            GameEventStorage ges;
+            EXPECT_EQ(player->moveCard(ges, deck, {&move}, destination, 0, 0), Response::RespOk);
+            for (Server_Card *moved : destination->getCards()) {
+                if (moved->getId() == id) {
+                    return moved;
+                }
+            }
+            break;
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    /// Aims the spell @p spell on the stack at the player @p target.
+    static Response::ResponseCode aim(Server_Player *caster, Server_Card *spell, Server_Player *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(caster->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        cmd.set_target_player_id(target->getPlayerId());
+        cmd.set_target_card_id(-1);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return caster->cmdCreateArrow(cmd, rc, ges);
     }
 
     static QList<int> ids(const Server_CardZone *zone)
@@ -440,9 +505,9 @@ TEST_F(RevealLookTest, RevealSupportCheck)
               QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Reveal | RevealValid$ Creature | NumCards$ 2")),
               QStringList{});
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Reveal | RevealDefined$ Self")).isEmpty());
-    EXPECT_FALSE(
-        checkAbilityLink(ScriptAbility::parse("DB$ Reveal | ValidTgts$ Player | RevealAllValid$ Card")).isEmpty());
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Reveal | RevealDefined$ Self")), QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Reveal | ValidTgts$ Player | RevealAllValid$ Card")),
+              QStringList{});
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("Reveal")), nullptr);
     const QMap<QString, QString> zeroSvars = {{QStringLiteral("X"), QStringLiteral("Count$Valid Artifact.YouCtrl")}};
     EXPECT_EQ(
@@ -514,6 +579,131 @@ TEST_F(RevealLookTest, RevealAnyNumberMayPickNoneAndDoesNothingWithoutAValidCard
     ASSERT_EQ(rc3, Response::RespOk) << (refused3.isEmpty() ? std::string() : refused3[0].reason());
     EXPECT_EQ(pendingId(), 0u);
     EXPECT_TRUE(noticesOf(ges3, Event_GameLogNotice::LIBRARY_LOOKED).isEmpty());
+}
+
+TEST_F(RevealLookTest, RevealDefinedAndAllValidSupportCheck)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    const auto check = [](const char *line) { return checkAbilityLink(ScriptAbility::parse(line)); };
+    EXPECT_EQ(check("DB$ Reveal | RevealDefined$ Self"), QStringList{});
+    EXPECT_EQ(check("DB$ Reveal | Defined$ You | RevealDefined$ Remembered | RememberRevealed$ True | SubAbility$ X"),
+              QStringList{});
+    EXPECT_EQ(check("DB$ Reveal | ValidTgts$ Player | RevealAllValid$ Card.nonLand+TargetedPlayerCtrl"), QStringList{});
+    // A form the shared readers don't answer still names the parameter, not the API's other parameters.
+    EXPECT_TRUE(check("DB$ Reveal | RevealDefined$ Bogus").contains(QStringLiteral("param:Reveal.RevealDefined")));
+    EXPECT_TRUE(check("DB$ Reveal | ValidTgts$ Player | RevealAllValid$ Card.Bogus")
+                    .contains(QStringLiteral("param:Reveal.RevealAllValid")));
+}
+
+TEST_F(RevealLookTest, RevealDefinedSelfRevealsTheSpellAndUndoMovesNothing)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Revealself");
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(pendingId(), 0u);
+    const auto notices = noticesOf(ges, Event_GameLogNotice::LIBRARY_LOOKED);
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_EQ(notices[0].value(), 1);
+    EXPECT_EQ(notices[0].zone_name(), ZoneNames::STACK); // the spell itself, where it is
+    EXPECT_NE(notices[0].reason().find("Test Revealself"), std::string::npos);
+    EXPECT_NE(notices[0].reason().find("from the stack"), std::string::npos);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+}
+
+TEST_F(RevealLookTest, RevealDefinedRememberedRevealsTheMilledCardsWhereTheyAre)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Millreveal");
+    ASSERT_NE(spell, nullptr);
+    const QList<Server_Card *> top = players[0]->getZones().value(ZoneNames::DECK)->getCards().mid(0, 3);
+    QStringList milled;
+    for (const Server_Card *card : top) {
+        milled.append(card->getName());
+    }
+    const int graveBefore = players[0]->getZones().value(ZoneNames::GRAVE)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const auto notices = noticesOf(ges, Event_GameLogNotice::LIBRARY_LOOKED);
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_EQ(notices[0].value(), 3);
+    EXPECT_EQ(notices[0].zone_name(), ZoneNames::GRAVE); // revealed from the graveyard, not "from their hand"
+    EXPECT_NE(notices[0].reason().find("from their graveyard"), std::string::npos);
+    for (const QString &name : milled) {
+        EXPECT_NE(notices[0].reason().find(name.toStdString()), std::string::npos) << name.toStdString();
+    }
+    int milledInGrave = 0;
+    for (const Server_Card *card : players[0]->getZones().value(ZoneNames::GRAVE)->getCards()) {
+        milledInGrave += milled.contains(card->getName()) ? 1 : 0;
+    }
+    EXPECT_EQ(milledInGrave, 3);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::GRAVE)->getCards().size(), graveBefore); // the Mill is undone
+}
+
+TEST_F(RevealLookTest, RevealAllValidRevealsTheTargetedPlayersGraveyardAndRemembersIt)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Allvalidgrave");
+    ASSERT_NE(spell, nullptr);
+    ASSERT_NE(moveFromLibrary(players[1], "Test Bear", ZoneNames::GRAVE), nullptr);
+    ASSERT_NE(moveFromLibrary(players[1], "Test Bear", ZoneNames::GRAVE), nullptr);
+    ASSERT_NE(moveFromLibrary(players[0], "Test Bear", ZoneNames::GRAVE), nullptr); // not the targeted player
+    ASSERT_EQ(aim(players[0], spell, players[1]), Response::RespOk);
+    const int hand = players[0]->getZones().value(ZoneNames::HAND)->getCards().size();
+    const int librarySize = players[0]->getZones().value(ZoneNames::DECK)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const auto notices = noticesOf(ges, Event_GameLogNotice::LIBRARY_LOOKED);
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_EQ(notices[0].value(), 2); // only the targeted player's two graveyard bears
+    EXPECT_EQ(notices[0].zone_name(), ZoneNames::GRAVE);
+    EXPECT_NE(notices[0].reason().find("Test Bear"), std::string::npos);
+    EXPECT_EQ(players[1]->getZones().value(ZoneNames::GRAVE)->getCards().size(), 2);
+    // Remembered$Amount was 2: two cards drawn, and the revealed cards never moved.
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size(), hand + 2);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::DECK)->getCards().size(), librarySize - 2);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size(), hand);
+}
+
+TEST_F(RevealLookTest, RevealAllValidReadsTheTargetedPlayersHandForTargetedPlayerCtrl)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Allvalidhand");
+    ASSERT_NE(spell, nullptr);
+    fillHands(3);
+    ASSERT_EQ(aim(players[0], spell, players[1]), Response::RespOk);
+    const int theirs = players[1]->getZones().value(ZoneNames::HAND)->getCards().size();
+    ASSERT_GT(theirs, 0);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const auto notices = noticesOf(ges, Event_GameLogNotice::LIBRARY_LOOKED);
+    ASSERT_EQ(notices.size(), 1);
+    // `TargetedPlayerCtrl` is the targeted player's hand, not their library or graveyard.
+    EXPECT_EQ(notices[0].value(), theirs);
+    EXPECT_EQ(notices[0].zone_name(), ZoneNames::HAND);
+}
+
+TEST_F(RevealLookTest, RevealDefinedRemembersWhatItRevealed)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Selfremember");
+    ASSERT_NE(spell, nullptr);
+    const int hand = players[0]->getZones().value(ZoneNames::HAND)->getCards().size();
+    const int librarySize = players[0]->getZones().value(ZoneNames::DECK)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const auto notices = noticesOf(ges, Event_GameLogNotice::LIBRARY_LOOKED);
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_EQ(notices[0].value(), 1);
+    // Remembered$Amount was 1 from RememberRevealed$: one card was drawn.
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size(), hand + 1);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::DECK)->getCards().size(), librarySize - 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size(), hand);
 }
 
 } // namespace
