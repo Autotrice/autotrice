@@ -359,16 +359,19 @@ TEST_F(FilterManaTest, WithBothHalvesFloatingItSpendsTheColourItGivesBack)
     EXPECT_EQ(pool(players[0], "b"), 1);
 }
 
-TEST_F(FilterManaTest, OneOfEachWithBothHalvesFloatingIsLeftToThePlayer)
+// cockatrice-commander#1164: with both halves floating the player is asked which pays, and nothing changes yet.
+TEST_F(FilterManaTest, OneOfEachWithBothHalvesFloatingAsksWhichPays)
 {
     startGame();
     tapForPool("Island");
     tapForPool("Swamp");
     Server_Card *land = put(players[0], "Test Filter");
     GameEventStorage ges;
-    tap(players[0], land, ges, 1, {"U", "B"});
+    const Tapped asked = tap(players[0], land, ges, 1, {"U", "B"});
+    ASSERT_EQ(asked.code, Response::RespOk);
+    EXPECT_TRUE(asked.response.needs_choice());
+    EXPECT_EQ(asked.response.spend_options_size(), 2);
     EXPECT_FALSE(land->getTapped());
-    EXPECT_TRUE(reasonOf(ges, Event_GameLogNotice::MANA_REFUSED).contains("more than one way"));
     EXPECT_EQ(totalPool(players[0]), 2);
 }
 
