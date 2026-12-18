@@ -3979,8 +3979,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 // G9a: a trigger's own cost is the one question ("you may pay ..."), not asked twice.
                 !link.has(QStringLiteral("UnlessTriggerCost")) &&
                 !(link.api == QLatin1String("Sacrifice") && link.has(QStringLiteral("SacValid"))) && !askedByHandler &&
-                // An Optional$ Dig's "may" is its pick, which can take none; declining must not drop the rest.
-                !(link.api == QLatin1String("Dig") &&
+                // An Optional$ Dig's (or DigMultiple's) "may" is its pick, which can take none; declining must not
+                // drop the rest.
+                !((link.api == QLatin1String("Dig") || link.api == QLatin1String("DigMultiple")) &&
                   link.param(QStringLiteral("ChangeNum")) != QLatin1String("All"))) {
                 PromptSpec spec;
                 spec.kind = PromptSpec::Confirm;

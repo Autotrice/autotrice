@@ -201,6 +201,17 @@ const char *kScripts[][2] = {
     {"banner", "Name:Test Banner\nManaCost:2\nTypes:Artifact\n"
                "A:AB$ ChooseColor | Cost$ T | Defined$ You\n"
                "S:Mode$ Continuous | Affected$ Creature.ChosenColor+YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
+    // Q8b: ChooseCard with no Choices$ takes the whole zone as its pool.
+    {"barepicker", "Name:Test Barepicker\nManaCost:2\nTypes:Artifact\n"
+                   "A:AB$ ChooseCard | Cost$ T | ChoiceZone$ Graveyard | Mandatory$ True | SubAbility$ DBLife\n"
+                   "SVar:DBLife:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    // Q8b: ChooseCard over the cards an earlier link remembered.
+    {"digpicker", "Name:Test Digpicker\nManaCost:2\nTypes:Artifact\n"
+                  "A:AB$ Dig | Cost$ T | DigNum$ 2 | ChangeNum$ All | DestinationZone$ Exile | RememberChanged$ True | "
+                  "SubAbility$ DBPick\n"
+                  "SVar:DBPick:DB$ ChooseCard | Choices$ Card.IsRemembered | ChoiceZone$ Exile | Mandatory$ True | "
+                  "SubAbility$ DBGain\n"
+                  "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
 };
 
 std::string makeDeck()
@@ -210,7 +221,8 @@ std::string makeDeck()
                              "Test Solo",      "Test Culler",     "Test Fancy", "Test Player",     "Test Goblin",
                              "Test Mox",       "Test Picker",     "Test Dicer", "Test Handpicker", "Test Bouncer",
                              "Test Banner",    "Test Permpicker", "Test Bolt",  "Test Pol",        "Test Handputter",
-                             "Test Graveback", "Test Sweep",      "Test Purge", "Test Tgtpurge",   "Test Tgthand"}) {
+                             "Test Graveback", "Test Sweep",      "Test Purge", "Test Tgtpurge",   "Test Tgthand",
+                             "Test Barepicker", "Test Digpicker"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -885,6 +897,9 @@ TEST_F(ChosenStateTest, RulesReadTheNewForms)
     using rules::ScriptAbility;
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ ChooseCard | Choices$ Creature.YouCtrl | Mandatory$ True"))
                     .isEmpty());
+    // No Choices$: the whole zone is the pool (Forge's fallback).
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ ChooseCard | ChoiceZone$ Graveyard | Mandatory$ True"))
+                    .isEmpty());
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("DB$ ChooseCard | Choices$ Creature | ChoiceZone$ Library")).isEmpty());
     EXPECT_TRUE(
@@ -1392,6 +1407,74 @@ TEST_F(ChosenStateTest, ChooseCardFromLibraryStaysManual)
     players[0]->cmdActivateAbility(cmd, rc, ges);
     EXPECT_EQ(pendingId(), 0u);
     EXPECT_TRUE(picker->getChosenCards().isEmpty());
+}
+
+TEST_F(ChosenStateTest, AnEmptyChoicePoolAsksNothingAndContinues)
+{
+    startGame();
+    Server_Card *picker = put(players[0], QStringLiteral("Test Picker"));
+    ASSERT_NE(picker, nullptr);
+    GameEventStorage ges;
+    // Choices$ Creature.YouCtrl matches nothing on the empty battlefield: no prompt, and the chain goes on.
+    ASSERT_EQ(run(picker, 0, ges), Response::RespOk);
+    EXPECT_EQ(pendingId(), 0u) << "nobody is asked when there is nothing to choose";
+    EXPECT_TRUE(reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty());
+    EXPECT_TRUE(picker->getChosenCards().isEmpty());
+}
+
+TEST_F(ChosenStateTest, ChooseCardWithoutChoicesOffersTheWholeZone)
+{
+    startGame();
+    const auto toGrave = [&](const QString &name) {
+        Server_CardZone *deck = zone(players[0], ZoneNames::DECK);
+        for (int i = 0; i < deck->getCards().size(); ++i) {
+            if (deck->getCards()[i]->getName() == name) {
+                CardToMove move;
+                move.set_card_id(i);
+                GameEventStorage ges;
+                EXPECT_EQ(players[0]->moveCard(ges, deck, {&move}, zone(players[0], ZoneNames::GRAVE), 0, 0),
+                          Response::RespOk);
+                return zone(players[0], ZoneNames::GRAVE)->getCards().last();
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return static_cast<Server_Card *>(nullptr);
+    };
+    ASSERT_NE(toGrave(QStringLiteral("Test Bear")), nullptr);
+    ASSERT_NE(toGrave(QStringLiteral("Test Goblin")), nullptr);
+    Server_Card *picker = put(players[0], QStringLiteral("Test Barepicker"));
+    ASSERT_NE(picker, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(run(picker, 0, ges), Response::RespOk);
+    ASSERT_NE(pendingId(), 0u) << "both graveyard cards are offered";
+    EXPECT_EQ(game->getPendingResolve()->spec.options.size(), 2);
+    const int life = players[0]->getLifeTotal();
+    GameEventStorage done;
+    ASSERT_EQ(answer(1, done), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), life + 1) << "the next link ran";
+    ASSERT_EQ(picker->getChosenCards().size(), 1);
+}
+
+TEST_F(ChosenStateTest, ChooseCardReadsWhatTheDigRemembered)
+{
+    startGame();
+    Server_Card *picker = put(players[0], QStringLiteral("Test Digpicker"));
+    ASSERT_NE(picker, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(run(picker, 0, ges), Response::RespOk);
+    ASSERT_NE(pendingId(), 0u) << "the remembered cards are offered";
+    const auto &options = game->getPendingResolve()->spec.options;
+    ASSERT_EQ(options.size(), 2) << "the two exiled cards the dig remembered";
+    QStringList labels;
+    for (const PromptOption &option : options) {
+        labels.append(option.label);
+    }
+    const int life = players[0]->getLifeTotal();
+    GameEventStorage done;
+    ASSERT_EQ(answer(1, done), Response::RespOk);
+    ASSERT_EQ(picker->getChosenCards().size(), 1);
+    EXPECT_TRUE(labels.contains(picker->getChosenCards().first()->getName()));
+    EXPECT_EQ(players[0]->getLifeTotal(), life + 1) << "the next link ran after the choice";
 }
 
 TEST_F(ChosenStateTest, ChosenColorAnthem)

@@ -37,6 +37,8 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
+
 
 namespace
 {
@@ -107,6 +109,8 @@ const char *kScripts[][2] = {
               "Creature,Land | DestinationZone2$ Graveyard\n"},
     {"dmeach", "Name:Test Dig Multi Each\nManaCost:G\nTypes:Sorcery\nA:SP$ DigMultiple | DigNum$ 4 | ChangeValid$ "
                "Creature,Land | DestinationZone2$ Graveyard | Defined$ Player\n"},
+    {"dmopt", "Name:Test Dig Multi Optional\nManaCost:G\nTypes:Sorcery\nA:SP$ DigMultiple | DigNum$ 4 | ChangeValid$ "
+              "Creature,Land | DestinationZone2$ Graveyard | Optional$ True\n"},
     {"dmfield", "Name:Test Dig Multi Field\nManaCost:G\nTypes:Sorcery\nA:SP$ DigMultiple | DigNum$ 4 | ChangeValid$ "
                 "Creature,Artifact | DestinationZone$ Battlefield | DestinationZone2$ Graveyard\n"},
     {"digx", "Name:Test Dig X\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Valid$ Card.Land | Amount$ X | "
@@ -127,7 +131,8 @@ std::string makeDeck()
         deck.addCard("Test Rock", "main");
     }
     for (const char *name : {"Test Dig Multi", "Test Dig Multi Bottom", "Test Dig Multi Artifact", "Test Dig Multi One",
-                             "Test Dig Multi Each", "Test Dig Multi Field", "Test Dig X", "Test Dig Zero", "Test Limbo"}) {
+                             "Test Dig Multi Each", "Test Dig Multi Optional", "Test Dig Multi Field", "Test Dig X",
+                             "Test Dig Zero", "Test Limbo"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -390,6 +395,29 @@ TEST_F(DigMultipleTest, TakesOneCardForEachKindAndSendsTheRestToTheGraveyard)
     EXPECT_EQ(grave->getCard(before[2]), nullptr);
 }
 
+TEST_F(DigMultipleTest, OptionalLetsThePlayerTakeNone)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Dig Multi Optional");
+    arrangeStandard(players[0]);
+    const QList<int> before = library(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest pick = requestOf(ges);
+    EXPECT_EQ(pick.prompt().min(), 0u) << "Optional$: may take none";
+    EXPECT_EQ(pick.prompt().max(), 2u);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], pick.prompt().prompt_id(), {}, done), Response::RespOk);
+    Server_CardZone *hand = players[0]->getZones().value(ZoneNames::HAND);
+    Server_CardZone *grave = players[0]->getZones().value(ZoneNames::GRAVE);
+    for (int i = 0; i < 4; ++i) {
+        EXPECT_EQ(hand->getCard(before[i]), nullptr) << "nothing was taken";
+        EXPECT_NE(grave->getCard(before[i]), nullptr) << "the rest still went to the graveyard";
+    }
+    EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(library(players[0]), before);
+}
+
 TEST_F(DigMultipleTest, TwoCardsOfTheSameKindAreRefusedAndNothingMoves)
 {
     startGame();
@@ -606,10 +634,10 @@ TEST_F(DigMultipleTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ DigMultiple | DigNum$ 4 | ChangeValid$ Creature,Land | "
                                                     "DestinationZone2$ Graveyard")),
               QStringList{});
-    // Optional$ waits for the resolver to stop asking a yes/no in front of this API (server_card_effects.cpp).
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ DigMultiple | DigNum$ 4 | ChangeValid$ Creature,Land | "
-                                                      "Optional$ True"))
-                    .contains(QStringLiteral("dig:optional-confirm")));
+    // Optional$ is the pick's minimum 0 (the resolver asks no yes/no in front of this API).
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ DigMultiple | DigNum$ 4 | ChangeValid$ Creature,Land | "
+                                                   "Optional$ True")),
+              QStringList{});
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ DigMultiple | DigNum$ 4 | ChangeValid$ Creature,Land | "
                                                       "ChangeLater$ True"))
                     .contains(QStringLiteral("param:DigMultiple.ChangeLater")));

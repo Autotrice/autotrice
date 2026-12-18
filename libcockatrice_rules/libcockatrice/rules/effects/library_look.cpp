@@ -3,6 +3,8 @@
 // prompt protocol. Only the plain shapes are automated: N is a number up to kMaxLook; Dig takes a number of cards
 // (those matching `ChangeValid$` when given) to hand or graveyard and puts the rest on the bottom. A Dig that doesn't
 // say `NoReveal$ True` shows the cards it takes (the notice names them); with it they stay private.
+// `WithMayLook$ True` keeps the face-down exiled cards lookable by the activator, and `ForceRevealToController$` /
+// `ForceRevealToChoser$ True` name the looked cards to the activator or the chooser in a private notice.
 // `RevealedDestination`, `Reveal$` variants, random order and the other destinations stay manual and report
 // `param:Dig.<key>` or `dig:<why>`.
 
@@ -106,6 +108,8 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
                                           "WithCounters",
                                           "WithCountersAmount",
                                           "WithMayLook",
+                                          "ForceRevealToController",
+                                          "ForceRevealToChoser",
                                           "Imprint",
                                           "Choser"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
@@ -208,15 +212,19 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
     flag(QStringLiteral("Attacking"), destination == QLatin1String("Battlefield"));
     const bool toExile = destination == QLatin1String("Exile") || destination2 == QLatin1String("Exile");
     flag(QStringLiteral("ExileFaceDown"), toExile);
-    // WithMayLook$ True lets the digger look at the face-down cards they exiled. The owner of an exile zone already sees
-    // their own face-down cards, so it is supported only for a non-targeted Dig by You into exile face down; looking at
-    // another player's exiled cards would need a per-card permission the server lacks.
+    // WithMayLook$ True lets the digger (the activator, whoever's library it is) look at the cards exiled face down;
+    // the server keeps that permission per card and player (Server_Card::addMayLookFaceDown), so a targeted Dig or
+    // one of another player's cards works too. Only exiling face down has anything to look at.
     if (ability.has(QStringLiteral("WithMayLook"))) {
-        const bool own = !targeted && ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() ==
-                                          QLatin1String("You");
-        flag(QStringLiteral("WithMayLook"), own && destination == QLatin1String("Exile") &&
+        flag(QStringLiteral("WithMayLook"), destination == QLatin1String("Exile") &&
                                                 ability.param(QStringLiteral("ExileFaceDown")).trimmed() ==
                                                     QLatin1String("True"));
+    }
+    // ForceRevealToController$ / ForceRevealToChoser$ name the looked-at cards to the activator or the chooser in a
+    // private notice (Forge's revealTo), even when the pick is not public.
+    for (const QString &key :
+         {QStringLiteral("ForceRevealToController"), QStringLiteral("ForceRevealToChoser")}) {
+        flag(key, true);
     }
     if (ability.has(QStringLiteral("WithCounters")) || ability.has(QStringLiteral("WithCountersAmount"))) {
         const QString counterType = ability.param(QStringLiteral("WithCounters")).trimmed();
@@ -241,9 +249,9 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
 
 /// W22-13: DigMultiple looks at the top DigNum cards and lets the player take up to one card for EACH kind in the
 /// comma-separated `ChangeValid$` ("a creature card and/or a land card"); the rest go to `DestinationZone2$`. It runs
-/// through the Dig flow, so every other parameter is checked as a Dig's. `Optional$ True` ("may take none") needs the
-/// resolver not to ask a yes/no first (server_card_effects.cpp, which another change owns), so it stays manual
-/// (`dig:optional-confirm`) until that file lists DigMultiple beside Dig.
+/// through the Dig flow, so every other parameter is checked as a Dig's. `Optional$ True` ("may take none") is the
+/// pick's minimum 0, as for Dig: the resolver asks no yes/no first (server_card_effects.cpp lists DigMultiple beside
+/// Dig).
 QStringList checkDigMultiple(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     ScriptAbility asDig = ability;
@@ -278,9 +286,6 @@ QStringList checkDigMultiple(const ScriptAbility &ability, bool playerChosen, co
     }
     if (ability.param(QStringLiteral("DestinationZone")).trimmed() == QLatin1String("Library")) {
         refuse(QStringLiteral("dig:destination"));
-    }
-    if (ability.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True")) {
-        refuse(QStringLiteral("dig:optional-confirm"));
     }
     const bool xKnown = svars && svars->contains(QStringLiteral("X")) &&
                         CountExpr::parseAmount(QStringLiteral("X"), *svars).isSupported();
