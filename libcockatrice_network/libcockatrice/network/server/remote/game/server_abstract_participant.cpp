@@ -780,10 +780,10 @@ namespace
 /// Commands whose events may offer triggers. Everything else (resolves, undos, judge commands) clears the queue.
 bool commandOffersTriggers(GameCommand::GameCommandType type)
 {
-    // Manual play only: a hand-made draw, tap, life change or targeting arrow offers what a script waits for.
+    // Manual play only: a hand-made draw, tap, life change, attach or targeting arrow offers what a script waits for.
     return type == GameCommand::MOVE_CARD || type == GameCommand::DRAW_CARDS || type == GameCommand::SET_CARD_ATTR ||
            type == GameCommand::INC_COUNTER || type == GameCommand::SET_COUNTER || type == GameCommand::CREATE_ARROW ||
-           type == GameCommand::FLIP_CARD;
+           type == GameCommand::FLIP_CARD || type == GameCommand::ATTACH_CARD;
 }
 
 /// Commands whose automated moves offer ChangesZoneAll triggers (and nothing else): a resolve, an ability's effect,

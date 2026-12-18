@@ -189,20 +189,21 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
                              : ability.has(QStringLiteral("Affected")) ? ability.param(QStringLiteral("Affected"))
                                                                        : QStringLiteral("Card"));
     // CanBlock*, AddType, Add{Ability,Trigger}: other readers. Gate keys are StaticCondition's.
-    static const QSet<QString> additiveKeys = {"Affected",    "AffectedDefined", "AddPower",   "AddToughness",
-                                               "AddKeyword",  "AffectedZone",    "AddType",    "CanBlockAmount",
-                                               "CanBlockAny", "Station",         "AddAbility", "AddTrigger",
-                                               "AddSVar",     "EffectZone",      "SetColor",   "Goad",
-                                               "Secondary"}; // SetColor$: ColorStatic's, Goad$: GoadStatic's
-    static const QSet<QString> definingKeys = {"CharacteristicDefining", "EffectZone", "Affected", "SetPower",
-                                               "SetToughness",           "SetColor"};
+    static const QSet<QString> additiveKeys = {
+        "Affected",     "AffectedDefined", "AddPower",          "AddToughness", "AddKeyword",
+        "AffectedZone", "AddType",         "CanBlockAmount",    "CanBlockAny",  "Station",
+        "AddAbility",   "AddTrigger",      "AddSVar",           "EffectZone",   "SetColor",
+        "Goad",         "Secondary",       "TopCardOfLibraryIs"}; // SetColor$: ColorStatic's, Goad$: GoadStatic's
+    static const QSet<QString> definingKeys = {"CharacteristicDefining", "EffectZone", "Affected",          "SetPower",
+                                               "SetToughness",           "SetColor",   "TopCardOfLibraryIs"};
     // SET-PT-STATION: a non-defining SetPower$/SetToughness$ sets the base P/T of the cards it affects (layer 7b). It
     // can't also add (AddPower$ belongs to 7c, a later sublayer of the same line) and may be gated by `Station$ N`.
     const bool sets =
         !result.defining && (ability.has(QStringLiteral("SetPower")) || ability.has(QStringLiteral("SetToughness")));
-    static const QSet<QString> setKeys = {"Affected",     "AffectedDefined", "SetPower", "SetToughness", "AddKeyword",
-                                          "AffectedZone", "AddType",         "Station",  "EffectZone",   "AddAbility",
-                                          "AddTrigger",   "AddSVar",         "SetColor", "Goad",         "Secondary"};
+    static const QSet<QString> setKeys = {
+        "Affected",  "AffectedDefined",   "SetPower",   "SetToughness", "AddKeyword", "AffectedZone", "AddType",
+        "Station",   "EffectZone",        "AddAbility", "AddTrigger",   "AddSVar",    "SetColor",     "Goad",
+        "Secondary", "TopCardOfLibraryIs"};
     if (sets && (ability.has(QStringLiteral("AddPower")) || ability.has(QStringLiteral("AddToughness")))) {
         return result;
     }
@@ -230,6 +231,16 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
             CombatRestriction::fromHiddenKeyword(value, ValidSelector()).kind != CombatRestriction::None;
         if (!isIgnoredParam(key) && !allowed.contains(key) && !gate && !stationGrant && !typeRemoval &&
             !allCreatureTypes && !loseAbilities && !combatKeyword && !marker) {
+            return result;
+        }
+    }
+    // TOP-CARD-GATE: "as long as the top card of your library is a creature card" (Mul Daya Channelers). The server
+    // matches the selector against the controller's live top card.
+    if (ability.has(QStringLiteral("TopCardOfLibraryIs"))) {
+        result.hasTopCard = true;
+        result.topCard = ValidSelector::parse(ability.param(QStringLiteral("TopCardOfLibraryIs")).trimmed());
+        if (!result.topCard.unsupported.isEmpty()) {
+            result.reasons.append(QStringLiteral("param:TopCardOfLibraryIs"));
             return result;
         }
     }

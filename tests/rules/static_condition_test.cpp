@@ -520,12 +520,13 @@ TEST(StaticCondition, EffectZoneCommandDoesNotHostUnreadKeys)
     EXPECT_TRUE(reasons.contains("static-param:Continuous.AddHiddenKeyword")) << reasons.join(',').toStdString();
 }
 
-TEST(StaticCondition, EffectZoneStackStaysManual)
+TEST(StaticCondition, EffectZoneStackHostsStackGrants)
 {
+    // A spell's own static works from the stack (Bloodbraid Marauder's delirium line).
     const QStringList reasons =
         continuousReasons("Mode$ Continuous | EffectZone$ Stack | Affected$ Card.Self | AffectedZone$ Stack | "
                           "AddKeyword$ Cascade | Condition$ Delirium");
-    EXPECT_TRUE(reasons.contains("static-param:Continuous.EffectZone")) << reasons.join(',').toStdString();
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(',').toStdString();
 }
 
 TEST(StaticCondition, ThirdSVarIsAndedWithTheOthers)

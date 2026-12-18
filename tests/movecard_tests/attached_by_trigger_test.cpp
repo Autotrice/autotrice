@@ -55,6 +55,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/rules/script_support.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -117,6 +118,20 @@ public:
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    // Mode$ Attached: the host watches for anything attaching to it, the attachment watches for attaching itself.
+    {"host", "Name:Test Host\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+             "T:Mode$ Attached | ValidSource$ Aura | ValidTarget$ Card.Self | Execute$ TrigLife\n"
+             "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"blade", "Name:Test Blade\nManaCost:1\nTypes:Artifact Equipment\n"
+              "T:Mode$ Attached | ValidSource$ Card.Self | ValidTarget$ Creature | Execute$ TrigLife\n"
+              "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"aura", "Name:Test Aura\nManaCost:G\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
+             "A:SP$ Attach | Cost$ G | ValidTgts$ Creature\n"},
+    // A host whose Attached trigger compares the host with the source: not read yet, so it stays manual.
+    {"oddhost", "Name:Test Odd Host\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+                "T:Mode$ Attached | ValidSource$ Aura | ValidTarget$ Card.Self | "
+                "TargetRelativeToSource$ Permanent.nonLand | Execute$ TrigLife\n"
+                "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
 };
 
 /// Real Forge scripts (FORGE_CARDSFOLDER); the tests skip when it is unset.
@@ -130,8 +145,11 @@ QString realScript(const QString &file)
 std::string makeDeck()
 {
     DeckList deck;
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 4; ++i) {
         deck.addCard("Test Bear", "main");
+    }
+    for (const char *name : {"Test Host", "Test Blade", "Test Aura", "Test Odd Host"}) {
+        deck.addCard(name, "main");
     }
     if (!realScript("d/drossclaw.txt").isEmpty()) {
         deck.addCard("Drossclaw", "main");
@@ -343,6 +361,72 @@ protected:
         ges.sendToGame(game);
         return response;
     }
+
+    /// A client's ATTACH_CARD through the command gate, so its Attached triggers are offered (attach() above is a
+    /// setup shortcut that never offers).
+    Response::ResponseCode attachCmd(Server_Player *player, Server_Card *card, Server_Card *host)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_AttachCard::ext);
+        cmd->set_start_zone(ZoneNames::TABLE);
+        cmd->set_card_id(card->getId());
+        cmd->set_target_player_id(host->getZone()->getPlayer()->getPlayerId());
+        cmd->set_target_zone(ZoneNames::TABLE);
+        cmd->set_target_card_id(host->getId());
+        GameEventStorage ges;
+        const Response::ResponseCode response = player->processGameCommand(command, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    }
+
+    /// Points a spell on the stack at @p target.
+    Response::ResponseCode arrow(Server_Player *player, Server_Card *spell, Server_Card *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(player->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        cmd.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+        cmd.set_target_zone(target->getZone()->getName().toStdString());
+        cmd.set_target_card_id(target->getId());
+        GameEventStorage ges;
+        const Response::ResponseCode response = player->cmdCreateArrow(cmd, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    }
+
+    /// A RESOLVE_CARD through the command gate, so the resolve's triggers are offered (and kept with its undo).
+    Response::ResponseCode resolveCmd(Server_Player *player, Server_Card *card)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_ResolveCard::ext)->set_card_id(card->getId());
+        GameEventStorage ges;
+        const Response::ResponseCode response = player->processGameCommand(command, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    }
+
+    Response::ResponseCode undoCmd(Server_Player *player)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_UndoResolve::ext);
+        GameEventStorage ges;
+        const Response::ResponseCode response = player->processGameCommand(command, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    }
+
+    /// Resolves the one offered trigger of @p player and returns it.
+    Server_Card *resolveOffer(Server_Player *player)
+    {
+        const QList<Server_Card *> mine = offers(player);
+        if (mine.size() != 1) {
+            ADD_FAILURE() << "expected one offer, got " << mine.size();
+            return nullptr;
+        }
+        EXPECT_EQ(resolveCmd(player, mine.first()), Response::RespOk);
+        return mine.first();
+    }
 };
 
 #define NEED_FORGE()                                                                                                   if (realScript("d/drossclaw.txt").isEmpty()) {                                                                         GTEST_SKIP() << "FORGE_CARDSFOLDER not set";                                                                       }
@@ -393,6 +477,78 @@ TEST_F(AttachedByTest, MovingTheEquipmentMovesTheTrigger)
     ASSERT_EQ(declare(players[0], second, 1), Response::RespOk);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     EXPECT_EQ(offers(players[0]).size(), 1) << "it is on the second bear now";
+}
+
+TEST_F(AttachedByTest, AnAuraAttachingOffersTheHostsAttachedTrigger)
+{
+    startGame();
+    Server_Card *host = place(players[0], "Test Host", ZoneNames::TABLE);
+    Server_Card *aura = place(players[0], "Test Aura", ZoneNames::TABLE);
+    ASSERT_EQ(attachCmd(players[0], aura, host), Response::RespOk);
+    const QList<Server_Card *> mine = offers(players[0]);
+    ASSERT_EQ(mine.size(), 1);
+    EXPECT_EQ(mine[0]->getName(), "Test Host");
+    const int life = players[0]->getLifeTotal();
+    ASSERT_EQ(resolveCmd(players[0], mine[0]), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), life + 1);
+}
+
+TEST_F(AttachedByTest, AnEquipmentAttachingOffersItsOwnAttachedTrigger)
+{
+    startGame();
+    Server_Card *host = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *blade = place(players[0], "Test Blade", ZoneNames::TABLE);
+    ASSERT_EQ(attachCmd(players[0], blade, host), Response::RespOk);
+    const QList<Server_Card *> mine = offers(players[0]);
+    ASSERT_EQ(mine.size(), 1);
+    EXPECT_EQ(mine[0]->getName(), "Test Blade");
+}
+
+TEST_F(AttachedByTest, MovingTheAttachmentOffersTheTriggerAgain)
+{
+    startGame();
+    Server_Card *first = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *second = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *blade = place(players[0], "Test Blade", ZoneNames::TABLE);
+    ASSERT_EQ(attachCmd(players[0], blade, first), Response::RespOk);
+    ASSERT_EQ(attachCmd(players[0], blade, second), Response::RespOk);
+    int total = 0;
+    for (const Server_Card *offer : offers(players[0])) {
+        total += offer->getOfferCount();
+    }
+    EXPECT_EQ(total, 2) << "once for each host it became attached to";
+}
+
+TEST_F(AttachedByTest, AttachingToAnotherPlayersPermanentOffersThemTheTrigger)
+{
+    startGame();
+    Server_Card *host = place(players[1], "Test Host", ZoneNames::TABLE);
+    Server_Card *aura = place(players[0], "Test Aura", ZoneNames::TABLE);
+    ASSERT_EQ(attachCmd(players[0], aura, host), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    ASSERT_EQ(offers(players[1]).size(), 1);
+    EXPECT_EQ(offers(players[1]).first()->getName(), "Test Host");
+}
+
+TEST_F(AttachedByTest, AnUnsupportedAttachedParamStaysManual)
+{
+    startGame();
+    Server_Card *host = place(players[0], "Test Odd Host", ZoneNames::TABLE);
+    Server_Card *aura = place(players[0], "Test Aura", ZoneNames::TABLE);
+    ASSERT_EQ(attachCmd(players[0], aura, host), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+TEST_F(AttachedByTest, UndoingTheAuraResolveWithdrawsTheAttachedOffer)
+{
+    startGame();
+    Server_Card *host = place(players[0], "Test Host", ZoneNames::TABLE);
+    Server_Card *aura = place(players[0], "Test Aura", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], aura, host), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], aura), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1) << "the Aura entered attached";
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
 }
 
 TEST_F(AttachedByTest, EnchantedCreatureDyingOffersTheAurasTrigger)

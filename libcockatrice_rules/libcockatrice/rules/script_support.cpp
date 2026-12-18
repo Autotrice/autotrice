@@ -441,6 +441,15 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredTargetCard = true;
             scope.hasTriggeredSourceController = true;
             break;
+        case TriggerSpec::Event::Attached:
+            // The attachment is the subject (Defined$ TriggeredCard); the host is the trigger's target (Defined$
+            // TriggeredTarget names its controller, TriggeredTargetLKICopy the host card).
+            scope.hasTriggeredCardFacts = true;
+            scope.hasTriggeredCard = true;
+            scope.hasTriggeredCardController = true;
+            scope.hasTriggeredTarget = true;
+            scope.hasTriggeredTargetCard = true;
+            break;
         case TriggerSpec::Event::Dies:
         case TriggerSpec::Event::Sacrificed:
         case TriggerSpec::Event::Exploited:
@@ -925,6 +934,11 @@ void checkParams(const ScriptAbility &ability,
             if (gate.conditional && gate.isSupported() && (!svars || gate.unmeasurable(*svars).isEmpty())) {
                 continue;
             }
+        }
+        if (key == QLatin1String("ActivationZone") && ability.kind == QLatin1String("AB")) {
+            // ACTIVATION-ZONE: where the ability may be activated is read by the activation command (server_abilities),
+            // not by the effect.
+            continue;
         }
         if (key == QLatin1String("Activator") && ability.kind == QLatin1String("AB") &&
             ability.api != QLatin1String("Mana") && ability.api != QLatin1String("ManaReflected")) {
@@ -3767,12 +3781,22 @@ bool changesTypes(const ScriptAbility &ability)
 }
 
 /// The server phase numbers an `ActivationPhases$` list names (`Upkeep->BeginCombat`, `Declare Attackers`, comma
-/// separated); empty when any name has no phase of its own on the server (Cleanup) or a range runs backwards.
+/// separated); empty when any name is unknown or a range runs backwards. Forge's Cleanup follows the end step and the
+/// server has no phase of its own for it, so it shares the end-of-turn phase (the end step covers both).
 static QSet<int> activationPhases(const QString &text)
 {
-    static const QHash<QString, int> numbers = {
-        {"Upkeep", 1},           {"Draw", 2},          {"Main1", 3},     {"BeginCombat", 4}, {"Declare Attackers", 5},
-        {"Declare Blockers", 6}, {"Combat Damage", 7}, {"EndCombat", 8}, {"Main2", 9},       {"End of Turn", 10}};
+    static const QHash<QString, int> numbers = {{"Untap", 0},
+                                                {"Upkeep", 1},
+                                                {"Draw", 2},
+                                                {"Main1", 3},
+                                                {"BeginCombat", 4},
+                                                {"Declare Attackers", 5},
+                                                {"Declare Blockers", 6},
+                                                {"Combat Damage", 7},
+                                                {"EndCombat", 8},
+                                                {"Main2", 9},
+                                                {"End of Turn", 10},
+                                                {"Cleanup", 10}};
     QSet<int> phases;
     for (const QString &part : text.split(QLatin1Char(','))) {
         const QStringList ends = part.split(QStringLiteral("->"));

@@ -247,6 +247,8 @@ TEST(ActivationPhasesSpellSupport, ReadableSpellPhasesAreAutomated)
           "ActivationPhases$ BeginCombat->EndCombat",
           "A:SP$ GainLife | LifeAmount$ 1 | ActivationPhases$ BeginCombat->Combat Damage",
           "A:SP$ GainLife | LifeAmount$ 1 | ActivationPhases$ Main2,End of Turn",
+          // Forge's Cleanup follows the end step; the server has no separate phase for it, so it maps to the end step.
+          "A:SP$ GainLife | LifeAmount$ 1 | ActivationPhases$ Main2->Cleanup",
           "A:SP$ Effect | StaticAbilities$ STCant | ActivationPhases$ Declare Attackers\n"
           "SVar:STCant:Mode$ CantAttack | ValidCard$ Creature | Description$ x"}) {
         const auto s = supportOf(QString::fromLatin1(line) + QLatin1Char('\n'));
@@ -257,7 +259,7 @@ TEST(ActivationPhasesSpellSupport, ReadableSpellPhasesAreAutomated)
 
 TEST(ActivationPhasesSpellSupport, UnreadableFormsStayManual)
 {
-    for (const char *line : {"A:SP$ GainLife | LifeAmount$ 1 | ActivationPhases$ Main2->Cleanup",
+    for (const char *line : {"A:SP$ GainLife | LifeAmount$ 1 | ActivationPhases$ Main2->Upkeep",
                              "A:SP$ GainLife | LifeAmount$ 1 | ActivationPhases$ Sometime",
                              "A:SP$ GainLife | LifeAmount$ 1 | ActivationFirstCombat$ True",
                              "A:SP$ GainLife | LifeAmount$ 1 | Boast$ True | ActivationPhases$ Upkeep",
