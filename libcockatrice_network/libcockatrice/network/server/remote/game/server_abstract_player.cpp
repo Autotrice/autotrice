@@ -63,6 +63,7 @@
 #include <libcockatrice/protocol/pb/command_roll_die.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_shuffle.pb.h>
 #include <libcockatrice/protocol/pb/context_concede.pb.h>
 #include <libcockatrice/protocol/pb/context_move_card.pb.h>
 #include <libcockatrice/protocol/pb/context_ready_start.pb.h>
@@ -1963,6 +1964,66 @@ Server_AbstractPlayer::cmdMoveCard(const Command_MoveCard &cmd, ResponseContaine
                 }
                 self->askNextMadness(ges);
                 return result != Response::RespOk ? result : madnessResult;
+            }
+        }
+    }
+
+    // S2a1: a Moved replacement that sends the card to another zone applies to a move made by hand too (a card that
+    // would die shuffled into its library, a resolving spell exiled instead of the graveyard, and the like). Only an
+    // unambiguous redirect changes the move; a move the server can't judge goes ahead exactly as before.
+    if (game->getAutomateCardEffects() && startPlayer == this && targetPlayer == this) {
+        auto *self = qobject_cast<Server_Player *>(this);
+        const rules::CardScriptLibrary *library =
+            game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+        if (self && library) {
+            const QString from = effectsupport::forgeZone(startZone->getName());
+            const QString to = effectsupport::forgeZone(targetZone->getName());
+            QMap<QPair<QString, int>, QList<const CardToMove *>> redirects; // (zone, position) -> cards
+            QList<const CardToMove *> plainMoves;
+            bool shuffle = false;
+            for (const CardToMove *move : cardsToMove) {
+                const Server_Card *card = startZone->getCard(move->card_id());
+                effectsupport::MoveVerdict verdict;
+                if (card && !card->isOfferedTrigger() && !card->getFaceDown() && !from.isEmpty() && !to.isEmpty()) {
+                    verdict = effectsupport::moveVerdict(*library, serverrules::livePlayers(game), card, self, self,
+                                                         from, to);
+                }
+                const bool redirected =
+                    verdict.redirector && !verdict.blocker && !verdict.madness && zones.value(verdict.zone) &&
+                    (verdict.zone != targetZone->getName() || verdict.zone == QLatin1String(ZoneNames::DECK));
+                if (redirected) {
+                    redirects[{verdict.zone,
+                               verdict.zone == QLatin1String(ZoneNames::DECK) ? verdict.libraryPosition : 0}]
+                        .append(move);
+                    shuffle = shuffle || verdict.shuffle;
+                } else {
+                    plainMoves.append(move);
+                }
+            }
+            if (!redirects.isEmpty()) {
+                Response::ResponseCode result = Response::RespOk;
+                if (!plainMoves.isEmpty()) {
+                    result = mutators::moveCard(this, ges, startZone, plainMoves, targetZone, cmd.x(), cmd.y(), true,
+                                                false, cmd.is_reversed());
+                }
+                for (auto it = redirects.cbegin(); it != redirects.cend(); ++it) {
+                    Server_CardZone *dest = zones.value(it.key().first);
+                    if (!dest) {
+                        continue;
+                    }
+                    const Response::ResponseCode moved =
+                        mutators::moveCard(this, ges, startZone, it.value(), dest, it.key().second, 0);
+                    if (result == Response::RespOk) {
+                        result = moved;
+                    }
+                }
+                if (shuffle) {
+                    Command_Shuffle shuffleCmd;
+                    shuffleCmd.set_zone_name(ZoneNames::DECK);
+                    ResponseContainer rc(0);
+                    self->cmdShuffle(shuffleCmd, rc, ges);
+                }
+                return result;
             }
         }
     }

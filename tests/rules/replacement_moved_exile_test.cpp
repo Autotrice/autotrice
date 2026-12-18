@@ -11,7 +11,8 @@ ReplacementSpec parseLine(const QString &line, const QString &svar = QString::fr
 {
     CardFace f;
     f.replacements.append(ScriptAbility::parse(line));
-    f.svars.insert("Exile", svar);
+    const QString name = f.replacements[0].param(QStringLiteral("ReplaceWith")).trimmed();
+    f.svars.insert(name.isEmpty() ? QStringLiteral("Exile") : name, svar);
     return ReplacementSpec::parse(f, f.replacements[0]);
 }
 } // namespace
@@ -54,4 +55,152 @@ TEST(ReplacementMovedExile, StillManualForms)
                         "ReplaceWith$ Exile")
                   .kind,
               ReplacementSpec::GraveyardRedirect);
+}
+
+TEST(ReplacementMovedExile, RevealedShuffleIntoLibraryIsAMoveBody)
+{
+    // Moved.DBShuffle: Blightsteel Colossus style. The reveal is cosmetic; the card is shuffled into the library.
+    const ReplacementSpec s =
+        parseLine("Event$ Moved | Destination$ Graveyard | ValidCard$ Card.Self | ReplaceWith$ DBShuffle",
+                  "DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Library | Defined$ ReplacedCard | "
+                  "Reveal$ True | Shuffle$ True");
+    EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << s.moveBody.reasons.join(",").toStdString();
+    EXPECT_TRUE(s.moveBody.selfOnly);
+    EXPECT_TRUE(s.moveBody.shuffle);
+    EXPECT_EQ(s.moveBody.newDestination, "Library");
+    EXPECT_TRUE(s.moveBody.fromZone.isEmpty());
+}
+
+TEST(ReplacementMovedExile, LibraryPositionIsReadForAnUnshuffledMove)
+{
+    // Moved.MoveLibrary: Quintorius style, put on the bottom (the reveal is what keeps it out of GraveyardRedirect).
+    const ReplacementSpec bottom =
+        parseLine("Event$ Moved | ValidCard$ Card.Creature | Origin$ Stack | Destination$ Graveyard | "
+                  "ReplaceWith$ MoveLibrary",
+                  "DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Stack | Destination$ Library | Reveal$ True | "
+                  "LibraryPosition$ -1");
+    EXPECT_EQ(bottom.kind, ReplacementSpec::MoveBodyLine) << bottom.moveBody.reasons.join(",").toStdString();
+    EXPECT_EQ(bottom.moveBody.libraryPosition, -1);
+    EXPECT_FALSE(bottom.moveBody.shuffle);
+    EXPECT_EQ(bottom.moveBody.fromZone, "Stack");
+
+    const ReplacementSpec top =
+        parseLine("Event$ Moved | Destination$ Graveyard | ValidCard$ Card.Self | ReplaceWith$ MoveLibrary",
+                  "DB$ ChangeZone | Defined$ ReplacedCard | Destination$ Library | Reveal$ True");
+    EXPECT_EQ(top.kind, ReplacementSpec::MoveBodyLine) << top.moveBody.reasons.join(",").toStdString();
+    EXPECT_EQ(top.moveBody.libraryPosition, 0);
+
+    // A position other than top or bottom is not read.
+    EXPECT_NE(parseLine("Event$ Moved | Destination$ Graveyard | ValidCard$ Card.Self | ReplaceWith$ MoveLibrary",
+                        "DB$ ChangeZone | Defined$ ReplacedCard | Destination$ Library | LibraryPosition$ 2")
+                  .kind,
+              ReplacementSpec::MoveBodyLine);
+    // The plain shape stays the graveyard redirect it already was.
+    EXPECT_EQ(parseLine("Event$ Moved | Destination$ Graveyard | ValidCard$ Card.Self | ReplaceWith$ MoveLibrary",
+                        "DB$ ChangeZone | Defined$ ReplacedCard | Destination$ Library | LibraryPosition$ -1")
+                  .kind,
+              ReplacementSpec::GraveyardRedirect);
+}
+
+TEST(ReplacementMovedExile, StackSpellExiledInsteadOfGraveyardIsAMoveBody)
+{
+    // Moved.MoveExile: Glimpse the Cosmos style, the resolving spell goes to exile.
+    const ReplacementSpec s = parseLine(
+        "Event$ Moved | ValidLKI$ Card.Creature | Origin$ Stack | Destination$ Graveyard | ReplaceWith$ MoveExile",
+        "DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Stack | Destination$ Exile | Reveal$ True");
+    EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << s.moveBody.reasons.join(",").toStdString();
+    EXPECT_EQ(s.moveBody.newDestination, "Exile");
+    EXPECT_EQ(s.moveBody.fromZone, "Stack");
+    EXPECT_FALSE(s.moveBody.selfOnly);
+    EXPECT_EQ(s.origins, QStringList{"Stack"});
+}
+
+TEST(ReplacementMovedExile, TheBodyOriginFiltersWhenTheLineNamesNoZone)
+{
+    // No Origin$ on the line: the body's Origin$ says where the card comes from, so a hand-to-stack move is not caught.
+    const ReplacementSpec s =
+        parseLine("Event$ Moved | Destination$ Graveyard | ValidCard$ Card.Self | ReplaceWith$ Exile",
+                  "DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | Defined$ ReplacedCard | "
+                  "Reveal$ True");
+    EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << s.moveBody.reasons.join(",").toStdString();
+    EXPECT_EQ(s.origins, QStringList{"Battlefield"});
+    EXPECT_TRUE(s.matchesMove("Battlefield", "Graveyard"));
+    EXPECT_FALSE(s.matchesMove("Hand", "Stack"));
+}
+
+TEST(ReplacementMovedExile, GlobalSelectorAndOpponentOwnershipAreRead)
+{
+    const ReplacementSpec s = parseLine(
+        "Event$ Moved | ActiveZones$ Battlefield | Destination$ Graveyard | ValidCard$ Card.!token+OppOwn | "
+        "ReplaceWith$ Exile",
+        "DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Exile | Defined$ ReplacedCard | Reveal$ True");
+    EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << s.moveBody.reasons.join(",").toStdString();
+    EXPECT_FALSE(s.moveBody.selfOnly);
+    EXPECT_TRUE(s.moveBody.ownerFilterOpponent);
+
+    const ReplacementSpec other =
+        parseLine("Event$ Moved | ActiveZones$ Battlefield | Origin$ Battlefield | Destination$ Graveyard | "
+                  "ValidLKI$ Creature.Other | ReplaceWith$ Exile",
+                  "DB$ ChangeZone | Origin$ All | Destination$ Exile | Defined$ ReplacedCard | Reveal$ True");
+    EXPECT_EQ(other.kind, ReplacementSpec::MoveBodyLine) << other.moveBody.reasons.join(",").toStdString();
+    EXPECT_TRUE(other.moveBody.excludeHolder);
+}
+
+TEST(ReplacementMovedExile, CyclingGateIsRead)
+{
+    // Abandoned Sarcophagus: the line skips the card a cycling ability discarded.
+    const ReplacementSpec s = parseLine(
+        "Event$ Moved | Destination$ Graveyard | Cycling$ False | ValidCard$ Card.Creature | ReplaceWith$ Exile");
+    EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << s.moveBody.reasons.join(",").toStdString();
+    EXPECT_TRUE(s.moveBody.notCycled);
+
+    // Cycling$ True (or any other value) is not the "wasn't cycled" gate.
+    EXPECT_NE(parseLine("Event$ Moved | Destination$ Graveyard | Cycling$ True | ValidCard$ Card.Creature | "
+                        "ReplaceWith$ Exile")
+                  .kind,
+              ReplacementSpec::MoveBodyLine);
+}
+
+TEST(ReplacementMovedExile, AnEffectHeldLineFromTheCommandZoneIsRead)
+{
+    // Yawgmoth's Will style: the SVar line is held by an Effect; the Command zone only says where its source sits.
+    const ReplacementSpec s =
+        parseLine("Event$ Moved | ActiveZones$ Command | Destination$ Graveyard | ValidCard$ Card.!token+YouOwn | "
+                  "ReplaceWith$ Exile");
+    EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << s.moveBody.reasons.join(",").toStdString();
+}
+
+TEST(ReplacementMovedExile, UnsupportedMoveBodiesStayRefused)
+{
+    const auto kind = [](const QString &line, const QString &svar) { return parseLine(line, svar).kind; };
+    const QString base = "Event$ Moved | Destination$ Graveyard | ValidCard$ Card.Self | ReplaceWith$ X";
+
+    // A body with another link, or another API, is not a plain move.
+    EXPECT_NE(kind(base, "DB$ ChangeZone | Defined$ ReplacedCard | Destination$ Exile | SubAbility$ DBGain"),
+              ReplacementSpec::MoveBodyLine);
+    EXPECT_NE(kind(base, "DB$ ChooseCard | Defined$ ReplacedCard"), ReplacementSpec::MoveBodyLine);
+    EXPECT_NE(kind(base, "DB$ ChangeZone | Defined$ ReplacedCard | Destination$ Hand"), ReplacementSpec::MoveBodyLine);
+    // RememberChanged is not applied yet.
+    EXPECT_NE(kind(base, "DB$ ChangeZone | Defined$ ReplacedCard | Destination$ Exile | RememberChanged$ True"),
+              ReplacementSpec::MoveBodyLine);
+    // Shuffling into exile, or a position for exile, makes no sense.
+    EXPECT_NE(kind(base, "DB$ ChangeZone | Defined$ ReplacedCard | Destination$ Exile | Shuffle$ True"),
+              ReplacementSpec::MoveBodyLine);
+    EXPECT_NE(kind(base, "DB$ ChangeZone | Defined$ ReplacedCard | Destination$ Exile | LibraryPosition$ -1"),
+              ReplacementSpec::MoveBodyLine);
+    // The card must be the replaced one.
+    EXPECT_NE(kind(base, "DB$ ChangeZone | Defined$ Self | Destination$ Exile"), ReplacementSpec::MoveBodyLine);
+    // Other line parameters the server does not read.
+    EXPECT_NE(kind("Event$ Moved | Destination$ Graveyard | ValidCard$ Card.Self | Fizzle$ False | ReplaceWith$ X",
+                   "DB$ ChangeZone | Defined$ ReplacedCard | Destination$ Exile"),
+              ReplacementSpec::MoveBodyLine);
+    EXPECT_NE(kind("Event$ Moved | ActiveZones$ Graveyard | Destination$ Graveyard | ValidCard$ Card.Self | "
+                   "ReplaceWith$ X",
+                   "DB$ ChangeZone | Defined$ ReplacedCard | Destination$ Exile"),
+              ReplacementSpec::MoveBodyLine);
+    // Entering the battlefield stays the enter path's, not a move body.
+    EXPECT_NE(kind("Event$ Moved | ActiveZones$ Battlefield | Destination$ Battlefield | "
+                   "ValidCard$ Creature.!token+!wasCast | ReplaceWith$ X",
+                   "DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Exile | Defined$ ReplacedCard"),
+              ReplacementSpec::MoveBodyLine);
 }
