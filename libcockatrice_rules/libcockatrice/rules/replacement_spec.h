@@ -116,6 +116,11 @@ struct ReplacementSpec
         /// server applies it to combat damage dealt to a player; effect damage and fights keep refusing while one is
         /// on the battlefield.
         DamageBodyLine,
+        /// S2a1: `Event$ Moved | [Origin$ ... |] [Destination$ ... |] ReplaceWith$ <SVar: DB$ ChangeZone | Defined$
+        /// ReplacedCard | Destination$ Exile/Library>` with only understood extras (`Hidden$`, `Origin$`, `Reveal$`,
+        /// `Shuffle$`, `NoShuffle$`, `LibraryPosition$`) whose `moveBody` is supported. The card goes to that zone
+        /// instead; moveVerdict applies it to automated and manual moves alike (a library destination says where).
+        MoveBodyLine,
     };
 
     /// Events an automated resolve can cause, as a bit set (see events).
@@ -206,6 +211,32 @@ struct ReplacementSpec
             return present && reasons.isEmpty();
         }
     } redirect;
+
+    /**
+     * S2a1: a `Event$ Moved` line whose `ReplaceWith$` body sends the card to another zone instead:
+     * `DB$ ChangeZone | Defined$ ReplacedCard | Destination$ Exile|Library` with an optional `RememberChanged$`,
+     * `Shuffle$`, `Reveal$`, `Hidden$`, `Origin$` and `LibraryPosition$`. The subject (`ValidCard$` / `ValidLKI$`) is
+     * read like `redirect`'s. When supported() the kind is MoveBodyLine and moveVerdict sends the card to
+     * `newDestination` (the owner's zone) for any move the line matches, automated or made by hand.
+     */
+    struct MoveBody
+    {
+        bool present = false;             ///< the line has the redirect shape (reasons may still rule it out)
+        bool selfOnly = false;            ///< `ValidCard$ Card.Self`
+        ValidSelector validCard;          ///< which cards, when not selfOnly
+        bool ownerFilterOpponent = false; ///< the selector restricts to cards an opponent owns (`OppOwn`)
+        bool excludeHolder = false;       ///< `Other` property: every match except the permanent holding the line
+        QString newDestination;           ///< `Exile` or `Library` (Forge names)
+        int libraryPosition = 0;          ///< for Library: 0 top, -1 bottom (Forge `LibraryPosition$`)
+        bool shuffle = false;             ///< `Shuffle$ True`: the card is shuffled in (no position)
+        bool notCycled = false;           ///< `Cycling$ False`: the line skips a card discarded by cycling
+        QString fromZone;                 ///< the body's `Origin$` when it names one zone (empty for `All` or none)
+        QStringList reasons;              ///< why the server could not apply it; empty when supported
+        [[nodiscard]] bool supported() const
+        {
+            return present && reasons.isEmpty();
+        }
+    } moveBody;
 
     /**
      * COUNTER-REPLACE: a "that many plus one / twice that many / one fewer counters are put on it instead" line for
@@ -568,7 +599,7 @@ struct ReplacementSpec
                kind == EntersUntappedLine || kind == RememberedEntersWithCounters || kind == LifeGainAmountLine ||
                kind == RollDiceAdvantageLine || kind == DamageCounterRemovalLine || kind == DrawAmountLine ||
                kind == SelfCantBeCountered || kind == GrantedCantBeCountered || kind == DamageRedirectLine ||
-               kind == DamageBodyLine;
+               kind == DamageBodyLine || kind == MoveBodyLine;
     }
     [[nodiscard]] QString reason() const
     {
