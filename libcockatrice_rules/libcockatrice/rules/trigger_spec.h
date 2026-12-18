@@ -81,6 +81,8 @@ struct TriggerSpec
         TokenCreated, ///< a token permanent was created on a battlefield (triggers/token_created.cpp)
         TokenCreatedOnce, ///< one or more matching tokens were created together on a battlefield (same file)
         ManaExpend,       ///< a player's mana spent casting spells this turn reached N (triggers/mana_expend.cpp)
+        DungeonCompleted, ///< a player completed a dungeon: the dungeon left and its name is on the player
+                          ///< (venture_handler.cpp notes it; the mode is in trigger_mode.cpp)
         State,            ///< a state trigger's condition may hold (CR 603.8; triggers/always.cpp)
     };
     enum class PlayerFilter

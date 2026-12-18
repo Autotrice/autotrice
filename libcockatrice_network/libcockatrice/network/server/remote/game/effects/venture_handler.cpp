@@ -28,6 +28,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/flow_spec.h>
+#include <libcockatrice/rules/trigger_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <utility>
 
@@ -151,6 +152,16 @@ void emitCompletedDungeons(Server_Player *player, GameEventStorage &ges)
     ges.enqueueGameEvent(event, player->getPlayerId());
 }
 
+/// A dungeon completion is a player event: the DungeonCompleted triggers watching for it are offered with the
+/// command's other events, once per completion. Noted after the dungeon left and the completed list got the name,
+/// so they see the new state.
+void noteDungeonCompleted(Server_Game *game, Server_Player *player)
+{
+    if (game && player) {
+        game->notePlayerEvent(rules::TriggerSpec::Event::DungeonCompleted, player->getPlayerId());
+    }
+}
+
 void sendAnnotation(GameEventStorage &ges, int playerId, Server_CardZone *zone, Server_Card *card, const QString &text)
 {
     // setCardAttrHelper refuses annotations outside the table and the stack, so the event is sent by hand.
@@ -195,6 +206,7 @@ public:
             effectsupport::moveCards(ges, caster, command, {done}, grave, 0);
             caster->addCompletedDungeon(done->getName());
             emitCompletedDungeons(caster, ges);
+            noteDungeonCompleted(caster->getGame(), caster);
         }
 
         const int roomIndex = int(spec.rooms.indexOf(room)) + 1;
@@ -717,6 +729,7 @@ void completeDungeonIfDone(Server_Game *game,
     effectsupport::moveCards(ges, caster, command, {dungeon}, grave, 0);
     caster->addCompletedDungeon(spec.name);
     emitCompletedDungeons(caster, ges);
+    noteDungeonCompleted(game, caster);
     undoSteps.append(step);
 }
 
