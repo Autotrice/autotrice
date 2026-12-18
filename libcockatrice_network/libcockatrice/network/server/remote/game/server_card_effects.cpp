@@ -6173,7 +6173,8 @@ QString runResolveSegment(SegmentContext &seg,
             parentTargets = latestTargets;
             latestTargets = allTargets;
             target = allTargets.isEmpty() ? Target() : allTargets.first();
-            targetedController = allTargets.size() == 1 ? target.controller : nullptr;
+            targetedController =
+                allTargets.size() == 1 ? (target.controller ? target.controller : target.player) : nullptr;
             handlerContext.targetedController = targetedController;
             // The owner is read now, before an earlier link moves the card (a permanent shuffled into its owner's
             // library).
