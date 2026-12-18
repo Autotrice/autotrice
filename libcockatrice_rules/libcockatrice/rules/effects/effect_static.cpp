@@ -684,13 +684,16 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
         r << QStringLiteral("delayed:ThisTurn-with-NextTurn");
     }
     spec.rememberObjects = link.param(QStringLiteral("RememberObjects")).trimmed();
-    static const QSet<QString> forms = {"Targeted", "ParentTarget", "Remembered", "RememberedLKI", "Self"};
+    // F3-8: `ImprintedLKI` carries the cards imprinted on the link's source, like `Self` carries the source itself.
+    static const QSet<QString> forms = {"Targeted",      "ParentTarget", "Remembered",
+                                        "RememberedLKI", "ImprintedLKI", "Self"};
     // `Targeted.<filter>`: only the targets that match the type or controller filter are carried.
     static const QSet<QString> filtered = {"Targeted.Artifact", "Targeted.Creature",   "Targeted.Enchantment",
                                            "Targeted.Land",     "Targeted.Permanent",  "Targeted.Planeswalker",
                                            "Targeted.YouCtrl",  "Targeted.YouDontCtrl"};
     // DELAYED-REFS: a card of the event that set the outer trigger off, read from the offer's record.
     static const QMap<QString, TriggeredObject> triggered = {{"TriggeredNewCardLKICopy", TriggeredObject::NewCard},
+                                                             {"TriggeredCardLKICopy", TriggeredObject::Card},
                                                              {"TriggeredAttackerLKICopy", TriggeredObject::Attacker},
                                                              {"TriggeredBlockerLKICopy", TriggeredObject::Blocker},
                                                              {"TriggeredTargetLKICopy", TriggeredObject::Target}};

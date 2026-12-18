@@ -87,16 +87,18 @@ inline constexpr const char *kEndsEffectNoopSvar = "EndsEffectNoop";
 struct DelayedTriggerSpec
 {
     QString svar; ///< the SVar of the face that holds this link (the trigger line is read from it)
-    /// `RememberObjects$`: Targeted, ParentTarget, Remembered, RememberedLKI, Self, one of the trigger event's cards
-    /// (see triggeredObject), or empty.
+    /// `RememberObjects$`: Targeted, ParentTarget, Remembered, RememberedLKI, ImprintedLKI, Self, one of the trigger
+    /// event's cards (see triggeredObject), or empty.
     QString rememberObjects;
     /// DELAYED-REFS: the trigger event's card `RememberObjects$` names: the card in its new zone
-    /// (`TriggeredNewCardLKICopy`), the attacker, the blocker or the damaged permanent. The line alone doesn't say
-    /// which event set the outer trigger off, so the server refuses when that event supplied no such card.
+    /// (`TriggeredNewCardLKICopy`), the triggering card itself (`TriggeredCardLKICopy`), the attacker, the blocker or
+    /// the damaged permanent. The line alone doesn't say which event set the outer trigger off, so the server refuses
+    /// when that event supplied no such card.
     enum class TriggeredObject
     {
         None,
         NewCard,
+        Card,
         Attacker,
         Blocker,
         Target

@@ -80,6 +80,15 @@ bool eventCard(const Server_Card &offer, rules::DelayedTriggerSpec::TriggeredObj
         case Object::NewCard:
             card = event.newCardPtr();
             return event.newCardZoneChanges >= 0;
+        case Object::Card:
+            // F3-8: `TriggeredCardLKICopy`, the card that set the outer trigger off. Still the same object: the
+            // event's own card. Already moved once (a dies or sacrifice trigger): the object it became, which is
+            // what a copy of its last known information names.
+            card = event.cardPtr();
+            if (!card) {
+                card = event.newCardPtr();
+            }
+            return event.cardZoneChanges >= 0 || event.newCardZoneChanges >= 0;
         case Object::Attacker:
             card = event.attackerPtr();
             return event.attackerZoneChanges >= 0;
@@ -184,6 +193,19 @@ public:
             // Moved since the event: another object (rule 400.7). The trigger is still made, with nothing to act on.
             if (card) {
                 cards.append(card);
+            }
+        } else if (spec.rememberObjects == QLatin1String("ImprintedLKI")) {
+            // F3-8: the cards imprinted on the link's source (by `Imprint$ True`, `ImprintTokens$` or
+            // `ImprintCards$`), carried so the trigger can return or sacrifice them later. An imprint made by an
+            // earlier link of this same resolve is not on the permanent yet: the resolve tracks it as it plans.
+            Server_Card *imprintSource = ctx.sourcePermanent ? ctx.sourcePermanent : source;
+            cards = imprintSource->getImprintedCards();
+            if (ctx.remembered) {
+                for (Server_Card *card : ctx.remembered->imprinted) {
+                    if (!cards.contains(card)) {
+                        cards.append(card);
+                    }
+                }
             }
         } else if (!spec.rememberObjects.isEmpty()) { // Remembered, RememberedLKI
             if (!ctx.remembered || !ctx.remembered->produced) {
