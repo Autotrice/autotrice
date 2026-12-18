@@ -738,7 +738,9 @@ public:
             ctx.spell && ctx.library ? serverrules::faceOf(*ctx.library, ctx.spell) : nullptr;
         const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
         rules::ChooseCardSpec spec = rules::ChooseCardSpec::parse(link, svars);
-        rules::ValidSelector selector = rules::ValidSelector::parse(spec.choices, true, true, false, true);
+        // Without Choices$ every card in the zone is on offer (Forge's fallback).
+        rules::ValidSelector selector = rules::ValidSelector::parse(
+            spec.choices.isEmpty() ? QStringLiteral("Card") : spec.choices, true, true, false, true);
         const bool fromDefined = !spec.definedCards.isEmpty();
         if (!spec.reasons.isEmpty() || (!fromDefined && !selector.isSupported()) || !ctx.library || !ctx.caster ||
             !ctx.remembered) {
@@ -1106,13 +1108,14 @@ public:
                         }
                     }
                 } else if (most > 0) {
+                    const QString what = spec.choices.isEmpty() ? QStringLiteral("card") : spec.choices;
                     const QString fallback =
-                        spec.exile       ? QStringLiteral("Choose from exile (%1)").arg(spec.choices)
-                        : spec.hand      ? QStringLiteral("Choose a card from your hand (%1)").arg(spec.choices)
-                        : spec.library   ? QStringLiteral("Choose a card from your library (%1)").arg(spec.choices)
-                        : spec.graveyard ? QStringLiteral("Choose a card from a graveyard (%1)").arg(spec.choices)
-                        : most == 1      ? QStringLiteral("Choose a permanent (%1)").arg(spec.choices)
-                                    : QStringLiteral("Choose up to %1 permanents (%2)").arg(most).arg(spec.choices);
+                        spec.exile       ? QStringLiteral("Choose from exile (%1)").arg(what)
+                        : spec.hand      ? QStringLiteral("Choose a card from your hand (%1)").arg(what)
+                        : spec.library   ? QStringLiteral("Choose a card from your library (%1)").arg(what)
+                        : spec.graveyard ? QStringLiteral("Choose a card from a graveyard (%1)").arg(what)
+                        : most == 1      ? QStringLiteral("Choose a permanent (%1)").arg(what)
+                                         : QStringLiteral("Choose up to %1 permanents (%2)").arg(most).arg(what);
                     if (!choose(candidates, least, most, fallback, chosen)) {
                         return {};
                     }

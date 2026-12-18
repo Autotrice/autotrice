@@ -169,15 +169,24 @@ bool isGrantableParamKeyword(const QString &keyword)
         return true;
     }
     if (keyword.startsWith(QLatin1String("Protection:"))) {
-        // `Protection:<quality>[:<text>[:<exception>]]`; only the host exception is accepted, others stay manual.
+        // `Protection:<quality>[:<text>[:<exception>[,<exception>]]]`. ProtectionSpec reads the exceptions; one it
+        // can't read would make every protected answer Unknown, so it stays manual here.
         const QStringList parts = keyword.split(QLatin1Char(':'));
         const QString quality = parts.value(1).trimmed();
-        // The server reads protection where a target is chosen, and the host is attached before anything targets
-        // it, so the "doesn't remove the Aura itself" exception (Card.CardUID_HostCardUID) changes nothing it checks.
-        const bool otherException = parts.size() > 4 || (parts.size() == 4 && !isHostProtectionException(parts[3]));
-        if (otherException || quality.contains(QLatin1String("Player")) || quality.contains(QLatin1String("Emblem")) ||
+        if (quality.contains(QLatin1String("Player")) || quality.contains(QLatin1String("Emblem")) ||
             quality.contains(QLatin1String("Chosen")) || quality.contains(QLatin1String("Remembered"))) {
             return false;
+        }
+        for (int i = 3; i < parts.size(); ++i) {
+            for (const QString &raw : parts[i].split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                const QString exception = raw.trimmed();
+                if (exception.isEmpty() || exception == QLatin1String("SBA") || isHostProtectionException(exception)) {
+                    continue;
+                }
+                if (!ValidSelector::parse(exception).isSupported()) {
+                    return false;
+                }
+            }
         }
     }
     const ProtectionSpec spec = ProtectionSpec::parse(keyword);

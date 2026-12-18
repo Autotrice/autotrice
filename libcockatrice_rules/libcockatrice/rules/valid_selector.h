@@ -284,6 +284,13 @@ struct CardFacts
         bool changeling = false;
         QStringList types;
     };
+    /// Reference card's colours for `SharesColorWith <ref>` (full names, WUBRG order). `known` is true when every
+    /// object of the reference set has known colours; an empty list is a colourless reference.
+    struct ColorRef
+    {
+        bool known = false;
+        QStringList colors;
+    };
     NameRef sourceNameRef;               ///< bare / `Self`
     NameRef attachedHostNameRef;         ///< `Enchanted` / `Equipped`
     NameRef yourGraveyardNames;          ///< `YourGraveyard`
@@ -306,6 +313,18 @@ struct CardFacts
     NameRef triggeredCardNames;
     CreatureTypeRef targetedTypeRef;
     CreatureTypeRef triggeredCardTypeRef;
+    /// `SharesColorWith` references: bare / `Self`, `Enchanted` / `Equipped`, `ChosenCard`, `Imprinted`, `Targeted`
+    /// and `TriggeredCard` / `TriggeredCardLKICopy`.
+    ColorRef sourceColorRef;
+    ColorRef attachedHostColorRef;
+    ColorRef chosenCardColorRef;
+    ColorRef imprintedColorRef;
+    ColorRef targetedColorRef;
+    ColorRef triggeredCardColorRef;
+    /// `TriggeredCards`: the card is one of the batch cards of the ChangesZoneAll trigger being resolved. `known` is
+    /// true only while such a trigger resolves; outside one the property is unanswerable, never "every card".
+    bool triggeredCardsKnown = false;
+    bool isTriggeredCardsMember = false;
     /// Q1b: `TriggeredCard` / `TriggeredAttacker` / `TriggeredNewCard` / `TriggeredTarget` as selector properties: the
     /// card is that object of the offered trigger being resolved. known is true only while that trigger's event
     /// supplied the object (a damage trigger that hit a player supplies no target card: it is known and matches no
