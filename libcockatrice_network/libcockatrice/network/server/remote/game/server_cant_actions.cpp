@@ -1,0 +1,277 @@
+#include "server_cant_actions.h"
+
+#include "../server.h"
+#include "../server_room.h"
+#include "server_card.h"
+#include "server_cardzone.h"
+#include "server_effect_statics.h"
+#include "server_eval_cache.h"
+#include "server_game.h"
+#include "server_player.h"
+#include "server_rules_support.h"
+
+#include <functional>
+#include <libcockatrice/rules/cant_action_static.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/utility/zone_names.h>
+
+namespace serverrules
+{
+
+namespace
+{
+
+/// Visits every live static line (a face-up permanent's, then an active Effect's) until @p visit answers true.
+/// @p visit gets the line, the face holding it, its controller, its source card and whether an Effect hosts it (its
+/// lines are in the command zone). Only when card effects are automated.
+bool anyStatic(Server_Game *game,
+               const rules::CardScriptLibrary &library,
+               const std::function<bool(const rules::ScriptAbility &,
+                                        const rules::CardFace &,
+                                        Server_Player *,
+                                        const Server_Card *,
+                                        bool fromEffect)> &visit)
+{
+    if (!game || !game->getAutomateCardEffects()) {
+        return false;
+    }
+    BoardEvalScope evalScope(game, library);
+    for (Server_Player *controller : livePlayers(game)) {
+        const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE, nullptr);
+        if (!table) {
+            continue;
+        }
+        for (const Server_Card *card : table->getCards()) {
+            if (card->getFaceDown() || card->isOfferedTrigger() || !exists(card)) {
+                continue;
+            }
+            const rules::CardFace *printed = printedFaceOf(library, card);
+            if (!printed || printed->statics.isEmpty()) {
+                continue;
+            }
+            const rules::CardFace *face = faceOf(library, card);
+            if (!face) {
+                continue;
+            }
+            for (const rules::ScriptAbility &ability : face->statics) {
+                if (visit(ability, *face, controller, card, false)) {
+                    return true;
+                }
+            }
+        }
+    }
+    for (const EffectStaticSource &source : effectStaticSources(game, library)) {
+        if (source.controller && source.face &&
+            visit(source.ability, *source.face, source.controller, source.card, true)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// Whether a static's condition holds now; a condition the server can't measure does not apply it.
+bool conditionHolds(Server_Game *game,
+                    const rules::CardScriptLibrary &library,
+                    const QList<Server_Player *> &players,
+                    const rules::StaticCondition &condition,
+                    const rules::CardFace &face,
+                    Server_Player *controller,
+                    const Server_Card *source)
+{
+    if (!condition.conditional) {
+        return true;
+    }
+    if (!condition.isSupported() || !condition.unmeasurable(face.svars).isEmpty()) {
+        return false;
+    }
+    rules::BoardView board = buildBoard(players, library, controller, source, anyTypeChangingStatic(players, library));
+    board.yourTurn = game->getActivePlayer() == controller->getPlayerId();
+    return condition.evaluate(condition.measure(board, face.svars)) == rules::Match::Yes;
+}
+
+/// Whether @p target is @p controller's (for the `YouCtrl` / `OppCtrl` selectors).
+bool controlledBy(const Server_Card *target, const Server_Player *controller)
+{
+    return target && target->getZone() && controller && target->getZone()->getPlayer() == controller;
+}
+
+bool selectorMatches(const rules::ValidSelector &selector,
+                     const rules::CardScriptLibrary &library,
+                     const Server_Card *target,
+                     Server_Player *controller,
+                     const Server_Card *source)
+{
+    const bool sourceAttachedTo = source && target && source->getParentCard() == target;
+    return selector.matches(factsOf(library, target, controlledBy(target, controller), target == source,
+                                    sourceAttachedTo, source)) == rules::Match::Yes;
+}
+
+} // namespace
+
+int drawLimit(const Server_Player *player)
+{
+    Server_Game *game = player ? player->getGame() : nullptr;
+    if (!game || !game->getAutomateCardEffects()) {
+        return -1;
+    }
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (!library) {
+        return -1;
+    }
+    int limit = -1;
+    const QList<Server_Player *> players = livePlayers(game);
+    anyStatic(game, *library,
+              [&](const rules::ScriptAbility &ability, const rules::CardFace &face, Server_Player *controller,
+                  const Server_Card *card, bool fromEffect) {
+                  const rules::CantDrawStatic spec = rules::CantDrawStatic::parse(ability);
+                  if (!spec.isSupported() || !spec.affects(controller == player)) {
+                      return false;
+                  }
+                  if (spec.commandZone && !fromEffect) {
+                      return false; // only an Effect's own static lives in the command zone
+                  }
+                  if (!conditionHolds(game, *library, players, spec.condition, face, controller, card)) {
+                      return false;
+                  }
+                  limit = limit < 0 ? spec.drawLimit : qMin(limit, spec.drawLimit);
+                  return limit == 0;
+              });
+    return limit;
+}
+
+bool canSacrifice(const Server_Card *card, bool forCost)
+{
+    if (!card || !card->getZone() || !card->getZone()->getPlayer()) {
+        return true;
+    }
+    Server_Game *game = card->getZone()->getPlayer()->getGame();
+    if (!game || !game->getAutomateCardEffects()) {
+        return true;
+    }
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (!library) {
+        return true;
+    }
+    const QList<Server_Player *> players = livePlayers(game);
+    bool stopped = false;
+    anyStatic(game, *library,
+              [&](const rules::ScriptAbility &ability, const rules::CardFace &face, Server_Player *controller,
+                  const Server_Card *source, bool) {
+                  const rules::CantSacrificeStatic spec = rules::CantSacrificeStatic::parse(ability);
+                  if (!spec.isSupported()) {
+                      return false;
+                  }
+                  const bool causeMatches = spec.cause == rules::CantSacrificeStatic::Cause::Any ||
+                                            (forCost && spec.cause == rules::CantSacrificeStatic::Cause::ForCost) ||
+                                            (!forCost && spec.cause == rules::CantSacrificeStatic::Cause::NotCost);
+                  if (!causeMatches ||
+                      (spec.hasCard && !selectorMatches(spec.card, *library, card, controller, source)) ||
+                      !conditionHolds(game, *library, players, spec.condition, face, controller, source)) {
+                      return false;
+                  }
+                  stopped = true;
+                  return true;
+              });
+    return !stopped;
+}
+
+bool canPutCounter(const Server_Card *card, const QString &counterType)
+{
+    if (!card || !card->getZone() || !card->getZone()->getPlayer()) {
+        return true;
+    }
+    Server_Game *game = card->getZone()->getPlayer()->getGame();
+    if (!game || !game->getAutomateCardEffects()) {
+        return true;
+    }
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (!library) {
+        return true;
+    }
+    const QList<Server_Player *> players = livePlayers(game);
+    bool stopped = false;
+    anyStatic(game, *library,
+              [&](const rules::ScriptAbility &ability, const rules::CardFace &face, Server_Player *controller,
+                  const Server_Card *source, bool) {
+                  const rules::CantPutCounterStatic spec = rules::CantPutCounterStatic::parse(ability);
+                  if (!spec.isSupported() || !spec.hasCard || !spec.stopsCounter(counterType)) {
+                      return false;
+                  }
+                  if (!selectorMatches(spec.card, *library, card, controller, source) ||
+                      !conditionHolds(game, *library, players, spec.condition, face, controller, source)) {
+                      return false;
+                  }
+                  stopped = true;
+                  return true;
+              });
+    return !stopped;
+}
+
+bool canPutPlayerCounter(const Server_Player *player, const QString &counterName)
+{
+    Server_Game *game = player ? player->getGame() : nullptr;
+    if (!game || !game->getAutomateCardEffects()) {
+        return true;
+    }
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (!library) {
+        return true;
+    }
+    const QList<Server_Player *> players = livePlayers(game);
+    bool stopped = false;
+    anyStatic(game, *library,
+              [&](const rules::ScriptAbility &ability, const rules::CardFace &face, Server_Player *controller,
+                  const Server_Card *source, bool) {
+                  const rules::CantPutCounterStatic spec = rules::CantPutCounterStatic::parse(ability);
+                  if (!spec.isSupported() || !spec.hasPlayer || !spec.stopsCounter(counterName)) {
+                      return false;
+                  }
+                  const bool controllerIsTarget = controller == player;
+                  using W = rules::ValidSelector::PlayerWord;
+                  const bool whoMatches = spec.who == W::Player || (spec.who == W::You && controllerIsTarget) ||
+                                          (spec.who == W::Opponent && !controllerIsTarget);
+                  if (!whoMatches ||
+                      !conditionHolds(game, *library, players, spec.condition, face, controller, source)) {
+                      return false;
+                  }
+                  stopped = true;
+                  return true;
+              });
+    return !stopped;
+}
+
+bool legendRuleApplies(const Server_Card *card)
+{
+    if (!card || !card->getZone() || !card->getZone()->getPlayer()) {
+        return true;
+    }
+    Server_Game *game = card->getZone()->getPlayer()->getGame();
+    if (!game || !game->getAutomateCardEffects()) {
+        return true;
+    }
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (!library) {
+        return true;
+    }
+    const QList<Server_Player *> players = livePlayers(game);
+    bool exempt = false;
+    anyStatic(game, *library,
+              [&](const rules::ScriptAbility &ability, const rules::CardFace &face, Server_Player *controller,
+                  const Server_Card *source, bool) {
+                  const rules::IgnoreLegendRuleStatic spec = rules::IgnoreLegendRuleStatic::parse(ability);
+                  if (!spec.isSupported()) {
+                      return false;
+                  }
+                  if (spec.hasCard && !selectorMatches(spec.card, *library, card, controller, source)) {
+                      return false;
+                  }
+                  if (!conditionHolds(game, *library, players, spec.condition, face, controller, source)) {
+                      return false;
+                  }
+                  exempt = true;
+                  return true;
+              });
+    return !exempt;
+}
+
+} // namespace serverrules

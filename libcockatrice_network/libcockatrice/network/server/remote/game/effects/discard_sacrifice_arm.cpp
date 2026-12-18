@@ -3,6 +3,7 @@
 #include "../../server_room.h"
 #include "../defined_resolver.h"
 #include "../effect_support.h"
+#include "../server_cant_actions.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
@@ -233,6 +234,10 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                     .arg(discard ? QStringLiteral("a card in %1's hand").arg(p->getPlayerName()) : nameOf(c), valid);
             }
             if (m == rules::Match::Yes) {
+                // CANT-ACTION: a `Mode$ CantSacrifice` static covers it, so the effect can't sacrifice it.
+                if (!discard && !serverrules::canSacrifice(c, /*forCost=*/false)) {
+                    continue;
+                }
                 candidates.append(c);
             }
         }

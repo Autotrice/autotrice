@@ -2,6 +2,7 @@
 
 #include "effects/link_condition_gate.h"
 #include "effects/replacement_order.h"
+#include "server_cant_actions.h"
 #include "server_cant_target.h"
 #include "server_card.h"
 #include "server_cardzone.h"
@@ -1478,6 +1479,9 @@ int replacedCounterCount(const rules::CardScriptLibrary &library,
     if (count <= 0 || !target) {
         return count;
     }
+    if (!serverrules::canPutCounter(target, counterType)) {
+        return 0; // CANT-ACTION: a CantPutCounter static stops these counters entirely
+    }
     std::optional<serverrules::BoardEvalScope> evalScope;
     if (!players.isEmpty() && players.first()->getGame()) {
         evalScope.emplace(players.first()->getGame(), library);
@@ -1514,6 +1518,9 @@ int replacedPlayerCounterCount(const rules::CardScriptLibrary &library,
 {
     if (count <= 0 || !target) {
         return count;
+    }
+    if (!serverrules::canPutPlayerCounter(target, counterName)) {
+        return 0; // CANT-ACTION: a CantPutCounter static (ValidPlayer$) stops these counters entirely
     }
     std::optional<serverrules::BoardEvalScope> evalScope;
     if (!players.isEmpty() && players.first()->getGame()) {
