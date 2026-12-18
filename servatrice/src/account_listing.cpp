@@ -188,10 +188,13 @@ insertQuery(const QString &adminName, const QString &action, const QString &targ
     accountlisting::Query q;
     q.sql = QStringLiteral("INSERT INTO {prefix}_admin_log (created_at, admin_name, action, target_name, details)"
                            " VALUES (NOW(), :admin_name, :action, :target_name, :details)");
-    q.bindings << qMakePair(QStringLiteral(":admin_name"), QVariant(adminName))
-               << qMakePair(QStringLiteral(":action"), QVariant(action))
-               << qMakePair(QStringLiteral(":target_name"), QVariant(targetName))
-               << qMakePair(QStringLiteral(":details"), QVariant(details.left(kMaxDetails)));
+    // An empty QString can be null, and QMYSQL binds a null QString as SQL NULL, which these NOT NULL columns refuse
+    // (an admin action with no target or no details, such as listing accounts). Bind an empty string instead.
+    const auto text = [](const QString &value) { return QVariant(value.isNull() ? QStringLiteral("") : value); };
+    q.bindings << qMakePair(QStringLiteral(":admin_name"), text(adminName))
+               << qMakePair(QStringLiteral(":action"), text(action))
+               << qMakePair(QStringLiteral(":target_name"), text(targetName))
+               << qMakePair(QStringLiteral(":details"), text(details.left(kMaxDetails)));
     return q;
 }
 
