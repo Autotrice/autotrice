@@ -4,6 +4,7 @@
 #include "../server_room.h"
 #include "dump_zone_range.h"
 #include "effect_support.h"
+#include "effects/replacement_body.h"
 #include "game/server_abstract_participant.h"
 #include "game/server_arrowtarget.h"
 #include "game/server_combat.h"
@@ -1981,12 +1982,18 @@ Server_AbstractPlayer::cmdMoveCard(const Command_MoveCard &cmd, ResponseContaine
             QMap<QPair<QString, int>, QList<const CardToMove *>> redirects; // (zone, position) -> cards
             QList<const CardToMove *> plainMoves;
             bool shuffle = false;
+            QList<std::shared_ptr<PlannedEffect>> followUpEffects;
+            const effectsupport::MoveFollowUpPlanner planFollowUp = [&](const effectsupport::MoveFollowUp &body) {
+                return effecthandlers::planMoveBodyFollowUp(game, *library, serverrules::livePlayers(game), {}, body,
+                                                            self, self, followUpEffects);
+            };
             for (const CardToMove *move : cardsToMove) {
                 const Server_Card *card = startZone->getCard(move->card_id());
                 effectsupport::MoveVerdict verdict;
                 if (card && !card->isOfferedTrigger() && !card->getFaceDown() && !from.isEmpty() && !to.isEmpty()) {
-                    verdict = effectsupport::moveVerdict(*library, serverrules::livePlayers(game), card, self, self,
-                                                         from, to);
+                    verdict =
+                        effectsupport::moveVerdict(*library, serverrules::livePlayers(game), card, self, self, from, to,
+                                                   effectsupport::DiscardCause::Unknown, false, planFollowUp);
                 }
                 const bool redirected =
                     verdict.redirector && !verdict.blocker && !verdict.madness && zones.value(verdict.zone) &&
@@ -2022,6 +2029,12 @@ Server_AbstractPlayer::cmdMoveCard(const Command_MoveCard &cmd, ResponseContaine
                     shuffleCmd.set_zone_name(ZoneNames::DECK);
                     ResponseContainer rc(0);
                     self->cmdShuffle(shuffleCmd, rc, ges);
+                }
+                // A manual move has no undo of its own, so the follow-up links run and their undo steps are dropped.
+                for (const auto &effect : followUpEffects) {
+                    QList<ResolveUndoStep> scratch;
+                    effect->execute(ges, scratch);
+                    effect->finish();
                 }
                 return result;
             }

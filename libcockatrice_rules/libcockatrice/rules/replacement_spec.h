@@ -231,7 +231,16 @@ struct ReplacementSpec
         bool shuffle = false;             ///< `Shuffle$ True`: the card is shuffled in (no position)
         bool notCycled = false;           ///< `Cycling$ False`: the line skips a card discarded by cycling
         QString fromZone;                 ///< the body's `Origin$` when it names one zone (empty for `All` or none)
-        QStringList reasons;              ///< why the server could not apply it; empty when supported
+        /// `RememberChanged$ True`: the moved card is the chain's `Remembered` card (only read with a follow-up).
+        bool rememberChanged = false;
+        /// The body's first `SubAbility$` SVar: the links after the move. The planner rewrites `ReplacedCard` to the
+        /// `Remembered` card (and `ReplacedCardController` to `ReplacedPlayer`).
+        QString followUpSvar;
+        QStringList reasons; ///< why the server could not apply it; empty when supported
+        [[nodiscard]] bool hasFollowUp() const
+        {
+            return !followUpSvar.isEmpty();
+        }
         [[nodiscard]] bool supported() const
         {
             return present && reasons.isEmpty();

@@ -1618,6 +1618,11 @@ void resolvearms::runLeaveStep(Server_Game *game,
                 undoSteps.append(shuffleStep);
             }
         }
+        // S2a1: the links after the move (they undo before the move, which is the step before them in the record).
+        for (const auto &followUp : step.followUps) {
+            followUp->execute(ges, undoSteps);
+            followUp->finish();
+        }
     }
 }
 
@@ -2062,7 +2067,8 @@ void moveSpellOffStack(Server_Game *game,
                        const rules::ZoneMoveSpec &exileCounters,
                        const effectsupport::MoveVerdict &spellVerdict,
                        ResolveRecord &record,
-                       GameEventStorage &ges)
+                       GameEventStorage &ges,
+                       const QList<std::shared_ptr<PlannedEffect>> &followUps)
 {
     const Server_AbstractPlayer::CrossOwnerMoves cross(caster);
     // G1a: a grouped trigger offer resolved one member: the token stays for the next one, where it already is in the
@@ -2145,6 +2151,11 @@ void moveSpellOffStack(Server_Game *game,
         if (spellOwner != caster) {
             record.spellMovedCardId = card->getId();
         }
+    }
+    // S2a1: the links after the move (their undo steps follow the move's, so undo takes them back first).
+    for (const auto &followUp : followUps) {
+        followUp->execute(ges, record.steps);
+        followUp->finish();
     }
     if (!resolvedDungeonScript.isEmpty()) {
         effecthandlers::completeDungeonIfDone(game, library, caster, resolvedDungeonScript, ges, record.steps);
@@ -5409,13 +5420,20 @@ QString runResolveSegment(SegmentContext &seg,
         }
         Server_Player *owner = nullptr;
         const QString reason = findOwner(game, permanent, battlefield, owner);
-        effectsupport::MoveVerdict verdict = moveVerdict(library, players, permanent, battlefield, owner,
-                                                         QStringLiteral("Battlefield"), forgeZone(step.destination));
+        QList<std::shared_ptr<PlannedEffect>> followUp;
+        const effectsupport::MoveFollowUpPlanner planFollowUp = [&](const effectsupport::MoveFollowUp &body) {
+            return effecthandlers::planMoveBodyFollowUp(game, library, players, ask, body, battlefield, owner,
+                                                        followUp);
+        };
+        effectsupport::MoveVerdict verdict =
+            moveVerdict(library, players, permanent, battlefield, owner, QStringLiteral("Battlefield"),
+                        forgeZone(step.destination), effectsupport::DiscardCause::Unknown, false, planFollowUp);
         if (verdict.blocker && mayAsk && reason.isEmpty() && steps.isEmpty() && !verdict.choices.isEmpty() &&
             step.destination == QLatin1String(ZoneNames::GRAVE)) {
             if (!effectsupport::askMoveChoice(verdict, permanent, battlefield->getPlayerId(), false, ask)) {
                 return QStringLiteral("asking");
             }
+            effectsupport::planMoveFollowUp(verdict, planFollowUp);
         }
         if (verdict.blocker) {
             return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(verdict.blocker));
@@ -5440,6 +5458,7 @@ QString runResolveSegment(SegmentContext &seg,
                     it->sacrificed = true;
                 }
                 it->cards[{battlefield, owner}].append(permanent);
+                it->followUps.append(followUp);
             } else {
                 step.cards[{battlefield, owner}].append(permanent);
             }
@@ -8213,9 +8232,15 @@ QString runResolveSegment(SegmentContext &seg,
             return reason;
         }
     }
+    QList<std::shared_ptr<PlannedEffect>> spellFollowUp;
     if (!pausing && !card->isOfferedTrigger()) {
+        const effectsupport::MoveFollowUpPlanner planSpellFollowUp = [&](const effectsupport::MoveFollowUp &body) {
+            return effecthandlers::planMoveBodyFollowUp(game, library, players, ask, body, caster, spellOwner,
+                                                        spellFollowUp);
+        };
         spellVerdict = moveVerdict(library, players, card, caster, spellOwner, QStringLiteral("Stack"),
-                                   spellPlaced ? QStringLiteral("Battlefield") : QStringLiteral("Graveyard"));
+                                   spellPlaced ? QStringLiteral("Battlefield") : QStringLiteral("Graveyard"),
+                                   effectsupport::DiscardCause::Unknown, false, planSpellFollowUp);
         // A redirect to the library would give the spell a new id undo can't find: that one stays manual.
         if (const Server_Card *replacer = spellVerdict.blocker ? spellVerdict.blocker
                                           : spellVerdict.zone == QLatin1String(ZoneNames::DECK)
@@ -8233,12 +8258,14 @@ QString runResolveSegment(SegmentContext &seg,
             !(spellVerdict.redirector && spellVerdict.zone == QLatin1String(ZoneNames::EXILE))) {
             spellVerdict.redirector = nullptr;
             spellVerdict.zone = ZoneNames::EXILE;
+            spellFollowUp.clear();
             flashbackExile = true;
         }
         if (!spellPlaced && !fizzled && !flashbackExile && !card->getDestroyOnZoneChange() && !card->getFaceDown() &&
             seg.choiceAlternateMode == QLatin1String("Adventure") && seg.choiceFaceIndex == 1 &&
             !spellVerdict.redirector) {
             spellVerdict.zone = ZoneNames::EXILE;
+            spellFollowUp.clear();
             adventureExile = true;
         }
     }
@@ -8989,7 +9016,8 @@ QString runResolveSegment(SegmentContext &seg,
         record.noSpell = true; // the spell stays on the stack for the players to finish by hand
     } else if (!spellPlaced && !pausing && !seg.isResume) { // paused spells wait on the stack (finishPausedResolve)
         moveSpellOffStack(game, library, card, stack, caster, spellOwner, resolvedDungeonScript, flashbackExile,
-                          adventureExile, buybackToHand, spellToExile, exileCounters, spellVerdict, record, ges);
+                          adventureExile, buybackToHand, spellToExile, exileCounters, spellVerdict, record, ges,
+                          spellFollowUp);
     }
 
     // TOKEN-ETB: every token this resolve created (Token, fixed-token and copy APIs all record a CreateTokens step)
@@ -9383,9 +9411,15 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
     bool spellToExile = false;
     rules::ZoneMoveSpec exileCounters = st ? st->exileCounters : rules::ZoneMoveSpec();
     const bool fizzled = st ? st->fizzled : false;
+    QList<std::shared_ptr<PlannedEffect>> spellFollowUp;
     if (!spell->isOfferedTrigger()) {
-        spellVerdict = moveVerdict(*libraryPtr, players, spell, caster, spellOwner, QStringLiteral("Stack"),
-                                   QStringLiteral("Graveyard"));
+        const effectsupport::MoveFollowUpPlanner planSpellFollowUp = [&](const effectsupport::MoveFollowUp &body) {
+            return effecthandlers::planMoveBodyFollowUp(game, *libraryPtr, players, {}, body, caster, spellOwner,
+                                                        spellFollowUp);
+        };
+        spellVerdict =
+            moveVerdict(*libraryPtr, players, spell, caster, spellOwner, QStringLiteral("Stack"),
+                        QStringLiteral("Graveyard"), effectsupport::DiscardCause::Unknown, false, planSpellFollowUp);
         const bool flashbackCast = st && spell->getCastFromZone() == QLatin1String(ZoneNames::GRAVE) &&
                                    !spell->getFaceDown() &&
                                    rules::AltCastSpec::firstSupported(st->face, rules::AltCastSpec::Flashback).kind !=
@@ -9394,12 +9428,14 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
             !(spellVerdict.redirector && spellVerdict.zone == QLatin1String(ZoneNames::EXILE))) {
             spellVerdict.redirector = nullptr;
             spellVerdict.zone = ZoneNames::EXILE;
+            spellFollowUp.clear();
             flashbackExile = true;
         }
         if (st && !fizzled && !flashbackExile && !spell->getDestroyOnZoneChange() && !spell->getFaceDown() &&
             st->choiceAlternateMode == QLatin1String("Adventure") && st->choiceFaceIndex == 1 &&
             !spellVerdict.redirector) {
             spellVerdict.zone = ZoneNames::EXILE;
+            spellFollowUp.clear();
             adventureExile = true;
         }
         if (!flashbackExile && !adventureExile && !fizzled && spell->isBuybackPaid() &&
@@ -9435,6 +9471,7 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
         if (spellVerdict.blocker || spellVerdict.zone == QLatin1String(ZoneNames::DECK)) {
             spellVerdict.redirector = nullptr;
             spellVerdict.zone = ZoneNames::GRAVE;
+            spellFollowUp.clear();
         }
     }
     const QString resolvedDungeonScript =
@@ -9443,7 +9480,7 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
             : QString();
     moveSpellOffStack(game, *libraryPtr, spell, stack, caster, spellOwner, resolvedDungeonScript, flashbackExile,
                       adventureExile, buybackToHand, spellToExile, exileCounters, spellVerdict, pending.paused->record,
-                      ges);
+                      ges, spellFollowUp);
 }
 
 } // namespace resolvepause
@@ -10632,6 +10669,8 @@ struct DyingGroups
     {
         const Server_Card *redirector = nullptr;
         DyingMap cards;
+        /// S2a1: the follow-up links of the Moved replacement that sent these cards elsewhere (one per card).
+        QList<std::shared_ptr<PlannedEffect>> followUps;
     };
     QMap<std::pair<QString, int>, Redirected> redirected;
 };
@@ -10647,8 +10686,13 @@ QString planDying(Server_Game *game,
 {
     Server_Player *owner = nullptr;
     QString reason = findOwner(game, card, controller, owner);
-    const effectsupport::MoveVerdict verdict = moveVerdict(library, players, card, controller, owner,
-                                                           QStringLiteral("Battlefield"), QStringLiteral("Graveyard"));
+    QList<std::shared_ptr<PlannedEffect>> followUp;
+    const effectsupport::MoveFollowUpPlanner planFollowUp = [&](const effectsupport::MoveFollowUp &body) {
+        return effecthandlers::planMoveBodyFollowUp(game, library, players, {}, body, controller, owner, followUp);
+    };
+    const effectsupport::MoveVerdict verdict =
+        moveVerdict(library, players, card, controller, owner, QStringLiteral("Battlefield"),
+                    QStringLiteral("Graveyard"), effectsupport::DiscardCause::Unknown, false, planFollowUp);
     if (verdict.blocker) {
         return QStringLiteral("%1 changes where cards go; move it by hand").arg(nameOf(verdict.blocker));
     }
@@ -10659,6 +10703,7 @@ QString planDying(Server_Game *game,
         DyingGroups::Redirected &group = groups.redirected[{verdict.zone, verdict.libraryPosition}];
         group.redirector = verdict.redirector;
         group.cards[{controller, owner}].append(card);
+        group.followUps.append(followUp);
     } else {
         groups.graveyard[{controller, owner}].append(card);
     }
@@ -10738,6 +10783,13 @@ void moveDying(GameEventStorage &ges,
     }
     if (!undoStep.leftBattlefield.isEmpty()) {
         record.steps.append(undoStep);
+    }
+    // S2a1: the links after each redirect's move (their undo steps follow the move's, so undo takes them back first).
+    for (auto it = groups.redirected.cbegin(); it != groups.redirected.cend(); ++it) {
+        for (const auto &effect : it.value().followUps) {
+            effect->execute(ges, record.steps);
+            effect->finish();
+        }
     }
     for (const Event_GameLogNotice &notice : notices) {
         ges.enqueueGameEvent(notice, noticePlayerId);

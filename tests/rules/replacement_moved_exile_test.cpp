@@ -19,22 +19,22 @@ ReplacementSpec parseLine(const QString &line, const QString &svar = QString::fr
 
 TEST(ReplacementMovedExile, OtherCreatureIsAHolderExcludingRedirect)
 {
-    const ReplacementSpec s = parseLine(
-        "Event$ Moved | ActiveZones$ Battlefield | Origin$ Battlefield | Destination$ Graveyard | ValidLKI$ Creature.Other | "
-        "ReplaceWith$ Exile");
+    const ReplacementSpec s = parseLine("Event$ Moved | ActiveZones$ Battlefield | Origin$ Battlefield | Destination$ "
+                                        "Graveyard | ValidLKI$ Creature.Other | "
+                                        "ReplaceWith$ Exile");
     EXPECT_EQ(s.kind, ReplacementSpec::GraveyardRedirect) << s.redirect.reasons.join(",").toStdString();
     EXPECT_TRUE(s.redirect.excludeHolder);
     EXPECT_FALSE(s.redirect.selfOnly);
     EXPECT_EQ(s.redirect.newDestination, "Exile");
 
-    const ReplacementSpec withProps = parseLine(
-        "Event$ Moved | ActiveZones$ Battlefield | Destination$ Graveyard | ValidCard$ Creature.Other+OppCtrl | ReplaceWith$ Exile");
+    const ReplacementSpec withProps = parseLine("Event$ Moved | ActiveZones$ Battlefield | Destination$ Graveyard | "
+                                                "ValidCard$ Creature.Other+OppCtrl | ReplaceWith$ Exile");
     EXPECT_EQ(withProps.kind, ReplacementSpec::GraveyardRedirect);
     EXPECT_TRUE(withProps.redirect.excludeHolder);
 
     // Alternatives that mention Other, and lines without it, stay as before.
-    const ReplacementSpec alts = parseLine(
-        "Event$ Moved | ActiveZones$ Battlefield | Destination$ Graveyard | ValidCard$ Creature.Other,Land | ReplaceWith$ Exile");
+    const ReplacementSpec alts = parseLine("Event$ Moved | ActiveZones$ Battlefield | Destination$ Graveyard | "
+                                           "ValidCard$ Creature.Other,Land | ReplaceWith$ Exile");
     EXPECT_NE(alts.kind, ReplacementSpec::GraveyardRedirect);
     const ReplacementSpec plain = parseLine(
         "Event$ Moved | ActiveZones$ Battlefield | Destination$ Graveyard | ValidCard$ Creature | ReplaceWith$ Exile");
@@ -45,13 +45,16 @@ TEST(ReplacementMovedExile, OtherCreatureIsAHolderExcludingRedirect)
 TEST(ReplacementMovedExile, StillManualForms)
 {
     // Command-zone holders, a Cycling$ gate and entering-the-battlefield exiles are not graveyard redirects.
-    EXPECT_NE(parseLine("Event$ Moved | ActiveZones$ Command | Destination$ Graveyard | ValidCard$ Card.Creature | ReplaceWith$ Exile").kind,
+    EXPECT_NE(parseLine("Event$ Moved | ActiveZones$ Command | Destination$ Graveyard | ValidCard$ Card.Creature | "
+                        "ReplaceWith$ Exile")
+                  .kind,
               ReplacementSpec::GraveyardRedirect);
     EXPECT_NE(parseLine("Event$ Moved | ValidCard$ Card.YouOwn+withCycling | Destination$ Graveyard | Cycling$ False | "
                         "ReplaceWith$ Exile | ActiveZones$ Battlefield")
                   .kind,
               ReplacementSpec::GraveyardRedirect);
-    EXPECT_NE(parseLine("Event$ Moved | ActiveZones$ Battlefield | Destination$ Battlefield | ValidCard$ Creature.!token+!wasCast | "
+    EXPECT_NE(parseLine("Event$ Moved | ActiveZones$ Battlefield | Destination$ Battlefield | ValidCard$ "
+                        "Creature.!token+!wasCast | "
                         "ReplaceWith$ Exile")
                   .kind,
               ReplacementSpec::GraveyardRedirect);
@@ -170,6 +173,41 @@ TEST(ReplacementMovedExile, AnEffectHeldLineFromTheCommandZoneIsRead)
     EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << s.moveBody.reasons.join(",").toStdString();
 }
 
+TEST(ReplacementMovedExile, AFollowUpLinkIsReadWithTheMovedCardAsRemembered)
+{
+    // S2a1: the body's second link runs after the move; ReplacedCard is the moved card (Remembered) there.
+    CardFace f;
+    f.replacements.append(
+        ScriptAbility::parse("Event$ Moved | Destination$ Graveyard | ValidCard$ Card.Self | ReplaceWith$ X"));
+    f.svars.insert("X", "DB$ ChangeZone | Defined$ ReplacedCard | Origin$ All | Destination$ Exile | "
+                        "RememberChanged$ True | SubAbility$ Delay");
+    f.svars.insert("Delay", "DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | Execute$ Back | "
+                            "RememberObjects$ ReplacedCard");
+    f.svars.insert("Back", "DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield");
+    const ReplacementSpec s = ReplacementSpec::parse(f, f.replacements[0]);
+    EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << s.moveBody.reasons.join(",").toStdString();
+    EXPECT_TRUE(s.moveBody.rememberChanged);
+    EXPECT_TRUE(s.moveBody.hasFollowUp());
+    EXPECT_EQ(s.moveBody.followUpSvar, QStringLiteral("Delay"));
+}
+
+TEST(ReplacementMovedExile, FollowUpsTheBodyPlannerCannotRunStayRefused)
+{
+    const auto kind = [](const QString &sub) {
+        CardFace f;
+        f.replacements.append(
+            ScriptAbility::parse("Event$ Moved | Destination$ Graveyard | ValidCard$ Card.Self | ReplaceWith$ X"));
+        f.svars.insert("X", "DB$ ChangeZone | Defined$ ReplacedCard | Destination$ Exile | SubAbility$ Next");
+        f.svars.insert("Next", sub);
+        return ReplacementSpec::parse(f, f.replacements[0]).kind;
+    };
+    // No handler for GainLife, no such link, a loop, and a target of its own.
+    EXPECT_NE(kind("DB$ GainLife | LifeAmount$ 2"), ReplacementSpec::MoveBodyLine);
+    EXPECT_NE(kind("DB$ Missing"), ReplacementSpec::MoveBodyLine);
+    EXPECT_NE(kind("DB$ Token | TokenScript$ x | SubAbility$ Next"), ReplacementSpec::MoveBodyLine);
+    EXPECT_NE(kind("DB$ Token | TokenScript$ x | ValidTgts$ Creature"), ReplacementSpec::MoveBodyLine);
+}
+
 TEST(ReplacementMovedExile, UnsupportedMoveBodiesStayRefused)
 {
     const auto kind = [](const QString &line, const QString &svar) { return parseLine(line, svar).kind; };
@@ -180,7 +218,7 @@ TEST(ReplacementMovedExile, UnsupportedMoveBodiesStayRefused)
               ReplacementSpec::MoveBodyLine);
     EXPECT_NE(kind(base, "DB$ ChooseCard | Defined$ ReplacedCard"), ReplacementSpec::MoveBodyLine);
     EXPECT_NE(kind(base, "DB$ ChangeZone | Defined$ ReplacedCard | Destination$ Hand"), ReplacementSpec::MoveBodyLine);
-    // RememberChanged is not applied yet.
+    // RememberChanged without a follow-up is not a move body.
     EXPECT_NE(kind(base, "DB$ ChangeZone | Defined$ ReplacedCard | Destination$ Exile | RememberChanged$ True"),
               ReplacementSpec::MoveBodyLine);
     // Shuffling into exile, or a position for exile, makes no sense.

@@ -21,6 +21,7 @@ struct ReplacementSpec;
 namespace effectsupport
 {
 struct DrawReplacementPlan;
+struct MoveFollowUp;
 }
 
 namespace effecthandlers
@@ -45,6 +46,9 @@ struct ReplacementBodyRequest
     bool libraryChangedBefore = false;
     /// C1-6: a later link of the outer chain reads, draws from or changes a library. A Dig body is refused then.
     bool libraryTouchedLater = false;
+    /// S2a1: cards an earlier step of this resolve already remembered (a Moved replacement's exiled card, named
+    /// `Remembered` by its follow-up links). They count as produced, so a link may read them.
+    QList<Server_Card *> seededRemembered;
 };
 
 /// Plans every link of the body (`spec.runChain`, followed through `SubAbility$`) with a context built fresh from
@@ -66,6 +70,19 @@ QString planDrawOutcomes(const EffectPlanContext &ctx,
                          const effectsupport::DrawReplacementPlan &plan,
                          const std::function<std::shared_ptr<PlannedEffect>(Server_Player *who, int amount)> &makeDraw,
                          QList<std::shared_ptr<PlannedEffect>> &out);
+
+/// S2a1: plans the follow-up links of a Moved replacement body (see effectsupport::MoveFollowUp) as an ordinary
+/// chain, with the moved card seeded as `Remembered` and the face's `ReplacedCard` references rewritten to it.
+/// @p controller: the replacing line's controller ("You" for the body); @p replacedPlayer: the player whose card
+/// moved. Returns the refusal, or an empty string with @p out filled.
+QString planMoveBodyFollowUp(Server_Game *game,
+                             const rules::CardScriptLibrary &library,
+                             const QList<Server_Player *> &players,
+                             const std::function<bool(const PromptSpec &, QStringList &)> &ask,
+                             const effectsupport::MoveFollowUp &followUp,
+                             Server_Player *controller,
+                             Server_Player *replacedPlayer,
+                             QList<std::shared_ptr<PlannedEffect>> &out);
 
 } // namespace effecthandlers
 

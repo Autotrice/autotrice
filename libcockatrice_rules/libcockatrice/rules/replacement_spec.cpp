@@ -484,6 +484,53 @@ ReplacementSpec::Redirect parseRedirect(const CardFace &face, const ScriptAbilit
     return out;
 }
 
+/// S2a1: the links of a Moved body after the move. `ReplacedCard` is the moved card, which the replacement body
+/// planner names `Remembered`, and its controller is `ReplacedPlayer`. Returns a reason when a link cannot run there.
+QString moveBodyFollowUps(const CardFace &face, const ScriptAbility &change, QString &firstSvar)
+{
+    // Only APIs with a registered handler can run inside a replacement body (planReplacementBody plans each link).
+    static const QSet<QString> apis = {"DelayedTrigger", "ImmediateTrigger", "Token",   "PutCounter", "Pump",
+                                       "Effect",         "AlterAttribute",   "AddTurn", "ChangeZone"};
+    // The planner reads the face's SVars with these names rewritten to what a replacement body names.
+    QMap<QString, QString> svars = face.svars;
+    for (QString &value : svars) {
+        value.replace(QLatin1String("ReplacedCardController"), QLatin1String("ReplacedPlayer"));
+        value.replace(QLatin1String("ReplacedCard"), QLatin1String("Remembered"));
+    }
+    TriggerScope scope;
+    scope.replacementBody = true;
+    QSet<QString> seen;
+    QString next = change.param(QStringLiteral("SubAbility")).trimmed();
+    firstSvar = next;
+    while (!next.isEmpty()) {
+        if (seen.contains(next) || seen.size() >= 8) {
+            return QStringLiteral("followUp.loop");
+        }
+        seen.insert(next);
+        const ScriptAbility link = ScriptAbility::parse(svars.value(next));
+        if (!link.isValid()) {
+            return QStringLiteral("followUp.") + next;
+        }
+        if (link.kind != QLatin1String("DB") || !apis.contains(link.api) || link.has(QStringLiteral("ValidTgts"))) {
+            return QStringLiteral("followUp.") + link.api;
+        }
+        for (const auto &param : link.params) {
+            // The last-known-information controller is not read by a replacement body.
+            if (param.second.contains(QLatin1String("RememberedLKIController")) ||
+                param.second.contains(QLatin1String("ReplacedCardLKIController"))) {
+                return QStringLiteral("followUp.LKIController");
+            }
+        }
+        const QStringList why = checkAbilityLink(link, false, &svars, scope);
+        if (!why.isEmpty()) {
+            return QStringLiteral("followUp.") + link.api + QLatin1Char('(') + why.join(QLatin1Char(';')) +
+                   QLatin1Char(')');
+        }
+        next = link.param(QStringLiteral("SubAbility")).trimmed();
+    }
+    return {};
+}
+
 /// S2a1: see ReplacementSpec::MoveBody. `Event$ Moved` lines whose body is a single `DB$ ChangeZone` to Exile or
 /// Library. Lines that would take a card to the battlefield stay with parseEnterRedirect(): the enter path is separate.
 bool parseMoveBody(const CardFace &face, const ScriptAbility &r, ReplacementSpec::MoveBody &out)
@@ -530,12 +577,21 @@ bool parseMoveBody(const CardFace &face, const ScriptAbility &r, ReplacementSpec
     }
     const ScriptAbility change =
         ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
-    static const QSet<QString> bodyKeys = {"Defined", "Destination", "Origin",    "Hidden",
-                                           "Reveal",  "Shuffle",     "NoShuffle", "LibraryPosition"};
+    static const QSet<QString> bodyKeys = {"Defined",    "Destination",    "Origin",    "Hidden",
+                                           "Reveal",     "Shuffle",        "NoShuffle", "LibraryPosition",
+                                           "SubAbility", "RememberChanged"};
     if (!change.isValid() || change.kind != QLatin1String("DB") || change.api != QLatin1String("ChangeZone") ||
         !onlyKeys(change, bodyKeys) ||
         change.param(QStringLiteral("Defined")).trimmed() != QLatin1String("ReplacedCard")) {
         return false;
+    }
+    // RememberChanged$: the moved card is the chain's Remembered card. Only meaningful with a follow-up link.
+    if (change.has(QStringLiteral("RememberChanged"))) {
+        if (change.param(QStringLiteral("RememberChanged")).trimmed() != QLatin1String("True") ||
+            !change.has(QStringLiteral("SubAbility"))) {
+            return false;
+        }
+        out.rememberChanged = true;
     }
     const QString dest = change.param(QStringLiteral("Destination")).trimmed();
     if (dest != QLatin1String("Exile") && dest != QLatin1String("Library")) {
@@ -566,6 +622,10 @@ bool parseMoveBody(const CardFace &face, const ScriptAbility &r, ReplacementSpec
     const QString bodyOrigin = change.param(QStringLiteral("Origin")).trimmed();
     out.fromZone = bodyOrigin == QLatin1String("All") ? QString() : bodyOrigin;
 
+    const QString followReason = moveBodyFollowUps(face, change, out.followUpSvar);
+    if (!followReason.isEmpty()) {
+        out.reasons.append(followReason);
+    }
     readMovedSubject(r, out.selfOnly, out.validCard, out.excludeHolder, out.ownerFilterOpponent, out.reasons);
     out.present = true;
     return true;

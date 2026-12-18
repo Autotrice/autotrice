@@ -138,6 +138,21 @@ const char *kScripts[][2] = {
               "R:Event$ Moved | ActiveZones$ Battlefield | Origin$ Battlefield | ExcludeDestination$ Exile | "
               "ValidCard$ Card.Self | ReplaceWith$ ExileR\n"
               "SVar:ExileR:DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | Defined$ ReplacedCard\n"},
+    // S2a1: a Moved body with a follow-up link: the exile, then a token / a delayed return.
+    {"jailer", "Name:Test Jailer\nManaCost:2 B\nTypes:Creature Vampire\nPT:2/2\n"
+               "R:Event$ Moved | ActiveZones$ Battlefield | Origin$ Battlefield | Destination$ Graveyard | "
+               "ValidLKI$ Creature.Other | ReplaceWith$ Exile\n"
+               "SVar:Exile:DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | SubAbility$ DBToken | "
+               "Defined$ ReplacedCard\n"
+               "SVar:DBToken:DB$ Token | TokenScript$ c_a_zombie_test | TokenOwner$ You\n"},
+    {"bringer", "Name:Test Bringer\nManaCost:1 W\nTypes:Artifact\n"
+                "R:Event$ Moved | ActiveZones$ Battlefield | Origin$ Battlefield | Destination$ Graveyard | "
+                "ValidLKI$ Card.Creature+OppCtrl | ReplaceWith$ Exile\n"
+                "SVar:Exile:DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | RememberChanged$ True | "
+                "SubAbility$ Delay | Defined$ ReplacedCard\n"
+                "SVar:Delay:DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | Execute$ Return | "
+                "RememberObjects$ Remembered\n"
+                "SVar:Return:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield\n"},
 };
 
 std::string makeDeck()
@@ -146,8 +161,9 @@ std::string makeDeck()
     for (int i = 0; i < 30; ++i) {
         deck.addCard(i % 3 == 0 ? "Test Warden" : i % 3 == 1 ? "Test Field" : "Test Bear", "main");
     }
-    for (const char *name : {"Test Mystery", "Test Colossus", "Test Doomed", "Test Snatcher", "Test Wipe",
-                             "Test Cantrip", "Test Void", "Test Gatekeeper", "Test Will", "Test Decoy"}) {
+    for (const char *name :
+         {"Test Mystery", "Test Colossus", "Test Doomed", "Test Snatcher", "Test Wipe", "Test Cantrip", "Test Void",
+          "Test Gatekeeper", "Test Will", "Test Decoy", "Test Jailer", "Test Bringer"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -170,6 +186,9 @@ protected:
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
+        server.library.addTokenScript(
+            "c_a_zombie_test",
+            "Name:Zombie Test Token\nManaCost:no cost\nColors:black\nTypes:Creature Zombie\nPT:2/2\n");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -478,6 +497,60 @@ TEST_F(MovedRunchainTest, AnExcludedDestinationIsNoRedirect)
     verdict = effectsupport::moveVerdict(server.library, live, decoy, players[0], players[0],
                                          QStringLiteral("Battlefield"), QStringLiteral("Exile"));
     EXPECT_EQ(verdict.redirector, nullptr);
+}
+
+// S2a1: a Moved body with a follow-up link runs the second link with its own undo.
+
+TEST_F(MovedRunchainTest, AFollowUpTokenRunsAfterTheExileAndUndoRemovesBoth)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Jailer"), nullptr);
+    ASSERT_NE(put(players[0], "Test Bear"), nullptr);
+    Server_Card *wipe = put(players[0], "Test Wipe", ZoneNames::STACK);
+    ASSERT_NE(wipe, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], wipe, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(count(players[0], ZoneNames::EXILE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Bear"), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Zombie Test Token"), 1);
+
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk) << noticeText(undo).toStdString();
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::EXILE, "Test Bear"), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Zombie Test Token"), 0);
+}
+
+TEST_F(MovedRunchainTest, AFollowUpDelayedTriggerIsRegisteredAndUndoneWithTheMove)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Bringer"), nullptr);
+    ASSERT_NE(put(players[1], "Test Bear"), nullptr);
+    Server_Card *wipe = put(players[0], "Test Wipe", ZoneNames::STACK);
+    ASSERT_NE(wipe, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], wipe, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 0);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    EXPECT_TRUE(game->getEffectStatics().first().delayed);
+
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk) << noticeText(undo).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+TEST_F(MovedRunchainTest, AManualMoveRunsTheFollowUpToo)
+{
+    // A move made by hand has no undo of its own, but the second link still runs.
+    startGame();
+    ASSERT_NE(put(players[0], "Test Jailer"), nullptr);
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    EXPECT_EQ(manualMove(players[0], bear, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::EXILE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Zombie Test Token"), 1);
 }
 
 } // namespace
