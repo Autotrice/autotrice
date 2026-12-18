@@ -441,7 +441,10 @@ TEST_F(TriggerGroupFixture, DifferentScriptsDoNotShareAToken)
     }
     EXPECT_EQ(total, 6) << "no trigger is lost";
     EXPECT_EQ(names.size(), 2);
-    EXPECT_LE(offers(players[0]).size(), 6);
+    EXPECT_EQ(offers(players[0]).size(), 2) << "A x3 and B x3, not six singles";
+    for (Server_Card *token : offers(players[0])) {
+        EXPECT_EQ(token->getOfferCount(), 3) << token->getName().toStdString();
+    }
 }
 
 TEST_F(TriggerGroupFixture, MemberLimitOmitsTheRestAndSaysSo)

@@ -1726,9 +1726,11 @@ void offerTriggers(Server_Game *game,
     Server_Player *firstCapped = nullptr;
     QHash<QString, int> limitedOffers; // ActivationLimit$ of a watcher with no card left to count on: this command only
     const int turnEpoch = game->getTurnEpoch();
-    // G1a: candidates that sit next to each other after the sort and share a controller, watcher script (name,
-    // printing, face up, trigger line) and event kind become one offer token that stands for all of them. The token's
-    // current member is its own event record; the others wait in its queue and take its place one resolve at a time.
+    // G1a: candidates that share a controller, watcher script (name, printing, face up, trigger line) and event kind
+    // become one offer token that stands for all of them. The token's current member is its own event record; the
+    // others wait in its queue and take its place one resolve at a time. One script's group may span another's
+    // candidates within the same player's block (a reordering that player may make anyway); rank changes close all
+    // groups, so APNAP order across players is kept.
     struct OpenGroup
     {
         Server_Card *offer = nullptr;
@@ -1742,7 +1744,12 @@ void offerTriggers(Server_Game *game,
         /// A granted trigger (AddTrigger$): the granting card and SVar the token stands for.
         bool granted = false;
         QString grantName, grantProviderId, grantSvar;
-    } grp;
+    };
+    // G1a: a player orders their own simultaneous triggers (CR 603.3b), so triggers of one script may group even
+    // when another script's triggers sit between them in the sorted list. Never across a player boundary: the
+    // open groups are cleared when the seat rank changes.
+    QList<OpenGroup> openGroups;
+    int openRank = -1;
     const int memberLimit = room->getServer()->getTriggerOfferMemberLimit();
     struct OfferNotice
     {
@@ -1752,6 +1759,10 @@ void offerTriggers(Server_Game *game,
     };
     QList<OfferNotice> offerNotices; // sent after the loop, when each group knows its size
     for (const Candidate &c : candidates) {
+        if (c.rank != openRank) {
+            openGroups.clear();
+            openRank = c.rank;
+        }
         TriggerEvent dealtCopy;
         if (c.amount >= 0) {
             dealtCopy = events[c.event];
@@ -1796,16 +1807,26 @@ void offerTriggers(Server_Game *game,
         const bool resolvedFull =
             resolvedLimit > 0 && watcher.card &&
             watcher.card->getActivationCount(rules::TriggerSpec::resolvedKey(c.trigger), turnEpoch) >= resolvedLimit;
-        if (grp.offer && c.ward < 0 && !fromEffect && grp.controller == controller && grp.name == watcher.name &&
-            grp.providerId == watcher.providerId && grp.activeFace == watcher.activeFace && grp.trigger == c.trigger &&
-            grp.kind == event.kind && grp.granted == granted && grp.grantName == watcher.grantName &&
-            grp.grantProviderId == watcher.grantProviderId && grp.grantSvar == grantSvar &&
-            grp.pinned == ((limit > 0 || resolvedLimit > 0) ? watcher.card.data() : nullptr)) {
+        OpenGroup *grp = nullptr;
+        if (c.ward < 0 && !fromEffect) {
+            for (OpenGroup &open : openGroups) {
+                if (open.offer && open.controller == controller && open.name == watcher.name &&
+                    open.providerId == watcher.providerId && open.activeFace == watcher.activeFace &&
+                    open.trigger == c.trigger && open.kind == event.kind && open.granted == granted &&
+                    open.grantName == watcher.grantName && open.grantProviderId == watcher.grantProviderId &&
+                    open.grantSvar == grantSvar &&
+                    open.pinned == ((limit > 0 || resolvedLimit > 0) ? watcher.card.data() : nullptr)) {
+                    grp = &open;
+                    break;
+                }
+            }
+        }
+        if (grp) {
             if ((limit > 0 && watcher.card->getActivationCount(limitKey, turnEpoch) >= limit) || resolvedFull) {
                 continue; // this member would have been skipped on its own
             }
             // Joins the open group: no new token, so no cap counts it; only the member limit does.
-            if (grp.offer->getOfferCount() >= memberLimit) {
+            if (grp->offer->getOfferCount() >= memberLimit) {
                 ++omitted;
                 firstCapped = firstCapped ? firstCapped : controller;
                 continue;
@@ -1819,10 +1840,9 @@ void offerTriggers(Server_Game *game,
             if (limit > 0) {
                 watcher.card->addActivation(limitKey, turnEpoch);
             }
-            grp.offer->appendOfferedMember(member);
+            grp->offer->appendOfferedMember(member);
             continue;
         }
-        grp.offer = nullptr; // anything else between two candidates ends the group
         int pending = 0;
         for (const Server_Card *card : stack->getCards()) {
             pending += card->isOfferedTrigger() && !card->isOfferedAbility() ? 1 : 0;
@@ -1948,18 +1968,10 @@ void offerTriggers(Server_Game *game,
         // from the same watcher permanent.
         const bool limited = limit > 0 || resolvedLimit > 0;
         if (!fromEffect && event.kind != rules::TriggerSpec::Event::State && (!limited || watcher.card)) {
-            grp = {offer,
-                   controller,
-                   watcher.name,
-                   watcher.providerId,
-                   watcher.activeFace,
-                   c.trigger,
-                   event.kind,
-                   limited ? watcher.card.data() : nullptr,
-                   granted,
-                   granted ? watcher.grantName : QString(),
-                   granted ? watcher.grantProviderId : QString(),
-                   grantSvar};
+            openGroups.append({offer, controller, watcher.name, watcher.providerId, watcher.activeFace, c.trigger,
+                               event.kind, limited ? watcher.card.data() : nullptr, granted,
+                               granted ? watcher.grantName : QString(), granted ? watcher.grantProviderId : QString(),
+                               grantSvar});
         }
     }
     for (const OfferNotice &entry : offerNotices) {
