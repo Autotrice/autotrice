@@ -3,6 +3,34 @@
 namespace rules
 {
 
+namespace
+{
+/// Overlays the trigger objects a resolve is about onto one stored move snapshot, so `TriggeredCard` and kin answer
+/// there as they do on live facts. An unknown card identity leaves the property unanswerable rather than guessing.
+void overlayTriggeredObjects(CardFacts &facts, quintptr card, const TriggeredObjectIds &objects)
+{
+    if (card == 0) {
+        return;
+    }
+    if (objects.card != 0) {
+        facts.triggeredCardObject.known = true;
+        facts.triggeredCardObject.isObject = objects.card == card;
+    }
+    if (objects.attacker != 0) {
+        facts.triggeredAttackerObject.known = true;
+        facts.triggeredAttackerObject.isObject = objects.attacker == card;
+    }
+    if (objects.newCard != 0) {
+        facts.triggeredNewCardObject.known = true;
+        facts.triggeredNewCardObject.isObject = objects.newCard == card;
+    }
+    if (objects.targetKnown) {
+        facts.triggeredTargetObject.known = true;
+        facts.triggeredTargetObject.isObject = objects.target != 0 && objects.target == card;
+    }
+}
+} // namespace
+
 void TurnHistory::addMove(const TurnMove &move)
 {
     if (moves.size() >= kMaxEntries) {
@@ -43,6 +71,7 @@ std::optional<int> TurnHistory::countMoves(const QString &to, const QString &fro
         facts.youControl = move.controllerId == viewerId;
         facts.ownerKnown = move.ownerId >= 0;
         facts.youOwn = move.ownerId == viewerId;
+        overlayTriggeredObjects(facts, move.card, triggeredObjects);
         const Match m = selector.matches(facts);
         if (m == Match::Unknown) {
             unknown = true;
@@ -69,6 +98,7 @@ std::optional<bool> TurnHistory::anyMove(const QString &to, const QString &from,
         facts.youControl = move.controllerId == viewerId;
         facts.ownerKnown = move.ownerId >= 0;
         facts.youOwn = move.ownerId == viewerId;
+        overlayTriggeredObjects(facts, move.card, triggeredObjects);
         const Match m = selector.matches(facts);
         if (m == Match::Yes) {
             return true;

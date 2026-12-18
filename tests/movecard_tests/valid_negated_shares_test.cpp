@@ -5,6 +5,7 @@
  */
 
 #include "game/game_config.h"
+#include "game/server_arrow.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
@@ -19,6 +20,7 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -100,6 +102,18 @@ const char *kScripts[][2] = {
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.Other+YouCtrl | "
      "TriggerZones$ Battlefield | Execute$ TrigTapRest\n"
      "SVar:TrigTapRest:DB$ TapAll | ValidCards$ Creature.!TriggeredCard\n"},
+    // Q1b: a DamageDone trigger aimed at a permanent (the record carries damagedCard, not damagedPlayer).
+    {"burn", "Name:Test Burn\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 1\n"},
+    {"warden", "Name:Test Warden\nManaCost:2\nTypes:Creature Human\nPT:2/2\n"
+               "T:Mode$ DamageDone | ValidTarget$ Card.Self | TriggerZones$ Battlefield | Execute$ TrigTapRest\n"
+               "SVar:TrigTapRest:DB$ TapAll | ValidCards$ Creature.!TriggeredTarget\n"},
+    // Q1b: the Geralf shape: X counts this turn's enters of a type, minus the trigger's own card.
+    {"zombie", "Name:Test Zombie\nManaCost:B\nTypes:Creature Zombie\nPT:2/2\n"},
+    {"herder", "Name:Test Herder\nManaCost:2 B\nTypes:Creature Human\nPT:2/2\n"
+               "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | TriggerZones$ Battlefield | "
+               "ValidCard$ Zombie.YouCtrl | Execute$ DBPutCounter\n"
+               "SVar:DBPutCounter:DB$ PutCounter | Defined$ TriggeredCard | CounterNum$ X | CounterType$ P1P1\n"
+               "SVar:X:Count$ThisTurnEntered_Battlefield_Zombie.YouCtrl+!TriggeredCard\n"},
 };
 
 std::string makeDeck()
@@ -110,6 +124,12 @@ std::string makeDeck()
     }
     deck.addCard("Test Trigger Tapper", "main");
     deck.addCard("Test Trigger Untapper", "main");
+    deck.addCard("Test Burn", "main");
+    deck.addCard("Test Warden", "main");
+    for (int i = 0; i < 4; ++i) {
+        deck.addCard("Test Zombie", "main");
+    }
+    deck.addCard("Test Herder", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -246,6 +266,25 @@ protected:
         return send(player, command);
     }
 
+    /// @p player draws an arrow from @p spell on the stack to @p target, a card or a player.
+    static Response::ResponseCode arrow(Server_Player *player, const Server_Card *spell, Server_ArrowTarget *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(spell->getZone()->getPlayer()->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        if (const auto *card = dynamic_cast<Server_Card *>(target)) {
+            cmd.set_target_player_id(card->getZone()->getPlayer()->getPlayerId());
+            cmd.set_target_zone(card->getZone()->getName().toStdString());
+            cmd.set_target_card_id(card->getId());
+        } else {
+            cmd.set_target_player_id(dynamic_cast<Server_Player *>(target)->getPlayerId());
+        }
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdCreateArrow(cmd, rc, ges);
+    }
+
     Response::ResponseCode undoCmd(Server_Player *player)
     {
         GameCommand command;
@@ -334,6 +373,45 @@ TEST_F(ValidNegatedSharesTest, NegatedTriggeredCardMatchesEveryOtherCard)
 
     EXPECT_FALSE(entering->getTapped()) << "the trigger's card is excluded by !TriggeredCard";
     EXPECT_TRUE(bystander->getTapped()) << "every other creature matches !TriggeredCard";
+}
+
+TEST_F(ValidNegatedSharesTest, DamageToAPermanentNamesItAsTriggeredTarget)
+{
+    startGame();
+    Server_Card *warden = put(players[0], "Test Warden");
+    ASSERT_NE(warden, nullptr);
+    Server_Card *bystander = put(players[0], "Test Bear");
+    ASSERT_NE(bystander, nullptr);
+    game->takeTriggerEvents();
+
+    Server_Card *burn = put(players[0], "Test Burn", ZoneNames::STACK);
+    ASSERT_NE(burn, nullptr);
+    ASSERT_EQ(arrow(players[0], burn, warden), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], burn), Response::RespOk);
+    ASSERT_EQ(warden->getDamage(), 1);
+    ASSERT_EQ(triggerOffers(players[0]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], triggerOffers(players[0]).first()), Response::RespOk);
+
+    EXPECT_FALSE(warden->getTapped()) << "the damaged permanent is the trigger's target";
+    EXPECT_TRUE(bystander->getTapped()) << "another creature is not the trigger's target";
+}
+
+TEST_F(ValidNegatedSharesTest, ZombiesThatEnteredThisTurnCountForX)
+{
+    startGame();
+    // An earlier Zombie this turn: not the card that set the trigger off, so X counts it.
+    ASSERT_NE(put(players[0], "Test Zombie"), nullptr);
+    ASSERT_NE(put(players[0], "Test Herder"), nullptr);
+    game->takeTriggerEvents();
+
+    Server_Card *entering = put(players[0], "Test Zombie", ZoneNames::HAND);
+    ASSERT_NE(entering, nullptr);
+    ASSERT_EQ(moveCmd(players[0], entering, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    ASSERT_EQ(triggerOffers(players[0]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], triggerOffers(players[0]).first()), Response::RespOk);
+
+    // ThisTurnEntered_Battlefield_Zombie.YouCtrl+!TriggeredCard is one: the earlier Zombie, not the entering one.
+    EXPECT_EQ(entering->getCounter(entering->counterIdForType(QStringLiteral("P1P1"))), 1);
 }
 
 } // namespace

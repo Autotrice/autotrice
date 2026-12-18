@@ -1312,7 +1312,7 @@ rules::BoardView buildLookaheadBoard(Server_Game *game,
         board.yourTurn = sourceController && game->getActivePlayer() == sourceController->getPlayerId();
         board.commanderCasts = sourceController ? serverrules::commanderCastCount(sourceController) : std::nullopt;
         if (game->getAutomateCardEffects()) {
-            board.turnHistory = game->getTurnHistory();
+            board.turnHistory = serverrules::turnHistoryFor(game);
             board.viewerId = sourceController ? sourceController->getPlayerId() : -1;
             for (const Server_Player *player : players) {
                 if (player != sourceController) {
