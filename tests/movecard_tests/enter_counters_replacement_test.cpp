@@ -1,5 +1,6 @@
 /** @file enter_counters_replacement_test.cpp
  *  @brief A permanent a ChangeZone returns "with a counter on it" gets the counters the board's counter lines say
+ *         (RNG_Abstract *rng is provided by movecard_rng.cpp)
  *         (one more, twice), also when another player takes it, and one counter line the server can't apply leaves the
  *         move to the player with nothing changed. Undo puts everything back. Scripts are made-up cards.
  *  @ingroup Tests
@@ -30,7 +31,6 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {
@@ -86,8 +86,9 @@ public:
 const char *kScripts[][2] = {
     {"revive", "Name:Test Revive\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Graveyard | Destination$ "
                "Battlefield | WithCountersType$ P1P1 | WithCountersAmount$ 1 | ValidTgts$ Creature\n"},
-    {"takeback", "Name:Test Takeback\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Graveyard | Destination$ "
-                 "Battlefield | GainControl$ True | WithCountersType$ P1P1 | WithCountersAmount$ 1 | ValidTgts$ Creature\n"},
+    {"takeback",
+     "Name:Test Takeback\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Graveyard | Destination$ "
+     "Battlefield | GainControl$ True | WithCountersType$ P1P1 | WithCountersAmount$ 1 | ValidTgts$ Creature\n"},
     {"scales", "Name:Test Scales\nManaCost:2 G\nTypes:Creature Elf\nPT:2/2\n"
                "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Creature.YouCtrl+inZoneBattlefield | "
                "ValidCounterType$ P1P1 | ReplaceWith$ AddOneMoreCounters | Description$ one more\n"
@@ -102,12 +103,18 @@ const char *kScripts[][2] = {
                 "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Creature.inZoneBattlefield | "
                 "ReplaceWith$ Odd | Description$ odd\nSVar:Odd:DB$ Draw | NumCards$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"boost", "Name:Test Boost\nManaCost:B\nTypes:Sorcery\nA:SP$ Effect | ReplacementEffects$ ETBCreat\n"
+              "SVar:ETBCreat:Event$ Moved | ValidCard$ Creature.YouCtrl | Destination$ Battlefield | "
+              "ReplaceWith$ DBPutP1P1 | ReplacementResult$ Updated\n"
+              "SVar:DBPutP1P1:DB$ PutCounter | Defined$ ReplacedCard | CounterType$ P1P1 | ETB$ True | "
+              "CounterNum$ 2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Revive", "Test Takeback", "Test Scales", "Test Doubler", "Test Meddler"}) {
+    for (const char *name :
+         {"Test Revive", "Test Takeback", "Test Scales", "Test Doubler", "Test Meddler", "Test Boost"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -333,6 +340,19 @@ TEST_F(EnterCountersTest, ATakenCardIsNotGivenThePlayersLinesItDoesNotMatch)
     resolveAt("Test Takeback", bear);
     ASSERT_TRUE(cards(players[0], ZoneNames::TABLE).contains(bear));
     EXPECT_EQ(plusCounters(bear), 1);
+}
+
+TEST_F(EnterCountersTest, AnEffectHeldCounterLineOnYourCreaturesAppliesAndUndoes)
+{
+    startGame();
+    resolveAt("Test Boost", nullptr); // "creatures you control enter with two +1/+1 counters"
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    resolveAt("Test Revive", bear);
+    ASSERT_EQ(cards(players[0], ZoneNames::TABLE), QList<Server_Card *>{bear});
+    EXPECT_EQ(plusCounters(bear), 3); // one from Test Revive, two from the Effect
+    undo();
+    EXPECT_TRUE(cards(players[0], ZoneNames::GRAVE).contains(bear));
+    EXPECT_EQ(plusCounters(bear), 0);
 }
 
 TEST_F(EnterCountersTest, ACounterLineTheServerCannotApplyLeavesTheMoveToThePlayer)

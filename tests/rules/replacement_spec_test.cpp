@@ -1105,3 +1105,107 @@ TEST(ReplacementRunChain, UnreadableDrawBodiesStayRefused)
                                "DB$ Draw | Defined$ You");
     EXPECT_FALSE(parse(number).bodySupported(number));
 }
+
+// S2a2: an enter-tapped line held by an Effect (no ActiveZones$) or active from the command zone.
+TEST(ReplacementEnterTappedStructural, EffectHeldAndCommandZoneLines)
+{
+    const ReplacementSpec due =
+        parse(face("Event$ Moved | ValidCard$ Permanent | Destination$ Battlefield | ReplaceWith$ Redir | "
+                   "ReplacementResult$ Updated",
+                   "DB$ Tap | ETB$ True | Defined$ ReplacedCard"));
+    EXPECT_EQ(due.kind, ReplacementSpec::EntersTappedLine);
+    EXPECT_TRUE(due.isApplied());
+    EXPECT_TRUE(due.activeZones.isEmpty());
+    rules::CardFacts creature;
+    creature.typesKnown = true;
+    creature.types = {"Creature"};
+    EXPECT_EQ(due.entersTappedValid.matches(creature), Match::Yes);
+
+    CardFace barn;
+    barn.replacements.append(ScriptAbility::parse(
+        "Event$ Moved | ValidCard$ Creature | Destination$ Battlefield | ReplaceWith$ Redir | ReplacementResult$ "
+        "Updated | ActiveZones$ Command"));
+    barn.svars.insert("Redir", "DB$ Tap | ETB$ True | Defined$ ReplacedCard");
+    const ReplacementSpec command = ReplacementSpec::parse(barn, barn.replacements[0]);
+    EXPECT_EQ(command.kind, ReplacementSpec::EntersTappedLine);
+    EXPECT_EQ(command.activeZones, QStringList{"Command"});
+
+    // A line that still needs something the server does not read stays manual.
+    const ReplacementSpec cause =
+        parse(face("Event$ Moved | ValidCard$ Card.Self | ValidCause$ LandAbility.YouCtrl | Origin$ Hand | "
+                   "Destination$ Battlefield | ReplaceWith$ Redir",
+                   "DB$ Tap | Defined$ Self | ETB$ True"));
+    EXPECT_EQ(cause.kind, ReplacementSpec::Unsupported);
+    const ReplacementSpec tail =
+        parse(face("Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ Redir",
+                   "DB$ Tap | ETB$ True | Defined$ ReplacedCard | SubAbility$ RemoveSelf"));
+    EXPECT_EQ(tail.kind, ReplacementSpec::Unsupported);
+}
+
+// S2a2: counter bodies on entering, held by an Effect that remembers a card, is the card's own source, or just
+// controls it, with amounts the count expressions read.
+TEST(ReplacementEnterCounters, EffectHeldSubjectsAndComputedAmounts)
+{
+    auto counterFace = [](const QString &line, const QString &body, const QMap<QString, QString> &extra = {}) {
+        CardFace f;
+        f.replacements.append(ScriptAbility::parse(line));
+        f.svars.insert("Rep", body);
+        for (auto it = extra.begin(); it != extra.end(); ++it) {
+            f.svars.insert(it.key(), it.value());
+        }
+        return ReplacementSpec::parse(f, f.replacements[0]);
+    };
+    const QString line = "Event$ Moved | ValidCard$ %1 | Destination$ Battlefield | ReplaceWith$ Rep | "
+                         "ReplacementResult$ Updated";
+
+    const ReplacementSpec remembered =
+        counterFace(line.arg("Card.IsRemembered"),
+                    "DB$ PutCounter | Defined$ ReplacedCard | CounterType$ P1P1 | ETB$ True | CounterNum$ X",
+                    {{"X", "Count$ChosenNumber"}});
+    EXPECT_EQ(remembered.kind, ReplacementSpec::RememberedEntersWithCounters);
+    EXPECT_TRUE(remembered.rememberedCounters.needsRemembered);
+    EXPECT_FALSE(remembered.rememberedCounters.effectSource);
+    EXPECT_EQ(remembered.rememberedCounters.counterExpr, "X");
+
+    const ReplacementSpec source =
+        counterFace(line.arg("Card.EffectSource"), "DB$ PutCounter | Defined$ ReplacedCard | CounterType$ P1P1 | "
+                                                   "ETB$ True | CounterNum$ 2 | SubAbility$ RemoveSelf");
+    // The self-exile tail needs its SVar; without it the body is refused.
+    EXPECT_EQ(source.kind, ReplacementSpec::Unsupported);
+
+    CardFace withTail;
+    withTail.replacements.append(ScriptAbility::parse(line.arg("Card.EffectSource")));
+    withTail.svars.insert("Rep", "DB$ PutCounter | Defined$ ReplacedCard | CounterType$ P1P1 | ETB$ True | "
+                                 "CounterNum$ 2 | SubAbility$ RemoveSelf");
+    withTail.svars.insert("RemoveSelf", "DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile");
+    const ReplacementSpec held = ReplacementSpec::parse(withTail, withTail.replacements[0]);
+    EXPECT_EQ(held.kind, ReplacementSpec::RememberedEntersWithCounters);
+    EXPECT_FALSE(held.rememberedCounters.needsRemembered);
+    EXPECT_TRUE(held.rememberedCounters.effectSource);
+    EXPECT_EQ(held.rememberedCounters.counterNum, 2);
+    EXPECT_TRUE(held.rememberedCounters.afterSelfExile);
+
+    const ReplacementSpec controls =
+        counterFace(line.arg("Creature.YouCtrl"), "DB$ PutCounter | Defined$ ReplacedCard | CounterType$ P1P1 | "
+                                                  "ETB$ True | CounterNum$ 1");
+    EXPECT_EQ(controls.kind, ReplacementSpec::RememberedEntersWithCounters);
+    EXPECT_FALSE(controls.rememberedCounters.needsRemembered);
+    EXPECT_TRUE(controls.rememberedCounters.validCard.isSupported());
+
+    // An amount only a spell's cost can give stays manual.
+    const ReplacementSpec castAmount = counterFace(line.arg("Card.Self+wasCast"),
+                                                   "DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | ETB$ True | "
+                                                   "CounterNum$ X",
+                                                   {{"X", "CastSA>Returned$CardManaCost"}});
+    EXPECT_EQ(castAmount.kind, ReplacementSpec::Unsupported);
+
+    // An Effect link holding the counter line (a literal amount) is automated whole.
+    CardFace effect;
+    effect.abilities.append(ScriptAbility::parse("SP$ Effect | ReplacementEffects$ ETBCreat"));
+    effect.svars.insert("ETBCreat", "Event$ Moved | ValidCard$ Creature.YouCtrl | Destination$ Battlefield | "
+                                    "ReplaceWith$ Rep | ReplacementResult$ Updated");
+    effect.svars.insert("Rep", "DB$ PutCounter | Defined$ ReplacedCard | CounterType$ P1P1 | ETB$ True | "
+                               "CounterNum$ 2");
+    const FaceSupport support = checkSupport(effect);
+    EXPECT_FALSE(support.vetoed) << support.vetoReasons.join(";").toStdString();
+}

@@ -31,6 +31,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/choose_spec.h>
 #include <libcockatrice/rules/copy_spec.h>
+#include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/effects/alter_attribute.h>
 #include <libcockatrice/rules/etb_counter.h>
 #include <libcockatrice/rules/gap_report.h>
@@ -618,6 +619,24 @@ bool holderStateHolds(const rules::ReplacementSpec &spec, const Server_Card *hol
     return true;
 }
 
+/// `ActiveZones$`: a permanent's line is active only while the permanent is in one of the zones it names (empty
+/// means the line works wherever the permanent is).
+bool holderZoneActive(const rules::ReplacementSpec &spec, const Server_Card *holder)
+{
+    if (spec.activeZones.isEmpty()) {
+        return true;
+    }
+    const Server_CardZone *zone = holder ? holder->getZone() : nullptr;
+    const QString name = zone ? zone->getName() : QString();
+    for (const QString &forge : spec.activeZones) {
+        if ((forge == QLatin1String("Battlefield") && name == QLatin1String(ZoneNames::TABLE)) ||
+            (forge == QLatin1String("Command") && name == QLatin1String(ZoneNames::COMMAND))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool entersTappedByLine(Server_Game *game,
                         const rules::CardScriptLibrary &library,
                         const QList<Server_Player *> &live,
@@ -629,8 +648,16 @@ bool entersTappedByLine(Server_Game *game,
 {
     bool found = false;
     for (Server_Player *holderPlayer : live) {
-        Server_CardZone *holderTable = holderPlayer->getZones().value(ZoneNames::TABLE);
-        for (const Server_Card *holder : holderTable ? holderTable->getCards() : QList<Server_Card *>()) {
+        // A permanent's line works from the battlefield, or from the command zone when it says `ActiveZones$ Command`
+        // (a commander's global replacement).
+        QList<Server_Card *> holders;
+        for (const char *zoneName : {ZoneNames::TABLE, ZoneNames::COMMAND}) {
+            Server_CardZone *zone = holderPlayer->getZones().value(zoneName);
+            if (zone) {
+                holders.append(zone->getCards());
+            }
+        }
+        for (const Server_Card *holder : holders) {
             if (holder == card || entering.contains(holder) || !serverrules::exists(holder) || holder->getFaceDown() ||
                 holder->isOfferedTrigger()) {
                 continue;
@@ -655,7 +682,8 @@ bool entersTappedByLine(Server_Game *game,
             }
             for (const rules::ScriptAbility &r : holderFace->replacements) {
                 const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*holderFace, r);
-                if (spec.kind != rules::ReplacementSpec::EntersTappedLine || !holderStateHolds(spec, holder)) {
+                if (spec.kind != rules::ReplacementSpec::EntersTappedLine || !holderStateHolds(spec, holder) ||
+                    !holderZoneActive(spec, holder)) {
                     continue;
                 }
                 // The line's `OppCtrl` / `YouCtrl` is its holder's controller, not the entering card's.
@@ -677,6 +705,25 @@ bool entersTappedByLine(Server_Game *game,
             }
         }
     }
+    // An Effect's line (`ActiveZones$` absent or Command) works while the Effect lasts, e.g. "permanents enter tapped
+    // this turn" (Due Respect, Cone of Cold).
+    for (const serverrules::EffectReplacementSource &source : serverrules::effectReplacementSources(game, library)) {
+        for (const rules::ScriptAbility &r : source.lines) {
+            const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*source.face, r);
+            if (spec.kind != rules::ReplacementSpec::EntersTappedLine || !holderStateHolds(spec, source.card)) {
+                continue;
+            }
+            const rules::CardFacts facts =
+                factsFn ? factsFn(source.controller, source.card)
+                        : serverrules::factsOf(library, card, controller == source.controller, card == source.card);
+            const rules::Match m = spec.entersTappedValid.matches(facts);
+            if (m == rules::Match::Yes) {
+                found = true;
+            } else if (m == rules::Match::Unknown && tappedUnknown) {
+                *tappedUnknown = true;
+            }
+        }
+    }
     return found;
 }
 
@@ -692,8 +739,14 @@ bool entersUntappedByLine(
 {
     bool found = false;
     for (Server_Player *holderPlayer : live) {
-        Server_CardZone *holderTable = holderPlayer->getZones().value(ZoneNames::TABLE);
-        for (const Server_Card *holder : holderTable ? holderTable->getCards() : QList<Server_Card *>()) {
+        QList<Server_Card *> holders;
+        for (const char *zoneName : {ZoneNames::TABLE, ZoneNames::COMMAND}) {
+            Server_CardZone *zone = holderPlayer->getZones().value(zoneName);
+            if (zone) {
+                holders.append(zone->getCards());
+            }
+        }
+        for (const Server_Card *holder : holders) {
             if (holder == card || entering.contains(holder) || !serverrules::exists(holder) || holder->getFaceDown() ||
                 holder->isOfferedTrigger()) {
                 continue;
@@ -721,7 +774,8 @@ bool entersUntappedByLine(
             }
             for (const rules::ScriptAbility &r : holderFace->replacements) {
                 const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*holderFace, r);
-                if (spec.kind == rules::ReplacementSpec::EntersUntappedLine && !holderStateHolds(spec, holder)) {
+                if (spec.kind == rules::ReplacementSpec::EntersUntappedLine &&
+                    (!holderStateHolds(spec, holder) || !holderZoneActive(spec, holder))) {
                     continue;
                 }
                 if (spec.kind != rules::ReplacementSpec::EntersUntappedLine) {
@@ -746,6 +800,27 @@ bool entersUntappedByLine(
                 } else if (m == rules::Match::Unknown) {
                     unreadable = true;
                 }
+            }
+        }
+    }
+    for (const serverrules::EffectReplacementSource &source : serverrules::effectReplacementSources(game, library)) {
+        for (const rules::ScriptAbility &r : source.lines) {
+            const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*source.face, r);
+            if (spec.kind != rules::ReplacementSpec::EntersUntappedLine || !holderStateHolds(spec, source.card)) {
+                if (spec.kind == rules::ReplacementSpec::Unsupported &&
+                    rules::ReplacementSpec::isEntersUntappedShape(*source.face, r)) {
+                    unreadable = true;
+                }
+                continue;
+            }
+            const rules::CardFacts facts =
+                factsFn ? factsFn(source.controller, source.card)
+                        : serverrules::factsOf(library, card, controller == source.controller, card == source.card);
+            const rules::Match m = spec.entersTappedValid.matches(facts);
+            if (m == rules::Match::Yes) {
+                found = true;
+            } else if (m == rules::Match::Unknown) {
+                unreadable = true;
             }
         }
     }
@@ -942,6 +1017,31 @@ void addCounterDelta(GameEventStorage &ges,
             serverrules::invalidateActiveEvalCache(controller->getGame());
         }
     }
+}
+
+/// S2a2: the amount a `PutCounter | ETB$ True` enter line puts, read from the count expressions against what the
+/// Effect knows: the cards it remembers and the number it was given (`SetChosenNumber$`).
+std::optional<int> enterCounterAmount(const serverrules::EffectReplacementSource &source,
+                                      const QString &raw,
+                                      const rules::CardScriptLibrary &library,
+                                      Server_Player *controller)
+{
+    rules::BoardView board;
+    board.chosenNumber = source.chosenNumber;
+    QList<rules::CardFacts> remembered;
+    for (const Server_Card *card : source.remembered) {
+        rules::CardFacts facts =
+            serverrules::factsOf(library, card, card->getZone() && card->getZone()->getPlayer() == controller);
+        if (card->getFaceDown()) {
+            facts.typesKnown = false;
+            facts.powerKnown = false;
+            facts.cmcKnown = false;
+        }
+        remembered.append(facts);
+    }
+    board.remembered = remembered;
+    board.rememberedAmount = static_cast<int>(source.remembered.size());
+    return rules::CountExpr::parseAmount(raw, source.face->svars).evaluate(board);
 }
 
 QString preMoveCardKey(const Server_Card *card)
@@ -3211,23 +3311,44 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
         // EFFECT-REMEMBERED: RememberedEntersWithCounters adds per replacement source (CR 614.5 usedLines).
         for (const serverrules::EffectReplacementSource &source :
              serverrules::effectReplacementSources(game, library)) {
-            if (!source.remembered.contains(card)) {
-                continue;
-            }
             for (int rIdx = 0; rIdx < source.lines.size(); ++rIdx) {
                 const rules::ScriptAbility &r = source.lines.at(rIdx);
                 const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*source.face, r);
                 if (spec.kind != rules::ReplacementSpec::RememberedEntersWithCounters) {
                     continue;
                 }
+                const rules::ReplacementSpec::RememberedCounters &read = spec.rememberedCounters;
                 rules::CardFacts facts =
                     holderFactsForLookahead(lookahead, library, controller, source.controller, card, source.card);
-                facts.rememberedKnown = true;
-                facts.isRemembered = true;
-                if (spec.rememberedCounters.validCard.matches(facts) != rules::Match::Yes) {
+                if (read.needsRemembered) {
+                    if (!source.remembered.contains(card)) {
+                        continue;
+                    }
+                    facts.rememberedKnown = true;
+                    facts.isRemembered = true;
+                }
+                if (read.effectSource && card != source.card) {
                     continue;
                 }
-                for (const QString &counterType : spec.rememberedCounters.counterTypes) {
+                if (read.validCard.matches(facts) != rules::Match::Yes) {
+                    continue;
+                }
+                int baseAmount = read.counterNum;
+                if (!read.counterExpr.isEmpty()) {
+                    const std::optional<int> computed =
+                        enterCounterAmount(source, read.counterExpr, library, controller);
+                    if (!computed) {
+                        plan.manualFallback = true;
+                        emitPreMoveRefusal(game, controller, card,
+                                           {QStringLiteral("a counter amount this Effect computes is not readable"),
+                                            QStringLiteral("enters with counters"), QStringLiteral("enter")},
+                                           ges);
+                        continue;
+                    }
+                    baseAmount = *computed;
+                }
+                bool applied = false;
+                for (const QString &counterType : read.counterTypes) {
                     const QString key = QStringLiteral("rememberedCounters:%1:%2:%3")
                                             .arg(reinterpret_cast<quintptr>(source.face))
                                             .arg(rIdx)
@@ -3237,9 +3358,15 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                     }
                     plan.usedLines.insert(key);
                     const int amount = effectsupport::replacedCounterCount(library, live, card, controller, counterType,
-                                                                           spec.rememberedCounters.counterNum,
-                                                                           controller, enteringSet);
+                                                                           baseAmount, controller, enteringSet);
                     addCounterDelta(ges, controller, table, card, counterType, amount, undoSteps);
+                    applied = true;
+                }
+                if (applied && read.afterSelfExile && undoSteps) {
+                    ResolveUndoStep step;
+                    if (effectsupport::retireEffectStatic(game, source.effectId, step)) {
+                        undoSteps->append(step);
+                    }
                 }
             }
         }

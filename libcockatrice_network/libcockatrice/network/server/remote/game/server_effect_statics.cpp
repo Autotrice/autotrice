@@ -282,6 +282,7 @@ QList<EffectReplacementSource> effectReplacementSources(Server_Game *game, const
         const rules::CardFace *face = printedFaceOf(library, card);
         EffectReplacementSource source{controller, card, face, {}, {}, {}, {}, {}};
         source.effectId = entry.id;
+        source.chosenNumber = entry.chosenNumber;
         for (const QString &name : entry.replacements) {
             const rules::EffectReplacementLine read =
                 face ? rules::effectReplacementLine(face->svars.value(name), face->svars)
