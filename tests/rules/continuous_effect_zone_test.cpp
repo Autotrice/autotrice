@@ -90,10 +90,15 @@ TEST(ContinuousEffectZone, BattlefieldIsTheDefaultZone)
 
 TEST(ContinuousEffectZone, OtherZonesStayManual)
 {
-    const QStringList reasons =
+    const QStringList commandReasons =
         reasonsFor(QStringLiteral("Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1 | "
                                   "EffectZone$ Command"));
-    EXPECT_TRUE(reasons.contains(QStringLiteral("static-param:Continuous.EffectZone")));
+    EXPECT_FALSE(commandReasons.contains(QStringLiteral("static-param:Continuous.EffectZone")))
+        << commandReasons.join(',').toStdString();
+    const QStringList stackReasons =
+        reasonsFor(QStringLiteral("Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1 | "
+                                  "EffectZone$ Stack"));
+    EXPECT_TRUE(stackReasons.contains(QStringLiteral("static-param:Continuous.EffectZone")));
 }
 
 TEST(ContinuousEffectZone, GoadIsRead)
@@ -115,7 +120,10 @@ TEST(ContinuousEffectZone, RuntimeParsersAcceptBattlefield)
                     .isEmpty());
     const ScriptAbility command = ScriptAbility::parse(QStringLiteral(
         "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1 | EffectZone$ Command"));
-    EXPECT_EQ(PtStatic::parse(command).kind, PtStatic::Unsupported);
+    EXPECT_EQ(PtStatic::parse(command).kind, PtStatic::Additive);
+    const ScriptAbility stack = ScriptAbility::parse(QStringLiteral(
+        "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1 | EffectZone$ Stack"));
+    EXPECT_EQ(PtStatic::parse(stack).kind, PtStatic::Unsupported);
 }
 
 TEST(ContinuousEffectZone, GainControlStatic)
