@@ -1548,6 +1548,22 @@ bool exiledIfLeaves(const Server_Card *card, const Server_Player *controller)
     return false;
 }
 
+QString planMoveFollowUp(MoveVerdict &verdict, const MoveFollowUpPlanner &planFollowUp)
+{
+    if (verdict.followUp.svar.isEmpty()) {
+        return {};
+    }
+    if (!planFollowUp) {
+        verdict.blocker = verdict.redirector; // the caller has no way to run the second link
+        return QStringLiteral("this replacement has a follow-up the caller cannot run");
+    }
+    const QString reason = planFollowUp(verdict.followUp);
+    if (!reason.isEmpty()) {
+        verdict.blocker = verdict.redirector;
+    }
+    return reason;
+}
+
 MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                         const QList<Server_Player *> &players,
                         const Server_Card *affected,
@@ -1556,7 +1572,8 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                         const QString &origin,
                         const QString &destination,
                         DiscardCause cause,
-                        bool cycled)
+                        bool cycled,
+                        const MoveFollowUpPlanner &planFollowUp)
 {
     std::optional<serverrules::BoardEvalScope> evalScope;
     if (!players.isEmpty() && players.first()->getGame()) {
@@ -1588,11 +1605,15 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
     // replaces it, so each gives one result); equal results count once. A Moved body (S2a1) applies to any move its
     // line matches, a graveyard redirect only to a move to a graveyard.
     QList<MoveChoice> results;
-    auto addResult = [&results](const Server_Card *redirector, const QString &zone, int position, bool madness,
-                                bool replaceSame, bool shuffle = false) {
+    auto addResult = [&results, &verdict](const Server_Card *redirector, const QString &zone, int position,
+                                          bool madness, bool replaceSame, bool shuffle = false,
+                                          const MoveFollowUp &followUp = {}) {
         for (MoveChoice &have : results) {
             if (have.zone == zone && have.libraryPosition == position && have.madness == madness &&
                 have.shuffle == shuffle) {
+                if (have.followUp.svar != followUp.svar) {
+                    verdict.blocker = redirector; // two lines with different follow-ups: not decided here
+                }
                 if (replaceSame) {
                     have.redirector = redirector;
                 }
@@ -1605,6 +1626,7 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         result.libraryPosition = position;
         result.shuffle = shuffle;
         result.madness = madness;
+        result.followUp = followUp;
         results.append(result);
     };
     // DISCARD-LIBRARY: the holder of an optional line that applies; the owner may decline it (the card then goes to the
@@ -1686,7 +1708,17 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         if (dest == destination && dest != QLatin1String("Library")) {
             return false;
         }
-        addResult(holder, zone, dest == QLatin1String("Library") ? position : 0, false, false, shuffle);
+        MoveFollowUp followUp;
+        if (body && spec.moveBody.hasFollowUp()) {
+            followUp.face = &face;
+            followUp.svar = spec.moveBody.followUpSvar;
+            followUp.source = holder;
+            followUp.moved = affected;
+        }
+        addResult(holder, zone, dest == QLatin1String("Library") ? position : 0, false, false, shuffle, followUp);
+        if (verdict.blocker) {
+            return true;
+        }
         if (graveyard && spec.redirect.optional) {
             if (optionalHolder) {
                 verdict.blocker = holder; // two optional lines: not decided here
@@ -1771,6 +1803,8 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         verdict.libraryPosition = results.first().libraryPosition;
         verdict.shuffle = results.first().shuffle;
         verdict.madness = results.first().madness;
+        verdict.followUp = results.first().followUp;
+        planMoveFollowUp(verdict, planFollowUp);
     } else if (results.size() > 1) {
         // CR 616.1: no line comes first by rule (all rank equally) and the results differ: the affected player picks.
         for (MoveChoice &each : results) {
@@ -1782,6 +1816,9 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                          : each.shuffle             ? QStringLiteral("Shuffle it into its owner's library")
                          : each.libraryPosition < 0 ? QStringLiteral("Put it on the bottom of its owner's library")
                                                     : QStringLiteral("Put it on top of its owner's library");
+            if (!each.followUp.svar.isEmpty()) {
+                each.label += QStringLiteral(" and run its extra effect");
+            }
         }
         verdict.choices = results;
         verdict.blocker = results.first().redirector; // a caller that can't ask refuses
@@ -1825,7 +1862,9 @@ bool askMoveChoice(MoveVerdict &verdict,
     verdict.redirector = picked.redirector;
     verdict.zone = picked.zone;
     verdict.libraryPosition = picked.libraryPosition;
+    verdict.shuffle = picked.shuffle;
     verdict.madness = picked.madness;
+    verdict.followUp = picked.followUp;
     verdict.blocker = nullptr;
     verdict.choices.clear();
     return true;

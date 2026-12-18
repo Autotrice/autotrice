@@ -103,6 +103,8 @@ struct Step
     QList<std::pair<int, int>> noUntap = {};
     /// Handler: an effect planned by a registered EffectHandler
     std::shared_ptr<PlannedEffect> effect = {};
+    /// LeaveBattlefield: the follow-up links of a Moved replacement, run after the move with their own undo
+    QList<std::shared_ptr<PlannedEffect>> followUps = {};
     /// Damage, CardCounter (loyalty), Life: the step is damage dealt by a DealDamage / DamageAll link, so
     /// DamageDone triggers watch it
     bool dealsDamage = false;
