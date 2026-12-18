@@ -2582,10 +2582,9 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
     const int cycledId = card->getId();
     bool toMadness = false;
     if (exileZone && (!game->getPendingResolve() || game->getPendingResolve()->madness)) {
-        const effectsupport::MoveVerdict verdict =
-            effectsupport::moveVerdict(*library, serverrules::livePlayers(game), card, this, this,
-                                       QStringLiteral("Hand"), QStringLiteral("Graveyard"),
-                                       effectsupport::DiscardCause::Unknown, /*cycled=*/true);
+        const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
+            *library, serverrules::livePlayers(game), card, this, this, QStringLiteral("Hand"),
+            QStringLiteral("Graveyard"), effectsupport::DiscardCause::Unknown, /*cycled=*/true);
         toMadness = !verdict.blocker && verdict.redirector == card && verdict.zone == QLatin1String(ZoneNames::EXILE);
     }
     CardToMove move;

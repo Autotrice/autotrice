@@ -134,11 +134,10 @@ const char *kScripts[][2] = {
      "SVar:GraveExile:Event$ Moved | ActiveZones$ Command | Destination$ Graveyard | ValidCard$ Card.!token+YouOwn | "
      "ReplaceWith$ ExileR\n"
      "SVar:ExileR:DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Exile | Defined$ ReplacedCard\n"},
-    {"decoy",
-     "Name:Test Decoy\nManaCost:2\nTypes:Artifact Creature\nPT:1/1\n"
-     "R:Event$ Moved | ActiveZones$ Battlefield | Origin$ Battlefield | ExcludeDestination$ Exile | "
-     "ValidCard$ Card.Self | ReplaceWith$ ExileR\n"
-     "SVar:ExileR:DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | Defined$ ReplacedCard\n"},
+    {"decoy", "Name:Test Decoy\nManaCost:2\nTypes:Artifact Creature\nPT:1/1\n"
+              "R:Event$ Moved | ActiveZones$ Battlefield | Origin$ Battlefield | ExcludeDestination$ Exile | "
+              "ValidCard$ Card.Self | ReplaceWith$ ExileR\n"
+              "SVar:ExileR:DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | Defined$ ReplacedCard\n"},
 };
 
 std::string makeDeck()
@@ -471,12 +470,13 @@ TEST_F(MovedRunchainTest, AnExcludedDestinationIsNoRedirect)
     ASSERT_NE(decoy, nullptr);
     const QList<Server_Player *> live = serverrules::livePlayers(game);
     // Leaving to anywhere but exile is redirected to exile...
-    effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
-        server.library, live, decoy, players[0], players[0], QStringLiteral("Battlefield"), QStringLiteral("Graveyard"));
+    effectsupport::MoveVerdict verdict =
+        effectsupport::moveVerdict(server.library, live, decoy, players[0], players[0], QStringLiteral("Battlefield"),
+                                   QStringLiteral("Graveyard"));
     EXPECT_EQ(verdict.zone, QLatin1String(ZoneNames::EXILE));
     // ...and a move that already goes to exile is left alone (no redirect that would only change its bookkeeping).
     verdict = effectsupport::moveVerdict(server.library, live, decoy, players[0], players[0],
-                                        QStringLiteral("Battlefield"), QStringLiteral("Exile"));
+                                         QStringLiteral("Battlefield"), QStringLiteral("Exile"));
     EXPECT_EQ(verdict.redirector, nullptr);
 }
 
