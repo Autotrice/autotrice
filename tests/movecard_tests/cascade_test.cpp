@@ -41,6 +41,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is defined by the linked server library; this test only assigns it.
 
 namespace
 {
@@ -99,6 +100,9 @@ const char *kScripts[][2] = {
     {"forest", "Name:Test Forest\nTypes:Basic Land Forest\n"},
     {"cheap", "Name:Test Cheap\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"big", "Name:Test Big\nManaCost:4 G G\nTypes:Creature Wurm\nPT:6/6\n"},
+    {"watcher", "Name:Test Cast Watcher\nManaCost:5\nTypes:Artifact\n"
+                "T:Mode$ SpellCast | ValidCard$ Card | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+                "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
 };
 
 const char *kRealFiles[][2] = {
@@ -116,7 +120,7 @@ QString realScript(const QString &file)
 std::string makeDeck(bool withReal)
 {
     DeckList deck;
-    for (const char *name : {"Test Cascader", "Test Double Cascader"}) {
+    for (const char *name : {"Test Cascader", "Test Double Cascader", "Test Cast Watcher"}) {
         deck.addCard(name, "main");
     }
     if (withReal) {
@@ -282,6 +286,30 @@ protected:
         return result;
     }
 
+    /// Moves the first card called @p name from the library to the battlefield.
+    static Server_Card *placeOnTable(Server_Player *player, const QString &name)
+    {
+        Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+        const QList<Server_Card *> cards = deck->getCards();
+        for (int i = 0; i < cards.size(); ++i) {
+            if (cards[i]->getName() != name) {
+                continue;
+            }
+            CardToMove move;
+            move.set_card_id(i);
+            GameEventStorage ges;
+            EXPECT_EQ(player->moveCard(ges, deck, {&move}, table, 0, 0), Response::RespOk);
+            for (Server_Card *moved : table->getCards()) {
+                if (moved->getName() == name) {
+                    return moved;
+                }
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
     /// Puts a card called names[i] at library index i, for each i in turn (the cards above stay untouched).
     static void arrange(Server_Player *player, const QStringList &names)
     {
@@ -410,6 +438,35 @@ TEST_F(CascadeTest, CastingOffersTheTriggerAndTheFoundCardIsCastForFree)
     EXPECT_EQ(library(p), before);
     EXPECT_EQ(p->getZones().value(ZoneNames::STACK)->getCard(before[2]), nullptr);
     EXPECT_EQ(p->getZones().value(ZoneNames::EXILE)->getCards().size(), 0);
+}
+
+TEST_F(CascadeTest, ACascadedCastOffersSpellCastTriggers)
+{
+    startGame();
+    Server_Player *p = players[0];
+    arrange(p, {"Test Big", "Test Forest", "Test Cheap", "Test Cheap"});
+    cast(p, "Test Cascader");
+    // After the cascader is cast, so the watcher does not see that cast: only the cascaded one.
+    ASSERT_NE(placeOnTable(p, "Test Cast Watcher"), nullptr);
+    ASSERT_EQ(offers(p).size(), 1);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, offers(p)[0], ges), Response::RespOk);
+    const Event_PromptRequest ask = requestOf(ges);
+    ASSERT_TRUE(ask.has_prompt());
+    GameEventStorage done;
+    ASSERT_EQ(answer(p, ask.prompt().prompt_id(), {0}, done), Response::RespOk);
+    int watchers = 0;
+    for (const Server_Card *offer : offers(p)) {
+        watchers += offer->getName() == QStringLiteral("Test Cast Watcher") ? 1 : 0;
+    }
+    EXPECT_EQ(watchers, 1) << "whenever you cast a spell fires for the cascaded cast";
+    // The offer is kept with the cast: undoing the cascade takes it back.
+    EXPECT_EQ(undoResolve(p), Response::RespOk);
+    watchers = 0;
+    for (const Server_Card *offer : offers(p)) {
+        watchers += offer->getName() == QStringLiteral("Test Cast Watcher") ? 1 : 0;
+    }
+    EXPECT_EQ(watchers, 0) << "undo withdraws the cast's trigger";
 }
 
 TEST_F(CascadeTest, DecliningPutsEverythingOnTheBottom)
