@@ -29,6 +29,7 @@ const QString kDestroy = QStringLiteral("DB$ Destroy | Defined$ Remembered");
 TEST(DelayedRefsSpec, TheEventsCardsAreRead)
 {
     const QList<QPair<QString, Object>> forms = {{"TriggeredNewCardLKICopy", Object::NewCard},
+                                                 {"TriggeredCardLKICopy", Object::Card},
                                                  {"TriggeredAttackerLKICopy", Object::Attacker},
                                                  {"TriggeredBlockerLKICopy", Object::Blocker},
                                                  {"TriggeredTargetLKICopy", Object::Target}};
@@ -43,8 +44,8 @@ TEST(DelayedRefsSpec, TheEventsCardsAreRead)
 
 TEST(DelayedRefsSpec, OtherEventNamesStayManual)
 {
-    for (const char *form : {"TriggeredCardLKICopy", "TriggeredSource", "TriggeredNewCardLKICopy & TriggeredCardOwner",
-                             "TriggeredBlockersLKICopy"}) {
+    for (const char *form :
+         {"TriggeredSource", "TriggeredNewCardLKICopy & TriggeredCardOwner", "TriggeredBlockersLKICopy"}) {
         EXPECT_TRUE(parse(form, kEndStep, kDestroy).reasons.contains(QString("delayed:RememberObjects.") + form))
             << form;
     }
