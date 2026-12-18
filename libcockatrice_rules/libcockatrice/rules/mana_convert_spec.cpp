@@ -70,11 +70,10 @@ ManaConvertStatic ManaConvertStatic::parse(const ScriptAbility &ability)
         // where the facts that know an owner are at hand.
         if (selector.contains(QLatin1String("YouDontOwn"))) {
             result.notOwned = true;
-            static const QRegularExpression strip[] = {
-                QRegularExpression(QStringLiteral("\\+YouDontOwn\\b")),
-                QRegularExpression(QStringLiteral("YouDontOwn\\+")),
-                QRegularExpression(QStringLiteral("\\.YouDontOwn\\b")),
-                QRegularExpression(QStringLiteral("\\bYouDontOwn\\b"))};
+            static const QRegularExpression strip[] = {QRegularExpression(QStringLiteral("\\+YouDontOwn\\b")),
+                                                       QRegularExpression(QStringLiteral("YouDontOwn\\+")),
+                                                       QRegularExpression(QStringLiteral("\\.YouDontOwn\\b")),
+                                                       QRegularExpression(QStringLiteral("\\bYouDontOwn\\b"))};
             for (const QRegularExpression &re : strip) {
                 selector.remove(re);
             }
@@ -143,10 +142,8 @@ Match ManaConvertStatic::covers(const SpendPurpose &purpose, bool byController) 
     if (notOwned) {
         // Only answered where the caller knows the owner (a card in a hand, graveyard or exile): on a battlefield
         // the owner is not tracked, so it stays Unknown rather than guessing.
-        const Match owned = !purpose.facts.ownerKnown ? Match::Unknown
-                            : purpose.facts.youOwn  ? Match::No
-                                                    : Match::Yes;
-        answer = answer == Match::No || owned == Match::No       ? Match::No
+        const Match owned = !purpose.facts.ownerKnown ? Match::Unknown : purpose.facts.youOwn ? Match::No : Match::Yes;
+        answer = answer == Match::No || owned == Match::No             ? Match::No
                  : answer == Match::Unknown || owned == Match::Unknown ? Match::Unknown
                                                                        : Match::Yes;
     }

@@ -1075,8 +1075,8 @@ QList<ManaBonus> manaBonuses(const CardFace &face)
         }
         ManaBonus bonus;
         bonus.triggerIndex = triggerIndex;
-        static const QSet<QString> allowed = {"ValidCard", "Activator", "Execute", "TriggerZones", "Static",
-                                              "Produced"};
+        static const QSet<QString> allowed = {"ValidCard",    "Activator", "Execute",
+                                              "TriggerZones", "Static",    "Produced"};
         for (const auto &param : trigger.params) {
             if (!isIgnoredParam(param.first) && !allowed.contains(param.first)) {
                 bonus.unsupported << QStringLiteral("param:") + param.first;

@@ -152,10 +152,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Lord",   "Test Patron",   "Test Rider",    "Test Bear",   "Test Mule",
-                             "Test Glory",  "Test Bandit",   "Test Sprawl",   "Test Gauntlet", "Test War Room",
-                             "Test Imp",    "Test Rune",     "Test Dawn",     "Test Costly",
-                             "Test Bandit", "Test Scorch"}) {
+    for (const char *name : {"Test Lord", "Test Patron", "Test Rider", "Test Bear", "Test Mule", "Test Glory",
+                             "Test Bandit", "Test Sprawl", "Test Gauntlet", "Test War Room", "Test Imp", "Test Rune",
+                             "Test Dawn", "Test Costly", "Test Bandit", "Test Scorch"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -376,8 +375,11 @@ protected:
     }
 
     /// Pays @p spell's cost, tapping @p source for the mana; @p why gets the answer's issues.
-    static Response::ResponseCode
-    payWith(Server_Player *player, Server_Card *spell, Server_Card *source, GameEventStorage &ges, QString *why = nullptr)
+    static Response::ResponseCode payWith(Server_Player *player,
+                                          Server_Card *spell,
+                                          Server_Card *source,
+                                          GameEventStorage &ges,
+                                          QString *why = nullptr)
     {
         Command_PayCost cmd;
         cmd.set_card_id(spell->getId());
@@ -695,7 +697,8 @@ TEST_F(GrantedManaTest, TapsForManaChosenBonusFollowsTheChosenColourAndUndoResto
     sprawl->setParentCard(forest);
     sprawl->setChosenColor(QStringLiteral("Green"));
     GameEventStorage ges;
-    ASSERT_EQ(tap(players[0], forest, ges).code, Response::RespOk) << reasonOf(ges, Event_GameLogNotice::MANA_REFUSED).toStdString();
+    ASSERT_EQ(tap(players[0], forest, ges).code, Response::RespOk)
+        << reasonOf(ges, Event_GameLogNotice::MANA_REFUSED).toStdString();
     EXPECT_EQ(pool(players[0], "g"), 2) << "the Forest's own G and the chosen G";
     GameEventStorage undo;
     ASSERT_EQ(undoMana(players[0], undo), Response::RespOk);
@@ -733,8 +736,8 @@ TEST_F(GrantedManaTest, ATapsForManaChosenColorTriggerIsOfferedOnlyForThatColour
     const rules::FaceSupport support = rules::checkSupport(gauntletFace);
     EXPECT_TRUE(support.vetoReasons.isEmpty()) << support.vetoReasons.join(' ').toStdString();
     for (const rules::AbilitySupport &trigger : support.abilities) {
-        EXPECT_TRUE(trigger.supported)
-            << trigger.source.toStdString() << ' ' << trigger.reasons.join(' ').toStdString();
+        EXPECT_TRUE(trigger.supported) << trigger.source.toStdString() << ' '
+                                       << trigger.reasons.join(' ').toStdString();
     }
     put(players[1], "Test Scorch");
     gauntlet->setChosenColor(QStringLiteral("Green"));

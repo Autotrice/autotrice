@@ -23,10 +23,9 @@ namespace
 
 QStringList checkMana(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"Produced",      "RestrictValid", "PersistentMana",
-                                          "Defined",       "ValidTgts",     "TargetMin",
-                                          "TargetMax",     "AddsKeywords",  "AddsKeywordsValid",
-                                          "AddsKeywordsUntil"};
+    static const QSet<QString> allowed = {"Produced",          "RestrictValid",    "PersistentMana", "Defined",
+                                          "ValidTgts",         "TargetMin",        "TargetMax",      "AddsKeywords",
+                                          "AddsKeywordsValid", "AddsKeywordsUntil"};
     ScriptAbility rest = ability;
     rest.params.removeIf([](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("Amount"); });
     QStringList reasons = checkLinkParams(rest, allowed, playerChosen);
