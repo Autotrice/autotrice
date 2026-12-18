@@ -1495,16 +1495,19 @@ bool onlyUnpromptedParams(const rules::ScriptAbility &link)
                  (value == QLatin1String("Hand") || value == QLatin1String("Random"))) ||
                 (pair.first == QLatin1String("Defined") &&
                  (value == QLatin1String("You") || value == QLatin1String("Player") ||
-                  value == QLatin1String("Player.Opponent"))) ||
+                  value == QLatin1String("Player.Opponent") || rules::isRememberedPlayer(value))) ||
                 (pair.first == QLatin1String("NumCards") && mode == QLatin1String("Random") && value.toInt(&ok) >= 0 &&
-                 ok)) {
+                 ok) ||
+                (pair.first == QLatin1String("RememberDiscarded") && value == QLatin1String("True"))) {
+                // Q8a: a RepeatEach iteration's player is fixed, and remembering the discard asks nothing.
                 continue;
             }
             return false;
         }
         if ((pair.first == QLatin1String("SacValid") &&
              (value == QLatin1String("Self") || value == QLatin1String("Card.Self"))) ||
-            (pair.first == QLatin1String("Amount") && value == QLatin1String("1"))) {
+            (pair.first == QLatin1String("Amount") && value == QLatin1String("1")) ||
+            (pair.first == QLatin1String("RememberSacrificed") && value == QLatin1String("True"))) {
             continue;
         }
         return false;
@@ -6456,6 +6459,37 @@ QString runResolveSegment(SegmentContext &seg,
             int pickAmount = 0;
             if (randomLink) {
                 pickAmount = link.param(QStringLiteral("NumCards"), QStringLiteral("1")).trimmed().toInt();
+            }
+            // Q8a: `RememberDiscarded$ True` remembers the cards this late pick takes. For a discard of the
+            // whole hand they are the hand it will have, known here when no earlier step changed that player's
+            // hand (steps name their player).
+            if (discardLink && !randomLink &&
+                link.param(QStringLiteral("RememberDiscarded")).trimmed() == QLatin1String("True")) {
+                for (const int id : pickPlayers) {
+                    Server_Player *pick = nullptr;
+                    for (Server_Player *candidate : players) {
+                        pick = candidate->getPlayerId() == id ? candidate : pick;
+                    }
+                    bool touched = false;
+                    for (const Step &earlier : steps) {
+                        for (const Server_Player *who : earlier.players) {
+                            if (who && who->getPlayerId() == id &&
+                                (earlier.kind == Step::Draw || earlier.kind == Step::Discard ||
+                                 earlier.kind == Step::Handler)) {
+                                touched = true;
+                            }
+                        }
+                    }
+                    if (!pick || touched) {
+                        continue;
+                    }
+                    remembered.produced = true;
+                    for (Server_Card *each : pick->getZones().value(ZoneNames::HAND)->getCards()) {
+                        if (!remembered.cards.contains(each)) {
+                            remembered.cards.append(each);
+                        }
+                    }
+                }
             }
             Step late{Step::Handler, {}, 0};
             late.effect = std::make_shared<UnpromptedPickEffect>(

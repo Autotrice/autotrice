@@ -118,9 +118,59 @@ bool parseCountAmount(const QString &text, RepeatEachPlan::Amount &out)
 bool takesCountAmount(const QString &api, const QString &key)
 {
     return (api == QLatin1String("LoseLife") && key == QLatin1String("LifeAmount")) ||
+           (api == QLatin1String("GainLife") && key == QLatin1String("LifeAmount")) ||
+           (api == QLatin1String("SetLife") && key == QLatin1String("LifeAmount")) ||
            (api == QLatin1String("DealDamage") && key == QLatin1String("NumDmg")) ||
            (api == QLatin1String("Sacrifice") && key == QLatin1String("Amount")) ||
            (api == QLatin1String("Token") && key == QLatin1String("TokenAmount"));
+}
+
+/// REPEAT-REMEMBERED-AMOUNT: an amount that the resolver works out from the remembered set while it plans the link
+/// (`Remembered$Amount`, `Count$RememberedSize`, optionally with literal math). The chain's own earlier links fill that
+/// set, so the amount is left as written instead of being read when the iteration is set up.
+bool rememberedAmountText(const QString &text)
+{
+    static const QRegularExpression shape(QStringLiteral(
+        "^(?:Remembered\\$(?:Amount|Number)|Count\\$RememberedSize)"
+        "((?:/(?:Twice|Thrice|HalfUp|HalfDown|(?:Plus|Minus|Times|LimitMax|LimitMin|DivideEvenlyUp|DivideEvenlyDown)"
+        "\\.\\d+))*)$"));
+    return shape.match(text.trimmed()).hasMatch();
+}
+
+/// A numeric parameter a link works out from its amount text when the link is planned, so a remembered amount may be
+/// left to it.
+bool takesDeferredAmount(const QString &api, const QString &key)
+{
+    static const QHash<QString, QStringList> keys = {
+        {"Draw", {"NumCards"}},       {"Mill", {"NumCards"}},     {"LoseLife", {"LifeAmount"}},
+        {"GainLife", {"LifeAmount"}}, {"DealDamage", {"NumDmg"}}, {"Discard", {"NumCards"}},
+        {"Sacrifice", {"Amount"}},    {"Token", {"TokenAmount"}}, {"Repeat", {"MaxRepeat"}},
+    };
+    return keys.value(api).contains(key);
+}
+
+/// True when a link of the flattened chain leaves an amount to the remembered set (see rememberedAmountText()).
+bool chainReadsRemembered(const QString &head, const QMap<QString, QString> &svars)
+{
+    QSet<QString> seen;
+    for (QString name = head; !name.isEmpty() && !seen.contains(name);) {
+        seen.insert(name);
+        const ScriptAbility sub = ScriptAbility::parse(svars.value(name));
+        if (!sub.isValid()) {
+            return false;
+        }
+        for (const auto &[key, value] : sub.params) {
+            if (key == QLatin1String("SubAbility")) {
+                continue;
+            }
+            const QString text = value.trimmed();
+            if (rememberedAmountText(text) || rememberedAmountText(svars.value(text))) {
+                return true;
+            }
+        }
+        name = sub.param(QStringLiteral("SubAbility")).trimmed();
+    }
+    return false;
 }
 
 /// The selector of a count parseCountAmount() wrote.
@@ -306,6 +356,8 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
             plan.zone = QStringLiteral("grave");
         } else if (zone == QLatin1String("Hand")) {
             plan.zone = QStringLiteral("hand");
+        } else if (zone == QLatin1String("Exile")) {
+            plan.zone = QStringLiteral("exile");
         } else {
             r << QStringLiteral("param:RepeatEach.Zone:%1").arg(zone);
         }
@@ -369,6 +421,9 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         r << QStringLiteral("param:RepeatEach.RepeatSubAbility:missing");
         return plan;
     }
+    // REPEAT-REMEMBERED-AMOUNT: the chain reads the set its own links remember, so those links and the Cleanup that
+    // clears it are part of the plan.
+    const bool rememberedReads = !overCards && chainReadsRemembered(name, svars);
     QSet<QString> seen;
     while (!name.isEmpty()) {
         if (seen.contains(name) || plan.chain.size() >= 8) {
@@ -455,7 +510,7 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 }
             } else if (sub.api == QLatin1String("ChooseCard") && key == QLatin1String("RememberChosen")) {
                 // the chosen cards collect across the iterations for the links after the RepeatEach
-            } else if ((key == QLatin1String("Defined") ||
+            } else if ((key == QLatin1String("Defined") || key == QLatin1String("UnlessPayer") ||
                         (sub.api == QLatin1String("Token") && key == QLatin1String("TokenOwner")) ||
                         (sub.api == QLatin1String("ChangeZone") &&
                          (key == QLatin1String("DefinedPlayer") || key == QLatin1String("Chooser")))) &&
@@ -463,6 +518,7 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 // J4c: a ChangeZone's `DefinedPlayer$ Remembered` / `Chooser$ Player.IsRemembered` is the iteration's
                 // player too: that player's zone, picked by them
                 // (a Token's TokenOwner$ is the iteration's player: the tokens are owned by that player)
+                // Q8a: and a body's `UnlessPayer$ Remembered` is the iteration's player: they pay or decline.
                 value = QString::fromLatin1(kRememberedPlayer);
             } else if (sub.api == QLatin1String("Token") && key == QLatin1String("TokenAttacking") &&
                        (value.trimmed() == QLatin1String("Remembered") ||
@@ -471,6 +527,19 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 // planeswalkers).
                 value = QString::fromLatin1(kRememberedPlayer) +
                         (value.contains(QLatin1String("Planeswalker")) ? QStringLiteral("&PW") : QString());
+            } else if (rememberedReads && value.trimmed() == QLatin1String("True") &&
+                       (key == QLatin1String("RememberDiscarded") || key == QLatin1String("RememberChanged") ||
+                        key == QLatin1String("RememberSacrificed") || key == QLatin1String("RememberDestroyed") ||
+                        key == QLatin1String("RememberTargets") || key == QLatin1String("ForgetOtherRemembered"))) {
+                // REPEAT-REMEMBERED-AMOUNT: the resolver fills the planned remembered set with these cards; the chain
+                // check below makes sure a read comes after a producer and a Cleanup clears the set after the read.
+            } else if (rememberedReads && sub.api == QLatin1String("Cleanup") &&
+                       key == QLatin1String("ClearRemembered") && value.trimmed() == QLatin1String("True")) {
+                // The set is read during this iteration only: clearing it keeps the next iteration's read the same.
+            } else if (rememberedReads && takesDeferredAmount(sub.api, key) &&
+                       (rememberedAmountText(value) || rememberedAmountText(svars.value(value.trimmed())))) {
+                // Left as written: the resolver works the amount out from the remembered set when it plans this link,
+                // after the links that fill it.
             } else if (key.startsWith(QLatin1String("Remember")) || key.startsWith(QLatin1String("Forget"))) {
                 if (value.trimmed() != QLatin1String("False")) {
                     r << QStringLiteral("repeat:%1.%2").arg(sub.api, key);
@@ -495,6 +564,50 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         }
         sub.params = params;
         plan.chain.append(sub);
+    }
+    if (rememberedReads) {
+        // Every iteration must see only its own cards: a producer before the read, and a Cleanup after it so the
+        // next iteration starts empty. The first iteration starts empty only when the RepeatEach is the resolve's
+        // first link or an earlier link cleared the set.
+        int producer = -1;
+        int lastClear = -1;
+        int lastRead = -1;
+        bool clearBeforeFirstRead = false;
+        for (int i = 0; i < plan.chain.size(); ++i) {
+            const ScriptAbility &sub = plan.chain.at(i);
+            for (const auto &[key, value] : sub.params) {
+                const QString text = value.trimmed();
+                const bool on = text.compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
+                if (on && (key == QLatin1String("RememberDiscarded") || key == QLatin1String("RememberChanged") ||
+                           key == QLatin1String("RememberSacrificed") || key == QLatin1String("RememberDestroyed") ||
+                           key == QLatin1String("RememberTargets"))) {
+                    producer = i;
+                } else if (on && key == QLatin1String("ForgetOtherRemembered")) {
+                    producer = -1;
+                    lastClear = i;
+                } else if (on && sub.api == QLatin1String("Cleanup") && key == QLatin1String("ClearRemembered")) {
+                    producer = -1;
+                    lastClear = i;
+                } else if (takesDeferredAmount(sub.api, key) &&
+                           (rememberedAmountText(value) || rememberedAmountText(svars.value(text)))) {
+                    if (lastRead < 0) {
+                        clearBeforeFirstRead = lastClear >= 0;
+                    }
+                    lastRead = i;
+                    if (producer < 0) {
+                        r << QStringLiteral("repeat:Remembered.no-producer");
+                    }
+                }
+            }
+        }
+        if (lastRead >= 0) {
+            if (!clearBeforeFirstRead && link.kind != QLatin1String("SP")) {
+                r << QStringLiteral("repeat:Remembered.stale");
+            }
+            if (lastClear <= lastRead) {
+                r << QStringLiteral("repeat:Remembered.no-cleanup");
+            }
+        }
     }
     if (plan.deferred && (!plan.amounts.isEmpty() || plan.damageFromCard)) {
         r << QStringLiteral("param:RepeatEach.DefinedCards:targeted-card-stat"); // reads the card itself: separate
@@ -578,7 +691,7 @@ QList<ScriptAbility> RepeatEachPlan::instantiate(int playerId, const std::functi
             for (auto &pair : sub.params) {
                 if ((pair.first == QLatin1String("Defined") || pair.first == QLatin1String("ChoiceController") ||
                      pair.first == QLatin1String("TokenOwner") || pair.first == QLatin1String("DefinedPlayer") ||
-                     pair.first == QLatin1String("Chooser")) &&
+                     pair.first == QLatin1String("Chooser") || pair.first == QLatin1String("UnlessPayer")) &&
                     pair.second == QLatin1String(kRememberedPlayer)) {
                     pair.second = QStringLiteral("%1:%2").arg(QLatin1String(kRememberedPlayer)).arg(playerId);
                 } else if (pair.first == QLatin1String("TokenAttacking") &&

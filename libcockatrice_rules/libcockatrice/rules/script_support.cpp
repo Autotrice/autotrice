@@ -1825,13 +1825,18 @@ static bool unpromptedPick(const ScriptAbility &ability)
         }
         if (pair.first == QLatin1String("Defined") &&
             (value == QLatin1String("You") || value == QLatin1String("Player") ||
-             value == QLatin1String("Player.Opponent"))) {
+             value == QLatin1String("Player.Opponent") || isRememberedPlayer(value))) {
+            // Q8a: a RepeatEach iteration's player is fixed, like the plain player groups.
             continue;
         }
         bool literal = false;
         if (pair.first == QLatin1String("NumCards") && mode == QLatin1String("Random") && value.toInt(&literal) >= 0 &&
             literal) {
             continue;
+        }
+        if ((pair.first == QLatin1String("RememberDiscarded") || pair.first == QLatin1String("RememberSacrificed")) &&
+            value == QLatin1String("True")) {
+            continue; // bookkeeping only: remembering what the pick took asks nothing
         }
         return false;
     }

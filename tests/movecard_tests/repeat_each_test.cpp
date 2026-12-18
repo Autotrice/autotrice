@@ -187,6 +187,38 @@ const char *kScripts[][2] = {
     {"remember",
      "Name:Test Remember\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ "
      "DBDiscard\nSVar:DBDiscard:DB$ Discard | Defined$ Player.IsRemembered | Mode$ Hand | RememberDiscarded$ True\n"},
+    // Dark Deal-like: each player discards their hand, then draws that many minus one.
+    {"wheeldeal",
+     "Name:Test Wheel Deal\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ "
+     "DBDiscard\nSVar:DBDiscard:DB$ Discard | Defined$ Player.IsRemembered | Mode$ Hand | RememberDiscarded$ True | "
+     "SubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | Defined$ Player.IsRemembered | NumCards$ X | SubAbility$ DBClean\n"
+     "SVar:DBClean:DB$ Cleanup | ClearRemembered$ True\nSVar:X:Remembered$Amount/Minus.1\n"},
+    // Molten Psyche-like: each player's hand is exiled, then that many cards are drawn.
+    {"windsofchange",
+     "Name:Test Winds\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ "
+     "DBShuffle\nSVar:DBShuffle:DB$ ChangeZoneAll | Defined$ Player.IsRemembered | Origin$ Hand | ChangeType$ Card | "
+     "Destination$ Exile | RememberChanged$ True | SubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | Defined$ "
+     "Player.IsRemembered | NumCards$ X | SubAbility$ DBClean\nSVar:DBClean:DB$ Cleanup | ClearRemembered$ True\n"
+     "SVar:X:Remembered$Amount\n"},
+    // A remembered amount with no producer, and one with no Cleanup after it: both stay manual.
+    {"nowheel",
+     "Name:Test No Wheel\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ "
+     "DBDraw\nSVar:DBDraw:DB$ Draw | Defined$ Player.IsRemembered | NumCards$ X\nSVar:X:Remembered$Amount\n"},
+    {"leakywheel",
+     "Name:Test Leaky Wheel\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ "
+     "DBDiscard\nSVar:DBDiscard:DB$ Discard | Defined$ Player.IsRemembered | Mode$ Hand | RememberDiscarded$ True | "
+     "SubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | Defined$ Player.IsRemembered | NumCards$ X\n"
+     "SVar:X:Remembered$Amount\n"},
+    // Biorhythm-like: each player's life becomes the number of creatures they control.
+    {"equalizer",
+     "Name:Test Equalizer\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ "
+     "DBSet\nSVar:DBSet:DB$ SetLife | Defined$ Player.IsRemembered | LifeAmount$ X\n"
+     "SVar:X:Count$Valid Creature.RememberedPlayerCtrl\n"},
+    // Each opponent sacrifices a creature unless they pay 1 life for it.
+    {"tariff",
+     "Name:Test Tariff\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Player.Opponent | "
+     "RepeatSubAbility$ DBSac\nSVar:DBSac:DB$ Sacrifice | Defined$ Player.IsRemembered | Amount$ 1 | SacValid$ "
+     "Creature | UnlessCost$ PayLife<1> | UnlessPayer$ Player.IsRemembered\n"},
 };
 
 /// The real script of @p file ("r/rakdos_charm.txt"), or an empty string (FORGE_CARDSFOLDER unset).
@@ -218,11 +250,12 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Drain",     "Test All",       "Test Halve",   "Test Mill",    "Test Late",    "Test Cards",
-          "Test Remember",  "Test Each",      "Test Ordered", "Test Grave",   "Test Selfie",  "Test Exiler",
-          "Test Bouncer",   "Test Forgetful", "Test Relayer", "Test Sweeper", "Test Imprint", "Test Recall",
-          "Test Nest",      "Test Power",     "Test Value",   "Test Both",    "Test Leech",   "Rakdos Charm",
-          "Sylvan Library", "Test Razer",     "Test Smite",   "Test Pitch",   "Test Golem"}) {
+         {"Test Drain",     "Test All",       "Test Halve",    "Test Mill",        "Test Late",     "Test Cards",
+          "Test Remember",  "Test Each",      "Test Ordered",  "Test Grave",       "Test Selfie",   "Test Exiler",
+          "Test Bouncer",   "Test Forgetful", "Test Relayer",  "Test Sweeper",     "Test Imprint",  "Test Recall",
+          "Test Nest",      "Test Power",     "Test Value",    "Test Both",        "Test Leech",    "Rakdos Charm",
+          "Sylvan Library", "Test Razer",     "Test Smite",    "Test Pitch",       "Test Golem",    "Test Wheel Deal",
+          "Test Winds",     "Test Tariff",    "Test No Wheel", "Test Leaky Wheel", "Test Equalizer"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
@@ -858,4 +891,173 @@ TEST_F(RepeatEachTest, RememberedRepeatsOncePerDiscardedCardAndUndoesAsOne)
     ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
     EXPECT_EQ(handSize(players[0]), hand);
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
+}
+
+namespace
+{
+/// Answers the pending resolve as its responder: @p option for an UNLESS_PAY, else the first min options.
+void answerPending(Server_Game *game, Server_Player *const *players, int count, int option = 0)
+{
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr);
+    Server_Player *responder = nullptr;
+    for (int i = 0; i < count; ++i) {
+        if (players[i]->getPlayerId() == pending->responderId) {
+            responder = players[i];
+        }
+    }
+    ASSERT_NE(responder, nullptr);
+    Command_PromptResponse response;
+    response.set_prompt_id(pending->promptId);
+    if (pending->spec.kind == PromptSpec::UnlessPay) {
+        response.add_option(option);
+    } else {
+        for (int i = 0; i < qMax(1, pending->spec.min); ++i) {
+            response.add_option(i);
+        }
+    }
+    GameEventStorage ges;
+    ResponseContainer rc(0);
+    ASSERT_EQ(responder->cmdPromptResponse(response, rc, ges), Response::RespOk);
+    ges.sendToGame(game);
+}
+
+/// Answers @p option to every pending question (an UNLESS_PAY, then the picks its payment asks).
+void answerAll(Server_Game *game, Server_Player *const *players, int count, int option)
+{
+    bool first = true;
+    for (int guard = 0; guard < 6 && game->getPendingResolve(); ++guard) {
+        answerPending(game, players, count, first ? option : 0);
+        first = false;
+    }
+}
+} // namespace
+
+TEST_F(RepeatEachTest, WheelDiscardsThenDrawsRememberedMinusOneAndUndoesAsOne)
+{
+    startGame();
+    CAST(spell, "Test Wheel Deal", players[0]);
+    for (int i = 0; i < 3; ++i) {
+        put(players[0], "Forest", ZoneNames::HAND);
+    }
+    for (int i = 0; i < 2; ++i) {
+        put(players[1], "Forest", ZoneNames::HAND);
+    }
+    int hand[2], library[2], grave[2];
+    for (int i = 0; i < 2; ++i) {
+        hand[i] = handSize(players[i]);
+        library[i] = int(zone(players[i], ZoneNames::DECK)->getCards().size());
+        grave[i] = int(zone(players[i], ZoneNames::GRAVE)->getCards().size());
+    }
+    ASSERT_GT(hand[0], hand[1]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    for (int i = 0; i < 2; ++i) {
+        EXPECT_EQ(handSize(players[i]), hand[i] - 1) << i << " discards all, draws that many minus one";
+        EXPECT_EQ(int(zone(players[i], ZoneNames::DECK)->getCards().size()), library[i] - (hand[i] - 1)) << i;
+        EXPECT_EQ(int(zone(players[i], ZoneNames::GRAVE)->getCards().size()), grave[i] + hand[i] + (i == 0 ? 1 : 0))
+            << i << "and the resolved spell itself";
+    }
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    for (int i = 0; i < 2; ++i) {
+        EXPECT_EQ(handSize(players[i]), hand[i]) << i;
+        EXPECT_EQ(int(zone(players[i], ZoneNames::DECK)->getCards().size()), library[i]) << i;
+        EXPECT_EQ(int(zone(players[i], ZoneNames::GRAVE)->getCards().size()), grave[i]) << i;
+    }
+}
+
+TEST_F(RepeatEachTest, ExileHandThenDrawsRememberedAmountAndUndoesAsOne)
+{
+    startGame();
+    CAST(spell, "Test Winds", players[0]);
+    for (int i = 0; i < 3; ++i) {
+        put(players[0], "Forest", ZoneNames::HAND);
+    }
+    put(players[1], "Forest", ZoneNames::HAND);
+    int hand[2], library[2], exile[2];
+    for (int i = 0; i < 2; ++i) {
+        hand[i] = handSize(players[i]);
+        library[i] = int(zone(players[i], ZoneNames::DECK)->getCards().size());
+        exile[i] = int(zone(players[i], ZoneNames::EXILE)->getCards().size());
+    }
+    ASSERT_GT(hand[0], hand[1]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    for (int i = 0; i < 2; ++i) {
+        EXPECT_EQ(handSize(players[i]), hand[i]) << i << "exiles the hand, draws as many";
+        EXPECT_EQ(int(zone(players[i], ZoneNames::DECK)->getCards().size()), library[i] - hand[i]) << i;
+        EXPECT_EQ(int(zone(players[i], ZoneNames::EXILE)->getCards().size()), exile[i] + hand[i]) << i;
+    }
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    for (int i = 0; i < 2; ++i) {
+        EXPECT_EQ(handSize(players[i]), hand[i]) << i;
+        EXPECT_EQ(int(zone(players[i], ZoneNames::DECK)->getCards().size()), library[i]) << i;
+        EXPECT_EQ(int(zone(players[i], ZoneNames::EXILE)->getCards().size()), exile[i]) << i;
+    }
+}
+
+TEST_F(RepeatEachTest, SetLifeCountsEachIterationsCreaturesAndUndoesAsOne)
+{
+    startGame();
+    put(players[0], "Test Bear");
+    put(players[0], "Test Bear");
+    put(players[1], "Test Bear");
+    CAST(spell, "Test Equalizer", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 2);
+    EXPECT_EQ(players[1]->getLifeTotal(), 1);
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+}
+
+TEST_F(RepeatEachTest, RememberedAmountsWithoutAProducerOrCleanupStayManual)
+{
+    startGame();
+    for (int i = 0; i < 2; ++i) {
+        put(players[i], "Forest", ZoneNames::HAND);
+    }
+    int hand[2] = {handSize(players[0]), handSize(players[1])};
+    for (const char *name : {"Test No Wheel", "Test Leaky Wheel"}) {
+        Server_Card *spell = put(players[0], name, ZoneNames::STACK);
+        ASSERT_NE(spell, nullptr);
+        GameEventStorage ges;
+        EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk) << name;
+        EXPECT_EQ(handSize(players[0]), hand[0]) << name;
+        EXPECT_EQ(handSize(players[1]), hand[1]) << name;
+    }
+}
+
+TEST_F(RepeatEachTest, UnlessPayerRememberedIsTheIterationPlayer)
+{
+    startGame();
+    put(players[1], "Test Bear");
+    CAST(spell, "Test Tariff", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId())
+        << "the iteration's player pays, not the caster";
+    answerAll(game, players, 2, 1); // decline: sacrifice
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 1);
+}
+
+TEST_F(RepeatEachTest, UnlessPayerRememberedPaysAndKeepsTheCreature)
+{
+    startGame();
+    put(players[1], "Test Bear");
+    CAST(spell, "Test Tariff", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answerAll(game, players, 2, 0); // pay 1 life
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[1]->getLifeTotal(), 39);
+    EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 0);
 }
