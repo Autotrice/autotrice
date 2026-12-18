@@ -1,7 +1,6 @@
 /** @file count_imprinted_exiled_test.cpp
- *  @brief P2b-rest: Count$Imprinted (and Imprinted$CardManaCost) read the source's imprinted cards, and Exiled$Card* reads
- *         the card an ExileFromGrave cost exiled (paidExiled), including its undo.
- *         Uses made-up scripts only.
+ *  @brief P2b-rest: Count$Imprinted (and Imprinted$CardManaCost) read the source's imprinted cards, and Exiled$Card*
+ * reads the card an ExileFromGrave cost exiled (paidExiled), including its undo. Uses made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -335,8 +334,7 @@ TEST_F(CountImprintedExiledTest, ExileFromGraveCostRecordsTheExiledCardAndItsMan
     ASSERT_EQ(pay(p, token, payEvents), Response::RespOk);
     ASSERT_NE(game->getPendingResolve(), nullptr) << "the cost asks which card to exile";
     GameEventStorage answerEvents;
-    ASSERT_EQ(p->answerAltCostPay(*game->getPendingResolve(), {QStringLiteral("c%1").arg(gem->getId())},
-                                  answerEvents),
+    ASSERT_EQ(p->answerAltCostPay(*game->getPendingResolve(), {QStringLiteral("c%1").arg(gem->getId())}, answerEvents),
               Response::RespOk);
     ASSERT_TRUE(token->getPaidExiled().has_value());
     ASSERT_EQ(token->getPaidExiled()->size(), 1);
@@ -366,8 +364,7 @@ TEST_F(CountImprintedExiledTest, UndoOfTheExilePaymentRestoresTheCardAndClearsTh
     ASSERT_EQ(pay(p, token, payEvents), Response::RespOk);
     ASSERT_NE(game->getPendingResolve(), nullptr);
     GameEventStorage answerEvents;
-    ASSERT_EQ(p->answerAltCostPay(*game->getPendingResolve(), {QStringLiteral("c%1").arg(gem->getId())},
-                                  answerEvents),
+    ASSERT_EQ(p->answerAltCostPay(*game->getPendingResolve(), {QStringLiteral("c%1").arg(gem->getId())}, answerEvents),
               Response::RespOk);
     ASSERT_TRUE(token->getPaidExiled().has_value());
 

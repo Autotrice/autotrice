@@ -2602,9 +2602,8 @@ bool conditionReadsKeywords(const rules::StaticCondition &condition, const QMap<
     return false;
 }
 
-QList<rules::CardFacts> imprintedFacts(const rules::CardScriptLibrary &library,
-                                      const Server_Card *source,
-                                      const Server_Player *viewer)
+QList<rules::CardFacts>
+imprintedFacts(const rules::CardScriptLibrary &library, const Server_Card *source, const Server_Player *viewer)
 {
     QList<rules::CardFacts> imprinted;
     if (!source) {

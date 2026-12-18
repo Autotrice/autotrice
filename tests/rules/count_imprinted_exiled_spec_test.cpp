@@ -13,8 +13,8 @@ namespace
 {
 bool supported(const char *ability, const char *extra = "")
 {
-    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nA:SP$ ") +
-                         QString::fromLatin1(ability) + QLatin1Char('\n') + QString::fromLatin1(extra);
+    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nA:SP$ ") + QString::fromLatin1(ability) +
+                         QLatin1Char('\n') + QString::fromLatin1(extra);
     const FaceSupport s = checkSupport(CardScript::parse(text).faces[0]);
     return s.abilities.size() == 1 && s.abilities[0].supported;
 }
@@ -115,10 +115,8 @@ TEST(CountImprintedExiledSpecTest, ExiledListCountsReadThePaidCards)
 // The chain of an ability whose amount reads what its ExileFromGrave cost exiled is supported.
 TEST(CountImprintedExiledSpecTest, ExileFromGraveCostFeedsTheChain)
 {
-    EXPECT_TRUE(supported("Draw | NumCards$ X | Cost$ ExileFromGrave<1/Card>",
-                          "SVar:X:Exiled$CardManaCost\n"));
-    EXPECT_TRUE(supported("Draw | NumCards$ X | Cost$ ExileFromGrave<1/Card>",
-                          "SVar:X:Count$Exiled$CardPower\n"));
+    EXPECT_TRUE(supported("Draw | NumCards$ X | Cost$ ExileFromGrave<1/Card>", "SVar:X:Exiled$CardManaCost\n"));
+    EXPECT_TRUE(supported("Draw | NumCards$ X | Cost$ ExileFromGrave<1/Card>", "SVar:X:Count$Exiled$CardPower\n"));
     // The same memory read without a cost that records it stays manual at resolve, not at parse time.
     EXPECT_TRUE(supported("Draw | NumCards$ X", "SVar:X:Exiled$CardManaCost\n"));
 }
@@ -148,7 +146,8 @@ TEST(CountImprintedExiledSpecTest, RolledDieOnceCarriesTheTriggerResult)
 TEST(CountImprintedExiledSpecTest, AttackersValidFiltersTheDeclaration)
 {
     const CountExpr valid = parse("TriggerObjectsAttackers$Valid Creature.!token");
-    const CountExpr twice = CountExpr::parseAmount(QStringLiteral("TriggerObjectsAttackers$Valid Creature.!token/Twice"), {});
+    const CountExpr twice =
+        CountExpr::parseAmount(QStringLiteral("TriggerObjectsAttackers$Valid Creature.!token/Twice"), {});
     ASSERT_TRUE(valid.isSupported());
     ASSERT_TRUE(twice.isSupported());
     EXPECT_TRUE(valid.usesTriggerAttackerCount());

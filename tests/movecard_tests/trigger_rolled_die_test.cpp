@@ -180,11 +180,10 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Any Roll", "Test Six Roll", "Test High Roll", "Test Low Roll", "Test Opp Roll", "Test Roll",
-          "Test Flip", "Test Once Roll", "Test Coin Win", "Test Coin Lose", "Test Coin Any", "Test Sides",
-          "Test Grave Roll", "Test Roll Tokens", "Test Once Roll Tokens", "Test Roll Three", "Test Roll Twenty",
-          "Test Flip NoCall"}) {
+    for (const char *name : {"Test Any Roll", "Test Six Roll", "Test High Roll", "Test Low Roll", "Test Opp Roll",
+                             "Test Roll", "Test Flip", "Test Once Roll", "Test Coin Win", "Test Coin Lose",
+                             "Test Coin Any", "Test Sides", "Test Grave Roll", "Test Roll Tokens",
+                             "Test Once Roll Tokens", "Test Roll Three", "Test Roll Twenty", "Test Flip NoCall"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {

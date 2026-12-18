@@ -211,9 +211,8 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
 
 /// The cards imprinted on @p source as count facts (`Imprinted$Amount`, `Imprinted$CardManaCost`, ...), owned
 /// relative to @p viewer. Empty when nothing is imprinted; a face-down card keeps its hidden values unknown.
-QList<rules::CardFacts> imprintedFacts(const rules::CardScriptLibrary &library,
-                                      const Server_Card *source,
-                                      const Server_Player *viewer);
+QList<rules::CardFacts>
+imprintedFacts(const rules::CardScriptLibrary &library, const Server_Card *source, const Server_Player *viewer);
 
 /// COMBAT-SELECTOR-PROPS: fills `blockingSource`, `blockedBySource` (from @p source) and `blockingTriggeredAttacker`
 /// (from @p triggerAttacker, the attacker of an offered attack or block trigger) on the facts of battlefield card

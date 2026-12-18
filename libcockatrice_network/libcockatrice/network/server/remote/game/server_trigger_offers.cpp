@@ -115,11 +115,10 @@ QString annotationFor(const rules::ScriptAbility &trigger, const QString &name, 
 
 /// TRIG-CTX: the record an ordinary trigger offer carries about @p event (see TriggerEventRecord). @p matchedBatch
 /// is this trigger's own ValidCards$ matches within event.batch (ChangesZoneAll only; see Candidate::matchedBatch).
-TriggerEventRecord
-eventRecordFor(const TriggerEvent &event,
-               const QList<int> &matchedBatch = {},
-               int opponentsAttacked = -1,
-               const std::optional<QList<rules::CardFacts>> &attackers = std::nullopt)
+TriggerEventRecord eventRecordFor(const TriggerEvent &event,
+                                  const QList<int> &matchedBatch = {},
+                                  int opponentsAttacked = -1,
+                                  const std::optional<QList<rules::CardFacts>> &attackers = std::nullopt)
 {
     TriggerEventRecord record;
     record.player = event.controllerId;
@@ -1822,7 +1821,8 @@ void offerTriggers(Server_Game *game,
                 firstCapped = firstCapped ? firstCapped : controller;
                 continue;
             }
-            OfferedMember member{eventRecordFor(event, c.matchedBatch, c.opponentsAttacked, c.attackers), watcher.card.data(), -1};
+            OfferedMember member{eventRecordFor(event, c.matchedBatch, c.opponentsAttacked, c.attackers),
+                                 watcher.card.data(), -1};
             if ((event.kind == rules::TriggerSpec::Event::Entered ||
                  event.kind == rules::TriggerSpec::Event::SpellCast) &&
                 watcher.card && watcher.card.data() == event.subject.data() && watcher.card->getXPaid() >= 0) {

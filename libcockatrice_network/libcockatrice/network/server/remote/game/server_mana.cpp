@@ -4097,9 +4097,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                                                       : QStringLiteral("sacrifice"),
                                                   result.cardName);
                         const QString zoneName = pick.kind == rules::AltCostPick::Discard ? QString(ZoneNames::HAND)
-                                                  : pick.kind == rules::AltCostPick::ExileFromGrave
-                                                      ? QString(ZoneNames::GRAVE)
-                                                      : QString(ZoneNames::TABLE);
+                                                 : pick.kind == rules::AltCostPick::ExileFromGrave
+                                                     ? QString(ZoneNames::GRAVE)
+                                                     : QString(ZoneNames::TABLE);
                         for (const Server_Card *candidate : candidates) {
                             altNeeded.options.append(
                                 {candidate->getId(), candidate->getName(), player->getPlayerId(), zoneName});
