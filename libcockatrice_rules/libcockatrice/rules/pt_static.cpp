@@ -258,7 +258,7 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
         result.setsPower = ability.has(QStringLiteral("SetPower"));
         result.setsToughness = ability.has(QStringLiteral("SetToughness"));
         if (!parseAmount(ability, QStringLiteral("SetPower"), svars, result.power, result.reasons, true) ||
-            !parseAmount(ability, QStringLiteral("SetToughness"), svars, result.toughness, result.reasons)) {
+            !parseAmount(ability, QStringLiteral("SetToughness"), svars, result.toughness, result.reasons, true)) {
             return result;
         }
         result.kind = Cda;

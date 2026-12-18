@@ -972,12 +972,9 @@ TypeGrant TypeGrant::parse(const ScriptAbility &ability, const QMap<QString, QSt
             result.unsupported.append(result.condition.unmeasurable(svars));
         }
     }
-    if (ability.has(QStringLiteral("EffectZone"))) {
-        const QString zone = ability.param(QStringLiteral("EffectZone")).trimmed();
-        if (zone != QLatin1String("Battlefield") && zone != QLatin1String("Command")) {
-            // Command: a vanguard, plane or commander static applies to the battlefield from the command zone.
-            result.unsupported.append(QStringLiteral("param:EffectZone"));
-        }
+    if (ability.has(QStringLiteral("EffectZone")) &&
+        ability.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Battlefield")) {
+        result.unsupported.append(QStringLiteral("param:EffectZone"));
     }
     if (ability.has(QStringLiteral("Station"))) {
         bool ok = false;

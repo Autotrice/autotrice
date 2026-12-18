@@ -103,8 +103,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Atmospheric Greenhouse", "Aettir and Priwen", "Student of Warfare",
-                             "Belt of Giant Strength", "Test Bear", "Test Bear",
-                             "Hearthhull, the Worldseed"}) {
+                             "Belt of Giant Strength", "Test Bear", "Test Bear", "Hearthhull, the Worldseed"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -636,8 +635,22 @@ TEST_F(SetPtSyntheticTest, RemovalLineSetsPtAfterStrippedCda)
     EXPECT_EQ(cda->getPT(), QString("3/3")) << "base 0/0, set 1/1, then two counters";
 }
 
-/// A `Set` static hosted in the command zone (`EffectZone$ Command`), as Karn's vanguard line is, parses.
-TEST_F(SetPtSyntheticTest, CommandZoneSetTypeLineIsSupported)
+/// A characteristic-defining Set P/T reads AffectedX for both sides, not only power.
+TEST(SetPtAmount, CdaReadsAffectedCountForPowerAndToughness)
+{
+    const rules::ScriptAbility ability = rules::ScriptAbility::parse(
+        QStringLiteral("Mode$ Continuous | CharacteristicDefining$ True | SetPower$ AffectedX | "
+                       "SetToughness$ AffectedX"));
+    const QMap<QString, QString> svars{{QStringLiteral("AffectedX"), QStringLiteral("Count$CardManaCost")}};
+    const rules::PtStatic cda = rules::PtStatic::parse(ability, svars);
+    EXPECT_EQ(cda.kind, rules::PtStatic::Cda);
+    EXPECT_TRUE(cda.power.perAffected);
+    EXPECT_TRUE(cda.toughness.perAffected);
+}
+
+/// A Command-zone line that also changes types stays manual: only the P/T reader hosts Command-zone sources, so the
+/// AddType$ half (Karn's vanguard) would never apply.
+TEST(SetPtAmount, CommandZoneTypeLineStaysManual)
 {
     const rules::CardScript script = rules::CardScript::parse(QString::fromUtf8(
         "Name:Test Command Setter\nManaCost:2\nTypes:Vanguard\n"
@@ -645,7 +658,8 @@ TEST_F(SetPtSyntheticTest, CommandZoneSetTypeLineIsSupported)
         "SetToughness$ AffectedX | AddType$ Creature\n"
         "SVar:AffectedX:Count$CardManaCost\n"));
     const rules::FaceSupport support = rules::checkSupport(script.faces[0]);
-    EXPECT_TRUE(support.vetoReasons.isEmpty()) << support.vetoReasons.join(',').toStdString();
+    EXPECT_TRUE(support.vetoReasons.contains(QStringLiteral("static-param:Continuous.AddType")))
+        << support.vetoReasons.join(',').toStdString();
 }
 
 /// RemoveAllAbilities by timestamp: a grant that entered before the removal is gone, one after it survives.
