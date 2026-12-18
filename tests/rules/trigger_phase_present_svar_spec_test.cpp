@@ -127,13 +127,16 @@ TEST(PhasePresentSpec, PowerVersusToughnessParses)
 
 TEST(PhasePresentSpec, UnknownPropsStillRefused)
 {
-    for (const char *gate : {"IsPresent$ Creature.YouCtrl+blockedThisTurn | PresentCompare$ GE1",
-                             "IsPresent$ Creature.YouCtrl+powerGTbasePower | PresentCompare$ GE1",
+    for (const char *gate : {"IsPresent$ Creature.YouCtrl+powerGTbasePower | PresentCompare$ GE1",
                              "IsPresent$ Creature.YouCtrl+startedTheTurnUntapped | PresentCompare$ GE1",
                              "IsPresent$ Creature.YouCtrl+powerLTfoo | PresentCompare$ GE1"}) {
         const TriggerSpec spec = parsePhase(QString::fromLatin1(gate));
         EXPECT_FALSE(spec.unsupported.isEmpty()) << gate;
     }
+    // blockedThisTurn is a fact the combat fills (unknown outside it), so the gate parses.
+    const TriggerSpec blocked =
+        parsePhase(QStringLiteral("IsPresent$ Creature.YouCtrl+blockedThisTurn | PresentCompare$ GE1"));
+    EXPECT_TRUE(blocked.unsupported.isEmpty()) << reasons(blocked);
 }
 
 TEST(PhasePresentSpec, RingbearerGateParsesAndEvaluates)

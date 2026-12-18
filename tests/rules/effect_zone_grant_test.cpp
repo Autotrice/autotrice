@@ -26,11 +26,13 @@ TEST(EffectZoneGrant, GraveyardAndExileHostsAreSupported)
     EXPECT_TRUE(grantIn("Graveyard").supported());
     EXPECT_TRUE(grantIn("Exile").supported());
     EXPECT_TRUE(grantIn("Exile,Graveyard").supported());
+    EXPECT_TRUE(grantIn("Command").supported());
+    EXPECT_TRUE(grantIn("Battlefield,Command").supported());
 }
 
 TEST(EffectZoneGrant, ZonesTheServerDoesNotReadStayManual)
 {
-    for (const char *zone : {"Command", "Stack", "All", "Battlefield,Command", "Hand"}) {
+    for (const char *zone : {"Stack", "All", "Hand", "Battlefield,Stack"}) {
         EXPECT_TRUE(grantIn(zone).unsupported.contains(QStringLiteral("param:EffectZone"))) << zone;
     }
 }
