@@ -57,6 +57,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -95,11 +96,14 @@ public:
     {
         for (const GameEvent &event : container.event_list()) {
             if (event.HasExtension(Event_GameLogNotice::ext)) {
-                notices.append(event.GetExtension(Event_GameLogNotice::ext).notice_type());
+                const auto &notice = event.GetExtension(Event_GameLogNotice::ext);
+                notices.append(notice.notice_type());
+                reasons.append(QString::fromStdString(notice.reason()));
             }
         }
     }
     QList<int> notices;
+    QStringList reasons;
     void sendProtocolItem(const RoomEvent &) override
     {
     }
@@ -124,14 +128,33 @@ const char *kScripts[][2] = {
     {"pinger", "Name:Test Pinger\nManaCost:R\nTypes:Creature Goblin\nPT:1/1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"ogre", "Name:Test Ogre\nManaCost:4 G\nTypes:Creature Ogre\nPT:4/4\n"},
+    // Mode$ DamageAll: once per simultaneous damage batch, with the batch's total matching damage.
+    {"banner", "Name:Test Banner\nManaCost:2\nTypes:Artifact\n"
+               "T:Mode$ DamageAll | ValidSource$ Creature.YouCtrl | ValidTarget$ Player | CombatDamage$ True | "
+               "TriggerZones$ Battlefield | Execute$ TrigLife\n"
+               "SVar:TrigLife:DB$ GainLife | LifeAmount$ X\nSVar:X:TriggerCount$DamageAmount\n"},
+    {"sharp", "Name:Test Sharp Banner\nManaCost:2\nTypes:Artifact\n"
+              "T:Mode$ DamageAll | ValidSource$ Creature.Warrior | ValidTarget$ Player | CombatDamage$ True | "
+              "TriggerZones$ Battlefield | Execute$ TrigLife\n"
+              "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"zapwatch", "Name:Test Zap Watch\nManaCost:2\nTypes:Artifact\n"
+                 "T:Mode$ DamageAll | ValidSource$ Card | ValidTarget$ You | CombatDamage$ False | "
+                 "TriggerZones$ Battlefield | Execute$ TrigLife\n"
+                 "SVar:TrigLife:DB$ GainLife | LifeAmount$ X\nSVar:X:TriggerCount$DamageAmount\n"},
+    {"warrior", "Name:Test Warrior\nManaCost:G\nTypes:Creature Human Warrior\nPT:2/2\n"},
+    {"zap", "Name:Test Zap\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | Cost$ R | Defined$ You | NumDmg$ 2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Echo", "Test Pinger", "Test Bear", "Test Ogre"}) {
+    for (const char *name : {"Test Echo", "Test Pinger", "Test Bear", "Test Ogre", "Test Banner", "Test Sharp Banner",
+                             "Test Zap Watch", "Test Warrior", "Test Zap"}) {
         deck.addCard(name, "main");
+    }
+    for (int i = 0; i < 3; ++i) {
+        deck.addCard("Test Bear", "main");
     }
     for (int i = 0; i < 20; ++i) {
         deck.addCard("Forest", "main");
@@ -233,8 +256,11 @@ protected:
                 for (Server_Card *card : zone(player, to)->getCards()) {
                     if (!before.contains(card)) {
                         // The server only knows P/T from the client's card database; tests set it.
-                        static const QMap<QString, QString> pts = {
-                            {"Test Echo", "3/2"}, {"Test Pinger", "1/1"}, {"Test Bear", "2/2"}, {"Test Ogre", "4/4"}};
+                        static const QMap<QString, QString> pts = {{"Test Echo", "3/2"},
+                                                                   {"Test Pinger", "1/1"},
+                                                                   {"Test Bear", "2/2"},
+                                                                   {"Test Ogre", "4/4"},
+                                                                   {"Test Warrior", "2/2"}};
                         card->setPT(pts.value(name));
                         return card;
                     }
@@ -409,6 +435,82 @@ TEST_F(DamageAmountTriggerTest, OtherAmountsOfferNothing)
     toDamage();
     ASSERT_EQ(deal(), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+TEST_F(DamageAmountTriggerTest, DamageAllOffersOnceForTheWholeBatchWithTheTotal)
+{
+    startGame();
+    place(players[0], "Test Banner", ZoneNames::TABLE);
+    game->setActivePhase(kDeclareAttackers);
+    attack("Test Bear");
+    attack("Test Bear");
+    toDamage();
+    ASSERT_EQ(deal(), Response::RespOk);
+    const QList<Server_Card *> mine = offers(players[0]);
+    ASSERT_EQ(mine.size(), 1) << "one offer for both attackers, not one each";
+    EXPECT_EQ(mine[0]->getOfferedEventAmount(), 4);
+    const int life = players[0]->getLifeTotal();
+    ASSERT_EQ(resolve(mine[0]), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), life + 4);
+}
+
+TEST_F(DamageAmountTriggerTest, DamageAllSourceFilterCountsOnlyMatchingSources)
+{
+    startGame();
+    place(players[0], "Test Sharp Banner", ZoneNames::TABLE);
+    game->setActivePhase(kDeclareAttackers);
+    attack("Test Bear");
+    attack("Test Warrior");
+    toDamage();
+    ASSERT_EQ(deal(), Response::RespOk);
+    const QList<Server_Card *> mine = offers(players[0]);
+    ASSERT_EQ(mine.size(), 1);
+    EXPECT_EQ(mine[0]->getOfferedEventAmount(), 2) << "only the Warrior's damage counts";
+}
+
+TEST_F(DamageAmountTriggerTest, DamageAllTargetFilterIgnoresDamageToPermanents)
+{
+    startGame();
+    place(players[0], "Test Banner", ZoneNames::TABLE);
+    game->setActivePhase(kDeclareAttackers);
+    Server_Card *bear = attack("Test Bear");
+    Server_Card *ogre = place(players[1], "Test Ogre", ZoneNames::TABLE);
+    toDamage(bear, ogre);
+    ASSERT_EQ(deal(), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "the banner names players, the damage went to a creature";
+}
+
+TEST_F(DamageAmountTriggerTest, DamageAllCombatFilterSeparatesCombatFromNonCombat)
+{
+    startGame();
+    place(players[0], "Test Banner", ZoneNames::TABLE);    // CombatDamage$ True
+    place(players[0], "Test Zap Watch", ZoneNames::TABLE); // CombatDamage$ False, damage to you
+    ASSERT_EQ(cast(players[0], "Test Zap"), Response::RespOk);
+    Server_Card *zap = zone(players[0], ZoneNames::STACK)->getCards().last();
+    Command_ResolveCard cmd;
+    cmd.set_card_id(zap->getId());
+    GameEventStorage ges;
+    const Response::ResponseCode resolved = players[0]->cmdResolveCard(cmd, rc, ges);
+    ges.sendToGame(game);
+    ASSERT_EQ(resolved, Response::RespOk) << uis[0]->reasons.join(QStringLiteral(", ")).toStdString();
+    const QList<Server_Card *> mine = offers(players[0]);
+    ASSERT_EQ(mine.size(), 1);
+    EXPECT_EQ(mine[0]->getName(), "Test Zap Watch");
+    EXPECT_EQ(mine[0]->getOfferedEventAmount(), 2);
+}
+
+TEST_F(DamageAmountTriggerTest, UndoingTheDealRemovesTheDamageAllOffer)
+{
+    startGame();
+    place(players[0], "Test Banner", ZoneNames::TABLE);
+    game->setActivePhase(kDeclareAttackers);
+    attack("Test Bear");
+    toDamage();
+    ASSERT_EQ(deal(), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(undo(), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
 }
 
 } // namespace

@@ -435,6 +435,15 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredTargetCard = true;
             scope.hasTriggeredSourceController = true;
             break;
+        case TriggerSpec::Event::Attached:
+            // The attachment is the subject (Defined$ TriggeredCard); the host is the trigger's target (Defined$
+            // TriggeredTarget names its controller, TriggeredTargetLKICopy the host card).
+            scope.hasTriggeredCardFacts = true;
+            scope.hasTriggeredCard = true;
+            scope.hasTriggeredCardController = true;
+            scope.hasTriggeredTarget = true;
+            scope.hasTriggeredTargetCard = true;
+            break;
         case TriggerSpec::Event::Dies:
         case TriggerSpec::Event::Sacrificed:
         case TriggerSpec::Event::Exploited:

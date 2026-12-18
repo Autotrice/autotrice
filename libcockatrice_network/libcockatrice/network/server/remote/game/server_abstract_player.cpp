@@ -423,6 +423,39 @@ void emitNativeAttachIfAttached(GameEventStorage &ges, Server_Card *card, const 
     }
 }
 
+/// Mode$ Attached: notes that @p attachment became attached to @p host, with both sides' facts as they are now.
+/// cmdAttachCard is the one path every attach takes (a manual attach, an Attach or Equip resolve, a card or token
+/// entering attached), so one note covers them all.
+void noteAttachedEvent(Server_Game *game, Server_Card *attachment, Server_Card *host)
+{
+    if (!game || !attachment || !host || !game->getAutomateCardEffects()) {
+        return;
+    }
+    TriggerEvent event;
+    event.kind = rules::TriggerSpec::Event::Attached;
+    event.subject = attachment;
+    event.subjectZoneChanges = attachment->getZoneChanges();
+    event.name = attachment->getName();
+    event.activeFace = attachment->getActiveFace();
+    event.providerId = attachment->getProviderId();
+    event.faceDown = attachment->getFaceDown();
+    Server_CardZone *attachmentZone = attachment->getZone();
+    Server_CardZone *hostZone = host->getZone();
+    event.controllerId =
+        attachmentZone && attachmentZone->getPlayer() ? attachmentZone->getPlayer()->getPlayerId() : -1;
+    event.attachedTo = host;
+    event.attachedToZoneChanges = host->getZoneChanges();
+    event.attachedToControllerId = hostZone && hostZone->getPlayer() ? hostZone->getPlayer()->getPlayerId() : -1;
+    event.turnPlayerId = game->getActivePlayer();
+    const rules::CardScriptLibrary *library =
+        game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+    if (library) {
+        event.facts = serverrules::factsOf(*library, attachment, true, true);
+        event.attachedToFacts = serverrules::factsOf(*library, host, false);
+    }
+    game->noteTriggerEvent(event);
+}
+
 /// Updates EndOfTurnBuffs pointing at @p fromPlayerId / @p oldCardId to @p toPlayerId / @p newCardId
 /// across a battlefield control change without pruning buffs or recording departedTriggerBuffs.
 void syncEotBuffsOnControlChange(Server_Game *game, int fromPlayerId, int oldCardId, int toPlayerId, int newCardId)
@@ -2204,6 +2237,9 @@ Server_AbstractPlayer::cmdAttachCard(const Command_AttachCard &cmd, ResponseCont
         const int oldX = card->getX();
         card->setCoords(-1, card->getY());
         startzone->updateCardCoordinates(card, oldX, card->getY());
+        if (becomingAttached) {
+            noteAttachedEvent(game, card, targetCard);
+        }
 
         if (targetzone->isColumnStacked(targetCard->getX(), targetCard->getY())) {
             auto *cardToMove = new CardToMove;
