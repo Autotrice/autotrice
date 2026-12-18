@@ -143,6 +143,15 @@ const char *kScripts[][2] = {
     {"villager", "Name:Test Villager\nManaCost:1 G\nTypes:Creature Human\nPT:1/1\n"
                  "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Wolf\nTypes:Creature Werewolf\nPT:3/3\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    // Q7b: `Player.OpponentOf <player>` names every opponent of that player; `Player.LostLifeThisTurn` the players
+    // who lost life this turn (the turn history).
+    {"oppdraw", "Name:Test Opp Drawer\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+                "A:AB$ Draw | Cost$ 0 | Defined$ Player.OpponentOf You | NumCards$ 1\n"},
+    {"lostdraw", "Name:Test Lost Drawer\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+                 "A:AB$ LoseLife | Cost$ 0 | Defined$ You | LifeAmount$ 2 | SubAbility$ DBDraw\n"
+                 "SVar:DBDraw:DB$ Draw | Defined$ Player.LostLifeThisTurn | NumCards$ 1\n"},
+    {"lifeloser", "Name:Test Life Loser\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+                  "A:AB$ LoseLife | Cost$ 0 | Defined$ You | LifeAmount$ 2\n"},
     // H10a: `Defined$ Targeted` / `ParentTarget` naming the player an earlier link targeted.
     {"playerdraw", "Name:Test Player Drawer\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
                    "A:AB$ GainLife | Cost$ 0 | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ DBDraw\n"
@@ -215,7 +224,9 @@ std::string makeDeck()
                              "Test Targeted Seeker",   "Test Targeted Shuffler",
                              "Test Targeted Skipper",  "Test Controller Miller",
                              "Test Card Investigator", "Test Card Miller",
-                             "Test Color Returner",    "Test White Bear"}) {
+                             "Test Color Returner",    "Test White Bear",
+                             "Test Opp Drawer",        "Test Lost Drawer",
+                             "Test Life Loser"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -803,6 +814,49 @@ TEST_F(DefinedResolverTest, DrawTargetedDrawsForTheEarlierPlayerTargetAndUndoRes
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), handBefore);
     EXPECT_EQ(lifeOf(players[1]), lifeBefore);
+}
+
+// Q7b: `Defined$ Player.OpponentOf You` names every opponent, never the caster.
+TEST_F(DefinedResolverTest, OpponentOfYouDrawsForEveryOpponentAndUndoRestores)
+{
+    startGame();
+    Server_Card *drawer = put(players[0], "Test Opp Drawer", ZoneNames::TABLE);
+    Server_Card *token = activate(players[0], drawer, 0);
+    const int ownHand = zone(players[0], ZoneNames::HAND)->getCards().size();
+    const int handOne = zone(players[1], ZoneNames::HAND)->getCards().size();
+    const int handTwo = zone(players[2], ZoneNames::HAND)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), ownHand);
+    EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), handOne + 1);
+    EXPECT_EQ(zone(players[2], ZoneNames::HAND)->getCards().size(), handTwo + 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), handOne);
+    EXPECT_EQ(zone(players[2], ZoneNames::HAND)->getCards().size(), handTwo);
+}
+
+// Q7b: `Defined$ Player.LostLifeThisTurn` reads the turn history an earlier resolve's life loss updated.
+TEST_F(DefinedResolverTest, LostLifeThisTurnDrawsForTheCasterAndUndoRestores)
+{
+    startGame();
+    // The history notes a life loss when its command finishes, so lose life in an earlier resolve.
+    Server_Card *loser = put(players[0], "Test Life Loser", ZoneNames::TABLE);
+    Server_Card *loserToken = activate(players[0], loser, 0);
+    GameEventStorage first;
+    ASSERT_EQ(resolve(players[0], loserToken, first), Response::RespOk);
+    Server_Card *drawer = put(players[0], "Test Lost Drawer", ZoneNames::TABLE);
+    Server_Card *token = activate(players[0], drawer, 0);
+    const int lifeBefore = lifeOf(players[0]);
+    const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
+    const int otherHand = zone(players[1], ZoneNames::HAND)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(lifeOf(players[0]), lifeBefore - 2);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore + 1);
+    EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), otherHand);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(lifeOf(players[0]), lifeBefore);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore);
 }
 
 // H10a: `Defined$ ParentTarget` is the parent link's target player.

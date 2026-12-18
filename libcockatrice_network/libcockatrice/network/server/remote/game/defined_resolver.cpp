@@ -667,6 +667,40 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
                 }
             }
             return {};
+        case Kind::OpponentOf: {
+            // The opponents of the player the inner form names: everyone else still in the game.
+            QList<Server_Player *> named;
+            const QString reason = resolvePlayers(rules::PlayerSpec::parse(spec.innerForm), ctx, named);
+            if (!reason.isEmpty()) {
+                return reason;
+            }
+            if (named.isEmpty()) {
+                return QStringLiteral("Defined$ %1 names no player to take opponents of; resolve it by hand")
+                    .arg(spec.form);
+            }
+            for (Server_Player *p : ctx.players) {
+                if (!named.contains(p)) {
+                    out.append(p);
+                }
+            }
+            return {};
+        }
+        case Kind::LostLifeThisTurn: {
+            // Players who lost life this turn, from the turn history (kept only while the game automates).
+            if (!ctx.game || !ctx.game->getAutomateCardEffects()) {
+                return QStringLiteral("Defined$ %1 needs this turn's history; resolve it by hand").arg(spec.form);
+            }
+            const auto history = ctx.game->getTurnHistory();
+            if (!history) {
+                return QStringLiteral("Defined$ %1 needs this turn's history; resolve it by hand").arg(spec.form);
+            }
+            for (Server_Player *p : ctx.players) {
+                if (history->lifeLost.value(p->getPlayerId()) > 0) {
+                    out.append(p);
+                }
+            }
+            return {};
+        }
         case Kind::HighestLife: {
             // D4: the players tied for the highest life total among everyone still in the game.
             int highest = 0;
