@@ -2630,6 +2630,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     delayedChosen = card->getChosenCards();
                 }
             }
+            // TriggerAmount$: the reflexive trigger's event carries the number its chain reads as
+            // `TriggerCount$Amount`.
+            if (card->getOfferedEventAmount() >= 0) {
+                triggerScope.hasTriggerAmount = true;
+            }
         } else if (index == rules::kAttackCostOffer) {
             // OPT-ATTACK-COST: exert the attacker (the cost), then run the static's Trigger$ chain ("when you do").
             rules::OptionalAttackCost cost;
