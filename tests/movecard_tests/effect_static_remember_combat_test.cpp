@@ -2,7 +2,9 @@
  *  @brief An Effect that remembers an offered trigger's event player (`RememberObjects$ TriggeredPlayer`, FX-S4-PLAYER)
  *         and a combat static that reads it back as `ControlledBy Remembered`; F3-10: an effect's `SpellCast` and
  *         `LandPlayed` triggers that name `ValidCard$ ...IsRemembered`; `DamageDone` triggers on a remembered source
- *         or target; `Phase` triggers on a remembered player. Made-up cards.
+ *         or target; `Phase` triggers on a remembered player; F3-8: delayed triggers that remember the card that set
+ *         the outer trigger off (`TriggeredCardLKICopy`) or the source's imprinted cards (`ImprintedLKI`).
+ *         Made-up cards.
  *  @ingroup Tests
  */
 
@@ -125,13 +127,41 @@ const char *kScripts[][2] = {
      "A:SP$ Effect | ValidTgts$ Player | RememberObjects$ Targeted | Triggers$ Untap | Duration$ Permanent\n"
      "SVar:Untap:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player.IsRemembered | Execute$ Heal\n"
      "SVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
+    // F3-8: a delayed trigger that remembers the card its own enters trigger was about, then bounces it.
+    {"echo", "Name:Test Echo\nManaCost:1 U\nTypes:Creature Spirit\nPT:1/1\n"
+             "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ DelTrig | "
+             "TriggerDescription$ When this enters, return it to its owner's hand at the beginning of the next end "
+             "step.\n"
+             "SVar:DelTrig:DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | RememberObjects$ "
+             "TriggeredCardLKICopy | Execute$ Bounce\n"
+             "SVar:Bounce:DB$ ChangeZone | Defined$ DelayTriggerRememberedLKI | Origin$ Battlefield | Destination$ "
+             "Hand\n"},
+    // F3-8: the same form from a dies trigger: the remembered card is now in the graveyard.
+    {"phoenix", "Name:Test Phoenix\nManaCost:1 R\nTypes:Creature Phoenix\nPT:1/1\n"
+                "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | Execute$ "
+                "DelTrig | TriggerDescription$ When this dies, return it to its owner's hand at the beginning of the "
+                "next end step.\n"
+                "SVar:DelTrig:DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | RememberObjects$ "
+                "TriggeredCardLKICopy | Execute$ Return\n"
+                "SVar:Return:DB$ ChangeZone | Defined$ DelayTriggerRememberedLKI | Origin$ Graveyard | Destination$ "
+                "Hand\n"},
+    // F3-8: imprint the exiled card on the source, then return it at end of turn from a delayed trigger.
+    {"snare", "Name:Test Snare\nManaCost:1 U\nTypes:Creature Wizard\nPT:1/1\n"
+              "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ "
+              "TrigExile | TriggerDescription$ When this enters, exile another target creature until end of turn.\n"
+              "SVar:TrigExile:DB$ ChangeZone | ValidTgts$ Creature.Other | Origin$ Battlefield | Destination$ Exile | "
+              "Imprint$ True | SubAbility$ DelTrig\n"
+              "SVar:DelTrig:DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | RememberObjects$ ImprintedLKI | "
+              "Execute$ Return\n"
+              "SVar:Return:DB$ ChangeZone | Defined$ DelayTriggerRememberedLKI | Origin$ Exile | Destination$ "
+              "Battlefield\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Watcher", "Test Bear", "Test Bear", "Test Land", "Test Land", "Test Source", "Test Hex"}) {
+    for (const char *name : {"Test Watcher", "Test Bear", "Test Bear", "Test Land", "Test Land", "Test Source",
+                             "Test Hex", "Test Echo", "Test Phoenix", "Test Snare"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -303,6 +333,33 @@ protected:
         cmd.set_card_id(card->getId());
         ResponseContainer rc(0);
         return player->cmdResolveCard(cmd, rc, ges);
+    }
+
+    /// Points an arrow from the spell @p spell on the stack at @p target.
+    static Response::ResponseCode arrowToCard(Server_Player *player, Server_Card *spell, Server_Card *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(spell->getZone()->getPlayer()->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        cmd.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+        cmd.set_target_zone(target->getZone()->getName().toStdString());
+        cmd.set_target_card_id(target->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdCreateArrow(cmd, rc, ges);
+    }
+
+    /// Moves @p card from its zone to @p zone, then makes the offers the move set off.
+    static void moveAndOffer(Server_Game *game, Server_Card *card, const char *zone)
+    {
+        Server_CardZone *from = card->getZone();
+        auto *owner = qobject_cast<Server_Player *>(from->getPlayer());
+        CardToMove move;
+        move.set_card_id(card->getId());
+        GameEventStorage ges;
+        EXPECT_EQ(owner->moveCard(ges, from, {&move}, owner->getZones().value(zone), 0, 0), Response::RespOk);
+        game->offerTriggers(ges);
     }
 };
 
@@ -643,4 +700,122 @@ TEST_F(EffectStaticRememberPlayerTest, DamageDoneIgnoresAnUnrememberedTarget)
     addTriggerEffect(game, source, {"Hurt"}, kept);
     attackAndDeal(attacker, blocker);
     EXPECT_EQ(offers(players[0]).size(), 0) << "the blocker is not the remembered card";
+}
+
+// ---- F3-8: delayed triggers that remember the event's card or the source's imprints ----
+
+TEST(EffectStaticRememberDelayedForms, DelayedTriggerAcceptsTheTriggeringCardAndImprintedLKI)
+{
+    const QMap<QString, QString> svars = {
+        {"Kill", "DB$ Destroy | Defined$ Remembered"},
+        {"Return", "DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield"},
+        {"Card",
+         "DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | RememberObjects$ TriggeredCardLKICopy | Execute$ "
+         "Kill"},
+        {"Imprint",
+         "DB$ DelayedTrigger | Mode$ Phase | Phase$ Upkeep | RememberObjects$ ImprintedLKI | Execute$ Return"},
+        {"Cast", "DB$ DelayedTrigger | Mode$ SpellCast | ValidCard$ Card | RememberObjects$ "
+                 "TriggeredNewCardLKICopy | Execute$ Kill"},
+    };
+    const auto parse = [&svars](const char *name) {
+        return rules::DelayedTriggerSpec::parse(rules::ScriptAbility::parse(svars.value(name)), svars);
+    };
+    const rules::DelayedTriggerSpec card = parse("Card");
+    EXPECT_TRUE(card.supported()) << card.reasons.join(",").toStdString();
+    EXPECT_EQ(card.triggeredObject, rules::DelayedTriggerSpec::TriggeredObject::Card);
+    const rules::DelayedTriggerSpec imprint = parse("Imprint");
+    EXPECT_TRUE(imprint.supported()) << imprint.reasons.join(",").toStdString();
+    EXPECT_EQ(imprint.rememberObjects, QStringLiteral("ImprintedLKI"));
+    // The event forms stay Phase-only: a SpellCast delayed trigger naming one is refused.
+    const rules::DelayedTriggerSpec cast = parse("Cast");
+    EXPECT_FALSE(cast.supported());
+    EXPECT_TRUE(cast.reasons.contains(QStringLiteral("delayed:RememberObjects.TriggeredNewCardLKICopy.SpellCast")))
+        << cast.reasons.join(",").toStdString();
+}
+
+TEST_F(EffectStaticRememberPlayerTest, DelayedTriggerCarriesTheEnteringCardAndUndoRemovesIt)
+{
+    startGame();
+    Server_Card *inHand = put(players[0], "Test Echo", ZoneNames::HAND);
+    ASSERT_NE(inHand, nullptr);
+    Server_Card *echo = enter(players[0], inHand);
+    ASSERT_NE(echo, nullptr);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offers(players[0]).first(), ges), Response::RespOk);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    EXPECT_TRUE(game->getEffectStatics().first().delayed);
+    ASSERT_EQ(game->getEffectStatics().first().remembered.size(), 1);
+
+    Command_UndoResolve undoCmd;
+    ResponseContainer rc(0);
+    GameEventStorage undoGes;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undoCmd, rc, undoGes), Response::RespOk);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty()) << "undo takes the delayed trigger back";
+
+    // Resolving the offer again registers it; the end step then bounces the remembered card, undoably.
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], offers(players[0]).first(), ges2), Response::RespOk);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    game->setActivePhase(10);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    GameEventStorage ges3;
+    ASSERT_EQ(resolve(players[0], offers(players[0]).first(), ges3), Response::RespOk);
+    EXPECT_TRUE(players[0]->getZones().value(ZoneNames::HAND)->getCards().contains(echo));
+
+    GameEventStorage undoGes2;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undoCmd, rc, undoGes2), Response::RespOk);
+    EXPECT_TRUE(players[0]->getZones().value(ZoneNames::TABLE)->getCards().contains(echo));
+}
+
+TEST_F(EffectStaticRememberPlayerTest, DelayedTriggerFollowsTheDyingCardToTheGraveyard)
+{
+    startGame();
+    Server_Card *phoenix = put(players[0], "Test Phoenix", ZoneNames::TABLE);
+    ASSERT_NE(phoenix, nullptr);
+    moveAndOffer(game, phoenix, ZoneNames::GRAVE);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offers(players[0]).first(), ges), Response::RespOk);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    ASSERT_EQ(game->getEffectStatics().first().remembered.size(), 1)
+        << "the card in the graveyard is the one the trigger was about";
+
+    game->setActivePhase(10);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], offers(players[0]).first(), ges2), Response::RespOk);
+    EXPECT_TRUE(players[0]->getZones().value(ZoneNames::HAND)->getCards().contains(phoenix));
+}
+
+TEST_F(EffectStaticRememberPlayerTest, ImprintedCardIsCarriedAndReturnedAtEndOfTurn)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *inHand = put(players[0], "Test Snare", ZoneNames::HAND);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(inHand, nullptr);
+    ASSERT_NE(enter(players[0], inHand), nullptr);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    Server_Card *offer = offers(players[0]).first();
+    ASSERT_EQ(arrowToCard(players[0], offer, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk);
+    EXPECT_TRUE(players[0]->getZones().value(ZoneNames::EXILE)->getCards().contains(bear));
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    EXPECT_TRUE(game->getEffectStatics().first().delayed);
+    ASSERT_EQ(game->getEffectStatics().first().remembered.size(), 1)
+        << "the exiled card the source imprinted is what the trigger carries";
+
+    game->setActivePhase(10);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], offers(players[0]).first(), ges2), Response::RespOk);
+    EXPECT_TRUE(players[0]->getZones().value(ZoneNames::TABLE)->getCards().contains(bear));
+
+    Command_UndoResolve undoCmd;
+    ResponseContainer rc(0);
+    GameEventStorage undoGes;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undoCmd, rc, undoGes), Response::RespOk);
+    EXPECT_TRUE(players[0]->getZones().value(ZoneNames::EXILE)->getCards().contains(bear));
 }
