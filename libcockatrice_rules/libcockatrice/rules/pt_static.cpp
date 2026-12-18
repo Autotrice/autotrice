@@ -206,10 +206,13 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
             return result;
         }
     }
-    // EffectZone$ Battlefield is the default zone; any other zone is not evaluated here.
-    if (ability.has(QStringLiteral("EffectZone")) &&
-        ability.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Battlefield")) {
-        return result;
+    // EffectZone$ Battlefield is the default zone; Command is where a vanguard, plane or commander static
+    // applies from (the server hosts those, see recomputePtStatics). Any other zone is not evaluated here.
+    if (ability.has(QStringLiteral("EffectZone"))) {
+        const QString zone = ability.param(QStringLiteral("EffectZone")).trimmed();
+        if (zone != QLatin1String("Battlefield") && zone != QLatin1String("Command")) {
+            return result;
+        }
     }
     if (sets) {
         result.setsPower = ability.has(QStringLiteral("SetPower"));

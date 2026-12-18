@@ -419,8 +419,11 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
         } else if (key == QLatin1String("RemoveLandTypes") && removesLandTypes && typeGrant.supported() &&
                    !pt.defining) {
             continue; // TypeGrant has read it with AddType$ (grantedTypesOf)
-        } else if (key == QLatin1String("EffectZone") && value.trimmed() == QLatin1String("Battlefield")) {
-            continue; // the default zone: the server already evaluates a Continuous static on the battlefield
+        } else if (key == QLatin1String("EffectZone") &&
+                   (value.trimmed() == QLatin1String("Battlefield") ||
+                    (!pt.defining && pt.kind != PtStatic::None && pt.reasons.isEmpty() &&
+                     value.trimmed() == QLatin1String("Command")))) {
+            continue; // the default zone, or the command zone a hosted P/T static applies from
         } else if (!allowed.contains(key)) {
             reasons.append(pt.defining ? QStringLiteral("cda:param.") + key
                                        : QStringLiteral("static-param:Continuous.") + key);

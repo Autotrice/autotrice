@@ -20,6 +20,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/effects/effect_static.h>
+#include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/pt_static.h>
 #include <libcockatrice/rules/script_support.h>
@@ -215,6 +216,30 @@ void recomputePtStatics(Server_Game *game,
                                                       : serverrules::faceOf(library, card);
                     if (face) {
                         visitStaticCard(player, card, face);
+                    }
+                }
+            }
+        }
+        // EffectZone$ Command: a vanguard, plane or commander static hosted in the command zone. Only the lines that
+        // name it are read there; each is a source of its own (its "You" is the card's controller).
+        for (Server_Player *player : players) {
+            const Server_CardZone *command = player->getZones().value(ZoneNames::COMMAND);
+            if (!command) {
+                continue;
+            }
+            for (const Server_Card *card : command->getCards()) {
+                if (card->getFaceDown() || !serverrules::exists(card)) {
+                    continue;
+                }
+                const rules::CardFace *face = serverrules::faceOf(library, card);
+                if (!face || face->statics.isEmpty()) {
+                    continue;
+                }
+                const bool lossUnknown = abilityLossOf(game, library, card).kind == AbilityLossKind::Unknown;
+                for (const rules::ScriptAbility &line : liveStaticsOf(card, *face)) {
+                    if (line.has(QStringLiteral("EffectZone")) &&
+                        rules::effectZoneNames(line, QStringLiteral("Command"))) {
+                        holders.append({player, card, face, {line}, nullptr, lossUnknown, card->getTimestamp()});
                     }
                 }
             }

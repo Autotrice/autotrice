@@ -115,6 +115,7 @@ struct CountExpr::Node
         HistoryDamageTaken,     ///< damage to players; `listName` says whose, `listProp` Combat / NonCombat / empty
         HistorySourceDamage,    ///< Count$TotalDamage{DoneBy,Received}ThisTurn (listProp DoneBy / Received)
         HistoryMorbid,          ///< Count$Morbid.A.B: a creature died this turn
+        HistoryCrime,           ///< Count$CommittedCrimeThisTurn.A.B: you committed a crime this turn
         HistoryEntered,         ///< Count$ThisTurnEntered_<To>[_from_<From>]_<Valid>
         HistoryCast,            ///< Count$ThisTurnCast_<Valid>
         HistorySacrificed,      ///< PlayerCount*$SacrificedThisTurn <Valid>
@@ -1422,6 +1423,11 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 }
             }
             break;
+        case Node::HistoryCrime:
+            if (board.turnHistory) {
+                value = board.turnHistory->crimes.value(board.viewerId, 0) > 0 ? node.number : node.number2;
+            }
+            break;
         case Node::HistoryEntered:
             if (board.turnHistory) {
                 value = board.turnHistory->countMoves(node.toZone, node.fromZone, node.selector, board.viewerId);
@@ -2644,6 +2650,13 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::Blessing;
         node->number = city.captured(1).toInt();
         node->number2 = city.captured(2).toInt();
+        return node;
+    }
+    static const QRegularExpression crimeForm{QStringLiteral("^CommittedCrimeThisTurn\\.(\\d+)\\.(\\d+)$")};
+    if (const auto crime = crimeForm.match(keyword); crime.hasMatch() && arg.isEmpty()) {
+        node->kind = Node::HistoryCrime;
+        node->number = crime.captured(1).toInt();
+        node->number2 = crime.captured(2).toInt();
         return node;
     }
     if (keyword.startsWith(QLatin1String("Void.")) && arg.isEmpty()) {

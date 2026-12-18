@@ -132,7 +132,7 @@ QString continuousAffectedSelector(const ScriptAbility &ability, QStringList &un
 bool effectZoneNames(const ScriptAbility &ability, const QString &zoneWord);
 
 /// Whether every zone `EffectZone$` names is one the server reads keyword and ability grant hosts from:
-/// Battlefield, Graveyard, Exile.
+/// Battlefield, Graveyard, Exile, Command.
 bool effectZonesWalked(const ScriptAbility &ability);
 
 /**
