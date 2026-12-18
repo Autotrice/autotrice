@@ -337,6 +337,7 @@ set(MOVECARD_STANDARD_TESTS
   filter_mana_test
   live_animate_pt_test
   lose_abilities_server_test
+  madness_exile_triggers_test
   madness_spell_cost_test
   make_card_seek_test
   mana_convert_validtgts_test
