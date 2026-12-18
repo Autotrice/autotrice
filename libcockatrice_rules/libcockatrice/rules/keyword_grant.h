@@ -2,6 +2,7 @@
 #define COCKATRICE_RULES_KEYWORD_GRANT_H
 
 #include "card_script.h"
+#include "pt_static.h"
 #include "static_condition.h"
 #include "valid_selector.h"
 
@@ -25,6 +26,8 @@ namespace rules
 struct KeywordGrant
 {
     bool present = false; ///< a Continuous static with AddKeyword$
+    /// `AffectedZone$`: the zones the line applies in (Battlefield by default).
+    AffectedZones zones;
     ValidSelector affected;
     QStringList keywords; ///< each keyword as written, e.g. "First Strike"
     /// The `CheckSVar$` / `IsPresent$` gate; not conditional for a plain grant. Evaluate it with measure().
@@ -40,8 +43,11 @@ struct KeywordGrant
     /// @p battlefieldStatic: the line is a permanent's own `S:` line, so the parameterised keywords the server reads
     /// live from the board (isGrantableParamKeyword) are accepted. Animate's `Keywords$` and an Effect's statics keep
     /// the plain-keyword rule.
-    static KeywordGrant
-    parse(const ScriptAbility &ability, const QMap<QString, QString> &svars = {}, bool battlefieldStatic = false);
+    /// @p anyZone: read the line even when its `AffectedZone$` names no battlefield (the server's cross-zone reader).
+    static KeywordGrant parse(const ScriptAbility &ability,
+                              const QMap<QString, QString> &svars = {},
+                              bool battlefieldStatic = false,
+                              bool anyZone = false);
 };
 
 /**
@@ -101,11 +107,11 @@ struct KeywordRemoval
  */
 struct ZoneKeywordGrant
 {
-    bool present = false;    ///< a Continuous static with AddKeyword$ and AffectedZone$ Hand, Stack or Graveyard
-    bool stack = false;      ///< AffectedZone$ Stack (spells on the stack); false for Hand
-    bool graveyard = false;  ///< AffectedZone$ Graveyard (cards in a graveyard): the hand reader skips these
-    ValidSelector affected;  ///< the cards in hand it names (`YouOwn`: their owner is the source's controller)
-    QStringList keywords;    ///< each keyword as written, e.g. "Cycling:2 W"
+    bool present = false;   ///< a Continuous static with AddKeyword$ and AffectedZone$ Hand, Stack or Graveyard
+    bool stack = false;     ///< AffectedZone$ Stack (spells on the stack); false for Hand
+    bool graveyard = false; ///< AffectedZone$ Graveyard (cards in a graveyard): the hand reader skips these
+    ValidSelector affected; ///< the cards in hand it names (`YouOwn`: their owner is the source's controller)
+    QStringList keywords;   ///< each keyword as written, e.g. "Cycling:2 W"
     /// STACK-GATE: the `CheckSVar$` / `Condition$` / `IsPresent$` gate of a stack grant; not conditional for a plain
     /// one.
     StaticCondition condition;

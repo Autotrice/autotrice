@@ -91,10 +91,13 @@ TEST(RemoveTypesStatic, WhatItCannotReadStaysManual)
     EXPECT_FALSE(grantOf("Mode$ Continuous | AffectedDefined$ Self | RemoveType$ Creature | IsPresent$ "
                          "Permanent.YouCtrl+YouDontOwn | PresentCompare$ LT3")
                      .supported());
-    // Another zone: nothing on the battlefield changes.
-    EXPECT_FALSE(grantOf("Mode$ Continuous | Affected$ Creature.YouCtrl | AffectedZone$ All | AddType$ ChosenType | "
-                         "RemoveCreatureTypes$ True")
-                     .present);
+    // Another zone: All includes the battlefield and the other zones, so the grant is read (the server matches the
+    // card's own zone).
+    const TypeGrant crossZone =
+        grantOf("Mode$ Continuous | Affected$ Creature.YouCtrl | AffectedZone$ All | AddType$ ChosenType | "
+                "RemoveCreatureTypes$ True");
+    EXPECT_TRUE(crossZone.supported());
+    EXPECT_TRUE(crossZone.zones.all);
 }
 
 TEST(RemoveTypesStatic, SupportCheckAcceptsTheReadableLines)
@@ -136,11 +139,10 @@ TEST(RemoveTypesStatic, UnsupportedCombinationsKeepACoverageReason)
         supportOf("S:Mode$ Continuous | Affected$ Creature | RemoveType$ Goblin").vetoReasons.contains("type:Goblin"));
     EXPECT_TRUE(supportOf("S:Mode$ Continuous | Affected$ Creature | AddAllCreatureTypes$ Maybe")
                     .vetoReasons.contains("static-param:Continuous.AddAllCreatureTypes"));
-    // Another zone: the zone reason says it, the grant key is not repeated.
+    // Another zone: All is read (the server applies it in every zone it names), so nothing vetoes the line.
     const auto offBoard =
         supportOf("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AffectedZone$ All | AddAllCreatureTypes$ True");
-    EXPECT_TRUE(offBoard.vetoReasons.contains("zone:Continuous.AffectedZone.All")) << why(offBoard);
-    EXPECT_FALSE(offBoard.vetoReasons.contains("static-param:Continuous.AddAllCreatureTypes")) << why(offBoard);
+    EXPECT_FALSE(offBoard.vetoed) << why(offBoard);
 }
 
 // CR 613.6: an effect keeps the set of objects it started with through every layer. The server matches each layer

@@ -6952,9 +6952,6 @@ QString runResolveSegment(SegmentContext &seg,
             steps.append({Step::Mill, milling, amount});
             ++supportedEffects;
         } else if (api == QLatin1String("BecomeMonarch") || api == QLatin1String("TakeInitiative")) {
-            if (!game->getCommanderRules()) {
-                return QStringLiteral("%1 needs Commander rules, which this game does not use").arg(api);
-            }
             QList<Server_Player *> holders;
             if (targeted) {
                 // S1b: `ValidTgts$ Player|Opponent`: the targeted player, not the caster, takes the designation.
@@ -8811,16 +8808,32 @@ QString runResolveSegment(SegmentContext &seg,
                 }
                 break;
             }
-            case Step::Handler:
+            case Step::Handler: {
                 if (auto *late = dynamic_cast<RememberWithTokensEffect *>(step.effect.get())) {
                     late->bind(&tokenGroupCards);
                 }
+                const int markedBefore = int(record.steps.size());
                 step.effect->execute(ges, record.steps);
+                // A handler's damage is marked like a DealDamage hit, so it joins the ledger the lethal move's
+                // undo reads: bringing the creature back takes that damage with it.
+                for (int i = markedBefore; i < int(record.steps.size()); ++i) {
+                    const ResolveUndoStep &marked = record.steps.at(i);
+                    if (marked.kind != ResolveUndoStep::Damage) {
+                        continue;
+                    }
+                    for (Server_Card *damaged : damageOrder) {
+                        if (damaged->getId() == marked.cardId) {
+                            dealt[damaged] += marked.delta;
+                            break;
+                        }
+                    }
+                }
                 if (step.effect->tokenGroup >= 0) {
                     // Q5b: a handler's tokens (a CopyPermanent's) are filed like a Token link's.
                     tokenGroupCards[step.effect->tokenGroup].append(step.effect->madeTokens());
                 }
                 break;
+            }
             case Step::Prevent:
                 effectsupport::usePreventShields(game, step.controller, step.card, step.amount, record, ges,
                                                  caster->getPlayerId(), step.source);
@@ -9685,6 +9698,26 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
     queryContext.plannedAscend =
         !spell->isOfferedTrigger() && !spell->isOfferedAbility() && face.keywords.contains(QStringLiteral("Ascend")) &&
         !game->hasCitysBlessing(caster->getPlayerId()) && serverrules::countControlledPermanents(caster) >= 10;
+    // U6-S: the range of the first targeted link's targets, for the client's pick mode. An amount (X, Count$) is
+    // worked out from the board as resolve() does; one that can't be worked out now keeps the default.
+    const rules::TargetCountBounds bounds = rules::targetCountBounds(link);
+    int minTargets = bounds.min;
+    int maxTargets = bounds.max;
+    for (const QString &key : bounds.amounts) {
+        int computed = 0;
+        if (effectsupport::amountOf(link, key, queryContext, &computed, QStringLiteral("1"))) {
+            (key == QLatin1String("TargetMax") ? maxTargets : minTargets) = qMax(0, computed);
+        }
+    }
+    if (link.has(QStringLiteral("DividedAsYouChoose"))) {
+        int divided = 0;
+        if (effectsupport::amountOf(link, QStringLiteral("DividedAsYouChoose"), queryContext, &divided) &&
+            divided > maxTargets) {
+            maxTargets = divided; // a divided link needs one target per point it splits
+        }
+    }
+    out.set_min_targets(qMin(minTargets, maxTargets));
+    out.set_max_targets(maxTargets);
     // A registered family can answer the query itself, or widen it to other zones.
     QStringList otherZones;
     if (const EffectHandler *handler = EffectHandlerRegistry::instance().find(link.api)) {

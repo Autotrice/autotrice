@@ -324,6 +324,7 @@ TEST_F(CycleOfferTest, GrantedCyclingIsListedForACardInTheAskersHand)
     EXPECT_EQ(entry.text(), "Cycling {2}");
     EXPECT_TRUE(entry.automated());
     EXPECT_FALSE(entry.is_mana_ability());
+    EXPECT_EQ(entry.zone(), "hand"); // a granted Cycling is a hand ability
 }
 
 TEST_F(CycleOfferTest, TheEntryGoesWhenTheSourceLeavesTheBattlefield)
@@ -351,6 +352,7 @@ TEST_F(CycleOfferTest, APrintedPlainCyclingIsListedOnce)
     ASSERT_NE(card, nullptr);
     const Answer byName = query(players[0], QStringLiteral("Test Cycler"), -1);
     ASSERT_EQ(cyclingEntries(byName.response), 1);
+    EXPECT_EQ(byName.response.abilities(byName.response.abilities_size() - 1).zone(), "hand");
     const Answer answer = query(players[0], QStringLiteral("Test Cycler"), card->getId());
     EXPECT_EQ(cyclingEntries(answer.response), 1);
     EXPECT_EQ(dump(answer), dump(byName));

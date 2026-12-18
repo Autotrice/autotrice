@@ -79,11 +79,10 @@ AddColorSpec parseAddColor(const ScriptAbility &ability, const QMap<QString, QSt
             result.unsupported.append(QStringLiteral("color:"));
         }
     }
-    if (ability.has(QStringLiteral("AffectedZone")) &&
-        ability.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Battlefield")) {
-        // AffectedZone loop reports the zone reason.
-        result.unsupported.append(QStringLiteral("zone:Continuous.AffectedZone.") +
-                                  ability.param(QStringLiteral("AffectedZone")).trimmed());
+    const AffectedZones zones = AffectedZones::parse(ability);
+    if (!zones.isSupported() || !zones.names(QStringLiteral("Battlefield"))) {
+        // The standalone AddColor reader works on the battlefield; the AffectedZone loop reports other zones.
+        result.unsupported.append(QStringLiteral("zone:Continuous.AffectedZone.") + zones.text());
     }
     if (ability.has(QStringLiteral("EffectZone")) &&
         ability.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Battlefield")) {
@@ -219,6 +218,8 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     const bool controlRuns =
         ability.has(QStringLiteral("GainControl")) && controlStaticRuns(ControlSpec::parse(ability));
     TypeGrant typeGrant = TypeGrant::parse(ability, face.svars);
+    // A type change whose AffectedZone$ names other zones is applied there by the server's cross-zone reader.
+    const bool crossZoneType = TypeGrant::isOn(ability) && TypeGrant::parse(ability, face.svars, true).supported();
     const bool standaloneAddColor =
         hasAddColor && !color.present && pt.kind == PtStatic::None && !grant.present && !typeGrant.present &&
         !abilityGrant.present && !block.present && !goad.present && !gainsRun && !controlRuns &&
@@ -394,7 +395,14 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
         } else if (key == QLatin1String("AddKeyword")) {
             genericAddKeyword = true; // a refused grant: grant.unsupported or the other keys say why
         } else if (key == QLatin1String("AffectedZone")) {
-            if (value.trimmed() != QLatin1String("Battlefield")) {
+            // ZONE-SET: All and comma lists are read by the cross-zone readers (types) and the battlefield readers
+            // that name Battlefield (keywords, colours). A lone other zone keeps its dedicated reader or stays manual.
+            const AffectedZones zones = AffectedZones::parse(ability);
+            const bool readerInZone = crossZoneType || grant.present || color.present || hasAddColor;
+            const bool multiZone = zones.all || zones.words.size() > 1;
+            const bool singleOffZone = !zones.names(QStringLiteral("Battlefield")) && !multiZone;
+            if (!zones.isSupported() ||
+                (!zones.battlefieldOnly() && (!readerInZone || (singleOffZone && !crossZoneType)))) {
                 reasons.append(QStringLiteral("zone:Continuous.AffectedZone.") + value.trimmed());
             }
         } else if (pt.defining && key == QLatin1String("EffectZone")) {

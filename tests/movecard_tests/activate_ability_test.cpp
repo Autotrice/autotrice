@@ -22,26 +22,27 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/command_query_card_support.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_create_token.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/protocol/pb/event_set_counter.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
-#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/response_card_support.pb.h>
 #include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/response_tap_for_mana.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -130,12 +131,23 @@ const char *kScripts[][2] = {
               "the number of artifacts you control.\n"
               "SVar:DBPump:DB$ Pump | Defined$ Self | NumAtt$ +X\n"
               "SVar:X:Count$Valid Artifact.YouCtrl\n"},
+    // U5-S: a static's AddAbility$ gift, a printed Cycling and a GainsAbilitiesOf$ source.
+    {"giver", "Name:Test Giver\nManaCost:2\nTypes:Enchantment\n"
+              "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ Gain\n"
+              "SVar:Gain:AB$ GainLife | Cost$ 0 | LifeAmount$ 1 | SpellDescription$ Gain a life.\n"},
+    {"cycler", "Name:Test Cycler\nManaCost:2\nTypes:Creature Beast\nPT:2/2\nK:Cycling:2\n"},
+    {"snatcher", "Name:Test Snatcher\nManaCost:2\nTypes:Creature Horror\nPT:2/2\n"
+                 "S:Mode$ Continuous | AffectedDefined$ Self | GainsAbilitiesOf$ Creature | GainsAbilitiesOfZones$ "
+                 "Graveyard | Description$ x\n"},
+    {"spirit", "Name:Test Spirit\nManaCost:1\nTypes:Creature Spirit\nPT:1/1\n"
+               "A:AB$ GainLife | Cost$ 0 | LifeAmount$ 2 | SpellDescription$ Gain 2 life.\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Seer", "Test Charm", "Test Moon", "Test Elder", "Test Walker", "Test Limiter"}) {
+    for (const char *name : {"Test Seer", "Test Charm", "Test Moon", "Test Elder", "Test Walker", "Test Limiter",
+                             "Test Giver", "Test Cycler", "Test Snatcher", "Test Spirit"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -354,6 +366,21 @@ protected:
         cmd.set_card_id(token->getId());
         ResponseContainer rc(0);
         return players[0]->cmdResolveCard(cmd, rc, ges);
+    }
+
+    /// Command_QueryCardSupport for @p card by id and name, as players[0].
+    Response_CardSupport query(Server_Card *card)
+    {
+        Command_QueryCardSupport cmd;
+        cmd.set_card_name(card->getName().toStdString());
+        cmd.set_card_id(static_cast<uint32_t>(card->getId()));
+        ResponseContainer rc(0);
+        EXPECT_EQ(players[0]->cmdQueryCardSupport(cmd, rc), Response::RespOk);
+        Response_CardSupport answer;
+        if (auto *re = dynamic_cast<Response_CardSupport *>(rc.getResponseExtension())) {
+            answer = *re;
+        }
+        return answer;
     }
 
     static int life(Server_Player *player)
@@ -654,6 +681,87 @@ TEST_F(ActivateTest, AbilityListSkipsSpellsAndIsAnsweredWithAutomationOff)
     Response_CardSupport seerInfo;
     ASSERT_TRUE(serverrules::describeCardSupport(&server.library, QStringLiteral("Test Seer"), QString(), seerInfo));
     EXPECT_EQ(seerInfo.abilities_size(), 4);
+}
+
+TEST_F(ActivateTest, EntriesCarryTheZoneTheyActivateFrom)
+{
+    startGame();
+    Server_Card *card = seer();
+    ASSERT_NE(card, nullptr);
+    const Response_CardSupport support = query(card);
+    ASSERT_EQ(support.abilities_size(), 4);
+    for (const auto &entry : support.abilities()) {
+        EXPECT_EQ(entry.zone(), "table") << entry.ability_index();
+    }
+    // A Cycling keyword is activated from the hand, even while the card is on the battlefield.
+    Server_Card *cycler = put(players[0], QStringLiteral("Test Cycler"));
+    ASSERT_NE(cycler, nullptr);
+    const Response_CardSupport cycling = query(cycler);
+    ASSERT_EQ(cycling.abilities_size(), 1);
+    EXPECT_TRUE(cycling.abilities(0).is_cycling());
+    EXPECT_EQ(cycling.abilities(0).zone(), "hand");
+}
+
+TEST_F(ActivateTest, AGrantedAbilityIsListedWithItsKeyAndActivatesByIt)
+{
+    startGame();
+    Server_Card *giver = put(players[0], QStringLiteral("Test Giver"));
+    ASSERT_NE(giver, nullptr);
+    Server_Card *card = seer();
+    ASSERT_NE(card, nullptr);
+    const Response_CardSupport support = query(card);
+    ASSERT_EQ(support.abilities_size(), 5); // the four printed ones, then the granted one
+    const auto &entry = support.abilities(4);
+    const std::string key =
+        QStringLiteral("G:%1:%2:Gain").arg(players[0]->getPlayerId()).arg(giver->getId()).toStdString();
+    EXPECT_EQ(entry.ability_key(), key);
+    EXPECT_EQ(entry.zone(), "table");
+    EXPECT_EQ(entry.text(), "Gain a life.");
+    EXPECT_EQ(entry.cost(), "0");
+    EXPECT_TRUE(entry.automated());
+    EXPECT_TRUE(entry.reason().empty());
+    EXPECT_FALSE(entry.is_mana_ability());
+    // The listed key is what Command_ActivateAbility takes.
+    Command_ActivateAbility cmd;
+    cmd.set_card_id(card->getId());
+    cmd.set_ability_key(entry.ability_key());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    EXPECT_EQ(players[0]->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
+}
+
+TEST_F(ActivateTest, AGainedAbilityIsListedAndActivatesByItsKey)
+{
+    startGame();
+    Server_Card *snatcher = put(players[0], QStringLiteral("Test Snatcher"));
+    ASSERT_NE(snatcher, nullptr);
+    Server_Card *spirit = put(players[0], QStringLiteral("Test Spirit"));
+    ASSERT_NE(spirit, nullptr);
+    CardToMove move;
+    move.set_card_id(spirit->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE),
+                                   0, 0),
+              Response::RespOk);
+    const std::string key =
+        QStringLiteral("G:%1:%2:Test Spirit#0").arg(players[0]->getPlayerId()).arg(snatcher->getId()).toStdString();
+    const Response_CardSupport support = query(snatcher);
+    bool listed = false;
+    for (const auto &entry : support.abilities()) {
+        if (entry.ability_key() == key) {
+            listed = true;
+            EXPECT_EQ(entry.zone(), "table");
+            EXPECT_TRUE(entry.automated());
+            EXPECT_EQ(entry.text(), "Gain 2 life.");
+        }
+    }
+    EXPECT_TRUE(listed);
+    Command_ActivateAbility cmd;
+    cmd.set_card_id(snatcher->getId());
+    cmd.set_ability_key(key);
+    ResponseContainer rc(0);
+    GameEventStorage activateGes;
+    EXPECT_EQ(players[0]->cmdActivateAbility(cmd, rc, activateGes), Response::RespOk);
 }
 
 class LoyaltyTest : public ActivateTest
