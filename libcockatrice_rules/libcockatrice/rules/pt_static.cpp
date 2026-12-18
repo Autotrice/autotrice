@@ -38,13 +38,13 @@ bool parseAmount(const ScriptAbility &ability,
     }
     bool perAffected = false;
     if (text.startsWith(QLatin1String("Affected"))) {
-        // Counted from each affected card, not the source. Only an additive static reads it per card, and only for
-        // counts about that card (its counters, colours, mana symbols) or the permanents the static's controller sees
-        // (`Count$Valid`, with "You" meaning the static's controller and "Other" excluding the affected card).
-        // `Attached` would need the selector to say attached to *that* card, which it does not.
+        // Counted from each affected card, not the source. Only a static that changes P/T per card reads it, and only
+        // for counts about that card (its counters, colours, mana value, mana symbols) or the permanents the static's
+        // controller sees (`Count$Valid`, with "You" meaning the static's controller and "Other" excluding the affected
+        // card). `Attached` would need the selector to say attached to *that* card, which it does not.
         const QString body = svars.value(text);
-        static const QStringList heads = {"Count$CardCounters.", "Count$CardNumColors", "Count$ChromaSource.",
-                                          "Count$Valid "};
+        static const QStringList heads = {"Count$CardCounters.", "Count$CardNumColors", "Count$CardManaCost",
+                                          "Count$ChromaSource.", "Count$Valid "};
         bool headOk = false;
         for (const QString &head : heads) {
             headOk = headOk || body.startsWith(head);
@@ -257,7 +257,7 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
         }
         result.setsPower = ability.has(QStringLiteral("SetPower"));
         result.setsToughness = ability.has(QStringLiteral("SetToughness"));
-        if (!parseAmount(ability, QStringLiteral("SetPower"), svars, result.power, result.reasons) ||
+        if (!parseAmount(ability, QStringLiteral("SetPower"), svars, result.power, result.reasons, true) ||
             !parseAmount(ability, QStringLiteral("SetToughness"), svars, result.toughness, result.reasons)) {
             return result;
         }
@@ -290,9 +290,10 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
     if (sets) {
         result.setsPower = ability.has(QStringLiteral("SetPower"));
         result.setsToughness = ability.has(QStringLiteral("SetToughness"));
+        // SET-PT-AFFECTEDX: `SetPower$ AffectedX` (Opalescence, March of the Machines) is read per affected card.
         if (!result.affected.isSupported() ||
-            !parseAmount(ability, QStringLiteral("SetPower"), svars, result.power, result.reasons) ||
-            !parseAmount(ability, QStringLiteral("SetToughness"), svars, result.toughness, result.reasons)) {
+            !parseAmount(ability, QStringLiteral("SetPower"), svars, result.power, result.reasons, true) ||
+            !parseAmount(ability, QStringLiteral("SetToughness"), svars, result.toughness, result.reasons, true)) {
             return result;
         }
         result.kind = Set;

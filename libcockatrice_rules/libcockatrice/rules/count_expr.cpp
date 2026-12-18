@@ -2498,6 +2498,14 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->devotionColors = letter;
         return node;
     }
+    if (keyword == QLatin1String("CardManaCost") && arg.isEmpty()) {
+        // `Count$CardManaCost`: the mana value of the card the count is read from (the source, or the affected card
+        // of a per-card static).
+        node->kind = Node::ListProp;
+        node->listName = QStringLiteral("Source");
+        node->listProp = QStringLiteral("CardManaCost");
+        return node;
+    }
     if (keyword == QLatin1String("CardPower") && arg.isEmpty()) {
         node->kind = Node::SourcePower;
         return node;

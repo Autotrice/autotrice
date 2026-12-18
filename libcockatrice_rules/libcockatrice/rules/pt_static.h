@@ -40,9 +40,10 @@ struct PtAmount
     int constant = 0;
     bool negate = false;
     std::optional<CountExpr> expr;
-    /// `AddPower$ AffectedX`: the count is read once per affected card, as if that card were the source (its counters,
-    /// colours, mana symbols, and "Self" / "Other" taken from it), with "You" still meaning the static holder's
-    /// controller. The caller evaluates it against a board built with the static's controller and the affected card.
+    /// `AddPower$ AffectedX` / `SetPower$ AffectedX`: the count is read once per affected card, as if that card were
+    /// the source (its counters, colours, mana value, mana symbols, and "Self" / "Other" taken from it), with "You"
+    /// still meaning the static holder's controller. The caller evaluates it against a board built with the static's
+    /// controller and the affected card.
     bool perAffected = false;
 
     /// The amount, or nullopt when its count can't be known right now.

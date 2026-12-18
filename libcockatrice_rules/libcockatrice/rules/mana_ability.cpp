@@ -970,9 +970,12 @@ TypeGrant TypeGrant::parse(const ScriptAbility &ability, const QMap<QString, QSt
             result.unsupported.append(result.condition.unmeasurable(svars));
         }
     }
-    if (ability.has(QStringLiteral("EffectZone")) &&
-        ability.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Battlefield")) {
-        result.unsupported.append(QStringLiteral("param:EffectZone"));
+    if (ability.has(QStringLiteral("EffectZone"))) {
+        const QString zone = ability.param(QStringLiteral("EffectZone")).trimmed();
+        if (zone != QLatin1String("Battlefield") && zone != QLatin1String("Command")) {
+            // Command: a vanguard, plane or commander static applies to the battlefield from the command zone.
+            result.unsupported.append(QStringLiteral("param:EffectZone"));
+        }
     }
     if (ability.has(QStringLiteral("Station"))) {
         bool ok = false;
@@ -982,28 +985,12 @@ TypeGrant TypeGrant::parse(const ScriptAbility &ability, const QMap<QString, QSt
         }
     }
     const bool hasAffected = ability.has(QStringLiteral("Affected"));
-    const QString affected = ability.param(QStringLiteral("Affected")).trimmed();
     QString selector;
     if (ability.has(QStringLiteral("AffectedDefined"))) {
-        const QString defined = ability.param(QStringLiteral("AffectedDefined")).trimmed();
-        QString attached;
-        if (defined == QLatin1String("Self") && !hasAffected) {
-            selector = QStringLiteral("Card.Self");
-        } else if (defined == QLatin1String("Self") && !affected.contains(QLatin1Char(','))) {
-            // The source itself, while it matches the filter (see continuousAffectedSelector).
-            selector =
-                affected + (affected.contains(QLatin1Char('.')) ? QStringLiteral("+Self") : QStringLiteral(".Self"));
-        } else if ((defined == QLatin1String("Enchanted") || defined == QLatin1String("Equipped")) &&
-                   !affected.contains(QLatin1Char(','))) {
-            attached =
-                defined == QLatin1String("Enchanted") ? QStringLiteral("EnchantedBy") : QStringLiteral("EquippedBy");
-            const QString base = hasAffected ? affected : QStringLiteral("Card");
-            selector = base + (base.contains(QLatin1Char('.')) ? QStringLiteral("+") : QStringLiteral(".")) + attached;
-        } else {
-            result.unsupported.append(QStringLiteral("affected:") + defined);
-        }
+        // Self / Enchanted / Equipped / AttachedBy Self, shared with the P/T and keyword readers.
+        selector = continuousAffectedSelector(ability, result.unsupported);
     } else if (hasAffected) {
-        selector = affected;
+        selector = ability.param(QStringLiteral("Affected")).trimmed();
     } else {
         result.unsupported.append(QStringLiteral("affected:missing"));
     }
