@@ -494,6 +494,75 @@ TEST(DefinedSpecTest, ReflexiveTriggerCarriesTheTriggeringAttacker)
     EXPECT_FALSE(reflexiveSupported("TriggeredAttackerLKICopy", kEnterTrigger, "DB$ ImmediateTrigger"));
 }
 
+// DR2j: the reflexive trigger also carries named players (TargetedPlayer, TriggeredPlayer, ChosenPlayer) and the
+// card an earlier link chose (ChosenCard), read back as `Remembered` / `ChosenCard`.
+namespace
+{
+QStringList reflexChain(const QString &body,
+                        const char *trigger = "Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | "
+                                              "ValidCard$ Card.Self")
+{
+    const QString text = QStringLiteral("Name:Test\nManaCost:W\nTypes:Enchantment\nT:") + QString::fromLatin1(trigger) +
+                         QStringLiteral(" | Execute$ Start | TriggerDescription$ x\n") + body;
+    const rules::CardFace face = rules::CardScript::parse(text).faces[0];
+    return face.triggers.size() == 1 ? rules::checkTriggerLine(face, face.triggers[0]) : QStringList{"no trigger"};
+}
+} // namespace
+
+TEST(DefinedSpecTest, ReflexiveTriggerCarriesTheTargetedPlayer)
+{
+    const QStringList reasons =
+        reflexChain(QStringLiteral("SVar:Start:DB$ GainLife | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ Imm\n"
+                                   "SVar:Imm:DB$ ImmediateTrigger | RememberObjects$ TargetedPlayer | Execute$ Go\n"
+                                   "SVar:Go:DB$ Draw | Defined$ Remembered | NumCards$ 1\n"));
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(",").toStdString();
+}
+
+TEST(DefinedSpecTest, ReflexiveTriggerCarriesTheTriggeredPlayer)
+{
+    const QStringList reasons = reflexChain(
+        QStringLiteral("SVar:Start:DB$ GainLife | Defined$ TriggeredPlayer | LifeAmount$ 1 | SubAbility$ Imm\n"
+                       "SVar:Imm:DB$ ImmediateTrigger | RememberObjects$ TriggeredPlayer | Execute$ Go\n"
+                       "SVar:Go:DB$ Draw | Defined$ Remembered | NumCards$ 1\n"),
+        "Mode$ Phase | Phase$ Upkeep");
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(",").toStdString();
+}
+
+TEST(DefinedSpecTest, ReflexiveTriggerCarriesTheChosenPlayer)
+{
+    const QStringList reasons =
+        reflexChain(QStringLiteral("SVar:Start:DB$ ChoosePlayer | Defined$ You | Choices$ Player | SubAbility$ Imm\n"
+                                   "SVar:Imm:DB$ ImmediateTrigger | RememberObjects$ ChosenPlayer | Execute$ Go\n"
+                                   "SVar:Go:DB$ Draw | Defined$ Remembered | NumCards$ 1\n"));
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(",").toStdString();
+}
+
+TEST(DefinedSpecTest, ReflexiveTriggerCarriesTheChosenCard)
+{
+    const QStringList reasons = reflexChain(
+        QStringLiteral("SVar:Start:DB$ ChooseCard | Defined$ You | Choices$ Creature | Amount$ 1 | SubAbility$ Imm\n"
+                       "SVar:Imm:DB$ ImmediateTrigger | RememberObjects$ ChosenCard | Execute$ Go\n"
+                       "SVar:Go:DB$ PutCounter | Defined$ Remembered | CounterType$ P1P1 | CounterNum$ 1\n"));
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(",").toStdString();
+}
+
+TEST(DefinedSpecTest, ReflexiveTriggerCarriesTheSacrificedOrDiscardedCard)
+{
+    const auto abilitySupported = [](const QString &line) {
+        const QString text =
+            QStringLiteral("Name:Test\nManaCost:2\nTypes:Artifact\nA:") + line + QLatin1Char('\n') +
+            QStringLiteral("SVar:Go:DB$ GainLife | LifeAmount$ X\nSVar:X:TriggerRemembered$CardPower\n");
+        const rules::FaceSupport s = rules::checkSupport(rules::CardScript::parse(text).faces[0]);
+        return s.abilities.size() == 1 && s.abilities[0].supported;
+    };
+    EXPECT_TRUE(abilitySupported(QStringLiteral(
+        "AB$ ImmediateTrigger | Cost$ Sac<1/Creature.Other> | RememberObjects$ Sacrificed | Execute$ Go")))
+        << "sacrificed";
+    EXPECT_TRUE(abilitySupported(
+        QStringLiteral("AB$ ImmediateTrigger | Cost$ Discard<1/Card> | RememberObjects$ Discarded | Execute$ Go")))
+        << "discarded";
+}
+
 TEST(DefinedSpecTest, ReflexiveTriggerCarriesTheParentTargetOnlyAfterATargetingLink)
 {
     const auto card = [](const char *first) {
@@ -508,4 +577,80 @@ TEST(DefinedSpecTest, ReflexiveTriggerCarriesTheParentTargetOnlyAfterATargetingL
     };
     EXPECT_TRUE(card("Pump | ValidTgts$ Creature | NumAtt$ 1"));
     EXPECT_FALSE(card("Pump | Defined$ Self | NumAtt$ 1")); // nothing was targeted: the chain reads nothing
+}
+
+// P4a: a branch spliced in after a link (GenericChoice choice, RollDice result, Clash arm) reads `Defined$ Targeted`
+// from the targeted link before the branching link. Made-up scripts.
+TEST(DefinedSpecTest, GenericChoiceBranchReadsTheEarlierTarget)
+{
+    const char *branches = "SVar:Pick:DB$ GenericChoice | Choices$ A,B\n"
+                           "SVar:A:DB$ Animate | Defined$ Targeted | Types$ Plains | RemoveLandTypes$ True | "
+                           "SpellDescription$ a\n"
+                           "SVar:B:DB$ Animate | Defined$ Targeted | Types$ Island | RemoveLandTypes$ True | "
+                           "SpellDescription$ b\n";
+    EXPECT_TRUE(supported("TargetOnly | ValidTgts$ Land | SubAbility$ Pick", branches))
+        << reasonsOf("TargetOnly | ValidTgts$ Land | SubAbility$ Pick", branches).join(",").toStdString();
+    // Nothing targeted before the choice: the branches name no target.
+    EXPECT_FALSE(supported("Draw | NumCards$ 1 | SubAbility$ Pick", branches));
+}
+
+TEST(DefinedSpecTest, RollDiceBranchReadsTheEarlierTarget)
+{
+    const char *branches = "SVar:Roll:DB$ RollDice | Sides$ 20 | ResultSubAbilities$ 1-9:Lib,10-20:Hand\n"
+                           "SVar:Lib:DB$ ChangeZone | Defined$ Targeted | Origin$ Graveyard | Destination$ Hand\n"
+                           "SVar:Hand:DB$ ChangeZone | Defined$ Targeted | Origin$ Graveyard | Destination$ Hand\n";
+    EXPECT_TRUE(supported("TargetOnly | ValidTgts$ Instant.YouOwn | TgtZone$ Graveyard | SubAbility$ Roll", branches))
+        << reasonsOf("TargetOnly | ValidTgts$ Instant.YouOwn | TgtZone$ Graveyard | SubAbility$ Roll", branches)
+               .join(",")
+               .toStdString();
+    EXPECT_FALSE(supported("Draw | NumCards$ 1 | SubAbility$ Roll", branches));
+}
+
+TEST(DefinedSpecTest, ClashArmReadsTheEarlierTarget)
+{
+    const char *arms = "SVar:Clash:DB$ Clash | WinSubAbility$ More\n"
+                       "SVar:More:DB$ Pump | Defined$ Targeted | NumAtt$ +2 | NumDef$ +2\n";
+    EXPECT_TRUE(supported("Pump | ValidTgts$ Creature | NumAtt$ +1 | SubAbility$ Clash", arms))
+        << reasonsOf("Pump | ValidTgts$ Creature | NumAtt$ +1 | SubAbility$ Clash", arms).join(",").toStdString();
+    EXPECT_FALSE(supported("Draw | NumCards$ 1 | SubAbility$ Clash", arms));
+}
+
+// P4b: `Defined$ ValidGraveyard <selector>` names every matching graveyard card; only ChangeZone from a graveyard reads
+// it.
+TEST(DefinedSpecTest, ValidGraveyardParsesAndIsReadByChangeZoneOnly)
+{
+    const DefinedSpec spec = DefinedSpec::parse("ValidGraveyard Creature.YouOwn+ThisTurnEnteredFrom_Battlefield");
+    EXPECT_EQ(spec.kind, DefinedSpec::ValidGraveyard);
+    EXPECT_TRUE(spec.isSupported());
+    EXPECT_TRUE(spec.reasons("ChangeZone", false).isEmpty());
+    EXPECT_EQ(spec.reasons("Pump", true), QStringList{QStringLiteral("defined:Pump.") + spec.form});
+    EXPECT_FALSE(DefinedSpec::parse("ValidGraveyard Creature.Bogus$Prop").isSupported());
+    EXPECT_FALSE(DefinedSpec::parse("ValidGraveyard ").isSupported());
+    // Never one part of a combined value.
+    EXPECT_FALSE(DefinedSpec::parse("Self & ValidGraveyard Creature").isSupported());
+}
+
+TEST(DefinedSpecTest, ChangeZoneValidGraveyardSupportCheck)
+{
+    EXPECT_TRUE(supported("ChangeZone | Origin$ Graveyard | Destination$ Hand | "
+                          "Defined$ ValidGraveyard Creature.YouOwn+ThisTurnEnteredFrom_Battlefield"));
+    EXPECT_TRUE(supported("ChangeZone | Origin$ Graveyard | Destination$ Battlefield | GainControl$ True | "
+                          "Defined$ ValidGraveyard Creature.ThisTurnEntered"));
+    EXPECT_FALSE(supported("ChangeZone | Origin$ Hand | Destination$ Battlefield | Defined$ ValidGraveyard Creature"));
+    EXPECT_FALSE(supported("ChangeZone | Origin$ Graveyard | Destination$ Battlefield | AttachedTo$ Creature | "
+                           "Defined$ ValidGraveyard Aura.YouOwn"));
+    EXPECT_FALSE(supported("Pump | NumAtt$ 1 | Defined$ ValidGraveyard Creature"));
+    EXPECT_FALSE(supported("Destroy | Defined$ ValidGraveyard Creature"));
+}
+
+// P4b: CopyPermanent `Defined$ Valid <selector>` copies every battlefield permanent the selector names.
+TEST(DefinedSpecTest, CopyPermanentValidSelectorSupportCheck)
+{
+    EXPECT_TRUE(supported("CopyPermanent | Defined$ Valid Creature.YouCtrl+token+ThisTurnEntered"));
+    EXPECT_TRUE(supported("CopyPermanent | Defined$ Valid Artifact.YouCtrl | TokenTapped$ True"));
+    EXPECT_FALSE(supported("CopyPermanent | Defined$ Valid Creature.Bogus$Prop"));
+    EXPECT_FALSE(supported("CopyPermanent | Defined$ Valid Creature.YouCtrl | TokenAttacking$ True"));
+    EXPECT_FALSE(supported("CopyPermanent | Defined$ Valid Creature.YouCtrl | Controller$ Opponent"));
+    EXPECT_FALSE(supported("CopyPermanent | Defined$ ValidExile Card.YouOwn"));
+    EXPECT_FALSE(supported("Clone | Defined$ Valid Creature.YouCtrl"));
 }

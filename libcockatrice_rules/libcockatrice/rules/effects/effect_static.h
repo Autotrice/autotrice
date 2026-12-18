@@ -111,6 +111,9 @@ struct DelayedTriggerSpec
         false; ///< `ConditionPresent$ Card` on the remembered cards: nothing is registered without them
     /// `ConditionPresent$ <selector>` on the carried cards: registered only when one of them matches it.
     QString conditionSelector;
+    /// `ConditionDefined$ Remembered` with no `RememberObjects$` of its own: the condition reads the cards the chain
+    /// remembered so far ("if a land was put onto the battlefield this way"); the trigger itself carries none.
+    bool conditionOnChain = false;
     QStringList reasons; ///< why the link can't be run; empty when it can
 
     [[nodiscard]] bool supported() const
@@ -230,6 +233,13 @@ struct EffectStaticSpec
     QString imprintObjects;
     /// `OneOff$ True` on the single trigger this link adds: the effect's trigger offers once, then is spent.
     bool oneOff = false;
+    /// `Boon$ True`: the single trigger this link adds is a one-shot boon. It offers once, and the effect is removed
+    /// once that offer resolves (undo puts it back).
+    bool boon = false;
+    /// `ExileOnMoved$ Zone` with nothing remembered: the effect ends when the card its lines read as `EffectSource`
+    /// leaves that zone. @ref exileOnMoved keeps the zone; this flag says the source card is watched, not a remembered
+    /// set.
+    bool watchesEffectSource = false;
     /// EFFECT-REMEMBERED: a trigger fires as a remembered card leaves the battlefield, so the set is not pruned by
     /// moves.
     bool watchesLeaving = false;
@@ -238,7 +248,8 @@ struct EffectStaticSpec
     bool endsWhenRememberedLeave = false;
     bool endsWhenImprintedLeave = false;
     /// `ExileOnMoved$ Zone`: the effect ends when a remembered card leaves that zone. `ForgetOnMoved$ Zone`: that card
-    /// is dropped from the remembered set instead. Zone is Battlefield, Exile or Graveyard; empty when absent.
+    /// is dropped from the remembered set instead. Zone is Battlefield, Exile, Graveyard or (ExileOnMoved only) Stack;
+    /// empty when absent.
     QString exileOnMoved;
     QString forgetOnMoved;
     /// `ForgetCounter$ Type`: a remembered card is dropped from the set once it has no counter of that type left
@@ -247,6 +258,9 @@ struct EffectStaticSpec
     /// `ForgetOnCast$ <selector>`: the effect binds to the next spell its controller casts that the selector matches,
     /// applies to that spell only, and ends when the spell leaves the stack (CS6). Empty when absent or `False`.
     QString forgetOnCast;
+    /// `SetChosenNumber$ X`: the amount (an integer, an SVar name or a `Count$` expression) the server works out when
+    /// the link resolves and keeps on the entry, where an effect-hosted cost modifier reads `Count$ChosenNumber`.
+    QString chosenNumber;
     QStringList reasons; ///< why the link can't be run; empty when it can
 
     [[nodiscard]] bool supported() const

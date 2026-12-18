@@ -8,6 +8,7 @@
 #include "server_game.h"
 #include "server_gap_recorder.h"
 #include "server_keyword_statics.h"
+#include "server_play_permissions.h"
 #include "server_player.h"
 #include "server_rules_support.h"
 
@@ -31,6 +32,7 @@ struct Provider
     const Server_Card *card;
     const rules::CardFace *face;
     rules::CastRestrictionStatic spec;
+    const EffectStaticSource *effect = nullptr; ///< set when a running `DB$ Effect` hosts the static
 };
 
 QString zoneWord(const QString &zone)
@@ -106,6 +108,22 @@ bool eachProvider(Server_Game *game,
                 continue;
             }
             if (visit({source.controller, source.card, source.face, spec})) {
+                return true;
+            }
+        }
+    }
+    // R3a1: a running `DB$ Effect` hosting `Mode$ CantBeCast` ("players can't cast noncreature spells this turn").
+    if (kind == rules::CastRestrictionStatic::CantBeCast) {
+        const QList<EffectStaticSource> sources = effectStaticSources(game, library);
+        for (const EffectStaticSource &source : sources) {
+            if (source.ability.api != QLatin1String("CantBeCast")) {
+                continue;
+            }
+            rules::CastRestrictionStatic spec = rules::CastRestrictionStatic::forEffect(source.ability);
+            if (spec.kind != kind || !spec.isSupported() || spec.everyZone || spec.commandZone) {
+                continue;
+            }
+            if (visit({source.controller, source.card, source.face, spec, &source})) {
                 return true;
             }
         }
@@ -324,6 +342,10 @@ QString castRestriction(Server_Game *game,
     int priorCasts = -1; // unknown until a static needs it
     QString reason;
     eachProvider(game, library, rules::CastRestrictionStatic::CantBeCast, spell, [&](const Provider &p) {
+        if (p.spec.rememberedCaster &&
+            (!p.effect || !p.effect->remembersPlayer || !p.effect->rememberedPlayers.contains(casterId))) {
+            return false; // only the players the hosting Effect remembered
+        }
         if (!p.spec.affectsCaster(casterId == p.controller->getPlayerId(), casterId == game->getActivePlayer()) ||
             (!p.spec.origins.isEmpty() && !p.spec.origins.contains(zoneWord(originZone))) ||
             (p.spec.notFromCasterHand && zoneWord(originZone) == QLatin1String("hand")) ||
@@ -439,7 +461,7 @@ castTimingRefusal(Server_Game *game, const rules::CardScriptLibrary &library, in
                    p.spec.affectsCaster(casterId == p.controller->getPlayerId(), casterId == game->getActivePlayer()) &&
                    cardMatches(library, p, spell, casterId) && conditionHolds(game, library, p);
         });
-    if (flash) {
+    if (flash || castFlashThroughPermission(game, casterId, spell)) {
         return {};
     }
     return QStringLiteral("%1 can only be cast in its owner's main phase with an empty stack (sorcery speed)")

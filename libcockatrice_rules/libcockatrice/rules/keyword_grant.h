@@ -92,6 +92,9 @@ struct KeywordRemoval
  * play-permission reader's (PlayPermissionStatic); every other keyword (Embalm, a costed Flashback, bar the
  * GRANTED-INFO set), gate or `EffectZone$` stays unsupported with a `zone-keyword:<keyword>` or `param:<key>` reason.
  *
+ * STACK-GATE: a stack grant may carry the `CheckSVar$` / `SVarCompare$` / `Condition$` gate StaticCondition reads; the
+ * server measures it on every call (ContinuousWalk::gate), and a gate that fails grants nothing.
+ *
  * STACK-CASCADE: a plain `Cascade` grant gives the spell the cast trigger (CR 702.85) in the grantor's name: when the
  * spell is cast, the grantor's face offers `DB$ Cascade` (CardScript::parse adds the SVars). Each grantor is one
  * trigger. Replicate on the stack is GRANTED-INFO only.
@@ -103,13 +106,18 @@ struct ZoneKeywordGrant
     bool graveyard = false;  ///< AffectedZone$ Graveyard (cards in a graveyard): the hand reader skips these
     ValidSelector affected;  ///< the cards in hand it names (`YouOwn`: their owner is the source's controller)
     QStringList keywords;    ///< each keyword as written, e.g. "Cycling:2 W"
+    /// STACK-GATE: the `CheckSVar$` / `Condition$` / `IsPresent$` gate of a stack grant; not conditional for a plain
+    /// one.
+    StaticCondition condition;
     QStringList unsupported; ///< stable reasons (`zone-keyword:...`, `param:...`, `valid:...`, `affected:...`)
 
     [[nodiscard]] bool supported() const
     {
         return present && unsupported.isEmpty() && !keywords.isEmpty();
     }
-    static ZoneKeywordGrant parse(const ScriptAbility &ability);
+    /// @p svars resolves a gate's `CheckSVar$ X` (the grantor's SVars); a gate on a Hand or Graveyard grant stays
+    /// refused.
+    static ZoneKeywordGrant parse(const ScriptAbility &ability, const QMap<QString, QString> &svars = {});
 };
 
 /// STACK-CASCADE: the SVars CardScript::parse adds to a face that grants Cascade to spells on the stack.
@@ -124,7 +132,7 @@ QString continuousAffectedSelector(const ScriptAbility &ability, QStringList &un
 bool effectZoneNames(const ScriptAbility &ability, const QString &zoneWord);
 
 /// Whether every zone `EffectZone$` names is one the server reads keyword and ability grant hosts from:
-/// Battlefield, Graveyard, Exile.
+/// Battlefield, Graveyard, Exile, Command.
 bool effectZonesWalked(const ScriptAbility &ability);
 
 /**

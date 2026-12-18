@@ -105,18 +105,58 @@ TEST(ValidPlayerYouSpecTest, ControlledByTargetedControllerChosenPlayerParentTar
     }
 }
 
-TEST(ValidPlayerYouSpecTest, SpawnerAndPlayerTargetHandlersStayRefused)
+TEST(ValidPlayerYouSpecTest, RemoveCounterOnATargetedPlayerIsSupported)
 {
-    // Spawner>... needs the spawning trigger's event stored on the delayed trigger/effect it creates; nothing does.
-    {
-        const FaceSupport s = supportOf("A:SP$ Destroy | ValidTgts$ Creature.ControlledBy Spawner>TriggeredTarget");
-        ASSERT_EQ(s.abilities.size(), 1u);
-        // ControlledBy Spawner>TriggeredTarget is read since A5 (#1432).
-        EXPECT_TRUE(s.abilities[0].supported);
+    // E1: a player counter kind (or All) is taken off the targeted player, like PutCounter puts it on.
+    for (const char *line : {"A:SP$ RemoveCounter | ValidTgts$ Player | CounterType$ poison | CounterNum$ 1",
+                             "A:SP$ RemoveCounter | ValidTgts$ Opponent | CounterType$ Energy | CounterNum$ 2",
+                             "A:SP$ RemoveCounter | ValidTgts$ Player | CounterType$ All",
+                             "A:SP$ RemoveCounter | ValidTgts$ Player | CounterType$ All | CounterNum$ All",
+                             "A:SP$ RemoveCounter | ValidTgts$ Player | CounterType$ poison"}) {
+        const FaceSupport s = supportOf(line);
+        ASSERT_EQ(s.abilities.size(), 1u) << line;
+        EXPECT_TRUE(s.abilities[0].supported) << line << ": " << s.abilities[0].reasons.join(',').toStdString();
     }
-    const FaceSupport pump = supportOf("A:SP$ Pump | ValidTgts$ Player | KW$ Hexproof");
-    ASSERT_EQ(pump.abilities.size(), 1u);
-    EXPECT_FALSE(pump.abilities[0].supported);
+}
+
+TEST(ValidPlayerYouSpecTest, RemoveCounterOnACardOrMixedTargetStaysManual)
+{
+    // A card counter is not a player counter: only the targeted-player form is routed to the player path.
+    const FaceSupport card = supportOf("A:SP$ RemoveCounter | ValidTgts$ Player | CounterType$ P1P1 | CounterNum$ 1");
+    ASSERT_EQ(card.abilities.size(), 1u);
+    EXPECT_FALSE(card.abilities[0].supported);
+    EXPECT_TRUE(card.abilities[0].reasons.contains(QStringLiteral("valid:Player")));
+    // A mixed card-or-player target still names a card the player path can't take.
+    const FaceSupport mixed = supportOf("A:SP$ RemoveCounter | ValidTgts$ Creature,Player | CounterType$ poison");
+    ASSERT_EQ(mixed.abilities.size(), 1u);
+    EXPECT_FALSE(mixed.abilities[0].supported);
+    EXPECT_TRUE(mixed.abilities[0].reasons.contains(QStringLiteral("valid:Player")));
+}
+
+TEST(ValidPlayerYouSpecTest, SpawnerControlledByFormsParse)
+{
+    // A5 landed these: the reflexive trigger carries its spawner's event players. A delayed trigger still can't (Next).
+    for (const char *line : {"A:SP$ Destroy | ValidTgts$ Creature.ControlledBy Spawner>TriggeredTarget",
+                             "A:SP$ Destroy | ValidTgts$ Creature.ControlledBy Spawner>TriggeredPlayer",
+                             "A:SP$ Destroy | ValidTgts$ Creature.ControlledBy Spawner>TriggeredDefendingPlayer"}) {
+        const FaceSupport s = supportOf(line);
+        ASSERT_EQ(s.abilities.size(), 1u) << line;
+        EXPECT_TRUE(s.abilities[0].supported) << line << ": " << s.abilities[0].reasons.join(',').toStdString();
+    }
+}
+
+TEST(ValidPlayerYouSpecTest, PumpAndOtherHandlersOnAPlayerTargetStayManual)
+{
+    // A player target for Pump needs player keyword state for every keyword; Destroy and Counter have no player
+    // subject. They are queued as the next slice.
+    for (const char *line : {"A:SP$ Pump | ValidTgts$ Player | KW$ Hexproof", "A:SP$ Destroy | ValidTgts$ Player",
+                             "A:SP$ Counter | ValidTgts$ Player | TargetType$ Spell"}) {
+        const FaceSupport s = supportOf(line);
+        ASSERT_EQ(s.abilities.size(), 1u) << line;
+        EXPECT_FALSE(s.abilities[0].supported) << line;
+        EXPECT_TRUE(s.abilities[0].reasons.contains(QStringLiteral("valid:Player")))
+            << line << ": " << s.abilities[0].reasons.join(',').toStdString();
+    }
 }
 
 TEST(ValidPlayerYouSpecTest, ValidTgtsPlayerOnDamageGoesThroughPlayerSpec)

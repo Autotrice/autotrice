@@ -35,7 +35,17 @@ namespace rules
  */
 struct PlayPermissionStatic
 {
+    /// `MayPlayPlayer$`: who the permission is for. The default is the host's controller ("you may play").
+    enum class Who
+    {
+        You,          ///< the host's controller
+        CardOwner,    ///< the owner of the card played (`MayPlayPlayer$ CardOwner`)
+        ActivePlayer, ///< whoever's turn it is (`ActivePlayer`, `Player.Active`)
+    };
     bool present = false;
+    Who who = Who::You;
+    bool withFlash =
+        false;    ///< `MayPlayWithFlash$ True`: the spell may be cast at instant speed through this permission
     QString zone; ///< AffectedZone$: Graveyard, Exile or Library
     QString
         effectZone; ///< where the host must be for the static to apply: Battlefield (default), Graveyard, Exile, All
@@ -44,11 +54,11 @@ struct PlayPermissionStatic
     StaticCondition condition; ///< CheckSVar$ / IsPresent$ / Condition$ on the host; judged by the server on every call
     // Price words, read and recorded; the server prices the cast (castPriceThroughStatic, castSpendConversion).
     bool withoutManaCost = false;
-    QString altCost;   ///< MayPlayAltManaCost$ / MayPlayAlternativeCost$ as written
-    QString raiseCost; ///< RaiseCost$ as written
+    QString altCost;          ///< MayPlayAltManaCost$ / MayPlayAlternativeCost$ as written
+    QString raiseCost;        ///< RaiseCost$ as written
     bool ignoreType = false;  ///< mana is spent as though it were of any type
     bool ignoreColor = false; ///< ... of any color
-    int limit = 0; ///< MayPlayLimit$: how many of the affected cards may be played; 0 means no limit
+    int limit = 0;            ///< MayPlayLimit$: how many of the affected cards may be played; 0 means no limit
     /// `MayPlayDontGrantZonePermissions$ True`: the line only changes a price, it grants no play-from-zone right. It is
     /// read cleanly (no reasons) but lists no permission, so `isSupported()` stays false for the server.
     bool costOnly = false;

@@ -18,14 +18,18 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -97,6 +101,40 @@ const char *kScripts[][2] = {
             "BranchConditionSVarCompare$ NE1 | TrueSubAbility$ DBHit | FalseSubAbility$ DBGain\n"
             "SVar:X:Count$Valid Creature.YouCtrl\nSVar:DBHit:DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ 3\n"
             "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 4\n"},
+    // The alternative cost was paid: Count$AltCost.1.0 reads it from the spell's cost record.
+    {"altbranch", "Name:Test Alt Branch\nManaCost:B\nTypes:Sorcery\n"
+                  "S:Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ All | Cost$ 0\n"
+                  "A:SP$ Branch | BranchConditionSVar$ AltCostPaid | BranchConditionSVarCompare$ GE1 | "
+                  "TrueSubAbility$ DBHit | FalseSubAbility$ DBGain\n"
+                  "SVar:AltCostPaid:Count$AltCost.1.0\n"
+                  "SVar:DBHit:DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ 3\n"
+                  "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 4\n"},
+    // Mana from a Treasure was spent to cast it: Count$CastTotalManaSpent Treasure reads the provenance record.
+    {"treasurecast", "Name:Test Treasure Cast\nManaCost:R\nTypes:Sorcery\n"
+                     "A:SP$ Branch | BranchConditionSVar$ TreasureCheck | BranchConditionSVarCompare$ GE1 | "
+                     "TrueSubAbility$ DBHit | FalseSubAbility$ DBGain\n"
+                     "SVar:TreasureCheck:Count$CastTotalManaSpent Treasure\n"
+                     "SVar:DBHit:DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ 3\n"
+                     "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 4\n"},
+    // The same provenance read by an activated ability: Count$TotalManaSpent Treasure.
+    {"treasurefixer", "Name:Test Treasure Fixer\nManaCost:R G\nTypes:Creature Human\nPT:2/2\n"
+                      "A:AB$ Branch | Cost$ R | BranchConditionSVar$ TreasureCheck | "
+                      "BranchConditionSVarCompare$ GE1 | FalseSubAbility$ DBFalse | TrueSubAbility$ DBTrue\n"
+                      "SVar:TreasureCheck:Count$TotalManaSpent Treasure\n"
+                      "SVar:DBFalse:DB$ PutCounter | Defined$ Self | CounterType$ Charge\n"
+                      "SVar:DBTrue:DB$ PutCounter | Defined$ Self | CounterType$ P1P1\n"},
+    // Exactly three colours of mana were spent to activate it: Count$ManaColorsPaid.
+    {"paragontest", "Name:Test Paragon\nManaCost:3\nTypes:Artifact Creature Golem\nPT:1/1\n"
+                    "A:AB$ Branch | Cost$ 3 | BranchConditionSVar$ X | BranchConditionSVarCompare$ EQ3 | "
+                    "FalseSubAbility$ DBFalse | TrueSubAbility$ DBTrue\n"
+                    "SVar:X:Count$ManaColorsPaid\n"
+                    "SVar:DBFalse:DB$ PutCounter | Defined$ Self | CounterType$ Charge\n"
+                    "SVar:DBTrue:DB$ PutCounter | Defined$ Self | CounterType$ P1P1\n"},
+    {"gem", "Name:Test Gem\nTypes:Artifact Treasure\nA:AB$ Mana | Cost$ T | Produced$ R\n"},
+    {"hill", "Name:Test Hill\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ R\n"},
+    {"plains2", "Name:Test Plains\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ W\n"},
+    {"island2", "Name:Test Island\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ U\n"},
+    {"swamp2", "Name:Test Swamp\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ B\n"},
 };
 
 std::string makeDeck()
@@ -108,6 +146,15 @@ std::string makeDeck()
     for (int i = 0; i < 5; ++i) {
         deck.addCard("Test Cmp", "main");
         deck.addCard("Test Neq", "main");
+        deck.addCard("Test Alt Branch", "main");
+        deck.addCard("Test Treasure Cast", "main");
+        deck.addCard("Test Treasure Fixer", "main");
+        deck.addCard("Test Paragon", "main");
+        deck.addCard("Test Gem", "main");
+        deck.addCard("Test Hill", "main");
+        deck.addCard("Test Plains", "main");
+        deck.addCard("Test Island", "main");
+        deck.addCard("Test Swamp", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -181,6 +228,8 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        game->setActivePlayer(players[0]->getPlayerId());
+        game->setActivePhase(3); // the first main phase: sorcery-speed casts and activations are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -225,6 +274,48 @@ protected:
         Command_UndoResolve cmd;
         ResponseContainer rc(0);
         return player->cmdUndoResolve(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode tap(Server_Player *player, const Server_Card *card, GameEventStorage &ges)
+    {
+        Command_TapForMana cmd;
+        cmd.set_card_id(card->getId());
+        cmd.set_ability_index(0);
+        ResponseContainer rc(0);
+        return player->cmdTapForMana(cmd, rc, ges);
+    }
+
+    /// Pays for @p spell, tapping @p sources for mana as part of the payment; @p alt asks for the alternative cost.
+    static bool pay(Server_Player *player,
+                    Server_Card *spell,
+                    GameEventStorage &ges,
+                    bool alt = false,
+                    const QList<const Server_Card *> &sources = {})
+    {
+        Command_PayCost cmd;
+        cmd.set_card_id(spell->getId());
+        cmd.set_alt_cost(alt);
+        for (const Server_Card *source : sources) {
+            auto *added = cmd.add_sources();
+            added->set_card_id(source->getId());
+            added->set_ability_index(0);
+        }
+        cmd.set_understands_restriction_refusal(true);
+        ResponseContainer rc(0);
+        EXPECT_EQ(player->cmdPayCost(cmd, rc, ges), Response::RespOk);
+        auto *re = dynamic_cast<Response_PayCost *>(rc.getResponseExtension());
+        return re && re->paid();
+    }
+
+    static Response::ResponseCode activate(Server_Player *player, Server_Card *source, GameEventStorage &ges)
+    {
+        Command_ActivateAbility cmd;
+        cmd.set_card_id(source->getId());
+        cmd.set_zone(ZoneNames::TABLE);
+        cmd.set_ability_index(0);
+        cmd.set_pay_cost(true);
+        ResponseContainer rc(0);
+        return player->cmdActivateAbility(cmd, rc, ges);
     }
 };
 
@@ -271,6 +362,125 @@ TEST_F(BranchConditionsvarTest, NotEqualCompare)
     ASSERT_EQ(resolve(players[0], one, more), Response::RespOk);
     EXPECT_EQ(players[0]->getLifeTotal(), 40 + 4);
     EXPECT_EQ(players[1]->getLifeTotal(), 40 - 3);
+}
+
+TEST_F(BranchConditionsvarTest, AltCostPaidTakesTheTrueSide)
+{
+    startGame();
+    CAST(spell, "Test Alt Branch", players[0]);
+    GameEventStorage paid;
+    ASSERT_TRUE(pay(players[0], spell, paid, true)) << "the free alternative cost is payable";
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40 - 3) << "Count$AltCost.1.0 is 1 when the alternative cost was paid";
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+}
+
+TEST_F(BranchConditionsvarTest, AltCostUnknownStaysManual)
+{
+    startGame();
+    CAST(spell, "Test Alt Branch", players[0]); // nothing paid: the cost record says nothing
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+}
+
+TEST_F(BranchConditionsvarTest, AltCostNotPaidTakesTheFalseSide)
+{
+    startGame();
+    CAST(spell, "Test Alt Branch", players[0]);
+    Server_Card *swamp = put(players[0], "Test Swamp");
+    GameEventStorage paid;
+    ASSERT_TRUE(pay(players[0], spell, paid, false, {swamp}));
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40 + 4) << "Count$AltCost.1.0 is 0 when the printed cost was paid";
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+}
+
+TEST_F(BranchConditionsvarTest, TreasureSpentOnTheCastTakesTheTrueSide)
+{
+    startGame();
+    CAST(spell, "Test Treasure Cast", players[0]);
+    Server_Card *gem = put(players[0], "Test Gem");
+    GameEventStorage paid;
+    ASSERT_TRUE(pay(players[0], spell, paid, false, {gem}));
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40 - 3) << "one mana of the cast came from a Treasure";
+}
+
+TEST_F(BranchConditionsvarTest, NonTreasureManaTakesTheFalseSide)
+{
+    startGame();
+    CAST(spell, "Test Treasure Cast", players[0]);
+    Server_Card *hill = put(players[0], "Test Hill");
+    GameEventStorage paid;
+    ASSERT_TRUE(pay(players[0], spell, paid, false, {hill}));
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40 + 4) << "no Treasure was spent";
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+}
+
+TEST_F(BranchConditionsvarTest, TreasureSpentOnAnActivationTakesTheTrueSide)
+{
+    startGame();
+    Server_Card *fixer = put(players[0], "Test Treasure Fixer");
+    ASSERT_NE(fixer, nullptr);
+    Server_Card *gem = put(players[0], "Test Gem");
+    GameEventStorage tapEvents;
+    ASSERT_EQ(tap(players[0], gem, tapEvents), Response::RespOk);
+    GameEventStorage activateEvents;
+    ASSERT_EQ(activate(players[0], fixer, activateEvents), Response::RespOk);
+    Server_Card *token = zone(players[0], ZoneNames::STACK)->getCards().last();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk);
+    EXPECT_EQ(fixer->getCounters().value(fixer->counterIdForType(QStringLiteral("P1P1")), 0), 1)
+        << "Count$TotalManaSpent Treasure read the activation's provenance";
+    EXPECT_EQ(fixer->getCounters().value(fixer->counterIdForType(QStringLiteral("Charge")), 0), 0)
+        << "the false arm did not run";
+}
+
+TEST_F(BranchConditionsvarTest, ThreeColorsSpentOnAnActivationTakesTheTrueSide)
+{
+    startGame();
+    Server_Card *paragon = put(players[0], "Test Paragon");
+    ASSERT_NE(paragon, nullptr);
+    GameEventStorage t1, t2, t3;
+    ASSERT_EQ(tap(players[0], put(players[0], "Test Gem"), t1), Response::RespOk);
+    ASSERT_EQ(tap(players[0], put(players[0], "Test Plains"), t2), Response::RespOk);
+    ASSERT_EQ(tap(players[0], put(players[0], "Test Island"), t3), Response::RespOk);
+    GameEventStorage activateEvents;
+    ASSERT_EQ(activate(players[0], paragon, activateEvents), Response::RespOk);
+    Server_Card *token = zone(players[0], ZoneNames::STACK)->getCards().last();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk);
+    EXPECT_EQ(paragon->getCounters().value(paragon->counterIdForType(QStringLiteral("P1P1")), 0), 1)
+        << "Count$ManaColorsPaid is 3";
+}
+
+TEST_F(BranchConditionsvarTest, OneColorSpentOnAnActivationTakesTheFalseSide)
+{
+    startGame();
+    Server_Card *paragon = put(players[0], "Test Paragon");
+    ASSERT_NE(paragon, nullptr);
+    GameEventStorage t1, t2, t3;
+    ASSERT_EQ(tap(players[0], put(players[0], "Test Hill"), t1), Response::RespOk);
+    ASSERT_EQ(tap(players[0], put(players[0], "Test Gem"), t2), Response::RespOk);
+    ASSERT_EQ(tap(players[0], put(players[0], "Test Hill"), t3), Response::RespOk);
+    GameEventStorage activateEvents;
+    ASSERT_EQ(activate(players[0], paragon, activateEvents), Response::RespOk);
+    Server_Card *token = zone(players[0], ZoneNames::STACK)->getCards().last();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk);
+    EXPECT_EQ(paragon->getCounters().value(paragon->counterIdForType(QStringLiteral("P1P1")), 0), 0);
+    EXPECT_EQ(paragon->getCounters().value(paragon->counterIdForType(QStringLiteral("Charge")), 0), 1)
+        << "one colour is not three: the false arm ran";
 }
 
 } // namespace

@@ -1,5 +1,6 @@
 #include "play_permission_static.h"
 
+#include "cost.h"
 #include "script_support.h"
 
 #include <QRegularExpression>
@@ -33,10 +34,20 @@ PlayPermissionStatic parseFlashbackStatic(const ScriptAbility &ability)
     static const QSet<QString> gates = {"Condition",         "CheckSVar", "SVarCompare",    "CheckSecondSVar",
                                         "SecondSVarCompare", "IsPresent", "PresentCompare", "PresentZone"};
     PlayPermissionStatic result;
-    if (ability.param(QStringLiteral("AddKeyword")).trimmed() != QLatin1String("Flashback") ||
-        ability.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Graveyard") ||
-        ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed() !=
-            QLatin1String("Battlefield")) {
+    const QString keyword = ability.param(QStringLiteral("AddKeyword")).trimmed();
+    QString costed; // `Flashback:<plain mana>`: the granted flashback cost replaces the card's mana cost
+    if (keyword.startsWith(QLatin1String("Flashback:"))) {
+        costed = keyword.mid(10).trimmed();
+        const ManaCost cost = ManaCost::parse(costed);
+        if (!cost.valid || cost.noCost || cost.isEmpty() || cost.xCount() != 0) {
+            return result;
+        }
+    } else if (keyword != QLatin1String("Flashback")) {
+        return result;
+    }
+    const QString effectZone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
+    if (ability.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Graveyard") ||
+        (effectZone != QLatin1String("Battlefield") && effectZone != QLatin1String("Graveyard"))) {
         return result;
     }
     bool gated = false;
@@ -55,7 +66,8 @@ PlayPermissionStatic parseFlashbackStatic(const ScriptAbility &ability)
         return PlayPermissionStatic();
     }
     result.zone = QStringLiteral("Graveyard");
-    result.effectZone = QStringLiteral("Battlefield");
+    result.effectZone = effectZone;
+    result.altCost = costed;
     result.exileAfter = true;
     result.flashback = true;
     result.present = true;
@@ -96,6 +108,21 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
             result.withoutManaCost = ability.param(key).trimmed() == QLatin1String("True");
             if (!result.withoutManaCost) {
                 result.reasons.append(QStringLiteral("mayplay:without-mana-cost"));
+            }
+        } else if (key == QLatin1String("MayPlayPlayer")) {
+            const QString who = ability.param(key).trimmed();
+            if (who == QLatin1String("CardOwner")) {
+                result.who = Who::CardOwner;
+            } else if (who == QLatin1String("ActivePlayer") || who == QLatin1String("Player.Active")) {
+                result.who = Who::ActivePlayer;
+            } else {
+                result.reasons.append(QStringLiteral("mayplay:param.MayPlayPlayer")); // Exiler and the rest stay manual
+            }
+        } else if (key == QLatin1String("MayPlayWithFlash")) {
+            if (ability.param(key).trimmed() == QLatin1String("True")) {
+                result.withFlash = true;
+            } else {
+                result.reasons.append(QStringLiteral("mayplay:param.MayPlayWithFlash"));
             }
         } else if (key == QLatin1String("MayPlayAltManaCost") || key == QLatin1String("MayPlayAlternativeCost")) {
             // MAYPLAY-ALT: plain mana here replaces the card's mana cost (the server parses plain mana costs with
@@ -166,6 +193,8 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
     if (result.zone == QLatin1String("Exile,Stack")) {
         result.zone = QStringLiteral("Exile");
     }
+    // A flash grant on a price-only line has no permission to carry it (the card is cast from a zone it can already
+    // be cast from, and the cast-timing check reads only listed permissions): it stays manual.
     // A hand-only line over the player's own cards grants nothing: a card in your own hand is already castable, so
     // only the price changes (paid by hand). It is judged against the selector below.
     const bool ownHand = !result.costOnly && result.zone == QLatin1String("Hand");
@@ -173,6 +202,9 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
         result.zone != QLatin1String("Exile") && result.zone != QLatin1String("Library")) {
         result.reasons.append(QStringLiteral("mayplay:zone.") +
                               (result.zone.isEmpty() ? QStringLiteral("none") : result.zone));
+    }
+    if (result.withFlash && (result.costOnly || result.zone == QLatin1String("Hand"))) {
+        result.reasons.append(QStringLiteral("mayplay:flash-cost-only"));
     }
     result.effectZone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
     if (result.effectZone != QLatin1String("Battlefield") && result.effectZone != QLatin1String("Graveyard") &&

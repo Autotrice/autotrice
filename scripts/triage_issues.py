@@ -9,7 +9,7 @@ client_version, server_version, and created.
 (with optional --after <cursor> and --cursor-file <path>) before triaging.
 
 Output is a markdown report (--out). Dry run by default; with --file it files GitHub issues on --repo (default
-DanFLewis/cockatrice-commander) for unseen submissions. Each issue carries a hidden `<!-- submission-id: <id> -->`
+Autotrice/autotrice) for unseen submissions. Each issue carries a hidden `<!-- submission-id: <id> -->`
 dedupe marker, and filed ids are persisted atomically to --state-file, so a submission is never filed twice. No
 player names, IPs, or emails are ever written to the report or GitHub issues.
 
@@ -293,7 +293,7 @@ def main(argv=None, gh=None):
                     help="fetch pending issue reports pre-auth from Servatrice (ws:// or wss://) instead of --issues")
     ap.add_argument("--after", help="with --pull, only fetch issue reports strictly after this <created>:<id> cursor")
     ap.add_argument("--cursor-file", help="with --pull, JSON file remembering the last seen issue cursor per server")
-    ap.add_argument("--repo", default="DanFLewis/cockatrice-commander")
+    ap.add_argument("--repo", default="Autotrice/autotrice")
     ap.add_argument("--out", default="triage-issues.md")
     ap.add_argument("--state-file", default="triage-issues-state.json")
     ap.add_argument("--file", action="store_true", help="file GitHub issues (default: dry run, report only)")

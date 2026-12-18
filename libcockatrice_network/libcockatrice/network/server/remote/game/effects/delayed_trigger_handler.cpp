@@ -193,10 +193,24 @@ public:
             }
             cards = ctx.remembered->cards;
         }
+        // The condition reads the cards the chain remembered when the trigger carries none of its own: "if a land was
+        // put onto the battlefield this way". Without them the trigger is not registered.
+        QList<Server_Card *> judged = cards;
+        if (spec.conditionOnChain) {
+            if (!ctx.remembered || !ctx.remembered->produced) {
+                const QString reason =
+                    QStringLiteral("this delayed trigger's condition reads cards remembered by another effect, which "
+                                   "the server doesn't keep; do it by hand");
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                  QStringLiteral("resolve"));
+                return reason;
+            }
+            judged = ctx.remembered->cards;
+        }
         if (!spec.conditionSelector.isEmpty()) {
             const rules::ValidSelector condition = rules::ValidSelector::parse(spec.conditionSelector);
             bool anyMatch = false;
-            for (Server_Card *card : cards) {
+            for (Server_Card *card : judged) {
                 const bool mine = card->getZone() && card->getZone()->getPlayer() == ctx.caster;
                 const rules::Match match = condition.matches(serverrules::factsOf(*ctx.library, card, mine));
                 if (match == rules::Match::Unknown) {
@@ -209,10 +223,11 @@ public:
                 anyMatch = anyMatch || match == rules::Match::Yes;
             }
             if (!anyMatch) {
+                judged.clear();
                 cards.clear(); // the condition fails: nothing is registered
             }
         }
-        if (spec.onlyIfRemembered && cards.isEmpty()) {
+        if (spec.onlyIfRemembered && (spec.conditionOnChain ? judged.isEmpty() : cards.isEmpty())) {
             return {}; // "if the card is still there": nothing to carry, nothing is registered
         }
 

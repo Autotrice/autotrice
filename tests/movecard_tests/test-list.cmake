@@ -132,6 +132,7 @@ set(MOVECARD_STANDARD_TESTS
   control_change_preserve_test
   control_layer2_timestamp_test
   copy_foretell_rest_test
+  copy_spell_defined_test
   copypermanent_defined_test
   count_laststate_fallback_test
   counter_defined_target_test
@@ -139,6 +140,7 @@ set(MOVECARD_STANDARD_TESTS
   damage_replace_effect_test
   damage_runchain_test
   delayed_trigger_number_test
+  dfc_saga_transform_test
   dice_coins_upkeep_test
   dice_modifiers_test
   dig_attacking_test
@@ -336,6 +338,7 @@ set(MOVECARD_STANDARD_TESTS
   filter_mana_test
   live_animate_pt_test
   lose_abilities_server_test
+  madness_exile_triggers_test
   madness_spell_cost_test
   make_card_seek_test
   mana_convert_validtgts_test
@@ -624,6 +627,7 @@ set(MOVECARD_STANDARD_TESTS
   tap_untap_chosen_test
   tap_untap_defined_test
   taps_mana_bonus_test
+  targeting_player_test
   targets_defined_controller_test
   target_damage_source_test
   target_keywords_test
@@ -701,6 +705,7 @@ set(MOVECARD_STANDARD_TESTS
   unprompted_after_test
   valid_attacking_you_server_test
   valid_chosen_card_server_test
+  valid_combat_zone_test
   valid_compare_negated_test
   valid_negated_shares_test
   valid_player_you_test

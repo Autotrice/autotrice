@@ -685,6 +685,27 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
                            .arg(restriction.limit),
                        false);
     }
+    // R2c1: a planeswalker given a loyalty ability counts it against its one-per-turn limit like a printed one, and
+    // may not pay more loyalty than it has (CR 606.6). The server pays the loyalty cost itself (nothing to choose).
+    const bool loyaltyAbility = granted.line.param(QStringLiteral("Planeswalker"))
+                                    .trimmed()
+                                    .compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
+    bool loyaltyOnly = false;
+    if (loyaltyAbility) {
+        if (source->getLoyaltyActCount(epoch) >= serverrules::loyaltyActivationLimit(game, library, source)) {
+            return refused(result, QStringLiteral("%1 already used a loyalty ability this turn").arg(source->getName()),
+                           false);
+        }
+        const rules::Cost loyaltyCost = rules::Cost::parse(granted.line.param(QStringLiteral("Cost")));
+        loyaltyOnly = loyaltyCost.loyaltyDelta().has_value();
+        if (loyaltyOnly && *loyaltyCost.loyaltyDelta() < 0 &&
+            source->getCounters().value(source->counterIdForType(QStringLiteral("loyalty")), 0) +
+                    *loyaltyCost.loyaltyDelta() <
+                0) {
+            return refused(result, QStringLiteral("%1 does not have enough loyalty counters").arg(source->getName()),
+                           false);
+        }
+    }
     Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr);
     if (!stack) {
         return refused(result, QStringLiteral("there is no stack to put the ability on"), true);
@@ -697,6 +718,7 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
     token->setActiveFace(source->getActiveFace());
     token->setOfferedTriggerSvar(grantToken);
     result.token = token;
+    result.loyaltyOnlyCost = loyaltyOnly;
     if (restriction.limit > 0) {
         source->addActivation(limitKey, epoch);
         token->setActivationCounted(true,
@@ -707,7 +729,7 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
         player->getGame()->notePlayerEvent(rules::TriggerSpec::Event::ExhaustActivated, player->getPlayerId());
     }
     noteActivation(player, library, source, token, granted.line, restriction);
-    if (restriction.sorcerySpeed) {
+    if (loyaltyAbility || restriction.sorcerySpeed) {
         const int phase = game->getActivePhase();
         bool otherOnStack = false;
         for (const StackRef &ref : game->getStackOrder()) {
@@ -745,14 +767,19 @@ CyclingCheck checkCycling(const rules::CardScriptLibrary &library, Server_Card *
     bool firstType = true;
     // ZONE-KEYWORDS: the Cycling a static on the battlefield gives this card in hand, after its printed keywords.
     QStringList lines = face.keywords;
-    if (typeChoice == 0 && card->getZone() && card->getZone()->getPlayer()) {
+    const qsizetype printedLines = lines.size();
+    if (card->getZone() && card->getZone()->getPlayer()) {
         const GrantedKeywords granted = grantedHandKeywordsOf(card->getZone()->getPlayer()->getGame(), library, card);
         lines.append(granted.keywords);
-        if (granted.unknown) {
+        // An undecidable grant could only be the plain Cycling the typeChoice 0 path looks for; it never blocks a
+        // printed or granted TypeCycling the player picked.
+        if (granted.unknown && typeChoice == 0) {
             problems << QStringLiteral("a keyword grant the server cannot decide");
         }
     }
-    for (const QString &line : lines) {
+    for (qsizetype lineIndex = 0; lineIndex < lines.size(); ++lineIndex) {
+        const QString &line = lines.at(lineIndex);
+        const QString grantedLine = lineIndex >= printedLines ? line : QString();
         const rules::AltCastSpec spec = rules::AltCastSpec::parse(line);
         if (spec.kind == rules::AltCastSpec::TypeCycling) {
             const int index = typeIndex++;
@@ -776,6 +803,7 @@ CyclingCheck checkCycling(const rules::CardScriptLibrary &library, Server_Card *
                 check.search = true;
                 check.searchIndex = index;
                 check.cardType = spec.cardType;
+                check.grantedLine = grantedLine;
                 return check;
             }
             // typeChoice 0 prefers a plain Cycling line, found below or earlier; remember this one.
@@ -784,6 +812,7 @@ CyclingCheck checkCycling(const rules::CardScriptLibrary &library, Server_Card *
                 check.search = true;
                 check.searchIndex = index;
                 check.cardType = spec.cardType;
+                check.grantedLine = grantedLine;
             }
         } else if (spec.kind == rules::AltCastSpec::Cycling && typeChoice == 0) {
             if (spec.isSupported()) {

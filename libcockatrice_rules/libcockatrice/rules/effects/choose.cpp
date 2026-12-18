@@ -242,9 +242,13 @@ QStringList chosenTypeSpellReaderReasons(const ScriptAbility &choose, const QMap
     // after it. A type goes to the mass move, the mass pump and the amounts of the life and card links; a colour
     // also to ProtectionAll (`Gains$ ChosenColor`). J8: the mass destroy reads it too (its planner applies the
     // spell's choice to each permanent's facts, like the mass move).
-    static const QSet<QString> typeReaders = {"ChangeZoneAll", "PumpAll", "GainLife", "LoseLife", "Draw", "DestroyAll"};
-    static const QSet<QString> colorReaders = {"ChangeZoneAll", "PumpAll",       "GainLife",  "LoseLife",
-                                               "Draw",          "ProtectionAll", "DestroyAll"};
+    // Q3a: the library dig, the dig-until, the discard pick and the animation build their facts through
+    // applySpellChosenType too (an animation takes the planned type or colour into its buff).
+    static const QSet<QString> typeReaders = {"ChangeZoneAll", "PumpAll", "GainLife", "LoseLife", "Draw",
+                                              "DestroyAll",    "Dig",     "DigUntil", "Discard",  "Animate"};
+    static const QSet<QString> colorReaders = {"ChangeZoneAll", "PumpAll",       "GainLife",   "LoseLife",
+                                               "Draw",          "ProtectionAll", "DestroyAll", "Dig",
+                                               "DigUntil",      "Discard",       "Animate"};
     QStringList reasons;
     const bool color = choose.api == QLatin1String("ChooseColor");
     if ((!color && choose.api != QLatin1String("ChooseType")) || !svars) {
@@ -288,8 +292,9 @@ QStringList chosenNameSpellReaderReasons(const ScriptAbility &choose, const QMap
     // handed it while planned can read `NamedCard`: the mass destroy, mass move, mass pump and the hidden-zone move
     // (hand, graveyard, library, battlefield pick).
     // Q3c: a Cleanup | ClearNamedCard$ True only forgets the name (the stored name ends with the resolve anyway).
-    static const QSet<QString> readers = {"DestroyAll", "ChangeZoneAll", "PumpAll",
-                                          "ChangeZone", "Cleanup",       "MakeCard"};
+    // Q3a: the dig, the dig-until, the discard pick and the draw amount read it too.
+    static const QSet<QString> readers = {"DestroyAll", "ChangeZoneAll", "PumpAll",  "ChangeZone", "Cleanup",
+                                          "MakeCard",   "Dig",           "DigUntil", "Discard",    "Draw"};
     QStringList reasons;
     if (choose.api != QLatin1String("NameCard") || !svars) {
         return reasons;

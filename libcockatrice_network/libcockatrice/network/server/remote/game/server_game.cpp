@@ -1656,6 +1656,7 @@ void Server_Game::noteTokenCreated(const Server_Card *card, const QString &zoneN
     move.to = zoneName;
     move.controllerId = playerId;
     move.ownerId = playerId;
+    move.card = reinterpret_cast<quintptr>(card);
     if (library && !card->getFaceDown()) {
         serverrules::BoardEvalScope evalScope(this, *library);
         move.facts = serverrules::factsOf(*library, card, true);
@@ -1688,6 +1689,9 @@ void Server_Game::recordTurnHistory(const TriggerEvent &event)
         case rules::TriggerSpec::Event::Discarded:
             ++editTurnHistory().discarded[event.controllerId];
             break;
+        case rules::TriggerSpec::Event::CommitCrime:
+            ++editTurnHistory().crimes[event.controllerId];
+            break;
         case rules::TriggerSpec::Event::SpellCast: {
             if (event.spellTargetEvent || event.spellPaidEvent) {
                 break; // a target chosen or a cost paid for a spell already counted when it was cast
@@ -1705,6 +1709,7 @@ void Server_Game::recordTurnHistory(const TriggerEvent &event)
             move.controllerId = event.controllerId;
             move.ownerId = event.ownerId;
             move.facts = event.facts; // typesKnown is false for a hidden or face-down card
+            move.card = reinterpret_cast<quintptr>(event.subject.data());
             editTurnHistory().addMove(move);
             break;
         }
@@ -1955,6 +1960,27 @@ void Server_Game::offerZoneBatches(GameEventStorage &ges, QList<QPair<int, int>>
     rules->departedTriggerBuffs.clear();
 }
 
+QList<QPair<int, int>> Server_Game::offerCastTriggers(GameEventStorage &ges, int cardId)
+{
+    QList<TriggerEvent> casts;
+    for (int i = 0; i < pendingTriggerEvents.size();) {
+        const TriggerEvent &event = pendingTriggerEvents.at(i);
+        const auto *spell = qobject_cast<const Server_Card *>(event.subject.data());
+        if (event.kind == rules::TriggerSpec::Event::SpellCast && !event.spellPaidEvent && !event.spellTargetEvent &&
+            spell && spell->getId() == cardId) {
+            casts.append(event);
+            pendingTriggerEvents.removeAt(i);
+        } else {
+            ++i;
+        }
+    }
+    QList<QPair<int, int>> made;
+    if (!casts.isEmpty()) {
+        ::offerTriggers(this, casts, ges, &made);
+    }
+    return made;
+}
+
 void Server_Game::removeEotBuffs(const QList<EndOfTurnBuff> &buffs)
 {
     followBuffTargets(rules->eotBuffs);
@@ -2073,6 +2099,17 @@ void Server_Game::pruneEffectStatics()
             }
             if (entry.forgetOnMoved) {
                 entry.remembered.removeAt(r);
+            }
+        }
+        // `ExileOnMoved$` with nothing remembered watches the card its lines read as `EffectSource`: the effect ends
+        // when that card leaves the named zone (a card that left and came back is a new object).
+        if (entry.exileOnMovedSource) {
+            const Server_Card *watched = serverrules::effectSourceCard(this, entry);
+            const Server_CardZone *zone = watched ? watched->getZone() : nullptr;
+            if (!zone || zone->getName() != entry.exileOnMovedSourceZone ||
+                (entry.watchedSourceZoneChanges >= 0 && watched->getZoneChanges() != entry.watchedSourceZoneChanges)) {
+                rules->effectStatics.removeAt(i);
+                continue;
             }
         }
         // CE6: an imprinted card that left ends the effect as well (a returned card is a new object: its zone-change
@@ -6077,7 +6114,7 @@ void Server_Game::removeEffectStatic(const EffectStatic &entry)
 void Server_Game::markEffectStaticFired(int id)
 {
     for (EffectStatic &entry : rules->effectStatics) {
-        if (entry.id == id && (entry.delayed || entry.oneOff)) {
+        if (entry.id == id && (entry.delayed || entry.oneOff || entry.boon)) {
             entry.fired = true;
         }
     }

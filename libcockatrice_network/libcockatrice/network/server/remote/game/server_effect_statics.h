@@ -49,6 +49,14 @@ struct EffectStatic
     QList<RememberedObject> remembered; ///< FX-S4: `RememberObjects$`, what `IsRemembered` in the static means
     bool exileOnMoved = false;          ///< FX-S4: the effect ends when a remembered card leaves its zone
     bool forgetOnMoved = false;         ///< FX-S4: a remembered card that leaves its zone is dropped from the set
+    /// `ExileOnMoved$ Zone` with nothing remembered: the effect ends when its source card leaves that zone
+    /// (@ref exileOnMovedSourceZone), the object its lines read as `EffectSource`.
+    bool exileOnMovedSource = false;
+    QString exileOnMovedSourceZone; ///< the zone name (ZoneNames) the source is watched in
+    /// The source's zone-change count when the effect was made: a card that left and came back is a new object.
+    int watchedSourceZoneChanges = -1;
+    /// `Boon$ True`: the effect's one-shot trigger; once it resolves the effect is removed (undo puts it back).
+    bool boon = false;
     /// CE6: the effect ends when an imprinted card leaves the zone it was imprinted in (an end trigger on
     /// `IsImprinted`; `exileOnMoved` is the same for the remembered set).
     bool exileOnImprintedMoved = false;
@@ -69,6 +77,9 @@ struct EffectStatic
     /// `DelayedTrigger | RememberNumber$ True`: the number the setting-up resolve remembered (a countered spell's mana
     /// value), read by the trigger's chain as `Count$RememberedNumber`.
     std::optional<int> rememberedNumber;
+    /// `SetChosenNumber$`: the number the resolve stamped on the effect, read by its cost statics as
+    /// `Count$ChosenNumber`.
+    std::optional<int> chosenNumber;
     /// FX-S4-PLAYER: `RememberObjects$ TriggeredPlayer`: the effect remembers a player (the triggering event's
     /// player), read by its static as `ControlledBy Remembered`, instead of a card.
     bool remembersPlayer = false;
@@ -142,6 +153,7 @@ struct EffectStaticSource
         false; ///< FX-S4-PLAYER: the static reads `ControlledBy Remembered` from @ref rememberedPlayers
     QList<int> rememberedPlayers = {}; ///< the remembered players still in the game
     quint64 timestamp = 0;             ///< TIMESTAMPS (CR 613.7): from EffectStatic::timestamp
+    std::optional<int> chosenNumber;   ///< `SetChosenNumber$`: read by a cost static as `Count$ChosenNumber`
     /// CS6: a `ForgetOnCast$` effect bound to a spell: its statics apply to that card only (null for any other effect).
     const Server_Card *scopedTo = nullptr;
     bool imprints = false;                     ///< F3-9/CE5: the static reads `IsImprinted` from @ref imprinted

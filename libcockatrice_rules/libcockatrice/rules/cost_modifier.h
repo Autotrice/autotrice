@@ -92,6 +92,8 @@ struct CostModifier
     bool hasValidTarget = false;
     ValidSelector validTarget;
     QString validTargetText;
+    /// `ValidTarget$Spell...`: the target must be a spell on the stack, not a permanent with the same types.
+    bool validTargetSpellOnly = false;
     /// Why this can't be applied unconditionally: `amount:X`, `cond:IsPresent`, `valid:cmcLE3`, ...
     QStringList reasons;
 

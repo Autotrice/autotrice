@@ -123,6 +123,21 @@ struct CardFacts
     bool blockedBySource = false;
     bool blockingTriggeredAttackerKnown = false;
     bool blockingTriggeredAttacker = false;
+    /// Q1c: `blockedThisTurn`: the card is among the blockers of the current combat (the server keeps no block record
+    /// past the combat, so it is unknown outside one). `blockingRemembered`: the card blocks a card the effect
+    /// remembered; `blockedRemembered`: it blocked one this combat; `blockedByRemembered`: a remembered card blocked
+    /// it. Each Known flag is set only by a caller that has the remembered cards and can read the combat state.
+    bool blockedThisTurnKnown = false;
+    bool blockedThisTurn = false;
+    bool blockingRememberedKnown = false;
+    bool blockingRemembered = false;
+    bool blockedRememberedKnown = false;
+    bool blockedRemembered = false;
+    bool blockedByRememberedKnown = false;
+    bool blockedByRemembered = false;
+    /// Q1c: `inZoneHand`, `inZoneGraveyard`, `inZoneExile`: the zone the card is in (`hand`, `grave`, `rfg`, ...);
+    /// empty (unknown) where the caller did not read it.
+    QString zoneName;
     /// `attackingYou`: the card attacks the resolving player or a planeswalker/battle that player controls.
     bool attackingYouKnown = false;
     bool attackingYou = false;
@@ -291,6 +306,19 @@ struct CardFacts
     NameRef triggeredCardNames;
     CreatureTypeRef targetedTypeRef;
     CreatureTypeRef triggeredCardTypeRef;
+    /// Q1b: `TriggeredCard` / `TriggeredAttacker` / `TriggeredNewCard` / `TriggeredTarget` as selector properties: the
+    /// card is that object of the offered trigger being resolved. known is true only while that trigger's event
+    /// supplied the object (a damage trigger that hit a player supplies no target card: it is known and matches no
+    /// card); outside a trigger's resolve it is false, so the property is unanswerable rather than "every card".
+    struct TriggerObjectRef
+    {
+        bool known = false;
+        bool isObject = false;
+    };
+    TriggerObjectRef triggeredCardObject;     ///< `TriggeredCard`: the event's card
+    TriggerObjectRef triggeredAttackerObject; ///< `TriggeredAttacker`: the attack or block trigger's attacker
+    TriggerObjectRef triggeredNewCardObject;  ///< `TriggeredNewCard`: the event's card in the zone it moved to
+    TriggerObjectRef triggeredTargetObject;   ///< `TriggeredTarget`: the permanent the event was aimed at
 };
 
 /// CHOSEN-STATE: a face's colours as full names in WUBRG order, from its `Colors:` line (`red`, `white,blue`) when it
@@ -320,9 +348,10 @@ class ValidSelector
 {
 public:
     /// @p allowY also accepts `powerLTY`-style tests (CANT-BLOCK-BY); other X readers compute SVar X only.
-    /// @p allowCombatRefs accepts `blockingSource`, `blockedBySource` and `blockingTriggeredAttacker`: only a caller
-    /// whose facts come from a board that fills them (serverrules::fillCombatRelations) and that refuses an Unknown
-    /// answer may pass it; everywhere else they stay unsupported, so the ability is reported manual.
+    /// @p allowCombatRefs accepts `blockingSource`, `blockedBySource`, `blockedBySourceLKI`,
+    /// `blockingTriggeredAttacker`, `blockedThisTurn` and the `*Remembered` combat forms: only a caller whose facts
+    /// come from a board that fills them (serverrules::fillCombatRelations) and that refuses an Unknown answer may pass
+    /// it; everywhere else they stay unsupported, so the ability is reported manual.
     /// @p allowNamedVar also accepts a stat test against any SVar name (`cmcLEFoo`); xVar then names that SVar. Only a
     /// caller that evaluates xVar (not a hardcoded `X`) may pass it.
     /// @p allowSpellBase accepts the `Spell` base (a card spell on the stack): only a caller whose facts are built for

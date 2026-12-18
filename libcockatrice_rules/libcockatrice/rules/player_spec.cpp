@@ -40,6 +40,10 @@ PlayerSpec PlayerSpec::parse(const QString &value)
         spec.kind = K::ChosenAndYou;
     } else if (f == QLatin1String("TargetedOrController")) {
         spec.kind = K::TargetedOrController;
+    } else if (f == QLatin1String("RememberedOwner")) {
+        spec.kind = K::RememberedOwner;
+    } else if (f == QLatin1String("RememberedController")) {
+        spec.kind = K::RememberedController;
     } else if (f == QLatin1String("TriggeredPlayer")) {
         spec.kind = K::TriggeredPlayer;
     } else if (f == QLatin1String("TriggeredActivator")) {

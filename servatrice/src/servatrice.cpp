@@ -1494,6 +1494,11 @@ QString Servatrice::getProxyArtPath() const
     return settingsCache->value("proxyart/path", QString()).toString().trimmed();
 }
 
+QString Servatrice::getArtPacksUrl() const
+{
+    return settingsCache->value("artpacks/url", QString()).toString().trimmed();
+}
+
 int Servatrice::getMaxProxyArtPerAccount() const
 {
     return qMax(0, settingsCache->value("proxyart/max_per_account", 500).toInt());

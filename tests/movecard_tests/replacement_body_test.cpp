@@ -38,6 +38,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -105,6 +106,10 @@ public:
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"anchor", "Name:Test Anchor\nManaCost:1\nTypes:Artifact\n"
+               "SVar:Delay:DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | Execute$ TrigReturn | "
+               "RememberObjects$ Remembered\n"
+               "SVar:TrigReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield\n"},
     {"bodya", "Name:Test Body A\nManaCost:1 U\nTypes:Enchantment\n"
               "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ Body\n"
               "SVar:Body:DB$ BodyProbe\n"},
@@ -175,10 +180,10 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Body A", "Test Body B", "Test Empty Body", "Test Doubler", "Test Dig Body", "Test Optional Dig",
-          "Test Optional Other", "Test Optional Cards", "Test Choice Body", "Test Seq Shuffle", "Test Seq Life",
-          "Test Thief", "Test Sharer", "Test Riddler", "Test Learn Spell", "Test Remember Draw", "Test Learn Then Draw",
-          "Test Draw Each", "Test Remember Life"}) {
+         {"Test Body A",        "Test Body B",          "Test Empty Body",     "Test Doubler",       "Test Dig Body",
+          "Test Optional Dig",  "Test Optional Other",  "Test Optional Cards", "Test Choice Body",   "Test Seq Shuffle",
+          "Test Seq Life",      "Test Thief",           "Test Sharer",         "Test Riddler",       "Test Learn Spell",
+          "Test Remember Draw", "Test Learn Then Draw", "Test Draw Each",      "Test Remember Life", "Test Anchor"}) {
         deck.addCard(name, "main");
     }
     deck.addCard("Test Lesson", "side");
@@ -736,6 +741,43 @@ TEST_F(ReplacementBodyPlanTest, ContextNamesTheControllerSourceAndReplacedPlayer
         effect->execute(ges, undoSteps);
     }
     EXPECT_EQ(probeLog.executed, 2);
+}
+
+TEST_F(ReplacementBodyPlanTest, MovedFollowUpRunsASecondLinkAndItsUndoRemovesIt)
+{
+    // S2a1: the follow-up links of a Moved replacement's body are planned as an ordinary chain, with the card the
+    // replacement already moved seeded as Remembered.
+    source = put(players[0], "Test Anchor");
+    ASSERT_NE(source, nullptr);
+    face.svars.insert("Delay", "DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | Execute$ TrigReturn | "
+                               "RememberObjects$ Remembered");
+    face.svars.insert("TrigReturn", "DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield");
+    const rules::DelayedTriggerSpec parsed =
+        rules::DelayedTriggerSpec::parse(rules::ScriptAbility::parse(face.svars.value("Delay")), face.svars);
+    EXPECT_TRUE(parsed.reasons.isEmpty()) << parsed.reasons.join(",").toStdString();
+    setBody(face.svars.value("Delay"));
+    Server_Card *moved = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    ASSERT_NE(moved, nullptr);
+
+    QList<std::shared_ptr<PlannedEffect>> effects;
+    effecthandlers::ReplacementBodyRequest request{outer, source, players[0], players[1], face, spec, false};
+    request.seededRemembered = {moved};
+    const QString reason = effecthandlers::planReplacementBody(request, effects);
+    ASSERT_TRUE(reason.isEmpty()) << reason.toStdString();
+    ASSERT_EQ(effects.size(), 1);
+
+    GameEventStorage ges;
+    QList<ResolveUndoStep> undoSteps;
+    effects.first()->execute(ges, undoSteps);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    EXPECT_TRUE(game->getEffectStatics().first().delayed);
+    EXPECT_EQ(game->getEffectStatics().first().remembered.size(), 1);
+    ASSERT_EQ(undoSteps.size(), 1);
+    const EffectHandler *handler = EffectHandlerRegistry::instance().findFamily(undoSteps.first().handler);
+    ASSERT_NE(handler, nullptr);
+    ASSERT_EQ(handler->checkUndo(game, undoSteps.first()), QString());
+    handler->undo(game, undoSteps.first(), ges);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }
 
 TEST_F(ReplacementBodyPlanTest, RefusalsLeaveTheBoardAndOutputUntouched)

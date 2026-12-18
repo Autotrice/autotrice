@@ -20,6 +20,7 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/branch_spec.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/link_facts.h>
 #include <libcockatrice/rules/static_condition.h>
@@ -355,6 +356,21 @@ inline bool readsPowerOrToughness(const QString &text, const QMap<QString, QStri
            all.contains(QLatin1String("Toughness"), Qt::CaseInsensitive);
 }
 
+/// The count a `ConditionCheckSVar$` gate names. Cost-paid facts the BoardView does not carry are read from the
+/// resolving spell's record: a `Count$AltCost.A.B` condition is answered from `altCostPaid` (CS3).
+inline bool conditionAmount(const rules::ScriptAbility &link, const EffectPlanContext &ctx, int *out)
+{
+    const QString name = link.param(QStringLiteral("ConditionCheckSVar")).trimmed();
+    const QString body = ctx.svars ? ctx.svars->value(name).trimmed() : QString();
+    if (ctx.spell && ctx.spell->getAltCostPaid() >= 0) {
+        if (const std::optional<QString> chosen =
+                rules::CountExpr::altCostResult(body, ctx.spell->getAltCostPaid() > 0)) {
+            return effectsupport::evalAmount(*chosen, ctx, out);
+        }
+    }
+    return effectsupport::amountOf(link, QStringLiteral("ConditionCheckSVar"), ctx, out);
+}
+
 /// A reader for `ConditionCheckSVar$` / `ConditionSVarCompare$` of @p link (the same two reads the resolver makes at
 /// planning, against the live board).
 inline Reader checkSvarReader(const rules::ScriptAbility &link, const EffectPlanContext &planning)
@@ -377,7 +393,7 @@ inline Reader checkSvarReader(const rules::ScriptAbility &link, const EffectPlan
         fresh.svars = svars.get();
         fresh.players = serverrules::livePlayers(planning.game);
         int left = 0;
-        if (!effectsupport::amountOf(link, QStringLiteral("ConditionCheckSVar"), fresh, &left)) {
+        if (!conditionAmount(link, fresh, &left)) {
             return Verdict::Unreadable;
         }
         int right = cmp.value;

@@ -5,6 +5,7 @@
  */
 
 #include "game/game_config.h"
+#include "game/server_abilities.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
@@ -94,6 +95,10 @@ const char *kScripts[][2] = {
     {"spell", "Name:Test Spell\nManaCost:2\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\n"},
     {"banner", "Name:Test Banner\nManaCost:1\nTypes:Enchantment\n"
                "S:Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ Stack | AddKeyword$ Affinity:Artifact\n"},
+    // EffectZone$ Command: a vanguard-style static that applies from the command zone.
+    {"commandlord", "Name:Test Command Lord\nManaCost:1\nTypes:Enchantment\n"
+                    "S:Mode$ Continuous | EffectZone$ Command | Affected$ Creature.YouCtrl | AddKeyword$ Haste | "
+                    "AddPower$ 1 | AddToughness$ 1\n"},
 };
 
 const char *kLifelinkScripts[][2] = {
@@ -102,13 +107,22 @@ const char *kLifelinkScripts[][2] = {
               "S:Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ Stack | AddKeyword$ Cascade\n"},
     {"leech", "Name:Test Leech\nManaCost:1\nTypes:Enchantment\n"
               "S:Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ Stack | AddKeyword$ Lifelink\n"},
+    // STACK-GATE: the grant holds only while its controller has no artifact.
+    {"gatetorch",
+     "Name:Test Gate Torch\nManaCost:1\nTypes:Enchantment\n"
+     "S:Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ Stack | CheckSVar$ X | SVarCompare$ EQ0 | "
+     "AddKeyword$ Cascade\nSVar:X:Count$Valid Artifact.YouCtrl\n"},
+    // R2b: a TypeCycling the battlefield gives to cards in hand.
+    {"typebanner",
+     "Name:Test Typecycling Banner\nManaCost:1\nTypes:Enchantment\n"
+     "S:Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Hand | AddKeyword$ TypeCycling:Plains:2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Bear", "Test Gizmo", "Test Spell", "Test Banner", "Test Zap", "Test Leech", "Test Torch"}) {
+    for (const char *name : {"Test Bear", "Test Gizmo", "Test Spell", "Test Banner", "Test Zap", "Test Leech",
+                             "Test Torch", "Test Gate Torch", "Test Typecycling Banner", "Test Command Lord"}) {
         for (int i = 0; i < 6; ++i) {
             deck.addCard(name, "main");
         }
@@ -460,3 +474,79 @@ TEST_F(ContinuousKeywordZonesTest, AutomationOffLeavesItManual)
 }
 
 } // namespace
+
+TEST_F(ContinuousKeywordZonesTest, AGatedCascadeGrantHoldsWhileItsGateDoes)
+{
+    startGame();
+    put(players[0], "Test Gate Torch");
+    handOf(players[0], "Test Spell");
+    castSpell(game, players[0], "Test Spell");
+    EXPECT_EQ(cascadeOffers(players[0], "Test Gate Torch"), 1) << "no artifact: the gate holds";
+}
+
+TEST_F(ContinuousKeywordZonesTest, AGatedCascadeGrantGivesNothingWhileItsGateFails)
+{
+    startGame();
+    put(players[0], "Test Gate Torch");
+    put(players[0], "Test Gizmo");
+    handOf(players[0], "Test Spell");
+    castSpell(game, players[0], "Test Spell");
+    EXPECT_EQ(cascadeOffers(players[0], "Test Gate Torch"), 0) << "an artifact: the gate fails";
+}
+
+TEST_F(ContinuousKeywordZonesTest, AGrantedTypeCyclingIsTheCyclingCheckLineOne)
+{
+    startGame();
+    put(players[0], "Test Typecycling Banner");
+    handOf(players[0], "Test Bear");
+    Server_Card *bear = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::HAND)->getCards()) {
+        if (card->getName() == QLatin1String("Test Bear")) {
+            bear = card;
+        }
+    }
+    ASSERT_NE(bear, nullptr);
+    const CyclingCheck check = checkCycling(server.library, bear, 1);
+    EXPECT_TRUE(check.reason.isEmpty()) << check.reason.toStdString();
+    EXPECT_TRUE(check.search);
+    EXPECT_EQ(check.cardType, QStringLiteral("Plains"));
+    EXPECT_EQ(check.grantedLine, QStringLiteral("TypeCycling:Plains:2"));
+}
+
+TEST_F(ContinuousKeywordZonesTest, WithoutTheBannerThereIsNoTypeCycling)
+{
+    startGame();
+    handOf(players[0], "Test Bear");
+    Server_Card *bear = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::HAND)->getCards()) {
+        if (card->getName() == QLatin1String("Test Bear")) {
+            bear = card;
+        }
+    }
+    ASSERT_NE(bear, nullptr);
+    EXPECT_FALSE(checkCycling(server.library, bear, 1).reason.isEmpty());
+}
+
+TEST_F(ContinuousKeywordZonesTest, ACommandZoneStaticAppliesFromTheCommandZone)
+{
+    // Commander rules: a card can enter the command zone (without them the move crashes, a known server bug).
+    startGame(true);
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    EXPECT_FALSE(combatKeywordsOf(server.library, bear).contains("Haste"));
+    Server_Card *lord = put(players[0], "Test Command Lord", ZoneNames::COMMAND);
+    ASSERT_NE(lord, nullptr);
+    EXPECT_TRUE(combatKeywordsOf(server.library, bear).contains("Haste"));
+    GameEventStorage ges;
+    game->recomputeStatics(ges); // the P/T half of the same static
+    EXPECT_EQ(bear->getPT(), "3/3");
+    // Leaving the command zone ends it.
+    CardToMove move;
+    move.set_card_id(lord->getId());
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::COMMAND), {&move},
+                                   zone(players[0], ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
+    EXPECT_FALSE(combatKeywordsOf(server.library, bear).contains("Haste"));
+    game->recomputeStatics(ges);
+    EXPECT_EQ(bear->getPT(), "2/2");
+}

@@ -144,6 +144,18 @@ TEST(AdminLog, RecordsWhoDidWhatToWhomAndCutsLongDetails)
     EXPECT_EQ(bound(q, ":details").toString().size(), adminlog::kMaxDetails);
 }
 
+// Listing accounts logs no target and viewing one logs no details: both must bind '' rather than NULL, since the
+// columns are NOT NULL ("Column 'target_name' cannot be null" on production).
+TEST(AdminLog, AMissingTargetOrDetailsIsBoundAsAnEmptyStringNotNull)
+{
+    const accountlisting::Query q = adminlog::insertQuery("andrewb", "LIST_ACCOUNTS", QString(), QString());
+    EXPECT_FALSE(bound(q, ":target_name").isNull());
+    EXPECT_FALSE(bound(q, ":target_name").toString().isNull());
+    EXPECT_EQ(bound(q, ":target_name").toString(), QString(""));
+    EXPECT_FALSE(bound(q, ":details").toString().isNull());
+    EXPECT_EQ(bound(q, ":details").toString(), QString(""));
+}
+
 TEST(AdminLog, PagesNewestFirstAndFiltersByAccount)
 {
     Command_GetAdminLog cmd;

@@ -33,6 +33,24 @@ namespace
 
 const QString kFamily = QStringLiteral("EffectStatic");
 
+/// The server zone a Forge zone name an `ExileOnMoved$` / `ForgetOnMoved$` names stands for; empty for none.
+QString zoneNameOf(const QString &forgeZone)
+{
+    if (forgeZone == QLatin1String("Battlefield")) {
+        return ZoneNames::TABLE;
+    }
+    if (forgeZone == QLatin1String("Exile")) {
+        return ZoneNames::EXILE;
+    }
+    if (forgeZone == QLatin1String("Graveyard")) {
+        return ZoneNames::GRAVE;
+    }
+    if (forgeZone == QLatin1String("Stack")) {
+        return ZoneNames::STACK;
+    }
+    return {};
+}
+
 /// CE7: the players an `EffectOwner$` word names (a rules::PlayerSpec), conceded players dropped. A word that names
 /// nobody here (no target, no trigger event, nobody left) is a refusal with a gap record; nothing has changed.
 QString resolveOwners(const QString &word,
@@ -302,7 +320,8 @@ private:
                     continue;
                 }
                 serverrules::PlayPermission g;
-                g.playerId = entry.controllerId;
+                // `MayPlayPlayer$ CardOwner`: the permission is the card owner's, not the effect controller's.
+                g.playerId = m.spec.who == rules::PlayPermissionStatic::Who::CardOwner ? owner : entry.controllerId;
                 g.cardPlayerId = owner;
                 g.zone = zone->getName();
                 g.cardId = card->getId();
@@ -319,6 +338,7 @@ private:
                 g.ignoreColor = m.spec.ignoreColor;
                 g.ignoreType = m.spec.ignoreType;
                 g.exileAfter = m.spec.exileAfter;
+                g.withFlash = m.spec.withFlash;
                 g.gate = m.gate;
                 if (m.whileControlled) {
                     g.sourceCardId = m.whileControlled->getId();
@@ -558,6 +578,17 @@ public:
         QList<Server_Player *> owners;
         entry.controllerId = ctx.caster->getPlayerId();
         entry.forgetOnCast = spec.forgetOnCast; // CS6: bound to the next spell cast (bindForgetOnCast)
+        if (!spec.chosenNumber.isEmpty()) {
+            // `SetChosenNumber$ X`: worked out now, from the spell or ability that made the effect (its paid X).
+            int chosen = 0;
+            if (!effectsupport::evalAmount(spec.chosenNumber, ctx, &chosen)) {
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell), {},
+                                  link.api, QStringLiteral("param:Effect.SetChosenNumber"), QStringLiteral("resolve"));
+                return QStringLiteral("the number this effect stamps (%1) can't be worked out; apply it by hand")
+                    .arg(spec.chosenNumber);
+            }
+            entry.chosenNumber = chosen;
+        }
         if (spec.ownedByTarget) {
             auto *owner = ctx.targets.size() == 1 ? ctx.targets.first().player : ctx.targetPlayer;
             if (!owner) {
@@ -618,6 +649,19 @@ public:
         }
         entry.replacements = spec.replacements;
         entry.triggers = spec.triggers;
+        entry.boon = spec.boon;
+        // `ExileOnMoved$` with nothing remembered watches the card its lines read as `EffectSource`: the effect ends
+        // when that card leaves the named zone. A source that isn't in that zone has nothing to watch, and the
+        // effect keeps its ordinary duration.
+        if (spec.watchesEffectSource) {
+            const QString watched = zoneNameOf(link.param(QStringLiteral("ExileOnMoved")).trimmed());
+            const Server_CardZone *sourceZone = source->getZone();
+            if (!watched.isEmpty() && sourceZone && sourceZone->getName() == watched) {
+                entry.exileOnMovedSource = true;
+                entry.exileOnMovedSourceZone = watched;
+                entry.watchedSourceZoneChanges = source->getZoneChanges();
+            }
+        }
         // A permission-only effect keeps no entry of its own, so the lapse flags belong to the stored grants.
         const bool permissionsOnly = entry.statics.isEmpty() && spec.triggers.isEmpty() && spec.replacements.isEmpty();
         // "Your" in UntilTheEndOfYourNextTurn / UntilYourNextUpkeep is the effect's owner: the EffectOwner$ player when
@@ -883,7 +927,8 @@ public:
         entry.forgetCounter = spec.forgetCounter;
         // EFFECT-REMEMBERED: a "when it leaves" trigger must still see the card after it moved, so the set is not
         // pruned; the zone-change count keeps a card that came back from counting.
-        entry.exileOnMoved = (!spec.exileOnMoved.isEmpty() && !spec.watchesLeaving) || spec.endsWhenRememberedLeave;
+        entry.exileOnMoved = !spec.watchesEffectSource &&
+                             ((!spec.exileOnMoved.isEmpty() && !spec.watchesLeaving) || spec.endsWhenRememberedLeave);
         // CE6: an end trigger on `IsImprinted` cards leaving the battlefield: the imprinted set is watched too.
         entry.exileOnImprintedMoved = spec.endsWhenImprintedLeave;
         entry.forgetOnMoved = !spec.forgetOnMoved.isEmpty() && !spec.watchesLeaving;
@@ -891,14 +936,7 @@ public:
         if (moved.isEmpty() && (spec.endsWhenRememberedLeave || spec.endsWhenImprintedLeave)) {
             moved = QStringLiteral("Battlefield");
         }
-        QString zone;
-        if (moved == QLatin1String("Battlefield")) {
-            zone = ZoneNames::TABLE;
-        } else if (moved == QLatin1String("Exile")) {
-            zone = ZoneNames::EXILE;
-        } else if (moved == QLatin1String("Graveyard")) {
-            zone = ZoneNames::GRAVE;
-        }
+        const QString zone = zoneNameOf(moved);
         auto effect = std::make_shared<EffectStaticEffect>(ctx.game, entry, cards, zone);
         effect->setImprinted(imprintCards);
         effect->setMayPlay(ctx.library, mayPlay);

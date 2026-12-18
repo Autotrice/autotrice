@@ -68,6 +68,8 @@ LoseAbilitiesStatic LoseAbilitiesStatic::parse(const ScriptAbility &ability, con
         "SetPower", "SetToughness", "Secondary",
         // J2d: a grant on the same line outlives the line's own removal; AbilityGrant judges it
         "AddAbility", "AddSVar",
+        // R2c2: a keyword on the same line is granted after the removal ("loses all other abilities and has defender")
+        "AddKeyword",
         // layers 4/5 of the same line: TypeGrant and ColorStatic judge these
         "AddType", "SetColor", "RemoveType", "RemoveCardTypes", "RemoveCreatureTypes", "RemoveArtifactTypes"};
     bool hasDisallowedParam = false;

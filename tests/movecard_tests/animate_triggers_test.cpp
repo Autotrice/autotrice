@@ -4,6 +4,8 @@
  *  @ingroup Tests
  */
 
+// (grouped suite: its RNG_Abstract *rng comes from the shared test main)
+
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
@@ -121,12 +123,20 @@ const char *kScripts[][2] = {
              "A:SP$ Pump | ValidTgts$ Creature | KW$ Trample | SubAbility$ DBGrant\n"
              "SVar:DBGrant:DB$ Animate | Defined$ Targeted | Triggers$ DmgGain\n"
              "SVar:DmgGain:Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | CombatDamage$ True | "
-             "TriggerZones$ Battlefield | Execute$ TrigLife | TriggerDescription$ Whenever this creature deals combat damage to a player, gain 1 life.\n"
+             "TriggerZones$ Battlefield | Execute$ TrigLife | TriggerDescription$ Whenever this creature deals combat "
+             "damage to a player, gain 1 life.\n"
              "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"dies", "Name:Test Last Gasp\nManaCost:1 G\nTypes:Instant\n"
              "A:SP$ Animate | ValidTgts$ Creature | Triggers$ Gasp\n"
-             "SVar:Gasp:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | Execute$ TrigLife\n"
+             "SVar:Gasp:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
+             "Execute$ TrigLife\n"
              "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"mark", "Name:Test Mark\nManaCost:1 G\nTypes:Instant\n"
+             "A:SP$ Animate | ValidTgts$ Creature | Triggers$ Zap\n"
+             "SVar:Zap:Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | CombatDamage$ True | "
+             "TriggerZones$ Battlefield | Execute$ ZapPump | TriggerDescription$ Whenever this deals combat damage to "
+             "a player, target creature gains flying.\n"
+             "SVar:ZapPump:DB$ Pump | ValidTgts$ Creature | KW$ Flying\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"ogre", "Name:Test Ogre\nManaCost:4 G\nTypes:Creature Ogre\nPT:4/4\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
@@ -135,7 +145,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Boon", "Test Boon", "Test Last Gasp", "Test Ogre", "Test Bear"}) {
+    for (const char *name : {"Test Boon", "Test Boon", "Test Mark", "Test Last Gasp", "Test Ogre", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 3; ++i) {
@@ -380,6 +390,7 @@ TEST_F(AnimateTriggersTest, SupportCheck)
     };
     EXPECT_TRUE(ok("Test Boon"));
     EXPECT_TRUE(ok("Test Last Gasp")) << "a granted Card.Self dies trigger is judged from the buff kept for the move";
+    EXPECT_TRUE(ok("Test Mark")) << "a granted trigger whose body targets is chosen when its offer resolves";
 }
 
 TEST_F(AnimateTriggersTest, GrantedTriggerIsOfferedOnCombatDamageAndTrampleIsGranted)
@@ -477,6 +488,36 @@ TEST_F(AnimateTriggersTest, GrantedDiesTriggerIsNotOfferedForAnotherCreature)
     ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
     ASSERT_EQ(moveCmd(players[0], ogre, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+TEST_F(AnimateTriggersTest, GrantedTriggerThatTargetsResolvesOnTheChosenCreature)
+{
+    startGame();
+    game->setActivePhase(kDeclareAttackers);
+    Server_Card *bear = attack("Test Bear");
+    Server_Card *ogre = place(players[0], "Test Ogre", ZoneNames::TABLE);
+    Server_Card *spell = place(players[0], "Test Mark", ZoneNames::STACK);
+    ASSERT_EQ(aim(players[0], spell, bear), Response::RespOk);
+    {
+        Command_ResolveCard cmd;
+        cmd.set_card_id(spell->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+    }
+    toDamage();
+    ASSERT_EQ(deal(), Response::RespOk);
+    const QList<Server_Card *> mine = offers(players[0]);
+    ASSERT_EQ(mine.size(), 1);
+    EXPECT_EQ(mine[0]->getOfferedTriggerSource(), bear);
+    EXPECT_FALSE(game->eotKeywordsOf(0, ogre->getId()).contains("Flying"));
+    ASSERT_EQ(aim(players[0], mine[0], ogre), Response::RespOk);
+    Command_ResolveCard cmd;
+    cmd.set_card_id(mine[0]->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+    EXPECT_TRUE(game->eotKeywordsOf(0, ogre->getId()).contains("Flying"));
+    ASSERT_EQ(undo(), Response::RespOk);
+    EXPECT_FALSE(game->eotKeywordsOf(0, ogre->getId()).contains("Flying"));
 }
 
 } // namespace

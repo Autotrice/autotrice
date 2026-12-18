@@ -29,10 +29,11 @@ bool lineRemovesAbilities(const ContinuousStatic &line)
 /// two players' grantors can share an id and an SVar name.
 QString grantKey(const ContinuousStatic &line, const QString &svar)
 {
-    return QStringLiteral("G:%1:%2:%3")
+    // EFFECT-GRANTS: two Effects of one card (two resolves) must not share a key: the effect's stamp tells them apart.
+    return QStringLiteral("G:%1:%2:%3%4")
         .arg(line.player ? line.player->getPlayerId() : -1)
         .arg(line.source->getId())
-        .arg(svar);
+        .arg(svar, line.effect ? QStringLiteral("@%1").arg(line.effect->timestamp) : QString());
 }
 
 /// Whether the activation gate of @p line (`IsPresent$`, `CheckSVar$`, `PlayerTurn$` ...) holds for the permanent that
@@ -321,7 +322,8 @@ void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)>
             }
         } else {
             const std::pair<const char *, QString> offBoard[] = {{ZoneNames::GRAVE, QStringLiteral("Graveyard")},
-                                                                 {ZoneNames::EXILE, QStringLiteral("Exile")}};
+                                                                 {ZoneNames::EXILE, QStringLiteral("Exile")},
+                                                                 {ZoneNames::COMMAND, QStringLiteral("Command")}};
             for (const Server_Player *player : players) {
                 for (const auto &[zoneName, zoneWord] : offBoard) {
                     const Server_CardZone *zone = player->getZones().value(zoneName);
@@ -370,9 +372,6 @@ GrantedManaSet grantedManaOf(Server_Game *game, const rules::CardScriptLibrary &
     const AbilityLoss loss = abilityLossOf(game, library, card);
     ContinuousWalk walk(game, library, card);
     walk.forEach([&](const ContinuousStatic &line) {
-        if (line.effect) {
-            return; // an Effect-hosted grant would be keyed `E:`; none of those is read yet
-        }
         const rules::AbilityGrant grant = rules::AbilityGrant::parse(*line.ability, *line.face);
         if (!grant.present || grant.hintOnly) {
             return; // CONT-GRANTS-2: AI-hint SVars add no mana ability
@@ -563,7 +562,7 @@ grantedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, c
     const AbilityLoss loss = abilityLossOf(game, library, card);
     ContinuousWalk walk(game, library, card);
     walk.forEach([&](const ContinuousStatic &line) {
-        if (line.effect || line.uncertain || !line.ability->has(QStringLiteral("AddAbility")) ||
+        if (line.uncertain || !line.ability->has(QStringLiteral("AddAbility")) ||
             grantedSurvives(loss, line.timestamp, lineRemovesAbilities(line)) != GrantedSurvival::Survives) {
             return; // cheap test first: most statics grant nothing
         }

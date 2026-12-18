@@ -24,6 +24,7 @@ class CardScriptLibrary;
 struct CardFace;
 struct CardScript;
 struct StaticCondition;
+struct TurnHistory;
 } // namespace rules
 
 /**
@@ -142,6 +143,36 @@ private:
     const RefCardsScope *previous;
 };
 
+/// Q1b: the offered trigger's objects for the selector properties `TriggeredCard`, `TriggeredAttacker`,
+/// `TriggeredNewCard` and `TriggeredTarget`, for the duration of that trigger's resolve (and its target query).
+/// The server opens it around an offer's resolve; buildFacts then marks every candidate card that is one of them
+/// (the BoardView's facts too), and the turn history overlays them on its stored move snapshots.
+/// A null object with its known flag set means the event had none of that kind (a damage trigger that hit a player
+/// has no target card), which answers No; a null object that is not known leaves the property unanswerable.
+/// Like RefCardsScope it is thread-local and nests (the innermost resolve wins).
+class TriggeredObjectsScope
+{
+public:
+    TriggeredObjectsScope(const Server_Card *triggeredCard,
+                          const Server_Card *triggeredAttacker,
+                          const Server_Card *triggeredNewCard,
+                          const Server_Card *triggeredTarget,
+                          bool triggeredTargetKnown);
+    ~TriggeredObjectsScope();
+    TriggeredObjectsScope(const TriggeredObjectsScope &) = delete;
+    TriggeredObjectsScope &operator=(const TriggeredObjectsScope &) = delete;
+    static const TriggeredObjectsScope *current();
+
+    const Server_Card *triggeredCard = nullptr;
+    const Server_Card *triggeredAttacker = nullptr;
+    const Server_Card *triggeredNewCard = nullptr;
+    const Server_Card *triggeredTarget = nullptr;
+    bool triggeredTargetKnown = false;
+
+private:
+    const TriggeredObjectsScope *previous;
+};
+
 /// What selectors need to know about @p card. @p isSource marks the card whose effect is being
 /// evaluated and @p sourceAttachedTo that the source is attached to @p card. With @p source, the type and colour
 /// that card chose (ChooseType / ChooseColor) are in the facts for `ChosenType` selectors.
@@ -156,13 +187,16 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
 /// COMBAT-SELECTOR-PROPS: fills `blockingSource`, `blockedBySource` (from @p source) and `blockingTriggeredAttacker`
 /// (from @p triggerAttacker, the attacker of an offered attack or block trigger) on the facts of battlefield card
 /// @p card. Each stays unknown unless its reference is a permanent on a battlefield, has a combat entry (the attacker)
-/// and the blocks are settled. Only boards built for ValidSelector::parse(..., allowCombatRefs) call it.
+/// and the blocks are settled. @p remembered (the cards an Effect remembered) fills `blockingRemembered`,
+/// `blockedRemembered` and `blockedByRemembered`; `blockedThisTurn` reads the current combat. Only boards built for
+/// ValidSelector::parse(..., allowCombatRefs) call it.
 void fillCombatRelations(rules::CardFacts &facts,
                          const Server_Card *card,
                          const Server_Card *source,
                          const Server_Card *triggerAttacker,
                          const CombatState &combat,
-                         const Server_Player *you = nullptr);
+                         const Server_Player *you = nullptr,
+                         const QList<Server_Card *> *remembered = nullptr);
 
 /// What a `Mode$ SpellCast` trigger sees of @p card just cast: factsOf plus its colours (the script's `Colors:` line,
 /// else those of its mana cost; a `Colors:colorless` card has none). Colours are unknown for a card with no script.
@@ -198,6 +232,11 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
                                                          const Server_Card *source,
                                                          bool typesMutable,
                                                          bool includeKeywords = true);
+
+/// The game's turn history as selectors see it: the game's own history, or while a trigger resolves a shallow copy
+/// carrying that trigger's objects (`TriggeredCard` and kin) for the stored move snapshots. Null when the game keeps
+/// no history.
+std::shared_ptr<const rules::TurnHistory> turnHistoryFor(Server_Game *game);
 
 /// Whether measuring @p condition can depend on the specific source permanent (vs only its controller and the board).
 bool conditionNeedsSource(const rules::StaticCondition &condition, const QMap<QString, QString> &svars);

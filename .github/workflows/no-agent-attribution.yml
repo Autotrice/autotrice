@@ -1,0 +1,113 @@
+name: No agent attribution
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: no-agent-attribution-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  no-agent-attribution:
+    name: No agent attribution
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check PR commits and description for agent attribution
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          import sys
+
+          AGENT_EMAIL_RE = re.compile(
+              r"(?i)(@anthropic\.com$|@openai\.com$|@cursor\.com$|@aider\.chat$|@codeium\.com$"
+              r"|@windsurf\.ai$|@cognition\.ai$|copilot@github\.com$"
+              r"|\+copilot@users\.noreply\.github\.com$|\+claude@users\.noreply\.github\.com$"
+              r"|\+codex@users\.noreply\.github\.com$"
+              r"|\+gemini-code-assist(\[bot\])?@users\.noreply\.github\.com$)"
+          )
+          AGENT_NAME_RE = re.compile(
+              r"(?i)^(claude|claude code|claude opus.*|claude sonnet.*|claude haiku.*"
+              r"|anthropic|copilot|github copilot|codex|openai|chatgpt"
+              r"|cursor|cursor agent|gemini|gemini-code-assist(\[bot\])?|aider|windsurf|devin|antigravity)$"
+          )
+          TRAILER_RE = re.compile(
+              r"(?im)(^[ \t]*(co-authored-by|signed-off-by):[^\n]*"
+              r"(claude|anthropic|copilot|openai|codex|chatgpt|cursor|gemini|aider|windsurf|devin|codeium|tabnine|antigravity)"
+              r"|^[ \t]*[^\n]*generated with[^\n]*"
+              r"(claude|copilot|cursor|codex|openai|gemini|aider|windsurf|antigravity))"
+          )
+
+          repo = os.environ["REPO"]
+          pr_number = os.environ["PR_NUMBER"]
+          pr_title = os.environ.get("PR_TITLE", "")
+          pr_body = os.environ.get("PR_BODY", "")
+
+          proc = subprocess.run(
+              [
+                  "gh",
+                  "api",
+                  "--paginate",
+                  "--slurp",
+                  f"repos/{repo}/pulls/{pr_number}/commits?per_page=100",
+              ],
+              capture_output=True,
+              text=True,
+              check=True,
+          )
+          pages = json.loads(proc.stdout)
+          commits = [c for page in pages for c in page]
+
+          errors = []
+          for c in commits:
+              sha = c["sha"][:9]
+              commit = c["commit"]
+              author = commit.get("author") or {}
+              committer = commit.get("committer") or {}
+              msg = commit.get("message") or ""
+
+              for role, person in (("author", author), ("committer", committer)):
+                  name = (person.get("name") or "").strip()
+                  email = (person.get("email") or "").strip()
+                  if AGENT_EMAIL_RE.search(email) or AGENT_NAME_RE.match(name):
+                      errors.append(
+                          f"Commit {sha} has disallowed {role}: {name} <{email}>"
+                      )
+
+              for m in TRAILER_RE.finditer(msg):
+                  errors.append(
+                      f"Commit {sha} message contains disallowed attribution: {m.group(0).strip()!r}"
+                  )
+
+          for label, text in (("PR title", pr_title), ("PR description", pr_body)):
+              for m in TRAILER_RE.finditer(text):
+                  errors.append(
+                      f"{label} contains disallowed attribution: {m.group(0).strip()!r}"
+                  )
+
+          if errors:
+              print("Agent authorship/co-authorship check failed:", file=sys.stderr)
+              for err in errors:
+                  print(f"  - {err}", file=sys.stderr)
+              print(
+                  "\nFix commits with `git rebase` / `git commit --amend --reset-author` "
+                  "and remove any AI co-author or 'Generated with' lines.",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+
+          print(f"Checked {len(commits)} commit(s) and PR metadata: no agent attribution found.")
+          PY

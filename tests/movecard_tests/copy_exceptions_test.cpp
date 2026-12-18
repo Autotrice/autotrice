@@ -2,6 +2,7 @@
  *  @brief W22-12 COPY-EXCEPTIONS on the server: CopyPermanent RememberTokens$ (read only when nothing later reads the
  *         tokens), Clone NewName$ (handler and enters-as-a-copy), a copy of the copy, 3 players, undo, and the near
  *         misses that stay manual (a reader of the tokens, GainThisAbility$, a Clone Duration$). Made-up cards.
+ *         Grouped test: the shared `RNG_Abstract *rng = nullptr;` comes from the group.
  *  @ingroup Tests
  */
 
@@ -39,7 +40,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <memory>
-
 
 namespace
 {
@@ -362,13 +362,18 @@ TEST_F(CopyExceptionsTest, EachOpponentGetsTheirOwnTokenWithThreePlayersAndUndoR
     EXPECT_EQ(tokensOf(players[2]), 0);
 }
 
-TEST_F(CopyExceptionsTest, ALinkThatReadsTheTokensMakesNothingAndStaysManual)
+TEST_F(CopyExceptionsTest, ALinkThatPutsCountersOnTheTokensReadsThemThroughATokenGroup)
 {
+    // Q5b: counters on the remembered tokens are acted on (the tokens are filed under a token group), no longer manual.
     Server_Card *bear = put(players[0], "Test Bear");
-    EXPECT_NE(cast(players[1], "Test Reader", bear), Response::RespOk);
-    EXPECT_EQ(tokensOf(players[1]), 0);
+    ASSERT_EQ(cast(players[1], "Test Reader", bear), Response::RespOk) << refusal().toStdString();
+    ASSERT_EQ(tokensOf(players[1]), 1);
     EXPECT_EQ(tokensOf(players[0]), 0);
-    EXPECT_EQ(zone(players[1], ZoneNames::STACK)->getCards().size(), 1); // still waiting for the player
+    for (Server_Card *card : zone(players[1], ZoneNames::TABLE)->getCards()) {
+        EXPECT_EQ(card->getCounters().value(card->counterIdForType(QStringLiteral("P1P1")), 0), 2);
+    }
+    ASSERT_EQ(undoResolve(players[1]), Response::RespOk);
+    EXPECT_EQ(tokensOf(players[1]), 0);
 }
 
 TEST_F(CopyExceptionsTest, CloneNewNameIsAnExceptionAndUndoRestoresTheOldCopyState)

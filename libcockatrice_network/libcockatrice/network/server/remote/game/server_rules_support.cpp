@@ -1101,7 +1101,8 @@ void fillCombatRelations(rules::CardFacts &facts,
                          const Server_Card *source,
                          const Server_Card *triggerAttacker,
                          const CombatState &combat,
-                         const Server_Player *you)
+                         const Server_Player *you,
+                         const QList<Server_Card *> *remembered)
 {
     auto onBattlefield = [](const Server_Card *c) {
         return c && c->getZone() && c->getZone()->getPlayer() &&
@@ -1131,6 +1132,38 @@ void fillCombatRelations(rules::CardFacts &facts,
         const CombatAttack *cardAttack = combat.findAttack(keyOf(card).first, keyOf(card).second);
         facts.blockedBySourceKnown = true;
         facts.blockedBySource = cardAttack && cardAttack->blockers.contains(keyOf(source));
+    }
+    // Q1c: `blockedThisTurn` reads the current combat's blockers; the server keeps no block record past the combat, so
+    // outside one it stays unknown.
+    const bool inCombat = !combat.getAttacks().isEmpty();
+    if (inCombat) {
+        facts.blockedThisTurnKnown = true;
+        for (const CombatAttack &attack : combat.getAttacks()) {
+            facts.blockedThisTurn = facts.blockedThisTurn || attack.blockers.contains(keyOf(card));
+        }
+    }
+    // Q1c: the combat forms that name the cards an Effect remembered. A match is settled at once; a "no" needs every
+    // remembered card to be on a battlefield so its combat entry can be read.
+    if (remembered && !remembered->isEmpty()) {
+        bool allReadable = true;
+        bool blockingR = false;
+        bool blockedByR = false;
+        const CombatAttack *cardAttack = combat.findAttack(keyOf(card).first, keyOf(card).second);
+        for (const Server_Card *r : *remembered) {
+            if (!onBattlefield(r)) {
+                allReadable = false;
+                continue;
+            }
+            const CombatAttack *rAttack = combat.findAttack(keyOf(r).first, keyOf(r).second);
+            blockingR = blockingR || (rAttack && rAttack->blockers.contains(keyOf(card)));
+            blockedByR = blockedByR || (cardAttack && cardAttack->blockers.contains(keyOf(r)));
+        }
+        facts.blockingRememberedKnown = blockingR || allReadable;
+        facts.blockingRemembered = blockingR;
+        facts.blockedRememberedKnown = inCombat && (blockingR || allReadable);
+        facts.blockedRemembered = blockingR;
+        facts.blockedByRememberedKnown = inCombat && (blockedByR || allReadable);
+        facts.blockedByRemembered = blockedByR;
     }
     if (onBattlefield(triggerAttacker)) {
         // An attacker that has left combat has no entry: unknown rather than "nothing blocks it".
@@ -1293,7 +1326,7 @@ bool anyKeywordGrantOnBoard(Server_Game *game, const rules::CardScriptLibrary &l
         return finish(true);
     }
     for (const Server_Player *player : livePlayers(game)) {
-        for (const char *name : {ZoneNames::TABLE, ZoneNames::GRAVE, ZoneNames::EXILE}) {
+        for (const char *name : {ZoneNames::TABLE, ZoneNames::GRAVE, ZoneNames::EXILE, ZoneNames::COMMAND}) {
             const Server_CardZone *zone = player->getZones().value(name);
             for (const Server_Card *source : zone ? zone->getCards() : QList<Server_Card *>()) {
                 const rules::CardFace *face =
@@ -1329,6 +1362,33 @@ bool cardMayHaveCounterKeywords(const Server_Card *card)
     return false;
 }
 
+/// Q1b: `TriggeredCard` / `TriggeredAttacker` / `TriggeredNewCard` / `TriggeredTarget` say whether @p card IS the
+/// offered trigger's object. Overlaid after the caches (which know nothing of the resolving trigger), on every
+/// facts a selector can read, the BoardView's included.
+void overlayTriggeredObjects(rules::CardFacts &facts, const Server_Card *card)
+{
+    const TriggeredObjectsScope *objects = TriggeredObjectsScope::current();
+    if (!objects) {
+        return;
+    }
+    if (objects->triggeredCard) {
+        facts.triggeredCardObject.known = true;
+        facts.triggeredCardObject.isObject = objects->triggeredCard == card;
+    }
+    if (objects->triggeredAttacker) {
+        facts.triggeredAttackerObject.known = true;
+        facts.triggeredAttackerObject.isObject = objects->triggeredAttacker == card;
+    }
+    if (objects->triggeredNewCard) {
+        facts.triggeredNewCardObject.known = true;
+        facts.triggeredNewCardObject.isObject = objects->triggeredNewCard == card;
+    }
+    if (objects->triggeredTargetKnown) {
+        facts.triggeredTargetObject.known = true;
+        facts.triggeredTargetObject.isObject = objects->triggeredTarget && objects->triggeredTarget == card;
+    }
+}
+
 /// readHost is false when the facts are those of an attachment's host: a host's own host is never read, so a pair of
 /// permanents attached to each other can't loop.
 rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
@@ -1343,7 +1403,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
 {
     rules::CardFacts facts;
     BoardEvalCache *noHostCache = (!readHost && !source && !youControl && !sourceAttachedTo && !grantingTypes &&
-                                   !keywordWalkActive() && !abilityLossWalkActive() && !RefCardsScope::current())
+                                   !keywordWalkActive() && !abilityLossWalkActive() && !RefCardsScope::current() &&
+                                   !TriggeredObjectsScope::current())
                                       ? activeEvalCache(library, card)
                                       : nullptr;
     if (noHostCache) {
@@ -1418,6 +1479,9 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 facts.blockedKnown = true;
                 facts.blocked = own->blocked;
             }
+        }
+        if (card->getZone()) {
+            facts.zoneName = card->getZone()->getName(); // Q1c: `inZoneHand` / `inZoneGraveyard` / `inZoneExile`
         }
         // CARDFACTS-NAME-MANACOST: a face-down card has no name, and a copy's name isn't tracked here.
         facts.nameless = card->getFaceDown(); // CR 708.2: a face-down card has no name, so it is named nothing
@@ -2029,6 +2093,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
     if (noHostCache) {
         noHostCache->sourceFactsNoHost.insert(card, facts);
     }
+    overlayTriggeredObjects(facts, card);
     return facts;
 }
 } // namespace
@@ -2056,6 +2121,51 @@ RefCardsScope::~RefCardsScope()
 const RefCardsScope *RefCardsScope::current()
 {
     return activeRefCards;
+}
+
+namespace
+{
+thread_local const TriggeredObjectsScope *activeTriggeredObjects = nullptr;
+}
+
+TriggeredObjectsScope::TriggeredObjectsScope(const Server_Card *triggeredCard,
+                                             const Server_Card *triggeredAttacker,
+                                             const Server_Card *triggeredNewCard,
+                                             const Server_Card *triggeredTarget,
+                                             bool triggeredTargetKnown)
+    : triggeredCard(triggeredCard), triggeredAttacker(triggeredAttacker), triggeredNewCard(triggeredNewCard),
+      triggeredTarget(triggeredTarget), triggeredTargetKnown(triggeredTargetKnown), previous(activeTriggeredObjects)
+{
+    activeTriggeredObjects = this;
+}
+
+TriggeredObjectsScope::~TriggeredObjectsScope()
+{
+    activeTriggeredObjects = previous;
+}
+
+const TriggeredObjectsScope *TriggeredObjectsScope::current()
+{
+    return activeTriggeredObjects;
+}
+
+std::shared_ptr<const rules::TurnHistory> turnHistoryFor(Server_Game *game)
+{
+    const std::shared_ptr<const rules::TurnHistory> history =
+        game ? game->getTurnHistory() : std::shared_ptr<const rules::TurnHistory>();
+    const TriggeredObjectsScope *objects = TriggeredObjectsScope::current();
+    if (!history || !objects) {
+        return history;
+    }
+    // Shallow copy: the lists and hashes share their storage until something edits them. The identities are plain
+    // numbers, so the copy stays safe after the cards are gone.
+    auto scoped = std::make_shared<rules::TurnHistory>(*history);
+    scoped->triggeredObjects.card = reinterpret_cast<quintptr>(objects->triggeredCard);
+    scoped->triggeredObjects.attacker = reinterpret_cast<quintptr>(objects->triggeredAttacker);
+    scoped->triggeredObjects.newCard = reinterpret_cast<quintptr>(objects->triggeredNewCard);
+    scoped->triggeredObjects.target = reinterpret_cast<quintptr>(objects->triggeredTarget);
+    scoped->triggeredObjects.targetKnown = objects->triggeredTargetKnown;
+    return scoped;
 }
 
 Server_Card *livePartnerOf(const rules::CardScriptLibrary &library, const Server_Card *card)
@@ -2090,6 +2200,7 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
                          const Server_Card *source,
                          bool needKeywords)
 {
+    // buildFacts overlays the resolving trigger's objects (TriggeredCard and kin) on every facts it returns.
     return buildFacts(library, card, youControl, isSource, sourceAttachedTo, source, true, nullptr, needKeywords);
 }
 
@@ -2369,7 +2480,8 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
         controller ? controller->getGame() : (!players.isEmpty() ? players.first()->getGame() : nullptr);
     BoardEvalCache *cache = game ? activeEvalCache(game, library) : nullptr;
     BoardEvalCache::BoardViewKey cacheKey;
-    const bool canCache = cache && players.size() == livePlayers(game).size();
+    // A resolving trigger overlays its objects on the facts, so that board must not be shared through the cache.
+    const bool canCache = cache && players.size() == livePlayers(game).size() && !TriggeredObjectsScope::current();
     if (canCache) {
         const int walkFlags = (abilityLossWalkActive() ? 1 : 0) | (keywordWalkActive() ? 2 : 0) |
                               (grantingTypes ? 4 : 0) | (includeKeywords ? 0 : 8);
@@ -2385,7 +2497,7 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
         board.commanderCasts = commanderCastCount(controller);
         // Only an automated game keeps this-turn history; otherwise those counts stay unknown (manual).
         if (controller->getGame()->getAutomateCardEffects()) {
-            board.turnHistory = controller->getGame()->getTurnHistory();
+            board.turnHistory = turnHistoryFor(controller->getGame());
             board.viewerId = controller->getPlayerId();
             for (const Server_Player *player : players) {
                 if (player != controller) {

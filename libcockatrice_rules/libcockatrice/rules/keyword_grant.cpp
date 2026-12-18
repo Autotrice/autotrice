@@ -4,6 +4,7 @@
 #include "cant_target.h"
 #include "cost_modifier.h"
 #include "count_expr.h"
+#include "lose_abilities.h"
 #include "mana_ability.h"
 #include "protection_spec.h"
 #include "script_support.h"
@@ -230,7 +231,7 @@ bool effectZoneNames(const ScriptAbility &ability, const QString &zoneWord)
 
 bool effectZonesWalked(const ScriptAbility &ability)
 {
-    static const QSet<QString> walked = {"Battlefield", "Graveyard", "Exile"};
+    static const QSet<QString> walked = {"Battlefield", "Graveyard", "Exile", "Command"};
     const QString zones = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield"));
     for (const QString &zone : zones.split(QLatin1Char(','))) {
         if (!walked.contains(zone.trimmed())) {
@@ -268,8 +269,11 @@ KeywordGrant::parse(const ScriptAbility &ability, const QMap<QString, QString> &
             param.first == QLatin1String("Secondary") && param.second.trimmed() == QLatin1String("True");
         // REMOVE-TYPES: the Remove keys are TypeGrant's; a line it refuses grants no keyword either.
         const bool typeRemoval = TypeRemoval::isKey(param.first) && TypeGrant::parse(ability, svars).supported();
+        // R2c2: RemoveAllAbilities$ True beside the grant is LoseAbilitiesStatic's; the keyword outlives it.
+        const bool loseAbilities = param.first == QLatin1String("RemoveAllAbilities") &&
+                                   LoseAbilitiesStatic::parse(ability, svars).supported();
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
-            !StaticCondition::isGateKey(param.first) && !staticGrant && !typeRemoval && !marker) {
+            !StaticCondition::isGateKey(param.first) && !staticGrant && !typeRemoval && !marker && !loseAbilities) {
             result.unsupported.append(QStringLiteral("param:") + param.first);
         }
     }
@@ -374,7 +378,7 @@ static bool isGrantedInfoKeyword(const QString &keyword)
     return names.contains(keyword.section(QLatin1Char(':'), 0, 0).trimmed());
 }
 
-ZoneKeywordGrant ZoneKeywordGrant::parse(const ScriptAbility &ability)
+ZoneKeywordGrant ZoneKeywordGrant::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars)
 {
     ZoneKeywordGrant result;
     if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous") ||
@@ -389,8 +393,18 @@ ZoneKeywordGrant ZoneKeywordGrant::parse(const ScriptAbility &ability)
     result.graveyard = ability.param(QStringLiteral("AffectedZone")).trimmed() == QLatin1String("Graveyard");
     static const QSet<QString> allowed = {"Affected", "AddKeyword", "AffectedZone", "EffectZone"};
     for (const auto &param : ability.params) {
-        if (!isIgnoredParam(param.first) && !allowed.contains(param.first)) {
+        if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
+            !(result.stack && StaticCondition::isGateKey(param.first))) {
             result.unsupported.append(QStringLiteral("param:") + param.first);
+        }
+    }
+    if (result.stack) {
+        result.condition = StaticCondition::parse(ability);
+        if (result.condition.conditional) {
+            result.unsupported.append(result.condition.reasons);
+            if (result.condition.isSupported()) {
+                result.unsupported.append(result.condition.unmeasurable(svars));
+            }
         }
     }
     if (ability.has(QStringLiteral("EffectZone")) &&
@@ -441,8 +455,10 @@ ZoneKeywordGrant ZoneKeywordGrant::parse(const ScriptAbility &ability)
             continue;
         }
         const AltCastSpec spec = AltCastSpec::parse(keyword);
-        // Plain Cycling is read when the card is cycled; Miracle when the card is drawn (KW-MIRACLE).
-        if ((spec.kind != AltCastSpec::Cycling && spec.kind != AltCastSpec::Miracle) || !spec.isSupported()) {
+        // Plain Cycling and TypeCycling are read when the card is cycled; Miracle when the card is drawn (KW-MIRACLE).
+        if ((spec.kind != AltCastSpec::Cycling && spec.kind != AltCastSpec::TypeCycling &&
+             spec.kind != AltCastSpec::Miracle) ||
+            !spec.isSupported()) {
             result.unsupported.append(QStringLiteral("zone-keyword:") + keyword.section(QLatin1Char(':'), 0, 0));
         }
     }

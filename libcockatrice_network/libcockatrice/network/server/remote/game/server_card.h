@@ -383,6 +383,10 @@ struct CardRulesState
     /// battlefield); R: no (server-only, nothing the client shows); U: yes (undoing the PayCost clears them).
     std::optional<QList<rules::CardFacts>> paidSacrificed;
     std::optional<QList<rules::CardFacts>> paidDiscarded;
+    /// DR2j: the same cards as objects, so a reflexive trigger's `RememberObjects$ Sacrificed|Discarded` can carry
+    /// them. Recorded after the cost moved them. Z, R, U: as paidSacrificed.
+    QList<RememberedObject> paidSacrificedObjects;
+    QList<RememberedObject> paidDiscardedObjects;
     /// PW-LOYALTY, server-only: the game's turn epoch when a loyalty cost was last paid (-1: never). Z: when the
     /// permanent enters the battlefield (resetOnEnterBattlefield, automated games only); R: no; U: yes.
     int loyaltyPaidEpoch = -1;
@@ -988,10 +992,22 @@ public:
         return rules.paidDiscarded;
     }
     void setPaidCards(std::optional<QList<rules::CardFacts>> sacrificed,
-                      std::optional<QList<rules::CardFacts>> discarded)
+                      std::optional<QList<rules::CardFacts>> discarded,
+                      QList<RememberedObject> sacrificedObjects = {},
+                      QList<RememberedObject> discardedObjects = {})
     {
         rules.paidSacrificed = std::move(sacrificed);
         rules.paidDiscarded = std::move(discarded);
+        rules.paidSacrificedObjects = std::move(sacrificedObjects);
+        rules.paidDiscardedObjects = std::move(discardedObjects);
+    }
+    const QList<RememberedObject> &getPaidSacrificedObjects() const
+    {
+        return rules.paidSacrificedObjects;
+    }
+    const QList<RememberedObject> &getPaidDiscardedObjects() const
+    {
+        return rules.paidDiscardedObjects;
     }
     std::optional<int> getRolledResult(int rollNumber) const
     {

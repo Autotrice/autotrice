@@ -230,7 +230,7 @@ TEST(CombatSelectorRefusals, PathsThatCannotFillTheReferencesStayManual)
     EXPECT_FALSE(refused("AB$ Destroy | Cost$ B B | ValidTgts$ Creature.blockingSource"));
     EXPECT_FALSE(refused("AB$ DealDamage | Cost$ T | ValidTgts$ Creature.blockedBySource | NumDmg$ 1"));
     EXPECT_FALSE(refused("SP$ DestroyAll | ValidCards$ Creature.blockingSource,Creature.blockedBySource"));
-    EXPECT_TRUE(refused("SP$ TapAll | ValidCards$ Creature.blockingSource"));
+    EXPECT_FALSE(refused("SP$ TapAll | ValidCards$ Creature.blockingSource")); // Q1c
     EXPECT_TRUE(refused("AB$ Pump | Cost$ R | Defined$ Self | NumAtt$ +2 | IsPresent$ Creature.blockingSource"));
     EXPECT_TRUE(
         refused("DB$ Sacrifice | Defined$ TriggeredDefendingPlayer | SacValid$ Creature.blockingTriggeredAttacker"));

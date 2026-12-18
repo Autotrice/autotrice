@@ -188,6 +188,11 @@ struct BoardView
     /// `TargetedPlayer$CardsInGraveyard`); unset without a player target.
     std::optional<int> targetPlayerLibrary;
     std::optional<int> targetPlayerGraveyard;
+    /// The hand, library and graveyard sizes of the controller of the effect's targeted card
+    /// (`TargetedController$CardsInHand`, `$CardsInLibrary`, `$CardsInGraveyard`); unset without a card target.
+    std::optional<int> targetedControllerHand;
+    std::optional<int> targetedControllerLibrary;
+    std::optional<int> targetedControllerGraveyard;
     /// The targeted player's life total (`TargetedPlayer$LifeTotal`), id (`TargetedPlayer$LifeLostThisTurn`,
     /// `$Valid <selector>`) and graveyard cards (`$ValidGraveyard`); unset without a player target.
     std::optional<int> targetPlayerLife;
@@ -266,8 +271,14 @@ public:
     /// `Number$3`), or the name of an SVar holding one. A leading `-` negates it (`NumAtt$ -X`) and a leading `+`
     /// is ignored (`+X`). Plain integers are the caller's business.
     static CountExpr parseAmount(const QString &text, const QMap<QString, QString> &svars);
+    /// CS3: `Count$AltCost.A.B`'s chosen result, A when @p altCostPaid else B. Unset when @p text is not that count.
+    /// For callers that hold the alternative-cost fact outside a BoardView (the resolving spell's cost record).
+    static std::optional<QString> altCostResult(const QString &text, bool altCostPaid);
     /// The expression reads the targeted card (`Targeted$CardPower`), so it needs the effect to have a target.
     [[nodiscard]] bool usesTarget() const;
+    /// True when the amount reads a target other than the controller of the targeted card
+    /// (`TargetedController$CardsIn...`, which `ChangeNum$` takes: the earlier link's target is read when it resolves).
+    [[nodiscard]] bool usesTargetBeyondController() const;
     /// The expression reads a value chosen or paid while casting (`xPaid`, or a `Number$0` placeholder that an
     /// `Announce$` fills in), anywhere in the tree: referenced SVars, operands, Compare results, a negation.
     [[nodiscard]] bool usesCastTimeValue() const;
@@ -283,6 +294,12 @@ public:
     [[nodiscard]] bool usesTriggerDamageAmount() const;
     /// The expression reads the count a trigger event carried (`TriggerCount$Amount`).
     [[nodiscard]] bool usesTriggerAmount() const;
+    /// Only the plain `TriggerCount$Amount` (not Result or ScryNum, which usesTriggerAmount() also reports).
+    [[nodiscard]] bool usesPlainTriggerAmount() const;
+    /// `TriggerCount$Result`: the number a RolledDie trigger's die came up.
+    [[nodiscard]] bool usesTriggerRollResult() const;
+    /// `TriggerCount$ScryNum`: the cards a Scry trigger's scry looked at.
+    [[nodiscard]] bool usesTriggerScryNum() const;
     /// The expression reads the spells cast before a SpellCast trigger's spell (`TriggerCount$CurrentStormCount`).
     [[nodiscard]] bool usesTriggerStormCount() const;
     /// The expression reads an AttackersDeclared trigger's matched attackers (`TriggerObjectsAttackers$Amount`).

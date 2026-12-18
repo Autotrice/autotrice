@@ -10,6 +10,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_play_permissions.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -17,47 +18,47 @@
 #include "server_test_helpers.h"
 
 #include <QList>
-#include <iostream>
 #include <QString>
 #include <gtest/gtest.h>
+#include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_draw.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_draw.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
-#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
-#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_play_state.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_playerproperties.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/count_expr.h>
+#include <libcockatrice/rules/play_permission_static.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
-#include "game/server_play_permissions.h"
-#include <libcockatrice/protocol/pb/serverinfo_playerproperties.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_play_state.pb.h>
-#include <libcockatrice/rules/play_permission_static.h>
-#include <libcockatrice/rules/count_expr.h>
-#include <libcockatrice/rules/script_support.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -138,13 +139,22 @@ const char *kScripts[][2] = {
     {"sorcery", "Name:Test Sorcery\nManaCost:1 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
     {"permpass", "Name:Perm Pass\nManaCost:3\nTypes:Planeswalker\n"
                  "S:Mode$ Continuous | Affected$ Card.Permanent+YouOwn | AffectedZone$ Graveyard | MayPlay$ True\n"},
+    {"ownerpass", "Name:Owner Pass\nManaCost:2\nTypes:Enchantment\n"
+                  "S:Mode$ Continuous | Affected$ Land | AffectedZone$ Graveyard | MayPlay$ True | "
+                  "MayPlayPlayer$ CardOwner\n"},
+    {"turnpass", "Name:Turn Pass\nManaCost:2\nTypes:Enchantment\n"
+                 "S:Mode$ Continuous | Affected$ Land | AffectedZone$ Graveyard | MayPlay$ True | "
+                 "MayPlayPlayer$ ActivePlayer\n"},
+    {"flashpass", "Name:Flash Pass\nManaCost:2\nTypes:Enchantment\n"
+                  "S:Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Exile | MayPlay$ True | "
+                  "MayPlayWithFlash$ True\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Bear", "Yard Pass", "Free Pass", "Gate Pass", "Alt Pass", "Cost Pass",
-                             "Test Sorcery", "Perm Pass"}) {
+                             "Test Sorcery", "Perm Pass", "Owner Pass", "Turn Pass", "Flash Pass"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 12; ++i) {
@@ -254,7 +264,8 @@ protected:
     }
 
     /// A manual Command_MoveCard through the command path, as a client sends it.
-    Response::ResponseCode play(Server_Player *player, const char *fromZone, Server_Card *card, const char *toZone = "table")
+    Response::ResponseCode
+    play(Server_Player *player, const char *fromZone, Server_Card *card, const char *toZone = "table")
     {
         GameCommand command;
         auto *move = command.MutableExtension(Command_MoveCard::ext);
@@ -304,14 +315,15 @@ int limitNotices(const QuietUserInterface *ui)
 
 TEST(PlayPermissionParser, ReadsPlainGraveyardAndTopLibraryPermissions)
 {
-    const auto grave = rules::PlayPermissionStatic::parse(rules::ScriptAbility::parse(
-        QStringLiteral("Mode$ Continuous | Affected$ Land.YouCtrl | AffectedZone$ Graveyard | MayPlay$ True | Description$ x")));
+    const auto grave = rules::PlayPermissionStatic::parse(rules::ScriptAbility::parse(QStringLiteral(
+        "Mode$ Continuous | Affected$ Land.YouCtrl | AffectedZone$ Graveyard | MayPlay$ True | Description$ x")));
     EXPECT_TRUE(grave.isSupported());
     EXPECT_EQ(grave.zone, QStringLiteral("Graveyard"));
     EXPECT_FALSE(grave.topOnly);
 
-    const auto top = rules::PlayPermissionStatic::parse(rules::ScriptAbility::parse(QStringLiteral(
-        "Mode$ Continuous | Affected$ Land.TopLibrary+YouCtrl,Creature.TopLibrary+YouOwn | AffectedZone$ Library | MayPlay$ True")));
+    const auto top = rules::PlayPermissionStatic::parse(rules::ScriptAbility::parse(
+        QStringLiteral("Mode$ Continuous | Affected$ Land.TopLibrary+YouCtrl,Creature.TopLibrary+YouOwn | "
+                       "AffectedZone$ Library | MayPlay$ True")));
     EXPECT_TRUE(top.isSupported()) << top.reasons.join(',').toStdString();
     EXPECT_TRUE(top.topOnly);
 
@@ -351,8 +363,10 @@ TEST(PlayPermissionParser, PriceWordsAndConditionsAreReadLimitsKeepTheirReasons)
                     .reasons.contains(QStringLiteral("mayplay:condition")));
 
     auto reasonsOf = [&](const char *line) { return parse(line).reasons; };
-    EXPECT_TRUE(reasonsOf("Mode$ Continuous | Affected$ Card.Self | AffectedZone$ Graveyard | MayPlay$ True | ValidSA$ Spell.Mutate")
-                    .contains(QStringLiteral("mayplay:valid-sa")));
+    EXPECT_TRUE(
+        reasonsOf(
+            "Mode$ Continuous | Affected$ Card.Self | AffectedZone$ Graveyard | MayPlay$ True | ValidSA$ Spell.Mutate")
+            .contains(QStringLiteral("mayplay:valid-sa")));
     // LIVE-LIMIT: MayPlayLimit$ 1 on a card's own static is now read (server_play_permissions.cpp tracks the
     // per-turn count); only a limit other than exactly one keeps the reason.
     EXPECT_FALSE(
@@ -587,3 +601,55 @@ TEST_F(PlayPermissionTest, StaticMayPlayPermanentMatchesPermanentsAndRejectsSorc
 }
 
 } // namespace
+
+TEST_F(PlayPermissionTest, CardOwnerPermissionIsListedForTheOwnerNotTheHost)
+{
+    startGame();
+    Server_Player *host = players[0];
+    Server_Player *other = players[1];
+    Server_Card *land = place(other, "Forest", ZoneNames::DECK, ZoneNames::GRAVE);
+    place(host, "Forest", ZoneNames::DECK, ZoneNames::GRAVE);
+    EXPECT_TRUE(permissions(other->getPlayerId()).isEmpty()); // no source yet
+    Server_Card *pass = place(host, "Owner Pass", ZoneNames::DECK, ZoneNames::TABLE);
+
+    const auto theirs = permissions(other->getPlayerId());
+    ASSERT_EQ(theirs.size(), 1);
+    EXPECT_EQ(theirs[0].cardId, land->getId());
+    EXPECT_EQ(theirs[0].sourceCardId, pass->getId());
+    // Each land is listed once, for its own owner (card ids are per player, so only the counts tell them apart).
+    EXPECT_EQ(permissions(host->getPlayerId()).size(), 1);
+
+    place(host, "Owner Pass", ZoneNames::TABLE, ZoneNames::GRAVE);
+    EXPECT_TRUE(permissions(other->getPlayerId()).isEmpty()); // undone with the source
+}
+
+TEST_F(PlayPermissionTest, ActivePlayerPermissionFollowsTheTurn)
+{
+    startGame();
+    Server_Player *active = activePlayer();
+    Server_Player *other = players[1 - active->getPlayerId()];
+    place(active, "Forest", ZoneNames::DECK, ZoneNames::GRAVE);
+    place(other, "Forest", ZoneNames::DECK, ZoneNames::GRAVE);
+    place(other, "Turn Pass", ZoneNames::DECK, ZoneNames::TABLE);
+
+    // Active player may play the lands in their own graveyard, though the source belongs to the other player.
+    EXPECT_EQ(permissions(active->getPlayerId()).size(), 2);
+    EXPECT_TRUE(permissions(other->getPlayerId()).isEmpty());
+}
+
+TEST_F(PlayPermissionTest, FlashPermissionIsMarkedAndOrdinaryOnesAreNot)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    place(p, "Forest", ZoneNames::DECK, ZoneNames::EXILE);
+    place(p, "Flash Pass", ZoneNames::DECK, ZoneNames::TABLE);
+    auto perms = permissions(p->getPlayerId());
+    ASSERT_EQ(perms.size(), 1);
+    EXPECT_TRUE(perms[0].withFlash);
+
+    place(p, "Flash Pass", ZoneNames::TABLE, ZoneNames::GRAVE);
+    place(p, "Free Pass", ZoneNames::DECK, ZoneNames::TABLE);
+    perms = permissions(p->getPlayerId());
+    ASSERT_EQ(perms.size(), 1);
+    EXPECT_FALSE(perms[0].withFlash);
+}

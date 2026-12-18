@@ -161,6 +161,10 @@ const char *kScripts[][2] = {
      "Name:Test Grave Roll\nManaCost:2\nTypes:Artifact\n"
      "T:Mode$ RolledDie | ValidPlayer$ You | ValidResult$ 6 | TriggerZones$ Graveyard | Execute$ TrigLife\n"
      "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"roll_tokens", "Name:Test Roll Tokens\nManaCost:2\nTypes:Artifact\n"
+                    "T:Mode$ RolledDie | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigToken\n"
+                    "SVar:TrigToken:DB$ Token | TokenAmount$ X | TokenScript$ w_1_1_herd | TokenOwner$ You\n"
+                    "SVar:X:TriggerCount$Result\n"},
     {"roll3", "Name:Test Roll Three\nManaCost:R\nTypes:Sorcery\nA:SP$ RollDice | Sides$ 6 | Amount$ 3\n"},
     {"roll20", "Name:Test Roll Twenty\nManaCost:R\nTypes:Sorcery\nA:SP$ RollDice | Sides$ 20\n"},
     {"flipnc", "Name:Test Flip NoCall\nManaCost:R\nTypes:Sorcery\nA:SP$ FlipCoin | NoCall$ True\n"},
@@ -175,7 +179,7 @@ std::string makeDeck()
     for (const char *name :
          {"Test Any Roll", "Test Six Roll", "Test High Roll", "Test Low Roll", "Test Opp Roll", "Test Roll",
           "Test Flip", "Test Once Roll", "Test Coin Win", "Test Coin Lose", "Test Coin Any", "Test Sides",
-          "Test Grave Roll", "Test Roll Three", "Test Roll Twenty", "Test Flip NoCall"}) {
+          "Test Grave Roll", "Test Roll Tokens", "Test Roll Three", "Test Roll Twenty", "Test Flip NoCall"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -202,6 +206,8 @@ public:
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
+        server.library.addTokenScript("w_1_1_herd",
+                                      "Name:Test Herd Token\nColors:white\nTypes:Creature Sheep\nPT:1/1\nOracle:\n");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -607,4 +613,28 @@ TEST_F(RolledDieTest, FlipUndoDoesNotFlipAgain)
     command.MutableExtension(Command_UndoResolve::ext);
     EXPECT_EQ(send(players[0], command), Response::RespOk);
     EXPECT_EQ(offers(players[0]).size(), 0);
+}
+
+static int herdTokens(Server_Player *player)
+{
+    int n = 0;
+    for (Server_Card *c : player->getZones().value(ZoneNames::TABLE)->getCards()) {
+        n += c->getName() == "Test Herd Token";
+    }
+    return n;
+}
+
+TEST_F(RolledDieTest, TriggerResultIsTheNumberRolledAndUndoRemovesTheTokens)
+{
+    startGame();
+    place(players[0], "Test Roll Tokens", ZoneNames::TABLE);
+    rollWith(*this, 4);
+    const auto held = offers(players[0]);
+    ASSERT_EQ(held.size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], held[0]), Response::RespOk);
+    EXPECT_EQ(herdTokens(players[0]), 4) << "one token per pip rolled";
+    GameCommand command;
+    command.MutableExtension(Command_UndoResolve::ext);
+    EXPECT_EQ(send(players[0], command), Response::RespOk);
+    EXPECT_EQ(herdTokens(players[0]), 0);
 }

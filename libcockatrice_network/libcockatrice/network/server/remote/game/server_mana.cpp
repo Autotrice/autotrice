@@ -657,6 +657,39 @@ QString pickCostText(const rules::ManaAbility &ability)
     return ability.sacDescription.isEmpty() ? ability.sacValid : ability.sacDescription;
 }
 
+/// cockatrice-commander#1164: every spend from @p pool that pays @p cost exactly (checkPayment accepts it), each
+/// listed once. A mana ability's pool is a few mana, so this tries every sub-pool; empty when that would be too many.
+QList<rules::ManaPool>
+payableSpends(const rules::Cost &cost, const rules::ManaPool &pool, int life, const rules::ManaConversion &conversion)
+{
+    constexpr int kMaxTries = 4096;
+    qint64 tries = 1;
+    QList<int> caps;
+    for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
+        caps << pool.at(i);
+        tries *= pool.at(i) + 1;
+    }
+    QList<rules::ManaPool> out;
+    if (tries > kMaxTries) {
+        return out;
+    }
+    rules::ManaPool spend;
+    for (qint64 n = 0; n < tries; ++n) {
+        qint64 rest = n;
+        for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
+            spend.at(i) = static_cast<int>(rest % (caps[i] + 1));
+            rest /= caps[i] + 1;
+        }
+        rules::PaymentChoice chosen;
+        chosen.spend = spend;
+        chosen.life = life;
+        if (rules::checkPayment(cost, pool, chosen, conversion).isEmpty()) {
+            out << spend;
+        }
+    }
+    return out;
+}
+
 ManaTapResult refused(const QString &reason, bool unsupported = false)
 {
     ManaTapResult r;
@@ -1590,9 +1623,36 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
             replaced.at(i) = qBound(0, pool.at(i), static_cast<int>(produced.count(rules::ManaPool::letter(i))));
         }
-        manaPlan = rules::planPayment(ability.manaCost, replaced, 0, {}, conversion);
-        if (manaPlan.status != rules::PaymentPlan::Forced) {
-            return refused(QStringLiteral("more than one way to pay its mana cost; pay it by hand"), true);
+        const rules::PaymentPlan filtered = rules::planPayment(ability.manaCost, replaced, 0, {}, conversion);
+        if (filtered.status == rules::PaymentPlan::Forced) {
+            manaPlan = filtered;
+        } else if (spendChoice) {
+            // cockatrice-commander#1164: the player said which mana pays (a Signet's {1} from {U} or {B}).
+            rules::PaymentChoice chosen;
+            chosen.spend = *spendChoice;
+            chosen.life = manaPlan.payment.life;
+            const QString problem = rules::checkPayment(manaPlan.effectiveCost, pool, chosen, conversion);
+            if (!problem.isEmpty()) {
+                return refused(QStringLiteral("that mana doesn't pay its cost: %1").arg(problem));
+            }
+            manaPlan.status = rules::PaymentPlan::Forced;
+            manaPlan.payment = chosen;
+        } else {
+            // cockatrice-commander#1164: ask which mana pays, listing each different spend the pool allows.
+            const QList<rules::ManaPool> spends =
+                payableSpends(manaPlan.effectiveCost, pool, manaPlan.payment.life, conversion);
+            if (spends.size() < 2) {
+                return refused(QStringLiteral("more than one way to pay its mana cost; pay it by hand"), true);
+            }
+            ManaTapResult r;
+            r.status = ManaTapResult::NeedsChoice;
+            r.spendOptions = spends;
+            r.amount = amount;
+            r.abilityIndex = abilityIndex;
+            r.abilityKey = isGranted(ability) ? ability.source : QString();
+            r.restricted = ability.restricted;
+            r.restriction = ability.restriction;
+            return r;
         }
     }
     if (ability.doublePool) {
@@ -2585,6 +2645,22 @@ bool zoneListHas(const QString &list, const char *zone)
     return false;
 }
 
+/// Whether @p counter is one the game keeps on a player for bookkeeping - the mana pool, speed, the X/storm
+/// tallies, commander tax and commander damage - rather than a counter the rules put on a player (CR 122.1).
+/// A count of "counters among players" must not see them.
+bool isBookkeepingPlayerCounter(const Server_Player *player, const Server_Counter *counter)
+{
+    const int id = counter->getId();
+    if (id == Server_Player::LIFE_COUNTER_ID || player->manaTypeForCounter(id) >= 0) {
+        return true;
+    }
+    // The pool counters ManaPool does not name, the speed marker, and the commander tax/damage tallies
+    // (server_player's fixed starting counters and its "Tax:"/"Cmdr dmg:" ones).
+    const QString name = counter->getName().toLower();
+    return name == QLatin1String("x") || name == QLatin1String("storm") || name == QLatin1String("speed") ||
+           name.startsWith(QLatin1String("tax: ")) || name.startsWith(QLatin1String("cmdr dmg: "));
+}
+
 /// What a cost's "for each ..." counts see from @p controller's side: the usual board, plus the numbers of the static's
 /// own source (`Count$CardPower`, `Count$CardCounters.OIL`) and how many players there are.
 rules::BoardView costBoard(Server_Game *game,
@@ -2595,6 +2671,17 @@ rules::BoardView costBoard(Server_Game *game,
     const QList<Server_Player *> players = serverrules::livePlayers(game);
     rules::BoardView board = serverrules::buildBoard(players, library, controller, source,
                                                      serverrules::anyTypeChangingStatic(players, library));
+    // A player's counters also hold the game's bookkeeping (see isBookkeepingPlayerCounter): a count of
+    // counters among players reads the rules counters only. playerStats has one entry per live player, in order.
+    for (int i = 0; i < board.playerStats.size() && i < players.size(); ++i) {
+        QMap<QString, int> counters;
+        for (const Server_Counter *counter : players.at(i)->getCounters()) {
+            if (!isBookkeepingPlayerCounter(players.at(i), counter)) {
+                counters.insert(counter->getName().toLower(), counter->getCount());
+            }
+        }
+        board.playerStats[i].counters = counters;
+    }
     if (source && !source->getFaceDown()) {
         const rules::CardFacts own = serverrules::factsOf(library, source, true, true);
         if (own.powerKnown) {
@@ -2728,7 +2815,8 @@ void considerCostStatic(CostChanges &out,
                         const Server_Player *controller,
                         const Server_Card *spell,
                         const Server_Player *caster,
-                        bool fromEffect = false)
+                        bool fromEffect = false,
+                        std::optional<int> chosenNumber = std::nullopt)
 {
     if (s.kind != QLatin1String("Mode")) {
         return;
@@ -2851,6 +2939,7 @@ void considerCostStatic(CostChanges &out,
     auto boardNow = [&]() -> const rules::BoardView & {
         if (!board) {
             board = costBoard(game, library, controller, source);
+            board->chosenNumber = chosenNumber; // an effect's `SetChosenNumber$`, read as `Count$ChosenNumber`
         }
         return *board;
     };
@@ -2884,6 +2973,11 @@ void considerCostStatic(CostChanges &out,
                 const rules::CardFacts targetFacts =
                     serverrules::factsOf(library, card, owner == controller, card == source, false, source);
                 m = mod.validTarget.matches(targetFacts);
+                // `ValidTarget$Spell...`: only a spell on the stack, never a permanent with the same types.
+                if (mod.validTargetSpellOnly &&
+                    (!card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::STACK))) {
+                    m = rules::Match::No;
+                }
             } else if (dynamic_cast<const Server_Player *>(item) &&
                        !mod.validTargetText.contains(QLatin1String("Player")) &&
                        !mod.validTargetText.contains(QLatin1String("Any"))) {
@@ -3074,7 +3168,7 @@ CostChanges costChanges(Server_Game *game,
             continue;
         }
         considerCostStatic(out, game, forAbility, library, effect.ability, *effect.face, effect.card,
-                           ZoneNames::COMMAND, effect.controller, subject, caster, true);
+                           ZoneNames::COMMAND, effect.controller, subject, caster, true, effect.chosenNumber);
     }
     // CS6: the cost statics of an effect bound to a spell (`ForgetOnCast$`) price that spell only.
     if (!forAbility) {
@@ -3084,7 +3178,7 @@ CostChanges costChanges(Server_Game *game,
                 continue;
             }
             considerCostStatic(out, game, forAbility, library, effect.ability, *effect.face, effect.card,
-                               ZoneNames::COMMAND, effect.controller, subject, caster, true);
+                               ZoneNames::COMMAND, effect.controller, subject, caster, true, effect.chosenNumber);
         }
     }
     return out;
@@ -3245,7 +3339,8 @@ void applyAltPicks(Server_Game *game,
                    QStringList &issues,
                    QList<rules::CardFacts> *paidFacts = nullptr,
                    int abilityTokenId = -1,
-                   bool exileFromTable = false)
+                   bool exileFromTable = false,
+                   QList<RememberedObject> *paidObjects = nullptr)
 {
     if (pick.kind == rules::AltCostPick::OpponentGainsLife) {
         auto *opponent = qobject_cast<Server_Player *>(game->getPlayers().value(chosen.value(0), nullptr));
@@ -3323,6 +3418,9 @@ void applyAltPicks(Server_Game *game,
                         player->queueMadness(id);
                     }
                     game->noteDiscard(gone, player->getPlayerId());
+                    if (paidObjects) { // DR2j: the card as it is now, for RememberObjects$ Discarded
+                        paidObjects->append(recordObject(gone));
+                    }
                 }
             }
             record.altExiled.append(moved);
@@ -3409,6 +3507,9 @@ void applyAltPicks(Server_Game *game,
         effectsupport::moveCards(ges, owner, ownerTable, {card}, to, 0);
         if (sacrifice) {
             game->noteSacrificed(player->getPlayerId(), owner->getPlayerId(), sacFacts);
+            if (paidObjects) { // DR2j: the card as it is now, for RememberObjects$ Sacrificed
+                paidObjects->append(recordObject(card));
+            }
         }
         if (!step.leftBattlefield.last().wasToken) {
             step.leftBattlefield.last().movedCardId = card->getId();
@@ -4814,14 +4915,18 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     }
     if (altPickSpec && !altChosen.isEmpty()) {
         QList<rules::CardFacts> paidFacts;
+        QList<RememberedObject> paidObjects;
         applyAltPicks(game, player, *library, *altPickSpec, altChosen, *ges, record, result.issues,
-                      abilityPicked ? &paidFacts : nullptr, abilityPicked ? spell->getId() : -1);
+                      abilityPicked ? &paidFacts : nullptr, abilityPicked ? spell->getId() : -1, false,
+                      abilityPicked ? &paidObjects : nullptr);
         if (abilityPicked && altPickSpec->kind == rules::AltCostPick::ReturnToHand) {
             record.paidRecorded = false; // nothing was paid with cards LKI-wise; the return is undone by altLeft
         } else if (abilityPicked) {
             const bool discard = altPickSpec->kind == rules::AltCostPick::Discard;
             spell->setPaidCards(discard ? std::nullopt : std::optional<QList<rules::CardFacts>>(paidFacts),
-                                discard ? std::optional<QList<rules::CardFacts>>(paidFacts) : std::nullopt);
+                                discard ? std::optional<QList<rules::CardFacts>>(paidFacts) : std::nullopt,
+                                discard ? QList<RememberedObject>{} : paidObjects,
+                                discard ? paidObjects : QList<RememberedObject>{});
             record.paidRecorded = true;
         }
     }

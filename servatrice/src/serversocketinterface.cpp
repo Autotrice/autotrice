@@ -255,6 +255,9 @@ bool AbstractServerSocketInterface::initSession()
     identEvent.set_supports_resend_activation(resendActivationEnabled());
     identEvent.set_supports_proxy_art(!servatrice->getProxyArtPath().isEmpty());
     identEvent.set_supports_playmat_art(servatrice->isPlaymatArtReady());
+    if (const QString artPacks = servatrice->getArtPacksUrl(); !artPacks.isEmpty()) {
+        identEvent.set_art_packs_url(artPacks.toStdString());
+    }
     identEvent.set_supports_server_icon(true);
     const Servatrice::ServerIconSnapshot icon = servatrice->getServerIcon();
     if (!icon.hash.isEmpty()) {

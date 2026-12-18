@@ -652,6 +652,11 @@ public:
     /// created token entering) and forgets every other event. Appends created (playerId, cardId) offers to
     /// @p createdOut when provided.
     void offerZoneBatches(GameEventStorage &ges, QList<QPair<int, int>> *createdOut = nullptr);
+    /// Offers only the pending SpellCast triggers of @p cardId's cast, leaving the other events for the command, and
+    /// returns the offers made. A free cast inside a resolve notes them like any other cast, but the prompt answer
+    /// that completes the resolve offers only the automated-command events; the effect that made the cast raises
+    /// them with this and keeps the offers for its undo.
+    QList<QPair<int, int>> offerCastTriggers(GameEventStorage &ges, int cardId);
     bool isTurnOrderReversed() const
     {
         return turnOrderReversed;

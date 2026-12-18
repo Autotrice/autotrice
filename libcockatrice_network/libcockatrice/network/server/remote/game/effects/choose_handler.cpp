@@ -16,7 +16,9 @@
 #include "../server_player.h"
 #include "../server_rules_support.h"
 
+#include <QHash>
 #include <QPair>
+#include <QSet>
 #include <algorithm>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/event_game_say.pb.h>
@@ -37,6 +39,34 @@ namespace
 {
 
 const QString kFamily = QStringLiteral("Choose");
+
+/// Autotrice/autotrice-web#410: the creature types on offer, with those on @p player's own cards (deck, hand,
+/// battlefield, every zone) first, most common first; the rest keep their order. A type only one card has still
+/// comes first, so Bird is easy to find for a deck with one Bird.
+QStringList
+ownTypesFirst(const rules::CardScriptLibrary *library, const Server_AbstractPlayer *player, const QStringList &options)
+{
+    if (!library || !player) {
+        return options;
+    }
+    QHash<QString, int> uses;
+    for (const Server_CardZone *zone : player->getZones()) {
+        for (const Server_Card *card : zone->getCards()) {
+            const rules::CardFace *face = serverrules::faceOf(*library, card);
+            if (!face) {
+                continue;
+            }
+            const QStringList words = face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+            for (const QString &word : QSet<QString>(words.cbegin(), words.cend())) {
+                ++uses[word];
+            }
+        }
+    }
+    QStringList ordered = options;
+    std::stable_sort(ordered.begin(), ordered.end(),
+                     [&](const QString &a, const QString &b) { return uses.value(a) > uses.value(b); });
+    return ordered;
+}
 const QString kBeforeNote = QStringLiteral("beforeNote");
 const QString kAfter = QStringLiteral("after");
 const QString kType = QStringLiteral("type");
@@ -294,7 +324,9 @@ public:
             prompt.text = isName    ? QStringLiteral("Choose a card name for %1").arg(nameOf(source))
                           : isColor ? QStringLiteral("Choose a color for %1").arg(nameOf(source))
                                     : QStringLiteral("Choose a type for %1").arg(nameOf(source));
-            for (const QString &option : spec.options) {
+            const QStringList offered =
+                isName || isColor ? spec.options : ownTypesFirst(ctx.library, controller, spec.options);
+            for (const QString &option : offered) {
                 PromptOption o;
                 o.key = option;
                 o.label = option;

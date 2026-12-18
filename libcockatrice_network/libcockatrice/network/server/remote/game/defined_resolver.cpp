@@ -399,6 +399,31 @@ QString resolveCards(const rules::DefinedSpec &spec,
             }
             return {};
         }
+        case Kind::ValidGraveyard: {
+            // Every card in a graveyard that matches the selector as the link resolves (CR 400.7: cards that left by
+            // the time the link resolves are simply not there). Only a graveyard link reads it.
+            if (zoneName != QLatin1String(ZoneNames::GRAVE) || !spec.isSupported() || !ctx.library) {
+                return QStringLiteral("Defined$ %1 is not resolved by the server yet").arg(spec.form);
+            }
+            for (Server_Player *player : ctx.players) {
+                Server_CardZone *grave = player->getZones().value(ZoneNames::GRAVE);
+                for (Server_Card *card : grave ? grave->getCards() : QList<Server_Card *>()) {
+                    rules::CardFacts facts =
+                        serverrules::factsOf(*ctx.library, card, player == ctx.caster, false, false);
+                    facts.ownerKnown = true; // a graveyard belongs to its owner
+                    facts.youOwn = player == ctx.caster;
+                    const rules::Match m = spec.selector.matches(facts);
+                    if (m == rules::Match::Unknown) {
+                        return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
+                            .arg(nameOf(card), spec.form);
+                    }
+                    if (m == rules::Match::Yes && !(ctx.isLeaving && ctx.isLeaving(card))) {
+                        out.append({nullptr, card, player});
+                    }
+                }
+            }
+            return {};
+        }
         case Kind::Unsupported:
             break;
     }
@@ -502,7 +527,9 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
             return {};
         case Kind::TriggeredCardController:
             if (offer) {
-                byId(offer->getOfferedEvent().cardController);
+                const int controller = offer->getOfferedEvent().cardController;
+                // A spell's controller is the player who cast it: the record may only carry the activator.
+                byId(controller >= 0 ? controller : offer->getOfferedEvent().activator);
             }
             return {};
         case Kind::TriggeredCardOwner:
@@ -573,6 +600,40 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
                 effectsupport::findOwner(ctx.game, hostCard, controller, owner);
             }
             one(owner);
+            return {};
+        }
+        case Kind::RememberedOwner:
+        case Kind::RememberedController: {
+            // R3b2: the owner (or controller) of the cards an earlier link of this resolve remembered, else of what
+            // the source permanent stored from an earlier resolve.
+            QList<Server_Card *> cards = ctx.remembered ? ctx.remembered->cards : QList<Server_Card *>();
+            if (cards.isEmpty()) {
+                if (const Server_Card *holder = memoryHolder(ctx)) {
+                    cards = holder->getRememberedCards();
+                }
+            }
+            if (cards.isEmpty()) {
+                return QStringLiteral("Defined$ %1 needs the cards an earlier link remembered, and this resolve has "
+                                      "none; resolve it by hand")
+                    .arg(spec.form);
+            }
+            QSet<Server_Player *> named;
+            for (Server_Card *card : cards) {
+                Server_CardZone *zone = card ? card->getZone() : nullptr;
+                auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+                if (!holder) {
+                    continue;
+                }
+                named.insert(spec.kind == Kind::RememberedOwner ? effectsupport::cardOwner(ctx.game, card, holder)
+                                                                : holder);
+            }
+            if (named.size() > 1) {
+                return QStringLiteral("the remembered cards have more than one %1; resolve it by hand")
+                    .arg(spec.kind == Kind::RememberedOwner ? QStringLiteral("owner") : QStringLiteral("controller"));
+            }
+            for (Server_Player *p : named) {
+                one(p);
+            }
             return {};
         }
         case Kind::You:

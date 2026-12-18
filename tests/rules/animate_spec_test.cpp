@@ -127,6 +127,14 @@ TEST(AnimateSpec, GrantedAbilitiesAreUnsupported)
                                                    "ValidCard$ Creature.Other | Execute$ TrigDraw"},
                                       {"TrigDraw", "DB$ Draw"}});
     EXPECT_TRUE(others.unsupported.contains("grants:Triggers.leaves"));
+    // A granted trigger whose body targets is supported: the target is chosen when the offer resolves.
+    const AnimateSpec targeted =
+        parse("AB$ Animate | Defined$ Self | Triggers$ TrigPump",
+              {{"TrigPump", "Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | "
+                            "CombatDamage$ True | TriggerZones$ Battlefield | Execute$ Pump"},
+               {"Pump", "DB$ Pump | ValidTgts$ Creature | KW$ Flying"}});
+    EXPECT_TRUE(targeted.isSupported()) << targeted.unsupported.join(",").toStdString();
+    EXPECT_FALSE(targeted.unsupported.contains("grants:Triggers.targeted"));
 }
 
 TEST(AnimateSpec, UnsupportedShapes)

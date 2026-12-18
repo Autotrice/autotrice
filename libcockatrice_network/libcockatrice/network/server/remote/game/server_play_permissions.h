@@ -76,6 +76,7 @@ struct PlayPermission
     int lapseEpoch = 0; ///< UntilYourNextEndStep: the turn (history epoch) whose end step ends it, see endStepEpochFor
     /// FLASHBACK-GRANT: a spell cast with it is exiled instead of going to the graveyard.
     bool exileAfter = false;
+    bool withFlash = false; ///< MayPlayWithFlash$ True: a spell cast with it may be cast at instant speed
     int cardZoneChanges =
         -1; ///< with card: its Server_Card::getZoneChanges() when granted; a later visit doesn't count
     QPointer<QObject> source; ///< WhileSource grants: the source itself, so one that came back doesn't keep them
@@ -106,6 +107,8 @@ struct SpendAllowance
     QPointer<QObject> card;
     int zoneChanges = 0;  ///< the card's count while it sat in @ref zone; the spell is exactly one change later
     bool anyType = false; ///< else any color
+    bool convert = true;  ///< false: the permission only grants flash timing, no mana conversion
+    bool flash = false;   ///< MayPlayWithFlash$: the spell may be cast as though it had flash
 };
 
 /// Stored grants. One per game, owned by Server_Game. Not serialized itself: clients get the derived list.
@@ -165,6 +168,9 @@ public:
     /// MANA-CONVERT: what the permission @p spell was cast with lets @p playerId do with mana for it. Call after
     /// pruneExpired().
     [[nodiscard]] rules::ManaConversion castSpendOf(int playerId, const Server_Card *spell) const;
+    /// MAYPLAY-FLASH: whether @p spell was cast by @p playerId through a permission that lets it be cast as though it
+    /// had flash. Call after pruneExpired().
+    [[nodiscard]] bool castFlashOf(int playerId, const Server_Card *spell) const;
     /// M1-4: the permanents whose play permission let a card be put on a stack (judged before it moved, when a
     /// once-per-turn or exiled-with-source permission can still be read). Replaces an earlier note for @p card, which
     /// must be the card as it sat in its zone: the spell is exactly one zone change later.
@@ -242,6 +248,10 @@ CastPrice castPriceThroughStatic(Server_Game *game,
 /// MANA-CONVERT: how @p casterId may spend mana on @p spell because of the permission it was cast with. Nothing with
 /// automation off.
 rules::ManaConversion castSpendConversion(Server_Game *game, int casterId, const Server_Card *spell);
+
+/// MAYPLAY-FLASH: true when @p spell, now on the stack, was cast by @p casterId through a permission with
+/// `MayPlayWithFlash$ True`. Always false with automation off.
+bool castFlashThroughPermission(Server_Game *game, int casterId, const Server_Card *spell);
 
 /// Fills ServerInfo_PlayerProperties.play_state for @p playerId (nothing with automation off).
 void fillPlayState(Server_Game *game, int playerId, ServerInfo_PlayerProperties &props);
