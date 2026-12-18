@@ -113,7 +113,7 @@ TEST(PlayLinksSpecTest, ValidIsImprintedCastsTheImprintedCardsFromExile)
         "WithoutManaCost$ True | Optional$ True | Amount$ All\n"));
 }
 
-TEST(PlayLinksSpecTest, ValidIsImprintedNeedsAZoneAndNoExiledWithSource)
+TEST(PlayLinksSpecTest, ValidIsImprintedNeedsAZone)
 {
     EXPECT_TRUE(refused(
         "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDig\n"
@@ -121,13 +121,17 @@ TEST(PlayLinksSpecTest, ValidIsImprintedNeedsAZoneAndNoExiledWithSource)
         "SubAbility$ DBPlay\n"
         "SVar:DBPlay:DB$ Play | Valid$ Card.IsImprinted | ValidSA$ Spell | WithoutManaCost$ True\n",
         "param:Play.Valid")); // no ValidZone$
-    EXPECT_TRUE(refused(
-        "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDig\n"
-        "SVar:TrigDig:DB$ Dig | Defined$ You | DigNum$ 1 | ChangeNum$ All | DestinationZone$ Exile | Imprint$ True | "
-        "SubAbility$ DBPlay\n"
-        "SVar:DBPlay:DB$ Play | Valid$ Card.IsImprinted+ExiledWithSource | ValidSA$ Spell | "
-        "ValidZone$ Exile | WithoutManaCost$ True\n",
-        "param:Play.Valid"));
+}
+
+TEST(PlayLinksSpecTest, ValidIsImprintedWithExiledWithSourceReadsTheSameStore)
+{
+    // Isochron Scepter / Panoptic Mirror: the imprinted cards are the ones exiled with the source.
+    EXPECT_TRUE(clean("A:AB$ Play | Cost$ 2 T | Valid$ Card.IsImprinted+ExiledWithSource | ValidZone$ Exile | "
+                      "Amount$ All | WithoutManaCost$ True | ValidSA$ Spell | Optional$ True | CopyCard$ True\n"));
+    // A negated ExiledWithSource is not the imprinted store.
+    EXPECT_TRUE(refused("A:AB$ Play | Cost$ 2 T | Valid$ Card.IsImprinted+!ExiledWithSource | ValidZone$ Exile | "
+                        "Amount$ All | WithoutManaCost$ True | ValidSA$ Spell | Optional$ True | CopyCard$ True\n",
+                        "param:Play.Valid"));
 }
 
 // --- Defined$ Remembered with a Valid$ filter ----------------------------------------------------------------------

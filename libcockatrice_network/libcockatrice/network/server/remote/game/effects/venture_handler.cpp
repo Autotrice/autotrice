@@ -425,9 +425,6 @@ public:
             return QStringLiteral("the caster is unavailable");
         }
         if (link.api == QLatin1String("TakeInitiative")) {
-            if (!ctx.game || !ctx.game->getCommanderRules()) {
-                return QStringLiteral("TakeInitiative needs Commander rules, which this game does not use");
-            }
             QList<Server_Player *> holders;
             if (defined == QLatin1String("Targeted") || (link.has(QStringLiteral("ValidTgts")) && defined.isEmpty())) {
                 if (!ctx.targetPlayer) {
@@ -461,6 +458,11 @@ public:
                 }
             }
             if (hasUndercity || hasActiveDungeon) {
+                // Dungeons are tokens in the command zone (CR 309.7), which only Commander games have. Without
+                // one the designation is still taken; the dungeon itself stays for the player.
+                if (!holder->getZones().value(ZoneNames::COMMAND)) {
+                    return {};
+                }
                 return planVentureFor(holder, ctx, /*undercity=*/true, out);
             }
             return {};
@@ -557,7 +559,7 @@ Server_Card *offerInitiativeTrigger(Server_Game *game,
                                     const QString &annotation,
                                     bool requireUndercity)
 {
-    if (!game || !game->getAutomateCardEffects() || !game->getCommanderRules() || !player || player->getConceded()) {
+    if (!game || !game->getAutomateCardEffects() || !player || player->getConceded()) {
         return nullptr;
     }
     Server_CardZone *stack = player->getZones().value(ZoneNames::STACK);
@@ -614,8 +616,7 @@ Server_Card *offerInitiativeCombatSteal(Server_Game *game, Server_Player *attack
 
 Server_Card *offerMonarchCombatSteal(Server_Game *game, Server_Player *attacker, GameEventStorage &ges)
 {
-    if (!game || !game->getAutomateCardEffects() || !game->getCommanderRules() || !attacker ||
-        attacker->getConceded()) {
+    if (!game || !game->getAutomateCardEffects() || !attacker || attacker->getConceded()) {
         return nullptr;
     }
     Server_CardZone *stack = attacker->getZones().value(ZoneNames::STACK);
