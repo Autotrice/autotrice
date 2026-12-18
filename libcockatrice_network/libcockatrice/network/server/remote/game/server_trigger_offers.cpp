@@ -1969,6 +1969,7 @@ bool offeredByAutomation(const TriggerEvent &event)
         // counters an effect or an ability put on or took off (costs too)
         Event::CounterAddedOnce, Event::CounterAdded, Event::CounterRemovedOnce, Event::CounterRemoved,
         Event::Transformed, Event::Scry, Event::Surveil, Event::RingTempts, Event::RingTemptsPlayer,
+        Event::DungeonCompleted, // a venture reached a dungeon's bottom room (the venture handler notes it)
         Event::ExhaustActivated, Event::AbilityActivated,
         // CLASHED-TRIGGER: Clash resolves across one or more prompt-answer commands, not a manual move.
         Event::Clashed, Event::RolledDie, Event::RolledDieOnce, Event::FlippedCoin,
