@@ -40,6 +40,7 @@ ARG DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
+      ca-certificates \
       libprotobuf32t64 \
       libqt6gui6 \
       libqt6sql6-mysql \
