@@ -285,7 +285,21 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
     if (ability.has(key("ValidTarget"))) {
         mod.hasValidTarget = true;
         mod.validTargetText = ability.param(key("ValidTarget")).trimmed();
-        mod.validTarget = ValidSelector::parse(mod.validTargetText);
+        // `ValidTarget$Spell.X` names a spell on the stack: read X like a card (the server also checks the target
+        // is a spell). Only when every alternative is a Spell, so a mixed list is not half-applied.
+        const QStringList alternatives = mod.validTargetText.split(QLatin1Char(','));
+        bool allSpells = !mod.validTargetText.isEmpty();
+        for (const QString &alternative : alternatives) {
+            const QString text = alternative.trimmed();
+            allSpells = allSpells && (text == QLatin1String("Spell") || text.startsWith(QLatin1String("Spell.")));
+        }
+        QStringList translated;
+        for (const QString &alternative : alternatives) {
+            const QString text = alternative.trimmed();
+            translated.append(allSpells ? QStringLiteral("Card") + text.mid(5) : text);
+        }
+        mod.validTargetSpellOnly = allSpells;
+        mod.validTarget = ValidSelector::parse(translated.join(QLatin1Char(',')));
         for (const QString &part : mod.validTarget.unsupported) {
             mod.reasons.append(QStringLiteral("validTarget:") + part);
         }
