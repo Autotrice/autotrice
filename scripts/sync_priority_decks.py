@@ -24,7 +24,7 @@ import subprocess
 import sys
 import urllib.request
 
-REPO = "DanFLewis/cockatrice-commander"
+REPO = "Autotrice/autotrice"
 LABEL = "deck-priority"
 DEFAULT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "docs", "priority-decks")
 

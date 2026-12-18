@@ -573,7 +573,7 @@ def main(argv=None, gh=None):
     ap.add_argument("--cursor-file", help="with --pull, JSON file remembering the last seen gap cursor per server")
     ap.add_argument("--plan", default=DEFAULT_PLAN)
     ap.add_argument("--audit", default=DEFAULT_AUDIT)
-    ap.add_argument("--repo", default="DanFLewis/cockatrice-commander")
+    ap.add_argument("--repo", default="Autotrice/autotrice")
     ap.add_argument("--out", default="triage.md")
     ap.add_argument("--state-file", default="triage-state.json")
     ap.add_argument("--min-games", type=int, default=3)
