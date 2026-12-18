@@ -184,6 +184,8 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         overloaded = false;
         paidSacrificed.reset();
         paidDiscarded.reset();
+        paidSacrificedObjects.clear();
+        paidDiscardedObjects.clear();
         castModes.clear();
         castModesChosen = false;
     } else if (!toStack) {
@@ -206,6 +208,8 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         overloaded = false;
         paidSacrificed.reset();
         paidDiscarded.reset();
+        paidSacrificedObjects.clear();
+        paidDiscardedObjects.clear();
     }
     if (!toTable) {
         unearthed = false;

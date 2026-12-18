@@ -2485,7 +2485,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     Server_Card *sourcePermanent = nullptr; // the card an offered trigger came from, if it is still around
     bool delayedRemembers = false;          // DELAY-S1: the offered trigger is a delayed one that carries cards
     QList<Server_Card *> delayedCards;
-    std::optional<int> delayedAmount; // RememberNumber$: the number a delayed trigger carries
+    QList<int> delayedPlayers;          // DR2j: the players a reflexive trigger carries
+    QList<Server_Card *> delayedChosen; // DR2j: the `RememberObjects$ ChosenCard` cards a reflexive trigger carries
+    std::optional<int> delayedAmount;   // RememberNumber$: the number a delayed trigger carries
     bool typeCyclingOffer = false;
     bool conditionLapsed = false; // TRIG-RECHECK: the trigger's intervening-if is false now; it does nothing
     bool wardOffer = false;
@@ -2617,9 +2619,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 return QStringLiteral("this trigger's effect (%1) is missing from the card").arg(execute);
             } else {
                 firstLink = rules::ScriptAbility::parse(face.svars.value(execute));
-                if (card->isRememberedKnown()) { // RememberObjects$: the cards the offer carries are its Remembered
+                if (card->isRememberedKnown()) { // RememberObjects$: the objects the offer carries are its Remembered
                     delayedRemembers = true;
                     delayedCards = card->getRememberedCards();
+                    delayedPlayers = card->getRememberedPlayers();
+                    delayedChosen = card->getChosenCards();
                 }
             }
         } else if (index == rules::kAttackCostOffer) {
@@ -5259,6 +5263,16 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     seg.remembered.cards = delayedCards;
     seg.remembered.produced = delayedRemembers;
     seg.remembered.amount = delayedAmount;
+    // DR2j: the players and chosen cards a reflexive trigger carried, read by later links as `Remembered` /
+    // `ChosenCard`.
+    for (const int id : std::as_const(delayedPlayers)) {
+        if (Server_Player *p = effecthandlers::findLivePlayer(game, id)) {
+            seg.remembered.players.append(p);
+        }
+    }
+    seg.remembered.playersProduced = !delayedPlayers.isEmpty();
+    seg.remembered.chosen = delayedChosen;
+    seg.remembered.chosenProduced = !delayedChosen.isEmpty();
     seg.definedRefusal = definedRefusal;
     seg.hasCursor = (cursor != nullptr);
     evalScope.reset();
