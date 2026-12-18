@@ -241,6 +241,14 @@ const QSet<QString> &supportedDefinedPlayers()
     return defined;
 }
 
+/// Whether @p term appears as a positive property of @p text (`Card.IsRemembered`, but not `Card.!IsRemembered`).
+bool namesPositiveTerm(const QString &text, const QString &term)
+{
+    const QRegularExpression re(QStringLiteral("(^|[.+,])") + QRegularExpression::escape(term) +
+                                QStringLiteral("(?![A-Za-z0-9_])"));
+    return re.match(text).hasMatch();
+}
+
 bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
 {
     if (supportedDefinedPlayers().contains(who) || isRememberedPlayer(who)) {
@@ -258,7 +266,8 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
         case PlayerSpec::Kind::TriggeredActivator:
             return scope.hasTriggeredActivator;
         case PlayerSpec::Kind::TriggeredCardController:
-            return scope.hasTriggeredCardController;
+            return scope.hasTriggeredCardController ||
+                   (scope.hasTriggeredSpell && scope.hasTriggeredActivator); // a spell's controller cast it
         case PlayerSpec::Kind::TriggeredCardOwner:
             return scope.hasTriggeredCardOwner;
         case PlayerSpec::Kind::TriggeredDefendingPlayer:
@@ -2370,8 +2379,9 @@ void checkChain(const CardFace &face,
     }
     // REMEMBERED-PLAY: a `Valid$` without IsRemembered plus a `ValidZone$` picks from a zone (Baral's Expertise) and
     // reads no remembering.
-    const bool playZonePool = ability.has(QStringLiteral("Valid")) && ability.has(QStringLiteral("ValidZone")) &&
-                              !ability.param(QStringLiteral("Valid")).contains(QLatin1String("IsRemembered"));
+    const bool playZonePool =
+        ability.has(QStringLiteral("Valid")) && ability.has(QStringLiteral("ValidZone")) &&
+        !namesPositiveTerm(ability.param(QStringLiteral("Valid")), QStringLiteral("IsRemembered"));
     // PLAY-SELF / PLAY-EXILE: these name the source card or cards kept on it, not a remembering of this chain.
     static const QStringList playKept = {"Self", "ChosenCard", "Imprinted", "ExiledWith"};
     // NOTED-PLAY: a copy of the card an Animate of this face noted on the permanent (RememberObjects$).
@@ -2394,11 +2404,33 @@ void checkChain(const CardFace &face,
         !playKept.contains(ability.param(QStringLiteral("Defined")).trimmed())) {
         reasons.append(QStringLiteral("param:Play.nothing-remembered"));
     }
-    // PLAY-CONTROLLER: a trigger-named caster needs the trigger to record that player (the chosen-player form is
-    // judged in play.cpp).
+    // PLAY-CONTROLLER: the caster Controller$ names must be in the chain: a trigger-named or targeted player from
+    // the offered trigger / an earlier arrow, or the remembered cards' owner/controller from a remembering link (the
+    // chosen-player form is judged in play.cpp).
     if (ability.api == QLatin1String("Play") && ability.has(QStringLiteral("Controller"))) {
         const QString who = ability.param(QStringLiteral("Controller")).trimmed();
-        if (PlayerSpec::parse(who).usesTriggered() && !definedPlayerSupported(who, triggerScope)) {
+        const PlayerSpec spec = PlayerSpec::parse(who);
+        if (spec.usesTriggered() && !definedPlayerSupported(who, triggerScope)) {
+            reasons.append(QStringLiteral("param:Play.Controller"));
+        }
+        if ((spec.kind == PlayerSpec::Kind::TargetedPlayer || spec.kind == PlayerSpec::Kind::TargetedController ||
+             spec.kind == PlayerSpec::Kind::TargetedOwner) &&
+            targeted == 0 && !ability.has(QStringLiteral("ValidTgts"))) {
+            reasons.append(QStringLiteral("param:Play.Controller"));
+        }
+        if (ability.has(QStringLiteral("ValidTgts"))) {
+            // The targeted player chooses what to cast, so the pool has to be that player's.
+            const TargetSpec tgt = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+            const QString valid = ability.param(QStringLiteral("Valid")).trimmed();
+            if (tgt.players == TargetSpec::None || !tgt.isSupported() ||
+                !(valid.contains(QLatin1String("TargetedPlayerCtrl")) ||
+                  valid.contains(QLatin1String("TargetedPlayerOwn")) ||
+                  valid.contains(QLatin1String("ControlledBy Targeted")))) {
+                reasons.append(QStringLiteral("param:Play.Controller"));
+            }
+        }
+        if ((spec.kind == PlayerSpec::Kind::RememberedOwner || spec.kind == PlayerSpec::Kind::RememberedController) &&
+            !flow.remembers && !readsStoredMemory(face)) {
             reasons.append(QStringLiteral("param:Play.Controller"));
         }
     }

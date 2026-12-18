@@ -30,7 +30,11 @@ struct PlayerSpec
         TargetedAndYou,
         /// `.Chosen,You`: the player an earlier ChoosePlayer picked, then the caster ("you and that player each").
         ChosenAndYou,
-        TargetedOrController,        ///< `TargetedOrController`: the targeted player, or the targeted card's controller
+        TargetedOrController, ///< `TargetedOrController`: the targeted player, or the targeted card's controller
+        /// R3b2: `RememberedOwner` / `RememberedController`: the owner, or the controller, of the cards this chain
+        /// remembered (one player each; several remembered cards must agree).
+        RememberedOwner,
+        RememberedController,
         TriggeredPlayer,             ///< the offered trigger's event player
         TriggeredActivator,          ///< the player who cast the spell or activated the ability
         TriggeredCardController,     ///< the controller of the triggering card

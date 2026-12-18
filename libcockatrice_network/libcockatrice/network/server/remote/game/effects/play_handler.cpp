@@ -35,6 +35,14 @@ namespace
 
 const QString kFamily = QStringLiteral("Play");
 
+/// Whether @p term appears as a positive property of @p text (`Card.IsRemembered`, but not `Card.!IsRemembered`).
+bool namesTerm(const QString &text, const QString &term)
+{
+    const QRegularExpression re(QStringLiteral("(^|[.+,])") + QRegularExpression::escape(term) +
+                                QStringLiteral("(?![A-Za-z0-9_])"));
+    return re.match(text).hasMatch();
+}
+
 QStringList parseValidZones(const QString &raw)
 {
     QStringList zones;
@@ -48,6 +56,8 @@ QStringList parseValidZones(const QString &raw)
             zones.append(QString::fromLatin1(ZoneNames::HAND));
         } else if (name == QLatin1String("Library")) {
             zones.append(QString::fromLatin1(ZoneNames::DECK));
+        } else if (name == QLatin1String("Command")) {
+            zones.append(QString::fromLatin1(ZoneNames::COMMAND));
         }
     }
     return zones;
@@ -155,9 +165,11 @@ public:
                    bool _suspendCast = false,
                    bool _replaceGraveyard = false,
                    bool _allowOpponentGraveyard = false,
-                   bool _free = false)
+                   bool _free = false,
+                   bool _allowOpponentHand = false)
         : caster(_caster), card(_card), allowedZones(std::move(_allowedZones)), suspendCast(_suspendCast),
-          replaceGraveyard(_replaceGraveyard), allowOpponentGraveyard(_allowOpponentGraveyard), free(_free)
+          replaceGraveyard(_replaceGraveyard), allowOpponentGraveyard(_allowOpponentGraveyard), free(_free),
+          allowOpponentHand(_allowOpponentHand)
     {
     }
 
@@ -171,10 +183,12 @@ public:
         if (!from || !stack || from == stack) {
             return;
         }
-        // CAST-OTHERS: another player's card can be cast out of their exile (or their graveyard when targeted by Play).
+        // CAST-OTHERS: another player's card can be cast out of their exile (or their graveyard when targeted by
+        // Play, or their hand when the Play pools it: Mindclaw Shaman).
         auto *holder = qobject_cast<Server_Player *>(from->getPlayer());
         const bool crossOwnerOk = from->getName() == QLatin1String(ZoneNames::EXILE) ||
-                                  (allowOpponentGraveyard && from->getName() == QLatin1String(ZoneNames::GRAVE));
+                                  (allowOpponentGraveyard && from->getName() == QLatin1String(ZoneNames::GRAVE)) ||
+                                  (allowOpponentHand && from->getName() == QLatin1String(ZoneNames::HAND));
         if (!holder || (holder != caster && !crossOwnerOk)) {
             return;
         }
@@ -257,6 +271,7 @@ private:
     bool replaceGraveyard = false;
     bool allowOpponentGraveyard = false;
     bool free = false;
+    bool allowOpponentHand = false;
 };
 
 class PlayHandler : public EffectHandler
@@ -311,14 +326,15 @@ public:
         // an earlier link of this resolve, like `Defined$ Imprinted` does, then keeps the ones the selector accepts.
         const bool imprintedPool = !playSelf && !link.has(QStringLiteral("Defined")) &&
                                    link.has(QStringLiteral("Valid")) &&
-                                   link.param(QStringLiteral("Valid")).contains(QLatin1String("IsImprinted")) &&
-                                   !link.param(QStringLiteral("Valid")).contains(QLatin1String("!IsImprinted"));
+                                   namesTerm(link.param(QStringLiteral("Valid")), QStringLiteral("IsImprinted"));
         const bool zonePool = !playSelf && !imprintedPool && link.has(QStringLiteral("Valid")) &&
                               link.has(QStringLiteral("ValidZone")) &&
-                              !link.param(QStringLiteral("Valid")).contains(QLatin1String("IsRemembered"));
+                              !namesTerm(link.param(QStringLiteral("Valid")), QStringLiteral("IsRemembered"));
         // PLAY-EXILE: `Defined$ ChosenCard` / `Imprinted` / `ExiledWith` name cards kept by an earlier link or resolve.
         const QString defined = link.param(QStringLiteral("Defined")).trimmed();
         const bool chosenCard = defined == QLatin1String("ChosenCard");
+        // PLAY-REMEMBERED-EXILED-WITH: only the remembered cards still exiled with the source (Spell Queller).
+        const bool rememberedExiledWith = defined == QLatin1String("Remembered.ExiledWithSource");
         const bool stored = chosenCard || imprintedPool || defined == QLatin1String("Imprinted") ||
                             defined == QLatin1String("ExiledWith");
         // NOTED-PLAY: no remembering in this resolve, so `RememberedLKI` is the card noted on the source permanent.
@@ -332,9 +348,9 @@ public:
         // PLAY-PAY: without WithoutManaCost$ True the caster pays the cost by hand; a copy is always free.
         const bool payCost =
             !copyCard && link.param(QStringLiteral("WithoutManaCost")).trimmed() != QLatin1String("True");
-        // PLAY-CONTROLLER: `Controller$` names the player who casts it (and decides whether to): one player, found from
-        // the chain's chosen player or the offered trigger. Only a remembered card is read this way (the rules side
-        // refuses the other shapes).
+        // PLAY-CONTROLLER: `Controller$` names the player who casts it (and decides whether to): one player, found
+        // from the chain's chosen player, the offered trigger, the remembered cards' owner/controller, or an earlier
+        // target. The pool, copy and targeted forms are cast by that player too.
         Server_Player *player = ctx.caster;
         const QString controllerParam = link.param(QStringLiteral("Controller")).trimmed();
         if (!controllerParam.isEmpty() && controllerParam != QLatin1String("You")) {
@@ -348,9 +364,6 @@ public:
                 return QStringLiteral("can't tell who casts this Play; resolve it by hand");
             }
             player = who.first();
-            if (zonePool || playSelf || stored || targetedPlay || copyCard) {
-                return QStringLiteral("this Play by another player is not automated; resolve it by hand");
-            }
         }
         const bool otherController = player != ctx.caster;
         const bool hasValid = link.has(QStringLiteral("Valid"));
@@ -416,6 +429,33 @@ public:
                                  << QString::fromLatin1(ZoneNames::HAND);
                 }
             }
+        } else if (rememberedExiledWith) {
+            if (!ctx.remembered || !ctx.remembered->produced) {
+                return QStringLiteral(
+                    "this Play effect reads a remembered card from another resolve; resolve it by hand");
+            }
+            QList<EffectTarget> named;
+            if (const QString reason =
+                    definedresolver::resolveCards(rules::DefinedSpec::parse(QStringLiteral("ExiledWith")), ctx,
+                                                  QString::fromLatin1(ZoneNames::EXILE), named);
+                !reason.isEmpty()) {
+                return reason;
+            }
+            QSet<const Server_Card *> exiledWith;
+            for (const EffectTarget &each : named) {
+                if (each.card) {
+                    exiledWith.insert(each.card);
+                }
+            }
+            for (Server_Card *card : ctx.remembered->cards) {
+                if (card && exiledWith.contains(card) && card->getZone() &&
+                    card->getZone()->getName() == QLatin1String(ZoneNames::EXILE)) {
+                    sources.append(card);
+                }
+            }
+            if (allowedZones.isEmpty()) {
+                allowedZones = {QString::fromLatin1(ZoneNames::EXILE)};
+            }
         } else if (targetedPlay) {
             allowedZones = targetZonesFor(link);
             for (const EffectTarget &each : ctx.targets) {
@@ -424,12 +464,9 @@ public:
                 }
             }
         } else if (zonePool && link.param(QStringLiteral("Valid")).contains(QLatin1String("ExiledWithSource")) &&
-                   (link.param(QStringLiteral("Valid")).contains(QLatin1Char('!')) ||
-                    !QRegularExpression(QStringLiteral("(^|[.+,])ExiledWithSource"))
-                         .match(link.param(QStringLiteral("Valid")))
-                         .hasMatch())) {
+                   !namesTerm(link.param(QStringLiteral("Valid")), QStringLiteral("ExiledWithSource"))) {
             return QStringLiteral("this Play pool is not automated; resolve it by hand");
-        } else if (zonePool && link.param(QStringLiteral("Valid")).contains(QLatin1String("ExiledWithSource"))) {
+        } else if (zonePool && namesTerm(link.param(QStringLiteral("Valid")), QStringLiteral("ExiledWithSource"))) {
             // PLAY-EXILED-WITH: the cards the source's exiled-with records name, while they are still in exile.
             if (allowedZones != QStringList{QString::fromLatin1(ZoneNames::EXILE)}) {
                 return QStringLiteral("this Play pool is not automated; resolve it by hand");
@@ -449,9 +486,18 @@ public:
             }
             exiledWithPool = true;
         } else if (zonePool) {
-            // Only the caster's own zones: Valid$ Card with ValidSA$ ...YouOwn never reaches another player's hand.
-            for (const QString &zoneName : allowedZones) {
-                if (Server_CardZone *zone = ctx.caster->getZones().value(zoneName)) {
+            if (allowedZones.isEmpty()) {
+                return QStringLiteral("this Play pool names no zone; resolve it by hand");
+            }
+            // Every player's named zones: the selector says whose cards it wants (`Card.YouOwn`,
+            // `Card.ControlledBy TriggeredTarget`, `Card.TargetedPlayerCtrl`) and the facts below answer it from the
+            // plan context. A face-down card in another player's zone is not shown.
+            for (Server_Player *holder : ctx.players) {
+                for (const QString &zoneName : allowedZones) {
+                    Server_CardZone *zone = holder ? holder->getZones().value(zoneName) : nullptr;
+                    if (!zone) {
+                        continue;
+                    }
                     for (Server_Card *card : zone->getCards()) {
                         if (card && !card->getFaceDown()) {
                             sources.append(card);
@@ -469,6 +515,44 @@ public:
             }
             xValue = x;
         }
+        // E3: `sharesCardTypeWith Targeted` in a pool reads the card an earlier link targeted.
+        const Server_Card *refTargeted = ctx.targetCard ? ctx.targetCard : ctx.parentTargetCard;
+        const serverrules::RefCardsScope refCards(refTargeted, refTargeted != nullptr, ctx.triggeredCard,
+                                                  ctx.triggeredCard != nullptr);
+        // The player-relative selector terms (`ControlledBy TriggeredTarget`, `TargetedPlayerCtrl`, ...) read whose
+        // zone the card is in, answered from what this plan already knows.
+        const auto fillPlayerFacts = [&](rules::CardFacts &facts, Server_Player *holder) {
+            const int holderId = holder ? holder->getPlayerId() : -1;
+            if (ctx.targetPlayer) {
+                facts.targetPlayerKnown = true;
+                facts.controlledByTarget = holder == ctx.targetPlayer;
+                facts.ownedByTargetKnown = true;
+                facts.ownedByTarget = holder == ctx.targetPlayer;
+            }
+            if (ctx.targetedController) {
+                facts.targetedControllerKnown = true;
+                facts.controlledByTargetedController = holder == ctx.targetedController;
+            }
+            if (ctx.chosenPlayer) {
+                facts.chosenPlayerKnown = true;
+                facts.controlledByChosenPlayer = holder == ctx.chosenPlayer;
+            }
+            if (ctx.spell && ctx.spell->isOfferedTrigger()) {
+                const auto &event = ctx.spell->getOfferedEvent();
+                if (event.player >= 0) {
+                    facts.triggeredPlayerKnown = true;
+                    facts.controlledByTriggeredPlayer = holderId == event.player;
+                }
+                if (event.damagedPlayer >= 0) {
+                    facts.triggeredTargetKnown = true;
+                    facts.controlledByTriggeredTarget = holderId == event.damagedPlayer;
+                }
+                if (event.defendingPlayer >= 0) {
+                    facts.triggeredDefenderKnown = true;
+                    facts.controlledByTriggeredDefender = holderId == event.defendingPlayer;
+                }
+            }
+        };
         for (Server_Card *card : sources) {
             if (!card) {
                 continue;
@@ -488,16 +572,14 @@ public:
                 }
             }
             const bool mine = owner == player;
-            rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, mine, false);
+            rules::CardFacts facts =
+                serverrules::factsOf(*ctx.library, card, mine, card == ctx.sourcePermanent, false, ctx.sourcePermanent);
             facts.ownerKnown = true;
             facts.youOwn = mine;
-            facts.rememberedKnown = targetedPlay ? true
-                                    : stored     ? ctx.remembered && ctx.remembered->produced
-                                                 : !zonePool;
-            facts.isRemembered = targetedPlay ? true
-                                 : stored     ? facts.rememberedKnown && ctx.remembered->cards.contains(card)
-                                              : !zonePool;
+            facts.rememberedKnown = true;
+            facts.isRemembered = targetedPlay ? true : (ctx.remembered && ctx.remembered->cards.contains(card));
             facts.xValue = xValue;
+            fillPlayerFacts(facts, owner);
             if (imprintedPool) {
                 facts.imprintedKnown = true;
                 facts.isImprinted = true; // every source is one the source (or an earlier link) imprinted
@@ -623,15 +705,23 @@ public:
             *ctx.tokensPlanned += int(chosen.size());
         }
 
+        // A pool that names another player's hand may cast from it (Mindclaw Shaman: "you may cast an instant or
+        // sorcery spell from that player's hand"): the Play link itself is the permission.
+        const bool poolNamesAnother =
+            zonePool && (namesTerm(link.param(QStringLiteral("Valid")), QStringLiteral("TargetedPlayerCtrl")) ||
+                         namesTerm(link.param(QStringLiteral("Valid")), QStringLiteral("TargetedPlayerOwn")) ||
+                         link.param(QStringLiteral("Valid")).contains(QLatin1String("ControlledBy ")));
         for (const Candidate &cand : chosen) {
             if (cand.isLand) {
                 return QStringLiteral("playing a land (%1) through Play is resolved by hand").arg(nameOf(cand.card));
             }
-            // CAST-OTHERS: another player's card is cast out of their exile (or their graveyard when targeted by Play);
-            // one still in their library is on its way there through an earlier link (execute() skips it otherwise).
+            // CAST-OTHERS: another player's card is cast out of their exile (or their graveyard when targeted by Play,
+            // or their hand when the Play pools it); one still in their library is on its way there through an earlier
+            // link (execute() skips it otherwise).
             const QString at = cand.card->getZone() ? cand.card->getZone()->getName() : QString();
+            const bool allowOpponentHand = poolNamesAnother && at == QLatin1String(ZoneNames::HAND);
             const bool crossOwnerOk = at == QLatin1String(ZoneNames::EXILE) || at == QLatin1String(ZoneNames::DECK) ||
-                                      (targetedPlay && at == QLatin1String(ZoneNames::GRAVE));
+                                      (targetedPlay && at == QLatin1String(ZoneNames::GRAVE)) || allowOpponentHand;
             if (!copyCard && cand.owner != player && !crossOwnerOk) {
                 return QStringLiteral("casting another player's card (%1) from there is resolved by hand")
                     .arg(nameOf(cand.card));
@@ -640,7 +730,8 @@ public:
                 out.effects.append(std::make_shared<PlayCopyEffect>(player, cand.card, allowedZones));
             } else {
                 out.effects.append(std::make_shared<PlayCardEffect>(player, cand.card, allowedZones, suspendCast,
-                                                                    replaceGraveyard, targetedPlay, !payCost));
+                                                                    replaceGraveyard, targetedPlay, !payCost,
+                                                                    allowOpponentHand));
             }
             // PLAY-REMEMBER: a cast card (never a copy: the token does not exist yet) stays remembered.
             if (ctx.remembered && !copyCard &&

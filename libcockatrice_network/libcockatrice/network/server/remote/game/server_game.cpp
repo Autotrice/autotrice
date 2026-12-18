@@ -2075,6 +2075,17 @@ void Server_Game::pruneEffectStatics()
                 entry.remembered.removeAt(r);
             }
         }
+        // `ExileOnMoved$` with nothing remembered watches the card its lines read as `EffectSource`: the effect ends
+        // when that card leaves the named zone (a card that left and came back is a new object).
+        if (entry.exileOnMovedSource) {
+            const Server_Card *watched = serverrules::effectSourceCard(this, entry);
+            const Server_CardZone *zone = watched ? watched->getZone() : nullptr;
+            if (!zone || zone->getName() != entry.exileOnMovedSourceZone ||
+                (entry.watchedSourceZoneChanges >= 0 && watched->getZoneChanges() != entry.watchedSourceZoneChanges)) {
+                rules->effectStatics.removeAt(i);
+                continue;
+            }
+        }
         // CE6: an imprinted card that left ends the effect as well (a returned card is a new object: its zone-change
         // count no longer matches).
         if (!ended && entry.exileOnImprintedMoved &&
@@ -6077,7 +6088,7 @@ void Server_Game::removeEffectStatic(const EffectStatic &entry)
 void Server_Game::markEffectStaticFired(int id)
 {
     for (EffectStatic &entry : rules->effectStatics) {
-        if (entry.id == id && (entry.delayed || entry.oneOff)) {
+        if (entry.id == id && (entry.delayed || entry.oneOff || entry.boon)) {
             entry.fired = true;
         }
     }
