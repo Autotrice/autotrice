@@ -183,11 +183,11 @@ QString cardsFolder()
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Exile Choose", "Test Exile Pool", "Test Three Drop", "Test Five Drop",
-                             "Test Forget Others", "Test Vessel", "Test Keeper", "Test Two Drop", "Test Digger",
-                             "Test Digger Zero", "Test Pooler", "Test Pooler Record", "Test Pool Other",
-                             "Test Copy Other", "Test Hand Pool Other", "Test Cast Target Hand",
-                             "Test Cast Their Hand"}) {
+    for (const char *name :
+         {"Test Exile Choose", "Test Exile Pool", "Test Three Drop", "Test Five Drop", "Test Forget Others",
+          "Test Vessel", "Test Keeper", "Test Two Drop", "Test Digger", "Test Digger Zero", "Test Pooler",
+          "Test Pooler Record", "Test Pool Other", "Test Copy Other", "Test Hand Pool Other", "Test Cast Target Hand",
+          "Test Cast Their Hand"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {

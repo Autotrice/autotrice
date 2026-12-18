@@ -280,10 +280,9 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
             const bool zonesOk = ability.has(QStringLiteral("ValidZone")) &&
                                  std::all_of(zones.begin(), zones.end(),
                                              [](const QString &z) { return imprintZones.contains(z.trimmed()); });
-            const bool exiledWithOk =
-                !valid.contains(QLatin1String("ExiledWithSource")) ||
-                (namesTerm(valid, QStringLiteral("ExiledWithSource")) &&
-                 ability.param(QStringLiteral("ValidZone")).trimmed() == QLatin1String("Exile"));
+            const bool exiledWithOk = !valid.contains(QLatin1String("ExiledWithSource")) ||
+                                      (namesTerm(valid, QStringLiteral("ExiledWithSource")) &&
+                                       ability.param(QStringLiteral("ValidZone")).trimmed() == QLatin1String("Exile"));
             if (!zonesOk || !exiledWithOk || namesTerm(valid, QStringLiteral("IsRemembered"))) {
                 reasons.append(QStringLiteral("param:Play.Valid"));
             }
