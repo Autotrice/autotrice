@@ -459,8 +459,8 @@ struct CardRulesState
     QString exhaustKey;
     int exhaustSourceZoneChanges = 0;
     /// DIG-WITHMAYLOOK: the players who may look at this card while it is face down in exile (Forge's
-    /// addMayLookFaceDownExile, for WithMayLook$). Their zone view shows the real card; everyone else keeps a card back.
-    /// Z: any zone change; R: no (server-only); U: yes (the move back to the library clears it).
+    /// addMayLookFaceDownExile, for WithMayLook$). Their zone view shows the real card; everyone else keeps a card
+    /// back. Z: any zone change; R: no (server-only); U: yes (the move back to the library clears it).
     QSet<int> mayLookFaceDownPlayers;
 
     /// What Server_Card::resetState() does to the rules fields: a new object as far as the rules are concerned.

@@ -262,8 +262,7 @@ public:
             }
             if (reveal.cards_size() > 0) {
                 for (int recipient : result.privateRevealTo) {
-                    ges.enqueueGameEvent(reveal, player->getPlayerId(), GameEventStorageItem::SendToPrivate,
-                                         recipient);
+                    ges.enqueueGameEvent(reveal, player->getPlayerId(), GameEventStorageItem::SendToPrivate, recipient);
                 }
             }
         }
@@ -673,9 +672,8 @@ public:
         // DIG-WITHMAYLOOK: the activator may look at the face-down exiled cards, whoever's library they came from
         // (the permission is kept per card). ForceRevealToController$ / ForceRevealToChoser$ show the looked cards to
         // them privately.
-        const bool withMayLook =
-            isDig && exileFaceDown && pickedZone == QLatin1String(ZoneNames::EXILE) &&
-            link.param(QStringLiteral("WithMayLook")).trimmed() == QLatin1String("True");
+        const bool withMayLook = isDig && exileFaceDown && pickedZone == QLatin1String(ZoneNames::EXILE) &&
+                                 link.param(QStringLiteral("WithMayLook")).trimmed() == QLatin1String("True");
         const bool forceRevealToController =
             link.param(QStringLiteral("ForceRevealToController")).trimmed() == QLatin1String("True");
         const bool forceRevealToChoser =

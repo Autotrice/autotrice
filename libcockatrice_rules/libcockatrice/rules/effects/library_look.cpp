@@ -216,14 +216,13 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
     // the server keeps that permission per card and player (Server_Card::addMayLookFaceDown), so a targeted Dig or
     // one of another player's cards works too. Only exiling face down has anything to look at.
     if (ability.has(QStringLiteral("WithMayLook"))) {
-        flag(QStringLiteral("WithMayLook"), destination == QLatin1String("Exile") &&
-                                                ability.param(QStringLiteral("ExileFaceDown")).trimmed() ==
-                                                    QLatin1String("True"));
+        flag(QStringLiteral("WithMayLook"),
+             destination == QLatin1String("Exile") &&
+                 ability.param(QStringLiteral("ExileFaceDown")).trimmed() == QLatin1String("True"));
     }
     // ForceRevealToController$ / ForceRevealToChoser$ name the looked-at cards to the activator or the chooser in a
     // private notice (Forge's revealTo), even when the pick is not public.
-    for (const QString &key :
-         {QStringLiteral("ForceRevealToController"), QStringLiteral("ForceRevealToChoser")}) {
+    for (const QString &key : {QStringLiteral("ForceRevealToController"), QStringLiteral("ForceRevealToChoser")}) {
         flag(key, true);
     }
     if (ability.has(QStringLiteral("WithCounters")) || ability.has(QStringLiteral("WithCountersAmount"))) {

@@ -39,7 +39,6 @@
 
 // RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
-
 namespace
 {
 
@@ -636,7 +635,7 @@ TEST_F(DigMultipleTest, SupportCheck)
               QStringList{});
     // Optional$ is the pick's minimum 0 (the resolver asks no yes/no in front of this API).
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ DigMultiple | DigNum$ 4 | ChangeValid$ Creature,Land | "
-                                                   "Optional$ True")),
+                                                    "Optional$ True")),
               QStringList{});
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ DigMultiple | DigNum$ 4 | ChangeValid$ Creature,Land | "
                                                       "ChangeLater$ True"))

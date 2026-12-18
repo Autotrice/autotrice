@@ -217,12 +217,12 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Cave",      "Test Elf",        "Test Bear",  "Test Adaptive",   "Test Hue",
-                             "Test Solo",      "Test Culler",     "Test Fancy", "Test Player",     "Test Goblin",
-                             "Test Mox",       "Test Picker",     "Test Dicer", "Test Handpicker", "Test Bouncer",
-                             "Test Banner",    "Test Permpicker", "Test Bolt",  "Test Pol",        "Test Handputter",
-                             "Test Graveback", "Test Sweep",      "Test Purge", "Test Tgtpurge",   "Test Tgthand",
-                             "Test Barepicker", "Test Digpicker"}) {
+    for (const char *name :
+         {"Test Cave",    "Test Elf",        "Test Bear",      "Test Adaptive", "Test Hue",        "Test Solo",
+          "Test Culler",  "Test Fancy",      "Test Player",    "Test Goblin",   "Test Mox",        "Test Picker",
+          "Test Dicer",   "Test Handpicker", "Test Bouncer",   "Test Banner",   "Test Permpicker", "Test Bolt",
+          "Test Pol",     "Test Handputter", "Test Graveback", "Test Sweep",    "Test Purge",      "Test Tgtpurge",
+          "Test Tgthand", "Test Barepicker", "Test Digpicker"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -898,8 +898,8 @@ TEST_F(ChosenStateTest, RulesReadTheNewForms)
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ ChooseCard | Choices$ Creature.YouCtrl | Mandatory$ True"))
                     .isEmpty());
     // No Choices$: the whole zone is the pool (Forge's fallback).
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ ChooseCard | ChoiceZone$ Graveyard | Mandatory$ True"))
-                    .isEmpty());
+    EXPECT_TRUE(
+        checkAbilityLink(ScriptAbility::parse("DB$ ChooseCard | ChoiceZone$ Graveyard | Mandatory$ True")).isEmpty());
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("DB$ ChooseCard | Choices$ Creature | ChoiceZone$ Library")).isEmpty());
     EXPECT_TRUE(

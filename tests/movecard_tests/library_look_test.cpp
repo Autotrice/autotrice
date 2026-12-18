@@ -98,7 +98,8 @@ const char *kScripts[][2] = {
             "Draw | Defined$ You | NumCards$ 1\n"},
     {"surveil", "Name:Test Surveil\nManaCost:B\nTypes:Sorcery\nA:SP$ Surveil | Amount$ 2\n"},
     {"surveilx", "Name:Test Surveil X\nManaCost:B\nTypes:Sorcery\nA:SP$ Surveil | Amount$ X\nSVar:X:Number$3\n"},
-    {"surveilzero", "Name:Test Surveil Zero\nManaCost:B\nTypes:Sorcery\nA:SP$ Surveil | Amount$ X\nSVar:X:Number$2/Minus.2\n"},
+    {"surveilzero",
+     "Name:Test Surveil Zero\nManaCost:B\nTypes:Sorcery\nA:SP$ Surveil | Amount$ X\nSVar:X:Number$2/Minus.2\n"},
     {"sleight",
      "Name:Test Sleight\nManaCost:U\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | NoReveal$ True\n"},
     {"digexile", "Name:Test Dig Exile\nManaCost:R\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 3 | ChangeNum$ All | "
@@ -138,10 +139,10 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Scry", "Test Scry Three", "Test Opt", "Test Surveil", "Test Surveil X", "Test Surveil Zero", "Test Sleight", "Test Dig Exile",
-          "Test Dig Imprint", "Test Dig Field", "Test Dig X", "Test Gonti Dig", "Test Dig Tapped",
-          "Test Dig May Look", "Test Dig May Look Target", "Test Dig Force Reveal", "Test Dig Targeted"}) {
+    for (const char *name : {"Test Scry", "Test Scry Three", "Test Opt", "Test Surveil", "Test Surveil X",
+                             "Test Surveil Zero", "Test Sleight", "Test Dig Exile", "Test Dig Imprint",
+                             "Test Dig Field", "Test Dig X", "Test Gonti Dig", "Test Dig Tapped", "Test Dig May Look",
+                             "Test Dig May Look Target", "Test Dig Force Reveal", "Test Dig Targeted"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -379,9 +380,10 @@ TEST_F(LibraryLookTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | DestinationZone$ Exile | "
                                                     "ExileFaceDown$ True | Defined$ Opponent | WithMayLook$ True")),
               QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | ValidTgts$ Opponent | "
-                                                    "DestinationZone$ Exile | ExileFaceDown$ True | WithMayLook$ True")),
-              QStringList{});
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | ValidTgts$ Opponent | "
+                                              "DestinationZone$ Exile | ExileFaceDown$ True | WithMayLook$ True")),
+        QStringList{});
     for (const char *bad : {"SP$ Dig | DigNum$ 3 | DestinationZone$ Exile | WithMayLook$ True",
                             "SP$ Dig | DigNum$ 3 | DestinationZone$ Exile | ExileFaceDown$ True | WithMayLook$ False",
                             "SP$ Dig | DigNum$ 3 | DestinationZone$ Hand | ExileFaceDown$ True | WithMayLook$ True"}) {
@@ -390,12 +392,14 @@ TEST_F(LibraryLookTest, SupportCheck)
             << bad;
     }
     // ForceRevealToController$ / ForceRevealToChoser$ show the looked cards to that player privately.
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | ForceRevealToController$ True")),
-              QStringList{});
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | ForceRevealToController$ True")),
+        QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | ForceRevealToChoser$ True")),
               QStringList{});
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | ForceRevealToController$ False"))
-                    .contains(QStringLiteral("param:Dig.ForceRevealToController")));
+    EXPECT_TRUE(
+        checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | ForceRevealToController$ False"))
+            .contains(QStringLiteral("param:Dig.ForceRevealToController")));
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | ValidTgts$ Opponent"))
                     .contains(QStringLiteral("dig:targeted-destination")));
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
