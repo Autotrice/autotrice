@@ -60,6 +60,9 @@ struct ManaConversion
 {
     /// also[i] has bit j set when mana of type i may pay a cost of type j (both `WUBRGC`), besides its own type.
     int also[ManaPool::TypeCount] = {};
+    /// A `<-` word ("only as though it were X", Celestial Dawn): only[i] has bit j set when mana of type i may pay
+    /// type j and nothing else (generic mana is always payable). 0: type i keeps its own type and `also`.
+    int only[ManaPool::TypeCount] = {};
     /// Part of the pool that keeps its own type and is spent first: creatures tapped for convoke are not mana.
     ManaPool literal;
 
@@ -67,15 +70,27 @@ struct ManaConversion
     {
         also[from] |= 1 << to;
     }
+    /// Takes ways to spend away: @p from may then be spent only as the types in @p types (a bit per type).
+    void restrictTo(int from, int types)
+    {
+        const int merged = only[from] == 0 ? types : (only[from] & types);
+        // An empty mask would read as "no restriction": keep a bit no mana type has.
+        only[from] = merged == 0 ? (1 << ManaPool::TypeCount) : merged;
+    }
     /// Any colour: every type pays W, U, B, R and G. Coloured mana still does not pay {C}.
     void allowAnyColor();
     /// Any type: every type also pays {C}.
     void allowAnyType();
-    void merge(const ManaConversion &other); ///< all the ways either one allows
+    void merge(const ManaConversion &other); ///< all the ways either one allows, and both restrictions
     [[nodiscard]] bool isIdentity() const;
+    /// The types mana of type @p from may pay: its own and `also`, or only what a `<-` word left.
+    [[nodiscard]] int payableTypes(int from) const
+    {
+        return only[from] != 0 ? only[from] : (also[from] | (1 << from));
+    }
     [[nodiscard]] bool pays(int from, int to) const
     {
-        return from == to || (also[from] & (1 << to)) != 0;
+        return (payableTypes(from) & (1 << to)) != 0;
     }
     /// `ManaConversion$`: space-separated `<AnyType|White|..|C>-><AnyColor|AnyType|White|..>` words; nothing when a
     /// word is anything else.

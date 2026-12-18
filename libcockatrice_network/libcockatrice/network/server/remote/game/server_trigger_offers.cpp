@@ -1136,6 +1136,9 @@ void offerTriggers(Server_Game *game,
                         watcher.card ? qMakePair(quintptr(watcher.card.data()), watcher.card->getZoneChanges())
                                      : qMakePair(events[watcher.leaverEvent].subjectKey,
                                                  events[watcher.leaverEvent].subjectZoneChanges));
+                // TapsForMana `Produced$ Chosen`: the colour the trigger's own source chose.
+                context.sourceChosenKnown = watcher.card != nullptr;
+                context.sourceChosenColor = watcher.card ? watcher.card->getChosenColor() : QString();
                 context.facts = subjectFacts;
                 context.facts.youControl = subjectController == watcher.controller->getPlayerId();
                 context.facts.isSource = isSource;

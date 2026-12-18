@@ -437,6 +437,11 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
     rules::ScriptAbility ability;
     rules::AttachSpec::activatedAbility(face, abilityIndex, ability);
     const rules::ActivationRestriction restriction = rules::ActivationRestriction::parse(ability);
+    if (ability.has(QStringLiteral("ActivationGameTypes")) && !player->getGame()->getCommanderRules()) {
+        // FORMAT-ACTIVATION: the line is legal only in Commander (the one format the server models).
+        return refused(result, QStringLiteral("%1 can only be activated in a Commander game").arg(source->getName()),
+                       false);
+    }
     {
         // I6: `Activator$` says who may activate (any player, only opponents, the controller off their own turn);
         // without it only the controller does. Effects read "you" as the activator.
@@ -634,6 +639,9 @@ QString grantedAbilityRefusal(Server_Game *game,
         return forbidden;
     }
     const rules::ActivationRestriction restriction = rules::ActivationRestriction::parse(granted.line);
+    if (granted.line.has(QStringLiteral("ActivationGameTypes")) && !game->getCommanderRules()) {
+        return QStringLiteral("%1 can only be activated in a Commander game").arg(source->getName());
+    }
     if (restriction.exhaust && source->isExhausted(granted.key)) {
         return QStringLiteral("%1 already used that exhaust ability").arg(source->getName());
     }

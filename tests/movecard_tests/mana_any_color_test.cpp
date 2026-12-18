@@ -586,9 +586,9 @@ TEST_F(ManaAnyColorTest, ALineThatAlsoTakesWaysAwayIsLeftToThePlayer)
     GameEventStorage ges;
     const Paid asked = pay(p, bolt, ges);
     EXPECT_FALSE(asked.response.paid()) << "red is only colorless under it";
-    EXPECT_TRUE(asked.hasIssueContaining("Test Dawn"));
+    EXPECT_TRUE(asked.hasIssueContaining("short"));
     EXPECT_EQ(pool(p, "r"), 1);
-    EXPECT_NE(tap(p, put(p, "Forest")), Response::RespOk);
+    EXPECT_NE(tap(p, put(p, "Forest")), Response::RespOk) << "a line that takes ways away leaves taps to the player";
 }
 
 TEST_F(ManaAnyColorTest, AnUnreadSelectorGivesNothingAndSaysSo)

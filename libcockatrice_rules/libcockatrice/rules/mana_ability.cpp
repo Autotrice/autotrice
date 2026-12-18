@@ -591,10 +591,36 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
     mana.sacrificesSelf = shape.sacSelf;
     mana.selfDestination = shape.selfDestination;
     mana.exerts = shape.exert;
-    if (shape.exert && ability.has(QStringLiteral("AddsKeywords"))) {
-        // The keyword rider on the spell the mana pays for is not read: the mana would be added without it. (Lines
-        // without an exert cost that carry one are not touched here.)
+    if (!ability.has(QStringLiteral("AddsKeywords")) &&
+        (ability.has(QStringLiteral("AddsKeywordsValid")) || ability.has(QStringLiteral("AddsKeywordsUntil")))) {
         mana.unsupported << QStringLiteral("param:Mana.AddsKeywords");
+    }
+    if (ability.has(QStringLiteral("AddsKeywords"))) {
+        // MANA-ADDKEYWORDS: the keyword rider on the spell the mana pays for travels with the mana (ProvenanceLot).
+        const QString until = ability.param(QStringLiteral("AddsKeywordsUntil")).trimmed();
+        if (!until.isEmpty() && until != QLatin1String("UntilEOT")) {
+            mana.unsupported << QStringLiteral("param:Mana.AddsKeywordsUntil");
+        } else {
+            mana.addsKeywordsPermanent = until.isEmpty();
+            for (const QString &word :
+                 ability.param(QStringLiteral("AddsKeywords")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                if (!word.trimmed().isEmpty()) {
+                    mana.addsKeywords.append(word.trimmed());
+                }
+            }
+            if (mana.addsKeywords.isEmpty()) {
+                mana.unsupported << QStringLiteral("param:Mana.AddsKeywords");
+            }
+            const QString valid = ability.param(QStringLiteral("AddsKeywordsValid")).trimmed();
+            if (!valid.isEmpty()) {
+                // Judged against a spell on the stack, so the `Spell` base is read.
+                const ValidSelector selector = ValidSelector::parse(valid, false, false, false, false, true);
+                for (const QString &part : selector.unsupported) {
+                    mana.unsupported << QStringLiteral("valid:") + part;
+                }
+                mana.addsKeywordsValidText = valid;
+            }
+        }
     }
     if (!shape.sacValid.isEmpty()) {
         mana.sacValid = shape.sacValid;
@@ -1049,10 +1075,25 @@ QList<ManaBonus> manaBonuses(const CardFace &face)
         }
         ManaBonus bonus;
         bonus.triggerIndex = triggerIndex;
-        static const QSet<QString> allowed = {"ValidCard", "Activator", "Execute", "TriggerZones", "Static"};
+        static const QSet<QString> allowed = {"ValidCard", "Activator", "Execute", "TriggerZones", "Static",
+                                              "Produced"};
         for (const auto &param : trigger.params) {
             if (!isIgnoredParam(param.first) && !allowed.contains(param.first)) {
                 bonus.unsupported << QStringLiteral("param:") + param.first;
+            }
+        }
+        const QString triggerProduced = trigger.param(QStringLiteral("Produced")).trimmed();
+        if (triggerProduced == QLatin1String("Chosen") || triggerProduced == QLatin1String("ChosenColor")) {
+            bonus.producedChosen = true; // only when the tap added the source's chosen colour
+        } else if (!triggerProduced.isEmpty()) {
+            bool letters = true;
+            for (const QChar c : triggerProduced) {
+                letters = letters && kSymbols.contains(c);
+            }
+            if (letters) {
+                bonus.producedMatch = triggerProduced;
+            } else {
+                bonus.unsupported << QStringLiteral("produced:") + triggerProduced;
             }
         }
         const QString activator = trigger.param(QStringLiteral("Activator")).trimmed();
@@ -1099,14 +1140,17 @@ QList<ManaBonus> manaBonuses(const CardFace &face)
         ManaAbility parsed;
         parseProduced(effect, face.svars, parsed);
         bonus.unsupported += parsed.unsupported;
-        if (parsed.unsupported.isEmpty()) {
+        if (parsed.chosenColor && parsed.unsupported.isEmpty()) {
+            // `DB$ Mana | Produced$ Chosen` (Utopia Sprawl): one mana of the trigger source's chosen colour.
+            bonus.chosenColor = true;
+        } else if (parsed.unsupported.isEmpty()) {
             // `Produced$ Any` / `Combo Any`: one mana of a colour the player picks at tap time (BONUS-PICK).
             const bool anyOne = parsed.choose && parsed.options == kColors && !parsed.chosenColor &&
                                 !parsed.commanderIdentity && !parsed.anyDifferent && !parsed.counted &&
                                 parsed.amount == 1 && parsed.fixed.isEmpty();
             if (anyOne) {
                 bonus.anyColor = true;
-            } else if (parsed.choose || parsed.chosenColor || parsed.counted || parsed.fixed.isEmpty()) {
+            } else if (parsed.choose || parsed.counted || parsed.fixed.isEmpty()) {
                 bonus.unsupported << QStringLiteral("produced:%1").arg(effect.param(QStringLiteral("Produced")));
             }
         }
