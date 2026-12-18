@@ -53,6 +53,10 @@ QList<Server_Card *> permanentsOf(const Server_Player *player);
 /// PHASING: every card physically on @p player's battlefield, phased out or not. For protocol and manual-play code.
 QList<Server_Card *> tableCardsOf(const Server_Player *player);
 
+/// ZONE-SET: the `AffectedZone$` word of a protocol zone name (table -> Battlefield, grave -> Graveyard, ...), or empty
+/// for a zone no Continuous line names (sideboard).
+QString affectedZoneWordOf(const QString &zoneName);
+
 /// A script and the index of the face of it that a card is showing; face is -1 when that is ambiguous.
 struct FaceChoice
 {
@@ -84,8 +88,9 @@ const rules::CardFace *faceOf(const rules::CardScriptLibrary &library, const Ser
 std::shared_ptr<const rules::CardScript> splitAwayFromStack(const rules::CardScriptLibrary &library,
                                                             const Server_Card *card);
 
-/// Types that plain `AddType$` statics of face-up permanents give @p card (MANA-S7), e.g. a land type. Empty off the
-/// battlefield and for statics the server cannot read in full (those leave type tests unknown, see
+/// Types that plain `AddType$` statics of face-up permanents give @p card (MANA-S7), e.g. a land type. A line with
+/// `AffectedZone$ All` (or a list naming the card's zone) also applies off the battlefield; battlefield-only lines
+/// give nothing there. Empty for statics the server cannot read in full (those leave type tests unknown, see
 /// anyTypeChangingStatic).
 QStringList grantedTypesOf(const rules::CardScriptLibrary &library, const Server_Card *card);
 
@@ -101,7 +106,9 @@ struct TypeGrantStep
 };
 
 /// The grants that apply to @p card, in layer order: the order of the sources on the battlefield (the server keeps no
-/// timestamps, so players in seat order, then each table in entry order). The flat list grantedTypesOf reads.
+/// timestamps, so players in seat order, then each table in entry order). The flat list grantedTypesOf reads. A line
+/// applies only in the zones its `AffectedZone$` names, so an `All` grant also changes a card in a graveyard, hand,
+/// library or on the stack.
 QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const Server_Card *card);
 
 /// Layers @p steps over @p types in order: a removing step clears the land subtypes (also earlier grants') before
