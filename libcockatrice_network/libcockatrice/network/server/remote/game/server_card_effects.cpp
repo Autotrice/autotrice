@@ -8808,16 +8808,32 @@ QString runResolveSegment(SegmentContext &seg,
                 }
                 break;
             }
-            case Step::Handler:
+            case Step::Handler: {
                 if (auto *late = dynamic_cast<RememberWithTokensEffect *>(step.effect.get())) {
                     late->bind(&tokenGroupCards);
                 }
+                const int markedBefore = int(record.steps.size());
                 step.effect->execute(ges, record.steps);
+                // A handler's damage is marked like a DealDamage hit, so it joins the ledger the lethal move's
+                // undo reads: bringing the creature back takes that damage with it.
+                for (int i = markedBefore; i < int(record.steps.size()); ++i) {
+                    const ResolveUndoStep &marked = record.steps.at(i);
+                    if (marked.kind != ResolveUndoStep::Damage) {
+                        continue;
+                    }
+                    for (Server_Card *damaged : damageOrder) {
+                        if (damaged->getId() == marked.cardId) {
+                            dealt[damaged] += marked.delta;
+                            break;
+                        }
+                    }
+                }
                 if (step.effect->tokenGroup >= 0) {
                     // Q5b: a handler's tokens (a CopyPermanent's) are filed like a Token link's.
                     tokenGroupCards[step.effect->tokenGroup].append(step.effect->madeTokens());
                 }
                 break;
+            }
             case Step::Prevent:
                 effectsupport::usePreventShields(game, step.controller, step.card, step.amount, record, ges,
                                                  caster->getPlayerId(), step.source);
