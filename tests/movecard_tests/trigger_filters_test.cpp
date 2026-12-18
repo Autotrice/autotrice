@@ -551,18 +551,18 @@ TEST_F(TriggerFiltersTest, KickedValidSaIsNotOfferedWhenTheKickerIsSkipped)
 
 TEST(TriggerFiltersParse, PhasePresentZoneFormsAlreadyParseAndTheRestStayRefused)
 {
-    // Hand, graveyard, library and a self-card in command / exile were already supported; nothing to add for them.
+    // Hand, graveyard, library, command/exile (including exiled counters) are supported; Stack stays manual.
     for (const char *form :
          {"IsPresent$ Card.YouCtrl | PresentZone$ Hand | PresentCompare$ EQ0",
           "IsPresent$ Creature.YouOwn | PresentZone$ Graveyard | PresentCompare$ GE3",
-          "IsPresent$ Card.Self | PresentZone$ Command", "IsPresent$ Card.Self | PresentZone$ Exile"}) {
+          "IsPresent$ Card.Self | PresentZone$ Command", "IsPresent$ Card.Self | PresentZone$ Exile",
+          "IsPresent$ Card.Self+counters_GE1_TIME | PresentZone$ Exile"}) {
         const rules::TriggerSpec spec =
             specOf(QStringLiteral("Mode$ Phase | Phase$ Upkeep | %1 | Execute$ X").arg(form));
         EXPECT_TRUE(spec.unsupported.isEmpty()) << form;
     }
-    // A counter test on the exiled self card still has no gate board to read it from.
     EXPECT_FALSE(
-        specOf("Mode$ Phase | Phase$ Upkeep | IsPresent$ Card.Self+counters_GE1_TIME | PresentZone$ Exile | Execute$ X")
+        specOf("Mode$ Phase | Phase$ Upkeep | IsPresent$ Card.Self | PresentZone$ Stack | Execute$ X")
             .unsupported.isEmpty());
 }
 

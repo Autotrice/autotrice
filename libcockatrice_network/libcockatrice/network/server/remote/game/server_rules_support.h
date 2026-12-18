@@ -96,6 +96,8 @@ struct TypeGrantStep
     QStringList types;
     bool removesLand = false;
     rules::TypeRemoval removal;
+    /// CONT-GRANTS-4: `AddAllCreatureTypes$ True`: the card is every creature type while it is a creature.
+    bool allCreatureTypes = false;
 };
 
 /// The grants that apply to @p card, in layer order: the order of the sources on the battlefield (the server keeps no
@@ -106,6 +108,11 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
 /// adding its own, an additive one just adds. @p losesAbilities is set when a removing step sets a basic land type
 /// (CR 305.7): the land's own rules-text abilities go and the intrinsic ones of the new type stand.
 void applyTypeGrants(QStringList &types, const QList<TypeGrantStep> &steps, bool *losesAbilities = nullptr);
+
+/// The changeling flag after @p steps over @p types, in layer order: a grant of every creature type sets it, a later
+/// removal of the creature types clears it (CR 613.7), and it holds only while the card is a creature or Kindred
+/// (CR 205.3m). @p changeling is the flag from the printed keywords.
+bool changelingAfter(const QStringList &types, bool changeling, const QList<TypeGrantStep> &steps);
 
 /// True when a removing grant makes @p card a basic land type (it loses its printed abilities and triggers).
 bool losesIntrinsicAbilities(const rules::CardScriptLibrary &library, const Server_Card *card);

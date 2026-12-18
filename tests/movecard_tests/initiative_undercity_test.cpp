@@ -50,6 +50,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// Grouped in movecard_suite (movecard_rng.cpp defines RNG_Abstract *rng).
 
 namespace
 {
@@ -108,6 +109,8 @@ const char *kScripts[][2] = {
     {"test_targeted_initiative",
      "Name:Test Targeted Initiative\nManaCost:2 U\nTypes:Sorcery\nA:SP$ TakeInitiative | ValidTgts$ Player | "
      "Defined$ Targeted | SpellDescription$ Target player takes the initiative.\n"},
+    {"test_crown", "Name:Test Crown\nManaCost:2 W\nTypes:Sorcery\nA:SP$ BecomeMonarch | Defined$ You | "
+                   "SpellDescription$ You become the monarch.\n"},
     {"test_dungeon_lord",
      "Name:Test Dungeon Lord\nManaCost:2 W\nTypes:Creature Human Knight\nPT:2/2\n"
      "S:Mode$ Continuous | Affected$ Creature.YouCtrl+Other | AddPower$ 1 | AddToughness$ 1 | "
@@ -187,6 +190,7 @@ std::string makeDeck()
         deck.addCard("Test Targeted Initiative", "main");
         deck.addCard("Test Dungeon Lord", "main");
         deck.addCard("Test Dungeon Branch", "main");
+        deck.addCard("Test Crown", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -227,7 +231,7 @@ protected:
         rng = nullptr;
     }
 
-    void startGame()
+    void startGame(bool commanderRules = true)
     {
         GameConfig config{.creatorInfo = users[0],
                           .gameId = 1,
@@ -244,7 +248,7 @@ protected:
                           .startingLifeTotal = 40,
                           .shareDecklistsOnLoad = false,
                           .shufflePlayers = false,
-                          .commanderRules = true,
+                          .commanderRules = commanderRules,
                           .automateCardEffects = true};
         game = new Server_Game(config, &room);
         ResponseContainer rc(0);
@@ -1067,6 +1071,109 @@ TEST_F(InitiativeUndercityTest, MonarchCombatDamageStealOffersOnceAndUndoWithdra
     GameEventStorage stealRes;
     ASSERT_EQ(resolve(a, monarchOffer, stealRes), Response::RespOk);
     EXPECT_EQ(game->getDesignationHolder(Command_SetDesignation::MONARCH), a->getPlayerId());
+}
+
+TEST_F(InitiativeUndercityTest, BecomeMonarchResolvesWithoutCommanderRulesAndUndoRestoresTheHolder)
+{
+    startGame(/*commanderRules=*/false);
+    Server_Player *a = players[0];
+    Server_Player *b = players[1];
+    GameEventStorage setup;
+    game->setDesignationHolder(Command_SetDesignation::MONARCH, b->getPlayerId(), setup);
+
+    Server_Card *spell = put(a, "Test Crown", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(a, spell, ges), Response::RespOk);
+    EXPECT_EQ(game->getDesignationHolder(Command_SetDesignation::MONARCH), a->getPlayerId());
+
+    ASSERT_EQ(undoResolve(a), Response::RespOk);
+    EXPECT_EQ(game->getDesignationHolder(Command_SetDesignation::MONARCH), b->getPlayerId());
+}
+
+TEST_F(InitiativeUndercityTest, TakeInitiativeResolvesWithoutCommanderRulesAndUndoRestoresTheHolder)
+{
+    startGame(/*commanderRules=*/false);
+    Server_Player *a = players[0];
+    Server_Player *b = players[1];
+    GameEventStorage setup;
+    game->setDesignationHolder(Command_SetDesignation::INITIATIVE, b->getPlayerId(), setup);
+
+    Server_Card *spell = put(a, "Test Initiative", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(a, spell, ges), Response::RespOk);
+    EXPECT_EQ(game->getDesignationHolder(Command_SetDesignation::INITIATIVE), a->getPlayerId());
+    // No command zone without Commander rules, so no dungeon token was made: that part stays manual.
+    EXPECT_EQ(topOfStack(a), nullptr);
+
+    ASSERT_EQ(undoResolve(a), Response::RespOk);
+    EXPECT_EQ(game->getDesignationHolder(Command_SetDesignation::INITIATIVE), b->getPlayerId());
+}
+
+TEST_F(InitiativeUndercityTest, PlayerPropertiesCarryDesignationsWithoutCommanderRules)
+{
+    startGame(/*commanderRules=*/false);
+    Server_Player *a = players[0];
+    Server_Player *b = players[1];
+    GameEventStorage ges;
+    game->setDesignationHolder(Command_SetDesignation::MONARCH, a->getPlayerId(), ges);
+    game->setDesignationHolder(Command_SetDesignation::INITIATIVE, b->getPlayerId(), ges);
+    a->addCompletedDungeon(QStringLiteral("Undercity"));
+
+    ServerInfo_PlayerProperties propsA;
+    a->getProperties(propsA, /*withUserInfo=*/false);
+    EXPECT_TRUE(propsA.monarch());
+    EXPECT_FALSE(propsA.initiative());
+    EXPECT_EQ(propsA.dungeons_completed_count(), 1u);
+    ASSERT_EQ(propsA.completed_dungeons_size(), 1);
+    EXPECT_EQ(QString::fromStdString(propsA.completed_dungeons(0)), QStringLiteral("Undercity"));
+
+    ServerInfo_PlayerProperties propsB;
+    b->getProperties(propsB, /*withUserInfo=*/false);
+    EXPECT_FALSE(propsB.monarch());
+    EXPECT_TRUE(propsB.initiative());
+    EXPECT_EQ(propsB.dungeons_completed_count(), 0u);
+}
+
+TEST_F(InitiativeUndercityTest, InitiativeUpkeepOfferAppearsWithoutCommanderRules)
+{
+    startGame(/*commanderRules=*/false);
+    Server_Player *a = players[0];
+    GameEventStorage initGes;
+    game->setDesignationHolder(Command_SetDesignation::INITIATIVE, a->getPlayerId(), initGes);
+
+    // Skipping from Untap (0) to Main 1 (3) offers The Initiative upkeep venture trigger for player 0.
+    ASSERT_EQ(setPhase(a, 0), Response::RespOk);
+    ASSERT_EQ(setPhase(a, 3), Response::RespOk);
+    Server_Card *offer = topOfStack(a);
+    ASSERT_NE(offer, nullptr);
+    EXPECT_TRUE(offer->isOfferedTrigger());
+    EXPECT_EQ(offer->getName(), QStringLiteral("The Initiative"));
+    EXPECT_EQ(offer->getOfferedTriggerSvar(), effecthandlers::kInitiativeUpkeepSvar);
+}
+
+TEST_F(InitiativeUndercityTest, MonarchCombatStealOfferAppearsWithoutCommanderRules)
+{
+    startGame(/*commanderRules=*/false);
+    Server_Player *a = players[0];
+    Server_Player *b = players[1];
+    GameEventStorage desigGes;
+    game->setDesignationHolder(Command_SetDesignation::MONARCH, b->getPlayerId(), desigGes);
+
+    Server_Card *bear = put(a, "Test Bear", ZoneNames::TABLE);
+    game->setActivePhase(combat::DECLARE_ATTACKERS_PHASE);
+    ASSERT_EQ(declare(a, bear, b->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(confirmCombat(a), Response::RespOk);
+    game->setActivePhase(combat::DECLARE_BLOCKERS_PHASE);
+    ASSERT_EQ(confirmBlocks(b), Response::RespOk);
+
+    CombatAssignment hit;
+    hit.set_source_player_id(0);
+    hit.set_source_card_id(bear->getId());
+    hit.set_target_player_id(1);
+    hit.set_amount(2);
+    ASSERT_EQ(dealCombat(a, {hit}), Response::RespOk);
+
+    EXPECT_EQ(count(a, ZoneNames::STACK, "The Monarch"), 1);
 }
 
 } // namespace

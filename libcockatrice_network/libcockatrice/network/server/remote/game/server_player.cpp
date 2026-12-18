@@ -3151,6 +3151,10 @@ Server_Player::cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &r
     const QString cardName = card->getFaceDown() ? QString() : card->getName();
     ManaTapper tapper(game, this, *library);
     tapper.setSacrificeChoice(cmd.sacrifice_card_id()); // MANA-SAC
+    if (cmd.has_spend()) {                              // cockatrice-commander#1164
+        const ServerInfo_ManaPool &p = cmd.spend();
+        tapper.setSpendChoice(rules::ManaPool{p.w(), p.u(), p.b(), p.r(), p.g(), p.c()});
+    }
     const ManaTapResult result = tapper.tap(card, cmd.ability_index(), choice, ges,
                                                                        QString::fromStdString(cmd.ability_key()));
 
@@ -3166,6 +3170,15 @@ Server_Player::cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &r
     }
     for (const int candidate : result.sacrificeCandidates) {
         re->add_sacrifice_candidates(candidate);
+    }
+    for (const rules::ManaPool &spend : result.spendOptions) {
+        ServerInfo_ManaPool *pb = re->add_spend_options();
+        pb->set_w(spend.at(0));
+        pb->set_u(spend.at(1));
+        pb->set_b(spend.at(2));
+        pb->set_r(spend.at(3));
+        pb->set_g(spend.at(4));
+        pb->set_c(spend.at(5));
     }
     for (const ManaChoiceOption &opt : result.detailedOptions) {
         Response_TapForMana::Option *pb = re->add_detailed_options();
@@ -4007,13 +4020,13 @@ Server_Player::cmdDealCombatDamage(const Command_DealCombatDamage &cmd, Response
 void Server_Player::getPlayerProperties(ServerInfo_PlayerProperties &result)
 {
     Server_AbstractPlayer::getPlayerProperties(result);
-    if (game->getCommanderRules()) {
-        result.set_monarch(game->getDesignationHolder(Command_SetDesignation::MONARCH) == playerId);
-        result.set_initiative(game->getDesignationHolder(Command_SetDesignation::INITIATIVE) == playerId);
-        result.set_dungeons_completed_count(static_cast<unsigned int>(completedDungeons.size()));
-        for (const QString &name : completedDungeons) {
-            result.add_completed_dungeons(name.toStdString());
-        }
+    // Monarch, the initiative and completed dungeons are ordinary Magic state (CR 724, 725, 309.7), not
+    // Commander-only: a non-Commander game shows the right holder too.
+    result.set_monarch(game->getDesignationHolder(Command_SetDesignation::MONARCH) == playerId);
+    result.set_initiative(game->getDesignationHolder(Command_SetDesignation::INITIATIVE) == playerId);
+    result.set_dungeons_completed_count(static_cast<unsigned int>(completedDungeons.size()));
+    for (const QString &name : completedDungeons) {
+        result.add_completed_dungeons(name.toStdString());
     }
     if (game->getCommanderRules() || game->getAutomateCardEffects()) {
         result.set_citys_blessing(game->hasCitysBlessing(playerId));

@@ -1,6 +1,7 @@
 /** @file remove_types_static_server_test.cpp
- *  @brief Layer 4 removals from Continuous statics (RemoveType$, RemoveCardTypes$, RemoveCreatureTypes$) as factsOf,
- *         boards, selectors and the P/T recompute see them. Made-up cards in the shape of real ones.
+ *  @brief Layer 4 type changes from Continuous statics (RemoveType$, RemoveCardTypes$, RemoveCreatureTypes$,
+ *         AddAllCreatureTypes$) as factsOf, boards, selectors and the P/T recompute see them. Made-up cards in the
+ *         shape of real ones.
  *  @ingroup Tests
  */
 
@@ -10,6 +11,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_combat.h"
 #include "game/server_counter.h"
+#include "game/server_eval_cache.h"
 #include "game/server_game.h"
 #include "game/server_granted_abilities.h"
 #include "game/server_keyword_statics.h"
@@ -128,6 +130,15 @@ const char *kScripts[][2] = {
     {"wings", "Name:Test Wings\nManaCost:2\nTypes:Artifact Equipment\nK:Equip:4\n"
               "S:Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | AddType$ Angel\n"},
     {"shifter", "Name:Test Shifter\nManaCost:2\nTypes:Creature Shapeshifter\nPT:1/1\nK:Changeling\n"},
+    {"typeshifter", "Name:Test Typeshifter\nManaCost:2\nTypes:Enchantment\n"
+                    "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAllCreatureTypes$ True\n"},
+    {"typebond", "Name:Test Typebond\nManaCost:1 U\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
+                 "S:Mode$ Continuous | AffectedDefined$ Enchanted | AddAllCreatureTypes$ True\n"},
+    {"typepurge", "Name:Test Typepurge\nManaCost:2\nTypes:Enchantment\n"
+                  "S:Mode$ Continuous | Affected$ Creature.YouCtrl | RemoveCreatureTypes$ True\n"},
+    {"typeall", "Name:Test Typeall\nManaCost:2\nTypes:Enchantment\n"
+                "S:Mode$ Continuous | Affected$ Permanent.YouCtrl | AddAllCreatureTypes$ True\n"},
+    {"relic", "Name:Test Relic\nManaCost:1\nTypes:Artifact\n"},
     {"thaw",
      "Name:Test Thaw\nManaCost:3 R\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Land | RemoveType$ Snow\n"},
     {"tundra", "Name:Test Glacier\nManaCost:no cost\nTypes:Snow Land Desert\n"},
@@ -317,6 +328,11 @@ protected:
         return serverrules::factsOf(server.library, card, true).types;
     }
 
+    bool changelingOf(const Server_Card *card, bool youControl = true)
+    {
+        return serverrules::factsOf(server.library, card, youControl).changeling;
+    }
+
     /// How many permanents on @p controller's board match @p selector; -1 when one can't be decided.
     int count(const char *selector, bool typesMutable = false)
     {
@@ -488,6 +504,91 @@ TEST_F(RemoveTypesStaticTest, ARefusedLineChangesNothing)
     attach(players[0], merchant, bear);
     EXPECT_EQ(typesOf(bear), (QStringList{"Creature", "Bear"}));
     EXPECT_TRUE(anyTypeChange());
+}
+
+// CONT-GRANTS-4: AddAllCreatureTypes$ is the changeling grant, for the creatures the static affects.
+TEST_F(RemoveTypesStaticTest, AddAllCreatureTypesGivesYourCreaturesEveryCreatureType)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_TRUE(mine && theirs);
+    EXPECT_FALSE(changelingOf(mine));
+    EXPECT_EQ(count("Elf.YouCtrl"), 0);
+    Server_Card *shifter = put(players[0], "Test Typeshifter", ZoneNames::TABLE);
+    EXPECT_TRUE(changelingOf(mine));
+    EXPECT_FALSE(changelingOf(theirs, false)); // Creature.YouCtrl only
+    EXPECT_EQ(count("Elf.YouCtrl"), 1);
+    move(players[0], shifter, ZoneNames::GRAVE);
+    EXPECT_FALSE(changelingOf(mine));
+    EXPECT_EQ(count("Elf.YouCtrl"), 0);
+}
+
+TEST_F(RemoveTypesStaticTest, AddAllCreatureTypesOnASingleAffectedCard)
+{
+    startGame();
+    Server_Card *first = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *second = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *bond = put(players[0], "Test Typebond", ZoneNames::TABLE);
+    ASSERT_TRUE(first && second && bond);
+    attach(players[0], bond, first);
+    EXPECT_TRUE(changelingOf(first));
+    EXPECT_FALSE(changelingOf(second));
+    EXPECT_EQ(count("Elf"), 1);
+    move(players[0], bond, ZoneNames::GRAVE);
+    EXPECT_FALSE(changelingOf(first));
+}
+
+TEST_F(RemoveTypesStaticTest, ALaterCreatureTypeRemovalWinsOverAddAllCreatureTypes)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_TRUE(bear);
+    put(players[0], "Test Typeshifter", ZoneNames::TABLE);
+    EXPECT_TRUE(changelingOf(bear));
+    Server_Card *purge = put(players[0], "Test Typepurge", ZoneNames::TABLE);
+    EXPECT_FALSE(changelingOf(bear));
+    EXPECT_EQ(count("Elf"), 0);
+    move(players[0], purge, ZoneNames::GRAVE);
+    EXPECT_TRUE(changelingOf(bear));
+    // The other way round too: a removal after a grant wins, a grant after the removal gives them back.
+    put(players[0], "Test Typepurge", ZoneNames::TABLE);
+    EXPECT_FALSE(changelingOf(bear));
+    put(players[0], "Test Typeshifter", ZoneNames::TABLE);
+    EXPECT_TRUE(changelingOf(bear));
+}
+
+TEST_F(RemoveTypesStaticTest, AddAllCreatureTypesReadsTheSameWithAndWithoutTheBoardCache)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_TRUE(bear);
+    put(players[0], "Test Typeshifter", ZoneNames::TABLE);
+    Server_Card *purge = put(players[0], "Test Typepurge", ZoneNames::TABLE);
+    ASSERT_TRUE(purge);
+    // The cached board (typeGrantCards in ensureStaticIndex) answers like the uncached walk.
+    const auto cachedChangeling = [&](bool cached) {
+        serverrules::setEvalCacheEnabledForTest(cached);
+        serverrules::BoardEvalScope scope(game, server.library);
+        return changelingOf(bear);
+    };
+    EXPECT_FALSE(cachedChangeling(false));
+    EXPECT_FALSE(cachedChangeling(true)); // the later removal wins either way
+    move(players[0], purge, ZoneNames::GRAVE);
+    EXPECT_TRUE(cachedChangeling(false));
+    EXPECT_TRUE(cachedChangeling(true));
+    serverrules::setEvalCacheEnabledForTest(true);
+}
+
+TEST_F(RemoveTypesStaticTest, AddAllCreatureTypesGivesANonCreatureNothing)
+{
+    startGame();
+    Server_Card *rock = put(players[0], "Test Relic", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_TRUE(rock && bear);
+    put(players[0], "Test Typeall", ZoneNames::TABLE);
+    EXPECT_TRUE(changelingOf(bear));
+    EXPECT_FALSE(changelingOf(rock)); // no creature types on a card that is no creature (CR 205.3m)
 }
 
 } // namespace
