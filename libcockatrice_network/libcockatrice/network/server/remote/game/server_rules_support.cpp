@@ -2554,6 +2554,21 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
     }
     auto boardPtr = std::make_shared<rules::BoardView>();
     rules::BoardView &board = *boardPtr;
+    if (source) {
+        // The cards imprinted on the source (`Count$ImprintedSize`), read as facts: a face-down card's types stay
+        // unknown, like the remembered list. The list is empty when nothing is imprinted.
+        QList<rules::CardFacts> imprinted;
+        for (const Server_Card *card : source->getImprintedCards()) {
+            rules::CardFacts facts = factsOf(library, card, false);
+            if (card->getFaceDown()) {
+                facts.typesKnown = false;
+                facts.powerKnown = false;
+                facts.cmcKnown = false;
+            }
+            imprinted.append(facts);
+        }
+        board.imprinted = imprinted;
+    }
     if (controller && controller->getGame()) {
         board.yourTurn = controller->getGame()->getActivePlayer() == controller->getPlayerId();
         board.commanderCasts = commanderCastCount(controller);
