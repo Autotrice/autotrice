@@ -61,6 +61,10 @@ struct TriggerEventRecord
     /// AttackersDeclared: the distinct players (or planeswalker controllers) the trigger's controller attacked in this
     /// declaration (PlayerCountPropertyYou$OpponentsAttackedThisCombat); -1 outside that event.
     int opponentsAttacked = -1;
+    /// AttackersDeclared: the declaration's attackers as the watcher's counts see them
+    /// (`TriggerObjectsAttackers$Valid <selector>`), with the watcher's control relation filled; unset outside that
+    /// event. Z: n/a (on the offer token); R: no; U: yes (whole record).
+    std::optional<QList<rules::CardFacts>> attackers;
     /// The permanent that entered (Defined$ TriggeredCard), or the spell a Ward offer is about. A Server_Card.
     QPointer<Server_ArrowTarget> card;
     /// The spell a SpellCast trigger is about (Defined$ TriggeredSpellAbility), while it is on a stack. A Server_Card.
@@ -383,6 +387,9 @@ struct CardRulesState
     /// battlefield); R: no (server-only, nothing the client shows); U: yes (undoing the PayCost clears them).
     std::optional<QList<rules::CardFacts>> paidSacrificed;
     std::optional<QList<rules::CardFacts>> paidDiscarded;
+    /// The cards an ExileFromGrave cost exiled from a graveyard (`Exiled$CardManaCost`), as they were when paid. Z, R,
+    /// U: as paidSacrificed.
+    std::optional<QList<rules::CardFacts>> paidExiled;
     /// DR2j: the same cards as objects, so a reflexive trigger's `RememberObjects$ Sacrificed|Discarded` can carry
     /// them. Recorded after the cost moved them. Z, R, U: as paidSacrificed.
     QList<RememberedObject> paidSacrificedObjects;
@@ -1024,13 +1031,19 @@ public:
     {
         return rules.paidDiscarded;
     }
+    const std::optional<QList<rules::CardFacts>> &getPaidExiled() const
+    {
+        return rules.paidExiled;
+    }
     void setPaidCards(std::optional<QList<rules::CardFacts>> sacrificed,
                       std::optional<QList<rules::CardFacts>> discarded,
                       QList<RememberedObject> sacrificedObjects = {},
-                      QList<RememberedObject> discardedObjects = {})
+                      QList<RememberedObject> discardedObjects = {},
+                      std::optional<QList<rules::CardFacts>> exiled = std::nullopt)
     {
         rules.paidSacrificed = std::move(sacrificed);
         rules.paidDiscarded = std::move(discarded);
+        rules.paidExiled = std::move(exiled);
         rules.paidSacrificedObjects = std::move(sacrificedObjects);
         rules.paidDiscardedObjects = std::move(discardedObjects);
     }

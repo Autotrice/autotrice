@@ -1095,12 +1095,20 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 if (board.attachedHostCard) {
                     value = listProp(QList<CardFacts>{*board.attachedHostCard}, node);
                 }
-            } else if (node.listName == QLatin1String("Sacrificed") || node.listName == QLatin1String("Discarded")) {
-                // COST-PAID-LKI: the cards the ability's cost sacrificed or discarded, as they were when paid.
+            } else if (node.listName == QLatin1String("Sacrificed") || node.listName == QLatin1String("Discarded") ||
+                       node.listName == QLatin1String("Exiled")) {
+                // COST-PAID-LKI: the cards the ability's cost sacrificed, discarded or exiled, as they were when paid.
                 const std::optional<QList<CardFacts>> &paid =
-                    node.listName == QLatin1String("Sacrificed") ? board.paidSacrificed : board.paidDiscarded;
+                    node.listName == QLatin1String("Sacrificed") ? board.paidSacrificed
+                    : node.listName == QLatin1String("Discarded") ? board.paidDiscarded
+                                                                  : board.paidExiled;
                 if (paid) {
                     value = listProp(*paid, node);
+                }
+            } else if (node.listName == QLatin1String("TriggerObjectsAttackers")) {
+                // The attackers of the declaration, as the watcher's counts see them; unset outside an attack trigger.
+                if (board.triggeredAttackers) {
+                    value = listProp(*board.triggeredAttackers, node);
                 }
             } else if (node.listName == QLatin1String("ParentTargeted")) {
                 if (board.parentTargetedCard) {
@@ -1944,6 +1952,18 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::TriggerAttackerCount;
         return node;
     }
+    if (head.startsWith(QLatin1String("TriggerObjectsAttackers$Valid "))) {
+        // P2b: `TriggerObjectsAttackers$Valid Creature.!token`: the declaration's attackers matching a selector.
+        node->kind = Node::ListProp;
+        node->listName = QStringLiteral("TriggerObjectsAttackers");
+        node->listProp = QStringLiteral("Valid");
+        QStringList sub;
+        if (!parseCountSelector(head.section(QLatin1Char(' '), 1).trimmed(), false, *node, sub)) {
+            reasons.append(sub);
+            return nullptr;
+        }
+        return node;
+    }
     if (head.startsWith(QLatin1String("TriggeredCard$"))) {
         // TRIG-CTX-b: one value read from the permanent that set the trigger off (`TriggeredCard$CardPower`).
         const QString prop = head.mid(14).trimmed();
@@ -2017,7 +2037,8 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->triggeredSpell = true;
         return node;
     }
-    if (head.startsWith(QLatin1String("Count$Sacrificed$")) || head.startsWith(QLatin1String("Count$Discarded$"))) {
+    if (head.startsWith(QLatin1String("Count$Sacrificed$")) || head.startsWith(QLatin1String("Count$Discarded$")) ||
+        head.startsWith(QLatin1String("Count$Exiled$"))) {
         return parseHead(head.mid(6), svars, depth, reasons); // written with the Count$ prefix: the same list read
     }
     if (head.startsWith(QLatin1String("RememberedLKI$"))) {
@@ -2026,7 +2047,8 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (head.startsWith(QLatin1String("Remembered$")) || head.startsWith(QLatin1String("TriggerRemembered$")) ||
         head.startsWith(QLatin1String("Targeted$")) || head.startsWith(QLatin1String("ParentTargeted$")) ||
-        head.startsWith(QLatin1String("Sacrificed$")) || head.startsWith(QLatin1String("Discarded$"))) {
+        head.startsWith(QLatin1String("Sacrificed$")) || head.startsWith(QLatin1String("Discarded$")) ||
+        head.startsWith(QLatin1String("Exiled$")) || head.startsWith(QLatin1String("Imprinted$"))) {
         // `Remembered$CardPower`, `Targeted$CardManaCost`, `Remembered$Valid Card.nonLand`: one value summed over the
         // cards of the list.
         node->kind = Node::ListProp;
@@ -3289,7 +3311,8 @@ CountExpr CountExpr::parseAmount(const QString &text, const QMap<QString, QStrin
         trimmed.startsWith(QLatin1String("TriggeredSpellAbility$")) || trimmed.startsWith(QLatin1String("Number$")) ||
         trimmed.startsWith(QLatin1String("SVar$")) || trimmed.startsWith(QLatin1String("Remembered$")) ||
         trimmed.startsWith(QLatin1String("PlayerCount")) || trimmed.startsWith(QLatin1String("Sacrificed$")) ||
-        trimmed.startsWith(QLatin1String("Discarded$")) || trimmed.startsWith(QLatin1String("TargetedPlayer$")) ||
+        trimmed.startsWith(QLatin1String("Discarded$")) || trimmed.startsWith(QLatin1String("Exiled$")) ||
+        trimmed.startsWith(QLatin1String("Imprinted$")) || trimmed.startsWith(QLatin1String("TargetedPlayer$")) ||
         trimmed.startsWith(QLatin1String("TriggeredDefendingPlayer$")) ||
         trimmed.startsWith(QLatin1String("TriggeredPlayer$")) ||
         trimmed.startsWith(QLatin1String("TriggeredTarget$")) ||
@@ -3387,7 +3410,10 @@ bool nodeUsesTriggerStormCount(const Node &root)
 }
 bool nodeUsesTriggerAttackerCount(const Node &root)
 {
-    return anyNode(root, [](const Node &node) { return node.kind == Node::TriggerAttackerCount; });
+    return anyNode(root, [](const Node &node) {
+        return node.kind == Node::TriggerAttackerCount ||
+               (node.kind == Node::ListProp && node.listName == QLatin1String("TriggerObjectsAttackers"));
+    });
 }
 bool nodeUsesTriggerOpponentsAttackedCount(const Node &root)
 {

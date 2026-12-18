@@ -165,6 +165,10 @@ const char *kScripts[][2] = {
                     "T:Mode$ RolledDie | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigToken\n"
                     "SVar:TrigToken:DB$ Token | TokenAmount$ X | TokenScript$ w_1_1_herd | TokenOwner$ You\n"
                     "SVar:X:TriggerCount$Result\n"},
+    {"once_roll_tokens", "Name:Test Once Roll Tokens\nManaCost:2\nTypes:Artifact\n"
+                         "T:Mode$ RolledDieOnce | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigToken\n"
+                         "SVar:TrigToken:DB$ Token | TokenAmount$ X | TokenScript$ w_1_1_herd | TokenOwner$ You\n"
+                         "SVar:X:TriggerCount$Result\n"},
     {"roll3", "Name:Test Roll Three\nManaCost:R\nTypes:Sorcery\nA:SP$ RollDice | Sides$ 6 | Amount$ 3\n"},
     {"roll20", "Name:Test Roll Twenty\nManaCost:R\nTypes:Sorcery\nA:SP$ RollDice | Sides$ 20\n"},
     {"flipnc", "Name:Test Flip NoCall\nManaCost:R\nTypes:Sorcery\nA:SP$ FlipCoin | NoCall$ True\n"},
@@ -179,7 +183,8 @@ std::string makeDeck()
     for (const char *name :
          {"Test Any Roll", "Test Six Roll", "Test High Roll", "Test Low Roll", "Test Opp Roll", "Test Roll",
           "Test Flip", "Test Once Roll", "Test Coin Win", "Test Coin Lose", "Test Coin Any", "Test Sides",
-          "Test Grave Roll", "Test Roll Tokens", "Test Roll Three", "Test Roll Twenty", "Test Flip NoCall"}) {
+          "Test Grave Roll", "Test Roll Tokens", "Test Once Roll Tokens", "Test Roll Three", "Test Roll Twenty",
+          "Test Flip NoCall"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -633,6 +638,23 @@ TEST_F(RolledDieTest, TriggerResultIsTheNumberRolledAndUndoRemovesTheTokens)
     ASSERT_EQ(held.size(), 1);
     ASSERT_EQ(resolveCmd(players[0], held[0]), Response::RespOk);
     EXPECT_EQ(herdTokens(players[0]), 4) << "one token per pip rolled";
+    GameCommand command;
+    command.MutableExtension(Command_UndoResolve::ext);
+    EXPECT_EQ(send(players[0], command), Response::RespOk);
+    EXPECT_EQ(herdTokens(players[0]), 0);
+}
+
+TEST_F(RolledDieTest, OnceTriggerResultIsTheWholeRollAndUndoRemovesTheTokens)
+{
+    startGame();
+    place(players[0], "Test Once Roll Tokens", ZoneNames::TABLE);
+    gRoll = 4;
+    Server_Card *spell = place(players[0], "Test Roll Three", ZoneNames::STACK);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    const auto held = offers(players[0]);
+    ASSERT_EQ(held.size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], held[0]), Response::RespOk);
+    EXPECT_EQ(herdTokens(players[0]), 12) << "three dice of 4: the whole roll is one event carrying their total";
     GameCommand command;
     command.MutableExtension(Command_UndoResolve::ext);
     EXPECT_EQ(send(players[0], command), Response::RespOk);
