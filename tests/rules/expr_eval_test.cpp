@@ -284,7 +284,7 @@ TEST(ExprEval, SacrificedThisTurnScopesSelectorsAndTruncation)
         {"YouFood2", "PlayerCountPropertyYou$SacrificedThisTurn Food/Times.2"},
         {"YouNonTok", "PlayerCountPropertyYou$SacrificedThisTurn Permanent.!token"},
         {"OppCreat", "PlayerCountOpponents$SacrificedThisTurn Creature"},
-        {"BadSel", "PlayerCountPlayers$SacrificedThisTurn Card.StrictlySelf"},
+        {"BadSel", "PlayerCountPlayers$SacrificedThisTurn Card.IsSolved"},
     };
 
     BoardView emptyBoard;

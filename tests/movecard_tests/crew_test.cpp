@@ -1,14 +1,14 @@
 /** @file crew_test.cpp
  *  @brief Tests for the Crew keyword (KW-CREW, CR 702.122) through Command_ActivateAbility: `K:Crew:N` is the
- *         synthetic ability `AB$ Crew`; activating it asks which untapped creatures to tap (the cost, CR 602.2b), checks
- *         their total power and taps them; resolving only animates the Vehicle until end of turn. Made-up scripts plus real Forge Vehicles
- *         (FORGE_CARDSFOLDER; those tests are skipped when unset).
+ *         synthetic ability `AB$ Crew`; activating it asks which untapped creatures to tap (the cost, CR 602.2b),
+ * checks their total power and taps them; resolving only animates the Vehicle until end of turn. Made-up scripts plus
+ * real Forge Vehicles (FORGE_CARDSFOLDER; those tests are skipped when unset).
  *  @ingroup Tests
  */
 
 #include "game/effect_handler.h"
-#include "game/server_arrow.h"
 #include "game/game_config.h"
+#include "game/server_arrow.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
@@ -20,29 +20,30 @@
 #include "server_test_helpers.h"
 
 #include <QFile>
-#include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <QProcessEnvironment>
 #include <gtest/gtest.h>
-#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
-#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
-#include <libcockatrice/rules/attach_spec.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in a grouped suite).
 
 namespace
 {
@@ -99,7 +100,8 @@ const char *kBear = "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n
 const char *kGiant = "Name:Test Giant\nManaCost:3 G\nTypes:Creature Giant\nPT:3/3\n";
 const char *kRover = "Name:Test Rover\nManaCost:2\nTypes:Artifact Vehicle\nPT:4/4\nK:Crew:3\n";
 const char *kWatcher = "Name:Test Watcher\nManaCost:2\nTypes:Creature Bear\nPT:3/3\n"
-                       "T:Mode$ Taps | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n";
+                       "T:Mode$ Taps | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ "
+                       "TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n";
 const char *kBadCrew = "Name:Test Xcrew\nManaCost:2\nTypes:Artifact Vehicle\nPT:4/4\nK:Crew:X\n";
 
 QString realScript(const QString &file)
@@ -282,8 +284,8 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
-    static Response::ResponseCode answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options,
-                                         GameEventStorage &ges)
+    static Response::ResponseCode
+    answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
@@ -339,7 +341,6 @@ protected:
         return lookup.script->faces[lookup.face];
     }
 };
-
 
 /// Activates Crew on @p vehicle (ability 0) and returns the question that pays its cost: the crew is chosen as the
 /// ability is activated (CR 702.122, 602.2b), before anything resolves.
@@ -593,9 +594,11 @@ TEST_F(CrewTest, TheAnimationEndsWithTheTurn)
     GameEventStorage done;
     ASSERT_EQ(resolve(players[0], token, done), Response::RespOk);
     ASSERT_TRUE(animated(rover));
+    EXPECT_TRUE(rover->isCrewed(game->getTurnEpoch())); // KW-CREW: the Vehicle was crewed this turn
     game->setActivePlayer(1);
     EXPECT_FALSE(animated(rover));
-    EXPECT_TRUE(giant->getTapped()); // the crew stays tapped
+    EXPECT_FALSE(rover->isCrewed(game->getTurnEpoch())); // the record ends with the turn
+    EXPECT_TRUE(giant->getTapped());                     // the crew stays tapped
 }
 
 TEST_F(CrewTest, UndoUntapsTheCrewAndRevertsTheAnimation)
@@ -621,8 +624,10 @@ TEST_F(CrewTest, UndoUntapsTheCrewAndRevertsTheAnimation)
     GameEventStorage done;
     ASSERT_EQ(resolve(players[0], stackTop(players[0]), done), Response::RespOk);
     ASSERT_TRUE(animated(rover));
+    EXPECT_TRUE(rover->isCrewed(game->getTurnEpoch()));
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_FALSE(animated(rover));
+    EXPECT_FALSE(rover->isCrewed(game->getTurnEpoch()));
     EXPECT_TRUE(giant->getTapped()) << "the cost stays paid while the ability is back on the stack";
     GameEventStorage ges;
     ASSERT_EQ(undoMana(players[0], ges), Response::RespOk);

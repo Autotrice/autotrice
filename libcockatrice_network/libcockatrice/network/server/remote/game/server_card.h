@@ -426,6 +426,11 @@ struct CardRulesState
     /// off the battlefield (a new object is not saddled); R: no (server-only, factsOf exposes it to `IsSaddled`
     /// triggers); U: yes (whole-struct snapshot; the Saddle step's own undo puts it back).
     int saddledEpoch = -1;
+    /// KW-CREW (CR 702.122): the game's turn epoch in which this Vehicle was crewed, -1 when it never was. It was
+    /// crewed this turn while that epoch is the current one, so the record ends with the turn without a cleanup step.
+    /// Z: any move off the battlefield (a new object was not crewed); R: no (server-only, factsOf exposes it to
+    /// `CrewedThisTurn`); U: yes (whole-struct snapshot; the Crew resolve's own undo puts it back).
+    int crewedEpoch = -1;
     /// ALTER-ATTRIBUTE: the permanent is suspected (CR 701.60: it has menace and can't block). It lasts until it is no
     /// longer suspected or leaves the battlefield. Z: any reset and any move off the battlefield; R: suspected;
     /// U: yes (restore() with the snapshot; the AlterAttribute step's own undo clears what it set).
@@ -753,6 +758,19 @@ public:
     void setSaddledEpoch(int epoch)
     {
         rules.saddledEpoch = epoch;
+    }
+    /// KW-CREW: crewed in the turn with epoch @p epoch (Server_Game::getTurnEpoch).
+    bool isCrewed(int epoch) const
+    {
+        return rules.crewedEpoch >= 0 && rules.crewedEpoch == epoch;
+    }
+    int getCrewedEpoch() const
+    {
+        return rules.crewedEpoch;
+    }
+    void setCrewedEpoch(int epoch)
+    {
+        rules.crewedEpoch = epoch;
     }
     /// PHASING: phased out because the permanent it is attached to did; it phases in with that permanent only.
     bool getPhasedOutIndirectly() const

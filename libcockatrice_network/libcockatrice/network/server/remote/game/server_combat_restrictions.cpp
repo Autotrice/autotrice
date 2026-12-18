@@ -56,6 +56,96 @@ bool landwalkIgnored(Server_Game *game, const rules::CardScriptLibrary &library,
 
 namespace
 {
+/// Whether a Declares* static's Affected$ player selector covers @p target, as seen from @p controller.
+bool declaresAppliesTo(const QString &affected, const Server_Player *controller, const Server_Player *target)
+{
+    for (const QString &raw : affected.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString part = raw.trimmed();
+        if (part == QLatin1String("Player")) {
+            return true;
+        }
+        if (part == QLatin1String("You") || part == QLatin1String("Player.You")) {
+            if (target == controller) {
+                return true;
+            }
+        } else if (part == QLatin1String("Opponent") || part == QLatin1String("Player.Opponent") ||
+                   part == QLatin1String("Player.Other")) {
+            if (target != controller) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+/// The declarer a Declares* line gives for @p owner: the static's controller, or the attacking player. -1 when the
+/// line's gate can't be judged now (it then changes nothing).
+int declarerOf(Server_Game *game,
+               const rules::CardScriptLibrary &library,
+               const rules::DeclaresCombat &declares,
+               bool attackers,
+               Server_Player *controller,
+               const Server_Card *source,
+               const rules::CardFace *face)
+{
+    if (declares.condition.conditional) {
+        if (!face || !declares.condition.unmeasurable(face->svars).isEmpty()) {
+            return -1;
+        }
+        const QList<Server_Player *> players = serverrules::livePlayers(game);
+        const bool typesMutable = serverrules::anyTypeChangingStatic(players, library);
+        const rules::BoardView board = serverrules::buildBoard(players, library, controller, source, typesMutable);
+        if (declares.condition.evaluate(declares.condition.measure(board, face->svars)) != rules::Match::Yes) {
+            return -1;
+        }
+    }
+    const rules::DeclaresCombat::Declarer declarer = attackers ? declares.attackerDeclarer : declares.blockerDeclarer;
+    return declarer == rules::DeclaresCombat::AttackingPlayer ? game->getActivePlayer() : controller->getPlayerId();
+}
+
+} // namespace
+
+int declarationController(Server_Game *game, const rules::CardScriptLibrary &library, int ownerId, bool attackers)
+{
+    int result = ownerId;
+    if (!game->getAutomateCardEffects()) {
+        return result;
+    }
+    auto *owner = qobject_cast<Server_Player *>(game->getPlayers().value(ownerId, nullptr));
+    if (!owner) {
+        return result;
+    }
+    auto consider = [&](Server_Player *controller, const Server_Card *source, const rules::CardFace *face,
+                        const rules::ScriptAbility &ability) {
+        const rules::DeclaresCombat declares = rules::DeclaresCombat::parse(ability);
+        if (!declares.isSupported() || (attackers ? !declares.attackers : !declares.blockers) ||
+            !declaresAppliesTo(declares.affected, controller, owner)) {
+            return;
+        }
+        if (const int declarer = declarerOf(game, library, declares, attackers, controller, source, face);
+            declarer >= 0) {
+            result = declarer;
+        }
+    };
+    for (Server_Player *controller : serverrules::livePlayers(game)) {
+        for (const Server_Card *source : serverrules::permanentsOf(controller)) {
+            const rules::CardFace *face = source->getFaceDown() ? nullptr : serverrules::faceOf(library, source);
+            if (!face) {
+                continue;
+            }
+            for (const rules::ScriptAbility &ability : face->statics) {
+                consider(controller, source, face, ability);
+            }
+        }
+    }
+    for (const serverrules::EffectStaticSource &effect : serverrules::effectStaticSources(game, library)) {
+        consider(effect.controller, effect.card, nullptr, effect.ability);
+    }
+    return result;
+}
+
+namespace
+{
 
 /// A face-down permanent is a nameless 2/2: never name its face.
 QString nameOf(const Server_Card *card)
@@ -172,19 +262,49 @@ QString evasionReason(Server_Game *game,
         blocker->getZone() ? qobject_cast<const Server_Player *>(blocker->getZone()->getPlayer()) : nullptr;
     if (defender) {
         for (const QString &keyword : attackerKeywords) {
-            // LANDWALK-FORMS: `Landwalk:<ValidLand>` (basic type, snow, nonbasic, legendary, several types) or `Xwalk`.
-            const QString typeText = rules::landwalkSelectorText(keyword);
-            const rules::ValidSelector selector = rules::ValidSelector::parse(typeText);
-            if (typeText.isEmpty() || !selector.isSupported() ||
-                landwalkIgnored(defender->getGame(), library, keyword)) {
-                continue;
+            // LANDWALK-FORMS: `Landwalk:<ValidLand>` (basic type, snow, nonbasic, legendary, several types) or `Xwalk`;
+            // `Landwalk:ChosenType` and `Landwalk:YourBasic` are resolved from the board first.
+            QStringList types;
+            if (const QString typeText = rules::landwalkSelectorText(keyword); !typeText.isEmpty()) {
+                types.append(typeText);
+            } else if (rules::isChosenTypeLandwalk(keyword)) {
+                const QString chosen = attacker->getChosenType().trimmed();
+                if (!chosen.isEmpty()) {
+                    types.append(chosen);
+                }
+            } else if (rules::isYourBasicLandwalk(keyword)) {
+                static const QStringList basics = {QStringLiteral("Plains"), QStringLiteral("Island"),
+                                                   QStringLiteral("Swamp"), QStringLiteral("Mountain"),
+                                                   QStringLiteral("Forest")};
+                const Server_CardZone *zone = attacker->getZone();
+                const auto *controller = zone ? qobject_cast<const Server_Player *>(zone->getPlayer()) : nullptr;
+                for (const Server_Card *land :
+                     controller ? serverrules::permanentsOf(controller) : QList<Server_Card *>()) {
+                    const rules::CardFacts facts = serverrules::factsOf(library, land, true, false);
+                    if (land->getFaceDown() || !facts.typesKnown || !facts.types.contains(QStringLiteral("Land"))) {
+                        continue;
+                    }
+                    for (const QString &basic : basics) {
+                        if (facts.types.contains(basic) && !types.contains(basic)) {
+                            types.append(basic);
+                        }
+                    }
+                }
             }
-            for (const Server_Card *land : serverrules::permanentsOf(defender)) {
-                const rules::CardFacts facts = serverrules::factsOf(library, land, true, false);
-                if (!land->getFaceDown() && facts.typesKnown && facts.types.contains(QStringLiteral("Land")) &&
-                    selector.matches(facts) == rules::Match::Yes) {
-                    return QStringLiteral("%1 has %2 and the defending player controls a %3; it can't be blocked")
-                        .arg(nameOf(attacker), keyword.section(QLatin1Char(':'), 0, 1), typeText);
+            for (const QString &typeText : types) {
+                const rules::ValidSelector selector = rules::ValidSelector::parse(typeText);
+                if (!selector.isSupported() ||
+                    landwalkIgnored(defender->getGame(), library, QStringLiteral("Landwalk:") + typeText)) {
+                    continue;
+                }
+                for (const Server_Card *land : serverrules::permanentsOf(defender)) {
+                    const rules::CardFacts facts = serverrules::factsOf(library, land, true, false);
+                    if (!land->getFaceDown() && facts.typesKnown && facts.types.contains(QStringLiteral("Land")) &&
+                        selector.matches(facts) == rules::Match::Yes) {
+                        return QStringLiteral("%1 has landwalk (%2) and the defending player controls a %3; it can't "
+                                              "be blocked")
+                            .arg(nameOf(attacker), keyword.section(QLatin1Char(':'), 0, 1), typeText);
+                    }
                 }
             }
         }
@@ -405,6 +525,11 @@ bool passesCardTests(Context &ctx,
             case T::ToughnessAbovePower: {
                 const rules::CardFacts facts = serverrules::factsOf(ctx.library, card, true, false);
                 holds = facts.powerKnown && facts.power < facts.toughness;
+                break;
+            }
+            case T::ManaValueEven: {
+                const rules::CardFacts facts = serverrules::factsOf(ctx.library, card, true, false);
+                holds = facts.cmcKnown && facts.cmc % 2 == 0;
                 break;
             }
             case T::NoName:
@@ -882,10 +1007,12 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                     }
                     continue;
                 }
-                // CombatDamageToughness restricts no declaration: the damage plan reads it.
+                // CombatDamageToughness restricts no declaration: the damage plan reads it. Declares only changes who
+                // declares (declarationController), never what is legal.
                 if (!restriction.isSupported() || restriction.kind == rules::CombatRestriction::ToughnessDamage ||
                     restriction.kind == rules::CombatRestriction::NoCombatDamage ||
-                    restriction.kind == rules::CombatRestriction::AssignUnblocked) {
+                    restriction.kind == rules::CombatRestriction::AssignUnblocked ||
+                    restriction.kind == rules::CombatRestriction::Declares) {
                     continue;
                 }
                 if (!extraGatesHold(ctx, restriction, controller)) {
@@ -1109,6 +1236,13 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                             }
                             break;
                         case R::BlockerCount: {
+                            if (restriction.minAll) {
+                                // `Min$ All`: every creature able to block it does so (Tromokratis).
+                                if (attackerMatches) {
+                                    staticAllMustBlock.insert({attack.attackerPlayerId, attack.attackerCardId});
+                                }
+                                break;
+                            }
                             const int count = int(attack.blockers.size());
                             if (attackerMatches && blockersDeclared && count > 0 &&
                                 ((restriction.hasMin && count < restriction.minBlockers) ||

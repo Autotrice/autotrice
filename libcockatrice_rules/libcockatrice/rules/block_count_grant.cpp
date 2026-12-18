@@ -41,10 +41,17 @@ BlockCountGrant BlockCountGrant::parse(const ScriptAbility &ability, const QMap<
         }
     }
     if (hasAmount) {
+        const QString raw = ability.param(QStringLiteral("CanBlockAmount")).trimmed();
         bool ok = false;
-        result.extra = ability.param(QStringLiteral("CanBlockAmount")).trimmed().toInt(&ok);
-        if (!ok || result.extra <= 0) {
+        result.extra = raw.toInt(&ok);
+        if (ok && result.extra <= 0) {
             result.unsupported.append(QStringLiteral("param:CanBlockAmount"));
+        } else if (!ok) {
+            // `CanBlockAmount$ X`: a count of the board, read when the blockers are declared.
+            result.extraExpr = CountExpr::parseAmount(raw, svars);
+            if (!result.extraExpr.isSupported()) {
+                result.unsupported.append(QStringLiteral("param:CanBlockAmount"));
+            }
         }
     }
     result.condition = StaticCondition::parse(ability);
@@ -62,6 +69,14 @@ BlockCountGrant BlockCountGrant::parse(const ScriptAbility &ability, const QMap<
         }
     }
     return result;
+}
+
+int BlockCountGrant::amount(const BoardView &board) const
+{
+    if (extraExpr.isSupported()) {
+        return extraExpr.evaluate(board).value_or(0);
+    }
+    return extra;
 }
 
 } // namespace rules
