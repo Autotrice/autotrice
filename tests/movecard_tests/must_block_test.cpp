@@ -15,6 +15,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -35,12 +36,16 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/combat_restriction.h>
 #include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -110,9 +115,15 @@ const char *kScripts[][2] = {
     {"snowwalker", "Name:Test Snow Walker\nManaCost:1 G\nTypes:Creature Elf\nPT:2/2\nK:Landwalk:Snow\n"},
     {"snowcreature", "Name:Test Snow Creature\nManaCost:1 G\nTypes:Snow Creature Bear\nPT:2/2\n"},
     {"snowland", "Name:Test Snow Land\nTypes:Snow Land\n"},
-    {"ignoremountain",
-     "Name:Test Ignore Mountain\nManaCost:2\nTypes:Enchantment\n"
-     "S:Mode$ IgnoreLandWalk | ValidKeyword$ Landwalk:Mountain\n"},
+    {"ignoremountain", "Name:Test Ignore Mountain\nManaCost:2\nTypes:Enchantment\n"
+                       "S:Mode$ IgnoreLandWalk | ValidKeyword$ Landwalk:Mountain\n"},
+    {"chosenwalker", "Name:Test Chosen Walker\nManaCost:1 G\nTypes:Creature Elf\nPT:2/2\nK:Landwalk:ChosenType\n"},
+    {"basicwalker", "Name:Test Basic Walker\nManaCost:1 G\nTypes:Creature Elf\nPT:2/2\nK:Landwalk:YourBasic\n"},
+    {"umbralure", "Name:Test Umbra Lure\nManaCost:2 G\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
+                  "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddPower$ 2 | "
+                  "AddKeyword$ First Strike | AddHiddenKeyword$ All creatures able to block CARDNAME do so.\n"},
+    {"kraken", "Name:Test Kraken\nManaCost:5 U\nTypes:Creature Kraken\nPT:8/8\n"
+               "S:Mode$ MinMaxBlocker | ValidCard$ Card.Self | Min$ All\n"},
 };
 
 QString realScript(const QString &file)
@@ -141,6 +152,10 @@ std::string makeDeck()
         deck.addCard("Test Snow Creature", "main");
         deck.addCard("Test Snow Land", "main");
         deck.addCard("Test Ignore Mountain", "main");
+        deck.addCard("Test Chosen Walker", "main");
+        deck.addCard("Test Basic Walker", "main");
+        deck.addCard("Test Umbra Lure", "main");
+        deck.addCard("Test Kraken", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -487,8 +502,7 @@ TEST_F(MustBlockTest, LandwalkRequiresLandPermanentType)
     EXPECT_TRUE(issuesOf(snowWalker, 0, 1, {}).contains("must block"))
         << "non-land Snow permanent must not satisfy Landwalk:Snow";
     put(players[1], "Test Snow Land", ZoneNames::TABLE);
-    EXPECT_FALSE(issuesOf(snowWalker, 0, 1, {}).contains("must block"))
-        << "Snow Land satisfies Landwalk:Snow";
+    EXPECT_FALSE(issuesOf(snowWalker, 0, 1, {}).contains("must block")) << "Snow Land satisfies Landwalk:Snow";
 }
 
 TEST_F(MustBlockTest, AutomationOffMeansNoIssue)
@@ -524,6 +538,77 @@ TEST_F(MustBlockTest, IgnoreLandWalkCancelsMountainwalkInMustBlockAndRespectsPha
     EXPECT_TRUE(landwalkIgnored(game, server.library, QStringLiteral("Landwalk:Mountain")));
     EXPECT_TRUE(landwalkIgnored(game, server.library, QStringLiteral("Mountainwalk")));
     EXPECT_FALSE(landwalkIgnored(game, server.library, QStringLiteral("Landwalk:Forest")));
+}
+
+TEST_F(MustBlockTest, LandwalkChosenTypeAndYourBasicResolveFromTheBoard)
+{
+    startGame();
+    Server_Card *chosen = put(players[0], "Test Chosen Walker", ZoneNames::TABLE);
+    Server_Card *basic = put(players[0], "Test Basic Walker", ZoneNames::TABLE);
+    Server_Card *wall = put(players[1], "Test Lure Wall", ZoneNames::TABLE);
+    // No chosen type and no basic land of the walker's controller: both stay blockable, so they must block.
+    EXPECT_TRUE(issuesOf(chosen, 0, 1, {}).contains("must block"));
+    EXPECT_TRUE(issuesOf(basic, 0, 1, {}).contains("must block"));
+    chosen->setChosenType(QStringLiteral("Mountain"));
+    Server_Card *hills = put(players[1], "Test Hills", ZoneNames::TABLE);
+    {
+        bool unknown = false;
+        combatKeywordsOf(server.library, chosen, &unknown);
+        EXPECT_FALSE(unknown);
+        const rules::CardFacts hillsFacts = serverrules::factsOf(server.library, hills, true, false);
+        EXPECT_TRUE(hillsFacts.typesKnown);
+        EXPECT_TRUE(hillsFacts.types.contains(QStringLiteral("Mountain")));
+        CombatAttack probe;
+        probe.attackerPlayerId = 0;
+        probe.attackerCardId = chosen->getId();
+        probe.defenderPlayerId = 1;
+        const BlockVerdict verdict = blockVerdict(game, server.library, probe, chosen, wall);
+        EXPECT_EQ(verdict.kind, BlockVerdict::Illegal) << verdict.reason.toStdString();
+    }
+    EXPECT_FALSE(issuesOf(chosen, 0, 1, {}).contains("must block")) << "Landwalk:ChosenType reads the chosen type";
+    // Landwalk:YourBasic expands to the basic types the walker's controller controls.
+    put(players[0], "Test Hills", ZoneNames::TABLE);
+    put(players[1], "Test Hills", ZoneNames::TABLE);
+    EXPECT_FALSE(issuesOf(basic, 0, 1, {}).contains("must block"));
+}
+
+TEST_F(MustBlockTest, HiddenLureBesideAKeywordGrantStillRequiresEveryBlocker)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *aura = put(players[0], "Test Umbra Lure", ZoneNames::TABLE);
+    ASSERT_NE(aura, nullptr);
+    aura->setParentCard(bear);
+    {
+        // The hidden keyword beside a keyword grant is still read as a lure.
+        const rules::CardFace face =
+            rules::CardScript::parse(
+                QStringLiteral("Name:Test\nS:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | "
+                               "AddPower$ 2 | AddKeyword$ First Strike | "
+                               "AddHiddenKeyword$ All creatures able to block CARDNAME do so.\n"))
+                .faces[0];
+        ASSERT_EQ(face.statics.size(), 1);
+        const rules::CombatRestriction restriction = rules::CombatRestriction::parse(face.statics[0]);
+        EXPECT_EQ(restriction.kind, rules::CombatRestriction::AllMustBlock)
+            << restriction.reasons.join(",").toStdString();
+    }
+    Server_Card *b1 = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *b2 = put(players[1], "Test Bear", ZoneNames::TABLE);
+    EXPECT_TRUE(issuesOf(bear, 0, 1, {}).contains("all creatures able to block"))
+        << "AddHiddenKeyword with AddKeyword is still a lure";
+    EXPECT_FALSE(issuesOf(bear, 0, 1, {{1, b1->getId()}, {1, b2->getId()}}).contains("all creatures able to block"));
+}
+
+TEST_F(MustBlockTest, MinAllRequiresEveryAbleBlocker)
+{
+    startGame();
+    Server_Card *kraken = put(players[0], "Test Kraken", ZoneNames::TABLE);
+    Server_Card *b1 = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *b2 = put(players[1], "Test Bear", ZoneNames::TABLE);
+    EXPECT_TRUE(issuesOf(kraken, 0, 1, {}).contains("all creatures able to block"));
+    EXPECT_FALSE(issuesOf(kraken, 0, 1, {{1, b1->getId()}, {1, b2->getId()}}).contains("all creatures able to block"));
+    EXPECT_TRUE(issuesOf(kraken, 0, 1, {{1, b1->getId()}}).contains("all creatures able to block"))
+        << "the second able blocker is still required";
 }
 
 TEST_F(MustBlockTest, IgnoreLandWalkRespectsAutomationOff)
