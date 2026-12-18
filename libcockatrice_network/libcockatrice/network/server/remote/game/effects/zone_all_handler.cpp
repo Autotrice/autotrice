@@ -688,7 +688,9 @@ public:
                 const rules::PlayerSpec who = rules::PlayerSpec::parse(definedWho);
                 if (who.kind != rules::PlayerSpec::Kind::TargetedPlayer &&
                     who.kind != rules::PlayerSpec::Kind::TargetedController &&
-                    who.kind != rules::PlayerSpec::Kind::TriggeredPlayer) {
+                    who.kind != rules::PlayerSpec::Kind::TriggeredPlayer &&
+                    who.kind != rules::PlayerSpec::Kind::RememberedPlayer) {
+                    // Q8a: a RepeatEach iteration's player is resolved like a targeted one.
                     return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
                 }
                 if (const QString reason = definedresolver::resolvePlayers(who, ctx, scanned); !reason.isEmpty()) {

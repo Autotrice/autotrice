@@ -49,6 +49,10 @@ constexpr int kGrantedTriggerOffer = 92001;
 /// `DB$ ChangeZone | Origin$ Command | Destination$ Exile` (the Effect exiling itself). A match ends the Effect in the
 /// same command, with nothing offered or put on the stack.
 [[nodiscard]] bool effectTriggerEndsEffect(const QMap<QString, QString> &svars, const QString &name);
+/// P3b: whether @p link is "the Effect exiles itself": a `ChangeZone` out of the command zone into exile that acts on
+/// the Effect itself (no `Defined$`, or `Defined$ Self`). The server retires the Effect for it instead of moving a
+/// card.
+[[nodiscard]] bool effectExileLink(const ScriptAbility &link);
 /// CE6: which sets an Effect's end trigger watches leaving the battlefield (`Mode$ ChangesZone | Origin$ Battlefield |
 /// Destination$ Any | ValidCard$ <Type>.IsRemembered / <Type>.IsImprinted | Static$ True` whose chain is the Effect
 /// exiling itself). Both false when @p name is not such a line. It is a lapse condition, like `ExileOnMoved$`: nothing

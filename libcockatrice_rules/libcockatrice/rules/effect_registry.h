@@ -78,6 +78,13 @@ QStringList checkLinkParams(const ScriptAbility &ability,
 /// Why a trigger line (the value of an SVar a `Triggers$` list names, or a `T:` line) can't be offered and run on
 /// @p face, whose `svars` hold its Execute$ chain. Empty when it can. Used by the Effect-with-triggers check (FX-S3).
 QStringList checkTriggerLine(const CardFace &face, const ScriptAbility &trigger, bool remembers = false);
+/// P3b: the same check for a trigger an Effect hosts (a `Triggers$` SVar of a `DB$ Effect` line). A `Static$ True` line
+/// whose chain asks nothing is accepted: the server runs it at the end of the causing command. @p remembers says the
+/// Effect keeps cards its trigger and chain read as `Remembered`.
+QStringList checkEffectTriggerLine(const CardFace &face, const ScriptAbility &trigger, bool remembers = false);
+/// P3b: whether an Effect-hosted `Static$ True` line is one the runner resolves (not a no-op, its chain supported and
+/// asking nothing). The offer then lifts the static refusal and queues it.
+bool effectStaticTriggerRuns(const CardFace &face, const ScriptAbility &trigger, bool remembers);
 /// Why an ability line (an `AB$` / `SP$` / `DB$` SVar, with its SubAbility$ chain read from @p face's SVars) can't be
 /// run as written, with no trigger or target context. Empty when it can (GRANTED-ABILITIES S1).
 QStringList checkAbilityChain(const CardFace &face, const ScriptAbility &ability);

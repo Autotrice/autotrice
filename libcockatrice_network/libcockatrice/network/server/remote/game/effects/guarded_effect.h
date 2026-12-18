@@ -77,7 +77,7 @@ inline bool canGuardBuiltIn(const rules::ScriptAbility &link,
                             bool rememberedGate = false)
 {
     static const QSet<QString> apis = {"Draw",  "GainLife", "LoseLife", "Mill",    "PutCounter", "RemoveCounter",
-                                       "Token", "Pump",     "PumpAll",  "Destroy", "ChangeZone"};
+                                       "Token", "Pump",     "PumpAll",  "Destroy", "ChangeZone", "Sacrifice"};
     static const QSet<QString> asking = {"Optional",      "OptionalDecider", "UnlessCost",      "Choices", "Remember",
                                          "RememberDrawn", "RememberTokens",  "RememberChanged", "Upto"};
     if (!apis.contains(link.api)) {
@@ -105,6 +105,24 @@ inline bool canGuardBuiltIn(const rules::ScriptAbility &link,
     if (link.api == QLatin1String("PutCounter") || link.api == QLatin1String("RemoveCounter")) {
         const QString kind = link.param(QStringLiteral("CounterType")).trimmed();
         return !kind.isEmpty() && kind != QLatin1String("Any");
+    }
+    if (link.api == QLatin1String("Sacrifice")) {
+        // P6a: "sacrifice this" asks nobody (the parser's unpromptedPick says the same), so the guard can re-read its
+        // gate when the step is reached.
+        for (const auto &pair : rules::LinkGate::without(link).params) {
+            const QString value = pair.second.trimmed();
+            if (pair.first == QLatin1String("SubAbility") || pair.first.endsWith(QLatin1String("Description")) ||
+                pair.first == QLatin1String("AILogic")) {
+                continue;
+            }
+            if ((pair.first == QLatin1String("SacValid") &&
+                 (value == QLatin1String("Self") || value == QLatin1String("Card.Self"))) ||
+                (pair.first == QLatin1String("Amount") && value == QLatin1String("1"))) {
+                continue;
+            }
+            return false;
+        }
+        return true;
     }
     return true;
 }
