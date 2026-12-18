@@ -129,6 +129,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     phasedOutIndirectly = false;
     exerted = false;
     saddledEpoch = -1;
+    crewedEpoch = -1;
     suspected = false;
     prepared = false;
     unlockedDoors.clear();
@@ -217,6 +218,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         phasedOutIndirectly = false;
         exerted = false;       // OPT-ATTACK-COST: a new object is not exerted
         saddledEpoch = -1;     // TRIGGER-VALID-SADDLE
+        crewedEpoch = -1;      // KW-CREW: a new object was not crewed
         suspected = false;     // ALTER-ATTRIBUTE: a new object is not suspected
         prepared = false;      // PREPARED-1: nor prepared
         unlockedDoors.clear(); // TRIGGER-MODES-4: a new Room object has no unlocked door

@@ -293,6 +293,12 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
         // `Player.Other`, the one spelling of the opponents not already in supportedDefinedPlayers().
         case PlayerSpec::Kind::Opponents:
             return true;
+        // The opponents of the player the inner form names: supported when that form is.
+        case PlayerSpec::Kind::OpponentOf:
+            return definedPlayerSupported(PlayerSpec::parse(who).innerForm, scope);
+        // The resolver reads who lost life from the turn history.
+        case PlayerSpec::Kind::LostLifeThisTurn:
+            return true;
         default:
             return false;
     }

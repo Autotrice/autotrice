@@ -899,7 +899,9 @@ ValidSelector ValidSelector::parse(const QString &text,
                                         "!EnchantedBy",
                                         "!AttachedBy",
                                         "YouOwn",
+                                        "YouDontOwn",
                                         "OppOwn",
+                                        "StrictlySelf",
                                         "attacking",
                                         "attackedThisCombat",
                                         "blockedThisCombat",
@@ -943,6 +945,10 @@ ValidSelector ValidSelector::parse(const QString &text,
                                         "nonChosenCard",
                                         "ChosenCtrl",
                                         "DrawnThisTurn",
+                                        "ThisTurnEnteredYourHand",
+                                        "suspended",
+                                        "AdventureCard",
+                                        "CrewedThisTurn",
                                         "inZoneBattlefield",
                                         "inZoneHand",
                                         "inZoneGraveyard",
@@ -1130,6 +1136,9 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card, const st
         // Q7a: `TriggeredCards.Artifact`: the card is one of the ChangesZoneAll trigger's batch cards, then the other
         // props apply (isTypeWord would otherwise read it as a type name).
         result = !card.triggeredCardsKnown ? Match::Unknown : card.isTriggeredCardsMember ? Match::Yes : Match::No;
+    } else if (term.base == QLatin1String("AdventureCard")) {
+        // The card has an Adventure half; isTypeWord reads it as a type name otherwise.
+        result = !card.adventureCardKnown ? Match::Unknown : card.adventureCard ? Match::Yes : Match::No;
     } else if (!card.isEmblem) {
         // On the battlefield every card is a permanent, so Card and Permanent match anything.
         // A spell on the stack is a permanent spell only with a permanent type (an instant or sorcery spell is not).
@@ -1167,6 +1176,10 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
             m = card.youControl ? Match::No : Match::Yes;
         } else if (prop == QLatin1String("YouOwn")) {
             m = !card.ownerKnown ? Match::Unknown : card.youOwn ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("YouDontOwn")) {
+            // Owned by someone else; unanswerable where the server doesn't know the owner (a battlefield permanent
+            // can have changed hands, and its owner is not tracked there).
+            m = !card.ownerKnown ? Match::Unknown : card.youOwn ? Match::No : Match::Yes;
         } else if (prop == QLatin1String("TargetedPlayerCtrl") || prop == QLatin1String("ControlledBy Targeted") ||
                    prop == QLatin1String("ControlledBy TargetedPlayer")) {
             // Controlled by the player the effect targets; unanswerable when the effect has no player target.
@@ -1214,7 +1227,7 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
             m = card.isSource ? Match::No : Match::Yes;
         } else if (prop == QLatin1String("inZoneStack")) {
             m = card.onStackZone ? Match::Yes : Match::No; // I-009
-        } else if (prop == QLatin1String("Self")) {
+        } else if (prop == QLatin1String("Self") || prop == QLatin1String("StrictlySelf")) {
             m = card.isSource ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("EquippedBy") || prop == QLatin1String("EnchantedBy") ||
                    prop == QLatin1String("AttachedBy")) {
@@ -1400,6 +1413,15 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
             m = !card.chosenPlayerKnown ? Match::Unknown : card.controlledByChosenPlayer ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("DrawnThisTurn")) {
             m = !card.drawnKnown ? Match::Unknown : card.drawnThisTurn ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("suspended")) {
+            // Face up in exile with a time counter (the server's representation of suspend).
+            m = !card.suspendedKnown ? Match::Unknown : card.suspended ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("AdventureCard")) {
+            m = !card.adventureCardKnown ? Match::Unknown : card.adventureCard ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("ThisTurnEnteredYourHand")) {
+            m = !card.enteredYourHandKnown ? Match::Unknown : card.enteredYourHand ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("CrewedThisTurn")) {
+            m = !card.crewedThisTurnKnown ? Match::Unknown : card.crewedThisTurn ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("inZoneHand") || prop == QLatin1String("inZoneGraveyard") ||
                    prop == QLatin1String("inZoneExile")) {
             // Q1c: the zone the caller read for the card (`hand`, `grave`, `rfg`); unknown where it was not read.
