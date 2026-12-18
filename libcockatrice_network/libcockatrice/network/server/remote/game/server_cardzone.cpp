@@ -389,9 +389,12 @@ void Server_CardZone::getInfo(ServerInfo_Zone *info, Server_AbstractParticipant 
     const bool otherPlayerAsking = recipient != player;
     const bool zonesOthersCanSee = type == ServerInfo_Zone::PublicZone;
     if ((selfPlayerAsking && zonesSelfCanSee) || (otherPlayerAsking && zonesOthersCanSee)) {
+        // DIG-WITHMAYLOOK: a player a Dig let look at a face-down exiled card sees its face in their zone view.
+        const int recipientId = recipient ? recipient->getPlayerId() : -1;
         QListIterator<Server_Card *> cardIterator(cards);
         while (cardIterator.hasNext()) {
-            cardIterator.next()->getInfo(info->add_card_list());
+            Server_Card *card = cardIterator.next();
+            card->getInfo(info->add_card_list(), card->mayLookFaceDown(recipientId));
         }
     }
 }
