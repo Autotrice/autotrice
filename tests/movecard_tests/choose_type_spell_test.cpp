@@ -372,7 +372,7 @@ protected:
     /// Answers the open prompt with the creature type @p type.
     Response::ResponseCode choose(const QString &type, GameEventStorage &ges)
     {
-        const int option = int(server.library.creatureTypes().indexOf(type));
+        const int option = pendingOptionIndex(game, type);
         EXPECT_GE(option, 0) << type.toStdString();
         Command_PromptResponse cmd;
         cmd.set_prompt_id(pendingId());
