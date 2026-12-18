@@ -61,8 +61,9 @@ struct UnlessSpec
     /// UNLESS-COSTS: UnlessPayer$ as written (`You` when none), the Defined$ of paymentLink().
     QString payerText;
     /// UNLESS-COSTS: the cost is one non-mana part (`Discard<N/V>`, `Sac<N/V>`, `PayLife<N>`, `DamageYou<N>`, and for
-    /// UNLESS-W24-6 `SubCounter<N/T>`, `AddCounter<N/T/CARDNAME>`, `Return<N/V>`, `ExileFromGrave<N/V>`) with a
-    /// literal amount and no mana. The payer pays it through paymentLink(), which the resolver runs before the effect.
+    /// UNLESS-W24-6 `SubCounter<N/T>`, `AddCounter<N/T[/where]>`, `Return<N/V>`, `ExileFromGrave<N/V>`) with a
+    /// literal amount (or an SVar one) and no mana, plus `Reveal<N/V>` and `tapXType<N/V>`. The payer pays it through
+    /// paymentLink(), which the resolver runs before the effect.
     bool hasPart = false;
     CostPart part;
     /// G9b: a trigger's `Mandatory <part>`: the payer is not asked when they can pay, and pays.

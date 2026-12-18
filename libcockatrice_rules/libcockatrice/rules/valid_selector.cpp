@@ -181,12 +181,12 @@ const QSet<QString> &subtypeProps()
         "Oko", "Samut", "Tibalt", "Wrenn", "Basri", "Lukka", "Davriel", "Ashiok", "Bolas", "Yanling", "Rowan",
         "Angrath",
         // Tribal filters on creature subtypes (and a few non-creature ones, which a changeling is not).
-        "Mercenary", "Rebel", "Ally", "Assembly-Worker", "Hero", "Gate", "Zubera", "Chimera", "Samurai", "Kithkin",
-        "Ninja", "Myr", "Fungus", "Kavu", "Aurochs", "Barbarian", "Nightmare", "Citizen", "Klingon", "Arcane", "Borg",
-        "Gorgon", "Lhurgoyf", "Pegasus", "Kor", "Minion", "Spawn", "Cave", "Survivor", "Elder", "Otter", "Rabbit",
-        "Mount", "Satyr", "Mutant", "Gamma", "Ape", "Monkey", "Spacecraft", "Berserker", "Mouse", "Wraith", "Centaur",
-        "Detective", "Pest", "Robot", "Employee", "Performer", "Scarecrow", "Nightstalker", "Villain", "Thrull", "Town",
-        "Halfling", "God", "Avatar", "Salamander", "Pilot", "Spider", "Fox"};
+        "Mercenary", "Rebel", "Ally", "Assembly-Worker", "Hero", "Gate", "Lair", "Zubera", "Chimera", "Samurai",
+        "Kithkin", "Ninja", "Myr", "Fungus", "Kavu", "Aurochs", "Barbarian", "Nightmare", "Citizen", "Klingon",
+        "Arcane", "Borg", "Gorgon", "Lhurgoyf", "Pegasus", "Kor", "Minion", "Spawn", "Cave", "Survivor", "Elder",
+        "Otter", "Rabbit", "Mount", "Satyr", "Mutant", "Gamma", "Ape", "Monkey", "Spacecraft", "Berserker", "Mouse",
+        "Wraith", "Centaur", "Detective", "Pest", "Robot", "Employee", "Performer", "Scarecrow", "Nightstalker",
+        "Villain", "Thrull", "Town", "Halfling", "God", "Avatar", "Salamander", "Pilot", "Spider", "Fox"};
     return words;
 }
 

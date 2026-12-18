@@ -541,7 +541,8 @@ public:
         PromptSpec prompt;
         prompt.kind = PromptSpec::PickCards;
         prompt.responderId = ctx.caster->getPlayerId();
-        prompt.min = 0;
+        // ChoiceExactly$ True: a cost, so the payer must tap exactly the amount picked above.
+        prompt.min = link.param(QStringLiteral("ChoiceExactly")).trimmed() == QLatin1String("True") ? most : 0;
         prompt.max = most;
         prompt.text = link.has(QStringLiteral("ChoicePrompt")) ? link.param(QStringLiteral("ChoicePrompt"))
                                                                : QStringLiteral("Tap any number of permanents");
