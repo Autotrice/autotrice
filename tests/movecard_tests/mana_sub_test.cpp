@@ -107,8 +107,9 @@ const char *kScripts[][2] = {
               "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"},
     {"cryptex", "Name:Test Cryptex\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ C | SubAbility$ DBCount\n"
                 "SVar:DBCount:DB$ PutCounter | Defined$ Self | CounterType$ UNLOCK | CounterNum$ 1\n"},
-    {"bauble", "Name:Test Bauble\nTypes:Artifact\nA:AB$ Mana | Cost$ T Sac<1/CARDNAME> | Produced$ C | SubAbility$ DBDraw\n"
-               "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"},
+    {"bauble",
+     "Name:Test Bauble\nTypes:Artifact\nA:AB$ Mana | Cost$ T Sac<1/CARDNAME> | Produced$ C | SubAbility$ DBDraw\n"
+     "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"},
     {"targeter", "Name:Test Targeter\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ C | SubAbility$ DBHit\n"
                  "SVar:DBHit:DB$ DealDamage | ValidTgts$ Player | NumDmg$ 2\n"},
     {"sacker", "Name:Test Sacker\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ C | SubAbility$ DBSac\n"
@@ -142,9 +143,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Gainer", "Test Drawer", "Test Leech", "Test Chain", "Test Cryptex", "Test Bauble",
-                             "Test Targeter", "Test Sacker", "Test Burn", "Test Roller", "Test Camp", "Test Bird",
-                             "Test Delayer", "Test Bouncer"}) {
+    for (const char *name :
+         {"Test Gainer", "Test Drawer", "Test Leech", "Test Chain", "Test Cryptex", "Test Bauble", "Test Targeter",
+          "Test Sacker", "Test Burn", "Test Roller", "Test Camp", "Test Bird", "Test Delayer", "Test Bouncer"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
