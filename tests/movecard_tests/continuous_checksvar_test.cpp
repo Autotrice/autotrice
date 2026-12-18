@@ -319,8 +319,8 @@ TEST_F(ContinuousChecksvarTest, PresentZoneExileIsCounted)
     CardToMove move;
     move.set_card_id(theirs->getId());
     GameEventStorage ges;
-    ASSERT_EQ(players[1]->moveCard(ges, zone(players[1], ZoneNames::EXILE), {&move},
-                                  zone(players[1], ZoneNames::GRAVE), 0, 0),
+    ASSERT_EQ(players[1]->moveCard(ges, zone(players[1], ZoneNames::EXILE), {&move}, zone(players[1], ZoneNames::GRAVE),
+                                   0, 0),
               Response::RespOk);
     EXPECT_FALSE(combatKeywordsOf(server.library, bear).contains("Menace"));
 }

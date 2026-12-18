@@ -432,7 +432,8 @@ TEST(StaticCondition, PresenceInExileCountsListedCards)
 
 TEST(StaticCondition, PresentZoneListCountsEveryZone)
 {
-    const StaticCondition c = parse("Mode$ Continuous | IsPresent$ Desert.YouCtrl | PresentZone$ Battlefield,Graveyard");
+    const StaticCondition c =
+        parse("Mode$ Continuous | IsPresent$ Desert.YouCtrl | PresentZone$ Battlefield,Graveyard");
     ASSERT_TRUE(c.isSupported());
     EXPECT_EQ(c.presentZone, "Battlefield,Graveyard");
     BoardView board;
@@ -467,8 +468,8 @@ TEST(StaticCondition, UnlistedPresentZonesStayManual)
 {
     EXPECT_TRUE(parse("Mode$ Continuous | IsPresent$ Card | PresentZone$ Stack").reasons.contains("zone:Stack"));
     EXPECT_TRUE(parse("Mode$ Continuous | IsPresent$ Card | PresentZone$ Library").reasons.contains("zone:Library"));
-    EXPECT_TRUE(parse("Mode$ Continuous | IsPresent$ Card | PresentZone$ Battlefield,Ante")
-                    .reasons.contains("zone:Ante"));
+    EXPECT_TRUE(
+        parse("Mode$ Continuous | IsPresent$ Card | PresentZone$ Battlefield,Ante").reasons.contains("zone:Ante"));
 }
 
 namespace

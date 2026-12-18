@@ -544,7 +544,7 @@ TEST_F(ContinuousKeywordZonesTest, ACommandZoneStaticAppliesFromTheCommandZone)
     CardToMove move;
     move.set_card_id(lord->getId());
     ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::COMMAND), {&move},
-                                  zone(players[0], ZoneNames::GRAVE), 0, 0),
+                                   zone(players[0], ZoneNames::GRAVE), 0, 0),
               Response::RespOk);
     EXPECT_FALSE(combatKeywordsOf(server.library, bear).contains("Haste"));
     game->recomputeStatics(ges);
