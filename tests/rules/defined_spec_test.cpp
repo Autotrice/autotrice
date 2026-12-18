@@ -494,6 +494,75 @@ TEST(DefinedSpecTest, ReflexiveTriggerCarriesTheTriggeringAttacker)
     EXPECT_FALSE(reflexiveSupported("TriggeredAttackerLKICopy", kEnterTrigger, "DB$ ImmediateTrigger"));
 }
 
+// DR2j: the reflexive trigger also carries named players (TargetedPlayer, TriggeredPlayer, ChosenPlayer) and the
+// card an earlier link chose (ChosenCard), read back as `Remembered` / `ChosenCard`.
+namespace
+{
+QStringList reflexChain(const QString &body,
+                        const char *trigger = "Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | "
+                                              "ValidCard$ Card.Self")
+{
+    const QString text = QStringLiteral("Name:Test\nManaCost:W\nTypes:Enchantment\nT:") + QString::fromLatin1(trigger) +
+                         QStringLiteral(" | Execute$ Start | TriggerDescription$ x\n") + body;
+    const rules::CardFace face = rules::CardScript::parse(text).faces[0];
+    return face.triggers.size() == 1 ? rules::checkTriggerLine(face, face.triggers[0]) : QStringList{"no trigger"};
+}
+} // namespace
+
+TEST(DefinedSpecTest, ReflexiveTriggerCarriesTheTargetedPlayer)
+{
+    const QStringList reasons =
+        reflexChain(QStringLiteral("SVar:Start:DB$ GainLife | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ Imm\n"
+                                   "SVar:Imm:DB$ ImmediateTrigger | RememberObjects$ TargetedPlayer | Execute$ Go\n"
+                                   "SVar:Go:DB$ Draw | Defined$ Remembered | NumCards$ 1\n"));
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(",").toStdString();
+}
+
+TEST(DefinedSpecTest, ReflexiveTriggerCarriesTheTriggeredPlayer)
+{
+    const QStringList reasons = reflexChain(
+        QStringLiteral("SVar:Start:DB$ GainLife | Defined$ TriggeredPlayer | LifeAmount$ 1 | SubAbility$ Imm\n"
+                       "SVar:Imm:DB$ ImmediateTrigger | RememberObjects$ TriggeredPlayer | Execute$ Go\n"
+                       "SVar:Go:DB$ Draw | Defined$ Remembered | NumCards$ 1\n"),
+        "Mode$ Phase | Phase$ Upkeep");
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(",").toStdString();
+}
+
+TEST(DefinedSpecTest, ReflexiveTriggerCarriesTheChosenPlayer)
+{
+    const QStringList reasons =
+        reflexChain(QStringLiteral("SVar:Start:DB$ ChoosePlayer | Defined$ You | Choices$ Player | SubAbility$ Imm\n"
+                                   "SVar:Imm:DB$ ImmediateTrigger | RememberObjects$ ChosenPlayer | Execute$ Go\n"
+                                   "SVar:Go:DB$ Draw | Defined$ Remembered | NumCards$ 1\n"));
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(",").toStdString();
+}
+
+TEST(DefinedSpecTest, ReflexiveTriggerCarriesTheChosenCard)
+{
+    const QStringList reasons = reflexChain(
+        QStringLiteral("SVar:Start:DB$ ChooseCard | Defined$ You | Choices$ Creature | Amount$ 1 | SubAbility$ Imm\n"
+                       "SVar:Imm:DB$ ImmediateTrigger | RememberObjects$ ChosenCard | Execute$ Go\n"
+                       "SVar:Go:DB$ PutCounter | Defined$ Remembered | CounterType$ P1P1 | CounterNum$ 1\n"));
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(",").toStdString();
+}
+
+TEST(DefinedSpecTest, ReflexiveTriggerCarriesTheSacrificedOrDiscardedCard)
+{
+    const auto abilitySupported = [](const QString &line) {
+        const QString text =
+            QStringLiteral("Name:Test\nManaCost:2\nTypes:Artifact\nA:") + line + QLatin1Char('\n') +
+            QStringLiteral("SVar:Go:DB$ GainLife | LifeAmount$ X\nSVar:X:TriggerRemembered$CardPower\n");
+        const rules::FaceSupport s = rules::checkSupport(rules::CardScript::parse(text).faces[0]);
+        return s.abilities.size() == 1 && s.abilities[0].supported;
+    };
+    EXPECT_TRUE(abilitySupported(QStringLiteral(
+        "AB$ ImmediateTrigger | Cost$ Sac<1/Creature.Other> | RememberObjects$ Sacrificed | Execute$ Go")))
+        << "sacrificed";
+    EXPECT_TRUE(abilitySupported(
+        QStringLiteral("AB$ ImmediateTrigger | Cost$ Discard<1/Card> | RememberObjects$ Discarded | Execute$ Go")))
+        << "discarded";
+}
+
 TEST(DefinedSpecTest, ReflexiveTriggerCarriesTheParentTargetOnlyAfterATargetingLink)
 {
     const auto card = [](const char *first) {
