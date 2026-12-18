@@ -110,6 +110,7 @@ const char *kRealScripts[][2] = {
     {"a/auntie_ool_cursewretch.txt", "ool"},
     {"d/dathon_his_heart_open.txt", "dathon"},
     {"t/toph_hardheaded_teacher.txt", "toph"},
+    {"d/dermoplasm.txt", "dermoplasm"},
 };
 
 const char *kScripts[][2] = {
@@ -938,8 +939,9 @@ TEST_F(ConditionGateTest, ACounterThenLinksGatedOnTheCounterCountAreAutomated)
 {
     EXPECT_TRUE(reasonsOf(server.library, "Test Phyr").isEmpty())
         << reasonsOf(server.library, "Test Phyr").join(' ').toStdString();
-    // A sacrifice gated on the counter count is not guarded yet: still the players'.
-    EXPECT_TRUE(reasonsOf(server.library, "Test Timer").contains(QStringLiteral("condition:after-putcounter")));
+    // P6a: a sacrifice gated on the counter count is guarded too (the test below resolves it).
+    EXPECT_TRUE(reasonsOf(server.library, "Test Timer").isEmpty())
+        << reasonsOf(server.library, "Test Timer").join(' ').toStdString();
 }
 
 TEST_F(ConditionGateTest, TheCounterCountPicksWhichGatedLinkRunsAndUndoes)
@@ -956,4 +958,26 @@ TEST_F(ConditionGateTest, TheCounterCountPicksWhichGatedLinkRunsAndUndoes)
     EXPECT_EQ(handSize(players[0]), hand + 1);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(handSize(players[0]), hand);
+}
+
+// P6a: Dermoplasm cheats a creature from hand onto the battlefield, then bounces itself back "if a creature was put
+// there": the remembered cards are on the battlefield where the gate reads them, whatever zone they came from.
+TEST_F(ConditionGateTest, DermoplasmsRememberedGateAfterAHandCheatIsAutomated)
+{
+    NEED_SCRIPTS();
+    EXPECT_TRUE(reasonsOf(server.library, "Dermoplasm").isEmpty())
+        << reasonsOf(server.library, "Dermoplasm").join(' ').toStdString();
+}
+
+// P6a: the sacrifice asks nobody, so its gate is read when the step is reached: false with one counter, true with two.
+TEST_F(ConditionGateTest, ASacrificeGatedOnTheCounterCountWaitsForTheStepAndUndoes)
+{
+    startGame();
+    Server_Card *timer = put(players[0], "Test Timer", ZoneNames::TABLE);
+    shrink(players[0], timer); // one TIME counter: the gate is false, nothing is sacrificed
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Timer"), 1);
+    shrink(players[0], timer); // two counters: the gate holds when the sacrifice is reached
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Timer"), 0);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Timer"), 1);
 }

@@ -98,9 +98,13 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
     // candidates than the amount there is nothing to choose and nothing is asked.
     const bool discard = api == QLatin1String("Discard");
     const QString validKey = discard ? QStringLiteral("DiscardValid") : QStringLiteral("SacValid");
-    // Sacrifice with no SacValid$ is Forge's default Self: the controller sacrifices the source.
+    // Sacrifice with no SacValid$ is Forge's default Self: the controller sacrifices the source. A written bare
+    // `Self` names the same card (the selector understands `Card.Self`).
     const bool sacSelf = !discard && !link.has(validKey);
-    const QString valid = sacSelf ? QStringLiteral("Card.Self") : link.param(validKey).trimmed();
+    QString valid = sacSelf ? QStringLiteral("Card.Self") : link.param(validKey).trimmed();
+    if (!discard && valid == QLatin1String("Self")) {
+        valid = QStringLiteral("Card.Self");
+    }
     const QString discardMode = discard ? link.param(QStringLiteral("Mode")).trimmed() : QString();
     // Random: the server picks (never the client). RevealYouChoose/LookYouChoose/YouChoose: the effect's
     // controller picks from the affected player's hand instead of that player.

@@ -526,6 +526,8 @@ static QString conditionTextOf(const ScriptAbility &ability)
     return parts.join(QLatin1Char('|'));
 }
 
+static bool unpromptedPick(const ScriptAbility &ability);
+
 /// F1-5: the plain built-in forms the resolver wraps in a guard (Level 2 of design-f1-step-conditions.md: a fixed or
 /// existing subject, nothing asked now or when the step runs, no earlier answer read). Mirrors
 /// guardedeffect::canGuardBuiltIn on the server; keep them in step.
@@ -535,7 +537,7 @@ static bool builtInGuardable(const ScriptAbility &ability,
                              bool rememberedGate = false)
 {
     static const QSet<QString> apis = {"Draw",  "GainLife", "LoseLife", "Mill",    "PutCounter", "RemoveCounter",
-                                       "Token", "Pump",     "PumpAll",  "Destroy", "ChangeZone"};
+                                       "Token", "Pump",     "PumpAll",  "Destroy", "ChangeZone", "Sacrifice"};
     static const QSet<QString> asking = {"Optional",      "OptionalDecider", "UnlessCost",      "Choices", "Remember",
                                          "RememberDrawn", "RememberTokens",  "RememberChanged", "Upto"};
     if (!apis.contains(ability.api)) {
@@ -571,6 +573,10 @@ static bool builtInGuardable(const ScriptAbility &ability,
     if (ability.api == QLatin1String("PutCounter") || ability.api == QLatin1String("RemoveCounter")) {
         const QString kind = ability.param(QStringLiteral("CounterType")).trimmed();
         return !kind.isEmpty() && kind != QLatin1String("Any");
+    }
+    if (ability.api == QLatin1String("Sacrifice")) {
+        // P6a: "sacrifice this" asks nobody, so the guard can re-read its gate when the step is reached.
+        return unpromptedPick(LinkGate::without(ability));
     }
     return true;
 }
@@ -2544,12 +2550,12 @@ void checkChain(const CardFace &face,
             if (key == QLatin1String("RememberDamaged") && damageMayHitPlayers(ability)) {
                 flow.rememberedMayMissPlayers = true;
             }
+            // P6a: whatever the origin (a graveyard return, a hand cheat, a library search), a move that remembers
+            // what it puts onto the battlefield leaves those cards there, where a later gate reads them.
             const bool toBattlefield =
                 ability.api == QLatin1String("ChangeZone") && key == QLatin1String("RememberChanged") &&
                 ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Battlefield") &&
-                !ability.has(QStringLiteral("Hidden")) &&
-                (ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Graveyard") ||
-                 ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Exile"));
+                !ability.has(QStringLiteral("Hidden"));
             if (toBattlefield) {
                 flow.rememberedByMove = true;
             } else {
