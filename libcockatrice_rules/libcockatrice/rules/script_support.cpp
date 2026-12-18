@@ -4,6 +4,7 @@
 #include "attach_spec.h"
 #include "begin_phase_skip.h"
 #include "branch_spec.h"
+#include "cant_action_static.h"
 #include "cant_regenerate.h"
 #include "choose_spec.h"
 #include "class_spec.h"
@@ -2647,6 +2648,29 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
         // Mode$ CantRegenerate: the server skips a regeneration shield on a permanent the static covers.
         for (const QString &reason : CantRegenerateStatic::parse(ability).reasons) {
             reasons.append(QStringLiteral("static:CantRegenerate:") + reason);
+        }
+        return;
+    }
+    if (ability.api == QLatin1String("CantDraw") || ability.api == QLatin1String("CantSacrifice") ||
+        ability.api == QLatin1String("CantPutCounter") || ability.api == QLatin1String("IgnoreLegendRule")) {
+        // CANT-ACTION: a non-combat "can't" static. The server reads the board each time the action would happen, so
+        // nothing is stored and the restriction ends with its source. A form it can't read is a reason.
+        QStringList unread;
+        if (ability.api == QLatin1String("CantDraw")) {
+            const CantDrawStatic spec = CantDrawStatic::parse(ability);
+            if (spec.commandZone) {
+                unread.append(QStringLiteral("zone:Command")); // only an Effect's own static lives there
+            }
+            unread.append(spec.reasons);
+        } else if (ability.api == QLatin1String("CantSacrifice")) {
+            unread = CantSacrificeStatic::parse(ability).reasons;
+        } else if (ability.api == QLatin1String("CantPutCounter")) {
+            unread = CantPutCounterStatic::parse(ability).reasons;
+        } else {
+            unread = IgnoreLegendRuleStatic::parse(ability).reasons;
+        }
+        for (const QString &reason : unread) {
+            reasons.append(QStringLiteral("static:") + ability.api + QLatin1Char(':') + reason);
         }
         return;
     }

@@ -22,6 +22,7 @@
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"
+#include "server_cant_actions.h"
 #include "server_cast_restrictions.h"
 #include "server_combat.h"
 #include "server_counter.h"
@@ -773,6 +774,12 @@ const Server_Card *drawReplacerNear(Server_Game *game, const rules::CardScriptLi
 
 Response::ResponseCode Server_Player::drawCards(GameEventStorage &ges, int number, bool announceEmptyLibrary)
 {
+    // CANT-ACTION: `Mode$ CantDraw` replaces draws (a "skip that draw"): a player it covers draws none, or only up to
+    // its DrawLimit$ for the turn. The count comes from the turn history, so a limit is per turn and per player.
+    if (const int limit = serverrules::drawLimit(this); limit >= 0 && number > 0) {
+        const int drawn = game->getTurnHistory() ? game->getTurnHistory()->drawn.value(playerId, 0) : 0;
+        number = qBound(0, limit - drawn, number);
+    }
     Server_CardZone *deckZone = zones.value(ZoneNames::DECK);
     Server_CardZone *handZone = zones.value(ZoneNames::HAND);
     if (deckZone->getCards().size() < number) {

@@ -3,6 +3,7 @@
 #include <libcockatrice/rules/etb_counter.h>
 
 #include "server_card.h"
+#include "server_cant_actions.h"
 #include "server_exile_links.h"
 #include "server_cardzone.h"
 #include "server_card_effects.h"
@@ -349,7 +350,6 @@ QList<SbaFinding> computeAdvisorySbas(Server_Game *game, const rules::CardScript
     }
     const QList<Server_Player *> players = serverrules::livePlayers(game);
     const bool typesMutable = anyStatic(players, library, {}, true);
-    const bool legendRuleOff = anyStatic(players, library, QStringLiteral("IgnoreLegendRule"), false);
 
     auto add = [&findings](SbaFinding finding) {
         if (!findings.contains(finding)) {
@@ -362,7 +362,7 @@ QList<SbaFinding> computeAdvisorySbas(Server_Game *game, const rules::CardScript
         const QList<const Server_Card *> cards = faceUpPermanents(player);
 
         // Legend rule: group this player's face-up Legendary permanents by name, keeping table order.
-        if (!typesMutable && !legendRuleOff) {
+        if (!typesMutable) {
             QStringList names;
             QMap<QString, QList<int>> byName;
             for (const Server_Card *card : cards) {
@@ -375,6 +375,10 @@ QList<SbaFinding> computeAdvisorySbas(Server_Game *game, const rules::CardScript
                 const bool printed =
                     face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QStringLiteral("Legendary"));
                 if (!mods.addTypes.contains(QStringLiteral("Legendary")) && (!printed || mods.nonLegendary)) {
+                    continue;
+                }
+                // An IgnoreLegendRule static (with its ValidCard$ and condition) exempts the permanents it covers.
+                if (!serverrules::legendRuleApplies(card)) {
                     continue;
                 }
                 const QString name = face->name.isEmpty() ? card->getName() : face->name;
