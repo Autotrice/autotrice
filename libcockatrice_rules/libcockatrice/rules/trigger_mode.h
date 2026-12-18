@@ -23,7 +23,8 @@ struct TriggerContext
     bool turnPlayerControlsEnchanted = false; ///< Phase events: the turn player controls what the watcher enchants
     bool turnPlayerIsRemembered = false;      ///< Phase events: the turn player is a player the effect remembered
     CardFacts facts;                          ///< Entered / Dies / Attacks events: the card as the watcher sees it
-    SpellFacts spell;                         ///< SpellCast events: the spell, with youControl set for the watcher
+    CardFacts attachedTarget; ///< Attached events: the permanent the source became attached to, as the watcher sees it
+    SpellFacts spell;         ///< SpellCast events: the spell, with youControl set for the watcher
     bool casterIsController = false;          ///< SpellCast events: the watcher's controller cast the spell
     bool casterIsTurnPlayer = false;          ///< SpellCast events: the caster is the player whose turn it is
     bool turnPlayerKnown = false;  ///< SpellCast events: whose turn it is is known (casterIsTurnPlayer is meaningful)

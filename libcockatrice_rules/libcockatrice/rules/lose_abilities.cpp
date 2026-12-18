@@ -58,8 +58,9 @@ LoseAbilitiesStatic LoseAbilitiesStatic::parse(const ScriptAbility &ability, con
     if (ability.param(QStringLiteral("RemoveAllAbilities")).trimmed() != QLatin1String("True")) {
         result.unsupported.append(QStringLiteral("static-param:Continuous.RemoveAllAbilities"));
     }
-    if (ability.has(QStringLiteral("EffectZone")) &&
-        ability.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Battlefield")) {
+    // EffectZone$ is where the line is hosted: an emblem in the command zone removes abilities from the battlefield
+    // like a permanent does. A zone the walk doesn't read stays unsupported.
+    if (!effectZonesWalked(ability)) {
         result.unsupported.append(QStringLiteral("static-param:Continuous.EffectZone"));
     }
 

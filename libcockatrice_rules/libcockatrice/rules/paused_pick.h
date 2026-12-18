@@ -98,7 +98,9 @@ inline bool pausedPick(const ScriptAbility &ability, const QMap<QString, QString
     }
     return discard ? (clean.has(QStringLiteral("Defined")) || clean.has(QStringLiteral("ValidTgts"))) &&
                          clean.has(QStringLiteral("Mode"))
-                   : clean.has(validKey);
+                   // P6b: a Sacrifice with no SacValid$ takes the source (Forge's default Self), so it asks nobody
+                   // either; the arm reads the same default.
+                   : (clean.has(validKey) || !clean.has(QStringLiteral("SacValid")));
 }
 
 } // namespace rules

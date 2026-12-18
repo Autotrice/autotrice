@@ -49,6 +49,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every movecard test links it).
 
 namespace
 {
@@ -108,7 +109,10 @@ const char *kScripts[][2] = {
                   "A:AB$ GainLife | Cost$ 1 | ActivationZone$ Hand | LifeAmount$ 2\n"
                   "A:AB$ GainLife | Cost$ 1 | ActivationZone$ Graveyard,Exile | LifeAmount$ 3\n"
                   "A:AB$ GainLife | Cost$ 1 | LifeAmount$ 4\n"
-                  "A:AB$ GainLife | Cost$ 1 | ActivationZone$ Command | LifeAmount$ 5\n"},
+                  "A:AB$ GainLife | Cost$ 1 | ActivationZone$ Command | LifeAmount$ 5\n"
+                  "A:AB$ GainLife | Cost$ 1 | ActivationZone$ Hand,Exile | LifeAmount$ 7\n"
+                  "A:AB$ GainLife | Cost$ 1 | ActivationPhases$ Upkeep->Main1,Main2->Cleanup | LifeAmount$ 8\n"
+                  "A:AB$ GainLife | Cost$ 1 | PlayerTurn$ True | LifeAmount$ 9\n"},
 };
 
 std::string makeDeck()
@@ -402,6 +406,70 @@ TEST_F(ActivationZoneTest, OtherZonesStayRefused)
     ASSERT_NE(card, nullptr);
     GameEventStorage ges;
     EXPECT_EQ(activate(card, ZoneNames::DECK, 0, ges), Response::RespFunctionNotAllowed);
+}
+
+TEST_F(ActivationZoneTest, MultiZoneAbilityActivatesFromHand)
+{
+    startGame();
+    Server_Card *card = inZone(ZoneNames::HAND);
+    ASSERT_NE(card, nullptr);
+    GameEventStorage ges;
+    EXPECT_EQ(activate(card, ZoneNames::HAND, 4, ges), Response::RespOk);
+    EXPECT_NE(stackTop(), nullptr);
+}
+
+TEST_F(ActivationZoneTest, MultiZoneAbilityActivatesFromExile)
+{
+    startGame();
+    Server_Card *card = inZone(ZoneNames::HAND);
+    ASSERT_NE(card, nullptr);
+    CardToMove move;
+    move.set_card_id(card->getId());
+    GameEventStorage moved;
+    ASSERT_EQ(players[0]->moveCard(moved, zone(players[0], ZoneNames::HAND), {&move},
+                                   zone(players[0], ZoneNames::EXILE), 0, 0),
+              Response::RespOk);
+    GameEventStorage ges;
+    EXPECT_EQ(activate(card, ZoneNames::EXILE, 4, ges), Response::RespOk);
+    EXPECT_NE(stackTop(), nullptr);
+}
+
+// The end-of-turn phase stands for Forge's Cleanup (there is no separate cleanup phase here), so a
+// Main2->Cleanup list allows the end step.
+TEST_F(ActivationZoneTest, ActivationPhasesReadRangesIncludingCleanup)
+{
+    startGame();
+    Server_Card *card = inZone(ZoneNames::TABLE);
+    ASSERT_NE(card, nullptr);
+    game->setActivePlayer(players[0]->getPlayerId());
+    game->setActivePhase(10);
+    GameEventStorage end;
+    EXPECT_EQ(activate(card, ZoneNames::TABLE, 5, end), Response::RespOk);
+}
+
+TEST_F(ActivationZoneTest, ActivationPhasesRefuseOutsideTheirRange)
+{
+    startGame();
+    Server_Card *card = inZone(ZoneNames::TABLE);
+    ASSERT_NE(card, nullptr);
+    game->setActivePlayer(players[0]->getPlayerId());
+    game->setActivePhase(5);
+    GameEventStorage combat;
+    EXPECT_NE(activate(card, ZoneNames::TABLE, 5, combat), Response::RespOk);
+}
+
+TEST_F(ActivationZoneTest, PlayerTurnAbilityNeedsTheControllersTurn)
+{
+    startGame();
+    Server_Card *card = inZone(ZoneNames::TABLE);
+    ASSERT_NE(card, nullptr);
+    game->setActivePlayer(players[0]->getPlayerId());
+    game->setActivePhase(3);
+    GameEventStorage own;
+    EXPECT_EQ(activate(card, ZoneNames::TABLE, 6, own), Response::RespOk);
+    game->setActivePlayer(players[1]->getPlayerId());
+    GameEventStorage other;
+    EXPECT_NE(activate(card, ZoneNames::TABLE, 6, other), Response::RespOk);
 }
 
 } // namespace

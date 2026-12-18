@@ -140,13 +140,21 @@ eventRecordFor(const TriggerEvent &event,
     if (scope.hasTriggeredDefendingPlayer) {
         record.defendingPlayer = event.defenderPlayerId;
     }
-    if (scope.hasTriggeredTarget && event.damageToPlayer) {
+    if (scope.hasTriggeredTarget && event.kind == rules::TriggerSpec::Event::DamageDone && event.damageToPlayer) {
         record.damagedPlayer = event.damagedPlayerId;
     }
-    if (scope.hasTriggeredTargetCard && !event.damageToPlayer) {
+    if (scope.hasTriggeredTargetCard && event.kind == rules::TriggerSpec::Event::DamageDone && !event.damageToPlayer) {
         auto *damaged = qobject_cast<Server_Card *>(event.damagedCard.data());
         record.damagedCard = damaged;
         record.damagedCardZoneChanges = damaged ? damaged->getZoneChanges() : -1;
+    }
+    if (event.kind == rules::TriggerSpec::Event::Attached) {
+        // Attached: TriggeredTarget names the host (TriggeredTargetController its controller), TriggeredCard the
+        // attachment.
+        auto *host = qobject_cast<Server_Card *>(event.attachedTo.data());
+        record.damagedPlayer = event.attachedToControllerId;
+        record.damagedCard = host;
+        record.damagedCardZoneChanges = host ? host->getZoneChanges() : -1;
     }
     if (scope.hasTriggeredAttackerController) {
         // Blocks: the subject is the blocker, so the attacker's controller is the other party.
@@ -830,6 +838,8 @@ void offerTriggers(Server_Game *game,
         dealtOnceCandidate; // DamageDealtOnce: candidates (and doubled copies) of a watcher, trigger, batch and source
     QHash<QString, QList<int>>
         onceCandidate; // DamageDoneOnce: candidates (and doubled copies) of a watcher, trigger, batch and target
+    QHash<QString, QList<int>>
+        allCandidate;          // DamageAll: candidates (and doubled copies) of a watcher, trigger and damage batch
     QSet<QString> offeredOnce; // DamageDoneOnce: one offer per watcher, trigger, damage batch and damaged thing
     QSet<QPair<quintptr, int>> reportedUnknownLoss;
     auto unknownLossKey = [&](int w, const Watcher &watcher) -> QPair<quintptr, int> {
@@ -1153,6 +1163,15 @@ void offerTriggers(Server_Game *game,
                         event.kind == rules::TriggerSpec::Event::Dies ? QString(ZoneNames::TABLE) : event.originZone);
                 }
                 context.facts.sourceAttachedTo = attachedToWatcher(subjectFacts);
+                if (event.kind == rules::TriggerSpec::Event::Attached) {
+                    // ValidTarget$ judges the host as this watcher sees it: Self is the host when the watcher is the
+                    // permanent something attached to.
+                    context.attachedTarget = event.attachedToFacts;
+                    context.attachedTarget.youControl =
+                        event.attachedToControllerId == watcher.controller->getPlayerId();
+                    context.attachedTarget.isSource = watcher.card && watcher.card.data() == event.attachedTo.data();
+                    context.controllerIsTurnPlayer = watcher.controller->getPlayerId() == event.turnPlayerId;
+                }
                 if (event.ownerId >= 0) {
                     context.facts.ownerKnown = true;
                     context.facts.youOwn = event.ownerId == watcher.controller->getPlayerId();
@@ -1397,6 +1416,19 @@ void offerTriggers(Server_Game *game,
                         }
                         dealtKey = key; // recorded only once the candidate is appended below
                         dealtAmount = event.eventAmount;
+                    } else if (event.kind == rules::TriggerSpec::Event::DamageDone && spec.damageDone.all) {
+                        // DamageAll: one offer per watcher, trigger and simultaneous damage batch; the amount is every
+                        // matching hit's damage and the event record names the first matching thing hit.
+                        const QString key = QStringLiteral("all/%1/%2/%3").arg(w).arg(i).arg(event.damageBatch);
+                        const auto seen = allCandidate.constFind(key);
+                        if (seen != allCandidate.constEnd()) {
+                            for (int idx : *seen) {
+                                candidates[idx].amount += event.eventAmount;
+                            }
+                            continue;
+                        }
+                        dealtKey = key;
+                        dealtAmount = event.eventAmount;
                     }
                     // TriggerObjectsAttackers$Amount: the declaration's attackers this trigger's ValidAttackers$
                     // matches.
@@ -1446,6 +1478,8 @@ void offerTriggers(Server_Game *game,
                         }
                         if (event.kind == rules::TriggerSpec::Event::DamageDone && spec.damageDone.once) {
                             onceCandidate[dealtKey].append(idx);
+                        } else if (event.kind == rules::TriggerSpec::Event::DamageDone && spec.damageDone.all) {
+                            allCandidate[dealtKey].append(idx);
                         } else {
                             dealtOnceCandidate[dealtKey].append(idx);
                         }
@@ -2038,6 +2072,8 @@ bool offeredByAutomation(const TriggerEvent &event)
         Event::ManaExpend,
         // TokenCreated / TokenCreatedOnce: automated or manual token creation (also expanded from Entered tokens).
         Event::TokenCreated, Event::TokenCreatedOnce,
+        // Attached: a card an effect (Attach, Equip, a token entering attached, an ETB attached) attached to a host.
+        Event::Attached,
         // ETB: a token an effect created, or a card an effect moved there, entered the battlefield.
         Event::Entered};
     // CS3: the cost-paid event of a free cast an effect made (`Spell.ManaSpent EQ0`). The cast event itself stays

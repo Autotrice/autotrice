@@ -38,21 +38,48 @@ QString annotationFor(const rules::ScriptAbility &ability, const QString &name)
     return text.left(MAX_TEXT_LENGTH);
 }
 
+/// The Forge name of a server zone, or an empty string when it has none.
+QString forgeZoneName(const QString &zoneName)
+{
+    if (zoneName == QLatin1String(ZoneNames::TABLE)) {
+        return QStringLiteral("Battlefield");
+    }
+    if (zoneName == QLatin1String(ZoneNames::HAND)) {
+        return QStringLiteral("Hand");
+    }
+    if (zoneName == QLatin1String(ZoneNames::GRAVE)) {
+        return QStringLiteral("Graveyard");
+    }
+    if (zoneName == QLatin1String(ZoneNames::EXILE)) {
+        return QStringLiteral("Exile");
+    }
+    if (zoneName == QLatin1String(ZoneNames::DECK)) {
+        return QStringLiteral("Library");
+    }
+    if (zoneName == QLatin1String(ZoneNames::STACK)) {
+        return QStringLiteral("Stack");
+    }
+    if (zoneName == QLatin1String(ZoneNames::COMMAND)) {
+        return QStringLiteral("Command");
+    }
+    return {};
+}
+
 /// Whether an ability that says ActivationZone$ (a comma list of Forge zone names; Battlefield when absent) can be
-/// activated while its card is in @p zoneName.
+/// activated while its card is in @p zoneName. Every zone the server has is named, so a card is only refused where the
+/// script does not allow it; the names are compared without case, as Forge writes them loosely.
 bool activationZoneAllows(const rules::ScriptAbility &ability, const QString &zoneName)
 {
     const QString value = ability.param(QStringLiteral("ActivationZone")).trimmed();
     if (value.isEmpty()) {
         return zoneName == QLatin1String(ZoneNames::TABLE);
     }
+    const QString here = forgeZoneName(zoneName);
+    if (here.isEmpty()) {
+        return false;
+    }
     for (const QString &part : value.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-        const QString forge = part.trimmed();
-        if ((forge == QLatin1String("Battlefield") && zoneName == QLatin1String(ZoneNames::TABLE)) ||
-            (forge == QLatin1String("Hand") && zoneName == QLatin1String(ZoneNames::HAND)) ||
-            (forge == QLatin1String("Graveyard") && zoneName == QLatin1String(ZoneNames::GRAVE)) ||
-            (forge == QLatin1String("Exile") && zoneName == QLatin1String(ZoneNames::EXILE)) ||
-            (forge == QLatin1String("Command") && zoneName == QLatin1String(ZoneNames::COMMAND))) {
+        if (part.trimmed().compare(here, Qt::CaseInsensitive) == 0) {
             return true;
         }
     }
