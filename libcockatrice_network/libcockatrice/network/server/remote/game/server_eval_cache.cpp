@@ -175,8 +175,7 @@ void ensureStaticIndex(BoardEvalCache &cache)
                 if (ability.has(QStringLiteral("RemoveKeyword"))) {
                     cache.anyRemoveKeyword = true;
                 }
-                if (ability.api == QLatin1String("Continuous") &&
-                    (ability.has(QStringLiteral("AddType")) || rules::TypeRemoval::isOn(ability))) {
+                if (ability.api == QLatin1String("Continuous") && rules::TypeGrant::isOn(ability)) {
                     ref.hasTypeGrant = true;
                 }
                 if (ability.api == QLatin1String("Continuous") &&

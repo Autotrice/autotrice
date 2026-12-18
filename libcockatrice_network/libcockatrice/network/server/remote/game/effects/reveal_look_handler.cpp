@@ -6,8 +6,11 @@
 // first order; a shuffle can't be undone. RevealHand: each named player's hand is shown to everyone in a notice, or
 // (`Look$ True`) to the caster only through a prompt. The cards can be remembered for the links after it. Nothing
 // moves, so there is nothing to undo. Reveal: the named player picks cards from their hand matching RevealValid$ and
-// every player is told which; they can be remembered for the links after it. Also nothing to undo.
+// every player is told which; `RevealDefined$` shows the cards a Defined set names wherever they are and
+// `RevealAllValid$` every card of the named player matching a selector; they can be remembered for the links after
+// it. Also nothing to undo.
 
+#include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../server_card.h"
@@ -26,6 +29,7 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -221,29 +225,70 @@ private:
 class RevealCardsEffect : public PlannedEffect
 {
 public:
-    RevealCardsEffect(Server_Player *_caster, Server_Player *_owner, QStringList _names, QString _spellName)
-        : caster(_caster), owner(_owner), names(std::move(_names)), spellName(std::move(_spellName))
+    RevealCardsEffect(Server_Player *_caster, Server_Player *_owner, QList<Server_Card *> _cards, QString _spellName)
+        : caster(_caster), owner(_owner), cards(std::move(_cards)), spellName(std::move(_spellName))
     {
     }
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &) override
     {
-        // The cards stay where they are, so the notice is the whole effect and there is nothing to undo.
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::LIBRARY_LOOKED);
-        notice.set_card_name(spellName.toStdString());
-        notice.set_zone_name(ZoneNames::HAND);
-        notice.set_value(names.size());
-        notice.set_reason(QStringLiteral("%1 revealed from their hand: %2")
-                              .arg(owner->getPlayerName(), names.join(QStringLiteral(", ")))
-                              .toStdString());
-        ges.enqueueGameEvent(notice, caster->getPlayerId());
+        // The cards stay where they are, so the notices are the whole effect and there is nothing to undo. One
+        // notice per zone: a Defined set may name cards in a hand, a graveyard and a library at once.
+        QList<QPair<QString, QStringList>> groups; // zone name -> card names, in the order the cards were found
+        for (const Server_Card *card : cards) {
+            const QString zone = card && card->getZone() ? card->getZone()->getName() : QString();
+            auto group = std::find_if(groups.begin(), groups.end(),
+                                      [&zone](const QPair<QString, QStringList> &each) { return each.first == zone; });
+            if (group == groups.end()) {
+                groups.append({zone, {card ? card->getName() : QString()}});
+            } else {
+                group->second.append(card ? card->getName() : QString());
+            }
+        }
+        for (const auto &[zone, names] : groups) {
+            Event_GameLogNotice notice;
+            notice.set_notice_type(Event_GameLogNotice::LIBRARY_LOOKED);
+            notice.set_card_name(spellName.toStdString());
+            notice.set_zone_name(zone.toStdString());
+            notice.set_value(names.size());
+            notice.set_reason(QStringLiteral("%1 revealed %2: %3")
+                                  .arg(owner->getPlayerName(), wherePhrase(zone), names.join(QStringLiteral(", ")))
+                                  .toStdString());
+            ges.enqueueGameEvent(notice, caster->getPlayerId());
+        }
     }
 
 private:
+    /// The cards' zone in words; the hand keeps the wording of the RevealValid reveal.
+    static QString wherePhrase(const QString &zone)
+    {
+        if (zone == QLatin1String(ZoneNames::HAND)) {
+            return QStringLiteral("from their hand");
+        }
+        if (zone == QLatin1String(ZoneNames::GRAVE)) {
+            return QStringLiteral("from their graveyard");
+        }
+        if (zone == QLatin1String(ZoneNames::EXILE)) {
+            return QStringLiteral("from exile");
+        }
+        if (zone == QLatin1String(ZoneNames::DECK)) {
+            return QStringLiteral("from their library");
+        }
+        if (zone == QLatin1String(ZoneNames::STACK)) {
+            return QStringLiteral("from the stack");
+        }
+        if (zone == QLatin1String(ZoneNames::TABLE)) {
+            return QStringLiteral("from the battlefield");
+        }
+        if (zone == QLatin1String(ZoneNames::COMMAND)) {
+            return QStringLiteral("from the command zone");
+        }
+        return QStringLiteral("from their cards");
+    }
+
     Server_Player *caster;
     Server_Player *owner;
-    QStringList names;
+    QList<Server_Card *> cards;
     QString spellName;
 };
 
@@ -436,6 +481,12 @@ private:
         if (remember && !ctx.remembered) {
             return QStringLiteral("this effect remembers cards and has nowhere to keep them; resolve it by hand");
         }
+        if (link.has(QStringLiteral("RevealDefined"))) {
+            return planRevealDefined(link, ctx, out, players, remember);
+        }
+        if (link.has(QStringLiteral("RevealAllValid"))) {
+            return planRevealAllValid(link, ctx, out, players, remember);
+        }
         const bool revealAll = isTrue(link, QStringLiteral("RevealAll"));
         const bool anyNumber = isTrue(link, QStringLiteral("AnyNumber"));
         const bool optional = isTrue(link, QStringLiteral("Optional"));
@@ -507,17 +558,111 @@ private:
             if (chosen.isEmpty()) {
                 continue;
             }
-            QStringList names;
-            for (Server_Card *c : chosen) {
-                names.append(c->getName());
-                if (remember && !ctx.remembered->cards.contains(c)) {
-                    ctx.remembered->cards.append(c);
+            if (remember) {
+                for (Server_Card *c : chosen) {
+                    if (!ctx.remembered->cards.contains(c)) {
+                        ctx.remembered->cards.append(c);
+                    }
                 }
             }
-            out.effects.append(std::make_shared<RevealCardsEffect>(ctx.caster, p, names, nameOf(ctx.spell)));
+            out.effects.append(std::make_shared<RevealCardsEffect>(ctx.caster, p, chosen, nameOf(ctx.spell)));
         }
         return {};
     }
+    /// The cards a `RevealDefined$` set names, wherever they are: the shared Defined reader with no expected zone.
+    static QString planRevealDefined(const rules::ScriptAbility &link,
+                                     const EffectPlanContext &ctx,
+                                     EffectPlan &out,
+                                     const QList<Server_Player *> &players,
+                                     bool remember)
+    {
+        QList<EffectTarget> named;
+        const rules::DefinedSpec defined = rules::DefinedSpec::parse(link.param(QStringLiteral("RevealDefined")));
+        if (const QString why = definedresolver::resolveCardsAnywhere(defined, ctx, named); !why.isEmpty()) {
+            return why;
+        }
+        if (remember) {
+            ctx.remembered->produced = true; // even a reveal of nothing: Remembered$Amount is then 0
+            for (const EffectTarget &each : named) {
+                if (each.card && !ctx.remembered->cards.contains(each.card)) {
+                    ctx.remembered->cards.append(each.card);
+                }
+            }
+        }
+        if (named.isEmpty()) {
+            return {};
+        }
+        QList<Server_Card *> cards;
+        for (const EffectTarget &each : named) {
+            cards.append(each.card);
+        }
+        for (Server_Player *p : players) {
+            out.effects.append(std::make_shared<RevealCardsEffect>(ctx.caster, p, cards, nameOf(ctx.spell)));
+        }
+        return {};
+    }
+
+    /// Every card of the named player matching `RevealAllValid$`, from the hand, graveyard, exile or library. Like
+    /// Forge, the selector sees the targeted player on the hand cards only (`TargetedPlayerCtrl` / `Own`), so a
+    /// hand-centric selector never matches a library card; a zone test (`inZoneGraveyard`) matches where it says.
+    static QString planRevealAllValid(const rules::ScriptAbility &link,
+                                      const EffectPlanContext &ctx,
+                                      EffectPlan &out,
+                                      const QList<Server_Player *> &players,
+                                      bool remember)
+    {
+        const QString valid = link.param(QStringLiteral("RevealAllValid")).trimmed();
+        const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
+        if (!selector.isSupported() || !ctx.library) {
+            return QStringLiteral("can't tell which cards are %1; resolve it by hand").arg(valid);
+        }
+        if (remember) {
+            ctx.remembered->produced = true; // even a reveal of nothing: Remembered$Amount is then 0
+        }
+        for (Server_Player *p : players) {
+            QList<Server_Card *> found;
+            for (const char *zoneName : {ZoneNames::HAND, ZoneNames::GRAVE, ZoneNames::EXILE, ZoneNames::DECK}) {
+                Server_CardZone *zone = p->getZones().value(zoneName);
+                for (Server_Card *c : zone ? zone->getCards() : QList<Server_Card *>()) {
+                    rules::CardFacts facts = serverrules::factsOf(
+                        *ctx.library, c, p == ctx.caster, ctx.sourcePermanent && c == ctx.sourcePermanent,
+                        ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == c);
+                    const bool inHand = zoneName == QLatin1String(ZoneNames::HAND);
+                    facts.offBattlefield = true;
+                    facts.ownerKnown = true;
+                    facts.youOwn = p == ctx.caster;
+                    facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
+                    facts.controlledByTarget = inHand && p == ctx.targetPlayer;
+                    facts.ownedByTargetKnown = ctx.targetPlayer != nullptr;
+                    facts.ownedByTarget = inHand && p == ctx.targetPlayer;
+                    if (ctx.remembered) {
+                        facts.rememberedKnown = ctx.remembered->produced;
+                        facts.isRemembered = ctx.remembered->cards.contains(c);
+                    }
+                    const rules::Match m = selector.matches(facts);
+                    if (m == rules::Match::Unknown) {
+                        return QStringLiteral("can't tell whether %1 is %2; resolve it by hand").arg(nameOf(c), valid);
+                    }
+                    if (m == rules::Match::Yes) {
+                        found.append(c);
+                    }
+                }
+            }
+            if (found.isEmpty()) {
+                continue;
+            }
+            if (remember) {
+                for (Server_Card *c : found) {
+                    if (!ctx.remembered->cards.contains(c)) {
+                        ctx.remembered->cards.append(c);
+                    }
+                }
+            }
+            out.effects.append(std::make_shared<RevealCardsEffect>(ctx.caster, p, found, nameOf(ctx.spell)));
+        }
+        return {};
+    }
+
     static QString planRevealHand(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
     {
         QList<Server_Player *> players;

@@ -29,6 +29,11 @@ QString resolveCards(const rules::DefinedSpec &spec,
                      const QString &zoneName,
                      QList<EffectTarget> &out);
 
+/// The same reader for a link that shows the cards wherever they are (`Reveal | RevealDefined$`): a named card is
+/// accepted in any zone it is in (hand, graveyard, exile, library, the stack...), not only one expected zone. Forms
+/// that need a particular zone on the link (ValidGraveyard, TopOfLibrary) still refuse.
+QString resolveCardsAnywhere(const rules::DefinedSpec &spec, const EffectPlanContext &ctx, QList<EffectTarget> &out);
+
 /// Players @p spec names, in the order of ctx.players (turn order), conceded players dropped. An empty @p out with an
 /// empty return is not a refusal (the named player left). Returns a refusal reason, with @p out empty, for a form
 /// the parser does not know: an unknown form never means "every opponent".
