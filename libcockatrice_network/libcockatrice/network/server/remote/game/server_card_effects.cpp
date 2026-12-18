@@ -6952,9 +6952,6 @@ QString runResolveSegment(SegmentContext &seg,
             steps.append({Step::Mill, milling, amount});
             ++supportedEffects;
         } else if (api == QLatin1String("BecomeMonarch") || api == QLatin1String("TakeInitiative")) {
-            if (!game->getCommanderRules()) {
-                return QStringLiteral("%1 needs Commander rules, which this game does not use").arg(api);
-            }
             QList<Server_Player *> holders;
             if (targeted) {
                 // S1b: `ValidTgts$ Player|Opponent`: the targeted player, not the caster, takes the designation.
