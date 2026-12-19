@@ -8,17 +8,19 @@
 #include "game/server_deck_validation_strategy.h"
 
 /**
- * A deck may be used in a Draft Commander lobby only when it is built from the player's drafted pool (the same
- * Server_PrereleasePools entry a prerelease event uses) and has at least 60 main-deck cards. Unlike the prerelease
- * check it never adopts the deck itself as the pool: the draft is the only source of cards, so a late joiner
- * cannot bring their own deck.
+ * A deck may be used in a draft lobby only when it is built from the player's drafted pool (the same
+ * Server_PrereleasePools entry a prerelease event uses). A regular draft deck has at least 40 main-deck cards;
+ * a Draft Commander deck has at least 60 and one card marked as its commander. Unlike the prerelease check it
+ * never adopts the deck itself as the pool: the draft is the only source of cards, so a late joiner cannot
+ * bring their own deck.
  */
 class Server_DraftDeckValidation : public Server_DeckValidationStrategy
 {
 public:
-    static constexpr int kMinMainDeck = 60;
+    static constexpr int kMinMainDeck = 40;
+    static constexpr int kMinCommanderMainDeck = 60;
 
-    explicit Server_DraftDeckValidation(int eventId) : eventId(eventId)
+    explicit Server_DraftDeckValidation(int eventId, bool commander = false) : eventId(eventId), commander(commander)
     {
     }
 
@@ -27,6 +29,7 @@ public:
 
 private:
     int eventId;
+    bool commander;
 };
 
 #endif

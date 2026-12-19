@@ -58,7 +58,7 @@ int Server_PrereleaseEvent::matchGameId(int round, int table) const
     return roundGameIds.at(round - 1).at(table - 1);
 }
 
-bool Server_PrereleaseEvent::readLobby(QStringList &players, GameConfig &matchConfig) const
+bool Server_PrereleaseEvent::readLobby(QStringList &players, GameConfig &matchConfig, bool &draftEvent) const
 {
     QReadLocker gamesLocker(&room->gamesLock);
     Server_Game *lobby = room->getGames().value(lobbyGameId);
@@ -73,6 +73,7 @@ bool Server_PrereleaseEvent::readLobby(QStringList &players, GameConfig &matchCo
     }
     matchConfig.creatorInfo = *lobby->getCreatorInfo();
     matchConfig.description = lobby->getDescription();
+    draftEvent = lobby->isDraftEvent();
     return true;
 }
 
@@ -91,7 +92,8 @@ Response::ResponseCode Server_PrereleaseEvent::startNextRound(const QString &req
 
     QStringList seated;
     GameConfig matchConfig;
-    if (!readLobby(seated, matchConfig)) {
+    bool draftEvent = false;
+    if (!readLobby(seated, matchConfig, draftEvent)) {
         return Response::RespNameNotFound;
     }
     if (oldRound == 0) {
@@ -161,7 +163,7 @@ Response::ResponseCode Server_PrereleaseEvent::startNextRound(const QString &req
             gameIds.append(-1);
             continue;
         }
-        game->setPrereleaseMatch(lobbyGameId, tablePlayers, commanderSealed);
+        game->setPrereleaseMatch(lobbyGameId, tablePlayers, commanderSealed, draftEvent);
         if (commanderSealed) {
             game->setMatchResultStrategy(new Server_CommanderPodMatchResult(sharedFromThis(), tablePlayers));
         } else {

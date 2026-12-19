@@ -1039,7 +1039,8 @@ public:
         return prereleaseEventId;
     }
     /** @brief Marks this game as a match of prerelease event @p eventId that only @p players may sit in. */
-    void setPrereleaseMatch(int eventId, const QStringList &players, bool commanderSealed = false);
+    void
+    setPrereleaseMatch(int eventId, const QStringList &players, bool commanderSealed = false, bool draftEvent = false);
 
     /** @brief The match result strategy (non-owning). */
     Server_MatchResultStrategy *getMatchResultStrategy() const

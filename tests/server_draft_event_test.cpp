@@ -14,6 +14,7 @@
 #include "libcockatrice/server/dev/servatrice_in_memory_database_interface.h"
 #include "server.h"
 #include "server_draft.h"
+#include "server_draft_deck_validation.h"
 #include "server_draft_event.h"
 #include "server_prerelease_pools.h"
 #include "server_protocolhandler.h"
@@ -23,9 +24,12 @@
 #include <QCoreApplication>
 #include <QString>
 #include <gtest/gtest.h>
-#include <libcockatrice/protocol/pb/commands.pb.h>
+#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_leave_game.pb.h>
+#include <libcockatrice/protocol/pb/commands.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/response_deck_validation.pb.h>
 #include <libcockatrice/protocol/pb/room_commands.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/protocol/pb/session_commands.pb.h>
@@ -177,17 +181,34 @@ protected:
         ASSERT_EQ(send(h, joinRoom), Response::RespOk);
     }
 
-    int createDraftGame()
+    int createDraftGame(bool regular = false)
     {
         CommandContainer cont;
         cont.set_room_id(1);
         Command_CreateGame cmd;
-        cmd.set_description("Draft Commander");
+        cmd.set_description(regular ? "Regular draft" : "Draft Commander");
         cmd.set_max_players(8);
         cmd.set_draft_event(true);
+        if (regular) {
+            cmd.set_prerelease_event(true);
+        } else {
+            // The Draft Commander preset sends these explicitly; the server may or may not force them.
+            cmd.set_commander_rules(true);
+            cmd.set_starting_life_total(40);
+        }
         cont.add_room_command()->MutableExtension(Command_CreateGame::ext)->CopyFrom(cmd);
         EXPECT_EQ(send(*players[0], cont), Response::RespOk);
         return room->getGames().lastKey();
+    }
+
+    Response::ResponseCode nextRound(EventHandler &h, int eventId)
+    {
+        CommandContainer cont;
+        cont.set_room_id(1);
+        Command_PrereleaseNextRound cmd;
+        cmd.set_event_id(eventId);
+        cont.add_room_command()->MutableExtension(Command_PrereleaseNextRound::ext)->CopyFrom(cmd);
+        return send(h, cont);
     }
 
     Response::ResponseCode join(EventHandler &h, int gameId)
@@ -346,6 +367,80 @@ TEST_F(DraftEventTest, ASeatedGameAdvertisesItselfAndNeedsTwoPlayers)
     EXPECT_TRUE(info.draft_event());
     EXPECT_TRUE(info.commander_rules());
     EXPECT_EQ(start(*players[0], gameId), Response::RespContextError); // only the host is seated
+}
+
+TEST_F(DraftEventTest, ARegularDraftEventIsAPrereleaseEventAndPairsOnlyAfterTheDraft)
+{
+    const int gameId = createDraftGame(true);
+    for (int i = 1; i < 3; ++i) {
+        ASSERT_EQ(join(*players[i], gameId), Response::RespOk);
+    }
+    Server_Game *game = room->getGames().value(gameId);
+    ASSERT_TRUE(game);
+    ServerInfo_Game info;
+    game->getInfo(info);
+    EXPECT_TRUE(info.draft_event());
+    EXPECT_TRUE(info.prerelease_event());
+    EXPECT_FALSE(info.commander_rules());
+    EXPECT_EQ(game->getStartingLifeTotal(), 20);
+    EXPECT_EQ(game->getMaxPlayers(), Server_Draft::kMaxSeats);
+    EXPECT_TRUE(room->getDraftEvent(gameId));
+    EXPECT_TRUE(room->getPrereleaseEvent(gameId));
+
+    // The Swiss rounds wait for the draft.
+    EXPECT_EQ(nextRound(*players[0], gameId), Response::RespContextError);
+    ASSERT_EQ(start(*players[0], gameId, "fra", 1), Response::RespOk);
+    ASSERT_EQ(submit(*players[0], gameId, {pack({"h1", "h2"})}), Response::RespOk);
+    ASSERT_EQ(submit(*players[1], gameId, {pack({"p1", "p2"})}), Response::RespOk);
+    ASSERT_EQ(submit(*players[2], gameId, {pack({"q1", "q2"})}), Response::RespOk);
+    for (int wave = 0; wave < 2; ++wave) {
+        for (int seat = 0; seat < 3; ++seat) {
+            ASSERT_EQ(pick(*players[seat], gameId, 0), Response::RespOk);
+        }
+    }
+    EXPECT_TRUE(room->getDraftEvent(gameId)->complete());
+    EXPECT_EQ(nextRound(*players[0], gameId), Response::RespOk);
+
+    Server_Game *match = nullptr;
+    for (Server_Game *other : room->getGames()) {
+        if (other->getPrereleaseEventId() == gameId) {
+            match = other;
+            break;
+        }
+    }
+    ASSERT_NE(match, nullptr);
+    EXPECT_FALSE(match->getCommanderRules());
+    EXPECT_EQ(match->getStartingLifeTotal(), 20);
+    EXPECT_NE(dynamic_cast<Server_DraftDeckValidation *>(match->getDeckValidationStrategy()), nullptr);
+
+    // A regular draft deck: the drafted cards plus basic lands, at least 40, no commander needed.
+    Server_AbstractPlayer *seated = match->getPlayers().first();
+    const QString name = QString::fromStdString(seated->getUserInfo()->name());
+    QList<PrereleasePoolCard> pool;
+    ASSERT_EQ(server.getPrereleasePools().fetch(gameId, name, name, pool), Server_PrereleasePools::Status::Ok);
+    int drafted = 0;
+    for (const PrereleasePoolCard &card : pool) {
+        drafted += static_cast<int>(card.count());
+    }
+    auto selectDeck = [&](int total, ResponseContainer &rc) {
+        DeckList deck;
+        for (const PrereleasePoolCard &card : pool) {
+            deck.addCards(QString::fromStdString(card.name()), static_cast<int>(card.count()), DECK_ZONE_MAIN, -1,
+                          {"FRA"});
+        }
+        deck.addCards("Plains", total - drafted, DECK_ZONE_MAIN, -1, {"FRA"});
+        GameCommand command;
+        command.MutableExtension(Command_DeckSelect::ext)->set_deck(deck.writeToString_Native().toStdString());
+        GameEventStorage ges;
+        return seated->processGameCommand(command, rc, ges);
+    };
+    ResponseContainer shortDeck(1);
+    EXPECT_EQ(selectDeck(39, shortDeck), Response::RespContextError);
+    const auto *why = dynamic_cast<Response_DeckValidation *>(shortDeck.getResponseExtension());
+    ASSERT_NE(why, nullptr);
+    EXPECT_NE(why->problems(0).find("at least 40"), std::string::npos) << why->problems(0);
+    ResponseContainer legalDeck(2);
+    EXPECT_EQ(selectDeck(40, legalDeck), Response::RespOk);
 }
 
 TEST_F(DraftEventTest, TheClockAndACustomCubeAreAnnounced)

@@ -334,6 +334,12 @@ void Server_DraftEvent::storePools()
     }
 }
 
+bool Server_DraftEvent::complete() const
+{
+    QMutexLocker locker(&mutex);
+    return draft && draft->complete();
+}
+
 void Server_DraftEvent::status(const QString &requester, Response_Draft &re)
 {
     QMutexLocker locker(&mutex);

@@ -128,7 +128,7 @@ private:
     mutable bool hasSent = false;
 
     /** The lobby's seated players and its config template; false when the lobby is gone. */
-    bool readLobby(QStringList &players, GameConfig &matchConfig) const;
+    bool readLobby(QStringList &players, GameConfig &matchConfig, bool &draftEvent) const;
     void sendToLobby(const ::google::protobuf::Message &gameEvent) const;
     void sendPairings() const;
     void sendStandings() const;

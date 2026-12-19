@@ -313,7 +313,7 @@ Server_Game::Server_Game(const GameConfig &config, Server_Room *_room)
     }
     if (draftEvent) {
         // The drafted pool lives in the same store as a prerelease pool, but the deck must come from it.
-        deckValidationStrategy.reset(new Server_DraftDeckValidation(gameId));
+        deckValidationStrategy.reset(new Server_DraftDeckValidation(gameId, commanderRules));
     }
     currentReplay = new GameReplay;
     currentReplay->set_replay_id(room->getServer()->getDatabaseInterface()->getNextReplayId());
@@ -5650,12 +5650,17 @@ void Server_Game::withdrawDrawOffer(GameEventStorage &ges)
     ges.enqueueGameEvent(cleared, offeredBy);
 }
 
-void Server_Game::setPrereleaseMatch(int eventId, const QStringList &players, bool commanderSealed)
+void Server_Game::setPrereleaseMatch(int eventId, const QStringList &players, bool commanderSealed, bool draftEvent)
 {
     prereleaseEventId = eventId;
     sealedCommander = commanderSealed;
     reservedPlayers = players;
-    deckValidationStrategy.reset(new Server_PrereleaseDeckValidation(eventId, commanderSealed));
+    if (draftEvent) {
+        // A regular draft event's match: the deck still comes from the drafted pool, not from the deck itself.
+        deckValidationStrategy.reset(new Server_DraftDeckValidation(eventId, commanderSealed));
+    } else {
+        deckValidationStrategy.reset(new Server_PrereleaseDeckValidation(eventId, commanderSealed));
+    }
 }
 
 void Server_Game::setDraftComplete(bool complete)
