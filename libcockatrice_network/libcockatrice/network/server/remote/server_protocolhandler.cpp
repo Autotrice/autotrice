@@ -1190,9 +1190,10 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
 
     QString description = nameFromStdString(cmd.description());
     const bool draftEvent = cmd.has_draft_event() && cmd.draft_event();
-    const bool prereleaseEvent = !draftEvent && cmd.has_prerelease_event() && cmd.prerelease_event();
+    // A regular draft event also sends prerelease_event: its lobby pairs Swiss rounds like a prerelease event.
+    const bool prereleaseEvent = cmd.has_prerelease_event() && cmd.prerelease_event();
     // A sealed Commander event is a prerelease event: its lobby is still no Commander game, its pods are.
-    const bool sealedCommander = prereleaseEvent && cmd.has_sealed_commander() && cmd.sealed_commander();
+    const bool sealedCommander = prereleaseEvent && !draftEvent && cmd.has_sealed_commander() && cmd.sealed_commander();
     const int eventRounds =
         prereleaseEvent ? qBound(1, cmd.has_event_rounds() ? static_cast<int>(cmd.event_rounds()) : 3, 10) : 3;
     const int eventPodSize =
@@ -1280,6 +1281,11 @@ Response::ResponseCode Server_ProtocolHandler::cmdPrereleaseNextRound(const Comm
     const QSharedPointer<Server_PrereleaseEvent> event = room->getPrereleaseEvent(cmd.event_id());
     if (!event) {
         return Response::RespNameNotFound;
+    }
+    // A regular draft event pairs its rounds only once the draft is over.
+    if (const QSharedPointer<Server_DraftEvent> draft = room->getDraftEvent(cmd.event_id());
+        draft && !draft->complete()) {
+        return Response::RespContextError;
     }
     return event->startNextRound(QString::fromStdString(userInfo->name()));
 }

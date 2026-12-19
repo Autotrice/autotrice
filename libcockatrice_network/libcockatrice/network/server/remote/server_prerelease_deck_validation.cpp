@@ -133,9 +133,7 @@ QStringList Server_PrereleaseDeckValidation::problems(const DeckList &deck,
             }
         }
     } else if (mainCount < kMinMainDeck) {
-        out << QStringLiteral("The main deck has %1 cards; a prerelease deck needs at least %2.")
-                   .arg(mainCount)
-                   .arg(kMinMainDeck);
+        out << QStringLiteral("The main deck has %1 cards; it needs at least %2.").arg(mainCount).arg(kMinMainDeck);
     }
 
     QMap<QString, int> used; // sorted for a stable message

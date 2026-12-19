@@ -5709,12 +5709,17 @@ void Server_Game::withdrawDrawOffer(GameEventStorage &ges)
     ges.enqueueGameEvent(cleared, offeredBy);
 }
 
-void Server_Game::setPrereleaseMatch(int eventId, const QStringList &players, bool commanderSealed)
+void Server_Game::setPrereleaseMatch(int eventId, const QStringList &players, bool commanderSealed, bool draftEvent)
 {
     prereleaseEventId = eventId;
     sealedCommander = commanderSealed;
     reservedPlayers = players;
-    deckValidationStrategy.reset(new Server_PrereleaseDeckValidation(eventId, commanderSealed));
+    if (draftEvent) {
+        // A regular draft event's match: the deck still comes from the drafted pool, not from the deck itself.
+        deckValidationStrategy.reset(new Server_DraftDeckValidation(eventId, commanderSealed));
+    } else {
+        deckValidationStrategy.reset(new Server_PrereleaseDeckValidation(eventId, commanderSealed));
+    }
 }
 
 void Server_Game::setDraftComplete(bool complete)

@@ -26,6 +26,7 @@
 #include "server_cast_restrictions.h"
 #include "server_combat.h"
 #include "server_counter.h"
+#include "server_draft_deck_validation.h"
 #include "server_effect_statics.h"
 #include "server_enter_copy.h"
 #include "server_eval_cache.h"
@@ -1184,9 +1185,10 @@ Response::ResponseCode Server_Player::cmdSetSideboardPlan(const Command_SetSideb
         sideboardPlan.append(move);
         mainAfterPlan += (move.target_zone() == DECK_ZONE_MAIN) - (move.start_zone() == DECK_ZONE_MAIN);
     }
-    // Sideboarding keeps a prerelease deck inside its pool, but not necessarily at 40 cards.
-    if (dynamic_cast<Server_PrereleaseDeckValidation *>(game->getDeckValidationStrategy()) &&
-        mainAfterPlan < Server_PrereleaseDeckValidation::kMinMainDeck) {
+    // Sideboarding keeps a prerelease or draft deck inside its pool, but not necessarily at 40 cards.
+    const bool poolDeck = dynamic_cast<Server_PrereleaseDeckValidation *>(game->getDeckValidationStrategy()) ||
+                          dynamic_cast<Server_DraftDeckValidation *>(game->getDeckValidationStrategy());
+    if (poolDeck && mainAfterPlan < Server_PrereleaseDeckValidation::kMinMainDeck) {
         return Response::RespContextError;
     }
     deck->setCurrentSideboardPlan(sideboardPlan);
