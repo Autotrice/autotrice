@@ -90,6 +90,27 @@ std::optional<Server_Card::DepartedView> departedMemoryOf(const EffectPlanContex
     }
     return left->departedMemoryAt(record.newCardZoneChanges - 1);
 }
+
+/// The cards "remembered" means for the link being planned. F3-5: an earlier link of this resolve wins; with none, the
+/// permanent's stored cards stand in. A card that moved since is no longer among them (it is a new object). Nullopt
+/// when only another resolve knows them.
+std::optional<QList<Server_Card *>> rememberedCardsOf(const EffectPlanContext &ctx)
+{
+    if (ctx.remembered && ctx.remembered->produced) {
+        return ctx.remembered->cards;
+    }
+    if (ctx.spell && ctx.spell->isOfferedTrigger() &&
+        ctx.spell->getOfferedTrigger() == rules::kImmediateTriggerOffer && ctx.spell->isRememberedKnown()) {
+        return ctx.spell->getRememberedCards(); // the cards a reflexive trigger carries (RememberObjects$)
+    }
+    if (const Server_Card *holder = memoryHolder(ctx)) {
+        return holder->getRememberedCards();
+    }
+    if (const auto departed = departedMemoryOf(ctx); departed && departed->known) {
+        return departed->cards; // F3-6: what it remembered as it left the battlefield
+    }
+    return std::nullopt;
+}
 } // namespace
 
 namespace
@@ -262,26 +283,13 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                     "this effect acts on tokens made earlier in this resolve, which the server does not "
                     "do for this effect yet; resolve it by hand");
             }
-            // F3-5: an earlier link of this resolve wins; with none, the permanent's stored cards stand in. A card
-            // that moved since is no longer among them (it is a new object).
-            QList<Server_Card *> remembered;
-            if (ctx.remembered && ctx.remembered->produced) {
-                remembered = ctx.remembered->cards;
-            } else if (ctx.spell && ctx.spell->isOfferedTrigger() &&
-                       ctx.spell->getOfferedTrigger() == rules::kImmediateTriggerOffer &&
-                       ctx.spell->isRememberedKnown()) {
-                remembered =
-                    ctx.spell->getRememberedCards(); // the cards a reflexive trigger carries (RememberObjects$)
-            } else if (const Server_Card *holder = memoryHolder(ctx)) {
-                remembered = holder->getRememberedCards();
-            } else if (const auto departed = departedMemoryOf(ctx); departed && departed->known) {
-                remembered = departed->cards; // F3-6: what it remembered as it left the battlefield
-            } else {
+            const std::optional<QList<Server_Card *>> remembered = rememberedCardsOf(ctx);
+            if (!remembered) {
                 return QStringLiteral(
                     "this effect reads cards remembered by another resolve, which the server does not "
                     "keep; resolve it by hand");
             }
-            for (Server_Card *card : remembered) {
+            for (Server_Card *card : *remembered) {
                 if (zoneName == QLatin1String(ZoneNames::TABLE) &&
                     !ctx.remembered->enteringBattlefield.contains(card) && leftSinceRemembered(ctx, card)) {
                     continue; // the delayed trigger's card is another object now: nothing happens to it
@@ -406,16 +414,28 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             if ((!anywhere && zoneName != QLatin1String(ZoneNames::TABLE)) || !spec.isSupported() || !ctx.library) {
                 return QStringLiteral("Defined$ %1 is not resolved by the server yet").arg(spec.form);
             }
+            // `IsRemembered` in the selector: the cards this resolve remembered. Tokens an earlier link is about to
+            // make are not on the board yet, so with any pending the answer stays unknown.
+            std::optional<QList<Server_Card *>> remembered;
+            if (spec.form.contains(QLatin1String("IsRemembered")) &&
+                !(ctx.remembered && !ctx.remembered->pendingTokenGroups.isEmpty())) {
+                remembered = rememberedCardsOf(ctx);
+            }
             for (Server_Player *player : ctx.players) {
                 Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
                 for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
                     if (!serverrules::exists(permanent)) {
                         continue;
                     }
-                    const rules::Match m = spec.selector.matches(
+                    rules::CardFacts facts =
                         serverrules::factsOf(*ctx.library, permanent, player == ctx.caster,
                                              ctx.sourcePermanent && permanent == ctx.sourcePermanent,
-                                             ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent));
+                                             ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent);
+                    if (remembered) {
+                        facts.rememberedKnown = true;
+                        facts.isRemembered = remembered->contains(permanent);
+                    }
+                    const rules::Match m = spec.selector.matches(facts);
                     if (m == rules::Match::Unknown) {
                         return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
                             .arg(nameOf(permanent), spec.form);

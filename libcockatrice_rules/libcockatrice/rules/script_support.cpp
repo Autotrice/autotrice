@@ -2543,7 +2543,12 @@ void checkChain(const CardFace &face,
         }
         // ChangeZone keeps its own Remembered handling (checkChangeZoneRemembered, refusing at resolve time).
         // F3-5: a chain of another ability remembered it onto this permanent: the resolver reads the stored cards.
-        if (defined.needsRemembered() && !flow.remembers && ability.api != QLatin1String("ChangeZone") &&
+        // `Valid <selector>` reads the same set through `IsRemembered`.
+        const bool readsRemembered =
+            defined.needsRemembered() ||
+            (defined.kind == DefinedSpec::ValidCards &&
+             ability.param(QStringLiteral("Defined")).contains(QLatin1String("IsRemembered")));
+        if (readsRemembered && !flow.remembers && ability.api != QLatin1String("ChangeZone") &&
             !readsStoredMemory(face)) {
             reasons.append(QStringLiteral("defined:%1.Remembered-without-producer").arg(ability.api));
         }

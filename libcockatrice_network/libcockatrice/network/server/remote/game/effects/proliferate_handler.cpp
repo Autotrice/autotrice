@@ -8,7 +8,8 @@
 // board when the effect runs. Counter replacement effects apply: each counter added to a permanent goes through
 // effectsupport::replacedCounterCount and each added to a player through replacedPlayerCounterCount (the proliferating
 // player puts them), counted on the board as each round finds it. A replacement line the server can't read that could
-// apply refuses the resolve before the question. The undo step lists every counter actually raised with the value it
+// apply refuses the resolve before the question. `RememberPut$ True` remembers the picked permanents that really get a
+// counter, for the later links of the resolve (`Valid Permanent.IsRemembered`). The undo step lists every counter actually raised with the value it
 // reached, and refuses when one has changed since.
 
 #include "../../server_response_containers.h"
@@ -73,6 +74,24 @@ bool playerHasCounters(const Server_Player *p)
     return false;
 }
 
+/// How many more counters of the kind @p counterId the @p caster's proliferate puts on @p card, as the board stands.
+int addedCounters(const rules::CardScriptLibrary *library,
+                  const QList<Server_Player *> &players,
+                  Server_Card *card,
+                  Server_Player *controller,
+                  int counterId,
+                  Server_Player *caster)
+{
+    if (!library) {
+        return 1;
+    }
+    QString kind = card->getCounterType(counterId);
+    if (kind.isEmpty()) {
+        kind = Server_Card::canonicalCounterType(counterId);
+    }
+    return effectsupport::replacedCounterCount(*library, players, card, controller, kind, 1, caster);
+}
+
 class ProliferateEffect : public PlannedEffect
 {
 public:
@@ -115,15 +134,7 @@ public:
                         continue;
                     }
                     const int before = card->getCounter(it.key());
-                    int added = 1;
-                    if (library) {
-                        QString kind = card->getCounterType(it.key());
-                        if (kind.isEmpty()) {
-                            kind = Server_Card::canonicalCounterType(it.key());
-                        }
-                        added = effectsupport::replacedCounterCount(*library, players, card, pick.controller, kind, 1,
-                                                                    caster);
-                    }
+                    const int added = addedCounters(library, players, card, pick.controller, it.key(), caster);
                     if (added <= 0) {
                         continue;
                     }
@@ -216,7 +227,12 @@ public:
             !effectsupport::amountOf(link, QStringLiteral("Amount"), ctx, &times)) {
             return QStringLiteral("how many times to proliferate can't be worked out; proliferate by hand");
         }
+        // Proliferating nothing still leaves an (empty) remembered set for the later links.
+        const bool remembers = link.has(QStringLiteral("RememberPut")) && ctx.remembered;
         if (times <= 0) {
+            if (remembers) {
+                ctx.remembered->produced = true;
+            }
             return {};
         }
         if (times > kMaxRounds) {
@@ -267,6 +283,9 @@ public:
             }
         }
         if (prompt.options.isEmpty()) {
+            if (remembers) {
+                ctx.remembered->produced = true;
+            }
             return {}; // nothing has a counter
         }
         if (prompt.options.size() > kMaxOptions) {
@@ -304,10 +323,35 @@ public:
                 rounds.append(round);
             }
         }
+        if (remembers) {
+            ctx.remembered->produced = true;
+            for (const ProliferateEffect::Round &round : rounds) {
+                for (const ProliferateEffect::CardPick &pick : round.cards) {
+                    Server_CardZone *table = pick.controller->getZones().value(ZoneNames::TABLE);
+                    Server_Card *card = table ? table->getCard(pick.cardId) : nullptr;
+                    if (card && !ctx.remembered->cards.contains(card) && getsCounter(card, pick.controller, ctx)) {
+                        ctx.remembered->cards.append(card);
+                    }
+                }
+            }
+        }
         if (!rounds.isEmpty()) {
             out.effects.append(std::make_shared<ProliferateEffect>(rounds, ctx.caster, ctx.library, ctx.players));
         }
         return {};
+    }
+
+    /// Whether proliferating @p card puts at least one counter on it (a replacement effect may stop them all).
+    static bool getsCounter(Server_Card *card, Server_Player *controller, const EffectPlanContext &ctx)
+    {
+        const QMap<int, int> counters = card->getCounters();
+        for (auto it = counters.cbegin(); it != counters.cend(); ++it) {
+            if (it.value() > 0 &&
+                addedCounters(ctx.library, ctx.players, card, controller, it.key(), ctx.caster) > 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
