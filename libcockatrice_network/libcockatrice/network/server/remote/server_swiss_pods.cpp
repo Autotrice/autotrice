@@ -76,6 +76,11 @@ bool PodEvent::havePlayed(const QString &a, const QString &b) const
     return false;
 }
 
+bool PodEvent::hasResult(int round, const QString &player) const
+{
+    return resultIndex(round, player) >= 0;
+}
+
 QList<int> PodEvent::podSizes(int count, int maxPodSize)
 {
     QList<int> sizes;
@@ -102,8 +107,8 @@ QList<int> PodEvent::podSizes(int count, int maxPodSize)
 }
 
 QList<Pod> PodEvent::arrange(const QStringList &ordered,
-                            const QList<int> &sizes,
-                            const std::function<bool(const QString &, const QString &)> &may)
+                             const QList<int> &sizes,
+                             const std::function<bool(const QString &, const QString &)> &may)
 {
     QStringList remaining = ordered;
     QList<Pod> pods;
