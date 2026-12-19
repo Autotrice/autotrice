@@ -27,13 +27,18 @@ struct AttachSpec
         QString description; ///< `creature or Vehicle`, empty when absent
         /// Aura enchants a player (`Player`, `Opponent`); the selector is then not used.
         bool playerTarget = false;
-        bool opponentOnly = false; ///< `Opponent`
-        ValidSelector selector;    ///< for permanents; unsupported parts make isSupported() false
+        bool opponentOnly = false;                                              ///< `Opponent`
+        ValidSelector::PlayerWord playerWord = ValidSelector::PlayerWord::None; ///< the player form, when playerTarget
+        ValidSelector selector; ///< for permanents; unsupported parts make isSupported() false
 
         [[nodiscard]] bool isSupported() const
         {
             return playerTarget || selector.isSupported();
         }
+        /// A permanent with @p facts as the host: No for a player-only Enchant, else its selector's answer.
+        [[nodiscard]] rules::Match matchesCard(const CardFacts &facts) const;
+        /// A player host: true when this Enchant line may enchant @p playerId, controlled by @p controllerId.
+        [[nodiscard]] bool allowsPlayer(int playerId, int controllerId) const;
     };
 
     /// `K:Equip:2`, `K:Equip:Sac<1/Creature>`, `K:Equip:3:Creature.YouCtrl+Legendary:legendary creature`.
@@ -68,6 +73,7 @@ struct AttachSpec
         QString object;            ///< `Object$`: what is attached; empty = the source card
         QString defined;           ///< `Defined$`: what it is attached to when not targeted
         QString choices;           ///< `Choices$`: the new host is chosen, not targeted
+        QString playerChoices;     ///< `PlayerChoices$`: the host player is chosen, not named
         bool move = false;         ///< `Move$ True`: moves an already attached Aura
         bool optional = false;     ///< `Optional$ True`
         bool sorcerySpeed = false; ///< `SorcerySpeed$ True`

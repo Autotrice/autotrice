@@ -557,9 +557,12 @@ TEST_F(SbaTest, OnlyAnAuraThatFellOffIsMoved)
     EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Bestow"), 1);
 }
 
-TEST_F(SbaTest, CurseThatEnchantsAPlayerIsNotReported)
+TEST_F(SbaTest, CurseThatEnchantsAPlayerIsReportedUntilItIsOnOne)
 {
-    put(players[0], "Test Curse");
+    // AURA-SBA: a Curse is an Aura too, so on nothing it is reported (CR 704.5m); on a player it is attached.
+    Server_Card *curse = put(players[0], "Test Curse");
+    EXPECT_EQ(sbasOfKind(SbaFinding::UnattachedAura).size(), 1);
+    curse->setEnchantedPlayerId(players[1]->getPlayerId());
     EXPECT_TRUE(sbasOfKind(SbaFinding::UnattachedAura).isEmpty());
 }
 

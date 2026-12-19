@@ -1669,26 +1669,89 @@ static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, Repl
 /// NumCards$ <ReplaceCount$DamageAmount[/Twice]>` or `DB$ GainLife | Defined$ <who> | LifeAmount$ <the same>`, aimed at
 /// players, or `DB$ PutCounter | Defined$ Self | CounterType$ T | CounterNum$ <the same or a literal N>`. Sets @p out
 /// and returns true only when every key on the line and the body is understood.
+/// S2b: `DB$ ReplaceEffect | VarName$ Affected | VarValue$ <where> | VarType$ ...` and `DB$ ReplaceSplitDamage |
+/// DamageTarget$ <where>` send the damage elsewhere. A plain card-to-holder redirect stays with parseDamageRedirect.
 static bool parseDamageBody(const CardFace &face, const ScriptAbility &r, ReplacementSpec::DamageBody &out)
 {
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("DamageDone")) {
         return false;
     }
-    // `AlwaysReplace$` and `ExecuteMode$` are read here; the filter parser sees the rest.
-    ScriptAbility filterLine = r;
-    filterLine.params.clear();
-    for (const auto &[key, value] : r.params) {
-        if (key != QLatin1String("AlwaysReplace") && key != QLatin1String("ExecuteMode")) {
-            filterLine.params.append({key, value});
-        }
-    }
     const QString execute = r.param(QStringLiteral("ExecuteMode")).trimmed();
     const QString always = r.param(QStringLiteral("AlwaysReplace")).trimmed();
     const QString prevention = r.param(QStringLiteral("PreventionEffect")).trimmed();
+    const QString damageTarget = r.param(QStringLiteral("DamageTarget")).trimmed();
     if ((!execute.isEmpty() && execute != QLatin1String("PerSource") && execute != QLatin1String("PerTarget")) ||
         (!always.isEmpty() && always != QLatin1String("True")) ||
         (!prevention.isEmpty() && prevention != QLatin1String("True"))) {
         return false;
+    }
+    const ScriptAbility body = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
+    if (!body.isValid() || body.kind != QLatin1String("DB")) {
+        return false;
+    }
+    // S2b: the body names where the damage goes instead. `ReplaceEffect` changes the affected entity;
+    // `ReplaceSplitDamage` sends at most `Amount$` (1) of it.
+    QString redirect;
+    int split = 0;
+    if (body.api == QLatin1String("ReplaceEffect") || body.api == QLatin1String("ReplaceSplitDamage")) {
+        const bool splitBody = body.api == QLatin1String("ReplaceSplitDamage");
+        static const QSet<QString> replaceKeys = {"VarName", "VarValue", "VarType"};
+        static const QSet<QString> splitKeys = {"DamageTarget"};
+        if (splitBody ? !onlyKeys(body, splitKeys) : !onlyKeys(body, replaceKeys)) {
+            return false;
+        }
+        if (splitBody) {
+            const QString amount = r.param(QStringLiteral("Amount")).trimmed();
+            bool ok = false;
+            const int next = amount.toInt(&ok);
+            if (!amount.isEmpty() && (!ok || next != 1)) {
+                return false;
+            }
+            redirect = body.param(QStringLiteral("DamageTarget")).trimmed();
+            split = 1;
+        } else {
+            if (body.param(QStringLiteral("VarName")).trimmed() != QLatin1String("Affected")) {
+                return false;
+            }
+            const QString type = body.param(QStringLiteral("VarType")).trimmed();
+            if (type != QLatin1String("Card") && type != QLatin1String("Player") &&
+                type != QLatin1String("GameEntity")) {
+                return false;
+            }
+            redirect = body.param(QStringLiteral("VarValue")).trimmed();
+        }
+        const bool sameTarget = damageTarget.isEmpty() || damageTarget == redirect ||
+                                ((damageTarget == QLatin1String("Self") && redirect == QLatin1String("EffectSource")) ||
+                                 (damageTarget == QLatin1String("EffectSource") && redirect == QLatin1String("Self")));
+        if (redirect.isEmpty() || !sameTarget) {
+            return false;
+        }
+        if (split == 0 && redirect == QLatin1String("Self")) {
+            // Already read as a DamageRedirectLine (C3a): the holder takes the damage. Only the split form of it is
+            // new here.
+            return false;
+        }
+        if (redirect == QLatin1String("Self") || redirect == QLatin1String("EffectSource")) {
+            out.redirectTo = ReplacementSpec::DamageBody::Holder;
+        } else if (redirect == QLatin1String("You")) {
+            out.redirectTo = ReplacementSpec::DamageBody::Controller;
+        } else if (redirect == QLatin1String("ReplacedSourceController")) {
+            out.redirectTo = ReplacementSpec::DamageBody::SourceController;
+        } else if (redirect == QLatin1String("Remembered")) {
+            out.redirectTo = ReplacementSpec::DamageBody::Remembered;
+        } else {
+            return false;
+        }
+    }
+    // `AlwaysReplace$`, `ExecuteMode$`, `DamageTarget$` and (for a split body) `Amount$` are read here; the filter
+    // parser sees the rest.
+    ScriptAbility filterLine = r;
+    filterLine.params.clear();
+    for (const auto &[key, value] : r.params) {
+        if (key != QLatin1String("AlwaysReplace") && key != QLatin1String("ExecuteMode") &&
+            key != QLatin1String("DamageTarget") && (split == 0 || key != QLatin1String("Amount"))) {
+            filterLine.params.append({key, value});
+        }
     }
     out.filter = parsePrevention(filterLine, true);
     const ReplacementSpec::Prevention &f = out.filter;
@@ -1696,9 +1759,12 @@ static bool parseDamageBody(const CardFace &face, const ScriptAbility &r, Replac
         !(f.targetYou || f.targetPlayer || f.targetOpponent)) {
         return false;
     }
-    const ScriptAbility body = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
-    if (!body.isValid() || body.kind != QLatin1String("DB")) {
-        return false;
+    if (!redirect.isEmpty()) {
+        out.api = ReplacementSpec::DamageBody::Redirect;
+        out.split = split;
+        out.prevention = prevention == QLatin1String("True");
+        out.alwaysReplace = always == QLatin1String("True");
+        return true;
     }
     if (body.api == QLatin1String("PutCounter")) {
         // Counters on the permanent holding the line, as many as the damage or a literal number.
@@ -2057,6 +2123,10 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
 
     if (parseDamageBody(face, line, spec.damageBody)) {
         spec.kind = DamageBodyLine;
+        // S2b: the redirect bodies are planned by planReplacementBody itself from damageBody; the run chain keeps the
+        // body's name and text so the allow-list and the planner can read it.
+        const QString with = line.param(QStringLiteral("ReplaceWith")).trimmed();
+        spec.runChain = ReplacementSpec::RunChain{with, ScriptAbility::parse(face.svars.value(with)), false};
         return spec;
     }
 
@@ -2178,6 +2248,10 @@ std::optional<ReplacementSpec::DrawBody> ReplacementSpec::parseDrawBody(const Ca
 
 bool ReplacementSpec::bodySupported(const CardFace &face) const
 {
+    // S2b: a redirect body is planned by planReplacementBody from damageBody (it is not an ordinary handler chain).
+    if (damageBody.api == DamageBody::Redirect) {
+        return true;
+    }
     if (!runChain) {
         return false;
     }

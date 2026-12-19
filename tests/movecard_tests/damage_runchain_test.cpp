@@ -5,6 +5,7 @@
  */
 
 #include "game/game_config.h"
+#include "game/server_arrow.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
@@ -20,6 +21,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
@@ -112,12 +114,42 @@ const char *kScripts[][2] = {
               "ReplaceWith$ Hit | AlwaysReplace$ True | PreventionEffect$ True\n"
               "SVar:Hit:DB$ Mill | Defined$ Opponent | NumCards$ X | SubAbility$ Next\n"
               "SVar:X:ReplaceCount$DamageAmount\nSVar:Next:DB$ Draw | Defined$ You | NumCards$ 1\n"},
+    {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\n"},
+    // S2b: damage to you is dealt to the card this permanent remembers instead.
+    {"redirector", "Name:Test Redirector\nManaCost:1 W\nTypes:Creature Human\nPT:1/6\n"
+                   "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ Send | "
+                   "DamageTarget$ Remembered\n"
+                   "SVar:Send:DB$ ReplaceEffect | VarName$ Affected | VarValue$ Remembered | VarType$ Card\n"},
+    // S2b: damage to any player is dealt to this permanent's controller instead.
+    {"mirror", "Name:Test Mirror\nManaCost:1 W\nTypes:Creature Human\nPT:1/6\n"
+               "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Player | ReplaceWith$ Send | "
+               "DamageTarget$ You\n"
+               "SVar:Send:DB$ ReplaceEffect | VarName$ Affected | VarValue$ You | VarType$ Player\n"},
+    // S2b: damage to you is dealt to the controller of the damage's source instead.
+    {"backlash", "Name:Test Backlash\nManaCost:1 W\nTypes:Creature Human\nPT:1/6\n"
+                 "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ Send | "
+                 "DamageTarget$ ReplacedSourceController\n"
+                 "SVar:Send:DB$ ReplaceEffect | VarName$ Affected | VarValue$ ReplacedSourceController | "
+                 "VarType$ Player\n"},
+    // S2b: the next 1 damage to you is dealt to the card this permanent remembers instead.
+    {"splitter", "Name:Test Splitter\nManaCost:1 W\nTypes:Creature Human\nPT:1/6\n"
+                 "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ Send | "
+                 "DamageTarget$ Remembered | Amount$ 1\n"
+                 "SVar:Send:DB$ ReplaceSplitDamage | DamageTarget$ Remembered\n"},
+    {"sponge", "Name:Test Sponge\nManaCost:1\nTypes:Creature Wall\nPT:0/20\n"},
+    // The doubling body already runs as a DamageAmountLine (F2-3).
+    {"doubler", "Name:Test Doubler\nManaCost:1 R\nTypes:Creature Goblin\nPT:1/1\n"
+                "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ DmgTwice\n"
+                "SVar:DmgTwice:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ X\n"
+                "SVar:X:ReplaceCount$DamageAmount/Twice\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Mind", "Test Soother", "Test Chain", "Test Bubble", "Test Lives"}) {
+    for (const char *name :
+         {"Test Mind", "Test Soother", "Test Chain", "Test Bubble", "Test Lives", "Test Bolt", "Test Redirector",
+          "Test Mirror", "Test Backlash", "Test Splitter", "Test Sponge", "Test Doubler"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 25; ++i) {
@@ -239,6 +271,37 @@ protected:
         Command_UndoResolve cmd;
         ResponseContainer rc(0);
         return player->cmdUndoResolve(cmd, rc, ges);
+    }
+
+    static int lifeOf(Server_Player *player)
+    {
+        return player->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
+    }
+
+    static Response::ResponseCode arrow(Server_Player *player, const Server_Card *spell, Server_ArrowTarget *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(spell->getZone()->getPlayer()->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        if (auto *card = dynamic_cast<Server_Card *>(target)) {
+            cmd.set_target_player_id(card->getZone()->getPlayer()->getPlayerId());
+            cmd.set_target_zone(card->getZone()->getName().toStdString());
+            cmd.set_target_card_id(card->getId());
+        } else {
+            cmd.set_target_player_id(dynamic_cast<Server_Player *>(target)->getPlayerId());
+        }
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdCreateArrow(cmd, rc, ges);
+    }
+
+    /// Casts a Test Bolt from @p caster at @p target and resolves it.
+    Response::ResponseCode bolt(Server_Player *caster, Server_ArrowTarget *target, GameEventStorage &ges)
+    {
+        Server_Card *spell = put(caster, "Test Bolt", ZoneNames::STACK);
+        EXPECT_EQ(arrow(caster, spell, target), Response::RespOk);
+        return resolve(caster, spell, ges);
     }
 
     static QString noticeText(const GameEventStorage &ges)
@@ -386,6 +449,121 @@ TEST_F(DamageRunchainTest, AutomationOffLeavesTheDamageToThePlayers)
     Command_DealCombatDamage deal;
     players[0]->cmdDealCombatDamage(deal, rc, ges);
     EXPECT_EQ(size(players[1], ZoneNames::DECK), deck1);
+}
+
+// S2b: a permanent-held `ReplaceEffect | Affected Remembered Card` body sends the damage to that card instead.
+TEST_F(DamageRunchainTest, RedirectToARememberedCardTakesTheDamageAndUndoes)
+{
+    startGame();
+    Server_Card *redirector = put(players[1], "Test Redirector");
+    Server_Card *sponge = put(players[1], "Test Sponge");
+    redirector->setRemembered({sponge}, {}, true);
+    const int before = lifeOf(players[1]);
+    GameEventStorage ges;
+    ASSERT_EQ(bolt(players[0], players[1], ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(lifeOf(players[1]), before);
+    EXPECT_EQ(sponge->getDamage(), 3);
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(lifeOf(players[1]), before);
+    EXPECT_EQ(sponge->getDamage(), 0);
+}
+
+// S2b: `VarValue$ You | VarType$ Player` sends any player's damage to the line's controller.
+TEST_F(DamageRunchainTest, RedirectToTheHolderControllerAndUndo)
+{
+    startGame();
+    put(players[0], "Test Mirror");
+    const int before0 = lifeOf(players[0]);
+    const int before1 = lifeOf(players[1]);
+    GameEventStorage ges;
+    ASSERT_EQ(bolt(players[0], players[1], ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(lifeOf(players[1]), before1);
+    EXPECT_EQ(lifeOf(players[0]), before0 - 3);
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(lifeOf(players[0]), before0);
+    EXPECT_EQ(lifeOf(players[1]), before1);
+}
+
+// S2b: `VarValue$ ReplacedSourceController` sends the damage to whoever controlled its source.
+TEST_F(DamageRunchainTest, RedirectToTheSourceControllerAndUndo)
+{
+    startGame();
+    put(players[1], "Test Backlash");
+    const int before0 = lifeOf(players[0]);
+    const int before1 = lifeOf(players[1]);
+    GameEventStorage ges;
+    ASSERT_EQ(bolt(players[0], players[1], ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(lifeOf(players[1]), before1);
+    EXPECT_EQ(lifeOf(players[0]), before0 - 3);
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(lifeOf(players[0]), before0);
+    EXPECT_EQ(lifeOf(players[1]), before1);
+}
+
+// S2b: `ReplaceSplitDamage` sends only the next 1 damage; the rest is dealt normally. Undo takes back both halves.
+TEST_F(DamageRunchainTest, SplitRedirectSendsOneAndDealsTheRestAndUndoes)
+{
+    startGame();
+    Server_Card *splitter = put(players[1], "Test Splitter");
+    Server_Card *sponge = put(players[1], "Test Sponge");
+    splitter->setRemembered({sponge}, {}, true);
+    const int before = lifeOf(players[1]);
+    GameEventStorage ges;
+    ASSERT_EQ(bolt(players[0], players[1], ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(lifeOf(players[1]), before - 2);
+    EXPECT_EQ(sponge->getDamage(), 1);
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(lifeOf(players[1]), before);
+    EXPECT_EQ(sponge->getDamage(), 0);
+}
+
+// The DmgTwice body already runs as a DamageAmountLine (F2-3): the damage is doubled and undo restores it.
+TEST_F(DamageRunchainTest, DoublingBodyDoublesTheDamageAndUndoes)
+{
+    startGame();
+    put(players[1], "Test Doubler");
+    const int before = lifeOf(players[1]);
+    GameEventStorage ges;
+    ASSERT_EQ(bolt(players[0], players[1], ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(lifeOf(players[1]), before - 6);
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(lifeOf(players[1]), before);
+}
+
+// S2b: a redirect that does not match the damaged player replaces nothing: the damage is dealt normally.
+TEST_F(DamageRunchainTest, RedirectorThatDoesNotMatchLeavesThePlayerDamageAndUndoes)
+{
+    startGame();
+    put(players[1], "Test Redirector"); // `ValidTarget$ You`: only its controller's damage
+    const int before0 = lifeOf(players[0]);
+    const int before1 = lifeOf(players[1]);
+    GameEventStorage ges;
+    ASSERT_EQ(bolt(players[0], players[0], ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(lifeOf(players[0]), before0 - 3);
+    EXPECT_EQ(lifeOf(players[1]), before1);
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(lifeOf(players[0]), before0);
+    EXPECT_EQ(lifeOf(players[1]), before1);
+}
+
+// S2b: the same non-matching redirect does not touch damage to a permanent either.
+TEST_F(DamageRunchainTest, RedirectorThatDoesNotMatchLeavesPermanentDamageAndUndoes)
+{
+    startGame();
+    put(players[1], "Test Redirector");
+    Server_Card *sponge = put(players[0], "Test Sponge");
+    GameEventStorage ges;
+    ASSERT_EQ(bolt(players[0], sponge, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(sponge->getDamage(), 3);
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(sponge->getDamage(), 0);
 }
 
 } // namespace
