@@ -103,12 +103,12 @@ TEST(TriggerAttacks, UnsupportedShapesNameTheirReason)
     // TRIGGER-VALID-SADDLE: IsSaddled is judged for Mode$ Attacks; a batch or a multi-alternative selector is not.
     EXPECT_TRUE(reasons("Mode$ Attacks | ValidCard$ Card.Self+IsSaddled | Execute$ X").isEmpty());
     EXPECT_EQ(reasons("Mode$ AttackersDeclared | ValidAttackers$ Card.Self+IsSaddled | Execute$ X"),
-              QStringList{"trigger-valid:Card.Self+IsSaddled"});
+              QStringList{"valid:IsSaddled"});
     EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self+IsSaddled,Creature.YouCtrl | Execute$ X"),
-              QStringList{"trigger-valid:Card.Self+IsSaddled,Creature.YouCtrl"});
+              QStringList{"valid:IsSaddled"});
     // ATTACHED-BY-VALID: EquippedBy is judged now.
     EXPECT_TRUE(reasons("Mode$ Attacks | ValidCard$ Card.EquippedBy | Execute$ X").isEmpty());
-    EXPECT_EQ(reasons("Mode$ Attacks | Execute$ X"), QStringList{"trigger-valid:(none)"});
+    EXPECT_EQ(reasons("Mode$ Attacks | Execute$ X"), QStringList{"valid:(none)"});
     EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self | Attacked$ Player.withMostLife | Execute$ X"),
               QStringList{"trigger-param:Attacks.Attacked"});
     EXPECT_TRUE(reasons("Mode$ Attacks | ValidCard$ Card.Self | Attacked$ Battle | Execute$ X").isEmpty());
