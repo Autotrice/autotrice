@@ -121,6 +121,10 @@ struct ReplacementSpec
         /// `Shuffle$`, `NoShuffle$`, `LibraryPosition$`) whose `moveBody` is supported. The card goes to that zone
         /// instead; moveVerdict applies it to automated and manual moves alike (a library destination says where).
         MoveBodyLine,
+        /// S2a2: `Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | DayTime$ Neither | ReplaceWith$
+        /// <SVar: DB$ DayTime | Value$ Day|Night>` (Brimstone Vandal, Firmament Sage, The Celestus style): as the card
+        /// enters, it becomes day (or night) if it is neither. The server keeps the day/night state.
+        EnterDayTimeLine,
     };
 
     /// Events an automated resolve can cause, as a bit set (see events).
@@ -164,6 +168,9 @@ struct ReplacementSpec
      *   (`PlayerCountPlayers$LowestLifeTotal`).
      * - `ConditionNotYourTurn`: enters tapped when the controller is not the active player
      *   (`ConditionPlayerTurn$ False`).
+     * - `ConditionStartingPlayerTurns`: enters tapped when the controller's `Count$StartingPlayer.<a>.<b>` value
+     *   (plus their own turn count for `Count$YourTurns/Plus.`) satisfies `compare` (Captivating Crossroads,
+     *   Desert Cenote, Potential Horizon).
      * - `UnlessPayLife`: prompts the controller (`UNLESS_PAY`) to pay `payLife` life or enter tapped
      *   (shocklands `PayLife<2>`, bolt-land MDFCs `PayLife<3>`).
      * - `UnlessReveal`: prompts the controller (`UNLESS_PAY`) to reveal a hand card matching `selector` or enter
@@ -178,15 +185,21 @@ struct ReplacementSpec
             ConditionOpponents,
             ConditionLowestLife,
             ConditionNotYourTurn,
+            ConditionStartingPlayerTurns,
             UnlessPayLife,
             UnlessReveal,
         };
         Mode mode = Unconditional;
         ValidSelector selector;   ///< ConditionPresent; UnlessReveal: the hand cards that may be revealed
-        ConditionCompare compare; ///< ConditionPresent / ConditionOpponents / ConditionLowestLife
-        int payLife = 0;          ///< UnlessPayLife (> 0)
-        QString counterType;      ///< Unconditional: it also enters with `counterCount` counters of this type
-        int counterCount = 0;     ///< 0 when the line puts no counters
+        ConditionCompare compare; ///< ConditionPresent / ConditionOpponents / ConditionLowestLife / StartingPlayerTurns
+        /// ConditionStartingPlayerTurns: `Count$StartingPlayer.<starting>.<otherwise>`: the value added for the
+        /// starting player and for anyone else.
+        int startingValue = 0;
+        int otherwiseValue = 0;
+        bool usesYourTurns = false; ///< the expression also added the controller's own turn count (`Count$YourTurns`)
+        int payLife = 0;            ///< UnlessPayLife (> 0)
+        QString counterType;        ///< Unconditional: it also enters with `counterCount` counters of this type
+        int counterCount = 0;       ///< 0 when the line puts no counters
     } enterTapped;
 
     /**
@@ -497,6 +510,18 @@ struct ReplacementSpec
         bool shuffle = false;   ///< `Shuffle$ True` (Library)
     } enterRedirect;
 
+    /// `EnterDayTime`: a `DayTime$ Neither` enter line makes it day (or night) as the card enters.
+    struct EnterDayTime
+    {
+        enum Value
+        {
+            Day,
+            Night,
+        };
+        bool present = false;
+        Value value = Day; ///< the `DB$ DayTime | Value$` of the body
+    } enterDayTime;
+
     /// C1-9: a body that is itself `DB$ Draw | Defined$ <You / ReplacedPlayer / both> | NumCards$ <N or
     /// ReplaceCount$Number/Plus.N>`. The draw gate turns it into draws by other players instead of running a handler.
     struct DrawBody
@@ -520,6 +545,10 @@ struct ReplacementSpec
         Untapped
     };
     HolderState entersTappedHolder = HolderState::Any;
+    /// `EntersTappedLine`: the body's `SubAbility$` is the self-exile tail
+    /// (`DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile`): the Effect is used up once the line
+    /// has applied (Edgar, Master Machinist; Loch Larent's boon).
+    bool entersTappedSelfExile = false;
 
     /// `RememberedEntersWithCounters`: the counters an entering card gets from an Effect's or a permanent's
     /// `Event$ Moved | Destination$ Battlefield | ReplaceWith$ <DB$ PutCounter | Defined$ ReplacedCard | ETB$ True>`
@@ -618,7 +647,7 @@ struct ReplacementSpec
                kind == EntersUntappedLine || kind == RememberedEntersWithCounters || kind == LifeGainAmountLine ||
                kind == RollDiceAdvantageLine || kind == DamageCounterRemovalLine || kind == DrawAmountLine ||
                kind == SelfCantBeCountered || kind == GrantedCantBeCountered || kind == DamageRedirectLine ||
-               kind == DamageBodyLine || kind == MoveBodyLine;
+               kind == DamageBodyLine || kind == MoveBodyLine || kind == EnterDayTimeLine;
     }
     [[nodiscard]] QString reason() const
     {

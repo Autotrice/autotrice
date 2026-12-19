@@ -187,6 +187,16 @@ class Server_Game : public QObject
 {
     Q_OBJECT
     friend struct SimGameAccess; // tests/sim/sim_runner reads the reconnect snapshot
+public:
+    /// S2a2: the game's day/night state (CR 730). Only a `DayTime$ Neither` enter line changes it so far; it is kept
+    /// for the game and taken back with the resolve that set it.
+    enum class DayTime
+    {
+        Neither,
+        Day,
+        Night,
+    };
+
 private:
     struct RulesState;
     std::unique_ptr<RulesState> rules;
@@ -213,6 +223,10 @@ private:
     QList<int> gameTypes;
     int activePlayer, activePhase;
     int turnNumber = 0; ///< turns the current game has had, the current one included (0 before the first)
+    /// S2a2: day or night (CR 730), set by a `DayTime$ Neither` enter line; neither before the first such card.
+    DayTime dayTime = DayTime::Neither;
+    int startingPlayerId = -1;  ///< S2a2: who took the first turn (Forge `Count$StartingPlayer`)
+    QHash<int, int> turnsTaken; ///< S2a2: turns each player has taken (Forge `Count$YourTurns`)
     /// Winner of the start-of-game d20 roll-off; the first nextTurn() starts with them, then it is cleared.
     int rolledFirstPlayer = -1;
     bool onlyBuddies, onlyRegistered;
@@ -817,6 +831,24 @@ public:
     int getTurnNumber() const
     {
         return turnNumber;
+    }
+    /// S2a2: who took the first turn (Forge `Count$StartingPlayer`), -1 before the first turn.
+    int getStartingPlayer() const
+    {
+        return startingPlayerId;
+    }
+    /// S2a2: how many turns @p playerId has taken (Forge `Count$YourTurns`), extra turns included.
+    int getTurnsTaken(int playerId) const
+    {
+        return turnsTaken.value(playerId);
+    }
+    DayTime getDayTime() const
+    {
+        return dayTime;
+    }
+    void setDayTime(DayTime value)
+    {
+        dayTime = value;
     }
     /// D5 DURATION-SWEEP: ends every timed effect that is over at @p moment: until-end-of-turn buffs, effect statics
     /// and delayed triggers, and (after a TurnStart sweep) control gained for a turn. Each group that ends is announced

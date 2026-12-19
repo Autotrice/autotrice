@@ -10069,6 +10069,8 @@ bool withoutRestored(ResolveUndoStep &step, const QSet<CardIdKey> &restored)
             // KW-SUSPEND: a suspended card cast later in the same resolve comes back to exile before this is undone.
             return step.counterZone.isEmpty() ||
                    !restored.contains(cardKey(step.playerId, step.counterZone, step.cardId));
+        case ResolveUndoStep::DayTime:
+            return true; // no card is involved; it is undone in order like the others
         default:
             return true;
     }
@@ -10315,6 +10317,8 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
             }
             case ResolveUndoStep::Damage:
                 break; // damage that is gone (turn change, card moved by hand) is skipped, not a refusal
+            case ResolveUndoStep::DayTime:
+                break; // the day/night state is always there to put back
             case ResolveUndoStep::CardCounter: {
                 Server_Player *p = findLivePlayer(game, step.playerId);
                 if (!step.counterZone.isEmpty()) {
@@ -10650,6 +10654,9 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 break;
             case ResolveUndoStep::Designation:
                 game->setDesignationHolder(step.designation, step.previousHolder, ges);
+                break;
+            case ResolveUndoStep::DayTime:
+                game->setDayTime(Server_Game::DayTime(step.dayTimeBefore));
                 break;
             case ResolveUndoStep::Damage:
                 creaturedamage::undoDamageStep(game, step, ges);

@@ -644,7 +644,8 @@ bool entersTappedByLine(Server_Game *game,
                         const Server_Player *controller,
                         const QSet<const Server_Card *> &entering,
                         bool *tappedUnknown = nullptr,
-                        const std::function<rules::CardFacts(const Server_Player *, const Server_Card *)> &factsFn = {})
+                        const std::function<rules::CardFacts(const Server_Player *, const Server_Card *)> &factsFn = {},
+                        QList<int> *selfExileIds = nullptr)
 {
     bool found = false;
     for (Server_Player *holderPlayer : live) {
@@ -719,6 +720,9 @@ bool entersTappedByLine(Server_Game *game,
             const rules::Match m = spec.entersTappedValid.matches(facts);
             if (m == rules::Match::Yes) {
                 found = true;
+                if (selfExileIds && spec.entersTappedSelfExile) {
+                    selfExileIds->append(source.effectId);
+                }
             } else if (m == rules::Match::Unknown && tappedUnknown) {
                 *tappedUnknown = true;
             }
@@ -844,6 +848,7 @@ void refreshTokenMove(rules::TurnHistory &history, const rules::CardScriptLibrar
 bool selfEnterConditionHolds(const rules::ReplacementSpec::EnterTapped &et,
                              const rules::CardScriptLibrary &library,
                              const QList<Server_Player *> &live,
+                             const Server_Game *game,
                              const Server_Player *controller,
                              const Server_Card *card,
                              const QSet<const Server_Card *> &enteringSet,
@@ -905,6 +910,15 @@ bool selfEnterConditionHolds(const rules::ReplacementSpec::EnterTapped &et,
         }
         case rules::ReplacementSpec::EnterTapped::ConditionNotYourTurn:
             return controller && activePlayerId != controller->getPlayerId();
+        case rules::ReplacementSpec::EnterTapped::ConditionStartingPlayerTurns: {
+            if (!controller || !game) {
+                return false;
+            }
+            const int turns = et.usesYourTurns ? game->getTurnsTaken(controller->getPlayerId()) : 0;
+            const bool starting = game->getStartingPlayer() == controller->getPlayerId();
+            const int value = turns + (starting ? et.startingValue : et.otherwiseValue);
+            return et.compare.test(value, et.compare.value);
+        }
         case rules::ReplacementSpec::EnterTapped::UnlessPayLife:
         case rules::ReplacementSpec::EnterTapped::UnlessReveal:
             return false;
@@ -2609,11 +2623,17 @@ bool evaluatePreMoveTapAndUntap(Server_Game *game,
         return holderFactsForLookahead(lookahead, library, controller, holderPlayer, item.card, holder);
     };
     bool extTappedUnknown = false;
-    const bool extTapped =
-        entersTappedByLine(game, library, live, item.card, controller, excludedFromBoard, &extTappedUnknown, factsFn);
+    QList<int> selfExileIds;
+    const bool extTapped = entersTappedByLine(game, library, live, item.card, controller, excludedFromBoard,
+                                              &extTappedUnknown, factsFn, &selfExileIds);
     bool extUntappedUnreadable = false;
     const bool extUntapped = entersUntappedByLine(game, library, live, item.card, controller, excludedFromBoard,
                                                   extUntappedUnreadable, factsFn);
+    const auto settleSelfExile = [&]() {
+        if (extTapped && !extUntapped && plan.finalTapped) {
+            plan.retireEffectIds = selfExileIds;
+        }
+    };
 
     const QString selfTapKey = QStringLiteral("selfEntersTapped:%1").arg(prof);
     const QString selfUnlessLifeKey = QStringLiteral("selfUnlessLife:%1").arg(prof);
@@ -2642,7 +2662,7 @@ bool evaluatePreMoveTapAndUntap(Server_Game *game,
                         tapUnlessReveal = &et;
                     }
                 } else if (!plan.usedLines.contains(selfTapKey) &&
-                           selfEnterConditionHolds(et, library, live, controller, item.card, excludedFromBoard,
+                           selfEnterConditionHolds(et, library, live, game, controller, item.card, excludedFromBoard,
                                                    game->getActivePlayer(), lifeSpentByPlayer)) {
                     selfTapped = true;
                 }
@@ -2743,6 +2763,7 @@ bool evaluatePreMoveTapAndUntap(Server_Game *game,
                 plan.usedLines.insert(selfUnlessLifeKey);
                 plan.usedLines.insert(selfUnlessRevealKey);
                 plan.tapDecided = true;
+                settleSelfExile();
                 return true;
             }
         }
@@ -2753,6 +2774,7 @@ bool evaluatePreMoveTapAndUntap(Server_Game *game,
         plan.usedLines.insert(selfUnlessLifeKey);
         plan.usedLines.insert(selfUnlessRevealKey);
         plan.tapDecided = true;
+        settleSelfExile();
         return true;
     }
 
@@ -2810,6 +2832,7 @@ bool evaluatePreMoveTapAndUntap(Server_Game *game,
                 plan.usedLines.insert(selfTapKey);
                 plan.usedLines.insert(selfUnlessRevealKey);
                 plan.tapDecided = true;
+                settleSelfExile();
                 return true;
             }
         }
@@ -2819,6 +2842,7 @@ bool evaluatePreMoveTapAndUntap(Server_Game *game,
         plan.usedLines.insert(selfTapKey);
         plan.usedLines.insert(selfUnlessRevealKey);
         plan.tapDecided = true;
+        settleSelfExile();
         return true;
     }
 
@@ -2827,6 +2851,7 @@ bool evaluatePreMoveTapAndUntap(Server_Game *game,
         res.kind == effectsupport::OrderResult<TapOrderState>::Kind::Unique ? res.state.tapped : plan.effectTapped;
     plan.usedLines.insert(selfTapKey);
     plan.tapDecided = true;
+    settleSelfExile();
     return true;
 }
 
@@ -3049,11 +3074,17 @@ std::optional<PendingResolve> EnterBatch::evaluateTapAndUntap(Server_Game *game,
         return holderFactsForLookahead(lookahead, library, controller, holderPlayer, card, holder);
     };
     bool extTappedUnknown = false;
-    const bool extTapped =
-        entersTappedByLine(game, library, live, card, controller, enteringSet, &extTappedUnknown, factsFn);
+    QList<int> selfExileIds;
+    const bool extTapped = entersTappedByLine(game, library, live, card, controller, enteringSet, &extTappedUnknown,
+                                              factsFn, &selfExileIds);
     bool extUntappedUnreadable = false;
     const bool extUntapped =
         entersUntappedByLine(game, library, live, card, controller, enteringSet, extUntappedUnreadable, factsFn);
+    const auto settleSelfExile = [&]() {
+        if (extTapped && !extUntapped && plan.finalTapped) {
+            plan.retireEffectIds = selfExileIds;
+        }
+    };
 
     const QString selfTapKey = QStringLiteral("selfEntersTapped:%1").arg(prof);
     const QString selfUnlessLifeKey = QStringLiteral("selfUnlessLife:%1").arg(prof);
@@ -3082,7 +3113,7 @@ std::optional<PendingResolve> EnterBatch::evaluateTapAndUntap(Server_Game *game,
                         tapUnlessReveal = &et;
                     }
                 } else if (!plan.usedLines.contains(selfTapKey) &&
-                           selfEnterConditionHolds(et, library, live, controller, card, enteringSet,
+                           selfEnterConditionHolds(et, library, live, game, controller, card, enteringSet,
                                                    game->getActivePlayer())) {
                     selfTapped = true;
                 }
@@ -3173,6 +3204,7 @@ std::optional<PendingResolve> EnterBatch::evaluateTapAndUntap(Server_Game *game,
         plan.usedLines.insert(selfUnlessLifeKey);
         plan.usedLines.insert(selfUnlessRevealKey);
         plan.tapDecided = true;
+        settleSelfExile();
         return std::nullopt;
     }
 
@@ -3216,6 +3248,7 @@ std::optional<PendingResolve> EnterBatch::evaluateTapAndUntap(Server_Game *game,
         plan.usedLines.insert(selfTapKey);
         plan.usedLines.insert(selfUnlessRevealKey);
         plan.tapDecided = true;
+        settleSelfExile();
         return std::nullopt;
     }
 
@@ -3224,6 +3257,7 @@ std::optional<PendingResolve> EnterBatch::evaluateTapAndUntap(Server_Game *game,
         res.kind == effectsupport::OrderResult<TapOrderState>::Kind::Unique ? res.state.tapped : plan.effectTapped;
     plan.usedLines.insert(selfTapKey);
     plan.tapDecided = true;
+    settleSelfExile();
     return std::nullopt;
 }
 
@@ -3276,6 +3310,17 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
     } else if (!plan.manualTapped && card->getTapped()) {
         mutators::setCardTapped(controller, ges, card, false, false);
         serverrules::invalidateActiveEvalCache(game);
+    }
+
+    // S2a2: a once-only enter line that applied retires its Effect (the body's self-exile tail).
+    if (!plan.retireEffectIds.isEmpty()) {
+        for (int effectId : plan.retireEffectIds) {
+            ResolveUndoStep step;
+            if (effectsupport::retireEffectStatic(game, effectId, step) && undoSteps) {
+                undoSteps->append(step);
+            }
+        }
+        plan.retireEffectIds.clear();
     }
 
     // PW-LOYALTY: planeswalker starting loyalty adds onto any arrival/WithCounters loyalty (CR 614.5 usedLines).
@@ -3402,6 +3447,43 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                     effectsupport::replacedCounterCount(library, live, card, controller, spec.enterTapped.counterType,
                                                         spec.enterTapped.counterCount, controller, enteringSet);
                 addCounterDelta(ges, controller, table, card, spec.enterTapped.counterType, amount, undoSteps);
+            }
+        }
+
+        // S2a2: a `DayTime$ Neither` enter line makes it day (or night) as the card enters (CR 730).
+        for (int rIdx = 0; rIdx < face->replacements.size(); ++rIdx) {
+            const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*face, face->replacements.at(rIdx));
+            if (spec.kind != rules::ReplacementSpec::EnterDayTimeLine || !spec.enterDayTime.present) {
+                continue;
+            }
+            const QString dayKey = QStringLiteral("dayTime:%1:%2").arg(prof).arg(rIdx);
+            if (plan.usedLines.contains(dayKey)) {
+                continue;
+            }
+            plan.usedLines.insert(dayKey);
+            if (ownAbilitiesLost) {
+                continue;
+            }
+            if (ownAbilitiesUncertain) {
+                plan.manualFallback = true;
+                emitPreMoveRefusal(
+                    game, controller, card,
+                    {lookahead.uncertaintyReason, QStringLiteral("becomes day or night"), QStringLiteral("enter")},
+                    ges);
+                continue;
+            }
+            const Server_Game::DayTime before = game->getDayTime();
+            if (before != Server_Game::DayTime::Neither) {
+                continue;
+            }
+            game->setDayTime(spec.enterDayTime.value == rules::ReplacementSpec::EnterDayTime::Day
+                                 ? Server_Game::DayTime::Day
+                                 : Server_Game::DayTime::Night);
+            if (undoSteps) {
+                ResolveUndoStep step;
+                step.kind = ResolveUndoStep::DayTime;
+                step.dayTimeBefore = int(before);
+                undoSteps->append(step);
             }
         }
     }

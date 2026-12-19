@@ -931,6 +931,9 @@ void Server_Game::doStartGameIfReady(bool forceStartGame)
 
     activePlayer = -1;
     turnNumber = 0;
+    dayTime = DayTime::Neither;
+    startingPlayerId = -1;
+    turnsTaken.clear();
     rolledFirstPlayer = -1;
     rules->extraTurnQueue.clear();
     rules->turnsToSkip.clear();
@@ -3279,6 +3282,10 @@ void Server_Game::setActivePlayer(int _activePlayer)
     rules->pendingSkippedSeats.clear();
     activePlayer = _activePlayer;
     ++turnNumber;
+    if (startingPlayerId < 0) {
+        startingPlayerId = _activePlayer; // S2a2: Count$StartingPlayer reads the first turn's player
+    }
+    ++turnsTaken[_activePlayer]; // S2a2: Count$YourTurns
     if (!rules->startingExtraTurn) {
         rules->lastRegularTurnPlayer = _activePlayer;
     }
