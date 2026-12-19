@@ -203,6 +203,8 @@ struct TriggerSpec
     bool staticMana =
         false; ///< TapsForMana: `Static$ True`, a triggered mana ability the mana path resolves at once (never offered)
     QString produced; ///< TapsForMana: `Produced$` mana letters (WUBRGC) the tap must have added; empty for any
+    /// TapsForMana: `Produced$ Chosen` / `ChosenColor`: the tap must have added the colour the trigger's source chose.
+    bool producedChosen = false;
     TargetsFilter targetsValid; ///< SpellCast triggers: `TargetsValid$`, judged against each target as it is chosen
     bool hasTargetsValid = false;
     /// SpellCast triggers: `IsSingleTarget$ True` (with TargetsValid$): offered only when the spell can have no other

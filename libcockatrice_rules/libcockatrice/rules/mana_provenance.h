@@ -40,10 +40,16 @@ struct ProvenanceLot
     int facts = 0; ///< ManaOrigin bits
     int sourceId = -1;
     int sourceZoneChanges = 0;
+    /// MANA-ADDKEYWORDS: keywords this mana carries to the spell it pays for, the `AddsKeywordsValid$` selector as
+    /// written (empty: every spell) and whether they stay (no `AddsKeywordsUntil$`). Empty for ordinary mana.
+    QStringList keywords;
+    QString keywordValid;
+    bool keywordPermanent = false;
     [[nodiscard]] bool sameKind(const ProvenanceLot &other) const
     {
         return type == other.type && facts == other.facts && sourceId == other.sourceId &&
-               sourceZoneChanges == other.sourceZoneChanges;
+               sourceZoneChanges == other.sourceZoneChanges && keywords == other.keywords &&
+               keywordValid == other.keywordValid && keywordPermanent == other.keywordPermanent;
     }
 };
 

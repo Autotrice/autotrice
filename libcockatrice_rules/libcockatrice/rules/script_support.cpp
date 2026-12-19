@@ -955,6 +955,19 @@ void checkParams(const ScriptAbility &ability,
             // read, or a granted line, is a reason there) and enforced by activateAbility.
             continue;
         }
+        if (key == QLatin1String("ActivationGameTypes") && ability.kind == QLatin1String("AB")) {
+            // FORMAT-ACTIVATION: the ability is legal only in the named game types (War Room). Commander is the
+            // format the server models (its commander rules); others are not, so a line is read only when it lists
+            // Commander, and activation is gated on the game being a Commander one.
+            bool commander = false;
+            for (const QString &format : value.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                commander = commander || format.trimmed() == QLatin1String("Commander");
+            }
+            if (!commander) {
+                reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
+            }
+            continue;
+        }
         if (isIgnoredParam(key)) {
             continue;
         }

@@ -66,6 +66,21 @@ ManaConvertStatic ManaConvertStatic::parse(const ScriptAbility &ability)
         result.hasSelector = true;
         result.specialCosts = false;
         QString selector = ability.param(QStringLiteral("ValidCard")).trimmed();
+        // The selector reader knows YouOwn but not YouDontOwn (Nathan Drake): take it out and judge it in covers(),
+        // where the facts that know an owner are at hand.
+        if (selector.contains(QLatin1String("YouDontOwn"))) {
+            result.notOwned = true;
+            static const QRegularExpression strip[] = {QRegularExpression(QStringLiteral("\\+YouDontOwn\\b")),
+                                                       QRegularExpression(QStringLiteral("YouDontOwn\\+")),
+                                                       QRegularExpression(QStringLiteral("\\.YouDontOwn\\b")),
+                                                       QRegularExpression(QStringLiteral("\\bYouDontOwn\\b"))};
+            for (const QRegularExpression &re : strip) {
+                selector.remove(re);
+            }
+            if (selector.trimmed().isEmpty()) {
+                selector = QStringLiteral("Card");
+            }
+        }
         if (!result.spells) {
             // An ability's source only counts on the battlefield here (covers()), so the word says nothing more.
             static const QRegularExpression onBattlefield(QStringLiteral("\\+inZoneBattlefield\\b"));
@@ -123,7 +138,16 @@ Match ManaConvertStatic::covers(const SpendPurpose &purpose, bool byController) 
         reportGap(QStringLiteral("static:mana-convert-unknown"), reasons.join(QLatin1Char(' ')));
         return Match::Unknown;
     }
-    return hasSelector ? affected.matches(purpose.facts) : Match::Yes;
+    Match answer = hasSelector ? affected.matches(purpose.facts) : Match::Yes;
+    if (notOwned) {
+        // Only answered where the caller knows the owner (a card in a hand, graveyard or exile): on a battlefield
+        // the owner is not tracked, so it stays Unknown rather than guessing.
+        const Match owned = !purpose.facts.ownerKnown ? Match::Unknown : purpose.facts.youOwn ? Match::No : Match::Yes;
+        answer = answer == Match::No || owned == Match::No             ? Match::No
+                 : answer == Match::Unknown || owned == Match::Unknown ? Match::Unknown
+                                                                       : Match::Yes;
+    }
+    return answer;
 }
 
 } // namespace rules

@@ -41,6 +41,12 @@ struct ManaAbility
     /// The parsed `RestrictValid$` (F4-S2): the auto-payer uses the source only for what it allows; an unreadable one
     /// answers Unknown, so the source is never auto-paid. Meaningful when @c restricted.
     ManaRestriction restriction;
+    /// MANA-ADDKEYWORDS: `AddsKeywords$` on the line: keywords the mana carries to the spell it pays for (Haste,
+    /// Riot). `addsKeywordsValidText` is `AddsKeywordsValid$` as written (empty: any spell). `addsKeywordsPermanent`
+    /// is true without `AddsKeywordsUntil$ UntilEOT` ("gains haste", not "until end of turn"): the keyword stays.
+    QStringList addsKeywords;
+    QString addsKeywordsValidText;
+    bool addsKeywordsPermanent = false;
     int lifeCost = 0;   ///< `PayLife<N>` in the cost: life lost when it is tapped for mana
     int selfDamage = 0; ///< `SubAbility$` `DB$ DealDamage | NumDmg$ N | Defined$ You` (painlands, talismans)
     /// MANA-SUB: the SVar a `SubAbility$` rider (GainLife, Draw, LoseLife, DealDamage, PutCounter, Effect...) names,
@@ -223,6 +229,12 @@ struct ManaBonus
     ValidSelector valid;       ///< `ValidCard$`: the permanent tapped
     bool activatorYou = false; ///< `Activator$ You`: only when the trigger's controller taps
     QString fixed;             ///< letters added, already multiplied by Amount$
+    /// `Produced$ Chosen` / `ChosenColor` on the trigger: it applies only when the tap added the colour the
+    /// trigger's source chose. `producedMatch` is `Produced$ R` (only when R was added).
+    bool producedChosen = false;
+    QString producedMatch;
+    /// The effect is `DB$ Mana | Produced$ Chosen`: it adds one mana of the trigger source's chosen colour.
+    bool chosenColor = false;
     /// MANA-QW: `DB$ ManaReflected | ReflectProperty$ Produced` (Kinnan, Dictate of Karametra): one more mana of a type
     /// the tapped permanent just produced, added to the tapping player's pool. `fixed` is then empty.
     bool reflectProduced = false;

@@ -58,6 +58,9 @@ struct ManaRecord
     /// CS8: the origin of that mana (which permanent it was tapped from) made floating by this action, and spent by it.
     QList<rules::ProvenanceLot> provAdded;
     QList<rules::ProvenanceLot> provSpent;
+    /// MANA-ADDKEYWORDS: keyword grants this payment made to the spell from the mana it spent (a `Mana.AddsKeywords`
+    /// rider). Undo removes exactly these buffs again.
+    QList<EndOfTurnBuff> keywordBuffs;
     /// TapForMana (EXHAUST-MANA): the exhaust ability this used, and the permanent's zoneChanges then.
     QString exhaustKey;
     int exhaustZoneChanges = 0;

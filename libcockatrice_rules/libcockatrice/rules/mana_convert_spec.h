@@ -19,20 +19,23 @@ namespace rules
  *
  * Without `ValidPlayer$` every player gets it. Without `ValidCard$` and `ValidSA$` it covers every cost its player
  * pays. `ManaConversion$` holds one or more `<from>-><to>` words; a `<-` word ("only as though it were colorless",
- * Celestial Dawn) takes ways to spend mana away and stays manual (`restricts`), as does a host outside the
- * battlefield (a conspiracy).
+ * Celestial Dawn) takes ways to spend mana away (`restricts`), which the payment planner honours. A host outside the
+ * battlefield (a conspiracy) stays manual.
  */
 struct ManaConvertStatic
 {
     bool present = false;
     ManaConversion conversion;
-    bool restricts = false;   ///< the line also limits how mana may be spent: payments need the player's eye
+    bool restricts = false;   ///< the line also limits how mana may be spent
     bool youOnly = false;     ///< ValidPlayer$ You; else every player
     bool spells = true;       ///< covers casting spells
     bool activated = true;    ///< covers activating abilities
     bool specialCosts = true; ///< neither ValidSA$ nor ValidCard$: any other cost too (morph, foretell)
     bool hasSelector = false; ///< ValidCard$ was given
-    ValidSelector affected;   ///< ValidCard$: the spell, or the ability's source
+    /// ValidCard$ named `YouDontOwn` (taken out of the selector, which can't read it): the card must be owned by
+    /// someone other than the payer. Only answered where the facts know the owner.
+    bool notOwned = false;
+    ValidSelector affected; ///< ValidCard$: the spell, or the ability's source
     QStringList reasons;
 
     [[nodiscard]] bool isSupported() const
