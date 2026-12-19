@@ -311,6 +311,21 @@ Response::ResponseCode Server_PrereleaseEvent::setResult(const QString &requeste
     return Response::RespOk;
 }
 
+Response::ResponseCode Server_PrereleaseEvent::setTradingWindow(const QString &requester, bool open)
+{
+    if (requester != hostName) {
+        return Response::RespFunctionNotAllowed;
+    }
+    QMutexLocker locker(&mutex);
+    tradingWindowOpen = open;
+    room->getServer()->getPrereleasePools().setTradingWindow(lobbyGameId, open);
+    persist();
+    Event_PrereleaseTradingWindow notice;
+    notice.set_open(open);
+    sendToLobby(notice);
+    return Response::RespOk;
+}
+
 Server_Game *Server_PrereleaseEvent::createMatchGame(const GameConfig &config, int &outGameId)
 {
     outGameId = room->getServer()->getDatabaseInterface()->getNextGameId();
@@ -433,6 +448,7 @@ void Server_PrereleaseEvent::persist() const
     if (roundStartedAt.isValid()) {
         engine.insert("roundStartedAt", static_cast<double>(roundStartedAt.toSecsSinceEpoch()));
     }
+    engine.insert("tradingWindow", tradingWindowOpen);
     record.engine = engine;
     server->getPrereleaseStore().save(record);
 }
@@ -450,6 +466,8 @@ void Server_PrereleaseEvent::restoreEngine(const QJsonObject &state)
     if (startedAt > 0) {
         roundStartedAt = QDateTime::fromSecsSinceEpoch(startedAt);
     }
+    tradingWindowOpen = state.value("tradingWindow").toBool();
+    room->getServer()->getPrereleasePools().setTradingWindow(lobbyGameId, tradingWindowOpen);
     // The resumed round's old games are gone: their tables keep -1 and the host records results.
     roundGameIds.clear();
     const int roundCount = commanderSealed ? podEvent.roundNumber() : event.roundNumber();
