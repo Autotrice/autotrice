@@ -30,6 +30,11 @@ struct GameConfig
     bool draftEvent = false;
     /// The event is a sealed Commander event: Commander decks and 40-life Commander pods.
     bool sealedCommander = false;
+    /// A prerelease event's rounds and, for sealed Commander, players per pod.
+    int prereleaseRounds = 3;
+    int prereleasePodSize = 4;
+    /// Minutes per event round, for the clock shown in the lobby (not enforced).
+    int prereleaseRoundMinutes = 50;
 };
 
 #endif

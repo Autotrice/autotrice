@@ -194,7 +194,12 @@ public:
         return users.value(name);
     }
     /** @brief Starts a prerelease event for lobby game @p lobbyGameId hosted by @p hostName. */
-    void addPrereleaseEvent(int lobbyGameId, const QString &hostName, bool commanderSealed = false);
+    void addPrereleaseEvent(int lobbyGameId,
+                            const QString &hostName,
+                            bool commanderSealed = false,
+                            int rounds = 3,
+                            int podSize = 4,
+                            int roundMinutes = 50);
     /** @brief The prerelease event run from lobby game @p lobbyGameId, or null. */
     QSharedPointer<Server_PrereleaseEvent> getPrereleaseEvent(int lobbyGameId) const;
     /** @brief Starts a Draft Commander draft for lobby game @p gameId hosted by @p hostName. */

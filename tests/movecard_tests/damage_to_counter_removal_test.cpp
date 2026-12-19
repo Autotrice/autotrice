@@ -539,7 +539,7 @@ TEST_F(DamageToCounterRemovalTest, CombatAsksBeforeDealing)
     EXPECT_NE(onTable(0, "Test Bear"), nullptr);
 
     const int prompt = game->getPendingResolve()->promptId;
-    EXPECT_NE(deal(), Response::RespOk); // a second click changes nothing
+    EXPECT_EQ(deal(), Response::RespOk); // G14: asking again while the choice waits is no refusal
     ASSERT_NE(game->getPendingResolve(), nullptr);
     EXPECT_EQ(game->getPendingResolve()->promptId, prompt);
 
@@ -756,15 +756,17 @@ TEST_F(DamageToCounterRemovalTest, TheCounterGoingMakesTheDamageLethal)
     EXPECT_EQ(ghost->getDamage(), 0);
 }
 
-TEST_F(DamageToCounterRemovalTest, AFightStaysManual)
+TEST_F(DamageToCounterRemovalTest, AFightRemovesACounterInsteadOfDamage)
 {
     startGame();
     Server_Card *ghost = creature(1, "Test Ghost", 2);
     Server_Card *bear = creature(0, "Test Bear");
     GameEventStorage ges;
-    EXPECT_NE(cast("Test Duel", {ghost, bear}, &ges), Response::RespOk);
-    EXPECT_TRUE(refusalOf(ges).contains("Test Ghost")) << refusalOf(ges).toStdString();
-    EXPECT_EQ(plus(ghost), 2);
+    ASSERT_EQ(cast("Test Duel", {ghost, bear}, &ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(plus(ghost), 1); // the 2 damage was prevented and one counter came off
     EXPECT_EQ(ghost->getDamage(), 0);
-    EXPECT_EQ(bear->getDamage(), 0);
+    EXPECT_EQ(onTable(0, "Test Bear"), nullptr); // the ghost dealt 2 back
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(plus(ghost), 2);
+    EXPECT_NE(onTable(0, "Test Bear"), nullptr);
 }

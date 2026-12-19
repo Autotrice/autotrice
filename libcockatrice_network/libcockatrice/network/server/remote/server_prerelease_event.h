@@ -11,6 +11,7 @@
 #include "server_swiss.h"
 #include "server_swiss_pods.h"
 
+#include <QDateTime>
 #include <QList>
 #include <QMutex>
 #include <QSharedPointer>
@@ -49,7 +50,13 @@ public:
     /// A lobby holds at most this many players.
     static constexpr int kMaxPlayers = 128;
 
-    Server_PrereleaseEvent(Server_Room *room, int lobbyGameId, const QString &hostName, bool commanderSealed = false);
+    Server_PrereleaseEvent(Server_Room *room,
+                           int lobbyGameId,
+                           const QString &hostName,
+                           bool commanderSealed = false,
+                           int rounds = 3,
+                           int podSize = 4,
+                           int roundMinutes = 50);
 
     bool isCommanderSealed() const
     {
@@ -112,6 +119,8 @@ private:
     const int lobbyGameId;
     const QString hostName;
     const bool commanderSealed;
+    const int roundMinutes;
+    QDateTime roundStartedAt; ///< when the current round was paired (invalid before round 1)
     swiss::Event event;
     swiss::PodEvent podEvent;
     swiss::RandBelow randBelow;

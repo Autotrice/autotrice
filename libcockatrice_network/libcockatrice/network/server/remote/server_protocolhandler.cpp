@@ -1193,6 +1193,14 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
     const bool prereleaseEvent = !draftEvent && cmd.has_prerelease_event() && cmd.prerelease_event();
     // A sealed Commander event is a prerelease event: its lobby is still no Commander game, its pods are.
     const bool sealedCommander = prereleaseEvent && cmd.has_sealed_commander() && cmd.sealed_commander();
+    const int eventRounds =
+        prereleaseEvent ? qBound(1, cmd.has_event_rounds() ? static_cast<int>(cmd.event_rounds()) : 3, 10) : 3;
+    const int eventPodSize =
+        sealedCommander ? qBound(2, cmd.has_event_pod_size() ? static_cast<int>(cmd.event_pod_size()) : 4, 4) : 2;
+    const int eventRoundMinutes =
+        prereleaseEvent
+            ? qBound(1, cmd.has_event_round_minutes() ? static_cast<int>(cmd.event_round_minutes()) : 50, 600)
+            : 50;
     bool commanderRules = draftEvent || (!prereleaseEvent && cmd.has_commander_rules() && cmd.commander_rules());
     if (commanderRules && !hasClientFeature(COMMANDER_RULES_CLIENT_FEATURE)) {
         return refuseCommanderRulesClient(rc);
@@ -1242,7 +1250,10 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
                       .automateCardEffects = automateCardEffects,
                       .prereleaseEvent = prereleaseEvent,
                       .draftEvent = draftEvent,
-                      .sealedCommander = sealedCommander};
+                      .sealedCommander = sealedCommander,
+                      .prereleaseRounds = eventRounds,
+                      .prereleasePodSize = eventPodSize,
+                      .prereleaseRoundMinutes = eventRoundMinutes};
 
     auto *game = new Server_Game(config, room);
 
@@ -1250,7 +1261,8 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
     game->addPlayer(this, rc, roleInfo, false);
     room->addGame(game);
     if (prereleaseEvent) {
-        room->addPrereleaseEvent(gameId, QString::fromStdString(userInfo->name()), sealedCommander);
+        room->addPrereleaseEvent(gameId, QString::fromStdString(userInfo->name()), sealedCommander, eventRounds,
+                                 eventPodSize, eventRoundMinutes);
     }
     if (draftEvent) {
         room->addDraftEvent(gameId, QString::fromStdString(userInfo->name()));
