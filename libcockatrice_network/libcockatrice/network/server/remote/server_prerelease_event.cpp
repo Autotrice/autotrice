@@ -261,7 +261,7 @@ Response::ResponseCode Server_PrereleaseEvent::setResult(const QString &requeste
                 return Response::RespContextError;
             }
         }
-        if (winners.isEmpty() && !agreedDraw) {
+        if (winners.size() > 1 || (winners.isEmpty() && !agreedDraw)) {
             return Response::RespContextError;
         }
         const swiss::PodResult result{pod.players, winners, agreedDraw};

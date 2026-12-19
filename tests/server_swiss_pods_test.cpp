@@ -179,6 +179,47 @@ TEST(SwissPodsTest, TheHostCorrectsAWinner)
     EXPECT_EQ(pointsOf(event.standings(), pod.at(0)), 0);
 }
 
+TEST(SwissPodsTest, ArrangeBacktracksOutOfARematchDeadEnd)
+{
+    // Greedy fills the first pod with A + C (its first allowed partner) and then strands B with D.
+    const QStringList order{"A", "C", "B", "D"};
+    const QSet<QString> allowed{"A|B", "A|C", "C|D"};
+    const auto may = [&allowed](const QString &a, const QString &b) {
+        const QString key = a < b ? a + QLatin1Char('|') + b : b + QLatin1Char('|') + a;
+        return allowed.contains(key);
+    };
+    const QList<swiss::Pod> pods = swiss::PodEvent::arrange(order, {2, 2}, may);
+    ASSERT_EQ(pods.size(), 2);
+    for (const auto &pod : pods) {
+        EXPECT_TRUE(may(pod.players.at(0), pod.players.at(1))) << pod.players.join(',').toStdString();
+    }
+}
+
+TEST(SwissPodsTest, ArrangeIsEmptyWhenNoArrangementFits)
+{
+    EXPECT_TRUE(swiss::PodEvent::arrange({"A", "B"}, {2}, [](const QString &, const QString &) { return false; }).isEmpty());
+}
+
+TEST(SwissPodsTest, ADroppedPlayerKeepsTheirRecordAndIsNotPaired)
+{
+    auto event = eventOf(8);
+    event.pairNextRound(lcg(10));
+    finishRound(event);
+    event.drop("P1");
+    for (const auto &pod : event.pairNextRound(lcg(11))) {
+        EXPECT_FALSE(pod.players.contains("P1"));
+    }
+    bool found = false;
+    for (const auto &s : event.standings()) {
+        if (s.name == "P1") {
+            found = true;
+            EXPECT_TRUE(s.dropped);
+            EXPECT_EQ(s.matchesPlayed, 1);
+        }
+    }
+    EXPECT_TRUE(found);
+}
+
 TEST(SwissPodsTest, ASinglePlayerGetsABye)
 {
     auto event = eventOf(1);
