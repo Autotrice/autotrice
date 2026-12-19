@@ -80,12 +80,17 @@ TEST(PlayPermissionStatic, SecondaryDoesNotHideALimit)
     EXPECT_EQ(p.limit, 1);
 }
 
-TEST(PlayPermissionStatic, OnlyExactlyOneLimitIsSupported)
+TEST(PlayPermissionStatic, APositiveLimitIsSupported)
 {
     const PlayPermissionStatic p = permission(
         "Mode$ Continuous | Affected$ Land.YouOwn | AffectedZone$ Graveyard | MayPlay$ True | MayPlayLimit$ 2");
-    EXPECT_FALSE(p.isSupported());
-    EXPECT_EQ(p.reasons, QStringList{QStringLiteral("mayplay:limit")});
+    EXPECT_TRUE(p.isSupported()) << p.reasons.join(',').toStdString();
+    EXPECT_EQ(p.limit, 2);
+
+    const PlayPermissionStatic zero = permission(
+        "Mode$ Continuous | Affected$ Land.YouOwn | AffectedZone$ Graveyard | MayPlay$ True | MayPlayLimit$ 0");
+    EXPECT_FALSE(zero.isSupported());
+    EXPECT_EQ(zero.reasons, QStringList{QStringLiteral("mayplay:limit")});
 }
 
 TEST(PlayPermissionStatic, OneCastAmongRememberedCardsIsReadAndExileStackIsExile)

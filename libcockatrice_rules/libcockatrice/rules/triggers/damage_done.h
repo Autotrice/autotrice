@@ -26,9 +26,9 @@ struct DamageParty
     [[nodiscard]] bool acceptsPlayer(bool controlledByYou) const;
 };
 
-/// The `Mode$ DamageDone` / `DamageDoneOnce` / `DamageDealtOnce` part of a `T:` line. Parsed by TriggerSpec::parse; the server
-/// half (TRIG-S7b) consults it once damage is dealt. Shapes not parsed keep their reasons and stay manual; the old
-/// `trigger:DamageDone` gate is gone.
+/// The `Mode$ DamageDone` / `DamageDoneOnce` / `DamageDealtOnce` / `DamageAll` part of a `T:` line. Parsed by
+/// TriggerSpec::parse; the server half (TRIG-S7b) consults it once damage is dealt. Shapes not parsed keep their
+/// reasons and stay manual; the old `trigger:DamageDone` gate is gone.
 struct DamageDoneSpec
 {
     enum class Combat
@@ -40,6 +40,10 @@ struct DamageDoneSpec
 
     bool once = false;    ///< Mode$ DamageDoneOnce: one trigger for all the damage one thing was dealt at once
     bool dealtOnce = false; ///< Mode$ DamageDealtOnce: one trigger for all the damage one source dealt at once
+    /// Mode$ DamageAll: one trigger per simultaneous damage batch when one or more sources matching ValidSource$ dealt
+    /// damage to one or more things matching ValidTarget$. The offer's amount is the total matching damage; its event
+    /// record names the first matching damaged thing (TriggeredTarget$).
+    bool all = false;
     DamageParty source;   ///< `ValidSource$`
     DamageParty target;   ///< `ValidTarget$`
     Combat combat = Combat::Any;

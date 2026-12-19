@@ -148,13 +148,27 @@ const char *kScripts[][2] = {
     {"flashpass", "Name:Flash Pass\nManaCost:2\nTypes:Enchantment\n"
                   "S:Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Exile | MayPlay$ True | "
                   "MayPlayWithFlash$ True\n"},
+    {"topcombo", "Name:Test Top Combo\nManaCost:2\nTypes:Enchantment\n"
+                 "S:Mode$ Continuous | Affected$ Card.TopLibrary+YouCtrl | AffectedZone$ Library | MayLookAt$ You | "
+                 "MayPlay$ True\n"},
+    {"exilelook",
+     "Name:Test Exile Look\nManaCost:2\nTypes:Enchantment\n"
+     "S:Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Exile | MayLookAt$ You | MayPlay$ True\n"},
+    {"exileownerlook", "Name:Test Exile Owner Look\nManaCost:2\nTypes:Enchantment\n"
+                       "S:Mode$ Continuous | Affected$ Card | AffectedZone$ Exile | MayLookAt$ You | MayPlay$ True | "
+                       "MayPlayPlayer$ CardOwner\n"},
+    {"exilerememberlook", "Name:Test Exile Remember Look\nManaCost:2\nTypes:Enchantment\n"
+                          "S:Mode$ Continuous | Affected$ Card.IsRemembered | AffectedZone$ Exile | MayLookAt$ You | "
+                          "MayPlay$ True\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Yard Pass", "Free Pass", "Gate Pass", "Alt Pass", "Cost Pass",
-                             "Test Sorcery", "Perm Pass", "Owner Pass", "Turn Pass", "Flash Pass"}) {
+    for (const char *name :
+         {"Test Bear", "Test Bear", "Yard Pass", "Free Pass", "Gate Pass", "Alt Pass", "Cost Pass", "Test Sorcery",
+          "Perm Pass", "Owner Pass", "Turn Pass", "Flash Pass", "Test Top Combo", "Test Exile Look",
+          "Test Exile Owner Look", "Test Exile Remember Look"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 12; ++i) {
@@ -367,13 +381,23 @@ TEST(PlayPermissionParser, PriceWordsAndConditionsAreReadLimitsKeepTheirReasons)
         reasonsOf(
             "Mode$ Continuous | Affected$ Card.Self | AffectedZone$ Graveyard | MayPlay$ True | ValidSA$ Spell.Mutate")
             .contains(QStringLiteral("mayplay:valid-sa")));
-    // LIVE-LIMIT: MayPlayLimit$ 1 on a card's own static is now read (server_play_permissions.cpp tracks the
-    // per-turn count); only a limit other than exactly one keeps the reason.
+    // LIVE-LIMIT: MayPlayLimit$ N on a card's own static is read (server_play_permissions.cpp tracks the per-turn
+    // budget); a value that is not a positive number keeps the reason.
     EXPECT_FALSE(
         reasonsOf("Mode$ Continuous | Affected$ Card.Self | AffectedZone$ Graveyard | MayPlay$ True | MayPlayLimit$ 1")
             .contains(QStringLiteral("mayplay:limit")));
-    EXPECT_TRUE(
+    EXPECT_FALSE(
         reasonsOf("Mode$ Continuous | Affected$ Card.Self | AffectedZone$ Graveyard | MayPlay$ True | MayPlayLimit$ 2")
+            .contains(QStringLiteral("mayplay:limit")));
+    EXPECT_EQ(parse("Mode$ Continuous | Affected$ Card.Self | AffectedZone$ Graveyard | MayPlay$ True | "
+                    "MayPlayLimit$ 3")
+                  .limit,
+              3);
+    EXPECT_TRUE(
+        reasonsOf("Mode$ Continuous | Affected$ Card.Self | AffectedZone$ Graveyard | MayPlay$ True | MayPlayLimit$ 0")
+            .contains(QStringLiteral("mayplay:limit")));
+    EXPECT_TRUE(
+        reasonsOf("Mode$ Continuous | Affected$ Card.Self | AffectedZone$ Graveyard | MayPlay$ True | MayPlayLimit$ X")
             .contains(QStringLiteral("mayplay:limit")));
     EXPECT_TRUE(reasonsOf("Mode$ Continuous | Affected$ Card.nonLand | AffectedZone$ Hand | MayPlay$ True")
                     .contains(QStringLiteral("mayplay:zone.Hand")));
@@ -652,4 +676,92 @@ TEST_F(PlayPermissionTest, FlashPermissionIsMarkedAndOrdinaryOnesAreNot)
     perms = permissions(p->getPlayerId());
     ASSERT_EQ(perms.size(), 1);
     EXPECT_FALSE(perms[0].withFlash);
+}
+
+// MAYLOOKAT-TOPLIB + MAYPLAY: a private look at the player's own top card is enough to play from it; nobody else is
+// told about the card.
+TEST_F(PlayPermissionTest, PrivateTopLookLetsOnlyTheLookerPlayIt)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    Server_Player *other = players[1 - p->getPlayerId()];
+    ASSERT_EQ(permissions(p->getPlayerId()).size(), 0); // no look and no reveal yet
+
+    place(p, "Test Top Combo", ZoneNames::DECK, ZoneNames::TABLE);
+    Server_Card *top = zone(p, ZoneNames::DECK)->getCards().first();
+    ASSERT_NE(top, nullptr);
+    const auto perms = permissions(p->getPlayerId());
+    ASSERT_EQ(perms.size(), 1) << "the top card is looked at through the same line";
+    EXPECT_EQ(perms[0].cardId, top->getId());
+    EXPECT_EQ(perms[0].zone, QString(ZoneNames::DECK));
+    EXPECT_FALSE(zone(p, ZoneNames::DECK)->getAlwaysRevealTopCard()) << "the look stays private";
+    EXPECT_TRUE(permissions(other->getPlayerId()).isEmpty()) << "the look is private";
+}
+
+// MAYLOOKAT on exile: the permitted player is marked as able to see a face-down exiled card they may play, and
+// nobody else is.
+TEST_F(PlayPermissionTest, ExiledLookMarksTheFaceDownCardForTheLookerOnly)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    Server_Player *other = players[1 - p->getPlayerId()];
+    Server_Card *hidden = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::EXILE);
+    ASSERT_NE(hidden, nullptr);
+    hidden->setFaceDown(true);
+    place(p, "Test Exile Look", ZoneNames::DECK, ZoneNames::TABLE);
+
+    const auto perms = permissions(p->getPlayerId());
+    ASSERT_EQ(perms.size(), 1);
+    EXPECT_EQ(perms[0].cardId, hidden->getId());
+    EXPECT_TRUE(hidden->mayLookFaceDown(p->getPlayerId()));
+    EXPECT_FALSE(hidden->mayLookFaceDown(other->getPlayerId()));
+}
+
+// MAYLOOKAT on exile is the looker's alone for the cards they may actually play: another player's face-down exiled
+// card, which the selector does not name for them, is not revealed to them.
+TEST_F(PlayPermissionTest, ExileLookDoesNotRevealAnotherPlayersFaceDownCard)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    Server_Player *other = players[1 - p->getPlayerId()];
+    Server_Card *theirs = place(other, "Test Bear", ZoneNames::DECK, ZoneNames::EXILE);
+    ASSERT_NE(theirs, nullptr);
+    theirs->setFaceDown(true);
+    place(p, "Test Exile Look", ZoneNames::DECK, ZoneNames::TABLE); // Card.YouOwn
+
+    EXPECT_TRUE(permissions(p->getPlayerId()).isEmpty());
+    EXPECT_FALSE(theirs->mayLookFaceDown(p->getPlayerId())) << "not theirs, so not theirs to look at";
+}
+
+// MAYLOOKAT on exile follows MayPlayPlayer$: a card the line hands to another player is revealed to that player
+// only.
+TEST_F(PlayPermissionTest, ExileLookRevealsOnlyToThePlayerMayPlayPlayerNames)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    Server_Player *other = players[1 - p->getPlayerId()];
+    Server_Card *theirs = place(other, "Test Bear", ZoneNames::DECK, ZoneNames::EXILE);
+    ASSERT_NE(theirs, nullptr);
+    theirs->setFaceDown(true);
+    place(p, "Test Exile Owner Look", ZoneNames::DECK, ZoneNames::TABLE); // Card + MayPlayPlayer$ CardOwner
+
+    EXPECT_TRUE(permissions(p->getPlayerId()).isEmpty());
+    EXPECT_FALSE(theirs->mayLookFaceDown(p->getPlayerId())) << "the owner may play it, not the host";
+    const auto perms = permissions(other->getPlayerId());
+    ASSERT_EQ(perms.size(), 1);
+    EXPECT_TRUE(theirs->mayLookFaceDown(other->getPlayerId()));
+}
+
+// MAYLOOKAT on exile does not reveal a face-down card the source does not remember.
+TEST_F(PlayPermissionTest, ExileLookDoesNotRevealCardsTheSourceDidNotRemember)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    Server_Card *hidden = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::EXILE);
+    ASSERT_NE(hidden, nullptr);
+    hidden->setFaceDown(true);
+    place(p, "Test Exile Remember Look", ZoneNames::DECK, ZoneNames::TABLE); // Card.IsRemembered
+
+    EXPECT_TRUE(permissions(p->getPlayerId()).isEmpty());
+    EXPECT_FALSE(hidden->mayLookFaceDown(p->getPlayerId()));
 }

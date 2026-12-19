@@ -32,6 +32,7 @@
 #include <libcockatrice/rules/cost.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/target_spec.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -776,18 +777,32 @@ QString planPopulate(const rules::CopySpec &spec, const EffectPlanContext &ctx, 
     return {};
 }
 
-/// Defined$ TriggeredCards: a Mode$ ChangesZoneAll trigger's own ValidCards$ batch, one token copy of each, all
-/// controlled by the caster (Controller$ is refused by CopySpec::controller for this form). All-or-nothing: if any
-/// matched card is no longer the same live, copyable permanent, the whole effect stays manual so none are skipped.
-QString rememberedBlock(const rules::CardScriptLibrary &library, const Server_Card *card)
+/// TGTZONE: the zones (ZoneNames) a copy link's target may be in, from its `TgtZone$` (rules::TargetZones, the same
+/// reader the support side uses). A link that doesn't write one targets the battlefield only.
+QStringList copyTargetZones(const rules::ScriptAbility &link)
+{
+    const rules::TargetZones read = rules::TargetZones::parse(link);
+    if (!read.written || !read.unsupported.isEmpty() || read.zones.isEmpty()) {
+        return {QString::fromLatin1(ZoneNames::TABLE)};
+    }
+    QStringList zones;
+    for (const QString &zone : read.zones) {
+        zones.append(QString::fromLatin1(zone == QLatin1String("Graveyard") ? ZoneNames::GRAVE
+                                         : zone == QLatin1String("Exile")   ? ZoneNames::EXILE
+                                         : zone == QLatin1String("Stack")   ? ZoneNames::STACK
+                                                                            : ZoneNames::TABLE));
+    }
+    return zones;
+}
+
+/// Why a plain card in a public non-battlefield zone (a graveyard or exile) can't be copied by the server, or an empty
+/// string. Its copiable values are its own script's, not a live permanent's.
+QString publicZoneCopyBlock(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
     const QString zone = card->getZone() ? card->getZone()->getName() : QString();
-    if (zone == ZoneNames::TABLE) {
-        return copyBlock(library, card);
-    }
-    // A card an earlier link moved (or is moving) to a public zone: its copiable values are its own script's.
     if (zone != ZoneNames::GRAVE && zone != ZoneNames::EXILE) {
-        return QStringLiteral("a remembered card is not on the battlefield, in a graveyard or exile; copy it by hand");
+        return QStringLiteral("%1 is not on the battlefield, in a graveyard or exile; copy it by hand")
+            .arg(nameOf(card));
     }
     if (card->getFaceDown() || !card->getTokenScript().isEmpty() || !card->getCopyOf().isEmpty() ||
         !card->getActiveFace().isEmpty()) {
@@ -798,6 +813,19 @@ QString rememberedBlock(const rules::CardScriptLibrary &library, const Server_Ca
         return QStringLiteral("the server has no script for %1; copy it by hand").arg(nameOf(card));
     }
     return {};
+}
+
+/// Defined$ TriggeredCards: a Mode$ ChangesZoneAll trigger's own ValidCards$ batch, one token copy of each, all
+/// controlled by the caster (Controller$ is refused by CopySpec::controller for this form). All-or-nothing: if any
+/// matched card is no longer the same live, copyable permanent, the whole effect stays manual so none are skipped.
+QString rememberedBlock(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    const QString zone = card->getZone() ? card->getZone()->getName() : QString();
+    if (zone == ZoneNames::TABLE) {
+        return copyBlock(library, card);
+    }
+    // A card an earlier link moved (or is moving) to a public zone: its copiable values are its own script's.
+    return publicZoneCopyBlock(library, card);
 }
 
 /// Defined$ Remembered: one copy of each card an earlier link of this resolve remembered; see planCopiesOfCards.
@@ -1169,6 +1197,13 @@ public:
         return true;
     }
 
+    /// TGTZONE: `TgtZone$ Graveyard|Exile[|Battlefield]` picks the copied target in those zones instead of only on a
+    /// battlefield (a Clone's target card in a graveyard, a CopyPermanent's token copy of one).
+    QStringList targetZonesFor(const rules::ScriptAbility &link) const override
+    {
+        return copyTargetZones(link);
+    }
+
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         const qsizetype before = out.effects.size();
@@ -1344,12 +1379,13 @@ public:
         }
         // a targeted permanent (this link's own, or the one an earlier link chose)
         const bool targeted = (!spec.validTgts.isEmpty() && !spec.targetsController()) || inheritsTarget(spec);
+        const QStringList targetZones = copyTargetZones(link);
         Server_Card *source = ctx.sourcePermanent;
         Server_Card *copied = nullptr;
         bool lastKnown = false;      // COPY-LKI: copied is read from the event's record, wherever the card is now
         bool definedChecked = false; // Q5a: planCloneDefinedSource already checked the copied card
         if (targeted) {
-            if (!ctx.targeted || !ctx.targetCard || ctx.targetZone != ZoneNames::TABLE) {
+            if (!ctx.targeted || !ctx.targetCard || !targetZones.contains(ctx.targetZone)) {
                 return QStringLiteral("this effect needs a permanent as its target");
             }
             copied = ctx.targetCard;
@@ -1382,7 +1418,8 @@ public:
             }
             copied = source;
         }
-        if (!lastKnown && copied && ctx.isLeaving && ctx.isLeaving(copied)) {
+        if (!lastKnown && copied && copied->getZone() && copied->getZone()->getName() == ZoneNames::TABLE &&
+            ctx.isLeaving && ctx.isLeaving(copied)) {
             return QStringLiteral("%1 is leaving the battlefield; copy it by hand").arg(nameOf(copied));
         }
 
@@ -1390,11 +1427,13 @@ public:
             if (!copied) {
                 return QStringLiteral("the permanent to copy is not on the battlefield; copy it by hand");
             }
+            const bool onTable = copied->getZone() && copied->getZone()->getName() == ZoneNames::TABLE;
             // A targeted token is copied the way populate copies one; the card checks (copyBlock) stay as they are.
-            const bool tokenCopy = targeted && !lastKnown && isTokenPermanent(*ctx.library, copied);
+            const bool tokenCopy = targeted && !lastKnown && onTable && isTokenPermanent(*ctx.library, copied);
             if (!lastKnown) {
-                if (const QString reason =
-                        tokenCopy ? tokenCopyBlock(*ctx.library, copied, spec) : copyBlock(*ctx.library, copied);
+                if (const QString reason = onTable ? (tokenCopy ? tokenCopyBlock(*ctx.library, copied, spec)
+                                                                : copyBlock(*ctx.library, copied))
+                                                   : publicZoneCopyBlock(*ctx.library, copied);
                     !reason.isEmpty()) {
                     return reason;
                 }
@@ -1552,7 +1591,10 @@ public:
                 return QStringLiteral("the chosen permanent can no longer be copied; copy by hand");
             }
         } else if (!definedChecked && !lastKnown) {
-            if (const QString reason = copyBlock(*ctx.library, copied); !reason.isEmpty()) {
+            const bool onTable = copied->getZone() && copied->getZone()->getName() == ZoneNames::TABLE;
+            if (const QString reason =
+                    onTable ? copyBlock(*ctx.library, copied) : publicZoneCopyBlock(*ctx.library, copied);
+                !reason.isEmpty()) {
                 return reason;
             }
         }

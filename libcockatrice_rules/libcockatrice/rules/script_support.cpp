@@ -4,6 +4,7 @@
 #include "attach_spec.h"
 #include "begin_phase_skip.h"
 #include "branch_spec.h"
+#include "cant_action_static.h"
 #include "cant_regenerate.h"
 #include "choose_spec.h"
 #include "class_spec.h"
@@ -292,6 +293,12 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
         // `Player.Other`, the one spelling of the opponents not already in supportedDefinedPlayers().
         case PlayerSpec::Kind::Opponents:
             return true;
+        // The opponents of the player the inner form names: supported when that form is.
+        case PlayerSpec::Kind::OpponentOf:
+            return definedPlayerSupported(PlayerSpec::parse(who).innerForm, scope);
+        // The resolver reads who lost life from the turn history.
+        case PlayerSpec::Kind::LostLifeThisTurn:
+            return true;
         default:
             return false;
     }
@@ -434,6 +441,15 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredTargetCard = true;
             scope.hasTriggeredSourceController = true;
             break;
+        case TriggerSpec::Event::Attached:
+            // The attachment is the subject (Defined$ TriggeredCard); the host is the trigger's target (Defined$
+            // TriggeredTarget names its controller, TriggeredTargetLKICopy the host card).
+            scope.hasTriggeredCardFacts = true;
+            scope.hasTriggeredCard = true;
+            scope.hasTriggeredCardController = true;
+            scope.hasTriggeredTarget = true;
+            scope.hasTriggeredTargetCard = true;
+            break;
         case TriggerSpec::Event::Dies:
         case TriggerSpec::Event::Sacrificed:
         case TriggerSpec::Event::Exploited:
@@ -448,7 +464,9 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         default:
             break;
     }
-    scope.hasRollResult = event == TriggerSpec::Event::RolledDie;
+    scope.hasRollResult =
+        event == TriggerSpec::Event::RolledDie ||
+        event == TriggerSpec::Event::RolledDieOnce; // the event's number is the die, or the total of the roll
     scope.hasScryNum = event == TriggerSpec::Event::Scry;
     scope.hasTriggerAmount =
         event == TriggerSpec::Event::CounterAddedOnce || event == TriggerSpec::Event::CounterRemovedOnce ||
@@ -918,6 +936,11 @@ void checkParams(const ScriptAbility &ability,
             if (gate.conditional && gate.isSupported() && (!svars || gate.unmeasurable(*svars).isEmpty())) {
                 continue;
             }
+        }
+        if (key == QLatin1String("ActivationZone") && ability.kind == QLatin1String("AB")) {
+            // ACTIVATION-ZONE: where the ability may be activated is read by the activation command (server_abilities),
+            // not by the effect.
+            continue;
         }
         if (key == QLatin1String("Activator") && ability.kind == QLatin1String("AB") &&
             ability.api != QLatin1String("Mana") && ability.api != QLatin1String("ManaReflected")) {
@@ -2654,6 +2677,29 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
         }
         return;
     }
+    if (ability.api == QLatin1String("CantDraw") || ability.api == QLatin1String("CantSacrifice") ||
+        ability.api == QLatin1String("CantPutCounter") || ability.api == QLatin1String("IgnoreLegendRule")) {
+        // CANT-ACTION: a non-combat "can't" static. The server reads the board each time the action would happen, so
+        // nothing is stored and the restriction ends with its source. A form it can't read is a reason.
+        QStringList unread;
+        if (ability.api == QLatin1String("CantDraw")) {
+            const CantDrawStatic spec = CantDrawStatic::parse(ability);
+            if (spec.commandZone) {
+                unread.append(QStringLiteral("zone:Command")); // only an Effect's own static lives there
+            }
+            unread.append(spec.reasons);
+        } else if (ability.api == QLatin1String("CantSacrifice")) {
+            unread = CantSacrificeStatic::parse(ability).reasons;
+        } else if (ability.api == QLatin1String("CantPutCounter")) {
+            unread = CantPutCounterStatic::parse(ability).reasons;
+        } else {
+            unread = IgnoreLegendRuleStatic::parse(ability).reasons;
+        }
+        for (const QString &reason : unread) {
+            reasons.append(QStringLiteral("static:") + ability.api + QLatin1Char(':') + reason);
+        }
+        return;
+    }
     if (ability.api == QLatin1String("OptionalAttackCost")) {
         // OPT-ATTACK-COST: "you may exert CARDNAME as it attacks. When you do, <Trigger$ SVar>": the chain is judged
         // like a trigger's.
@@ -2925,6 +2971,11 @@ bool staticLineRuns(const CardFace &face,
                     bool effectHosted = false)
 {
     if (!spec.staticRuns || !spec.unsupported.isEmpty() || staticTriggerIsNoop(face, trigger)) {
+        return false;
+    }
+    // A gate (CheckSVar$, IsPresent$, ...) is judged from the watcher's controller when the offer is made. A run that
+    // belongs to the moved card's controller would judge it as the wrong "you", so it stays manual.
+    if (spec.triggerControllerIsCard && spec.gate.conditional) {
         return false;
     }
     const QString execute = trigger.param(QStringLiteral("Execute")).trimmed();
@@ -3753,12 +3804,22 @@ bool changesTypes(const ScriptAbility &ability)
 }
 
 /// The server phase numbers an `ActivationPhases$` list names (`Upkeep->BeginCombat`, `Declare Attackers`, comma
-/// separated); empty when any name has no phase of its own on the server (Cleanup) or a range runs backwards.
+/// separated); empty when any name is unknown or a range runs backwards. Forge's Cleanup follows the end step and the
+/// server has no phase of its own for it, so it shares the end-of-turn phase (the end step covers both).
 static QSet<int> activationPhases(const QString &text)
 {
-    static const QHash<QString, int> numbers = {
-        {"Upkeep", 1},           {"Draw", 2},          {"Main1", 3},     {"BeginCombat", 4}, {"Declare Attackers", 5},
-        {"Declare Blockers", 6}, {"Combat Damage", 7}, {"EndCombat", 8}, {"Main2", 9},       {"End of Turn", 10}};
+    static const QHash<QString, int> numbers = {{"Untap", 0},
+                                                {"Upkeep", 1},
+                                                {"Draw", 2},
+                                                {"Main1", 3},
+                                                {"BeginCombat", 4},
+                                                {"Declare Attackers", 5},
+                                                {"Declare Blockers", 6},
+                                                {"Combat Damage", 7},
+                                                {"EndCombat", 8},
+                                                {"Main2", 9},
+                                                {"End of Turn", 10},
+                                                {"Cleanup", 10}};
     QSet<int> phases;
     for (const QString &part : text.split(QLatin1Char(','))) {
         const QStringList ends = part.split(QStringLiteral("->"));

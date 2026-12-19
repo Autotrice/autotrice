@@ -30,6 +30,7 @@
 #include "../copy_spec.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
+#include "../target_spec.h"
 
 namespace rules
 {
@@ -71,6 +72,20 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
     }
     QStringList reasons = spec.unsupported;
     const bool targeted = !spec.validTgts.isEmpty();
+    // TGTZONE: `TgtZone$` picks the copied target in another zone (a card in a graveyard or exile). The shared reader
+    // knows the zones; the server reads the same list (CopyHandler::targetZonesFor) and copies a plain card there.
+    // A stack target is a spell, not a permanent to copy, and a `Choices$`/`CloneTarget$` pick keeps its own zone.
+    const TargetZones zones = TargetZones::parse(ability);
+    if (zones.written) {
+        const bool plainSubject = spec.defined.isEmpty() || spec.defined == QLatin1String("Targeted");
+        const bool cloneKeepsItsZone = spec.api == CopySpec::Api::Clone &&
+                                       (!spec.cloneTarget.isEmpty() || !spec.choiceZone.isEmpty() || !plainSubject);
+        if (!zones.unsupported.isEmpty() || zones.zones.isEmpty() || zones.has(QStringLiteral("Stack")) ||
+            spec.targetsController() || cloneKeepsItsZone ||
+            (spec.api == CopySpec::Api::CopyPermanent && !plainSubject)) {
+            reasons.append(QStringLiteral("param:%1.TgtZone").arg(ability.api));
+        }
+    }
     // `PumpKeywords$` on tokens that leave at the next end step is applied as keywords on the token (a token made
     // this turn only outlives the pump by an end step it doesn't survive); otherwise it stays manual.
     const bool pumpAsKeywords =

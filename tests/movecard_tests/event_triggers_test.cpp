@@ -922,8 +922,15 @@ TEST_F(EventTriggersTest, LifeLostOffersOnManualAndResolvedLossMillsByAmountAndU
     const int offersBefore = offers(players[0]).size();
     Server_Card *hurt = place(players[0], "Test Hurt", ZoneNames::STACK);
     ASSERT_EQ(resolveCmd(players[0], hurt), Response::RespOk);
-    // 2 opponents (players[1], players[2]) x 2 watchers = 4 new offers on player 0.
-    EXPECT_EQ(offers(players[0]).size(), offersBefore + 4);
+    // G1a: one watcher's offers for the same trigger and event kind share a token, so the 2 opponents x 2 watchers
+    // are 4 members in 2 new tokens, not 4 tokens.
+    const QList<Server_Card *> hurtOffers = offers(players[0]);
+    EXPECT_EQ(hurtOffers.size(), offersBefore + 2);
+    int members = 0;
+    for (Server_Card *token : hurtOffers) {
+        members += token->getOfferCount();
+    }
+    EXPECT_EQ(members, offersBefore + 4);
     ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
     EXPECT_EQ(offers(players[0]).size(), offersBefore) << "undo withdraws LifeLost offers created by the resolve";
 }

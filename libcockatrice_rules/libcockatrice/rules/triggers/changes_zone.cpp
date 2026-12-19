@@ -85,9 +85,9 @@ bool parseEventPhases(const QString &text, QList<int> &out)
 
 void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
 {
-    static const QSet<QString> known = {"Destination",     "ValidCard",    "Origin", "Execute",
-                                        "OptionalDecider", "TriggerZones", "Static", "TriggerController",
-                                        "Phase",           "ManaSpent"};
+    static const QSet<QString> known = {
+        "Destination", "ValidCard",         "Origin", "Execute",   "OptionalDecider",     "TriggerZones",
+        "Static",      "TriggerController", "Phase",  "ManaSpent", "ExcludedDestinations"};
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary")) {
@@ -114,6 +114,16 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
     }
     const QString destination = trigger.param(QStringLiteral("Destination")).trimmed();
     const QString origin = trigger.param(QStringLiteral("Origin"), QStringLiteral("Any")).trimmed();
+    // ExcludedDestinations$: zones the card must not move to for this trigger. It also stands in for a missing
+    // Destination$ (the card may go anywhere else), which is how a "moved anywhere but ..." line is written.
+    if (trigger.has(QStringLiteral("ExcludedDestinations"))) {
+        const QString excluded = trigger.param(QStringLiteral("ExcludedDestinations")).trimmed();
+        if (excluded.isEmpty() || excluded.contains(QLatin1String("Any"))) {
+            spec.unsupported.append(QStringLiteral("trigger-zone:ExcludedDestinations.") + excluded);
+        } else {
+            eventparams::parseZones(excluded, QStringLiteral("ExcludedDestinations"), spec.excludedDestinations, spec);
+        }
+    }
     if (destination == QLatin1String("Battlefield") && origin == QLatin1String("Any")) {
         spec.event = TriggerSpec::Event::Entered;
     } else if (origin == QLatin1String("Battlefield") &&
@@ -130,8 +140,12 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
             }
         }
     } else if (origin == QLatin1String("Any") && (destination.isEmpty() || destination == QLatin1String("Any"))) {
-        spec.unsupported.append(QStringLiteral("trigger-zone:Destination.") +
-                                (destination.isEmpty() ? QStringLiteral("(none)") : destination));
+        if (trigger.has(QStringLiteral("ExcludedDestinations"))) {
+            spec.event = TriggerSpec::Event::ZoneChanged; // anywhere but the excluded zones
+        } else {
+            spec.unsupported.append(QStringLiteral("trigger-zone:Destination.") +
+                                    (destination.isEmpty() ? QStringLiteral("(none)") : destination));
+        }
     } else {
         spec.event = TriggerSpec::Event::ZoneChanged;
         eventparams::parseZones(origin, QStringLiteral("Origin"), spec.originZones, spec);
@@ -183,12 +197,17 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
         spec.unsupported.append(QStringLiteral("trigger-param:ChangesZone.OptionalDecider"));
     }
     // TriggerController$ TriggeredCardController: the ability is controlled by the controller of the card that moved.
-    // Same cases as above: the watcher itself, or a card the watcher's controller controls. Other values stay manual.
+    // When that is the watcher itself or a card its controller controls (same cases as above), nothing changes. A
+    // `Static$ True` line runs in the causing command, so it can belong to the moved card's controller instead
+    // (spec.triggerControllerIsCard; the server queues the run for that player). An ordinary offer would be put on
+    // another player's stack, so it stays manual, as does any other value.
     if (trigger.has(QStringLiteral("TriggerController"))) {
-        const bool ok =
-            trigger.param(QStringLiteral("TriggerController")).trimmed() == QLatin1String("TriggeredCardController") &&
-            (spec.selfOnly || youCtrlOnly);
-        if (!ok) {
+        const bool cardController =
+            trigger.param(QStringLiteral("TriggerController")).trimmed() == QLatin1String("TriggeredCardController");
+        const bool sameController = spec.selfOnly || youCtrlOnly;
+        if (cardController && (sameController || spec.staticCleanup)) {
+            spec.triggerControllerIsCard = !sameController;
+        } else {
             spec.unsupported.append(QStringLiteral("trigger-param:ChangesZone.TriggerController"));
         }
     }
@@ -198,6 +217,9 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
 bool movedCardMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
     if (spec.staticCleanup || (spec.damagedBySource && !context.damagedBySource)) {
+        return false;
+    }
+    if (spec.excludedDestinations.contains(context.destinationZone)) {
         return false;
     }
     if (!spec.destinationZones.isEmpty() && !context.destinationZone.isEmpty() &&
@@ -216,7 +238,8 @@ bool zoneChangedMatches(const TriggerSpec &spec, const TriggerContext &context)
     if (spec.staticCleanup) {
         return false;
     }
-    if ((!spec.originZones.isEmpty() && !spec.originZones.contains(context.originZone)) ||
+    if (spec.excludedDestinations.contains(context.destinationZone) ||
+        (!spec.originZones.isEmpty() && !spec.originZones.contains(context.originZone)) ||
         (!spec.destinationZones.isEmpty() && !spec.destinationZones.contains(context.destinationZone))) {
         return false;
     }

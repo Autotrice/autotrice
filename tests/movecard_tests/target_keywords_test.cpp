@@ -8,8 +8,10 @@
 #include "game/server_arrow.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_cast_restrictions.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_mana.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -22,40 +24,40 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
-#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
-#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
-#include <libcockatrice/rules/unless_spec.h>
-#include "game/server_mana.h"
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
-#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
-#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/unless_spec.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
-#include <libcockatrice/rules/script_support.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -120,14 +122,53 @@ const char *kScripts[][2] = {
     {"shroud", "Name:Test Shrouded\nManaCost:2\nTypes:Creature Bear\nPT:2/2\nK:Shroud\n"},
     {"hex", "Name:Test Hexed\nManaCost:2\nTypes:Creature Bear\nPT:2/2\nK:Hexproof\n"},
     {"plain", "Name:Test Plain\nManaCost:2\nTypes:Creature Bear\nPT:2/2\n"},
-    {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature | TgtPrompt$ Choose a creature\n"},
+    {"bolt",
+     "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature | TgtPrompt$ Choose a creature\n"},
+    {"whitebolt", "Name:Test White Bolt\nManaCost:W\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature | TgtPrompt$ "
+                  "Choose a creature\n"},
+    {"hexfrom", "Name:Test Hex From Red\nManaCost:2\nTypes:Creature Bear\nPT:2/2\nK:Hexproof:Card.Red:red\n"},
+    {"wardlife", "Name:Test Ward Life\nManaCost:2\nTypes:Creature Bear\nPT:2/2\nK:Ward:PayLife<2>\n"},
+    {"hexgranter", "Name:Test Hex Granter\nManaCost:2\nTypes:Creature Bear\nPT:2/2\n"
+                   "S:Mode$ Continuous | Affected$ Creature.Other+YouCtrl | AddKeyword$ Hexproof | Description$ Other "
+                   "creatures you control have hexproof.\n"},
+    {"hexfromgranter", "Name:Test Hex From Granter\nManaCost:2\nTypes:Creature Bear\nPT:2/2\n"
+                       "S:Mode$ Continuous | Affected$ Creature.Other+YouCtrl | AddKeyword$ Hexproof:Card.Red:red | "
+                       "Description$ Other creatures you control have hexproof from red.\n"},
+    {"shroudgranter", "Name:Test Shroud Granter\nManaCost:2\nTypes:Creature Bear\nPT:2/2\n"
+                      "S:Mode$ Continuous | Affected$ Creature.Other+YouCtrl | AddKeyword$ Shroud | Description$ Other "
+                      "creatures you control have shroud.\n"},
+    {"wardgranter", "Name:Test Ward Granter\nManaCost:2\nTypes:Creature Bear\nPT:2/2\n"
+                    "S:Mode$ Continuous | Affected$ Creature.Other+YouCtrl | AddKeyword$ Ward:2 | Description$ Other "
+                    "creatures you control have ward {2}.\n"},
+    {"progranter", "Name:Test Pro Granter\nManaCost:2\nTypes:Creature Bear\nPT:2/2\n"
+                   "S:Mode$ Continuous | Affected$ Creature.Other+YouCtrl | AddKeyword$ Protection:Card.Red:red | "
+                   "Description$ Other creatures you control have protection from red.\n"},
+    {"proexcept", "Name:Test Pro Except\nManaCost:2\nTypes:Creature Bear\nPT:2/2\n"
+                  "S:Mode$ Continuous | Affected$ Creature.Other+YouCtrl | AddKeyword$ Protection:Card.Red:red:Instant "
+                  "| Description$ Other creatures you control have protection from red except from instants.\n"},
+    {"redsorcery", "Name:Test Red Sorcery\nManaCost:R\nTypes:Sorcery\nA:SP$ Destroy | ValidTgts$ Creature | TgtPrompt$ "
+                   "Choose a creature\n"},
+    {"shock", "Name:Test Shock\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 2 | TgtPrompt$ "
+              "Choose a target\n"},
+    {"proplayer", "Name:Test Player Ward\nManaCost:2\nTypes:Enchantment\n"
+                  "S:Mode$ Continuous | Affected$ You | AddKeyword$ Protection:Player.Opponent:each of your opponents "
+                  "| Description$ You have protection from each of your opponents.\n"},
+    {"flashgranter", "Name:Test Flash Granter\nManaCost:2\nTypes:Creature Bear\nPT:2/2\n"
+                     "S:Mode$ Continuous | Affected$ Creature.YouOwn | AffectedZone$ Hand | AddKeyword$ Flash | "
+                     "Description$ Creature cards in your hand have flash.\n"},
+    {"sorcery", "Name:Test Sorcery\nManaCost:2\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Warden", "Test Shrouded", "Test Hexed", "Test Plain", "Test Bolt", "Test Bolt", "Test Bolt"}) {
+    for (const char *name : {"Test Warden",         "Test Shrouded",     "Test Hexed",         "Test Plain",
+                             "Test Hex From Red",   "Test Ward Life",    "Test Hex Granter",   "Test Hex From Granter",
+                             "Test Shroud Granter", "Test Ward Granter", "Test Pro Granter",   "Test Pro Except",
+                             "Test Player Ward",    "Test Red Sorcery",  "Test Flash Granter", "Test Sorcery",
+                             "Test Shock",          "Test Shock",        "Test Bolt",          "Test Bolt",
+                             "Test Bolt",           "Test White Bolt",   "Test White Bolt"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -265,8 +306,8 @@ protected:
     }
 
     /// A client's Command_MoveCard of @p cards in one command, from @p from to the same player's @p to.
-    Response::ResponseCode moveCmd(Server_Player *player, const QList<Server_Card *> &cards, const char *from,
-                                   const char *to)
+    Response::ResponseCode
+    moveCmd(Server_Player *player, const QList<Server_Card *> &cards, const char *from, const char *to)
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_MoveCard::ext);
@@ -312,6 +353,28 @@ protected:
         return send(from, command);
     }
 
+    Response::ResponseCode arrowAtPlayer(Server_Player *from, Server_Card *source, Server_Player *to)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_CreateArrow::ext);
+        cmd->set_start_player_id(from->getPlayerId());
+        cmd->set_start_zone(ZoneNames::STACK);
+        cmd->set_start_card_id(source->getId());
+        cmd->set_target_player_id(to->getPlayerId());
+        return send(from, command);
+    }
+
+    /// Puts the @p name spell of @p caster on their stack and points it at @p target of @p targetPlayer.
+    Server_Card *aimSpell(Server_Player *caster, const QString &name, Server_Player *targetPlayer, Server_Card *target)
+    {
+        Server_Card *spell = place(caster, name, ZoneNames::STACK);
+        EXPECT_NE(spell, nullptr);
+        if (spell) {
+            EXPECT_EQ(arrowCmd(caster, spell, targetPlayer, target), Response::RespOk);
+        }
+        return spell;
+    }
+
     static QList<Server_Card *> offers(Server_Player *player)
     {
         QList<Server_Card *> result;
@@ -325,7 +388,10 @@ protected:
 };
 
 /// Puts a Bolt of @p caster on its stack, points it at @p target and resolves it.
-#define CAST_AT(caster, target, out)                                                              Server_Card *out = place(caster, "Test Bolt", ZoneNames::STACK);                              ASSERT_NE(out, nullptr);                                                                      ASSERT_EQ(arrowCmd(caster, out, players[1], target), Response::RespOk)
+#define CAST_AT(caster, target, out)                                                                                   \
+    Server_Card *out = place(caster, "Test Bolt", ZoneNames::STACK);                                                   \
+    ASSERT_NE(out, nullptr);                                                                                           \
+    ASSERT_EQ(arrowCmd(caster, out, players[1], target), Response::RespOk)
 
 TEST_F(TargetKeywordsTest, ShroudAndHexproofRefuseOpponentsWithAReason)
 {
@@ -397,6 +463,179 @@ TEST_F(TargetKeywordsTest, AutomationOffOffersNothing)
     Server_Card *warden = place(players[1], "Test Warden", ZoneNames::TABLE);
     CAST_AT(players[0], warden, bolt);
     EXPECT_TRUE(offers(players[1]).isEmpty());
+}
+
+TEST_F(TargetKeywordsTest, GrantedHexproofStopsOpponentsButNotTheController)
+{
+    startGame();
+    Server_Card *plain = place(players[1], "Test Plain", ZoneNames::TABLE);
+    ASSERT_NE(place(players[1], "Test Hex Granter", ZoneNames::TABLE), nullptr);
+    {
+        Server_Card *bolt = aimSpell(players[0], "Test Bolt", players[1], plain);
+        ASSERT_NE(bolt, nullptr);
+        EXPECT_NE(resolveCmd(players[0], bolt), Response::RespOk) << "granted Hexproof stops an opponent";
+        EXPECT_EQ(plain->getZone()->getName(), QString(ZoneNames::TABLE));
+    }
+    {
+        Server_Card *own = aimSpell(players[1], "Test Bolt", players[1], plain);
+        ASSERT_NE(own, nullptr);
+        EXPECT_EQ(resolveCmd(players[1], own), Response::RespOk) << "Hexproof does not stop its controller";
+    }
+}
+
+TEST_F(TargetKeywordsTest, GrantedShroudStopsEveryone)
+{
+    startGame();
+    Server_Card *plain = place(players[1], "Test Plain", ZoneNames::TABLE);
+    ASSERT_NE(place(players[1], "Test Shroud Granter", ZoneNames::TABLE), nullptr);
+    {
+        Server_Card *bolt = aimSpell(players[0], "Test Bolt", players[1], plain);
+        ASSERT_NE(bolt, nullptr);
+        EXPECT_NE(resolveCmd(players[0], bolt), Response::RespOk) << "granted Shroud stops an opponent";
+    }
+    {
+        Server_Card *own = aimSpell(players[1], "Test Bolt", players[1], plain);
+        ASSERT_NE(own, nullptr);
+        EXPECT_NE(resolveCmd(players[1], own), Response::RespOk) << "Shroud also stops its controller";
+    }
+}
+
+TEST_F(TargetKeywordsTest, HexproofFromAQualityStopsOnlyThatQuality)
+{
+    startGame();
+    Server_Card *hexed = place(players[1], "Test Hex From Red", ZoneNames::TABLE);
+    {
+        Server_Card *bolt = aimSpell(players[0], "Test Bolt", players[1], hexed); // red
+        ASSERT_NE(bolt, nullptr);
+        EXPECT_NE(resolveCmd(players[0], bolt), Response::RespOk) << "Hexproof from red stops a red spell";
+        EXPECT_EQ(hexed->getZone()->getName(), QString(ZoneNames::TABLE));
+    }
+    {
+        Server_Card *white = aimSpell(players[0], "Test White Bolt", players[1], hexed);
+        ASSERT_NE(white, nullptr);
+        EXPECT_EQ(resolveCmd(players[0], white), Response::RespOk) << "a white spell is not stopped";
+    }
+}
+
+TEST_F(TargetKeywordsTest, GrantedProtectionFromRedStopsOnlyRed)
+{
+    startGame();
+    Server_Card *plain = place(players[1], "Test Plain", ZoneNames::TABLE);
+    ASSERT_NE(place(players[1], "Test Pro Granter", ZoneNames::TABLE), nullptr);
+    {
+        Server_Card *bolt = aimSpell(players[0], "Test Bolt", players[1], plain); // red
+        ASSERT_NE(bolt, nullptr);
+        EXPECT_NE(resolveCmd(players[0], bolt), Response::RespOk) << "granted protection from red stops a red spell";
+        EXPECT_EQ(plain->getZone()->getName(), QString(ZoneNames::TABLE));
+    }
+    {
+        Server_Card *white = aimSpell(players[0], "Test White Bolt", players[1], plain);
+        ASSERT_NE(white, nullptr);
+        EXPECT_EQ(resolveCmd(players[0], white), Response::RespOk) << "a white spell is not stopped";
+    }
+}
+
+TEST_F(TargetKeywordsTest, GrantedHexproofFromAQualityStopsOnlyThatQuality)
+{
+    startGame();
+    Server_Card *plain = place(players[1], "Test Plain", ZoneNames::TABLE);
+    ASSERT_NE(place(players[1], "Test Hex From Granter", ZoneNames::TABLE), nullptr);
+    {
+        Server_Card *bolt = aimSpell(players[0], "Test Bolt", players[1], plain); // red
+        ASSERT_NE(bolt, nullptr);
+        EXPECT_NE(resolveCmd(players[0], bolt), Response::RespOk) << "granted Hexproof from red stops a red spell";
+    }
+    {
+        Server_Card *white = aimSpell(players[0], "Test White Bolt", players[1], plain);
+        ASSERT_NE(white, nullptr);
+        EXPECT_EQ(resolveCmd(players[0], white), Response::RespOk) << "a white spell is not stopped";
+    }
+}
+
+TEST_F(TargetKeywordsTest, GrantedWardOffersAnUnlessPayCounter)
+{
+    startGame();
+    Server_Card *plain = place(players[1], "Test Plain", ZoneNames::TABLE);
+    ASSERT_NE(place(players[1], "Test Ward Granter", ZoneNames::TABLE), nullptr);
+    ASSERT_NE(aimSpell(players[0], "Test Bolt", players[1], plain), nullptr);
+    ASSERT_EQ(offers(players[1]).size(), 1) << "the granted Ward triggers";
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(resolveCmd(players[1], offers(players[1])[0]), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay);
+}
+
+TEST_F(TargetKeywordsTest, NonManaWardIsPaidWithLife)
+{
+    startGame();
+    Server_Card *warded = place(players[1], "Test Ward Life", ZoneNames::TABLE);
+    Server_Card *bolt = aimSpell(players[0], "Test Bolt", players[1], warded);
+    ASSERT_NE(bolt, nullptr);
+    ASSERT_EQ(offers(players[1]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[1], offers(players[1])[0]), Response::RespOk);
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr);
+    Command_PromptResponse pay;
+    pay.set_prompt_id(pending->promptId);
+    pay.add_option(0);
+    GameEventStorage ges;
+    ResponseContainer rc2(0);
+    const int life = players[0]->getCounters().value(0)->getCount();
+    ASSERT_EQ(players[0]->cmdPromptResponse(pay, rc2, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getCounters().value(0)->getCount(), life - 2) << "Ward {PayLife<2>}";
+    EXPECT_EQ(bolt->getZone()->getName(), QString(ZoneNames::STACK)) << "paid: the spell stays";
+}
+
+TEST_F(TargetKeywordsTest, ProtectionExceptionLetsTheNamedSourceThrough)
+{
+    startGame();
+    Server_Card *plain = place(players[1], "Test Plain", ZoneNames::TABLE);
+    ASSERT_NE(place(players[1], "Test Pro Except", ZoneNames::TABLE), nullptr)
+        << "protection from red except instants is grantable";
+    {
+        Server_Card *sorcery = aimSpell(players[0], "Test Red Sorcery", players[1], plain); // red, not an instant
+        ASSERT_NE(sorcery, nullptr);
+        EXPECT_NE(resolveCmd(players[0], sorcery), Response::RespOk) << "still protected from a red sorcery";
+        EXPECT_EQ(plain->getZone()->getName(), QString(ZoneNames::TABLE));
+    }
+    {
+        Server_Card *bolt = aimSpell(players[0], "Test Bolt", players[1], plain); // red instant: the exception
+        ASSERT_NE(bolt, nullptr);
+        EXPECT_EQ(resolveCmd(players[0], bolt), Response::RespOk);
+    }
+}
+
+TEST_F(TargetKeywordsTest, PlayerProtectionFromOpponents)
+{
+    startGame();
+    ASSERT_NE(place(players[1], "Test Player Ward", ZoneNames::TABLE), nullptr);
+    {
+        Server_Card *shock = place(players[0], "Test Shock", ZoneNames::STACK);
+        ASSERT_NE(shock, nullptr);
+        ASSERT_EQ(arrowAtPlayer(players[0], shock, players[1]), Response::RespOk);
+        EXPECT_NE(resolveCmd(players[0], shock), Response::RespOk)
+            << "an opponent's spell can't target the protected player";
+    }
+    {
+        Server_Card *own = place(players[1], "Test Shock", ZoneNames::STACK);
+        ASSERT_NE(own, nullptr);
+        ASSERT_EQ(arrowAtPlayer(players[1], own, players[1]), Response::RespOk);
+        EXPECT_EQ(resolveCmd(players[1], own), Response::RespOk)
+            << "protection from opponents doesn't stop the player's own spell";
+    }
+}
+
+TEST_F(TargetKeywordsTest, GrantedFlashAllowsInstantSpeed)
+{
+    startGame();
+    Server_Card *bear = place(players[1], "Test Plain", ZoneNames::HAND);
+    ASSERT_NE(bear, nullptr);
+    const int caster = players[1]->getPlayerId();
+    EXPECT_FALSE(serverrules::castTimingRefusal(game, server.library, caster, bear).isEmpty())
+        << "without Flash a creature can't be cast during the opponent's turn";
+    ASSERT_NE(place(players[1], "Test Flash Granter", ZoneNames::TABLE), nullptr);
+    EXPECT_TRUE(serverrules::castTimingRefusal(game, server.library, caster, bear).isEmpty())
+        << "granted Flash allows it at instant speed";
 }
 
 } // namespace

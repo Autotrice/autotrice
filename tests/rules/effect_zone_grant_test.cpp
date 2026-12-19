@@ -30,9 +30,17 @@ TEST(EffectZoneGrant, GraveyardAndExileHostsAreSupported)
     EXPECT_TRUE(grantIn("Battlefield,Command").supported());
 }
 
+TEST(EffectZoneGrant, StackAndAllHostsAreSupported)
+{
+    // A spell's own static works from the stack; All includes every host the walk reads.
+    EXPECT_TRUE(grantIn("Stack").supported());
+    EXPECT_TRUE(grantIn("All").supported());
+    EXPECT_TRUE(grantIn("Battlefield,Stack").supported());
+}
+
 TEST(EffectZoneGrant, ZonesTheServerDoesNotReadStayManual)
 {
-    for (const char *zone : {"Stack", "All", "Hand", "Battlefield,Stack"}) {
+    for (const char *zone : {"Hand", "Library", "Hand,Graveyard"}) {
         EXPECT_TRUE(grantIn(zone).unsupported.contains(QStringLiteral("param:EffectZone"))) << zone;
     }
 }

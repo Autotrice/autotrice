@@ -1422,6 +1422,10 @@ rules::BoardView buildLookaheadBoard(Server_Game *game,
             board.sourceCounters = own.counters;
         }
     }
+    if (sourceCard) {
+        // The cards imprinted on the source (`Count$ImprintedSize`, `Imprinted$CardManaCost`), read as facts.
+        board.imprinted = serverrules::imprintedFacts(library, sourceCard, sourceController);
+    }
     return board;
 }
 

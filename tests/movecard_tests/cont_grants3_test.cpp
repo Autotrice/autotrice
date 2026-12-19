@@ -32,6 +32,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -322,6 +323,40 @@ TEST_F(ContGrants3Test, SupportCheck)
     EXPECT_FALSE(rules::checkStaticLine(
                      face, rules::ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | GainControl$ You"))
                      .isEmpty());
+}
+
+// EffectZone$ names the zone the line is hosted in, not the zone its affected cards are in; TopCardOfLibraryIs$ and
+// SharedKeywordsZone$ are read by the keyword static.
+TEST_F(ContGrants3Test, OffboardEffectZoneSupportCheck)
+{
+    rules::CardFace face;
+    const auto reasons = [&](const char *line) {
+        return rules::checkStaticLine(face, rules::ScriptAbility::parse(QString::fromLatin1(line)));
+    };
+    EXPECT_TRUE(
+        reasons("Mode$ Continuous | Affected$ Creature | AddKeyword$ Flying | TopCardOfLibraryIs$ Creature").isEmpty());
+    EXPECT_TRUE(
+        reasons("Mode$ Continuous | Affected$ Creature | AddPower$ 1 | TopCardOfLibraryIs$ Creature").isEmpty());
+    EXPECT_TRUE(reasons("Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Flying | SharedKeywordsZone$ "
+                        "Graveyard | SharedRestrictions$ Creature")
+                    .isEmpty());
+    EXPECT_TRUE(reasons("Mode$ Continuous | Affected$ Creature.OppCtrl | RemoveKeyword$ Trample | CantHaveKeyword$ "
+                        "Trample")
+                    .isEmpty());
+    EXPECT_TRUE(reasons("Mode$ Continuous | EffectZone$ Command | Affected$ Card | AffectedZone$ Hand | AddKeyword$ "
+                        "Cycling:2")
+                    .isEmpty());
+    EXPECT_TRUE(reasons("Mode$ Continuous | EffectZone$ All | Affected$ Creature | AddKeyword$ Flying").isEmpty());
+    EXPECT_TRUE(reasons("Mode$ Continuous | EffectZone$ Command | Affected$ Creature.YouCtrl | GainsAbilitiesOf$ "
+                        "Creature")
+                    .isEmpty());
+    EXPECT_FALSE(reasons("Mode$ Continuous | EffectZone$ Hand | Affected$ Card | AffectedZone$ Hand | AddKeyword$ "
+                         "Cycling:2")
+                     .isEmpty());
+    EXPECT_FALSE(reasons("Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Flying | SharedKeywordsZone$ "
+                         "Library | SharedRestrictions$ Creature")
+                     .isEmpty());
+    EXPECT_FALSE(reasons("Mode$ Continuous | Affected$ Creature | CantHaveKeyword$ Protection from black").isEmpty());
 }
 
 TEST_F(ContGrants3Test, TheAuraTakesTheEnchantedCreatureAndStaysAttached)

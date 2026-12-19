@@ -211,7 +211,8 @@ void ensureStaticIndex(BoardEvalCache &cache)
 
     const std::pair<const char *, QString> offBoard[] = {{ZoneNames::GRAVE, QStringLiteral("Graveyard")},
                                                          {ZoneNames::EXILE, QStringLiteral("Exile")},
-                                                         {ZoneNames::COMMAND, QStringLiteral("Command")}};
+                                                         {ZoneNames::COMMAND, QStringLiteral("Command")},
+                                                         {ZoneNames::STACK, QStringLiteral("Stack")}};
     for (Server_Player *player : players) {
         for (const auto &[zoneName, zoneWord] : offBoard) {
             const Server_CardZone *zone = player->getZones().value(zoneName, nullptr);

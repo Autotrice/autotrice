@@ -727,14 +727,14 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
             spec.reasons.append(QStringLiteral("choosecard:definedcards-shape"));
         }
         spec.graveyard = false;
-    } else if (spec.choices.isEmpty()) {
-        spec.reasons.append(QStringLiteral("choosecard:no-choices"));
-    } else {
+    } else if (!spec.choices.isEmpty()) {
         // Q1a: `cmcEQX` and kin read an SVar X the resolve can compute (xPaid, the source's power, ...).
         for (const QString &part : ValidSelector::unsupportedWithSVars(spec.choices, svars)) {
             spec.reasons.append(QStringLiteral("valid:") + part);
         }
     }
+    // Without Choices$ the pool is every card in the zone (Forge's fallback), narrowed only by the chooser's
+    // ControlledByPlayer$ / the zone's own visibility.
     if (spec.library) {
         bool remembered = !spec.choices.isEmpty();
         bool owned = remembered;

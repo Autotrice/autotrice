@@ -198,17 +198,60 @@ const char *kScripts[][2] = {
     {"portal", "Name:Test Portal\nTypes:Land\n"
                "S:Mode$ Continuous | EffectZone$ Graveyard | Affected$ Land.YouCtrl | AddAbility$ AddMana\n"
                "SVar:AddMana:AB$ Mana | Cost$ T | Produced$ G\n"},
+    // CANT-HAVE-KEYWORD: the Archetype shape, "lose trample and can't have or gain trample".
+    {"canttrample", "Name:Test Cant Trample\nManaCost:2 R\nTypes:Enchantment\n"
+                    "S:Mode$ Continuous | Affected$ Creature.OppCtrl | RemoveKeyword$ Trample | CantHaveKeyword$ "
+                    "Trample\n"},
+    {"cantonfly", "Name:Test Cant Fly\nManaCost:1 U\nTypes:Enchantment\n"
+                  "S:Mode$ Continuous | Affected$ Creature.OppCtrl | CantHaveKeyword$ Flying\n"},
+    {"tramplergiver", "Name:Test Trample Giver\nManaCost:2 R\nTypes:Enchantment\n"
+                      "S:Mode$ Continuous | Affected$ Creature | AddKeyword$ Trample\n"},
+    {"wingiver", "Name:Test Wing Giver\nManaCost:2 U\nTypes:Enchantment\n"
+                 "S:Mode$ Continuous | Affected$ Creature | AddKeyword$ Flying\n"},
+    {"trampler", "Name:Test Trampler\nManaCost:1 G\nTypes:Creature Beast\nPT:2/2\nK:Trample\n"},
+    // TOP-CARD-GATE: Mul Daya Channelers / Vampire Nocturnus shapes.
+    {"topnocturnus", "Name:Test Nocturnus\nManaCost:2 B\nTypes:Creature Vampire\nPT:2/2\n"
+                     "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | TopCardOfLibraryIs$ "
+                     "Creature\n"},
+    {"topgrower", "Name:Test Top Grower\nManaCost:2 G\nTypes:Creature Elf\nPT:1/1\n"
+                  "S:Mode$ Continuous | AffectedDefined$ Self | AddPower$ 3 | AddToughness$ 3 | TopCardOfLibraryIs$ "
+                  "Creature\n"},
+    // SHARED-KEYWORDS: the Cairn Wanderer shape.
+    {"cairn", "Name:Test Cairn\nManaCost:3 B\nTypes:Creature Shapeshifter\nPT:2/2\n"
+              "S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Flying & Trample | SharedKeywordsZone$ "
+              "Graveyard | SharedRestrictions$ Creature\n"},
+    {"flyer", "Name:Test Flyer\nManaCost:1 U\nTypes:Creature Bird\nPT:1/1\nK:Flying\n"},
+    {"stomper", "Name:Test Stomper\nManaCost:2 G\nTypes:Creature Beast\nPT:3/3\nK:Trample\n"},
+    {"flyingrock", "Name:Test Flying Rock\nManaCost:2\nTypes:Artifact\nK:Flying\n"},
+    // EffectZone$ hosts: an emblem in the command zone, a spell's own stack static and a graveyard static.
+    {"rack",
+     "Name:Test Rack\nManaCost:2\nTypes:Artifact\n"
+     "S:Mode$ Continuous | EffectZone$ Command | Affected$ Card | AffectedZone$ Hand | AddKeyword$ Cycling:2\n"},
+    {"braid", "Name:Test Braid\nManaCost:3 R G\nTypes:Sorcery\n"
+              "S:Mode$ Continuous | Affected$ Card | AffectedZone$ Stack | EffectZone$ Stack | AddKeyword$ Cascade\n"},
+    {"stripper", "Name:Test Stripper\nManaCost:2\nTypes:Artifact\n"
+                 "S:Mode$ Continuous | EffectZone$ Command | Affected$ Creature.OppCtrl | RemoveAllAbilities$ True\n"},
+    {"graveremover", "Name:Test Grave Remover\nManaCost:1 B\nTypes:Enchantment\n"
+                     "S:Mode$ Continuous | EffectZone$ Graveyard | Affected$ Creature.OppCtrl | RemoveKeyword$ "
+                     "Trample\n"},
+    {"commandbanner", "Name:Test Command Banner\nManaCost:2 W\nTypes:Enchantment\n"
+                      "S:Mode$ Continuous | Affected$ Card | AffectedZone$ Command | AddKeyword$ Haste\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Bear",       "Test Bear",    "Test Anthem",  "Test Selfish",    "Test Charger",   "Test Grower",
-          "Test Hive",       "Test Riotous", "Test Bander",  "Test Hostward",   "Test Phaser",    "Test Aura",
-          "Test Aura",       "Test Sword",   "Test Warding", "Test Saga",       "Test Saga",      "Test Bombadil",
-          "Test Thrall",     "Test Banner",  "Test Mystery", "Test Lorebanner", "Test Dimbanner", "Test Dasher",
-          "Test Hellbender", "Test Halo",    "Test Wonder",  "Test Beacon",     "Test Portal",    "Test Nightform"}) {
+         {"Test Bear",          "Test Bear",       "Test Anthem",        "Test Selfish",    "Test Charger",
+          "Test Grower",        "Test Hive",       "Test Riotous",       "Test Bander",     "Test Hostward",
+          "Test Phaser",        "Test Aura",       "Test Aura",          "Test Sword",      "Test Warding",
+          "Test Saga",          "Test Saga",       "Test Bombadil",      "Test Thrall",     "Test Banner",
+          "Test Mystery",       "Test Lorebanner", "Test Dimbanner",     "Test Dasher",     "Test Hellbender",
+          "Test Halo",          "Test Wonder",     "Test Beacon",        "Test Portal",     "Test Nightform",
+          "Test Cant Trample",  "Test Cant Fly",   "Test Trample Giver", "Test Wing Giver", "Test Trampler",
+          "Test Nocturnus",     "Test Top Grower", "Test Cairn",         "Test Flyer",      "Test Stomper",
+          "Test Flying Rock",   "Test Rack",       "Test Braid",         "Test Stripper",   "Test Grave Remover",
+          "Test Command Banner"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -372,6 +415,47 @@ protected:
     GrantedKeywords kw(const Server_Card *card)
     {
         return grantedKeywordsOf(game, server.library, card);
+    }
+
+    /// Takes the first card called @p name from the library to @p player's hand.
+    Server_Card *toHand(Server_Player *player, const QString &name)
+    {
+        const QList<Server_Card *> deck = zone(player, ZoneNames::DECK)->getCards();
+        for (int i = 0; i < deck.size(); ++i) {
+            if (deck[i]->getName() == name) {
+                CardToMove cardMove;
+                cardMove.set_card_id(i); // the library addresses cards by position
+                const QList<Server_Card *> before = zone(player, ZoneNames::HAND)->getCards();
+                GameEventStorage ges;
+                EXPECT_EQ(player->moveCard(ges, zone(player, ZoneNames::DECK), {&cardMove},
+                                           zone(player, ZoneNames::HAND), 0, 0),
+                          Response::RespOk);
+                for (Server_Card *moved : zone(player, ZoneNames::HAND)->getCards()) {
+                    if (!before.contains(moved)) {
+                        return moved;
+                    }
+                }
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    /// The command zone exists only in commander-rules games; these tests add one to host command-zone statics.
+    void addCommandZone(Server_Player *player)
+    {
+        if (!player->getZones().contains(ZoneNames::COMMAND)) {
+            player->addZone(new Server_CardZone(player, ZoneNames::COMMAND, false, ServerInfo_Zone::PublicZone));
+        }
+    }
+
+    /// Puts @p card on top of @p player's library (index 0 is the top).
+    static void toTopOfLibrary(Server_Player *player, Server_Card *card)
+    {
+        Server_CardZone *from = card->getZone();
+        ASSERT_NE(from, nullptr);
+        from->removeCard(card);
+        player->getZones().value(ZoneNames::DECK)->insertCard(card, 0, 0);
     }
 };
 
@@ -780,6 +864,147 @@ TEST_F(KeywordStaticsTest, AddTypeShareLineWithPtAndKeywordGrant)
     recomputePtStatics(game, server.library, ges, &uncertain);
     EXPECT_EQ(bear->getPT(), QString("4/4"));
     EXPECT_TRUE(serverrules::grantedTypesOf(server.library, bear).contains("Angel"));
+}
+
+// CANT-HAVE-KEYWORD: "creatures your opponents control lose trample and can't have or gain trample" wins over a grant,
+// whatever the order the statics were played in.
+TEST_F(KeywordStaticsTest, CantHaveKeywordBeatsEveryGrant)
+{
+    startGame();
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    put(players[0], "Test Trample Giver", ZoneNames::TABLE);
+    ASSERT_TRUE(kw(theirs).keywords.contains("Trample"));
+    put(players[0], "Test Cant Trample", ZoneNames::TABLE);
+    const GrantedKeywords got = kw(theirs);
+    EXPECT_FALSE(got.keywords.contains("Trample"));
+    EXPECT_FALSE(got.unknown);
+    EXPECT_FALSE(combatKeywordsOf(server.library, theirs).contains("Trample"));
+}
+
+TEST_F(KeywordStaticsTest, CantHaveKeywordAloneStopsAGrant)
+{
+    startGame();
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    put(players[0], "Test Wing Giver", ZoneNames::TABLE);
+    ASSERT_TRUE(kw(theirs).keywords.contains("Flying"));
+    put(players[0], "Test Cant Fly", ZoneNames::TABLE); // no RemoveKeyword$ beside it
+    EXPECT_FALSE(kw(theirs).keywords.contains("Flying"));
+}
+
+TEST_F(KeywordStaticsTest, CantHaveKeywordLineTakesThePrintedKeywordToo)
+{
+    startGame();
+    Server_Card *trampler = put(players[1], "Test Trampler", ZoneNames::TABLE);
+    ASSERT_TRUE(combatKeywordsOf(server.library, trampler).contains("Trample"));
+    put(players[0], "Test Cant Trample", ZoneNames::TABLE);
+    EXPECT_FALSE(combatKeywordsOf(server.library, trampler).contains("Trample"));
+}
+
+// TOP-CARD-GATE: "as long as the top card of your library is a creature card".
+TEST_F(KeywordStaticsTest, TopCardGateFollowsTheLibraryTop)
+{
+    startGame();
+    put(players[0], "Test Nocturnus", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *creature = toHand(players[0], "Test Bear");
+    Server_Card *land = toHand(players[0], "Forest");
+    toTopOfLibrary(players[0], creature);
+    EXPECT_TRUE(kw(bear).keywords.contains("Flying"));
+    toTopOfLibrary(players[0], land);
+    EXPECT_FALSE(kw(bear).keywords.contains("Flying"));
+}
+
+TEST_F(KeywordStaticsTest, TopCardGateGatesPtStatics)
+{
+    startGame();
+    Server_Card *grower = put(players[0], "Test Top Grower", ZoneNames::TABLE);
+    Server_Card *creature = toHand(players[0], "Test Bear");
+    Server_Card *land = toHand(players[0], "Forest");
+    GameEventStorage ges;
+    QSet<const Server_Card *> uncertain;
+    toTopOfLibrary(players[0], creature);
+    recomputePtStatics(game, server.library, ges, &uncertain);
+    EXPECT_EQ(grower->getPT(), QString("4/4"));
+    EXPECT_FALSE(uncertain.contains(grower));
+    toTopOfLibrary(players[0], land);
+    recomputePtStatics(game, server.library, ges, &uncertain);
+    EXPECT_EQ(grower->getPT(), QString("1/1"));
+}
+
+// SHARED-KEYWORDS: "as long as a creature card with flying is in a graveyard, CARDNAME has flying".
+TEST_F(KeywordStaticsTest, SharedKeywordsComeFromMatchingCardsInTheNamedZone)
+{
+    startGame();
+    Server_Card *cairn = put(players[0], "Test Cairn", ZoneNames::TABLE);
+    EXPECT_TRUE(kw(cairn).keywords.isEmpty());
+    put(players[0], "Test Flyer", ZoneNames::GRAVE);
+    EXPECT_EQ(kw(cairn).keywords, QStringList{"Flying"});
+    put(players[0], "Test Stomper", ZoneNames::GRAVE);
+    EXPECT_EQ(kw(cairn).keywords, (QStringList{"Flying", "Trample"}));
+}
+
+TEST_F(KeywordStaticsTest, SharedRestrictionsFilterTheSharingCards)
+{
+    startGame();
+    Server_Card *cairn = put(players[0], "Test Cairn", ZoneNames::TABLE);
+    put(players[0], "Test Flying Rock", ZoneNames::GRAVE); // flying, but not a creature
+    EXPECT_TRUE(kw(cairn).keywords.isEmpty());
+    put(players[1], "Test Flyer", ZoneNames::GRAVE); // any graveyard, any player
+    EXPECT_EQ(kw(cairn).keywords, QStringList{"Flying"});
+}
+
+// EffectZone$ is where the line is hosted, not where its affected cards are.
+TEST_F(KeywordStaticsTest, CommandHostedStaticGrantsCyclingToHandCards)
+{
+    startGame();
+    addCommandZone(players[0]);
+    Server_Card *inHand = toHand(players[0], "Test Bear");
+    Server_Card *rack = put(players[0], "Test Rack", ZoneNames::COMMAND);
+    EXPECT_TRUE(grantedHandKeywordsOf(game, server.library, inHand).keywords.contains("Cycling:2"));
+    move(players[0], rack, ZoneNames::TABLE); // the line only works from the command zone
+    EXPECT_TRUE(grantedHandKeywordsOf(game, server.library, inHand).keywords.isEmpty());
+}
+
+TEST_F(KeywordStaticsTest, StackHostedStaticGrantsCascadeToSpells)
+{
+    startGame();
+    Server_Card *host = put(players[0], "Test Braid", ZoneNames::STACK);
+    Server_Card *spell = put(players[0], "Test Bear", ZoneNames::STACK);
+    EXPECT_TRUE(grantedStackKeywordsOf(game, server.library, spell).keywords.contains("Cascade"));
+    move(players[0], host, ZoneNames::TABLE); // a battlefield host doesn't reach the stack
+    EXPECT_TRUE(grantedStackKeywordsOf(game, server.library, spell).keywords.isEmpty());
+}
+
+TEST_F(KeywordStaticsTest, CommandHostedStaticRemovesAbilities)
+{
+    startGame();
+    addCommandZone(players[0]);
+    Server_Card *theirs = put(players[1], "Test Selfish", ZoneNames::TABLE);
+    ASSERT_EQ(kw(theirs).keywords, QStringList{"Vigilance"});
+    Server_Card *stripper = put(players[0], "Test Stripper", ZoneNames::COMMAND);
+    EXPECT_TRUE(kw(theirs).keywords.isEmpty());
+    move(players[0], stripper, ZoneNames::TABLE); // the line only works from the command zone
+    EXPECT_EQ(kw(theirs).keywords, QStringList{"Vigilance"});
+}
+
+TEST_F(KeywordStaticsTest, GraveyardHostedStaticRemovesAKeyword)
+{
+    startGame();
+    Server_Card *trampler = put(players[1], "Test Trampler", ZoneNames::TABLE);
+    ASSERT_TRUE(combatKeywordsOf(server.library, trampler).contains("Trample"));
+    put(players[0], "Test Grave Remover", ZoneNames::GRAVE);
+    EXPECT_FALSE(combatKeywordsOf(server.library, trampler).contains("Trample"));
+}
+
+TEST_F(KeywordStaticsTest, KeywordGrantReachesACardInTheCommandZone)
+{
+    startGame();
+    addCommandZone(players[0]);
+    Server_Card *banner = put(players[0], "Test Command Banner", ZoneNames::TABLE);
+    Server_Card *inCommand = put(players[0], "Test Bear", ZoneNames::COMMAND);
+    EXPECT_TRUE(kw(inCommand).keywords.contains("Haste"));
+    move(players[0], banner, ZoneNames::GRAVE);
+    EXPECT_TRUE(kw(inCommand).keywords.isEmpty());
 }
 
 } // namespace

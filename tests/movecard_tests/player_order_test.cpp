@@ -13,8 +13,13 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/protocol/pb/session_event.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/player_spec.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/game_role_info.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in a grouped suite).
 
 class ScriptedRng : public RNG_Abstract
 {
@@ -264,4 +269,142 @@ TEST_F(PlayerOrderTest, ShufflePlayerSeatsIsAPermutation)
     EXPECT_EQ(idSet.size(), 3); // ids are unique
     // ids are stable, so the host (creator A, id 0) is unchanged
     EXPECT_EQ(game.getHostId(), 0);
+}
+
+// Q7b: player-valued forms and the card-state flags the selectors now read.
+namespace
+{
+rules::CardFacts sliceFacts()
+{
+    rules::CardFacts facts;
+    facts.typesKnown = true;
+    facts.types = {QStringLiteral("Creature")};
+    return facts;
+}
+} // namespace
+
+TEST(PlayerSpecSliceForms, SpawnerPrefixReadsTheSpawnerRecord)
+{
+    // A reflexive trigger's offer token carries the spawner's record, so `Spawner>` maps onto the ordinary kinds.
+    EXPECT_EQ(rules::PlayerSpec::parse("Spawner>TriggeredTarget").kind, rules::PlayerSpec::Kind::TriggeredTarget);
+    EXPECT_EQ(rules::PlayerSpec::parse("Spawner>TriggeredPlayer").kind, rules::PlayerSpec::Kind::TriggeredPlayer);
+    EXPECT_TRUE(rules::PlayerSpec::parse("Spawner>TriggeredTarget").usesTriggered());
+    // Only player-valued forms map; a card form is not a player.
+    EXPECT_EQ(rules::PlayerSpec::parse("Spawner>TriggeredCard").kind, rules::PlayerSpec::Kind::Unsupported);
+    EXPECT_EQ(rules::PlayerSpec::parse("Spawner>Bogus").kind, rules::PlayerSpec::Kind::Unsupported);
+}
+
+TEST(PlayerSpecSliceForms, OpponentOfKeepsTheInnerForm)
+{
+    const rules::PlayerSpec spec = rules::PlayerSpec::parse("Player.OpponentOf TriggeredCardController");
+    EXPECT_EQ(spec.kind, rules::PlayerSpec::Kind::OpponentOf);
+    EXPECT_EQ(spec.innerForm, QStringLiteral("TriggeredCardController"));
+    EXPECT_TRUE(spec.usesTriggered());
+    EXPECT_EQ(rules::PlayerSpec::parse("OpponentOf You").innerForm, QStringLiteral("You"));
+    EXPECT_FALSE(rules::PlayerSpec::parse("OpponentOf You").usesTriggered());
+}
+
+TEST(PlayerSpecSliceForms, LostLifeThisTurnParses)
+{
+    EXPECT_EQ(rules::PlayerSpec::parse("Player.LostLifeThisTurn").kind, rules::PlayerSpec::Kind::LostLifeThisTurn);
+    EXPECT_EQ(rules::PlayerSpec::parse("LostLifeThisTurn").kind, rules::PlayerSpec::Kind::LostLifeThisTurn);
+}
+
+TEST(ValidSelectorSliceFlags, YouDontOwnReadsOwnership)
+{
+    const rules::ValidSelector s = rules::ValidSelector::parse("Card.YouDontOwn");
+    ASSERT_TRUE(s.isSupported());
+    EXPECT_EQ(s.matches(sliceFacts()), rules::Match::Unknown); // no owner known
+    rules::CardFacts facts = sliceFacts();
+    facts.ownerKnown = true;
+    facts.youOwn = true;
+    EXPECT_EQ(s.matches(facts), rules::Match::No);
+    facts.youOwn = false;
+    EXPECT_EQ(s.matches(facts), rules::Match::Yes);
+    EXPECT_EQ(rules::ValidSelector::parse("Card.!YouDontOwn").matches(facts), rules::Match::No);
+}
+
+TEST(ValidSelectorSliceFlags, SuspendedReadsTheFact)
+{
+    const rules::ValidSelector s = rules::ValidSelector::parse("Card.suspended");
+    ASSERT_TRUE(s.isSupported());
+    rules::CardFacts facts = sliceFacts();
+    EXPECT_EQ(s.matches(facts), rules::Match::Unknown);
+    facts.suspendedKnown = true;
+    EXPECT_EQ(s.matches(facts), rules::Match::No);
+    facts.suspended = true;
+    EXPECT_EQ(s.matches(facts), rules::Match::Yes);
+    EXPECT_EQ(rules::ValidSelector::parse("Card.!suspended").matches(facts), rules::Match::No);
+}
+
+TEST(ValidSelectorSliceFlags, AdventureCardAsBaseAndProp)
+{
+    for (const char *text : {"AdventureCard", "Card.AdventureCard", "Creature.AdventureCard"}) {
+        const rules::ValidSelector s = rules::ValidSelector::parse(QString::fromLatin1(text));
+        ASSERT_TRUE(s.isSupported()) << text;
+        rules::CardFacts facts = sliceFacts();
+        EXPECT_EQ(s.matches(facts), rules::Match::Unknown) << text;
+        facts.adventureCardKnown = true;
+        EXPECT_EQ(s.matches(facts), rules::Match::No) << text;
+        facts.adventureCard = true;
+        EXPECT_EQ(s.matches(facts), rules::Match::Yes) << text;
+    }
+}
+
+TEST(ValidSelectorSliceFlags, StrictlySelfIsTheSource)
+{
+    const rules::ValidSelector s = rules::ValidSelector::parse("Card.StrictlySelf");
+    ASSERT_TRUE(s.isSupported());
+    rules::CardFacts facts = sliceFacts();
+    EXPECT_EQ(s.matches(facts), rules::Match::No);
+    facts.isSource = true;
+    EXPECT_EQ(s.matches(facts), rules::Match::Yes);
+}
+
+TEST(ValidSelectorSliceFlags, ThisTurnEnteredYourHandReadsTheFact)
+{
+    const rules::ValidSelector s = rules::ValidSelector::parse("Card.ThisTurnEnteredYourHand");
+    ASSERT_TRUE(s.isSupported());
+    rules::CardFacts facts = sliceFacts();
+    EXPECT_EQ(s.matches(facts), rules::Match::Unknown);
+    facts.enteredYourHandKnown = true;
+    EXPECT_EQ(s.matches(facts), rules::Match::No);
+    facts.enteredYourHand = true;
+    EXPECT_EQ(s.matches(facts), rules::Match::Yes);
+}
+
+TEST(ValidSelectorSliceFlags, CrewedThisTurnReadsTheFact)
+{
+    const rules::ValidSelector s = rules::ValidSelector::parse("Card.CrewedThisTurn");
+    ASSERT_TRUE(s.isSupported());
+    rules::CardFacts facts = sliceFacts();
+    EXPECT_EQ(s.matches(facts), rules::Match::Unknown);
+    facts.crewedThisTurnKnown = true;
+    EXPECT_EQ(s.matches(facts), rules::Match::No);
+    facts.crewedThisTurn = true;
+    EXPECT_EQ(s.matches(facts), rules::Match::Yes);
+}
+
+TEST(ValidSelectorSliceFlags, TriggerScriptsReadTheFlags)
+{
+    const rules::CardScript script = rules::CardScript::parse(
+        QStringLiteral("Name:Test\nManaCost:1\nTypes:Enchantment\n"
+                       "T:Mode$ ChangesZone | Origin$ Any | Destination$ Graveyard | ValidCard$ Card.YouDontOwn | "
+                       "Execute$ TrigDraw | TriggerDescription$ x\n"
+                       "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"));
+    const rules::FaceSupport support = rules::checkSupport(script.faces[0]);
+    ASSERT_EQ(support.abilities.size(), 1u);
+    EXPECT_TRUE(support.abilities[0].reasons.isEmpty()) << support.abilities[0].reasons.join(',').toStdString();
+}
+
+TEST(PlayerSpecSliceForms, DefinedOpponentOfTriggeredControllerIsSupported)
+{
+    const rules::CardScript script = rules::CardScript::parse(
+        QStringLiteral("Name:Test\nManaCost:1\nTypes:Enchantment\n"
+                       "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature | "
+                       "Execute$ TrigDraw | TriggerDescription$ x\n"
+                       "SVar:TrigDraw:DB$ Draw | Defined$ Player.OpponentOf TriggeredCardController | NumCards$ 1\n"));
+    const rules::FaceSupport support = rules::checkSupport(script.faces[0]);
+    ASSERT_EQ(support.abilities.size(), 1u);
+    EXPECT_TRUE(support.abilities[0].reasons.isEmpty()) << support.abilities[0].reasons.join(',').toStdString();
 }

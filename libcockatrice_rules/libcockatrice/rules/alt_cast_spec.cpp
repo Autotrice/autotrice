@@ -524,6 +524,8 @@ bool AltCostPick::fromAbilityCostPart(const CostPart &part, AltCostPick &out, QS
         out.kind = Discard;
     } else if (part.kind == QLatin1String("Return")) {
         out.kind = ReturnToHand; // KW-NINJUTSU: `Return<1/Creature.attacking+unblocked>`
+    } else if (part.kind == QLatin1String("ExileFromGrave")) {
+        out.kind = ExileFromGrave; // P2b: `ExileFromGrave<1/Creature>`: the exiled card feeds `Exiled$Card*`
     } else {
         return false;
     }

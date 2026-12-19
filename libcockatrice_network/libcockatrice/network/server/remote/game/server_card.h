@@ -61,6 +61,10 @@ struct TriggerEventRecord
     /// AttackersDeclared: the distinct players (or planeswalker controllers) the trigger's controller attacked in this
     /// declaration (PlayerCountPropertyYou$OpponentsAttackedThisCombat); -1 outside that event.
     int opponentsAttacked = -1;
+    /// AttackersDeclared: the declaration's attackers as the watcher's counts see them
+    /// (`TriggerObjectsAttackers$Valid <selector>`), with the watcher's control relation filled; unset outside that
+    /// event. Z: n/a (on the offer token); R: no; U: yes (whole record).
+    std::optional<QList<rules::CardFacts>> attackers;
     /// The permanent that entered (Defined$ TriggeredCard), or the spell a Ward offer is about. A Server_Card.
     QPointer<Server_ArrowTarget> card;
     /// The spell a SpellCast trigger is about (Defined$ TriggeredSpellAbility), while it is on a stack. A Server_Card.
@@ -383,6 +387,9 @@ struct CardRulesState
     /// battlefield); R: no (server-only, nothing the client shows); U: yes (undoing the PayCost clears them).
     std::optional<QList<rules::CardFacts>> paidSacrificed;
     std::optional<QList<rules::CardFacts>> paidDiscarded;
+    /// The cards an ExileFromGrave cost exiled from a graveyard (`Exiled$CardManaCost`), as they were when paid. Z, R,
+    /// U: as paidSacrificed.
+    std::optional<QList<rules::CardFacts>> paidExiled;
     /// DR2j: the same cards as objects, so a reflexive trigger's `RememberObjects$ Sacrificed|Discarded` can carry
     /// them. Recorded after the cost moved them. Z, R, U: as paidSacrificed.
     QList<RememberedObject> paidSacrificedObjects;
@@ -426,6 +433,11 @@ struct CardRulesState
     /// off the battlefield (a new object is not saddled); R: no (server-only, factsOf exposes it to `IsSaddled`
     /// triggers); U: yes (whole-struct snapshot; the Saddle step's own undo puts it back).
     int saddledEpoch = -1;
+    /// KW-CREW (CR 702.122): the game's turn epoch in which this Vehicle was crewed, -1 when it never was. It was
+    /// crewed this turn while that epoch is the current one, so the record ends with the turn without a cleanup step.
+    /// Z: any move off the battlefield (a new object was not crewed); R: no (server-only, factsOf exposes it to
+    /// `CrewedThisTurn`); U: yes (whole-struct snapshot; the Crew resolve's own undo puts it back).
+    int crewedEpoch = -1;
     /// ALTER-ATTRIBUTE: the permanent is suspected (CR 701.60: it has menace and can't block). It lasts until it is no
     /// longer suspected or leaves the battlefield. Z: any reset and any move off the battlefield; R: suspected;
     /// U: yes (restore() with the snapshot; the AlterAttribute step's own undo clears what it set).
@@ -458,6 +470,10 @@ struct CardRulesState
     /// ability is taken back. Z: cleared when the token leaves the stack other than by resolving; U: yes.
     QString exhaustKey;
     int exhaustSourceZoneChanges = 0;
+    /// DIG-WITHMAYLOOK: the players who may look at this card while it is face down in exile (Forge's
+    /// addMayLookFaceDownExile, for WithMayLook$). Their zone view shows the real card; everyone else keeps a card
+    /// back. Z: any zone change; R: no (server-only); U: yes (the move back to the library clears it).
+    QSet<int> mayLookFaceDownPlayers;
 
     /// What Server_Card::resetState() does to the rules fields: a new object as far as the rules are concerned.
     /// @p keepAnnotations keeps the chosen type and colour (a move onto the stack keeps them).
@@ -637,6 +653,17 @@ public:
     {
         return facedown;
     }
+    /// DIG-WITHMAYLOOK: @p playerId may look at this card while it is face down in exile.
+    void addMayLookFaceDown(int playerId)
+    {
+        if (playerId >= 0) {
+            rules.mayLookFaceDownPlayers.insert(playerId);
+        }
+    }
+    bool mayLookFaceDown(int playerId) const
+    {
+        return playerId >= 0 && rules.mayLookFaceDownPlayers.contains(playerId);
+    }
     QString getColor() const
     {
         return color;
@@ -738,6 +765,19 @@ public:
     void setSaddledEpoch(int epoch)
     {
         rules.saddledEpoch = epoch;
+    }
+    /// KW-CREW: crewed in the turn with epoch @p epoch (Server_Game::getTurnEpoch).
+    bool isCrewed(int epoch) const
+    {
+        return rules.crewedEpoch >= 0 && rules.crewedEpoch == epoch;
+    }
+    int getCrewedEpoch() const
+    {
+        return rules.crewedEpoch;
+    }
+    void setCrewedEpoch(int epoch)
+    {
+        rules.crewedEpoch = epoch;
     }
     /// PHASING: phased out because the permanent it is attached to did; it phases in with that permanent only.
     bool getPhasedOutIndirectly() const
@@ -991,13 +1031,19 @@ public:
     {
         return rules.paidDiscarded;
     }
+    const std::optional<QList<rules::CardFacts>> &getPaidExiled() const
+    {
+        return rules.paidExiled;
+    }
     void setPaidCards(std::optional<QList<rules::CardFacts>> sacrificed,
                       std::optional<QList<rules::CardFacts>> discarded,
                       QList<RememberedObject> sacrificedObjects = {},
-                      QList<RememberedObject> discardedObjects = {})
+                      QList<RememberedObject> discardedObjects = {},
+                      std::optional<QList<rules::CardFacts>> exiled = std::nullopt)
     {
         rules.paidSacrificed = std::move(sacrificed);
         rules.paidDiscarded = std::move(discarded);
+        rules.paidExiled = std::move(exiled);
         rules.paidSacrificedObjects = std::move(sacrificedObjects);
         rules.paidDiscardedObjects = std::move(discardedObjects);
     }
@@ -1675,7 +1721,9 @@ public:
     QString setAttribute(CardAttribute attribute, const QString &avalue, bool allCards);
     QString setAttribute(CardAttribute attribute, const QString &avalue, Event_SetCardAttr *event = nullptr);
 
-    void getInfo(ServerInfo_Card *info);
+    /// @p revealFaceDown shows the card's face to a player allowed to look at it (DIG-WITHMAYLOOK), as if it were
+    /// face up, without changing the card itself.
+    void getInfo(ServerInfo_Card *info, bool revealFaceDown = false);
 };
 
 inline Server_Card *TriggerEventRecord::cardPtr() const

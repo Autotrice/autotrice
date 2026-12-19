@@ -10,6 +10,7 @@
 #include "../pt_static.h"
 #include "../script_support.h"
 #include "../static_condition.h"
+#include "../untap_other_static.h"
 #include "../valid_selector.h"
 #include "static_checks.h"
 
@@ -84,8 +85,7 @@ AddColorSpec parseAddColor(const ScriptAbility &ability, const QMap<QString, QSt
         // The standalone AddColor reader works on the battlefield; the AffectedZone loop reports other zones.
         result.unsupported.append(QStringLiteral("zone:Continuous.AffectedZone.") + zones.text());
     }
-    if (ability.has(QStringLiteral("EffectZone")) &&
-        ability.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Battlefield")) {
+    if (!effectZonesWalked(ability)) {
         result.unsupported.append(QStringLiteral("static-param:Continuous.EffectZone"));
     }
     if (ability.has(QStringLiteral("AffectedDefined"))) {
@@ -149,7 +149,7 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     // combatKeywordsOf drops the keyword from the affected permanents.
     const KeywordRemoval removal = KeywordRemoval::parse(ability);
     bool removalOk = removal.supported();
-    for (const QString &keyword : removal.keywords) {
+    for (const QString &keyword : removal.keywords + removal.cantHave) {
         if (!isGrantableKeyword(keyword, face.svars)) {
             removalOk = false;
             if (removal.supported()) {
@@ -171,6 +171,16 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     if (zoneGrant.present && !zoneGrant.supported()) {
         for (const QString &why : zoneGrant.unsupported) {
             if (why.startsWith(QLatin1String("zone-keyword:"))) {
+                reasons.append(why);
+            }
+        }
+    }
+    // UNTAP-HOLD: `AddHiddenKeyword$ This card doesn't untap during your next untap step.` (or `DontUntap$ True`)
+    // is read by the untap step (Server_Game::holdUntapRestricted).
+    const UntapHoldStatic hold = UntapHoldStatic::parse(ability, face.svars);
+    if (hold.present && !hold.isSupported()) {
+        for (const QString &why : hold.reasons) {
+            if (!reasons.contains(why)) {
                 reasons.append(why);
             }
         }
@@ -290,6 +300,21 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
         } else if (key == QLatin1String("RemoveKeyword")) {
             if (!removalOk) {
                 reasons.append(QStringLiteral("static-param:Continuous.RemoveKeyword")); // reasons above say why
+            }
+        } else if (key == QLatin1String("CantHaveKeyword")) {
+            // CANT-HAVE-KEYWORD: the keyword walk applies it after every grant (Archetype of Aggression).
+            if (!removalOk) {
+                reasons.append(QStringLiteral("static-param:Continuous.CantHaveKeyword"));
+            }
+        } else if (key == QLatin1String("TopCardOfLibraryIs")) {
+            // TOP-CARD-GATE: KeywordGrant and PtStatic read it from the controller's live top card.
+            if (!grant.hasTopCard && !pt.hasTopCard) {
+                reasons.append(QStringLiteral("param:TopCardOfLibraryIs"));
+            }
+        } else if (key == QLatin1String("SharedKeywordsZone") || key == QLatin1String("SharedRestrictions")) {
+            // SHARED-KEYWORDS: KeywordGrant reads these with the grant's keywords.
+            if (!grant.shared) {
+                reasons.append(QStringLiteral("param:") + key);
             }
         } else if (removalOk && (key == QLatin1String("AffectedDefined") || key == QLatin1String("EffectZone"))) {
             continue; // KeywordRemoval has read the affected set and the zone
@@ -441,6 +466,9 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
                     (!pt.defining && pt.kind != PtStatic::None && pt.reasons.isEmpty() &&
                      value.trimmed() == QLatin1String("Command")))) {
             continue; // the default zone, or the command zone a hosted P/T static applies from
+        } else if (hold.isSupported() &&
+                   (key == QLatin1String("AddHiddenKeyword") || key == QLatin1String("DontUntap"))) {
+            continue; // UNTAP-HOLD: UntapHoldStatic has read it
         } else if (!allowed.contains(key)) {
             reasons.append(pt.defining ? QStringLiteral("cda:param.") + key
                                        : QStringLiteral("static-param:Continuous.") + key);

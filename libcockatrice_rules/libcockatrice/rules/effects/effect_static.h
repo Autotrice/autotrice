@@ -164,6 +164,14 @@ EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap
 /// server can't apply the prevention yet, so a Counter aimed at a shielded spell is refused rather than run.
 ValidSelector counterShieldSelector(const ScriptAbility &line);
 
+struct ZoneKeywordGrant;
+
+/// R5a: true when @p grant is an Effect-hosted `AffectedZone$ Stack` keyword grant the server carries. The stack
+/// readers run the keywords they know (Cascade, Convoke, Affinity, Lifelink: a granted cost keyword only keeps the
+/// cost manual); a keyword with no reader is applied by the player, like a GRANTED-INFO keyword on a printed static,
+/// so it is not a refusal here. Any other reason (an unreadable selector, gate or parameter) refuses.
+[[nodiscard]] bool effectStackKeywordGrantSupported(const ZoneKeywordGrant &grant);
+
 /// Whether the effect trigger line @p svarValue carries `OneOff$ True` (the trigger is spent after it offers once).
 /// effectTriggerLine drops the key, so the mode's own parse never sees it.
 bool effectTriggerOneOff(const QString &svarValue);

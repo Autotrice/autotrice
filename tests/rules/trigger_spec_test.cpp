@@ -311,7 +311,9 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                     "AttackerUnblocked",
                                     "SpellCast",
                                     "DamageDone",
+                                    "Attached",
                                     "Drawn",
+                                    "DungeonCompleted",
                                     "Taps",
                                     "Untaps",
                                     "LifeGained",
@@ -341,6 +343,8 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                     "AbilityCast",
                                     "Clashed",
                                     "RolledDie",
+                                    "RolledDieOnce",
+                                    "FlippedCoin",
                                     "Exploited",
                                     "Always",
                                     "CounterPlayerAddedAll",
@@ -362,7 +366,10 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                    "DamageDone",
                                    "DamageDoneOnce",
                                    "DamageDealtOnce",
+                                   "DamageAll",
+                                   "Attached",
                                    "Drawn",
+                                   "DungeonCompleted",
                                    "Taps",
                                    "Untaps",
                                    "LifeGained",
@@ -393,6 +400,8 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                    "AbilityCast",
                                    "Clashed",
                                    "RolledDie",
+                                   "RolledDieOnce",
+                                   "FlippedCoin",
                                    "Exploited",
                                    "Always",
                                    "CounterPlayerAddedAll",
@@ -401,6 +410,7 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                    "TokenCreated",
                                    "TokenCreatedOnce",
                                    "ManaExpend"}));
+    EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Attached), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::TokenCreated), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::TokenCreatedOnce), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::ManaExpend), nullptr);
