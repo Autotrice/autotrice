@@ -40,14 +40,11 @@ bool parseCompare(const QString &text, ConditionCompare &out)
         out.operandSVar.clear();
         return true;
     }
-    // An SVar name operand: a letter first, then letters, digits or underscores.
-    if (!rest.at(0).isLetter()) {
+    // The operand may be an SVar name (`GTY`) or an inline expression Forge evaluates when the condition is
+    // checked (`GECount$OppGreatestLifeTotal`, `GE Count$Valid Creature.YouCtrl`). What it means is judged with the
+    // face's SVars: unmeasurable() reports the ones the evaluator cannot read.
+    if (rest.isEmpty() || !rest.at(0).isLetter()) {
         return false;
-    }
-    for (const QChar c : rest) {
-        if (!c.isLetterOrNumber() && c != QLatin1Char('_')) {
-            return false;
-        }
     }
     out.operandSVar = rest;
     return true;
@@ -94,8 +91,82 @@ bool holds(const ConditionCompare &cmp,
     return true;
 }
 
+/// R6b: @p name followed through plain SVar names to the expression a condition reads, without a `Count$` prefix.
+QString conditionCountForm(const QString &name, const QMap<QString, QString> &svars)
+{
+    QString text = name.trimmed();
+    for (int depth = 0; depth < 8 && !text.contains(QLatin1Char('$')) && svars.contains(text); ++depth) {
+        text = svars.value(text).trimmed();
+    }
+    return text.startsWith(QLatin1String("Count$")) ? text.mid(6) : text;
+}
+
+/// R6b: the counts a few Forge conditions read that have no CountExpr node yet (another slice owns that file):
+/// the greatest opponent life total, max speed and the fewest permanents one opponent controls.
+bool localConditionCount(const QString &form)
+{
+    return form == QLatin1String("OppGreatestLifeTotal") || form.startsWith(QLatin1String("MaxSpeed.")) ||
+           form.startsWith(QLatin1String("PlayerCountOpponents$LowestValid "));
+}
+
 std::optional<int> evalSVar(const QString &name, const BoardView &board, const QMap<QString, QString> &svars)
 {
+    // R6b: the counts above are read here, where a condition is evaluated. Everything else is the shared
+    // evaluator's, including ordinary SVar names.
+    const QString form = conditionCountForm(name, svars);
+    if (form == QLatin1String("OppGreatestLifeTotal")) {
+        if (board.playerStats.isEmpty()) {
+            return std::nullopt;
+        }
+        std::optional<int> best;
+        for (const PlayerStats &player : board.playerStats) {
+            if (player.you) {
+                continue;
+            }
+            if (!player.life) {
+                return std::nullopt; // one unknown life total makes the comparison unknown
+            }
+            best = best ? qMax(*best, *player.life) : *player.life;
+        }
+        return best.value_or(0);
+    }
+    if (form.startsWith(QLatin1String("MaxSpeed."))) {
+        // `Count$MaxSpeed.<at max speed>.<below it>` (CR 702.178): speed 4 is max.
+        const QStringList amounts = form.mid(9).split(QLatin1Char('.'));
+        bool okFast = false;
+        bool okSlow = false;
+        const int fast = amounts.value(0).toInt(&okFast);
+        const int slow = amounts.value(1).toInt(&okSlow);
+        if (!okFast || !okSlow || !board.yourSpeed) {
+            return std::nullopt;
+        }
+        // 4 duplicates Server_Player::MAX_SPEED (the rules library cannot see it); keep the two in step.
+        return *board.yourSpeed >= 4 ? fast : slow;
+    }
+    static const QString lowest = QStringLiteral("PlayerCountOpponents$LowestValid ");
+    if (form.startsWith(lowest)) {
+        // The fewest matching permanents any one opponent controls, "you" being that opponent.
+        const ValidSelector selector = ValidSelector::parse(form.mid(lowest.size()).trimmed());
+        if (!selector.isSupported() || board.allOpponentIds.isEmpty() ||
+            board.battlefieldControllers.size() != board.battlefield.size()) {
+            return std::nullopt;
+        }
+        std::optional<int> best;
+        for (int opponent : board.allOpponentIds) {
+            int count = 0;
+            for (int i = 0; i < board.battlefield.size(); ++i) {
+                CardFacts card = board.battlefield[i];
+                card.youControl = board.battlefieldControllers[i] == opponent;
+                const Match m = selector.matches(card);
+                if (m == Match::Unknown) {
+                    return std::nullopt;
+                }
+                count += m == Match::Yes ? 1 : 0;
+            }
+            best = best ? qMin(*best, count) : count;
+        }
+        return best;
+    }
     return CountExpr::parseAmount(name, svars).evaluate(board);
 }
 
@@ -471,6 +542,9 @@ QStringList StaticCondition::unmeasurable(const QMap<QString, QString> &svars, b
 {
     QStringList missing;
     const auto check = [&](const QString &name) {
+        if (localConditionCount(conditionCountForm(name, svars))) {
+            return; // measured from the board by measure()
+        }
         const CountExpr expr = CountExpr::parseAmount(name, svars);
         if (!expr.isSupported()) {
             missing.append(expr.unsupported.isEmpty() ? QStringList{QStringLiteral("count:?")} : expr.unsupported);

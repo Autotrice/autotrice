@@ -28,7 +28,8 @@ struct ConditionCompare
     };
     Op op = GE;
     int value = 1;       ///< the literal operand (Forge's default is GE1)
-    QString operandSVar; ///< non-empty when the operand is an SVar name (`GTY`); the caller supplies its value
+    QString operandSVar; ///< non-empty when the operand is an SVar name or a count expression (`GTY`,
+                         ///< `Count$OppGreatestLifeTotal`); the caller supplies its value
 
     [[nodiscard]] bool test(int left, int right) const;
     static bool parse(const QString &text, ConditionCompare &out);
