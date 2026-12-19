@@ -125,11 +125,11 @@ const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     // TOKEN-GATE: an activation condition on a Token ability is measured by the activation check.
     {"gatekeeper", "Name:Test Gatekeeper\nManaCost:1\nTypes:Artifact\n"
-                    "A:AB$ Token | Cost$ T | TokenScript$ tok_goblin | IsPresent$ Creature.YouCtrl | "
-                    "SpellDescription$ Create a Goblin if you control a creature.\n"},
+                   "A:AB$ Token | Cost$ T | TokenScript$ tok_goblin | IsPresent$ Creature.YouCtrl | "
+                   "SpellDescription$ Create a Goblin if you control a creature.\n"},
     {"strict gate", "Name:Test Strict Gate\nManaCost:1\nTypes:Artifact\n"
-                     "A:AB$ Token | Cost$ T | TokenScript$ tok_goblin | IsPresent$ Creature.YouCtrl | "
-                     "PresentCompare$ GE2 | SpellDescription$ Create a Goblin if you control two creatures.\n"},
+                    "A:AB$ Token | Cost$ T | TokenScript$ tok_goblin | IsPresent$ Creature.YouCtrl | "
+                    "PresentCompare$ GE2 | SpellDescription$ Create a Goblin if you control two creatures.\n"},
     // IMPRINT-TOKENS: the made token is kept on the source where the next link reads it.
     {"imprinter", "Name:Test Imprinter\nManaCost:1\nTypes:Artifact\n"
                   "A:AB$ Token | Cost$ T | TokenScript$ tok_goblin | ImprintTokens$ True | SubAbility$ DBCounter\n"
@@ -188,8 +188,7 @@ protected:
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
-        server.library.addTokenScript("tok_goblin",
-                                      "Name:Goblin\nManaCost:no cost\nTypes:Creature Goblin\nPT:1/1\n");
+        server.library.addTokenScript("tok_goblin", "Name:Goblin\nManaCost:no cost\nTypes:Creature Goblin\nPT:1/1\n");
         if (!realScript(kRealCards[0]).isEmpty()) {
             for (const char *file : kRealCards) {
                 server.library.addScript(file, realScript(file));

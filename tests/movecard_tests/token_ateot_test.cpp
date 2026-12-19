@@ -89,20 +89,24 @@ public:
     }
 };
 const char *kScripts[][2] = {
-    {"feral", "Name:Feral Lightning\nManaCost:3 R R R\nTypes:Sorcery\nA:SP$ Token | TokenAmount$ 3 | TokenScript$ r_3_1_elemental_haste | AtEOT$ Exile\n"},
-    {"angelic", "Name:Angelic Favor\nManaCost:3 W W\nTypes:Instant\nA:SP$ Token | TokenScript$ w_4_4_angel_flying | AtEOT$ Sacrifice\n"},
+    {"feral", "Name:Feral Lightning\nManaCost:3 R R R\nTypes:Sorcery\nA:SP$ Token | TokenAmount$ 3 | TokenScript$ "
+              "r_3_1_elemental_haste | AtEOT$ Exile\n"},
+    {"angelic", "Name:Angelic Favor\nManaCost:3 W W\nTypes:Instant\nA:SP$ Token | TokenScript$ w_4_4_angel_flying | "
+                "AtEOT$ Sacrifice\n"},
     {"body", "Name:Body of Research\nManaCost:G G G U U U\nTypes:Sorcery\n"
              "A:SP$ Token | TokenScript$ gu_0_0_fractal | RememberTokens$ True | SubAbility$ DBCounters\n"
-             "SVar:DBCounters:DB$ PutCounter | Defined$ Remembered | CounterType$ P1P1 | CounterNum$ 3 | SubAbility$ DBCleanup\n"
+             "SVar:DBCounters:DB$ PutCounter | Defined$ Remembered | CounterType$ P1P1 | CounterNum$ 3 | SubAbility$ "
+             "DBCleanup\n"
              "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
     // TOKEN-MEMORY: a delayed trigger reads the token an earlier link remembered; the resolve pauses after the
     // Token link so the trigger is planned on the real token.
-    {"token delay", "Name:Test Token Delay\nManaCost:1 G\nTypes:Sorcery\n"
-                    "A:SP$ Token | TokenScript$ gu_0_0_fractal | RememberTokens$ True | SubAbility$ Delay\n"
-                    "SVar:Delay:DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | RememberObjects$ Remembered "
-                    "| Execute$ Kill | TriggerDescription$ At the beginning of the next end step, exile that token.\n"
-                    "SVar:Kill:DB$ ChangeZone | Defined$ DelayTriggerRememberedLKI | Origin$ Battlefield | Destination$ "
-                    "Exile\n"},
+    {"token delay",
+     "Name:Test Token Delay\nManaCost:1 G\nTypes:Sorcery\n"
+     "A:SP$ Token | TokenScript$ gu_0_0_fractal | RememberTokens$ True | SubAbility$ Delay\n"
+     "SVar:Delay:DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | RememberObjects$ Remembered "
+     "| Execute$ Kill | TriggerDescription$ At the beginning of the next end step, exile that token.\n"
+     "SVar:Kill:DB$ ChangeZone | Defined$ DelayTriggerRememberedLKI | Origin$ Battlefield | Destination$ "
+     "Exile\n"},
 };
 
 std::string makeDeck()
