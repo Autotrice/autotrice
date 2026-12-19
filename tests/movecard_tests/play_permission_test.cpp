@@ -154,6 +154,12 @@ const char *kScripts[][2] = {
     {"exilelook",
      "Name:Test Exile Look\nManaCost:2\nTypes:Enchantment\n"
      "S:Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Exile | MayLookAt$ You | MayPlay$ True\n"},
+    {"exileownerlook", "Name:Test Exile Owner Look\nManaCost:2\nTypes:Enchantment\n"
+                       "S:Mode$ Continuous | Affected$ Card | AffectedZone$ Exile | MayLookAt$ You | MayPlay$ True | "
+                       "MayPlayPlayer$ CardOwner\n"},
+    {"exilerememberlook", "Name:Test Exile Remember Look\nManaCost:2\nTypes:Enchantment\n"
+                          "S:Mode$ Continuous | Affected$ Card.IsRemembered | AffectedZone$ Exile | MayLookAt$ You | "
+                          "MayPlay$ True\n"},
 };
 
 std::string makeDeck()
@@ -161,7 +167,8 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name :
          {"Test Bear", "Test Bear", "Yard Pass", "Free Pass", "Gate Pass", "Alt Pass", "Cost Pass", "Test Sorcery",
-          "Perm Pass", "Owner Pass", "Turn Pass", "Flash Pass", "Test Top Combo", "Test Exile Look"}) {
+          "Perm Pass", "Owner Pass", "Turn Pass", "Flash Pass", "Test Top Combo", "Test Exile Look",
+          "Test Exile Owner Look", "Test Exile Remember Look"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 12; ++i) {
@@ -708,4 +715,53 @@ TEST_F(PlayPermissionTest, ExiledLookMarksTheFaceDownCardForTheLookerOnly)
     EXPECT_EQ(perms[0].cardId, hidden->getId());
     EXPECT_TRUE(hidden->mayLookFaceDown(p->getPlayerId()));
     EXPECT_FALSE(hidden->mayLookFaceDown(other->getPlayerId()));
+}
+
+// MAYLOOKAT on exile is the looker's alone for the cards they may actually play: another player's face-down exiled
+// card, which the selector does not name for them, is not revealed to them.
+TEST_F(PlayPermissionTest, ExileLookDoesNotRevealAnotherPlayersFaceDownCard)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    Server_Player *other = players[1 - p->getPlayerId()];
+    Server_Card *theirs = place(other, "Test Bear", ZoneNames::DECK, ZoneNames::EXILE);
+    ASSERT_NE(theirs, nullptr);
+    theirs->setFaceDown(true);
+    place(p, "Test Exile Look", ZoneNames::DECK, ZoneNames::TABLE); // Card.YouOwn
+
+    EXPECT_TRUE(permissions(p->getPlayerId()).isEmpty());
+    EXPECT_FALSE(theirs->mayLookFaceDown(p->getPlayerId())) << "not theirs, so not theirs to look at";
+}
+
+// MAYLOOKAT on exile follows MayPlayPlayer$: a card the line hands to another player is revealed to that player
+// only.
+TEST_F(PlayPermissionTest, ExileLookRevealsOnlyToThePlayerMayPlayPlayerNames)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    Server_Player *other = players[1 - p->getPlayerId()];
+    Server_Card *theirs = place(other, "Test Bear", ZoneNames::DECK, ZoneNames::EXILE);
+    ASSERT_NE(theirs, nullptr);
+    theirs->setFaceDown(true);
+    place(p, "Test Exile Owner Look", ZoneNames::DECK, ZoneNames::TABLE); // Card + MayPlayPlayer$ CardOwner
+
+    EXPECT_TRUE(permissions(p->getPlayerId()).isEmpty());
+    EXPECT_FALSE(theirs->mayLookFaceDown(p->getPlayerId())) << "the owner may play it, not the host";
+    const auto perms = permissions(other->getPlayerId());
+    ASSERT_EQ(perms.size(), 1);
+    EXPECT_TRUE(theirs->mayLookFaceDown(other->getPlayerId()));
+}
+
+// MAYLOOKAT on exile does not reveal a face-down card the source does not remember.
+TEST_F(PlayPermissionTest, ExileLookDoesNotRevealCardsTheSourceDidNotRemember)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    Server_Card *hidden = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::EXILE);
+    ASSERT_NE(hidden, nullptr);
+    hidden->setFaceDown(true);
+    place(p, "Test Exile Remember Look", ZoneNames::DECK, ZoneNames::TABLE); // Card.IsRemembered
+
+    EXPECT_TRUE(permissions(p->getPlayerId()).isEmpty());
+    EXPECT_FALSE(hidden->mayLookFaceDown(p->getPlayerId()));
 }

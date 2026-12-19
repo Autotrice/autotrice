@@ -224,10 +224,6 @@ void collectCandidates(Server_Game *game,
             if (card->getFaceDown() && zone != ZoneNames::EXILE) {
                 continue;
             }
-            if (card->getFaceDown() && spec.mayLookPrivate) {
-                // The line itself grants the look: the permitted player sees the face of what they may play.
-                const_cast<Server_Card *>(card)->addMayLookFaceDown(forPlayerId);
-            }
             const bool yours = owner == host;
             rules::CardFacts facts = factsOf(library, card, yours, card == source, false, source);
             facts.ownerKnown = true; // in these zones "YouCtrl" and "YouOwn" both mean the owner
@@ -241,6 +237,11 @@ void collectCandidates(Server_Game *game,
             }
             if (spec.flashback && spec.altCost.isEmpty() && !canFlashbackForManaCost(library, card)) {
                 continue;
+            }
+            if (card->getFaceDown() && spec.mayLookPrivate) {
+                // The line itself grants the look: the permitted player sees the face of what they may play. Only
+                // once the selector and MayPlayPlayer$ have accepted the card, so nothing else is revealed.
+                const_cast<Server_Card *>(card)->addMayLookFaceDown(forPlayerId);
             }
             PlayPermission p;
             p.playerId = forPlayerId;
