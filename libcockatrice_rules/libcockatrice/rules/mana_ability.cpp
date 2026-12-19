@@ -186,7 +186,15 @@ struct CostShape
     QString sacDescription;
     /// MANA-TAPX: `tapXType<1/Valid>`, another untapped permanent the player picks (Springleaf Drum, Urza).
     QString tapValid;
+    int tapAmount = 1;
     QString tapDescription;
+    /// MANA-COST-PICK: a `Discard<N/Valid>`, `ExileFromGrave<N/Valid>` or `ExileFromHand<N/Valid>` part: cards the
+    /// player picks from their hand or graveyard.
+    QString pickKind;
+    QString pickValid;
+    int pickAmount = 0;
+    QString pickDescription;
+    QString pickRaw;
     QString xCounter;    ///< STORAGE-MANA: `SubCounter<X/TYPE>` from the permanent itself
     QString counterType; ///< fixed `SubCounter<N/TYPE>`
     int counterAmount = 0;
@@ -241,6 +249,13 @@ CostShape costShape(const ScriptAbility &ability)
                    part.amountText.trimmed() == QString::number(part.amount)) {
             shape.counterType = part.selector;
             shape.counterAmount = part.amount;
+        } else if (part.kind == QLatin1String("AddCounter") && !part.amountIsX && part.amount >= 1 &&
+                   shape.counterType.isEmpty() && !part.selector.isEmpty() &&
+                   part.selector != QLatin1String("LOYALTY") && ability.api == QLatin1String("Mana") &&
+                   part.amountText.trimmed() == QString::number(part.amount)) {
+            // MANA-BATTERY: a charge counter put on the permanent is a cost too; a negative amount adds it.
+            shape.counterType = part.selector;
+            shape.counterAmount = -part.amount;
         } else if ((part.kind == QLatin1String("AddCounter") || part.kind == QLatin1String("SubCounter")) &&
                    !shape.loyaltyGain && !part.amountIsX && part.selector == QLatin1String("LOYALTY") &&
                    part.loyaltyDelta().value_or(0) != 0 && isFixedAmount(part) &&
@@ -270,11 +285,21 @@ CostShape costShape(const ScriptAbility &ability)
             shape.sacValid = part.selector;
             shape.sacDescription = part.description;
         } else if (part.kind == QLatin1String("tapXType") && shape.tapValid.isEmpty() && !part.amountIsX &&
-                   part.amount == 1 && !part.selector.isEmpty() && !part.targetsSelf() &&
+                   part.amount >= 1 && !part.selector.isEmpty() && !part.targetsSelf() &&
                    ValidSelector::parse(costSelector(part.selector)).isSupported()) {
             shape.tapValid = costSelector(part.selector);
+            shape.tapAmount = part.amount;
             shape.tapDescription = part.description;
             tapRaw = part.raw;
+        } else if ((part.kind == QLatin1String("Discard") || part.kind == QLatin1String("ExileFromGrave") ||
+                    part.kind == QLatin1String("ExileFromHand")) &&
+                   shape.pickKind.isEmpty() && !part.amountIsX && part.amount >= 1 && !part.selector.isEmpty() &&
+                   ValidSelector::parse(part.selector).isSupported()) {
+            shape.pickKind = part.kind;
+            shape.pickValid = part.selector;
+            shape.pickAmount = part.amount;
+            shape.pickDescription = part.description;
+            shape.pickRaw = part.raw;
         } else {
             shape.blocker = part.raw;
             return shape;
@@ -300,7 +325,8 @@ CostShape costShape(const ScriptAbility &ability)
         shape.blocker = QStringLiteral("SubCounter<%1/%2>").arg(shape.counterAmount).arg(shape.counterType);
     }
     const bool otherCost = shape.sacSelf || !shape.sacValid.isEmpty() || !shape.tapValid.isEmpty() ||
-                           !shape.xCounter.isEmpty() || !shape.counterType.isEmpty() || shape.exert;
+                           !shape.xCounter.isEmpty() || !shape.counterType.isEmpty() || shape.exert ||
+                           !shape.pickKind.isEmpty();
     if ((shape.loyaltyGain || shape.mill || shape.energy) && otherCost) {
         // one cost shape at a time: no printed card combines them
         shape.blocker = shape.loyaltyGain ? QStringLiteral("AddCounter<LOYALTY>")
@@ -308,17 +334,21 @@ CostShape costShape(const ScriptAbility &ability)
                                           : QStringLiteral("PayEnergy");
         return shape;
     }
-    if (!shape.tapValid.isEmpty() &&
-        (shape.sacSelf || !shape.sacValid.isEmpty() || !shape.xCounter.isEmpty() || !shape.counterType.isEmpty())) {
+    if (!shape.tapValid.isEmpty() && (shape.sacSelf || !shape.sacValid.isEmpty() || !shape.xCounter.isEmpty() ||
+                                      !shape.counterType.isEmpty() || !shape.pickKind.isEmpty())) {
         shape.blocker = tapRaw; // one pick per activation, and no printed card combines them
     }
+    if (!shape.pickKind.isEmpty() &&
+        (shape.sacSelf || !shape.sacValid.isEmpty() || !shape.xCounter.isEmpty() || !shape.counterType.isEmpty())) {
+        shape.blocker = shape.pickRaw; // one card pick per activation
+    }
     if (shape.exert && (shape.sacSelf || !shape.sacValid.isEmpty() || !shape.tapValid.isEmpty() ||
-                        !shape.xCounter.isEmpty() || !shape.counterType.isEmpty())) {
+                        !shape.xCounter.isEmpty() || !shape.counterType.isEmpty() || !shape.pickKind.isEmpty())) {
         shape.blocker = QStringLiteral("Exert<1/CARDNAME>"); // no printed card combines them; one cost shape at a time
     }
     if (!shape.tap && !shape.sacSelf && shape.sacValid.isEmpty() && shape.tapValid.isEmpty() && !shape.hasMana &&
         shape.life == 0 && shape.xCounter.isEmpty() && shape.counterType.isEmpty() && !shape.loyaltyGain &&
-        !shape.mill && !shape.energy) {
+        !shape.mill && !shape.energy && shape.pickKind.isEmpty()) {
         shape.blocker = QStringLiteral("none");
     }
     return shape;
@@ -634,7 +664,15 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
     if (!shape.tapValid.isEmpty()) {
         mana.tapValid = shape.tapValid;
         mana.tapSelector = ValidSelector::parse(shape.tapValid);
+        mana.tapAmount = shape.tapAmount;
         mana.tapDescription = shape.tapDescription;
+    }
+    if (!shape.pickKind.isEmpty()) {
+        mana.cardPick.kind = shape.pickKind;
+        mana.cardPick.valid = shape.pickValid;
+        mana.cardPick.selector = ValidSelector::parse(shape.pickValid);
+        mana.cardPick.amount = shape.pickAmount;
+        mana.cardPick.description = shape.pickDescription;
     }
     mana.xCounter = shape.xCounter;
     mana.counterCostType = shape.counterType;

@@ -23,8 +23,8 @@
 #include <QCoreApplication>
 #include <QString>
 #include <gtest/gtest.h>
-#include <libcockatrice/protocol/pb/commands.pb.h>
 #include <libcockatrice/protocol/pb/command_leave_game.pb.h>
+#include <libcockatrice/protocol/pb/commands.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/room_commands.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -185,6 +185,8 @@ protected:
         cmd.set_description("Draft Commander");
         cmd.set_max_players(8);
         cmd.set_draft_event(true);
+        cmd.set_commander_rules(true);
+        cmd.set_starting_life_total(40);
         cont.add_room_command()->MutableExtension(Command_CreateGame::ext)->CopyFrom(cmd);
         EXPECT_EQ(send(*players[0], cont), Response::RespOk);
         return room->getGames().lastKey();
@@ -346,6 +348,26 @@ TEST_F(DraftEventTest, ASeatedGameAdvertisesItselfAndNeedsTwoPlayers)
     EXPECT_TRUE(info.draft_event());
     EXPECT_TRUE(info.commander_rules());
     EXPECT_EQ(start(*players[0], gameId), Response::RespContextError); // only the host is seated
+}
+
+TEST_F(DraftEventTest, ADraftIsNotCommanderUnlessTheGameSaysSo)
+{
+    CommandContainer cont;
+    cont.set_room_id(1);
+    Command_CreateGame cmd;
+    cmd.set_description("Regular draft");
+    cmd.set_max_players(8);
+    cmd.set_draft_event(true);
+    cmd.set_commander_rules(false);
+    cmd.set_starting_life_total(20);
+    cont.add_room_command()->MutableExtension(Command_CreateGame::ext)->CopyFrom(cmd);
+    ASSERT_EQ(send(*players[0], cont), Response::RespOk);
+    Server_Game *game = room->getGames().value(room->getGames().lastKey());
+    ASSERT_TRUE(game);
+    ServerInfo_Game info;
+    game->getInfo(info);
+    EXPECT_TRUE(info.draft_event());
+    EXPECT_FALSE(info.commander_rules());
 }
 
 TEST_F(DraftEventTest, TheClockAndACustomCubeAreAnnounced)

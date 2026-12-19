@@ -1209,7 +1209,7 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
                                   : QString();
         eventCode = asked.isEmpty() ? Server_PrereleaseStore::generateCode() : asked;
     }
-    bool commanderRules = draftEvent || (!prereleaseEvent && cmd.has_commander_rules() && cmd.commander_rules());
+    bool commanderRules = !prereleaseEvent && cmd.has_commander_rules() && cmd.commander_rules();
     if (commanderRules && !hasClientFeature(COMMANDER_RULES_CLIENT_FEATURE)) {
         return refuseCommanderRulesClient(rc);
     }
@@ -1217,11 +1217,10 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
     if (automateCardEffects && !server->getCardScriptLibrary()) {
         return Response::RespFunctionNotAllowed; // never silently create a manual game instead
     }
+    // A draft event is not Commander by itself: Draft Commander sends Commander rules and 40 life, a regular
+    // draft does not (Dan 2026-12-19: group Commander draft with sealed, keep regular draft separate).
     int startingLifeTotal =
-        draftEvent ? 40
-                   : (prereleaseEvent
-                          ? 20
-                          : (cmd.has_starting_life_total() ? cmd.starting_life_total() : (commanderRules ? 40 : 20)));
+        prereleaseEvent ? 20 : (cmd.has_starting_life_total() ? cmd.starting_life_total() : (commanderRules ? 40 : 20));
     int maxPlayers = static_cast<int>(cmd.max_players());
     if (draftEvent) {
         maxPlayers = qBound(2, maxPlayers > 0 ? maxPlayers : Server_Draft::kMaxSeats, Server_Draft::kMaxSeats);

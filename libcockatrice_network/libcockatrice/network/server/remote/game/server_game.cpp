@@ -312,8 +312,10 @@ Server_Game::Server_Game(const GameConfig &config, Server_Room *_room)
         deckValidationStrategy.reset(new Server_PrereleaseDeckValidation(gameId, sealedCommander));
     }
     if (draftEvent) {
-        // The drafted pool lives in the same store as a prerelease pool, but the deck must come from it.
-        deckValidationStrategy.reset(new Server_DraftDeckValidation(gameId));
+        // The drafted pool lives in the same store as a prerelease pool, but the deck must come from it. A
+        // Commander draft (grouped with sealed Commander) also needs a commander and 60 cards; a regular draft
+        // only needs a pool-legal 40-card deck.
+        deckValidationStrategy.reset(new Server_DraftDeckValidation(gameId, commanderRules));
     }
     currentReplay = new GameReplay;
     currentReplay->set_replay_id(room->getServer()->getDatabaseInterface()->getNextReplayId());
@@ -3014,6 +3016,53 @@ unspentManaFor(Server_Game *game, const rules::CardScriptLibrary &library, const
     return out;
 }
 
+/// The mana type a player's LoseMana replacement turns unspent mana into (Horizon Stone, Kruphix, Omnath, Ozai), or
+/// -1. Exactly one applied `ReplaceMana` line must cover @p target: several different types are the affected
+/// player's choice, which the server does not ask, so @p ambiguous is set and the pool stays as it is.
+int loseManaConvertFor(Server_Game *game,
+                       const rules::CardScriptLibrary &library,
+                       const Server_Player *target,
+                       bool &ambiguous)
+{
+    int type = -1;
+    ambiguous = false;
+    std::optional<serverrules::BoardEvalScope> evalScope;
+    evalScope.emplace(game, library);
+    for (const Server_Player *controller : serverrules::livePlayers(game)) {
+        const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE, nullptr);
+        if (!table) {
+            continue;
+        }
+        for (const Server_Card *card : table->getCards()) {
+            if (card->getFaceDown() || card->isOfferedTrigger() || !serverrules::exists(card)) {
+                continue;
+            }
+            const rules::CardFace *printed = serverrules::printedFaceOf(library, card);
+            if (!printed || printed->replacements.isEmpty()) {
+                continue;
+            }
+            const rules::CardFace *face = serverrules::faceOf(library, card);
+            if (!face) {
+                continue;
+            }
+            for (const rules::ScriptAbility &line : face->replacements) {
+                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
+                if (spec.kind != rules::ReplacementSpec::LoseManaConvertLine ||
+                    !(spec.events & rules::ReplacementSpec::LoseManaEvent) ||
+                    (!spec.loseManaConvert.anyPlayer && controller != target)) {
+                    continue;
+                }
+                if (type >= 0 && type != spec.loseManaConvert.type) {
+                    ambiguous = true;
+                    return -1;
+                }
+                type = spec.loseManaConvert.type;
+            }
+        }
+    }
+    return type;
+}
+
 void emptyManaPools(Server_Game *game)
 {
     if (!game->getAutomateCardEffects() || !game->getGameStarted()) {
@@ -3036,6 +3085,7 @@ void emptyManaPools(Server_Game *game)
                               QStringLiteral("emptyManaPools"));
             continue;
         }
+        int convertTo = -1;
         if (library) {
             if (!loseManaBlocked.has_value()) {
                 loseManaBlocked = !effectsupport::eventGate(
@@ -3046,8 +3096,17 @@ void emptyManaPools(Server_Game *game)
             if (*loseManaBlocked) {
                 continue;
             }
+            bool ambiguous = false;
+            convertTo = loseManaConvertFor(game, *library, player, ambiguous);
+            if (ambiguous) {
+                gaplog::recordGap(game, QStringLiteral("manual:lose-mana"), player->getPlayerName(), {},
+                                  QStringLiteral("LoseMana"),
+                                  QStringLiteral("several LoseMana replacements apply and the player chooses one"),
+                                  QStringLiteral("emptyManaPools"));
+                continue;
+            }
         }
-        player->emptyManaPool(retention.retainedMask, ges, retention.manaBurn);
+        player->emptyManaPool(retention.retainedMask, ges, retention.manaBurn, convertTo);
     }
     ges.sendToGame(game);
 }
