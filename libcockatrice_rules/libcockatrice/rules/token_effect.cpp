@@ -100,29 +100,28 @@ bool readsTokensAfterPause(const ScriptAbility &link)
     return apis.contains(link.api);
 }
 
-/// `CheckSVar$` / `IsPresent$` / `PlayerTurn$` and their companions: the generic link gate. Only an activated
-/// ability's gate is measured and enforced by the server (the activation check reads StaticCondition), so only
-/// there is it accepted; a spell or sub-ability gate stays manual.
-bool tokenGateSupported(const ScriptAbility &ability, const QMap<QString, QString> *svars)
-{
-    if (ability.kind != QLatin1String("AB")) {
-        return false;
-    }
-    if (!svars && (ability.has(QStringLiteral("CheckSVar")) || ability.has(QStringLiteral("SVarCompare")) ||
-                   ability.has(QStringLiteral("Condition")))) {
-        return false; // an SVar can't be measured without the face's SVars
-    }
-    const StaticCondition gate = StaticCondition::parseParams(ability);
-    return gate.conditional && gate.isSupported() && (!svars || gate.unmeasurable(*svars).isEmpty());
-}
 } // namespace
+
+bool tokenSharesParam(const QString &key)
+{
+    // The generic reader's keys: checkParams handles them for every API, so the Token reader must not refuse them
+    // first (a gate or timing it can't read is its reason, named param:Token.<key>, not token-param:<key>).
+    return isIgnoredParam(key) || StaticCondition::isGateKey(key) || key == QLatin1String("Cost") ||
+           key == QLatin1String("SubAbility") || key == QLatin1String("Optional") ||
+           key == QLatin1String("OptionalDecider") || key == QLatin1String("ConditionCheckSVar") ||
+           key == QLatin1String("ConditionSVarCompare") || key == QLatin1String("ActivationZone") ||
+           key == QLatin1String("Activator") || key == QLatin1String("ActivationGameTypes") ||
+           key == QLatin1String("PlayerTurn") || key == QLatin1String("OpponentTurn") ||
+           key == QLatin1String("ValidTgts") || key == QLatin1String("TargetMin") ||
+           key == QLatin1String("TargetMax") || key == QLatin1String("XMin") || key == QLatin1String("XMax");
+}
 
 TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString, QString> *svars)
 {
     static const QRegularExpression nameRegex{QStringLiteral("^[A-Za-z0-9_]+$")};
     TokenEffect effect;
     bool sawScript = false;
-    bool sawValidTgts = false;
+    const bool sawValidTgts = ability.has(QStringLiteral("ValidTgts"));
     QSet<QString> seen;
     auto refuse = [&](const QString &reason) {
         if (!seen.contains(reason)) {
@@ -133,9 +132,8 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
 
     for (const auto &[key, rawValue] : ability.params) {
         const QString value = rawValue.trimmed();
-        if (isIgnoredParam(key) || key == QLatin1String("Cost") || key == QLatin1String("SubAbility") ||
-            key == QLatin1String("ConditionCheckSVar") || key == QLatin1String("ConditionSVarCompare")) {
-            continue; // the resolve loop checks the condition before the link runs, as for every other API
+        if (tokenSharesParam(key)) {
+            continue; // the generic link reader judges it for every API (checkParams)
         }
         if (key == QLatin1String("LockTokenScript")) {
             // Forge's flag that stops a replacement effect swapping the created token for a different one. This
@@ -228,16 +226,6 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
             } else {
                 refuse(QStringLiteral("token-param:") + key);
             }
-        } else if (key == QLatin1String("ActivationZone")) {
-            // TOKEN-TAIL: where the ability may be activated from; the server's activation check reads it
-            // (activationZoneAllows). Only the zones that check knows are accepted.
-            for (const QString &part : value.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                const QString zone = part.trimmed();
-                if (zone != QLatin1String("Battlefield") && zone != QLatin1String("Hand") &&
-                    zone != QLatin1String("Graveyard") && zone != QLatin1String("Exile")) {
-                    refuse(QStringLiteral("token-param:") + key);
-                }
-            }
         } else if (key == QLatin1String("RememberTokens") || key == QLatin1String("RememberOriginalTokens")) {
             if (value == QLatin1String("True")) {
                 // RememberOriginalTokens$ remembers the tokens before a replacement swaps them. This server applies
@@ -318,17 +306,10 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
             } else {
                 refuse(QStringLiteral("token-param:") + key);
             }
-        } else if (key == QLatin1String("ValidTgts")) {
-            sawValidTgts = true; // judged below: only AttachedTo$ Targeted reads the target
         } else if (key == QLatin1String("TargetUnique")) {
             // "Each mode must target a different player": the resolver leaves out what an earlier link already
             // targets (wantsUniqueTargets), as for every other targeting link.
             if (value != QLatin1String("True") || !ability.has(QStringLiteral("ValidTgts"))) {
-                refuse(QStringLiteral("token-param:") + key);
-            }
-        } else if (key == QLatin1String("TargetMin") || key == QLatin1String("TargetMax")) {
-            if (key == QLatin1String("TargetMax") ? value != QLatin1String("1")
-                                                  : (value != QLatin1String("0") && value != QLatin1String("1"))) {
                 refuse(QStringLiteral("token-param:") + key);
             }
         } else if (key == QLatin1String("TokenAttacking")) {
@@ -354,14 +335,9 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
             } else if (value != QLatin1String("False")) {
                 refuse(QStringLiteral("token-param:") + key);
             }
-        } else if (key == QLatin1String("CheckSVar") || key == QLatin1String("SVarCompare") ||
-                   key == QLatin1String("IsPresent") || key == QLatin1String("PresentCompare") ||
-                   key == QLatin1String("PresentZone") || key == QLatin1String("PlayerTurn") ||
-                   key == QLatin1String("OpponentTurn")) {
-            // The generic link gate of an activated ability ("Activate only if ..."): the activation check
-            // measures it through StaticCondition and refuses the activation when it fails. Anywhere else it is
-            // a cast or resolve condition the server doesn't read, so it stays manual.
-            if (!tokenGateSupported(ability, svars)) {
+        } else if (key == QLatin1String("Secondary") || key == QLatin1String("LockInText")) {
+            // AG1/Z6: text markers (the line's text is printed elsewhere); they change nothing about the token.
+            if (value != QLatin1String("True")) {
                 refuse(QStringLiteral("token-param:") + key);
             }
         } else {
