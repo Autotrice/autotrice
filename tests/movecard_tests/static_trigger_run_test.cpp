@@ -139,13 +139,23 @@ const char *kScripts[][2] = {
                "Execute$ DBDrawThenExile\n"
                "SVar:DBDrawThenExile:DB$ Draw | Defined$ You | NumCards$ 1 | SubAbility$ ExileSelf\n"
                "SVar:ExileSelf:DB$ ChangeZone | Origin$ Command | Destination$ Exile\n"},
+    // P3b rest: leaves for anything but a graveyard; draws when it does.
+    {"excluder", "Name:Test Excluder\nManaCost:2\nTypes:Creature Construct\nPT:1/1\n"
+                 "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ExcludedDestinations$ Graveyard | "
+                 "ValidCard$ Card.Self | Static$ True | Execute$ DBDraw\n"
+                 "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"},
+    // Its static ChangesZone line is controlled by the controller of the card that moved, not by its own controller.
+    {"warden", "Name:Test Warden\nManaCost:2\nTypes:Creature Construct\nPT:1/1\n"
+               "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Creature | "
+               "TriggerController$ TriggeredCardController | Static$ True | Execute$ DBDraw\n"
+               "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Grower", "Test Both", "Test Loop", "Test Upkeeper", "Test Caster", "Test Dier",
-                             "Test Asker", "Test Watcher", "Test Leaver"}) {
+                             "Test Asker", "Test Watcher", "Test Leaver", "Test Excluder", "Test Warden"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 23; ++i) {
@@ -521,6 +531,45 @@ TEST_F(StaticTriggerRunTest, EffectHostedStaticExilingItsEffectRetiresIt)
     ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
     EXPECT_EQ(game->getEffectStatics().size(), 1); // one undo brings the Effect and the draw back
     EXPECT_EQ(size(players[0], ZoneNames::HAND), hand - 1);
+}
+
+TEST_F(StaticTriggerRunTest, ExcludedDestinationSkipsTheRun)
+{
+    startGame();
+    Server_Card *excluder = put(players[0], "Test Excluder", ZoneNames::TABLE);
+    ASSERT_NE(excluder, nullptr);
+    const int hand = size(players[0], ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], excluder, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), hand);
+    EXPECT_FALSE(game->hasResolveHistory());
+}
+
+TEST_F(StaticTriggerRunTest, ExcludedDestinationRunsForAnotherDestination)
+{
+    startGame();
+    Server_Card *excluder = put(players[0], "Test Excluder", ZoneNames::TABLE);
+    ASSERT_NE(excluder, nullptr);
+    const int hand = size(players[0], ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], excluder, ZoneNames::TABLE, ZoneNames::EXILE), Response::RespOk);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), hand + 1);
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), hand);
+}
+
+TEST_F(StaticTriggerRunTest, StaticRunBelongsToTheMovedCardsController)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Warden", ZoneNames::TABLE), nullptr);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    const int handA = size(players[0], ZoneNames::HAND);
+    const int handB = size(players[1], ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[1], bear, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    EXPECT_EQ(size(players[1], ZoneNames::HAND), handB + 1); // the card's controller, not the watcher's
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), handA);
+    // The run's undo record is that player's.
+    ASSERT_EQ(undoCmd(players[1]), Response::RespOk);
+    EXPECT_EQ(size(players[1], ZoneNames::HAND), handB);
 }
 
 } // namespace
