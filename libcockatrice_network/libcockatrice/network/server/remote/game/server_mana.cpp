@@ -2978,11 +2978,14 @@ bool isBookkeepingPlayerCounter(const Server_Player *player, const Server_Counte
 }
 
 /// What a cost's "for each ..." counts see from @p controller's side: the usual board, plus the numbers of the static's
-/// own source (`Count$CardPower`, `Count$CardCounters.OIL`) and how many players there are.
+/// own source (`Count$CardPower`, `Count$CardCounters.OIL`) and how many players there are. With @p pricing (a
+/// `Relative$ True` read), the spell being priced is taken out of the turn's cast history: the history already holds
+/// it, but "for each other spell" means the ones cast before it.
 rules::BoardView costBoard(Server_Game *game,
                            const rules::CardScriptLibrary &library,
                            const Server_Player *controller,
-                           const Server_Card *source)
+                           const Server_Card *source,
+                           const Server_Card *pricing = nullptr)
 {
     const QList<Server_Player *> players = serverrules::livePlayers(game);
     rules::BoardView board = serverrules::buildBoard(players, library, controller, source,
@@ -3010,6 +3013,17 @@ rules::BoardView costBoard(Server_Game *game,
     }
     board.playerCount = static_cast<int>(players.size());
     board.opponentCount = static_cast<int>(players.size()) - 1;
+    if (pricing && board.turnHistory && !pricing->getCastFromZone().isEmpty()) {
+        // The spell being priced is already a cast in the history; a relative count reads the casts before it.
+        auto history = std::make_shared<rules::TurnHistory>(*board.turnHistory);
+        for (int i = history->casts.size() - 1; i >= 0; --i) {
+            if (history->casts.at(i).casterId == controller->getPlayerId()) {
+                history->casts.removeAt(i);
+                break;
+            }
+        }
+        board.turnHistory = history;
+    }
     // REDUCECOST-X: `Count$YourLifeTotal` / `Count$YourStartingLife` (and the CheckSVar$ that compares them).
     if (const Server_Counter *life = controller->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
         board.yourLife = life->getCount();
@@ -3252,9 +3266,10 @@ void considerCostStatic(CostChanges &out,
         }
     }
     std::optional<rules::BoardView> board;
+    const Server_Player *boardOwner = mod.relative ? caster : controller;
     auto boardNow = [&]() -> const rules::BoardView & {
         if (!board) {
-            board = costBoard(game, library, controller, source);
+            board = costBoard(game, library, boardOwner, source, mod.relative ? spell : nullptr);
             board->chosenNumber = chosenNumber; // an effect's `SetChosenNumber$`, read as `Count$ChosenNumber`
         }
         return *board;
@@ -3321,7 +3336,8 @@ void considerCostStatic(CostChanges &out,
         mod.counted = false;
     }
     if (mod.tally != rules::CostModifier::Tally::None) {
-        const std::optional<int> value = costTally(mod, game, library, boardNow(), controller, source, spell);
+        const std::optional<int> value =
+            costTally(mod, game, library, boardNow(), mod.relative ? caster : controller, source, spell);
         if (!value) {
             veto();
             return;
@@ -4311,6 +4327,27 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                             tappedForCost.insert(card->getId()); // all of them are needed
                         }
                     }
+                }
+            }
+        }
+        // SHOAL-X: `Announce$ X` with a `cmcEQX` pick: the X is the mana value of the card the payer exiled, and the
+        // spell's effect reads it back as `Count$xPaid`.
+        if (chosen->announcesX && altPickSpec && altPickSpec->cmcEqualsX && !altChosen.isEmpty() && !altNeeded.needed &&
+            library) {
+            const int pickedId = altChosen.first();
+            Server_CardZone *from =
+                player->getZones().value(altPickSpec->kind == rules::AltCostPick::ExileFromGrave ? ZoneNames::GRAVE
+                                         : altPickSpec->kind == rules::AltCostPick::ExileFromHand ||
+                                                 altPickSpec->kind == rules::AltCostPick::Discard
+                                             ? ZoneNames::HAND
+                                             : ZoneNames::TABLE,
+                                         nullptr);
+            const Server_Card *picked = from ? from->getCard(pickedId) : nullptr;
+            if (picked) {
+                const rules::CardFacts facts = serverrules::factsOf(*library, picked, true);
+                if (facts.cmcKnown) {
+                    result.xValue = facts.cmc;
+                    result.xCharged = true;
                 }
             }
         }

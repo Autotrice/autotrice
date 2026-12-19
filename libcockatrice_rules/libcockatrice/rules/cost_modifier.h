@@ -87,6 +87,10 @@ struct CostModifier
     /// CS5: `OnlyFirstSpell$ True`: applies only while the activator has cast no earlier spell this turn that matches
     /// `ValidCard$`. The server counts them from the turn's cast history; truncated history vetoes automatic pricing.
     bool onlyFirstSpell = false;
+    /// `Relative$ True`: the amount is read against the spell being priced (its controller, its targets, what was paid
+    /// for it) instead of the static's host. The server prices a board count from the caster's side and leaves out the
+    /// spell itself, which the turn's cast history already holds.
+    bool relative = false;
     /// COST-COND: `ValidTarget$`: the modifier applies when the spell or ability targets something that matches. The
     /// server prices it from the arrows drawn so far; with none drawn yet the cost may still change.
     bool hasValidTarget = false;
