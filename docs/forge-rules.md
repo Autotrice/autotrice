@@ -405,7 +405,7 @@ face is read).
 - Copies, face-down and layers beyond additive 7c P/T: cards touched by them stay manual.
 - Variable P/T counts that aren't supported (the card stays manual): `CardCounters`, `Devotion`, `Chroma`,
   `YourLifeTotal`, `Compare`, `ValidExile`, `ValidLibrary`, `xPaid`, `ChosenNumber`, `PlayerCount*`, anything
-  with a `$` after the selector, and `Remembered$`/`Imprinted$`/`Equipped$` amounts. Hand contents are hidden,
+  with a `$` after the selector, and `Remembered$`/`Equipped$` amounts. Hand contents are hidden,
   so only `Count$ValidHand Card.YouOwn`/`YouCtrl`/`OppOwn` (and `NumInAllHands`) work, not typed hand counts.
   Battlefield `YouOwn`/`OppOwn` is unknown (owners aren't tracked there). CDA cards the server can't work out
   (conditions, `AddType$`, other zones, `1+*` written in `PT:`, a base side that isn't a number) go manual and

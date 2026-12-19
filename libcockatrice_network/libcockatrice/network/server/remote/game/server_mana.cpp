@@ -3394,8 +3394,9 @@ void applyAltPicks(Server_Game *game,
             moved.discarded = discard;
             moved.redirected = toExile;
             moved.fromGrave = fromGrave;
-            if (discard && paidFacts) {
-                // COST-PAID-LKI: the card as it was in the hand, for `Discarded$CardManaCost`.
+            if ((discard || fromGrave) && paidFacts) {
+                // COST-PAID-LKI: the card as it was in the hand or graveyard, for `Discarded$CardManaCost` /
+                // `Exiled$CardManaCost`.
                 rules::CardFacts facts = serverrules::factsOf(library, card, true, false);
                 if (card->getFaceDown()) {
                     facts.powerKnown = false;
@@ -4022,7 +4023,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         int pickParts = 0;
         for (const rules::CostPart &part : cost.parts) {
             pickParts += (part.kind == QLatin1String("Sac") || part.kind == QLatin1String("Discard") ||
-                          part.kind == QLatin1String("Return"))
+                          part.kind == QLatin1String("Return") || part.kind == QLatin1String("ExileFromGrave"))
                              ? 1
                              : 0;
         }
@@ -4091,10 +4092,14 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                                              .arg(pick.kind == rules::AltCostPick::Discard ? QStringLiteral("discard")
                                                   : pick.kind == rules::AltCostPick::ReturnToHand
                                                       ? QStringLiteral("return to your hand")
+                                                  : pick.kind == rules::AltCostPick::ExileFromGrave
+                                                      ? QStringLiteral("exile from your graveyard")
                                                       : QStringLiteral("sacrifice"),
                                                   result.cardName);
                         const QString zoneName = pick.kind == rules::AltCostPick::Discard ? QString(ZoneNames::HAND)
-                                                                                          : QString(ZoneNames::TABLE);
+                                                 : pick.kind == rules::AltCostPick::ExileFromGrave
+                                                     ? QString(ZoneNames::GRAVE)
+                                                     : QString(ZoneNames::TABLE);
                         for (const Server_Card *candidate : candidates) {
                             altNeeded.options.append(
                                 {candidate->getId(), candidate->getName(), player->getPlayerId(), zoneName});
@@ -4923,10 +4928,12 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             record.paidRecorded = false; // nothing was paid with cards LKI-wise; the return is undone by altLeft
         } else if (abilityPicked) {
             const bool discard = altPickSpec->kind == rules::AltCostPick::Discard;
-            spell->setPaidCards(discard ? std::nullopt : std::optional<QList<rules::CardFacts>>(paidFacts),
+            const bool exiled = altPickSpec->kind == rules::AltCostPick::ExileFromGrave;
+            spell->setPaidCards(discard || exiled ? std::nullopt : std::optional<QList<rules::CardFacts>>(paidFacts),
                                 discard ? std::optional<QList<rules::CardFacts>>(paidFacts) : std::nullopt,
                                 discard ? QList<RememberedObject>{} : paidObjects,
-                                discard ? paidObjects : QList<RememberedObject>{});
+                                discard ? paidObjects : QList<RememberedObject>{},
+                                exiled ? std::optional<QList<rules::CardFacts>>(paidFacts) : std::nullopt);
             record.paidRecorded = true;
         }
     }
