@@ -94,10 +94,10 @@ QList<PrereleasePoolCard> openPack(const PackSetRecipes &set, const PackBoosterR
     return out;
 }
 
-void noBooster(QString *error, const QString &setCode)
+void noBooster(QString *error, const QString &setCode, const QString &kind)
 {
     if (error) {
-        *error = QStringLiteral("set %1 has no limited booster").arg(setCode);
+        *error = QStringLiteral("set %1 has no %2 booster").arg(setCode, kind);
     }
 }
 } // namespace
@@ -127,18 +127,9 @@ QString Server_PackCollation::limitedBooster(const QString &setCode) const
 }
 
 QList<QList<PrereleasePoolCard>>
-Server_PackCollation::openPacks(const QString &setCode, int count, quint64 seed, QString *error) const
+Server_PackCollation::openFromBooster(const QString &setCode, const QString &boosterName, int count, quint64 seed) const
 {
     const PackSetRecipes *set = recipes.set(setCode);
-    if (!set) {
-        noBooster(error, setCode);
-        return {};
-    }
-    const QString boosterName = limitedBooster(setCode);
-    if (boosterName.isEmpty()) {
-        noBooster(error, setCode);
-        return {};
-    }
     const PackBoosterRecipe &recipe = set->boosters[boosterName];
     PackRng rng(seed);
     QList<QList<PrereleasePoolCard>> packs;
@@ -148,17 +139,39 @@ Server_PackCollation::openPacks(const QString &setCode, int count, quint64 seed,
     return packs;
 }
 
+QList<QList<PrereleasePoolCard>>
+Server_PackCollation::openPacks(const QString &setCode, int count, quint64 seed, QString *error) const
+{
+    const QString boosterName = limitedBooster(setCode);
+    if (boosterName.isEmpty()) {
+        noBooster(error, setCode, QStringLiteral("limited"));
+        return {};
+    }
+    return openFromBooster(setCode, boosterName, count, seed);
+}
+
+QList<QList<PrereleasePoolCard>>
+Server_PackCollation::openCommanderPacks(const QString &setCode, int count, quint64 seed, QString *error) const
+{
+    const PackSetRecipes *set = recipes.set(setCode);
+    if (!set || !set->boosters.contains(QStringLiteral("commander"))) {
+        noBooster(error, setCode, QStringLiteral("Commander"));
+        return {};
+    }
+    return openFromBooster(setCode, QStringLiteral("commander"), count, seed);
+}
+
 QList<PrereleasePoolCard>
 Server_PackCollation::openKit(const QString &setCode, quint64 seed, int packs, QString *error) const
 {
     const PackSetRecipes *set = recipes.set(setCode);
     if (!set) {
-        noBooster(error, setCode);
+        noBooster(error, setCode, QStringLiteral("limited"));
         return {};
     }
     const QString boosterName = limitedBooster(setCode);
     if (boosterName.isEmpty()) {
-        noBooster(error, setCode);
+        noBooster(error, setCode, QStringLiteral("limited"));
         return {};
     }
     PackRng rng(seed);

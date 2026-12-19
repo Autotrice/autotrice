@@ -8,6 +8,11 @@
 
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonParseError>
+#include <QJsonValue>
 #include <QStringList>
 #include <QTemporaryDir>
 #include <gtest/gtest.h>
@@ -32,7 +37,8 @@ const char *TEST_SET = R"({
   {"name": "Forest", "set": "TST", "number": "20", "providerId": "id-20"},
   {"name": "Foil A", "set": "TST", "number": "30", "providerId": "id-30"},
   {"name": "Foil B", "set": "TST", "number": "31", "providerId": "id-31"},
-  {"name": "Promo Dragon", "set": "PTST", "number": "1", "providerId": "id-p1"}
+  {"name": "Promo Dragon", "set": "PTST", "number": "1", "providerId": "id-p1"},
+  {"name": "Legend Guy", "set": "TST", "number": "40", "providerId": "id-40"}
  ],
  "boosters": {
   "play": {
@@ -53,6 +59,15 @@ const char *TEST_SET = R"({
    ],
    "sheets": {
     "promo": {"foil": true, "cards": [[8, 1]]}
+   }
+  },
+  "commander": {
+   "variants": [
+    {"weight": 1, "picks": {"legend": 1, "common": 1}}
+   ],
+   "sheets": {
+    "common": {"foil": false, "cards": [[0, 1], [1, 1]]},
+    "legend": {"foil": false, "cards": [[9, 1]]}
    }
   }
  }
@@ -207,10 +222,71 @@ TEST_F(PackCollationTest, FoilSheetsMarkTheirCardsFoil)
     EXPECT_TRUE(sawFoil);
 }
 
+TEST_F(PackCollationTest, CommanderPacksUseTheCommanderBooster)
+{
+    QString message;
+    const QList<QList<PrereleasePoolCard>> packs = collation.openCommanderPacks(QStringLiteral("TST"), 2, 5, &message);
+    EXPECT_TRUE(message.isEmpty()) << message.toStdString();
+    ASSERT_EQ(packs.size(), 2);
+    for (const QList<PrereleasePoolCard> &pack : packs) {
+        ASSERT_EQ(pack.size(), 2);
+        EXPECT_TRUE(describeAll(pack).contains(QStringLiteral("Legend Guy|TST|40|plain")));
+    }
+
+    EXPECT_TRUE(collation.openCommanderPacks(QStringLiteral("DRF"), 1, 5, &message).isEmpty());
+    EXPECT_FALSE(message.isEmpty());
+}
+
 TEST_F(PackCollationTest, UnknownSetIsAnError)
 {
     QString message;
     EXPECT_TRUE(collation.openKit(QStringLiteral("NOPE"), 1, 6, &message).isEmpty());
     EXPECT_FALSE(message.isEmpty());
+}
+
+// The shipped recipes are generated data: every Commander variant must be a whole 20-card pack,
+// including sets with no legendary creature (there the pack is padded from the existing sheets).
+// Read as JSON so unrelated recipe limits (e.g. oversized sheet weights) cannot mask this check.
+TEST(PackRecipeDataTest, EveryCommanderBoosterVariantIsTwentyCards)
+{
+#ifdef COCKATRICE_SOURCE_DIR
+    const QDir directory(QDir(QString::fromUtf8(COCKATRICE_SOURCE_DIR))
+                             .absoluteFilePath(QStringLiteral("servatrice/data/pack-recipes")));
+    const QStringList files = directory.entryList(QStringList{QStringLiteral("*.json")}, QDir::Files);
+    EXPECT_FALSE(files.isEmpty());
+
+    int variants = 0;
+    for (const QString &name : files) {
+        QFile file(directory.filePath(name));
+        ASSERT_TRUE(file.open(QIODevice::ReadOnly)) << name.toStdString();
+        QJsonParseError parseError;
+        const QJsonDocument document = QJsonDocument::fromJson(file.readAll(), &parseError);
+        ASSERT_EQ(parseError.error, QJsonParseError::NoError)
+            << name.toStdString() << ": " << parseError.errorString().toStdString();
+        const QJsonObject commander = document.object()
+                                          .value(QStringLiteral("boosters"))
+                                          .toObject()
+                                          .value(QStringLiteral("commander"))
+                                          .toObject();
+        if (commander.isEmpty()) {
+            continue;
+        }
+        const QJsonObject sheets = commander.value(QStringLiteral("sheets")).toObject();
+        for (const QJsonValue &value : commander.value(QStringLiteral("variants")).toArray()) {
+            ++variants;
+            const QJsonObject picks = value.toObject().value(QStringLiteral("picks")).toObject();
+            int cards = 0;
+            for (auto pick = picks.constBegin(); pick != picks.constEnd(); ++pick) {
+                cards += pick.value().toInt();
+                EXPECT_TRUE(sheets.contains(pick.key()))
+                    << name.toStdString() << " picks missing sheet " << pick.key().toStdString();
+            }
+            EXPECT_EQ(cards, 20) << name.toStdString();
+        }
+    }
+    EXPECT_GT(variants, 0);
+#else
+    GTEST_SKIP() << "COCKATRICE_SOURCE_DIR is not defined";
+#endif
 }
 } // namespace
