@@ -26,6 +26,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
@@ -132,6 +133,10 @@ const char *kScripts[][2] = {
               "Description$ x\nA:SP$ GainLife | LifeAmount$ X\nSVar:X:Count$xPaid\n"},
     {"gravealt", "Name:Test Grave Alt\nManaCost:2 W\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | "
                  "EffectZone$ All | Cost$ 1 W ExileFromGrave<1/Creature> | Description$ x\nA:SP$ Draw | NumCards$ 1\n"},
+    // KW-HARMONIZE: cast from the graveyard for the Harmonize cost, exiling the spell when it leaves the stack.
+    {"harmonize", "Name:Test Harmonize\nManaCost:5 G\nTypes:Sorcery\nK:Harmonize:3 G\nA:SP$ Draw | NumCards$ 1\n"},
+    {"reprieve", "Name:Test Reprieve\nManaCost:1 W\nTypes:Instant\nA:SP$ ChangeZone | ValidTgts$ Card.inZoneStack | "
+                 "TgtZone$ Stack | Origin$ Stack | Destination$ Hand\n"},
 };
 
 /// The real script of @p file ("f/fierce_guardianship.txt"), or an empty string.
@@ -160,7 +165,7 @@ std::string makeDeck()
                              "Test Return",    "Test Reveal Alt",   "Force of Vigor", "Fierce Guardianship",
                              "Deadly Rollick", "Force of Negation", "Invigorate",     "Refreshing Rain",
                              "Massacre",       "Test Stack Alt",    "Test Shoal",     "Test Blue Two",
-                             "Test Grave Alt"}) {
+                             "Test Grave Alt", "Test Harmonize",    "Test Reprieve"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
@@ -317,6 +322,31 @@ protected:
         cardToMove.set_card_id(card->getId());
         GameEventStorage ges;
         ASSERT_EQ(player->moveCard(ges, zone(player, from), {&cardToMove}, zone(player, to), 0, 0), Response::RespOk);
+    }
+
+    /// Puts @p name in @p player's graveyard and casts it from there; returns the spell on the stack.
+    Server_Card *castFromGrave(Server_Player *player, const QString &name)
+    {
+        Server_Card *card = put(player, name, ZoneNames::GRAVE);
+        if (!card) {
+            return nullptr;
+        }
+        move(player, card, ZoneNames::GRAVE, ZoneNames::STACK);
+        return zone(player, ZoneNames::STACK)->getCard(card->getId());
+    }
+
+    static Response::ResponseCode arrow(Server_Player *player, const Server_Card *spell, const Server_Card *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(spell->getZone()->getPlayer()->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        cmd.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+        cmd.set_target_zone(target->getZone()->getName().toStdString());
+        cmd.set_target_card_id(target->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdCreateArrow(cmd, rc, ges);
     }
 
     static Server_Counter *counter(Server_Player *player, const QString &name)
@@ -977,6 +1007,19 @@ QList<Event_GameLogNotice> altNotices(const GameEventStorage &ges)
     return result;
 }
 
+QList<Event_GameLogNotice> exileNotices(const GameEventStorage &ges)
+{
+    QList<Event_GameLogNotice> result;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext) &&
+            event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::ALT_CAST_EXILED) {
+            result.append(event.GetExtension(Event_GameLogNotice::ext));
+        }
+    }
+    return result;
+}
+
 // ALT-COST-ADVERTISE: the card preview lists the spell's alternative costs, readable or not.
 TEST_F(AltCostTest, CardSupportAdvertisesTheAlternativeCosts)
 {
@@ -1057,6 +1100,141 @@ TEST_F(AltCostTest, PayingTheManaCostSendsNoAltNotice)
     Paid paid = pay(p, spell, ges, Pay{});
     ASSERT_TRUE(paid.response.paid()) << paid.response.DebugString();
     EXPECT_TRUE(altNotices(ges).isEmpty());
+}
+
+// KW-HARMONIZE: cast from the graveyard for the Harmonize cost, tapping a creature to reduce it by its power, then
+// exiling the spell instead of putting it in the graveyard.
+
+TEST_F(AltCostTest, HarmonizeIsPricedFromTheGraveyard)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *spell = castFromGrave(p, "Test Harmonize");
+    ASSERT_NE(spell, nullptr);
+    EXPECT_EQ(spell->getCastFromZone(), QString(ZoneNames::GRAVE));
+    GameEventStorage ges;
+    Paid preview = pay(p, spell, ges, Pay{.preview = true, .alt = true});
+    ASSERT_EQ(preview.code, Response::RespOk);
+    EXPECT_TRUE(preview.response.alt_cost_paid());
+    EXPECT_EQ(preview.response.cost(), "3 G") << "the Harmonize cost, not the {5}{G} mana cost";
+}
+
+TEST_F(AltCostTest, HarmonizeTapsACreatureToReduceItsCostAndUndoUntapsIt)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *bear = put(p, "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    Server_Card *spell = castFromGrave(p, "Test Harmonize");
+    ASSERT_NE(spell, nullptr);
+    setPool(p, "g", 2);
+    GameEventStorage ges;
+    Paid asked = pay(p, spell, ges, Pay{.alt = true});
+    EXPECT_FALSE(asked.response.paid());
+    const PendingResolve *prompt = game->getPendingResolve();
+    ASSERT_NE(prompt, nullptr);
+    ASSERT_EQ(prompt->spec.options.size(), 1) << "the only untapped creature";
+    EXPECT_EQ(prompt->spec.options.first().cardId, bear->getId());
+    answer(p, 0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(bear->getTapped());
+    EXPECT_EQ(pool(p, "g"), 0) << "{3 G} less the bear's power 2 is {1 G}, paid with two green mana";
+    EXPECT_EQ(undoMana(p, ges), Response::RespOk);
+    EXPECT_FALSE(bear->getTapped()) << "the undo untaps the creature with the rest of the cast";
+    EXPECT_EQ(pool(p, "g"), 2);
+}
+
+TEST_F(AltCostTest, DecliningTheHarmonizeTapPaysTheFullCost)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *bear = put(p, "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    Server_Card *spell = castFromGrave(p, "Test Harmonize");
+    ASSERT_NE(spell, nullptr);
+    setPool(p, "g", 5);
+    GameEventStorage ges;
+    pay(p, spell, ges, Pay{.alt = true});
+    const PendingResolve *prompt = game->getPendingResolve();
+    ASSERT_NE(prompt, nullptr);
+    Command_PromptResponse cmd; // no option: the tap is optional
+    cmd.set_prompt_id(prompt->promptId);
+    ResponseContainer rc(0);
+    GameEventStorage answerGes;
+    ASSERT_EQ(p->cmdPromptResponse(cmd, rc, answerGes), Response::RespOk);
+    EXPECT_FALSE(bear->getTapped());
+    EXPECT_EQ(pool(p, "g"), 1) << "the whole {3 G} was paid";
+}
+
+TEST_F(AltCostTest, HarmonizeSpellIsExiledWhenItResolvesAndUndoRestoresIt)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *spell = castFromGrave(p, "Test Harmonize");
+    ASSERT_NE(spell, nullptr);
+    const int id = spell->getId();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+    EXPECT_NE(zone(p, ZoneNames::EXILE)->getCard(id), nullptr) << "exiled, not put into the graveyard";
+    EXPECT_EQ(zone(p, ZoneNames::GRAVE)->getCard(id), nullptr);
+    EXPECT_TRUE(zone(p, ZoneNames::STACK)->getCards().isEmpty());
+    const QList<Event_GameLogNotice> notices = exileNotices(ges);
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_EQ(notices.first().reason(), "harmonize");
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(p, undoGes), Response::RespOk);
+    EXPECT_TRUE(zone(p, ZoneNames::EXILE)->getCards().isEmpty());
+    EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), 1);
+}
+
+TEST_F(AltCostTest, AHarmonizeSpellSentToHandIsExiledInstead)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *spell = castFromGrave(p, "Test Harmonize");
+    ASSERT_NE(spell, nullptr);
+    Server_Card *reprieve = put(p, "Test Reprieve", ZoneNames::STACK);
+    ASSERT_NE(reprieve, nullptr);
+    ASSERT_EQ(arrow(p, reprieve, spell), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, reprieve, ges), Response::RespOk);
+    int exiled = 0;
+    int inHand = 0;
+    for (const Server_Card *card : zone(p, ZoneNames::EXILE)->getCards()) {
+        exiled += card->getName() == QLatin1String("Test Harmonize") ? 1 : 0;
+    }
+    for (const Server_Card *card : zone(p, ZoneNames::HAND)->getCards()) {
+        inHand += card->getName() == QLatin1String("Test Harmonize") ? 1 : 0;
+    }
+    EXPECT_EQ(exiled, 1) << "a Harmonize spell leaves the stack into exile, not the hand";
+    EXPECT_EQ(inHand, 0);
+}
+
+TEST_F(AltCostTest, HarmonizeCastFromHandGoesToTheGraveyard)
+{
+    startGame();
+    Server_Player *p = players[0];
+    CAST(spell, "Test Harmonize", p);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+    EXPECT_EQ(zone(p, ZoneNames::GRAVE)->getCards().size(), 1);
+    EXPECT_TRUE(zone(p, ZoneNames::EXILE)->getCards().isEmpty());
+    EXPECT_TRUE(exileNotices(ges).isEmpty());
+}
+
+TEST_F(AltCostTest, HarmonizeWithNoCreatureToTapPaysTheCostAsIs)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *spell = castFromGrave(p, "Test Harmonize");
+    ASSERT_NE(spell, nullptr);
+    setPool(p, "g", 4);
+    GameEventStorage ges;
+    Paid paid = pay(p, spell, ges, Pay{.alt = true});
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "nothing to ask";
+    ASSERT_TRUE(paid.response.paid()) << paid.response.DebugString();
+    EXPECT_EQ(pool(p, "g"), 0) << "{3 G} is four mana";
 }
 
 } // namespace
