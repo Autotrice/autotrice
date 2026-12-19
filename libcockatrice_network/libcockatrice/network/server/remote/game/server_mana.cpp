@@ -4266,17 +4266,25 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         if (!spellFace || spell->isOfferedAbility()) {
             return refusedPayment(result, QStringLiteral("an alternative cost is for spells: pay by hand"));
         }
-        if (spell->getCastFromZone() == QLatin1String(ZoneNames::GRAVE)) {
+        const QList<rules::AlternativeCostStatic> alts = rules::AlternativeCostStatic::forSpell(*spellFace);
+        const QString castFrom = spell->getCastFromZone();
+        const bool fromGraveyard = castFrom == QLatin1String(ZoneNames::GRAVE);
+        // KW-MAYHEM: a card in a graveyard may be cast for its Mayhem cost. The other alternative costs were priced
+        // before this (Flashback, Escape), so they are not combined with a graveyard cast.
+        const bool mayhemOffered =
+            std::any_of(alts.cbegin(), alts.cend(), [](const rules::AlternativeCostStatic &alt) { return alt.mayhem; });
+        if (fromGraveyard && !mayhemOffered) {
             return refusedPayment(result, QStringLiteral("alt-cost: not combined with a graveyard cast: pay by hand"));
         }
-        const QList<rules::AlternativeCostStatic> alts = rules::AlternativeCostStatic::forSpell(*spellFace);
         if (alts.isEmpty()) {
             return refusedPayment(result, QStringLiteral("this spell has no alternative cost"));
         }
-        const QString castFrom = spell->getCastFromZone();
         QStringList unavailable;
         const rules::AlternativeCostStatic *chosen = nullptr;
         for (const rules::AlternativeCostStatic &alt : alts) {
+            if (fromGraveyard && !alt.mayhem) {
+                continue; // only Mayhem works from a graveyard here
+            }
             if (!alt.isSupported()) {
                 unavailable << QStringLiteral("alt-cost:unreadable: %1; pay by hand")
                                    .arg(alt.reasons.join(QStringLiteral(", ")));
@@ -4292,6 +4300,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             if (alt.prowl) {
                 // KW-PROWL (CR 702.76): needs a player dealt combat damage this turn by a creature sharing a type.
                 holds = rules::prowlHolds(*game->getTurnHistory(), serverrules::factsOf(*library, spell, true));
+            } else if (alt.mayhem) {
+                // KW-MAYHEM: cast from a graveyard only if the card was discarded this turn.
+                holds = game->getTurnHistory()->wasDiscarded(quintptr(spell)) ? rules::Match::Yes : rules::Match::No;
             } else if (alt.condition.conditional) {
                 const QList<Server_Player *> players = serverrules::livePlayers(game);
                 const rules::BoardView board = serverrules::buildBoard(
@@ -4305,7 +4316,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             unavailable << (holds == rules::Match::No
                                 ? (alt.prowl ? QStringLiteral("prowl: no creature sharing a type dealt combat damage "
                                                               "to a player this turn")
-                                             : QStringLiteral("alt-cost: its condition isn't met"))
+                                   : alt.mayhem ? QStringLiteral("mayhem: this card wasn't discarded this turn")
+                                                : QStringLiteral("alt-cost: its condition isn't met"))
                                 : QStringLiteral("alt-cost: its condition can't be checked; pay by hand"));
         }
         if (!chosen) {
