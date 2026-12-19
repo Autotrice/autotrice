@@ -120,6 +120,10 @@ QStringList checkChangeType(const ScriptAbility &ability, const QMap<QString, QS
 /// text isn't that shape; a part left blank comes back as an empty string.
 QStringList eachChangeTypes(const QString &changeType);
 
+/// GRAVE-EACH: `ChangeType$ EACH A & B` picked from the caster's graveyard (or graveyard and exile): one question per
+/// type, up to one card each. Taking none is the "you may", so `Optional$ True` asks nothing of its own.
+bool picksOneOfEachFromGraveyard(const ScriptAbility &ability);
+
 /// `Reorder$ True` on a pick or search that puts cards on the top or bottom of a library: the chooser orders them.
 /// Empty when the link has no Reorder$ or has that shape.
 QStringList reorderReasons(const ScriptAbility &ability);
