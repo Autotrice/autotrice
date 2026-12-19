@@ -4,6 +4,7 @@
 #include "../server_room.h"
 #include "effect_support.h"
 #include "server_card.h"
+#include "server_card_effects.h"
 #include "server_cardzone.h"
 #include "server_combat.h"
 #include "server_effect_statics.h"
@@ -253,7 +254,54 @@ void setThroughSource(rules::SpellFacts &spell,
     spell.sourceKnown = subject != nullptr && !(listed && sources.size() > 1);
     spell.throughSource = listed;
 }
+
+/// ChangesZone `NotThisAbility$ True`: the event's card was moved (or made) by the resolve of the watcher's own
+/// trigger, so the watcher must not trigger on it again. The resolve record pushed for the command still running
+/// is the trigger that just resolved; a manual move or a phase change has no resolve command and never suppresses.
+bool putByOwnTrigger(const Server_Game *game, const TriggerEvent &event, const Server_Card *watcher)
+{
+    if (!watcher || game->getCommandResolveDepth() <= 0 || !game->hasResolveHistory()) {
+        return false;
+    }
+    const auto *subject = qobject_cast<const Server_Card *>(event.subject.data());
+    if (!subject) {
+        return false; // a token that is gone: unknown, so it is still offered
+    }
+    return serverrules::resolveCausedEvent(game->lastResolveRecord(), watcher->getId(), subject->getId());
+}
 } // namespace
+
+namespace serverrules
+{
+
+bool resolveCausedEvent(const ResolveRecord &record, int sourceCardId, int cardId)
+{
+    bool caused = sourceCardId >= 0 && record.spellSnapshot.offeredTriggerSourceId == sourceCardId;
+    if (!caused) {
+        for (const ResolveRecord &member : record.members) {
+            caused = resolveCausedEvent(member, sourceCardId, cardId);
+            if (caused) {
+                break;
+            }
+        }
+    }
+    if (!caused) {
+        return false;
+    }
+    for (const ResolveUndoStep &step : record.steps) {
+        if (step.createdTokenIds.contains(cardId) || (step.kind == ResolveUndoStep::Handler && step.cardId == cardId)) {
+            return true;
+        }
+    }
+    for (const ResolveRecord &member : record.members) {
+        if (resolveCausedEvent(member, sourceCardId, cardId)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace serverrules
 
 /// STATIC-ENDS: the Effect @p effectId exiles itself as its `Static$` trigger matches, in the same command. Nothing is
 /// offered. The undo step rides with the resolve this command made (not a combat record), else a record of its own.
@@ -1145,13 +1193,26 @@ void offerTriggers(Server_Game *game,
                                                       host->getZone()->getPlayer()->getPlayerId() == event.turnPlayerId;
                 // F3-10: "at the beginning of that player's untap step": the player an effect remembered.
                 context.turnPlayerIsRemembered = false;
+                context.turnPlayerControlsRemembered = false;
                 if (watcher.effectId >= 0 && event.turnPlayerId >= 0) {
                     for (const EffectStatic &entry : game->getEffectStatics()) {
-                        if (entry.id == watcher.effectId) {
-                            context.turnPlayerIsRemembered =
-                                entry.remembersPlayer && entry.rememberedPlayers.contains(event.turnPlayerId);
-                            break;
+                        if (entry.id != watcher.effectId) {
+                            continue;
                         }
+                        context.turnPlayerIsRemembered =
+                            entry.remembersPlayer && entry.rememberedPlayers.contains(event.turnPlayerId);
+                        // `Player.controlsCard.IsRemembered`: the turn player controls a card the effect
+                        // remembered (only the battlefield counts as controlling it).
+                        for (const RememberedObject &held : entry.remembered) {
+                            const Server_Card *card = sameObject(held);
+                            const Server_CardZone *zone = card ? card->getZone() : nullptr;
+                            if (zone && zone->getName() == QLatin1String(ZoneNames::TABLE) && zone->getPlayer() &&
+                                zone->getPlayer()->getPlayerId() == event.turnPlayerId) {
+                                context.turnPlayerControlsRemembered = true;
+                                break;
+                            }
+                        }
+                        break;
                     }
                 }
             } else {
@@ -1313,6 +1374,10 @@ void offerTriggers(Server_Game *game,
                     if (!watcher.granted && watcher.effectId < 0 && watcher.lossUnknown) {
                         reportUnknownLoss(unknownLossKey(w, watcher), watcher.name, QStringLiteral("T:%1").arg(i),
                                           spec.mode, watcher.controller->getPlayerId());
+                        continue;
+                    }
+                    // ChangesZone NotThisAbility$: the card changed zone because of this trigger's own resolve.
+                    if (spec.notThisAbility && putByOwnTrigger(game, event, watcher.card.data())) {
                         continue;
                     }
                     // The intervening-if gate (CheckSVar$, IsPresent$, Condition$) of any mode: when it is false

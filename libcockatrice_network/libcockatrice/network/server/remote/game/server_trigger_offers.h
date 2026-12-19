@@ -159,4 +159,15 @@ void offerAttackCosts(Server_Game *game,
 /// disturbing the manual-only enters/dies/taps/lifegained path.
 bool offeredByAutomation(const TriggerEvent &event);
 
+struct ResolveRecord;
+
+namespace serverrules
+{
+
+/// ChangesZone `NotThisAbility$ True`: whether @p record is the resolve of a trigger of @p sourceCardId and it moved
+/// or made the card @p cardId (a handler step names the card after its move, a token batch lists what it made).
+bool resolveCausedEvent(const ResolveRecord &record, int sourceCardId, int cardId);
+
+} // namespace serverrules
+
 #endif
