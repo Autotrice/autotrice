@@ -29,6 +29,7 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -37,6 +38,8 @@
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
@@ -115,7 +118,9 @@ const char *kRealScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Murder", "Elvish Visionary", "Test Bolt", "Test Watcher"}) {
+    for (const char *name :
+         {"Murder", "Elvish Visionary", "Test Bolt", "Test Watcher", "Test Shuffle", "Test Shuffle", "Test Search",
+          "Test Tuck"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -145,6 +150,14 @@ protected:
             }
         }
         server.library.addScript("bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ GainLife | LifeAmount$ 2\n");
+        server.library.addScript("shuffle",
+                                 "Name:Test Shuffle\nManaCost:U\nTypes:Sorcery\nA:SP$ Shuffle | Defined$ You\n");
+        server.library.addScript("search",
+                                 "Name:Test Search\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | "
+                                 "Destination$ Hand | ChangeType$ Creature | ChangeNum$ 1 | Shuffle$ True\n");
+        server.library.addScript(
+            "tuck", "Name:Test Tuck\nManaCost:1 U\nTypes:Instant\nA:SP$ ChangeZone | ValidTgts$ Creature | Origin$ "
+                    "Battlefield | Destination$ Library | Shuffle$ True\n");
         server.library.addScript(
             "watcher", "Name:Test Watcher\nManaCost:1\nTypes:Creature Test\nPT:1/1\n"
                        "T:Mode$ SpellCast | ValidCard$ Instant | ValidActivatingPlayer$ You | TriggerZones$ "
@@ -282,8 +295,19 @@ protected:
         GameEventStorage ges;
         return player->cmdUndoResolve(cmd, rc, ges);
     }
-};
 
+    static Response::ResponseCode
+    answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
+    {
+        Command_PromptResponse cmd;
+        cmd.set_prompt_id(promptId);
+        for (unsigned o : options) {
+            cmd.add_option(o);
+        }
+        ResponseContainer rc(0);
+        return player->cmdPromptResponse(cmd, rc, ges);
+    }
+};
 
 #define NEED_FORGE()                                                                                                   \
     if (realScript("m/murder.txt").isEmpty()) {                                                                        \
@@ -315,6 +339,26 @@ QList<ServerInfo_Arrow> arrowInfos(Server_Player *player)
         out.append(info);
     }
     return out;
+}
+
+QList<int> libraryIds(Server_Player *player)
+{
+    QList<int> ids;
+    for (const Server_Card *card : zoneOf(player, ZoneNames::DECK)->getCards()) {
+        ids.append(card->getId());
+    }
+    return ids;
+}
+
+Event_PromptRequest requestOf(const GameEventStorage &ges)
+{
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_PromptRequest::ext)) {
+            return event.GetExtension(Event_PromptRequest::ext);
+        }
+    }
+    return {};
 }
 
 TEST_F(UndoFidelityTest, UndoPutsAResolvedTargetedSpellBackWithItsArrowToACreatureAndAPlayer)
@@ -481,6 +525,103 @@ TEST_F(UndoFidelityTest, UndoOfAResolvedSpellDoesNotCountAsAnotherCast)
     EXPECT_TRUE(stackTokens(p).isEmpty()) << "no cast trigger is offered by the undo";
     GameEventStorage again;
     EXPECT_EQ(resolve(p, zoneOf(p, ZoneNames::STACK)->getCards().first(), again), Response::RespOk);
+}
+
+TEST_F(UndoFidelityTest, UndoOfAShufflePutsTheLibraryBackInItsExactOrder)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *spell = put(p, "Test Shuffle", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const QList<int> before = libraryIds(p);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+    ASSERT_NE(libraryIds(p), before) << "the shuffle changed the order";
+    ASSERT_EQ(undoResolve(p), Response::RespOk);
+    EXPECT_EQ(libraryIds(p), before);
+    EXPECT_EQ(count(p, ZoneNames::STACK, "Test Shuffle"), 1) << "the spell is back on the stack";
+}
+
+TEST_F(UndoFidelityTest, UndoOfALibrarySearchPutsTheFoundCardBackWhereItWas)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *spell = put(p, "Test Search", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const QList<int> before = libraryIds(p);
+    QSet<int> handBefore;
+    for (const Server_Card *card : zoneOf(p, ZoneNames::HAND)->getCards()) {
+        handBefore.insert(card->getId());
+    }
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+    const Event_PromptRequest pick = requestOf(ges);
+    ASSERT_EQ(pick.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
+    ASSERT_GT(pick.prompt().options_size(), 0);
+    GameEventStorage done;
+    ASSERT_EQ(answer(p, pick.prompt().prompt_id(), {0}, done), Response::RespOk);
+    Server_Card *found = nullptr;
+    for (Server_Card *card : zoneOf(p, ZoneNames::HAND)->getCards()) {
+        if (!handBefore.contains(card->getId())) {
+            found = card;
+        }
+    }
+    ASSERT_NE(found, nullptr) << "the picked card went to the hand";
+    ASSERT_TRUE(before.contains(found->getId())) << "it came from the library";
+    ASSERT_NE(libraryIds(p), before);
+
+    ASSERT_EQ(undoResolve(p), Response::RespOk);
+    EXPECT_EQ(libraryIds(p), before) << "the found card is back at its slot and the order is exact";
+    EXPECT_EQ(count(p, ZoneNames::HAND, found->getName()), 0) << "the found card left the hand";
+}
+
+TEST_F(UndoFidelityTest, UndoOfATuckIntoTheLibraryGivesThePermanentBack)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *bear = put(p, "Grizzly Bears", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    Server_Card *spell = put(p, "Test Tuck", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const QList<int> before = libraryIds(p);
+    ASSERT_EQ(arrow(p, spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+    EXPECT_EQ(count(p, ZoneNames::TABLE, "Grizzly Bears"), 0) << "the permanent was tucked";
+    EXPECT_EQ(libraryIds(p).size(), before.size() + 1);
+
+    ASSERT_EQ(undoResolve(p), Response::RespOk);
+    EXPECT_EQ(libraryIds(p), before) << "the order the shuffle replaced is back";
+    EXPECT_EQ(count(p, ZoneNames::TABLE, "Grizzly Bears"), 1) << "the permanent is back on the battlefield";
+}
+
+TEST_F(UndoFidelityTest, TwoShufflesUndoInReverseOrder)
+{
+    startGame();
+    Server_Player *p = players[0];
+    const QList<int> original = libraryIds(p);
+    Server_Card *first = put(p, "Test Shuffle", ZoneNames::STACK);
+    ASSERT_NE(first, nullptr);
+    const int firstId = first->getId();
+    GameEventStorage ges1;
+    ASSERT_EQ(resolve(p, first, ges1), Response::RespOk);
+    const QList<int> afterFirst = libraryIds(p);
+    ASSERT_NE(afterFirst, original);
+    Server_Card *second = put(p, "Test Shuffle", ZoneNames::STACK);
+    ASSERT_NE(second, nullptr);
+    const int secondId = second->getId();
+    const QList<int> beforeSecond = libraryIds(p); // what the second shuffle replaces
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(p, second, ges2), Response::RespOk);
+    ASSERT_NE(libraryIds(p), beforeSecond);
+
+    ASSERT_EQ(undoResolve(p), Response::RespOk);
+    EXPECT_EQ(libraryIds(p), beforeSecond) << "the second shuffle is undone first";
+    ASSERT_EQ(undoResolve(p), Response::RespOk);
+    QList<int> expected = original;
+    expected.removeAll(firstId);
+    expected.removeAll(secondId); // both spells are on the stack again
+    EXPECT_EQ(libraryIds(p), expected);
 }
 
 } // namespace

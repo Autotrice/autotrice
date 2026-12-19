@@ -132,6 +132,9 @@ public:
     void insertCard(Server_Card *card, int x, int y);
     void updateCardCoordinates(Server_Card *card, int oldX, int oldY);
     void shuffle(int start = 0, int end = -1);
+    /// Undo of a shuffle: puts the cards back in the order @p cardIds names (ids, top first). Cards no longer in the
+    /// zone are skipped and cards the list does not name keep their order after the named ones.
+    void restoreCardOrder(const QList<int> &cardIds);
     void clear();
     void addWritePermission(int playerId);
     [[nodiscard]] const QSet<int> &getPlayersWithWritePermission() const
