@@ -469,7 +469,12 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 } else if (plan.useImprinted && value.contains(QLatin1String("Imprinted"))) {
                     r << QStringLiteral("repeat:%1.%2").arg(sub.api, key); // the source's own imprinted cards, not ours
                 } else if (key.startsWith(QLatin1String("Remember")) || key.startsWith(QLatin1String("Forget"))) {
-                    if (value.trimmed() != QLatin1String("False")) {
+                    // REPEAT-MEMORY-FRAME: as over players, the write is planned; the iteration card is the only
+                    // remembered card this chain reads (RememberedController), so nothing here reads the set back.
+                    // A write that copies the set (RememberObjects$ Remembered) or any other read stays refused.
+                    if (value.trimmed() != QLatin1String("False") &&
+                        (value.contains(QLatin1String("Remembered")) ||
+                         svars.value(value.trimmed()).contains(QLatin1String("Remembered")))) {
                         r << QStringLiteral("repeat:%1.%2").arg(sub.api, key);
                     }
                 } else if (value.contains(QLatin1String("Remembered"))) {
@@ -541,7 +546,14 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 // Left as written: the resolver works the amount out from the remembered set when it plans this link,
                 // after the links that fill it.
             } else if (key.startsWith(QLatin1String("Remember")) || key.startsWith(QLatin1String("Forget"))) {
-                if (value.trimmed() != QLatin1String("False")) {
+                // REPEAT-MEMORY-FRAME: the resolve keeps one remembered set across the iterations, as Forge does
+                // (RepeatEachEffect adds and removes only the iteration's own subject). A Remember*/Forget* write is
+                // planned: on its own it feeds the links after the RepeatEach, and a read of it inside the iteration
+                // is guarded by the Cleanup the chain writes (checked below). When a remembered amount is read, only
+                // a producer whose cards that amount can count stays allowed.
+                if (value.trimmed() != QLatin1String("False") &&
+                    (rememberedReads || value.contains(QLatin1String("Remembered")) ||
+                     svars.value(value.trimmed()).contains(QLatin1String("Remembered")))) {
                     r << QStringLiteral("repeat:%1.%2").arg(sub.api, key);
                 }
             } else if (value.contains(QLatin1String("Remembered"))) {

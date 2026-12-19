@@ -1,6 +1,8 @@
 #ifndef SERVER_ROOM_H
 #define SERVER_ROOM_H
 
+#include "game/game_config.h"
+
 #include <QList>
 #include <QMap>
 #include <QMutex>
@@ -200,7 +202,8 @@ public:
                             int rounds = 3,
                             int podSize = 4,
                             int roundMinutes = 50,
-                            const QString &code = {});
+                            const QString &code = {},
+                            const CommanderLimitedConfig &commanderLimited = {});
     /** @brief The prerelease event run from lobby game @p lobbyGameId, or null. */
     QSharedPointer<Server_PrereleaseEvent> getPrereleaseEvent(int lobbyGameId) const;
     /** @brief Starts a Draft Commander draft for lobby game @p gameId hosted by @p hostName. */
