@@ -129,8 +129,10 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     phasedOut = false;
     phasedOutIndirectly = false;
     exerted = false;
+    renowned = false;
     saddledEpoch = -1;
     crewedEpoch = -1;
+    pendingCrewCount = 0;
     suspected = false;
     prepared = false;
     unlockedDoors.clear();
@@ -221,8 +223,10 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         phasedOut = false; // PHASING: leaving the battlefield ends it
         phasedOutIndirectly = false;
         exerted = false;       // OPT-ATTACK-COST: a new object is not exerted
+        renowned = false;      // KW-RENOWN: nor renowned
         saddledEpoch = -1;     // TRIGGER-VALID-SADDLE
         crewedEpoch = -1;      // KW-CREW: a new object was not crewed
+        pendingCrewCount = 0;  // and has no crew waiting to resolve
         suspected = false;     // ALTER-ATTRIBUTE: a new object is not suspected
         prepared = false;      // PREPARED-1: nor prepared
         unlockedDoors.clear(); // TRIGGER-MODES-4: a new Room object has no unlocked door

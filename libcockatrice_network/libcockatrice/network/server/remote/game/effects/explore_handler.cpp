@@ -53,8 +53,14 @@ public:
         Grave, ///< a nonland card put into the graveyard
     };
 
-    ExploreEffect(Server_Player *_controller, Server_Card *_subject, int _topCardId, Destination _destination, int _counters)
-        : controller(_controller), subject(_subject), topCardId(_topCardId), destination(_destination), counters(_counters)
+    ExploreEffect(Server_Player *_controller,
+                  Server_Card *_subject,
+                  int _topCardId,
+                  Destination _destination,
+                  int _counters,
+                  const rules::CardScriptLibrary *_library)
+        : controller(_controller), subject(_subject), topCardId(_topCardId), destination(_destination),
+          counters(_counters), library(_library)
     {
     }
 
@@ -76,6 +82,15 @@ public:
             return;
         }
         Server_Card *top = deck->getCards().isEmpty() ? nullptr : deck->getCards().first();
+        // P5d: the revealed card's facts for Mode$ Explores (ValidExplored$), taken before it leaves the library.
+        rules::CardFacts exploredFacts;
+        bool exploredKnown = false;
+        if (top && topCardId >= 0 && top->getId() == topCardId) {
+            exploredKnown = true;
+            if (library) {
+                exploredFacts = serverrules::factsOf(*library, top, true, false);
+            }
+        }
         if ((topCardId < 0) != (top == nullptr) || (top && top->getId() != topCardId)) {
             rules::reportGap(QStringLiteral("manual:library-changed"), QStringLiteral("Explore")); // GAP-LOG-2
             notice.set_value(0);
@@ -162,6 +177,22 @@ public:
         notice.set_value(top ? 1 : 0);
         notice.set_reason(what.toStdString());
         ges.enqueueGameEvent(notice, controller->getPlayerId());
+        // P5d: Mode$ Explores triggers see the exploring creature (the subject) and the revealed card
+        // (ValidExplored$), noted once the explore is done.
+        if (subject) {
+            TriggerEvent event;
+            event.kind = rules::TriggerSpec::Event::Explores;
+            event.subject = subject;
+            event.subjectZoneChanges = subject->getZoneChanges();
+            event.controllerId = controller->getPlayerId();
+            event.name = subject->getName();
+            event.activeFace = subject->getActiveFace();
+            event.providerId = subject->getProviderId();
+            event.exploredCard = top;
+            event.exploredFacts = exploredFacts;
+            event.exploredKnown = exploredKnown;
+            controller->getGame()->noteTriggerEvent(event);
+        }
     }
 
 private:
@@ -170,6 +201,7 @@ private:
     int topCardId;
     Destination destination;
     int counters;
+    const rules::CardScriptLibrary *library; ///< to read the revealed card's facts
 };
 
 class ExploreHandler : public EffectHandler
@@ -291,8 +323,8 @@ public:
                 // (The card stays at index `skipped` in the real library until the effects run, hence the offset.)
                 used[controller] = skipped + 1;
             }
-            out.effects.append(
-                std::make_shared<ExploreEffect>(controller, subject, top ? top->getId() : -1, destination, counters));
+            out.effects.append(std::make_shared<ExploreEffect>(controller, subject, top ? top->getId() : -1,
+                                                               destination, counters, ctx.library));
         }
         return {};
     }

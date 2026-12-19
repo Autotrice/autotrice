@@ -428,6 +428,10 @@ struct CardRulesState
     /// its controller's next untap step; that step clears it. Z: any reset and any move off the battlefield; R:
     /// exerted; U: yes.
     bool exerted = false;
+    /// KW-RENOWN (CR 702.111): the creature has become renowned (its Renown combat damage was dealt). Lasts while
+    /// the permanent stays; a change of control keeps it. Z: any reset and any move off the battlefield; R: no
+    /// (server-only until a client field exists); U: yes (whole-struct snapshot; the renown undo step clears it).
+    bool renowned = false;
     /// TRIGGER-VALID-SADDLE (CR 702.171): the game's turn epoch in which this Mount was saddled, -1 when it never was.
     /// It is saddled while that epoch is the current one, so it ends with the turn without a cleanup step. Z: any move
     /// off the battlefield (a new object is not saddled); R: no (server-only, factsOf exposes it to `IsSaddled`
@@ -438,6 +442,10 @@ struct CardRulesState
     /// Z: any move off the battlefield (a new object was not crewed); R: no (server-only, factsOf exposes it to
     /// `CrewedThisTurn`); U: yes (whole-struct snapshot; the Crew resolve's own undo puts it back).
     int crewedEpoch = -1;
+    /// KW-CREW: how many creatures crewed this Vehicle for the crew ability now resolving (the cost was paid, the
+    /// resolve has not run yet). Read and cleared when the resolve notes BecomesCrewed. Z: any move off the
+    /// battlefield; R: no; U: yes (whole-struct snapshot).
+    int pendingCrewCount = 0;
     /// ALTER-ATTRIBUTE: the permanent is suspected (CR 701.60: it has menace and can't block). It lasts until it is no
     /// longer suspected or leaves the battlefield. Z: any reset and any move off the battlefield; R: suspected;
     /// U: yes (restore() with the snapshot; the AlterAttribute step's own undo clears what it set).
@@ -757,6 +765,14 @@ public:
     {
         rules.exerted = value;
     }
+    bool isRenowned() const
+    {
+        return rules.renowned;
+    }
+    void setRenowned(bool value)
+    {
+        rules.renowned = value;
+    }
     /// TRIGGER-VALID-SADDLE: saddled in the turn with epoch @p epoch (Server_Game::getTurnEpoch).
     bool isSaddled(int epoch) const
     {
@@ -782,6 +798,14 @@ public:
     void setCrewedEpoch(int epoch)
     {
         rules.crewedEpoch = epoch;
+    }
+    int getPendingCrewCount() const
+    {
+        return rules.pendingCrewCount;
+    }
+    void setPendingCrewCount(int count)
+    {
+        rules.pendingCrewCount = count;
     }
     /// PHASING: phased out because the permanent it is attached to did; it phases in with that permanent only.
     bool getPhasedOutIndirectly() const
