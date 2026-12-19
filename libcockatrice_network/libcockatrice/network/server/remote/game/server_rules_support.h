@@ -295,6 +295,14 @@ bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::C
 /// tokens).
 int countControlledPermanents(const Server_Player *player);
 
+/// Whether @p player controls more lands than @p you (the source's controller), counted on the live battlefield with
+/// the types the permanents have now (granted ones included). Unset when a count can't be read: no library, or a
+/// permanent whose types are hidden (face-down) or mutable (a type-changing static). Callers answer Unknown then, and
+/// a restriction must not apply on Unknown.
+std::optional<bool> controlsMoreLandsThanYou(const rules::CardScriptLibrary &library,
+                                             const Server_Player *player,
+                                             const Server_Player *you);
+
 /// CR 702.131b: grants the city's blessing to any live player controlling 10+ permanents and a face-up Ascend
 /// permanent.
 void checkPermanentAscend(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage &ges);

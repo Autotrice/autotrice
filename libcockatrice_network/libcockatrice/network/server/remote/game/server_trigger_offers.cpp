@@ -663,29 +663,45 @@ void offerTriggers(Server_Game *game,
     // DisableTriggers statics (the inverse): a trigger they cover is not offered at all. Same source rules as a
     // doubler.
     QList<Doubler> disablers;
+    // R6a: Panharmonicon statics granted by another permanent (`AddStaticAbility$`, e.g. Windcrag Siege's chosen mode).
+    const StaticGrants panharmoniconGrants(game, *library, false, false, false, true);
     for (int w = 0; w < tableWatchers; ++w) {
         const Watcher &watcher = watchers[w];
         if (watcher.granted || watcher.zone != QLatin1String(ZoneNames::TABLE) || watcher.printedLost) {
             continue; // a granted trigger's host is already a watcher of its own; statics only work on the battlefield
         }
         const Prepared &prep = prepare(watcher.name, watcher.activeFace);
-        for (const rules::ScriptAbility &ability : prep.face ? prep.face->statics : QList<rules::ScriptAbility>()) {
+        if (!watcher.card) {
+            continue;
+        }
+        // R6a: @p svarFace holds the line's SVars: the watcher's own face, or the grantor's for a granted line.
+        auto readStatic = [&](const rules::CardFace &svarFace, const rules::ScriptAbility &ability) {
             const rules::PanharmoniconStatic st = rules::PanharmoniconStatic::parse(ability);
-            if (!st.isSupported() || !watcher.card) {
-                continue;
+            if (!st.isSupported()) {
+                return;
             }
             // A StaticCondition gate (`Condition$`, `IsPresent$`, `CheckSVar$`) on the line: the static applies
             // only while it holds. Unknown still applies it, as a trigger's gate does.
             if (st.condition.conditional) {
                 rules::TriggerSpec gate;
                 gate.gate = st.condition;
-                if (serverrules::phaseGateHolds(game, *library, gate, *prep.face, watcher.controller,
+                if (serverrules::phaseGateHolds(game, *library, gate, svarFace, watcher.controller,
                                                 watcher.card.data()) == rules::Match::No) {
-                    continue;
+                    return;
                 }
             }
             (st.disable ? disablers : doublers)
                 .append({watcher.card.data(), watcher.controller, st, watcher.lossUnknown});
+        };
+        for (const rules::ScriptAbility &ability : prep.face ? prep.face->statics : QList<rules::ScriptAbility>()) {
+            readStatic(*prep.face, ability);
+        }
+        if (!panharmoniconGrants.empty()) {
+            for (const GrantedStatic &granted : panharmoniconGrants.of(watcher.card.data())) {
+                if (!granted.uncertain && granted.face) {
+                    readStatic(*granted.face, granted.ability);
+                }
+            }
         }
     }
     // S4-2: a card that left while its question was open did enter, and it is judged as it was when it did. The same

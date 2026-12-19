@@ -566,6 +566,22 @@ Legality playerTargetLegality(const rules::TargetSpec &spec,
         reason = QStringLiteral("this spell targets the opponent whose turn it is");
         return Legality::Illegal;
     }
+    if (spec.moreLandsThanYou) {
+        // The player must control more lands than the source's controller. An unreadable board is Unknown, never a
+        // silent No: the resolve is refused with the reason instead of dropping the target.
+        const std::optional<bool> more =
+            library ? serverrules::controlsMoreLandsThanYou(*library, player, caster) : std::nullopt;
+        if (!more) {
+            reason = QStringLiteral("can't read the land counts of %1 and you; resolve it by hand")
+                         .arg(QString::fromStdString(player->getUserInfo()->name()));
+            return Legality::Unknown;
+        }
+        if (!*more) {
+            reason = QStringLiteral("%1 does not control more lands than you")
+                         .arg(QString::fromStdString(player->getUserInfo()->name()));
+            return Legality::Illegal;
+        }
+    }
     if (library && targeting) {
         // CANT-TARGET: a `Mode$ CantTarget` static on the board names this player.
         reason = serverrules::cantTargetPlayerRefusal(player->getGame(), *library, caster, targeting, player);
@@ -3965,13 +3981,39 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             PromptSpec spec;
             spec.kind = PromptSpec::PickPlayer;
             spec.text = link.param(QStringLiteral("ChoiceTitle"), QStringLiteral("Choose a player"));
-            const bool opponentsOnly = rules::PlayerSpec::parse(link.param(QStringLiteral("Choices"))).kind ==
-                                       rules::PlayerSpec::Kind::Opponents;
-            for (Server_Player *p : players) {
-                if (!opponentsOnly || p != caster) {
-                    spec.options.append({QStringLiteral("p%1").arg(p->getPlayerId()),
-                                         QString::fromStdString(p->getUserInfo()->name()), p->getPlayerId()});
+            const rules::PlayerSpec choices = rules::PlayerSpec::parse(link.param(QStringLiteral("Choices")));
+            QList<Server_Player *> choosable;
+            if (choices.kind == rules::PlayerSpec::Kind::MoreLandsThanYou) {
+                // `Choices$ Player.Opponent+withMoreLandsThanYou`: the opponents who control more lands than you. An
+                // unreadable board is a refusal, never a shorter list.
+                for (Server_Player *p : players) {
+                    if (choices.opponentsOnly && p == caster) {
+                        continue;
+                    }
+                    const std::optional<bool> more = serverrules::controlsMoreLandsThanYou(library, p, caster);
+                    if (!more) {
+                        halted = true;
+                        const QString reason =
+                            QStringLiteral("can't read the land counts to choose a player; resolve it by hand");
+                        gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api, reason,
+                                          QStringLiteral("resolve"));
+                        prompts.refusal = reason;
+                        return;
+                    }
+                    if (*more) {
+                        choosable.append(p);
+                    }
                 }
+            } else {
+                for (Server_Player *p : players) {
+                    if (choices.kind != rules::PlayerSpec::Kind::Opponents || p != caster) {
+                        choosable.append(p);
+                    }
+                }
+            }
+            for (Server_Player *p : choosable) {
+                spec.options.append({QStringLiteral("p%1").arg(p->getPlayerId()),
+                                     QString::fromStdString(p->getUserInfo()->name()), p->getPlayerId()});
             }
             if (spec.options.isEmpty()) {
                 halted = true;
@@ -4002,6 +4044,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 // G9a: a trigger's own cost is the one question ("you may pay ..."), not asked twice.
                 !link.has(QStringLiteral("UnlessTriggerCost")) &&
                 !(link.api == QLatin1String("Sacrifice") && link.has(QStringLiteral("SacValid"))) && !askedByHandler &&
+                // GRAVE-EACH: the "may" is each pick, which can take none and is asked when the cards are known.
+                !rules::picksOneOfEachFromGraveyard(link) &&
                 // An Optional$ Dig's (or DigMultiple's) "may" is its pick, which can take none; declining must not
                 // drop the rest.
                 !((link.api == QLatin1String("Dig") || link.api == QLatin1String("DigMultiple")) &&

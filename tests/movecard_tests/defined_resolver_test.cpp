@@ -36,6 +36,7 @@
 
 // RNG_Abstract *rng = nullptr; comes from the shared movecard_rng.cpp (grouped test), so it is not redefined here.
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/repeat_each.h>
@@ -203,6 +204,26 @@ const char *kScripts[][2] = {
     {"tcardmill", "Name:Test Card Miller\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
                   "A:AB$ Pump | Cost$ 0 | ValidTgts$ Creature | NumAtt$ 1 | SubAbility$ DB\n"
                   "SVar:DB:DB$ Mill | Defined$ ParentTarget | NumCards$ 2\n"},
+    // Q7d: the cross-API Defined$ forms.
+    {"rock", "Name:Test Rock\nManaCost:1\nTypes:Artifact\n"},
+    {"thispump", "Name:Test This Pumper\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+                 "A:AB$ Pump | Cost$ 0 | ValidTgts$ Creature | NumAtt$ 1 | SubAbility$ DB\n"
+                 "SVar:DB:DB$ Pump | Defined$ ThisTargetedCard | NumAtt$ 2\n"},
+    {"parentpump", "Name:Test Parent Pumper\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+                   "A:AB$ Pump | Cost$ 0 | ValidTgts$ Creature | NumAtt$ 1 | SubAbility$ DB\n"
+                   "SVar:DB:DB$ Pump | Defined$ ParentTarget | NumAtt$ 2\n"},
+    {"effectsourcepump", "Name:Test Effect Source Pumper\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+                         "A:AB$ Pump | Cost$ 0 | Defined$ EffectSource | NumAtt$ 1\n"},
+    {"chosenbolt", "Name:Test Chosen Bolt\nManaCost:1 R\nTypes:Sorcery\n"
+                   "A:SP$ TargetOnly | ValidTgts$ Creature | SubAbility$ DBPick\n"
+                   "SVar:DBPick:DB$ ChooseCard | DefinedCards$ ParentTarget | Mandatory$ True | Amount$ 1 | "
+                   "SubAbility$ DBHit\n"
+                   "SVar:DBHit:DB$ DealDamage | Defined$ ChosenCard | NumDmg$ 2\n"},
+    {"chosensac", "Name:Test Chosen Sacrificer\nManaCost:1 B\nTypes:Sorcery\n"
+                  "A:SP$ TargetOnly | ValidTgts$ Creature | SubAbility$ DBPick\n"
+                  "SVar:DBPick:DB$ ChooseCard | DefinedCards$ ParentTarget | Mandatory$ True | Amount$ 1 | "
+                  "SubAbility$ DBSac\n"
+                  "SVar:DBSac:DB$ SacrificeAll | Defined$ ChosenCard\n"},
 };
 
 std::string makeDeck()
@@ -227,6 +248,10 @@ std::string makeDeck()
                              "Test Color Returner",    "Test White Bear",
                              "Test Opp Drawer",        "Test Lost Drawer",
                              "Test Life Loser"}) {
+        deck.addCard(name, "main");
+    }
+    for (const char *name : {"Test Rock", "Test This Pumper", "Test Parent Pumper", "Test Effect Source Pumper",
+                             "Test Chosen Bolt", "Test Chosen Sacrificer"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -1385,4 +1410,235 @@ TEST_F(DefinedResolverTest, DrawUptoAsksEachOtherPlayerForTheirOwnDraw)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), hand1);
     EXPECT_EQ(zone(players[2], ZoneNames::HAND)->getCards().size(), hand2);
+}
+
+// Q7d: the cross-API Defined$ sweep. The parser unifies the aliases and keeps ParentTarget's parent semantics.
+TEST(DefinedSpecSweep, ParseUnifiesTheAliasesAndKeepsParentTargetDistinct)
+{
+    using rules::DefinedSpec;
+    EXPECT_EQ(DefinedSpec::parse("ThisTargetedCard").kind, DefinedSpec::Targeted);
+    EXPECT_EQ(DefinedSpec::parse("ParentTarget").kind, DefinedSpec::Targeted);
+    EXPECT_TRUE(DefinedSpec::parse("ParentTarget").usesParentTarget());
+    EXPECT_FALSE(DefinedSpec::parse("Targeted").usesParentTarget());
+    EXPECT_EQ(DefinedSpec::parse("EffectSource").kind, DefinedSpec::Self);
+    EXPECT_TRUE(DefinedSpec::parse("EffectSource").effectSource);
+    EXPECT_FALSE(DefinedSpec::parse("Self").effectSource);
+    EXPECT_EQ(DefinedSpec::parse("RememberedCard").kind, DefinedSpec::Remembered);
+    const DefinedSpec filtered = DefinedSpec::parse("Remembered.Creature");
+    EXPECT_EQ(filtered.kind, DefinedSpec::Remembered);
+    EXPECT_EQ(filtered.selector.source, QStringLiteral("Creature"));
+    EXPECT_TRUE(filtered.isSupported());
+    EXPECT_EQ(DefinedSpec::parse("Sacrificed").kind, DefinedSpec::Sacrificed);
+    EXPECT_EQ(DefinedSpec::parse("TriggeredCards").kind, DefinedSpec::TriggeredCards);
+    EXPECT_TRUE(DefinedSpec::parse("TriggeredCards").usesTriggeredCards());
+}
+
+// ParentTarget names the parent link's target; ThisTargetedCard names this link's own.
+TEST_F(DefinedResolverTest, ParentTargetReadsTheParentsTargetAndThisTargetedCardTheLinksOwn)
+{
+    startGame();
+    Server_Card *parentCard = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *ownCard = put(players[2], "Test Bear", ZoneNames::TABLE);
+    EffectPlanContext ctx;
+    ctx.game = game;
+    ctx.caster = players[0];
+    ctx.library = &server.library;
+    ctx.players = {players[0], players[1], players[2]};
+    ctx.targets = {{nullptr, ownCard, players[2]}};
+    ctx.parentTargets = {{nullptr, parentCard, players[1]}};
+    auto run = [&](const char *form) {
+        QList<EffectTarget> out;
+        EXPECT_TRUE(
+            definedresolver::resolveCards(rules::DefinedSpec::parse(form), ctx, ZoneNames::TABLE, out).isEmpty())
+            << form;
+        return out;
+    };
+    const QList<EffectTarget> parent = run("ParentTarget");
+    ASSERT_EQ(parent.size(), 1);
+    EXPECT_EQ(parent.first().card, parentCard);
+    const QList<EffectTarget> own = run("Targeted");
+    ASSERT_EQ(own.size(), 1);
+    EXPECT_EQ(own.first().card, ownCard);
+    const QList<EffectTarget> thisCard = run("ThisTargetedCard");
+    ASSERT_EQ(thisCard.size(), 1);
+    EXPECT_EQ(thisCard.first().card, ownCard);
+}
+
+TEST_F(DefinedResolverTest, EffectSourceNamesTheSourceAndRefusesWithoutOne)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Bear", ZoneNames::TABLE);
+    EffectPlanContext ctx;
+    ctx.game = game;
+    ctx.caster = players[0];
+    ctx.library = &server.library;
+    ctx.players = {players[0], players[1], players[2]};
+    ctx.sourcePermanent = source;
+    QList<EffectTarget> out;
+    ASSERT_TRUE(
+        definedresolver::resolveCards(rules::DefinedSpec::parse("EffectSource"), ctx, ZoneNames::TABLE, out).isEmpty());
+    ASSERT_EQ(out.size(), 1);
+    EXPECT_EQ(out.first().card, source);
+    ctx.sourcePermanent = nullptr;
+    out.clear();
+    EXPECT_FALSE(
+        definedresolver::resolveCards(rules::DefinedSpec::parse("EffectSource"), ctx, ZoneNames::TABLE, out).isEmpty());
+    EXPECT_TRUE(out.isEmpty());
+}
+
+TEST_F(DefinedResolverTest, AFilteredRememberedKeepsOnlyTheMatchingCards)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *rock = put(players[0], "Test Rock", ZoneNames::TABLE);
+    RememberedCards remembered;
+    remembered.produced = true;
+    remembered.cards = {bear, rock};
+    EffectPlanContext ctx;
+    ctx.game = game;
+    ctx.caster = players[0];
+    ctx.library = &server.library;
+    ctx.players = {players[0], players[1], players[2]};
+    ctx.remembered = &remembered;
+    QList<EffectTarget> out;
+    ASSERT_TRUE(
+        definedresolver::resolveCards(rules::DefinedSpec::parse("Remembered.Creature"), ctx, ZoneNames::TABLE, out)
+            .isEmpty());
+    ASSERT_EQ(out.size(), 1);
+    EXPECT_EQ(out.first().card, bear);
+    out.clear();
+    ASSERT_TRUE(
+        definedresolver::resolveCards(rules::DefinedSpec::parse("Remembered"), ctx, ZoneNames::TABLE, out).isEmpty());
+    EXPECT_EQ(out.size(), 2);
+}
+
+TEST_F(DefinedResolverTest, SacrificedReadsTheRememberedOrPaidSacrifice)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    EffectPlanContext ctx;
+    ctx.game = game;
+    ctx.caster = players[0];
+    ctx.library = &server.library;
+    ctx.players = {players[0], players[1], players[2]};
+    QList<EffectTarget> out;
+    EXPECT_FALSE(
+        definedresolver::resolveCards(rules::DefinedSpec::parse("Sacrificed"), ctx, ZoneNames::TABLE, out).isEmpty());
+    EXPECT_TRUE(out.isEmpty());
+    RememberedCards remembered;
+    remembered.produced = true;
+    remembered.cards = {bear};
+    ctx.remembered = &remembered;
+    ASSERT_TRUE(
+        definedresolver::resolveCards(rules::DefinedSpec::parse("Sacrificed"), ctx, ZoneNames::TABLE, out).isEmpty());
+    ASSERT_EQ(out.size(), 1);
+    EXPECT_EQ(out.first().card, bear);
+    // A cost's sacrificed objects come first, as the same object.
+    out.clear();
+    ctx.remembered = nullptr;
+    Server_Card *offer = put(players[0], "Test Bear", ZoneNames::STACK);
+    offer->setPaidCards(std::nullopt, std::nullopt, {recordObject(bear)});
+    ctx.spell = offer;
+    ASSERT_TRUE(
+        definedresolver::resolveCards(rules::DefinedSpec::parse("Sacrificed"), ctx, ZoneNames::TABLE, out).isEmpty());
+    ASSERT_EQ(out.size(), 1);
+    EXPECT_EQ(out.first().card, bear);
+}
+
+TEST_F(DefinedResolverTest, TriggeredCardsReadsTheBatchOfTheOffer)
+{
+    startGame();
+    Server_Card *first = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *second = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *offer = put(players[0], "Test Bear", ZoneNames::STACK);
+    TriggerEventRecord record;
+    record.batch.append(first);
+    record.batchZoneChanges.append(first->getZoneChanges());
+    record.batch.append(second);
+    record.batchZoneChanges.append(second->getZoneChanges());
+    offer->setOfferedEvent(record);
+    EffectPlanContext ctx;
+    ctx.game = game;
+    ctx.caster = players[0];
+    ctx.library = &server.library;
+    ctx.players = {players[0], players[1], players[2]};
+    ctx.spell = offer;
+    QList<EffectTarget> out;
+    ASSERT_TRUE(definedresolver::resolveCards(rules::DefinedSpec::parse("TriggeredCards"), ctx, ZoneNames::TABLE, out)
+                    .isEmpty());
+    ASSERT_EQ(out.size(), 2);
+    EXPECT_EQ(out[0].card, first);
+    EXPECT_EQ(out[1].card, second);
+}
+
+TEST_F(DefinedResolverTest, EffectSourcePumpsTheSource)
+{
+    startGame();
+    Server_Card *pumper = put(players[0], "Test Effect Source Pumper", ZoneNames::TABLE);
+    Server_Card *token = activate(players[0], pumper, 0);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(pumper->getPT(), "3/2");
+}
+
+TEST_F(DefinedResolverTest, ThisTargetedCardPumpsTheEarlierTarget)
+{
+    startGame();
+    Server_Card *pumper = put(players[0], "Test This Pumper", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *token = activate(players[0], pumper, 0);
+    ASSERT_EQ(arrow(players[0], token, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(bear->getPT(), "5/2");
+}
+
+TEST_F(DefinedResolverTest, ParentTargetPumpsTheEarlierTarget)
+{
+    startGame();
+    Server_Card *pumper = put(players[0], "Test Parent Pumper", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *token = activate(players[0], pumper, 0);
+    ASSERT_EQ(arrow(players[0], token, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(bear->getPT(), "5/2");
+}
+
+TEST_F(DefinedResolverTest, DealDamageReadsTheChosenCardAndUndoRestores)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Chosen Bolt", ZoneNames::STACK);
+    ASSERT_TRUE(bear && spell);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ask;
+    ASSERT_EQ(resolve(players[0], spell, ask), Response::RespOk) << refusalOf(ask).toStdString();
+    if (game->getPendingResolve()) {
+        GameEventStorage done;
+        ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {0}, done), Response::RespOk)
+            << refusalOf(done).toStdString();
+    }
+    EXPECT_TRUE(inZone(players[1], ZoneNames::GRAVE, "Test Bear"));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(inZone(players[1], ZoneNames::TABLE, "Test Bear"));
+}
+
+TEST_F(DefinedResolverTest, SacrificeAllReadsTheChosenCardAndUndoRestores)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Chosen Sacrificer", ZoneNames::STACK);
+    ASSERT_TRUE(bear && spell);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ask;
+    ASSERT_EQ(resolve(players[0], spell, ask), Response::RespOk) << refusalOf(ask).toStdString();
+    if (game->getPendingResolve()) {
+        GameEventStorage done;
+        ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {0}, done), Response::RespOk)
+            << refusalOf(done).toStdString();
+    }
+    EXPECT_TRUE(inZone(players[1], ZoneNames::GRAVE, "Test Bear"));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(inZone(players[1], ZoneNames::TABLE, "Test Bear"));
 }

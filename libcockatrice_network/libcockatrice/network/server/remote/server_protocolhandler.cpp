@@ -1,5 +1,6 @@
 #include "server_protocolhandler.h"
 
+#include "server_draft_event.h"
 #include "server_prerelease_event.h"
 
 // Challenge-response nonces are valid for at most one minute from issuance.
@@ -57,6 +58,7 @@ static constexpr qint64 kAuthNonceLifetimeSeconds = 60;
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/response_card_support.pb.h>
 #include <libcockatrice/protocol/pb/response_card_support_batch.pb.h>
+#include <libcockatrice/protocol/pb/response_draft.pb.h>
 #include <libcockatrice/protocol/pb/response_get_games_of_user.pb.h>
 #include <libcockatrice/protocol/pb/response_get_user_info.pb.h>
 #include <libcockatrice/protocol/pb/response_join_room.pb.h>
@@ -331,6 +333,18 @@ Response::ResponseCode Server_ProtocolHandler::processRoomCommandContainer(const
                 break;
             case RoomCommand::PRERELEASE_SET_RESULT:
                 resp = cmdPrereleaseSetResult(sc.GetExtension(Command_PrereleaseSetResult::ext), room, rc);
+                break;
+            case RoomCommand::DRAFT_START:
+                resp = cmdDraftStart(sc.GetExtension(Command_DraftStart::ext), room, rc);
+                break;
+            case RoomCommand::DRAFT_SUBMIT_PACKS:
+                resp = cmdDraftSubmitPacks(sc.GetExtension(Command_DraftSubmitPacks::ext), room, rc);
+                break;
+            case RoomCommand::DRAFT_PICK:
+                resp = cmdDraftPick(sc.GetExtension(Command_DraftPick::ext), room, rc);
+                break;
+            case RoomCommand::DRAFT_STATUS:
+                resp = cmdDraftStatus(sc.GetExtension(Command_DraftStatus::ext), room, rc);
                 break;
         }
         if (resp != Response::RespOk) {
@@ -1175,10 +1189,11 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
     }
 
     QString description = nameFromStdString(cmd.description());
-    const bool prereleaseEvent = cmd.has_prerelease_event() && cmd.prerelease_event();
+    const bool draftEvent = cmd.has_draft_event() && cmd.draft_event();
+    const bool prereleaseEvent = !draftEvent && cmd.has_prerelease_event() && cmd.prerelease_event();
     // A sealed Commander event is a prerelease event: its lobby is still no Commander game, its pods are.
     const bool sealedCommander = prereleaseEvent && cmd.has_sealed_commander() && cmd.sealed_commander();
-    bool commanderRules = !prereleaseEvent && cmd.has_commander_rules() && cmd.commander_rules();
+    bool commanderRules = draftEvent || (!prereleaseEvent && cmd.has_commander_rules() && cmd.commander_rules());
     if (commanderRules && !hasClientFeature(COMMANDER_RULES_CLIENT_FEATURE)) {
         return refuseCommanderRulesClient(rc);
     }
@@ -1187,7 +1202,16 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
         return Response::RespFunctionNotAllowed; // never silently create a manual game instead
     }
     int startingLifeTotal =
-        prereleaseEvent ? 20 : (cmd.has_starting_life_total() ? cmd.starting_life_total() : (commanderRules ? 40 : 20));
+        draftEvent ? 40
+                   : (prereleaseEvent
+                          ? 20
+                          : (cmd.has_starting_life_total() ? cmd.starting_life_total() : (commanderRules ? 40 : 20)));
+    int maxPlayers = static_cast<int>(cmd.max_players());
+    if (draftEvent) {
+        maxPlayers = qBound(2, maxPlayers > 0 ? maxPlayers : Server_Draft::kMaxSeats, Server_Draft::kMaxSeats);
+    } else if (prereleaseEvent) {
+        maxPlayers = Server_PrereleaseEvent::kMaxPlayers;
+    }
 
     bool shareDecklistsOnLoad = cmd.has_share_decklists_on_load() ? cmd.share_decklists_on_load() : false;
     bool shufflePlayers = cmd.has_shuffle_players() ? cmd.shuffle_players() : false;
@@ -1203,8 +1227,7 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
                       .gameId = gameId,
                       .description = description,
                       .password = QString::fromStdString(cmd.password()),
-                      .maxPlayers =
-                          prereleaseEvent ? Server_PrereleaseEvent::kMaxPlayers : static_cast<int>(cmd.max_players()),
+                      .maxPlayers = maxPlayers,
                       .gameTypes = gameTypes,
                       .onlyBuddies = cmd.only_buddies(),
                       .onlyRegistered = onlyRegisteredUsers,
@@ -1218,6 +1241,7 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
                       .commanderRules = commanderRules,
                       .automateCardEffects = automateCardEffects,
                       .prereleaseEvent = prereleaseEvent,
+                      .draftEvent = draftEvent,
                       .sealedCommander = sealedCommander};
 
     auto *game = new Server_Game(config, room);
@@ -1227,6 +1251,9 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
     room->addGame(game);
     if (prereleaseEvent) {
         room->addPrereleaseEvent(gameId, QString::fromStdString(userInfo->name()), sealedCommander);
+    }
+    if (draftEvent) {
+        room->addDraftEvent(gameId, QString::fromStdString(userInfo->name()));
     }
 
     return Response::RespOk;
@@ -1264,6 +1291,133 @@ Response::ResponseCode Server_ProtocolHandler::cmdPrereleaseSetResult(const Comm
     return event->setResult(QString::fromStdString(userInfo->name()), static_cast<int>(cmd.round()),
                             static_cast<int>(cmd.table()), static_cast<int>(cmd.wins_a()),
                             static_cast<int>(cmd.wins_b()), static_cast<int>(cmd.draws()), cmd.agreed_draw(), winners);
+}
+
+namespace
+{
+/** Fills the draft response's status and message and returns the matching response code. */
+Response::ResponseCode fillDraftStatus(Response_Draft *re, Response_Draft::Status status)
+{
+    re->set_status(status);
+    switch (status) {
+        case Response_Draft::OK:
+            return Response::RespOk;
+        case Response_Draft::NO_SUCH_EVENT:
+            re->set_message("There is no draft with that game id.");
+            return Response::RespNameNotFound;
+        case Response_Draft::NOT_HOST:
+            re->set_message("Only the draft's host can do that.");
+            return Response::RespFunctionNotAllowed;
+        case Response_Draft::NOT_SEATED:
+            re->set_message("You are not seated in this draft.");
+            return Response::RespFunctionNotAllowed;
+        case Response_Draft::ALREADY_STARTED:
+            re->set_message("The draft has already started.");
+            return Response::RespContextError;
+        case Response_Draft::NOT_STARTED:
+            re->set_message("The host has not started the draft yet.");
+            return Response::RespContextError;
+        case Response_Draft::ALREADY_SUBMITTED:
+            re->set_message("You already submitted your packs.");
+            return Response::RespContextError;
+        case Response_Draft::BAD_PACKS:
+            re->set_message("The packs were refused: they must be complete, one copy per card and the same size "
+                            "for every player.");
+            return Response::RespContextError;
+        case Response_Draft::ALREADY_PICKED:
+            re->set_message("You already picked in this pack; wait for the others.");
+            return Response::RespContextError;
+        case Response_Draft::BAD_INDEX:
+            re->set_message("There is no card with that index in your pack.");
+            return Response::RespContextError;
+        case Response_Draft::WRONG_PHASE:
+            re->set_message("The draft is over.");
+            return Response::RespContextError;
+        case Response_Draft::BAD_SET:
+            re->set_message("Pick a set to draft from.");
+            return Response::RespContextError;
+        case Response_Draft::BAD_PLAYERS:
+            re->set_message("A draft pod needs two to eight seated players.");
+            return Response::RespContextError;
+    }
+    return Response::RespInternalError;
+}
+
+/** Sets the draft response and returns its response code. */
+Response::ResponseCode answerDraft(ResponseContainer &rc, Response_Draft *re, Response_Draft::Status status)
+{
+    const Response::ResponseCode code = fillDraftStatus(re, status);
+    rc.setResponseExtension(re);
+    return code;
+}
+} // namespace
+
+Response::ResponseCode
+Server_ProtocolHandler::cmdDraftStart(const Command_DraftStart &cmd, Server_Room *room, ResponseContainer &rc)
+{
+    if (authState == NotLoggedIn) {
+        return Response::RespLoginNeeded;
+    }
+    auto *re = new Response_Draft;
+    re->set_game_id(cmd.game_id());
+    const QSharedPointer<Server_DraftEvent> event = room->getDraftEvent(cmd.game_id());
+    const Response_Draft::Status status =
+        event ? event->start(QString::fromStdString(userInfo->name()), QString::fromStdString(cmd.set_code()),
+                             static_cast<int>(cmd.packs()), *re)
+              : Response_Draft::NO_SUCH_EVENT;
+    return answerDraft(rc, re, status);
+}
+
+Response::ResponseCode Server_ProtocolHandler::cmdDraftSubmitPacks(const Command_DraftSubmitPacks &cmd,
+                                                                   Server_Room *room,
+                                                                   ResponseContainer &rc)
+{
+    if (authState == NotLoggedIn) {
+        return Response::RespLoginNeeded;
+    }
+    auto *re = new Response_Draft;
+    re->set_game_id(cmd.game_id());
+    QList<QList<PrereleasePoolCard>> packs;
+    for (const DraftPack &pack : cmd.pack()) {
+        packs.append(QList<PrereleasePoolCard>(pack.card().begin(), pack.card().end()));
+    }
+    const QSharedPointer<Server_DraftEvent> event = room->getDraftEvent(cmd.game_id());
+    const Response_Draft::Status status = event
+                                              ? event->submitPacks(QString::fromStdString(userInfo->name()), packs, *re)
+                                              : Response_Draft::NO_SUCH_EVENT;
+    return answerDraft(rc, re, status);
+}
+
+Response::ResponseCode
+Server_ProtocolHandler::cmdDraftPick(const Command_DraftPick &cmd, Server_Room *room, ResponseContainer &rc)
+{
+    if (authState == NotLoggedIn) {
+        return Response::RespLoginNeeded;
+    }
+    auto *re = new Response_Draft;
+    re->set_game_id(cmd.game_id());
+    const QSharedPointer<Server_DraftEvent> event = room->getDraftEvent(cmd.game_id());
+    const Response_Draft::Status status =
+        event ? event->pick(QString::fromStdString(userInfo->name()), QString::fromStdString(cmd.player_name()),
+                            static_cast<int>(cmd.card_index()), *re)
+              : Response_Draft::NO_SUCH_EVENT;
+    return answerDraft(rc, re, status);
+}
+
+Response::ResponseCode
+Server_ProtocolHandler::cmdDraftStatus(const Command_DraftStatus &cmd, Server_Room *room, ResponseContainer &rc)
+{
+    if (authState == NotLoggedIn) {
+        return Response::RespLoginNeeded;
+    }
+    auto *re = new Response_Draft;
+    re->set_game_id(cmd.game_id());
+    const QSharedPointer<Server_DraftEvent> event = room->getDraftEvent(cmd.game_id());
+    if (!event) {
+        return answerDraft(rc, re, Response_Draft::NO_SUCH_EVENT);
+    }
+    event->status(QString::fromStdString(userInfo->name()), *re);
+    return answerDraft(rc, re, Response_Draft::OK);
 }
 
 Response::ResponseCode

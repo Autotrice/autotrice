@@ -53,6 +53,7 @@ struct GrantedStatic
 {
     rules::ScriptAbility ability;
     const rules::CardFace *face = nullptr; ///< the grantor's face
+    QString svar;                          ///< the AddStaticAbility$ name on the grantor's face
     bool uncertain = false;                ///< the grantor's gate or selector can't be decided for this receiver
     quint64 timestamp = 0;                 ///< CR 613.7a: max(receiver, grantor)
 };
@@ -67,10 +68,15 @@ public:
     /// AG2: with @p combatLines the grantors are the combat-mode ones (`combatStatics`), and `of` also returns the
     /// receiver's live Animate `staticAbilities$` lines (an `EndOfTurnBuff::addStatics`, read only for combat modes and
     /// CantRegenerate).
+    /// R6a: @p playLines reads the `MayPlay$` ones, @p panharmoniconLines the `Panharmonicon` ones, and
+    /// @p replacementLines the `AddReplacementEffect$` ones (an `Event$` line each).
     StaticGrants(Server_Game *game,
                  const rules::CardScriptLibrary &library,
                  bool costLines = false,
-                 bool combatLines = false);
+                 bool combatLines = false,
+                 bool playLines = false,
+                 bool panharmoniconLines = false,
+                 bool replacementLines = false);
 
     [[nodiscard]] bool empty() const
     {
@@ -94,6 +100,9 @@ private:
     const rules::CardScriptLibrary &library;
     QList<Grantor> grantors;
     bool combatLines = false;
+    bool playLines = false;
+    bool panharmoniconLines = false;
+    bool replacementLines = false;
     bool anyAnimated = false; ///< some live buff carries `addStatics` (only looked for with combatLines)
 };
 

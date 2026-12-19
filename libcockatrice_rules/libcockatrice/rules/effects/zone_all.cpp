@@ -293,7 +293,7 @@ QStringList checkSacrificeAll(const ScriptAbility &ability, bool playerChosen)
         // no earlier link produces them); each goes to its owner's graveyard from its controller's battlefield.
         const bool readable = spec.kind == DefinedSpec::Self || spec.kind == DefinedSpec::Enchanted ||
                               spec.kind == DefinedSpec::Equipped || spec.kind == DefinedSpec::Remembered ||
-                              spec.kind == DefinedSpec::Targeted;
+                              spec.kind == DefinedSpec::Targeted || spec.kind == DefinedSpec::ChosenCard;
         if (!readable) {
             // checkLinkParams may already have named it as defined:SacrificeAll.<form>.
             const QString reason = QStringLiteral("defined:SacrificeAll.") + spec.form;

@@ -127,8 +127,12 @@ rules::Match ContinuousWalk::affects(const ContinuousStatic &line,
 StaticGrants::StaticGrants(Server_Game *_game,
                            const rules::CardScriptLibrary &_library,
                            bool costLines,
-                           bool _combatLines)
-    : game(_game), library(_library), combatLines(_combatLines)
+                           bool _combatLines,
+                           bool _playLines,
+                           bool _panharmoniconLines,
+                           bool _replacementLines)
+    : game(_game), library(_library), combatLines(_combatLines), playLines(_playLines),
+      panharmoniconLines(_panharmoniconLines), replacementLines(_replacementLines)
 {
     if (combatLines) {
         for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
@@ -145,11 +149,20 @@ StaticGrants::StaticGrants(Server_Game *_game,
             return;
         }
         for (const rules::ScriptAbility &line : face->statics) {
-            if (!line.has(QStringLiteral("AddStaticAbility")) || line.has(QStringLiteral("Station"))) {
+            const bool grants = line.has(QStringLiteral("AddStaticAbility")) ||
+                                line.has(QStringLiteral("AddReplacementEffect")) ||
+                                line.has(QStringLiteral("AddReplacementEffects"));
+            if (!grants || line.has(QStringLiteral("Station"))) {
                 continue; // cheap test first; a Station line is the source's own (liveStaticsOf)
             }
             rules::AbilityGrant grant = rules::AbilityGrant::parse(line, *face);
-            if (combatLines ? grant.combatStatics : (costLines ? grant.costStatics : grant.otherStatics)) {
+            const bool keep = replacementLines     ? grant.replacementStatics
+                              : playLines          ? grant.playStatics
+                              : panharmoniconLines ? grant.panharmoniconStatics
+                              : combatLines        ? grant.combatStatics
+                              : costLines          ? grant.costStatics
+                                                   : grant.otherStatics;
+            if (keep) {
                 const bool uncertain = abilityLossOf(game, library, source).kind == AbilityLossKind::Unknown;
                 grantors.append({player, source, face, &line, std::move(grant), uncertain});
             }
@@ -157,11 +170,11 @@ StaticGrants::StaticGrants(Server_Game *_game,
     };
     if (serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library)) {
         serverrules::ensureStaticIndex(*cache);
-        if (!cache->anyStaticGrantor) {
+        if (!cache->anyStaticGrantor && !(replacementLines && cache->anyReplacementGrantor)) {
             return;
         }
         for (const serverrules::BoardEvalCache::StaticCardRef &ref : cache->cardsWithStatics) {
-            if (ref.hasStaticGrantor) {
+            if (ref.hasStaticGrantor || replacementLines) {
                 scanSource(ref.player, ref.card);
             }
         }
@@ -208,8 +221,8 @@ QList<GrantedStatic> StaticGrants::of(const Server_Card *receiver) const
             const rules::CardFace &face = lookup.script->faces[index >= 0 ? index : lookup.face];
             for (const QString &name : buff.addStatics) {
                 if (face.svars.contains(name)) {
-                    result.append({rules::grantedAbilityLine(face, name), &face, survival != GrantedSurvival::Survives,
-                                   buff.timestamp});
+                    result.append({rules::grantedAbilityLine(face, name), &face, name,
+                                   survival != GrantedSurvival::Survives, buff.timestamp});
                 }
             }
         }
@@ -238,7 +251,11 @@ QList<GrantedStatic> StaticGrants::of(const Server_Card *receiver) const
                                   ? qMax(receiver->getTimestamp(), grantor.source->getTimestamp())
                                   : 0;
         for (const QString &name : grantor.grant.statics) {
-            result.append({rules::grantedAbilityLine(*grantor.face, name), grantor.face, uncertain, stamp});
+            result.append({rules::grantedAbilityLine(*grantor.face, name), grantor.face, name, uncertain, stamp});
+        }
+        for (const QString &name : grantor.grant.replacements) {
+            result.append(
+                {rules::ScriptAbility::parse(grantor.face->svars.value(name)), grantor.face, name, uncertain, stamp});
         }
     }
     return result;

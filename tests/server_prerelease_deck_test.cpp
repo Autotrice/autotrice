@@ -197,6 +197,15 @@ TEST(PrereleaseDeckCheck, ACommanderNotInThePoolIsNamed)
     EXPECT_EQ(found.first(), "Zur the Enchanter isn't in your pool.");
 }
 
+TEST(PrereleaseDeckCheck, ABasicLandCantBeTheCommander)
+{
+    DeckList deck = commanderDeck(false, 97);
+    deck.addCard("Plains", DECK_ZONE_MAIN, -1, {"FRA"})->setCommander(true); // 100 cards, one (basic) commander
+    const QStringList found = Server_PrereleaseDeckValidation::problems(deck, commanderPool(), true);
+    ASSERT_EQ(found.size(), 1);
+    EXPECT_EQ(found.first(), "A basic land can't be your commander.");
+}
+
 // --- through Command_DeckSelect in a real lobby
 
 class FakeServer : public Server
