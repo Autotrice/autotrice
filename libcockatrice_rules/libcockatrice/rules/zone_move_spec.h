@@ -73,6 +73,11 @@ struct ZoneMoveSpec
     /// `NoShuffle$ True` (ChangeZone out of a library only): the search doesn't shuffle (a later link does).
     bool noShuffle = false;
     bool rememberChanged = false; ///< `RememberChanged$ True`: later links of the resolve read the moved cards.
+    /// `ForgetChanged$ True` (ChangeZone only): the moved cards are dropped from the remembered set.
+    bool forgetChanged = false;
+    /// `ChooseFromDefined$ <defined>` (ChangeZone only): the cards to pick among are these (a Defined$ value such as
+    /// `TriggeredCards` or `Remembered`) instead of the whole origin zone; unparsed. Empty when not given.
+    QString chooseFromDefined;
     /// `ForgetOtherRemembered$ True` (ChangeZone only): earlier remembered cards are dropped before the moved ones are
     /// remembered.
     bool forgetOtherRemembered = false;

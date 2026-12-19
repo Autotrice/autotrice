@@ -259,8 +259,16 @@ private:
 class NamedLibraryMoveEffect : public PlannedEffect
 {
 public:
-    NamedLibraryMoveEffect(Server_Player *_player, QString _destination, bool _faceDown)
-        : player(_player), destination(std::move(_destination)), faceDown(_faceDown)
+    /// @p _remembered (Q6b `RememberChanged$ True`): the card moved is remembered as it runs, for the later links of
+    /// the resolve (the top card is picked when the effect runs, not when it is planned). @p _planned is the card the
+    /// planning pass remembered: if another link changed the top since, it is swapped for the one really moved.
+    NamedLibraryMoveEffect(Server_Player *_player,
+                           QString _destination,
+                           bool _faceDown,
+                           RememberedCards *_remembered = nullptr,
+                           Server_Card *_planned = nullptr)
+        : player(_player), destination(std::move(_destination)), faceDown(_faceDown), remembered(_remembered),
+          planned(_planned)
     {
     }
 
@@ -284,6 +292,15 @@ public:
         if (mutators::moveCard(player, ges, deck, {&move}, to, bottom ? -1 : 0, 0) != Response::RespOk) {
             return;
         }
+        if (remembered) {
+            if (planned && planned != card) {
+                remembered->cards.removeAll(planned); // an earlier link changed the top since it was planned
+            }
+            if (!remembered->cards.contains(card)) {
+                remembered->cards.append(card);
+            }
+            remembered->produced = true;
+        }
         ResolveUndoStep step;
         step.kind = ResolveUndoStep::Handler;
         step.handler = kFamily;
@@ -301,6 +318,8 @@ private:
     Server_Player *player;
     QString destination;
     bool faceDown;
+    RememberedCards *remembered; ///< Q6b: where a moved top card is remembered, or null
+    Server_Card *planned;        ///< Q6b: the top card the planning pass remembered, or null
 };
 
 /// `DB$ Shuffle`: the caster shuffles their library.
@@ -742,6 +761,24 @@ QString planSearchBy(const rules::ScriptAbility &link,
     } else if (spec.rememberChanged) {
         return manual;
     }
+    // Q6b: `Imprint$ True` keeps the found cards on the source for `Defined$ Imprinted` later, and `ForgetChanged$
+    // True` drops them from the remembered set.
+    if (spec.imprint) {
+        if (!ctx.remembered || mode != SearchMode::Move) {
+            return manual;
+        }
+        ctx.remembered->imprinted.append(chosenCards);
+        if (ctx.sourcePermanent && ctx.sourcePermanent->getZone() &&
+            ctx.sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+            out.effects.append(effecthandlers::makeImprintEffect(ctx.sourcePermanent, chosenCards));
+        }
+    }
+    if (spec.forgetChanged && ctx.remembered) {
+        for (const Server_Card *chosen : std::as_const(chosenCards)) {
+            ctx.remembered->cards.removeAll(const_cast<Server_Card *>(chosen));
+            ctx.remembered->imprinted.removeAll(const_cast<Server_Card *>(chosen));
+        }
+    }
     out.effects.append(std::make_shared<LibrarySearchEffect>(
         ctx.game, searcher, chosenIds, destination, spec.tapped, reveal, nameOf(ctx.spell), mode, shuffle,
         spec.libraryPosition == -1 ? -1 : 0, !fromRemembered, alsoFrom, std::move(manualTableReasons), attachHost,
@@ -884,13 +921,37 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
     if (top) {
         if (!moving.isEmpty()) {
             // The card is picked when the effect runs: an earlier link of the chain (a mill) may have changed the top.
-            out.effects.append(std::make_shared<NamedLibraryMoveEffect>(searcher, destination, spec.exileFaceDown));
+            // Q6b: `RememberChanged$ True` remembers it for the later links of the resolve; the planning pass
+            // remembers the top it sees now so those links can be planned, and the effect swaps it if it changed.
+            Server_Card *planned = nullptr;
+            if (spec.rememberChanged && ctx.remembered) {
+                for (Server_Card *card : moving) {
+                    if (!ctx.remembered->cards.contains(card)) {
+                        ctx.remembered->cards.append(card);
+                    }
+                }
+                ctx.remembered->produced = true;
+                planned = moving.first();
+            }
+            out.effects.append(std::make_shared<NamedLibraryMoveEffect>(
+                searcher, destination, spec.exileFaceDown, spec.rememberChanged ? ctx.remembered : nullptr, planned));
         }
         return {};
     }
     if (paramTrue(link, QStringLiteral("ForgetChanged"))) {
         for (const Server_Card *card : moving) {
             ctx.remembered->cards.removeAll(const_cast<Server_Card *>(card));
+        }
+    }
+    // Q6b: `Imprint$ True` keeps the moved cards on the source for `Defined$ Imprinted` later.
+    if (spec.imprint && !moving.isEmpty()) {
+        if (!ctx.remembered) {
+            return manual;
+        }
+        ctx.remembered->imprinted.append(moving);
+        if (ctx.sourcePermanent && ctx.sourcePermanent->getZone() &&
+            ctx.sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+            out.effects.append(effecthandlers::makeImprintEffect(ctx.sourcePermanent, moving));
         }
     }
     // "Then shuffle" happens even when no card is left to move: the search looked through the library all the same.
