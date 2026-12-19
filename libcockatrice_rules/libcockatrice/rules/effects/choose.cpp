@@ -155,8 +155,11 @@ ChooseSpec::parse(const ScriptAbility &link, const QStringList *creatureTypes, c
         if (svars) {
             for (const QString &text : *svars) {
                 // `Card.NamedCard` selectors read the stored name (E7); `ChosenName` as a value stays manual, except
-                // for a MakeCard that conjures that name (Q3c).
-                if (text.contains(QLatin1String("ChosenName")) && !conjuresChosenName(ScriptAbility::parse(text))) {
+                // for a MakeCard that conjures that name (Q3c). `CopyFromChosenName$` is not a ChosenName value: the
+                // Play handler reads the name itself.
+                QString read = text;
+                read.remove(QLatin1String("CopyFromChosenName"));
+                if (read.contains(QLatin1String("ChosenName")) && !conjuresChosenName(ScriptAbility::parse(text))) {
                     spec.reasons.append(QStringLiteral("choose:name-reader"));
                     break;
                 }
