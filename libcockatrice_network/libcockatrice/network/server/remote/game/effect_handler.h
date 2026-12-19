@@ -346,7 +346,8 @@ QString planLibrarySearch(const rules::ScriptAbility &link,
                           const rules::ZoneMoveSpec &spec,
                           const EffectPlanContext &ctx,
                           EffectPlan &out);
-/// The reason a ChangeZone undo step of a library search can't be undone (always, once it ran), else an empty string.
+/// The reason a ChangeZone undo step of a library search can't be undone, else an empty string: a search whose move
+/// steps were recorded is undone by them, a marker-only one (its shuffle was not kept) is refused.
 QString libraryUndoRefusal(const ResolveUndoStep &step);
 /// RAMP-SEARCH: the cards an earlier link remembered move out of the caster's library (`Defined$ Remembered`, `Origin$
 /// Library`), to the battlefield or the hand, optionally gated by `ConditionPresent$` on the remembered cards, and
