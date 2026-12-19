@@ -168,13 +168,14 @@ protected:
                                  "SVar:GateTrig:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | CheckSVar$ "
                                  "Count$YourLifeTotal | SVarCompare$ GECount$OppGreatestLifeTotal | Execute$ GateGain\n"
                                  "SVar:GateGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n");
-        // R6b: `Count$MaxSpeed.A.B` in the granted trigger's chain.
+        // R6b: `Count$MaxSpeed.A.B` in a granted trigger's gate.
         server.library.addScript("speed_core",
                                  "Name:Test Speed Core\nManaCost:1\nTypes:Artifact\n"
                                  "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddTrigger$ SpeedTrig\n"
-                                 "SVar:SpeedTrig:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | Execute$ SpeedGain\n"
-                                 "SVar:SpeedGain:DB$ GainLife | Defined$ You | LifeAmount$ SpeedX\n"
-                                 "SVar:SpeedX:Count$MaxSpeed.2.1\n");
+                                 "SVar:SpeedTrig:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | CheckSVar$ SpeedX | "
+                                 "SVarCompare$ GE2 | Execute$ SpeedGain\n"
+                                 "SVar:SpeedX:Count$MaxSpeed.2.1\n"
+                                 "SVar:SpeedGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n");
         // R6b: `LockInText$ True` is a text marker on the granting line, like `Secondary$ True`.
         server.library.addScript("lock_enchant",
                                  "Name:Test Lock Enchant\nManaCost:2\nTypes:Enchantment\n"
@@ -501,8 +502,8 @@ TEST_F(ContAddTriggerTest, CountCompareOperandGateRefusesWhenYouHaveLessLife)
     EXPECT_TRUE(offers(players[0]).isEmpty());
 }
 
-// R6b: `Count$MaxSpeed.A.B` in a granted trigger's chain: A at max speed, B below it.
-TEST_F(ContAddTriggerTest, MaxSpeedCountInAGrantedChainReadsTheLiveSpeed)
+// R6b: `Count$MaxSpeed.A.B` in a granted trigger's gate: at max speed the count is 2.
+TEST_F(ContAddTriggerTest, MaxSpeedCountInAGrantedGateReadsTheLiveSpeed)
 {
     startGame();
     put(players[0], "Test Bear");
@@ -517,25 +518,18 @@ TEST_F(ContAddTriggerTest, MaxSpeedCountInAGrantedChainReadsTheLiveSpeed)
     cmd.set_card_id(tokens[0]->getId());
     GameEventStorage g1;
     ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, g1), Response::RespOk);
-    EXPECT_EQ(lifeOf(players[0]), life + 2);
+    EXPECT_EQ(lifeOf(players[0]), life + 1);
 }
 
-TEST_F(ContAddTriggerTest, MaxSpeedCountIsTheLowerAmountBelowMaxSpeed)
+TEST_F(ContAddTriggerTest, MaxSpeedCountBelowMaxSpeedFailsTheGate)
 {
     startGame();
     put(players[0], "Test Bear");
     put(players[0], "Test Speed Core");
     GameEventStorage ges;
-    players[0]->setSpeed(2, ges);
+    players[0]->setSpeed(2, ges); // Count$MaxSpeed.2.1 is 1: GE2 fails
     ASSERT_EQ(phase(players[0], 1), Response::RespOk);
-    const QList<Server_Card *> tokens = offers(players[0]);
-    ASSERT_EQ(tokens.size(), 1);
-    const int life = lifeOf(players[0]);
-    Command_ResolveCard cmd;
-    cmd.set_card_id(tokens[0]->getId());
-    GameEventStorage g1;
-    ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, g1), Response::RespOk);
-    EXPECT_EQ(lifeOf(players[0]), life + 1);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
 }
 
 // R6b: `LockInText$ True` only says the line's text is printed elsewhere; the grant still runs.

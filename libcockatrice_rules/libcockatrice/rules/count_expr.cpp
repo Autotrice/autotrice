@@ -120,26 +120,25 @@ struct CountExpr::Node
         HistoryCast,            ///< Count$ThisTurnCast_<Valid>
         HistorySacrificed,      ///< PlayerCount*$SacrificedThisTurn <Valid>
         HighestOppControlled,   ///< PlayerCountOpponents$HighestValid <Valid>: most matching permanents one opponent
-                                ///< controls (`lowest`: the fewest, for `$LowestValid`)
+                                ///< controls
         HighestOppLifeLost,     ///< PlayerCount*Opponents$HighestLifeLostThisTurn
         HighestAnyLifeLost,     ///< PlayerCountDefinedRegistered$HighestLifeLostThisTurn (any player, incl. eliminated)
-        HighestLifeTotal,     ///< PlayerCountPlayers$HighestLifeTotal: the biggest life total among players in the game
-        OppGreatestLifeTotal, ///< Count$OppGreatestLifeTotal: the biggest life total among your opponents
-        TiedForHighestLife,   ///< PlayerCountPlayers$TiedForHighestLife: how many players share that life total
-        PlayersLostLife,      ///< PlayerCount*$HasPropertyLostLifeThisTurn: `listName` players who lost life
-        Devotion,             ///< Count$Devotion.<Color>, Count$DevotionDual.<Color>.<Color>: coloured symbols in the
-                              ///< mana costs of permanents you control
-        HandCards,            ///< Count$ValidHand <sel>: the cards of your hand matching the selector
-        LibraryCards,         ///< Count$ValidLibrary <sel>: the cards of your library matching the selector
-        PlayersMoreLands, ///< PlayerCountPropertywithAtLeastNMoreLandsThanYou$Amount: players with N+ more lands than
-                          ///< you
-        PlayerStat,       ///< the highest or lowest of one public number (`listProp`) among `listName` players
-        PlayersStatTest,  ///< PlayerCount*$HasProperty<stat><op><n>: `listName` players whose `listProp` passes `cmpOp`
-        PlayersControl,   ///< PlayerCountOpponents$HasPropertycontrols<sel>: opponents controlling a match
-        OppPoison,        ///< Count$TotalOppPoisonCounters
-        Monarch,          ///< Count$Monarch.A.B
-        Blessing,         ///< Count$Blessing.A.B
-        DefenderHand,     ///< TriggeredDefendingPlayer$CardsInHand
+        HighestLifeTotal,   ///< PlayerCountPlayers$HighestLifeTotal: the biggest life total among players in the game
+        TiedForHighestLife, ///< PlayerCountPlayers$TiedForHighestLife: how many players share that life total
+        PlayersLostLife,    ///< PlayerCount*$HasPropertyLostLifeThisTurn: `listName` players who lost life
+        Devotion,           ///< Count$Devotion.<Color>, Count$DevotionDual.<Color>.<Color>: coloured symbols in the
+                            ///< mana costs of permanents you control
+        HandCards,          ///< Count$ValidHand <sel>: the cards of your hand matching the selector
+        LibraryCards,       ///< Count$ValidLibrary <sel>: the cards of your library matching the selector
+        PlayersMoreLands,   ///< PlayerCountPropertywithAtLeastNMoreLandsThanYou$Amount: players with N+ more lands than
+                            ///< you
+        PlayerStat,         ///< the highest or lowest of one public number (`listProp`) among `listName` players
+        PlayersStatTest, ///< PlayerCount*$HasProperty<stat><op><n>: `listName` players whose `listProp` passes `cmpOp`
+        PlayersControl,  ///< PlayerCountOpponents$HasPropertycontrols<sel>: opponents controlling a match
+        OppPoison,       ///< Count$TotalOppPoisonCounters
+        Monarch,         ///< Count$Monarch.A.B
+        Blessing,        ///< Count$Blessing.A.B
+        DefenderHand,    ///< TriggeredDefendingPlayer$CardsInHand
         TriggeredTargetStat,   ///< TriggeredTarget$LifeTotal / $CardsInHand: the player a DamageDone trigger hit
                                ///< (listProp)
         TriggeredPlayerStat,   ///< TriggeredPlayer$CardsInHand / $LifeTotal: the player whose phase began (listProp)
@@ -175,9 +174,8 @@ struct CountExpr::Node
     bool distinctCounterKinds = false; ///< `DifferentCounterKinds_<sel>`: the distinct counter kinds among the cards
     QString counterType; ///< non-empty: add up this counter type (`ALL` for every type) instead of counting cards
     std::shared_ptr<const Node> ref;
-    QString cmpOp;       ///< Compare: EQ NE GE GT LE LT
-    bool lowest = false; ///< HighestOppControlled written `$LowestValid`: take the fewest, not the most
-    int cmpN = 0;        ///< Compare: what the referenced value is tested against
+    QString cmpOp; ///< Compare: EQ NE GE GT LE LT
+    int cmpN = 0;  ///< Compare: what the referenced value is tested against
     int thenValue = 0;
     int elseValue = 0;
     /// Compare, Kicked, PromisedGift, Adamant: set when that result names an SVar instead of being a number.
@@ -750,14 +748,13 @@ std::optional<int> allPlayerCounters(const BoardView &board)
     return total;
 }
 
-/// The most (or, for `$LowestValid`, the fewest) permanents matching the selector that any one opponent controls,
-/// "you" being that opponent.
+/// The most permanents matching the selector that any one opponent controls, "you" being that opponent.
 std::optional<int> highestControlled(const Node &node, const BoardView &board, const QList<int> &playerIds)
 {
     if (playerIds.isEmpty() || board.battlefieldControllers.size() != board.battlefield.size()) {
         return std::nullopt;
     }
-    std::optional<int> best;
+    int best = 0;
     for (int opp : playerIds) {
         int count = 0;
         for (int i = 0; i < board.battlefield.size(); ++i) {
@@ -769,7 +766,7 @@ std::optional<int> highestControlled(const Node &node, const BoardView &board, c
             }
             count += m == Match::Yes ? 1 : 0;
         }
-        best = best ? (node.lowest ? qMin(*best, count) : qMax(*best, count)) : count;
+        best = qMax(best, count);
     }
     return best;
 }
@@ -1234,25 +1231,6 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::HighestLifeTotal:
             value = board.highestLife;
             break;
-        case Node::OppGreatestLifeTotal: {
-            // The biggest life total among your opponents; unknown when one of them is not known.
-            std::optional<int> best;
-            bool known = !board.playerStats.isEmpty();
-            for (const PlayerStats &player : board.playerStats) {
-                if (player.you) {
-                    continue;
-                }
-                if (!player.life) {
-                    known = false;
-                    break;
-                }
-                best = best ? qMax(*best, *player.life) : *player.life;
-            }
-            if (known) {
-                value = best.value_or(0);
-            }
-            break;
-        }
         case Node::TiedForHighestLife:
             value = board.tiedForHighestLife;
             break;
@@ -1894,8 +1872,6 @@ bool parseStateCondition(const QString &keyword,
          "Enchantment.nonToken+YouOwn,Land.nonToken+YouOwn,Planeswalker.nonToken+YouOwn,Battle.nonToken+YouOwn",
          "GE", 1},
         {"FatefulHour", "Count$YourLifeTotal", "LE", 5},
-        // Max speed (CR 702.178): speed 4. `Count$MaxSpeed.A.B` is A at max speed, else B.
-        {"MaxSpeed", "Count$YourSpeed", "GE", 4},
     };
     for (const State &state : states) {
         const QString prefix = QLatin1String(state.name) + QLatin1Char('.');
@@ -2106,7 +2082,6 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         return nullptr;
     }
     if (head.startsWith(QLatin1String("PlayerCountOpponents$HighestValid ")) ||
-        head.startsWith(QLatin1String("PlayerCountOpponents$LowestValid ")) ||
         head.startsWith(QLatin1String("PlayerCountRegisteredOpponents$HighestValid "))) {
         // The selector names permanents (no zone word): the battlefield is where Forge looks.
         const QString selText = head.section(QLatin1Char(' '), 1).trimmed();
@@ -2117,7 +2092,6 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             return nullptr;
         }
         node->kind = Node::HighestOppControlled;
-        node->lowest = head.section(QLatin1Char('$'), 1, 1).startsWith(QLatin1String("LowestValid"));
         return node;
     }
     if (head == QLatin1String("PlayerCountPlayers$LowestValidLibrary Card.YouOwn")) {
@@ -3001,11 +2975,6 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (keyword == QLatin1String("YourSpeed") && arg.isEmpty()) { // SPEED: 0 when the player has none
         node->kind = Node::YourSpeed;
-        return node;
-    }
-    if (keyword == QLatin1String("OppGreatestLifeTotal") && arg.isEmpty()) {
-        // The biggest life total among your opponents (Galactus, the "no opponent has more life" gates).
-        node->kind = Node::OppGreatestLifeTotal;
         return node;
     }
     if (keyword == QLatin1String("YourStartingLife") && arg.isEmpty()) {
