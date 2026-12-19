@@ -51,6 +51,10 @@ struct CountExpr::Node
         SourceToughness,
         YourLife,
         YourSpeed,
+        YourTurns,      ///< Count$YourTurns
+        StartingPlayer, ///< Count$StartingPlayer.A.B
+        Night,          ///< Count$Night.A.B
+        InOwnMainPhase, ///< Count$InOwnMainPhase.A.B
         StartingLife,
         XPaid,
         ChosenNumber,
@@ -183,8 +187,9 @@ struct CountExpr::Node
     QString counterType;   ///< non-empty: add up this counter type (`ALL` for every type) instead of counting cards
     bool selfOnly = false; ///< `ValidSelf`: judge the selector against the source card only
     std::shared_ptr<const Node> ref;
-    QString cmpOp; ///< Compare: EQ NE GE GT LE LT
-    int cmpN = 0;  ///< Compare: what the referenced value is tested against
+    QString cmpOp;                      ///< Compare: EQ NE GE GT LE LT
+    int cmpN = 0;                       ///< Compare: what the referenced value is tested against
+    std::shared_ptr<const Node> cmpRef; ///< Compare: the right-hand side when it names an SVar
     int thenValue = 0;
     int elseValue = 0;
     /// Compare, Kicked, PromisedGift, Adamant: set when that result names an SVar instead of being a number.
@@ -1673,6 +1678,24 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::StartingLife:
             value = board.startingLife;
             break;
+        case Node::YourTurns:
+            value = board.yourTurns;
+            break;
+        case Node::StartingPlayer:
+            if (board.startingPlayer) {
+                value = branch(node, *board.startingPlayer, board);
+            }
+            break;
+        case Node::Night:
+            if (board.isNight) {
+                value = branch(node, *board.isNight, board);
+            }
+            break;
+        case Node::InOwnMainPhase:
+            if (board.inOwnMainPhase) {
+                value = branch(node, *board.inOwnMainPhase, board);
+            }
+            break;
         case Node::XPaid:
             value = board.xPaid;
             break;
@@ -1767,10 +1790,12 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             break;
         case Node::Compare: {
             const std::optional<int> tested = evaluateNode(*node.ref, board);
-            if (!tested) {
+            const std::optional<int> against =
+                node.cmpRef ? evaluateNode(*node.cmpRef, board) : std::optional<int>(node.cmpN);
+            if (!tested || !against) {
                 break;
             }
-            value = branch(node, passes(node.cmpOp, *tested, node.cmpN), board);
+            value = branch(node, passes(node.cmpOp, *tested, *against), board);
             break;
         }
         case Node::PlayersStatTest: {
@@ -2767,7 +2792,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (keyword.startsWith(QLatin1String("Adamant.")) && arg.isEmpty()) {
         // Count$Adamant.<Color>.<if adamant>.<if not>
-        static const QStringList colorOrder = {"White", "Blue", "Black", "Red", "Green"};
+        static const QStringList colorOrder = {"White", "Blue", "Black", "Red", "Green", "Colorless"};
         const QStringList words = keyword.mid(8).split(QLatin1Char('.'));
         const int color = static_cast<int>(colorOrder.indexOf(words[0]));
         if (color < 0 || !parseResults(words.mid(1), "Adamant", svars, depth, reasons, *node)) {
@@ -2781,8 +2806,8 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->cmpN = 3;
         return node;
     }
-    if (keyword.startsWith(QLatin1String("Adamant_")) && arg.isEmpty() && castSaPrefixed) {
-        // CheckSVar$ CastSA>Count$Adamant_<N>.<Color>.<if so>.<if not>: at least N mana of that colour was spent
+    if (keyword.startsWith(QLatin1String("Adamant_")) && arg.isEmpty()) {
+        // Count$Adamant_<N>.<Color>.<if so>.<if not> (also under CastSA>): at least N mana of that colour was spent
         static const QStringList colorOrder = {"White", "Blue", "Black", "Red", "Green", "Colorless"};
         const QStringList words = keyword.mid(8).split(QLatin1Char('.'));
         bool okMin = false;
@@ -3155,14 +3180,47 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::YourSpeed;
         return node;
     }
+    if (keyword == QLatin1String("YourTurns") && arg.isEmpty()) {
+        node->kind = Node::YourTurns;
+        return node;
+    }
+    if ((keyword.startsWith(QLatin1String("StartingPlayer.")) || keyword.startsWith(QLatin1String("Night."))) &&
+        arg.isEmpty()) {
+        // Count$StartingPlayer.<if you took the first turn>.<if not> / Count$Night.<if night>.<if not>.
+        const bool starting = keyword.startsWith(QLatin1String("StartingPlayer."));
+        if (!parseResults(keyword.mid(starting ? 15 : 6).split(QLatin1Char('.')), starting ? "StartingPlayer" : "Night",
+                          svars, depth, reasons, *node)) {
+            return nullptr;
+        }
+        node->kind = starting ? Node::StartingPlayer : Node::Night;
+        return node;
+    }
+    if (keyword.startsWith(QLatin1String("InOwnMainPhase.")) && arg.isEmpty()) {
+        // Count$InOwnMainPhase.<if it is>.<if not>: the current phase is the caster's own main phase.
+        if (!parseResults(keyword.mid(15).split(QLatin1Char('.')), "InOwnMainPhase", svars, depth, reasons, *node)) {
+            return nullptr;
+        }
+        node->kind = Node::InOwnMainPhase;
+        return node;
+    }
     if (keyword == QLatin1String("YourStartingLife") && arg.isEmpty()) {
         node->kind = Node::StartingLife;
         return node;
     }
+    if (keyword == QLatin1String("OppGreatestLifeTotal") && arg.isEmpty()) {
+        // The greatest life total among the opponents (Forge's synonym of
+        // `PlayerCountOpponents$HighestLifeTotal`).
+        node->kind = Node::PlayerStat;
+        node->listName = QStringLiteral("Opponents");
+        node->listProp = QStringLiteral("LifeTotal");
+        node->cmpOp = QStringLiteral("Highest");
+        return node;
+    }
     if (keyword == QLatin1String("Compare")) {
-        // `Count$Compare Y GE1.5.3`: the SVar (or `X`) on the left, then the test and the two results.
+        // `Count$Compare Y GE1.5.3`: the SVar (or `X`) on the left, then the test and the two results. The right
+        // side is a number or another SVar (`Count$Compare Opp GEMePlus.3.2`).
         static const QRegularExpression form{
-            QStringLiteral("^(\\w+)\\s+(EQ|NE|GE|GT|LE|LT)(-?\\d+)\\.(-?\\w+)\\.(-?\\w+)$")};
+            QStringLiteral("^(\\w+)\\s+(EQ|NE|GE|GT|LE|LT)(-?\\w+)\\.(-?\\w+)\\.(-?\\w+)$")};
         const QRegularExpressionMatch m = form.match(arg);
         if (!m.hasMatch()) {
             reasons.append(QStringLiteral("count:Compare"));
@@ -3178,7 +3236,18 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         }
         node->kind = Node::Compare;
         node->cmpOp = m.captured(2);
-        node->cmpN = m.captured(3).toInt();
+        bool number = false;
+        node->cmpN = m.captured(3).toInt(&number);
+        if (!number) {
+            if (!svars.contains(m.captured(3))) {
+                reasons.append(QStringLiteral("svar-missing:") + m.captured(3));
+                return nullptr;
+            }
+            node->cmpRef = parseNode(svars.value(m.captured(3)), svars, depth + 1, reasons);
+            if (!node->cmpRef) {
+                return nullptr;
+            }
+        }
         if (!parseResults({m.captured(4), m.captured(5)}, "Compare", svars, depth, reasons, *node)) {
             return nullptr;
         }
@@ -3250,14 +3319,18 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     const bool onStack = keyword == QLatin1String("ValidStack");
     const bool both = keyword == QLatin1String("ValidBattlefield,Graveyard") ||
                       keyword == QLatin1String("ValidGraveyard,Battlefield");
-    if ((!plain && !grave && !both && !onStack) || arg.isEmpty()) {
+    // `Count$ValidGraveyard,Exile Instant.YouOwn,Sorcery.YouOwn`: two off-field zones counted together.
+    const bool graveExile =
+        keyword == QLatin1String("ValidGraveyard,Exile") || keyword == QLatin1String("ValidExile,Graveyard");
+    if ((!plain && !grave && !both && !onStack && !graveExile) || arg.isEmpty()) {
         reasons.append(QStringLiteral("count:") + keyword.section(QLatin1Char('.'), 0, 0));
         return nullptr;
     }
     node->kind = Node::Cards;
     node->battlefield = plain || both;
-    node->graveyard = grave || both;
+    node->graveyard = grave || both || graveExile;
     node->stack = onStack;
+    node->exile = graveExile;
     node->selfOnly = selfOnly;
     // `Count$Valid Saga.YouCtrl$CardCounters.LORE`: the counters of one type on the matching permanents.
     QString selectorText = arg;
@@ -3419,7 +3492,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         }
         selectorText = m.captured(1) + (rest.isEmpty() ? QString() : QLatin1Char('.') + rest.join(QLatin1Char('+')));
     }
-    if (!parseCountSelector(selectorText, node->graveyard || node->stack, *node, reasons)) {
+    if (!parseCountSelector(selectorText, node->graveyard || node->stack || node->exile, *node, reasons)) {
         return nullptr;
     }
     return node;
@@ -3529,7 +3602,7 @@ template <typename Test> bool anyNode(const Node &node, const Test &test)
     if (test(node)) {
         return true;
     }
-    for (const auto &child : {node.ref, node.thenRef, node.elseRef}) {
+    for (const auto &child : {node.ref, node.thenRef, node.elseRef, node.cmpRef}) {
         if (child && anyNode(*child, test)) {
             return true;
         }

@@ -766,6 +766,22 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary,
                 parent.power + (ctx.plannedPowerDelta ? ctx.plannedPowerDelta(ctx.parentTargetCard) : 0);
         }
     }
+    if (ctx.game) {
+        // The facts only a running game knows: who took the first turn (`Count$StartingPlayer`), the turns the
+        // caster has taken (`Count$YourTurns`) and day/night (`Count$Night`).
+        const int starting = ctx.game->getStartingPlayer();
+        if (ctx.caster && starting >= 0) {
+            board.startingPlayer = starting == ctx.caster->getPlayerId();
+        }
+        if (ctx.caster) {
+            board.yourTurns = ctx.game->getTurnsTaken(ctx.caster->getPlayerId());
+            // The two main phases are 3 and 9 (see Server_Game's turn flow).
+            const int phase = ctx.game->getActivePhase();
+            board.inOwnMainPhase =
+                ctx.game->getActivePlayer() == ctx.caster->getPlayerId() && (phase == 3 || phase == 9);
+        }
+        board.isNight = ctx.game->getDayTime() == Server_Game::DayTime::Night;
+    }
     return board;
 }
 

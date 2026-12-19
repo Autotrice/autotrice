@@ -22,9 +22,9 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
@@ -37,6 +37,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by the linked server library; the fixture assigns it in SetUp.
 
 namespace
 {
@@ -93,17 +94,28 @@ const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"insight", "Name:Test Insight\nManaCost:X U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ X\nSVar:X:Count$xPaid\n"},
     {"well", "Name:Test Well\nManaCost:1\nTypes:Artifact\nA:AB$ Draw | Cost$ X | NumCards$ X\nSVar:X:Count$xPaid\n"},
-    {"hydra", "Name:Test Goldvein Hydra\nManaCost:X G\nTypes:Creature Hydra\nPT:0/0\nK:etbCounter:P1P1:X\nSVar:X:Count$xPaid\n"},
-    {"librarian", "Name:Test Wan Shi Tong\nManaCost:X U U\nTypes:Creature Bird Spirit\nPT:1/1\n"
-                  "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigPut\n"
-                  "SVar:TrigPut:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ X\n"
-                  "SVar:X:Count$xPaid\n"},
+    {"hydra",
+     "Name:Test Goldvein Hydra\nManaCost:X G\nTypes:Creature Hydra\nPT:0/0\nK:etbCounter:P1P1:X\nSVar:X:Count$xPaid\n"},
+    {"librarian",
+     "Name:Test Wan Shi Tong\nManaCost:X U U\nTypes:Creature Bird Spirit\nPT:1/1\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigPut\n"
+     "SVar:TrigPut:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ X\n"
+     "SVar:X:Count$xPaid\n"},
+    {"opener", "Name:Test Opener\nManaCost:0\nTypes:Artifact\nA:AB$ Draw | Cost$ T | NumCards$ X\n"
+               "SVar:X:Count$StartingPlayer.2.0\n"},
+    {"turnkeeper", "Name:Test Turnkeeper\nManaCost:0\nTypes:Artifact\nA:AB$ Draw | Cost$ T | NumCards$ X\n"
+                   "SVar:X:Count$YourTurns\n"},
+    {"nightowl", "Name:Test Night Owl\nManaCost:0\nTypes:Artifact\nA:AB$ Draw | Cost$ T | NumCards$ X\n"
+                 "SVar:X:Count$Night.2.0\n"},
+    {"dawn", "Name:Test Dawnbringer\nManaCost:0\nTypes:Artifact\nA:AB$ Draw | Cost$ T | NumCards$ X\n"
+             "SVar:X:Count$InOwnMainPhase.1.0\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Insight", "Test Well", "Test Goldvein Hydra", "Test Wan Shi Tong"}) {
+    for (const char *name : {"Test Insight", "Test Well", "Test Goldvein Hydra", "Test Wan Shi Tong", "Test Opener",
+                             "Test Turnkeeper", "Test Night Owl", "Test Night Owl", "Test Dawnbringer"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -518,6 +530,39 @@ TEST_F(XPaidTest, CreatureEtbCounterAndSelfEtbTriggerReadPaidX)
     EXPECT_EQ(triggerOffer->getXPaid(), 4);
     resolveViaCommand(triggerOffer);
     EXPECT_EQ(bird->getCounter(bird->counterIdForType("P1P1")), 4);
+}
+
+// Count$StartingPlayer / Count$YourTurns / Count$Night read the running game's state, filled into the board.
+TEST_F(XPaidTest, GameFactsFillStartingPlayerTurnsAndNight)
+{
+    startGame();
+    Server_Player *p = players[0];
+    const int me = p->getPlayerId();
+    const auto resolveActivated = [&](const char *name) {
+        Server_Card *permanent = put(p, QLatin1String(name));
+        EXPECT_NE(permanent, nullptr);
+        const int before = handSize(p);
+        GameEventStorage ges;
+        Server_Card *token = activate(p, permanent, -1, ges);
+        EXPECT_NE(token, nullptr);
+        GameEventStorage resolveEvents;
+        EXPECT_EQ(resolve(p, token, resolveEvents), Response::RespOk);
+        return handSize(p) - before;
+    };
+
+    EXPECT_EQ(resolveActivated("Test Opener"), game->getStartingPlayer() == me ? 2 : 0);
+    const int turns = game->getTurnsTaken(me);
+    EXPECT_GT(turns, 0);
+    EXPECT_EQ(resolveActivated("Test Turnkeeper"), turns);
+
+    game->setDayTime(Server_Game::DayTime::Night);
+    EXPECT_EQ(resolveActivated("Test Night Owl"), 2);
+    game->setDayTime(Server_Game::DayTime::Day);
+    EXPECT_EQ(resolveActivated("Test Night Owl"), 0);
+
+    const int phase = game->getActivePhase();
+    const bool ownMain = game->getActivePlayer() == me && (phase == 3 || phase == 9);
+    EXPECT_EQ(resolveActivated("Test Dawnbringer"), ownMain ? 1 : 0);
 }
 
 } // namespace
