@@ -1257,8 +1257,7 @@ Match greatestPowerProp(const QString &prop, const CardFacts &card)
     if (it != card.powerExtremes.maxByController.cend() && card.power < it.value()) {
         return Match::No; // a greater creature of that controller was read
     }
-    if (it == card.powerExtremes.maxByController.cend() ||
-        card.powerExtremes.unknownControllers.contains(controller)) {
+    if (it == card.powerExtremes.maxByController.cend() || card.powerExtremes.unknownControllers.contains(controller)) {
         return Match::Unknown;
     }
     return Match::Yes;
