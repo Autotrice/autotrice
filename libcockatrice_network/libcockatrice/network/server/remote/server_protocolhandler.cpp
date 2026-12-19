@@ -37,6 +37,7 @@ static constexpr qint64 kAuthNonceLifetimeSeconds = 60;
 #include <QReadLocker>
 #include <QReadWriteLock>
 #include <QRecursiveMutex>
+#include <QSet>
 #include <QSharedPointer>
 #include <QtGlobal>
 #include <QtMath>
@@ -44,8 +45,6 @@ static constexpr qint64 kAuthNonceLifetimeSeconds = 60;
 #include <libcockatrice/protocol/debug_pb_message.h>
 #include <libcockatrice/protocol/featureset.h>
 #include <libcockatrice/protocol/get_pb_extension.h>
-#include <QSet>
-#include <libcockatrice/utility/string_limits.h>
 #include <libcockatrice/protocol/pb/command_prerelease_pool.pb.h>
 #include <libcockatrice/protocol/pb/command_query_card_support_batch.pb.h>
 #include <libcockatrice/protocol/pb/commands.pb.h>
@@ -56,13 +55,13 @@ static constexpr qint64 kAuthNonceLifetimeSeconds = 60;
 #include <libcockatrice/protocol/pb/event_server_message.pb.h>
 #include <libcockatrice/protocol/pb/event_user_message.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/response_card_support.pb.h>
+#include <libcockatrice/protocol/pb/response_card_support_batch.pb.h>
 #include <libcockatrice/protocol/pb/response_get_games_of_user.pb.h>
 #include <libcockatrice/protocol/pb/response_get_user_info.pb.h>
 #include <libcockatrice/protocol/pb/response_join_room.pb.h>
 #include <libcockatrice/protocol/pb/response_list_users.pb.h>
 #include <libcockatrice/protocol/pb/response_login.pb.h>
-#include <libcockatrice/protocol/pb/response_card_support.pb.h>
-#include <libcockatrice/protocol/pb/response_card_support_batch.pb.h>
 #include <libcockatrice/protocol/pb/response_prerelease_pool.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/utility/string_limits.h>
@@ -1177,6 +1176,8 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
 
     QString description = nameFromStdString(cmd.description());
     const bool prereleaseEvent = cmd.has_prerelease_event() && cmd.prerelease_event();
+    // A sealed Commander event is a prerelease event: its lobby is still no Commander game, its pods are.
+    const bool sealedCommander = prereleaseEvent && cmd.has_sealed_commander() && cmd.sealed_commander();
     bool commanderRules = !prereleaseEvent && cmd.has_commander_rules() && cmd.commander_rules();
     if (commanderRules && !hasClientFeature(COMMANDER_RULES_CLIENT_FEATURE)) {
         return refuseCommanderRulesClient(rc);
@@ -1216,7 +1217,8 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
                       .shufflePlayers = shufflePlayers,
                       .commanderRules = commanderRules,
                       .automateCardEffects = automateCardEffects,
-                      .prereleaseEvent = prereleaseEvent};
+                      .prereleaseEvent = prereleaseEvent,
+                      .sealedCommander = sealedCommander};
 
     auto *game = new Server_Game(config, room);
 
@@ -1224,7 +1226,7 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
     game->addPlayer(this, rc, roleInfo, false);
     room->addGame(game);
     if (prereleaseEvent) {
-        room->addPrereleaseEvent(gameId, QString::fromStdString(userInfo->name()));
+        room->addPrereleaseEvent(gameId, QString::fromStdString(userInfo->name()), sealedCommander);
     }
 
     return Response::RespOk;
@@ -1255,9 +1257,13 @@ Response::ResponseCode Server_ProtocolHandler::cmdPrereleaseSetResult(const Comm
     if (!event) {
         return Response::RespNameNotFound;
     }
+    QStringList winners;
+    for (const std::string &winner : cmd.winners()) {
+        winners.append(QString::fromStdString(winner));
+    }
     return event->setResult(QString::fromStdString(userInfo->name()), static_cast<int>(cmd.round()),
                             static_cast<int>(cmd.table()), static_cast<int>(cmd.wins_a()),
-                            static_cast<int>(cmd.wins_b()), static_cast<int>(cmd.draws()), cmd.agreed_draw());
+                            static_cast<int>(cmd.wins_b()), static_cast<int>(cmd.draws()), cmd.agreed_draw(), winners);
 }
 
 Response::ResponseCode

@@ -288,9 +288,9 @@ Server_Game::Server_Game(const GameConfig &config, Server_Room *_room)
       spectatorsCanTalk(config.spectatorsCanTalk), spectatorsSeeEverything(config.spectatorsSeeEverything),
       startingLifeTotal(config.startingLifeTotal), shareDecklistsOnLoad(config.shareDecklistsOnLoad),
       shufflePlayers(config.shufflePlayers), commanderRules(config.commanderRules),
-      automateCardEffects(config.automateCardEffects), prereleaseEvent(config.prereleaseEvent), inactivityCounter(0),
-      startTimeOfThisGame(0), secondsElapsed(0), firstGameStarted(false), turnOrderReversed(false),
-      startTime(QDateTime::currentDateTime()), pingClock(nullptr),
+      automateCardEffects(config.automateCardEffects), prereleaseEvent(config.prereleaseEvent),
+      sealedCommander(config.sealedCommander), inactivityCounter(0), startTimeOfThisGame(0), secondsElapsed(0),
+      firstGameStarted(false), turnOrderReversed(false), startTime(QDateTime::currentDateTime()), pingClock(nullptr),
       deckValidationStrategy(new Server_DefaultDeckValidationStrategy),
       lifecycleStrategy(new Server_DefaultLifecycleStrategy), matchResultStrategy(new Server_NullMatchResultStrategy),
       gameMutex()
@@ -298,7 +298,7 @@ Server_Game::Server_Game(const GameConfig &config, Server_Room *_room)
     registerTurnHooks();
     if (prereleaseEvent) {
         lifecycleStrategy.reset(new Server_PrereleaseLobbyLifecycle);
-        deckValidationStrategy.reset(new Server_PrereleaseDeckValidation(gameId));
+        deckValidationStrategy.reset(new Server_PrereleaseDeckValidation(gameId, sealedCommander));
     }
     currentReplay = new GameReplay;
     currentReplay->set_replay_id(room->getServer()->getDatabaseInterface()->getNextReplayId());
@@ -1227,7 +1227,7 @@ Response::ResponseCode Server_Game::checkJoin(ServerInfo_User *user,
             return Response::RespSpectatorsNotAllowed;
         }
     }
-    // A prerelease match seats only its two paired players; no override.
+    // A prerelease match seats only its paired players; no override.
     if (!roleInfo.isSpectator && !reservedPlayers.isEmpty() &&
         !reservedPlayers.contains(QString::fromStdString(user->name()))) {
         return Response::RespContextError;
@@ -5149,6 +5149,7 @@ void Server_Game::getInfo(ServerInfo_Game &result) const
         result.set_automate_card_effects(automateCardEffects);
         if (prereleaseEvent) {
             result.set_prerelease_event(true);
+            result.set_sealed_commander(sealedCommander);
         }
         if (prereleaseEventId >= 0) {
             result.set_prerelease_event_id(prereleaseEventId);
@@ -5506,11 +5507,12 @@ void Server_Game::withdrawDrawOffer(GameEventStorage &ges)
     ges.enqueueGameEvent(cleared, offeredBy);
 }
 
-void Server_Game::setPrereleaseMatch(int eventId, const QStringList &players)
+void Server_Game::setPrereleaseMatch(int eventId, const QStringList &players, bool commanderSealed)
 {
     prereleaseEventId = eventId;
+    sealedCommander = commanderSealed;
     reservedPlayers = players;
-    deckValidationStrategy.reset(new Server_PrereleaseDeckValidation(eventId));
+    deckValidationStrategy.reset(new Server_PrereleaseDeckValidation(eventId, commanderSealed));
 }
 
 gaplog::GapRecorder &Server_Game::gapRecorder() const
