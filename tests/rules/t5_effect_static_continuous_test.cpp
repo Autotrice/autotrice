@@ -194,6 +194,45 @@ TEST(T5EffectStaticContinuous, StackKeywordGrantsKeepWhatTheStackReadersRun)
         << joined(unreadable).toStdString();
 }
 
+TEST(T5EffectStaticContinuous, RemoveAllAbilitiesFromAnEffectIsSupported)
+{
+    // server_lost_abilities.cpp reads an Effect's `RemoveAllAbilities$` static.
+    const EffectStaticSpec spec =
+        parse(QStringLiteral("DB$ Effect | RememberObjects$ Self | StaticAbilities$ ST"),
+              {{"ST", "Mode$ Continuous | Affected$ Card.IsRemembered | RemoveAllAbilities$ True | "
+                      "AffectedZone$ Battlefield"}});
+    EXPECT_TRUE(spec.supported()) << joined(spec).toStdString();
+}
+
+TEST(T5EffectStaticContinuous, RemoveAllAbilitiesTheServerCannotReadStaysManual)
+{
+    // The hidden combat keyword beside the removal is not read with it, so the line stays manual.
+    const EffectStaticSpec rod = parse(
+        QStringLiteral("DB$ Effect | RememberObjects$ Self | StaticAbilities$ ST"),
+        {{"ST", "Mode$ Continuous | Affected$ Card.IsRemembered | AddHiddenKeyword$ CARDNAME can't attack or block. | "
+                "RemoveAllAbilities$ True"}});
+    EXPECT_FALSE(rod.supported());
+    EXPECT_TRUE(hasPrefix(rod.reasons, QStringLiteral("static:lose-abilities"))) << joined(rod).toStdString();
+    // A removal reading a remembered set the link never kept is refused as remembered.
+    const EffectStaticSpec unkept =
+        parse(QStringLiteral("DB$ Effect | StaticAbilities$ ST"),
+              {{"ST", "Mode$ Continuous | Affected$ Card.IsRemembered | RemoveAllAbilities$ True"}});
+    EXPECT_FALSE(unkept.supported());
+    EXPECT_TRUE(unkept.reasons.contains(QStringLiteral("static:remembered"))) << joined(unkept).toStdString();
+}
+
+TEST(T5EffectStaticContinuous, AContinuousLineWithNothingToRunIsANoOp)
+{
+    // Only descriptive keys: there is nothing for the server to apply, so the line is carried as a no-op.
+    const EffectStaticSpec spec =
+        parseOne(QStringLiteral("Mode$ Continuous | Affected$ You | Description$ You get 20% cooler."));
+    EXPECT_TRUE(spec.supported()) << joined(spec).toStdString();
+    // An unknown key is never a no-op.
+    const EffectStaticSpec unknown = parseOne(QStringLiteral("Mode$ Continuous | Affected$ You | ControlVote$ True"));
+    EXPECT_FALSE(unknown.supported());
+    EXPECT_TRUE(unknown.reasons.contains(QStringLiteral("static:mode.Continuous"))) << joined(unknown).toStdString();
+}
+
 TEST(T5EffectStaticContinuous, ContinuousWithNoServerConsumerStaysManual)
 {
     // GainControl from an Effect's static is not read by server_control_statics.cpp.
