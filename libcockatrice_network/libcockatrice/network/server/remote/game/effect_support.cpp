@@ -253,6 +253,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary)
     }
     for (const Server_Player *player : ctx.players) {
         const bool mine = player == ctx.caster;
+        if (!mine) {
+            board.allOpponentIds.append(player->getPlayerId()); // "the most one opponent controls"
+        }
         if (const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE)) {
             for (const Server_Card *card : table->getCards()) {
                 if (ctx.excludeFromBoard.contains(card)) {

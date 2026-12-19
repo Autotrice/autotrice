@@ -128,6 +128,10 @@ QStringList reorderReasons(const ScriptAbility &ability);
 /// (effects/library_search.cpp). Empty when the server can resolve it.
 QStringList checkChangeZoneRememberedFromLibrary(const ScriptAbility &ability, bool playerChosen);
 
+/// Whether @p ability is a gated (`ConditionPresent$` or `ConditionCheckSVar$`) move of `Defined$ Remembered` cards out
+/// of the library. Its `Optional$ True` is asked by the handler, once the condition holds and there is a card to move.
+bool movesRememberedFromLibraryIf(const ScriptAbility &ability);
+
 /// Built-in families, one file each under effects/. Called once by EffectRegistry's constructor.
 void registerTapUntapChecks(EffectRegistry &registry);
 void registerTapUntapAllChecks(EffectRegistry &registry);

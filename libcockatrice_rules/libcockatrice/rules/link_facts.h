@@ -381,10 +381,11 @@ inline bool castFixedCount(const QString &text)
     return castFixed.match(text.trimmed()).hasMatch();
 }
 
-/// P1a: what a `ConditionCheckSVar$` count reads, for the forms whose reads are known: the battlefield (`Count$Valid`),
-/// the counters on the source (`Count$CardCounters.<KIND>`), life totals, and the hand and library sizes. Returns false
-/// for anything else (remembered, chosen or targeted cards, computed values), which the caller treats as read by every
-/// earlier link. Shared by the support check and the resolver, like the rest of this file.
+/// P1a: what a `ConditionCheckSVar$` count reads, for the forms whose reads are known: the battlefield (`Count$Valid`,
+/// and the most one opponent has, `PlayerCountOpponents$HighestValid`), the counters on the source
+/// (`Count$CardCounters.<KIND>`), life totals, and the hand and library sizes. Returns false for anything else
+/// (remembered, chosen or targeted cards, computed values), which the caller treats as read by every earlier link.
+/// Shared by the support check and the resolver, like the rest of this file.
 inline bool svarReads(const QString &text, Reads &out)
 {
     const QString body = text.trimmed();
@@ -400,6 +401,12 @@ inline bool svarReads(const QString &text, Reads &out)
     static const QString valid = QStringLiteral("Count$Valid ");
     if (body.startsWith(valid)) {
         out.facts = selectorFacts(body.mid(valid.size()));
+        out.facts.bits |= Members;
+        return true;
+    }
+    static const QRegularExpression highest(QStringLiteral("^PlayerCount(Registered)?Opponents\\$HighestValid (.+)$"));
+    if (const QRegularExpressionMatch most = highest.match(body); most.hasMatch()) {
+        out.facts = selectorFacts(most.captured(2));
         out.facts.bits |= Members;
         return true;
     }
