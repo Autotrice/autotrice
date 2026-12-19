@@ -643,6 +643,7 @@ checkChangeZoneFromHand(const ScriptAbility &ability, bool playerChosen, const Q
                                           "ChangeNum",
                                           "ChangeType",
                                           "Mandatory",
+                                          "Optional",
                                           "Tapped",
                                           "Attacking",
                                           "Hidden",
@@ -658,6 +659,7 @@ checkChangeZoneFromHand(const ScriptAbility &ability, bool playerChosen, const Q
                                           "AtRandom",
                                           "AttachedTo",
                                           "ExileFaceDown",
+                                          "WithMayLook",
                                           "NoReveal",
                                           "GainControl",
                                           "ForgetChanged"};
@@ -694,8 +696,16 @@ checkChangeZoneFromHand(const ScriptAbility &ability, bool playerChosen, const Q
     reasons.append(chooserReasons(ability, false));
     reasons.append(playerTargetPickReasons(ability));
     reasons.append(definedPlayerReasons(ability));
-    if (ability.param(QStringLiteral("Optional")).trimmed() == QLatin1String("You")) {
+    // Z6: an optional pick. The server asks with a zero minimum (planChosen): the caster for True / You, the targeted
+    // player for Targeted (only beside Chooser$ Targeted, who is the one asked).
+    if (ability.has(QStringLiteral("Optional"))) {
+        const QString optional = ability.param(QStringLiteral("Optional")).trimmed();
+        const bool targetedChooser = ability.param(QStringLiteral("Chooser")).trimmed() == QLatin1String("Targeted");
         reasons.removeAll(QStringLiteral("param:ChangeZone.Optional"));
+        if (optional != QLatin1String("True") && optional != QLatin1String("You") &&
+            !(optional == QLatin1String("Targeted") && targetedChooser)) {
+            reasons.append(QStringLiteral("param:ChangeZone.Optional"));
+        }
     }
     reasons.append(checkChangeNum(ability, svars)); // ZONE-S3: several cards, or an X amount
     reasons.append(imprintReasons(ability));
@@ -714,6 +724,14 @@ checkChangeZoneFromHand(const ScriptAbility &ability, bool playerChosen, const Q
         (destination != QLatin1String("Exile") ||
          ability.param(QStringLiteral("ExileFaceDown")).trimmed() != QLatin1String("True"))) {
         reasons.append(QStringLiteral("param:ChangeZone.ExileFaceDown"));
+    }
+    // Z6: `WithMayLook$ True` keeps the face-down exiled card lookable by the chooser (Scroll Rack); only that shape
+    // reads it (planChosen keeps the permission, zone_handler).
+    if (ability.has(QStringLiteral("WithMayLook")) &&
+        (ability.param(QStringLiteral("WithMayLook")).trimmed() != QLatin1String("True") ||
+         destination != QLatin1String("Exile") ||
+         ability.param(QStringLiteral("ExileFaceDown")).trimmed() != QLatin1String("True"))) {
+        reasons.append(QStringLiteral("param:ChangeZone.WithMayLook"));
     }
     const QString tapped = ability.param(QStringLiteral("Tapped"), QStringLiteral("False")).trimmed();
     if ((tapped != QLatin1String("True") && tapped != QLatin1String("False")) ||
@@ -759,6 +777,7 @@ checkChangeZoneFromGraveyard(const ScriptAbility &ability, bool playerChosen, co
                                           "Tapped",
                                           "Attacking",
                                           "Hidden",
+                                          "Optional",
                                           "RememberChanged",
                                           "SelectPrompt",
                                           "ChangeTypeDesc",
@@ -794,13 +813,21 @@ checkChangeZoneFromGraveyard(const ScriptAbility &ability, bool playerChosen, co
     reasons.append(chooserReasons(ability, false));
     reasons.append(playerTargetPickReasons(ability));
     reasons.append(definedPlayerReasons(ability));
+    // Z6: an optional pick. The server asks with a zero minimum (planChosen): the caster for True / You, the
+    // targeted player for Targeted (only beside Chooser$ Targeted, who is the one asked).
+    if (ability.has(QStringLiteral("Optional"))) {
+        const QString optional = ability.param(QStringLiteral("Optional")).trimmed();
+        const bool targetedChooser = ability.param(QStringLiteral("Chooser")).trimmed() == QLatin1String("Targeted");
+        reasons.removeAll(QStringLiteral("param:ChangeZone.Optional"));
+        if (optional != QLatin1String("True") && optional != QLatin1String("You") &&
+            !(optional == QLatin1String("Targeted") && targetedChooser)) {
+            reasons.append(QStringLiteral("param:ChangeZone.Optional"));
+        }
+    }
     if (ability.has(QStringLiteral("GainControl")) &&
         (ability.param(QStringLiteral("GainControl")).trimmed() != QLatin1String("True") ||
          ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield"))) {
         reasons.append(QStringLiteral("param:ChangeZone.GainControl"));
-    }
-    if (ability.param(QStringLiteral("Optional")).trimmed() == QLatin1String("You")) {
-        reasons.removeAll(QStringLiteral("param:ChangeZone.Optional"));
     }
     // B1: Forge reads a move with no ValidTgts$ and no Defined$ as a hidden pick even when Hidden$ is left out; the
     // server does the same. Only a link that has an arrow (a player target) without Hidden$ names its card by it.
@@ -1079,7 +1106,7 @@ checkChangeZoneFromBattlefieldPick(const ScriptAbility &ability, bool playerChos
 {
     static const QSet<QString> allowed = {"Origin",         "Destination",   "LibraryPosition", "ChangeNum",
                                           "ChangeType",     "Mandatory",     "Hidden",          "SelectPrompt",
-                                          "ChangeTypeDesc", "DefinedPlayer", "RememberChanged"};
+                                          "ChangeTypeDesc", "DefinedPlayer", "RememberChanged", "Optional"};
     QStringList reasons = checkLinkParams(ability, pickParams(ability, allowed), playerChosen);
     // Q6b: the picked permanents are remembered for the later links of the resolve ("return it to your hand, then
     // draw a card for each card returned this way").
@@ -1090,6 +1117,14 @@ checkChangeZoneFromBattlefieldPick(const ScriptAbility &ability, bool playerChos
     reasons.append(chooserReasons(ability, false));
     reasons.append(playerTargetPickReasons(ability));
     reasons.append(definedPlayerReasons(ability));
+    // Z6: the caster may decline the pick; the server asks with a zero minimum (planChosen).
+    if (ability.has(QStringLiteral("Optional"))) {
+        const QString optional = ability.param(QStringLiteral("Optional")).trimmed();
+        reasons.removeAll(QStringLiteral("param:ChangeZone.Optional"));
+        if (optional != QLatin1String("True") && optional != QLatin1String("You")) {
+            reasons.append(QStringLiteral("param:ChangeZone.Optional"));
+        }
+    }
     reasons.append(checkChangeNum(ability, svars));
     if (ability.param(QStringLiteral("Hidden")).trimmed() != QLatin1String("True") &&
         ability.has(QStringLiteral("ValidTgts"))) {
@@ -1610,6 +1645,14 @@ checkChangeZoneWithSvars(const ScriptAbility &ability, bool playerChosen, const 
 {
     QStringList reasons =
         isSelfExile(ability) ? checkSelfExile(ability, playerChosen) : checkChangeZone(ability, playerChosen, svars);
+    // Z6: `Secondary$ True` / `LockInText$ True` only say a line's text is printed elsewhere (ability_grant.cpp AG1):
+    // whichever shape's allowed set doesn't list them, the marker changes no move. Another value still refuses.
+    for (const char *key : {"Secondary", "LockInText"}) {
+        const QString name = QLatin1String(key);
+        if (ability.param(name).trimmed() == QLatin1String("True")) {
+            reasons.removeAll(QStringLiteral("param:ChangeZone.") + name);
+        }
+    }
     // CHANGEZONE-CHECKSVAR: an activated move's `CheckSVar$` / `SVarCompare$` pair is an activation gate the server
     // measures and enforces (KW-CLASS, server_abilities.cpp). A link (SP$/DB$) or an unmeasurable SVar stays manual.
     if (ability.kind == QLatin1String("AB") &&
@@ -1902,8 +1945,19 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
                                           "MaxTotalTargetCMC",
                                           "TargetsWithDifferentCMC",
                                           "TargetsForEachPlayer",
+                                          "SelectPrompt",
+                                          "Optional",
                                           "AttachedTo"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
+    // Z6: `Optional$ You|True` on a targeted move: the caster may decline after targeting (planCards asks once).
+    // Another value names a decider the resolver doesn't ask.
+    if (ability.has(QStringLiteral("Optional"))) {
+        const QString optional = ability.param(QStringLiteral("Optional")).trimmed();
+        reasons.removeAll(QStringLiteral("param:ChangeZone.Optional"));
+        if (optional != QLatin1String("True") && optional != QLatin1String("You")) {
+            reasons.append(QStringLiteral("param:ChangeZone.Optional"));
+        }
+    }
     // `ThisDefinedAndTgts$ Self`: the source moves with the targets; the server reads the same verdict from the spec.
     if (ZoneMoveSpec::parse(ability).unsupported.contains(QStringLiteral("zone-param:ThisDefinedAndTgts"))) {
         reasons.append(QStringLiteral("param:ChangeZone.ThisDefinedAndTgts"));

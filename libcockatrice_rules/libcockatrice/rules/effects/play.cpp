@@ -105,11 +105,11 @@ bool validPlaySA(const QString &text, const QMap<QString, QString> *svars)
 
 QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"WithoutManaCost", "Controller",        "CopyCard",         "Defined",
-                                          "Valid",           "ValidZone",         "ValidSA",          "Amount",
-                                          "SuspendCast",     "ForgetPlayed",      "ReplaceGraveyard", "ValidTgts",
-                                          "TgtZone",         "RememberPlayed",    "Destination",      "PlayCost",
-                                          "ShowCards",       "CopyFromChosenName"};
+    static const QSet<QString> allowed = {"WithoutManaCost", "Controller",         "CopyCard",         "Defined",
+                                          "Valid",           "ValidZone",          "ValidSA",          "Amount",
+                                          "SuspendCast",     "ForgetPlayed",       "ReplaceGraveyard", "ValidTgts",
+                                          "TgtZone",         "RememberPlayed",     "Destination",      "PlayCost",
+                                          "ShowCards",       "CopyFromChosenName", "Mandatory"};
     // KW-SUSPEND: the face's SVars let a ConditionCheckSVar$ gate (the suspend cast's "last counter removed") be read.
     // NOTED-PLAY: `Defined$ RememberedLKI | CopyCard$ True` copies the cards this chain remembered, or the card noted
     // on the source permanent, wherever the original is now (so ZoneRegardless$ says nothing more).
@@ -125,6 +125,12 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
     // Amount$ All is validated below rather than as an integer.
     if (ability.param(QStringLiteral("Amount")).trimmed() == QLatin1String("All")) {
         reasons.removeAll(QStringLiteral("expr:Play.Amount"));
+    }
+    // Z6: `Mandatory$ True` is Play's default (no may question); it can't sit beside Optional$.
+    if (ability.has(QStringLiteral("Mandatory")) &&
+        (ability.param(QStringLiteral("Mandatory")).trimmed() != QLatin1String("True") ||
+         ability.has(QStringLiteral("Optional")))) {
+        reasons.append(QStringLiteral("param:Play.Mandatory"));
     }
 
     // PLAY-PAY: a cast that keeps its mana cost (WithoutManaCost$ absent or False) moves the card (or the copy) to the
