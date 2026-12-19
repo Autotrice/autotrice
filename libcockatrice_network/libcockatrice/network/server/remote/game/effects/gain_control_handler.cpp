@@ -451,6 +451,23 @@ public:
                     facts.targetPlayerKnown = true;
                     facts.controlledByTarget = holder == targetedPlayer;
                 }
+                // OWNED-BY: the permanent's owner (its annotation, else the battlefield holder) and the players this
+                // resolve names; an id it does not have stays -1, so the property answers Unknown, never No.
+                if (Server_Player *owner = effectsupport::cardOwner(ctx.game, card, holder)) {
+                    facts.ownerKnown = true;
+                    facts.ownerId = owner->getPlayerId();
+                    facts.youOwn = owner == ctx.caster;
+                }
+                facts.ownedBy.chosen = ctx.chosenPlayer ? ctx.chosenPlayer->getPlayerId() : -1;
+                facts.ownedBy.targeted = ctx.targetPlayer ? ctx.targetPlayer->getPlayerId() : -1;
+                facts.ownedBy.parentTarget =
+                    ctx.parentTargetController ? ctx.parentTargetController->getPlayerId() : -1;
+                if (ctx.spell && ctx.spell->isOfferedTrigger()) {
+                    const TriggerEventRecord &event = ctx.spell->getOfferedEvent();
+                    facts.ownedBy.triggered = event.player;
+                    facts.ownedBy.triggeredTarget = event.damagedPlayer;
+                    facts.ownedBy.triggeredDefender = event.defendingPlayer;
+                }
                 const rules::Match match = spec.allSelector.matches(facts);
                 if (match == rules::Match::Unknown) {
                     return QStringLiteral("can't tell whether %1 is %2; change control by hand")

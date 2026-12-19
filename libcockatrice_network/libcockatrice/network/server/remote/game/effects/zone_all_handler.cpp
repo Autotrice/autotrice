@@ -766,7 +766,19 @@ public:
             cardOwner = fromBattlefield ? ownerOfCard(ctx.game, card, holder) : holder;
             if (cardOwner) {
                 facts.ownerKnown = true;
+                facts.ownerId = cardOwner->getPlayerId();
                 facts.youOwn = cardOwner == ctx.caster;
+            }
+            // OWNED-BY: the ids an `OwnedBy <spec>` word can name in this resolve; an id it does not have stays -1,
+            // which answers Unknown rather than No.
+            facts.ownedBy.chosen = ctx.chosenPlayer ? ctx.chosenPlayer->getPlayerId() : -1;
+            facts.ownedBy.targeted = ctx.targetPlayer ? ctx.targetPlayer->getPlayerId() : -1;
+            facts.ownedBy.parentTarget = ctx.parentTargetController ? ctx.parentTargetController->getPlayerId() : -1;
+            if (ctx.spell && ctx.spell->isOfferedTrigger()) {
+                const TriggerEventRecord &event = ctx.spell->getOfferedEvent();
+                facts.ownedBy.triggered = event.player;
+                facts.ownedBy.triggeredTarget = event.damagedPlayer;
+                facts.ownedBy.triggeredDefender = event.defendingPlayer;
             }
             facts.xValue = selectorX;
             facts.exiledWithSourceKnown = readsExiledWithSource;
