@@ -3793,7 +3793,7 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
         }
         reasons.append(registeredReasons);
         reasons.append(triggeredReasons);
-        return reasons;
+        return attributedZoneReasons(reasons);
     }
     const auto api = supportedApis().constFind(ability.api);
     if (api == supportedApis().constEnd()) {
@@ -3803,14 +3803,14 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
         checkTargets(ability, reasons);
         reasons.append(triggeredReasons);
     }
-    return reasons;
+    return attributedZoneReasons(reasons);
 }
 
 QStringList checkTriggerLine(const CardFace &face, const ScriptAbility &trigger, bool remembers, bool remembersPlayers)
 {
     QStringList reasons;
     checkTrigger(face, trigger, reasons, remembers, false, false, remembersPlayers);
-    return reasons;
+    return attributedZoneReasons(reasons);
 }
 
 QStringList checkEffectTriggerLine(const CardFace &face, const ScriptAbility &trigger, bool remembers)
@@ -3819,7 +3819,7 @@ QStringList checkEffectTriggerLine(const CardFace &face, const ScriptAbility &tr
     // printed `Static$ True` line (a granted trigger is not: it has no Effect entry to read or end).
     QStringList reasons;
     checkTrigger(face, trigger, reasons, remembers, true, true);
-    return reasons;
+    return attributedZoneReasons(reasons);
 }
 
 bool staticTriggerRuns(const CardFace &face, const ScriptAbility &trigger)
@@ -3839,14 +3839,14 @@ QStringList checkAbilityChain(const CardFace &face, const ScriptAbility &ability
     bool playerChosen = false;
     ChainFlow flow;
     checkChain(face, ability, reasons, targeted, playerChosen, flow);
-    return reasons;
+    return attributedZoneReasons(reasons);
 }
 
 QStringList checkStaticLine(const CardFace &face, const ScriptAbility &ability)
 {
     QStringList reasons;
     checkStatic(face, ability, reasons);
-    return reasons;
+    return attributedZoneReasons(reasons);
 }
 
 QStringList checkLinkParams(const ScriptAbility &ability,
@@ -3856,7 +3856,7 @@ QStringList checkLinkParams(const ScriptAbility &ability,
 {
     QStringList reasons;
     checkParams(ability, allowed, reasons, playerChosen, svars);
-    return reasons;
+    return attributedZoneReasons(reasons);
 }
 
 bool isPlayerProtectionPump(const ScriptAbility &ability)
@@ -4706,6 +4706,15 @@ FaceSupport checkSupport(const CardFace &face)
         result.abilities.append(entry);
     }
     checkKeywords(face, result.keywordLines);
+    // A reason may embed a comma list of zone words (`Origin$ Hand,Graveyard`): expand it so each zone keeps its
+    // tag instead of reading as a bare reason of its own in the coverage dump.
+    result.vetoReasons = attributedZoneReasons(result.vetoReasons);
+    for (AbilitySupport &entry : result.abilities) {
+        entry.reasons = attributedZoneReasons(entry.reasons);
+    }
+    for (KeywordSupport &line : result.keywordLines) {
+        line.reasons = attributedZoneReasons(line.reasons);
+    }
     auto cached = std::make_shared<CachedFaceSupport>(CachedFaceSupport{
         result,
         face.name,
