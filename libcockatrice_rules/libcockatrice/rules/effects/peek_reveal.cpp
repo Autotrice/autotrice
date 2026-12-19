@@ -21,20 +21,20 @@ constexpr int kMaxPeek = 20;
 
 QStringList checkPeekAndReveal(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"PeekAmount",       "NoPeek",  "NoReveal",    "RememberPeeked",
-                                          "RememberRevealed", "Defined", "RevealValid", "RevealOptional",
+    static const QSet<QString> allowed = {"PeekAmount",       "NoPeek",         "NoReveal",    "RememberPeeked",
+                                          "RememberRevealed", "Defined",        "RevealValid", "RevealOptional",
                                           "ValidTgts",        "ImprintRevealed"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     if (ability.has(QStringLiteral("PeekAmount"))) {
         bool ok = false;
         const int n = ability.param(QStringLiteral("PeekAmount")).trimmed().toInt(&ok);
         // An amount the server counts when the effect resolves (`X`, `Count$...`) is checked against the cap then; a
-        // count it can't read (or one that reads a target or a trigger value this link has no way to fill) stays
-        // manual, as unknown is never 0.
-        const CountExpr computed = (!ok && svars) ? CountExpr::parseAmount(ability.param(QStringLiteral("PeekAmount")), *svars)
-                                                  : CountExpr();
-        if (!ok && computed.isSupported() && !computed.usesTarget() && !computed.usesTriggerLifeAmount() &&
-            !computed.usesTriggerDamageAmount() && !computed.usesTriggerAmount() && !computed.usesTriggeredCard()) {
+        // count it can't read (or one that reads a target) stays manual, as unknown is never 0. A trigger value it
+        // reads (`X` is the triggering spell's mana value for Sunbird's Invocation) is worked out by the resolver,
+        // which refuses the effect when the trigger has no such value.
+        const CountExpr computed =
+            (!ok && svars) ? CountExpr::parseAmount(ability.param(QStringLiteral("PeekAmount")), *svars) : CountExpr();
+        if (!ok && computed.isSupported() && !computed.usesTarget()) {
             // computed: the resolver judges it
         } else if (!ok || n < 1) {
             reasons.append(QStringLiteral("expr:PeekAndReveal.PeekAmount"));
@@ -76,7 +76,8 @@ QStringList checkPeekAndReveal(const ScriptAbility &ability, bool playerChosen, 
         }
     }
     // ImprintRevealed$ keeps the revealed cards on the source permanent; a spell has none, so it stays manual.
-    if (ability.kind == QLatin1String("SP") && ability.param(QStringLiteral("ImprintRevealed")).trimmed() == QLatin1String("True")) {
+    if (ability.kind == QLatin1String("SP") &&
+        ability.param(QStringLiteral("ImprintRevealed")).trimmed() == QLatin1String("True")) {
         reasons.append(QStringLiteral("param:PeekAndReveal.ImprintRevealed"));
     }
     reasons.removeDuplicates();
