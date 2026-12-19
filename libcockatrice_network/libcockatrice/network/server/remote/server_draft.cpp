@@ -52,6 +52,8 @@ Server_Draft::submitPacks(const QString &player, const QList<QList<PrereleasePoo
     if (packs.size() != packsPerPlayer) {
         return refuse(Status::BadPacks, "the number of packs is wrong");
     }
+    // Validate against a local size: a refused submission must not pin the pod's pack size.
+    int packSize = expectedPackSize;
     for (const QList<PrereleasePoolCard> &pack : packs) {
         if (pack.isEmpty()) {
             return refuse(Status::BadPacks, "a pack is empty");
@@ -59,7 +61,7 @@ Server_Draft::submitPacks(const QString &player, const QList<QList<PrereleasePoo
         if (pack.size() > kMaxPackCards) {
             return refuse(Status::BadPacks, "a pack has too many cards");
         }
-        if (expectedPackSize != 0 && pack.size() != expectedPackSize) {
+        if (packSize != 0 && pack.size() != packSize) {
             return refuse(Status::BadPacks, "the packs of the pod are not the same size");
         }
         for (const PrereleasePoolCard &card : pack) {
@@ -70,10 +72,11 @@ Server_Draft::submitPacks(const QString &player, const QList<QList<PrereleasePoo
                 return refuse(Status::BadPacks, "a pack card must be one copy");
             }
         }
-        if (expectedPackSize == 0) {
-            expectedPackSize = pack.size();
+        if (packSize == 0) {
+            packSize = pack.size();
         }
     }
+    expectedPackSize = packSize;
     submitted[seat] = packs;
     hasPack[seat] = true;
     if (!missingPacks().isEmpty()) {

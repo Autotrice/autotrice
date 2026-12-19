@@ -85,6 +85,22 @@ TEST(ServerDraft, PacksMustBeCompleteOneCopyAndTheSameSize)
     EXPECT_EQ(draft.submitPacks("b", packs(3, {"b1", "b2"})), Server_Draft::Status::Ok);
 }
 
+TEST(ServerDraft, ARefusedSubmissionDoesNotPinThePackSize)
+{
+    Server_Draft draft({"a", "b"});
+    // The first pack is valid, the second is empty: the whole submission is refused...
+    EXPECT_EQ(draft.submitPacks("a", {pack({"a1"}), pack({}), pack({"a2"})}), Server_Draft::Status::BadPacks);
+    EXPECT_EQ(draft.packSize(), 0); // ...and it leaves no pack size behind.
+    // A pack of another size inside one submission is refused the same way.
+    EXPECT_EQ(draft.submitPacks("a", {pack({"a1"}), pack({"a2", "a3"}), pack({"a4"})}), Server_Draft::Status::BadPacks);
+    EXPECT_EQ(draft.packSize(), 0);
+    // The next valid submissions are accepted, for this seat and for the others.
+    EXPECT_EQ(draft.submitPacks("a", packs(3, {"a1", "a2"})), Server_Draft::Status::Ok);
+    EXPECT_EQ(draft.packSize(), 2);
+    EXPECT_EQ(draft.submitPacks("b", packs(3, {"b1", "b2"})), Server_Draft::Status::Ok);
+    EXPECT_TRUE(draft.started());
+}
+
 TEST(ServerDraft, ASecondSubmitOrAnUnknownPlayerIsRefused)
 {
     Server_Draft draft({"a", "b"});
