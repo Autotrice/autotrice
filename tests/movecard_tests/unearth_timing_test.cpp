@@ -27,6 +27,7 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_leave.pb.h>
@@ -243,6 +244,14 @@ protected:
         return player->cmdUndoResolve(cmd, rc, ges);
     }
 
+    static Response::ResponseCode undoMana(Server_Player *player)
+    {
+        Command_UndoMana cmd;
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdUndoMana(cmd, rc, ges);
+    }
+
     /// Casts @p name for @p player and returns the token it made.
     Server_Card *cast(Server_Player *player, const char *name)
     {
@@ -413,6 +422,43 @@ TEST_F(UnearthTimingTest, UndoPutsItBackWithItsDutyAndItsFlag)
     advance(1);
     EXPECT_EQ(card->getZone(), zoneOf(0, ZoneNames::EXILE)) << "ending the turn exiles it again";
     EXPECT_EQ(exiledNotices(), 2);
+}
+
+TEST_F(UnearthTimingTest, UndoOfTheActivationPutsItBackAndRemovesItsBuffAndDuty)
+{
+    startGame();
+    Server_Card *card = unearthPhoenix();
+    ASSERT_EQ(duties(), 1);
+    EXPECT_TRUE(game->eotKeywordsOf(0, card->getId()).contains("Haste"));
+    ASSERT_EQ(undoMana(players[0]), Response::RespOk);
+    EXPECT_EQ(card->getZone(), zoneOf(0, ZoneNames::GRAVE)) << "the unearth move is undone";
+    EXPECT_FALSE(card->isUnearthed());
+    EXPECT_EQ(duties(), 0) << "its exile duty goes with the activation";
+    EXPECT_FALSE(game->eotKeywordsOf(0, card->getId()).contains("Haste"));
+    game->setActivePhase(10);
+    EXPECT_EQ(card->getZone(), zoneOf(0, ZoneNames::GRAVE)) << "nothing is left to exile it";
+    EXPECT_EQ(exiledNotices(), 0);
+}
+
+TEST_F(UnearthTimingTest, UndoOfTheActivationIsRefusedOnceItLeftTheBattlefield)
+{
+    startGame();
+    Server_Card *card = unearthPhoenix();
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Purge", ZoneNames::STACK)), Response::RespOk);
+    ASSERT_EQ(card->getZone(), zoneOf(0, ZoneNames::EXILE));
+    EXPECT_EQ(undoMana(players[0]), Response::RespContextError);
+    EXPECT_EQ(card->getZone(), zoneOf(0, ZoneNames::EXILE)) << "a refusal changes nothing";
+}
+
+TEST_F(UnearthTimingTest, UndoOfTheActivationIsRefusedAfterTheTurnChanged)
+{
+    startGame();
+    game->setActivePhase(10);
+    Server_Card *card = unearthPhoenix();
+    advance(1); // made during an end step, the exile waits for the next one: it is still there
+    ASSERT_EQ(card->getZone(), zoneOf(0, ZoneNames::TABLE));
+    EXPECT_EQ(undoMana(players[0]), Response::RespContextError);
+    EXPECT_TRUE(card->isUnearthed());
 }
 
 TEST_F(UnearthTimingTest, AfterAControlChangeItGoesToItsOwnersExile)

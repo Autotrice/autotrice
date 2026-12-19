@@ -46,6 +46,9 @@ struct ManaRecord
         TapForMana,
         PayCost,
         PoolEmptied,
+        /// UNEARTH-UNDO: one unearth activation, which moved a card from the graveyard to the battlefield and added
+        /// its Haste buff and its end-step exile duty. Undoing it reverses all of that and refunds its cost.
+        Unearth,
     } kind = TapForMana;
     int cardId = -1;          ///< TapForMana: the permanent tapped. PayCost: the spell on the player's stack
     int cardZoneChanges = -1; ///< PayCost: spell->getZoneChanges() when paid, so recasting from GY doesn't false-match
@@ -166,6 +169,12 @@ struct ManaRecord
     /// restores persistent retention as well.
     rules::ManaPool persistentSpent;
     int persistentEpoch = -1;
+    /// Unearth: the turn epoch and zone-change count of the unearthed permanent when it was put onto the battlefield,
+    /// and the exact Haste buff added. Its undo is refused once the permanent left the battlefield (a new object) or
+    /// the turn changed, and removes the buff, the exile duty and the unearthed flag as it moves it back.
+    int unearthTurnEpoch = -1;
+    int unearthZoneChanges = -1;
+    EndOfTurnBuff unearthHaste;
 };
 
 /// One selectable option in a NeedsChoice response, carrying which ability it activates and any secondary effects.

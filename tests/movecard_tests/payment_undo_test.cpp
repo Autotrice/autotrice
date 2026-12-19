@@ -1,7 +1,7 @@
 /** @file payment_undo_test.cpp
- *  @brief Undoing a payment withdraws the triggers it caused: turning a morph face up, foretelling, and the life a
- *         prepared spell costs. Cycling and unearth payments cannot be undone, so their triggers stay. Made-up cards in
- * Forge syntax.
+ *  @brief Undoing a payment withdraws the triggers it caused: turning a morph face up, foretelling, the life a
+ *         prepared spell costs, and an unearth activation, which is undone as one unit. Cycling payments cannot be
+ *         undone, so their triggers stay. Made-up cards in Forge syntax.
  *  @ingroup Tests
  */
 
@@ -506,7 +506,7 @@ TEST_F(PaymentUndoTest, ACyclingPaymentCannotBeUndoneSoItsTriggerStays)
     EXPECT_EQ(waiting(p, kMourner), 1);
 }
 
-TEST_F(PaymentUndoTest, AnUnearthPaymentCannotBeUndoneSoItsTriggerStays)
+TEST_F(PaymentUndoTest, AnUnearthPaymentIsUndoneSoItsTriggerIsWithdrawn)
 {
     startGame();
     Server_Player *p = players[0];
@@ -515,11 +515,16 @@ TEST_F(PaymentUndoTest, AnUnearthPaymentCannotBeUndoneSoItsTriggerStays)
     put(p, kMourner);
     Server_Card *phoenix = put(p, QStringLiteral("Test Phoenix"), ZoneNames::GRAVE);
     setGreen(p, 1);
+    const int life = p->getLifeTotal();
     ASSERT_EQ(activateFrom(p, phoenix, ZoneNames::GRAVE), Response::RespOk);
     ASSERT_EQ(waiting(p, kMourner), 1);
+    ASSERT_EQ(p->getLifeTotal(), life - 1);
 
     GameEventStorage undo;
-    EXPECT_EQ(undoMana(p, undo), Response::RespContextError);
-    EXPECT_EQ(green(p), 0);
-    EXPECT_EQ(waiting(p, kMourner), 1);
+    EXPECT_EQ(undoMana(p, undo), Response::RespOk);
+    EXPECT_EQ(green(p), 1) << "the unearth cost is refunded";
+    EXPECT_EQ(p->getLifeTotal(), life) << "the life it paid comes back too";
+    EXPECT_EQ(phoenix->getZone(), zone(p, ZoneNames::GRAVE));
+    EXPECT_FALSE(phoenix->isUnearthed());
+    EXPECT_EQ(waiting(p, kMourner), 0) << "the trigger of the undone activation is withdrawn";
 }
