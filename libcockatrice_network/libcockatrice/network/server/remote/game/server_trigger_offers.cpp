@@ -1975,8 +1975,13 @@ void offerTriggers(Server_Game *game,
         // The token keeps the card's name (clients look it up by that), so carry the face that was up with it: the
         // resolver reads the trigger line by the token's name and would otherwise take the front face's line at the
         // same index (a transformed permanent's back-face trigger running the front face's effect, #1762). A granted
-        // trigger's face is the grantor's, not the host's, so its active face is not set here.
-        if (!watcher.granted && !watcher.activeFace.isEmpty()) {
+        // trigger's line is the grantor's face, not the host's: carry it when the grantor's name alone does not name
+        // it (a double-faced grantor showing its back face), leaving a plain card's offer as it was.
+        if (watcher.granted) {
+            if (face && face->name != watcher.grantName) {
+                offer->setActiveFace(face->name);
+            }
+        } else if (!watcher.activeFace.isEmpty()) {
             offer->setActiveFace(watcher.activeFace);
         }
         // A card that left is no longer a permanent to act on; the resolver finds its face by the token's name.

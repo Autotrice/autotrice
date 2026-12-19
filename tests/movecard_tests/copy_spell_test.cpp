@@ -140,6 +140,16 @@ const char *kScripts[][2] = {
     {"resonator", "Name:Test Resonator\nManaCost:2\nTypes:Artifact\n"
                   "A:AB$ CopySpellAbility | Cost$ 2 T | TargetType$ Triggered.YouCtrl | ValidTgts$ Card,Emblem | "
                   "MayChooseTarget$ True\n"},
+    // Both faces have a cast trigger at index 0 with a different effect: a copy of the back face's offer must run the
+    // back face's line, not the front face's at the same index.
+    {"herald", "Name:Test Herald\nManaCost:1 W\nTypes:Creature Human\nPT:1/1\n"
+               "T:Mode$ SpellCast | ValidCard$ Instant,Sorcery | ValidActivatingPlayer$ You | TriggerZones$ "
+               "Battlefield | Execute$ FrontGain\n"
+               "SVar:FrontGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"
+               "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Herald Back\nTypes:Creature Human\nPT:1/1\n"
+               "T:Mode$ SpellCast | ValidCard$ Instant,Sorcery | ValidActivatingPlayer$ You | TriggerZones$ "
+               "Battlefield | Execute$ BackGain\n"
+               "SVar:BackGain:DB$ GainLife | Defined$ You | LifeAmount$ 5\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -147,7 +157,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bolt", "Test Twin", "Test Twin Ctrl", "Test Mimic", "Test Echo", "Test Gainer",
-                             "Test Resonator", "Test Bear"}) {
+                             "Test Resonator", "Test Herald", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -297,6 +307,18 @@ protected:
     {
         GameCommand command;
         command.MutableExtension(Command_UndoResolve::ext);
+        return send(player, command);
+    }
+
+    /// Shows @p face on @p card, as the client's face attribute does.
+    Response::ResponseCode setFace(Server_Player *player, Server_Card *card, const QString &face)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_SetCardAttr::ext);
+        cmd->set_zone(ZoneNames::TABLE);
+        cmd->set_card_id(card->getId());
+        cmd->set_attribute(AttrActiveFace);
+        cmd->set_attr_value(face.toStdString());
         return send(player, command);
     }
 
@@ -515,6 +537,43 @@ TEST_F(CopySpellTest, AbilityCopiesATriggeredAbility)
         ASSERT_EQ(resolveCmd(players[0], offer), Response::RespOk);
     }
     EXPECT_EQ(life(players[0]), before + 2);
+}
+
+// COPY-SPELL: a copy of an offered trigger keeps the face it shows. The back face's trigger and the front face's sit
+// at the same index with different effects; the copy must run the back face's, as the original does.
+TEST_F(CopySpellTest, CopyOfATriggerFromAShowingBackFaceKeepsTheFace)
+{
+    startGame();
+    Server_Card *herald = place(players[0], "Test Herald", ZoneNames::TABLE);
+    ASSERT_NE(herald, nullptr);
+    ASSERT_EQ(setFace(players[0], herald, "Test Herald Back"), Response::RespOk);
+    Server_Card *resonator = place(players[0], "Test Resonator", ZoneNames::TABLE);
+    Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    Server_Card *trigger = offers(players[0]).first();
+    ASSERT_EQ(trigger->getActiveFace(), "Test Herald Back");
+
+    ASSERT_EQ(activateCmd(players[0], resonator, 0), Response::RespOk);
+    Server_Card *ability = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+        if (card->isOfferedAbility()) {
+            ability = card;
+        }
+    }
+    ASSERT_NE(ability, nullptr);
+    ASSERT_EQ(arrowTo(players[0], ability, players[0], trigger), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], ability), Response::RespOk) << refusalText().toStdString();
+    ASSERT_EQ(offers(players[0]).size(), 2);
+
+    Server_Card *copy = nullptr;
+    for (Server_Card *offer : offers(players[0])) {
+        copy = offer != trigger ? offer : copy;
+    }
+    ASSERT_NE(copy, nullptr);
+    const int before = life(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], copy), Response::RespOk) << refusalText().toStdString();
+    EXPECT_EQ(life(players[0]), before + 5) << "the back face's effect, not the front face's";
 }
 
 // COPY-SPELL: a copy of a permanent spell becomes a token permanent on resolve, and undo puts the copy back.

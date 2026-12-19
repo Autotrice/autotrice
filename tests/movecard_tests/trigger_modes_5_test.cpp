@@ -61,7 +61,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 namespace
 {
 
@@ -134,6 +133,15 @@ const char *kScripts[][2] = {
              "T:Mode$ Transformed | ValidCard$ Card.Self | Execute$ TrigLife\n"
              "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"
              "AlternateMode:Split\n\nALTERNATE\n\nName:Test Cellar\nManaCost:2 B\nTypes:Enchantment Room\n"},
+    // A double-faced grantor whose back face alone holds the static and the trigger SVar it grants: the offer must
+    // carry that face, or the resolver reads the front face (no such SVar) and refuses.
+    {"granter", "Name:Test Granter\nManaCost:2\nTypes:Artifact\n"
+                "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Granter Back\nManaCost:\nTypes:Artifact\n"
+                "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddTrigger$ SharedTrig | Description$ Each creature "
+                "you control has \"When this enters, gain 1 life.\"\n"
+                "SVar:SharedTrig:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                "Execute$ TrigGain | TriggerDescription$ When this enters, gain 1 life.\n"
+                "SVar:TrigGain:DB$ GainLife | LifeAmount$ 1\n"},
     {"grower", "Name:Test Grower\nManaCost:2\nTypes:Creature Plant\nPT:1/1\n"
                "A:AB$ PutCounter | Cost$ 0 | Defined$ Self | CounterType$ P1P1 | CounterNum$ 3\n"
                "T:Mode$ CounterAdded | ValidCard$ Card.Self | CounterType$ P1P1 | TriggerZones$ Battlefield | "
@@ -174,8 +182,9 @@ const char *kRealScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Wolf", "Test Wolf Watcher", "Test Lobby", "Test Grower", "Test Planner",
-                             "Test Sourced", "Test Oddsourced", "Test Sprouter", "Test Bear", "Blightreaper Thallid"}) {
+    for (const char *name :
+         {"Test Wolf", "Test Wolf Watcher", "Test Lobby", "Test Grower", "Test Planner", "Test Sourced",
+          "Test Oddsourced", "Test Sprouter", "Test Bear", "Test Granter", "Blightreaper Thallid"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -481,6 +490,24 @@ TEST_F(TriggerModes5Test, ARoomSwitchingHalvesIsNotATransform)
     Server_Card *room = place(players[0], "Test Lobby", ZoneNames::TABLE);
     ASSERT_EQ(setFace(players[0], room, "Test Cellar"), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+// The granted trigger's line is on the grantor's showing face: the offer carries it, so resolving it finds the same
+// face instead of the front face's (which has no such SVar).
+TEST_F(TriggerModes5Test, GrantedTriggerFromTheShowingBackFaceResolves)
+{
+    startGame();
+    Server_Card *granter = place(players[0], "Test Granter", ZoneNames::TABLE);
+    ASSERT_NE(granter, nullptr);
+    ASSERT_EQ(setFace(players[0], granter, "Test Granter Back"), Response::RespOk);
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::HAND);
+    ASSERT_NE(bear, nullptr);
+    // Through a game command, so the enters event and its trigger offers are processed.
+    ASSERT_EQ(moveCmd(players[0], bear, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    const QList<Server_Card *> mine = offers(players[0]);
+    ASSERT_EQ(mine.size(), 1);
+    EXPECT_EQ(mine[0]->getName(), "Test Granter");
+    EXPECT_EQ(resolveCmd(players[0], mine[0]), Response::RespOk);
 }
 
 TEST_F(TriggerModes5Test, TransformedAutomationOffOffersNothing)
