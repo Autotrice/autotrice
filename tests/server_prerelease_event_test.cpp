@@ -428,8 +428,9 @@ TEST_F(PrereleaseEventTest, TheHostRecordsAPodWinnerOrADraw)
         }
     }
     EXPECT_EQ(winnerPoints, 3);
-    // A name that isn't at the table is refused.
+    // A name that isn't at the table is refused, and so is more than one winner (a pod has one winner, or a draw).
     EXPECT_EQ(setResult(1, {"outsider"}, false), Response::RespContextError);
+    EXPECT_EQ(setResult(1, {pod1.at(0), pod1.at(1)}, false), Response::RespContextError);
 }
 
 TEST_F(PrereleaseEventTest, LeavingTheLobbyDropsAPlayerFromLaterRounds)

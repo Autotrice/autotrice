@@ -101,6 +101,56 @@ QList<int> PodEvent::podSizes(int count, int maxPodSize)
     return sizes;
 }
 
+QList<Pod> PodEvent::arrange(const QStringList &ordered,
+                            const QList<int> &sizes,
+                            const std::function<bool(const QString &, const QString &)> &may)
+{
+    QStringList remaining = ordered;
+    QList<Pod> pods;
+    // Bounded backtracking: a large pod count could otherwise explore forever when rematches are unavoidable.
+    int budget = 20000;
+    std::function<bool(int)> fillPods = [&](int podIndex) -> bool {
+        if (podIndex == sizes.size()) {
+            return true;
+        }
+        Pod pod;
+        std::function<bool()> fillPod = [&]() -> bool {
+            if (--budget < 0) {
+                return false;
+            }
+            if (pod.players.size() == sizes.at(podIndex)) {
+                pods.append(pod);
+                if (fillPods(podIndex + 1)) {
+                    return true;
+                }
+                pods.removeLast();
+                return false;
+            }
+            for (int i = 0; i < remaining.size(); ++i) {
+                const QString candidate = remaining.at(i);
+                const bool fits = std::all_of(pod.players.begin(), pod.players.end(),
+                                              [&](const QString &other) { return may(candidate, other); });
+                if (!fits) {
+                    continue;
+                }
+                remaining.removeAt(i);
+                pod.players.append(candidate);
+                if (fillPod()) {
+                    return true;
+                }
+                pod.players.removeLast();
+                remaining.insert(i, candidate);
+            }
+            return false;
+        };
+        return fillPod();
+    };
+    if (!fillPods(0)) {
+        return {};
+    }
+    return pods;
+}
+
 QList<Pod> PodEvent::pairNextRound(const RandBelow &randBelow)
 {
     if (roundOpen() || rounds.size() >= maxRounds) {
@@ -129,23 +179,11 @@ QList<Pod> PodEvent::pairNextRound(const RandBelow &randBelow)
                          [&points](const QString &a, const QString &b) { return points.value(a) > points.value(b); });
     }
 
-    QList<Pod> round;
-    for (const int size : podSizes(active.size(), maxPodSize)) {
-        Pod pod;
-        for (int slot = 0; slot < size; ++slot) {
-            int pick = 0;
-            for (int i = 0; i < active.size(); ++i) {
-                const bool may =
-                    std::none_of(pod.players.begin(), pod.players.end(),
-                                 [this, &active, i](const QString &other) { return havePlayed(active.at(i), other); });
-                if (may) {
-                    pick = i;
-                    break;
-                }
-            }
-            pod.players.append(active.takeAt(pick));
-        }
-        round.append(pod);
+    const QList<int> sizes = podSizes(active.size(), maxPodSize);
+    QList<Pod> round = arrange(active, sizes, [this](const QString &a, const QString &b) { return !havePlayed(a, b); });
+    if (round.isEmpty()) {
+        // No rematch-free arrangement exists (a small event late on): fill by standing alone.
+        round = arrange(active, sizes, [](const QString &, const QString &) { return true; });
     }
 
     rounds.append(round);
@@ -160,7 +198,7 @@ QList<Pod> PodEvent::pairNextRound(const RandBelow &randBelow)
 
 bool PodEvent::report(const PodResult &result)
 {
-    if (rounds.isEmpty()) {
+    if (rounds.isEmpty() || result.winners.size() > 1 || (result.agreedDraw && !result.winners.isEmpty())) {
         return false;
     }
     const int round = rounds.size();
@@ -187,7 +225,7 @@ bool PodEvent::report(const PodResult &result)
 
 bool PodEvent::correct(const PodResult &result)
 {
-    if (rounds.isEmpty()) {
+    if (rounds.isEmpty() || result.winners.size() > 1 || (result.agreedDraw && !result.winners.isEmpty())) {
         return false;
     }
     const int round = rounds.size();

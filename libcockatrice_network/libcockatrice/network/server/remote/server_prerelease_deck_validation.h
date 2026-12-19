@@ -21,7 +21,8 @@
  *   or a basic the pool itself holds (an adopted deck's set-less basics).
  * In a sealed Commander event the same checks apply with Commander limits instead: exactly 100 cards in the main
  * deck, the commander among them flagged (isCommander), one copy of every non-basic, and the commander itself from
- * the pool. Colour identity is the client's check: the server has no card data to compute it from.
+ * the pool. The commander's legendary-creature restriction and colour identity are the client's checks: the server
+ * has no card data to compute them from, so it only refuses a basic land as commander.
  * A player with no pool yet whose deck was built outside the event (webatrice#290) has that deck, main deck and
  * sideboard, submitted as their pool when it passes the checks above against itself: it is locked for later rounds
  * like any submitted pool, and only the host can clear it.

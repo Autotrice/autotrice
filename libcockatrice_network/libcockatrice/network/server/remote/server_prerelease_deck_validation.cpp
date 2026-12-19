@@ -87,12 +87,16 @@ Server_PrereleaseDeckValidation::problems(const DeckList &deck, const QList<Prer
 
     int mainCount = 0;
     int commanderCount = 0;
+    int basicCommanders = 0;
     QMap<QString, int> mainCopies; // sorted for stable messages
     QMap<QString, QString> mainNames;
     for (const DecklistCardNode *node : deck.getCardNodes({DECK_ZONE_MAIN})) {
         mainCount += node->getNumber();
         if (node->isCommander()) {
             commanderCount += node->getNumber();
+            if (isBasicLand(node->getName())) {
+                basicCommanders += node->getNumber();
+            }
         }
         if (!isBasicLand(node->getName())) {
             mainCopies[cardKey(node->getName())] += node->getNumber();
@@ -108,6 +112,9 @@ Server_PrereleaseDeckValidation::problems(const DeckList &deck, const QList<Prer
         }
         if (commanderCount != 1) {
             out << QStringLiteral("Exactly one card must be marked as the commander; %1 are.").arg(commanderCount);
+        }
+        if (basicCommanders > 0) {
+            out << QStringLiteral("A basic land can't be your commander.");
         }
         for (auto it = mainCopies.constBegin(); it != mainCopies.constEnd(); ++it) {
             if (it.value() > 1) {
