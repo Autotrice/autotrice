@@ -190,7 +190,7 @@ const char *kScripts[][2] = {
                     "PresentCompare$ GE2 | Description$ doubles while you control two creatures\n"},
     // R6a: a Panharmonicon static another permanent grants to a creature.
     {"panha_donor", "Name:Test Panha Donor\nManaCost:4\nTypes:Artifact\n"
-                    "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddStaticAbility$ GrantedPanha\n"
+                    "S:Mode$ Continuous | Affected$ Human.YouCtrl | AddStaticAbility$ GrantedPanha\n"
                     "SVar:GrantedPanha:Mode$ Panharmonicon | ValidMode$ ChangesZone | ValidCard$ Permanent.YouCtrl | "
                     "ValidCause$ Creature | Destination$ Battlefield\n"},
 };
@@ -503,7 +503,7 @@ TEST_F(EffectEtbTest, AGrantedPanharmoniconDoublesTheReceiversTriggers)
     startGame();
     Server_Card *warden = place(players[0], "Test Warden", ZoneNames::TABLE);
     place(players[0], "Test Panha Donor", ZoneNames::TABLE);
-    const serverrules::StaticGrants grants(game, server.library, false, false, false, true);
+    const StaticGrants grants(game, server.library, false, false, false, true);
     EXPECT_EQ(grants.of(warden).size(), 1);
     Server_Card *bear = place(players[0], "Test Bear", ZoneNames::HAND);
     const int before = offerCount(players[0]);
