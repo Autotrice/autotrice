@@ -1,5 +1,20 @@
 syntax = "proto2";
 import "command_prerelease_pool.proto";
+
+// Deck construction rules of a Commander limited event (the presets the web offers).
+enum CommanderLimitedPreset {
+    COMMANDER_LIMITED_CUSTOM = 0;
+    // 100 cards, singleton, one commander, 6-pack kit
+    COMMANDER_SEALED_100 = 1;
+    // 60+ cards, duplicates allowed, partners allowed, 6-pack kit
+    COMMANDER_SEALED_60 = 2;
+    // 60+ cards, duplicates allowed, partners allowed, colour identity ignored while building, box-sized kit
+    COMMANDER_BOX_LEAGUE = 3;
+    // 60+ cards, duplicates allowed, partners allowed, drafted 3 packs
+    COMMANDER_DRAFT_60 = 4;
+    // 100 cards, singleton, 14-pack pool with a trading window
+    COMMANDER_SEALED_COMMUNITY_100 = 5;
+}
 message RoomCommand {
     enum RoomCommandType {
         LEAVE_ROOM = 1000;
@@ -13,6 +28,7 @@ message RoomCommand {
         DRAFT_SUBMIT_PACKS = 1008;
         DRAFT_PICK = 1009;
         DRAFT_STATUS = 1010;
+        PRERELEASE_TRADING_WINDOW = 1011;
     }
     extensions 100 to max;
 }
@@ -113,6 +129,8 @@ message Command_CreateGame {
     optional uint32 event_round_minutes = 23;
     // resume a saved event by its code (empty: a new event, with a fresh code)
     optional string event_resume_code = 24;
+    // Commander limited rules (sealed Commander); CUSTOM leaves the server defaults (100, singleton)
+    optional CommanderLimitedPreset commander_preset = 25;
 }
 
 // Host only: start the draft of a draft event game. Every seated player's client then collates its packs from
@@ -195,6 +213,16 @@ message Command_PrereleaseSetResult {
     optional bool agreed_draw = 7;
     // sealed Commander pods: the pod's winner(s) by name (empty with agreed_draw set is a pod draw)
     repeated string winners = 8;
+}
+
+// Host only: opens or closes the event's trading window. While it is open, players may replace their pool with
+// Command_PrereleasePoolUpdate (after trading cards with the pod).
+message Command_PrereleaseTradingWindow {
+    extend RoomCommand {
+        optional Command_PrereleaseTradingWindow ext = 1011;
+    }
+    optional sint32 event_id = 1 [default = -1];
+    optional bool open = 2;
 }
 
 message Command_JoinGame {

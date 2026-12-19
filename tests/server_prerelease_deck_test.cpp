@@ -263,6 +263,31 @@ TEST(PrereleaseDeckCheck, ALimitedPartnerPairNeedsTheRule)
     EXPECT_TRUE(Server_PrereleaseDeckValidation::problems(deck, pool, two).isEmpty());
 }
 
+TEST(PrereleaseDeckCheck, APresetBuildsTheCommanderRules)
+{
+    CommanderLimitedConfig box;
+    box.deckSize = 60;
+    box.singleton = false;
+    box.deckSizeIsMinimum = true;
+    box.maxCommanders = 2;
+    box.ignoreColorIdentity = true;
+    const auto rules = Server_PrereleaseDeckValidation::fromConfig(true, box);
+    EXPECT_EQ(rules.deckSize, 60);
+    EXPECT_FALSE(rules.singleton);
+    EXPECT_TRUE(rules.atLeast);
+    EXPECT_EQ(rules.maxCommanders, 2);
+
+    // A 61-card deck with duplicates is legal under the Box League rules, and refused under the sealed 100 ones.
+    DeckList deck;
+    deck.addCard("Zur the Enchanter", DECK_ZONE_MAIN, -1, {"FRA"})->setCommander(true);
+    deck.addCards("Sol Ring", 2, DECK_ZONE_MAIN, -1, {"FRA"});
+    deck.addCards("Plains", 58, DECK_ZONE_MAIN, -1, {"FRA"});
+    QList<PrereleasePoolCard> pool;
+    pool << poolCard("Zur the Enchanter") << poolCard("Sol Ring", 2);
+    EXPECT_TRUE(Server_PrereleaseDeckValidation::problems(deck, pool, rules).isEmpty());
+    EXPECT_FALSE(Server_PrereleaseDeckValidation::problems(deck, pool, true).isEmpty());
+}
+
 // --- through Command_DeckSelect in a real lobby
 
 class FakeServer : public Server

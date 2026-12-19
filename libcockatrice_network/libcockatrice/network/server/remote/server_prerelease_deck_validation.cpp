@@ -178,6 +178,18 @@ QStringList Server_PrereleaseDeckValidation::problems(const DeckList &deck,
     return out;
 }
 
+Server_PrereleaseDeckValidation::DeckRules
+Server_PrereleaseDeckValidation::fromConfig(bool commander, const CommanderLimitedConfig &config)
+{
+    return DeckRules{
+        .commander = commander,
+        .singleton = config.singleton,
+        .deckSize = config.deckSize,
+        .atLeast = config.deckSizeIsMinimum,
+        .maxCommanders = config.maxCommanders,
+    };
+}
+
 Response::ResponseCode Server_PrereleaseDeckValidation::validate(Server_Game *game,
                                                                  Server_Player *player,
                                                                  DeckList *deck,
@@ -191,7 +203,7 @@ Response::ResponseCode Server_PrereleaseDeckValidation::validate(Server_Game *ga
     if (status == Server_PrereleasePools::Status::NoPool) {
         // A deck built outside the event becomes the pool (webatrice#290), once it is a legal deck for itself.
         const QList<PrereleasePoolCard> adopted = poolFromDeck(*deck);
-        found = problems(*deck, adopted, commander);
+        found = problems(*deck, adopted, rules);
         if (found.isEmpty()) {
             QString why;
             status = pools.submit(eventId, userName, adopted, &why);
@@ -200,7 +212,7 @@ Response::ResponseCode Server_PrereleaseDeckValidation::validate(Server_Game *ga
                 status = pools.fetch(eventId, userName, userName, pool);
                 found =
                     status == Server_PrereleasePools::Status::Ok
-                        ? problems(*deck, pool, commander)
+                        ? problems(*deck, pool, rules)
                         : QStringList{QStringLiteral("Submit your opened pool for this event before choosing a deck.")};
             } else if (status != Server_PrereleasePools::Status::Ok) {
                 found << QStringLiteral("This deck can't be your event pool: %1.")
@@ -210,7 +222,7 @@ Response::ResponseCode Server_PrereleaseDeckValidation::validate(Server_Game *ga
     } else if (status != Server_PrereleasePools::Status::Ok) {
         found << QStringLiteral("Submit your opened pool for this event before choosing a deck.");
     } else {
-        found = problems(*deck, pool, commander);
+        found = problems(*deck, pool, rules);
     }
     if (found.isEmpty()) {
         return Response::RespOk;

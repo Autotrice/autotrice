@@ -5,6 +5,7 @@
 #ifndef SERVER_PRERELEASE_DECK_VALIDATION_H
 #define SERVER_PRERELEASE_DECK_VALIDATION_H
 
+#include "game/game_config.h"
 #include "game/server_deck_validation_strategy.h"
 
 #include <QList>
@@ -48,9 +49,15 @@ public:
     };
 
     explicit Server_PrereleaseDeckValidation(int eventId, bool commander = false)
-        : eventId(eventId), commander(commander)
+        : Server_PrereleaseDeckValidation(eventId, DeckRules{.commander = commander})
     {
     }
+    Server_PrereleaseDeckValidation(int eventId, const DeckRules &rules) : eventId(eventId), rules(rules)
+    {
+    }
+
+    /** The rules of a Commander limited preset (ignoreColorIdentity is not a server check). */
+    static DeckRules fromConfig(bool commander, const CommanderLimitedConfig &config);
 
     Response::ResponseCode
     validate(Server_Game *game, Server_Player *player, DeckList *deck, ResponseContainer &rc) override;
@@ -65,7 +72,7 @@ public:
 
 private:
     int eventId;
-    bool commander;
+    DeckRules rules;
 };
 
 #endif

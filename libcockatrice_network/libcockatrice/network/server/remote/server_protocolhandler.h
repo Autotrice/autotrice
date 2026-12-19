@@ -105,6 +105,7 @@ private:
     Response::ResponseCode cmdPrereleasePoolSubmit(const Command_PrereleasePoolSubmit &cmd, ResponseContainer &rc);
     Response::ResponseCode cmdPrereleasePoolGet(const Command_PrereleasePoolGet &cmd, ResponseContainer &rc);
     Response::ResponseCode cmdPrereleasePoolClear(const Command_PrereleasePoolClear &cmd, ResponseContainer &rc);
+    Response::ResponseCode cmdPrereleasePoolUpdate(const Command_PrereleasePoolUpdate &cmd, ResponseContainer &rc);
     Response::ResponseCode cmdQueryCardSupportBatch(const Command_QueryCardSupportBatch &cmd, ResponseContainer &rc);
     Response::ResponseCode cmdLeaveRoom(const Command_LeaveRoom &cmd, Server_Room *room, ResponseContainer &rc);
     Response::ResponseCode cmdRoomSay(const Command_RoomSay &cmd, Server_Room *room, ResponseContainer &rc);

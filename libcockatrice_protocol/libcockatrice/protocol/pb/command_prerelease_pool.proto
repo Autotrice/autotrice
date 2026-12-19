@@ -44,3 +44,13 @@ message Command_PrereleasePoolClear {
     optional sint32 event_id = 1 [default = -1];
     optional string user_name = 2;
 }
+
+// Replaces the caller's pool while the host's trading window is open: the full new pool, after trading cards
+// with the pod (cards may have left as well as arrived). Refused when the window is closed.
+message Command_PrereleasePoolUpdate {
+    extend SessionCommand {
+        optional Command_PrereleasePoolUpdate ext = 1057;
+    }
+    optional sint32 event_id = 1 [default = -1];
+    repeated PrereleasePoolCard card = 2;
+}

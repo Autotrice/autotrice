@@ -5,6 +5,7 @@
 #ifndef SERVER_PRERELEASE_EVENT_H
 #define SERVER_PRERELEASE_EVENT_H
 
+#include "game/game_config.h"
 #include "game/server_game_lifecycle_strategy.h"
 #include "game/server_match_game_factory.h"
 #include "game/server_match_result_strategy.h"
@@ -57,7 +58,8 @@ public:
                            int rounds = 3,
                            int podSize = 4,
                            int roundMinutes = 50,
-                           const QString &code = {});
+                           const QString &code = {},
+                           const CommanderLimitedConfig &commanderLimited = {});
 
     bool isCommanderSealed() const
     {
@@ -102,6 +104,8 @@ public:
                                      int draws,
                                      bool agreedDraw,
                                      const QStringList &winners = {});
+    /** Host command: opens or closes the trading window, when players may replace their pools. */
+    Response::ResponseCode setTradingWindow(const QString &requester, bool open);
 
     /** The match game of @p table (1-based) in @p round, or -1. */
     int matchGameId(int round, int table) const;
@@ -133,7 +137,9 @@ private:
     const QString code;
     const bool commanderSealed;
     const int roundMinutes;
-    QDateTime roundStartedAt; ///< when the current round was paired (invalid before round 1)
+    const CommanderLimitedConfig commanderLimited;
+    QDateTime roundStartedAt;       ///< when the current round was paired (invalid before round 1)
+    bool tradingWindowOpen = false; ///< players may replace their pools (host opened the window)
     swiss::Event event;
     swiss::PodEvent podEvent;
     swiss::RandBelow randBelow;

@@ -145,8 +145,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // RememberSacrificed (LKI-PAID): the sacrificed cards stay remembered for the later links of the resolve.
         {"Sacrifice",
          {"SacValid", "Amount", "Defined", "ValidTgts", "TargetMin", "TargetMax", "RememberSacrificed", "Exploit"}},
-        // Parameters are judged by TokenEffect::parse; the allowed set here is unused.
-        {"Token", {}},
+        // Parameters are judged by TokenEffect::parse; the generic reader judges the shared target keys.
+        {"Token", {"ValidTgts", "TargetMin", "TargetMax"}},
     };
     return apis;
 }
@@ -154,9 +154,14 @@ const QHash<QString, QSet<QString>> &supportedApis()
 /// Parameters any ability may carry: chaining and costs. Costs are not paid or checked yet.
 const QSet<QString> &commonParams()
 {
-    static const QSet<QString> params = {
-        "Cost",          "SubAbility", "Optional", "OptionalDecider", "ConditionCheckSVar", "ConditionSVarCompare",
-        "ActivationZone"};
+    static const QSet<QString> params = {"Cost",
+                                         "SubAbility",
+                                         "Optional",
+                                         "OptionalDecider",
+                                         "ConditionCheckSVar",
+                                         "ConditionSVarCompare",
+                                         "OrOtherConditionSVarCompare",
+                                         "ActivationZone"};
     return params;
 }
 
@@ -561,17 +566,20 @@ bool isCounterApi(const QString &api)
            api == QLatin1String("PutCounterAll") || api == QLatin1String("MoveCounter");
 }
 
+/// REG-COND-SVAR: a link that carries the resolver's generic ConditionCheckSVar$ gate (with ConditionSVarCompare$ or
+/// OrOtherConditionSVarCompare$). Every registered family runs the gate, so the family itself doesn't decide it.
+static bool hasConditionGate(const ScriptAbility &ability)
+{
+    return ability.has(QStringLiteral("ConditionCheckSVar")) || ability.has(QStringLiteral("ConditionSVarCompare")) ||
+           ability.has(QStringLiteral("OrOtherConditionSVarCompare"));
+}
+
 /// REG-COND-SVAR: a link of a registered family that carries the resolver's generic ConditionCheckSVar$ gate. A Mana
 /// ability (`AB$ Mana`) is resolved by server_mana, and an activated ChangeZone is not shown to be gated by the link
 /// resolver, so only a link (`DB$`/`SP$`) counts for those two.
 static bool hasRegisteredCondition(const ScriptAbility &ability)
 {
-    static const QSet<QString> apis = {
-        "Mana",       "MultiplyCounter",  "MakeCard",         "Investigate", "UntapAll",      "TapAll",
-        "DigUntil",   "CopySpellAbility", "CopyPermanent",    "ChangeZone",  "StoreSVar",     "WinsGame",
-        "Effect",     "ChangeZoneAll",    "ImmediateTrigger", "Scry",        "GenericChoice", "Dig",
-        "RepeatEach", "ChooseCard"};
-    return apis.contains(ability.api) && ability.has(QStringLiteral("ConditionCheckSVar")) &&
+    return EffectRegistry::instance().find(ability.api) != nullptr && hasConditionGate(ability) &&
            !((ability.api == QLatin1String("Mana") || ability.api == QLatin1String("ChangeZone")) &&
              ability.kind == QLatin1String("AB"));
 }
@@ -965,7 +973,8 @@ void checkParams(const ScriptAbility &ability,
                 reasons.append(QString::fromLatin1(reason));
             }
         }
-        return;
+        // TOKEN-GENERIC-GATES: the token-specific keys are judged above; the shared gate, activation, target and
+        // X-bound keys are judged below for every API (TokenEffect::parse leaves them to this reader).
     }
     const bool targetAvailable = hasTarget || ability.has(QStringLiteral("ValidTgts"));
     auto playerSupported = [&](const QString &who) {
@@ -1010,6 +1019,9 @@ void checkParams(const ScriptAbility &ability,
     };
     const bool playerProtection = isPlayerProtectionPump(ability) || isPlayerKeywordPump(ability);
     for (const auto &[key, value] : ability.params) {
+        if (ability.api == QLatin1String("Token") && !tokenSharesParam(key)) {
+            continue; // TokenEffect::parse judged it (the token-specific parameters)
+        }
         if (playerProtection && (key == QLatin1String("Defined") || key == QLatin1String("KW"))) {
             continue; // PLAYER-PROTECTION: read by isPlayerProtectionPump
         }
@@ -1023,7 +1035,7 @@ void checkParams(const ScriptAbility &ability,
         if (ability.kind == QLatin1String("AB") &&
             (key == QLatin1String("IsPresent") || key == QLatin1String("PresentCompare") ||
              key == QLatin1String("PresentZone") || key == QLatin1String("PlayerTurn") ||
-             key == QLatin1String("OpponentTurn") ||
+             key == QLatin1String("OpponentTurn") || key == QLatin1String("Condition") ||
              (svars && (key == QLatin1String("CheckSVar") || key == QLatin1String("SVarCompare"))))) {
             // KW-CLASS: an activation condition the server measures and enforces when the ability is activated.
             const StaticCondition gate = StaticCondition::parseParams(ability);
@@ -1085,6 +1097,19 @@ void checkParams(const ScriptAbility &ability,
         }
         if (ability.api == QLatin1String("Cleanup")) {
             continue; // every Cleanup parameter clears state the server does not keep
+        }
+        if (key == QLatin1String("XMin") || key == QLatin1String("XMax")) {
+            // X-BOUNDS: a bound on the X a cost asks the player to announce. X is read from the payment
+            // (Count$xPaid), so a bound the server can count changes nothing the effect does; one it can't read
+            // keeps the link manual.
+            if (!isInteger(value)) {
+                const CountExpr bound = svars ? CountExpr::parseAmount(value, *svars) : CountExpr();
+                if (!bound.isSupported() || !triggerValuesAvailable(bound, triggerScope) ||
+                    (bound.usesTarget() && !hasTarget)) {
+                    appendRootCauses(reasons, bound.unsupported, QStringLiteral("expr:%1.%2").arg(ability.api, key));
+                }
+            }
+            continue;
         }
         if ((key == QLatin1String("TargetMax") && value.trimmed() != QLatin1String("1")) ||
             (key == QLatin1String("TargetMin") && value.trimmed() != QLatin1String("0") &&
@@ -1211,7 +1236,7 @@ void checkParams(const ScriptAbility &ability,
             }
             continue;
         }
-        if (key == QLatin1String("ConditionSVarCompare")) {
+        if (key == QLatin1String("ConditionSVarCompare") || key == QLatin1String("OrOtherConditionSVarCompare")) {
             ConditionCompare cmp;
             bool ok = ability.has(QStringLiteral("ConditionCheckSVar")) && ConditionCompare::parse(value, cmp);
             QStringList causes;
@@ -1222,7 +1247,7 @@ void checkParams(const ScriptAbility &ability,
                 causes = rhs.unsupported;
             }
             if (!ok) {
-                appendRootCauses(reasons, causes, QStringLiteral("param:%1.ConditionSVarCompare").arg(ability.api));
+                appendRootCauses(reasons, causes, QStringLiteral("param:%1.%2").arg(ability.api, key));
             }
             continue;
         }
@@ -2252,34 +2277,44 @@ void checkChain(const CardFace &face,
     if (hasRegisteredCondition(ability)) {
         const auto textOf = [&](const QString &name) { return chainSvars.value(name, name).trimmed(); };
         const QString count = textOf(ability.param(QStringLiteral("ConditionCheckSVar")).trimmed());
-        ConditionCompare cmp;
-        QString operand;
-        if (ability.has(QStringLiteral("ConditionSVarCompare")) &&
-            ConditionCompare::parse(ability.param(QStringLiteral("ConditionSVarCompare")), cmp)) {
-            operand = cmp.operandSVar.isEmpty() ? QString() : textOf(cmp.operandSVar);
+        // Both compares test the same checked SVar; each may name its own operand.
+        QStringList operands;
+        for (const char *key : {"ConditionSVarCompare", "OrOtherConditionSVarCompare"}) {
+            ConditionCompare cmp;
+            if (ability.has(QLatin1String(key)) && ConditionCompare::parse(ability.param(QLatin1String(key)), cmp) &&
+                !cmp.operandSVar.isEmpty()) {
+                operands.append(textOf(cmp.operandSVar));
+            }
         }
+        const auto readsRememberedText = [](const QString &text) { return text.contains(QLatin1String("Remembered")); };
         // F1: within one resolve the size of what an earlier link remembered is measured when the link is planned,
         // after the producer planned it, and later links cannot change a list's size. Any other Remembered read
         // (a card's power, a computed count) stays manual, as does a Remembered count with no producer.
         const auto rememberedSize = [](const QString &text) {
             return text == QLatin1String("Remembered$Amount") || text == QLatin1String("Count$RememberedSize");
         };
-        const bool readsRemembered =
-            count.contains(QLatin1String("Remembered")) || operand.contains(QLatin1String("Remembered"));
-        const bool rememberedOnlyBySize = (!count.contains(QLatin1String("Remembered")) || rememberedSize(count)) &&
-                                          (!operand.contains(QLatin1String("Remembered")) || rememberedSize(operand));
+        bool readsRemembered = readsRememberedText(count);
+        bool rememberedOnlyBySize = !readsRememberedText(count) || rememberedSize(count);
+        bool anyRememberedSize = rememberedSize(count);
+        for (const QString &operand : operands) {
+            readsRemembered = readsRemembered || readsRememberedText(operand);
+            rememberedOnlyBySize = rememberedOnlyBySize && (!readsRememberedText(operand) || rememberedSize(operand));
+            anyRememberedSize = anyRememberedSize || rememberedSize(operand);
+        }
         if (readsRemembered &&
-            !(flow.remembers && rememberedOnlyBySize &&
-              !(flow.rememberedMayMissPlayers && (rememberedSize(count) || rememberedSize(operand))))) {
+            !(flow.remembers && rememberedOnlyBySize && !(flow.rememberedMayMissPlayers && anyRememberedSize))) {
             reasons.append(QStringLiteral("condition:Remembered"));
         }
-        if (ability.has(QStringLiteral("Optional")) && !movesRememberedFromLibraryIf(ability)) {
+        if (ability.has(QStringLiteral("Optional")) && !movesRememberedFromLibraryIf(ability) &&
+            !(ability.api == QLatin1String("Play") && ability.has(QStringLiteral("ConditionCheckSVar")))) {
+            // The plain "may" confirm is asked before the gate is measured. A handler that asks its own may after
+            // the condition is known (the suspend cast's Play, a remembered library move) is not refused here.
             reasons.append(QStringLiteral("condition:Optional"));
         }
         // H4a: a RepeatEach / GenericChoice measures its gate while the chain is expanded, where no trigger event,
         // target or remembered card is in hand yet; it reads the board alone.
         if (ability.api == QLatin1String("RepeatEach") || ability.api == QLatin1String("GenericChoice")) {
-            for (const QString &text : {count, operand}) {
+            for (const QString &text : QStringList{count} + operands) {
                 if (text.contains(QLatin1String("Trigger")) || text.contains(QLatin1String("Targeted")) ||
                     text.contains(QLatin1String("Remembered")) || text.contains(QLatin1String("Parent"))) {
                     reasons.append(QStringLiteral("condition:splice-reads-event"));
@@ -2308,13 +2343,16 @@ void checkChain(const CardFace &face,
             // F1-3 / F1-7: the guard re-reads the condition; Level 3 pause evaluates Scry/Surveil/pausedPick live.
             const bool reread = guardedWhenReached(face, ability);
             const ScriptAbility ungifted = giftGateOf(ability) != GiftGate::None ? withoutGiftGate(ability) : ability;
-            const bool pausesSvarHere = flow.plain && !ability.has(QStringLiteral("Optional")) &&
-                                        !count.contains(QLatin1String("Remembered")) &&
-                                        !operand.contains(QLatin1String("Remembered")) &&
+            bool anyRememberedText = readsRememberedText(count);
+            bool allStable = stable(count);
+            for (const QString &operand : operands) {
+                anyRememberedText = anyRememberedText || readsRememberedText(operand);
+                allStable = allStable && stable(operand);
+            }
+            const bool pausesSvarHere = flow.plain && !ability.has(QStringLiteral("Optional")) && !anyRememberedText &&
                                         (pausedPick(ungifted, &face.svars) || ability.api == QLatin1String("Scry") ||
                                          ability.api == QLatin1String("Surveil"));
-            if (!pausesSvarHere &&
-                ((!reread && (!stable(count) || !stable(operand))) || !(amount.isEmpty() || isInteger(amount)))) {
+            if (!pausesSvarHere && ((!reread && !allStable) || !(amount.isEmpty() || isInteger(amount)))) {
                 reasons.append(QStringLiteral("condition:after-") + flow.earlier);
             }
         }
@@ -3877,12 +3915,14 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
             if (ability.api != QLatin1String("SetState")) {
                 registeredReasons.removeAll(QStringLiteral("param:%1.ConditionCheckSVar").arg(ability.api));
                 registeredReasons.removeAll(QStringLiteral("param:%1.ConditionSVarCompare").arg(ability.api));
+                registeredReasons.removeAll(QStringLiteral("param:%1.OrOtherConditionSVarCompare").arg(ability.api));
             }
             ScriptAbility gateOnly = ability;
             gateOnly.params.clear();
             for (const auto &pair : ability.params) {
                 if (pair.first == QLatin1String("ConditionCheckSVar") ||
-                    pair.first == QLatin1String("ConditionSVarCompare")) {
+                    pair.first == QLatin1String("ConditionSVarCompare") ||
+                    pair.first == QLatin1String("OrOtherConditionSVarCompare")) {
                     gateOnly.params.append(pair);
                 }
             }
@@ -4274,6 +4314,12 @@ ScriptAbility bindTempRememberedChooser(const ScriptAbility &branch, int playerI
 bool isIgnoredParam(const QString &key)
 {
     static const QSet<QString> ignored = {"TgtPrompt", "SacMessage", "PrecostDesc", "CostDesc", "IsCurse", "DeckHints",
+                                          // TEXT-ONLY: prompt and title text (what a chooser or target prompt shows,
+                                          // a reveal's heading, an announce line). The server speaks its own prompts,
+                                          // so the value changes no rule and never blocks an effect.
+                                          "ChoiceTitle", "AnnounceTitle", "PrimaryPrompt", "ShowCurrentCard",
+                                          "OptionQuestion", "OptionPrompt", "OrString", "RevealTitle", "SelectPrompt",
+                                          "RepeatOptionalMessage", "OptionalAbilityPrompt",
                                           // PW-LOYALTY: marks a loyalty ability; the loyalty cost and the once-per-turn
                                           // limit are enforced where the ability is activated and paid
                                           "Planeswalker", "Ultimate",
