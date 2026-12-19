@@ -486,13 +486,22 @@ TEST(UnlessNonManaSupportTest, TheNewPartsAreReadForYouAndTheTriggeringPlayer)
 
 TEST(UnlessNonManaSupportTest, UnsupportedFormsKeepTheirCostReason)
 {
-    for (const char *cost : {"PayEnergy<X>", "ExileFromGrave<1/Card.TopGraveyardCreature>", "Return<X/Land>",
-                             "Return<1/CARDNAME>", "SubCounter<1/LOYALTY>", "SubCounter<X/OIL>", "Return<0/Land>"}) {
+    for (const char *cost : {"PayEnergy<X>", "Return<X/Land>", "Return<1/CARDNAME>", "SubCounter<1/LOYALTY>",
+                             "SubCounter<X/OIL>", "Return<0/Land>"}) {
         const UnlessSpec spec =
             parseUnless((std::string("DB$ Tap | UnlessCost$ ") + cost + " | UnlessPayer$ You").c_str());
         EXPECT_FALSE(spec.hasPart) << cost;
         EXPECT_EQ(spec.unsupported, QStringList{QStringLiteral("unless:cost:") + QString::fromLatin1(cost)}) << cost;
     }
+}
+
+TEST(UnlessNonManaSupportTest, TopGraveyardCreatureIsAPayableExile)
+{
+    // The selector is now read, so exiling the top creature card of the graveyard is a payable part.
+    const UnlessSpec spec =
+        parseUnless("DB$ Tap | UnlessCost$ ExileFromGrave<1/Card.TopGraveyardCreature> | UnlessPayer$ You");
+    EXPECT_TRUE(spec.isSupported());
+    EXPECT_TRUE(spec.hasPart);
 }
 
 TEST(UnlessNonManaSupportTest, DefinedPayersAreReadForNonManaCosts)

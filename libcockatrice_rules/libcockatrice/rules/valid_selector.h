@@ -153,6 +153,10 @@ struct CardFacts
     /// Q1c: `inZoneHand`, `inZoneGraveyard`, `inZoneExile`: the zone the card is in (`hand`, `grave`, `rfg`, ...);
     /// empty (unknown) where the caller did not read it.
     QString zoneName;
+    /// `TopLibrary` / `TopGraveyardCreature`: the card is the top card of its zone (first in a library and in a
+    /// graveyard, which is how the server keeps their order). topOfZoneKnown is false in other zones.
+    bool topOfZoneKnown = false;
+    bool isTopOfZone = false;
     /// `attackingYou`: the card attacks the resolving player or a planeswalker/battle that player controls.
     bool attackingYouKnown = false;
     bool attackingYou = false;
@@ -227,6 +231,10 @@ struct CardFacts
     /// dealt damage" record; marked damage clears at cleanup and on a zone change, which is when Forge forgets it too).
     bool dealtDamageKnown = false;
     bool dealtDamage = false;
+    /// `dealtDamageThisTurn` (damage the card DEALT this turn, not received): read from the turn history's per-object
+    /// damage record. dealtDamageByKnown is false where the history is not kept or was truncated.
+    bool dealtDamageByKnown = false;
+    bool dealtDamageByThisTurn = false;
     /// `equipped`: an Equipment is attached to the card. equippedKnown is false when an attached card's types are
     /// unknown.
     bool equippedKnown = false;
@@ -286,6 +294,24 @@ struct CardFacts
     /// battlefield). crewedThisTurnKnown is false where the card's game is not read.
     bool crewedThisTurnKnown = false;
     bool crewedThisTurn = false;
+    /// `SaddledThisTurn`: the Mount/Vehicle was saddled this turn (the same kind of turn-epoch record as crew).
+    bool saddledThisTurnKnown = false;
+    bool saddledThisTurn = false;
+    /// `IsSuspected`: the permanent is suspected (CR 701.58, a designation the server keeps on the card).
+    bool suspectedKnown = false;
+    bool isSuspected = false;
+    /// `foretold`: the card was foretold (CR 702.143): exiled face down with the foretold record, cast later from
+    /// exile. foretoldKnown is false for a face-down card of another player, whose exile state the resolving player
+    /// can't see.
+    bool foretoldKnown = false;
+    bool foretold = false;
+    /// `prepared` / `IsPrepared`: the permanent is prepared (a designation the server keeps on the card).
+    bool preparedKnown = false;
+    bool prepared = false;
+    /// `ActivePlayerCtrl`: controlled by the player whose turn it is. activePlayerKnown is false where the game is not
+    /// read; the fact is only answered for battlefield permanents, whose controller the zone knows.
+    bool activePlayerKnown = false;
+    bool controlledByActivePlayer = false;
     /// CARDFACTS-NAME-MANACOST: the card's name (`Count$Valid ...$DifferentCardNames`) and printed mana cost as written
     /// (`2 W U/B`, empty for a token or land; `Count$Devotion`). Each Known flag is false where the server can't say
     /// (a face-down card's name, a card without a script), which makes the count unanswerable.

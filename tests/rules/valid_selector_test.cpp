@@ -258,6 +258,103 @@ TEST(ValidSelectorState, WasDealtDamageThisTurn)
     EXPECT_EQ(s.matches(c), Match::No);
 }
 
+// Pillar 04 tail: the remaining selector properties the server answers from its facts.
+TEST(ValidSelectorState, FaceUpIsTheOtherSideOfFaceDown)
+{
+    CardFacts c = creature(2, 2, 2);
+    EXPECT_EQ(test("Creature.faceUp", c), Match::Unknown);
+    c.faceDownKnown = true;
+    EXPECT_EQ(test("Creature.faceUp", c), Match::Yes);
+    EXPECT_EQ(test("Creature.!faceUp", c), Match::No);
+    c.faceDown = true;
+    EXPECT_EQ(test("Creature.faceUp", c), Match::No);
+    EXPECT_EQ(test("Creature.!faceUp", c), Match::Yes);
+}
+
+TEST(ValidSelectorState, DealtDamageThisTurnReadsTheHistory)
+{
+    CardFacts c = creature(2, 2, 2);
+    EXPECT_EQ(test("Creature.dealtDamageThisTurn", c), Match::Unknown);
+    c.dealtDamageByKnown = true;
+    EXPECT_EQ(test("Creature.dealtDamageThisTurn", c), Match::No);
+    c.dealtDamageByThisTurn = true;
+    EXPECT_EQ(test("Creature.dealtDamageThisTurn", c), Match::Yes);
+}
+
+TEST(ValidSelectorState, TopOfZoneProps)
+{
+    CardFacts c = creature(2, 2, 2);
+    EXPECT_EQ(test("Creature.TopLibrary", c), Match::Unknown); // no zone read
+    c.zoneName = "deck";
+    EXPECT_EQ(test("Creature.TopLibrary", c), Match::Unknown); // order not read
+    c.topOfZoneKnown = true;
+    EXPECT_EQ(test("Creature.TopLibrary", c), Match::No);
+    c.isTopOfZone = true;
+    EXPECT_EQ(test("Creature.TopLibrary", c), Match::Yes);
+    c.zoneName = "grave";
+    EXPECT_EQ(test("Creature.TopLibrary", c), Match::No); // a firm No outside the library
+    EXPECT_EQ(test("Creature.TopGraveyard", c), Match::Yes);
+    EXPECT_EQ(test("Creature.TopGraveyardCreature", c), Match::Yes);
+    CardFacts land = c;
+    land.types = {"Land"};
+    EXPECT_EQ(test("Card.TopGraveyardCreature", land), Match::No); // top, but not a creature
+    c.isTopOfZone = false;
+    EXPECT_EQ(test("Creature.TopGraveyard", c), Match::No);
+    EXPECT_EQ(test("Creature.TopGraveyardCreature", c), Match::No);
+    c.zoneName = "hand";
+    EXPECT_EQ(test("Creature.TopGraveyard", c), Match::No);
+}
+
+TEST(ValidSelectorState, DesignationProps)
+{
+    CardFacts c = creature(2, 2, 2);
+    EXPECT_EQ(test("Creature.SaddledThisTurn", c), Match::Unknown);
+    c.saddledThisTurnKnown = true;
+    EXPECT_EQ(test("Creature.SaddledThisTurn", c), Match::No);
+    c.saddledThisTurn = true;
+    EXPECT_EQ(test("Creature.SaddledThisTurn", c), Match::Yes);
+    EXPECT_EQ(test("Creature.IsSuspected", c), Match::Unknown);
+    c.suspectedKnown = true;
+    c.isSuspected = true;
+    EXPECT_EQ(test("Creature.IsSuspected", c), Match::Yes);
+    EXPECT_EQ(test("Creature.prepared", c), Match::Unknown);
+    c.preparedKnown = true;
+    EXPECT_EQ(test("Creature.prepared", c), Match::No);
+    EXPECT_EQ(test("Creature.IsPrepared", c), Match::No);
+    c.prepared = true;
+    EXPECT_EQ(test("Creature.IsPrepared", c), Match::Yes);
+    EXPECT_EQ(test("Creature.foretold", c), Match::Unknown);
+    c.foretoldKnown = true;
+    c.foretold = true;
+    EXPECT_EQ(test("Creature.foretold", c), Match::Yes);
+}
+
+TEST(ValidSelectorState, ActivePlayerAndRememberedPlayerCtrl)
+{
+    CardFacts c = creature(2, 2, 2);
+    EXPECT_EQ(test("Creature.ActivePlayerCtrl", c), Match::Unknown);
+    c.activePlayerKnown = true;
+    EXPECT_EQ(test("Creature.ActivePlayerCtrl", c), Match::No);
+    c.controlledByActivePlayer = true;
+    EXPECT_EQ(test("Creature.ActivePlayerCtrl", c), Match::Yes);
+    EXPECT_EQ(test("Creature.RememberedPlayerCtrl", c), Match::Unknown);
+    c.rememberedPlayerKnown = true;
+    c.controlledByRememberedPlayer = true;
+    EXPECT_EQ(test("Creature.RememberedPlayerCtrl", c), Match::Yes);
+}
+
+TEST(ValidSelector, PlayerWordForms)
+{
+    using W = ValidSelector::PlayerWord;
+    EXPECT_EQ(ValidSelector::parsePlayerWord("You"), W::You);
+    EXPECT_EQ(ValidSelector::parsePlayerWord("Player.You"), W::You);
+    EXPECT_EQ(ValidSelector::parsePlayerWord("Opponent"), W::Opponent);
+    EXPECT_EQ(ValidSelector::parsePlayerWord("Player.Opponent"), W::Opponent);
+    EXPECT_EQ(ValidSelector::parsePlayerWord("Player.Other"), W::Opponent);
+    EXPECT_EQ(ValidSelector::parsePlayerWord("Player"), W::Player);
+    EXPECT_EQ(ValidSelector::parsePlayerWord("Player.withMostLife"), W::None);
+}
+
 TEST(ValidSelectorState, EquippedAndAttached)
 {
     CardFacts c = creature(2, 2, 2);
@@ -672,6 +769,20 @@ TEST(ValidSelectorJ5e, AnyTargetsWithNegatedTypeKeepPlayersAndFilterCards)
     EXPECT_EQ(spec.cards.matches(land), Match::No); // not a creature, planeswalker or battle
     EXPECT_TRUE(TargetSpec::parse("Any.!EnchantedBy").isSupported());
     EXPECT_EQ(TargetSpec::parse("Any.!EnchantedBy").players, TargetSpec::Any);
+}
+
+TEST(ValidSelectorJ5e, AnyTargetsWithNegatedCommanderKeepPlayers)
+{
+    // A player is never a commander, so `!IsCommander` holds for one and the players stay.
+    const TargetSpec spec = TargetSpec::parse("Any.!IsCommander");
+    EXPECT_TRUE(spec.isSupported());
+    EXPECT_EQ(spec.players, TargetSpec::Any);
+    CardFacts c = creature(1, 1, 1);
+    EXPECT_EQ(spec.cards.matches(c), Match::Unknown); // not known to be a commander or not
+    c.commanderKnown = true;
+    EXPECT_EQ(spec.cards.matches(c), Match::Yes);
+    c.isCommander = true;
+    EXPECT_EQ(spec.cards.matches(c), Match::No);
 }
 
 TEST(ValidSelectorJ5e, AnyTargetsWithACardOnlyPropertyStayManual)

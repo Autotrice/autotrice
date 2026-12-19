@@ -1574,6 +1574,18 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         }
         if (card->getZone()) {
             facts.zoneName = card->getZone()->getName(); // Q1c: `inZoneHand` / `inZoneGraveyard` / `inZoneExile`
+            // `TopLibrary` / `TopGraveyardCreature`: the server keeps the top card first in both a library and a
+            // graveyard (a card moved into a graveyard is inserted at the front), so the top of either is its first
+            // card.
+            const Server_CardZone *zone = card->getZone();
+            const QList<Server_Card *> &zoneCards = zone->getCards();
+            if (!zoneCards.isEmpty() && zone->getName() == ZoneNames::DECK) {
+                facts.topOfZoneKnown = true;
+                facts.isTopOfZone = zoneCards.first() == card;
+            } else if (!zoneCards.isEmpty() && zone->getName() == ZoneNames::GRAVE) {
+                facts.topOfZoneKnown = true;
+                facts.isTopOfZone = zoneCards.first() == card;
+            }
             // `suspended`: face up in exile with a time counter (how the server keeps suspend; a card that left exile
             // is not suspended any more).
             facts.suspendedKnown = true;
@@ -1607,6 +1619,10 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         // attachments.
         facts.dealtDamageKnown = true;
         facts.dealtDamage = card->getDamage() > 0;
+        facts.suspectedKnown = true;
+        facts.isSuspected = card->isSuspected();
+        facts.preparedKnown = true;
+        facts.prepared = card->isPrepared();
         facts.ringbearerKnown = true;
         facts.isRingbearer = card->isRingBearer();
         facts.attachedKnown = true;
@@ -1647,6 +1663,13 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 facts.attackedThisTurn =
                     !history->attackedPlayersBySource.value(qMakePair(quintptr(card), card->getZoneChanges()))
                          .isEmpty();
+            }
+            // `dealtDamageThisTurn` (damage the card dealt): the history's per-object damage record, keyed like the
+            // attack record. A truncated history may have lost entries, so it answers nothing then.
+            if (history && !history->damageTruncated) {
+                facts.dealtDamageByKnown = true;
+                facts.dealtDamageByThisTurn =
+                    history->damageDoneBy.value(qMakePair(quintptr(card), card->getZoneChanges())) > 0;
             }
         }
         bool attachmentsKnown = true;
@@ -1882,6 +1905,12 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     // KW-CREW: crewed in the current turn (the epoch ends it without a cleanup step).
                     facts.crewedThisTurnKnown = true;
                     facts.crewedThisTurn = card->isCrewed(game->getTurnEpoch());
+                    // SaddledThisTurn reads the same turn-epoch record as crew; ActivePlayerCtrl compares the
+                    // permanent's controller (the zone's player) with the player whose turn it is.
+                    facts.saddledThisTurnKnown = true;
+                    facts.saddledThisTurn = card->isSaddled(game->getTurnEpoch());
+                    facts.activePlayerKnown = true;
+                    facts.controlledByActivePlayer = game->getActivePlayer() == zone->getPlayer()->getPlayerId();
                 }
                 if (!card->getEnteredCastFrom().isEmpty()) {
                     facts.keywords.append(rules::TriggerSelfState::castMarker());
@@ -2232,6 +2261,10 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             }
         }
     }
+    // `foretold`: kept here, after the base-facts caches, because whether the resolving player may know it depends
+    // on who is asking: a face-down exiled card's foretold state is hidden from the other players.
+    facts.foretoldKnown = !card->getFaceDown() || youControl;
+    facts.foretold = card->getForetoldEpoch() >= 0;
     if (noHostCache) {
         noHostCache->sourceFactsNoHost.insert(card, facts);
     }
