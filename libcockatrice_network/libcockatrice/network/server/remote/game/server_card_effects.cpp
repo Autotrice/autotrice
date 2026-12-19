@@ -591,7 +591,8 @@ Legality cardTargetLegality(const rules::CardScriptLibrary &library,
                             const Server_Card *source = nullptr,
                             const QStringList &otherZones = {},
                             const Server_Card *targeting = nullptr,
-                            std::optional<int> xValue = std::nullopt)
+                            std::optional<int> xValue = std::nullopt,
+                            bool allowStackAbilities = false)
 {
     Server_CardZone *zone = card->getZone();
     const bool onBattlefield = zone && zone->getName() == QLatin1String(ZoneNames::TABLE);
@@ -608,13 +609,14 @@ Legality cardTargetLegality(const rules::CardScriptLibrary &library,
         reason = QStringLiteral("%1 is phased out").arg(nameOf(card)); // PHASING: it can't be targeted
         return Legality::Illegal;
     }
-    // S1a1: a `TgtZone$ Stack` target is another spell: not the spell itself, and not an ability token.
+    // S1a1: a `TgtZone$ Stack` target is another spell: not the spell itself, and not an ability token. A
+    // CopySpellAbility may target an ability token (TargetType$ Triggered/Activated), so it allows them.
     if (zone->getName() == QLatin1String(ZoneNames::STACK)) {
         if (card == targeting) {
             reason = QStringLiteral("%1 can't target itself").arg(nameOf(card));
             return Legality::Illegal;
         }
-        if (card->isOfferedTrigger() || card->isOfferedAbility()) {
+        if ((card->isOfferedTrigger() || card->isOfferedAbility()) && !allowStackAbilities) {
             reason = QStringLiteral("%1 is an ability, not a spell").arg(nameOf(card));
             return Legality::Illegal;
         }
@@ -1036,11 +1038,12 @@ Legality readTarget(const rules::CardScriptLibrary &library,
     }
     Server_Player *controller = nullptr;
     const rules::CounterKinds counterKinds = rules::CounterKinds::parse(link.param(QStringLiteral("TargetType")));
-    const Legality legality = link.api == QLatin1String("Counter")
-                                  ? stackTargetLegality(library, caster, spec, valid, card, spell, controller,
-                                                        reasonOut, xValue, &counterKinds)
-                                  : cardTargetLegality(library, caster, spec, valid, card, controller, reasonOut,
-                                                       source, otherZones, spell, xValue);
+    const Legality legality =
+        link.api == QLatin1String("Counter")
+            ? stackTargetLegality(library, caster, spec, valid, card, spell, controller, reasonOut, xValue,
+                                  &counterKinds)
+            : cardTargetLegality(library, caster, spec, valid, card, controller, reasonOut, source, otherZones, spell,
+                                 xValue, link.api == QLatin1String("CopySpellAbility"));
     if (legality != Legality::Legal) {
         return legality;
     }
@@ -1277,8 +1280,9 @@ void collectLegalTargets(const rules::CardScriptLibrary &library,
             Server_CardZone *zone = player->getZones().value(zoneName);
             for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
                 Server_Player *controller = nullptr;
-                const Legality legality = cardTargetLegality(library, caster, spec, valid, card, controller, ignored,
-                                                             source, otherZones, spell, xValue);
+                const Legality legality =
+                    cardTargetLegality(library, caster, spec, valid, card, controller, ignored, source, otherZones,
+                                       spell, xValue, link.api == QLatin1String("CopySpellAbility"));
                 if (legality == Legality::Unknown) {
                     unknownSeen = true;
                 } else if (legality == Legality::Legal && (!constrained || named.contains(controller))) {
@@ -1722,9 +1726,10 @@ QString resolvePermanentSpellImpl(Server_Game *game,
                                   ResolveRecord *recordOut,
                                   PromptCursor *cursor)
 {
-    if (card->getDestroyOnZoneChange()) {
-        return QStringLiteral("a copy of a permanent spell is put onto the battlefield by hand");
-    }
+    // A copy of a permanent spell becomes a token permanent (CR 707.10c): the copy token on the stack goes onto the
+    // battlefield like the spell it copies, keeping the name, P/T, modes and X it copied (LKI: its own snapshot, so
+    // the original spell may be gone). It is already a token, so its copiable values stay on the same card object.
+    const bool spellCopy = card->getDestroyOnZoneChange();
     PromptCursor noPrompts;
     PromptCursor &prompts = cursor ? *cursor : noPrompts;
     auto ask = [&](const PromptSpec &spec, QStringList &keys) {
@@ -1764,6 +1769,10 @@ QString resolvePermanentSpellImpl(Server_Game *game,
     const QSet<int> blessingBefore = game->getCitysBlessingHolders();
     if (!effecthandlers::enterPermanentSpell(game, caster, card, ges, record.steps)) {
         return QStringLiteral("the spell could not be put onto the battlefield; use Play on it");
+    }
+    if (spellCopy) {
+        // The move itself skips tokens: note it so its enters replacements run and its enters triggers are offered.
+        game->noteEntered(card);
     }
     if (!plans.isEmpty()) {
         EnterBatch::commitPreMove(game, library, {card}, {caster}, plans, ges, record.steps, &record);
@@ -6964,6 +6973,13 @@ QString runResolveSegment(SegmentContext &seg,
             }
             const QList<Server_Player *> milling = targeted ? targetedMillers : definedPlayers(defined);
             const bool rememberMilled = link.param(QStringLiteral("RememberMilled")).trimmed() == QLatin1String("True");
+            // CHOSEN-STATE: Imprint$ True keeps the milled cards on the source permanent, where a later link reads
+            // them as Defined$ Imprinted. Only a permanent on the battlefield can hold them.
+            const bool imprint = link.param(QStringLiteral("Imprint")).trimmed() == QLatin1String("True");
+            if (imprint && (!sourcePermanent || !sourcePermanent->getZone() ||
+                            sourcePermanent->getZone()->getName() != QLatin1String(ZoneNames::TABLE))) {
+                return QStringLiteral("the source of the imprint is not on the battlefield; resolve it by hand");
+            }
             if (rememberMilled && !handChangedBy.isEmpty()) {
                 return QStringLiteral("remembering the milled cards depends on what %1 did first "
                                       "(prompt:after-%1); resolve it by hand")
@@ -6978,6 +6994,7 @@ QString runResolveSegment(SegmentContext &seg,
                     (next.param(QStringLiteral("Origin")).contains(QLatin1String("Graveyard")) &&
                      next.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile"));
             }
+            QList<Server_Card *> imprintCards; // CHOSEN-STATE: the milled cards Imprint$ True keeps on the source
             for (Server_Player *p : milling) {
                 // The cards a Mill takes are the library's top ones as the plan sees it; one Mill link after another
                 // continues below the cards the earlier ones take.
@@ -7004,6 +7021,11 @@ QString runResolveSegment(SegmentContext &seg,
                         handChangedByOther = true;
                         handChangedBy = QStringLiteral("mill");
                     }
+                    // CR 701.17c: a milled card is still found in a public zone, not in a hand or library.
+                    const bool countsAsMilled = !verdict.redirector || toExile;
+                    if (imprint && countsAsMilled) {
+                        imprintCards.append(top);
+                    }
                     if (!rememberMilled) {
                         continue;
                     }
@@ -7012,8 +7034,7 @@ QString runResolveSegment(SegmentContext &seg,
                         return QStringLiteral("%1 changes where cards go; resolve it by hand")
                             .arg(nameOf(verdict.redirector));
                     }
-                    // CR 701.17c: a milled card is still found in a public zone, not in a hand or library.
-                    if (!verdict.redirector || toExile) {
+                    if (countsAsMilled) {
                         remembered.cards.append(top);
                     }
                 }
@@ -7022,7 +7043,16 @@ QString runResolveSegment(SegmentContext &seg,
             if (rememberMilled) {
                 remembered.produced = true;
             }
+            if (imprint && !imprintCards.isEmpty()) {
+                // The later links of this plan read the cards now; the source keeps them once the plan runs.
+                remembered.imprinted.append(imprintCards);
+            }
             steps.append({Step::Mill, milling, amount});
+            if (imprint && !imprintCards.isEmpty()) {
+                Step imprintStep{Step::Handler, {}, 0};
+                imprintStep.effect = effecthandlers::makeImprintEffect(sourcePermanent, imprintCards, true);
+                steps.append(imprintStep);
+            }
             ++supportedEffects;
         } else if (api == QLatin1String("BecomeMonarch") || api == QLatin1String("TakeInitiative")) {
             QList<Server_Player *> holders;
