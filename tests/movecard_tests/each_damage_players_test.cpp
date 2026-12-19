@@ -7,6 +7,7 @@
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
+#include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
@@ -92,8 +93,20 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"golem", "Name:Test Golem\nManaCost:4\nTypes:Creature Golem\nPT:4/4\n"},
     {"leech", "Name:Test Leech\nManaCost:1 B\nTypes:Creature Leech\nPT:1/1\nK:Lifelink\n"},
+    {"walker", "Name:Test Walker\nManaCost:3 U\nTypes:Legendary Planeswalker Tester\nLoyalty:3\n"},
+    {"siege", "Name:Test Siege\nManaCost:2 R\nTypes:Battle Siege\nDefense:5\n"},
+    {"doubler", "Name:Test Doubler\nManaCost:2 R\nTypes:Artifact\n"
+                "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Permanent,Player | "
+                "ReplaceWith$ DmgTwice\n"
+                "SVar:DmgTwice:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ X\n"
+                "SVar:X:ReplaceCount$DamageAmount/Twice\n"},
     {"zap", "Name:Test Zap\nManaCost:1 R\nTypes:Sorcery\n"
             "A:SP$ EachDamage | ValidCards$ Creature.YouCtrl | NumDmg$ Count$CardPower | ValidTgts$ Player\n"},
+    {"zapwalker", "Name:Test Zap Walker\nManaCost:1 R\nTypes:Sorcery\n"
+                  "A:SP$ EachDamage | ValidCards$ Creature.YouCtrl | NumDmg$ Count$CardPower | "
+                  "ValidTgts$ Planeswalker\n"},
+    {"zapbattle", "Name:Test Zap Battle\nManaCost:1 R\nTypes:Sorcery\n"
+                  "A:SP$ EachDamage | ValidCards$ Creature.YouCtrl | NumDmg$ Count$CardPower | ValidTgts$ Battle\n"},
     {"burnall", "Name:Test Burn All\nManaCost:1 R\nTypes:Sorcery\n"
                 "A:SP$ EachDamage | ValidCards$ Creature.YouCtrl | NumDmg$ Count$CardPower | Defined$ Opponent\n"},
     {"selfhit", "Name:Test Self Hit\nManaCost:1 R\nTypes:Sorcery\n"
@@ -107,13 +120,16 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Zap", "Test Burn All", "Test Self Hit", "Test Duel"}) {
+    for (const char *name : {"Test Zap", "Test Zap Walker", "Test Zap Battle", "Test Burn All", "Test Self Hit",
+                             "Test Duel", "Test Doubler"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
         deck.addCard("Test Bear", "main");
         deck.addCard("Test Golem", "main");
         deck.addCard("Test Leech", "main");
+        deck.addCard("Test Walker", "main");
+        deck.addCard("Test Siege", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -232,6 +248,17 @@ protected:
         ResponseContainer rc(0);
         return player->cmdUndoResolve(cmd, rc, ges);
     }
+
+    /// A prevention shield of @p amount on @p card.
+    void shield(const Server_Card *card, int amount)
+    {
+        EndOfTurnBuff buff;
+        buff.targetPlayerId = card->getZone()->getPlayer()->getPlayerId();
+        buff.targetCardId = card->getId();
+        buff.preventAmount = amount;
+        buff.sourceName = "Test Ward";
+        game->addEotBuffs({buff});
+    }
 };
 
 static int life(Server_Player *player)
@@ -341,6 +368,91 @@ TEST_F(EachDamagePlayersTest, TwoTargetedCreaturesDamageEachOtherByToughness)
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
     EXPECT_EQ(golem->getDamage(), 0);
     EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1);
+}
+
+static int counterOf(const Server_Card *card, const char *kind)
+{
+    return card->getCounter(card->counterIdForType(QString::fromLatin1(kind)));
+}
+
+TEST_F(EachDamagePlayersTest, PlaneswalkerRecipientLosesLoyaltyAndUndoes)
+{
+    startGame();
+    put(players[0], "Test Golem"); // 4 power
+    Server_Card *walker = put(players[1], "Test Walker");
+    ASSERT_TRUE(walker->setCounterByType(QStringLiteral("loyalty"), 6));
+    Server_Card *spell = put(players[0], "Test Zap Walker", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, walker), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(counterOf(walker, "loyalty"), 2);
+    EXPECT_EQ(walker->getDamage(), 0); // loyalty counters, not marked damage
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(counterOf(walker, "loyalty"), 6);
+}
+
+TEST_F(EachDamagePlayersTest, BattleRecipientLosesDefenseAndUndoes)
+{
+    startGame();
+    put(players[0], "Test Golem"); // 4 power
+    Server_Card *siege = put(players[1], "Test Siege");
+    ASSERT_TRUE(siege->setCounterByType(QStringLiteral("defense"), 5));
+    Server_Card *spell = put(players[0], "Test Zap Battle", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, siege), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(counterOf(siege, "defense"), 1);
+    EXPECT_EQ(siege->getDamage(), 0);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(counterOf(siege, "defense"), 5);
+}
+
+TEST_F(EachDamagePlayersTest, PlaneswalkerRecipientWithAPreventionShieldStaysManual)
+{
+    startGame();
+    put(players[0], "Test Golem");
+    Server_Card *walker = put(players[1], "Test Walker");
+    ASSERT_TRUE(walker->setCounterByType(QStringLiteral("loyalty"), 6));
+    shield(walker, 3);
+    Server_Card *spell = put(players[0], "Test Zap Walker", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, walker), Response::RespOk);
+    GameEventStorage ges;
+    resolve(players[0], spell, ges);
+    EXPECT_FALSE(refusalOf(ges).isEmpty());
+    EXPECT_EQ(counterOf(walker, "loyalty"), 6);
+}
+
+TEST_F(EachDamagePlayersTest, PlaneswalkerRecipientWithADamageReplacementStaysManual)
+{
+    startGame();
+    put(players[0], "Test Golem");
+    put(players[2], "Test Doubler");
+    Server_Card *walker = put(players[1], "Test Walker");
+    ASSERT_TRUE(walker->setCounterByType(QStringLiteral("loyalty"), 6));
+    Server_Card *spell = put(players[0], "Test Zap Walker", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, walker), Response::RespOk);
+    GameEventStorage ges;
+    resolve(players[0], spell, ges);
+    EXPECT_FALSE(refusalOf(ges).isEmpty());
+    EXPECT_EQ(counterOf(walker, "loyalty"), 6);
+}
+
+TEST_F(EachDamagePlayersTest, PlaneswalkerWithTwoCounterKindsStaysManual)
+{
+    startGame();
+    put(players[0], "Test Golem");
+    Server_Card *walker = put(players[1], "Test Walker");
+    ASSERT_TRUE(walker->setCounterByType(QStringLiteral("loyalty"), 3));
+    ASSERT_TRUE(walker->setCounterByType(QStringLiteral("+1/+1"), 1));
+    Server_Card *spell = put(players[0], "Test Zap Walker", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, walker), Response::RespOk);
+    GameEventStorage ges;
+    resolve(players[0], spell, ges);
+    EXPECT_FALSE(refusalOf(ges).isEmpty());
+    EXPECT_EQ(counterOf(walker, "loyalty"), 3);
+    EXPECT_EQ(counterOf(walker, "+1/+1"), 1);
 }
 
 } // namespace
