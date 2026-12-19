@@ -5569,6 +5569,9 @@ QString runResolveSegment(SegmentContext &seg,
     // their one loyalty or defense counter. Nothing in the chain moves the damaged cards before the end.
     // @p source: the permanent a link's DamageSource$ names, whose own keywords change the damage (null: the
     // spell/ability).
+    // S2b: a permanent-held redirect DamageBodyLine is planned by planDamageRedirectBody instead of the gate (which
+    // blocks every DamageBodyLine). An Effect-held one stays blocked: hasDamageRedirectBody then says false.
+    const bool bodyFirst = effecthandlers::hasDamageRedirectBody(game, library);
     auto damageRefusal = [&](const Server_Card *source = nullptr, bool sourceMine = true,
                              const QString &damageApi = {}) {
         QStringList sourceKeywords = face.keywords;
@@ -5594,11 +5597,13 @@ QString runResolveSegment(SegmentContext &seg,
                 }
             }
         }
-        if (const effectsupport::EventGateResult gate =
-                effectsupport::eventGate(game, library, players, rules::ReplacementSpec::DamageEvent, nullptr, {}, {},
-                                         true, true, nameOf(card), damageApi, QStringLiteral("resolve"));
-            !gate.allowed()) {
-            return gate.reason;
+        if (!bodyFirst) {
+            if (const effectsupport::EventGateResult gate =
+                    effectsupport::eventGate(game, library, players, rules::ReplacementSpec::DamageEvent, nullptr, {},
+                                             {}, true, true, nameOf(card), damageApi, QStringLiteral("resolve"));
+                !gate.allowed()) {
+                return gate.reason;
+            }
         }
         return QString();
     };
@@ -5836,6 +5841,15 @@ QString runResolveSegment(SegmentContext &seg,
         return QString();
     };
     auto damageCard = [&](Server_Card *permanent, Server_Player *battlefield, int amount) {
+        if (amount > 0 && bodyFirst) {
+            // S2b: redirect bodies are planned for player victims only, so a permanent one replaces stays manual.
+            // One that does not match this permanent replaces nothing, and the damage is dealt as usual.
+            const effectsupport::DamageBodyHit body = effectsupport::damageBody(
+                game, library, effectDamageSource, effectDamageSourceController, battlefield, permanent, amount, false);
+            if (!body.refusal.isEmpty()) {
+                return body.refusal;
+            }
+        }
         if (amount > 0) {
             const effectsupport::DamageRedirect redirect =
                 effectsupport::damageRedirect(game, library, effectDamageSource, effectDamageSourceController,
@@ -7595,6 +7609,30 @@ QString runResolveSegment(SegmentContext &seg,
                 }
                 QList<Server_Player *> hurtNow;
                 for (Server_Player *p : affected) {
+                    if (bodyFirst) {
+                        // S2b: the permanent-held redirect body replaces this damage (the gate was skipped for it).
+                        effecthandlers::DamageRedirectBodyPlan body = effecthandlers::planDamageRedirectBody(
+                            game, library, players, handlerContext, effectDamageSource, effectDamageSourceController, p,
+                            amount);
+                        if (!body.refusal.isEmpty()) {
+                            return body.refusal;
+                        }
+                        if (body.applied) {
+                            for (const std::shared_ptr<PlannedEffect> &effect : body.effects) {
+                                Step step{Step::Handler, {}, 0};
+                                step.effect = effect;
+                                steps.append(step);
+                            }
+                            if (const int rest = amount - body.redirected; rest > 0) {
+                                Step hurt{Step::Life, {p}, -rest};
+                                hurt.dealsDamage = true;
+                                steps.append(hurt);
+                            }
+                            continue;
+                        }
+                        // No body matches this damage: it is dealt like any other. The gate stays skipped only
+                        // because the board-wide body line it would block is not this event's replacer.
+                    }
                     const effectsupport::DamageRedirect redirect =
                         effectsupport::damageRedirect(game, library, effectDamageSource, effectDamageSourceController,
                                                       p, nullptr, amount, false, retiredEffects);
