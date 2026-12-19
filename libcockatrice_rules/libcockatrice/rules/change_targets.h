@@ -12,10 +12,12 @@ namespace rules
 {
 
 /**
- * What a Forge `ChangeTargets` link asks for (CHANGE-TARGETS): "change the target of target spell with a single target",
- * "you may choose new targets for target spell". Parsing only. The stack object is named by one target (`ValidTgts$` with
- * `TargetType$`) or by `Defined$ TriggeredSpellAbility`. Everything outside the captured set (DefinedMagnet$,
- * ChangeSingleTarget$, RandomTarget$, Chooser$, UnlessCost$, TargetRestriction$, TargetValidTargeting$, Defined$ Targeted,
+ * What a Forge `ChangeTargets` link asks for (CHANGE-TARGETS): "change the target of target spell with a single
+ * target", "you may choose new targets for target spell". Parsing only. The stack object is named by one target
+ * (`ValidTgts$` with `TargetType$`) or by `Defined$ TriggeredSpellAbility` (the spell a trigger is about), `Targeted`
+ * (what an earlier link of the chain targeted) or `Remembered` (what an earlier link of the resolve remembered, if it
+ * is still on the stack). `TargetRestriction$` is read as player words and/or card selectors. Everything outside the
+ * captured set (DefinedMagnet$, ChangeSingleTarget$, RandomTarget$, Chooser$, UnlessCost$, TargetValidTargeting$,
  * numTargets / IsTargeting filters, ...) adds a reason to `unsupported` and the link stays manual.
  */
 struct ChangeTargetsSpec
@@ -32,13 +34,21 @@ struct ChangeTargetsSpec
     QString targetingText;
     ValidSelector targeting;
     QList<ValidSelector::PlayerWord> targetingPlayers;
-    /// `TargetRestriction$` made only of player words: the new target must be one of these players.
+    /// `TargetRestriction$` as written; the new target must be one of the player words in `restrictPlayers` when it is
+    /// a player, and match the card selector `restrict` when it is a card (`restrictsCards`).
+    QString restrictText;
     QList<ValidSelector::PlayerWord> restrictPlayers;
+    ValidSelector restrict;
+    bool restrictsCards = false;
     QStringList unsupported;    ///< short reasons, deduplicated, in the order met
 
     [[nodiscard]] bool hasTargeting() const
     {
         return !targetingText.isEmpty();
+    }
+    [[nodiscard]] bool hasRestriction() const
+    {
+        return !restrictText.isEmpty();
     }
     /// Does the player word list @p words admit a player who is (@p isYou) the link's controller?
     [[nodiscard]] static bool playerAdmitted(const QList<ValidSelector::PlayerWord> &words, bool isYou);
