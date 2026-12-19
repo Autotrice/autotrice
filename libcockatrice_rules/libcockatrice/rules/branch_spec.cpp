@@ -1,8 +1,8 @@
 #include "branch_spec.h"
 
+#include "count_expr.h"
 #include "effect_registry.h"
 #include "script_support.h"
-#include "count_expr.h"
 #include "static_condition.h"
 
 #include <QSet>
@@ -59,7 +59,8 @@ void addSide(const QString &name,
             plan.reasons << QStringLiteral("param:Branch.ValidTgts"); // arrows are read once for the whole chain
             return;
         }
-        if (sub.has(QStringLiteral("ConditionCheckSVar")) || sub.has(QStringLiteral("ConditionSVarCompare"))) {
+        if (sub.has(QStringLiteral("ConditionCheckSVar")) || sub.has(QStringLiteral("ConditionSVarCompare")) ||
+            sub.has(QStringLiteral("OrOtherConditionSVarCompare"))) {
             plan.reasons << QStringLiteral("param:Branch.nested-condition");
             return;
         }

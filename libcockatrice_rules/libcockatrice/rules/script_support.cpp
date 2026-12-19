@@ -153,9 +153,14 @@ const QHash<QString, QSet<QString>> &supportedApis()
 /// Parameters any ability may carry: chaining and costs. Costs are not paid or checked yet.
 const QSet<QString> &commonParams()
 {
-    static const QSet<QString> params = {
-        "Cost",          "SubAbility", "Optional", "OptionalDecider", "ConditionCheckSVar", "ConditionSVarCompare",
-        "ActivationZone"};
+    static const QSet<QString> params = {"Cost",
+                                         "SubAbility",
+                                         "Optional",
+                                         "OptionalDecider",
+                                         "ConditionCheckSVar",
+                                         "ConditionSVarCompare",
+                                         "OrOtherConditionSVarCompare",
+                                         "ActivationZone"};
     return params;
 }
 
@@ -560,17 +565,20 @@ bool isCounterApi(const QString &api)
            api == QLatin1String("PutCounterAll") || api == QLatin1String("MoveCounter");
 }
 
+/// REG-COND-SVAR: a link that carries the resolver's generic ConditionCheckSVar$ gate (with ConditionSVarCompare$ or
+/// OrOtherConditionSVarCompare$). Every registered family runs the gate, so the family itself doesn't decide it.
+static bool hasConditionGate(const ScriptAbility &ability)
+{
+    return ability.has(QStringLiteral("ConditionCheckSVar")) || ability.has(QStringLiteral("ConditionSVarCompare")) ||
+           ability.has(QStringLiteral("OrOtherConditionSVarCompare"));
+}
+
 /// REG-COND-SVAR: a link of a registered family that carries the resolver's generic ConditionCheckSVar$ gate. A Mana
 /// ability (`AB$ Mana`) is resolved by server_mana, and an activated ChangeZone is not shown to be gated by the link
 /// resolver, so only a link (`DB$`/`SP$`) counts for those two.
 static bool hasRegisteredCondition(const ScriptAbility &ability)
 {
-    static const QSet<QString> apis = {
-        "Mana",       "MultiplyCounter",  "MakeCard",         "Investigate", "UntapAll",      "TapAll",
-        "DigUntil",   "CopySpellAbility", "CopyPermanent",    "ChangeZone",  "StoreSVar",     "WinsGame",
-        "Effect",     "ChangeZoneAll",    "ImmediateTrigger", "Scry",        "GenericChoice", "Dig",
-        "RepeatEach", "ChooseCard"};
-    return apis.contains(ability.api) && ability.has(QStringLiteral("ConditionCheckSVar")) &&
+    return EffectRegistry::instance().find(ability.api) != nullptr && hasConditionGate(ability) &&
            !((ability.api == QLatin1String("Mana") || ability.api == QLatin1String("ChangeZone")) &&
              ability.kind == QLatin1String("AB"));
 }
@@ -1160,7 +1168,7 @@ void checkParams(const ScriptAbility &ability,
             }
             continue;
         }
-        if (key == QLatin1String("ConditionSVarCompare")) {
+        if (key == QLatin1String("ConditionSVarCompare") || key == QLatin1String("OrOtherConditionSVarCompare")) {
             ConditionCompare cmp;
             bool ok = ability.has(QStringLiteral("ConditionCheckSVar")) && ConditionCompare::parse(value, cmp);
             QStringList causes;
@@ -1171,7 +1179,7 @@ void checkParams(const ScriptAbility &ability,
                 causes = rhs.unsupported;
             }
             if (!ok) {
-                appendRootCauses(reasons, causes, QStringLiteral("param:%1.ConditionSVarCompare").arg(ability.api));
+                appendRootCauses(reasons, causes, QStringLiteral("param:%1.%2").arg(ability.api, key));
             }
             continue;
         }
@@ -2151,34 +2159,44 @@ void checkChain(const CardFace &face,
     if (hasRegisteredCondition(ability)) {
         const auto textOf = [&](const QString &name) { return chainSvars.value(name, name).trimmed(); };
         const QString count = textOf(ability.param(QStringLiteral("ConditionCheckSVar")).trimmed());
-        ConditionCompare cmp;
-        QString operand;
-        if (ability.has(QStringLiteral("ConditionSVarCompare")) &&
-            ConditionCompare::parse(ability.param(QStringLiteral("ConditionSVarCompare")), cmp)) {
-            operand = cmp.operandSVar.isEmpty() ? QString() : textOf(cmp.operandSVar);
+        // Both compares test the same checked SVar; each may name its own operand.
+        QStringList operands;
+        for (const char *key : {"ConditionSVarCompare", "OrOtherConditionSVarCompare"}) {
+            ConditionCompare cmp;
+            if (ability.has(QLatin1String(key)) && ConditionCompare::parse(ability.param(QLatin1String(key)), cmp) &&
+                !cmp.operandSVar.isEmpty()) {
+                operands.append(textOf(cmp.operandSVar));
+            }
         }
+        const auto readsRememberedText = [](const QString &text) { return text.contains(QLatin1String("Remembered")); };
         // F1: within one resolve the size of what an earlier link remembered is measured when the link is planned,
         // after the producer planned it, and later links cannot change a list's size. Any other Remembered read
         // (a card's power, a computed count) stays manual, as does a Remembered count with no producer.
         const auto rememberedSize = [](const QString &text) {
             return text == QLatin1String("Remembered$Amount") || text == QLatin1String("Count$RememberedSize");
         };
-        const bool readsRemembered =
-            count.contains(QLatin1String("Remembered")) || operand.contains(QLatin1String("Remembered"));
-        const bool rememberedOnlyBySize = (!count.contains(QLatin1String("Remembered")) || rememberedSize(count)) &&
-                                          (!operand.contains(QLatin1String("Remembered")) || rememberedSize(operand));
+        bool readsRemembered = readsRememberedText(count);
+        bool rememberedOnlyBySize = !readsRememberedText(count) || rememberedSize(count);
+        bool anyRememberedSize = rememberedSize(count);
+        for (const QString &operand : operands) {
+            readsRemembered = readsRemembered || readsRememberedText(operand);
+            rememberedOnlyBySize = rememberedOnlyBySize && (!readsRememberedText(operand) || rememberedSize(operand));
+            anyRememberedSize = anyRememberedSize || rememberedSize(operand);
+        }
         if (readsRemembered &&
-            !(flow.remembers && rememberedOnlyBySize &&
-              !(flow.rememberedMayMissPlayers && (rememberedSize(count) || rememberedSize(operand))))) {
+            !(flow.remembers && rememberedOnlyBySize && !(flow.rememberedMayMissPlayers && anyRememberedSize))) {
             reasons.append(QStringLiteral("condition:Remembered"));
         }
-        if (ability.has(QStringLiteral("Optional")) && !movesRememberedFromLibraryIf(ability)) {
+        if (ability.has(QStringLiteral("Optional")) && !movesRememberedFromLibraryIf(ability) &&
+            !(ability.api == QLatin1String("Play") && ability.has(QStringLiteral("ConditionCheckSVar")))) {
+            // The plain "may" confirm is asked before the gate is measured. A handler that asks its own may after
+            // the condition is known (the suspend cast's Play, a remembered library move) is not refused here.
             reasons.append(QStringLiteral("condition:Optional"));
         }
         // H4a: a RepeatEach / GenericChoice measures its gate while the chain is expanded, where no trigger event,
         // target or remembered card is in hand yet; it reads the board alone.
         if (ability.api == QLatin1String("RepeatEach") || ability.api == QLatin1String("GenericChoice")) {
-            for (const QString &text : {count, operand}) {
+            for (const QString &text : QStringList{count} + operands) {
                 if (text.contains(QLatin1String("Trigger")) || text.contains(QLatin1String("Targeted")) ||
                     text.contains(QLatin1String("Remembered")) || text.contains(QLatin1String("Parent"))) {
                     reasons.append(QStringLiteral("condition:splice-reads-event"));
@@ -2207,13 +2225,16 @@ void checkChain(const CardFace &face,
             // F1-3 / F1-7: the guard re-reads the condition; Level 3 pause evaluates Scry/Surveil/pausedPick live.
             const bool reread = guardedWhenReached(face, ability);
             const ScriptAbility ungifted = giftGateOf(ability) != GiftGate::None ? withoutGiftGate(ability) : ability;
-            const bool pausesSvarHere = flow.plain && !ability.has(QStringLiteral("Optional")) &&
-                                        !count.contains(QLatin1String("Remembered")) &&
-                                        !operand.contains(QLatin1String("Remembered")) &&
+            bool anyRememberedText = readsRememberedText(count);
+            bool allStable = stable(count);
+            for (const QString &operand : operands) {
+                anyRememberedText = anyRememberedText || readsRememberedText(operand);
+                allStable = allStable && stable(operand);
+            }
+            const bool pausesSvarHere = flow.plain && !ability.has(QStringLiteral("Optional")) && !anyRememberedText &&
                                         (pausedPick(ungifted, &face.svars) || ability.api == QLatin1String("Scry") ||
                                          ability.api == QLatin1String("Surveil"));
-            if (!pausesSvarHere &&
-                ((!reread && (!stable(count) || !stable(operand))) || !(amount.isEmpty() || isInteger(amount)))) {
+            if (!pausesSvarHere && ((!reread && !allStable) || !(amount.isEmpty() || isInteger(amount)))) {
                 reasons.append(QStringLiteral("condition:after-") + flow.earlier);
             }
         }
@@ -3780,12 +3801,14 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
             if (ability.api != QLatin1String("SetState")) {
                 registeredReasons.removeAll(QStringLiteral("param:%1.ConditionCheckSVar").arg(ability.api));
                 registeredReasons.removeAll(QStringLiteral("param:%1.ConditionSVarCompare").arg(ability.api));
+                registeredReasons.removeAll(QStringLiteral("param:%1.OrOtherConditionSVarCompare").arg(ability.api));
             }
             ScriptAbility gateOnly = ability;
             gateOnly.params.clear();
             for (const auto &pair : ability.params) {
                 if (pair.first == QLatin1String("ConditionCheckSVar") ||
-                    pair.first == QLatin1String("ConditionSVarCompare")) {
+                    pair.first == QLatin1String("ConditionSVarCompare") ||
+                    pair.first == QLatin1String("OrOtherConditionSVarCompare")) {
                     gateOnly.params.append(pair);
                 }
             }

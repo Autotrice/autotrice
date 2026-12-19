@@ -455,7 +455,8 @@ public:
         gated.params.erase(std::remove_if(gated.params.begin(), gated.params.end(),
                                           [](const auto &pair) {
                                               return pair.first == QLatin1String("ConditionCheckSVar") ||
-                                                     pair.first == QLatin1String("ConditionSVarCompare");
+                                                     pair.first == QLatin1String("ConditionSVarCompare") ||
+                                                     pair.first == QLatin1String("OrOtherConditionSVarCompare");
                                           }),
                            gated.params.end());
         const rules::EffectStaticSpec spec = rules::EffectStaticSpec::parse(gated, *svars);
