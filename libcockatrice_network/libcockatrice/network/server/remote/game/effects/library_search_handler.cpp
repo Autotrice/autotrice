@@ -98,19 +98,22 @@ public:
                         Server_Card *_attachHost = nullptr,
                         Server_Player *_hostController = nullptr,
                         Server_Player *_attachPlayer = nullptr,
-                        bool _faceDown = false)
+                        bool _faceDown = false,
+                        Server_Player *_enterer = nullptr)
         : game(_game), player(_player), cardIds(std::move(_cardIds)), destination(std::move(_destination)),
           tapped(_tapped), reveal(_reveal), source(std::move(_source)), mode(_mode), shuffle(_shuffle),
           libraryX(_libraryX), announceEmpty(_announceEmpty), alsoFrom(std::move(_alsoFrom)),
           manualTableReasons(std::move(_manualTableReasons)), attachHost(_attachHost), hostController(_hostController),
-          attachPlayer(_attachPlayer), faceDown(_faceDown)
+          attachPlayer(_attachPlayer), faceDown(_faceDown), enterer(_enterer)
     {
     }
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
-        Server_CardZone *to = player->getZones().value(destination);
+        // Q2d `GainControl$ True`: the found card enters the caster's battlefield, not the library owner's.
+        Server_Player *receiver = enterer ? enterer : player;
+        Server_CardZone *to = receiver->getZones().value(destination);
         if (!deck || !to) {
             return;
         }
@@ -146,7 +149,7 @@ public:
                     move.set_face_down(true); // Q2c: exiled face down, known to its owner alone
                 }
                 const int x = mode == SearchMode::Position ? libraryX : 0;
-                if (mutators::moveCard(player, ges, from, {&move}, to, x,
+                if (mutators::moveCard(receiver, ges, from, {&move}, to, x,
                                        to->getName() == QLatin1String(ZoneNames::TABLE) ? kAutoTableRow : 0) !=
                     Response::RespOk) {
                     continue;
@@ -158,12 +161,12 @@ public:
             if (mode == SearchMode::Move && destination == QLatin1String(ZoneNames::TABLE)) {
                 const Server_Card *entered = to->getCard(cardId);
                 if (tapped && entered && !entered->getTapped()) {
-                    mutators::setCardTapped(player, ges, cardId, true, false);
+                    mutators::setCardTapped(receiver, ges, cardId, true, false);
                 }
                 if (entered && attachHost) {
                     // B3 `AttachedTo$`: the pick enters the battlefield, then is attached to the host. Undo needs no
                     // step of its own: the card leaving the battlefield detaches it.
-                    effecthandlers::attachEnteredCard(ges, player, player, const_cast<Server_Card *>(entered),
+                    effecthandlers::attachEnteredCard(ges, receiver, player, const_cast<Server_Card *>(entered),
                                                       attachHost, hostController);
                 }
                 if (entered && attachPlayer) {
@@ -174,17 +177,17 @@ public:
                     attach.set_start_zone(ZoneNames::TABLE);
                     attach.set_card_id(cardId);
                     attach.set_target_player_id(attachPlayer->getPlayerId());
-                    ges.enqueueGameEvent(attach, player->getPlayerId());
+                    ges.enqueueGameEvent(attach, receiver->getPlayerId());
                     Event_GameLogNotice attached;
                     attached.set_notice_type(Event_GameLogNotice::AURA_ATTACHED);
                     attached.set_card_id(cardId);
                     attached.set_card_name(nameOf(entered).toStdString());
                     attached.set_reason(attachPlayer->getPlayerName().toStdString());
-                    ges.enqueueGameEvent(attached, player->getPlayerId());
+                    ges.enqueueGameEvent(attached, receiver->getPlayerId());
                 }
                 if (entered) {
                     if (const QString reason = manualTableReasons.value(cardId); !reason.isEmpty()) {
-                        effecthandlers::emitManualEnterNotice(ges, player->getPlayerId(), entered, reason);
+                        effecthandlers::emitManualEnterNotice(ges, receiver->getPlayerId(), entered, reason);
                     }
                 }
             }
@@ -248,6 +251,7 @@ private:
     Server_Player *hostController;          ///< whose battlefield attachHost is on
     Server_Player *attachPlayer;            ///< B5 `AttachedToPlayer$`: the player the Curse is attached to, or null
     bool faceDown;                          ///< Q2c `ExileFaceDown$ True`: the picked cards are exiled face down
+    Server_Player *enterer; ///< Q2d `GainControl$ True`: who receives the found cards on the battlefield
 };
 
 /// ZO1: one named library card (`Defined$ TopOfLibrary`) goes to the hand, graveyard or exile (face down on request),
@@ -354,12 +358,11 @@ QString planSearchBy(const rules::ScriptAbility &link,
         spec.destination == Zone::Library && spec.rememberChanged && !spec.hasLibraryPosition && !spec.tapped;
     // Another chooser: the owner's hand, graveyard, exile or library top/bottom. The battlefield (who controls the
     // card, ETB for the owner) and other origin zones stay manual; so does a library move that isn't a position.
-    if (otherChooser &&
-        ((spec.destination == Zone::Battlefield && (spec.gainControl || link.has(QStringLiteral("GainControl")))) ||
-         !spec.originAlternatives.isEmpty() ||
-         (spec.destination == Zone::Library && !remembersInLibrary &&
-          (!spec.hasLibraryPosition || spec.rememberChanged)) ||
-         (spec.reorder && spec.destination != Zone::Library))) {
+    // Q2d: the chooser taking the found card onto their own battlefield (`GainControl$ True`) is read below.
+    if (otherChooser && (!spec.originAlternatives.isEmpty() ||
+                         (spec.destination == Zone::Library && !remembersInLibrary &&
+                          (!spec.hasLibraryPosition || spec.rememberChanged)) ||
+                         (spec.reorder && spec.destination != Zone::Library))) {
         return manual;
     }
     // RAMP-SEARCH: a search may end with the cards left in the library (remembered for the next links: "reveal them,
@@ -383,6 +386,14 @@ QString planSearchBy(const rules::ScriptAbility &link,
     if (!effectsupport::amountOf(link, QStringLiteral("ChangeNum"), ctx, &wanted, QStringLiteral("1")) || wanted < 0 ||
         !spec.defined.isEmpty()) {
         return manual;
+    }
+    // Q2d `GainControl$ True`: the caster takes the found card onto their own battlefield (Acquire, Bribery).
+    Server_Player *receiver = nullptr;
+    if (spec.gainControl && spec.destination == Zone::Battlefield) {
+        receiver = ctx.caster;
+        if (!receiver || receiver->getConceded()) {
+            return QStringLiteral("can't tell who gets the found card; resolve it by hand");
+        }
     }
     // `Shuffle$ False` is automated only when a later link shuffles (the support check); the move itself doesn't.
     // `NoShuffle$ True` is the same: a later link shuffles.
@@ -516,7 +527,8 @@ QString planSearchBy(const rules::ScriptAbility &link,
             // The pick is private, so a card that can't go onto the host refuses the whole search without naming it.
             for (Server_Card *candidate : candidates) {
                 if (unchecked.contains(candidate) ||
-                    !effecthandlers::attachedToRefusal(ctx, candidate, searcher, attachHost, attachController)
+                    !effecthandlers::attachedToRefusal(ctx, candidate, receiver ? receiver : searcher, attachHost,
+                                                       attachController)
                          .isEmpty()) {
                     return QStringLiteral("a card this search can find can't be attached to the permanent, or the "
                                           "server can't tell; search by hand");
@@ -733,7 +745,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
     out.effects.append(std::make_shared<LibrarySearchEffect>(
         ctx.game, searcher, chosenIds, destination, spec.tapped, reveal, nameOf(ctx.spell), mode, shuffle,
         spec.libraryPosition == -1 ? -1 : 0, !fromRemembered, alsoFrom, std::move(manualTableReasons), attachHost,
-        attachController, attachPlayer, spec.exileFaceDown));
+        attachController, attachPlayer, spec.exileFaceDown, receiver));
     return {};
 }
 
