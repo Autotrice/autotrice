@@ -5763,6 +5763,12 @@ void Server_Game::setDraftComplete(bool complete)
     draftComplete = complete;
 }
 
+void Server_Game::setDraftSeats(const QStringList &seats)
+{
+    QMutexLocker locker(&gameMutex);
+    draftSeats = seats;
+}
+
 gaplog::GapRecorder &Server_Game::gapRecorder() const
 {
     if (!rules->gapRecorderPtr) {

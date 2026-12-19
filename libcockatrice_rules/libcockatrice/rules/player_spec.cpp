@@ -156,4 +156,56 @@ bool PlayerSpec::usesTriggered() const
            kind == Kind::TriggeredTarget || kind == Kind::TriggeredSourceController;
 }
 
+bool PlayerSpec::namesOwner() const
+{
+    switch (kind) {
+        case Kind::You:
+        case Kind::Each:
+        case Kind::Opponents:
+        case Kind::ChosenPlayer:
+        case Kind::TargetedPlayer:
+        case Kind::TriggeredPlayer:
+        case Kind::TriggeredTarget:
+        case Kind::TriggeredDefendingPlayer:
+            return true;
+        case Kind::Unsupported:
+            // H10a: ParentTarget is read as the chain's targeted player.
+            return form == QLatin1String("ParentTarget");
+        default:
+            return false;
+    }
+}
+
+Match PlayerSpec::matchesOwner(const CardFacts &facts) const
+{
+    // One named player: the owner must be it. An owner or id the facts don't carry is Unknown, never No.
+    auto single = [&facts](int id) -> Match {
+        return (!facts.ownerKnown || facts.ownerId < 0 || id < 0) ? Match::Unknown
+               : facts.ownerId == id                              ? Match::Yes
+                                                                  : Match::No;
+    };
+    switch (kind) {
+        case Kind::You:
+            return !facts.ownerKnown ? Match::Unknown : facts.youOwn ? Match::Yes : Match::No;
+        case Kind::Opponents:
+            // Every player but the caster: a known owner that isn't you is one of them.
+            return !facts.ownerKnown ? Match::Unknown : facts.youOwn ? Match::No : Match::Yes;
+        case Kind::Each:
+            return facts.ownerKnown ? Match::Yes : Match::Unknown;
+        case Kind::ChosenPlayer:
+            return single(facts.ownedBy.chosen);
+        case Kind::TargetedPlayer:
+            return single(facts.ownedBy.targeted);
+        case Kind::TriggeredPlayer:
+            return single(facts.ownedBy.triggered);
+        case Kind::TriggeredTarget:
+            return single(facts.ownedBy.triggeredTarget);
+        case Kind::TriggeredDefendingPlayer:
+            return single(facts.ownedBy.triggeredDefender);
+        default:
+            break;
+    }
+    return form == QLatin1String("ParentTarget") ? single(facts.ownedBy.parentTarget) : Match::Unknown;
+}
+
 } // namespace rules

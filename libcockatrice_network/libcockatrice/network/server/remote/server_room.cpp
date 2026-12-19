@@ -381,6 +381,12 @@ Response::ResponseCode Server_Room::processJoinGameCommand(const Command_JoinGam
     }
 
     GameRoleInfo roleInfo{.isJudge = cmd.join_as_judge(), .isSpectator = cmd.spectator()};
+    // A running draft locks its seats: only the drafters may (re)join as players, and spectators.
+    const QStringList draftSeats = game->getDraftSeats();
+    if (!roleInfo.isSpectator && !draftSeats.isEmpty() &&
+        !draftSeats.contains(QString::fromStdString(userInterface->getUserInfo()->name()))) {
+        return Response::RespContextError;
+    }
     Response::ResponseCode result = game->checkJoin(
         userInterface->getUserInfo(), QString::fromStdString(cmd.password()), roleInfo, cmd.override_restrictions());
     if (result == Response::RespOk) {

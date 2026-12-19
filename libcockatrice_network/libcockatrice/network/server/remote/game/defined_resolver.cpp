@@ -553,7 +553,20 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                     rules::CardFacts facts =
                         serverrules::factsOf(*ctx.library, card, player == ctx.caster, false, false);
                     facts.ownerKnown = true; // a graveyard belongs to its owner
+                    facts.ownerId = player->getPlayerId();
                     facts.youOwn = player == ctx.caster;
+                    // OWNED-BY: the ids an `OwnedBy <spec>` word can name in this resolve; an id it does not have
+                    // stays -1, which answers Unknown rather than No.
+                    facts.ownedBy.chosen = ctx.chosenPlayer ? ctx.chosenPlayer->getPlayerId() : -1;
+                    facts.ownedBy.targeted = ctx.targetPlayer ? ctx.targetPlayer->getPlayerId() : -1;
+                    facts.ownedBy.parentTarget =
+                        ctx.parentTargetController ? ctx.parentTargetController->getPlayerId() : -1;
+                    if (ctx.spell && ctx.spell->isOfferedTrigger()) {
+                        const TriggerEventRecord &event = ctx.spell->getOfferedEvent();
+                        facts.ownedBy.triggered = event.player;
+                        facts.ownedBy.triggeredTarget = event.damagedPlayer;
+                        facts.ownedBy.triggeredDefender = event.defendingPlayer;
+                    }
                     const rules::Match m = spec.selector.matches(facts);
                     if (m == rules::Match::Unknown) {
                         return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
