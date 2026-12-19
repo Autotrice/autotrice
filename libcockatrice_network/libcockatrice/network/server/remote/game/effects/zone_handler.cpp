@@ -3011,7 +3011,7 @@ private:
             return reason;
         }
         if (ctx.markLeaving) {
-            ctx.markLeaving(card);
+            ctx.markLeaving(card, destination);
         }
         out.effects.append(std::make_shared<LeaveBattlefieldEffect>(card, controller, owner, destination, x,
                                                                     counterType, counterAmount));
