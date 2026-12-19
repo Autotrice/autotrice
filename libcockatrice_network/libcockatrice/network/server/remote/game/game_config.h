@@ -35,6 +35,8 @@ struct GameConfig
     int prereleasePodSize = 4;
     /// Minutes per event round, for the clock shown in the lobby (not enforced).
     int prereleaseRoundMinutes = 50;
+    /// The event's resume code (empty outside events).
+    QString prereleaseCode;
 };
 
 #endif

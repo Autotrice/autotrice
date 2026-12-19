@@ -1190,9 +1190,10 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
 
     QString description = nameFromStdString(cmd.description());
     const bool draftEvent = cmd.has_draft_event() && cmd.draft_event();
-    const bool prereleaseEvent = !draftEvent && cmd.has_prerelease_event() && cmd.prerelease_event();
+    // A regular draft event also sends prerelease_event: its lobby pairs Swiss rounds like a prerelease event.
+    const bool prereleaseEvent = cmd.has_prerelease_event() && cmd.prerelease_event();
     // A sealed Commander event is a prerelease event: its lobby is still no Commander game, its pods are.
-    const bool sealedCommander = prereleaseEvent && cmd.has_sealed_commander() && cmd.sealed_commander();
+    const bool sealedCommander = prereleaseEvent && !draftEvent && cmd.has_sealed_commander() && cmd.sealed_commander();
     const int eventRounds =
         prereleaseEvent ? qBound(1, cmd.has_event_rounds() ? static_cast<int>(cmd.event_rounds()) : 3, 10) : 3;
     const int eventPodSize =
@@ -1201,6 +1202,14 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
         prereleaseEvent
             ? qBound(1, cmd.has_event_round_minutes() ? static_cast<int>(cmd.event_round_minutes()) : 50, 600)
             : 50;
+    // A resume code reopens a saved event; otherwise the event gets a fresh one.
+    QString eventCode;
+    if (prereleaseEvent) {
+        const QString asked = cmd.has_event_resume_code()
+                                  ? QString::fromStdString(cmd.event_resume_code()).trimmed().toUpper()
+                                  : QString();
+        eventCode = asked.isEmpty() ? Server_PrereleaseStore::generateCode() : asked;
+    }
     bool commanderRules = !prereleaseEvent && cmd.has_commander_rules() && cmd.commander_rules();
     if (commanderRules && !hasClientFeature(COMMANDER_RULES_CLIENT_FEATURE)) {
         return refuseCommanderRulesClient(rc);
@@ -1252,7 +1261,8 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
                       .sealedCommander = sealedCommander,
                       .prereleaseRounds = eventRounds,
                       .prereleasePodSize = eventPodSize,
-                      .prereleaseRoundMinutes = eventRoundMinutes};
+                      .prereleaseRoundMinutes = eventRoundMinutes,
+                      .prereleaseCode = eventCode};
 
     auto *game = new Server_Game(config, room);
 
@@ -1261,7 +1271,7 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
     room->addGame(game);
     if (prereleaseEvent) {
         room->addPrereleaseEvent(gameId, QString::fromStdString(userInfo->name()), sealedCommander, eventRounds,
-                                 eventPodSize, eventRoundMinutes);
+                                 eventPodSize, eventRoundMinutes, eventCode);
     }
     if (draftEvent) {
         room->addDraftEvent(gameId, QString::fromStdString(userInfo->name()));
@@ -1280,6 +1290,11 @@ Response::ResponseCode Server_ProtocolHandler::cmdPrereleaseNextRound(const Comm
     const QSharedPointer<Server_PrereleaseEvent> event = room->getPrereleaseEvent(cmd.event_id());
     if (!event) {
         return Response::RespNameNotFound;
+    }
+    // A regular draft event pairs its rounds only once the draft is over.
+    if (const QSharedPointer<Server_DraftEvent> draft = room->getDraftEvent(cmd.event_id());
+        draft && !draft->complete()) {
+        return Response::RespContextError;
     }
     return event->startNextRound(QString::fromStdString(userInfo->name()));
 }
@@ -1497,6 +1512,10 @@ Response::ResponseCode Server_ProtocolHandler::cmdPrereleasePoolSubmit(const Com
     re->set_user_name(me.toStdString());
     if (status == Server_PrereleasePools::Status::Ok) {
         re->mutable_card()->CopyFrom(cmd.card());
+        const QString code = server->getPrereleasePools().codeOf(cmd.event_id());
+        if (!code.isEmpty()) {
+            server->getPrereleaseStore().savePools(code, server->getPrereleasePools().poolsByCode().value(code));
+        }
     }
     const Response::ResponseCode code = fillPoolStatus(re, status, why);
     rc.setResponseExtension(re);
@@ -1557,6 +1576,12 @@ Response::ResponseCode Server_ProtocolHandler::cmdPrereleasePoolClear(const Comm
     const QString me = QString::fromStdString(userInfo->name());
     const QString who = QString::fromStdString(cmd.user_name());
     const auto status = server->getPrereleasePools().clear(cmd.event_id(), me, who);
+    if (status == Server_PrereleasePools::Status::Ok) {
+        const QString code = server->getPrereleasePools().codeOf(cmd.event_id());
+        if (!code.isEmpty()) {
+            server->getPrereleaseStore().savePools(code, server->getPrereleasePools().poolsByCode().value(code));
+        }
+    }
     auto *re = new Response_PrereleasePool;
     re->set_event_id(cmd.event_id());
     re->set_user_name(who.toStdString());

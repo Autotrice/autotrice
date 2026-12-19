@@ -299,9 +299,9 @@ Server_Game::Server_Game(const GameConfig &config, Server_Room *_room)
       startingLifeTotal(config.startingLifeTotal), shareDecklistsOnLoad(config.shareDecklistsOnLoad),
       shufflePlayers(config.shufflePlayers), commanderRules(config.commanderRules),
       automateCardEffects(config.automateCardEffects), prereleaseEvent(config.prereleaseEvent),
-      draftEvent(config.draftEvent), sealedCommander(config.sealedCommander), inactivityCounter(0),
-      startTimeOfThisGame(0), secondsElapsed(0), firstGameStarted(false), turnOrderReversed(false),
-      startTime(QDateTime::currentDateTime()), pingClock(nullptr),
+      draftEvent(config.draftEvent), sealedCommander(config.sealedCommander), prereleaseCode(config.prereleaseCode),
+      inactivityCounter(0), startTimeOfThisGame(0), secondsElapsed(0), firstGameStarted(false),
+      turnOrderReversed(false), startTime(QDateTime::currentDateTime()), pingClock(nullptr),
       deckValidationStrategy(new Server_DefaultDeckValidationStrategy),
       lifecycleStrategy(new Server_DefaultLifecycleStrategy), matchResultStrategy(new Server_NullMatchResultStrategy),
       gameMutex()
@@ -5322,6 +5322,9 @@ void Server_Game::getInfo(ServerInfo_Game &result) const
         if (prereleaseEvent) {
             result.set_prerelease_event(true);
             result.set_sealed_commander(sealedCommander);
+            if (!prereleaseCode.isEmpty()) {
+                result.set_prerelease_event_code(prereleaseCode.toStdString());
+            }
         }
         if (draftEvent) {
             result.set_draft_event(true);
@@ -5709,12 +5712,17 @@ void Server_Game::withdrawDrawOffer(GameEventStorage &ges)
     ges.enqueueGameEvent(cleared, offeredBy);
 }
 
-void Server_Game::setPrereleaseMatch(int eventId, const QStringList &players, bool commanderSealed)
+void Server_Game::setPrereleaseMatch(int eventId, const QStringList &players, bool commanderSealed, bool draftEvent)
 {
     prereleaseEventId = eventId;
     sealedCommander = commanderSealed;
     reservedPlayers = players;
-    deckValidationStrategy.reset(new Server_PrereleaseDeckValidation(eventId, commanderSealed));
+    if (draftEvent) {
+        // A regular draft event's match: the deck still comes from the drafted pool, not from the deck itself.
+        deckValidationStrategy.reset(new Server_DraftDeckValidation(eventId, commanderSealed));
+    } else {
+        deckValidationStrategy.reset(new Server_PrereleaseDeckValidation(eventId, commanderSealed));
+    }
 }
 
 void Server_Game::setDraftComplete(bool complete)
