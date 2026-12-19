@@ -1775,9 +1775,15 @@ void Server_Game::recordTurnHistory(const TriggerEvent &event)
             // YouSurveilThisTurn: the cards looked at (the handler passes how many).
             editTurnHistory().surveilled[event.controllerId] += qMax(0, event.eventAmount);
             break;
-        case rules::TriggerSpec::Event::Discarded:
-            ++editTurnHistory().discarded[event.controllerId];
+        case rules::TriggerSpec::Event::Discarded: {
+            rules::TurnHistory &history = editTurnHistory();
+            ++history.discarded[event.controllerId];
+            // KW-MAYHEM: remember which card it was, so it may be cast from a graveyard for its Mayhem cost this turn.
+            if (event.subject) {
+                history.discardedCards.insert(quintptr(event.subject.data()));
+            }
             break;
+        }
         case rules::TriggerSpec::Event::CommitCrime:
             ++editTurnHistory().crimes[event.controllerId];
             break;

@@ -183,8 +183,7 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
     spec.validCard = ValidSelector::parse(valid);
     // EquippedBy / EnchantedBy / AttachedBy: the watcher is attached to the card that moved (CardFacts::attachedBy).
     if (valid.isEmpty() || !spec.validCard.isSupported()) {
-        spec.unsupported.append(QStringLiteral("trigger-valid:") +
-                                (valid.isEmpty() ? QStringLiteral("(none)") : valid));
+        eventparams::appendSelectorReasons(spec.validCard, spec.unsupported);
     }
     // Watchers sit on the battlefield, in a graveyard or in the command zone (TriggerSpec::watchZones).
     const QString zones = trigger.param(QStringLiteral("TriggerZones")).trimmed();

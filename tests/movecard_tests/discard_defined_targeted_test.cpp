@@ -22,11 +22,12 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
@@ -38,6 +39,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -94,15 +96,32 @@ public:
 const char *kScripts[][2] = {
     // Archon of Cruelty's shape: a targeted Sacrifice whose Discard subability names the same target by Defined$.
     {"gloom", "Name:Test Gloom Archon\nManaCost:4 B\nTypes:Sorcery\n"
-             "A:SP$ Sacrifice | ValidTgts$ Player | SacValid$ Creature | SubAbility$ DBDiscard\n"
-             "SVar:DBDiscard:DB$ Discard | Defined$ Targeted | NumCards$ 1 | Mode$ TgtChoose\n"},
+              "A:SP$ Sacrifice | ValidTgts$ Player | SacValid$ Creature | SubAbility$ DBDiscard\n"
+              "SVar:DBDiscard:DB$ Discard | Defined$ Targeted | NumCards$ 1 | Mode$ TgtChoose\n"},
     // Cephalid Broker's shape: Defined$ TargetedPlayer spelled out, no Sacrifice ahead of it.
-    {"wring", "Name:Test Wring\nManaCost:3 U\nTypes:Sorcery\nA:SP$ Draw | ValidTgts$ Player | NumCards$ 2 | "
-              "SubAbility$ DBDiscard\nSVar:DBDiscard:DB$ Discard | Defined$ TargetedPlayer | NumCards$ 2 | Mode$ TgtChoose\n"},
+    {"wring",
+     "Name:Test Wring\nManaCost:3 U\nTypes:Sorcery\nA:SP$ Draw | ValidTgts$ Player | NumCards$ 2 | "
+     "SubAbility$ DBDiscard\nSVar:DBDiscard:DB$ Discard | Defined$ TargetedPlayer | NumCards$ 2 | Mode$ TgtChoose\n"},
     // A creature-targeted link: Defined$ TargetedOrController falls back to the targeted card's controller.
     {"blight", "Name:Test Blight Pump\nManaCost:2 B\nTypes:Sorcery\nA:SP$ Pump | ValidTgts$ Creature | "
                "SubAbility$ DBDiscard\nSVar:DBDiscard:DB$ Discard | Defined$ TargetedOrController | NumCards$ 1 | "
                "Mode$ TgtChoose\n"},
+    // DISCARD-DEFINED: a delayed trigger carries the cards an earlier link remembered and the discard takes exactly
+    // them.
+    {"omen", "Name:Test Omen\nManaCost:B\nTypes:Sorcery\n"
+             "A:SP$ RevealHand | Defined$ Player.Opponent | RememberRevealed$ True | SubAbility$ Delay\n"
+             "SVar:Delay:DB$ DelayedTrigger | Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | RememberObjects$ "
+             "Remembered | Execute$ DiscardIt\n"
+             "SVar:DiscardIt:DB$ Discard | Mode$ Defined | DefinedCards$ DelayTriggerRemembered\n"},
+    // DISCARD-DEFINED: `DefinedCards$ ValidHand <filter>` filters the hand of the player Defined$ names.
+    {"purge",
+     "Name:Test Purge\nManaCost:B\nTypes:Sorcery\n"
+     "A:SP$ GainLife | ValidTgts$ Opponent | LifeAmount$ 1 | SubAbility$ DBDiscard\n"
+     "SVar:DBDiscard:DB$ Discard | Defined$ Targeted | Mode$ Defined | DefinedCards$ ValidHand Card.nonLand\n"},
+    // DISCARD-DEFINED: a set the resolver can't read where it resolves (no trigger set this off).
+    {"junk", "Name:Test Junk\nManaCost:B\nTypes:Sorcery\n"
+             "A:SP$ GainLife | ValidTgts$ Opponent | LifeAmount$ 1 | SubAbility$ DBDiscard\n"
+             "SVar:DBDiscard:DB$ Discard | Defined$ Targeted | Mode$ Defined | DefinedCards$ TriggeredCard\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -110,7 +129,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Gloom Archon", "Test Wring", "Test Blight Pump"}) {
+    for (const char *name :
+         {"Test Gloom Archon", "Test Wring", "Test Blight Pump", "Test Omen", "Test Purge", "Test Junk"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -240,6 +260,26 @@ protected:
         return send(player, command);
     }
 
+    Response::ResponseCode undoResolve(Server_Player *player)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_UndoResolve::ext);
+        return send(player, command);
+    }
+
+    /// Moves every card of @p player's hand back into their library.
+    void emptyHand(Server_Player *player)
+    {
+        Server_CardZone *hand = zone(player, ZoneNames::HAND);
+        Server_CardZone *deck = zone(player, ZoneNames::DECK);
+        while (!hand->getCards().isEmpty()) {
+            CardToMove move;
+            move.set_card_id(hand->getCards().first()->getId());
+            GameEventStorage ges;
+            ASSERT_EQ(player->moveCard(ges, hand, {&move}, deck, 0, 0), Response::RespOk);
+        }
+    }
+
     /// Points @p source's arrow at @p to's player (no card target).
     Response::ResponseCode arrowAtPlayer(Server_Player *from, Server_Card *source, Server_Player *to)
     {
@@ -309,6 +349,124 @@ TEST_F(DiscardDefinedTargetedTest, DefinedTargetedOrControllerFallsBackToTheTarg
     EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), targetHandBefore - 1)
         << "the targeted creature's controller discarded, not the caster";
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), casterHandBefore) << "the caster kept their hand";
+}
+
+// DISCARD-DEFINED: Mode$ Defined discards exactly the cards a Defined / DefinedCards set names, with no pick.
+
+namespace
+{
+int countIn(Server_Player *player, const char *zoneName)
+{
+    return int(player->getZones().value(zoneName)->getCards().size());
+}
+
+int offersOn(Server_Player *player)
+{
+    int n = 0;
+    for (const Server_Card *card : player->getZones().value(ZoneNames::STACK)->getCards()) {
+        n += card->isOfferedTrigger() ? 1 : 0;
+    }
+    return n;
+}
+
+Server_Card *firstOffer(Server_Player *player)
+{
+    for (Server_Card *card : player->getZones().value(ZoneNames::STACK)->getCards()) {
+        if (card->isOfferedTrigger()) {
+            return card;
+        }
+    }
+    return nullptr;
+}
+} // namespace
+
+TEST_F(DiscardDefinedTargetedTest, DelayTriggerRememberedDiscardsTheCarriedCardsAndUndoReturnsThem)
+{
+    startGame();
+    place(players[1], "Test Bear", ZoneNames::HAND);
+    place(players[1], "Forest", ZoneNames::HAND);
+    Server_Card *spell = place(players[0], "Test Omen", ZoneNames::STACK);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    ASSERT_EQ(game->getEffectStatics().size(), 1) << "the delayed trigger is registered";
+    game->setActivePhase(1); // upkeep
+    ASSERT_EQ(offersOn(players[0]), 1);
+    Server_Card *offer = firstOffer(players[0]);
+    ASSERT_NE(offer, nullptr);
+
+    const int handBefore = countIn(players[1], ZoneNames::HAND);
+    const int graveBefore = countIn(players[1], ZoneNames::GRAVE);
+    ASSERT_GT(handBefore, 0);
+    ASSERT_EQ(resolveCmd(players[0], offer), Response::RespOk);
+    EXPECT_EQ(countIn(players[1], ZoneNames::HAND), 0) << "every carried card was discarded";
+    EXPECT_EQ(countIn(players[1], ZoneNames::GRAVE), graveBefore + handBefore);
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countIn(players[1], ZoneNames::HAND), handBefore) << "undo puts the cards back in the hand";
+    EXPECT_EQ(countIn(players[1], ZoneNames::GRAVE), graveBefore);
+}
+
+TEST_F(DiscardDefinedTargetedTest, DelayTriggerRememberedSkipsACardNoLongerInTheHand)
+{
+    startGame();
+    place(players[1], "Test Bear", ZoneNames::HAND);
+    place(players[1], "Forest", ZoneNames::HAND);
+    Server_Card *spell = place(players[0], "Test Omen", ZoneNames::STACK);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    emptyHand(players[1]); // the carried cards are no longer in the hand
+    game->setActivePhase(1);
+    ASSERT_EQ(offersOn(players[0]), 1);
+    const int graveBefore = countIn(players[1], ZoneNames::GRAVE);
+    ASSERT_EQ(resolveCmd(players[0], firstOffer(players[0])), Response::RespOk)
+        << "nothing to discard is not a refusal";
+    EXPECT_EQ(countIn(players[1], ZoneNames::GRAVE), graveBefore);
+}
+
+TEST_F(DiscardDefinedTargetedTest, ValidHandFilterWithDefinedTargetedDiscardsOnlyMatchingCards)
+{
+    startGame();
+    emptyHand(players[1]);
+    Server_Card *bear = place(players[1], "Test Bear", ZoneNames::HAND);
+    Server_Card *forest = place(players[1], "Forest", ZoneNames::HAND);
+    Server_Card *spell = place(players[0], "Test Purge", ZoneNames::STACK);
+    ASSERT_EQ(arrowAtPlayer(players[0], spell, players[1]), Response::RespOk);
+
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    EXPECT_FALSE(zone(players[1], ZoneNames::HAND)->getCards().contains(bear)) << "the nonland card was discarded";
+    EXPECT_TRUE(zone(players[1], ZoneNames::HAND)->getCards().contains(forest)) << "the land was kept";
+    EXPECT_TRUE(zone(players[1], ZoneNames::GRAVE)->getCards().contains(bear));
+}
+
+TEST_F(DiscardDefinedTargetedTest, AnUnreadableDefinedSetIsRefused)
+{
+    startGame();
+    emptyHand(players[1]);
+    place(players[1], "Test Bear", ZoneNames::HAND);
+    Server_Card *spell = place(players[0], "Test Junk", ZoneNames::STACK);
+    ASSERT_EQ(arrowAtPlayer(players[0], spell, players[1]), Response::RespOk);
+
+    EXPECT_EQ(resolveCmd(players[0], spell), Response::RespContextError) << "the set is refused, left to hand play";
+    EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), 1) << "nothing was discarded";
+}
+
+TEST_F(DiscardDefinedTargetedTest, ModeDefinedNeedsACardSetTheServerCanRead)
+{
+    const auto lookup = server.library.find(QStringLiteral("Test Purge"));
+    ASSERT_TRUE(lookup.script != nullptr);
+    const rules::CardFace &face = lookup.script->faces[lookup.face < 0 ? 0 : lookup.face];
+    auto reasons = [&](const char *line) {
+        return rules::checkAbilityLink(rules::ScriptAbility::parse(QString::fromLatin1(line)), false, &face.svars, {},
+                                       true);
+    };
+    EXPECT_TRUE(
+        reasons("DB$ Discard | Defined$ Targeted | Mode$ Defined | DefinedCards$ ValidHand Card.nonLand").isEmpty());
+    EXPECT_TRUE(reasons("DB$ Discard | Mode$ Defined | DefinedCards$ Remembered").isEmpty());
+    EXPECT_FALSE(reasons("DB$ Discard | Mode$ Defined").isEmpty()) << "neither DefinedCards nor Defined";
+    EXPECT_FALSE(reasons("DB$ Discard | Mode$ Defined | DefinedCards$ ValidHand Card.nonLand").isEmpty())
+        << "ValidHand needs the player Defined$ names";
+    EXPECT_FALSE(reasons("DB$ Discard | Mode$ Defined | DefinedCards$ Self").isEmpty())
+        << "the ability token on the stack is not the card in hand";
+    EXPECT_FALSE(reasons("DB$ Discard | Mode$ TgtChoose | DefinedCards$ Remembered").isEmpty())
+        << "only Mode$ Defined reads a card set";
 }
 
 } // namespace

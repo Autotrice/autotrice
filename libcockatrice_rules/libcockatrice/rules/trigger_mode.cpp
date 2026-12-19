@@ -49,17 +49,13 @@ void parseAttached(const ScriptAbility &trigger, TriggerSpec &spec)
     if (!source.isEmpty()) {
         spec.anyAttachedSource = false;
         spec.validSource = ValidSelector::parse(source);
-        if (!spec.validSource.isSupported()) {
-            spec.unsupported.append(QStringLiteral("trigger-valid:") + source);
-        }
+        eventparams::appendSelectorReasons(spec.validSource, spec.unsupported);
     }
     const QString target = trigger.param(QStringLiteral("ValidTarget")).trimmed();
     if (!target.isEmpty()) {
         spec.anyAttachedTarget = false;
         spec.validCard = ValidSelector::parse(target);
-        if (!spec.validCard.isSupported()) {
-            spec.unsupported.append(QStringLiteral("trigger-valid:") + target);
-        }
+        eventparams::appendSelectorReasons(spec.validCard, spec.unsupported);
     }
     // "an Aura you control becomes attached to a nonland permanent an opponent controls with mana value less than or
     // equal to that Aura's mana value": comparing the host with the source is not read yet.
@@ -266,9 +262,7 @@ void parseExplores(const ScriptAbility &trigger, TriggerSpec &spec)
     if (!explored.isEmpty()) {
         spec.anyExplored = false;
         spec.validExplored = ValidSelector::parse(explored);
-        if (!spec.validExplored.isSupported()) {
-            spec.unsupported.append(QStringLiteral("trigger-valid:ValidExplored.") + explored);
-        }
+        eventparams::appendSelectorReasons(spec.validExplored, spec.unsupported);
     }
 }
 

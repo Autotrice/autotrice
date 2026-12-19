@@ -234,4 +234,40 @@ bool mayTakeSeveralTargets(const ScriptAbility &ability)
     return max != QLatin1String("0") && max != QLatin1String("1");
 }
 
+QStringList attributedZoneReasons(const QStringList &reasons)
+{
+    // The zone words a list parameter may name, plus `All` (a whole set of zones, written by AffectedZone$).
+    static const QStringList zoneWords = {
+        QStringLiteral("Battlefield"), QStringLiteral("Stack"),     QStringLiteral("Graveyard"),
+        QStringLiteral("Library"),     QStringLiteral("Hand"),      QStringLiteral("Exile"),
+        QStringLiteral("Command"),     QStringLiteral("Sideboard"), QStringLiteral("All")};
+    QStringList out;
+    for (const QString &reason : reasons) {
+        if (!reason.contains(QLatin1Char(','))) {
+            out.append(reason);
+            continue;
+        }
+        const QStringList parts = reason.split(QLatin1Char(','), Qt::SkipEmptyParts);
+        const QString head = parts.first().trimmed();
+        // The first word ends with the zone that opened the list (`...Origin.Hand`); what remains is the tag prefix.
+        QString zone;
+        for (const QString &word : zoneWords) {
+            if (head.endsWith(word) && word.size() > zone.size()) {
+                zone = word;
+            }
+        }
+        if (zone.isEmpty()) {
+            out.append(reason); // not a zone list (a selector list, say): keep it whole
+            continue;
+        }
+        const QString prefix = head.left(head.size() - zone.size());
+        out.append(head);
+        for (qsizetype i = 1; i < parts.size(); ++i) {
+            const QString part = parts.at(i).trimmed();
+            out.append(zoneWords.contains(part) ? prefix + part : part);
+        }
+    }
+    return out;
+}
+
 } // namespace rules

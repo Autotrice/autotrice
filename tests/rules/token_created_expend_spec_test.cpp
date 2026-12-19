@@ -68,7 +68,7 @@ TEST(TokenCreatedExpendSpecTest, TokenCreatedOddFormsKeepReasons)
     EXPECT_TRUE(specOf("Mode$ TokenCreated | ValidPlayer$ Player.Other | Execute$ X")
                     .unsupported.contains("trigger-param:TokenCreated.ValidPlayer"));
     EXPECT_TRUE(specOf("Mode$ TokenCreated | ValidToken$ Card.bogusFilter | Execute$ X")
-                    .unsupported.contains("trigger-valid:ValidToken.Card.bogusFilter"));
+                    .unsupported.contains("valid:bogusFilter"));
     EXPECT_TRUE(specOf("Mode$ TokenCreated | TriggerZones$ Hand | Execute$ X")
                     .unsupported.contains("trigger-param:TokenCreated.TriggerZones"));
     EXPECT_TRUE(specOf("Mode$ TokenCreated | OptionalDecider$ Opponent | Execute$ X")

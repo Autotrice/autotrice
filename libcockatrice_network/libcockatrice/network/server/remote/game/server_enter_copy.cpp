@@ -15,6 +15,7 @@
 #include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_gap_recorder.h"
+#include "server_keyword_statics.h"
 #include "server_life_statics.h"
 #include "server_mutators.h"
 #include "server_player.h"
@@ -290,6 +291,187 @@ Response::ResponseCode answerEnterDevour(Server_Game *game,
     return Response::RespOk;
 }
 
+/// The face's first readable `K:Backup` keyword; @p unreadable gets the reason for one the server can't read, and
+/// @p several is set when the face has more than one.
+rules::EtbBackup backupOf(const rules::CardFace &face, QString &unreadable, bool &several)
+{
+    rules::EtbBackup found;
+    several = false;
+    for (const QString &keyword : face.keywords) {
+        const rules::EtbBackup backup = rules::EtbBackup::parse(keyword);
+        if (!backup.unsupported.isEmpty()) {
+            unreadable = backup.unsupported.join(QStringLiteral(", "));
+        } else if (backup.isValid()) {
+            several = several || found.isValid();
+            if (!found.isValid()) {
+                found = backup;
+            }
+        }
+    }
+    return found;
+}
+
+/// The creatures @p card's Backup may target: every creature on a battlefield (the source included: targeting
+/// itself gives only the counters) that shroud, hexproof or protection allow. One the server can't judge is not
+/// offered. The source comes first, then its controller's creatures, then the rest.
+QList<Server_Card *> backupCandidates(Server_Game *game,
+                                      const rules::CardScriptLibrary &library,
+                                      Server_Card *source,
+                                      Server_Player *controller)
+{
+    QList<Server_Card *> out;
+    QSet<int> seen;
+    const rules::ValidSelector creature = rules::ValidSelector::parse(QStringLiteral("Creature"));
+    auto consider = [&](Server_Player *owner, Server_Card *candidate) {
+        if (!candidate || !owner || candidate->getFaceDown() || !serverrules::exists(candidate) ||
+            candidate->isOfferedTrigger() || seen.contains(candidate->getId())) {
+            return;
+        }
+        const rules::CardFacts facts =
+            serverrules::factsOf(library, candidate, owner == controller, false, false, source);
+        if (creature.matches(facts) != rules::Match::Yes) {
+            return;
+        }
+        QString reason;
+        if (targetKeywordVerdict(library, candidate, owner, controller, source, reason) !=
+            TargetKeywordVerdict::Allowed) {
+            return;
+        }
+        seen.insert(candidate->getId());
+        out.append(candidate);
+    };
+    consider(controller, source);
+    for (Server_Player *p : serverrules::livePlayers(game)) {
+        if (p != controller) {
+            continue;
+        }
+        Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+        for (Server_Card *candidate : table ? table->getCards() : QList<Server_Card *>()) {
+            consider(p, candidate);
+        }
+    }
+    for (Server_Player *p : serverrules::livePlayers(game)) {
+        if (p == controller) {
+            continue;
+        }
+        Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+        for (Server_Card *candidate : table ? table->getCards() : QList<Server_Card *>()) {
+            consider(p, candidate);
+        }
+    }
+    return out;
+}
+
+/// Plans the Backup SVar as an Animate on @p target. The source is the Backup creature (its name and SVars are the
+/// grantor's) while the animation's subject is the target: an Animate with no `Defined$` animates the target. Returns
+/// a refusal reason, or an empty string with the effects in @p out.
+QString planBackupGrant(Server_Game *game,
+                        const rules::CardScriptLibrary &library,
+                        Server_Player *controller,
+                        Server_Card *card,
+                        Server_Card *target,
+                        const rules::CardFace &face,
+                        const rules::EtbBackup &backup,
+                        EffectPlan &out)
+{
+    const EffectHandler *handler = EffectHandlerRegistry::instance().find(QStringLiteral("Animate"));
+    if (!handler) {
+        return QStringLiteral("Animate is not available");
+    }
+    const rules::ScriptAbility link = rules::ScriptAbility::parse(face.svars.value(backup.svar));
+    EffectPlanContext ctx;
+    ctx.game = game;
+    ctx.caster = controller;
+    ctx.library = &library;
+    ctx.spell = card;
+    ctx.sourcePermanent = target;
+    ctx.svars = &face.svars;
+    ctx.players = serverrules::livePlayers(game);
+    ctx.targeted = true;
+    ctx.targetCard = target;
+    ctx.targetController = qobject_cast<Server_Player *>(target->getZone()->getPlayer());
+    ctx.targets = {{nullptr, target, ctx.targetController}};
+    return handler->plan(link, ctx, out);
+}
+
+/// Puts the Backup counters on @p target and runs the planned grant, as one undo unit (the steps name the target, so
+/// undo takes back exactly what the answer did). @p offerNow offers the triggers the changes cause and ties them to
+/// the record; otherwise they are offered when the entry finishes.
+void applyBackup(Server_Game *game,
+                 const rules::CardScriptLibrary &library,
+                 Server_Player *controller,
+                 Server_Card *card,
+                 Server_Card *target,
+                 const rules::EtbBackup &backup,
+                 const EffectPlan &grant,
+                 GameEventStorage &ges,
+                 bool offerNow)
+{
+    ResolveRecord record;
+    record.noSpell = true;
+    record.spellName = QStringLiteral("Backup");
+    record.casterPlayerId = controller->getPlayerId();
+    applyBackupCounters(game, library, controller, card, target, backup.count, ges, record);
+    for (const std::shared_ptr<PlannedEffect> &effect : grant.effects) {
+        effect->execute(ges, record.steps);
+    }
+    QList<QPair<int, int>> offers;
+    if (offerNow) {
+        game->offerTriggers(ges, &offers);
+    }
+    if (!record.steps.isEmpty()) {
+        game->pushResolveRecord(record);
+        if (offerNow) {
+            game->addOffersToLastResolve(offers);
+        }
+    }
+}
+
+/// Applies the answer to a Backup prompt: the chosen creature gets the counters and, when it is another creature,
+/// the SVar's animation. A grant the server can't run leaves the whole Backup to the players.
+Response::ResponseCode answerEnterBackup(Server_Game *game,
+                                         const rules::CardScriptLibrary *library,
+                                         const PendingResolve &pending,
+                                         Server_Player *controller,
+                                         Server_Card *card,
+                                         const rules::CardFace *face,
+                                         const QStringList &keys,
+                                         GameEventStorage &ges)
+{
+    QString unreadable;
+    bool several = false;
+    const rules::EtbBackup backup = backupOf(*face, unreadable, several);
+    Server_Card *target = nullptr;
+    bool stale = !backup.isValid() || several || keys.size() != 1;
+    if (!stale) {
+        for (Server_Card *candidate : backupCandidates(game, *library, card, controller)) {
+            if (keyOf(candidate) == keys.first()) {
+                target = candidate;
+            }
+        }
+        stale = !target;
+    }
+    if (stale) {
+        game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the chosen creature can no longer be targeted"),
+                          ges);
+        return Response::RespContextError;
+    }
+    // Plan the grant before changing anything: a Backup the server can't finish stays entirely manual.
+    EffectPlan grant;
+    const QString grantReason =
+        target == card ? QString() : planBackupGrant(game, *library, controller, card, target, *face, backup, grant);
+    game->getEnterPrompts().onPromptAnswered(pending.promptId);
+    game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+    if (!grantReason.isEmpty()) {
+        refuse(game, controller, card, grantReason, ges, QStringLiteral("enters with Backup"));
+        game->openDeferredEnterPrompt(ges);
+        return Response::RespOk;
+    }
+    applyBackup(game, *library, controller, card, target, backup, grant, ges, true);
+    game->openDeferredEnterPrompt(ges);
+    return Response::RespOk;
+}
+
 } // namespace
 
 std::optional<PendingResolve> evaluateEtbCopyPrompt(Server_Game *game,
@@ -487,6 +669,91 @@ std::optional<PendingResolve> evaluateEtbDevourPrompt(Server_Game *game,
     return pending;
 }
 
+std::optional<PendingResolve> evaluateEtbBackupPrompt(Server_Game *game,
+                                                      const rules::CardScriptLibrary &library,
+                                                      Server_Player *controller,
+                                                      Server_Card *card,
+                                                      GameEventStorage &ges,
+                                                      bool &settled,
+                                                      bool &refused)
+{
+    settled = false;
+    refused = false;
+    const rules::CardFace *face = serverrules::faceOf(library, card);
+    if (!face) {
+        return std::nullopt;
+    }
+    QString unreadable;
+    bool several = false;
+    const rules::EtbBackup backup = backupOf(*face, unreadable, several);
+    if (!backup.isValid() && unreadable.isEmpty()) {
+        return std::nullopt;
+    }
+    if (rules::checkSupport(*face).etbVetoed) {
+        return std::nullopt;
+    }
+    const QString what = QStringLiteral("enters with Backup");
+    if (!backup.isValid() || several) {
+        refuse(game, controller, card, several ? QStringLiteral("more than one Backup keyword") : unreadable, ges,
+               what);
+        settled = true;
+        refused = true;
+        return std::nullopt;
+    }
+    const QStringList grantProblems = rules::backupGrantProblems(backup.svar, face->svars);
+    if (!grantProblems.isEmpty()) {
+        refuse(game, controller, card, grantProblems.join(QStringLiteral(", ")), ges, what);
+        settled = true;
+        refused = true;
+        return std::nullopt;
+    }
+    const QList<Server_Card *> candidates = backupCandidates(game, library, card, controller);
+    if (candidates.isEmpty()) {
+        settled = true; // nothing it may target: nothing to ask or do
+        return std::nullopt;
+    }
+    if (candidates.size() == 1) {
+        // No choice to make: apply it to the one creature it may target (the source itself, usually).
+        Server_Card *only = candidates.first();
+        EffectPlan grant;
+        const QString reason =
+            only == card ? QString() : planBackupGrant(game, library, controller, card, only, *face, backup, grant);
+        if (!reason.isEmpty()) {
+            refuse(game, controller, card, reason, ges, what);
+            settled = true;
+            refused = true;
+            return std::nullopt;
+        }
+        applyBackup(game, library, controller, card, only, backup, grant, ges, false);
+        settled = true;
+        return std::nullopt;
+    }
+    if (candidates.size() > 40) {
+        refuse(game, controller, card, QStringLiteral("more than 40 creatures to choose from"), ges, what);
+        settled = true;
+        refused = true;
+        return std::nullopt;
+    }
+    PendingResolve pending = questionFor(controller, card);
+    pending.enterBackup = true;
+    pending.spec.kind = PromptSpec::PickCards;
+    pending.spec.min = 1;
+    pending.spec.max = 1;
+    pending.spec.text = QStringLiteral("Choose the creature that gets %1 +1/+1 counter(s) from %2's Backup")
+                            .arg(backup.count)
+                            .arg(card->getName());
+    for (const Server_Card *candidate : candidates) {
+        PromptOption o;
+        o.key = keyOf(candidate);
+        o.label = candidate->getName();
+        o.playerId = candidate->getZone()->getPlayer()->getPlayerId();
+        o.zoneName = ZoneNames::TABLE;
+        o.cardId = candidate->getId();
+        pending.spec.options.append(o);
+    }
+    return pending;
+}
+
 void offerEnterCopies(Server_Game *game, GameEventStorage &ges)
 {
     EnterBatch::run(game, ges, true);
@@ -665,7 +932,9 @@ void EnterPromptQueue::closed(Server_Game *game, const PendingResolve &pending, 
     } else {
         entry.plan.manualFallback = true;
         refuse(game, controller, card, QStringLiteral("the question was not answered"), ges,
-               pending.enterChoice ? QStringLiteral("enters with a choice") : QStringLiteral("enters as a copy"));
+               pending.enterChoice   ? QStringLiteral("enters with a choice")
+               : pending.enterBackup ? QStringLiteral("enters with Backup")
+                                     : QStringLiteral("enters as a copy"));
     }
 }
 
@@ -1038,6 +1307,9 @@ answerEnterCopy(Server_Game *game, const PendingResolve &pending, const QStringL
     }
     if (pending.enterDevour) {
         return answerEnterDevour(game, library, pending, controller, card, face, keys, ges);
+    }
+    if (pending.enterBackup) {
+        return answerEnterBackup(game, library, pending, controller, card, face, keys, ges);
     }
     const rules::EtbCopySpec spec = rules::EtbCopySpec::parse(*face);
     if (!spec.present || !spec.isReadable()) {
