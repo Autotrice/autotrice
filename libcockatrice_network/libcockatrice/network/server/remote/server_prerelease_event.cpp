@@ -13,17 +13,14 @@
 #include <QRandomGenerator>
 #include <libcockatrice/protocol/pb/event_prerelease.pb.h>
 
-namespace
-{
-constexpr int kRounds = 3;
-}
-
 Server_PrereleaseEvent::Server_PrereleaseEvent(Server_Room *_room,
                                                int _lobbyGameId,
                                                const QString &_hostName,
-                                               bool _commanderSealed)
-    : room(_room), lobbyGameId(_lobbyGameId), hostName(_hostName), commanderSealed(_commanderSealed), event(kRounds),
-      podEvent(kRounds),
+                                               bool _commanderSealed,
+                                               int rounds,
+                                               int podSize)
+    : room(_room), lobbyGameId(_lobbyGameId), hostName(_hostName), commanderSealed(_commanderSealed), event(rounds),
+      podEvent(rounds, podSize),
       randBelow([](int bound) { return static_cast<int>(QRandomGenerator::global()->bounded(bound)); })
 {
 }
