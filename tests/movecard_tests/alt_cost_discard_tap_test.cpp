@@ -106,9 +106,10 @@ const char *kScripts[][2] = {
     {"cache", "Name:Test Cache\nManaCost:2\nTypes:Artifact\n"
               "A:AB$ Mana | Cost$ T | Produced$ G | RestrictValid$ Spell.Creature\n"},
     {"pit", "Name:Test Pit\nManaCost:2\nTypes:Artifact\nA:AB$ Draw | Cost$ Discard<1/Swamp> | NumCards$ 1\n"},
-    {"voidstone", "Name:Test Voidstone\nManaCost:2\nTypes:Enchantment\n"
-                  "R:Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Card | Destination$ Graveyard | "
-                  "ReplaceWith$ Exiled\nSVar:Exiled:DB$ ChangeZone | Origin$ All | Destination$ Exile | Defined$ ReplacedCard\n"},
+    {"voidstone",
+     "Name:Test Voidstone\nManaCost:2\nTypes:Enchantment\n"
+     "R:Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Card | Destination$ Graveyard | "
+     "ReplaceWith$ Exiled\nSVar:Exiled:DB$ ChangeZone | Origin$ All | Destination$ Exile | Defined$ ReplacedCard\n"},
     {"limbo", "Name:Test Limbo\nManaCost:3 W\nTypes:Enchantment\n"
               "R:Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Card | Destination$ Graveyard | "
               "ReplaceWith$ Elsewhere\n"},
@@ -133,8 +134,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Ox", "Test Elf", "Test Rock", "Test Cache", "Test Pit", "Test Voidstone", "Test Limbo", "Test Discard", "Test Discard Instant",
-                             "Test Discard Two", "Test Tap", "Test Tap Two", "Test Mayhem"}) {
+    for (const char *name :
+         {"Test Bear", "Test Ox", "Test Elf", "Test Rock", "Test Cache", "Test Pit", "Test Voidstone", "Test Limbo",
+          "Test Discard", "Test Discard Instant", "Test Discard Two", "Test Tap", "Test Tap Two", "Test Mayhem"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
