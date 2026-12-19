@@ -4,6 +4,7 @@
 #include "defined_spec.h"
 #include "repeat_each.h"
 #include "script_support.h"
+#include "static_condition.h"
 
 #include <QHash>
 #include <QRegularExpression>
@@ -72,6 +73,47 @@ bool pumpsTokens(const ScriptAbility &link)
         }
     }
     return true;
+}
+
+/// True when @p link names the tokens an earlier Token link of this chain made, as `Remembered` or `Imprinted`.
+bool readsTokenMemory(const ScriptAbility &link)
+{
+    for (const auto &[key, value] : link.params) {
+        if (!isIgnoredParam(key) &&
+            (value.contains(QLatin1String("Remembered")) || value.contains(QLatin1String("Imprinted")))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// Link APIs the resolve can plan against the real tokens: it pauses after the Token link, runs it, and plans these
+/// on the battlefield the tokens are on. Each reads `Defined$ Remembered` / `Imprinted` through the shared Defined
+/// resolver (or repeats over them), so with the tokens there it runs like any other link. Anything else stays manual.
+bool readsTokensAfterPause(const ScriptAbility &link)
+{
+    static const QSet<QString> apis = {
+        "Animate",     "Attach",     "ChangeZone", "ChangeZoneAll", "ChooseCard", "CopyPermanent", "DelayedTrigger",
+        "Destroy",     "DestroyAll", "Dig",        "Discard",       "Effect",     "Exile",         "Fight",
+        "GainControl", "Mill",       "Pump",       "PumpAll",       "PutCounter", "PutCounterAll", "RepeatEach",
+        "Sacrifice",   "Suspect",    "Tap",        "TapAll",        "Untap",      "UntapAll",      "Zone"};
+    return apis.contains(link.api);
+}
+
+/// `CheckSVar$` / `IsPresent$` / `PlayerTurn$` and their companions: the generic link gate. Only an activated
+/// ability's gate is measured and enforced by the server (the activation check reads StaticCondition), so only
+/// there is it accepted; a spell or sub-ability gate stays manual.
+bool tokenGateSupported(const ScriptAbility &ability, const QMap<QString, QString> *svars)
+{
+    if (ability.kind != QLatin1String("AB")) {
+        return false;
+    }
+    if (!svars && (ability.has(QStringLiteral("CheckSVar")) || ability.has(QStringLiteral("SVarCompare")) ||
+                   ability.has(QStringLiteral("Condition")))) {
+        return false; // an SVar can't be measured without the face's SVars
+    }
+    const StaticCondition gate = StaticCondition::parseParams(ability);
+    return gate.conditional && gate.isSupported() && (!svars || gate.unmeasurable(*svars).isEmpty());
 }
 } // namespace
 
@@ -196,8 +238,11 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
                     refuse(QStringLiteral("token-param:") + key);
                 }
             }
-        } else if (key == QLatin1String("RememberTokens")) {
+        } else if (key == QLatin1String("RememberTokens") || key == QLatin1String("RememberOriginalTokens")) {
             if (value == QLatin1String("True")) {
+                // RememberOriginalTokens$ remembers the tokens before a replacement swaps them. This server applies
+                // no token-substitution replacement (the amount replacements change the count, never the script),
+                // so the original tokens are exactly the tokens made and the two are the same here.
                 effect.rememberTokens = true;
                 // Walk the chain: only the links below (and the Cleanup that clears them) may read the tokens.
                 QString next = ability.param(QStringLiteral("SubAbility")).trimmed();
@@ -210,10 +255,7 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
                         break;
                     }
                     const ScriptAbility link = ScriptAbility::parse(text);
-                    bool reads = false;
-                    for (const auto &[k, v] : link.params) {
-                        reads = reads || v.contains(QLatin1String("Remembered"));
-                    }
+                    const bool reads = readsTokenMemory(link);
                     const bool counterOnTokens =
                         link.api == QLatin1String("PutCounter") &&
                         link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered") &&
@@ -241,7 +283,7 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
                         }
                     }
                     if (reads && !counterOnTokens && !cleanup && !attachesToken && !sparesTokens(link) &&
-                        !pumpsTokens(link)) {
+                        !pumpsTokens(link) && !readsTokensAfterPause(link)) {
                         refuse(QStringLiteral("token-param:") + key);
                         break;
                     }
@@ -250,14 +292,28 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
             } else if (value != QLatin1String("False")) {
                 refuse(QStringLiteral("token-param:") + key);
             }
+        } else if (key == QLatin1String("ImprintTokens")) {
+            // IMPRINT-TOKENS: the new tokens are imprinted on the source permanent, where a later link reads them as
+            // `Defined$ Imprinted` (the resolve pauses and plans that link on the real tokens).
+            if (value == QLatin1String("True")) {
+                effect.imprintTokens = true;
+            } else if (value != QLatin1String("False")) {
+                refuse(QStringLiteral("token-param:") + key);
+            }
         } else if (key == QLatin1String("AttachedTo")) {
-            // TOKEN-ATTACHED: an Aura or Equipment token enters already attached to the one permanent this names. Only
-            // forms that name a single permanent the server can find when the token is made are read.
+            // TOKEN-ATTACHED: an Aura or Equipment token enters already attached to the one permanent this names. The
+            // host is resolved through the shared Defined resolver when the token is made, so any form it reads (and
+            // that names cards, not only players) is accepted; a form with several hosts is refused at resolve.
             const QString form = value == QLatin1String("ThisTargetedCard") ? QStringLiteral("Targeted") : value;
             const DefinedSpec spec = DefinedSpec::parse(form);
             using Kind = DefinedSpec::Kind;
-            if (spec.kind == Kind::Self || spec.kind == Kind::Targeted || spec.kind == Kind::Triggered ||
-                spec.kind == Kind::ChosenCard) {
+            const bool namesOne = spec.kind == Kind::Self || spec.kind == Kind::Targeted ||
+                                  spec.kind == Kind::Triggered || spec.kind == Kind::ChosenCard ||
+                                  spec.kind == Kind::Remembered || spec.kind == Kind::TriggeredNew ||
+                                  spec.kind == Kind::Imprinted;
+            const bool unionOfCards = spec.kind == Kind::Combined && !spec.hasPlayerPart();
+            const bool validCards = spec.kind == Kind::ValidCards && spec.selectorErrors.isEmpty();
+            if (spec.isSupported() && (namesOne || unionOfCards || validCards)) {
                 effect.attachedTo = form;
             } else {
                 refuse(QStringLiteral("token-param:") + key);
@@ -298,6 +354,16 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
             } else if (value != QLatin1String("False")) {
                 refuse(QStringLiteral("token-param:") + key);
             }
+        } else if (key == QLatin1String("CheckSVar") || key == QLatin1String("SVarCompare") ||
+                   key == QLatin1String("IsPresent") || key == QLatin1String("PresentCompare") ||
+                   key == QLatin1String("PresentZone") || key == QLatin1String("PlayerTurn") ||
+                   key == QLatin1String("OpponentTurn")) {
+            // The generic link gate of an activated ability ("Activate only if ..."): the activation check
+            // measures it through StaticCondition and refuses the activation when it fails. Anywhere else it is
+            // a cast or resolve condition the server doesn't read, so it stays manual.
+            if (!tokenGateSupported(ability, svars)) {
+                refuse(QStringLiteral("token-param:") + key);
+            }
         } else {
             refuse(QStringLiteral("token-param:") + key);
         }
@@ -323,8 +389,9 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
         effect.owner.kind != PlayerSpec::Kind::You) {
         refuse(QStringLiteral("token-param:AtEOT"));
     }
-    if (!effect.attachedTo.isEmpty() && (effect.rememberTokens || effect.atEot != EndStep::None ||
-                                         effect.attacking != Attacking::None || effect.tapped)) {
+    if (!effect.attachedTo.isEmpty() &&
+        (effect.rememberTokens || effect.imprintTokens || effect.atEot != EndStep::None ||
+         effect.attacking != Attacking::None || effect.tapped)) {
         refuse(QStringLiteral("token-param:AttachedTo")); // an attached token is made alone: nothing else reads it
     }
     if (effect.powerExpr.isEmpty() != effect.toughnessExpr.isEmpty()) {
