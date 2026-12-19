@@ -2470,6 +2470,12 @@ QString CombatResolver::deal(Server_Player *dealer,
                                   QStringLiteral("DamageDone"), reason, QStringLiteral("combat"));
                 return reason;
             };
+            using Body = rules::ReplacementSpec::DamageBody;
+            if (hit.body.api != Body::Mill && hit.body.api != Body::GainLife && hit.body.api != Body::PutCounter) {
+                // S2b: redirect bodies are planned in non-combat resolve damage only; combat keeps refusing them.
+                return refuse(
+                    QStringLiteral("%1 replaces this damage; send the damage by hand").arg(hit.holder->getName()));
+            }
             if (redirects.contains(i) || a.poison() || a.commander()) {
                 return refuse(QStringLiteral("%1 replaces this damage and another effect also changes it; "
                                              "send the damage by hand")
