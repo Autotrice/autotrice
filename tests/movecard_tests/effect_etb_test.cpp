@@ -11,6 +11,7 @@
 #include "game/server_combat.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_granted_abilities.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -187,6 +188,11 @@ const char *kScripts[][2] = {
                     "S:Mode$ Panharmonicon | ValidMode$ ChangesZone | ValidCard$ Permanent.YouCtrl | "
                     "ValidCause$ Land | Destination$ Battlefield | IsPresent$ Creature.YouCtrl | "
                     "PresentCompare$ GE2 | Description$ doubles while you control two creatures\n"},
+    // R6a: a Panharmonicon static another permanent grants to a creature.
+    {"panha_donor", "Name:Test Panha Donor\nManaCost:4\nTypes:Artifact\n"
+                    "S:Mode$ Continuous | Affected$ Human.YouCtrl | AddStaticAbility$ GrantedPanha\n"
+                    "SVar:GrantedPanha:Mode$ Panharmonicon | ValidMode$ ChangesZone | ValidCard$ Permanent.YouCtrl | "
+                    "ValidCause$ Creature | Destination$ Battlefield\n"},
 };
 
 const char *kNames[] = {"Test Bear",        "Test Warden",         "Test Sloth",          "Test Rally",
@@ -194,7 +200,7 @@ const char *kNames[] = {"Test Bear",        "Test Warden",         "Test Sloth",
                         "Test Life Watch",  "Test Panha Life You", "Test Panha Life Opp", "Test Spell Watch",
                         "Test Panha Spell", "Test Counter Watch",  "Test Panha Counter",  "Test Sac Watch",
                         "Test Panha Sac",   "Test Edict",          "Test Discard Watch",  "Test Panha Discard",
-                        "Test Churner",     "Test Panha Gated"};
+                        "Test Churner",     "Test Panha Gated",    "Test Panha Donor"};
 
 std::string makeDeck()
 {
@@ -490,6 +496,19 @@ TEST_F(EffectEtbTest, PanharmoniconDoublesAndTriplesEnterTriggers)
     before = offerCount(players[0]);
     ASSERT_EQ(moveCmd(players[0], bear, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
     EXPECT_EQ(offerCount(players[0]) - before, 3) << "two Panharmonicons double it twice";
+}
+
+TEST_F(EffectEtbTest, AGrantedPanharmoniconDoublesTheReceiversTriggers)
+{
+    startGame();
+    Server_Card *warden = place(players[0], "Test Warden", ZoneNames::TABLE);
+    place(players[0], "Test Panha Donor", ZoneNames::TABLE);
+    const StaticGrants grants(game, server.library, false, false, false, true);
+    EXPECT_EQ(grants.of(warden).size(), 1);
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::HAND);
+    const int before = offerCount(players[0]);
+    ASSERT_EQ(moveCmd(players[0], bear, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    EXPECT_EQ(offerCount(players[0]) - before, 2) << "the granted doubler covers the Warden's trigger";
 }
 
 TEST_F(EffectEtbTest, PanharmoniconValidCauseExcludesOtherEnteringCards)

@@ -4061,17 +4061,19 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 }
                 cost.parts = rest;
                 altPickSpec = pick;
-                if (pick.self) {
-                    // Sacrificed from the battlefield, or discarded from the hand it was activated from.
+                if (pick.self || pick.originalHost) {
+                    // Sacrificed from the battlefield, or discarded from the hand it was activated from. R6a: an
+                    // `OriginalHost` part is paid with the card that granted the ability, not the receiver.
                     const bool discard = pick.kind == rules::AltCostPick::Discard;
-                    Server_Card *source = spell->getOfferedTriggerSource();
+                    Server_Card *source =
+                        pick.originalHost ? spell->getOriginalHost() : spell->getOfferedTriggerSource();
                     Server_CardZone *home =
                         player->getZones().value(discard ? ZoneNames::HAND : ZoneNames::TABLE, nullptr);
                     if (!source || !home || home->getCard(source->getId()) != source) {
                         const QString where =
                             discard ? QStringLiteral("%1 isn't in your hand to discard: pay by hand")
                                     : QStringLiteral("%1 isn't on your battlefield to sacrifice: pay by hand");
-                        return refusedPayment(result, where.arg(result.cardName));
+                        return refusedPayment(result, where.arg(source ? source->getName() : result.cardName));
                     }
                     bool toExile = false;
                     if (discard && discardCostBlocked(game, player, *library, source, toExile)) {

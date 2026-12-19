@@ -32,6 +32,34 @@ bool parseSpawnerForm(const QString &form, PlayerSpec &spec)
             return false;
     }
 }
+
+/// `Player.Opponent+withMoreLandsThanYou` / `Opponent.withMoreLandsThanYou`: a player base followed by the
+/// more-lands property. The base is read by the ordinary parser, so every spelling of it works (`Player` is every
+/// player, `Opponent` / `Player.Opponent` / `Player.Other` are the caster's opponents).
+bool parseMoreLandsForm(const QString &form, PlayerSpec &spec)
+{
+    static const QString prop = QStringLiteral("withMoreLandsThanYou");
+    if (!form.endsWith(prop)) {
+        return false;
+    }
+    int sep = -1;
+    for (int i = form.size() - prop.size() - 1; i >= 0; --i) {
+        if (form[i] == QLatin1Char('+') || form[i] == QLatin1Char('.')) {
+            sep = i;
+            break;
+        }
+    }
+    if (sep <= 0) {
+        return false;
+    }
+    const PlayerSpec base = PlayerSpec::parse(form.left(sep));
+    if (base.kind != PlayerSpec::Kind::Opponents && base.kind != PlayerSpec::Kind::Each) {
+        return false;
+    }
+    spec.kind = PlayerSpec::Kind::MoreLandsThanYou;
+    spec.opponentsOnly = base.kind == PlayerSpec::Kind::Opponents;
+    return true;
+}
 } // namespace
 
 PlayerSpec PlayerSpec::parse(const QString &value)
@@ -41,6 +69,7 @@ PlayerSpec PlayerSpec::parse(const QString &value)
     const QString &f = spec.form;
     using K = Kind;
     if (parseSpawnerForm(f, spec)) {
+    } else if (parseMoreLandsForm(f, spec)) {
     } else if (isRememberedPlayer(f)) {
         spec.kind = K::RememberedPlayer;
         spec.rememberedId = rememberedPlayerId(f);
