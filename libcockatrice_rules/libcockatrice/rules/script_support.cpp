@@ -2691,6 +2691,13 @@ void checkChain(const CardFace &face,
         targeted == 0) {
         reasons.append(QStringLiteral("param:ChangeZone.DefinedPlayer"));
     }
+    // Q2a: `DefinedPlayer$ Targeted / TargetedOwner` names the player an earlier link targeted (or the owner of its
+    // card). Without one, and with no target of this link's own, there is nobody to read.
+    if (ability.api == QLatin1String("ChangeZone") && !ability.has(QStringLiteral("ValidTgts")) && targeted == 0 &&
+        (ability.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("Targeted") ||
+         ability.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("TargetedOwner"))) {
+        reasons.append(QStringLiteral("param:ChangeZone.DefinedPlayer"));
+    }
     if (ability.api == QLatin1String("ChangeZone")) {
         // CHANGEZONE-V6: the players a move names by trigger record or by the parent link's target must exist in the
         // chain.
@@ -3541,12 +3548,21 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
         // dropped here when an earlier link did target (checkChain wants the lone parent for ParentTarget).
         if (hasTarget && !ability.has(QStringLiteral("ValidTgts")) && playerDefinedApis().contains(ability.api)) {
             const QString who = ability.param(QStringLiteral("Defined")).trimmed();
-            if (who == QLatin1String("Targeted") || who == QLatin1String("ParentTarget") ||
-                who == QLatin1String("TargetedController")) {
+            if (who == QLatin1String("Targeted") || who == QLatin1String("TargetedPlayer") ||
+                who == QLatin1String("ParentTarget") || who == QLatin1String("TargetedController")) {
                 registeredReasons.removeAll(QStringLiteral("defined:%1.%2").arg(ability.api, who));
                 if (ability.api == QLatin1String("Seek")) {
                     registeredReasons.removeAll(QStringLiteral("seek:player"));
                 }
+            }
+        }
+        // Q2a: ChangeZoneAll also reads the trigger's players (Defined$ TriggeredCardOwner / TriggeredCardController /
+        // TriggeredDefendingPlayer). The family check runs without the trigger, so its reason is dropped here when
+        // this trigger's event fills that field.
+        if (ability.api == QLatin1String("ChangeZoneAll") && !ability.has(QStringLiteral("ValidTgts"))) {
+            const QString who = ability.param(QStringLiteral("Defined")).trimmed();
+            if (PlayerSpec::parse(who).usesTriggered() && definedPlayerSupported(who, triggerScope)) {
+                registeredReasons.removeAll(QStringLiteral("defined:ChangeZoneAll.%1").arg(who));
             }
         }
         // A Play's `cmcLEX` bound read from the trigger's event stands only when this trigger fills the value.
@@ -4658,9 +4674,10 @@ bool FaceSupport::hasAutomatedEtb(const CardFace &face) const
 
 const QSet<QString> &playerDefinedApis()
 {
-    static const QSet<QString> apis = {
-        "Draw",    "LoseLife", "GainLife",    "DealDamage", "Discard",   "Sacrifice",  "Mill",   "Poison",
-        "Shuffle", "Seek",     "Investigate", "SkipTurn",   "LosesGame", "RevealHand", "Reveal", "PeekAndReveal"};
+    static const QSet<QString> apis = {"Draw",          "LoseLife",     "GainLife",  "DealDamage", "Discard",
+                                       "Sacrifice",     "Mill",         "Poison",    "Shuffle",    "Seek",
+                                       "Investigate",   "SkipTurn",     "LosesGame", "RevealHand", "Reveal",
+                                       "PeekAndReveal", "ChangeZoneAll"};
     return apis;
 }
 

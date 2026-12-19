@@ -342,12 +342,16 @@ QString planSearchBy(const rules::ScriptAbility &link,
     const QString manual = QStringLiteral("this library search is not resolved by the server yet");
     using Zone = rules::ZoneMoveSpec::Zone;
     const bool otherChooser = chooser && chooser != searcher;
+    // Q2a: another chooser may pick a card that stays in the library and is remembered for a later link
+    // (Knowledge Exploitation: `Reveal$ True`, no position).
+    const bool remembersInLibrary =
+        spec.destination == Zone::Library && spec.rememberChanged && !spec.hasLibraryPosition && !spec.tapped;
     // Another chooser: the owner's hand, graveyard, exile or library top/bottom. The battlefield (who controls the
     // card, ETB for the owner) and other origin zones stay manual; so does a library move that isn't a position.
     if (otherChooser &&
         ((spec.destination == Zone::Battlefield && (spec.gainControl || link.has(QStringLiteral("GainControl")))) ||
          !spec.originAlternatives.isEmpty() ||
-         (spec.destination == Zone::Library && (!spec.hasLibraryPosition || spec.rememberChanged)) ||
+         (spec.destination == Zone::Library && !remembersInLibrary && (!spec.hasLibraryPosition || spec.rememberChanged)) ||
          (spec.reorder && spec.destination != Zone::Library))) {
         return manual;
     }
