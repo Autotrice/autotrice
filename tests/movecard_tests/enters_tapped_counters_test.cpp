@@ -1,6 +1,7 @@
 /** @file enters_tapped_counters_test.cpp
  *  @brief A permanent whose replacement line has it enter tapped with literal counters (vivid and depletion lands).
  *         Scripts are made-up cards in Forge syntax.
+ *         (RNG_Abstract *rng is provided by movecard_rng.cpp)
  *  @ingroup Tests
  */
 
@@ -43,7 +44,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <memory>
-
 
 namespace
 {
@@ -104,6 +104,17 @@ const char *kScripts[][2] = {
               "ReplacementResult$ Updated\n"
               "SVar:LandTapped:DB$ Tap | Defined$ Self | ETB$ True | SubAbility$ DBAddCounter\n"
               "SVar:DBAddCounter:DB$ PutCounter | ETB$ True | Defined$ Self | CounterType$ CHARGE | CounterNum$ 2\n"},
+    {"firstland", "Name:Test First Land\nManaCost:no cost\nTypes:Land\n"
+                  "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ LandTapped | "
+                  "ReplacementResult$ Updated\n"
+                  "SVar:LandTapped:DB$ Tap | Defined$ Self | ETB$ True | ConditionCheckSVar$ X | "
+                  "ConditionSVarCompare$ LT1\n"
+                  "SVar:X:Count$StartingPlayer.0.1\n"},
+    {"boon", "Name:Test Boon\nManaCost:B\nTypes:Sorcery\nA:SP$ Effect | ReplacementEffects$ ReMoved\n"
+             "SVar:ReMoved:Event$ Moved | ValidCard$ Creature.YouCtrl | Destination$ Battlefield | "
+             "ReplaceWith$ ETBTapped | ReplacementResult$ Updated\n"
+             "SVar:ETBTapped:DB$ Tap | ETB$ True | Defined$ ReplacedCard | SubAbility$ RemoveSelf\n"
+             "SVar:RemoveSelf:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"},
 };
 
 /// The Forge cardsfolder: FORGE_CARDSFOLDER is the folder itself, or the Forge checkout root.
@@ -120,6 +131,9 @@ std::string makeDeck()
 {
     DeckList deck;
     deck.addCard("Test Vivid", "main");
+    deck.addCard("Test Boon", "main");
+    deck.addCard("Test First Land", "main");
+    deck.addCard("Test First Land", "main");
     for (int i = 0; i < 40; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -482,5 +496,19 @@ TEST_F(EntersTappedCountersTest, AutomationOffAutomatesNothing)
     ASSERT_NE(land, nullptr);
     EXPECT_FALSE(land->getTapped());
     EXPECT_EQ(land->getCounter(land->counterIdForType("CHARGE")), 0);
+}
+
+TEST_F(EntersTappedCountersTest, AStartingPlayerOnlyLandTapsForTheStartingPlayer)
+{
+    const int starting = game->getStartingPlayer();
+    ASSERT_GE(starting, 0);
+    Server_Player *starter = starting == players[0]->getPlayerId() ? players[0] : players[1];
+    Server_Player *other = starter == players[0] ? players[1] : players[0];
+    Server_Card *tapped = put(starter, "Test First Land");
+    ASSERT_NE(tapped, nullptr);
+    EXPECT_TRUE(tapped->getTapped());
+    Server_Card *untapped = put(other, "Test First Land");
+    ASSERT_NE(untapped, nullptr);
+    EXPECT_FALSE(untapped->getTapped());
 }
 } // namespace

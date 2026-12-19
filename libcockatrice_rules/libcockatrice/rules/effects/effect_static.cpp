@@ -1079,9 +1079,10 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         spec.reasons.append(QStringLiteral("param:Effect.ForgetOnMoved.with-ExileOnMoved"));
     }
 
-    // `SetChosenNumber$ X`: the number is worked out when the link resolves and stamped on the entry; only the cost
-    // modifiers an effect hosts read it back (`Amount$ Count$ChosenNumber`). A replacement, a trigger or any other
-    // static that reads the number stays manual, as does a number the server cannot compute.
+    // `SetChosenNumber$ X`: the number is worked out when the link resolves and stamped on the entry; only a reader
+    // the server can run reads it back: a cost modifier an effect hosts (`Amount$ Count$ChosenNumber`) or one of the
+    // Effect's own replacement lines (an enter-with-counters body, S2a2). A trigger or any other static that reads the
+    // number stays manual, as does a number the server cannot compute.
     if (link.has(QStringLiteral("SetChosenNumber"))) {
         spec.chosenNumber = link.param(QStringLiteral("SetChosenNumber")).trimmed();
         bool literal = false;
@@ -1090,8 +1091,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             (!literal && !CountExpr::parseAmount(spec.chosenNumber, svars).isSupported())) {
             spec.reasons.append(QStringLiteral("param:Effect.SetChosenNumber.amount"));
         }
-        bool readerOk = link.has(QStringLiteral("StaticAbilities")) && !link.has(QStringLiteral("Triggers")) &&
-                        !link.has(QStringLiteral("ReplacementEffects"));
+        bool readerOk = !link.has(QStringLiteral("Triggers"));
         bool read = false;
         for (const QString &name : link.param(QStringLiteral("StaticAbilities")).split(QLatin1Char(','))) {
             const QString line = svars.value(name.trimmed());
@@ -1101,6 +1101,11 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 readerOk = false;
             }
             read = read || mentions;
+        }
+        if (link.has(QStringLiteral("ReplacementEffects"))) {
+            // The replacement lines and the bodies they name (ReplaceWith / SubAbility) are where a counter amount
+            // reads the number; a line without it reads nothing.
+            read = read || effectLinesText(link, svars).contains(QLatin1String("ChosenNumber"));
         }
         if (!readerOk || !read) {
             spec.reasons.append(QStringLiteral("param:Effect.SetChosenNumber.reader"));
@@ -1275,8 +1280,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     }
 
     int untapLines = 0; // C4: the Untap lines among the replacements
-    // ReplacementEffects$: each named SVar is a replacement line. Only a global graveyard redirect or Moved body (the
-    // shapes the server's move verdict applies for an effect) is run; any other event or shape keeps the link manual.
+    // ReplacementEffects$: each named SVar is a replacement line. Only a global graveyard redirect, Moved body,
+    // remembered enter-with-counters or enter-(un)tapped line (the shapes the server applies for an effect) is run;
+    // any other event or shape keeps the link manual.
     if (link.has(QStringLiteral("ReplacementEffects"))) {
         const QStringList names =
             link.param(QStringLiteral("ReplacementEffects")).split(QLatin1Char(','), Qt::SkipEmptyParts);
@@ -1362,7 +1368,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 }
             } else if ((parsed.kind != ReplacementSpec::GraveyardRedirect &&
                         parsed.kind != ReplacementSpec::MoveBodyLine &&
-                        parsed.kind != ReplacementSpec::RememberedEntersWithCounters) ||
+                        parsed.kind != ReplacementSpec::RememberedEntersWithCounters &&
+                        parsed.kind != ReplacementSpec::EntersTappedLine &&
+                        parsed.kind != ReplacementSpec::EntersUntappedLine) ||
                        (parsed.kind == ReplacementSpec::GraveyardRedirect && parsed.redirect.selfOnly) ||
                        (parsed.kind == ReplacementSpec::MoveBodyLine && parsed.moveBody.selfOnly)) {
                 spec.reasons.append(parsed.reason());

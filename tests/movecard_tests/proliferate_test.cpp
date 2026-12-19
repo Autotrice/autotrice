@@ -93,6 +93,12 @@ const char *kScripts[][2] = {
     {"jace", "Name:Test Jace\nManaCost:U\nTypes:Legendary Planeswalker Jace\nLoyalty:3\n"},
     {"gideon",
      "Name:Test Gideon\nManaCost:W\nTypes:Legendary Planeswalker Creature Gideon Soldier\nPT:2/2\nLoyalty:3\n"},
+    {"fade", "Name:Test Fade\nManaCost:U\nTypes:Instant\n"
+             "A:SP$ Proliferate | SubAbility$ DBPhase | RememberPut$ True\n"
+             "SVar:DBPhase:DB$ Phases | Defined$ Valid Permanent.IsRemembered+YouCtrl | AnyNumber$ True | "
+             "SubAbility$ DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"rot", "Name:Test Rot Ward\nManaCost:2\nTypes:Artifact\n"
+            "S:Mode$ CantPutCounter | AffectedZone$ Battlefield | ValidCard$ Permanent | CounterType$ CHARGE\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -101,6 +107,8 @@ std::string makeDeck()
     DeckList deck;
     deck.addCard("Test Proliferate", "main");
     deck.addCard("Test Many", "main");
+    deck.addCard("Test Fade", "main");
+    deck.addCard("Test Rot Ward", "main");
     deck.addCard("Test Jace", "main");
     deck.addCard("Test Jace", "main");
     deck.addCard("Test Gideon", "main");
@@ -384,4 +392,101 @@ TEST_F(ProliferateTest, AsksOncePerPlaneswalkerTypeAndUndoesTheTotal)
     EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(bear->getCounter(bear->counterIdForType("charge")), 1);
     EXPECT_EQ(energy->getCount(), 3);
+}
+
+TEST_F(ProliferateTest, RememberPutAndAnyNumberSupport)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Proliferate | RememberPut$ True")), QStringList{});
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Proliferate | RememberPut$ Maybe")).isEmpty());
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Phases | Defined$ Valid Creature.YouCtrl | AnyNumber$ True")),
+              QStringList{});
+    // The choice is among Defined$ cards; "any number of target permanents" is TargetMax$.
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Phases | AnyNumber$ True")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Phases | ValidTgts$ Creature | AnyNumber$ True")).isEmpty());
+
+    const auto reasonsOf = [](const QString &script) {
+        const rules::CardScript card = rules::CardScript::parse(script);
+        return rules::checkSupport(card.faces.at(0)).abilities.first().reasons;
+    };
+    EXPECT_EQ(reasonsOf(kScripts[4][1]), QStringList{});
+    // Nothing in the chain remembers a card.
+    EXPECT_FALSE(reasonsOf("Name:Test Blank\nManaCost:U\nTypes:Instant\n"
+                           "A:SP$ Phases | Defined$ Valid Permanent.IsRemembered+YouCtrl | AnyNumber$ True\n")
+                     .isEmpty());
+}
+
+TEST_F(ProliferateTest, PermanentsThatGotACounterMayPhaseOut)
+{
+    startGame();
+    Server_Card *leaves = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *stays = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *notPicked = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    for (Server_Card *card : {leaves, stays, notPicked, theirs}) {
+        counters(card, "+1/+1", 1);
+    }
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Fade", ZoneNames::STACK), ges), Response::RespOk);
+    const Event_PromptRequest first = requestOf(ges);
+    ASSERT_EQ(first.prompt().options_size(), 4);
+    GameEventStorage second;
+    ASSERT_EQ(answer(players[0], first.prompt().prompt_id(), {0, 1, 3}, second), Response::RespOk);
+
+    // Only the caster's own permanents that were proliferated are offered, and none has to go.
+    const Event_PromptRequest phase = requestOf(second);
+    ASSERT_EQ(phase.prompt().options_size(), 2);
+    EXPECT_EQ(phase.prompt().min(), 0u);
+    EXPECT_EQ(phase.prompt().max(), 2u);
+    EXPECT_EQ(phase.prompt().options(0).card_id(), leaves->getId());
+    EXPECT_EQ(phase.prompt().options(1).card_id(), stays->getId());
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], phase.prompt().prompt_id(), {0}, done), Response::RespOk);
+
+    EXPECT_TRUE(leaves->getPhasedOut());
+    EXPECT_FALSE(stays->getPhasedOut());
+    EXPECT_EQ(leaves->getCounter(leaves->counterIdForType("+1/+1")), 2);
+    EXPECT_EQ(stays->getCounter(stays->counterIdForType("+1/+1")), 2);
+    EXPECT_EQ(theirs->getCounter(theirs->counterIdForType("+1/+1")), 2);
+    EXPECT_EQ(notPicked->getCounter(notPicked->counterIdForType("+1/+1")), 1);
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_FALSE(leaves->getPhasedOut());
+    EXPECT_EQ(leaves->getCounter(leaves->counterIdForType("+1/+1")), 1);
+    EXPECT_EQ(theirs->getCounter(theirs->counterIdForType("+1/+1")), 1);
+}
+
+TEST_F(ProliferateTest, NothingProliferatedLeavesNothingToPhaseOut)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    counters(mine, "+1/+1", 1);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Fade", ZoneNames::STACK), ges), Response::RespOk);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], requestOf(ges).prompt().prompt_id(), {}, done), Response::RespOk);
+    EXPECT_EQ(requestOf(done).prompt().options_size(), 0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_FALSE(mine->getPhasedOut());
+}
+
+TEST_F(ProliferateTest, APermanentWhoseCounterWasPreventedIsNotOffered)
+{
+    startGame();
+    put(players[0], "Test Rot Ward", ZoneNames::TABLE);
+    Server_Card *charged = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *grown = put(players[0], "Test Bear", ZoneNames::TABLE);
+    counters(charged, "charge", 1);
+    counters(grown, "+1/+1", 1);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Fade", ZoneNames::STACK), ges), Response::RespOk);
+    const Event_PromptRequest first = requestOf(ges);
+    ASSERT_EQ(first.prompt().options_size(), 2);
+    GameEventStorage second;
+    ASSERT_EQ(answer(players[0], first.prompt().prompt_id(), {0, 1}, second), Response::RespOk);
+    const Event_PromptRequest phase = requestOf(second);
+    ASSERT_EQ(phase.prompt().options_size(), 1);
+    EXPECT_EQ(phase.prompt().options(0).card_id(), grown->getId());
 }

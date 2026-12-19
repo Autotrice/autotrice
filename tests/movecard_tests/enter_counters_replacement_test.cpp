@@ -103,6 +103,15 @@ const char *kScripts[][2] = {
                 "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Creature.inZoneBattlefield | "
                 "ReplaceWith$ Odd | Description$ odd\nSVar:Odd:DB$ Draw | NumCards$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"dawnbear", "Name:Test Dawn Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+                 "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | DayTime$ Neither | "
+                 "ReplaceWith$ DoDay | ReplacementResult$ Updated\n"
+                 "SVar:DoDay:DB$ DayTime | Value$ Day\n"},
+    {"once", "Name:Test Once\nManaCost:B\nTypes:Sorcery\nA:SP$ Effect | ReplacementEffects$ ReMoved\n"
+             "SVar:ReMoved:Event$ Moved | ValidCard$ Creature.YouCtrl | Destination$ Battlefield | "
+             "ReplaceWith$ ETBTapped | ReplacementResult$ Updated\n"
+             "SVar:ETBTapped:DB$ Tap | ETB$ True | Defined$ ReplacedCard | SubAbility$ RemoveSelf\n"
+             "SVar:RemoveSelf:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"},
     {"boost", "Name:Test Boost\nManaCost:B\nTypes:Sorcery\nA:SP$ Effect | ReplacementEffects$ ETBCreat\n"
               "SVar:ETBCreat:Event$ Moved | ValidCard$ Creature.YouCtrl | Destination$ Battlefield | "
               "ReplaceWith$ DBPutP1P1 | ReplacementResult$ Updated\n"
@@ -113,8 +122,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Revive", "Test Takeback", "Test Scales", "Test Doubler", "Test Meddler", "Test Boost"}) {
+    for (const char *name : {"Test Revive", "Test Revive", "Test Takeback", "Test Scales", "Test Doubler",
+                             "Test Meddler", "Test Boost", "Test Dawn Bear", "Test Dawn Bear", "Test Once"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -365,4 +374,57 @@ TEST_F(EnterCountersTest, ACounterLineTheServerCannotApplyLeavesTheMoveToThePlay
     EXPECT_EQ(cards(players[1], ZoneNames::GRAVE), QList<Server_Card *>{bear});
     EXPECT_EQ(plusCounters(bear), 0);
     EXPECT_TRUE(cards(players[0], ZoneNames::TABLE).isEmpty());
+}
+
+TEST_F(EnterCountersTest, ADayTimeEnterLineSetsDayAndUndoTakesItBack)
+{
+    startGame();
+    ASSERT_EQ(game->getDayTime(), Server_Game::DayTime::Neither);
+    Server_Card *bear = put(players[1], "Test Dawn Bear", ZoneNames::GRAVE);
+    resolveAt("Test Revive", bear);
+    ASSERT_EQ(cards(players[1], ZoneNames::TABLE), QList<Server_Card *>{bear});
+    EXPECT_EQ(game->getDayTime(), Server_Game::DayTime::Day);
+    undo();
+    EXPECT_EQ(cards(players[1], ZoneNames::GRAVE), QList<Server_Card *>{bear});
+    EXPECT_EQ(game->getDayTime(), Server_Game::DayTime::Neither);
+}
+
+TEST_F(EnterCountersTest, ADayTimeEnterLineDoesNothingOnceItIsDay)
+{
+    startGame();
+    Server_Card *first = put(players[1], "Test Dawn Bear", ZoneNames::GRAVE);
+    resolveAt("Test Revive", first); // the first one makes it day
+    ASSERT_EQ(game->getDayTime(), Server_Game::DayTime::Day);
+    Server_Card *second = put(players[1], "Test Dawn Bear", ZoneNames::GRAVE);
+    resolveAt("Test Revive", second); // "if it is neither": nothing changes, nothing to undo
+    EXPECT_EQ(game->getDayTime(), Server_Game::DayTime::Day);
+    undo();
+    EXPECT_EQ(game->getDayTime(), Server_Game::DayTime::Day);
+    undo();
+    EXPECT_EQ(game->getDayTime(), Server_Game::DayTime::Neither);
+}
+
+TEST_F(EnterCountersTest, AOnceOnlyTapLineRetiresItsEffect)
+{
+    startGame();
+    resolveAt("Test Once", nullptr);
+    for (int round = 0; round < 2; ++round) {
+        Server_Card *bear = put(players[0], "Test Bear", ZoneNames::HAND);
+        ASSERT_NE(bear, nullptr);
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(players[0]->getPlayerId());
+        cmd->set_start_zone(ZoneNames::HAND);
+        cmd->set_target_player_id(players[0]->getPlayerId());
+        cmd->set_target_zone(ZoneNames::TABLE);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(bear->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
+        if (round == 0) {
+            EXPECT_TRUE(bear->getTapped());
+        } else {
+            EXPECT_FALSE(bear->getTapped()); // the self-exile tail ended the Effect
+        }
+    }
 }

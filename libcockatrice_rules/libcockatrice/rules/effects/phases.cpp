@@ -3,9 +3,10 @@
 //
 // Supported: phasing out the targets (ValidTgts$, one or several), a Defined$ subject (Self, Targeted, Enchanted,
 // Equipped, Valid <selector>...), the creatures of the target player (`ValidTgts$ Player` with `AllValid$
-// Creature.TargetedPlayerCtrl`), and the swap "phased-out creatures phase in, creatures with phasing phase out"
+// Creature.TargetedPlayerCtrl`), any number of a Defined$ subject's cards (`AnyNumber$ True`: the caster picks), and
+// the swap "phased-out creatures phase in, creatures with phasing phase out"
 // (AllValid$ + PhaseInOrOut$). Everything else on the link is refused with its own reason: other AllValid$ and
-// PhaseInOrOut$ forms, WontPhaseInNormal$, RememberAffected$, AnyNumber$, UnlessCost$, Tapped$, Condition*.
+// PhaseInOrOut$ forms, WontPhaseInNormal$, RememberAffected$, UnlessCost$, Tapped$, Condition*.
 
 #include "../effect_registry.h"
 #include "../target_spec.h"
@@ -31,11 +32,19 @@ bool isPhasingSwap(const ScriptAbility &ability)
 
 QStringList checkPhases(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "Defined", "AllValid", "PhaseInOrOut"};
+    static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "Defined", "AllValid", "PhaseInOrOut",
+                                          "AnyNumber"};
     // TargetMax$ / TargetMin$ may be an amount the server counts ("any number of target permanents you control" is
     // `TargetMax$ MaxTgts`, `Count$Valid Permanent.nonLand+YouCtrl`); with the face's SVars at hand it is judged as
     // one, and a count the server can't read stays `expr:Phases.TargetMax`.
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
+    // "Any number of them phase out": a choice among the cards Defined$ names, so one has to name them.
+    if (ability.has(QStringLiteral("AnyNumber")) &&
+        (ability.param(QStringLiteral("AnyNumber")).trimmed() != QLatin1String("True") ||
+         !ability.has(QStringLiteral("Defined")) || ability.has(QStringLiteral("ValidTgts")) ||
+         ability.has(QStringLiteral("AllValid")))) {
+        reasons.append(QStringLiteral("param:Phases.AnyNumber"));
+    }
     const bool all = ability.has(QStringLiteral("AllValid"));
     const bool inOrOut = ability.has(QStringLiteral("PhaseInOrOut"));
     if (all || inOrOut) {

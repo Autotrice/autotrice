@@ -308,6 +308,8 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
 /// TRIG-CTX-b: every trigger value the expression reads is one the trigger's event fills.
 static bool triggerValuesAvailable(const CountExpr &expr, const TriggerScope &scope)
 {
+    // A final chapter trigger names no card or spell, only the Saga its ability came from.
+    const bool abilityCost = scope.hasTriggeredAbilityCard && expr.readsOnlyTriggeredAbilityCost();
     return (!expr.usesTriggerLifeAmount() || scope.hasLifeAmount) &&
            (!expr.usesTriggerDamageAmount() || scope.hasDamageAmount) &&
            (!expr.usesTriggerStormCount() || scope.hasStormCount) &&
@@ -315,9 +317,9 @@ static bool triggerValuesAvailable(const CountExpr &expr, const TriggerScope &sc
            (!expr.usesTriggerRollResult() || scope.hasRollResult) && (!expr.usesTriggerScryNum() || scope.hasScryNum) &&
            (!expr.usesTriggerAttackerCount() || scope.hasAttackerCount) &&
            (!expr.usesTriggerOpponentsAttackedCount() || scope.hasOpponentsAttackedCount) &&
-           (!expr.usesTriggeredCard() || scope.hasTriggeredCard || scope.hasTriggeredCardFacts) &&
+           (!expr.usesTriggeredCard() || abilityCost || scope.hasTriggeredCard || scope.hasTriggeredCardFacts) &&
            (!expr.usesTriggeredAttacker() || scope.hasTriggeredAttacker) &&
-           (!expr.usesTriggeredSpell() || scope.hasTriggeredSpell) &&
+           (!expr.usesTriggeredSpell() || abilityCost || scope.hasTriggeredSpell) &&
            (!expr.usesTriggeredDefendingPlayer() || scope.hasTriggeredDefendingPlayer) &&
            (!expr.usesTriggeredPlayerNamed() || scope.hasTriggeredPlayer) &&
            (!expr.usesTriggeredTargetPlayer() || scope.hasTriggeredTarget);
@@ -341,6 +343,10 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredSpell = true;
             scope.hasTriggeredActivator = true;
             scope.hasStormCount = true;
+            break;
+        case TriggerSpec::Event::ChapterResolved:
+        case TriggerSpec::Event::ChapterTriggered:
+            scope.hasTriggeredAbilityCard = true;
             break;
         case TriggerSpec::Event::LifeGained:
         case TriggerSpec::Event::LifeLost:
@@ -2060,7 +2066,7 @@ void checkChain(const CardFace &face,
               !(flow.rememberedMayMissPlayers && (rememberedSize(count) || rememberedSize(operand))))) {
             reasons.append(QStringLiteral("condition:Remembered"));
         }
-        if (ability.has(QStringLiteral("Optional"))) {
+        if (ability.has(QStringLiteral("Optional")) && !movesRememberedFromLibraryIf(ability)) {
             reasons.append(QStringLiteral("condition:Optional"));
         }
         // H4a: a RepeatEach / GenericChoice measures its gate while the chain is expanded, where no trigger event,
@@ -2538,7 +2544,12 @@ void checkChain(const CardFace &face,
         }
         // ChangeZone keeps its own Remembered handling (checkChangeZoneRemembered, refusing at resolve time).
         // F3-5: a chain of another ability remembered it onto this permanent: the resolver reads the stored cards.
-        if (defined.needsRemembered() && !flow.remembers && ability.api != QLatin1String("ChangeZone") &&
+        // `Valid <selector>` reads the same set through `IsRemembered`.
+        const bool readsRemembered =
+            defined.needsRemembered() ||
+            (defined.kind == DefinedSpec::ValidCards &&
+             ability.param(QStringLiteral("Defined")).contains(QLatin1String("IsRemembered")));
+        if (readsRemembered && !flow.remembers && ability.api != QLatin1String("ChangeZone") &&
             !readsStoredMemory(face)) {
             reasons.append(QStringLiteral("defined:%1.Remembered-without-producer").arg(ability.api));
         }
