@@ -1904,6 +1904,39 @@ Server_Arrow::DrawnLegality arrowLegalityAtDraw(Server_Game *game,
     return anyLegal ? Drawn::Legal : allIllegal ? Drawn::Illegal : Drawn::Unknown;
 }
 
+void snapshotArrowsOf(Server_Game *game, const Server_Card *card, QList<ResolveArrowSnapshot> &out)
+{
+    if (!game || !card) {
+        return;
+    }
+    for (Server_AbstractPlayer *player : game->getPlayers()) {
+        for (const Server_Arrow *arrow : player->getArrows()) {
+            if (arrow->getStartCard() != card) {
+                continue;
+            }
+            ResolveArrowSnapshot snap;
+            snap.id = arrow->getId();
+            snap.startPlayerId = player->getPlayerId();
+            snap.arrowColor = arrow->getColor();
+            snap.phaseCreated = arrow->getPhaseCreated();
+            snap.phaseDeleted = arrow->getPhaseDeleted();
+            snap.drawnLegality = int(arrow->getDrawnLegality());
+            if (const auto *targetCard = qobject_cast<const Server_Card *>(arrow->getTargetItem())) {
+                if (targetCard->getZone() && targetCard->getZone()->getPlayer()) {
+                    snap.targetPlayerId = targetCard->getZone()->getPlayer()->getPlayerId();
+                    snap.targetZone = targetCard->getZone()->getName();
+                    snap.targetCardId = targetCard->getId();
+                }
+            } else if (const auto *targetPlayer = qobject_cast<const Server_Player *>(arrow->getTargetItem())) {
+                snap.targetPlayerId = targetPlayer->getPlayerId();
+            }
+            if (snap.targetPlayerId >= 0) {
+                out.append(snap);
+            }
+        }
+    }
+}
+
 namespace
 {
 
@@ -8805,26 +8838,7 @@ QString runResolveSegment(SegmentContext &seg,
         record.spellSnapshot = snapshotCard(card, caster->getPlayerId(), caster->getPlayerId(), ZoneNames::GRAVE, 0);
         record.tableSlots = undoslots::capture(game);
         record.spellVanishedTargets = card->getVanishedTargets();
-        for (const Server_Arrow *arrow : arrowsFrom(caster, card)) {
-            ResolveArrowSnapshot arrowSnap;
-            arrowSnap.id = arrow->getId();
-            arrowSnap.arrowColor = arrow->getColor();
-            arrowSnap.phaseCreated = arrow->getPhaseCreated();
-            arrowSnap.phaseDeleted = arrow->getPhaseDeleted();
-            arrowSnap.drawnLegality = int(arrow->getDrawnLegality());
-            if (const auto *targetCard = qobject_cast<const Server_Card *>(arrow->getTargetItem())) {
-                if (targetCard->getZone() && targetCard->getZone()->getPlayer()) {
-                    arrowSnap.targetPlayerId = targetCard->getZone()->getPlayer()->getPlayerId();
-                    arrowSnap.targetZone = targetCard->getZone()->getName();
-                    arrowSnap.targetCardId = targetCard->getId();
-                }
-            } else if (const auto *targetPlayer = qobject_cast<const Server_Player *>(arrow->getTargetItem())) {
-                arrowSnap.targetPlayerId = targetPlayer->getPlayerId();
-            }
-            if (arrowSnap.targetPlayerId >= 0) {
-                record.spellArrows.append(arrowSnap);
-            }
-        }
+        snapshotArrowsOf(game, card, record.spellArrows);
         if (spellVerdict.redirector || flashbackExile || adventureExile || buybackToHand || spellToExile) {
             record.spellZone = spellVerdict.zone;
         }
@@ -9444,6 +9458,8 @@ QString runResolveSegment(SegmentContext &seg,
                     snapshotCard(countered, holder->getPlayerId(), owner->getPlayerId(), step.destination, step.x);
                 undoStep.counteredStackIndex = qMax(0, int(holderStack->getCards().indexOf(countered)));
                 undoStep.counteredGlobalIndex = game->globalStackIndexOf(holder->getPlayerId(), countered->getId());
+                // The move deletes the arrows at the countered spell's targets; undo draws them again.
+                snapshotArrowsOf(game, countered, undoStep.counteredArrows);
                 Event_GameLogNotice notice;
                 notice.set_notice_type(Event_GameLogNotice::SPELL_COUNTERED);
                 notice.set_card_id(countered->getId());
@@ -10891,6 +10907,14 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
     }
 
     QHash<CardIdKey, int> restoredIds; // old id -> id the card has after the later move that took it was undone
+    /// A countered spell's arrow to draw again once every step is undone (its target may move later in the undo).
+    struct RestoredArrow
+    {
+        Server_Card *spell;
+        int drawerId;
+        ResolveArrowSnapshot snap;
+    };
+    QList<RestoredArrow> restoredArrows;
     for (int i = record.steps.size() - 1; i >= 0; --i) {
         ResolveUndoStep step = record.steps.at(i);
         remapRestoredIds(step, restoredIds);
@@ -10961,6 +10985,11 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                     game->setStackSlot(holder->getPlayerId(), restored->getId(), step.counteredGlobalIndex);
                     if (restored->getId() != snap.cardId) {
                         leftIds.insert({snap.playerId, snap.cardId}, restored->getId()); // arrows follow it
+                    }
+                    for (const ResolveArrowSnapshot &arrowSnap : step.counteredArrows) {
+                        restoredArrows.append(
+                            {restored, arrowSnap.startPlayerId >= 0 ? arrowSnap.startPlayerId : holder->getPlayerId(),
+                             arrowSnap});
                     }
                 }
                 break;
@@ -11182,43 +11211,52 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
 
     // The spell is back on the stack with the targets it had: draw its arrows again (this only restores them, so
     // nothing is noted as a new target).
+    auto redrawArrow = [&](Server_Card *spell, Server_Player *drawer, const ResolveArrowSnapshot &arrowSnap) {
+        if (!spell || !drawer || !spell->getZone() || spell->getZone()->getName() != QLatin1String(ZoneNames::STACK)) {
+            return;
+        }
+        Server_Player *targetPlayer = findLivePlayer(game, arrowSnap.targetPlayerId);
+        if (!targetPlayer) {
+            return;
+        }
+        Server_ArrowTarget *targetItem = targetPlayer;
+        int targetCardId = arrowSnap.targetCardId;
+        if (!arrowSnap.targetZone.isEmpty()) {
+            if (arrowSnap.targetZone == QLatin1String(ZoneNames::TABLE)) {
+                targetCardId = leftIds.value({arrowSnap.targetPlayerId, targetCardId}, targetCardId);
+            }
+            Server_CardZone *targetZone = targetPlayer->getZones().value(arrowSnap.targetZone);
+            targetItem = targetZone ? targetZone->getCard(targetCardId) : nullptr;
+        }
+        if (!targetItem) {
+            return; // the target is gone
+        }
+        const QList<Server_Arrow *> drawn = arrowsFrom(drawer, spell);
+        if (std::any_of(drawn.cbegin(), drawn.cend(),
+                        [targetItem](const Server_Arrow *arrow) { return arrow->getTargetItem() == targetItem; })) {
+            return; // F1-6: a spell that stayed on the stack still has this one
+        }
+        int arrowId = arrowSnap.id;
+        if (arrowId < 0 || drawer->getArrows().contains(arrowId)) {
+            arrowId = game->generateArrowId();
+        }
+        auto *arrow = new Server_Arrow(arrowId, spell, targetItem, arrowSnap.arrowColor, arrowSnap.phaseCreated,
+                                       arrowSnap.phaseDeleted);
+        arrow->setDrawnLegality(static_cast<Server_Arrow::DrawnLegality>(arrowSnap.drawnLegality));
+        drawer->addArrow(arrow);
+        Event_CreateArrow event;
+        ServerInfo_Arrow *arrowInfo = event.mutable_arrow_info();
+        arrow->getInfo(arrowInfo);
+        ges.enqueueGameEvent(event, drawer->getPlayerId());
+    };
     if (spellBack && spellBack->getZone() == casterStack) {
         spellBack->setVanishedTargets(record.spellVanishedTargets);
         for (const ResolveArrowSnapshot &arrowSnap : record.spellArrows) {
-            Server_Player *targetPlayer = findLivePlayer(game, arrowSnap.targetPlayerId);
-            if (!targetPlayer) {
-                continue;
-            }
-            Server_ArrowTarget *targetItem = targetPlayer;
-            int targetCardId = arrowSnap.targetCardId;
-            if (!arrowSnap.targetZone.isEmpty()) {
-                if (arrowSnap.targetZone == QLatin1String(ZoneNames::TABLE)) {
-                    targetCardId = leftIds.value({arrowSnap.targetPlayerId, targetCardId}, targetCardId);
-                }
-                Server_CardZone *targetZone = targetPlayer->getZones().value(arrowSnap.targetZone);
-                targetItem = targetZone ? targetZone->getCard(targetCardId) : nullptr;
-            }
-            if (!targetItem) {
-                continue; // the target is gone
-            }
-            const QList<Server_Arrow *> drawn = arrowsFrom(caster, spellBack);
-            if (std::any_of(drawn.cbegin(), drawn.cend(),
-                            [targetItem](const Server_Arrow *arrow) { return arrow->getTargetItem() == targetItem; })) {
-                continue; // F1-6: a spell that stayed on the stack still has this one
-            }
-            int arrowId = arrowSnap.id;
-            if (arrowId < 0 || caster->getArrows().contains(arrowId)) {
-                arrowId = game->generateArrowId();
-            }
-            auto *arrow = new Server_Arrow(arrowId, spellBack, targetItem, arrowSnap.arrowColor, arrowSnap.phaseCreated,
-                                           arrowSnap.phaseDeleted);
-            arrow->setDrawnLegality(static_cast<Server_Arrow::DrawnLegality>(arrowSnap.drawnLegality));
-            caster->addArrow(arrow);
-            Event_CreateArrow event;
-            ServerInfo_Arrow *arrowInfo = event.mutable_arrow_info();
-            arrow->getInfo(arrowInfo);
-            ges.enqueueGameEvent(event, caster->getPlayerId());
+            redrawArrow(spellBack, caster, arrowSnap);
         }
+    }
+    for (const RestoredArrow &each : restoredArrows) {
+        redrawArrow(each.spell, findLivePlayer(game, each.drawerId), each.snap);
     }
 
     return {};
