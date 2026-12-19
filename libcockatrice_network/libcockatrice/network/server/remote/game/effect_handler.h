@@ -189,8 +189,12 @@ struct EffectPlanContext
     /// permanent, so a later `Count$CardCounters.TYPE` amount sees them (an ability that adds a counter and then
     /// adds that many mana). Null when the resolve plans none.
     std::function<QMap<QString, int>()> plannedSourceCounters;
-    std::function<bool(const Server_Card *)> isLeaving;         ///< a card an earlier link sends off the battlefield
-    std::function<void(const Server_Card *)> markLeaving;       ///< records that this link does so
+    std::function<bool(const Server_Card *)> isLeaving; ///< a card an earlier link sends off the battlefield
+    /// Where a leaving card goes (ZoneNames), or empty when no link planned a zone move for it. A card matched by
+    /// several modes of one spell leaves once: a later link with the same destination plans nothing.
+    std::function<QString(const Server_Card *)> leavingDestination;
+    std::function<void(const Server_Card *, const QString &destination)>
+        markLeaving;                                            ///< records that this link does so
     std::function<bool(const Server_Card *)> isDamaged;         ///< a card an earlier link damages
     std::function<void(Server_Card *, int amount)> markDamaged; ///< records damage this link deals
     /// EXCESS-DAMAGE: records an SVar this link computes (`ExcessSVar$`) so the links after it can read it.

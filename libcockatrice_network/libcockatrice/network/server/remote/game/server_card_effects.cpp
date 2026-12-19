@@ -5548,7 +5548,8 @@ QString runResolveSegment(SegmentContext &seg,
     };
 
     QList<Step> steps;
-    QSet<const Server_Card *> leaving; // a card can only leave the battlefield once
+    QSet<const Server_Card *> leaving;             // a card can only leave the battlefield once
+    QHash<const Server_Card *, QString> leavingTo; // and where the first planned move sends it
     const auto leaveRunner = std::make_shared<std::function<void(const Step &)>>(); // set before the steps run
     QMap<Server_Card *, int> plannedDamage;
     QMap<Server_Card *, int> plannedPrevented;         // REPL-S4: damage the shields already stop in this plan
@@ -5593,6 +5594,7 @@ QString runResolveSegment(SegmentContext &seg,
         }
         if (reason.isEmpty()) {
             leaving.insert(permanent);
+            leavingTo.insert(permanent, verdict.redirector ? verdict.zone : step.destination);
             if (verdict.redirector) {
                 // An automated move to a graveyard that a replacement sends elsewhere: its own step per
                 // destination, so the notice and the undo name where the cards actually went.
@@ -6039,7 +6041,11 @@ QString runResolveSegment(SegmentContext &seg,
         handlerContext.targets.append({each.player, each.card, each.controller});
     }
     handlerContext.isLeaving = [&leaving](const Server_Card *c) { return leaving.contains(c); };
-    handlerContext.markLeaving = [&leaving](const Server_Card *c) { leaving.insert(c); };
+    handlerContext.leavingDestination = [&leavingTo](const Server_Card *c) { return leavingTo.value(c); };
+    handlerContext.markLeaving = [&leaving, &leavingTo](const Server_Card *c, const QString &destination) {
+        leaving.insert(c);
+        leavingTo.insert(c, destination);
+    };
     handlerContext.isDamaged = [&plannedDamage](const Server_Card *c) {
         return plannedDamage.contains(const_cast<Server_Card *>(c));
     };
@@ -6811,6 +6817,7 @@ QString runResolveSegment(SegmentContext &seg,
                         .arg(nameOf(verdict.blocker ? verdict.blocker : verdict.redirector));
                 }
                 leaving.insert(sourcePermanent);
+                leavingTo.insert(sourcePermanent, ZoneNames::GRAVE);
             }
             int pickAmount = 0;
             if (randomLink) {
