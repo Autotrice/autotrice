@@ -9,7 +9,6 @@
 #include "server_room.h"
 
 #include <libcockatrice/deck_list/deck_list.h>
-#include <libcockatrice/deck_list/tree/deck_list_card_node.h>
 #include <libcockatrice/protocol/pb/response_deck_validation.pb.h>
 
 Response::ResponseCode
@@ -23,30 +22,15 @@ Server_DraftDeckValidation::validate(Server_Game *game, Server_Player *player, D
     QStringList found;
     if (status != Server_PrereleasePools::Status::Ok) {
         found << QStringLiteral("Your drafted pool isn't on the server. Finish the draft before choosing a deck.");
+    } else if (commander) {
+        // The same pool-built Commander check as sealed, relaxed for a draft: 60 cards, duplicates allowed.
+        found = Server_PrereleaseDeckValidation::problems(
+            *deck, pool,
+            Server_PrereleaseDeckValidation::DeckRules{
+                .commander = true, .singleton = false, .deckSize = kMinCommanderMainDeck});
     } else {
         // Pool membership, basics and the 40-card minimum.
         found = Server_PrereleaseDeckValidation::problems(*deck, pool);
-        if (commander) {
-            int mainCount = 0;
-            for (const DecklistCardNode *node : deck->getCardNodes({DECK_ZONE_MAIN})) {
-                mainCount += node->getNumber();
-            }
-            if (mainCount < kMinCommanderMainDeck) {
-                found << QStringLiteral("The main deck has %1 cards; a Commander draft deck needs at least %2.")
-                             .arg(mainCount)
-                             .arg(kMinCommanderMainDeck);
-            }
-            bool hasCommander = false;
-            for (const DecklistCardNode *node : deck->getCardNodes({DECK_ZONE_MAIN, DECK_ZONE_SIDE})) {
-                if (node->isCommander()) {
-                    hasCommander = true;
-                    break;
-                }
-            }
-            if (!hasCommander) {
-                found << QStringLiteral("Designate a commander for your draft deck.");
-            }
-        }
     }
     if (found.isEmpty()) {
         return Response::RespOk;
