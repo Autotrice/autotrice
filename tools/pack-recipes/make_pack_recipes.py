@@ -157,7 +157,7 @@ def main():
                 boosters[booster_name] = {"variants": variant_out, "sheets": sheet_out}
         # Commander draft/sealed: the real 20-card Commander draft booster where the set has one
         # (Commander Legends, Commander Masters, ...), else a synthetic 20-card pack from the set's
-        # own sheets with a guaranteed legendary creature.
+        # own sheets, with a guaranteed legendary creature when the set has one.
         limited = boosters.get("play") or boosters.get("draft")
         if limited:
             base = max(limited["variants"], key=lambda v: v["weight"])
@@ -171,7 +171,8 @@ def main():
                      and "Creature" in (card["types"] or "")),
                     key=lambda uuid: (cards[uuid]["number"], cards[uuid]["name"]))
                 picks = dict(base["picks"])
-                extra = 19 - sum(picks.values())
+                # Always 20 cards: the legend slot takes one when the set has a legendary creature.
+                extra = 20 - sum(picks.values()) - (1 if legend_cards else 0)
                 plain = sorted((name for name in picks if not limited["sheets"][name]["foil"]),
                                key=lambda name: -picks[name])
                 if plain and extra > 0:

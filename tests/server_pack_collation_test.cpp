@@ -8,6 +8,11 @@
 
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonParseError>
+#include <QJsonValue>
 #include <QStringList>
 #include <QTemporaryDir>
 #include <gtest/gtest.h>
@@ -237,5 +242,51 @@ TEST_F(PackCollationTest, UnknownSetIsAnError)
     QString message;
     EXPECT_TRUE(collation.openKit(QStringLiteral("NOPE"), 1, 6, &message).isEmpty());
     EXPECT_FALSE(message.isEmpty());
+}
+
+// The shipped recipes are generated data: every Commander variant must be a whole 20-card pack,
+// including sets with no legendary creature (there the pack is padded from the existing sheets).
+// Read as JSON so unrelated recipe limits (e.g. oversized sheet weights) cannot mask this check.
+TEST(PackRecipeDataTest, EveryCommanderBoosterVariantIsTwentyCards)
+{
+#ifdef COCKATRICE_SOURCE_DIR
+    const QDir directory(QDir(QString::fromUtf8(COCKATRICE_SOURCE_DIR))
+                             .absoluteFilePath(QStringLiteral("servatrice/data/pack-recipes")));
+    const QStringList files = directory.entryList(QStringList{QStringLiteral("*.json")}, QDir::Files);
+    EXPECT_FALSE(files.isEmpty());
+
+    int variants = 0;
+    for (const QString &name : files) {
+        QFile file(directory.filePath(name));
+        ASSERT_TRUE(file.open(QIODevice::ReadOnly)) << name.toStdString();
+        QJsonParseError parseError;
+        const QJsonDocument document = QJsonDocument::fromJson(file.readAll(), &parseError);
+        ASSERT_EQ(parseError.error, QJsonParseError::NoError)
+            << name.toStdString() << ": " << parseError.errorString().toStdString();
+        const QJsonObject commander = document.object()
+                                          .value(QStringLiteral("boosters"))
+                                          .toObject()
+                                          .value(QStringLiteral("commander"))
+                                          .toObject();
+        if (commander.isEmpty()) {
+            continue;
+        }
+        const QJsonObject sheets = commander.value(QStringLiteral("sheets")).toObject();
+        for (const QJsonValue &value : commander.value(QStringLiteral("variants")).toArray()) {
+            ++variants;
+            const QJsonObject picks = value.toObject().value(QStringLiteral("picks")).toObject();
+            int cards = 0;
+            for (auto pick = picks.constBegin(); pick != picks.constEnd(); ++pick) {
+                cards += pick.value().toInt();
+                EXPECT_TRUE(sheets.contains(pick.key()))
+                    << name.toStdString() << " picks missing sheet " << pick.key().toStdString();
+            }
+            EXPECT_EQ(cards, 20) << name.toStdString();
+        }
+    }
+    EXPECT_GT(variants, 0);
+#else
+    GTEST_SKIP() << "COCKATRICE_SOURCE_DIR is not defined";
+#endif
 }
 } // namespace

@@ -40,8 +40,9 @@ public:
 
     /**
      * @p count Commander packs for @p setCode: its real 20-card Commander draft booster when the
-     * product was designed for Commander drafting, else the synthetic 20-card pack with a
-     * guaranteed legendary creature. Empty with @p error set when the set has no Commander recipe.
+     * product was designed for Commander drafting, else the synthetic 20-card pack (with a
+     * guaranteed legendary creature when the set has one). Empty with @p error set when the set has
+     * no Commander recipe.
      */
     QList<QList<PrereleasePoolCard>>
     openCommanderPacks(const QString &setCode, int count, quint64 seed, QString *error = nullptr) const;
