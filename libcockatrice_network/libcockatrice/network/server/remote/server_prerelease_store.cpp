@@ -119,6 +119,7 @@ void Server_PrereleaseStore::loadLocked() const
         event.podSize = o.value("podSize").toInt(4);
         event.roundMinutes = o.value("roundMinutes").toInt(50);
         event.pools = poolsFromJson(o.value("pools").toObject());
+        event.engine = o.value("engine").toObject();
         events.insert(event.code, event);
     }
 }
@@ -139,6 +140,7 @@ void Server_PrereleaseStore::writeLocked() const
         o.insert("podSize", it->podSize);
         o.insert("roundMinutes", it->roundMinutes);
         o.insert("pools", poolsToJson(it->pools));
+        o.insert("engine", it->engine);
         saved.insert(it.key(), o);
     }
     QJsonObject root;

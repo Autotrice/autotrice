@@ -480,7 +480,7 @@ TEST_F(PrereleaseEventTest, ThePairingsCarryTheRoundClock)
     EXPECT_LE(round1.round_end_time(), now + 31 * 60);
 }
 
-TEST_F(PrereleaseEventTest, AnEventResumesByCodeWithItsPools)
+TEST_F(PrereleaseEventTest, AnEventResumesByCodeWithItsPoolsAndStandings)
 {
     const int first = createLobby(false, 0, 0, 0, "RES234");
     ASSERT_EQ(join(*players[1], first), Response::RespOk);
@@ -491,12 +491,31 @@ TEST_F(PrereleaseEventTest, AnEventResumesByCodeWithItsPools)
     cont.add_session_command()->MutableExtension(Command_PrereleasePoolSubmit::ext)->CopyFrom(cmd);
     ASSERT_EQ(send(*players[1], cont), Response::RespOk);
 
-    // The host reopens the event by its code: the pools come back with it.
+    // Play a round so the event has a recorded result to resume too.
+    ASSERT_EQ(nextRound(*players[0], first), Response::RespOk);
+    const Event_PrereleasePairings &round1 = players[1]->pairings.last();
+    ASSERT_EQ(round1.tables_size(), 1);
+    const QString winner = QString::fromStdString(round1.tables(0).player_a());
+    const QSharedPointer<Server_PrereleaseEvent> firstEvent = room->getPrereleaseEvent(first);
+    ASSERT_TRUE(firstEvent);
+    ASSERT_TRUE(firstEvent->reportResult({winner, QString::fromStdString(round1.tables(0).player_b()), 2, 0, 0}));
+
+    // The host reopens the event by its code: pools and standings come back with it.
     const int second = createLobby(false, 0, 0, 0, "RES234");
     QList<PrereleasePoolCard> pool;
     ASSERT_EQ(server.getPrereleasePools().fetch(second, "p2", "p2", pool), Server_PrereleasePools::Status::Ok);
     ASSERT_EQ(pool.size(), 1);
     EXPECT_EQ(pool.first().name(), "Grunt");
+    const QSharedPointer<Server_PrereleaseEvent> secondEvent = room->getPrereleaseEvent(second);
+    ASSERT_TRUE(secondEvent);
+    EXPECT_EQ(secondEvent->roundNumber(), 1);
+    int winnerPoints = -1;
+    for (const swiss::Standing &s : secondEvent->standings()) {
+        if (s.name == winner) {
+            winnerPoints = s.matchPoints;
+        }
+    }
+    EXPECT_EQ(winnerPoints, 3);
     // A different code is a different event.
     const int third = createLobby(false, 0, 0, 0, "OTHER1");
     EXPECT_EQ(server.getPrereleasePools().fetch(third, "p2", "p2", pool), Server_PrereleasePools::Status::NoPool);
