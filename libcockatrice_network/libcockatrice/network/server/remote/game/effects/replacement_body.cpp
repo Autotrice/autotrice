@@ -185,8 +185,11 @@ QString planRedirectDamage(const ReplacementBodyRequest &request, QList<std::sha
             return {};
         }
         case Body::Remembered: {
-            const QList<Server_Card *> cards = request.source->getRememberedCards();
-            const QList<int> ids = request.source->getRememberedPlayers();
+            // S5b: an Effect's memory lives in its EffectStatic, not on the source card; the caller passes it in.
+            const QList<Server_Card *> cards =
+                request.hasRemembered ? request.rememberedCards : request.source->getRememberedCards();
+            const QList<int> ids =
+                request.hasRemembered ? request.rememberedPlayers : request.source->getRememberedPlayers();
             QList<Server_Player *> rememberedPlayers;
             for (int id : ids) {
                 for (Server_Player *p : request.outer.players) {
@@ -587,7 +590,9 @@ bool hasDamageRedirectBody(Server_Game *game, const rules::CardScriptLibrary &li
         return spec.isInert() || spec.kind == rules::ReplacementSpec::DamagePrevention ||
                spec.kind == rules::ReplacementSpec::DamageAmountLine;
     };
-    // An Effect-held redirect stays manual: the damage gate blocks it, so the caller must not bypass the gate.
+    // An Effect-held redirect is planned too when it sends the damage to what the Effect remembers (S5b); any other
+    // Effect-held redirect stays manual: the damage gate blocks it, so the caller must not bypass the gate.
+    bool effectRedirect = false;
     for (const serverrules::EffectReplacementSource &entry : serverrules::effectReplacementSources(game, library)) {
         for (const rules::ScriptAbility &line : entry.lines) {
             const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*entry.face, line);
@@ -596,7 +601,14 @@ bool hasDamageRedirectBody(Server_Game *game, const rules::CardScriptLibrary &li
             }
             const bool effectRead = spec.isInert() || (spec.kind == rules::ReplacementSpec::DamagePrevention &&
                                                        spec.prevention.supported());
-            if (spec.damageBody.api == rules::ReplacementSpec::DamageBody::Redirect || !effectRead) {
+            if (spec.damageBody.api == rules::ReplacementSpec::DamageBody::Redirect) {
+                if (spec.damageBody.redirectTo == rules::ReplacementSpec::DamageBody::Remembered) {
+                    effectRedirect = true;
+                    continue;
+                }
+                return false;
+            }
+            if (!effectRead) {
                 return false;
             }
         }
@@ -625,7 +637,7 @@ bool hasDamageRedirectBody(Server_Game *game, const rules::CardScriptLibrary &li
             }
         }
     }
-    return found;
+    return found || effectRedirect;
 }
 
 DamageRedirectBodyPlan planDamageRedirectBody(Server_Game *game,
@@ -662,14 +674,24 @@ DamageRedirectBodyPlan planDamageRedirectBody(Server_Game *game,
         return refuse(QStringLiteral("%1 replaces this damage; deal it by hand").arg(nameOf(hit.holder)));
     }
     const rules::CardFace *face = serverrules::faceOf(library, hit.holder);
-    const std::optional<rules::ReplacementSpec> spec = face ? redirectSpecOf(*face, hit.body) : std::nullopt;
-    if (!spec) {
+    // S5b: an Effect's line came from its own face; a permanent's line is looked up on the holder again (a granted line
+    // lives on the grantor's face, not the receiver's).
+    const std::optional<rules::ReplacementSpec> spec = hit.effectId >= 0
+                                                           ? std::optional<rules::ReplacementSpec>(hit.spec)
+                                                       : face ? redirectSpecOf(*face, hit.body)
+                                                              : std::nullopt;
+    if (!spec || !face) {
         return refuse(QStringLiteral("%1 changes this damage in a way the server can't read; deal it by hand")
                           .arg(nameOf(hit.holder)));
     }
     ReplacementBodyRequest request{outer, hit.holder, hit.holderController, victim, *face, *spec};
     request.replacedAmount = amount;
     request.replacedSourceControllerId = sourceControllerId;
+    if (hit.effectId >= 0) {
+        request.rememberedCards = hit.rememberedCards;
+        request.rememberedPlayers = hit.rememberedPlayers;
+        request.hasRemembered = true;
+    }
     if (const QString reason = planReplacementBody(request, out.effects); !reason.isEmpty()) {
         out.refusal = reason;
         return out;

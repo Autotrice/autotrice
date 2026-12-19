@@ -5,6 +5,7 @@
 #include "effect_handler.h"
 #include "effect_support.h"
 #include "effects/damage_counter_removal.h"
+#include "effects/replacement_body.h"
 #include "effects/token_replace.h"
 #include "resolve_pause.h"
 #include "server_card.h"
@@ -2440,6 +2441,9 @@ QString CombatResolver::deal(Server_Player *dealer,
         effectsupport::DamageBodyHit hit;
         QList<Server_Player *> targets;
         int amount = 0;
+        /// S5b: a redirect body's planned effects: the damage is sent elsewhere instead of being dealt here.
+        QList<std::shared_ptr<PlannedEffect>> effects;
+        bool redirect = false;
     };
     QMap<int, BodyPlan> bodies;
     {
@@ -2471,8 +2475,45 @@ QString CombatResolver::deal(Server_Player *dealer,
                 return reason;
             };
             using Body = rules::ReplacementSpec::DamageBody;
+            if (hit.body.api == Body::Redirect) {
+                // S5b: a redirect sends the damage elsewhere: its body is planned as ordinary effects. A split
+                // redirect also deals the rest here, which this path doesn't plan.
+                if (hit.body.split > 0) {
+                    return refuse(QStringLiteral("%1 would send only part of this damage; send the damage by hand")
+                                      .arg(hit.holder->getName()));
+                }
+                if (redirects.contains(i) || a.poison() || a.commander() || fogged) {
+                    return refuse(QStringLiteral("%1 replaces this damage and another effect also changes it; "
+                                                 "send the damage by hand")
+                                      .arg(hit.holder->getName()));
+                }
+                EffectPlanContext outer;
+                outer.game = game;
+                outer.library = &library;
+                outer.players = players;
+                outer.ask = [&cursor](const PromptSpec &spec, QStringList &keys) { return cursor.ask(spec, keys); };
+                effecthandlers::DamageRedirectBodyPlan redirect = effecthandlers::planDamageRedirectBody(
+                    game, library, players, outer, hit.holder, hit.holderController->getPlayerId(), victim, a.amount());
+                if (!redirect.refusal.isEmpty()) {
+                    return redirect.refusal;
+                }
+                if (!redirect.applied) {
+                    return refuse(QStringLiteral("%1 replaces this damage but the server can't tell where it sends "
+                                                 "it; send the damage by hand")
+                                      .arg(hit.holder->getName()));
+                }
+                if (cursor.needed.valid) {
+                    return refuse(QStringLiteral("%1 asks a question this path can't ask; send the damage by hand")
+                                      .arg(hit.holder->getName()));
+                }
+                BodyPlan body;
+                body.hit = hit;
+                body.redirect = true;
+                body.effects = redirect.effects;
+                bodies.insert(i, body);
+                continue;
+            }
             if (hit.body.api != Body::Mill && hit.body.api != Body::GainLife && hit.body.api != Body::PutCounter) {
-                // S2b: redirect bodies are planned in non-combat resolve damage only; combat keeps refusing them.
                 return refuse(
                     QStringLiteral("%1 replaces this damage; send the damage by hand").arg(hit.holder->getName()));
             }
@@ -2713,6 +2754,16 @@ QString CombatResolver::deal(Server_Player *dealer,
         // C3b: the damage is replaced (planned above): it is not dealt, so no damage event, lifelink or poison.
         if (const auto body = bodies.constFind(assignmentIndex); body != bodies.cend()) {
             using Body = rules::ReplacementSpec::DamageBody;
+            if (body->redirect) {
+                // S5b: the redirect body's effects send the damage to the remembered card or player.
+                for (const std::shared_ptr<PlannedEffect> &effect : body->effects) {
+                    effect->execute(ges, record.steps);
+                }
+                summary += QStringLiteral("; %1 redirects %2's %3 damage")
+                               .arg(body->hit.holder->getName(), victim->getPlayerName())
+                               .arg(a.amount());
+                continue;
+            }
             QStringList told;
             for (Server_Player *p : body->targets) {
                 if (body->hit.body.api == Body::PutCounter) {

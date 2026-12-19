@@ -53,6 +53,11 @@ struct ReplacementBodyRequest
     /// elsewhere).
     int replacedAmount = 0;
     int replacedSourceControllerId = -1;
+    /// S5b: what a replacing Effect remembers, when the line is held by an Effect (@ref hasRemembered). A permanent's
+    /// own line leaves it false and its memory is read from the card.
+    QList<Server_Card *> rememberedCards;
+    QList<int> rememberedPlayers;
+    bool hasRemembered = false;
 };
 
 /// Plans every link of the body (`spec.runChain`, followed through `SubAbility$`) with a context built fresh from

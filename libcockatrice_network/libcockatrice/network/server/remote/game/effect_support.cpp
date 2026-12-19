@@ -2355,6 +2355,27 @@ bool damageLineHits(const rules::CardScriptLibrary &library,
     }
     return true;
 }
+
+/// S5b: whether the held-set filters of Effect line @p i hold for this damage: the source / damaged card is one the
+/// Effect remembers or imprints, or the damaged player is one it remembers. A card victim reads the remembered cards,
+/// a player victim the remembered players.
+bool heldSetsHold(const serverrules::EffectReplacementSource &entry,
+                  int i,
+                  const Server_Card *source,
+                  const Server_Card *victimCard,
+                  const Server_Player *victim)
+{
+    const auto &[bySource, byTarget] = entry.needsRemembered[i];
+    const auto &[impSource, impTarget] = entry.needsImprinted[i];
+    if (bySource && !entry.remembered.contains(source)) {
+        return false;
+    }
+    if (byTarget && !(victimCard ? entry.remembered.contains(victimCard)
+                                 : victim && entry.rememberedPlayers.contains(victim->getPlayerId()))) {
+        return false;
+    }
+    return (!impSource || entry.imprinted.contains(source)) && (!impTarget || entry.imprinted.contains(victimCard));
+}
 } // namespace
 
 bool damageCantBePrevented(Server_Game *game,
@@ -2476,12 +2497,7 @@ bool effectPreventsDamage(Server_Game *game,
     for (const serverrules::EffectReplacementSource &entry : serverrules::effectReplacementSources(game, library)) {
         for (int i = 0; i < entry.lines.size(); ++i) {
             const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*entry.face, entry.lines[i]);
-            const auto &[bySource, byTarget] = entry.needsRemembered[i];
-            const auto &[impSource, impTarget] = entry.needsImprinted[i];
-            if ((bySource && !entry.remembered.contains(source)) ||
-                (byTarget && !entry.remembered.contains(victimCard)) ||
-                (impSource && !entry.imprinted.contains(source)) ||
-                (impTarget && !entry.imprinted.contains(victimCard)) || !spec.prevention.supported() ||
+            if (!heldSetsHold(entry, i, source, victimCard, victim) || !spec.prevention.supported() ||
                 !spec.prevention.redirectTo.isEmpty() || // RX3: sends the damage on (damageRedirect), prevents none
                 // S5a: an Effect's line reads `Self` / `EffectSource` against its source card.
                 !lineHits(spec.prevention, entry.card, entry.controller->getPlayerId())) {
@@ -2593,13 +2609,8 @@ DamageTokenPrevention tokenPreventionLine(Server_Game *game,
     for (const serverrules::EffectReplacementSource &entry : serverrules::effectReplacementSources(game, library)) {
         for (int i = 0; i < entry.lines.size(); ++i) {
             const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*entry.face, entry.lines[i]);
-            const auto &[bySource, byTarget] = entry.needsRemembered[i];
-            const auto &[impSource, impTarget] = entry.needsImprinted[i];
             if (spec.prevention.tokenScript.isEmpty() || !spec.prevention.supported() ||
-                (bySource && !entry.remembered.contains(source)) ||
-                (byTarget && !entry.remembered.contains(victimCard)) ||
-                (impSource && !entry.imprinted.contains(source)) ||
-                (impTarget && !entry.imprinted.contains(victimCard)) ||
+                !heldSetsHold(entry, i, source, victimCard, victim) ||
                 // S5a: an Effect's line reads `Self` / `EffectSource` against its source card.
                 !damageLineHits(library, spec.prevention, entry.card, entry.controller->getPlayerId(), source,
                                 sourceControllerId, victim, victimCard, true, amount, game->getActivePlayer(),
@@ -2965,12 +2976,7 @@ DamageRedirect damageRedirect(Server_Game *game,
                 spent.contains(entry.effectId)) {
                 continue;
             }
-            const auto &[bySource, byTarget] = entry.needsRemembered[i];
-            const auto &[impSource, impTarget] = entry.needsImprinted[i];
-            if ((bySource && !entry.remembered.contains(source)) ||
-                (byTarget && !entry.remembered.contains(victimCard)) ||
-                (impSource && !entry.imprinted.contains(source)) ||
-                (impTarget && !entry.imprinted.contains(victimCard)) ||
+            if (!heldSetsHold(entry, i, source, victimCard, victim) ||
                 // S5a: an Effect's line reads `Self` / `EffectSource` against its source card.
                 !damageLineHits(library, spec.prevention, entry.card, entry.controller->getPlayerId(), source,
                                 sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),
@@ -3134,7 +3140,38 @@ DamageBodyHit damageBody(Server_Game *game,
                 out.holder = holder;
                 out.holderController = holderPlayer;
                 out.body = spec.damageBody;
+                out.spec = spec;
+                out.effectId = -1;
             }
+        }
+    }
+    // S5b: a resolved Effect's DamageBodyLine, judged with the Effect's card as the line's holder and the held sets
+    // it remembers read by its source / target selectors. Only the lines this slice reads: a remembered selector, or
+    // a body that sends the damage to what the Effect remembers.
+    for (const serverrules::EffectReplacementSource &entry : serverrules::effectReplacementSources(game, library)) {
+        for (int i = 0; i < entry.lines.size(); ++i) {
+            const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*entry.face, entry.lines[i]);
+            const auto &[bySource, byTarget] = entry.needsRemembered[i];
+            const bool inSlice =
+                spec.damageBody.api == rules::ReplacementSpec::DamageBody::Redirect &&
+                (bySource || byTarget || spec.damageBody.redirectTo == rules::ReplacementSpec::DamageBody::Remembered);
+            if (spec.kind != rules::ReplacementSpec::DamageBodyLine || !inSlice ||
+                !heldSetsHold(entry, i, source, victimCard, victim) ||
+                !damageLineHits(library, spec.damageBody.filter, entry.card, entry.controller->getPlayerId(), source,
+                                sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),
+                                game->getCombat())) {
+                continue;
+            }
+            ++hits;
+            out.holder = const_cast<Server_Card *>(entry.card);
+            out.holderController = entry.controller;
+            out.body = spec.damageBody;
+            out.spec = spec;
+            for (const Server_Card *card : entry.remembered) {
+                out.rememberedCards.append(const_cast<Server_Card *>(card));
+            }
+            out.rememberedPlayers = entry.rememberedPlayers;
+            out.effectId = entry.effectId;
         }
     }
     if (hits == 0) {

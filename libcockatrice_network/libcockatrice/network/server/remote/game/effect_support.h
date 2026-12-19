@@ -532,6 +532,8 @@ DamageRedirect damageRedirect(Server_Game *game,
 
 /// C3b: the permanent whose supported `DamageDone | ReplaceWith$ Mill/GainLife` line (rules::ReplacementSpec::
 /// DamageBodyLine) replaces this damage to a player: the damage is not dealt and the body runs with its amount.
+/// S5b: a resolved Effect's DamageBodyLine is read too when its source / target selector reads what the Effect
+/// remembers; @ref rememberedCards / @ref rememberedPlayers then hold that set for the body.
 /// `holder` is null when no line applies. `refusal` (already in the gap log) is set when the server can't tell what
 /// happens: several lines, a permanent victim, a preventing line while the damage can't be prevented, or another effect
 /// (prevention, protection, a shield, an amount line) also changes the damage. Nothing changes.
@@ -540,6 +542,12 @@ struct DamageBodyHit
     Server_Card *holder = nullptr;
     Server_Player *holderController = nullptr;
     rules::ReplacementSpec::DamageBody body;
+    /// S5b: the line that matched, so a redirect body can be planned from it (a permanent's own line or an Effect's).
+    rules::ReplacementSpec spec;
+    /// S5b: what the replacing Effect remembers (empty for a permanent's own line, whose memory is on the card).
+    QList<Server_Card *> rememberedCards;
+    QList<int> rememberedPlayers;
+    int effectId = -1; ///< S5b: the EffectStatic that holds the line, -1 for a permanent's own line
     QString refusal;
 };
 DamageBodyHit damageBody(Server_Game *game,
