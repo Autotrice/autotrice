@@ -213,7 +213,7 @@ protected:
                 move.set_card_id(i); // the library addresses cards by position
                 GameEventStorage ges;
                 EXPECT_EQ(player->moveCard(ges, deck, {&move}, to, 0, 0), Response::RespOk);
-                return to->getCards().last();
+                return cards[i];
             }
         }
         ADD_FAILURE() << "no " << name.toStdString();
@@ -391,7 +391,7 @@ TEST_F(TargetOnlyTest, OnlyTheTopGraveyardCreatureIsATarget)
 {
     startGame();
     put(players[0], "Test Bear", ZoneNames::GRAVE);
-    Server_Card *top = put(players[0], "Test Bear", ZoneNames::GRAVE); // the last card moved is the top
+    Server_Card *top = put(players[0], "Test Bear", ZoneNames::GRAVE); // the most recently moved card is the top
     Server_Card *spell = put(players[0], "Test Top Tomb", ZoneNames::STACK);
     Command_QueryValidTargets query;
     query.set_card_id(spell->getId());

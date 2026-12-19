@@ -138,7 +138,7 @@ struct CardFacts
     /// Q1c: `inZoneHand`, `inZoneGraveyard`, `inZoneExile`: the zone the card is in (`hand`, `grave`, `rfg`, ...);
     /// empty (unknown) where the caller did not read it.
     QString zoneName;
-    /// `TopLibrary` / `TopGraveyardCreature`: the card is the top card of its zone (first in a library, last in a
+    /// `TopLibrary` / `TopGraveyardCreature`: the card is the top card of its zone (first in a library and in a
     /// graveyard, which is how the server keeps their order). topOfZoneKnown is false in other zones.
     bool topOfZoneKnown = false;
     bool isTopOfZone = false;

@@ -1574,8 +1574,9 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         }
         if (card->getZone()) {
             facts.zoneName = card->getZone()->getName(); // Q1c: `inZoneHand` / `inZoneGraveyard` / `inZoneExile`
-            // `TopLibrary` / `TopGraveyardCreature`: the server keeps a library with its top first and appends to a
-            // graveyard, so the top of the graveyard is its last card.
+            // `TopLibrary` / `TopGraveyardCreature`: the server keeps the top card first in both a library and a
+            // graveyard (a card moved into a graveyard is inserted at the front), so the top of either is its first
+            // card.
             const Server_CardZone *zone = card->getZone();
             const QList<Server_Card *> &zoneCards = zone->getCards();
             if (!zoneCards.isEmpty() && zone->getName() == ZoneNames::DECK) {
@@ -1583,7 +1584,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 facts.isTopOfZone = zoneCards.first() == card;
             } else if (!zoneCards.isEmpty() && zone->getName() == ZoneNames::GRAVE) {
                 facts.topOfZoneKnown = true;
-                facts.isTopOfZone = zoneCards.last() == card;
+                facts.isTopOfZone = zoneCards.first() == card;
             }
             // `suspended`: face up in exile with a time counter (how the server keeps suspend; a card that left exile
             // is not suspended any more).
