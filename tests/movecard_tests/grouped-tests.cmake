@@ -533,6 +533,7 @@ set(MOVECARD_GROUPED_TESTS
     must_attack_bars_test
     must_block_chooser_test
     panharmonicon_forms_test
+    panharmonicon_landfall_test
     payment_undo_test
     peek_reveal_kinship_test
     phasevalidplayer_test
