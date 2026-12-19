@@ -323,6 +323,18 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary)
             }
             board.exileKnown = true;
         }
+        // `Count$ValidStack`: every stack object, the resolving spell included. Cast-from facts come from the card's
+        // cast record, so a selector that needs them stays Unknown when the server never saw it cast.
+        if (const Server_CardZone *stackZone = player->getZones().value(ZoneNames::STACK)) {
+            for (const Server_Card *card : stackZone->getCards()) {
+                rules::CardFacts facts = serverrules::factsOf(library, card, mine, card == source, false, source);
+                if (card->getFaceDown()) {
+                    facts.typesKnown = false;
+                    facts.types.clear();
+                }
+                board.stackCards.append(facts);
+            }
+        }
         // Only the size of a hand is public, never its cards.
         const Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
         const int handSize = hand ? hand->getCards().size() : 0;
@@ -359,6 +371,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary)
     }
     if (source && source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
         board.sourceKey = qMakePair(quintptr(source), source->getZoneChanges());
+    }
+    if (source) {
+        board.sourceIdentity = reinterpret_cast<quintptr>(source); // Q1b: `CastSaSource` in cast-history counts
     }
     if (source && !source->getFaceDown()) {
         const rules::CardFacts own = serverrules::factsOf(library, source, true, true);

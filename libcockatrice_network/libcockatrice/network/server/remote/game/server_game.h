@@ -730,7 +730,8 @@ public:
     /// EndStepDuty::source of the exile that comes with Unearth (CR 702.84a), and the reason of its notice.
     static constexpr char UNEARTH_DUTY[] = "unearth";
     void addEndStepDuty(EndStepDuty duty);
-    void removeEndStepDuty(int playerId, int cardId);
+    /// Removes the duties of @p playerId on card @p cardId; with @p source set, only the ones it made.
+    void removeEndStepDuty(int playerId, int cardId, const QString &source = QString());
     /// Undo of a duty that ran: puts @p duty back exactly as it was (not re-timed by the phase it is put back in).
     void reinstateEndStepDuty(const EndStepDuty &duty);
     /// The duties due at @p moment (an end step: not ones made during it), removed from the list. A duty of a player
@@ -1056,6 +1057,13 @@ public:
     Response::ResponseCode acceptDraw(int playerId, GameEventStorage &ges);
     /** @brief Any other game action withdraws a pending draw offer. */
     void withdrawDrawOffer(GameEventStorage &ges);
+    /** @brief Closes a game the event ended (its round clock ran out): no more commands, the table is gone. */
+    void forceClose();
+    /** @brief Whether the game has been closed (it is deleted once the event loop runs). */
+    bool isGameClosed() const
+    {
+        return gameClosed;
+    }
 
     /** @brief Get the current game lifecycle strategy (non-owning). */
     Server_GameLifecycleStrategy *getLifecycleStrategy() const

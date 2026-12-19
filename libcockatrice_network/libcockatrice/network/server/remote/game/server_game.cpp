@@ -1774,6 +1774,9 @@ void Server_Game::recordTurnHistory(const TriggerEvent &event)
             rules::TurnCast cast;
             cast.casterId = event.controllerId;
             cast.spell = event.spell;
+            // Q1b: the cast card's identity, so `CastSaSource` can tell it from the resolving source in this turn's
+            // cast history (the card keeps its identity across the stack).
+            cast.card = reinterpret_cast<quintptr>(event.subject.data());
             editTurnHistory().addCast(cast);
             break;
         }
@@ -2585,10 +2588,11 @@ void Server_Game::reinstateEndStepDuty(const EndStepDuty &duty)
     rules->endStepDuties.append(duty);
 }
 
-void Server_Game::removeEndStepDuty(int playerId, int cardId)
+void Server_Game::removeEndStepDuty(int playerId, int cardId, const QString &source)
 {
     for (int i = rules->endStepDuties.size() - 1; i >= 0; --i) {
-        if (rules->endStepDuties[i].playerId == playerId && rules->endStepDuties[i].cardId == cardId) {
+        const EndStepDuty &duty = rules->endStepDuties[i];
+        if (duty.playerId == playerId && duty.cardId == cardId && (source.isEmpty() || duty.source == source)) {
             rules->endStepDuties.removeAt(i);
         }
     }
@@ -5726,6 +5730,18 @@ void Server_Game::withdrawDrawOffer(GameEventStorage &ges)
     drawAcceptedBy.clear();
     Event_DrawOffer cleared;
     ges.enqueueGameEvent(cleared, offeredBy);
+}
+
+void Server_Game::forceClose()
+{
+    QMutexLocker locker(&gameMutex);
+    if (gameClosed) {
+        return;
+    }
+    sendGameEventContainer(prepareGameEvent(Event_GameClosed(), -1));
+    gameClosed = true;
+    gameStarted = false;
+    deleteLater();
 }
 
 void Server_Game::setPrereleaseMatch(int eventId, const QStringList &players, bool commanderSealed, bool draftEvent)
