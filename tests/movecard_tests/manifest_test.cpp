@@ -36,7 +36,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 namespace
 {
 
@@ -92,9 +91,11 @@ public:
 const char *kScripts[][2] = {
     {"manifest", "Name:Test Manifester\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Manifest | Amount$ 2\n"},
     {"manifestx", "Name:Test Manifest X\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Manifest | Amount$ X\nSVar:X:Number$3\n"},
-    {"manifestzero", "Name:Test Manifest Zero\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Manifest | Amount$ X\nSVar:X:Number$2/Minus.2\n"},
+    {"manifestzero",
+     "Name:Test Manifest Zero\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Manifest | Amount$ X\nSVar:X:Number$2/Minus.2\n"},
     {"incubatex", "Name:Test Incubate X\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Incubate | Amount$ X\nSVar:X:Number$4\n"},
-    {"incubatezero", "Name:Test Incubate Zero\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Incubate | Amount$ X\nSVar:X:Number$2/Minus.2\n"},
+    {"incubatezero",
+     "Name:Test Incubate Zero\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Incubate | Amount$ X\nSVar:X:Number$2/Minus.2\n"},
     {"dread", "Name:Test Dread\nManaCost:2 U\nTypes:Sorcery\nA:SP$ ManifestDread\n"},
     {"incubate", "Name:Test Incubate\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Incubate | Amount$ 3\n"},
     // Its front face would draw a card on entering: a face-down entry must not trigger it.
@@ -110,10 +111,14 @@ const char *kScripts[][2] = {
      "Name:Test Exile Dread\nManaCost:2 U\nTypes:Instant\n"
      "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature | SubAbility$ DBDread\n"
      "SVar:DBDread:DB$ ManifestDread | DefinedPlayer$ TargetedController\n"},
-    {"playertgt",
-     "Name:Test Player Tgt Manifest\nManaCost:2 U\nTypes:Sorcery\n"
-     "A:SP$ Pump | ValidTgts$ Player | SubAbility$ DBMan\n"
-     "SVar:DBMan:DB$ Manifest | DefinedPlayer$ TargetedController\n"},
+    {"playertgt", "Name:Test Player Tgt Manifest\nManaCost:2 U\nTypes:Sorcery\n"
+                  "A:SP$ Pump | ValidTgts$ Player | SubAbility$ DBMan\n"
+                  "SVar:DBMan:DB$ Manifest | DefinedPlayer$ TargetedController\n"},
+    // Exiles three cards face down, remembers them, then manifests two of them (the Remembered set).
+    {"exilemanifested", "Name:Test Exile Manifested\nManaCost:2 U\nTypes:Sorcery\n"
+                        "A:SP$ Dig | DigNum$ 3 | ChangeNum$ All | DestinationZone$ Exile | ExileFaceDown$ True | "
+                        "RememberChanged$ True | SubAbility$ DBMan\n"
+                        "SVar:DBMan:DB$ Manifest | Defined$ Remembered | Amount$ 2\n"},
 };
 
 std::string makeDeck()
@@ -133,6 +138,7 @@ std::string makeDeck()
     deck.addCard("Test Exile Manifest", "main");
     deck.addCard("Test Exile Dread", "main");
     deck.addCard("Test Player Tgt Manifest", "main");
+    deck.addCard("Test Exile Manifested", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -286,7 +292,8 @@ Oracle:
         return {};
     }
 
-    static void pointArrow(Server_Player *caster, Server_Card *spell, Server_Player *targetPlayer, Server_Card *targetCard)
+    static void
+    pointArrow(Server_Player *caster, Server_Card *spell, Server_Player *targetPlayer, Server_Card *targetCard)
     {
         Command_CreateArrow arrow;
         arrow.set_start_player_id(caster->getPlayerId());
@@ -358,7 +365,11 @@ TEST_F(ManifestTest, SupportChecks)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ManifestDread")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Incubate | Amount$ 2")), QStringList{});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Manifest | Amount$ X")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Manifest | Defined$ Remembered")).isEmpty());
+    // Defined$ Remembered is read by the chain check (an earlier link must have remembered), not by a lone link.
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ Manifest | Defined$ Remembered")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Manifest | Defined$ Self")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("DB$ Manifest | Defined$ Remembered | Shuffle$ True")).isEmpty());
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ManifestDread | RememberManifested$ True")), QStringList{});
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("DB$ ManifestDread | DefinedPlayer$ TargetedController")).isEmpty());
@@ -591,4 +602,21 @@ TEST_F(ManifestTest, IncubateWithAComputedAmountGetsThatManyCountersAndZeroMakes
     GameEventStorage zero;
     EXPECT_EQ(resolve(players[0], put(players[0], "Test Incubate Zero", ZoneNames::STACK), zero), Response::RespOk);
     EXPECT_EQ(sizeOf(players[0], ZoneNames::TABLE), 1);
+}
+
+TEST_F(ManifestTest, ManifestRememberedCardsFromExileHonoursAmountAndUndoes)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Exile Manifested", ZoneNames::STACK);
+    const int library = sizeOf(players[0], ZoneNames::DECK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    // Three cards were exiled face down and remembered; Amount$ 2 manifests two of them.
+    EXPECT_EQ(faceDownOf(players[0]).size(), 2);
+    EXPECT_EQ(sizeOf(players[0], ZoneNames::DECK), library - 3);
+    EXPECT_EQ(sizeOf(players[0], ZoneNames::EXILE), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(faceDownOf(players[0]).isEmpty());
+    EXPECT_EQ(sizeOf(players[0], ZoneNames::DECK), library);
+    EXPECT_EQ(sizeOf(players[0], ZoneNames::EXILE), 0);
 }

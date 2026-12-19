@@ -231,7 +231,7 @@ bool takesDefinedCards(const QString &api)
            api == QLatin1String("PutCounter") || api == QLatin1String("SacrificeAll") ||
            api == QLatin1String("MultiplyCounter") || api == QLatin1String("RemoveCounter") ||
            api == QLatin1String("MoveCounter") || api == QLatin1String("Phases") || api == QLatin1String("Detain") ||
-           api == QLatin1String("Explore");
+           api == QLatin1String("Explore") || api == QLatin1String("Manifest");
 }
 
 /// `Valid <selector>` forms of Defined$ for the effects that act on any number of permanents.
