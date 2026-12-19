@@ -670,6 +670,7 @@ set(MOVECARD_STANDARD_TESTS
   token_row_test
   token_unread_test
   train_j5a_valid_targeted_test
+  train_q6a_changezone_targets_none_changetype_test
   trigger_attacker_dig_test
   trigger_conditions_2_test
   trigger_cost_test

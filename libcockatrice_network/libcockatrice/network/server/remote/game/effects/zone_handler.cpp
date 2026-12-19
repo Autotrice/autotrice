@@ -1589,10 +1589,19 @@ public:
                                        : spec.origins.contains(rules::ZoneMoveSpec::Zone::Library)
                                            ? QString(ZoneNames::DECK)
                                            : QString(ZoneNames::GRAVE);
+        // Q6a: the same pick across the hand and graveyard of the player the parent link targeted, made by the
+        // caster (Memory Leak): planChosen reads the pool from both zones and asks `Chooser$`.
+        const QString pickDefined = link.param(QStringLiteral("DefinedPlayer")).trimmed();
+        const bool otherTwoZonePick =
+            !ctx.targeted && spec.defined.isEmpty() && spec.origins.size() == 2 &&
+            spec.origins.contains(rules::ZoneMoveSpec::Zone::Hand) &&
+            spec.origins.contains(rules::ZoneMoveSpec::Zone::Graveyard) &&
+            (pickDefined == QLatin1String("Targeted") || pickDefined == QLatin1String("TargetedPlayer")) &&
+            spec.chooser == QLatin1String("You");
         // ZONE-S3: a pick from the caster's hand, graveyard or library reads ChangeNum$ as an X / Count$ amount itself.
         if (picking && spec.defined.isEmpty() &&
-            (spec.origins.size() == 1 || graveOrExile || handOrGrave || threeZone || ownTwoZone) &&
-            (graveOrExile || handOrGrave || threeZone || ownTwoZone || exilePick ||
+            (spec.origins.size() == 1 || graveOrExile || handOrGrave || threeZone || ownTwoZone || otherTwoZonePick) &&
+            (graveOrExile || handOrGrave || threeZone || ownTwoZone || otherTwoZonePick || exilePick ||
              spec.origins.first() == rules::ZoneMoveSpec::Zone::Hand ||
              spec.origins.first() == rules::ZoneMoveSpec::Zone::Graveyard ||
              spec.origins.first() == rules::ZoneMoveSpec::Zone::Battlefield ||
@@ -1605,14 +1614,15 @@ public:
             unsupported.removeAll(QStringLiteral("zone-param:TargetType")); // the support check allows `Spell` only
         }
         if (!unsupported.isEmpty() ||
-            (spec.origins.size() != 1 && !stackLink && !graveOrExile && !handOrGrave && !threeZone && !ownTwoZone) ||
+            (spec.origins.size() != 1 && !stackLink && !graveOrExile && !handOrGrave && !threeZone && !ownTwoZone &&
+             !otherTwoZonePick) ||
             !spec.hasDestination || (stackLink && (spec.gainControl || spec.transformed || spec.imprint))) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
-        const QString origin = graveOrExile                 ? QString(ZoneNames::GRAVE)
-                               : (handOrGrave || threeZone) ? QString(ZoneNames::HAND)
-                               : ownTwoZone                 ? ownTwoZoneZone
-                                                            : zoneNameFor(spec.origins.first());
+        const QString origin = graveOrExile                       ? QString(ZoneNames::GRAVE)
+                               : (handOrGrave || threeZone)       ? QString(ZoneNames::HAND)
+                               : (ownTwoZone || otherTwoZonePick) ? ownTwoZoneZone
+                                                                  : zoneNameFor(spec.origins.first());
         const QString destination = zoneNameFor(spec.destination);
         // Q2c: `ExileFaceDown$ True` is read by the hand pick (planChosen), the library search (planLibrarySearch)
         // and the named top card (planLibraryRemembered); any other move stays manual rather than exiling face up.
@@ -1767,12 +1777,12 @@ public:
              origin == QLatin1String(ZoneNames::EXILE)) &&
             destination == QLatin1String(ZoneNames::TABLE);
         // W13-COUNTERS-PICK: or for a pick from the caster's hand or a graveyard (including ValidTgts$ Player) onto the
-        // battlefield.
+        // battlefield. Q6a: a pick across both (hand and graveyard) carries them too (Kastral).
         const bool pickCounters =
             picking && spec.defined.isEmpty() &&
             (destination == QLatin1String(ZoneNames::TABLE) || destination == QLatin1String(ZoneNames::EXILE)) &&
             (origin == QLatin1String(ZoneNames::HAND) || origin == QLatin1String(ZoneNames::GRAVE)) &&
-            spec.origins.size() == 1;
+            (spec.origins.size() == 1 || ownTwoZone);
         const bool hasCounters = spec.withCountersAmount > 0 || !spec.withCountersAmountExpr.isEmpty();
         int counterAmount = 0;
         if (hasCounters && !counterAmountOf(spec, ctx, counterAmount)) {
