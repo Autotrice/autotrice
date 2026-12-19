@@ -1494,6 +1494,13 @@ void checkParams(const ScriptAbility &ability,
               ability.has(QStringLiteral("AlternativeDecider"))) &&
             !(ability.api == QLatin1String("ChangeZone") && isInteger(value.trimmed()) &&
               value.trimmed().toInt() >= 1) &&
+            // CHANGEZONE-V8: an amount the server can work out when the move resolves (`LibraryPosition$ X` with
+            // `SVar:X:Count$xPaid`, or a board count). A value reading a target or a trigger stays manual.
+            !(ability.api == QLatin1String("ChangeZone") && !isInteger(value.trimmed()) && svars &&
+              [&] {
+                  const CountExpr expr = CountExpr::parseAmount(value.trimmed(), *svars);
+                  return expr.isSupported() && !expr.usesTarget() && triggerValuesAvailable(expr, triggerScope);
+              }()) &&
             // Dig places a card N down itself; library_look.cpp checks the number against its cap.
             !((ability.api == QLatin1String("Dig") || ability.api == QLatin1String("DigMultiple")) &&
               isInteger(value.trimmed()) &&
