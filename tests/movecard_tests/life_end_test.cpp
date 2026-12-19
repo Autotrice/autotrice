@@ -101,12 +101,36 @@ const char *kScripts[][2] = {
                  "SVar:Win:DB$ WinsGame | Defined$ You | ConditionCheckSVar$ X | ConditionSVarCompare$ EQ0\n"
                  "SVar:X:Count$ValidLibrary Card.YouOwn\nSVar:N:Count$ValidLibrary Card.YouOwn/Minus.1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    // S5c: the can't-lose layer of a GameLoss replacement.
+    {"cantlose", "Name:Test CantLose\nManaCost:3\nTypes:Artifact\n"
+                 "R:Event$ GameLoss | ActiveZones$ Battlefield | ValidPlayer$ You | Layer$ CantHappen | "
+                 "Description$ You can't lose the game.\n"},
+    {"oppcantlose", "Name:Test OppCantLose\nManaCost:3\nTypes:Artifact\n"
+                    "R:Event$ GameLoss | ActiveZones$ Battlefield | ValidPlayer$ Opponent | Layer$ CantHappen | "
+                    "Description$ Your opponents can't lose the game.\n"},
+    {"zerolifeonly", "Name:Test ZeroLifeOnly\nManaCost:3\nTypes:Artifact\n"
+                     "R:Event$ GameLoss | ActiveZones$ Battlefield | ValidPlayer$ You | "
+                     "ValidLoseReason$ LifeReachedZero | Layer$ CantHappen | "
+                     "Description$ You don't lose the game for having 0 or less life.\n"},
+    // S5c: a damage floor (Worship).
+    {"worship", "Name:Test Worship\nManaCost:2 W\nTypes:Enchantment\n"
+                "R:Event$ LifeReduced | ActiveZones$ Battlefield | ValidPlayer$ You.lifeGE1 | Result$ LT1 | "
+                "IsDamage$ True | ReplaceWith$ ReduceLoss | "
+                "Description$ Damage that would reduce your life total to less than 1 reduces it to 1 instead.\n"
+                "SVar:ReduceLoss:DB$ ReplaceEffect | VarName$ Amount | VarValue$ X\n"
+                "SVar:X:ReplaceCount$Amount/LimitMax.Difference\n"
+                "SVar:Difference:Count$YourLifeTotal/Minus.1\n"},
+    {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | Defined$ Player.Opponent | NumDmg$ 5\n"},
+    {"drain", "Name:Test Drain\nManaCost:B\nTypes:Sorcery\nA:SP$ LoseLife | Defined$ Player.Opponent | "
+              "LifeAmount$ 5\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Lose", "Test Win", "Test SetLife", "Test Poison", "Test UltAll", "Test UltLeave"}) {
+    for (const char *name :
+         {"Test Lose", "Test Win", "Test SetLife", "Test Poison", "Test UltAll", "Test UltLeave", "Test CantLose",
+          "Test OppCantLose", "Test ZeroLifeOnly", "Test Worship", "Test Bolt", "Test Drain"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -307,6 +331,42 @@ TEST_F(LifeEndTest, LosesGameOffersConcedeAndDecliningChangesNothing)
     EXPECT_TRUE(noticed);
 }
 
+// S5c: a `GameLoss | Layer$ CantHappen` line keeps its player in the game: the loss does nothing at all.
+TEST_F(LifeEndTest, ACantLosePermanentTakesTheLossAway)
+{
+    startGame();
+    put(players[0], "Test CantLose", ZoneNames::TABLE);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Lose", ZoneNames::STACK), ges), Response::RespOk);
+    EXPECT_FALSE(requestOf(ges).has_prompt());
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_FALSE(players[0]->getConceded());
+}
+
+TEST_F(LifeEndTest, AnOpponentsCantLoseLineShieldsTheOtherPlayer)
+{
+    startGame();
+    put(players[1], "Test OppCantLose", ZoneNames::TABLE); // "your opponents can't lose": A can't
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Lose", ZoneNames::STACK), ges), Response::RespOk);
+    EXPECT_FALSE(requestOf(ges).has_prompt());
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+}
+
+// A shield for one reason (0 life) does not stop a "you lose the game" effect, which names no reason.
+TEST_F(LifeEndTest, AZeroLifeOnlyShieldDoesNotStopAnExplicitLoss)
+{
+    startGame();
+    put(players[0], "Test ZeroLifeOnly", ZoneNames::TABLE);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Lose", ZoneNames::STACK), ges), Response::RespOk);
+    ASSERT_TRUE(requestOf(ges).has_prompt());
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], requestOf(ges).prompt().prompt_id(), {1}, done), Response::RespOk);
+    QCoreApplication::processEvents();
+    EXPECT_FALSE(players[0]->getConceded());
+}
+
 TEST_F(LifeEndTest, LosesGameConcedesOnlyWhenAccepted)
 {
     int argc = 1;
@@ -392,6 +452,46 @@ TEST_F(LifeEndTest, GatedWinWithACardLeftInTheLibraryDoesNothing)
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::DECK)->getCards().size(), 1);
     EXPECT_FALSE(requestOf(ges).has_prompt());
     EXPECT_EQ(game->getPendingResolve(), nullptr);
+}
+
+// S5c: a LifeReduced line limits damage so the total does not drop below its floor (Worship).
+TEST_F(LifeEndTest, ADamageFloorLimitsDamageAndUndoes)
+{
+    startGame();
+    put(players[1], "Test Worship", ZoneNames::TABLE);
+    GameEventStorage setup;
+    players[1]->changeLife(-39, setup); // 40 -> 1
+    ASSERT_EQ(players[1]->getLifeTotal(), 1);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Bolt", ZoneNames::STACK), ges), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 1) << "5 damage from 1 life is limited to 0";
+    EXPECT_EQ(players[2]->getLifeTotal(), 35) << "the other opponent takes it normally";
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(players[2]->getLifeTotal(), 40) << "the damage is undone";
+}
+
+TEST_F(LifeEndTest, WithoutTheFloorTheDamageGoesBelowZero)
+{
+    startGame();
+    GameEventStorage setup;
+    players[1]->changeLife(-39, setup);
+    ASSERT_EQ(players[1]->getLifeTotal(), 1);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Bolt", ZoneNames::STACK), ges), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), -4);
+}
+
+// The floor names IsDamage$ True: an ordinary life loss is not limited by it.
+TEST_F(LifeEndTest, ADamageFloorDoesNotLimitOrdinaryLifeLoss)
+{
+    startGame();
+    put(players[1], "Test Worship", ZoneNames::TABLE);
+    GameEventStorage setup;
+    players[1]->changeLife(-39, setup);
+    ASSERT_EQ(players[1]->getLifeTotal(), 1);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Drain", ZoneNames::STACK), ges), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), -4);
 }
 
 TEST_F(LifeEndTest, SetLifeChangesTheTotalAndUndoes)

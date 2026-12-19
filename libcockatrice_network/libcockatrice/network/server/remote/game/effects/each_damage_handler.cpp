@@ -77,7 +77,8 @@ public:
             }
             if (hit.player) {
                 const int lifeBefore = hit.player->getLifeTotal();
-                mutators::changeLife(hit.player, ges, -hit.damage);
+                // S5c: this is damage, so `IsDamage$ True` life-loss replacements (Worship) apply.
+                mutators::changeLife(hit.player, ges, -hit.damage, nullptr, true);
                 const int lifeDelta = hit.player->getLifeTotal() - lifeBefore;
                 if (lifeDelta != 0) {
                     ResolveUndoStep undoStep;

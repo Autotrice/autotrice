@@ -130,6 +130,16 @@ const char *kScripts[][2] = {
                 "SVar:PayBeforeETB:DB$ Sacrifice | SacValid$ Forest | Defined$ You | RememberSacrificed$ True | "
                 "SubAbility$ MoveToGraveyard\n"
                 "SVar:MoveToGraveyard:DB$ ChangeZone | Defined$ Self | Origin$ Stack | Destination$ Graveyard\n"},
+    // S5c: standing BeginPhase skips.
+    {"slow", "Name:Test Slow\nManaCost:2\nTypes:Enchantment\n"
+             "R:Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ You | Phase$ Upkeep | Skip$ True | "
+             "Description$ Skip your upkeep step.\n"},
+    {"hub", "Name:Test Hub\nManaCost:2\nTypes:Artifact\n"
+            "R:Event$ BeginPhase | ActiveZones$ Battlefield | Phase$ Upkeep | Skip$ True | "
+            "Description$ Players skip their upkeep steps.\n"},
+    {"stasis", "Name:Test Stasis\nManaCost:2 U\nTypes:Enchantment\n"
+               "R:Event$ BeginPhase | ActiveZones$ Battlefield | Phase$ Untap | Skip$ True | "
+               "Description$ Players skip their untap steps.\n"},
     {"booster", "Name:Test Booster\nManaCost:2\nTypes:Enchantment\n"
                 "R:Event$ Moved | ValidCard$ Creature.IsRemembered | Destination$ Battlefield | "
                 "ReplaceWith$ DBPutP1P1 | ReplacementResult$ Updated\n"
@@ -141,8 +151,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Bear", "Test Bear", "Test Rock", "Test Kismet", "Test Orb", "Test Cause", "Test Stunner"}) {
+    for (const char *name : {"Test Bear", "Test Bear", "Test Rock", "Test Kismet", "Test Orb", "Test Cause",
+                             "Test Stunner", "Test Slow", "Test Hub", "Test Stasis"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -383,6 +393,49 @@ TEST_F(ReplaceMoved2Test, StunCountersDoNothingWithAutomationOff)
     game->setActivePlayer(0);
     EXPECT_FALSE(golem->getDoesntUntap());
     EXPECT_EQ(golem->getCounter(stun), 2);
+}
+
+// S5c: a standing BeginPhase skip is applied for any step, by the line's controller or for every player.
+TEST_F(ReplaceMoved2Test, AStandingUpkeepSkipSkipsTheStep)
+{
+    startGame();
+    put(players[0], "Test Slow");
+    game->setActivePlayer(0);
+    game->setActivePhase(0);
+    game->setActivePhase(1);
+    EXPECT_EQ(game->getActivePhase(), 2);
+}
+
+TEST_F(ReplaceMoved2Test, AGlobalUpkeepSkipAppliesToAnyPlayersStep)
+{
+    startGame();
+    put(players[1], "Test Hub");
+    game->setActivePlayer(0);
+    game->setActivePhase(0);
+    game->setActivePhase(1);
+    EXPECT_EQ(game->getActivePhase(), 2);
+}
+
+TEST_F(ReplaceMoved2Test, ASkipOfAnotherStepLeavesThisOne)
+{
+    startGame();
+    put(players[0], "Test Slow");
+    game->setActivePlayer(0);
+    game->setActivePhase(0);
+    game->setActivePhase(3);
+    EXPECT_EQ(game->getActivePhase(), 3);
+}
+
+TEST_F(ReplaceMoved2Test, AnUntapStepSkipLeavesPermanentsTapped)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    bear->setTapped(true);
+    put(players[0], "Test Stasis");
+    game->setActivePlayer(1);
+    game->setActivePlayer(0);
+    EXPECT_TRUE(bear->getTapped());
 }
 
 // The two forms below are backlog (8 cards each by body, under the ten that earns a slice): they must stay refused.

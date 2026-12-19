@@ -1305,11 +1305,17 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             const bool rememberedRedirect = preParsed.kind == ReplacementSpec::DamageBodyLine &&
                                             preParsed.damageBody.api == ReplacementSpec::DamageBody::Redirect &&
                                             preParsed.damageBody.redirectTo == ReplacementSpec::DamageBody::Remembered;
-            const bool readsRemembered =
-                read.sourceRemembered || read.targetRemembered || read.cardRemembered || rememberedRedirect;
+            // S5c: an Untap line may hold the remembered player's step (`Player.IsRemembered`, Blinding Beam); the
+            // step is the only place that names the set.
+            const bool rememberedPlayerStep = line.api == QLatin1String("Untap") &&
+                                              line.param(QStringLiteral("ValidStepTurnToController")).trimmed() ==
+                                                  QLatin1String("Player.IsRemembered");
+            const bool readsRemembered = read.sourceRemembered || read.targetRemembered || read.cardRemembered ||
+                                         rememberedRedirect || rememberedPlayerStep;
             const bool otherRemembered = std::any_of(line.params.cbegin(), line.params.cend(), [&](const auto &pair) {
                 return pair.first != QLatin1String("Description") && pair.first != QLatin1String("ValidCard") &&
                        !(rememberedRedirect && pair.first == QLatin1String("DamageTarget")) &&
+                       !(rememberedPlayerStep && pair.first == QLatin1String("ValidStepTurnToController")) &&
                        pair.second.contains(QLatin1String("Remembered"));
             });
             // CE5: a `Prevent$ True` line may read the imprinted cards as `IsImprinted` (stripped by
@@ -1342,7 +1348,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             if (line.api == QLatin1String("Untap")) {
                 ReplacementSpec::UntapBlock block;
                 if (!ReplacementSpec::parseEffectUntapBlock(line, block) || (block.rememberedCards && !hasCards) ||
-                    (!block.rememberedCards && link.has(QStringLiteral("RememberObjects")))) {
+                    (block.rememberedPlayer && !hasCards) ||
+                    (!block.rememberedCards && !block.rememberedPlayer &&
+                     link.has(QStringLiteral("RememberObjects")))) {
                     spec.reasons.append(QStringLiteral("replacement:Untap"));
                     continue;
                 }
@@ -1366,7 +1374,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                         parsed.kind != ReplacementSpec::MoveBodyLine &&
                         parsed.kind != ReplacementSpec::RememberedEntersWithCounters &&
                         parsed.kind != ReplacementSpec::EntersTappedLine &&
-                        parsed.kind != ReplacementSpec::EntersUntappedLine && !rememberedRedirect) ||
+                        parsed.kind != ReplacementSpec::EntersUntappedLine &&
+                        parsed.kind != ReplacementSpec::GameLossShieldLine &&
+                        parsed.kind != ReplacementSpec::LifeReducedLine && !rememberedRedirect) ||
                        (parsed.kind == ReplacementSpec::GraveyardRedirect && parsed.redirect.selfOnly) ||
                        (parsed.kind == ReplacementSpec::MoveBodyLine && parsed.moveBody.selfOnly)) {
                 spec.reasons.append(parsed.reason());

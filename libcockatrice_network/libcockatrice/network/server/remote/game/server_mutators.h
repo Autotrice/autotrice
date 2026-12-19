@@ -83,11 +83,19 @@ bool setCardCounterByType(GameEventStorage &ges,
                           bool raiseTrigger = true);
 
 /// Sets the damage marked on a permanent on @p player's battlefield. Returns the response of the attribute change.
-Response::ResponseCode
-setCardDamage(Server_AbstractPlayer *player, GameEventStorage &ges, int cardId, int value, ResolveUndoStep *undo = nullptr);
+Response::ResponseCode setCardDamage(Server_AbstractPlayer *player,
+                                     GameEventStorage &ges,
+                                     int cardId,
+                                     int value,
+                                     ResolveUndoStep *undo = nullptr);
 
-/// Changes a player's life by @p delta (negative loses life); @p undo, when given, gets a Life step.
-void changeLife(Server_Player *player, GameEventStorage &ges, int delta, ResolveUndoStep *undo = nullptr);
+/// Changes a player's life by @p delta (negative loses life); @p undo, when given, gets a Life step. @p isDamage
+/// says the loss is damage, which `LifeReduced` lines that name `IsDamage$ True` replace (S5c).
+void changeLife(Server_Player *player,
+                GameEventStorage &ges,
+                int delta,
+                ResolveUndoStep *undo = nullptr,
+                bool isDamage = false);
 
 } // namespace mutators
 

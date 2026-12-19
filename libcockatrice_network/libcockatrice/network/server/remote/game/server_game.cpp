@@ -4875,18 +4875,31 @@ void Server_Game::turnOverPhaseSkips()
 
 namespace
 {
-/// BEGINPHASE-SKIP: whether a permanent the active player controls skips @p phase of their turn
-/// (rules::BeginPhaseSkip).
+/// BEGINPHASE-SKIP: whether a permanent on the board skips @p phase of the active player's turn
+/// (rules::BeginPhaseSkip): the line's controller may be that player, an opponent, or (unnamed) every player.
 bool standingSkipsPhase(const Server_Game &game, const rules::CardScriptLibrary *library, int phase)
 {
-    const auto *player = qobject_cast<const Server_Player *>(game.getPlayers().value(game.getActivePlayer(), nullptr));
-    const Server_CardZone *table = library && player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
-    for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
-        const rules::CardFace *face = permanent->getFaceDown() ? nullptr : serverrules::faceOf(*library, permanent);
-        for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
-            if (const rules::BeginPhaseSkip skip = rules::BeginPhaseSkip::parse(r);
-                skip.supported && skip.phase == phase) {
-                return true;
+    const auto *active = qobject_cast<const Server_Player *>(game.getPlayers().value(game.getActivePlayer(), nullptr));
+    if (!library || !active) {
+        return false;
+    }
+    const Server_CardZone *activeHand = active->getZones().value(ZoneNames::HAND);
+    const bool activeHellbent = !activeHand || activeHand->getCards().isEmpty();
+    for (Server_AbstractPlayer *each : game.getPlayers()) {
+        const auto *player = qobject_cast<const Server_Player *>(each);
+        const Server_CardZone *table =
+            (player && !player->getConceded()) ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+        for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+            if (permanent->getFaceDown() || permanent->isOfferedTrigger()) {
+                continue;
+            }
+            const rules::CardFace *face = serverrules::faceOf(*library, permanent);
+            for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
+                const rules::BeginPhaseSkip skip = rules::BeginPhaseSkip::parse(r);
+                if (skip.phase == phase &&
+                    skip.appliesTo(active->getPlayerId(), player->getPlayerId(), activeHellbent)) {
+                    return true;
+                }
             }
         }
     }
@@ -4902,17 +4915,20 @@ int Server_Game::takePhaseSkip(int origin, int newPhase, bool *redirect)
     if (!automateCardEffects || !gameStarted) {
         return -1;
     }
-    // BEGINPHASE-SKIP: a permanent's "skip your draw step" line skips that step of its controller's turn every time and
-    // is never used up, so it goes before the queued skips (which stay for a later turn).
+    // BEGINPHASE-SKIP: a permanent's "skip your draw step" line skips that step of the matching player's turn every
+    // time and is never used up, so it goes before the queued skips (which stay for a later turn). Any step or phase
+    // may be skipped (`Phase$ Untap`, `Upkeep`, ...); a move that lands in one is redirected past it.
     const rules::CardScriptLibrary *standingLibrary =
         room && room->getServer() ? room->getServer()->getCardScriptLibrary() : nullptr;
-    if (origin < 2 && newPhase == 2 && standingSkipsPhase(*this, standingLibrary, 2)) {
-        rules->offeredPhasesThisTurn |= 1 << 2;
-        rules->stopsNotifiedThisTurn |= 1 << 2;
-        if (redirect) {
-            *redirect = true;
+    if (newPhase > origin || origin < 0) {
+        if (standingSkipsPhase(*this, standingLibrary, newPhase)) {
+            rules->offeredPhasesThisTurn |= 1 << newPhase;
+            rules->stopsNotifiedThisTurn |= 1 << newPhase;
+            if (redirect) {
+                *redirect = true;
+            }
+            return newPhase;
         }
-        return 2;
     }
     QList<phasetrack::Skip> view;
     for (const RulesState::PhaseSkipEntry &entry : rules->phaseSkips) {

@@ -131,6 +131,14 @@ struct ReplacementSpec
         /// <colour>>` (Horizon Stone, Kruphix, Omnath, Ozai): unspent mana that would be lost becomes that type
         /// instead. The server applies it in emptyManaPools.
         LoseManaConvertLine,
+        /// S5c: `Event$ GameLoss | ActiveZones$ Battlefield | ValidPlayer$ <You|Opponent|Player> | Layer$ CantHappen`
+        /// ("you can't lose the game", "your opponents can't lose the game"). The life-end handler leaves that player
+        /// in the game when a `LosesGame` effect would make them lose. A `ValidLoseReason$` narrows it to one cause.
+        GameLossShieldLine,
+        /// S5c: `Event$ LifeReduced | ActiveZones$ Battlefield | ValidPlayer$ You[.lifeGE<n>] | Result$ LT<m> |
+        /// IsDamage$ True | ReplaceWith$ ReduceLoss` where the body limits the loss to the player's life above a
+        /// floor (Worship, Ali from Cairo, Elderscale Wurm, Angel of Grace). Applied by lifeReplace's loss path.
+        LifeReducedLine,
     };
 
     /// Events an automated resolve can cause, as a bit set (see events).
@@ -552,6 +560,53 @@ struct ReplacementSpec
         bool anyPlayer = false; ///< no ValidPlayer$ (or Player): every player's pool, else only the holder's controller
     } loseManaConvert;
 
+    /// S5c: a `GameLossShieldLine`: who does not lose the game while the holder is on the battlefield.
+    struct GameLossShield
+    {
+        bool present = false;
+        enum class Who
+        {
+            You,      ///< `ValidPlayer$ You`: the holder's controller
+            Opponent, ///< `ValidPlayer$ Opponent`: everyone but the holder's controller
+            Player,   ///< `ValidPlayer$ Player`: every player
+        };
+        Who who = Who::You;
+        /// `ValidLoseReason$` verbatim (`LifeReachedZero`, `Milled`, ...); empty = every way of losing. A caller that
+        /// knows the reason only applies the shield when it matches.
+        QString loseReason;
+        /// Whether a player @p playerId loses the game from @p reason while the holder is controlled by
+        /// @p holderPlayerId. @p reason empty means the caller can't tell: only a shield for every reason applies.
+        [[nodiscard]] bool shields(int playerId, int holderPlayerId, const QString &reason) const
+        {
+            if (!present || (!loseReason.isEmpty() && (reason.isEmpty() || loseReason != reason))) {
+                return false;
+            }
+            switch (who) {
+                case Who::You:
+                    return playerId == holderPlayerId;
+                case Who::Opponent:
+                    return playerId != holderPlayerId;
+                case Who::Player:
+                    return true;
+            }
+            return false;
+        }
+    } gameLoss;
+
+    /// S5c: a `LifeReducedLine`: a life loss is limited so the total does not drop below @ref floor.
+    struct LifeReduced
+    {
+        bool present = false;
+        /// The life total the loss is limited to (1 for Worship and Ali from Cairo, 7 for Elderscale Wurm): the body
+        /// is `ReplaceCount$Amount/LimitMax.Difference` with `Difference:Count$YourLifeTotal/Minus.<floor>`.
+        int floor = 1;
+        /// `ValidPlayer$ You.lifeGE<n>`: the line applies only while the player has at least this much life (0 when
+        /// no such suffix is named).
+        int minLife = 0;
+        /// `IsDamage$ True`: only damage causes the loss (every ReduceLoss line names it).
+        bool damageOnly = true;
+    } lifeReduced;
+
     /// C1-9: a body that is itself `DB$ Draw | Defined$ <You / ReplacedPlayer / both> | NumCards$ <N or
     /// ReplaceCount$Number/Plus.N>`. The draw gate turns it into draws by other players instead of running a handler.
     struct DrawBody
@@ -642,6 +697,9 @@ struct ReplacementSpec
         /// `ValidStepTurnToController$ Player.Activator`: the step held is the one of the Effect's controller
         /// ("doesn't untap during your next untap step"), not of the card's controller.
         bool activator = false;
+        /// S5c: `ValidStepTurnToController$ Player.IsRemembered`: the step held is the one of the player the Effect
+        /// remembers (Blinding Beam: "creatures don't untap during target player's next untap step").
+        bool rememberedPlayer = false;
     } untapBlock;
 
     /// C4: reads an `Event$ Untap` line held by an Effect: `ValidCard$ <selector>.IsRemembered |
@@ -711,7 +769,7 @@ struct ReplacementSpec
                kind == RollDiceAdvantageLine || kind == DamageCounterRemovalLine || kind == DrawAmountLine ||
                kind == SelfCantBeCountered || kind == GrantedCantBeCountered || kind == DamageRedirectLine ||
                kind == DamageBodyLine || kind == MoveBodyLine || kind == EnterDayTimeLine ||
-               kind == LoseManaConvertLine;
+               kind == LoseManaConvertLine || kind == GameLossShieldLine || kind == LifeReducedLine;
     }
     [[nodiscard]] QString reason() const
     {

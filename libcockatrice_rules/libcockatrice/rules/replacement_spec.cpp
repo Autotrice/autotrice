@@ -1884,7 +1884,8 @@ static bool parseUntapBlock(const ScriptAbility &r, ReplacementSpec::UntapBlock 
     if (out.stepOnly) {
         const QString step = r.param(QStringLiteral("ValidStepTurnToController")).trimmed();
         out.activator = effectHeld && step == QLatin1String("Player.Activator");
-        if (step != QLatin1String("You") && !out.activator) {
+        out.rememberedPlayer = effectHeld && step == QLatin1String("Player.IsRemembered");
+        if (step != QLatin1String("You") && !out.activator && !out.rememberedPlayer) {
             return false;
         }
     }
@@ -1921,7 +1922,9 @@ static bool parseUntapBlock(const ScriptAbility &r, ReplacementSpec::UntapBlock 
             (!allRemembered && !noneRemembered)) {
             return false;
         }
-        if (noneRemembered && !out.activator) {
+        // A line whose subject names no remembered card needs the step to be the Effect's own (activator): a
+        // remembered player can come from any remembered set, so `Player.IsRemembered` holds cards the same way.
+        if (noneRemembered && !out.activator && !out.rememberedPlayer) {
             return false;
         }
         out.rememberedCards = allRemembered;
@@ -2113,6 +2116,107 @@ bool parseCounterGrant(const ScriptAbility &r, ReplacementSpec::CounterGrant &ou
     return !out.spells.isEmpty();
 }
 
+/// S5c: `Event$ GameLoss | ActiveZones$ Battlefield | ValidPlayer$ <You|Opponent|Player> | Layer$ CantHappen`
+/// (optionally `ValidLoseReason$ <reason>`): the player can't lose the game. Any other GameLoss line (a
+/// `ReplaceWith$` body, a Command-zone emblem, a condition) is not read here and stays a notice only.
+bool parseGameLossShield(const ScriptAbility &r, ReplacementSpec::GameLossShield &out)
+{
+    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("GameLoss")) {
+        return false;
+    }
+    static const QSet<QString> keys = {"Event",           "ActiveZones", "ValidPlayer", "Layer",
+                                       "ValidLoseReason", "Secondary",   "Description"};
+    if (!onlyKeys(r, keys) || r.param(QStringLiteral("Layer")).trimmed() != QLatin1String("CantHappen")) {
+        return false;
+    }
+    const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
+    if (!zones.isEmpty() && zones != QLatin1String("Battlefield")) {
+        return false;
+    }
+    const QString who = r.param(QStringLiteral("ValidPlayer")).trimmed();
+    if (who == QLatin1String("You")) {
+        out.who = ReplacementSpec::GameLossShield::Who::You;
+    } else if (who == QLatin1String("Opponent")) {
+        out.who = ReplacementSpec::GameLossShield::Who::Opponent;
+    } else if (who == QLatin1String("Player")) {
+        out.who = ReplacementSpec::GameLossShield::Who::Player;
+    } else {
+        return false;
+    }
+    out.loseReason = r.param(QStringLiteral("ValidLoseReason")).trimmed();
+    out.present = true;
+    return true;
+}
+
+/// S5c: `Event$ LifeReduced | ActiveZones$ Battlefield | ValidPlayer$ You[.lifeGE<n>] | Result$ LT<m> |
+/// IsDamage$ True | ReplaceWith$ ReduceLoss`, where the body is `DB$ ReplaceEffect | VarName$ Amount | VarValue$ X`,
+/// `X` resolves to `ReplaceCount$Amount/LimitMax.Difference`, and `Difference` resolves to
+/// `Count$YourLifeTotal/Minus.<floor>` with floor = m. That limits the loss to the player's life above the floor
+/// (Worship, Ali from Cairo, Elderscale Wurm, Angel of Grace). Anything else (a doubling, another player, no damage
+/// flag, an unread amount) is not read.
+bool parseLifeReduced(const CardFace &face, const ScriptAbility &r, ReplacementSpec::LifeReduced &out)
+{
+    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("LifeReduced")) {
+        return false;
+    }
+    static const QSet<QString> lineKeys = {"Event",    "ActiveZones", "ValidPlayer", "Result",
+                                           "IsDamage", "ReplaceWith", "Description", "Secondary"};
+    const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
+    if (!onlyKeys(r, lineKeys) || (!zones.isEmpty() && zones != QLatin1String("Battlefield")) ||
+        r.param(QStringLiteral("IsDamage")).trimmed() != QLatin1String("True")) {
+        return false;
+    }
+    QString who = r.param(QStringLiteral("ValidPlayer")).trimmed();
+    int minLife = 0;
+    const qsizetype lifeAt = who.indexOf(QLatin1String(".lifeGE"));
+    if (lifeAt >= 0) {
+        bool ok = false;
+        minLife = who.mid(lifeAt + 7).toInt(&ok);
+        if (!ok) {
+            return false;
+        }
+        who = who.left(lifeAt);
+    }
+    if (who != QLatin1String("You")) {
+        return false;
+    }
+    static const QRegularExpression lt(QStringLiteral("^LT(\\d{1,3})$"));
+    const QRegularExpressionMatch result = lt.match(r.param(QStringLiteral("Result")).trimmed());
+    if (!result.hasMatch()) {
+        return false;
+    }
+    const int floor = result.captured(1).toInt();
+    if (floor < 1 || (lifeAt >= 0 && minLife != floor)) {
+        return false;
+    }
+    const ScriptAbility body = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
+    static const QSet<QString> bodyKeys = {"VarName", "VarValue"};
+    if (!body.isValid() || body.kind != QLatin1String("DB") || body.api != QLatin1String("ReplaceEffect") ||
+        !onlyKeys(body, bodyKeys) || body.param(QStringLiteral("VarName")).trimmed() != QLatin1String("Amount")) {
+        return false;
+    }
+    QString value = body.param(QStringLiteral("VarValue")).trimmed();
+    for (int depth = 0;
+         depth < 4 && value != QLatin1String("ReplaceCount$Amount/LimitMax.Difference") && face.svars.contains(value);
+         ++depth) {
+        value = face.svars.value(value).trimmed();
+    }
+    if (value != QLatin1String("ReplaceCount$Amount/LimitMax.Difference")) {
+        return false;
+    }
+    // The limited amount is the life above the floor: `Difference:Count$YourLifeTotal/Minus.<floor>`.
+    static const QRegularExpression difference(QStringLiteral("^Count\\$YourLifeTotal/Minus\\.(\\d{1,3})$"));
+    const QRegularExpressionMatch m = difference.match(face.svars.value(QStringLiteral("Difference")).trimmed());
+    if (!m.hasMatch() || m.captured(1).toInt() != floor) {
+        return false;
+    }
+    out.present = true;
+    out.floor = floor;
+    out.minLife = lifeAt >= 0 ? minLife : 0;
+    out.damageOnly = true;
+    return true;
+}
+
 } // namespace
 
 ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility &line)
@@ -2125,6 +2229,12 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
     }
     spec.event = line.api;
     spec.label = line.api;
+
+    // S5c: the can't-lose layer of GameLoss is applied; every other GameLoss line stays a notice (Inert below).
+    if (parseGameLossShield(line, spec.gameLoss)) {
+        spec.kind = GameLossShieldLine;
+        return spec;
+    }
 
     if (inertEvents().contains(line.api)) {
         spec.kind = Inert;
@@ -2199,6 +2309,11 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
 
     if (parseLoseManaConvert(face, line, spec.loseManaConvert)) {
         spec.kind = LoseManaConvertLine;
+        return spec;
+    }
+
+    if (parseLifeReduced(face, line, spec.lifeReduced)) {
+        spec.kind = LifeReducedLine;
         return spec;
     }
 

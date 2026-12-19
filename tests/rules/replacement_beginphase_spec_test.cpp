@@ -38,12 +38,33 @@ TEST(ReplacementBeginphaseSpecTest, SkipYourDrawStepIsSupported)
     EXPECT_FALSE(support.vetoed);
 }
 
+// S5c: any step or phase is skipped, for the line's controller, an opponent, or every player.
+TEST(ReplacementBeginphaseSpecTest, EveryPhaseAndPlayerScopeIsSupported)
+{
+    EXPECT_EQ(
+        skip("Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ You | Phase$ Upkeep | Skip$ True").phase, 1);
+    EXPECT_EQ(skip("Event$ BeginPhase | ActiveZones$ Battlefield | Phase$ Untap | Skip$ True").phase, 0);
+    EXPECT_EQ(
+        skip("Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ Player | Phase$ End | Skip$ True").phase, 10);
+    const BeginPhaseSkip opponent =
+        skip("Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ Opponent | Phase$ Draw | Skip$ True");
+    EXPECT_TRUE(opponent.supported);
+    EXPECT_TRUE(opponent.appliesTo(1, 2, false));  // a step of player 1, held by player 2
+    EXPECT_FALSE(opponent.appliesTo(1, 1, false)); // not its controller's own
+    const BeginPhaseSkip every = skip("Event$ BeginPhase | ActiveZones$ Battlefield | Phase$ Upkeep | Skip$ True");
+    EXPECT_TRUE(every.appliesTo(1, 2, false));
+    EXPECT_TRUE(every.appliesTo(1, 1, false));
+    // Hellbent gates it on the hand of the player whose step it is.
+    const BeginPhaseSkip hellbent = skip("Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ You | "
+                                         "Phase$ Upkeep | Hellbent$ True | Skip$ True");
+    EXPECT_TRUE(hellbent.supported);
+    EXPECT_FALSE(hellbent.appliesTo(0, 0, false));
+    EXPECT_TRUE(hellbent.appliesTo(0, 0, true));
+}
+
 TEST(ReplacementBeginphaseSpecTest, OtherFormsStayManual)
 {
     for (const char *line : {
-             "Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ You | Phase$ Upkeep | Skip$ True",
-             "Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ Opponent | Phase$ Draw | Skip$ True",
-             "Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ Player | Phase$ Draw | Skip$ True",
              "Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ You | Skip$ True",
              "Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ You | Phase$ Draw",
              "Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ You | Phase$ Draw | Skip$ True | "

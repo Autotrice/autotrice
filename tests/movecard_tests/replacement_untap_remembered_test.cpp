@@ -110,10 +110,11 @@ const char *kScripts[][2] = {
               "A:SP$ Effect | ReplacementEffects$ Stay | Duration$ UntilTheEndOfYourNextUntap\n"
               "SVar:Stay:Event$ Untap | ValidCard$ Creature.YouCtrl | ValidStepTurnToController$ Player.Activator"
               " | Layer$ CantHappen\n"},
-    // Not read: the step of a remembered player.
+    // S5c: the step of a remembered player (Blinding Beam): "creatures don't untap during target player's next
+    // untap step".
     {"odd", "Name:Test Odd\nManaCost:1 U\nTypes:Sorcery\n"
-            "A:SP$ Tap | ValidTgts$ Creature | SubAbility$ DBHold\n"
-            "SVar:DBHold:DB$ Effect | ReplacementEffects$ Stay | RememberObjects$ Targeted | Duration$ Permanent\n"
+            "A:SP$ Effect | ValidTgts$ Player | ReplacementEffects$ Stay | RememberObjects$ Targeted"
+            " | Duration$ Permanent\n"
             "SVar:Stay:Event$ Untap | ValidCard$ Creature | ValidStepTurnToController$ Player.IsRemembered"
             " | Layer$ CantHappen\n"},
 };
@@ -347,15 +348,35 @@ TEST_F(ReplacementUntapRememberedTest, UndoResolveRemovesTheHold)
     EXPECT_FALSE(bear->getDoesntUntap());
 }
 
-TEST_F(ReplacementUntapRememberedTest, ALineTheServerCantReadIsRefusedAndChangesNothing)
+// S5c: `ValidStepTurnToController$ Player.IsRemembered` holds the creatures through the remembered player's untap
+// step only.
+TEST_F(ReplacementUntapRememberedTest, ARememberedPlayerStepHoldsOnlyThatPlayersUntapStep)
 {
     startGame();
-    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *mine = put(players[0], "Test Bear");
+    Server_Card *theirs = put(players[1], "Test Bear");
+    mine->setTapped(true);
+    theirs->setTapped(true);
     Server_Card *spell = put(players[0], "Test Odd", ZoneNames::STACK);
-    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    Command_CreateArrow aim;
+    aim.set_start_player_id(players[0]->getPlayerId());
+    aim.set_start_zone(ZoneNames::STACK);
+    aim.set_start_card_id(spell->getId());
+    aim.set_target_player_id(players[1]->getPlayerId()); // a player target, not a card
+    ResponseContainer rc(0);
+    GameEventStorage arrowEvents;
+    ASSERT_EQ(players[0]->cmdCreateArrow(aim, rc, arrowEvents), Response::RespOk);
     GameEventStorage ges;
-    resolve(players[0], spell, ges);
-    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    game->setActivePlayer(0); // not the remembered player's step
+    EXPECT_FALSE(mine->getDoesntUntap());
+    EXPECT_FALSE(theirs->getDoesntUntap());
+    game->setActivePlayer(1);
+    EXPECT_FALSE(mine->getDoesntUntap()) << "not the caster's creature: the hold is by step, not by card";
+    EXPECT_TRUE(theirs->getDoesntUntap());
+    game->setActivePhase(1);
+    EXPECT_FALSE(theirs->getDoesntUntap()); // the untap step is over
 }
 
 TEST_F(ReplacementUntapRememberedTest, NothingIsHeldWithAutomationOff)

@@ -3283,9 +3283,12 @@ untapRestrictedCards(Server_Game *game, const rules::CardScriptLibrary &library,
                 !rules::ReplacementSpec::parseEffectUntapBlock(effect.lines[i], block)) {
                 continue;
             }
-            // `Player.Activator`: the step of the effect's controller; `You`: the one of the card's controller, which
-            // is whoever's table is scanned.
+            // `Player.Activator`: the step of the effect's controller; `Player.IsRemembered`: the step of the player
+            // the effect remembers; `You`: the one of the card's controller, which is whoever's table is scanned.
             if (block.activator && (!effect.controller || effect.controller->getPlayerId() != activePlayerId)) {
+                continue;
+            }
+            if (block.rememberedPlayer && !effect.rememberedPlayers.contains(activePlayerId)) {
                 continue;
             }
             for (const Server_Card *card : activeTable->getCards()) {

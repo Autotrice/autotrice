@@ -2905,7 +2905,8 @@ QString CombatResolver::deal(Server_Player *dealer,
                     continue;
                 }
             } else {
-                mutators::changeLife(victim, ges, -dealtAmount, &undoStep);
+                // S5c: combat damage, so `IsDamage$ True` life-loss replacements (Worship) apply.
+                mutators::changeLife(victim, ges, -dealtAmount, &undoStep, true);
             }
             record.steps.append(undoStep);
             noteDamage(source, controller, victim, nullptr, dealtAmount);
