@@ -226,6 +226,7 @@ private:
     bool commanderRules;
     bool automateCardEffects;
     bool prereleaseEvent;        ///< this game is a prerelease event lobby
+    bool sealedCommander;        ///< the prerelease event is a sealed Commander event
     int prereleaseEventId = -1;  ///< for a prerelease match game: its event's lobby game id
     QStringList reservedPlayers; ///< when set, only these users may sit as players
     int drawOfferedBy = -1;      ///< a prerelease match: the player with a pending draw offer
@@ -967,12 +968,16 @@ public:
     {
         return prereleaseEvent;
     }
+    bool isSealedCommander() const
+    {
+        return sealedCommander;
+    }
     int getPrereleaseEventId() const
     {
         return prereleaseEventId;
     }
     /** @brief Marks this game as a match of prerelease event @p eventId that only @p players may sit in. */
-    void setPrereleaseMatch(int eventId, const QStringList &players);
+    void setPrereleaseMatch(int eventId, const QStringList &players, bool commanderSealed = false);
 
     /** @brief The match result strategy (non-owning). */
     Server_MatchResultStrategy *getMatchResultStrategy() const

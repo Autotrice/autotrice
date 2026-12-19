@@ -759,6 +759,17 @@ cockatrice_add_test(
 )
 cockatrice_add_test(
   NAME
+  server_swiss_pods_test
+  SOURCES
+  server_swiss_pods_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  LABELS
+  server
+)
+cockatrice_add_test(
+  NAME
   server_prerelease_pool_test
   SOURCES
   server_prerelease_pool_test.cpp
