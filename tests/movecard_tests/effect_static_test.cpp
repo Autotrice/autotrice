@@ -1240,7 +1240,6 @@ TEST(LandPlayStaticParser, ReadsPlayerWordsAmountsAndKeepsOtherLinesManual)
 {
     using rules::LandPlayStatic;
     using rules::ScriptAbility;
-    using W = rules::ValidSelector::PlayerWord;
     auto parse = [](const char *text) {
         return LandPlayStatic::parse(ScriptAbility::parse(QString::fromLatin1(text)));
     };
@@ -1249,10 +1248,18 @@ TEST(LandPlayStaticParser, ReadsPlayerWordsAmountsAndKeepsOtherLinesManual)
     EXPECT_EQ(you.extra, 2);
     EXPECT_TRUE(you.affects(true));
     EXPECT_FALSE(you.affects(false));
-    EXPECT_EQ(parse("Mode$ Continuous | Affected$ Player | AdjustLandPlays$ 1").target, W::Player);
+    EXPECT_EQ(parse("Mode$ Continuous | Affected$ Player | AdjustLandPlays$ 1").target.base,
+              rules::ValidSelector::PlayerTerm::Base::Player);
     EXPECT_TRUE(parse("Mode$ Continuous | Affected$ Player | AdjustLandPlays$ 1").affects(false));
     EXPECT_TRUE(parse("Mode$ Continuous | Affected$ Opponent | AdjustLandPlays$ 1").affects(false));
     EXPECT_FALSE(parse("Mode$ Continuous | Affected$ Opponent | AdjustLandPlays$ 1").affects(true));
+    // `Opponent.withMoreLandsThanYou` is read, but without a land count it never restricts (Unknown is not Yes).
+    const LandPlayStatic moreLands = parse("Mode$ CantPlayLand | Player$ Opponent.withMoreLandsThanYou");
+    EXPECT_TRUE(moreLands.isSupported());
+    EXPECT_FALSE(moreLands.affects(false));
+    EXPECT_FALSE(moreLands.affects(false, false));
+    EXPECT_TRUE(moreLands.affects(false, true));
+    EXPECT_FALSE(moreLands.affects(true, true));
     EXPECT_TRUE(parse("Mode$ Continuous | Affected$ You | AdjustLandPlays$ Unlimited").unlimited);
     EXPECT_FALSE(parse("Mode$ Continuous | Affected$ You | AdjustLandPlays$ Z").isSupported());
     EXPECT_FALSE(parse("Mode$ Continuous | Affected$ Player.NotedForGreenAnchor | AdjustLandPlays$ 1").isSupported());
