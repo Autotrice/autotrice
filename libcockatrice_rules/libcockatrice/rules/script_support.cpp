@@ -144,8 +144,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // RememberSacrificed (LKI-PAID): the sacrificed cards stay remembered for the later links of the resolve.
         {"Sacrifice",
          {"SacValid", "Amount", "Defined", "ValidTgts", "TargetMin", "TargetMax", "RememberSacrificed", "Exploit"}},
-        // Parameters are judged by TokenEffect::parse; the allowed set here is unused.
-        {"Token", {}},
+        // Parameters are judged by TokenEffect::parse; the generic reader judges the shared target keys.
+        {"Token", {"ValidTgts", "TargetMin", "TargetMax"}},
     };
     return apis;
 }
@@ -914,7 +914,8 @@ void checkParams(const ScriptAbility &ability,
                 reasons.append(QString::fromLatin1(reason));
             }
         }
-        return;
+        // TOKEN-GENERIC-GATES: the token-specific keys are judged above; the shared gate, activation, target and
+        // X-bound keys are judged below for every API (TokenEffect::parse leaves them to this reader).
     }
     const bool targetAvailable = hasTarget || ability.has(QStringLiteral("ValidTgts"));
     auto playerSupported = [&](const QString &who) {
@@ -959,6 +960,9 @@ void checkParams(const ScriptAbility &ability,
     };
     const bool playerProtection = isPlayerProtectionPump(ability) || isPlayerKeywordPump(ability);
     for (const auto &[key, value] : ability.params) {
+        if (ability.api == QLatin1String("Token") && !tokenSharesParam(key)) {
+            continue; // TokenEffect::parse judged it (the token-specific parameters)
+        }
         if (playerProtection && (key == QLatin1String("Defined") || key == QLatin1String("KW"))) {
             continue; // PLAYER-PROTECTION: read by isPlayerProtectionPump
         }
@@ -972,7 +976,7 @@ void checkParams(const ScriptAbility &ability,
         if (ability.kind == QLatin1String("AB") &&
             (key == QLatin1String("IsPresent") || key == QLatin1String("PresentCompare") ||
              key == QLatin1String("PresentZone") || key == QLatin1String("PlayerTurn") ||
-             key == QLatin1String("OpponentTurn") ||
+             key == QLatin1String("OpponentTurn") || key == QLatin1String("Condition") ||
              (svars && (key == QLatin1String("CheckSVar") || key == QLatin1String("SVarCompare"))))) {
             // KW-CLASS: an activation condition the server measures and enforces when the ability is activated.
             const StaticCondition gate = StaticCondition::parseParams(ability);
@@ -1034,6 +1038,19 @@ void checkParams(const ScriptAbility &ability,
         }
         if (ability.api == QLatin1String("Cleanup")) {
             continue; // every Cleanup parameter clears state the server does not keep
+        }
+        if (key == QLatin1String("XMin") || key == QLatin1String("XMax")) {
+            // X-BOUNDS: a bound on the X a cost asks the player to announce. X is read from the payment
+            // (Count$xPaid), so a bound the server can count changes nothing the effect does; one it can't read
+            // keeps the link manual.
+            if (!isInteger(value)) {
+                const CountExpr bound = svars ? CountExpr::parseAmount(value, *svars) : CountExpr();
+                if (!bound.isSupported() || !triggerValuesAvailable(bound, triggerScope) ||
+                    (bound.usesTarget() && !hasTarget)) {
+                    appendRootCauses(reasons, bound.unsupported, QStringLiteral("expr:%1.%2").arg(ability.api, key));
+                }
+            }
+            continue;
         }
         if ((key == QLatin1String("TargetMax") && value.trimmed() != QLatin1String("1")) ||
             (key == QLatin1String("TargetMin") && value.trimmed() != QLatin1String("0") &&
@@ -4177,6 +4194,9 @@ ScriptAbility bindTempRememberedChooser(const ScriptAbility &branch, int playerI
 bool isIgnoredParam(const QString &key)
 {
     static const QSet<QString> ignored = {"TgtPrompt", "SacMessage", "PrecostDesc", "CostDesc", "IsCurse", "DeckHints",
+                                          // ANNOUNCE-TITLE: a display title for the X a cost announces; the X itself
+                                          // is paid and read from the payment.
+                                          "AnnounceTitle",
                                           // PW-LOYALTY: marks a loyalty ability; the loyalty cost and the once-per-turn
                                           // limit are enforced where the ability is activated and paid
                                           "Planeswalker", "Ultimate",

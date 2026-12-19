@@ -82,6 +82,12 @@ struct TokenEffect
     static TokenEffect parse(const ScriptAbility &ability, const QMap<QString, QString> *svars = nullptr);
 };
 
+/// Whether @p key is a parameter the generic link reader (checkParams) judges for every API: the gate keys
+/// (`Condition$`, `IsPresent$`, `CheckSVar$`, ...), the activation keys (`ActivationZone$`, `Activator$`, ...), the
+/// target keys (`ValidTgts$`, `TargetMin$`, `TargetMax$`) and the X bounds (`XMin$`, `XMax$`). TokenEffect::parse
+/// leaves them to it, so a Token is judged like any other link instead of refusing them first.
+bool tokenSharesParam(const QString &key);
+
 /// How a token made from a token script looks on the table.
 struct TokenAppearance
 {
