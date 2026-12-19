@@ -20,6 +20,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
@@ -112,6 +113,30 @@ const char *kScripts[][2] = {
     {"late", "Name:Test Late\nManaCost:2\nTypes:Sorcery\n"
              "A:SP$ NameCard | Defined$ You | ValidCards$ Card.nonLand | SubAbility$ DBL\n"
              "SVar:DBL:DB$ GainLife | LifeAmount$ X\nSVar:X:Count$Valid Card.NamedCard\n"},
+    {"yarder", "Name:Test Yarder\nManaCost:3 B\nTypes:Sorcery\n"
+               "A:SP$ NameCard | Defined$ You | ValidCards$ Card.nonLand | SubAbility$ DBYard\n"
+               "SVar:DBYard:DB$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ValidTgts$ Player | "
+               "ChangeType$ Card.NamedCard | Chooser$ You | ChangeNum$ NumInYard | Hidden$ True | "
+               "SubAbility$ DBHand\n"
+               "SVar:DBHand:DB$ ChangeZone | Origin$ Hand | Destination$ Exile | DefinedPlayer$ Targeted | "
+               "ChangeType$ Card.NamedCard | ChangeNum$ NumInHand | Chooser$ You\n"
+               "SVar:NumInYard:TargetedPlayer$CardsInGraveyard\n"
+               "SVar:NumInHand:TargetedPlayer$CardsInHand\n"},
+    {"librarian", "Name:Test Librarian\nManaCost:3 B\nTypes:Sorcery\n"
+                  "A:SP$ NameCard | Defined$ You | ValidCards$ Card.nonLand | SubAbility$ DBYard\n"
+                  "SVar:DBYard:DB$ ChangeZoneAll | Origin$ Graveyard | Destination$ Exile | ValidTgts$ Player | "
+                  "ChangeType$ Card.NamedCard | SubAbility$ DBHand\n"
+                  "SVar:DBHand:DB$ ChangeZone | Origin$ Hand | Destination$ Exile | DefinedPlayer$ Targeted | "
+                  "ChangeType$ Card.NamedCard | ChangeNum$ NumInHand | Chooser$ You | SubAbility$ DBLib\n"
+                  "SVar:DBLib:DB$ ChangeZone | Origin$ Library | Destination$ Exile | DefinedPlayer$ Targeted | "
+                  "ChangeType$ Card.NamedCard | ChangeNum$ NumInLib | Chooser$ You | Shuffle$ True\n"
+                  "SVar:NumInLib:TargetedPlayer$CardsInLibrary\n"
+                  "SVar:NumInHand:TargetedPlayer$CardsInHand\n"},
+    {"memoricider", "Name:Test Memoricider\nManaCost:4 B\nTypes:Sorcery\n"
+                    "A:SP$ NameCard | Defined$ You | ValidCards$ Card.nonLand | SubAbility$ DBPick\n"
+                    "SVar:DBPick:DB$ ChangeZone | ValidTgts$ Player | ChangeType$ Card.NamedCard | "
+                    "Origin$ Graveyard,Hand,Library | DefinedPlayer$ Targeted | Chooser$ You | "
+                    "Destination$ Exile | ChangeNum$ 4 | Hidden$ True\n"},
     {"regrow", "Name:Test Regrow\nManaCost:2\nTypes:Sorcery\n"
                "A:SP$ NameCard | Defined$ You | ValidCards$ Card.nonLand | SubAbility$ DBG\n"
                "SVar:DBG:DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Card.NamedCard | "
@@ -144,7 +169,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (int i = 0; i < 30; ++i) {
+    for (int i = 0; i < 36; ++i) {
         deck.addCard(i < 2    ? "Test Namer"
                      : i < 4  ? "Test Badnamer"
                      : i < 6  ? "Test Typer"
@@ -159,6 +184,10 @@ std::string makeDeck()
                      : i < 21 ? "Test Entrandom"
                      : i < 22 ? "Test Entvalue"
                      : i < 24 ? "Test Rock"
+                     : i < 30 ? "Test Bear"
+                     : i < 31 ? "Test Yarder"
+                     : i < 32 ? "Test Librarian"
+                     : i < 34 ? "Test Memoricider"
                               : "Test Bear",
                      "main");
     }
@@ -311,6 +340,32 @@ protected:
         cmd.set_text(text);
         ResponseContainer rc(0);
         return players[who]->cmdPromptResponse(cmd, rc, ges);
+    }
+
+    /// Answers the pending prompt with the first @p n options.
+    Response::ResponseCode answerOptions(int n, GameEventStorage &ges)
+    {
+        Command_PromptResponse cmd;
+        cmd.set_prompt_id(pendingId());
+        for (int i = 0; i < n; ++i) {
+            cmd.add_option(i);
+        }
+        ResponseContainer rc(0);
+        return players[0]->cmdPromptResponse(cmd, rc, ges);
+    }
+
+    /// Draws an arrow from the spell on the stack to @p target, as casting it at that player does.
+    static void aim(Server_Player *caster, Server_Card *spell, Server_Player *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(caster->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        cmd.set_target_player_id(target->getPlayerId());
+        cmd.set_target_card_id(-1);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(caster->cmdCreateArrow(cmd, rc, ges), Response::RespOk);
     }
 
     static Response::ResponseCode undoResolve(Server_Player *player, GameEventStorage &ges)
@@ -601,6 +656,123 @@ TEST_F(NameCardTest, ASpellNamesACardAndAHiddenMoveOffersOnlyThatName)
         bearInGrave = bearInGrave || c->getName() == QStringLiteral("Test Bear");
     }
     EXPECT_TRUE(bearInGrave);
+}
+
+TEST_F(NameCardTest, ASpellNamesACardAndExilesItFromTheTargetsGraveyardAndHand)
+{
+    startGame();
+    put(players[1], "Test Bear", ZoneNames::GRAVE);
+    put(players[1], "Test Bear", ZoneNames::GRAVE);
+    put(players[1], "Test Wolf", ZoneNames::GRAVE);
+    Server_Card *inHand = put(players[1], "Test Bear", ZoneNames::HAND);
+    ASSERT_NE(inHand, nullptr);
+    Server_Card *spell = put(players[0], "Test Yarder", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    aim(players[0], spell, players[1]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(pendingId(), 0u);
+    GameEventStorage named;
+    ASSERT_EQ(answerText("Test Bear", named), Response::RespOk);
+    ASSERT_NE(pendingId(), 0u);
+    ASSERT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::PickCards);
+    ASSERT_EQ(game->getPendingResolve()->spec.options.size(), 2) << "only the named cards of the graveyard";
+    GameEventStorage picked;
+    ASSERT_EQ(answerOptions(2, picked), Response::RespOk);
+    ASSERT_NE(pendingId(), 0u) << "the hand pick follows";
+    ASSERT_EQ(game->getPendingResolve()->spec.options.size(), 1);
+    GameEventStorage pickedHand;
+    ASSERT_EQ(answer(0, pickedHand), Response::RespOk);
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_EQ(zone(players[1], ZoneNames::EXILE)->getCards().size(), 3);
+    EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 1); // the wolf
+    EXPECT_TRUE(inHand->getZone() && inHand->getZone()->getName() == QString(ZoneNames::EXILE));
+
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::EXILE)->getCards().size(), 0);
+    EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 3);
+    EXPECT_TRUE(inHand->getZone() && inHand->getZone()->getName() == QString(ZoneNames::HAND));
+}
+
+TEST_F(NameCardTest, ASpellNamesACardAndExilesItFromTheTargetsGraveyardHandAndLibrary)
+{
+    startGame();
+    put(players[1], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *inHand = put(players[1], "Test Bear", ZoneNames::HAND);
+    ASSERT_NE(inHand, nullptr);
+    int bearsInLibrary = 0;
+    for (const Server_Card *card : zone(players[1], ZoneNames::DECK)->getCards()) {
+        bearsInLibrary += card->getName() == QStringLiteral("Test Bear") ? 1 : 0;
+    }
+    ASSERT_GT(bearsInLibrary, 0);
+    Server_Card *spell = put(players[0], "Test Librarian", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    aim(players[0], spell, players[1]);
+    const int deckB = zone(players[1], ZoneNames::DECK)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(pendingId(), 0u);
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::PickText);
+    GameEventStorage named;
+    ASSERT_EQ(answerText("Test Bear", named), Response::RespOk);
+    // The graveyard link is a mass move; the hand holds one named card, then the library offers its copies.
+    ASSERT_NE(pendingId(), 0u) << "the hand pick follows";
+    ASSERT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::PickCards);
+    ASSERT_EQ(game->getPendingResolve()->spec.options.size(), 1);
+    GameEventStorage pickedHand;
+    ASSERT_EQ(answer(0, pickedHand), Response::RespOk);
+    ASSERT_NE(pendingId(), 0u) << "the library pick follows";
+    ASSERT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::PickCards);
+    ASSERT_EQ(game->getPendingResolve()->spec.options.size(), bearsInLibrary);
+    GameEventStorage pickedLibrary;
+    ASSERT_EQ(answerOptions(bearsInLibrary, pickedLibrary), Response::RespOk);
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_EQ(zone(players[1], ZoneNames::EXILE)->getCards().size(), bearsInLibrary + 2);
+    EXPECT_EQ(zone(players[1], ZoneNames::DECK)->getCards().size(), deckB - bearsInLibrary);
+    EXPECT_TRUE(inHand->getZone() && inHand->getZone()->getName() == QString(ZoneNames::EXILE));
+    // The search shuffled the target's library, which can't be taken back: the undo is refused.
+    GameEventStorage undone;
+    EXPECT_NE(undoResolve(players[0], undone), Response::RespOk);
+}
+
+TEST_F(NameCardTest, ASpellNamesACardAndPicksItFromThreeZonesOfTheTarget)
+{
+    startGame();
+    put(players[1], "Test Bear", ZoneNames::GRAVE);
+    put(players[1], "Test Bear", ZoneNames::GRAVE);
+    put(players[1], "Test Bear", ZoneNames::HAND);
+    int bearsInLibrary = 0;
+    for (const Server_Card *card : zone(players[1], ZoneNames::DECK)->getCards()) {
+        bearsInLibrary += card->getName() == QStringLiteral("Test Bear") ? 1 : 0;
+    }
+    Server_Card *spell = put(players[0], "Test Memoricider", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    aim(players[0], spell, players[1]);
+    const int deckBefore = zone(players[1], ZoneNames::DECK)->getCards().size();
+    const int handBefore = zone(players[1], ZoneNames::HAND)->getCards().size();
+    const int graveBefore = zone(players[1], ZoneNames::GRAVE)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    GameEventStorage named;
+    ASSERT_EQ(answerText("Test Bear", named), Response::RespOk);
+    ASSERT_NE(pendingId(), 0u);
+    ASSERT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::PickCards);
+    const int offered = game->getPendingResolve()->spec.options.size();
+    ASSERT_EQ(offered, 3 + bearsInLibrary) << "the named cards of the graveyard, hand and library";
+    const int taken = qMin(4, offered);
+    GameEventStorage picked;
+    ASSERT_EQ(answerOptions(taken, picked), Response::RespOk);
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_EQ(zone(players[1], ZoneNames::EXILE)->getCards().size(), taken);
+    EXPECT_EQ(zone(players[1], ZoneNames::DECK)->getCards().size() +
+                  zone(players[1], ZoneNames::HAND)->getCards().size() +
+                  zone(players[1], ZoneNames::GRAVE)->getCards().size(),
+              deckBefore + handBefore + graveBefore - taken);
+    // Nothing was shuffled: the pick can be taken back.
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::EXILE)->getCards().size(), 0);
 }
 
 TEST_F(NameCardTest, ASpellWhoseChainReadsTheNameWhereTheServerCannotIsRefusedBeforeAsking)
