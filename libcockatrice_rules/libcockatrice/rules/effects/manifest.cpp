@@ -25,12 +25,21 @@ bool isComputedAmount(const ScriptAbility &ability, const QString &key, const QM
            !num.usesTriggerAmount() && !num.usesTriggeredCard();
 }
 
-/// The caster's own effect with an `Amount$` that is a number or an amount worked out at resolve time (or none). What
-/// is manifested (`Defined$`, `Choices$`), remembering it (`RememberManifested$`) and repeats (`Times$`) stay manual.
+/// The caster's own effect with an `Amount$` that is a number or an amount worked out at resolve time (or none).
+/// `Defined$ Remembered` manifests the cards an earlier link remembered; other `Defined$` forms, `Choices$` and
+/// repeats (`Times$`) stay manual.
 QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"Amount",    "DefinedPlayer", "RememberManifested",
-                                          "ValidTgts", "TargetMin",     "TargetMax"};
+    static const QSet<QString> base = {"Amount",    "DefinedPlayer", "RememberManifested",
+                                       "ValidTgts", "TargetMin",     "TargetMax"};
+    QSet<QString> allowed = base;
+    // MANIFEST-DEFINED: `Defined$ Remembered` manifests the cards an earlier link remembered instead of the top of
+    // the library (the chain check in script_support.cpp insists a Remembered read has a producer). Only plain
+    // Manifest reads it: dread, Incubate, filtered rememberings and every other form stay manual.
+    const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
+    if (ability.api == QLatin1String("Manifest") && defined == QLatin1String("Remembered")) {
+        allowed.insert(QStringLiteral("Defined"));
+    }
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     // MANIFEST-PLAYER: `DefinedPlayer$` is the caster (You), the opponents or every player, or the controller of an
     // earlier link's single target (TargetedController; the chain check in script_support.cpp insists that target

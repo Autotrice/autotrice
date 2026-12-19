@@ -37,6 +37,8 @@ TEST(ManifestPlayersSpecTest, RememberManifestedFeedsALaterLink)
 {
     EXPECT_TRUE(supported("Manifest | RememberManifested$ True | SubAbility$ DBPut",
                           "SVar:DBPut:DB$ PutCounter | Defined$ Remembered | CounterType$ P1P1 | CounterNum$ 1\n"));
+    EXPECT_TRUE(supported("Manifest | DefinedPlayer$ Opponent | RememberManifested$ True | SubAbility$ DBPut",
+                          "SVar:DBPut:DB$ PutCounter | Defined$ Remembered | CounterType$ P1P1 | CounterNum$ 1\n"));
     EXPECT_TRUE(supported("ManifestDread | DefinedPlayer$ Opponent | RememberManifested$ True | SubAbility$ DBPut",
                           "SVar:DBPut:DB$ PutCounter | Defined$ Remembered | CounterType$ P1P1 | CounterNum$ 1\n"));
 }
@@ -52,8 +54,41 @@ TEST(ManifestPlayersSpecTest, IncubateCannotRememberManifested)
     EXPECT_FALSE(supported("Incubate | Amount$ 2 | RememberManifested$ True"));
 }
 
-TEST(ManifestPlayersSpecTest, StillManual)
+TEST(ManifestPlayersSpecTest, DefinedRememberedAfterAProducerIsSupported)
+{
+    // The cards an earlier link remembered are manifested instead of the top of the library.
+    EXPECT_TRUE(supported("Manifest | Amount$ 2 | RememberManifested$ True | SubAbility$ DBMan",
+                          "SVar:DBMan:DB$ Manifest | Defined$ Remembered\n"));
+    EXPECT_TRUE(supported("ChangeZone | Origin$ Graveyard | Destination$ Exile | ChangeType$ Creature | "
+                          "RememberChanged$ True | SubAbility$ DBMan",
+                          "SVar:DBMan:DB$ Manifest | Defined$ Remembered | Amount$ 2\n"));
+    // Remembering the manifested cards again feeds the links after it.
+    EXPECT_TRUE(supported("Manifest | RememberManifested$ True | SubAbility$ DBMan",
+                          "SVar:DBMan:DB$ Manifest | Defined$ Remembered | RememberManifested$ True | "
+                          "SubAbility$ DBPut\n"
+                          "SVar:DBPut:DB$ PutCounter | Defined$ Remembered | CounterType$ P1P1 | CounterNum$ 1\n"));
+}
+
+TEST(ManifestPlayersSpecTest, DefinedRememberedWithoutAProducerIsRefused)
 {
     EXPECT_FALSE(supported("Manifest | Defined$ Remembered"));
+}
+
+TEST(ManifestPlayersSpecTest, OtherDefinedFormsAndShuffleStayManual)
+{
+    EXPECT_FALSE(supported("Manifest | Defined$ Self"));
+    EXPECT_FALSE(supported("Manifest | RememberManifested$ True | SubAbility$ DBMan",
+                           "SVar:DBMan:DB$ Manifest | Defined$ Remembered.Creature\n"));
+    // Shuffle$ needs the shuffle-undo slice, and Choices$ is a card pick.
+    EXPECT_FALSE(supported("Manifest | RememberManifested$ True | SubAbility$ DBMan",
+                           "SVar:DBMan:DB$ Manifest | Defined$ Remembered | Shuffle$ True\n"));
     EXPECT_FALSE(supported("Manifest | Choices$ Card.Creature"));
+    // Defined$ ValidLibrary with a triggered controller is a separate slice.
+    EXPECT_FALSE(supported("Manifest | Defined$ ValidLibrary Card.TopLibrary+ControlledBy TriggeredTarget"));
+}
+
+TEST(ManifestPlayersSpecTest, IncubateAndDreadCannotManifestRemembered)
+{
+    EXPECT_FALSE(supported("Incubate | Amount$ 2 | Defined$ Remembered"));
+    EXPECT_FALSE(supported("ManifestDread | Defined$ Remembered"));
 }

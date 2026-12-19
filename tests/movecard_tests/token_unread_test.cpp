@@ -1,8 +1,8 @@
 /** @file token_unread_test.cpp
- *  @brief TOKEN-UNREAD: a battlefield `Event$ CreateToken` line the server can't read (here `Amount$ HalfDown`) makes
- *         every automated token creation refuse and change nothing (a token spell, a named copy, Amass, Incubate),
- *         while a line that certainly doesn't apply (another player's `ValidPlayer$ You`, a `ValidToken$` that says
- *         No) stays out of the way.
+ *  @brief TOKEN-UNREAD: a battlefield `Event$ CreateToken` line the server can't read (here `Amount$ QuarterDown`)
+ * makes every automated token creation refuse and change nothing (a token spell, a named copy, Amass, Incubate), while
+ * a line that certainly doesn't apply (another player's `ValidPlayer$ You`, a `ValidToken$` that says No) stays out of
+ * the way.
  *  @ingroup Tests
  */
 
@@ -33,6 +33,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -84,8 +85,9 @@ public:
         return &library;
     }
 };
-const char *kHalf = "R:Event$ CreateToken | ActiveZones$ Battlefield | %1ReplaceWith$ Half\n"
-                    "SVar:Half:DB$ ReplaceToken | Type$ Amount | Amount$ HalfDown\n";
+// An amount the server can't read: every automated token creation that could be affected must refuse.
+const char *kUnread = "R:Event$ CreateToken | ActiveZones$ Battlefield | %1ReplaceWith$ Unread\n"
+                      "SVar:Unread:DB$ ReplaceToken | Type$ Amount | Amount$ QuarterDown\n";
 
 const char *kScripts[][2] = {
     {"clues2",
@@ -153,7 +155,7 @@ protected:
             server.library.addScript(script[0], script[1]);
         }
         for (const Holder &h : kHolders) {
-            const QString line = QString::fromLatin1(kHalf).arg(QString::fromLatin1(h.filter));
+            const QString line = QString::fromLatin1(kUnread).arg(QString::fromLatin1(h.filter));
             server.library.addScript(
                 h.script,
                 QStringLiteral("Name:%1\nManaCost:3 W\nTypes:Enchantment\n%2").arg(QString::fromLatin1(h.name), line));
