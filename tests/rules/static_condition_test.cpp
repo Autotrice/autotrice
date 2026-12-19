@@ -210,6 +210,64 @@ TEST(StaticCondition, CompareHelper)
     EXPECT_FALSE(c.test(2, 2));
 }
 
+// R6b: Forge writes the operand of SVarCompare$ / PresentCompare$ as an inline count expression too
+// (`GECount$OppGreatestLifeTotal`), not only as a literal or a plain SVar name.
+TEST(StaticCondition, CompareOperandMayBeACountExpression)
+{
+    const StaticCondition c = parse("Mode$ Continuous | CheckSVar$ X | SVarCompare$ GECount$OppGreatestLifeTotal");
+    ASSERT_TRUE(c.isSupported()) << c.reasons.join(',').toStdString();
+    EXPECT_EQ(c.svarCompare.op, ConditionCompare::GE);
+    EXPECT_EQ(c.svarCompare.operandSVar, QStringLiteral("Count$OppGreatestLifeTotal"));
+    const QMap<QString, QString> svars{{"X", "Count$YourLifeTotal"}};
+    EXPECT_TRUE(c.unmeasurable(svars).isEmpty()) << c.unmeasurable(svars).join(',').toStdString();
+    StaticConditionCounts counts;
+    counts.svar = 40;
+    counts.svarOperand = 41;
+    EXPECT_EQ(c.evaluate(counts), Match::No);
+    counts.svarOperand = 40;
+    EXPECT_EQ(c.evaluate(counts), Match::Yes);
+    counts.svarOperand.reset();
+    EXPECT_EQ(c.evaluate(counts), Match::Unknown);
+}
+
+// R6b: Count$OppGreatestLifeTotal is the biggest life total among your opponents.
+TEST(StaticCondition, OppGreatestLifeTotalCount)
+{
+    BoardView board;
+    board.playerStats = {{true, 40, 0, 0, 7, {}}, {false, 45, 0, 0, 0, {}}, {false, 38, 0, 0, 0, {}}};
+    EXPECT_EQ(CountExpr::parseAmount("Count$OppGreatestLifeTotal", {}).evaluate(board), 45);
+    board.playerStats[1].life.reset(); // one unknown opponent life makes it unknown
+    EXPECT_EQ(CountExpr::parseAmount("Count$OppGreatestLifeTotal", {}).evaluate(board), std::nullopt);
+}
+
+// R6b: Count$MaxSpeed.A.B is A at max speed (4) and B below it.
+TEST(StaticCondition, MaxSpeedCount)
+{
+    BoardView board;
+    board.yourSpeed = 4;
+    EXPECT_EQ(CountExpr::parseAmount("Count$MaxSpeed.2.1", {}).evaluate(board), 2);
+    board.yourSpeed = 3;
+    EXPECT_EQ(CountExpr::parseAmount("Count$MaxSpeed.2.1", {}).evaluate(board), 1);
+    board.yourSpeed.reset();
+    EXPECT_EQ(CountExpr::parseAmount("Count$MaxSpeed.2.1", {}).evaluate(board), std::nullopt);
+}
+
+// R6b: PlayerCountOpponents$LowestValid is the fewest matching permanents one opponent controls.
+TEST(StaticCondition, LowestOpponentControlledCount)
+{
+    BoardView board;
+    board.allOpponentIds = {1, 2};
+    CardFacts creature;
+    creature.typesKnown = true;
+    creature.types = {"Creature"};
+    board.battlefield = {creature, creature};
+    const QMap<QString, QString> svars{{"X", "PlayerCountOpponents$LowestValid Creature.YouCtrl"}};
+    board.battlefieldControllers = {1, 1};
+    EXPECT_EQ(CountExpr::parseAmount("X", svars).evaluate(board), 0);
+    board.battlefieldControllers = {1, 2};
+    EXPECT_EQ(CountExpr::parseAmount("X", svars).evaluate(board), 1);
+}
+
 // Real-script census. Skipped unless FORGE_CARDSFOLDER is set.
 TEST(StaticCondition, RealScriptCensus)
 {

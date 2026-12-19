@@ -40,14 +40,11 @@ bool parseCompare(const QString &text, ConditionCompare &out)
         out.operandSVar.clear();
         return true;
     }
-    // An SVar name operand: a letter first, then letters, digits or underscores.
-    if (!rest.at(0).isLetter()) {
+    // The operand may be an SVar name (`GTY`) or an inline expression Forge evaluates when the condition is
+    // checked (`GECount$OppGreatestLifeTotal`, `GE Count$Valid Creature.YouCtrl`). What it means is judged with the
+    // face's SVars: unmeasurable() reports the ones the evaluator cannot read.
+    if (rest.isEmpty() || !rest.at(0).isLetter()) {
         return false;
-    }
-    for (const QChar c : rest) {
-        if (!c.isLetterOrNumber() && c != QLatin1Char('_')) {
-            return false;
-        }
     }
     out.operandSVar = rest;
     return true;
