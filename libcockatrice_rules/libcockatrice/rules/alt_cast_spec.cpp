@@ -318,6 +318,10 @@ bool readPickBody(const CostPart &part, AltCostPick &pick, QStringList &reasons,
         for (const QString &prop : selector.mid(dot + 1).split(QLatin1Char('+'))) {
             if (kColorWords.contains(prop)) {
                 pick.colors.append(prop);
+            } else if (prop == QLatin1String("cmcEQX")) {
+                // The announced X is this card's mana value: every card matching the rest may pay, and the payer's
+                // choice sets X (read at payment time).
+                pick.cmcEqualsX = true;
             } else {
                 props.append(prop);
             }
@@ -353,6 +357,8 @@ void readPicks(AlternativeCostStatic &out)
                 out.reasons.append(QStringLiteral("cost:Discard:") + what);
                 continue;
             }
+        } else if (part.kind == QLatin1String("ExileFromGrave")) {
+            pick.kind = AltCostPick::ExileFromGrave;
         } else if (part.kind == QLatin1String("tapXType")) {
             pick.kind = AltCostPick::Tap;
         } else {
@@ -401,8 +407,11 @@ AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, co
     static const QStringList known = {
         "Mode",        "ValidSA",         "ValidCard",         "ValidPlayer", "Cost",      "EffectZone",
         "Description", "IsPresent",       "PresentCompare",    "PresentZone", "Condition", "CheckSVar",
-        "SVarCompare", "CheckSecondSVar", "SecondSVarCompare", "Evoke",       "Overload"};
+        "SVarCompare", "CheckSecondSVar", "SecondSVarCompare", "Evoke",       "Overload",  "StackDescription"};
     for (const auto &pair : line.params) {
+        if (pair.first == QLatin1String("Announce")) {
+            continue; // read below: a hint for X, which the cost itself must fill
+        }
         if (!known.contains(pair.first)) {
             out.reasons.append(QStringLiteral("param:") + pair.first);
         }
@@ -437,6 +446,18 @@ AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, co
             out.reasons.append(QStringLiteral("cost:X"));
         }
         out.reasons.append(out.cost.unsupportedReasons());
+    }
+    const QString announce = line.param(QStringLiteral("Announce")).trimmed();
+    if (!announce.isEmpty()) {
+        bool pickFillsX = false;
+        for (const AltCostPick &pick : out.picks) {
+            pickFillsX = pickFillsX || pick.cmcEqualsX;
+        }
+        if (announce == QLatin1String("X") && (pickFillsX || out.cost.mana.xCount() > 0)) {
+            out.announcesX = true;
+        } else {
+            out.reasons.append(QStringLiteral("param:Announce"));
+        }
     }
     out.condition = StaticCondition::parseParams(line);
     out.reasons.append(out.condition.reasons);

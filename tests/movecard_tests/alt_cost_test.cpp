@@ -121,6 +121,17 @@ const char *kScripts[][2] = {
                   "EffectZone$ All | Cost$ Reveal<1/Creature> | Description$ x\nA:SP$ Draw | NumCards$ 1\n"},
     {"kick", "Name:Test Kick\nManaCost:2 G\nTypes:Instant\nK:Kicker:1\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | "
              "EffectZone$ All | Cost$ G\nA:SP$ Draw | NumCards$ 1\n"},
+    // ALT-COST-DESC: StackDescription$ is Forge's text for the stack, not a part of the cost.
+    {"stackalt", "Name:Test Stack Alt\nManaCost:2 U\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | "
+                 "EffectZone$ All | Cost$ U | StackDescription$ If the {U} cost was paid, draw a card.\n"
+                 "A:SP$ Draw | NumCards$ 1\n"},
+    // SHOAL-X: the exiled card's mana value is the announced X, read back by the effect as Count$xPaid.
+    {"blue2", "Name:Test Blue Two\nManaCost:1 U\nTypes:Enchantment\n"},
+    {"shoal", "Name:Test Shoal\nManaCost:3 U\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | "
+              "EffectZone$ All | Cost$ ExileFromHand<1/Card.Enchantment+cmcEQX/enchantment card> | Announce$ X | "
+              "Description$ x\nA:SP$ GainLife | LifeAmount$ X\nSVar:X:Count$xPaid\n"},
+    {"gravealt", "Name:Test Grave Alt\nManaCost:2 W\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | "
+                 "EffectZone$ All | Cost$ 1 W ExileFromGrave<1/Creature> | Description$ x\nA:SP$ Draw | NumCards$ 1\n"},
 };
 
 /// The real script of @p file ("f/fierce_guardianship.txt"), or an empty string.
@@ -147,7 +158,8 @@ std::string makeDeck()
     for (const char *name :
          {"Test Bear", "Test Deluge", "Test Life", "Test Night", "Test Odd", "Test Kick", "Test Blue Card", "Test Sac",
           "Test Return", "Test Reveal Alt", "Force of Vigor", "Fierce Guardianship", "Deadly Rollick",
-          "Force of Negation", "Invigorate", "Refreshing Rain", "Massacre"}) {
+          "Force of Negation", "Invigorate", "Refreshing Rain", "Massacre", "Test Stack Alt", "Test Shoal",
+          "Test Blue Two", "Test Grave Alt"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
@@ -527,6 +539,93 @@ TEST_F(AltCostTest, ExileFromHandAsksWhichCardAndUndoReturnsIt)
     EXPECT_NE(zone(p, ZoneNames::HAND)->getCard(blue->getId()), nullptr);
 }
 
+TEST_F(AltCostTest, ShoalAlternativeCostAnnouncesXFromTheExiledCard)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *enchant = put(p, "Test Blue Two", ZoneNames::HAND);
+    ASSERT_NE(enchant, nullptr);
+    for (Server_Card *card : QList<Server_Card *>(zone(p, ZoneNames::HAND)->getCards())) {
+        if (card != enchant && card->getName() == QLatin1String("Test Blue Two")) {
+            move(p, card, ZoneNames::HAND, ZoneNames::DECK);
+        }
+    }
+    CAST(spell, "Test Shoal", p);
+    GameEventStorage ges;
+    Paid asked = pay(p, spell, ges, Pay{.alt = true});
+    EXPECT_FALSE(asked.response.paid());
+    const PendingResolve *prompt = game->getPendingResolve();
+    ASSERT_NE(prompt, nullptr);
+    EXPECT_EQ(prompt->spec.kind, PromptSpec::PickCards);
+    ASSERT_EQ(prompt->spec.options.size(), 1) << "only the enchantment card may pay";
+    EXPECT_EQ(prompt->spec.options.first().cardId, enchant->getId());
+    answer(p, 0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(spell->getXPaid(), 2) << "the exiled card's mana value is the announced X";
+    EXPECT_NE(zone(p, ZoneNames::EXILE)->getCard(enchant->getId()), nullptr);
+    // The effect reads the same X: resolving gains X life.
+    const int life = p->getLifeTotal();
+    EXPECT_EQ(resolve(p, spell, ges), Response::RespOk);
+    EXPECT_EQ(p->getLifeTotal(), life + 2);
+}
+
+TEST_F(AltCostTest, ShoalAlternativeCostUndoRestoresHandAndX)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *enchant = put(p, "Test Blue Two", ZoneNames::HAND);
+    ASSERT_NE(enchant, nullptr);
+    for (Server_Card *card : QList<Server_Card *>(zone(p, ZoneNames::HAND)->getCards())) {
+        if (card != enchant && card->getName() == QLatin1String("Test Blue Two")) {
+            move(p, card, ZoneNames::HAND, ZoneNames::DECK);
+        }
+    }
+    CAST(spell, "Test Shoal", p);
+    GameEventStorage ges;
+    pay(p, spell, ges, Pay{.alt = true});
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answer(p, 0);
+    ASSERT_EQ(spell->getXPaid(), 2);
+    EXPECT_EQ(undoMana(p, ges), Response::RespOk);
+    EXPECT_EQ(spell->getXPaid(), -1) << "the undo clears the X the payment recorded";
+    EXPECT_NE(zone(p, ZoneNames::HAND)->getCard(enchant->getId()), nullptr);
+    EXPECT_EQ(zone(p, ZoneNames::EXILE)->getCard(enchant->getId()), nullptr);
+}
+
+TEST_F(AltCostTest, ExileFromGraveAsTheAlternativeCostAsksForAGraveyardCard)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *bear = put(p, "Test Bear", ZoneNames::GRAVE);
+    ASSERT_NE(bear, nullptr);
+    CAST(spell, "Test Grave Alt", p);
+    setPool(p, "w", 2);
+    GameEventStorage ges;
+    Paid asked = pay(p, spell, ges, Pay{.alt = true});
+    EXPECT_FALSE(asked.response.paid());
+    const PendingResolve *prompt = game->getPendingResolve();
+    ASSERT_NE(prompt, nullptr);
+    EXPECT_EQ(prompt->spec.kind, PromptSpec::PickCards);
+    ASSERT_EQ(prompt->spec.options.size(), 1) << "only the creature in the graveyard may pay";
+    EXPECT_EQ(prompt->spec.options.first().cardId, bear->getId());
+    answer(p, 0);
+    EXPECT_NE(zone(p, ZoneNames::EXILE)->getCard(bear->getId()), nullptr);
+    EXPECT_EQ(undoMana(p, ges), Response::RespOk);
+    EXPECT_NE(zone(p, ZoneNames::GRAVE)->getCard(bear->getId()), nullptr);
+}
+
+TEST_F(AltCostTest, StackDescriptionIsADescriptionNotABlocker)
+{
+    startGame();
+    Server_Player *p = players[0];
+    CAST(spell, "Test Stack Alt", p);
+    GameEventStorage ges;
+    Paid preview = pay(p, spell, ges, Pay{.preview = true, .alt = true});
+    ASSERT_EQ(preview.code, Response::RespOk);
+    EXPECT_TRUE(preview.response.alt_cost_paid());
+    EXPECT_EQ(preview.response.cost(), "U");
+}
+
 TEST_F(AltCostTest, CancellingThePickLeavesTheSpellUncast)
 {
     NEED_SCRIPTS();
@@ -899,6 +998,14 @@ TEST_F(AltCostTest, CardSupportAdvertisesTheAlternativeCosts)
     ASSERT_EQ(tap.alt_costs_size(), 1);
     EXPECT_EQ(tap.alt_costs(0).text(), "x") << "the Description$ is the label";
     EXPECT_FALSE(tap.alt_costs(0).automated());
+
+    Response_CardSupport shoal, stackAlt;
+    ASSERT_TRUE(serverrules::describeCardSupport(&server.library, QStringLiteral("Test Shoal"), QString(), shoal));
+    ASSERT_EQ(shoal.alt_costs_size(), 1);
+    EXPECT_TRUE(shoal.alt_costs(0).automated()) << shoal.alt_costs(0).reason();
+    ASSERT_TRUE(serverrules::describeCardSupport(&server.library, QStringLiteral("Test Stack Alt"), QString(), stackAlt));
+    ASSERT_EQ(stackAlt.alt_costs_size(), 1);
+    EXPECT_TRUE(stackAlt.alt_costs(0).automated()) << stackAlt.alt_costs(0).reason();
 
     ASSERT_TRUE(serverrules::describeCardSupport(&server.library, QStringLiteral("Test Bear"), QString(), bear));
     EXPECT_EQ(bear.alt_costs_size(), 0);

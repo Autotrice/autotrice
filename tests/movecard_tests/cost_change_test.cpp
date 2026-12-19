@@ -153,6 +153,13 @@ const char *kScripts[][2] = {
               "A:SP$ Sacrifice | Defined$ Opponent | SacValid$ Creature | Amount$ 1\n"},
     {"masssac", "Name:Test Mass Sac\nManaCost:3 B\nTypes:Sorcery\n"
                 "A:SP$ SacrificeAll | ValidCards$ Creature\n"},
+    // Relative$ True: the amount is read against the spell being priced, from its caster's side of the table.
+    {"taxer", "Name:Test Taxer\nManaCost:2\nTypes:Artifact\n"
+              "S:Mode$ RaiseCost | Activator$ Player | Type$ Spell | Amount$ X | Relative$ True\n"
+              "SVar:X:Count$ThisTurnCast_Card.YouCtrl\n"},
+    {"radix", "Name:Test Radix\nManaCost:2\nTypes:Artifact\n"
+              "S:Mode$ ReduceCost | ValidCard$ Artifact | Activator$ Player | Type$ Spell | Amount$ X | Relative$ True\n"
+              "SVar:X:Count$Valid Artifact.YouCtrl\n"},
 };
 
 std::string makeDeck(bool withBanner)
@@ -186,6 +193,8 @@ std::string makeDeck(bool withBanner)
                              "Test Warrior",
                              "Test Shifter",
                              "Test Lender",
+                             "Test Taxer",
+                             "Test Radix",
                              "Coveted Prize",
                              "Ghalta, Primal Hunger",
                              "Academy Journeymage",
@@ -929,6 +938,42 @@ TEST_F(CostChangeTest, ValidTargetRaiseAddsGenericWhenTargetMatches)
     Paid planned = pay(p, spell, g, Pay{.preview = true});
     EXPECT_EQ(planned.response.cost(), "2 W");
     EXPECT_EQ(planned.response.base_cost(), "W");
+}
+
+/// REDUCE-COST-X: `Relative$ True` reads the amount from the spell being priced: the caster's earlier spells, not the
+/// static controller's, and the spell itself is not one of its own "other spells".
+TEST_F(CostChangeTest, RelativeRaiseCostCountsTheCastersEarlierSpells)
+{
+    startGame();
+    Server_Player *p0 = players[0];
+    Server_Player *p1 = players[1];
+    put(p0, "Test Taxer");
+    auto price = [](Server_Player *player, Server_Card *spell) {
+        GameEventStorage ges;
+        return pay(player, spell, ges, Pay{.preview = true}).response.cost();
+    };
+    // Two spells cast by the Taxer's controller are not P1's.
+    put(p0, "Test Bear", ZoneNames::STACK);
+    put(p0, "Test Bear", ZoneNames::STACK);
+    EXPECT_EQ(price(p1, put(p1, "Test Bear", ZoneNames::STACK)), "1 G");
+    EXPECT_EQ(price(p1, put(p1, "Test Bear", ZoneNames::STACK)), "2 G");
+}
+
+/// REDUCE-COST-X: a relative reduction of every player's spells counts the caster's permanents.
+TEST_F(CostChangeTest, RelativeReduceCostCountsArtifactsTheCasterControls)
+{
+    startGame();
+    Server_Player *p0 = players[0];
+    Server_Player *p1 = players[1];
+    put(p0, "Test Radix");
+    put(p0, "Test Petal");
+    put(p0, "Test Petal");
+    put(p1, "Test Petal");
+    GameEventStorage ges;
+    Paid planned = pay(p1, put(p1, "Test Pricey", ZoneNames::STACK), ges, Pay{.preview = true});
+    ASSERT_EQ(planned.code, Response::RespOk);
+    // P1 controls one artifact: {3} less one. P0's three would make it free.
+    EXPECT_EQ(planned.response.cost(), "2");
 }
 
 TEST_F(CostChangeTest, RealCardsIsPresentAndValidTargetReductions)

@@ -162,6 +162,9 @@ struct AltCostPick
     int count = 1;
     ValidSelector selector;   ///< the cards that may be picked (card kinds), without the colour words
     QStringList colors;       ///< colour words the card must have (`Blue`): all of them
+    /// The selector's `cmcEQX` (Shoals): the picked card's mana value is the X the cost announces, so any card
+    /// matching the rest of the selector may pay and the server sets X from it.
+    bool cmcEqualsX = false;
     QString raw;              ///< the part as written
 
     /// COST-PAID-LKI: reads a `Sac<N/valid>`, `Sac<N/CARDNAME>` or `Discard<N/valid>` part of an activated ability's cost.
@@ -187,6 +190,9 @@ struct AlternativeCostStatic
     /// damage this turn by a creature sharing a creature type with the spell (see prowlHolds).
     bool prowl = false;
     QString effectZone = QStringLiteral("All"); ///< `EffectZone$`: where the card can be cast from this way
+    /// `Announce$ X`: X is announced for the cost. Read when a pick's `cmcEQX` fills it (the Shoals) or when the mana
+    /// cost itself has X; the server then records the value as the spell's X.
+    bool announcesX = false;
     StaticCondition condition;  ///< the gate; not conditional when the static has none
     QStringList reasons;        ///< why the server can't use it (`cost:Sac`, `param:ManaRestriction`, `validSA:Activated.Unearth`)
 
