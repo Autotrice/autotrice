@@ -2,9 +2,10 @@
 // Each player `Defined$` names (the caster by default; each player, each opponent) reveals cards from the top of their
 // own library until one matches `Valid$`, in seat order from the active player. That card goes to the hand,
 // the battlefield (tapped with `Tapped$ True`, the caster's with `GainControl$ True`) or exile; the other revealed
-// cards go to the bottom of the library, the graveyard or exile. The script says "reveal", so the cards and where they
-// went are public (a DIG_UNTIL notice names them). The bottom order is random when the script says so, otherwise the
-// revealing player is asked for it through an ORDER_CARDS prompt.
+// cards go to the bottom of the library (or the top with `RevealedLibraryPosition$ 0`), the graveyard or exile. The
+// script says "reveal", so the cards and where they went are public (a DIG_UNTIL notice names them). The order of the
+// rest is random when the script says so, otherwise the revealing player is asked for it through an ORDER_CARDS
+// prompt; the first card is the topmost when the rest goes on top, and the highest of the bottom group at the bottom.
 //
 // Planning reads the library once and changes nothing; execute rechecks that the top of the library is still what was
 // planned and skips (with a notice) if it moved. RememberFound$ / RememberRevealed$ add the cards to the resolve's
@@ -142,9 +143,10 @@ struct DigResult
     QList<int> foundIds;            ///< the matching cards (Amount$ of them at most), in the order found
     QStringList foundNames;
     QString foundZone;         ///< ZoneNames of the found card's destination
-    QString restZone;          ///< ZoneNames of the rest's destination (the library: the bottom)
-    QList<int> restOrder;      ///< the rest in the order they go to the bottom, first the highest; empty when random
-    bool random = false;       ///< shuffle the rest's order when they go to the bottom
+    QString restZone;          ///< ZoneNames of the rest's destination (the library: the bottom or the top)
+    QList<int> restOrder;      ///< move order: at the bottom the first is highest, at the top it is topmost
+    bool restTop = false;      ///< the rest goes to the top of the library (RevealedLibraryPosition$ 0), not the bottom
+    bool random = false;       ///< shuffle the rest's order when they go to the library
     bool tapped = false;       ///< the found card enters the battlefield tapped
     int defenderPlayerId = -1; ///< defending player joined in combat when Attacking$ True (-1: none)
     bool shuffle = false;      ///< DIG-SHUFFLE: the library is shuffled once the cards have moved
@@ -228,11 +230,15 @@ public:
             }
         }
         QList<int> placed;
+        int topIndex = 0; // the rest cards already on top: the next one goes right below them
         for (int id : order) {
             const bool toLibrary = result.restZone == QLatin1String(ZoneNames::DECK);
-            const int x = toLibrary ? int(deck->getCards().size()) - 1 : 0;
+            const int x = !toLibrary ? 0 : (result.restTop ? topIndex : int(deck->getCards().size()) - 1);
             if (moveFromLibrary(player, ges, id, restTo, x)) {
                 placed.append(id);
+                if (result.restTop) {
+                    ++topIndex;
+                }
             }
         }
 
@@ -257,6 +263,7 @@ public:
         }
         step.data.insert(QStringLiteral("rest"), toVariants(placed));
         step.data.insert(QStringLiteral("restZone"), result.restZone);
+        step.data.insert(QStringLiteral("restTop"), result.restTop);
         undoSteps.append(step);
 
         notice.set_value(result.revealed.size());
@@ -448,6 +455,19 @@ public:
         result.player = player;
         result.foundZone = zoneOf(foundForge);
         result.restZone = zoneOf(restForge);
+        // DIG-POSITION: the rest goes to the bottom (-1, the default) or the top (0) of the library.
+        const QString restPosition =
+            link.param(QStringLiteral("RevealedLibraryPosition"), QStringLiteral("-1")).trimmed();
+        result.restTop = result.restZone == QLatin1String(ZoneNames::DECK) && restPosition == QLatin1String("0");
+        if (result.restZone == QLatin1String(ZoneNames::DECK) && !result.restTop &&
+            restPosition != QLatin1String("-1")) {
+            const QString reason = QStringLiteral("the revealed cards go to library position %1, which the server "
+                                                  "doesn't place; resolve it by hand")
+                                       .arg(restPosition);
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                              QStringLiteral("resolve"));
+            return reason;
+        }
         result.random = link.param(QStringLiteral("RevealRandomOrder")).trimmed() == QLatin1String("True");
         result.tapped = link.param(QStringLiteral("Tapped")).trimmed() == QLatin1String("True");
         result.taker = player;
@@ -613,7 +633,10 @@ public:
             spec.min = rest.size();
             spec.max = rest.size();
             spec.text =
-                QStringLiteral("Put the revealed cards on the bottom of your library in any order (first is highest)");
+                result.restTop
+                    ? QStringLiteral("Put the revealed cards on top of your library in any order (first is on top)")
+                    : QStringLiteral(
+                          "Put the revealed cards on the bottom of your library in any order (first is highest)");
             for (const Server_Card *c : rest) {
                 PromptOption o;
                 o.key = QStringLiteral("c%1").arg(c->getId());
@@ -724,13 +747,16 @@ public:
             }
         }
         if (restZone == QLatin1String(ZoneNames::DECK) && !restIds.isEmpty()) {
-            // The rest must still be the bottom of the library, which a shuffle or a later draw would have changed.
-            const QList<int> bottom = library.mid(qMax<qsizetype>(0, library.size() - restIds.size()));
-            QList<int> sortedBottom = bottom;
+            // The rest must still be the top or the bottom of the library, which a shuffle or a later draw would have
+            // changed.
+            const bool top = step.data.value(QStringLiteral("restTop")).toBool();
+            const QList<int> edge =
+                top ? library.mid(0, restIds.size()) : library.mid(qMax<qsizetype>(0, library.size() - restIds.size()));
+            QList<int> sortedEdge = edge;
             QList<int> sortedRest = restIds;
-            std::sort(sortedBottom.begin(), sortedBottom.end());
+            std::sort(sortedEdge.begin(), sortedEdge.end());
             std::sort(sortedRest.begin(), sortedRest.end());
-            if (sortedBottom != sortedRest) {
+            if (sortedEdge != sortedRest) {
                 return QStringLiteral("%1's library has been changed since the reveal").arg(p->getPlayerName());
             }
         }
