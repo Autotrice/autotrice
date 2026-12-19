@@ -112,13 +112,19 @@ QStringList Server_PrereleaseDeckValidation::problems(const DeckList &deck,
         }
     }
     if (commander) {
-        if (mainCount != rules.deckSize) {
-            out << QStringLiteral("The main deck has %1 cards; it needs exactly %2, the commander included.")
+        const bool wrongSize = rules.atLeast ? mainCount < rules.deckSize : mainCount != rules.deckSize;
+        if (wrongSize) {
+            out << (rules.atLeast
+                        ? QStringLiteral("The main deck has %1 cards; it needs at least %2, the commander included.")
+                        : QStringLiteral("The main deck has %1 cards; it needs exactly %2, the commander included."))
                        .arg(mainCount)
                        .arg(rules.deckSize);
         }
-        if (commanderCount != 1) {
-            out << QStringLiteral("Exactly one card must be marked as the commander; %1 are.").arg(commanderCount);
+        if (commanderCount < 1 || commanderCount > rules.maxCommanders) {
+            out << (rules.maxCommanders > 1
+                        ? QStringLiteral("The deck needs one or two cards marked as commanders; %1 are.")
+                        : QStringLiteral("Exactly one card must be marked as the commander; %1 are."))
+                       .arg(commanderCount);
         }
         if (basicCommanders > 0) {
             out << QStringLiteral("A basic land can't be your commander.");
