@@ -144,7 +144,22 @@ QStringList tappedReasons(const ScriptAbility &ability)
 
 QStringList graveyardCounterReasons(const ScriptAbility &ability, const QMap<QString, QString> *svars = nullptr)
 {
-    return counterShapeReasons(ability, {QStringLiteral("Graveyard")}, QStringLiteral("Battlefield"), svars);
+    if (!ability.has(QStringLiteral("WithCountersType")) && !ability.has(QStringLiteral("WithCountersAmount"))) {
+        return {};
+    }
+    // Q2d: counters on a card exiled from a graveyard, the battlefield or the stack (a suspend-like exile, a hit
+    // counter) read the same shapes as counters on a card returned to the battlefield; any other destination keeps
+    // the old refusal.
+    const QString origin = ability.param(QStringLiteral("Origin")).trimmed();
+    const QString destination = ability.param(QStringLiteral("Destination")).trimmed();
+    if (destination != QLatin1String("Battlefield") && destination != QLatin1String("Exile")) {
+        return {QStringLiteral("param:ChangeZone.WithCounters")};
+    }
+    if (origin == QLatin1String("Graveyard") || origin == QLatin1String("Battlefield") ||
+        origin == QLatin1String("Stack")) {
+        return counterShapeReasons(ability, {origin}, destination, svars);
+    }
+    return {QStringLiteral("param:ChangeZone.WithCounters")};
 }
 
 /// param:ChangeZone.Attacking (non-KW-NINJUTSU): `Attacking$ True` on a move onto the battlefield from the caster's
@@ -197,8 +212,10 @@ bool gainControlForm(const QString &who)
 }
 
 /// CHANGEZONE-ATTACHED: `Defined$ Self | Origin$ Graveyard | Destination$ Battlefield | AttachedTo$ <host>`: the Aura
-/// or Equipment returns attached to the parent link's target (`ParentTarget`) or the permanent that set the trigger off
-/// (`TriggeredCardLKICopy`). It carries none of the other entering states; every other host or shape stays manual.
+/// or Equipment returns attached to the parent link's target (`ParentTarget`), the permanent that set the trigger off
+/// (`TriggeredCardLKICopy`), a card chosen earlier (`ChosenCard`) or the card a delayed trigger remembers
+/// (`DelayTriggerRememberedLKI`). `GainControl$` rides along only with `ChosenCard` (the certificate is chosen among
+/// any creature). It carries none of the other entering states; every other host or shape stays manual.
 QStringList
 attachedToReasons(const ScriptAbility &ability, bool self, const QString &origin, const QString &destination)
 {
@@ -206,13 +223,41 @@ attachedToReasons(const ScriptAbility &ability, bool self, const QString &origin
         return {};
     }
     const QString host = ability.param(QStringLiteral("AttachedTo")).trimmed();
-    bool ok = (host == QLatin1String("ParentTarget") || host == QLatin1String("TriggeredCardLKICopy")) && self &&
-              origin == QLatin1String("Graveyard") && destination == QLatin1String("Battlefield");
+    bool ok = (host == QLatin1String("ParentTarget") || host == QLatin1String("TriggeredCardLKICopy") ||
+               host == QLatin1String("ChosenCard") || host == QLatin1String("DelayTriggerRememberedLKI")) &&
+              self && origin == QLatin1String("Graveyard") && destination == QLatin1String("Battlefield");
     // B3: counters may ride along (the server puts them on as the card enters, before it is attached);
     // counterShapeReasons judges them.
-    for (const char *key :
-         {"Transformed", "FaceDown", "Attacking", "Tapped", "GainControl", "StaticEffect", "Imprint", "Shuffle"}) {
+    for (const char *key : {"Transformed", "FaceDown", "Attacking", "Tapped", "StaticEffect", "Imprint", "Shuffle"}) {
         ok = ok && !ability.has(QLatin1String(key));
+    }
+    if (ability.has(QStringLiteral("GainControl"))) {
+        ok = ok && host == QLatin1String("ChosenCard") &&
+             (ability.param(QStringLiteral("GainControl")).trimmed() == QLatin1String("True") ||
+              ability.param(QStringLiteral("GainControl")).trimmed() == QLatin1String("You"));
+    }
+    return ok ? QStringList() : QStringList{QStringLiteral("param:ChangeZone.AttachedTo")};
+}
+
+/// Q2d: `ValidTgts$ ... | Origin$ Graveyard | Destination$ Battlefield | AttachedTo$ Self | ParentTarget`: a targeted
+/// Aura or Equipment returns attached to the source (Hakim, Magnetic Snuffler, Unfinished Business) or to the parent
+/// link's target. `GainControl$ True/You` and counters ride along; any other entering state stays manual.
+QStringList targetedAttachedToReasons(const ScriptAbility &ability)
+{
+    if (!ability.has(QStringLiteral("AttachedTo"))) {
+        return {};
+    }
+    const QString host = ability.param(QStringLiteral("AttachedTo")).trimmed();
+    bool ok = (host == QLatin1String("Self") || host == QLatin1String("ParentTarget")) &&
+              ability.has(QStringLiteral("ValidTgts")) &&
+              ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Graveyard") &&
+              ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Battlefield");
+    for (const char *key : {"Transformed", "FaceDown", "Attacking", "Tapped", "StaticEffect", "Imprint", "Shuffle"}) {
+        ok = ok && !ability.has(QLatin1String(key));
+    }
+    if (ability.has(QStringLiteral("GainControl"))) {
+        const QString gain = ability.param(QStringLiteral("GainControl")).trimmed();
+        ok = ok && (gain == QLatin1String("True") || gain == QLatin1String("You"));
     }
     return ok ? QStringList() : QStringList{QStringLiteral("param:ChangeZone.AttachedTo")};
 }
@@ -604,7 +649,8 @@ checkChangeZoneFromHand(const ScriptAbility &ability, bool playerChosen, const Q
                                           "AtRandom",
                                           "AttachedTo",
                                           "ExileFaceDown",
-                                          "NoReveal"};
+                                          "NoReveal",
+                                          "GainControl"};
     QStringList reasons = checkLinkParams(ability, pickParams(ability, allowed), playerChosen);
     // J4d: `NoReveal$ True` on a pick from a hand ("put a card from your hand on top of your library", Sylvan
     // Library): the server shows nothing for a hand pick, so the opt-out only repeats what happens anyway.
@@ -613,8 +659,20 @@ checkChangeZoneFromHand(const ScriptAbility &ability, bool playerChosen, const Q
         reasons.append(QStringLiteral("param:ChangeZone.NoReveal"));
     }
     reasons.append(handPickAttachedToReasons(ability));
-    // W13-COUNTERS-PICK: "put a creature card from your hand onto the battlefield with a counter on it".
-    reasons.append(counterShapeReasons(ability, {QStringLiteral("Hand")}, QStringLiteral("Battlefield"), svars));
+    // W13-COUNTERS-PICK: "put a creature card from your hand onto the battlefield with a counter on it". Q2d: a card
+    // exiled from the hand with counters (a suspend-like exile) reads the same single-type shapes.
+    const QString counterDestination = ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Exile")
+                                           ? QStringLiteral("Exile")
+                                           : QStringLiteral("Battlefield");
+    reasons.append(counterShapeReasons(ability, {QStringLiteral("Hand")}, counterDestination, svars));
+    // Q2d: "put a creature card from that player's hand onto the battlefield under your control" (Treacherous Urge).
+    if (ability.has(QStringLiteral("GainControl"))) {
+        const QString gain = ability.param(QStringLiteral("GainControl")).trimmed();
+        if ((gain != QLatin1String("True") && gain != QLatin1String("You")) ||
+            ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield")) {
+            reasons.append(QStringLiteral("param:ChangeZone.GainControl"));
+        }
+    }
     reasons.append(shuffleReasons(ability, true));
     reasons.append(atRandomReasons(ability));
     reasons.append(reorderReasons(ability));
@@ -1398,12 +1456,13 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
             reasons.append(QStringLiteral("param:ChangeZone.WithCounters"));
         }
     } else if ((kind == DefinedSpec::Triggered || kind == DefinedSpec::TriggeredNew || self) &&
-               origin == QLatin1String("Graveyard") && destination == QLatin1String("Battlefield")) {
+               origin == QLatin1String("Graveyard") &&
+               (destination == QLatin1String("Battlefield") || destination == QLatin1String("Exile"))) {
         // B3: the card's own return (`Defined$ Self`) may carry counters too, with or without `AttachedTo$`.
         // ZONE-COUNTERS (triggered return): "when this dies, return it to the battlefield with a counter on it"
         // (Luminous Broodmoth, Kastral's finality counter), with or without Transformed$ (Ojer Axonil).
-        reasons.append(
-            counterShapeReasons(ability, {QStringLiteral("Graveyard")}, QStringLiteral("Battlefield"), svars));
+        // Q2d: or it is exiled from a graveyard with counters (a time or hit counter on the exiled card).
+        reasons.append(counterShapeReasons(ability, {QStringLiteral("Graveyard")}, destination, svars));
     } else if (hasType || ability.has(QStringLiteral("WithCountersAmount"))) {
         reasons.append(QStringLiteral("param:ChangeZone.WithCounters"));
     }
@@ -1444,12 +1503,14 @@ bool isSelfExile(const ScriptAbility &ability)
 }
 
 /// B4: `Origin$ Stack | Defined$ Parent` with no target: the resolving spell moves itself (SP or DB link).
+/// Q2d: the same with no `Defined$` ("exile CARDNAME with three time counters on it").
 bool isOwnSpellMove(const ScriptAbility &ability)
 {
+    const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
     return (ability.kind == QLatin1String("SP") || ability.kind == QLatin1String("DB")) &&
            !ability.has(QStringLiteral("ValidTgts")) && !ability.has(QStringLiteral("ChangeType")) &&
            ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Stack") &&
-           ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Parent");
+           (defined == QLatin1String("Parent") || defined.isEmpty());
 }
 
 QStringList
@@ -1459,12 +1520,15 @@ checkChangeZone(const ScriptAbility &ability, bool playerChosen, const QMap<QStr
 /// The server exiles the source and remembers it; whatever the later links do with it is checked link by link.
 QStringList checkSelfExile(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"ForgetOtherRemembered", "Origin", "Destination", "RememberChanged"};
+    static const QSet<QString> allowed = {"ForgetOtherRemembered", "Origin",           "Destination",
+                                          "RememberChanged",       "WithCountersType", "WithCountersAmount"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     reasons.removeAll(QStringLiteral("defined:ChangeZone.Self"));
     if (ability.param(QStringLiteral("RememberChanged")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:ChangeZone.RememberChanged"));
     }
+    // Q2d: the permanent is exiled with counters on it (Hex, Kellan's Companion).
+    reasons.append(counterShapeReasons(ability, {QStringLiteral("Battlefield")}, QStringLiteral("Exile")));
     reasons.append(forgetOtherReasons(ability));
     return reasons;
 }
@@ -1503,11 +1567,14 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
         // B4: "return CARDNAME to its owner's hand / shuffle it into its owner's library": the resolving spell moves
         // itself. Hand, exile, or the top or bottom of the library (with Shuffle$ True); the server refuses a copy, an
         // offered ability, Buyback, flashback, a face-down spell and a commander.
-        static const QSet<QString> allowed = {"Origin", "Destination", "Defined", "LibraryPosition", "Shuffle"};
+        static const QSet<QString> allowed = {"Origin",  "Destination",      "Defined",           "LibraryPosition",
+                                              "Shuffle", "WithCountersType", "WithCountersAmount"};
         QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
         reasons.removeAll(QStringLiteral("defined:ChangeZone.Parent"));
         const QString destination = ability.param(QStringLiteral("Destination")).trimmed();
         const QString shuffle = ability.param(QStringLiteral("Shuffle")).trimmed();
+        // Q2d: a spell exiled with counters on it (Arc Blade).
+        reasons.append(counterShapeReasons(ability, {QStringLiteral("Stack")}, QStringLiteral("Exile")));
         if (destination != QLatin1String("Hand") && destination != QLatin1String("Exile") &&
             destination != QLatin1String("Library")) {
             reasons.append(QStringLiteral("zone:ChangeZone.Destination.%1").arg(destination));
@@ -1623,9 +1690,15 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
                 (owner == QLatin1String("Targeted") || owner == QLatin1String("TargetedPlayer")) && who.isEmpty();
             const bool ownSearch =
                 who == QLatin1String("Targeted") || who == QLatin1String("TargetedPlayer") || eachTargetSearches;
+            // Q2d: the caster searches the target's library and puts the found card onto their own battlefield under
+            // their control (Acquire, Bribery: GainControl$ True).
+            const QString gain = ability.param(QStringLiteral("GainControl")).trimmed();
+            const bool gainControlSearch =
+                (gain == QLatin1String("True") || gain == QLatin1String("You")) && who.isEmpty();
             const bool otherZone =
                 to != QLatin1String("Hand") && to != QLatin1String("Graveyard") && to != QLatin1String("Exile") &&
-                !(ownSearch && (to == QLatin1String("Battlefield") || to == QLatin1String("Library")));
+                !(ownSearch && (to == QLatin1String("Battlefield") || to == QLatin1String("Library"))) &&
+                !(gainControlSearch && to == QLatin1String("Battlefield"));
             // Q2a: the caster searches the target's library and remembers a card that stays there (no position), for a
             // later link of the resolve to play or copy (Knowledge Exploitation).
             const bool rememberInLibrary =
@@ -1640,7 +1713,8 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
                 ability.has(QStringLiteral("OriginAlternative")) ||
                 (ability.has(QStringLiteral("RememberChanged")) && !rememberInLibrary) ||
                 ability.has(QStringLiteral("AttachedTo")) || ability.has(QStringLiteral("AttachedToPlayer")) ||
-                ability.has(QStringLiteral("Reorder")) || (!ownSearch && ability.has(QStringLiteral("Tapped")))) {
+                ability.has(QStringLiteral("Reorder")) ||
+                (!ownSearch && !gainControlSearch && ability.has(QStringLiteral("Tapped")))) {
                 reasons.append(QStringLiteral("param:ChangeZone.DefinedPlayer"));
             }
         }
@@ -1692,7 +1766,8 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
                                           "ThisDefinedAndTgts",
                                           "MaxTotalTargetCMC",
                                           "TargetsWithDifferentCMC",
-                                          "TargetsForEachPlayer"};
+                                          "TargetsForEachPlayer",
+                                          "AttachedTo"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     // `ThisDefinedAndTgts$ Self`: the source moves with the targets; the server reads the same verdict from the spec.
     if (ZoneMoveSpec::parse(ability).unsupported.contains(QStringLiteral("zone-param:ThisDefinedAndTgts"))) {
@@ -1717,7 +1792,8 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
     reasons.append(targetsControllerReasons(ability));   // CHANGEZONE-V6
     reasons.append(maxTotalCmcReasons(ability, svars));
     reasons.append(targetsWithDifferentCmcReasons(ability));
-    reasons.append(graveyardCounterReasons(ability, svars)); // CHANGEZONE-V2
+    reasons.append(graveyardCounterReasons(ability, svars)); // CHANGEZONE-V2 / Q2d
+    reasons.append(targetedAttachedToReasons(ability));      // Q2d
     reasons.append(forgetOtherReasons(ability));
     // `ForgetOtherTargets$ True` (a flicker's own link): the same drop as ForgetOtherRemembered, read only beside
     // `RememberTargets$ True`, which supplies the cards that stay remembered.

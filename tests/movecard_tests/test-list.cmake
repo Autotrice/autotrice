@@ -94,6 +94,7 @@ set(MOVECARD_STANDARD_TESTS
   change_zone_forget_test
   changetext_test
   changecombatants_test
+  changezone_attach_control_test
   changezone_attached_to_test
   changezone_attacking_return_test
   changezone_attacking_test
