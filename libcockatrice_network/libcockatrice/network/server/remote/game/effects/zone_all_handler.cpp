@@ -883,6 +883,12 @@ public:
                     return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
                 }
                 if (fromBattlefield && ctx.isLeaving && ctx.isLeaving(card)) {
+                    // A card can match several modes of one spell (Farewell exiles creatures and enchantments, so an
+                    // enchantment creature matches both). It leaves once: a later mode with the same destination
+                    // plans nothing. A different destination is genuinely ambiguous, so that stays manual.
+                    if (ctx.leavingDestination && ctx.leavingDestination(card) == destination) {
+                        continue;
+                    }
                     return QStringLiteral("%1 would leave the battlefield twice; resolve it by hand").arg(nameOf(card));
                 }
                 Server_Player *owner = p;
@@ -897,7 +903,7 @@ public:
                     continue;
                 }
                 if (fromBattlefield && ctx.markLeaving) {
-                    ctx.markLeaving(card);
+                    ctx.markLeaving(card, destination);
                 }
                 moves.append({p, owner, card, card});
             }

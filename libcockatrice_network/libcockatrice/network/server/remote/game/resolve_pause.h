@@ -93,6 +93,7 @@ struct PauseResumeState
     QHash<int, QList<SavedTarget>> linkTargets;
     QList<SavedTarget> latestTargets;
     QList<SavedTarget> parentTargets;
+    QList<SavedTarget> chainTargets; ///< every target the chain chose, for `Defined$ Targeted` after a pause
     int targetedControllerId = -1;
     int targetedOwnerId = -1;
     int chosenPlayerId = -1;

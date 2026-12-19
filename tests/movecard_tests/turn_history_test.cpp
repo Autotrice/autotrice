@@ -11,53 +11,54 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
 #include "server_test_helpers.h"
 
 #include <QList>
-#include <iostream>
 #include <QString>
 #include <gtest/gtest.h>
+#include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_draw.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_draw.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
-#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
-#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
-#include <libcockatrice/utility/game_role_info.h>
-#include <libcockatrice/utility/zone_names.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/script_support.h>
-
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
 
 namespace
 {
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 class LowestRng : public RNG_Abstract
 {
 public:
@@ -423,6 +424,156 @@ TEST_F(TurnHistoryTest, AutomationOffKeepsNoHistory)
     gainLife(players[0], 3);
     EXPECT_EQ(eval(players[0], "Count$LifeYouGainedThisTurn"), 0);
     EXPECT_TRUE(game->getTurnHistory()->moves.isEmpty());
+}
+
+TEST_F(TurnHistoryTest, AttackingCreaturesAreKeptWithTheirFacts)
+{
+    startGame();
+    Server_Card *bear = move(players[0], "Test Bear", ZoneNames::DECK, ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    TriggerEvent event;
+    event.kind = rules::TriggerSpec::Event::Attacks;
+    event.subject = bear;
+    event.controllerId = players[0]->getPlayerId();
+    event.defenderPlayerId = players[1]->getPlayerId();
+    event.facts = serverrules::factsOf(server.library, bear, true);
+    game->noteTriggerEvent(event);
+    EXPECT_EQ(eval(players[0], "Count$CreaturesAttackedThisTurn Creature.YouCtrl"), 1);
+    EXPECT_EQ(eval(players[0], "Count$CreaturesAttackedThisTurn Creature.YouDontCtrl"), 0);
+    EXPECT_EQ(eval(players[0], "Count$CreaturesAttackedThisTurn Elf"), 0);
+    EXPECT_EQ(eval(players[1], "Count$CreaturesAttackedThisTurn Creature.OppCtrl"), 1);
+    // A second attack by the same creature counts twice.
+    game->noteTriggerEvent(event);
+    EXPECT_EQ(eval(players[0], "Count$CreaturesAttackedThisTurn Creature.YouCtrl"), 2);
+}
+
+TEST_F(TurnHistoryTest, AttackedYouTheirLastTurnFollowsEachPlayersOwnTurn)
+{
+    startGame();
+    EXPECT_EQ(eval(players[0], "PlayerCountPlayers$HasPropertyattackedYouTheirLastTurn"), 0);
+    ASSERT_EQ(nextTurn(players[0]), Response::RespOk); // now player 1's turn; player 0 has a last turn with no attacks
+    Server_Card *bear = move(players[1], "Test Bear", ZoneNames::DECK, ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    game->noteAttackedPlayer({quintptr(bear), bear->getZoneChanges()}, players[0]->getPlayerId(), true,
+                             players[1]->getPlayerId());
+    // The attack is this turn's, not last turn's, yet.
+    EXPECT_EQ(eval(players[0], "PlayerCountPlayers$HasPropertyattackedYouTheirLastTurn"), 0);
+    ASSERT_EQ(nextTurn(players[1]), Response::RespOk); // player 1's attacks become their last turn's
+    EXPECT_EQ(eval(players[0], "PlayerCountPlayers$HasPropertyattackedYouTheirLastTurn"), 1);
+    EXPECT_EQ(eval(players[0], "PlayerCountOpponents$HasPropertyattackedYouTheirLastTurn"), 1);
+    EXPECT_EQ(eval(players[0], "PlayerCountRegisteredOpponents$HasPropertyattackedYouTheirLastTurn"), 1);
+    // Seen from player 1, nobody attacked them last turn.
+    EXPECT_EQ(eval(players[1], "PlayerCountPlayers$HasPropertyattackedYouTheirLastTurn"), 0);
+    // Player 1 keeps that record through player 0's turn: it is the last turn *they* took.
+    ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
+    EXPECT_EQ(eval(players[0], "PlayerCountPlayers$HasPropertyattackedYouTheirLastTurn"), 1);
+}
+
+TEST_F(TurnHistoryTest, SurveilledCardsAreCounted)
+{
+    startGame();
+    EXPECT_EQ(eval(players[0], "Count$YouSurveilThisTurn"), 0);
+    // What the Surveil handler notes once its cards are looked at.
+    game->notePlayerEvent(rules::TriggerSpec::Event::Surveil, players[0]->getPlayerId(), 2);
+    EXPECT_EQ(eval(players[0], "Count$YouSurveilThisTurn"), 2);
+    EXPECT_EQ(eval(players[1], "Count$YouSurveilThisTurn"), 0);
+    // A new turn forgets it.
+    ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
+    EXPECT_EQ(eval(players[0], "Count$YouSurveilThisTurn"), 0);
+}
+
+TEST_F(TurnHistoryTest, TopOfLibraryManaValueNeedsTheListedLibrary)
+{
+    const rules::CountExpr expr = rules::CountExpr::parse("Count$TopOfLibraryCMC", {});
+    ASSERT_TRUE(expr.isSupported());
+    EXPECT_TRUE(expr.usesLibraryCards()); // the server lists the library only when this holds
+    rules::BoardView board;
+    EXPECT_EQ(expr.evaluate(board), std::nullopt); // library not listed: stays manual
+    board.yourLibrary = QList<rules::CardFacts>{};
+    EXPECT_EQ(expr.evaluate(board), 0);
+    rules::CardFacts top;
+    top.cmcKnown = true;
+    top.cmc = 4;
+    board.yourLibrary = QList<rules::CardFacts>{top};
+    EXPECT_EQ(expr.evaluate(board), 4);
+    board.yourLibrary->first().cmcKnown = false;
+    EXPECT_EQ(expr.evaluate(board), std::nullopt);
+}
+
+TEST_F(TurnHistoryTest, ManaPoolCountsReadThePool)
+{
+    const rules::CountExpr all = rules::CountExpr::parse("Count$ManaPool:All", {});
+    const rules::CountExpr green = rules::CountExpr::parse("Count$ManaPool:green", {});
+    const rules::CountExpr red = rules::CountExpr::parse("Count$ManaPool:Red", {});
+    ASSERT_TRUE(all.isSupported() && green.isSupported() && red.isSupported());
+    rules::BoardView board;
+    EXPECT_EQ(all.evaluate(board), std::nullopt);  // no pool known
+    board.manaPool = QList<int>{1, 0, 0, 2, 3, 0}; // WUBRGC
+    EXPECT_EQ(all.evaluate(board), 6);
+    EXPECT_EQ(green.evaluate(board), 3);
+    EXPECT_EQ(red.evaluate(board), 2);
+}
+
+TEST_F(TurnHistoryTest, TeamworkCountReadsTheCastRecord)
+{
+    const rules::CountExpr expr = rules::CountExpr::parse("Count$Teamwork.4.2", {});
+    ASSERT_TRUE(expr.isSupported());
+    rules::BoardView board;
+    EXPECT_EQ(expr.evaluate(board), std::nullopt); // the cast was not seen
+    board.teamwork = false;                        // the server never offers the teamwork cost
+    EXPECT_EQ(expr.evaluate(board), 2);
+    board.teamwork = true;
+    EXPECT_EQ(expr.evaluate(board), 4);
+}
+
+TEST_F(TurnHistoryTest, ExiledWithSumsTheCardsExiledWithTheSource)
+{
+    const rules::CountExpr amount = rules::CountExpr::parse("ExiledWith$Amount", {});
+    const rules::CountExpr cmc = rules::CountExpr::parse("ExiledWith$CardManaCost", {});
+    ASSERT_TRUE(amount.isSupported() && cmc.isSupported());
+    rules::BoardView board;
+    EXPECT_EQ(amount.evaluate(board), std::nullopt); // no record: manual
+    rules::CardFacts a;
+    a.cmcKnown = true;
+    a.cmc = 3;
+    rules::CardFacts b;
+    b.cmcKnown = true;
+    b.cmc = 1;
+    board.exiledWith = QList<rules::CardFacts>{a, b};
+    EXPECT_EQ(amount.evaluate(board), 2);
+    EXPECT_EQ(cmc.evaluate(board), 4);
+}
+
+TEST_F(TurnHistoryTest, TargetedPlayerCountersAndDiscards)
+{
+    startGame();
+    rules::BoardView board;
+    board.viewerId = players[0]->getPlayerId();
+    board.targetPlayerId = players[1]->getPlayerId();
+    board.turnHistory = game->getTurnHistory();
+    board.targetPlayerCounters.insert(QStringLiteral("poison"), 2);
+    board.targetPlayerCommanderCasts = 1;
+    const auto value = [&board](const char *text) {
+        const rules::CountExpr expr = rules::CountExpr::parse(QString::fromLatin1(text), {});
+        EXPECT_TRUE(expr.isSupported()) << text;
+        return expr.evaluate(board);
+    };
+    EXPECT_EQ(value("TargetedPlayer$Counters.Poison"), 2);
+    EXPECT_EQ(value("TargetedPlayer$TotalCommanderCastFromCommandZone"), 1);
+    EXPECT_EQ(value("TargetedPlayer$CardsDiscardedThisTurn"), 0);
+}
+
+TEST_F(TurnHistoryTest, ValidSelfReadsOnlyTheSourceCard)
+{
+    const rules::CountExpr expr = rules::CountExpr::parse("Count$ValidSelf Card$CreatureType", {});
+    ASSERT_TRUE(expr.isSupported());
+    rules::BoardView board;
+    EXPECT_EQ(expr.evaluate(board), std::nullopt); // no source card
+    rules::CardFacts card;
+    card.typesKnown = true;
+    card.types = {QStringLiteral("Creature"), QStringLiteral("Elf"), QStringLiteral("Warrior")};
+    board.sourceCard = card;
+    EXPECT_EQ(expr.evaluate(board), 2);
 }
 
 } // namespace

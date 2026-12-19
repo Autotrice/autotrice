@@ -1098,6 +1098,11 @@ void offerTriggers(Server_Game *game,
                 context.turnPlayerKnown = event.turnPlayerId >= 0;
                 context.casterIsTurnPlayer = event.turnPlayerId >= 0 && event.controllerId == event.turnPlayerId;
                 context.spell.card.youControl = context.casterIsController;
+                // `Card.ChosenType` / `.ChosenColor`: the chosen state is the trigger source's, read from the
+                // permanent that watches the cast (Reflections of Littjara). No source card: unanswerable.
+                context.spell.card.sourceChosenKnown = watcher.card != nullptr;
+                context.spell.card.sourceChosenType = watcher.card ? watcher.card->getChosenType() : QString();
+                context.spell.card.sourceChosenColor = watcher.card ? watcher.card->getChosenColor() : QString();
                 // M1-4: `MayPlaySource` asks whether this watcher's own permission let the spell be cast.
                 // CS7: two permissions covering the cast leave the answer Unknown for each of them (CR 601.2: the
                 // player picks); `castSources` lists them, so a watcher not in it is a plain No.
@@ -2037,6 +2042,13 @@ void offerTriggers(Server_Game *game,
                              fromEffect ? rules::effectTriggerOfferIndex(watcher.effectId, c.trigger)
                              : granted  ? rules::kGrantedTriggerOffer
                                         : c.trigger});
+        // The token keeps the card's name (clients look it up by that), so carry the face that was up with it: the
+        // resolver reads the trigger line by the token's name and would otherwise take the front face's line at the
+        // same index (a transformed permanent's back-face trigger running the front face's effect, #1762). A granted
+        // trigger's face is the grantor's, not the host's, so its active face is not set here.
+        if (!watcher.granted && !watcher.activeFace.isEmpty()) {
+            offer->setActiveFace(watcher.activeFace);
+        }
         // A card that left is no longer a permanent to act on; the resolver finds its face by the token's name.
         // An effect's offer names the effect (the resolver finds its trigger line through the game's effect list) and
         // has no source permanent.

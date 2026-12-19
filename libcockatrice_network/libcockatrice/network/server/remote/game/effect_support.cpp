@@ -13,6 +13,7 @@
 #include "server_gap_recorder.h"
 #include "server_granted_abilities.h"
 #include "server_keyword_statics.h"
+#include "server_mana.h"
 #include "server_mutators.h"
 #include "server_player.h"
 #include "server_response_containers.h"
@@ -203,8 +204,55 @@ static bool isPrintedTriggerOffer(int trigger)
            !rules::isEffectTriggerOffer(trigger);
 }
 
+/// The cards recorded as exiled with @p host (EXILED-WITH EffectStatic entries), as facts, for `ExiledWith$...`
+/// counts. Unset when nothing is recorded: "none" and "not recorded" can't be told apart, so the count stays manual.
+static std::optional<QList<rules::CardFacts>> exiledWithFacts(const EffectPlanContext &ctx, const Server_Card *host)
+{
+    if (!ctx.game || !host || !ctx.library) {
+        return std::nullopt;
+    }
+    const QList<EffectStatic> entries = ctx.game->getEffectStatics();
+    // The host's id and zone-change count: its own while it is on a battlefield, else the last record it made.
+    int hostId = host->getZone() && host->getZone()->getName() == QLatin1String(ZoneNames::TABLE) ? host->getId() : -1;
+    int hostChanges = hostId >= 0 ? host->getZoneChanges() : -1;
+    for (int i = entries.size() - 1; i >= 0 && hostId < 0; --i) {
+        if (entries[i].exiledWith && entries[i].sourceCard == host) {
+            hostId = entries[i].sourceCardId;
+            hostChanges = entries[i].sourceZoneChanges;
+        }
+    }
+    QList<rules::CardFacts> out;
+    for (const EffectStatic &entry : entries) {
+        if (!entry.exiledWith || entry.remembered.isEmpty() || entry.sourceCard != host) {
+            continue;
+        }
+        const bool sameObject = hostChanges >= 0 && entry.sourceZoneChanges >= 0
+                                    ? entry.sourceZoneChanges == hostChanges
+                                    : entry.sourceCardId == hostId;
+        if (!sameObject || !serverrules::rememberedObjectPresent(ctx.game, entry.remembered.first())) {
+            continue;
+        }
+        Server_Card *card = serverrules::findCardByObject(ctx.game, entry.remembered.first().card);
+        if (!card) {
+            continue;
+        }
+        rules::CardFacts facts =
+            serverrules::factsOf(*ctx.library, card, card->getZone() && card->getZone()->getPlayer() == ctx.caster);
+        if (card->getFaceDown()) {
+            facts.typesKnown = false;
+            facts.cmcKnown = false;
+            facts.manaCostKnown = false;
+        }
+        out.append(facts);
+    }
+    if (out.isEmpty()) {
+        return std::nullopt;
+    }
+    return out;
+}
+
 /// What a count can see from the caster's side, when the effect resolves. Face-down permanents carry no types.
-static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary)
+static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary, bool listExiledWith = false)
 {
     const rules::CardScriptLibrary &library = *ctx.library;
     const bool typesMutable = serverrules::anyTypeChangingStatic(ctx.players, library);
@@ -456,6 +504,28 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary)
         if (imprintSource) {
             board.imprinted = serverrules::imprintedFacts(library, imprintSource, ctx.caster);
         }
+        // ExiledWith$: the cards the source's ability exiled with it, from the EXILED-WITH records. Only gathered for
+        // an expression that reads them, since it scans every effect static.
+        if (listExiledWith) {
+            const Server_Card *exileSource =
+                ctx.sourcePermanent                                                               ? ctx.sourcePermanent
+                : (ctx.spell && !ctx.spell->isOfferedTrigger() && !ctx.spell->isOfferedAbility()) ? ctx.spell
+                                                                                                  : nullptr;
+            if (exileSource) {
+                board.exiledWith = exiledWithFacts(ctx, exileSource);
+            }
+        }
+    }
+    if (ctx.caster) {
+        // ManaPool: the caster's pool now, one count per type in WUBRGC order.
+        const rules::ManaPool pool = CostPayer::poolOf(ctx.caster);
+        board.manaPool = QList<int>{pool.w, pool.u, pool.b, pool.r, pool.g, pool.c};
+    }
+    if (ctx.spell && ctx.spell->getZone() && ctx.spell->getZone()->getName() == QLatin1String(ZoneNames::STACK) &&
+        !ctx.spell->getCastFromZone().isEmpty()) {
+        // Teamwork: the server never offers the teamwork additional cost, so a spell it saw cast was not cast that
+        // way. A manual cast leaves no record and stays unknown.
+        board.teamwork = false;
     }
     if (ctx.spell && ctx.spell->getOfferedEventCmc() >= 0) {
         board.triggerRememberedCmc = ctx.spell->getOfferedEventCmc();
@@ -618,6 +688,13 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary)
             }
             board.targetPlayerGraveyardCards = cards;
         }
+        for (const Server_Counter *counter : ctx.targetPlayer->getCounters()) {
+            board.targetPlayerCounters.insert(counter->getName().toLower(), counter->getCount());
+        }
+        board.targetPlayerCommanderCasts = serverrules::commanderCastCount(ctx.targetPlayer);
+        if (board.turnHistory) {
+            board.targetPlayerDiscarded = board.turnHistory->discarded.value(ctx.targetPlayer->getPlayerId(), 0);
+        }
     }
     if (ctx.targetedController) {
         const auto sizeOf = [&](const QString &zone) -> std::optional<int> {
@@ -738,7 +815,7 @@ bool evalAmount(const QString &rawText, const EffectPlanContext &ctx, int *out)
     if (listLibrary && ctx.readLibraryCards) {
         *ctx.readLibraryCards = true;
     }
-    const std::optional<int> computed = expr.evaluate(boardFor(ctx, listLibrary));
+    const std::optional<int> computed = expr.evaluate(boardFor(ctx, listLibrary, expr.usesExiledWith()));
     if (!computed) {
         if (!gaplog::QuietProbe::active()) {
             rules::reportGap(QStringLiteral("amount:uncomputable"), text); // GAP-LOG-2

@@ -98,6 +98,17 @@ const char *kScripts[][2] = {
      "A:SP$ ChangeZoneAll | ChangeType$ Creature | Origin$ Graveyard | Destination$ Battlefield | GainControl$ True\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"ench", "Name:Test Enchantment\nManaCost:1 W\nTypes:Enchantment\n"},
+    {"enchbear", "Name:Test Enchantment Bear\nManaCost:1 G\nTypes:Enchantment Creature Bear\nPT:2/2\n"},
+    // Two links of one resolve matching the same card, as Farewell's creature and enchantment modes do.
+    {"multiexile", "Name:Test Multi Exile\nManaCost:3 W\nTypes:Sorcery\n"
+                   "A:SP$ ChangeZoneAll | ChangeType$ Creature | Origin$ Battlefield | Destination$ Exile | "
+                   "SubAbility$ DBSecond\n"
+                   "SVar:DBSecond:DB$ ChangeZoneAll | ChangeType$ Enchantment | Origin$ Battlefield | "
+                   "Destination$ Exile\n"},
+    {"multisplit", "Name:Test Exile Then Sacrifice\nManaCost:3 W B\nTypes:Sorcery\n"
+                   "A:SP$ ChangeZoneAll | ChangeType$ Creature | Origin$ Battlefield | Destination$ Exile | "
+                   "SubAbility$ DBSecond\n"
+                   "SVar:DBSecond:DB$ SacrificeAll | ValidCards$ Creature\n"},
     {"aura", "Name:Test Aura\nManaCost:1 W\nTypes:Enchantment Aura\nK:Enchant creature\n"},
 };
 
@@ -105,7 +116,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Replenish", "Test Exile Graves", "Test Bounce All", "Test Sacrifice All",
-                             "Test Sacrifice Yours", "Test Rise", "Test Aura", "Mystery Card"}) {
+                             "Test Sacrifice Yours", "Test Rise", "Test Aura", "Mystery Card", "Test Multi Exile",
+                             "Test Exile Then Sacrifice", "Test Enchantment Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 3; ++i) {
@@ -443,6 +455,31 @@ TEST_F(ZoneAllTest, GainControlReanimatesAllGraveyardsUnderCasterControlAndUndoe
     EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
     EXPECT_EQ(countNamed(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
     EXPECT_EQ(countNamed(players[2], ZoneNames::GRAVE, "Test Bear"), 1);
+}
+
+// #1754: Farewell's creature and enchantment modes both match an enchantment creature. It leaves once.
+TEST_F(ZoneAllTest, ModesMatchingTheSameCardExileItOnceAndUndo)
+{
+    startGame();
+    put(players[1], "Test Enchantment Bear", ZoneNames::TABLE);
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Multi Exile", ZoneNames::STACK)), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE), 0);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::EXILE, "Test Enchantment Bear"), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Enchantment Bear"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE), 0);
+}
+
+// The same card twice with different destinations stays manual: the plan can't pick one.
+TEST_F(ZoneAllTest, ModesSendingOneCardToDifferentZonesStillRefuse)
+{
+    startGame();
+    put(players[1], "Test Enchantment Bear", ZoneNames::TABLE);
+    EXPECT_EQ(resolve(players[0], put(players[0], "Test Exile Then Sacrifice", ZoneNames::STACK)),
+              Response::RespContextError);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE), 0);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE), 0);
 }
 
 } // namespace

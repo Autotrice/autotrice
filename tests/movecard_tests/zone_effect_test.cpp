@@ -1437,12 +1437,19 @@ TEST_F(ZoneEffectTest, ChangeZoneV2SupportCheck)
     for (const char *name : {"Deem Inferior", "Arc Blade"}) {
         EXPECT_EQ(checkAbilityLink(face(name).abilities.first()), QStringList{}) << name;
     }
-    EXPECT_FALSE(
+    // Q6c reads LibraryPosition$ N, not only the top and second from the top; a conditional alternative stays manual.
+    EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | ValidTgts$ Permanent.nonLand | AlternativeDecider$ "
                                               "TargetedOwner | Origin$ Battlefield | "
                                               "Destination$ Library | LibraryPosition$ 2 | DestinationAlternative$ "
                                               "Library | LibraryPositionAlternative$ -1"))
-            .isEmpty()); // only the top and second from the top
+            .isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | ValidTgts$ Permanent.nonLand | AlternativeDecider$ "
+                                              "TargetedOwner | Origin$ Battlefield | "
+                                              "Destination$ Library | LibraryPosition$ 2 | DestinationAlternative$ "
+                                              "Library | LibraryPositionAlternative$ -1 | DestAltSVar$ X"))
+            .isEmpty());
     const QString exile = "DB$ ChangeZone | Origin$ Stack | Destination$ Exile | ";
     EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse(exile + "WithCountersType$ TIME | WithCountersAmount$ 3")).isEmpty());

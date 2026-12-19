@@ -105,6 +105,21 @@ const char *kScripts[][2] = {
              "FlipWin | LoseSubAbility$ FlipLose\nSVar:FlipWin:DB$ Destroy | Defined$ Targeted\nSVar:FlipLose:DB$ "
              "GainLife | Defined$ You | LifeAmount$ 5\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"relic", "Name:Test Relic\nManaCost:1\nTypes:Artifact\n"},
+    {"idol", "Name:Test Idol\nManaCost:1 W\nTypes:Enchantment\n"},
+    {"field", "Name:Test Field\nTypes:Land\n"},
+    // Decimate: four targeting links, then one effect that reads every one of them through `Defined$ Targeted`.
+    {"quad", "Name:Test Quad\nManaCost:2 R G\nTypes:Sorcery\n"
+             "A:SP$ TargetOnly | ValidTgts$ Artifact | SubAbility$ QCreature\n"
+             "SVar:QCreature:DB$ TargetOnly | ValidTgts$ Creature | SubAbility$ QEnchant\n"
+             "SVar:QEnchant:DB$ TargetOnly | ValidTgts$ Enchantment | SubAbility$ QLand\n"
+             "SVar:QLand:DB$ TargetOnly | ValidTgts$ Land | SubAbility$ QHit\n"
+             "SVar:QHit:DB$ Destroy | Defined$ Targeted\n"},
+    // An optional second target with no arrow: the first link's target must stay readable.
+    {"pair", "Name:Test Pair\nManaCost:1 B\nTypes:Instant\n"
+             "A:SP$ TargetOnly | ValidTgts$ Artifact | SubAbility$ POpt\n"
+             "SVar:POpt:DB$ TargetOnly | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 1 | SubAbility$ PHit\n"
+             "SVar:PHit:DB$ Destroy | Defined$ Targeted\n"},
     {"toptomb", "Name:Test Top Tomb\nManaCost:1 B\nTypes:Instant\nA:SP$ TargetOnly | ValidTgts$ "
                 "Creature.TopGraveyardCreature | TgtZone$ Graveyard | SubAbility$ Back\nSVar:Back:DB$ ChangeZone | "
                 "Defined$ ParentTarget | Origin$ Graveyard | Destination$ Hand\n"},
@@ -124,6 +139,13 @@ std::string makeDeck()
     deck.addCard("Test Flip", "main");
     deck.addCard("Test Top Tomb", "main");
     deck.addCard("Test Lead", "main");
+    for (int i = 0; i < 3; ++i) {
+        deck.addCard("Test Relic", "main");
+        deck.addCard("Test Idol", "main");
+        deck.addCard("Test Field", "main");
+    }
+    deck.addCard("Test Quad", "main");
+    deck.addCard("Test Pair", "main");
     for (int i = 0; i < 6; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -576,6 +598,68 @@ TEST_F(TargetOnlyTest, LostFlipRunsTheOtherBranchAndLeavesTheTargetAlone)
     EXPECT_EQ(life(players[0]), 45);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(life(players[0]), 40);
+}
+
+// Decimate: the last link's `Defined$ Targeted` reads every target the four TargetOnly links chose, and the whole
+// chain undoes as one unit.
+TEST_F(TargetOnlyTest, ChainedTargetOnlyLinksAllFeedDefinedTargeted)
+{
+    startGame();
+    Server_Card *targets[] = {
+        put(players[0], "Test Relic", ZoneNames::TABLE), put(players[0], "Test Bear", ZoneNames::TABLE),
+        put(players[0], "Test Idol", ZoneNames::TABLE), put(players[0], "Test Field", ZoneNames::TABLE)};
+    Server_Card *spell = put(players[0], "Test Quad", ZoneNames::STACK);
+    for (Server_Card *each : targets) {
+        ASSERT_NE(each, nullptr);
+        ASSERT_EQ(arrow(players[0], spell, each), Response::RespOk);
+    }
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    for (const char *name : {"Test Relic", "Test Bear", "Test Idol", "Test Field"}) {
+        EXPECT_EQ(count(players[0], ZoneNames::GRAVE, name), 1) << name;
+    }
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Bear"), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Relic"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Idol"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Field"), 1);
+}
+
+// The caster draws the arrows in any order; each one goes to the link that can take it instead of being dropped
+// because it landed on the wrong link of a positional split.
+TEST_F(TargetOnlyTest, ArrowsAreMatchedToTheLinkThatCanTakeThem)
+{
+    startGame();
+    Server_Card *relic = put(players[0], "Test Relic", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *idol = put(players[0], "Test Idol", ZoneNames::TABLE);
+    Server_Card *field = put(players[0], "Test Field", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Quad", ZoneNames::STACK);
+    // Reversed against the link order (artifact, creature, enchantment, land).
+    for (Server_Card *each : {field, idol, bear, relic}) {
+        ASSERT_NE(each, nullptr);
+        ASSERT_EQ(arrow(players[0], spell, each), Response::RespOk);
+    }
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    for (const char *name : {"Test Relic", "Test Bear", "Test Idol", "Test Field"}) {
+        EXPECT_EQ(count(players[0], ZoneNames::GRAVE, name), 1) << name;
+    }
+}
+
+// A targeted link that ends up with no target (an optional second target, no arrow) must not wipe the targets
+// the earlier links chose.
+TEST_F(TargetOnlyTest, EmptyOptionalLinkKeepsTheEarlierTargetForDefinedTargeted)
+{
+    startGame();
+    Server_Card *relic = put(players[0], "Test Relic", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Pair", ZoneNames::STACK);
+    ASSERT_NE(relic, nullptr);
+    ASSERT_EQ(arrow(players[0], spell, relic), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Relic"), 1);
 }
 
 } // namespace
