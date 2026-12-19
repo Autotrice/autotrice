@@ -158,6 +158,21 @@ TEST(AltCastSpec, MadnessIsAnAltCastKeyword)
     EXPECT_FALSE(parse("Madness").isSupported());
 }
 
+TEST(AltCastSpec, MayhemIsAnAltCastKeyword)
+{
+    const AltCastSpec s = parse("Mayhem:1 R");
+    EXPECT_EQ(s.kind, AltCastSpec::Mayhem);
+    EXPECT_TRUE(s.isSupported());
+    EXPECT_EQ(s.cost.mana.manaValue(), 2);
+    EXPECT_FALSE(parse("Mayhem").isSupported()) << "no cost";
+    const AltCastSpec nonMana = parse("Mayhem:Sac<1/Creature>");
+    EXPECT_EQ(nonMana.kind, AltCastSpec::Mayhem);
+    EXPECT_FALSE(nonMana.isSupported()) << "a non-mana cost stays manual";
+    EXPECT_TRUE(nonMana.reasons.contains("mayhem:cost:Sac"));
+    EXPECT_TRUE(parse("Mayhem:1 B:ReduceCost$ X").reasons.contains("field:extra"));
+    EXPECT_FALSE(parse("Mayhem:CardManaCost").isSupported()) << "the card's own cost is not a mana cost";
+}
+
 TEST(AltCastSpec, MultikickerAndBuyback)
 {
     EXPECT_EQ(parse("Multikicker:1 W").kind, AltCastSpec::Multikicker);
