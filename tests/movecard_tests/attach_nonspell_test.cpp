@@ -215,11 +215,30 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Mithril Coat", "Cloak and Dagger", "Vulshok Battlemaster", "Aura Finesse", "Holy Strength", "Bonesplitter",
-          "Isamaru, Hound of Konda", "Amphin Cutthroat", "Wild Growth", "Forest", "Goblin Brawler", "Consecrate Land",
-          "Test Land Aura", "Optional Coat", "Roving Armorer", "Gift Coat", "Forced Coat", "Equipment Heir",
-          "Fussy Bear", "Test Hex", "Curse Keeper", "Curse Mover", "Land Binder", "Sword Bearer"}) {
+    for (const char *name : {"Mithril Coat",
+                             "Cloak and Dagger",
+                             "Vulshok Battlemaster",
+                             "Aura Finesse",
+                             "Holy Strength",
+                             "Bonesplitter",
+                             "Isamaru, Hound of Konda",
+                             "Amphin Cutthroat",
+                             "Wild Growth",
+                             "Forest",
+                             "Goblin Brawler",
+                             "Consecrate Land",
+                             "Test Land Aura",
+                             "Optional Coat",
+                             "Roving Armorer",
+                             "Gift Coat",
+                             "Forced Coat",
+                             "Equipment Heir",
+                             "Fussy Bear",
+                             "Test Hex",
+                             "Curse Keeper",
+                             "Curse Mover",
+                             "Land Binder",
+                             "Sword Bearer"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }

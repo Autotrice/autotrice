@@ -452,7 +452,10 @@ QList<SbaFinding> computeAdvisorySbas(Server_Game *game, const rules::CardScript
                 if (const rules::CardFace *face = serverrules::faceOf(library, card)) {
                     const QString illegal = auraHostIllegality(library, player, card, *face);
                     if (!illegal.isEmpty()) {
-                        add({SbaFinding::UnattachedAura, playerId, {card->getId()}, 0,
+                        add({SbaFinding::UnattachedAura,
+                             playerId,
+                             {card->getId()},
+                             0,
                              QStringLiteral("%1 %2").arg(cardLabel(card), illegal)});
                     }
                 }
