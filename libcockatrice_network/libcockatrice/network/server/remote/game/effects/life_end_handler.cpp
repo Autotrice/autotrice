@@ -102,6 +102,45 @@ const Server_Card *lifeReplacer(const EffectPlanContext &ctx, const Server_Playe
     return nullptr;
 }
 
+/// S5c: true when a `GameLoss | Layer$ CantHappen` line shields @p player from losing the game for @p reason (empty
+/// when the caller can't tell). Reads the battlefield permanents and the resolved Effects, like the other gates.
+bool gameLossShielded(const EffectPlanContext &ctx, const Server_Player *player, const QString &reason)
+{
+    if (!ctx.library || !player) {
+        return false;
+    }
+    const auto shields = [&](const rules::CardFace &face, const rules::ScriptAbility &line,
+                             const Server_Player *holder) {
+        const rules::ReplacementSpec spec = rules::cachedReplacementSpec(face, line);
+        return spec.gameLoss.shields(player->getPlayerId(), holder ? holder->getPlayerId() : -1, reason);
+    };
+    for (Server_Player *holder : ctx.players) {
+        const Server_CardZone *table = holder->getZones().value(ZoneNames::TABLE);
+        for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+            if (permanent->getFaceDown() || permanent->isOfferedTrigger()) {
+                continue;
+            }
+            const rules::CardFace *face = serverrules::faceOf(*ctx.library, permanent);
+            for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
+                if (shields(*face, line, holder)) {
+                    return true;
+                }
+            }
+        }
+    }
+    if (ctx.game) {
+        for (const serverrules::EffectReplacementSource &source :
+             serverrules::effectReplacementSources(ctx.game, *ctx.library)) {
+            for (const rules::ScriptAbility &line : source.lines) {
+                if (shields(*source.face, line, source.controller)) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
 /// The refusal for taking @p player from their life total to @p newTotal, or empty. The same total is no change.
 QString lifeChangeRefusal(const EffectPlanContext &ctx, const Server_Player *player, int newTotal)
 {
@@ -841,6 +880,18 @@ private:
         } else {
             losers = affected;
         }
+        // S5c: a `GameLoss | Layer$ CantHappen` line keeps its player in the game: no notice and no concede offer for
+        // them. An effect that says "lose the game" names no reason, so only a shield for every reason applies.
+        losers.removeIf([&](Server_Player *p) { return gameLossShielded(ctx, p, {}); });
+        QList<Server_Player *> notified;
+        if (wins) {
+            notified = affected;
+        } else {
+            notified = losers;
+            if (notified.isEmpty()) {
+                return {}; // nobody loses: nothing happens
+            }
+        }
         const Server_Card *sourceCard = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
         const QString source = sourceCard ? nameOf(sourceCard) : link.api;
         QList<int> concede;
@@ -861,12 +912,12 @@ private:
                 concede.append(p->getPlayerId());
             }
         }
-        QList<int> notified;
-        for (const Server_Player *p : affected) {
-            notified.append(p->getPlayerId());
+        QList<int> notifiedIds;
+        for (const Server_Player *p : notified) {
+            notifiedIds.append(p->getPlayerId());
         }
         out.effects.append(std::make_shared<GameEndEffect>(
-            ctx.game, source, wins ? QStringLiteral("wins") : QStringLiteral("loses"), notified, concede));
+            ctx.game, source, wins ? QStringLiteral("wins") : QStringLiteral("loses"), notifiedIds, concede));
         return {};
     }
 };

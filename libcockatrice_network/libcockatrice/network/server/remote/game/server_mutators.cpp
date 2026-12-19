@@ -186,7 +186,7 @@ setCardDamage(Server_AbstractPlayer *player, GameEventStorage &ges, int cardId, 
     return response;
 }
 
-void changeLife(Server_Player *player, GameEventStorage &ges, int delta, ResolveUndoStep *undo)
+void changeLife(Server_Player *player, GameEventStorage &ges, int delta, ResolveUndoStep *undo, bool isDamage)
 {
     // CANT-CHANGE-LIFE: forward changes only. Undo calls Server_Player::changeLife, which nothing locks.
     if ((delta > 0 && !serverrules::canGainLife(player)) || (delta < 0 && !serverrules::canLoseLife(player))) {
@@ -194,8 +194,9 @@ void changeLife(Server_Player *player, GameEventStorage &ges, int delta, Resolve
     }
     // LIFE-GAIN-REPLACE: a gain (also SetLife / ExchangeLife upwards, CR 119.5) goes through the "plus N" and "twice"
     // lines; 0 and a locked gain were settled above and stay 0. The undo step keeps what really came.
+    // S5c: a loss goes through the `LifeReduced` lines that limit it (Worship and the like), when it is damage.
     Server_Game *game = player->getGame();
-    if (delta > 0 && game && game->getAutomateCardEffects() && game->getRoom() && game->getRoom()->getServer()) {
+    if (delta != 0 && game && game->getAutomateCardEffects() && game->getRoom() && game->getRoom()->getServer()) {
         if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
             QList<Server_Player *> all;
             for (Server_AbstractPlayer *other : game->getPlayers()) {
@@ -204,19 +205,25 @@ void changeLife(Server_Player *player, GameEventStorage &ges, int delta, Resolve
                 }
             }
             const Server_Card *unreadable = nullptr;
-            delta = effectsupport::replacedLifeGain(*library, all, delta, player, &unreadable);
+            const bool gain = delta > 0;
+            if (gain) {
+                delta = effectsupport::replacedLifeGain(*library, all, delta, player, &unreadable);
+            } else {
+                delta = -effectsupport::replacedLifeLoss(*library, all, -delta, player, isDamage, &unreadable);
+            }
             if (unreadable) {
-                // A line the server can't apply may change this gain (combat lifelink never checked): say so.
-                gaplog::recordGap(game, QStringLiteral("partial:life-gain-replacement"), unreadable->getName(), {},
-                                  QStringLiteral("GainLife"),
-                                  QStringLiteral("a life gain replacement the server can't apply may change this gain"),
+                // A line the server can't apply may change this change (combat lifelink never checked): say so.
+                const QString what = gain ? QStringLiteral("gained") : QStringLiteral("lost");
+                gaplog::recordGap(game, QStringLiteral("partial:life-replacement"), unreadable->getName(), {},
+                                  gain ? QStringLiteral("GainLife") : QStringLiteral("LifeReduced"),
+                                  QStringLiteral("a life replacement the server can't apply may change this change"),
                                   QStringLiteral("changeLife"));
                 Event_GameLogNotice notice;
                 notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
                 notice.set_card_id(unreadable->getId());
                 notice.set_card_name(unreadable->getName().toStdString());
-                notice.set_reason(QStringLiteral("%1 may change the life %2 gained; adjust the life total by hand")
-                                      .arg(unreadable->getName(), player->getPlayerName())
+                notice.set_reason(QStringLiteral("%1 may change the life %2 %3; adjust the life total by hand")
+                                      .arg(unreadable->getName(), player->getPlayerName(), what)
                                       .toStdString());
                 ges.enqueueGameEvent(notice, player->getPlayerId());
             }

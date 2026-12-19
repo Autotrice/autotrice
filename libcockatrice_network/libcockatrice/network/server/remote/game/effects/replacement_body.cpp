@@ -109,7 +109,8 @@ public:
     {
         if (player) {
             ResolveUndoStep step;
-            mutators::changeLife(player, ges, -amount, &step);
+            // S5c: redirected damage is still damage, so `IsDamage$ True` life-loss replacements apply.
+            mutators::changeLife(player, ges, -amount, &step, true);
             if (step.lifeDelta != 0) {
                 undoSteps.append(step);
             }
