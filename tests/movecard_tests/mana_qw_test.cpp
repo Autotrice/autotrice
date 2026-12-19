@@ -38,7 +38,9 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/cost_modifier.h>
 #include <libcockatrice/rules/mana_ability.h>
+#include <libcockatrice/rules/unless_spec.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -103,6 +105,11 @@ const char *kScripts[][2] = {
     {"dork", "Name:Test Dork\nManaCost:G\nTypes:Creature Elf\nPT:1/1\nA:AB$ Mana | Cost$ T | Produced$ G\n"},
     {"legend", "Name:Test Legend\nManaCost:1 W U\nTypes:Legendary Creature Human\nPT:2/2\n"},
     {"red", "Name:Test Red\nManaCost:R\nTypes:Creature Goblin\nPT:1/1\n"},
+    {"led", "Name:Test LED\nManaCost:0\nTypes:Artifact\n"
+            "A:AB$ Mana | Cost$ T Discard<0/Hand> | Produced$ Combo Any | Amount$ 3\n"},
+    {"qrock", "Name:Test QRock\nManaCost:2\nTypes:Artifact\n"
+              "A:AB$ Mana | Cost$ T | Produced$ C\n"
+              "A:AB$ Mana | Cost$ 2 Q | Produced$ Any\n"},
 };
 
 // Real Forge scripts (the cards keep their names).
@@ -114,10 +121,13 @@ const char *kReal[][2] = {
     {"m/miraris_wake.txt", "Mirari's Wake"},
 };
 
-std::string makeDeck()
+std::string makeDeck(const QStringList &extra = {})
 {
     DeckList deck;
     for (const char *name : {"Test Rock", "Test Signet", "Test Dork", "Test Legend", "Test Red"}) {
+        deck.addCard(name, "main");
+    }
+    for (const QString &name : extra) {
         deck.addCard(name, "main");
     }
     for (const auto &[path, name] : kReal) {
@@ -185,7 +195,7 @@ protected:
         rng = nullptr;
     }
 
-    void startGame(bool automate = true)
+    void startGame(bool automate = true, const QStringList &extra = {})
     {
         GameConfig config{.creatorInfo = users[0],
                           .gameId = 1,
@@ -214,7 +224,7 @@ protected:
             players[i] = qobject_cast<Server_Player *>(all.value(i));
             ASSERT_NE(players[i], nullptr);
             Command_DeckSelect cmd;
-            cmd.set_deck(makeDeck());
+            cmd.set_deck(makeDeck(extra));
             GameEventStorage ges;
             ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
             players[i]->setReadyStart(true);
@@ -259,6 +269,24 @@ protected:
         }
         ADD_FAILURE() << "no " << name.toStdString();
         return nullptr;
+    }
+
+    /// Moves @p count cards from the library into @p player's hand; returns how many moved.
+    static int drawToHand(Server_Player *player, int count)
+    {
+        Server_CardZone *deck = zone(player, ZoneNames::DECK);
+        Server_CardZone *hand = zone(player, ZoneNames::HAND);
+        int moved = 0;
+        for (int i = 0; i < count && deck && hand && !deck->getCards().isEmpty(); ++i) {
+            CardToMove move;
+            move.set_card_id(0);
+            GameEventStorage ges;
+            if (player->moveCard(ges, deck, {&move}, hand, 0, 0) != Response::RespOk) {
+                break;
+            }
+            ++moved;
+        }
+        return moved;
     }
 
     static int pool(Server_Player *player, const QString &counterName)
@@ -357,6 +385,64 @@ TEST(ManaQwParseTest, ReflectedBonusesAndReflectIsParse)
     ASSERT_EQ(abilities.size(), 1);
     EXPECT_TRUE(abilities[0].reflectIs);
     EXPECT_TRUE(abilities[0].isSupported()) << abilities[0].unsupported.join(",").toStdString();
+}
+
+// P8 tail: a `Sac<1/A;B>` cost words its alternatives with `;` like a ChangeType$ does with `,`.
+TEST(ManaQwParseTest, SacrificeCostReadsSemicolonAlternatives)
+{
+    const rules::CardScript script = rules::CardScript::parse(
+        "Name:S\nManaCost:1 B\nTypes:Creature Human Cleric\nPT:1/2\n"
+        "A:AB$ Mana | Cost$ T Sac<1/Creature.Black;Creature.Artifact/black or artifact creature> | Produced$ B\n");
+    const auto abilities = rules::manaAbilities(script.faces.first());
+    ASSERT_EQ(abilities.size(), 1);
+    EXPECT_TRUE(abilities[0].isSupported()) << abilities[0].unsupported.join(",").toStdString();
+    EXPECT_EQ(abilities[0].sacValid, "Creature.Black,Creature.Artifact");
+    EXPECT_TRUE(abilities[0].sacSelector.isSupported()) << abilities[0].sacSelector.unsupported.join(",").toStdString();
+}
+
+// P8 tail: `Discard<0/Hand>` discards the whole hand, with nothing to pick.
+TEST(ManaQwParseTest, DiscardWholeHandIsReadWithoutAPick)
+{
+    const rules::CardScript script =
+        rules::CardScript::parse("Name:L\nManaCost:0\nTypes:Artifact\n"
+                                 "A:AB$ Mana | Cost$ T Discard<0/Hand> | Produced$ Combo Any | Amount$ 3\n");
+    const auto abilities = rules::manaAbilities(script.faces.first());
+    ASSERT_EQ(abilities.size(), 1);
+    EXPECT_TRUE(abilities[0].isSupported()) << abilities[0].unsupported.join(",").toStdString();
+    EXPECT_EQ(abilities[0].cardPick.kind, "Discard");
+    EXPECT_TRUE(abilities[0].cardPick.wholeHand);
+    EXPECT_EQ(abilities[0].cardPick.amount, 0);
+}
+
+// P8 tail: an unless cost may be paid by milling (Deep Spawn) or by exiling the payer's own graveyard cards.
+TEST(ManaQwParseTest, UnlessCostsMillAndExileFromGrave)
+{
+    const rules::UnlessSpec mill =
+        rules::UnlessSpec::parse(rules::ScriptAbility::parse("DB$ Sacrifice | UnlessCost$ Mill<2> | UnlessPayer$ You"));
+    EXPECT_TRUE(mill.isSupported()) << mill.unsupported.join(",").toStdString();
+    ASSERT_TRUE(mill.hasPart);
+    EXPECT_EQ(mill.part.kind, "Mill");
+    EXPECT_EQ(mill.paymentLink().api, "Mill");
+    EXPECT_EQ(mill.paymentLink().param("NumCards"), "2");
+    EXPECT_EQ(mill.partText(), "mill 2 card(s)");
+
+    const rules::UnlessSpec exile = rules::UnlessSpec::parse(rules::ScriptAbility::parse(
+        "DB$ Draw | ValidTgts$ Player | UnlessCost$ ExileFromGrave<1/Card> | UnlessPayer$ Targeted"));
+    EXPECT_TRUE(exile.isSupported()) << exile.unsupported.join(",").toStdString();
+    ASSERT_TRUE(exile.hasPart);
+    EXPECT_EQ(exile.part.kind, "ExileFromGrave");
+}
+
+// P8 tail: Activator$ You.Active / Player.!Active are read (Professor Hojo, Defense Grid).
+TEST(ManaQwParseTest, CostModifierReadsActivePlayerActivators)
+{
+    const rules::CostModifier hojo = rules::CostModifier::parse(rules::ScriptAbility::parse(
+        "Mode$ ReduceCost | ValidCard$ Card | ValidSpell$ Activated.YouCtrl | ValidTarget$ Creature.YouCtrl | "
+        "Type$ Ability | Activator$ You.Active | Amount$ 2"));
+    EXPECT_EQ(hojo.activator, rules::CostModifier::Activator::YouActive);
+    const rules::CostModifier grid = rules::CostModifier::parse(
+        rules::ScriptAbility::parse("Mode$ RaiseCost | Activator$ Player.!Active | Type$ Spell | Amount$ 3"));
+    EXPECT_EQ(grid.activator, rules::CostModifier::Activator::NotActive);
 }
 
 /// Kinnan: tapping a nonland permanent for mana adds one more of that type (colourless counts); lands get nothing.
@@ -483,6 +569,53 @@ TEST_F(ManaTest, PlazaOfHeroesReflectsMyLegendaryPermanents)
     EXPECT_EQ(undoMana(players[0], undo), Response::RespOk);
     EXPECT_EQ(totalPool(players[0]), 0);
     EXPECT_FALSE(plaza->getTapped());
+}
+
+/// Lion's Eye Diamond: `T Discard<0/Hand>` discards the whole hand for three mana of one colour; undo gives it back.
+TEST_F(ManaTest, LionEyeDiamondDiscardsTheWholeHandAndUndoRestoresIt)
+{
+    startGame(true, {"Test LED"});
+    Server_Card *led = put(players[0], "Test LED");
+    ASSERT_EQ(drawToHand(players[0], 2), 2);
+    Server_CardZone *hand = zone(players[0], ZoneNames::HAND);
+    const int handBefore = hand ? int(hand->getCards().size()) : 0;
+    ASSERT_GT(handBefore, 0);
+    GameEventStorage ges;
+    ASSERT_EQ(tap(players[0], led, ges, 0, {"R"}).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "r"), 3);
+    EXPECT_EQ(hand->getCards().size(), 0);
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), handBefore);
+    GameEventStorage undo;
+    EXPECT_EQ(undoMana(players[0], undo), Response::RespOk);
+    EXPECT_EQ(totalPool(players[0]), 0);
+    EXPECT_EQ(hand->getCards().size(), handBefore);
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 0);
+}
+
+/// Pili-Pala shape: a `Q` cost untaps the source instead of tapping it, and undo taps it again.
+TEST_F(ManaTest, UntapSymbolCostUntapsTheSourceAndUndoRetaps)
+{
+    startGame(true, {"Test QRock"});
+    Server_Card *qrock = put(players[0], "Test QRock");
+    Server_Card *forest = put(players[0], "Forest");
+    GameEventStorage ges;
+    ASSERT_EQ(tap(players[0], qrock, ges, 0).code, Response::RespOk); // {T}: one colourless
+    ASSERT_TRUE(qrock->getTapped());
+    ASSERT_EQ(tap(players[0], forest, ges).code, Response::RespOk);          // one green
+    ASSERT_EQ(tap(players[0], qrock, ges, 1, {"R"}).code, Response::RespOk); // {2}, {Q}: pays both, untaps
+    EXPECT_FALSE(qrock->getTapped());
+    EXPECT_EQ(pool(players[0], "r"), 1);
+    EXPECT_EQ(totalPool(players[0]), 1);
+    // An untapped permanent can't pay {Q}.
+    EXPECT_NE(tap(players[0], qrock, ges, 1, {"R"}).code, Response::RespOk);
+    GameEventStorage undo;
+    EXPECT_EQ(undoMana(players[0], undo), Response::RespOk);
+    EXPECT_TRUE(qrock->getTapped());
+    EXPECT_EQ(totalPool(players[0]), 2);
+    EXPECT_EQ(undoMana(players[0], undo), Response::RespOk); // forest
+    EXPECT_EQ(undoMana(players[0], undo), Response::RespOk); // the {T} activation
+    EXPECT_FALSE(qrock->getTapped());
+    EXPECT_EQ(totalPool(players[0]), 0);
 }
 
 class ManaBonusPickTest : public ::testing::Test

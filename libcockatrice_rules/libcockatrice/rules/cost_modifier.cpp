@@ -209,6 +209,14 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
     } else if (mod.activatorText == QLatin1String("Opponent") ||
                mod.activatorText == QLatin1String("Player.Opponent")) {
         mod.activator = Activator::Opponent;
+    } else if (mod.activatorText == QLatin1String("You.Active")) {
+        // Professor Hojo: the static's controller, during their own turn.
+        mod.activator = Activator::YouActive;
+    } else if (mod.activatorText == QLatin1String("Player.Active")) {
+        mod.activator = Activator::Active;
+    } else if (mod.activatorText == QLatin1String("Player.!Active")) {
+        // Defense Grid: "except during its controller's turn", i.e. the caster is not the active player.
+        mod.activator = Activator::NotActive;
     } else {
         mod.activator = Activator::Other;
     }

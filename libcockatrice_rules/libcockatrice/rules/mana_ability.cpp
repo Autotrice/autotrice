@@ -175,6 +175,8 @@ void parseReflected(const ScriptAbility &ability, ManaAbility &out)
 struct CostShape
 {
     bool tap = false;
+    /// `Q` (the untap symbol): the permanent must be tapped and becomes untapped, opposite to `T`.
+    bool untap = false;
     int life = 0;
     bool sacSelf = false;
     /// `Exile<1/CARDNAME>` (`Exile`) or `Return<1/CARDNAME>` (`Hand`): the same self-leaving cost as sacSelf (which is
@@ -228,7 +230,8 @@ CostShape costShape(const ScriptAbility &ability)
     QString tapRaw;
     const Cost cost = Cost::parse(ability.param(QStringLiteral("Cost")));
     shape.tap = cost.tap;
-    if (cost.untap) {
+    shape.untap = cost.untap && !cost.tap;
+    if (cost.untap && cost.tap) {
         shape.blocker = QStringLiteral("Q");
         return shape;
     }
@@ -281,8 +284,9 @@ CostShape costShape(const ScriptAbility &ability)
             shape.selfDestination =
                 part.kind == QLatin1String("Exile") ? QStringLiteral("Exile") : QStringLiteral("Hand");
         } else if (part.kind == QLatin1String("Sac") && !shape.sacSelf && shape.sacValid.isEmpty() && !part.amountIsX &&
-                   part.amount == 1 && !part.selector.isEmpty() && ValidSelector::parse(part.selector).isSupported()) {
-            shape.sacValid = part.selector;
+                   part.amount == 1 && !part.selector.isEmpty() &&
+                   ValidSelector::parse(costSelector(part.selector)).isSupported()) {
+            shape.sacValid = costSelector(part.selector);
             shape.sacDescription = part.description;
         } else if (part.kind == QLatin1String("tapXType") && shape.tapValid.isEmpty() && !part.amountIsX &&
                    part.amount >= 1 && !part.selector.isEmpty() && !part.targetsSelf() &&
@@ -291,12 +295,20 @@ CostShape costShape(const ScriptAbility &ability)
             shape.tapAmount = part.amount;
             shape.tapDescription = part.description;
             tapRaw = part.raw;
+        } else if (part.kind == QLatin1String("Discard") && part.selector == QLatin1String("Hand") &&
+                   part.amountText.trimmed() == QLatin1String("0") && shape.pickKind.isEmpty()) {
+            // `Discard<0/Hand>`: discard your whole hand (Lion's Eye Diamond); nothing is picked.
+            shape.pickKind = part.kind;
+            shape.pickValid = part.selector;
+            shape.pickAmount = 0;
+            shape.pickDescription = part.description;
+            shape.pickRaw = part.raw;
         } else if ((part.kind == QLatin1String("Discard") || part.kind == QLatin1String("ExileFromGrave") ||
                     part.kind == QLatin1String("ExileFromHand")) &&
                    shape.pickKind.isEmpty() && !part.amountIsX && part.amount >= 1 && !part.selector.isEmpty() &&
-                   ValidSelector::parse(part.selector).isSupported()) {
+                   ValidSelector::parse(costSelector(part.selector)).isSupported()) {
             shape.pickKind = part.kind;
-            shape.pickValid = part.selector;
+            shape.pickValid = costSelector(part.selector);
             shape.pickAmount = part.amount;
             shape.pickDescription = part.description;
             shape.pickRaw = part.raw;
@@ -339,8 +351,9 @@ CostShape costShape(const ScriptAbility &ability)
         shape.blocker = tapRaw; // one pick per activation, and no printed card combines them
     }
     if (!shape.pickKind.isEmpty() &&
-        (shape.sacSelf || !shape.sacValid.isEmpty() || !shape.xCounter.isEmpty() || !shape.counterType.isEmpty())) {
-        shape.blocker = shape.pickRaw; // one card pick per activation
+        (!shape.sacValid.isEmpty() || !shape.xCounter.isEmpty() || !shape.counterType.isEmpty())) {
+        // One card pick per activation; sacrificing the source itself can go with it (Lion's Eye Diamond).
+        shape.blocker = shape.pickRaw;
     }
     if (shape.exert && (shape.sacSelf || !shape.sacValid.isEmpty() || !shape.tapValid.isEmpty() ||
                         !shape.xCounter.isEmpty() || !shape.counterType.isEmpty() || !shape.pickKind.isEmpty())) {
@@ -622,6 +635,7 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
     mana.source = source;
     mana.lifeCost = shape.life;
     mana.taps = shape.tap;
+    mana.untaps = shape.untap;
     mana.sacrificesSelf = shape.sacSelf;
     mana.selfDestination = shape.selfDestination;
     mana.exerts = shape.exert;
@@ -670,8 +684,11 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
     if (!shape.pickKind.isEmpty()) {
         mana.cardPick.kind = shape.pickKind;
         mana.cardPick.valid = shape.pickValid;
-        mana.cardPick.selector = ValidSelector::parse(shape.pickValid);
         mana.cardPick.amount = shape.pickAmount;
+        mana.cardPick.wholeHand = shape.pickValid == QLatin1String("Hand") && shape.pickAmount == 0;
+        if (!mana.cardPick.wholeHand) {
+            mana.cardPick.selector = ValidSelector::parse(shape.pickValid);
+        }
         mana.cardPick.description = shape.pickDescription;
     }
     mana.xCounter = shape.xCounter;
