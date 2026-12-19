@@ -760,10 +760,12 @@ QList<ManaAbility> manaAbilities(const CardFace &face, const QStringList &extraT
 
 bool TypeGrant::removesLandTypesOf(const ScriptAbility &ability)
 {
+    // A granted ability (Alpine Moon's "{T}: Add one mana of any color") is applied by its own reader after the type
+    // change, so it no longer keeps the land-type removal manual. Additive P/T still does: that combination is not
+    // applied end-to-end.
     return ability.has(QStringLiteral("RemoveLandTypes")) &&
            ability.param(QStringLiteral("RemoveLandTypes")).trimmed() == QLatin1String("True") &&
-           !ability.has(QStringLiteral("AddAbility")) && !ability.has(QStringLiteral("AddPower")) &&
-           !ability.has(QStringLiteral("AddToughness"));
+           !ability.has(QStringLiteral("AddPower")) && !ability.has(QStringLiteral("AddToughness"));
 }
 
 bool TypeRemoval::isKey(const QString &key)
@@ -785,7 +787,7 @@ bool TypeRemoval::isOn(const ScriptAbility &ability)
 bool TypeGrant::isOn(const ScriptAbility &ability)
 {
     return ability.has(QStringLiteral("AddType")) || ability.has(QStringLiteral("AddAllCreatureTypes")) ||
-           TypeRemoval::isOn(ability);
+           TypeRemoval::isOn(ability) || ability.has(QStringLiteral("RemoveLandTypes"));
 }
 
 void TypeRemoval::apply(QStringList &types, const QStringList &add, const QStringList &planeswalkerTypes) const
@@ -870,7 +872,7 @@ void parseTypeRemoval(const ScriptAbility &ability,
 {
     if (ability.has(QStringLiteral("RemoveLandTypes"))) {
         // Its own reason: callers that read RemoveLandTypes$ with AddType$ take the `param:` one back.
-        grant.unsupported.append(QStringLiteral("removal:with-RemoveLandTypes"));
+        grant.unsupported.append(QStringLiteral("param:RemoveLandTypes"));
     }
     ScriptAbility rest = ability; // the line without its removals, for the readers of its other parts
     rest.params.clear();
@@ -898,7 +900,10 @@ void parseTypeRemoval(const ScriptAbility &ability,
             grant.removal.artifactTypes = true;
         }
     }
-    for (const char *key : {"AddAbility", "AddTrigger", "AddSVar", "AddStaticAbility"}) {
+    // CONT-BECOMES: an ability, trigger or SVar grant is another layer read by its own server path, so it does not
+    // block the type change. A granted static is kept out: it may itself change types, and the two would have to be
+    // applied in one layer order.
+    for (const char *key : {"AddStaticAbility"}) {
         if (ability.has(QLatin1String(key))) {
             grant.unsupported.append(QStringLiteral("param:") + QLatin1String(key));
         }

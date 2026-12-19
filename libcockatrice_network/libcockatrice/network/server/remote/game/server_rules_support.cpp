@@ -519,7 +519,8 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
             const rules::TypeGrant grant = onTable ? (effect ? typeGrantOf(ability, face->svars, &removesLand)
                                                              : typeGrantOf(*face, ability, &removesLand))
                                                    : rules::TypeGrant::parse(ability, face->svars, true);
-            if (!grant.supported() || !grant.zones.names(zoneWord)) {
+            // A pure RemoveLandTypes$ line has no types of its own: the removal flag is what the server applies.
+            if ((!grant.supported() && !removesLand) || !grant.zones.names(zoneWord)) {
                 return;
             }
             // SET-PT-STATION: `Station$ N` grants only while the source has N or more charge counters.
