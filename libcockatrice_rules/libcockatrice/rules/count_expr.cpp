@@ -164,6 +164,7 @@ struct CountExpr::Node
     ValidSelector selector;
     bool battlefield = false;
     bool exile = false; ///< `Count$ValidExile <selector>`: count the cards in exile
+    bool stack = false; ///< `Count$ValidStack <selector>`: count the cards on the stack
     bool graveyard = false;
     bool oppHands = false;
     bool colors = false; ///< `$Colors`: the number of distinct colours among the matching cards instead of their count
@@ -504,6 +505,9 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
     };
     if (node.exile && (!board.exileKnown || !scan(board.yourExile, true) || !scan(board.oppExiles, true))) {
         return std::nullopt; // the server didn't list exile, so a count would be a guess
+    }
+    if (node.stack && !scan(board.stackCards, true)) {
+        return std::nullopt;
     }
     if ((node.battlefield && !scan(board.battlefield)) || (node.graveyard && !scan(board.yourGraveyard, true)) ||
         (node.graveyard && !scan(board.oppGraveyards, true))) {
@@ -3066,15 +3070,19 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     const bool plain = keyword == QLatin1String("Valid") || keyword == QLatin1String("ValidBattlefield") ||
                        keyword == QLatin1String("LastStateBattlefieldWithFallback");
     const bool grave = keyword == QLatin1String("ValidGraveyard");
+    // `Count$ValidStack Card`: the objects on the stack (spells and offered abilities), read from
+    // BoardView::stackCards.
+    const bool onStack = keyword == QLatin1String("ValidStack");
     const bool both = keyword == QLatin1String("ValidBattlefield,Graveyard") ||
                       keyword == QLatin1String("ValidGraveyard,Battlefield");
-    if ((!plain && !grave && !both) || arg.isEmpty()) {
+    if ((!plain && !grave && !both && !onStack) || arg.isEmpty()) {
         reasons.append(QStringLiteral("count:") + keyword.section(QLatin1Char('.'), 0, 0));
         return nullptr;
     }
     node->kind = Node::Cards;
     node->battlefield = plain || both;
     node->graveyard = grave || both;
+    node->stack = onStack;
     // `Count$Valid Saga.YouCtrl$CardCounters.LORE`: the counters of one type on the matching permanents.
     QString selectorText = arg;
     const int greatestAt = arg.indexOf(QLatin1String("$Greatest"));
@@ -3235,7 +3243,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         }
         selectorText = m.captured(1) + (rest.isEmpty() ? QString() : QLatin1Char('.') + rest.join(QLatin1Char('+')));
     }
-    if (!parseCountSelector(selectorText, node->graveyard, *node, reasons)) {
+    if (!parseCountSelector(selectorText, node->graveyard || node->stack, *node, reasons)) {
         return nullptr;
     }
     return node;
