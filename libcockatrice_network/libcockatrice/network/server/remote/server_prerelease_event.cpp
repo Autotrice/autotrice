@@ -11,6 +11,7 @@
 
 #include <QMetaObject>
 #include <QRandomGenerator>
+#include <QTimer>
 #include <libcockatrice/protocol/pb/event_prerelease.pb.h>
 
 Server_PrereleaseEvent::Server_PrereleaseEvent(Server_Room *_room,
@@ -186,6 +187,7 @@ Response::ResponseCode Server_PrereleaseEvent::startNextRound(const QString &req
     }
     roundGameIds.append(gameIds);
     persist();
+    scheduleRoundTimer(round, roundMinutes * 60);
 
     sendPairings();
     sendStandings();
@@ -458,6 +460,73 @@ void Server_PrereleaseEvent::restoreEngine(const QJsonObject &state)
         }
         roundGameIds.append(ids);
     }
+    sendPairings();
+    sendStandings();
+
+    // A resumed open round keeps its clock: enforce what is left of it.
+    const bool open = commanderSealed ? podEvent.roundOpen() : event.roundOpen();
+    if (open && roundStartedAt.isValid()) {
+        const qint64 left = qint64(roundMinutes) * 60 - roundStartedAt.secsTo(QDateTime::currentDateTimeUtc());
+        const int round = commanderSealed ? podEvent.roundNumber() : event.roundNumber();
+        scheduleRoundTimer(round, static_cast<int>(qBound<qint64>(0, left, qint64(roundMinutes) * 60)));
+    }
+}
+
+void Server_PrereleaseEvent::scheduleRoundTimer(int round, int seconds)
+{
+    const QSharedPointer<Server_PrereleaseEvent> self = sharedFromThis();
+    if (!self) {
+        return;
+    }
+    QTimer::singleShot(qMax(0, seconds) * 1000, room, [weak = QWeakPointer<Server_PrereleaseEvent>(self), round] {
+        if (const QSharedPointer<Server_PrereleaseEvent> event = weak.toStrongRef()) {
+            event->onRoundTimeUp(round);
+        }
+    });
+}
+
+void Server_PrereleaseEvent::closeMatchGame(int gameId)
+{
+    if (gameId < 0) {
+        return;
+    }
+    QReadLocker gamesLocker(&room->gamesLock);
+    if (Server_Game *game = room->getGames().value(gameId)) {
+        game->forceClose();
+    }
+}
+
+void Server_PrereleaseEvent::onRoundTimeUp(int round)
+{
+    QMutexLocker locker(&mutex);
+    const int current = commanderSealed ? podEvent.roundNumber() : event.roundNumber();
+    const bool open = commanderSealed ? podEvent.roundOpen() : event.roundOpen();
+    if (round < 1 || round != current || !open) {
+        return; // a late timer, or the round already finished
+    }
+    const QList<int> gameIds = roundGameIds.value(round - 1);
+    if (commanderSealed) {
+        const QList<swiss::Pod> tables = podEvent.pairings(round);
+        for (int i = 0; i < tables.size(); ++i) {
+            const swiss::Pod &pod = tables.at(i);
+            if (pod.isBye() || podEvent.hasResult(round, pod.players.first())) {
+                continue;
+            }
+            podEvent.report({pod.players, {}, true});
+            closeMatchGame(gameIds.value(i, -1));
+        }
+    } else {
+        const QList<swiss::Pairing> tables = event.pairings(round);
+        for (int i = 0; i < tables.size(); ++i) {
+            const swiss::Pairing &pair = tables.at(i);
+            if (pair.isBye() || event.hasResult(round, pair.first)) {
+                continue;
+            }
+            event.report({pair.first, pair.second, 0, 0, 0, true});
+            closeMatchGame(gameIds.value(i, -1));
+        }
+    }
+    persist();
     sendPairings();
     sendStandings();
 }
