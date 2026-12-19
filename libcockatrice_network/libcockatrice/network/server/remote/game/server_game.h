@@ -1056,6 +1056,13 @@ public:
     Response::ResponseCode acceptDraw(int playerId, GameEventStorage &ges);
     /** @brief Any other game action withdraws a pending draw offer. */
     void withdrawDrawOffer(GameEventStorage &ges);
+    /** @brief Closes a game the event ended (its round clock ran out): no more commands, the table is gone. */
+    void forceClose();
+    /** @brief Whether the game has been closed (it is deleted once the event loop runs). */
+    bool isGameClosed() const
+    {
+        return gameClosed;
+    }
 
     /** @brief Get the current game lifecycle strategy (non-owning). */
     Server_GameLifecycleStrategy *getLifecycleStrategy() const
