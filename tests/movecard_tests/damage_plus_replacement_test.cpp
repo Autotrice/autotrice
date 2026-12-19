@@ -42,6 +42,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng = nullptr; is defined by the server library this test links, so it is not redefined here.
 
 namespace
 {
@@ -97,6 +98,23 @@ public:
 const char *kScripts[][2] = {
     {"anybolt", "Name:Test Any Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    // S5b: Effect-held DamageDone lines that read the held set in their selectors and bodies.
+    {"muzzle", "Name:Test Muzzle\nManaCost:W\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Creature | RememberObjects$ "
+               "Targeted | ExileOnMoved$ Battlefield | ReplacementEffects$ Mute\n"
+               "SVar:Mute:Event$ DamageDone | Prevent$ True | ValidTarget$ Card.IsRemembered\n"},
+    {"lendguard", "Name:Test Lendguard\nManaCost:W\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Player | "
+                  "RememberObjects$ Targeted | ReplacementEffects$ RGuard\n"
+                  "SVar:RGuard:Event$ DamageDone | Prevent$ True | ValidTarget$ Player.IsRemembered\n"},
+    {"sacrifice", "Name:Test Sacrifice\nManaCost:W\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Creature | "
+                  "RememberObjects$ Targeted | ReplacementEffects$ DamageEvent\n"
+                  "SVar:DamageEvent:Event$ DamageDone | ValidTarget$ You | ReplaceWith$ Sac | DamageTarget$ "
+                  "Remembered\n"
+                  "SVar:Sac:DB$ ReplaceEffect | VarName$ Affected | VarValue$ Remembered | VarType$ Card\n"},
+    {"deflect", "Name:Test Deflect\nManaCost:W\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Player | RememberObjects$ "
+                "Targeted | ReplacementEffects$ DamageEvent\n"
+                "SVar:DamageEvent:Event$ DamageDone | ValidTarget$ You | ReplaceWith$ Send | DamageTarget$ "
+                "Remembered\n"
+                "SVar:Send:DB$ ReplaceEffect | VarName$ Affected | VarValue$ Remembered | VarType$ Player\n"},
 };
 
 const std::pair<const char *, const char *> kRealCards[] = {
@@ -108,6 +126,11 @@ const std::pair<const char *, const char *> kRealCards[] = {
 std::string makeDeck()
 {
     DeckList deck;
+    for (const char *name : {"Test Muzzle", "Test Lendguard", "Test Sacrifice", "Test Deflect"}) {
+        for (int i = 0; i < 4; ++i) {
+            deck.addCard(name, "main");
+        }
+    }
     for (int i = 0; i < 4; ++i) {
         deck.addCard("Test Any Bolt", "main");
         deck.addCard("Test Bear", "main");
@@ -288,6 +311,39 @@ protected:
         GameEventStorage ges;
         return player->cmdUndoResolve(cmd, rc, ges);
     }
+
+    static Response::ResponseCode
+    declare(Server_Player *player, const Server_Card *card, int defenderPlayer, GameEventStorage &ges)
+    {
+        Command_DeclareAttacker cmd;
+        cmd.set_card_id(card->getId());
+        cmd.set_defender_player_id(defenderPlayer);
+        cmd.set_defender_card_id(-1);
+        ResponseContainer rc(0);
+        return player->cmdDeclareAttacker(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode confirm(Server_Player *player, GameEventStorage &ges)
+    {
+        Command_ConfirmCombat cmd;
+        cmd.set_step(Command_ConfirmCombat::ATTACKERS);
+        ResponseContainer rc(0);
+        return player->cmdConfirmCombat(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode confirmBlocks(Server_Player *player, GameEventStorage &ges)
+    {
+        Command_ConfirmCombat cmd;
+        cmd.set_step(Command_ConfirmCombat::BLOCKERS);
+        ResponseContainer rc(0);
+        return player->cmdConfirmCombat(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode dealRaw(Server_Player *player, GameEventStorage &ges, ResponseContainer &rc)
+    {
+        Command_DealCombatDamage cmd;
+        return player->cmdDealCombatDamage(cmd, rc, ges);
+    }
 };
 
 } // namespace
@@ -355,4 +411,131 @@ TEST_F(DamagePlusBolt, FullyPreventedDamageIsNotRaised)
 {
     NEEDS_CARDS();
     EXPECT_EQ(boltLoses(1, {{0, "Ojer Axonil, Deepest Might"}, {1, "Guardian Seraph"}}), 0);
+}
+
+// S5b: an Effect's `ValidTarget$ Card.IsRemembered` line shields only the card it remembers, and the damage undo
+// takes the shield's answer back with it.
+TEST_F(DamagePlusTest, EffectShieldCoversOnlyTheRememberedCreatureAndUndoes)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *other = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *muzzle = put(players[0], "Test Muzzle", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], muzzle, mine), Response::RespOk);
+    GameEventStorage shield;
+    ASSERT_EQ(resolve(players[0], muzzle, shield), Response::RespOk) << refusalOf(shield).toStdString();
+
+    Server_Card *bolt = put(players[0], "Test Any Bolt", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], bolt, mine), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], bolt, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(mine->getDamage(), 0);
+
+    Server_Card *bolt2 = put(players[0], "Test Any Bolt", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], bolt2, other), Response::RespOk);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], bolt2, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
+    EXPECT_EQ(other->getDamage(), 1);
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(other->getDamage(), 0);
+}
+
+// S5b: `ValidTarget$ Player.IsRemembered` shields the remembered player (the card form above is not a player).
+TEST_F(DamagePlusTest, EffectShieldCoversOnlyTheRememberedPlayerAndUndoes)
+{
+    startGame();
+    Server_Card *guard = put(players[0], "Test Lendguard", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], guard, players[1]), Response::RespOk);
+    GameEventStorage shield;
+    ASSERT_EQ(resolve(players[0], guard, shield), Response::RespOk) << refusalOf(shield).toStdString();
+
+    Server_Card *bolt = put(players[0], "Test Any Bolt", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], bolt, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], bolt, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[1]), 40);
+
+    Server_Card *bolt2 = put(players[0], "Test Any Bolt", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], bolt2, players[2]), Response::RespOk);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], bolt2, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
+    EXPECT_EQ(life(players[2]), 39);
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(life(players[2]), 40);
+}
+
+// S5b: an Effect's `ReplaceEffect ... VarValue$ Remembered | VarType$ Card` body sends damage to the remembered card,
+// and undo gives it back.
+TEST_F(DamagePlusTest, EffectRedirectsDamageToTheRememberedCreatureAndUndoes)
+{
+    startGame();
+    Server_Card *remembered = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *sacrifice = put(players[0], "Test Sacrifice", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], sacrifice, remembered), Response::RespOk);
+    GameEventStorage route;
+    ASSERT_EQ(resolve(players[0], sacrifice, route), Response::RespOk) << refusalOf(route).toStdString();
+
+    Server_Card *bolt = put(players[0], "Test Any Bolt", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], bolt, players[0]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], bolt, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[0]), 40);
+    EXPECT_EQ(remembered->getDamage(), 1);
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(remembered->getDamage(), 0);
+}
+
+// S5b: the same body with `VarType$ Player` sends the damage to the remembered player.
+TEST_F(DamagePlusTest, EffectRedirectsDamageToTheRememberedPlayerAndUndoes)
+{
+    startGame();
+    Server_Card *deflect = put(players[0], "Test Deflect", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], deflect, players[1]), Response::RespOk);
+    GameEventStorage route;
+    ASSERT_EQ(resolve(players[0], deflect, route), Response::RespOk) << refusalOf(route).toStdString();
+
+    Server_Card *bolt = put(players[0], "Test Any Bolt", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], bolt, players[0]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], bolt, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[0]), 40);
+    EXPECT_EQ(life(players[1]), 39);
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 40);
+}
+
+// S5b: combat damage to the Effect's controller is sent to the remembered creature too, and undo takes it back.
+TEST_F(DamagePlusTest, CombatDamageIsRedirectedToTheRememberedCreatureAndUndoes)
+{
+    startGame();
+    Server_Card *remembered = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *attacker = put(players[1], "Test Bear", ZoneNames::TABLE);
+    attacker->setPT("2/2");
+    game->setActivePlayer(1);
+    game->setActivePhase(5); // declare attackers
+    GameEventStorage attackers;
+    ASSERT_EQ(declare(players[1], attacker, 0, attackers), Response::RespOk);
+    ASSERT_EQ(confirm(players[1], attackers), Response::RespOk);
+    game->setActivePhase(6); // declare blockers
+    GameEventStorage blockers;
+    ASSERT_EQ(confirmBlocks(players[0], blockers), Response::RespOk);
+
+    // The shield is made during combat: an end-of-turn Effect would have lapsed when the turn changed above.
+    Server_Card *sacrifice = put(players[0], "Test Sacrifice", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], sacrifice, remembered), Response::RespOk);
+    GameEventStorage route;
+    ASSERT_EQ(resolve(players[0], sacrifice, route), Response::RespOk) << refusalOf(route).toStdString();
+
+    GameEventStorage ges;
+    ResponseContainer rc(0);
+    ASSERT_EQ(dealRaw(players[1], ges, rc), Response::RespOk);
+    EXPECT_EQ(life(players[0]), 40);
+    EXPECT_EQ(remembered->getDamage(), 2);
+
+    ASSERT_EQ(undoResolve(players[1]), Response::RespOk);
+    EXPECT_EQ(remembered->getDamage(), 0);
 }
