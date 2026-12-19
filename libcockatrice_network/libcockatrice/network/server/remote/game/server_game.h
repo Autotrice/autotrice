@@ -77,7 +77,7 @@ enum class DutyMoment;
 struct CombatAdvance;
 struct EffectStatic;
 struct EndOfTurnBuff;
-struct GameConfig;
+#include "game_config.h"
 struct GameRoleInfo;
 struct PendingResolve;
 struct ResolveRecord;
@@ -1049,8 +1049,11 @@ public:
         return prereleaseEventId;
     }
     /** @brief Marks this game as a match of prerelease event @p eventId that only @p players may sit in. */
-    void
-    setPrereleaseMatch(int eventId, const QStringList &players, bool commanderSealed = false, bool draftEvent = false);
+    void setPrereleaseMatch(int eventId,
+                            const QStringList &players,
+                            bool commanderSealed = false,
+                            bool draftEvent = false,
+                            const CommanderLimitedConfig &rules = {});
 
     /** @brief The match result strategy (non-owning). */
     Server_MatchResultStrategy *getMatchResultStrategy() const
