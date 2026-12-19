@@ -30,6 +30,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -268,10 +269,14 @@ TEST_F(ChangeZoneAttachedToTest, SupportCheck)
     EXPECT_FALSE(reasons("DB$ ChangeZone | Defined$ Self | Origin$ Graveyard | Destination$ Battlefield | "
                          "AttachedTo$ TriggeredCardLKICopy")
                      .contains(attachedTo));
+    // Q2d: a card chosen earlier, and a targeted return attached to the source, are read too.
+    EXPECT_FALSE(reasons("DB$ ChangeZone | Defined$ Self | Origin$ Graveyard | Destination$ Battlefield | "
+                         "AttachedTo$ ChosenCard")
+                     .contains(attachedTo));
+    EXPECT_FALSE(reasons("DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Aura.YouOwn | "
+                         "AttachedTo$ Self")
+                     .contains(attachedTo));
     // Another host, origin, destination or entering state stays manual.
-    EXPECT_TRUE(reasons("DB$ ChangeZone | Defined$ Self | Origin$ Graveyard | Destination$ Battlefield | "
-                        "AttachedTo$ ChosenCard")
-                    .contains(attachedTo));
     EXPECT_TRUE(reasons("DB$ ChangeZone | Defined$ Self | Origin$ Exile | Destination$ Battlefield | "
                         "AttachedTo$ ParentTarget")
                     .contains(attachedTo));
@@ -280,9 +285,6 @@ TEST_F(ChangeZoneAttachedToTest, SupportCheck)
                     .contains(attachedTo));
     EXPECT_TRUE(reasons("DB$ ChangeZone | Defined$ Self | Origin$ Graveyard | Destination$ Battlefield | "
                         "AttachedTo$ ParentTarget | GainControl$ True")
-                    .contains(attachedTo));
-    EXPECT_TRUE(reasons("DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Aura.YouOwn | "
-                        "AttachedTo$ Self")
                     .contains(attachedTo));
 }
 

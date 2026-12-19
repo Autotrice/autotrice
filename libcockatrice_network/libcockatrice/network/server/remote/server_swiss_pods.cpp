@@ -1,6 +1,7 @@
 #include "server_swiss_pods.h"
 
 #include <QHash>
+#include <QJsonArray>
 #include <algorithm>
 
 namespace swiss
@@ -307,6 +308,97 @@ QList<Standing> PodEvent::standings() const
         return a.name < b.name;
     });
     return out;
+}
+
+QJsonObject PodEvent::toJson() const
+{
+    QJsonObject o;
+    QJsonArray nameList;
+    for (const QString &name : names) {
+        nameList.append(name);
+    }
+    o.insert("names", nameList);
+    QJsonArray dropped;
+    for (const QString &name : droppedNames) {
+        dropped.append(name);
+    }
+    o.insert("dropped", dropped);
+    QJsonArray roundList;
+    for (const QList<Pod> &round : rounds) {
+        QJsonArray tables;
+        for (const Pod &pod : round) {
+            QJsonArray players;
+            for (const QString &name : pod.players) {
+                players.append(name);
+            }
+            tables.append(players);
+        }
+        roundList.append(tables);
+    }
+    o.insert("rounds", roundList);
+    QJsonArray resultList;
+    for (const PodResult &r : results) {
+        QJsonObject ro;
+        QJsonArray players;
+        for (const QString &name : r.players) {
+            players.append(name);
+        }
+        ro.insert("players", players);
+        QJsonArray winners;
+        for (const QString &name : r.winners) {
+            winners.append(name);
+        }
+        ro.insert("winners", winners);
+        ro.insert("agreedDraw", r.agreedDraw);
+        resultList.append(ro);
+    }
+    o.insert("results", resultList);
+    QJsonArray resultRounds;
+    for (const int round : resultRound) {
+        resultRounds.append(round);
+    }
+    o.insert("resultRounds", resultRounds);
+    o.insert("maxRounds", maxRounds);
+    o.insert("maxPodSize", maxPodSize);
+    return o;
+}
+
+PodEvent PodEvent::fromJson(const QJsonObject &json)
+{
+    PodEvent e(json.value("maxRounds").toInt(3), json.value("maxPodSize").toInt(4));
+    for (const QJsonValue &v : json.value("names").toArray()) {
+        e.names.append(v.toString());
+    }
+    for (const QJsonValue &v : json.value("dropped").toArray()) {
+        e.droppedNames.insert(v.toString());
+    }
+    for (const QJsonValue &rv : json.value("rounds").toArray()) {
+        QList<Pod> round;
+        for (const QJsonValue &tv : rv.toArray()) {
+            Pod pod;
+            for (const QJsonValue &pv : tv.toArray()) {
+                pod.players.append(pv.toString());
+            }
+            round.append(pod);
+        }
+        e.rounds.append(round);
+    }
+    for (const QJsonValue &v : json.value("results").toArray()) {
+        const QJsonObject ro = v.toObject();
+        PodResult r;
+        for (const QJsonValue &pv : ro.value("players").toArray()) {
+            r.players.append(pv.toString());
+        }
+        for (const QJsonValue &wv : ro.value("winners").toArray()) {
+            r.winners.append(wv.toString());
+        }
+        r.agreedDraw = ro.value("agreedDraw").toBool();
+        e.results.append(r);
+    }
+    for (const QJsonValue &v : json.value("resultRounds").toArray()) {
+        e.resultRound.append(v.toInt());
+    }
+    return e;
 }
 
 } // namespace swiss

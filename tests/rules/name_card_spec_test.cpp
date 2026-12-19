@@ -147,6 +147,72 @@ TEST(NameCardSpecTest, AHiddenZoneMoveMayReadTheName)
                                "ChangeType$ Card.NamedCard | ChangeNum$ 1 | Hidden$ True"));
 }
 
+TEST(NameCardSpecTest, ASpellNamesACardAndATargetedPlayersHandAndLibraryMovesReadIt)
+{
+    // Cranial Extraction and its kind: name a card, then exile every copy from the targeted player's graveyard,
+    // hand and library. The hand and library moves count the target's cards.
+    const char *text =
+        "Name:Test Extraction\nManaCost:4 B\nTypes:Sorcery\n"
+        "A:SP$ NameCard | Defined$ You | ValidCards$ Card.nonLand | SubAbility$ DBYard\n"
+        "SVar:DBYard:DB$ ChangeZoneAll | Origin$ Graveyard | Destination$ Exile | ValidTgts$ Player | "
+        "ChangeType$ Card.NamedCard | SubAbility$ DBHand\n"
+        "SVar:DBHand:DB$ ChangeZone | Origin$ Hand | Destination$ Exile | DefinedPlayer$ TargetedPlayer | "
+        "ChangeType$ Card.NamedCard | ChangeNum$ NumInHand | Chooser$ You | SubAbility$ DBLib\n"
+        "SVar:DBLib:DB$ ChangeZone | Origin$ Library | Destination$ Exile | DefinedPlayer$ Targeted | "
+        "ChangeType$ Card.NamedCard | ChangeNum$ NumInLib | Chooser$ You | Shuffle$ True\n"
+        "SVar:NumInLib:TargetedPlayer$CardsInLibrary\n"
+        "SVar:NumInHand:TargetedPlayer$CardsInHand\n";
+    const FaceSupport s = checkSupport(CardScript::parse(QString::fromLatin1(text)).faces[0]);
+    ASSERT_EQ(s.abilities.size(), 1);
+    EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(",").toStdString();
+}
+
+TEST(NameCardSpecTest, ASpellNamesACardAndAPickAcrossTheTargetsZonesReadsIt)
+{
+    // Ancient Vendetta: one hidden pick across the target's graveyard, hand and library.
+    const char *text = "Name:Test Vendetta\nManaCost:4 B\nTypes:Sorcery\n"
+                       "A:SP$ NameCard | Defined$ You | ValidCards$ Card.nonLand | SubAbility$ DBPick\n"
+                       "SVar:DBPick:DB$ ChangeZone | ValidTgts$ Opponent | ChangeType$ Card.NamedCard | "
+                       "Origin$ Graveyard,Hand,Library | DefinedPlayer$ Targeted | Chooser$ You | Destination$ Exile | "
+                       "ChangeNum$ 4 | Hidden$ True\n";
+    const FaceSupport s = checkSupport(CardScript::parse(QString::fromLatin1(text)).faces[0]);
+    ASSERT_EQ(s.abilities.size(), 1);
+    EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(",").toStdString();
+}
+
+TEST(NameCardSpecTest, ACountTheServerCannotReadKeepsTheMultiZonePickManual)
+{
+    // Memoricide counts the target's cards across three zones; that count is not read yet.
+    const char *text = "Name:Test Memoricide\nManaCost:4 B\nTypes:Sorcery\n"
+                       "A:SP$ NameCard | Defined$ You | ValidCards$ Card.nonLand | SubAbility$ DBPick\n"
+                       "SVar:DBPick:DB$ ChangeZone | ValidTgts$ Player | ChangeType$ Card.NamedCard | "
+                       "Origin$ Graveyard,Hand,Library | DefinedPlayer$ Targeted | Chooser$ You | Destination$ Exile | "
+                       "ChangeNum$ NumTotal | Hidden$ True\n"
+                       "SVar:NumTotal:Count$ValidGraveyard,Hand,Library Card.TargetedPlayerOwn\n";
+    const FaceSupport s = checkSupport(CardScript::parse(QString::fromLatin1(text)).faces[0]);
+    ASSERT_EQ(s.abilities.size(), 1);
+    EXPECT_FALSE(s.abilities[0].supported);
+    EXPECT_TRUE(s.abilities[0].reasons.contains("expr:ChangeZone.ChangeNum"))
+        << s.abilities[0].reasons.join(",").toStdString();
+}
+
+TEST(NameCardSpecTest, ASpellNamesACardAndAGraveyardMoveReadsIt)
+{
+    // Dispossess: the graveyard pick has its own player target and counts that target's graveyard.
+    const char *text =
+        "Name:Test Dispossess\nManaCost:2 B\nTypes:Sorcery\n"
+        "A:SP$ NameCard | Defined$ You | ValidCards$ Card.nonLand | SubAbility$ DBYard\n"
+        "SVar:DBYard:DB$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ValidTgts$ Player | "
+        "ChangeType$ Card.NamedCard | Chooser$ You | ChangeNum$ NumInYard | Hidden$ True | SubAbility$ DBHand\n"
+        "SVar:DBHand:DB$ ChangeZone | Origin$ Hand | Destination$ Exile | DefinedPlayer$ Targeted | "
+        "ChangeType$ Card.NamedCard | ChangeNum$ NumInHand | Chooser$ You\n"
+        "SVar:NumInYard:TargetedPlayer$CardsInGraveyard\n"
+        "SVar:NumInHand:TargetedPlayer$CardsInHand\n";
+    const FaceSupport s = checkSupport(CardScript::parse(QString::fromLatin1(text)).faces[0]);
+    ASSERT_EQ(s.abilities.size(), 1);
+    EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(",").toStdString();
+}
+
 TEST(NameCardSpecTest, ASpellLinkTheServerCannotHandTheNameToIsRefused)
 {
     EXPECT_FALSE(spellSupported("NameCard | Defined$ You | ValidCards$ Card.nonLand | SubAbility$ DBD",

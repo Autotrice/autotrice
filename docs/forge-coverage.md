@@ -1,17 +1,17 @@
-Generated 2026-12-18 from commander-rules 547451497 (FORGE_COVERAGE_SHA) against the Forge cardsfolder. Regenerate with FORGE_CARDSFOLDER, FORGE_COVERAGE_SHA and FORGE_COVERAGE_OUT=docs/forge-coverage.md set, running forge_coverage_test.
+Generated 2026-12-19 from commander-rules 1090f7cf1 (FORGE_COVERAGE_SHA) against the Forge cardsfolder. Regenerate with FORGE_CARDSFOLDER, FORGE_COVERAGE_SHA and FORGE_COVERAGE_OUT=docs/forge-coverage.md set, running forge_coverage_test.
 
 ## Totals
 
-- Fully automated (no blocking reason; includes faces with nothing to do): 28777 (81.1%)
-- Partly automated (something automated, something blocked): 1694 (4.8%)
-- Manual (nothing automated, something blocked): 5000 (14.1%)
+- Fully automated (no blocking reason; includes faces with nothing to do): 29448 (83.0%)
+- Partly automated (something automated, something blocked): 1573 (4.4%)
+- Manual (nothing automated, something blocked): 4450 (12.5%)
 - Files: 34482, faces: 35471
-- Faces with anything automated: 28081 (79.2%)
+- Faces with anything automated: 28634 (80.7%)
 - Faces with no abilities, statics or replacements: 2384 (6.7%)
-- Faces with abilities, all automated: 26393 (74.4%)
-- Faces vetoed by a static or replacement: 1135 (3.2%)
-- Abilities supported: 30550 / 37214 (82.1%)
-- Spell abilities (SP$) supported: 6212 / 7774 (79.9%)
+- Faces with abilities, all automated: 27064 (76.3%)
+- Faces vetoed by a static or replacement: 943 (2.7%)
+- Abilities supported: 31189 / 37214 (83.8%)
+- Spell abilities (SP$) supported: 6368 / 7774 (81.9%)
 
 ## Top 25 refusal reasons by card face
 
@@ -21,168 +21,168 @@ Every blocking reason counted once per face, whether or not it is the only one. 
 |---:|---|
 | 158 | `trigger:ChaosEnsues` |
 | 124 | `duration:Perpetual` |
-| 85 | `replacement:remembered` |
 | 84 | `trigger:SetInMotion` |
-| 67 | `makecard:name` |
+| 68 | `makecard:name` |
 | 58 | `api:Bookkeeping` |
-| 58 | `param:ChangeZone.DefinedPlayer` |
 | 58 | `trigger:PlaneswalkedTo` |
-| 54 | `static:mode.Continuous` |
-| 54 | `targets:none` |
-| 49 | `param:ChangeZone.ChangeType` |
+| 48 | `replacement:remembered` |
 | 45 | `trigger:CrankContraption` |
 | 44 | `trigger:remembered` |
-| 44 | `zone:ChangeZone.Origin.Command` |
-| 42 | `static-param:Continuous.AddTrigger` |
 | 42 | `trigger:Specializes` |
-| 42 | `valid:Player` |
 | 41 | `param:MakeCard.DefinedName` |
-| 40 | `param:ChangeZone.Hidden` |
+| 40 | `valid:Player` |
 | 39 | `api:Draft` |
-| 37 | `trigger-param:Phase.IsPresent` |
-| 37 | `trigger-param:SpellCast.Static` |
-| 35 | `static-param:Continuous.EffectZone` |
+| 37 | `static-param:Continuous.AddTrigger` |
+| 35 | `param:ChangeZone.DefinedPlayer` |
 | 35 | `trigger-param:Phase.CheckSVar` |
 | 34 | `api:PutSticker` |
+| 33 | `param:ChangeZone.Hidden` |
+| 32 | `trigger:Mutates` |
+| 31 | `defined:ChosenCard` |
+| 30 | `targets:none` |
+| 29 | `trigger-param:Phase.IsPresent` |
+| 27 | `static-param:Continuous.IsPresent` |
+| 26 | `param:ChangeZone.ChangeType` |
+| 26 | `param:Play.nothing-remembered` |
 
 ## Sole blockers
 
-3891 faces have exactly one blocking reason (fixing it automates the face); 2803 have two or more. A reason is counted once per face. Counts only, no card names.
+3640 faces have exactly one blocking reason (fixing it automates the face); 2383 have two or more. A reason is counted once per face. Counts only, no card names.
 
 ### Top 40: Spells (SP$ abilities)
 
 | Faces | Reason |
 |---:|---|
-| 10 | `choose:spell-reader` |
-| 8 | `param:ChangeZone.RememberChanged` |
+| 9 | `choose:spell-reader` |
 | 7 | `api:AssembleContraption` |
 | 7 | `count:Teamwork` |
 | 7 | `duration:Perpetual` |
 | 7 | `param:TgtZone` |
+| 7 | `valid:Remembered` |
 | 6 | `api:Bookkeeping` |
-| 6 | `defined:ThisTargetedCard` |
 | 6 | `prompt:after-changezone` |
+| 6 | `targets:many` |
+| 6 | `unless:payer:TargetedController` |
 | 5 | `api:AssignGroup` |
-| 5 | `expr:ChangeZone.ChangeNum` |
-| 5 | `param:Dig.WithMayLook` |
+| 5 | `replacement:DamageDone` |
 | 5 | `static:keyword` |
-| 5 | `static:mode.Continuous` |
-| 5 | `targets:many` |
-| 5 | `unless:payer:TargetedController` |
 | 4 | `api:Airbend` |
 | 4 | `api:BecomesBlocked` |
-| 4 | `count:Exiled` |
+| 4 | `condition:after-changezone` |
 | 4 | `count:Revealed` |
 | 4 | `defined:Sacrificed` |
-| 4 | `dig:optional-confirm` |
 | 4 | `param:Branch.BranchConditionSVar` |
 | 4 | `param:HiddenKeywords` |
 | 4 | `param:Pump.ReplaceDyingDefined` |
-| 4 | `repeat:StoreSVar.UnlessPayer` |
+| 4 | `repeat:until.spliced-pass` |
 | 4 | `token-param:Condition` |
-| 4 | `valid:!CastSaSource` |
-| 4 | `valid:Remembered` |
 | 4 | `valid:Teamwork` |
+| 4 | `valid:cmcEQX` |
 | 3 | `api:Balance` |
 | 3 | `api:BidLife` |
 | 3 | `api:VillainousChoice` |
-| 3 | `condition:after-changezoneall` |
 | 3 | `count:Bargained` |
 | 3 | `count:RevealedCards` |
 | 3 | `count:TopOfLibraryCMC` |
 | 3 | `count:ValidGraveyard,Exile` |
 | 3 | `expr:Dig.DigNum` |
 | 3 | `expr:Token.TokenAmount` |
+| 3 | `param:AtEOT` |
+| 3 | `param:ChangeZone.AtEOT` |
+| 3 | `param:ChangeZone.CheckSVar` |
+| 3 | `param:ChangeZone.DefinedPlayer` |
+| 3 | `param:ChangeZone.NonBasicSpell` |
+| 3 | `param:ChangeZone.RememberChanged` |
 
 ### Top 40: Activated abilities and triggers (A: non-SP, T:)
 
 | Faces | Reason |
 |---:|---|
 | 82 | `trigger:SetInMotion` |
-| 49 | `trigger:ChaosEnsues` |
+| 58 | `trigger:ChaosEnsues` |
 | 45 | `trigger:CrankContraption` |
 | 39 | `trigger:Specializes` |
 | 32 | `trigger:Mutates` |
-| 29 | `static:mode.Continuous` |
 | 23 | `api:Draft` |
 | 16 | `trigger-param:Phase.CheckSVar` |
 | 14 | `trigger:PlaneswalkedTo` |
-| 13 | `param:SubAbility` |
 | 12 | `api:AssembleContraption` |
 | 11 | `api:Abandon` |
 | 11 | `api:PutSticker` |
+| 11 | `param:SubAbility` |
+| 11 | `trigger:endsEffect.mayPlay` |
 | 10 | `api:OpenAttraction` |
-| 9 | `param:ChangeZone.AttachedTo` |
-| 9 | `replacement:prevent:ValidTarget` |
+| 9 | `defined:Counter.TriggeredSourceSA` |
 | 9 | `trigger-param:ChangesZone.CheckSVar` |
-| 9 | `trigger:Attached` |
+| 9 | `trigger:DayTimeChanges` |
 | 8 | `api:Airbend` |
-| 8 | `param:Dig.WithMayLook` |
-| 8 | `trigger:DamageAll` |
+| 8 | `defined:DealDamage.TriggeredDefender.Opponent & Valid Planeswalker.TriggeredDefender` |
+| 8 | `defined:Enchanted` |
+| 8 | `param:AtEOT` |
+| 8 | `valid:cmcEQX` |
 | 7 | `api:Meld` |
 | 7 | `api:VillainousChoice` |
 | 7 | `defined:Animate.TriggeredCardLKICopy` |
-| 7 | `defined:DealDamage.TriggeredDefender.Opponent & Valid Planeswalker.TriggeredDefender` |
-| 7 | `expr:Token.TokenAmount` |
-| 7 | `param:AtEOT` |
-| 7 | `param:ChangeZone.RememberChanged` |
+| 7 | `defined:TriggeredAttackerLKICopy` |
 | 7 | `param:ChangeZone.StaticEffect` |
 | 7 | `param:CopyPermanent.RememberTokens` |
 | 7 | `trigger-param:Attacks.Attacked` |
 | 7 | `trigger-param:Discarded.ValidCause` |
 | 7 | `trigger:FacesDilemma` |
-| 7 | `valid:cmcEQX` |
+| 7 | `zone:ChangeZone.Origin.Exile` |
+| 6 | `api:Heist` |
 | 6 | `defined:Pump.TriggeredAttackers` |
+| 6 | `expr:Token.TokenAmount` |
 | 6 | `grants:Replacements` |
-| 6 | `param:ChangeZone.AtRandom` |
-| 6 | `param:ChangeZone.Transformed` |
-| 6 | `token-param:CheckSVar` |
+| 6 | `param:ChangeZone.AttachedTo` |
+| 6 | `replacement:prevent:ValidTarget` |
+| 6 | `static:mode.Continuous` |
 | 6 | `trigger-param:SpellCast.ValidSA` |
 
 ### Top 40: Statics and replacements (whole face vetoed)
 
 | Faces | Reason |
 |---:|---|
-| 13 | `zone:Continuous.AffectedZone.All` |
-| 11 | `static:Panharmonicon` |
-| 10 | `affected:AttachedBy Self` |
-| 9 | `static:IgnoreLegendRule` |
 | 8 | `replacement:Moved.PayBeforeETB` |
-| 8 | `static:CantPutCounter` |
-| 8 | `static:ReduceCost:amount:X` |
-| 7 | `replacement:CreateToken.TokenReplace` |
 | 7 | `replacement:Moved.DBExile` |
-| 7 | `static-param:Continuous.AddStaticAbility` |
-| 7 | `static:CantPlayLand` |
 | 6 | `replacement:DamageDone.Counters` |
 | 6 | `replacement:Untap` |
-| 5 | `replacement:Counter` |
+| 6 | `static:CantPlayLand` |
+| 6 | `static:ReduceCost:amount:X` |
+| 6 | `static:ReduceCost:cond:Relative` |
 | 5 | `replacement:DamageDone.DmgTwice` |
-| 5 | `replacement:LifeReduced.ReduceLoss` |
 | 5 | `replacement:Moved.Prevent` |
 | 5 | `static-param:Continuous.AddAbility.DealDamage` |
 | 5 | `static-param:Continuous.CharacteristicDefining` |
 | 5 | `static:AlternativeCost` |
 | 5 | `static:AlternativeCost:count:PlayerCountOpponents` |
 | 5 | `static:CantAttack` |
-| 5 | `static:CantDraw` |
+| 5 | `static:MayLookAt:maylookat:zone.Hand` |
 | 5 | `static:MayPlay:mayplay:valid-sa` |
-| 5 | `static:ReduceCost:cond:Relative` |
+| 4 | `count:AffectedX` |
 | 4 | `replacement:DamageDone.Prevent` |
-| 4 | `replacement:Moved.LandTapped` |
 | 4 | `replacement:Moved.SurpriseETB` |
-| 4 | `static-param:Continuous.AddHiddenKeyword` |
 | 4 | `static-param:Continuous.AddReplacementEffect` |
-| 4 | `static:AlternativeCost:param:StackDescription` |
 | 4 | `static:CanBlockIfShadow` |
-| 4 | `static:CantBlock` |
 | 4 | `static:CantBlockBy` |
-| 4 | `static:MayPlay:mayplay:look-at` |
-| 3 | `count:AffectedX` |
-| 3 | `replacement:BeginPhase` |
+| 3 | `keyword:Protection` |
 | 3 | `replacement:CreateToken.DBCopy` |
 | 3 | `replacement:GainLife.RLoseLife` |
 | 3 | `replacement:Moved.DBReveal` |
+| 3 | `replacement:Moved.ETBTapped` |
+| 3 | `replacement:Moved.Exile` |
+| 3 | `replacement:Moved.PayLife` |
+| 3 | `replacement:TurnFaceUp.AddCounters` |
+| 3 | `static-param:Continuous.AddStaticAbility` |
+| 3 | `static:ActivateAbilityAsIfHaste` |
+| 3 | `static:Activations` |
+| 3 | `static:AttackRequirement` |
+| 3 | `static:CantBeCast:param:Caster` |
+| 3 | `static:CantPayLife` |
+| 3 | `static:ManaRestriction` |
+| 3 | `static:MayPlay:mayplay:look-at` |
+| 3 | `static:MustAttack` |
+| 3 | `static:MustTarget` |
 
 ### Sole blockers grouped by effect API
 
@@ -190,56 +190,56 @@ Spells, abilities, triggers and statics combined; grouped by the API named in th
 
 | Faces | API | Reasons |
 |---:|---|---|
-| 428 | `(trigger)` | `trigger:SetInMotion` 82, `trigger:ChaosEnsues` 49, `trigger:CrankContraption` 45 |
-| 329 | `(static)` | `static:mode.Continuous` 34, `static:Panharmonicon` 11, `static:IgnoreLegendRule` 9 |
-| 321 | `(valid)` | `valid:cmcEQX` 10, `valid:suspended` 7, `valid:!CastSaSource` 5 |
-| 289 | `(replacement)` | `replacement:prevent:ValidTarget` 12, `replacement:Moved.DBExile` 8, `replacement:Moved.PayBeforeETB` 8 |
-| 253 | `(defined)` | `defined:Animate.TriggeredCardLKICopy` 7, `defined:DealDamage.TriggeredDefender.Opponent & Valid Planeswalker.TriggeredDefender` 7, `defined:Pump.TriggeredAttackers` 6 |
-| 190 | `(trigger-param)` | `trigger-param:Phase.CheckSVar` 16, `trigger-param:ChangesZone.CheckSVar` 9, `trigger-param:Attacks.Attacked` 7 |
-| 167 | `ChangeZone` | `param:ChangeZone.RememberChanged` 15, `param:ChangeZone.AttachedTo` 12, `param:ChangeZone.StaticEffect` 9 |
-| 159 | `(count)` | `count:Exiled` 9, `count:Teamwork` 7, `count:TopOfLibraryCMC` 5 |
-| 110 | `(trigger-valid)` | `trigger-valid:Card.Self+bargained` 6, `trigger-valid:ValidSource.Spell.Aura` 5, `trigger-valid:Creature.IsGoaded` 4 |
-| 79 | `(unless)` | `unless:payer:TriggeredSourceSAController` 6, `unless:cost:Return<1/Land.nonLair/non-Lair land>` 5, `unless:payer:TargetedController` 5 |
-| 76 | `(expr)` | `expr:Token.TokenAmount` 10, `expr:ChangeZone.ChangeNum` 7, `expr:DealDamage.NumDmg` 5 |
-| 68 | `(repeat)` | `repeat:StoreSVar.UnlessPayer` 5, `repeat:ChooseCard.Choices` 4, `repeat:LoseLife.LifeAmount.expr` 4 |
-| 67 | `(zone)` | `zone:Continuous.AffectedZone.All` 13, `zone:ChangeZone.Origin.Exile` 5, `zone:ChangeZone.Origin.(none)` 4 |
-| 60 | `(trigger-cost)` | `trigger-cost:Forage` 4, `trigger-cost:Discard<0/Hand>` 3, `trigger-cost:X R` 3 |
-| 58 | `(keyword)` | `keyword:Enchant:Creature` 3, `keyword:Equip:2` 3, `keyword:Cumulative upkeep:1` 2 |
-| 46 | `(static-param)` | `static-param:Continuous.AddStaticAbility` 7, `static-param:Continuous.AddAbility.DealDamage` 5, `static-param:Continuous.CharacteristicDefining` 5 |
-| 44 | `Dig` | `param:Dig.WithMayLook` 13, `param:Dig.RememberRevealed` 4, `param:Dig.Choser` 3 |
-| 41 | `(token-param)` | `token-param:CheckSVar` 6, `token-param:IsPresent` 5, `token-param:Condition` 4 |
-| 40 | `(pump-param)` | `pump-param:KW.HIDDEN CARDNAME can't attack.` 3, `pump-param:KW.Battle cry` 2, `pump-param:KW.CARDNAME can't block.` 2 |
-| 39 | `(condition)` | `condition:after-changezone` 6, `condition:after-putcounter` 5, `condition:Optional` 4 |
-| 36 | `Pump` | `param:Pump.CanBlockAmount` 5, `param:Pump.ReplaceDyingDefined` 4, `param:Pump.CanBlockAny` 2 |
-| 35 | `Effect` | `param:Effect.ForgetOnCast.shape` 5, `param:Effect.EffectOwner` 4, `param:Effect.SetChosenNumber.reader` 4 |
-| 34 | `(mana-cost)` | `mana-cost:Discard<1/Card>` 3, `mana-cost:ExileFromGrave<1/Card>` 3, `mana-cost:Discard<0/Hand>` 2 |
-| 33 | `Play` | `param:Play.Valid` 6, `param:Play.PlayCost` 5, `param:Play.ValidSA` 5 |
-| 32 | `DealDamage` | `param:DealDamage.DamageSource` 5, `param:DealDamage.ExcessDamage` 4, `param:DealDamage.Radiance` 3 |
-| 28 | `CopyPermanent` | `param:CopyPermanent.RememberTokens` 7, `param:CopyPermanent.Controller` 5, `param:CopyPermanent.AtEOTTrig` 4 |
+| 438 | `(trigger)` | `trigger:SetInMotion` 82, `trigger:ChaosEnsues` 58, `trigger:CrankContraption` 45 |
+| 280 | `(replacement)` | `replacement:DamageDone` 9, `replacement:prevent:ValidTarget` 9, `replacement:Moved.DBExile` 8 |
+| 270 | `(defined)` | `defined:Counter.TriggeredSourceSA` 9, `defined:DealDamage.TriggeredDefender.Opponent & Valid Planeswalker.TriggeredDefender` 8, `defined:Enchanted` 8 |
+| 268 | `(valid)` | `valid:cmcEQX` 12, `valid:Remembered` 8, `valid:Player` 5 |
+| 266 | `(static)` | `static:mode.CantBeActivated` 8, `static:mode.CantRegenerate` 7, `static:mode.Continuous` 7 |
+| 194 | `(trigger-param)` | `trigger-param:Phase.CheckSVar` 16, `trigger-param:ChangesZone.CheckSVar` 9, `trigger-param:Attacks.Attacked` 7 |
+| 146 | `(count)` | `count:Teamwork` 7, `count:TopOfLibraryCMC` 5, `count:AffectedX` 4 |
+| 123 | `ChangeZone` | `param:ChangeZone.StaticEffect` 9, `param:ChangeZone.AttachedTo` 8, `param:ChangeZone.DefinedPlayer` 8 |
+| 102 | `(trigger-valid)` | `trigger-valid:Card.Self+bargained` 6, `trigger-valid:ValidSource.Spell.Aura` 5, `trigger-valid:Creature.IsGoaded` 4 |
+| 65 | `(expr)` | `expr:Token.TokenAmount` 9, `expr:Dig.DigNum` 5, `expr:DealDamage.NumDmg` 4 |
+| 65 | `(zone)` | `zone:ChangeZone.Origin.Exile` 9, `zone:ChangeZone.Origin.Graveyard,Exile` 5, `zone:ChangeZoneAll.Origin.Graveyard,Exile` 5 |
+| 60 | `(keyword)` | `keyword:Equip:2` 3, `keyword:Protection` 3, `keyword:Crew:2` 2 |
+| 59 | `(repeat)` | `repeat:until.spliced-pass` 5, `repeat:ChooseCard.Choices` 4, `repeat:LoseLife.LifeAmount.expr` 4 |
+| 53 | `(unless)` | `unless:payer:TargetedController` 6, `unless:per-counter` 6, `unless:payer:TriggeredTargetController` 3 |
+| 46 | `(trigger-cost)` | `trigger-cost:Forage` 4, `trigger-cost:Discard<0/Hand>` 3, `trigger-cost:X R` 3 |
+| 44 | `(pump-param)` | `pump-param:KW.Suspend` 6, `pump-param:KW.HIDDEN CARDNAME can't attack.` 3, `pump-param:KW.Battle cry` 2 |
+| 42 | `(condition)` | `condition:after-changezone` 8, `condition:Optional` 5, `condition:after-putcounter` 4 |
+| 41 | `Effect` | `param:Effect.ForgetOnCast.shape` 5, `param:Effect.SetChosenNumber.reader` 5, `param:Effect.EffectOwner` 4 |
+| 37 | `Pump` | `param:Pump.CanBlockAmount` 5, `param:Pump.ReplaceDyingDefined` 4, `param:Pump.CanBlockAny` 2 |
+| 34 | `(static-param)` | `static-param:Continuous.AddAbility.DealDamage` 5, `static-param:Continuous.CharacteristicDefining` 5, `static-param:Continuous.AddReplacementEffect` 4 |
+| 32 | `Play` | `param:Play.PlayCost` 5, `param:Play.ValidSA` 5, `param:Play.Valid` 4 |
+| 30 | `Dig` | `param:Dig.RememberRevealed` 4, `param:Dig.Choser` 3, `param:Dig.PrimaryPrompt` 3 |
+| 28 | `(token-param)` | `token-param:Condition` 4, `token-param:RememberOriginalTokens` 4, `token-param:RememberSource` 2 |
+| 27 | `DealDamage` | `param:DealDamage.DamageSource` 5, `param:DealDamage.Radiance` 3, `param:DealDamage.AlternateCost` 2 |
 | 25 | `Draft` | `api:Draft` 25 |
-| 23 | `Draw` | `param:Draw.RememberDrawn` 7, `param:Draw.Forecast` 2, `param:Draw.NonBasicSpell` 2 |
+| 24 | `CopyPermanent` | `param:CopyPermanent.RememberTokens` 7, `param:CopyPermanent.AtEOTTrig` 4, `param:CopyPermanent.AddColors` 2 |
+| 24 | `Draw` | `param:Draw.RememberDrawn` 7, `param:Draw.Forecast` 2, `param:Draw.NonBasicSpell` 2 |
+| 23 | `ChangeZoneAll` | `param:ChangeZoneAll.ExileFaceDown` 6, `param:ChangeZoneAll.ForgetChanged` 3, `param:ChangeZoneAll.ForgetOtherRemembered` 3 |
 | 22 | `(grants)` | `grants:Replacements` 7, `grants:Abilities.mana` 6, `grants:staticAbilities` 3 |
-| 21 | `CopySpellAbility` | `param:CopySpellAbility.NonLegendary` 5, `param:CopySpellAbility.RememberNewCard` 3, `param:CopySpellAbility.Controller` 2 |
-| 20 | `(prompt)` | `prompt:after-changezone` 8, `prompt:after-sacrifice` 3, `prompt:after-token` 3 |
-| 20 | `(targets)` | `targets:many` 8, `targets:ChangeZoneAll` 4, `targets:none` 4 |
+| 22 | `CopySpellAbility` | `param:CopySpellAbility.NonLegendary` 5, `param:CopySpellAbility.RememberNewCard` 4, `param:CopySpellAbility.Controller` 2 |
+| 20 | `(targets)` | `targets:many` 9, `targets:ChangeZoneAll` 4, `targets:none` 3 |
+| 19 | `(prompt)` | `prompt:after-changezone` 9, `prompt:after-destroy` 2, `prompt:after-discard` 2 |
 | 19 | `AssembleContraption` | `api:AssembleContraption` 19 |
-| 18 | `ChangeZoneAll` | `param:ChangeZoneAll.ExileFaceDown` 6, `param:ChangeZoneAll.Shuffle` 3, `param:ChangeZoneAll.AtEOT` 2 |
+| 19 | `PutCounter` | `param:PutCounter.RememberAmount` 3, `param:PutCounter.ConditionPresent2` 2, `param:PutCounter.RemovePhase` 2 |
 | 18 | `Destroy` | `param:Destroy.RememberLKI` 4, `param:Destroy.CheckSVar` 3, `param:Destroy.Condition` 2 |
-| 15 | `(trigger-mana)` | `trigger-mana:unread` 3, `trigger-mana:effect` 2, `trigger-mana:param:Produced` 2 |
-| 15 | `PutCounter` | `param:PutCounter.ConditionPresent2` 2, `param:PutCounter.RemovePhase` 2, `param:PutCounter.AltChoiceForEach` 1 |
 | 14 | `Sacrifice` | `param:Sacrifice.ChangeNum` 5, `param:Sacrifice.ConditionNotPresent` 2, `param:Sacrifice.Destroy` 2 |
-| 13 | `SubAbility` | `param:SubAbility` 13 |
-| 12 | `(choose)` | `choose:spell-reader` 10, `choose:color-shape` 1, `choose:name-validcards` 1 |
+| 13 | `(duration)` | `duration:Perpetual` 11, `duration:Debuff.Permanent` 1, `duration:UntilEndOfCombatYourNextTurn` 1 |
+| 12 | `(choose)` | `choose:spell-reader` 9, `choose:color-shape` 1, `choose:name-validcards` 1 |
+| 12 | `(delayed)` | `delayed:ability-line` 4, `delayed:RememberObjects.TriggeredCard` 2, `delayed:ChangesZone.Origin` 1 |
+| 12 | `(mana-cost)` | `mana-cost:AddCounter<0/LOYALTY>` 1, `mana-cost:CollectEvidence<3>` 1, `mana-cost:Exile<1/Creature>` 1 |
 
 ## Keyword lines (`K:`)
 
-18642 `K:` lines on 14633 faces; 5990 have a spec parser, 5811 of those parse completely. Informational: these never veto a face or count toward the automated totals.
+18642 `K:` lines on 14633 faces; 5990 have a spec parser, 5813 of those parse completely. Informational: these never veto a face or count toward the automated totals.
 
 | Lines | Parsed | Keyword | Parser reasons |
 |---:|---:|---|---|
 | 1269 | 1268 | `Enchant` | `keyword:Enchant.selector` 1 |
 | 656 | 639 | `Equip` | `keyword:Equip.cost` 9, `keyword:Equip.reducecost` 7, `keyword:Equip.selector` 1 |
-| 479 | 460 | `etbCounter` | `keyword:etbCounter.count` 16, `keyword:etbCounter.condition` 2, `keyword:etbCounter.type` 1 |
+| 479 | 462 | `etbCounter` | `keyword:etbCounter.count` 15, `keyword:etbCounter.condition` 1, `keyword:etbCounter.type` 1 |
 | 430 | 233 | `ETBReplacement` | `keyword:ETBReplacement.variant` 33, `keyword:ETBReplacement.counter` 9, `keyword:ETBReplacement.etbcopy:param:AddTriggers` 8, `keyword:ETBReplacement.etbcopy:param:Clone.AddTriggers` 8 |
 | 306 | 306 | `Cycling` |  |
 | 256 | 254 | `Kicker` | `keyword:Kicker.cost:unknown:Forage` 1, `keyword:Kicker.cost:unknown:XMin1` 1 |

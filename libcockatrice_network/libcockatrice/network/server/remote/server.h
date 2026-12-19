@@ -3,6 +3,7 @@
 
 #include "server_player_reference.h"
 #include "server_prerelease_pools.h"
+#include "server_prerelease_store.h"
 
 #include <QByteArray>
 #include <QList>
@@ -89,6 +90,12 @@ public:
     Server_PrereleasePools &getPrereleasePools()
     {
         return prereleasePools;
+    }
+
+    /** Durable event records, so an event can be resumed by its code. */
+    Server_PrereleaseStore &getPrereleaseStore()
+    {
+        return prereleaseStore;
     }
 
     Server_AbstractUserInterface *findUser(const QString &userName) const;
@@ -319,6 +326,7 @@ public:
 
 private:
     Server_PrereleasePools prereleasePools;
+    Server_PrereleaseStore prereleaseStore;
     QMultiMap<QString, PlayerReference> persistentPlayers;
     mutable QReadWriteLock persistentPlayersLock;
     int nextLocalGameId, tcpUserCount, webSocketUserCount;

@@ -11,6 +11,7 @@
 
 #include <QMetaObject>
 #include <QRandomGenerator>
+#include <QTimer>
 #include <libcockatrice/protocol/pb/event_prerelease.pb.h>
 
 Server_PrereleaseEvent::Server_PrereleaseEvent(Server_Room *_room,
@@ -18,9 +19,11 @@ Server_PrereleaseEvent::Server_PrereleaseEvent(Server_Room *_room,
                                                const QString &_hostName,
                                                bool _commanderSealed,
                                                int rounds,
-                                               int podSize)
-    : room(_room), lobbyGameId(_lobbyGameId), hostName(_hostName), commanderSealed(_commanderSealed), event(rounds),
-      podEvent(rounds, podSize),
+                                               int podSize,
+                                               int _roundMinutes,
+                                               const QString &_code)
+    : room(_room), lobbyGameId(_lobbyGameId), hostName(_hostName), code(_code), commanderSealed(_commanderSealed),
+      roundMinutes(_roundMinutes), event(rounds), podEvent(rounds, podSize),
       randBelow([](int bound) { return static_cast<int>(QRandomGenerator::global()->bounded(bound)); })
 {
 }
@@ -58,7 +61,7 @@ int Server_PrereleaseEvent::matchGameId(int round, int table) const
     return roundGameIds.at(round - 1).at(table - 1);
 }
 
-bool Server_PrereleaseEvent::readLobby(QStringList &players, GameConfig &matchConfig) const
+bool Server_PrereleaseEvent::readLobby(QStringList &players, GameConfig &matchConfig, bool &draftEvent) const
 {
     QReadLocker gamesLocker(&room->gamesLock);
     Server_Game *lobby = room->getGames().value(lobbyGameId);
@@ -73,6 +76,7 @@ bool Server_PrereleaseEvent::readLobby(QStringList &players, GameConfig &matchCo
     }
     matchConfig.creatorInfo = *lobby->getCreatorInfo();
     matchConfig.description = lobby->getDescription();
+    draftEvent = lobby->isDraftEvent();
     return true;
 }
 
@@ -91,7 +95,8 @@ Response::ResponseCode Server_PrereleaseEvent::startNextRound(const QString &req
 
     QStringList seated;
     GameConfig matchConfig;
-    if (!readLobby(seated, matchConfig)) {
+    bool draftEvent = false;
+    if (!readLobby(seated, matchConfig, draftEvent)) {
         return Response::RespNameNotFound;
     }
     if (oldRound == 0) {
@@ -134,6 +139,7 @@ Response::ResponseCode Server_PrereleaseEvent::startNextRound(const QString &req
         }
     }
     const int round = commanderSealed ? podEvent.roundNumber() : event.roundNumber();
+    roundStartedAt = QDateTime::currentDateTimeUtc();
 
     Server *server = room->getServer();
     matchConfig.spectatorsAllowed = true;
@@ -161,7 +167,7 @@ Response::ResponseCode Server_PrereleaseEvent::startNextRound(const QString &req
             gameIds.append(-1);
             continue;
         }
-        game->setPrereleaseMatch(lobbyGameId, tablePlayers, commanderSealed);
+        game->setPrereleaseMatch(lobbyGameId, tablePlayers, commanderSealed, draftEvent);
         if (commanderSealed) {
             game->setMatchResultStrategy(new Server_CommanderPodMatchResult(sharedFromThis(), tablePlayers));
         } else {
@@ -180,6 +186,8 @@ Response::ResponseCode Server_PrereleaseEvent::startNextRound(const QString &req
         gameIds.append(gameId);
     }
     roundGameIds.append(gameIds);
+    persist();
+    scheduleRoundTimer(round, roundMinutes * 60);
 
     sendPairings();
     sendStandings();
@@ -192,6 +200,7 @@ bool Server_PrereleaseEvent::reportResult(const swiss::MatchResult &result)
     if (!event.report(result)) {
         return false;
     }
+    persist();
     sendPairings();
     if (!event.roundOpen()) {
         sendStandings();
@@ -205,6 +214,7 @@ bool Server_PrereleaseEvent::correctResult(const swiss::MatchResult &result)
     if (!event.correct(result)) {
         return false;
     }
+    persist();
     sendPairings();
     sendStandings();
     return true;
@@ -216,6 +226,7 @@ bool Server_PrereleaseEvent::reportPodResult(const swiss::PodResult &result)
     if (!podEvent.report(result)) {
         return false;
     }
+    persist();
     sendPairings();
     if (!podEvent.roundOpen()) {
         sendStandings();
@@ -229,6 +240,7 @@ bool Server_PrereleaseEvent::correctPodResult(const swiss::PodResult &result)
     if (!podEvent.correct(result)) {
         return false;
     }
+    persist();
     sendPairings();
     sendStandings();
     return true;
@@ -269,6 +281,7 @@ Response::ResponseCode Server_PrereleaseEvent::setResult(const QString &requeste
         if (!podEvent.report(result) && !podEvent.correct(result)) {
             return Response::RespContextError;
         }
+        persist();
         sendPairings();
         sendStandings();
         return Response::RespOk;
@@ -291,6 +304,7 @@ Response::ResponseCode Server_PrereleaseEvent::setResult(const QString &requeste
     if (!event.report(result) && !event.correct(result)) {
         return Response::RespContextError;
     }
+    persist();
     sendPairings();
     sendStandings();
     return Response::RespOk;
@@ -332,6 +346,9 @@ void Server_PrereleaseEvent::sendPairings() const
     const int round = commanderSealed ? podEvent.roundNumber() : event.roundNumber();
     pairingsEvent.set_round(round);
     pairingsEvent.set_max_rounds(commanderSealed ? podEvent.maxRoundCount() : event.maxRoundCount());
+    if (roundStartedAt.isValid() && roundMinutes > 0) {
+        pairingsEvent.set_round_end_time(roundStartedAt.toSecsSinceEpoch() + qint64(roundMinutes) * 60);
+    }
     if (commanderSealed) {
         const QList<swiss::Pod> &tables = podEvent.pairings(round);
         for (int i = 0; i < tables.size(); ++i) {
@@ -396,6 +413,122 @@ bool Server_PrereleaseEvent::lastSent(Event_PrereleasePairings &pairings, Event_
     pairings = sentPairings;
     standings = sentStandings;
     return true;
+}
+
+void Server_PrereleaseEvent::persist() const
+{
+    Server *server = room->getServer();
+    Server_PrereleaseStore::SavedEvent record;
+    record.code = code;
+    record.host = hostName;
+    record.commanderSealed = commanderSealed;
+    record.rounds = commanderSealed ? podEvent.maxRoundCount() : event.maxRoundCount();
+    record.podSize = podEvent.maxPodCount();
+    record.roundMinutes = roundMinutes;
+    record.pools = server->getPrereleasePools().poolsByCode().value(code);
+    QJsonObject engine;
+    engine.insert("event", event.toJson());
+    engine.insert("pod", podEvent.toJson());
+    if (roundStartedAt.isValid()) {
+        engine.insert("roundStartedAt", static_cast<double>(roundStartedAt.toSecsSinceEpoch()));
+    }
+    record.engine = engine;
+    server->getPrereleaseStore().save(record);
+}
+
+void Server_PrereleaseEvent::restoreEngine(const QJsonObject &state)
+{
+    QMutexLocker locker(&mutex);
+    if (state.contains("event")) {
+        event = swiss::Event::fromJson(state.value("event").toObject());
+    }
+    if (state.contains("pod")) {
+        podEvent = swiss::PodEvent::fromJson(state.value("pod").toObject());
+    }
+    const qint64 startedAt = static_cast<qint64>(state.value("roundStartedAt").toDouble());
+    if (startedAt > 0) {
+        roundStartedAt = QDateTime::fromSecsSinceEpoch(startedAt);
+    }
+    // The resumed round's old games are gone: their tables keep -1 and the host records results.
+    roundGameIds.clear();
+    const int roundCount = commanderSealed ? podEvent.roundNumber() : event.roundNumber();
+    for (int round = 1; round <= roundCount; ++round) {
+        const int tables = commanderSealed ? podEvent.pairings(round).size() : event.pairings(round).size();
+        QList<int> ids;
+        for (int i = 0; i < tables; ++i) {
+            ids.append(-1);
+        }
+        roundGameIds.append(ids);
+    }
+    sendPairings();
+    sendStandings();
+
+    // A resumed open round keeps its clock: enforce what is left of it.
+    const bool open = commanderSealed ? podEvent.roundOpen() : event.roundOpen();
+    if (open && roundStartedAt.isValid()) {
+        const qint64 left = qint64(roundMinutes) * 60 - roundStartedAt.secsTo(QDateTime::currentDateTimeUtc());
+        const int round = commanderSealed ? podEvent.roundNumber() : event.roundNumber();
+        scheduleRoundTimer(round, static_cast<int>(qBound<qint64>(0, left, qint64(roundMinutes) * 60)));
+    }
+}
+
+void Server_PrereleaseEvent::scheduleRoundTimer(int round, int seconds)
+{
+    const QSharedPointer<Server_PrereleaseEvent> self = sharedFromThis();
+    if (!self) {
+        return;
+    }
+    QTimer::singleShot(qMax(0, seconds) * 1000, room, [weak = QWeakPointer<Server_PrereleaseEvent>(self), round] {
+        if (const QSharedPointer<Server_PrereleaseEvent> event = weak.toStrongRef()) {
+            event->onRoundTimeUp(round);
+        }
+    });
+}
+
+void Server_PrereleaseEvent::closeMatchGame(int gameId)
+{
+    if (gameId < 0) {
+        return;
+    }
+    QReadLocker gamesLocker(&room->gamesLock);
+    if (Server_Game *game = room->getGames().value(gameId)) {
+        game->forceClose();
+    }
+}
+
+void Server_PrereleaseEvent::onRoundTimeUp(int round)
+{
+    QMutexLocker locker(&mutex);
+    const int current = commanderSealed ? podEvent.roundNumber() : event.roundNumber();
+    const bool open = commanderSealed ? podEvent.roundOpen() : event.roundOpen();
+    if (round < 1 || round != current || !open) {
+        return; // a late timer, or the round already finished
+    }
+    const QList<int> gameIds = roundGameIds.value(round - 1);
+    if (commanderSealed) {
+        const QList<swiss::Pod> tables = podEvent.pairings(round);
+        for (int i = 0; i < tables.size(); ++i) {
+            const swiss::Pod &pod = tables.at(i);
+            if (pod.isBye() || podEvent.hasResult(round, pod.players.first())) {
+                continue;
+            }
+            podEvent.report({pod.players, {}, true});
+            closeMatchGame(gameIds.value(i, -1));
+        }
+    } else {
+        const QList<swiss::Pairing> tables = event.pairings(round);
+        for (int i = 0; i < tables.size(); ++i) {
+            const swiss::Pairing &pair = tables.at(i);
+            if (pair.isBye() || event.hasResult(round, pair.first)) {
+                continue;
+            }
+            event.report({pair.first, pair.second, 0, 0, 0, true});
+            closeMatchGame(gameIds.value(i, -1));
+        }
+    }
+    persist();
+    sendPairings();
+    sendStandings();
 }
 
 Server_PrereleaseMatchResult::Server_PrereleaseMatchResult(QWeakPointer<Server_PrereleaseEvent> _event,

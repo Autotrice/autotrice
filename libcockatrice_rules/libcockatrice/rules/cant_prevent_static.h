@@ -2,6 +2,7 @@
 #define COCKATRICE_RULES_CANT_PREVENT_STATIC_H
 
 #include "card_script.h"
+#include "static_condition.h"
 
 #include <QMap>
 #include <QString>
@@ -23,13 +24,20 @@ struct CantPreventStatic
     bool present = false;
     bool combatOnly = false;
     Source source = Any;
+    /// S5a: `EffectZone$ Stack`: the line works while the card carrying it is on the stack (a spell's own line,
+    /// Banefire: "if X is 5 or more, the damage can't be prevented"). Only `Stack` is read.
+    bool stackOnly = false;
+    /// S5a: the `CheckSVar$` / `SVarCompare$` gate, measured when the damage is dealt (the spell's X, the cards in a
+    /// player's hand, ...). A gate that can't be measured keeps the line manual.
+    StaticCondition condition;
     QStringList reasons; ///< why the static stays manual
 
     [[nodiscard]] bool supported() const
     {
         return present && reasons.isEmpty();
     }
-    static CantPreventStatic parse(const ScriptAbility &ability);
+    /// @p svars (the face's SVars), when given, lets a `CheckSVar$` gate be judged as measurable.
+    static CantPreventStatic parse(const ScriptAbility &ability, const QMap<QString, QString> *svars = nullptr);
 };
 
 /// Why the Effect @p link, which makes the CantPreventDamage static @p spec, stays manual; empty when it can run.

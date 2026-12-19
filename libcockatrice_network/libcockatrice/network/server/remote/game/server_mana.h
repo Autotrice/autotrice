@@ -46,6 +46,9 @@ struct ManaRecord
         TapForMana,
         PayCost,
         PoolEmptied,
+        /// UNEARTH-UNDO: one unearth activation, which moved a card from the graveyard to the battlefield and added
+        /// its Haste buff and its end-step exile duty. Undoing it reverses all of that and refunds its cost.
+        Unearth,
     } kind = TapForMana;
     int cardId = -1;          ///< TapForMana: the permanent tapped. PayCost: the spell on the player's stack
     int cardZoneChanges = -1; ///< PayCost: spell->getZoneChanges() when paid, so recasting from GY doesn't false-match
@@ -144,6 +147,8 @@ struct ManaRecord
     std::shared_ptr<ResolveRecord> riderRecord;
     /// TapForMana (MANA-S9): the ability's cost had no `T`, so nothing was tapped (and undo untaps nothing).
     bool notTapped = false;
+    /// TapForMana (MANA-Q): the ability's cost had `Q` instead of `T`: the permanent was untapped, and undo taps it.
+    bool untappedSource = false;
     /// TapForMana (MANA-S9): the cost sacrificed the permanent. The step is the resolver's own LeaveBattlefield undo
     /// (state, attachments, place), filled when the move is made; undo puts the permanent back with it.
     bool sacrificed = false;
@@ -164,6 +169,12 @@ struct ManaRecord
     /// restores persistent retention as well.
     rules::ManaPool persistentSpent;
     int persistentEpoch = -1;
+    /// Unearth: the turn epoch and zone-change count of the unearthed permanent when it was put onto the battlefield,
+    /// and the exact Haste buff added. Its undo is refused once the permanent left the battlefield (a new object) or
+    /// the turn changed, and removes the buff, the exile duty and the unearthed flag as it moves it back.
+    int unearthTurnEpoch = -1;
+    int unearthZoneChanges = -1;
+    EndOfTurnBuff unearthHaste;
 };
 
 /// One selectable option in a NeedsChoice response, carrying which ability it activates and any secondary effects.
@@ -299,7 +310,7 @@ private:
     /// MANA-SAC: the permanents on the player's battlefield @p ability's sacrifice cost may take (never @p source).
     QList<Server_Card *> sacrificeCandidates(const rules::ManaAbility &ability, const Server_Card *source) const;
 
-    /// MANA-TAPX: the untapped permanents on the player's battlefield @p ability's `tapXType<1/Valid>` cost may tap
+    /// MANA-TAPX: the untapped permanents on the player's battlefield @p ability's `tapXType<N/Valid>` cost may tap
     /// (never @p source when the cost also has `T`). Summoning sickness does not matter (CR 302.6).
     QList<Server_Card *> tapCandidates(const rules::ManaAbility &ability, const Server_Card *source) const;
 

@@ -243,6 +243,7 @@ private:
     bool draftEvent;             ///< this game runs a Draft Commander draft before it starts
     bool draftComplete = false;  ///< the draft is over; the game may start
     bool sealedCommander;        ///< the prerelease event is a sealed Commander event
+    QString prereleaseCode;      ///< the event's resume code
     int prereleaseEventId = -1;  ///< for a prerelease match game: its event's lobby game id
     QStringList reservedPlayers; ///< when set, only these users may sit as players
     int drawOfferedBy = -1;      ///< a prerelease match: the player with a pending draw offer
@@ -729,7 +730,8 @@ public:
     /// EndStepDuty::source of the exile that comes with Unearth (CR 702.84a), and the reason of its notice.
     static constexpr char UNEARTH_DUTY[] = "unearth";
     void addEndStepDuty(EndStepDuty duty);
-    void removeEndStepDuty(int playerId, int cardId);
+    /// Removes the duties of @p playerId on card @p cardId; with @p source set, only the ones it made.
+    void removeEndStepDuty(int playerId, int cardId, const QString &source = QString());
     /// Undo of a duty that ran: puts @p duty back exactly as it was (not re-timed by the phase it is put back in).
     void reinstateEndStepDuty(const EndStepDuty &duty);
     /// The duties due at @p moment (an end step: not ones made during it), removed from the list. A duty of a player
@@ -1039,7 +1041,8 @@ public:
         return prereleaseEventId;
     }
     /** @brief Marks this game as a match of prerelease event @p eventId that only @p players may sit in. */
-    void setPrereleaseMatch(int eventId, const QStringList &players, bool commanderSealed = false);
+    void
+    setPrereleaseMatch(int eventId, const QStringList &players, bool commanderSealed = false, bool draftEvent = false);
 
     /** @brief The match result strategy (non-owning). */
     Server_MatchResultStrategy *getMatchResultStrategy() const
@@ -1054,6 +1057,13 @@ public:
     Response::ResponseCode acceptDraw(int playerId, GameEventStorage &ges);
     /** @brief Any other game action withdraws a pending draw offer. */
     void withdrawDrawOffer(GameEventStorage &ges);
+    /** @brief Closes a game the event ended (its round clock ran out): no more commands, the table is gone. */
+    void forceClose();
+    /** @brief Whether the game has been closed (it is deleted once the event loop runs). */
+    bool isGameClosed() const
+    {
+        return gameClosed;
+    }
 
     /** @brief Get the current game lifecycle strategy (non-owning). */
     Server_GameLifecycleStrategy *getLifecycleStrategy() const

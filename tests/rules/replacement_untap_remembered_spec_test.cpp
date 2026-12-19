@@ -49,10 +49,11 @@ TEST(ReplacementUntapRememberedSpecTest, TheUntapDurationBelongsToAnUntapHoldAlo
 
 TEST(ReplacementUntapRememberedSpecTest, OnlyTheCardsASetRemembersAreRead)
 {
-    // a remembered player's step, a line with no remembered cards, and an effect that remembers none
-    EXPECT_FALSE(supported(kHold + QStringLiteral("Duration$ Permanent"),
-                           QStringLiteral("Event$ Untap | ValidCard$ Creature | ValidStepTurnToController$ "
-                                          "Player.IsRemembered | Layer$ CantHappen")));
+    // S5c: a remembered player's step is read (Blinding Beam); a line with no remembered cards, and an effect that
+    // remembers none, stay manual.
+    EXPECT_TRUE(supported(kHold + QStringLiteral("Duration$ Permanent"),
+                          QStringLiteral("Event$ Untap | ValidCard$ Creature | ValidStepTurnToController$ "
+                                         "Player.IsRemembered | Layer$ CantHappen")));
     EXPECT_FALSE(supported(kHold + QStringLiteral("Duration$ Permanent"),
                            QStringLiteral("Event$ Untap | ValidCard$ Creature | ValidStepTurnToController$ You | "
                                           "Layer$ CantHappen")));

@@ -52,6 +52,8 @@ public:
     Response_Draft::Status pick(const QString &requester, const QString &player, int cardIndex, Response_Draft &re);
     /** A seat's player left the lobby: resolve their pending picks so the draft can't stall. */
     void playerLeft(const QString &name);
+    /** Every card of every pack has been picked. */
+    bool complete() const;
     /** The caller's view of the draft, for Command_DraftStatus. */
     void status(const QString &requester, Response_Draft &re);
 

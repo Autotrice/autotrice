@@ -299,9 +299,9 @@ Server_Game::Server_Game(const GameConfig &config, Server_Room *_room)
       startingLifeTotal(config.startingLifeTotal), shareDecklistsOnLoad(config.shareDecklistsOnLoad),
       shufflePlayers(config.shufflePlayers), commanderRules(config.commanderRules),
       automateCardEffects(config.automateCardEffects), prereleaseEvent(config.prereleaseEvent),
-      draftEvent(config.draftEvent), sealedCommander(config.sealedCommander), inactivityCounter(0),
-      startTimeOfThisGame(0), secondsElapsed(0), firstGameStarted(false), turnOrderReversed(false),
-      startTime(QDateTime::currentDateTime()), pingClock(nullptr),
+      draftEvent(config.draftEvent), sealedCommander(config.sealedCommander), prereleaseCode(config.prereleaseCode),
+      inactivityCounter(0), startTimeOfThisGame(0), secondsElapsed(0), firstGameStarted(false),
+      turnOrderReversed(false), startTime(QDateTime::currentDateTime()), pingClock(nullptr),
       deckValidationStrategy(new Server_DefaultDeckValidationStrategy),
       lifecycleStrategy(new Server_DefaultLifecycleStrategy), matchResultStrategy(new Server_NullMatchResultStrategy),
       gameMutex()
@@ -312,8 +312,10 @@ Server_Game::Server_Game(const GameConfig &config, Server_Room *_room)
         deckValidationStrategy.reset(new Server_PrereleaseDeckValidation(gameId, sealedCommander));
     }
     if (draftEvent) {
-        // The drafted pool lives in the same store as a prerelease pool, but the deck must come from it.
-        deckValidationStrategy.reset(new Server_DraftDeckValidation(gameId));
+        // The drafted pool lives in the same store as a prerelease pool, but the deck must come from it. A
+        // Commander draft (grouped with sealed Commander) also needs a commander and 60 cards; a regular draft
+        // only needs a pool-legal 40-card deck.
+        deckValidationStrategy.reset(new Server_DraftDeckValidation(gameId, commanderRules));
     }
     currentReplay = new GameReplay;
     currentReplay->set_replay_id(room->getServer()->getDatabaseInterface()->getNextReplayId());
@@ -1772,6 +1774,9 @@ void Server_Game::recordTurnHistory(const TriggerEvent &event)
             rules::TurnCast cast;
             cast.casterId = event.controllerId;
             cast.spell = event.spell;
+            // Q1b: the cast card's identity, so `CastSaSource` can tell it from the resolving source in this turn's
+            // cast history (the card keeps its identity across the stack).
+            cast.card = reinterpret_cast<quintptr>(event.subject.data());
             editTurnHistory().addCast(cast);
             break;
         }
@@ -2583,10 +2588,11 @@ void Server_Game::reinstateEndStepDuty(const EndStepDuty &duty)
     rules->endStepDuties.append(duty);
 }
 
-void Server_Game::removeEndStepDuty(int playerId, int cardId)
+void Server_Game::removeEndStepDuty(int playerId, int cardId, const QString &source)
 {
     for (int i = rules->endStepDuties.size() - 1; i >= 0; --i) {
-        if (rules->endStepDuties[i].playerId == playerId && rules->endStepDuties[i].cardId == cardId) {
+        const EndStepDuty &duty = rules->endStepDuties[i];
+        if (duty.playerId == playerId && duty.cardId == cardId && (source.isEmpty() || duty.source == source)) {
             rules->endStepDuties.removeAt(i);
         }
     }
@@ -3014,6 +3020,53 @@ unspentManaFor(Server_Game *game, const rules::CardScriptLibrary &library, const
     return out;
 }
 
+/// The mana type a player's LoseMana replacement turns unspent mana into (Horizon Stone, Kruphix, Omnath, Ozai), or
+/// -1. Exactly one applied `ReplaceMana` line must cover @p target: several different types are the affected
+/// player's choice, which the server does not ask, so @p ambiguous is set and the pool stays as it is.
+int loseManaConvertFor(Server_Game *game,
+                       const rules::CardScriptLibrary &library,
+                       const Server_Player *target,
+                       bool &ambiguous)
+{
+    int type = -1;
+    ambiguous = false;
+    std::optional<serverrules::BoardEvalScope> evalScope;
+    evalScope.emplace(game, library);
+    for (const Server_Player *controller : serverrules::livePlayers(game)) {
+        const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE, nullptr);
+        if (!table) {
+            continue;
+        }
+        for (const Server_Card *card : table->getCards()) {
+            if (card->getFaceDown() || card->isOfferedTrigger() || !serverrules::exists(card)) {
+                continue;
+            }
+            const rules::CardFace *printed = serverrules::printedFaceOf(library, card);
+            if (!printed || printed->replacements.isEmpty()) {
+                continue;
+            }
+            const rules::CardFace *face = serverrules::faceOf(library, card);
+            if (!face) {
+                continue;
+            }
+            for (const rules::ScriptAbility &line : face->replacements) {
+                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
+                if (spec.kind != rules::ReplacementSpec::LoseManaConvertLine ||
+                    !(spec.events & rules::ReplacementSpec::LoseManaEvent) ||
+                    (!spec.loseManaConvert.anyPlayer && controller != target)) {
+                    continue;
+                }
+                if (type >= 0 && type != spec.loseManaConvert.type) {
+                    ambiguous = true;
+                    return -1;
+                }
+                type = spec.loseManaConvert.type;
+            }
+        }
+    }
+    return type;
+}
+
 void emptyManaPools(Server_Game *game)
 {
     if (!game->getAutomateCardEffects() || !game->getGameStarted()) {
@@ -3036,6 +3089,7 @@ void emptyManaPools(Server_Game *game)
                               QStringLiteral("emptyManaPools"));
             continue;
         }
+        int convertTo = -1;
         if (library) {
             if (!loseManaBlocked.has_value()) {
                 loseManaBlocked = !effectsupport::eventGate(
@@ -3046,8 +3100,17 @@ void emptyManaPools(Server_Game *game)
             if (*loseManaBlocked) {
                 continue;
             }
+            bool ambiguous = false;
+            convertTo = loseManaConvertFor(game, *library, player, ambiguous);
+            if (ambiguous) {
+                gaplog::recordGap(game, QStringLiteral("manual:lose-mana"), player->getPlayerName(), {},
+                                  QStringLiteral("LoseMana"),
+                                  QStringLiteral("several LoseMana replacements apply and the player chooses one"),
+                                  QStringLiteral("emptyManaPools"));
+                continue;
+            }
         }
-        player->emptyManaPool(retention.retainedMask, ges, retention.manaBurn);
+        player->emptyManaPool(retention.retainedMask, ges, retention.manaBurn, convertTo);
     }
     ges.sendToGame(game);
 }
@@ -4816,18 +4879,31 @@ void Server_Game::turnOverPhaseSkips()
 
 namespace
 {
-/// BEGINPHASE-SKIP: whether a permanent the active player controls skips @p phase of their turn
-/// (rules::BeginPhaseSkip).
+/// BEGINPHASE-SKIP: whether a permanent on the board skips @p phase of the active player's turn
+/// (rules::BeginPhaseSkip): the line's controller may be that player, an opponent, or (unnamed) every player.
 bool standingSkipsPhase(const Server_Game &game, const rules::CardScriptLibrary *library, int phase)
 {
-    const auto *player = qobject_cast<const Server_Player *>(game.getPlayers().value(game.getActivePlayer(), nullptr));
-    const Server_CardZone *table = library && player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
-    for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
-        const rules::CardFace *face = permanent->getFaceDown() ? nullptr : serverrules::faceOf(*library, permanent);
-        for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
-            if (const rules::BeginPhaseSkip skip = rules::BeginPhaseSkip::parse(r);
-                skip.supported && skip.phase == phase) {
-                return true;
+    const auto *active = qobject_cast<const Server_Player *>(game.getPlayers().value(game.getActivePlayer(), nullptr));
+    if (!library || !active) {
+        return false;
+    }
+    const Server_CardZone *activeHand = active->getZones().value(ZoneNames::HAND);
+    const bool activeHellbent = !activeHand || activeHand->getCards().isEmpty();
+    for (Server_AbstractPlayer *each : game.getPlayers()) {
+        const auto *player = qobject_cast<const Server_Player *>(each);
+        const Server_CardZone *table =
+            (player && !player->getConceded()) ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+        for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+            if (permanent->getFaceDown() || permanent->isOfferedTrigger()) {
+                continue;
+            }
+            const rules::CardFace *face = serverrules::faceOf(*library, permanent);
+            for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
+                const rules::BeginPhaseSkip skip = rules::BeginPhaseSkip::parse(r);
+                if (skip.phase == phase &&
+                    skip.appliesTo(active->getPlayerId(), player->getPlayerId(), activeHellbent)) {
+                    return true;
+                }
             }
         }
     }
@@ -4843,17 +4919,20 @@ int Server_Game::takePhaseSkip(int origin, int newPhase, bool *redirect)
     if (!automateCardEffects || !gameStarted) {
         return -1;
     }
-    // BEGINPHASE-SKIP: a permanent's "skip your draw step" line skips that step of its controller's turn every time and
-    // is never used up, so it goes before the queued skips (which stay for a later turn).
+    // BEGINPHASE-SKIP: a permanent's "skip your draw step" line skips that step of the matching player's turn every
+    // time and is never used up, so it goes before the queued skips (which stay for a later turn). Any step or phase
+    // may be skipped (`Phase$ Untap`, `Upkeep`, ...); a move that lands in one is redirected past it.
     const rules::CardScriptLibrary *standingLibrary =
         room && room->getServer() ? room->getServer()->getCardScriptLibrary() : nullptr;
-    if (origin < 2 && newPhase == 2 && standingSkipsPhase(*this, standingLibrary, 2)) {
-        rules->offeredPhasesThisTurn |= 1 << 2;
-        rules->stopsNotifiedThisTurn |= 1 << 2;
-        if (redirect) {
-            *redirect = true;
+    if (newPhase > origin || origin < 0) {
+        if (standingSkipsPhase(*this, standingLibrary, newPhase)) {
+            rules->offeredPhasesThisTurn |= 1 << newPhase;
+            rules->stopsNotifiedThisTurn |= 1 << newPhase;
+            if (redirect) {
+                *redirect = true;
+            }
+            return newPhase;
         }
-        return 2;
     }
     QList<phasetrack::Skip> view;
     for (const RulesState::PhaseSkipEntry &entry : rules->phaseSkips) {
@@ -5263,6 +5342,9 @@ void Server_Game::getInfo(ServerInfo_Game &result) const
         if (prereleaseEvent) {
             result.set_prerelease_event(true);
             result.set_sealed_commander(sealedCommander);
+            if (!prereleaseCode.isEmpty()) {
+                result.set_prerelease_event_code(prereleaseCode.toStdString());
+            }
         }
         if (draftEvent) {
             result.set_draft_event(true);
@@ -5650,12 +5732,29 @@ void Server_Game::withdrawDrawOffer(GameEventStorage &ges)
     ges.enqueueGameEvent(cleared, offeredBy);
 }
 
-void Server_Game::setPrereleaseMatch(int eventId, const QStringList &players, bool commanderSealed)
+void Server_Game::forceClose()
+{
+    QMutexLocker locker(&gameMutex);
+    if (gameClosed) {
+        return;
+    }
+    sendGameEventContainer(prepareGameEvent(Event_GameClosed(), -1));
+    gameClosed = true;
+    gameStarted = false;
+    deleteLater();
+}
+
+void Server_Game::setPrereleaseMatch(int eventId, const QStringList &players, bool commanderSealed, bool draftEvent)
 {
     prereleaseEventId = eventId;
     sealedCommander = commanderSealed;
     reservedPlayers = players;
-    deckValidationStrategy.reset(new Server_PrereleaseDeckValidation(eventId, commanderSealed));
+    if (draftEvent) {
+        // A regular draft event's match: the deck still comes from the drafted pool, not from the deck itself.
+        deckValidationStrategy.reset(new Server_DraftDeckValidation(eventId, commanderSealed));
+    } else {
+        deckValidationStrategy.reset(new Server_PrereleaseDeckValidation(eventId, commanderSealed));
+    }
 }
 
 void Server_Game::setDraftComplete(bool complete)

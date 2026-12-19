@@ -26,6 +26,7 @@
 #include "server_cast_restrictions.h"
 #include "server_combat.h"
 #include "server_counter.h"
+#include "server_draft_deck_validation.h"
 #include "server_effect_statics.h"
 #include "server_enter_copy.h"
 #include "server_eval_cache.h"
@@ -563,7 +564,7 @@ bool Server_Player::hasManaToEmpty(int retainedMask) const
     return false;
 }
 
-void Server_Player::emptyManaPool(int retainedMask, GameEventStorage &ges, bool manaBurn)
+void Server_Player::emptyManaPool(int retainedMask, GameEventStorage &ges, bool manaBurn, int convertTo)
 {
     int lost = 0;
     syncRestrictedMana();
@@ -571,6 +572,10 @@ void Server_Player::emptyManaPool(int retainedMask, GameEventStorage &ges, bool 
     ManaRecord record;
     record.kind = ManaRecord::PoolEmptied;
     record.cardName = QStringLiteral("mana pool");
+    const bool converts = convertTo >= 0 && convertTo < rules::ManaPool::TypeCount;
+    // Counter id -> net change: what leaves each pool, plus what a conversion adds to the target type.
+    QMap<int, int> deltas;
+    QList<rules::ManaLot> convertedLots;
     for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
         const int counterId = ManaTapper::counterIdFor(this, rules::ManaPool::letter(i));
         Server_Counter *counter = counters.value(counterId, nullptr);
@@ -578,37 +583,63 @@ void Server_Player::emptyManaPool(int retainedMask, GameEventStorage &ges, bool 
             continue;
         }
         const int current = counter->getCount();
-        const int keep = (retainedMask & (1 << i)) ? current : qMin(current, qMax(0, persistentMana.at(i)));
+        // Converting into the same type changes nothing: that mana stays.
+        const int keep = converts && i == convertTo  ? current
+                         : (retainedMask & (1 << i)) ? current
+                                                     : qMin(current, qMax(0, persistentMana.at(i)));
         const int drop = current - keep;
         if (drop <= 0) {
             continue;
         }
-        int excess = restrictedLots.total(i) - qMax(0, keep);
+        QList<rules::ManaLot> droppedForType;
+        const int excess = restrictedLots.total(i) - qMax(0, keep);
         if (excess > 0) {
             const QList<rules::ManaLot> &held = restrictedLots.lots();
-            QList<rules::ManaLot> droppedForType;
-            for (int idx = held.size() - 1; idx >= 0 && excess > 0; --idx) {
+            int left = excess;
+            for (int idx = held.size() - 1; idx >= 0 && left > 0; --idx) {
                 if (held[idx].type != i) {
                     continue;
                 }
-                const int cut = qMin(excess, held[idx].count);
+                const int cut = qMin(left, held[idx].count);
                 rules::ManaLot part = held[idx];
                 part.count = cut;
                 droppedForType.prepend(part);
-                excess -= cut;
+                left -= cut;
             }
             record.lotsSpent.append(droppedForType);
         }
-        counter->setCount(keep);
-        Event_SetCounter event;
-        event.set_counter_id(counterId);
-        event.set_value(counter->getCount());
-        ges.enqueueGameEvent(event, playerId);
+        // The dropped lots are gone (the counters win); a conversion puts them back under the target type below.
         restrictedLots.clamp(i, keep);
         persistentMana.at(i) = qMin(persistentMana.at(i), keep);
-        record.counterDeltas[counterId] = -drop;
-        lost += drop;
+        deltas[counterId] -= drop;
+        const int targetId = converts ? ManaTapper::counterIdFor(this, rules::ManaPool::letter(convertTo)) : -1;
+        if (converts && counters.value(targetId, nullptr)) {
+            deltas[targetId] += drop;
+            for (rules::ManaLot lot : droppedForType) {
+                lot.type = convertTo;
+                convertedLots.append(lot);
+            }
+        } else {
+            lost += drop; // no conversion, or none into a type this player has a counter for
+        }
     }
+    for (auto it = deltas.cbegin(); it != deltas.cend(); ++it) {
+        Server_Counter *counter = counters.value(it.key(), nullptr);
+        if (!counter || it.value() == 0) {
+            continue;
+        }
+        counter->setCount(counter->getCount() + it.value());
+        Event_SetCounter event;
+        event.set_counter_id(it.key());
+        event.set_value(counter->getCount());
+        ges.enqueueGameEvent(event, playerId);
+        record.counterDeltas[it.key()] = it.value();
+    }
+    // The converted lots stay restricted under their new type until spent.
+    for (const rules::ManaLot &lot : convertedLots) {
+        restrictedLots.add(lot);
+    }
+    record.lotsAdded = convertedLots;
     if (manaBurn && lost > 0) {
         // ManaBurn: the life loss belongs to the same undoable record, so undoing the emptying also gives it back.
         record.lifePaid = lost;
@@ -1154,9 +1185,10 @@ Response::ResponseCode Server_Player::cmdSetSideboardPlan(const Command_SetSideb
         sideboardPlan.append(move);
         mainAfterPlan += (move.target_zone() == DECK_ZONE_MAIN) - (move.start_zone() == DECK_ZONE_MAIN);
     }
-    // Sideboarding keeps a prerelease deck inside its pool, but not necessarily at 40 cards.
-    if (dynamic_cast<Server_PrereleaseDeckValidation *>(game->getDeckValidationStrategy()) &&
-        mainAfterPlan < Server_PrereleaseDeckValidation::kMinMainDeck) {
+    // Sideboarding keeps a prerelease or draft deck inside its pool, but not necessarily at 40 cards.
+    const bool poolDeck = dynamic_cast<Server_PrereleaseDeckValidation *>(game->getDeckValidationStrategy()) ||
+                          dynamic_cast<Server_DraftDeckValidation *>(game->getDeckValidationStrategy());
+    if (poolDeck && mainAfterPlan < Server_PrereleaseDeckValidation::kMinMainDeck) {
         return Response::RespContextError;
     }
     deck->setCurrentSideboardPlan(sideboardPlan);
@@ -2743,6 +2775,7 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
     }
 
     QStringList issues;
+    bool paidNow = false;
     if (cmd.pay_cost()) {
         CostPayRequest request;
         request.hasCost = true;
@@ -2765,6 +2798,7 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
             return Response::RespContextError;
         }
         recordManaAction(paid.record);
+        paidNow = true;
         issues << paid.issues;
     } else {
         issues << QStringLiteral("cost not checked or paid; pay it by hand or send pay_cost");
@@ -2789,6 +2823,20 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
     haste.sourceName = cardName;
     haste.addKeywords = {QStringLiteral("Haste")};
     game->addEotBuffs({haste});
+    // UNEARTH-UNDO: the activation is one undoable unit. Its record is the payment's (or an empty one when the cost
+    // was not paid here), completed with what the undo has to take back besides the mana.
+    ManaRecord undo = paidNow ? manaHistory.last() : ManaRecord();
+    undo.kind = ManaRecord::Unearth;
+    undo.cardId = card->getId();
+    undo.cardName = cardName;
+    undo.unearthTurnEpoch = game->getTurnEpoch();
+    undo.unearthZoneChanges = card->getZoneChanges();
+    undo.unearthHaste = game->getEotBuffs().last(); // the stamped buff, as the undo must remove it
+    if (paidNow) {
+        manaHistory.last() = undo;
+    } else {
+        recordManaAction(undo);
+    }
     game->recomputeStatics(ges);
 
     event.set_card_id(card->getId());

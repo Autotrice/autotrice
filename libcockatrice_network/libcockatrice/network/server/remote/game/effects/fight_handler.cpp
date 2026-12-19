@@ -18,6 +18,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::nameOf;
@@ -46,6 +47,10 @@ public:
         bool asCounters = false; ///< the other has Wither or Infect: the damage is -1/-1 counters instead
         int counters = 0;        ///< how many, after the counter replacement lines
         bool lifelink = false;   ///< the damage this fighter deals gains its controller that much life
+        /// PHANTOM: "prevent that damage and remove a +1/+1 counter from it instead" replaced this fighter's damage.
+        bool removesCounters = false;
+        int countersRemoved = 0;
+        QString counterType;
     };
 
     FightEffect(const Fighter &_first, const Fighter &_second) : first(_first), second(_second)
@@ -55,6 +60,12 @@ public:
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         for (const Fighter *fighter : {&first, &second}) {
+            if (fighter->removesCounters) {
+                removeCounters(*fighter, ges, undoSteps);
+                if (fighter->damage <= 0) {
+                    continue; // what was left of the damage was prevented
+                }
+            }
             if (fighter->damage <= 0) {
                 continue;
             }
@@ -90,6 +101,24 @@ public:
     }
 
 private:
+    static void removeCounters(const Fighter &fighter, GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps)
+    {
+        Server_CardZone *table = fighter.controller->getZones().value(ZoneNames::TABLE);
+        if (!table || table->getCard(fighter.card->getId()) != fighter.card) {
+            return;
+        }
+        const int counterId = fighter.card->counterIdForType(fighter.counterType);
+        const int before = fighter.card->getCounter(counterId);
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::CardCounter;
+        step.playerId = fighter.controller->getPlayerId();
+        if (before > 0 &&
+            mutators::setCardCounter(ges, fighter.controller->getPlayerId(), table, fighter.card, counterId,
+                                     fighter.counterType, before - fighter.countersRemoved, &step)) {
+            undoSteps.append(step);
+        }
+    }
+
     static void putCounters(const Fighter &fighter, GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps)
     {
         Server_CardZone *table = fighter.controller->getZones().value(ZoneNames::TABLE);
@@ -217,10 +246,6 @@ public:
                 return QStringLiteral("%1 has a damage prevention shield; resolve the fight by hand")
                     .arg(nameOf(fighter.card));
             }
-            if (damagecounters::lineActive(*ctx.library, fighter.card)) {
-                return QStringLiteral("%1 loses counters instead of taking damage; resolve the fight by hand")
-                    .arg(nameOf(fighter.card));
-            }
         }
         for (int i = 0; i < 2; ++i) {
             const FightEffect::Fighter &attacker = fighters[1 - i];
@@ -234,10 +259,57 @@ public:
         }
         fighters[0].damage = powers[1];
         fighters[1].damage = powers[0];
+        // PHANTOM: "prevent that damage and remove a +1/+1 counter from it instead" is planned like DealDamage's line,
+        // once for each fighter's damage event. The fight has no prevention shield (refused above).
+        damagecounters::Outcome removals[2];
+        bool unpreventable[2] = {false, false}; // the dealer's damage can't be prevented (CR 615.12)
+        for (int i = 0; i < 2; ++i) {
+            FightEffect::Fighter &victim = fighters[i];
+            const int dealer = 1 - i;
+            if (victim.damage <= 0 || !damagecounters::lineActive(*ctx.library, victim.card)) {
+                continue;
+            }
+            if (withers[dealer]) {
+                const QString reason =
+                    QStringLiteral("%1 both loses counters and gets them from %2's damage; resolve the fight "
+                                   "by hand")
+                        .arg(nameOf(victim.card), nameOf(fighters[dealer].card));
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                  QStringLiteral("resolve"));
+                return reason;
+            }
+            unpreventable[i] = effectsupport::damageCantBePrevented(ctx.game, *ctx.library, fighters[dealer].card,
+                                                                    fighters[dealer].controller->getPlayerId(), false);
+            removals[i] = damagecounters::decide(
+                ctx.game, *ctx.library, victim.controller, victim.card,
+                {{fighters[dealer].card, fighters[dealer].controller->getPlayerId(), victim.damage, unpreventable[i]}},
+                false, 0, 0, ctx.ask);
+            if (!removals[i].refusal.isEmpty()) {
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                  removals[i].refusal, QStringLiteral("resolve"));
+                return removals[i].refusal;
+            }
+            if (removals[i].asking) {
+                return {}; // the question is open; the resolver reports it
+            }
+        }
+        const QString excessSVar = link.param(QStringLiteral("ExcessSVar")).trimmed();
+        const QString excessCondition = link.param(QStringLiteral("ExcessSVarCondition")).trimmed();
+        int excessTotal = 0;
         for (int i = 0; i < 2; ++i) {
             FightEffect::Fighter &victim = fighters[i];
             const int dealer = 1 - i;
             victim.lifelink = lifelink[i];
+            if (removals[i].applies) {
+                victim.removesCounters = true;
+                victim.countersRemoved = removals[i].removed;
+                victim.counterType = removals[i].counterType;
+                if (!unpreventable[i]) {
+                    victim.damage = 0; // prevented: no damage was dealt, so no lifelink for it
+                    continue;
+                }
+                // CR 615.12: damage that can't be prevented is dealt, and the counters come off all the same.
+            }
             if (victim.damage <= 0) {
                 continue;
             }
@@ -256,6 +328,35 @@ public:
                     effectsupport::replacedCounterCount(*ctx.library, ctx.players, victim.card, victim.controller,
                                                         kMinusCounter, victim.damage, fighters[dealer].controller);
                 marked = 0; // no damage is marked; the zero-toughness check sees the counters
+            } else if (!excessSVar.isEmpty()) {
+                // EXCESS-DAMAGE: damage past what would be lethal (CR 120.4a: the toughness left).
+                int toughness = 0;
+                int capacity = creaturedamage::toughnessOf(*ctx.library, victim.card, toughness)
+                                   ? qMax(0, toughness - victim.card->getDamage())
+                                   : 0;
+                if (deathtouch[dealer]) {
+                    capacity = qMin(capacity, 1); // CR 702.2b: any damage from it is lethal
+                }
+                const int excess = qMax(0, victim.damage - capacity);
+                bool stores = excessCondition.isEmpty();
+                if (!stores) {
+                    rules::CardFacts facts =
+                        serverrules::factsOf(*ctx.library, victim.card, victim.controller == ctx.caster);
+                    facts.isTargetedCard = true;
+                    facts.targetedCardKnown = true;
+                    const rules::Match m = rules::ValidSelector::parse(excessCondition).matches(facts);
+                    if (m == rules::Match::Unknown) {
+                        const QString reason = QStringLiteral("can't tell whether %1 is %2; resolve the fight by hand")
+                                                   .arg(nameOf(victim.card), excessCondition);
+                        gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                          reason, QStringLiteral("resolve"));
+                        return reason;
+                    }
+                    stores = m == rules::Match::Yes;
+                }
+                if (stores) {
+                    excessTotal += excess;
+                }
             }
             if (deathtouch[dealer]) {
                 // CR 702.2b: any damage from a deathtouch source is lethal, so the lethal pass gets at least that much.
@@ -268,6 +369,9 @@ public:
             if (marked > 0) {
                 ctx.markDamaged(victim.card, marked);
             }
+        }
+        if (!excessSVar.isEmpty() && ctx.setSVar) {
+            ctx.setSVar(excessSVar, QStringLiteral("Number$%1").arg(excessTotal));
         }
         out.effects.append(std::make_shared<FightEffect>(fighters[0], fighters[1]));
         return {};

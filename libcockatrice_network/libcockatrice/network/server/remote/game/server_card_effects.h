@@ -157,6 +157,13 @@ struct EndOfTurnBuff
     bool preventOnce = false;
     /// RX2: "you gain life equal to the damage prevented this way": the player who gains it (-1: nobody).
     int preventGainLifePlayerId = -1;
+    /// S5a: a `PreventionSubAbility$` the shield runs once it actually prevented damage, with `PreventedDamage` as
+    /// its amount. The player the follow-up works for (life gain), or -1 for none.
+    int preventFollowUpPlayerId = -1;
+    /// S5a: the follow-up gains that player life equal to the damage prevented.
+    bool preventFollowUpGainLife = false;
+    /// S5a: the follow-up puts that many counters of this type on the shield's card (empty: none).
+    QString preventFollowUpCounterType;
     [[nodiscard]] bool preventsOnlyFromSource() const
     {
         return preventSourceCardId >= 0;
@@ -255,16 +262,18 @@ struct EndOfTurnBuff
                preventAmount == o.preventAmount && preventSourcePlayerId == o.preventSourcePlayerId &&
                preventSourceCardId == o.preventSourceCardId && preventSourceZoneChanges == o.preventSourceZoneChanges &&
                preventOnce == o.preventOnce && preventGainLifePlayerId == o.preventGainLifePlayerId &&
-               setsPT == o.setsPT && setsPower == o.setsPower && setsToughness == o.setsToughness &&
-               setPower == o.setPower && setToughness == o.setToughness && livePower == o.livePower &&
-               liveToughness == o.liveToughness && liveCda == o.liveCda && livePowerExpr == o.livePowerExpr &&
-               liveToughnessExpr == o.liveToughnessExpr && addTypes == o.addTypes && duration == o.duration &&
-               addTriggers == o.addTriggers && addAbilities == o.addAbilities && addStatics == o.addStatics &&
-               grantProviderId == o.grantProviderId && removeCardTypes == o.removeCardTypes &&
-               removeSubTypes == o.removeSubTypes && removeCreatureTypes == o.removeCreatureTypes &&
-               removeLandTypes == o.removeLandTypes && allCreatureTypes == o.allCreatureTypes &&
-               removedAbilityIndex == o.removedAbilityIndex && revertCost == o.revertCost &&
-               enchantKeywords == o.enchantKeywords && changesColors == o.changesColors &&
+               preventFollowUpPlayerId == o.preventFollowUpPlayerId &&
+               preventFollowUpGainLife == o.preventFollowUpGainLife &&
+               preventFollowUpCounterType == o.preventFollowUpCounterType && setsPT == o.setsPT &&
+               setsPower == o.setsPower && setsToughness == o.setsToughness && setPower == o.setPower &&
+               setToughness == o.setToughness && livePower == o.livePower && liveToughness == o.liveToughness &&
+               liveCda == o.liveCda && livePowerExpr == o.livePowerExpr && liveToughnessExpr == o.liveToughnessExpr &&
+               addTypes == o.addTypes && duration == o.duration && addTriggers == o.addTriggers &&
+               addAbilities == o.addAbilities && addStatics == o.addStatics && grantProviderId == o.grantProviderId &&
+               removeCardTypes == o.removeCardTypes && removeSubTypes == o.removeSubTypes &&
+               removeCreatureTypes == o.removeCreatureTypes && removeLandTypes == o.removeLandTypes &&
+               allCreatureTypes == o.allCreatureTypes && removedAbilityIndex == o.removedAbilityIndex &&
+               revertCost == o.revertCost && enchantKeywords == o.enchantKeywords && changesColors == o.changesColors &&
                overwriteColors == o.overwriteColors && colors == o.colors;
     }
 };

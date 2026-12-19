@@ -197,8 +197,9 @@ bool gateReadsTableOnly(const ScriptAbility &ability,
 namespace
 {
 
-/// Drops the `IsRemembered` and/or `IsImprinted` properties from @p value when every card alternative has the same
-/// ones (at least one); sets @p remembered / @p imprinted to which they were. False (value untouched) otherwise.
+/// Drops the `IsRemembered` and/or `IsImprinted` properties from @p value when every alternative (a card, or a
+/// `Player` / `Opponent`) has the same ones (at least one); sets @p remembered / @p imprinted to which they were.
+/// False (value untouched) otherwise. S5b: player alternatives are dropped too, so a line can remember a player.
 bool stripHeldSets(QString &value, bool &remembered, bool &imprinted)
 {
     QStringList kept;
@@ -209,7 +210,7 @@ bool stripHeldSets(QString &value, bool &remembered, bool &imprinted)
         const QString alt = raw.trimmed();
         const int dot = alt.indexOf(QLatin1Char('.'));
         const QString type = alt.left(dot);
-        if (dot <= 0 || type == QLatin1String("Player") || type == QLatin1String("Opponent")) {
+        if (dot <= 0) {
             return false;
         }
         QStringList props = alt.mid(dot + 1).split(QLatin1Char('+'));
@@ -382,9 +383,10 @@ EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap
         out.line.params.append({QStringLiteral("RetiresEffect"), QStringLiteral("True")});
         out.retiresEffect = true;
     }
-    if (out.line.api == QLatin1String("DamageDone") &&
-        out.line.param(QStringLiteral("Prevent")).trimmed() == QLatin1String("True") &&
-        !out.line.has(QStringLiteral("ReplaceWith"))) {
+    // S5b: any DamageDone line may read the held sets in its source / target selector, with or without a body; the
+    // flags tell the server to check them against what the Effect remembers. The prevention-only form keeps its
+    // meaning (a plain `Prevent$ True` line).
+    if (out.line.api == QLatin1String("DamageDone")) {
         for (auto &[key, value] : out.line.params) {
             bool rem = false;
             bool imp = false;
@@ -528,8 +530,13 @@ bool effectTriggerEndsEffect(const QMap<QString, QString> &svars, const QString 
 {
     const ScriptAbility line = ScriptAbility::parse(svars.value(name));
     if (!line.isValid() || line.kind != QLatin1String("Mode") ||
-        line.param(QStringLiteral("Static")).trimmed() != QLatin1String("True") ||
-        line.param(QStringLiteral("TriggerZones")).trimmed() != QLatin1String("Command")) {
+        line.param(QStringLiteral("Static")).trimmed() != QLatin1String("True")) {
+        return false;
+    }
+    // An Effect's triggers sit in the command zone in Forge; TriggerZones$ Command is only written when the
+    // script says so, and effectTriggerLine() drops it (any other zone keeps the trigger manual there).
+    const QString zones = line.param(QStringLiteral("TriggerZones")).trimmed();
+    if (!zones.isEmpty() && zones != QLatin1String("Command")) {
         return false;
     }
     return executeExilesEffect(svars, line.param(QStringLiteral("Execute")).trimmed());
@@ -1295,9 +1302,25 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             }
             // A prevention line's `ValidSource$` / `ValidTarget$`, or a Moved line's `ValidCard$`, reads the
             // remembered cards; anything else naming `Remembered` keeps the line manual.
-            const bool readsRemembered = read.sourceRemembered || read.targetRemembered || read.cardRemembered;
-            const bool otherRemembered = std::any_of(line.params.cbegin(), line.params.cend(), [](const auto &pair) {
+            // S5b: a redirect body naming `DamageTarget$ Remembered` reads the set through the planner, so it is not
+            // an unread mention.
+            const ReplacementSpec preParsed = line.isValid() && line.kind == QLatin1String("Event")
+                                                  ? ReplacementSpec::parse(scratch, line)
+                                                  : ReplacementSpec();
+            const bool rememberedRedirect = preParsed.kind == ReplacementSpec::DamageBodyLine &&
+                                            preParsed.damageBody.api == ReplacementSpec::DamageBody::Redirect &&
+                                            preParsed.damageBody.redirectTo == ReplacementSpec::DamageBody::Remembered;
+            // S5c: an Untap line may hold the remembered player's step (`Player.IsRemembered`, Blinding Beam); the
+            // step is the only place that names the set.
+            const bool rememberedPlayerStep = line.api == QLatin1String("Untap") &&
+                                              line.param(QStringLiteral("ValidStepTurnToController")).trimmed() ==
+                                                  QLatin1String("Player.IsRemembered");
+            const bool readsRemembered = read.sourceRemembered || read.targetRemembered || read.cardRemembered ||
+                                         rememberedRedirect || rememberedPlayerStep;
+            const bool otherRemembered = std::any_of(line.params.cbegin(), line.params.cend(), [&](const auto &pair) {
                 return pair.first != QLatin1String("Description") && pair.first != QLatin1String("ValidCard") &&
+                       !(rememberedRedirect && pair.first == QLatin1String("DamageTarget")) &&
+                       !(rememberedPlayerStep && pair.first == QLatin1String("ValidStepTurnToController")) &&
                        pair.second.contains(QLatin1String("Remembered"));
             });
             // CE5: a `Prevent$ True` line may read the imprinted cards as `IsImprinted` (stripped by
@@ -1310,7 +1333,8 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             if (otherImprinted || (readsImprinted && spec.imprintObjects.isEmpty())) {
                 spec.reasons.append(QStringLiteral("replacement:imprinted"));
             }
-            const bool hasCards = link.has(QStringLiteral("RememberObjects")) && !spec.remembersPlayer;
+            // S5b: a remembered player is a held set too (`RememberObjects$ Targeted` on a player target).
+            const bool hasCards = link.has(QStringLiteral("RememberObjects"));
             // RX1: a chosen-source shield (Righteous Aura, Seasoned Tactician) may carry a `RememberObjects$
             // Remembered` its line never reads: the ChooseSource link remembered nothing.
             const bool unreadRemember =
@@ -1329,7 +1353,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             if (line.api == QLatin1String("Untap")) {
                 ReplacementSpec::UntapBlock block;
                 if (!ReplacementSpec::parseEffectUntapBlock(line, block) || (block.rememberedCards && !hasCards) ||
-                    (!block.rememberedCards && link.has(QStringLiteral("RememberObjects")))) {
+                    (block.rememberedPlayer && !hasCards) ||
+                    (!block.rememberedCards && !block.rememberedPlayer &&
+                     link.has(QStringLiteral("RememberObjects")))) {
                     spec.reasons.append(QStringLiteral("replacement:Untap"));
                     continue;
                 }
@@ -1353,7 +1379,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                         parsed.kind != ReplacementSpec::MoveBodyLine &&
                         parsed.kind != ReplacementSpec::RememberedEntersWithCounters &&
                         parsed.kind != ReplacementSpec::EntersTappedLine &&
-                        parsed.kind != ReplacementSpec::EntersUntappedLine) ||
+                        parsed.kind != ReplacementSpec::EntersUntappedLine &&
+                        parsed.kind != ReplacementSpec::GameLossShieldLine &&
+                        parsed.kind != ReplacementSpec::LifeReducedLine && !rememberedRedirect) ||
                        (parsed.kind == ReplacementSpec::GraveyardRedirect && parsed.redirect.selfOnly) ||
                        (parsed.kind == ReplacementSpec::MoveBodyLine && parsed.moveBody.selfOnly)) {
                 spec.reasons.append(parsed.reason());
@@ -1605,7 +1633,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             usable = true; // CANT-CHANGE-LIFE: read by serverrules::canGainLife / canLoseLife
         }
         // CANT-PREVENT: read by effectsupport::damageCantBePrevented when the damage is dealt.
-        if (const CantPreventStatic prevent = CantPreventStatic::parse(ability); prevent.present) {
+        if (const CantPreventStatic prevent = CantPreventStatic::parse(ability, &svars); prevent.present) {
             const QStringList why = cantPreventEffectReasons(prevent, link, svars);
             for (const QString &reason : why) {
                 spec.reasons.append(QStringLiteral("static:CantPreventDamage:") + reason);

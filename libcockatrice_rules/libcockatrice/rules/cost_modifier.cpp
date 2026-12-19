@@ -209,6 +209,14 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
     } else if (mod.activatorText == QLatin1String("Opponent") ||
                mod.activatorText == QLatin1String("Player.Opponent")) {
         mod.activator = Activator::Opponent;
+    } else if (mod.activatorText == QLatin1String("You.Active")) {
+        // Professor Hojo: the static's controller, during their own turn.
+        mod.activator = Activator::YouActive;
+    } else if (mod.activatorText == QLatin1String("Player.Active")) {
+        mod.activator = Activator::Active;
+    } else if (mod.activatorText == QLatin1String("Player.!Active")) {
+        // Defense Grid: "except during its controller's turn", i.e. the caster is not the active player.
+        mod.activator = Activator::NotActive;
     } else {
         mod.activator = Activator::Other;
     }
@@ -309,8 +317,8 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
         "CostFor",    "ValidActivator", "OnlyFirst",       "FirstOnly",       "OnlyFirstSpell",       "IsOnly"};
     // `Relative$ True` makes the amount be read against the spell being priced instead of the static's host. For a
     // static that only prices its own spell (`ValidCard$ Card.Self`) the two are the same card, so it is a no-op there.
-    const bool relativeIsSelf = ability.param(key("Relative")).trimmed() == QLatin1String("True") &&
-                                mod.validCardText == QLatin1String("Card.Self");
+    mod.relative = ability.param(key("Relative")).trimmed() == QLatin1String("True");
+    const bool relativeIsSelf = mod.relative && mod.validCardText == QLatin1String("Card.Self");
     // ...but only when the count is the board's, not something paid or chosen while casting this very spell.
     bool paidWhileCasting = false;
     if (relativeIsSelf && ability.has(key("Amount"))) {
@@ -329,8 +337,20 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
     const bool firstSpellOnly =
         ability.param(key("OnlyFirstSpell")).trimmed() == QLatin1String("True") && mod.applies == Applies::Spell;
     mod.onlyFirstSpell = firstSpellOnly;
+    // Relative without a host-dependent amount: a board count (read from the caster's side by the server), a tally, or
+    // a plain amount. Counts of what was paid or targeted while casting still need the payment.
+    bool relativeReadable = false;
+    if (mod.relative) {
+        if (relativeIsSelf) {
+            relativeReadable = !paidWhileCasting;
+        } else if (mod.counted) {
+            relativeReadable = !mod.count.usesCastTimeValue() && !mod.count.usesTarget();
+        } else {
+            relativeReadable = true;
+        }
+    }
     for (const auto &param : ability.params) {
-        if (relativeIsSelf && !paidWhileCasting && param.first == QLatin1String("Relative")) {
+        if (param.first == QLatin1String("Relative") && relativeReadable) {
             continue;
         }
         if (firstSpellOnly && param.first == QLatin1String("OnlyFirstSpell")) {
@@ -372,6 +392,18 @@ CostModifier CostModifier::fromAbilityParam(const ScriptAbility &ability, const 
     if (ok) {
         mod.amount = qMax(0, value);
         return mod;
+    }
+    // `ReduceCost$ <mana cost> | ReduceAmount$ <count>`: the whole mana cost is reduced while the count holds
+    // (Flying Drone, Kami of Jealous Thirst; both counts are 0/1 comparisons).
+    if (ability.has(QStringLiteral("ReduceAmount"))) {
+        const ManaCost mana = ManaCost::parse(text);
+        const CountExpr expr = CountExpr::parseAmount(ability.param(QStringLiteral("ReduceAmount")).trimmed(), svars);
+        if (mana.valid && !mana.isEmpty() && expr.isSupported() && !expr.usesTarget() && !expr.usesLibraryCards()) {
+            mod.colors = mana;
+            mod.counted = true;
+            mod.count = expr;
+            return mod;
+        }
     }
     const CountExpr expr = CountExpr::parseAmount(text, svars);
     if ((!svars.contains(text) && !text.startsWith(QLatin1String("Count$"))) || !expr.isSupported() ||

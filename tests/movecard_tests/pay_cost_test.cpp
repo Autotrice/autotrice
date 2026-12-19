@@ -12,6 +12,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_prompt.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -21,9 +22,11 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
@@ -112,6 +115,12 @@ const char *kScripts[][2] = {
     {"cheapie", "Name:Test Cheapie\nManaCost:2 U\nTypes:Sorcery\n"
                 "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1 | EffectZone$ All\n"
                 "A:SP$ Draw | NumCards$ 1\n"},
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"ox", "Name:Test Ox\nManaCost:1 G\nTypes:Creature Ox\nPT:2/2\n"},
+    {"pit", "Name:Test Pit\nManaCost:2\nTypes:Artifact\nA:AB$ Draw | Cost$ ExileFromHand<1/Card> | NumCards$ 1\n"},
+    {"tapper", "Name:Test Tapper\nManaCost:2\nTypes:Artifact\nA:AB$ Draw | Cost$ tapXType<2/Creature> | NumCards$ 1\n"},
+    {"phyrex", "Name:Test Phyrex\nManaCost:WP\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
+    {"snowy", "Name:Test Snowy\nManaCost:S\nTypes:Snow Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
 };
 
 std::string makeDeck(bool withBanner)
@@ -122,7 +131,8 @@ std::string makeDeck(bool withBanner)
     }
     for (const char *name :
          {"Test Tower", "Test Bolt", "Test Charm", "Test Giant", "Test Leader", "Test Fireball", "Test Pact",
-          "Test Reducer", "Test Taxer", "Test Grump", "Test Cheapie", "Test Lotus", "Test Returner"}) {
+          "Test Reducer", "Test Taxer", "Test Grump", "Test Cheapie", "Test Lotus", "Test Returner", "Test Bear",
+          "Test Ox", "Test Pit", "Test Tapper", "Test Phyrex", "Test Snowy"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -165,6 +175,8 @@ struct Pay
 {
     bool preview = false;
     bool hasPayment = false;
+    bool hasLife = false; ///< send `life` with the payment (a Phyrexian shard paid with life)
+    int life = 0;
     int w = 0, u = 0, b = 0, r = 0, g = 0, c = 0;
     QList<int> sources;          ///< card ids to tap (ability 0)
     QList<QString> sourceChoice; ///< one choice per source, empty for none
@@ -317,6 +329,9 @@ protected:
             m->set_g(p.g);
             m->set_c(p.c);
         }
+        if (p.hasLife) {
+            cmd.set_life(p.life);
+        }
         for (int i = 0; i < p.sources.size(); ++i) {
             auto *source = cmd.add_sources();
             source->set_card_id(p.sources[i]);
@@ -348,6 +363,34 @@ protected:
         Command_UndoMana cmd;
         ResponseContainer rc(0);
         return player->cmdUndoMana(cmd, rc, ges);
+    }
+
+    /// Activates ability @p index of @p card with its cost, returning the ability token on the stack.
+    static Server_Card *activate(Server_Player *player, Server_Card *card, int index, GameEventStorage &ges)
+    {
+        Command_ActivateAbility cmd;
+        cmd.set_card_id(card->getId());
+        cmd.set_ability_index(index);
+        cmd.set_pay_cost(true);
+        ResponseContainer rc(0);
+        EXPECT_EQ(player->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
+        const QList<Server_Card *> stack = zone(player, ZoneNames::STACK)->getCards();
+        return stack.isEmpty() ? nullptr : stack.last();
+    }
+
+    /// Answers the open cost prompt with @p indexes.
+    void answer(Server_Player *player, const QList<int> &indexes)
+    {
+        const PendingResolve *prompt = game->getPendingResolve();
+        ASSERT_NE(prompt, nullptr);
+        Command_PromptResponse cmd;
+        cmd.set_prompt_id(prompt->promptId);
+        for (const int index : indexes) {
+            cmd.add_option(index);
+        }
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(player->cmdPromptResponse(cmd, rc, ges), Response::RespOk);
     }
 };
 
@@ -811,6 +854,108 @@ TEST_F(PayCostTest, RefusedWithoutAutomation)
     Server_Card *bolt = put(players[0], "Test Bolt", ZoneNames::STACK);
     GameEventStorage ges;
     EXPECT_EQ(pay(players[0], bolt, ges).code, Response::RespFunctionNotAllowed);
+}
+
+// MANA-COST-PICK on an activated ability: `ExileFromHand<1/Card>` asks which card, exiles it, and undo returns it.
+TEST_F(PayCostTest, ExileFromHandAsAnAbilityCostAsksAndUndoReturnsTheCard)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *pit = put(p, "Test Pit");
+    Server_Card *giant = put(p, "Test Giant", ZoneNames::HAND);
+    ASSERT_TRUE(pit && giant);
+    GameEventStorage activateGes;
+    Server_Card *token = activate(p, pit, 0, activateGes);
+    ASSERT_NE(token, nullptr);
+
+    GameEventStorage payGes;
+    const Paid asked = pay(p, token, payGes);
+    ASSERT_TRUE(asked.hasResponse);
+    const PendingResolve *prompt = game->getPendingResolve();
+    ASSERT_NE(prompt, nullptr);
+    EXPECT_TRUE(prompt->spec.text.contains("exile")) << prompt->spec.text.toStdString();
+    ASSERT_EQ(prompt->spec.options.size(), 1) << "the only card in hand";
+    EXPECT_EQ(prompt->spec.options.first().cardId, giant->getId());
+    EXPECT_EQ(prompt->spec.options.first().zoneName, ZoneNames::HAND);
+    answer(p, {0});
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_NE(zone(p, ZoneNames::EXILE)->getCard(giant->getId()), nullptr);
+    EXPECT_EQ(zone(p, ZoneNames::HAND)->getCard(giant->getId()), nullptr);
+
+    GameEventStorage undo;
+    EXPECT_EQ(undoMana(p, undo), Response::RespOk);
+    EXPECT_NE(zone(p, ZoneNames::HAND)->getCard(giant->getId()), nullptr);
+    EXPECT_EQ(zone(p, ZoneNames::EXILE)->getCard(giant->getId()), nullptr);
+}
+
+// MANA-COST-PICK on an activated ability: `tapXType<2/Creature>` asks for two permanents, taps them, and undo untaps.
+TEST_F(PayCostTest, TapXTypeTwoAsAnAbilityCostAsksForTwoAndUndoUntapsThem)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *tapper = put(p, "Test Tapper");
+    Server_Card *bear = put(p, "Test Bear");
+    Server_Card *ox = put(p, "Test Ox");
+    ASSERT_TRUE(tapper && bear && ox);
+    GameEventStorage activateGes;
+    Server_Card *token = activate(p, tapper, 0, activateGes);
+    ASSERT_NE(token, nullptr);
+
+    GameEventStorage payGes;
+    pay(p, token, payGes);
+    const PendingResolve *prompt = game->getPendingResolve();
+    ASSERT_NE(prompt, nullptr);
+    ASSERT_EQ(prompt->spec.options.size(), 2) << "the two untapped creatures";
+    answer(p, {0, 1});
+    EXPECT_TRUE(bear->getTapped());
+    EXPECT_TRUE(ox->getTapped());
+
+    GameEventStorage undo;
+    EXPECT_EQ(undoMana(p, undo), Response::RespOk);
+    EXPECT_FALSE(bear->getTapped());
+    EXPECT_FALSE(ox->getTapped());
+}
+
+// Phyrexian: the shard is paid with its colour or two life; the caster picks, and undo gives either back.
+TEST_F(PayCostTest, PhyrexianShardIsPaidWithManaOrTwoLifeAndUndone)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *phyrex = put(p, "Test Phyrex", ZoneNames::STACK);
+    setPool(p, "w", 1);
+    GameEventStorage ges;
+    Paid withMana = pay(p, phyrex, ges, Pay{.hasPayment = true, .w = 1});
+    ASSERT_TRUE(withMana.response.paid());
+    EXPECT_EQ(pool(p, "w"), 0);
+    EXPECT_EQ(p->getLifeTotal(), 40);
+    GameEventStorage undo;
+    ASSERT_EQ(undoMana(p, undo), Response::RespOk);
+    EXPECT_EQ(pool(p, "w"), 1);
+    EXPECT_EQ(p->getLifeTotal(), 40);
+
+    // No white mana: the caster sends the two life payment instead.
+    setPool(p, "w", 0);
+    GameEventStorage lifeGes;
+    Paid withLife = pay(p, phyrex, lifeGes, Pay{.hasPayment = true, .hasLife = true, .life = 2});
+    ASSERT_TRUE(withLife.response.paid());
+    EXPECT_EQ(p->getLifeTotal(), 38);
+    GameEventStorage lifeUndo;
+    ASSERT_EQ(undoMana(p, lifeUndo), Response::RespOk);
+    EXPECT_EQ(p->getLifeTotal(), 40);
+}
+
+// Snow: {S} is paid with any mana, and the plan says the source must be snow (the pool does not know its source).
+TEST_F(PayCostTest, SnowShardTakesAnyManaAndSaysItMustComeFromASnowSource)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *snowy = put(p, "Test Snowy", ZoneNames::STACK);
+    setPool(p, "g", 1);
+    GameEventStorage ges;
+    const Paid paid = pay(p, snowy, ges);
+    ASSERT_TRUE(paid.response.paid());
+    EXPECT_EQ(pool(p, "g"), 0);
+    EXPECT_TRUE(paid.hasIssueContaining("snow"));
 }
 
 } // namespace

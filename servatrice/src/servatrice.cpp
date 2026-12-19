@@ -53,6 +53,7 @@
 #include <QSet>
 #include <QSharedPointer>
 #include <QSsl>
+#include <QStandardPaths>
 #include <QString>
 #include <QStringList>
 #include <QStringLiteral>
@@ -268,6 +269,9 @@ Servatrice::Servatrice(QObject *parent)
     : Server(parent), authenticationMethod(AuthenticationNone), gameServer(nullptr), uptime(0), txBytes(0), rxBytes(0),
       shutdownTimer(nullptr)
 {
+    // Event records live next to the user's other server data, so an event survives a restart.
+    getPrereleaseStore().setPath(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) +
+                                 QStringLiteral("/prerelease-events.json"));
 }
 
 Servatrice::~Servatrice()

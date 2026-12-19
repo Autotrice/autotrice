@@ -11,6 +11,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -36,10 +37,9 @@
 #include <libcockatrice/protocol/pb/response_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
-#include "game/server_rules_support.h"
 #include <libcockatrice/rules/card_script_library.h>
-#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/mana_ability.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -130,6 +130,10 @@ const char *kScripts[][2] = {
                     "SpellDescription$ Add {U}{B}.\n"},
     {"bauble", "Name:Test Bauble\nManaCost:1\nTypes:Artifact\nA:AB$ Mana | Cost$ Sac<1/CARDNAME> | Produced$ C\n"},
     {"mill", "Name:Test Mill\nManaCost:2\nTypes:Artifact\nA:AB$ Mana | Cost$ T tapXType<2/Creature> | Produced$ C\n"},
+    {"discardland", "Name:Test Discardland\nTypes:Land\nA:AB$ Mana | Cost$ Discard<1/Card> | Produced$ C\n"},
+    {"graveexile", "Name:Test GraveExile\nTypes:Land\nA:AB$ Mana | Cost$ T ExileFromGrave<1/Card> | Produced$ C\n"},
+    {"handexile", "Name:Test HandExile\nTypes:Land\nA:AB$ Mana | Cost$ T ExileFromHand<1/Card> | Produced$ C\n"},
+    {"charger", "Name:Test Charger\nTypes:Artifact\nA:AB$ Mana | Cost$ T AddCounter<1/CHARGE> | Produced$ C\n"},
     {"altar",
      "Name:Test Altar\nManaCost:2\nTypes:Artifact\nA:AB$ Mana | Cost$ T Sac<1/CARDNAME> | Produced$ C | Amount$ 3\n"},
     {"ashnod",
@@ -176,13 +180,15 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Tundra",       "Test Tower",   "Test Twins",     "Test Ring",  "Test Prism",    "Test Dual",
-          "Test Elf",          "Test Cabal",   "Test Vault",     "Test Pain",  "Test Drawland", "Test Verge",
-          "Test Brass",        "Test Furnace", "Test Altar",     "Test Gate",  "Test Leader",   "Test Moon",
-          "Test Urn",          "Test Fog",     "Test Reflector", "Test Blood", "Test Dune",     "Test Cradle",
-          "Test Crypt",        "Test Marsh",   "Test Scorch",    "Test Brand", "Test Fount",    "Test Dimir Signet",
-          "Test Dimir Signet", "Test Bauble",  "Test Mill",      "Test Heart", "Test Banner",   "Test Ashnod",
-          "Test PTower",       "Test PAltar",  "Test Prospector"}) {
+         {"Test Tundra",       "Test Tower",     "Test Twins",  "Test Ring",       "Test Prism",
+          "Test Dual",         "Test Elf",       "Test Cabal",  "Test Vault",      "Test Pain",
+          "Test Drawland",     "Test Verge",     "Test Brass",  "Test Furnace",    "Test Altar",
+          "Test Gate",         "Test Leader",    "Test Moon",   "Test Urn",        "Test Fog",
+          "Test Reflector",    "Test Blood",     "Test Dune",   "Test Cradle",     "Test Crypt",
+          "Test Marsh",        "Test Scorch",    "Test Brand",  "Test Fount",      "Test Dimir Signet",
+          "Test Dimir Signet", "Test Bauble",    "Test Mill",   "Test Heart",      "Test Banner",
+          "Test Ashnod",       "Test PTower",    "Test PAltar", "Test Prospector", "Test Discardland",
+          "Test GraveExile",   "Test HandExile", "Test Charger"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -280,20 +286,20 @@ protected:
         return player->getZones().value(name, nullptr);
     }
 
-    /// Moves the first card called @p name from hand or library to the battlefield and returns it.
-    static Server_Card *put(Server_Player *player, const QString &name)
+    /// Moves the first card called @p name from hand or library to @p to and returns it.
+    static Server_Card *put(Server_Player *player, const QString &name, const char *to = ZoneNames::TABLE)
     {
         for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
             const QList<Server_Card *> cards = zone(player, from)->getCards();
             for (int i = 0; i < cards.size(); ++i) {
                 if (cards[i]->getName() == name) {
-                    const QList<Server_Card *> before = zone(player, ZoneNames::TABLE)->getCards();
+                    const QList<Server_Card *> before = zone(player, to)->getCards();
                     CardToMove move;
                     move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
                     GameEventStorage ges;
-                    EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, ZoneNames::TABLE), 0, 0),
+                    EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0),
                               Response::RespOk);
-                    for (Server_Card *moved : zone(player, ZoneNames::TABLE)->getCards()) {
+                    for (Server_Card *moved : zone(player, to)->getCards()) {
                         if (!before.contains(moved)) {
                             return moved;
                         }
@@ -313,6 +319,15 @@ protected:
             }
         }
         return -1;
+    }
+
+    /// Moves @p card between two zones of @p player (from/to are ZoneNames).
+    static void moveZone(Server_Player *player, Server_Card *card, const char *from, const char *to)
+    {
+        CardToMove move;
+        move.set_card_id(card->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0), Response::RespOk);
     }
 
     static int totalPool(Server_Player *player)
@@ -402,17 +417,17 @@ TEST(ManaAbilityTest, ParsesTheForgeProducedForms)
 
     EXPECT_EQ(abilities("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ Any\n")[0].options, "WUBRG");
     EXPECT_EQ(abilities("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ Combo Any\n")[0].options, "WUBRG");
-    EXPECT_TRUE(abilities("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ Combo ColorIdentity\n")[0]
-                    .commanderIdentity);
+    EXPECT_TRUE(
+        abilities("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ Combo ColorIdentity\n")[0].commanderIdentity);
     EXPECT_TRUE(abilities("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ Chosen\n")[0].isSupported());
     EXPECT_FALSE(abilities("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ C | Amount$ X\n")[0].isSupported());
-    EXPECT_TRUE(abilities("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ C | RestrictValid$ Spell\n")[0]
-                    .restricted);
+    EXPECT_TRUE(
+        abilities("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ C | RestrictValid$ Spell\n")[0].restricted);
     // MANA-S9: a sacrifice of itself or a mana cost is part of the ability; another cost still is not.
     EXPECT_EQ(abilities("Name:R\nTypes:Artifact\nA:AB$ Mana | Cost$ T Sac<1/CARDNAME> | Produced$ C\n").size(), 1);
     EXPECT_EQ(abilities("Name:R\nTypes:Artifact\nA:AB$ Mana | Cost$ 1 T | Produced$ C\n").size(), 1);
-    EXPECT_TRUE(
-        abilities("Name:R\nTypes:Artifact\nA:AB$ Mana | Cost$ T tapXType<2/Creature> | Produced$ C\n").isEmpty());
+    // MANA-TAPX: tapping several permanents is one cost shape (the picks are asked when it is used).
+    EXPECT_EQ(abilities("Name:R\nTypes:Artifact\nA:AB$ Mana | Cost$ T tapXType<2/Creature> | Produced$ C\n").size(), 1);
     // MANA-S8: paying a fixed amount of life is part of a mana ability the server runs.
     const auto life = abilities("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T PayLife<2> | Produced$ Any\n");
     ASSERT_EQ(life.size(), 1);
@@ -424,11 +439,12 @@ TEST(ManaAbilityTest, ParsesTheForgeProducedForms)
 TEST(ManaAbilityTest, ColorIdentityReadsCostColorsAndOracleSymbols)
 {
     EXPECT_EQ(rules::colorIdentity(rules::CardScript::parse("Name:A\nManaCost:2 W U\nTypes:Creature\n")), "WU");
-    EXPECT_EQ(rules::colorIdentity(rules::CardScript::parse("Name:A\nManaCost:no cost\nColors:red,green\nTypes:Creature\n")),
-              "RG");
-    EXPECT_EQ(rules::colorIdentity(rules::CardScript::parse(
-                  "Name:A\nManaCost:1\nTypes:Creature\nOracle:{T}: Add {B}.\n")),
-              "B");
+    EXPECT_EQ(
+        rules::colorIdentity(rules::CardScript::parse("Name:A\nManaCost:no cost\nColors:red,green\nTypes:Creature\n")),
+        "RG");
+    EXPECT_EQ(
+        rules::colorIdentity(rules::CardScript::parse("Name:A\nManaCost:1\nTypes:Creature\nOracle:{T}: Add {B}.\n")),
+        "B");
     EXPECT_EQ(rules::colorIdentity(rules::CardScript::parse("Name:A\nManaCost:3\nTypes:Artifact\n")), "");
 }
 
@@ -548,7 +564,7 @@ TEST_F(ManaTest, RestrictedManaIsAddedPlainAndSaysSo)
 TEST_F(ManaTest, UnsupportedAbilitiesAreRefusedWithAReasonAndChangeNothing)
 {
     startGame();
-    for (const char *name : {"Test Vault", "Test Mill", "Test Urn"}) {
+    for (const char *name : {"Test Vault", "Test Urn"}) {
         Server_Card *card = put(players[0], name);
         GameEventStorage ges;
         const Tapped t = tap(players[0], card, ges);
@@ -608,33 +624,40 @@ TEST_F(ManaTest, RefusedWithoutACardsfolder)
     EXPECT_EQ(tap(players[0], forest, ges).code, Response::RespFunctionNotAllowed);
 }
 
-TEST_F(ManaTest, ATypeChangingPermanentOnAnyBattlefieldMakesTheServerStepAside)
+// CONT-GRANTS: a type-changing static on any battlefield is evaluated, not just stepped aside for: a basic land it
+// does not affect still taps normally (Land.nonBasic never matches a Forest).
+TEST_F(ManaTest, ATypeChangingPermanentOnAnyBattlefieldChangesWhatItAffects)
 {
     startGame();
     Server_Card *forest = put(players[0], "Forest");
     put(players[1], "Test Moon");
-    GameEventStorage ges;
-    const Tapped t = tap(players[0], forest, ges);
-    EXPECT_EQ(t.code, Response::RespFunctionNotAllowed);
-    EXPECT_NE(reasonOf(ges, Event_GameLogNotice::MANA_REFUSED).indexOf("Test Moon"), -1);
-    EXPECT_FALSE(forest->getTapped());
-    EXPECT_EQ(totalPool(players[0]), 0);
+    GameEventStorage basic;
+    EXPECT_EQ(tap(players[0], forest, basic).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "g"), 1);
+    EXPECT_EQ(pool(players[0], "r"), 0);
 }
 
 TEST(ManaAbilityTest, LandStaticsParse)
 {
     const auto face = [](const char *text) { return rules::CardScript::parse(text).faces[0]; };
-    const rules::CardFace fog = face("Name:F\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Land | AddType$ Swamp\n");
+    const rules::CardFace fog =
+        face("Name:F\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Land | AddType$ Swamp\n");
     const rules::TypeGrant grant = rules::TypeGrant::parse(fog.statics[0]);
     EXPECT_TRUE(grant.supported());
     EXPECT_EQ(grant.types, QStringList{"Swamp"});
     // Removing types or setting more than types is not a plain grant.
-    EXPECT_FALSE(rules::TypeGrant::parse(
-                     face("Name:F\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Land.nonBasic | AddType$ Mountain | "
-                          "RemoveLandTypes$ True\n").statics[0]).supported());
-    EXPECT_EQ(rules::TypeGrant::parse(
-                  face("Name:F\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Land.YouCtrl | AddType$ AllBasicLandType\n")
-                      .statics[0]).types.size(), 5);
+    EXPECT_FALSE(
+        rules::TypeGrant::parse(
+            face("Name:F\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Land.nonBasic | AddType$ Mountain | "
+                 "RemoveLandTypes$ True\n")
+                .statics[0])
+            .supported());
+    EXPECT_EQ(
+        rules::TypeGrant::parse(
+            face("Name:F\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Land.YouCtrl | AddType$ AllBasicLandType\n")
+                .statics[0])
+            .types.size(),
+        5);
     // A granted basic land type adds its intrinsic ability once.
     const rules::CardFace land = face("Name:L\nTypes:Land Swamp\n");
     EXPECT_EQ(rules::manaAbilities(land, {"Swamp", "Forest"}).size(), 2);
@@ -644,17 +667,23 @@ TEST(ManaAbilityTest, LandStaticsParse)
     ASSERT_EQ(cradle.size(), 1);
     EXPECT_TRUE(cradle[0].isSupported());
     EXPECT_TRUE(cradle[0].counted);
-    const auto orchard = rules::manaAbilities(face(
-        "Name:O\nTypes:Land\nA:AB$ ManaReflected | Cost$ T | ColorOrType$ Color | Valid$ Land.OppCtrl | ReflectProperty$ Produce\n"));
+    const auto orchard = rules::manaAbilities(face("Name:O\nTypes:Land\nA:AB$ ManaReflected | Cost$ T | ColorOrType$ "
+                                                   "Color | Valid$ Land.OppCtrl | ReflectProperty$ Produce\n"));
     ASSERT_EQ(orchard.size(), 1);
     EXPECT_TRUE(orchard[0].isSupported());
     EXPECT_TRUE(orchard[0].reflected);
-    EXPECT_FALSE(rules::manaAbilities(face("Name:O\nTypes:Land\nA:AB$ ManaReflected | Cost$ T | ColorOrType$ Color | "
-                                           "Valid$ Defined.Imprinted | ReflectProperty$ Is\n"))[0].isSupported());
+    // MANA-REFLECT-IMPRINT: the colours of the card imprinted on the source (Chrome Mox) are read at tap time.
+    const auto mox =
+        rules::manaAbilities(face("Name:O\nTypes:Land\nA:AB$ ManaReflected | Cost$ T | ColorOrType$ Color | "
+                                  "Valid$ Defined.Imprinted | ReflectProperty$ Is\n"));
+    ASSERT_EQ(mox.size(), 1);
+    EXPECT_TRUE(mox[0].isSupported());
+    EXPECT_TRUE(mox[0].reflectImprinted);
     // TapsForMana bonuses: only mana effects are listed.
     const auto bonuses = rules::manaBonuses(face(
         "Name:B\nTypes:Creature\nT:Mode$ TapsForMana | ValidCard$ Swamp | Activator$ You | Execute$ M | Static$ True\n"
-        "T:Mode$ TapsForMana | ValidCard$ Land | Execute$ D\nSVar:M:DB$ Mana | Produced$ B\nSVar:D:DB$ DealDamage | NumDmg$ 1\n"));
+        "T:Mode$ TapsForMana | ValidCard$ Land | Execute$ D\nSVar:M:DB$ Mana | Produced$ B\nSVar:D:DB$ DealDamage | "
+        "NumDmg$ 1\n"));
     ASSERT_EQ(bonuses.size(), 1);
     EXPECT_TRUE(bonuses[0].unsupported.isEmpty());
     EXPECT_EQ(bonuses[0].fixed, "B");
@@ -792,26 +821,33 @@ TEST_F(ManaTest, ALaterRemovingGrantClearsAnEarlierAdditiveLandType)
     EXPECT_FALSE(types.contains("Island"));
 }
 
-TEST(ManaAbilityTest, RemoveLandTypesSupportIsLimitedToPlainTypeGrants)
+TEST(ManaAbilityTest, RemoveLandTypesRunsBesideOtherLayersButNotAdditivePT)
 {
     const auto vetoes = [](const char *text) { return rules::checkSupport(rules::CardScript::parse(text).faces[0]); };
     // An aura's "enchanted land is a Swamp" and the nonbasic form are plain grants.
     EXPECT_FALSE(vetoes("Name:D\nTypes:Enchantment Aura\nS:Mode$ Continuous | AffectedDefined$ Enchanted | AddType$ "
-                        "Swamp | RemoveLandTypes$ True\n").vetoReasons.contains("static-param:Continuous.RemoveLandTypes"));
-    // Losing abilities, other Remove keys, or a non-True value stay manual.
-    EXPECT_TRUE(vetoes("Name:X\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Land | AddType$ Swamp | "
-                       "RemoveLandTypes$ True | RemoveAllAbilities$ True\n").vetoed);
-    EXPECT_TRUE(vetoes("Name:X\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Land | AddType$ Swamp | "
-                       "RemoveLandTypes$ True | RemoveCardTypes$ True\n").vetoed);
-    EXPECT_TRUE(vetoes("Name:X\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Land | RemoveLandTypes$ True\n").vetoed);
-    EXPECT_TRUE(vetoes("Name:X\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Land | AddType$ Swamp | "
-                       "RemoveLandTypes$ True | AddAbility$ ABMana\nSVar:ABMana:AB$ Mana | Cost$ T | Produced$ C\n")
-                    .vetoReasons.contains("static-param:Continuous.RemoveLandTypes"));
+                        "Swamp | RemoveLandTypes$ True\n")
+                     .vetoReasons.contains("static-param:Continuous.RemoveLandTypes"));
+    // CONT-BECOMES: one line may change several layers at once, so losing abilities, other Remove keys and a granted
+    // ability run beside the land-type change.
+    EXPECT_FALSE(vetoes("Name:X\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Land | AddType$ Swamp | "
+                        "RemoveLandTypes$ True | RemoveAllAbilities$ True\n")
+                     .vetoed);
+    EXPECT_FALSE(vetoes("Name:X\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Land | AddType$ Swamp | "
+                        "RemoveLandTypes$ True | RemoveCardTypes$ True\n")
+                     .vetoed);
+    EXPECT_FALSE(
+        vetoes("Name:X\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Land | RemoveLandTypes$ True\n").vetoed);
+    EXPECT_FALSE(vetoes("Name:X\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Land | AddType$ Swamp | "
+                        "RemoveLandTypes$ True | AddAbility$ ABMana\nSVar:ABMana:AB$ Mana | Cost$ T | Produced$ C\n")
+                     .vetoReasons.contains("static-param:Continuous.RemoveLandTypes"));
+    EXPECT_FALSE(vetoes("Name:X\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Land | AddType$ Swamp | "
+                        "RemoveLandTypes$ True | RemoveCreatureTypes$ True\n")
+                     .vetoed);
+    // Additive P/T on the same line is still not applied end-to-end with a land-type change.
     EXPECT_TRUE(vetoes("Name:X\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Land | AddType$ Swamp | "
                        "RemoveLandTypes$ True | AddPower$ 1 | AddToughness$ 1\n")
                     .vetoReasons.contains("static-param:Continuous.RemoveLandTypes"));
-    EXPECT_TRUE(vetoes("Name:X\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Land | AddType$ Swamp | "
-                       "RemoveLandTypes$ True | RemoveCreatureTypes$ True\n").vetoed);
 }
 
 // CONT-GRANTS-4: an Animate that makes a land "a Swamp" (Types$ Swamp | RemoveLandTypes$ True) changes its intrinsic
@@ -1013,10 +1049,12 @@ TEST(ManaAbilityTest, ReasonsNameTheCostOrTheForm)
     EXPECT_TRUE(reasons("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ G\n").isEmpty());
     EXPECT_TRUE(reasons("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T PayLife<1> | Produced$ Any\n").isEmpty());
     EXPECT_TRUE(reasons("Name:R\nTypes:Artifact\nA:AB$ Mana | Cost$ T Sac<1/CARDNAME> | Produced$ C\n").isEmpty());
-    EXPECT_EQ(reasons("Name:R\nTypes:Artifact\nA:AB$ Mana | Cost$ tapXType<2/Creature> | Produced$ C\n").size(), 1);
+    EXPECT_TRUE(reasons("Name:R\nTypes:Artifact\nA:AB$ Mana | Cost$ T tapXType<2/Creature> | Produced$ C\n").isEmpty());
     // MANA-SAC: sacrificing one other permanent the player picks is runnable; X of them is not.
-    EXPECT_TRUE(reasons("Name:R\nTypes:Artifact\nA:AB$ Mana | Cost$ Sac<1/Creature> | Produced$ C | Amount$ 2\n").isEmpty());
-    EXPECT_TRUE(reasons("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T Sac<1/Creature> | Produced$ B | Amount$ 2\n").isEmpty());
+    EXPECT_TRUE(
+        reasons("Name:R\nTypes:Artifact\nA:AB$ Mana | Cost$ Sac<1/Creature> | Produced$ C | Amount$ 2\n").isEmpty());
+    EXPECT_TRUE(
+        reasons("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T Sac<1/Creature> | Produced$ B | Amount$ 2\n").isEmpty());
     EXPECT_EQ(reasons("Name:R\nTypes:Artifact\nA:AB$ Mana | Cost$ T Sac<X/Artifact> | Produced$ C\n").size(), 1);
     EXPECT_TRUE(reasons("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ Chosen\n").isEmpty());
     EXPECT_TRUE(reasons("Name:R\nTypes:Creature Elf\nA:AB$ Pump | Cost$ T\n").isEmpty());
@@ -1056,9 +1094,8 @@ TEST(ManaAbilityTest, PainAndConditionalManaAbilitiesParse)
     EXPECT_FALSE(badSub[0].isSupported());
     EXPECT_TRUE(badSub[0].unsupported.contains(QStringLiteral("param:SubAbility")));
 
-    const auto badDmgTarget =
-        parse("Name:P\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ R | SubAbility$ DBPing\n"
-              "SVar:DBPing:DB$ DealDamage | NumDmg$ 1 | ValidTgts$ Player\n");
+    const auto badDmgTarget = parse("Name:P\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ R | SubAbility$ DBPing\n"
+                                    "SVar:DBPing:DB$ DealDamage | NumDmg$ 1 | ValidTgts$ Player\n");
     ASSERT_EQ(badDmgTarget.size(), 1);
     EXPECT_FALSE(badDmgTarget[0].isSupported());
 
@@ -1606,4 +1643,158 @@ TEST_F(ManaTest, ASecondSignetAsksWhetherBlueOrBlackPaysItsOne)
     EXPECT_FALSE(second->getTapped());
     EXPECT_EQ(pool(players[0], "u"), 1);
     EXPECT_EQ(pool(players[0], "b"), 1);
+}
+
+// MANA-TAPX: `tapXType<2/Creature>` asks for both permanents, taps them, and undo untaps them.
+TEST_F(ManaTest, TapXTypeTwoAsksForTwoPicksTapsBothAndUndoUntapsThem)
+{
+    startGame();
+    Server_Card *mill = put(players[0], "Test Mill");
+    Server_Card *first = put(players[0], "Test Elf");
+    Server_Card *second = put(players[0], "Test Leader");
+
+    GameEventStorage ask;
+    const Tapped asked = tap(players[0], mill, ask);
+    ASSERT_EQ(asked.code, Response::RespOk);
+    ASSERT_TRUE(asked.response.needs_choice());
+    EXPECT_EQ(asked.response.sacrifice_candidates_size(), 2);
+    EXPECT_FALSE(mill->getTapped());
+
+    // One pick is not enough: the second is still asked for.
+    GameEventStorage one;
+    const Tapped partial = tap(players[0], mill, one, 0, {QString::number(first->getId())});
+    ASSERT_EQ(partial.code, Response::RespOk);
+    EXPECT_TRUE(partial.response.needs_choice());
+    EXPECT_FALSE(mill->getTapped());
+
+    GameEventStorage ges;
+    ASSERT_EQ(tap(players[0], mill, ges, 0, {QString::number(first->getId()), QString::number(second->getId())}).code,
+              Response::RespOk);
+    EXPECT_TRUE(mill->getTapped());
+    EXPECT_TRUE(first->getTapped());
+    EXPECT_TRUE(second->getTapped());
+    EXPECT_EQ(totalPool(players[0]), 1);
+
+    GameEventStorage undo;
+    ASSERT_EQ(undoMana(players[0], undo), Response::RespOk);
+    EXPECT_FALSE(mill->getTapped());
+    EXPECT_FALSE(first->getTapped());
+    EXPECT_FALSE(second->getTapped());
+    EXPECT_EQ(totalPool(players[0]), 0);
+}
+
+TEST_F(ManaTest, TapXTypeTwoIsRefusedWithTooFewOrWrongPicks)
+{
+    startGame();
+    Server_Card *mill = put(players[0], "Test Mill");
+    Server_Card *elf = put(players[0], "Test Elf");
+    GameEventStorage tooFew;
+    EXPECT_EQ(tap(players[0], mill, tooFew).code, Response::RespContextError) << "one creature, it taps two";
+    EXPECT_FALSE(mill->getTapped());
+    EXPECT_FALSE(elf->getTapped());
+
+    put(players[0], "Test Leader");
+    Server_Card *forest = put(players[0], "Forest");
+    GameEventStorage wrong;
+    EXPECT_EQ(tap(players[0], mill, wrong, 0, {QString::number(elf->getId()), QString::number(forest->getId())}).code,
+              Response::RespContextError)
+        << "a land is not a creature";
+    EXPECT_FALSE(elf->getTapped());
+    EXPECT_FALSE(forest->getTapped());
+}
+
+// MANA-COST-PICK: `Discard<1/Card>` asks which card, moves it to the graveyard, and undo puts it back in hand.
+TEST_F(ManaTest, DiscardCostAsksWhichCardDiscardsItAndUndoReturnsIt)
+{
+    startGame();
+    Server_Card *land = put(players[0], "Test Discardland");
+    put(players[0], "Test Elf", ZoneNames::HAND);
+    Server_CardZone *hand = zone(players[0], ZoneNames::HAND);
+    ASSERT_FALSE(hand->getCards().isEmpty());
+    Server_Card *card = hand->getCards().first();
+    const int handBefore = int(hand->getCards().size());
+
+    GameEventStorage ask;
+    const Tapped asked = tap(players[0], land, ask);
+    ASSERT_EQ(asked.code, Response::RespOk);
+    ASSERT_TRUE(asked.response.needs_choice());
+    EXPECT_GT(asked.response.sacrifice_candidates_size(), 0);
+    EXPECT_EQ(hand->getCards().size(), handBefore) << "nothing changes until the pick";
+
+    GameEventStorage ges;
+    ASSERT_EQ(tap(players[0], land, ges, 0, {QString::number(card->getId())}).code, Response::RespOk);
+    EXPECT_EQ(hand->getCards().size(), handBefore - 1);
+    EXPECT_EQ(pool(players[0], "x"), 1);
+    EXPECT_FALSE(land->getTapped()) << "the cost has no {T}";
+
+    GameEventStorage undo;
+    ASSERT_EQ(undoMana(players[0], undo), Response::RespOk);
+    EXPECT_EQ(hand->getCards().size(), handBefore);
+    EXPECT_EQ(pool(players[0], "x"), 0);
+}
+
+TEST_F(ManaTest, ExileFromGraveCostExilesThePickedCardAndUndoReturnsIt)
+{
+    startGame();
+    Server_Card *land = put(players[0], "Test GraveExile");
+    Server_Card *elf = put(players[0], "Test Elf");
+    moveZone(players[0], elf, ZoneNames::TABLE, ZoneNames::GRAVE);
+    ASSERT_TRUE(inZone(players[0], ZoneNames::GRAVE, "Test Elf"));
+
+    GameEventStorage ask;
+    const Tapped asked = tap(players[0], land, ask);
+    ASSERT_EQ(asked.code, Response::RespOk);
+    ASSERT_TRUE(asked.response.needs_choice());
+    ASSERT_EQ(asked.response.sacrifice_candidates_size(), 1);
+    EXPECT_EQ(asked.response.sacrifice_candidates(0), elf->getId());
+
+    GameEventStorage ges;
+    ASSERT_EQ(tap(players[0], land, ges, 0, {QString::number(elf->getId())}).code, Response::RespOk);
+    EXPECT_TRUE(inZone(players[0], ZoneNames::EXILE, "Test Elf"));
+    EXPECT_FALSE(inZone(players[0], ZoneNames::GRAVE, "Test Elf"));
+
+    GameEventStorage undo;
+    ASSERT_EQ(undoMana(players[0], undo), Response::RespOk);
+    EXPECT_TRUE(inZone(players[0], ZoneNames::GRAVE, "Test Elf"));
+    EXPECT_FALSE(inZone(players[0], ZoneNames::EXILE, "Test Elf"));
+}
+
+TEST_F(ManaTest, ExileFromHandCostExilesThePickedCardAndUndoReturnsIt)
+{
+    startGame();
+    Server_Card *land = put(players[0], "Test HandExile");
+    put(players[0], "Test Elf", ZoneNames::HAND);
+    Server_CardZone *hand = zone(players[0], ZoneNames::HAND);
+    ASSERT_FALSE(hand->getCards().isEmpty());
+    Server_Card *card = hand->getCards().first();
+    const int handBefore = int(hand->getCards().size());
+
+    GameEventStorage ges;
+    ASSERT_EQ(tap(players[0], land, ges, 0, {QString::number(card->getId())}).code, Response::RespOk);
+    EXPECT_EQ(hand->getCards().size(), handBefore - 1);
+    EXPECT_TRUE(inZone(players[0], ZoneNames::EXILE, card->getName()));
+
+    GameEventStorage undo;
+    ASSERT_EQ(undoMana(players[0], undo), Response::RespOk);
+    EXPECT_EQ(hand->getCards().size(), handBefore);
+    EXPECT_FALSE(inZone(players[0], ZoneNames::EXILE, card->getName()));
+}
+
+// MANA-BATTERY: `AddCounter<N/TYPE>` as a mana ability's cost puts the counter on the permanent; undo removes it.
+TEST_F(ManaTest, AddCounterCostPutsACounterOnTheSourceAndUndoRemovesIt)
+{
+    startGame();
+    Server_Card *charger = put(players[0], "Test Charger");
+    const int id = charger->counterIdForType(QStringLiteral("charge"));
+    GameEventStorage ges;
+    ASSERT_EQ(tap(players[0], charger, ges).code, Response::RespOk);
+    EXPECT_TRUE(charger->getTapped());
+    EXPECT_EQ(charger->getCounters().value(id, 0), 1);
+    EXPECT_EQ(pool(players[0], "x"), 1);
+
+    GameEventStorage undo;
+    ASSERT_EQ(undoMana(players[0], undo), Response::RespOk);
+    EXPECT_FALSE(charger->getTapped());
+    EXPECT_EQ(charger->getCounters().value(id, 0), 0);
+    EXPECT_EQ(pool(players[0], "x"), 0);
 }

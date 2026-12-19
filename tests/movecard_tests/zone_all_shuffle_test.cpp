@@ -21,10 +21,16 @@
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/event_shuffle.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/script_support.h>
@@ -93,12 +99,38 @@ const char *kScripts[][2] = {
               "Card | Origin$ Graveyard | Destination$ Library | Shuffle$ True\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"ench", "Name:Test Enchantment\nManaCost:1 W\nTypes:Enchantment\n"},
+    {"pushx", "Name:Test Push X\nManaCost:X U\nTypes:Instant\nSVar:X:Count$xPaid\nA:SP$ ChangeZone | ValidTgts$ "
+              "Creature | Origin$ Battlefield | Destination$ Library | LibraryPosition$ X\n"},
+    {"finds", "Name:Test Finds\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ Hand "
+              "| ChangeType$ Creature | ShuffleNonMandatory$ True\n"},
+    {"recycle", "Name:Test Recycle\nManaCost:1 B\nTypes:Sorcery\nA:SP$ ChangeZone | ValidTgts$ Card.YouOwn | Origin$ "
+                "Graveyard | Destination$ Library | Shuffle$ True | ShuffleNonMandatory$ True\n"},
+    {"zap", "Name:Test Zap\nManaCost:R\nTypes:Instant\n"},
+    {"reversal", "Name:Test Reversal\nManaCost:1 U\nTypes:Instant\nA:SP$ TargetOnly | ValidTgts$ Card | TgtZone$ Stack "
+                 "| SubAbility$ DBReturn\nSVar:DBReturn:DB$ ChangeZone | Defined$ Targeted | "
+                 "Origin$ Stack | Destination$ Hand\n"},
+    {"reversal2", "Name:Test Reversal Two\nManaCost:1 U\nTypes:Instant\nA:SP$ TargetOnly | ValidTgts$ Card | TgtZone$ "
+                  "Stack | SubAbility$ DBReturn\nSVar:DBReturn:DB$ ChangeZone | Defined$ Targeted | "
+                  "Origin$ Stack | Destination$ Library | Shuffle$ True\n"},
+    {"reversal3",
+     "Name:Test Reversal Three\nManaCost:1 U\nTypes:Instant\nA:SP$ TargetOnly | ValidTgts$ Card | TgtZone$ "
+     "Stack | SubAbility$ DBReturn\nSVar:DBReturn:DB$ ChangeZone | Defined$ Targeted | "
+     "Origin$ Stack | Destination$ Command\n"},
+    {"dream", "Name:Test Dream Cache\nManaCost:2 U\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Hand | Destination$ "
+              "Library | ChangeNum$ 2 | Mandatory$ True | DestinationAlternative$ Library | "
+              "LibraryPositionAlternative$ -1\n"},
+    {"guidance", "Name:Test Dina Guidance\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | "
+                 "Destination$ Hand | ChangeType$ Creature | DestinationAlternative$ Graveyard\n"},
+    {"targetshuffle", "Name:Test Target Shuffle\nManaCost:1 U\nTypes:Instant\nA:SP$ ChangeZone | ValidTgts$ Card | "
+                      "TgtZone$ Stack | Origin$ Stack | Destination$ Library | Shuffle$ True\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Renew", "Test Tide", "Test Reset", "Test Enchantment"}) {
+    for (const char *name : {"Test Renew", "Test Tide", "Test Reset", "Test Enchantment", "Test Push X", "Test Finds",
+                             "Test Recycle", "Test Zap", "Test Reversal", "Test Reversal Two", "Test Reversal Three",
+                             "Test Dream Cache", "Test Dina Guidance", "Test Target Shuffle"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -140,7 +172,7 @@ protected:
         rng = nullptr;
     }
 
-    void startGame()
+    void startGame(bool commanderRules = false)
     {
         GameConfig config{.creatorInfo = users[0],
                           .gameId = 1,
@@ -157,7 +189,7 @@ protected:
                           .startingLifeTotal = 40,
                           .shareDecklistsOnLoad = false,
                           .shufflePlayers = false,
-                          .commanderRules = false,
+                          .commanderRules = commanderRules,
                           .automateCardEffects = true};
         game = new Server_Game(config, &room);
         ResponseContainer rc(0);
@@ -213,11 +245,28 @@ protected:
 
     static Response::ResponseCode resolve(Server_Player *player, Server_Card *card)
     {
+        GameEventStorage ges;
+        return resolveInto(player, card, ges);
+    }
+
+    static Response::ResponseCode resolveInto(Server_Player *player, Server_Card *card, GameEventStorage &ges)
+    {
         Command_ResolveCard cmd;
         cmd.set_card_id(card->getId());
         ResponseContainer rc(0);
-        GameEventStorage ges;
         return player->cmdResolveCard(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode
+    answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
+    {
+        Command_PromptResponse cmd;
+        cmd.set_prompt_id(promptId);
+        for (unsigned o : options) {
+            cmd.add_option(o);
+        }
+        ResponseContainer rc(0);
+        return player->cmdPromptResponse(cmd, rc, ges);
     }
 
     static Response::ResponseCode undoResolve(Server_Player *player)
@@ -226,6 +275,56 @@ protected:
         ResponseContainer rc(0);
         GameEventStorage ges;
         return player->cmdUndoResolve(cmd, rc, ges);
+    }
+
+    unsigned pendingId() const
+    {
+        return game->getPendingResolve() ? game->getPendingResolve()->promptId : 0;
+    }
+
+    /// Puts @p name on the stack, pays @p x for it when given and points it at @p target.
+    static Server_Card *castAt(Server_Player *caster, const QString &name, Server_Card *target, int x = -1)
+    {
+        Server_CardZone *stack = caster->getZones().value(ZoneNames::STACK);
+        QSet<int> before;
+        for (const Server_Card *card : stack->getCards()) {
+            before.insert(card->getId());
+        }
+        if (!put(caster, name, ZoneNames::STACK)) {
+            return nullptr;
+        }
+        Server_Card *spell = nullptr;
+        for (Server_Card *card : stack->getCards()) {
+            if (!before.contains(card->getId())) {
+                spell = card;
+            }
+        }
+        if (!spell) {
+            return nullptr;
+        }
+        if (x >= 0) {
+            spell->setXPaid(x);
+        }
+        Command_CreateArrow arrow;
+        arrow.set_start_player_id(caster->getPlayerId());
+        arrow.set_start_zone(ZoneNames::STACK);
+        arrow.set_start_card_id(spell->getId());
+        arrow.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+        arrow.set_target_zone(target->getZone()->getName().toStdString());
+        arrow.set_target_card_id(target->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(caster->cmdCreateArrow(arrow, rc, ges), Response::RespOk);
+        return spell;
+    }
+
+    static QStringList names(Server_Player *player)
+    {
+        QStringList out;
+        for (const Server_Card *card : player->getZones().value(ZoneNames::DECK)->getCards()) {
+            out.append(card->getName());
+        }
+        return out;
     }
 };
 
@@ -298,6 +397,321 @@ TEST_F(ZoneAllShuffleTest, TargetedPlayersGraveyardOnly)
     EXPECT_EQ(count(players[1], ZoneNames::DECK), deck + 1);
     EXPECT_EQ(count(players[1], ZoneNames::GRAVE), 0);
     EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
+}
+
+TEST_F(ZoneAllShuffleTest, LibraryPositionXSupportCheck)
+{
+    const QString base = QStringLiteral("Name:Test Push\nManaCost:X U\nTypes:Instant\nSVar:X:Count$xPaid\n"
+                                        "A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | "
+                                        "Destination$ Library | LibraryPosition$ ");
+    const auto supported = [&](const char *position) {
+        const rules::FaceSupport support = rules::checkSupport(
+            rules::CardScript::parse(base + QString::fromLatin1(position) + QLatin1Char('\n')).faces[0]);
+        return support.abilities.size() == 1 && support.abilities[0].supported;
+    };
+    EXPECT_TRUE(supported("X")) << "an amount the server can work out when the move resolves";
+    EXPECT_TRUE(supported("2"));
+    EXPECT_FALSE(supported("-2")) << "below the bottom is not a position";
+}
+
+TEST_F(ZoneAllShuffleTest, LibraryPositionXIsWorkedOutAtResolveAndUndone)
+{
+    startGame();
+    Server_Card *victim = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(victim, nullptr);
+    const QStringList before = names(players[1]);
+    Server_Card *spell = castAt(players[0], "Test Push X", victim, 2);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    QStringList expected = before;
+    expected.insert(2, QStringLiteral("Test Bear"));
+    EXPECT_EQ(names(players[1]), expected) << "X = 2 puts the card third from the top";
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(names(players[1]), before);
+    EXPECT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
+}
+
+Event_PromptRequest requestOf(const GameEventStorage &ges)
+{
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_PromptRequest::ext)) {
+            return event.GetExtension(Event_PromptRequest::ext);
+        }
+    }
+    return {};
+}
+
+int optionWithLabel(const Event_PromptRequest &request, const char *label)
+{
+    for (int i = 0; i < request.prompt().options_size(); ++i) {
+        if (request.prompt().options(i).label() == label) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+bool hasShuffle(const GameEventStorage &ges)
+{
+    for (const auto *item : ges.getGameEventList()) {
+        if (item->getGameEvent().HasExtension(Event_Shuffle::ext)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+QString refusalReason(const GameEventStorage &ges)
+{
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext)) {
+            const Event_GameLogNotice notice = event.GetExtension(Event_GameLogNotice::ext);
+            if (notice.notice_type() == Event_GameLogNotice::RESOLVE_REFUSED) {
+                return QString::fromStdString(notice.reason());
+            }
+        }
+    }
+    return {};
+}
+
+TEST_F(ZoneAllShuffleTest, ShuffleNonMandatorySupportCheck)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    EXPECT_EQ(checkAbilityLink(
+                  ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature | "
+                                       "ShuffleNonMandatory$ True")),
+              QStringList{});
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | ValidTgts$ Card.YouOwn | Origin$ Graveyard | "
+                                              "Destination$ Library | Shuffle$ True | ShuffleNonMandatory$ True")),
+        QStringList{});
+    // It makes an existing shuffle optional: with neither a search nor Shuffle$ True there is nothing to make optional.
+    EXPECT_FALSE(checkAbilityLink(
+                     ScriptAbility::parse(
+                         "SP$ ChangeZone | Origin$ Battlefield | Destination$ Graveyard | ShuffleNonMandatory$ True"))
+                     .isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(
+            ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | ShuffleNonMandatory$ Maybe"))
+            .isEmpty());
+}
+
+TEST_F(ZoneAllShuffleTest, SearchShuffleQuestionCanBeDeclined)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Finds", ZoneNames::STACK);
+    GameEventStorage ask;
+    ASSERT_EQ(resolveInto(players[0], spell, ask), Response::RespOk) << refusalReason(ask).toStdString();
+    const Event_PromptRequest question = requestOf(ask);
+    ASSERT_EQ(question.prompt().options_size(), 2) << "the shuffle question comes first";
+    ASSERT_EQ(optionWithLabel(question, "Don't shuffle"), 1);
+    GameEventStorage pick;
+    ASSERT_EQ(answer(players[0], pendingId(), {1u}, pick), Response::RespOk);
+    const int bear = optionWithLabel(requestOf(pick), "Test Bear");
+    ASSERT_GE(bear, 0);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], pendingId(), {unsigned(bear)}, done), Response::RespOk);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::HAND, "Test Bear"), 1);
+    EXPECT_FALSE(hasShuffle(ask) || hasShuffle(pick) || hasShuffle(done)) << "the shuffle was declined";
+}
+
+TEST_F(ZoneAllShuffleTest, SearchShuffleQuestionCanBeAccepted)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Finds", ZoneNames::STACK);
+    GameEventStorage ask;
+    ASSERT_EQ(resolveInto(players[0], spell, ask), Response::RespOk) << refusalReason(ask).toStdString();
+    ASSERT_EQ(optionWithLabel(requestOf(ask), "Shuffle your library"), 0);
+    GameEventStorage pick;
+    ASSERT_EQ(answer(players[0], pendingId(), {0u}, pick), Response::RespOk);
+    const int bear = optionWithLabel(requestOf(pick), "Test Bear");
+    ASSERT_GE(bear, 0);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], pendingId(), {unsigned(bear)}, done), Response::RespOk);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::HAND, "Test Bear"), 1);
+    EXPECT_TRUE(hasShuffle(done)) << "the library was shuffled";
+}
+
+TEST_F(ZoneAllShuffleTest, StackDefinedSupportCheck)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    EXPECT_EQ(checkAbilityLink(
+                  ScriptAbility::parse("DB$ ChangeZone | Defined$ Targeted | Origin$ Stack | Destination$ Hand")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(
+                  ScriptAbility::parse("DB$ ChangeZone | Defined$ TriggeredSpellAbility | Origin$ Stack | Destination$ "
+                                       "Library | LibraryPosition$ -1 | Shuffle$ True")),
+              QStringList{});
+    for (const char *manual :
+         {"DB$ ChangeZone | Defined$ Targeted | Origin$ Stack | Destination$ Battlefield",
+          "DB$ ChangeZone | Defined$ Targeted | Origin$ Stack | Destination$ Library | LibraryPosition$ 2",
+          "DB$ ChangeZone | Defined$ Targeted | Origin$ Stack | Destination$ Hand | Shuffle$ True"}) {
+        EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(manual)).isEmpty()) << manual;
+    }
+}
+
+TEST_F(ZoneAllShuffleTest, TargetedSpellIsReturnedToItsOwnersHand)
+{
+    startGame();
+    Server_Card *zap = put(players[0], "Test Zap", ZoneNames::STACK);
+    ASSERT_NE(zap, nullptr);
+    Server_Card *reversal = castAt(players[0], "Test Reversal", zap);
+    ASSERT_NE(reversal, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveInto(players[0], reversal, ges), Response::RespOk) << refusalReason(ges).toStdString();
+    EXPECT_EQ(countNamed(players[0], ZoneNames::HAND, "Test Zap"), 1);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::STACK, "Test Zap"), 0);
+}
+
+TEST_F(ZoneAllShuffleTest, TargetedSpellIsShuffledIntoItsOwnersLibrary)
+{
+    startGame();
+    Server_Card *zap = put(players[0], "Test Zap", ZoneNames::STACK);
+    ASSERT_NE(zap, nullptr);
+    const int inLibrary = countNamed(players[0], ZoneNames::DECK, "Test Zap");
+    Server_Card *reversal = castAt(players[0], "Test Reversal Two", zap);
+    ASSERT_NE(reversal, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveInto(players[0], reversal, ges), Response::RespOk) << refusalReason(ges).toStdString();
+    EXPECT_EQ(countNamed(players[0], ZoneNames::DECK, "Test Zap"), inLibrary + 1);
+    EXPECT_TRUE(hasShuffle(ges));
+}
+
+TEST_F(ZoneAllShuffleTest, TargetedSpellIsShuffledIntoItsOwnersLibraryFromTheStack)
+{
+    startGame();
+    Server_Card *zap = put(players[0], "Test Zap", ZoneNames::STACK);
+    ASSERT_NE(zap, nullptr);
+    const int inLibrary = countNamed(players[0], ZoneNames::DECK, "Test Zap");
+    Server_Card *spell = castAt(players[0], "Test Target Shuffle", zap);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveInto(players[0], spell, ges), Response::RespOk) << refusalReason(ges).toStdString();
+    EXPECT_EQ(countNamed(players[0], ZoneNames::DECK, "Test Zap"), inLibrary + 1);
+    EXPECT_TRUE(hasShuffle(ges));
+}
+
+TEST_F(ZoneAllShuffleTest, TargetedSpellGoesToTheCommandZone)
+{
+    startGame(true); // the command zone exists only with Commander rules on
+    Server_Card *zap = put(players[0], "Test Zap", ZoneNames::STACK);
+    ASSERT_NE(zap, nullptr);
+    Server_Card *reversal = castAt(players[0], "Test Reversal Three", zap);
+    ASSERT_NE(reversal, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveInto(players[0], reversal, ges), Response::RespOk) << refusalReason(ges).toStdString();
+    EXPECT_EQ(countNamed(players[0], ZoneNames::COMMAND, "Test Zap"), 1);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::STACK, "Test Zap"), 0);
+}
+
+TEST_F(ZoneAllShuffleTest, DestinationAlternativeSupportCheck)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "SP$ ChangeZone | Origin$ Hand | Destination$ Library | ChangeNum$ 2 | DestinationAlternative$ "
+                  "Library | LibraryPositionAlternative$ -1")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(
+                  ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature | "
+                                       "DestinationAlternative$ Graveyard")),
+              QStringList{});
+    // A conditional alternative (DestAltSVar) and a destination the server doesn't read stay manual.
+    for (const char *manual :
+         {"SP$ ChangeZone | Origin$ Library | Destination$ Hand | DestinationAlternative$ Battlefield | DestAltSVar$ X",
+          "SP$ ChangeZone | Origin$ Hand | Destination$ Library | DestinationAlternative$ Exile"}) {
+        EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(manual)).isEmpty()) << manual;
+    }
+}
+
+TEST_F(ZoneAllShuffleTest, HandCardsGoToTheBottomByChoice)
+{
+    startGame();
+    for (int i = 0; i < 3; ++i) {
+        put(players[0], "Test Bear", ZoneNames::HAND);
+    }
+    Server_Card *spell = put(players[0], "Test Dream Cache", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ask;
+    ASSERT_EQ(resolveInto(players[0], spell, ask), Response::RespOk) << refusalReason(ask).toStdString();
+    const Event_PromptRequest pick = requestOf(ask);
+    EXPECT_GE(pick.prompt().options_size(), 2) << "text=" << pick.prompt().text();
+    const QString first = QString::fromStdString(pick.prompt().options(0).label());
+    const QString second = QString::fromStdString(pick.prompt().options(1).label());
+    GameEventStorage choose;
+    ASSERT_EQ(answer(players[0], pendingId(), {0u, 1u}, choose), Response::RespOk);
+    const Event_PromptRequest position = requestOf(choose);
+    ASSERT_EQ(optionWithLabel(position, "Bottom of library"), 1);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], pendingId(), {1u}, done), Response::RespOk);
+    const QList<Server_Card *> library = players[0]->getZones().value(ZoneNames::DECK)->getCards();
+    ASSERT_GE(library.size(), 2);
+    EXPECT_EQ(library.at(library.size() - 2)->getName(), first);
+    EXPECT_EQ(library.at(library.size() - 1)->getName(), second);
+}
+
+TEST_F(ZoneAllShuffleTest, HandCardsGoToTheTopByChoice)
+{
+    startGame();
+    for (int i = 0; i < 3; ++i) {
+        put(players[0], "Test Bear", ZoneNames::HAND);
+    }
+    Server_Card *spell = put(players[0], "Test Dream Cache", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ask;
+    ASSERT_EQ(resolveInto(players[0], spell, ask), Response::RespOk) << refusalReason(ask).toStdString();
+    const Event_PromptRequest pick = requestOf(ask);
+    ASSERT_GE(pick.prompt().options_size(), 2);
+    const QString first = QString::fromStdString(pick.prompt().options(0).label());
+    const QString second = QString::fromStdString(pick.prompt().options(1).label());
+    GameEventStorage choose;
+    ASSERT_EQ(answer(players[0], pendingId(), {0u, 1u}, choose), Response::RespOk);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], pendingId(), {0u}, done), Response::RespOk);
+    const QList<Server_Card *> library = players[0]->getZones().value(ZoneNames::DECK)->getCards();
+    ASSERT_GE(library.size(), 2);
+    EXPECT_EQ(library.at(0)->getName(), first);
+    EXPECT_EQ(library.at(1)->getName(), second);
+}
+
+TEST_F(ZoneAllShuffleTest, SearchCardGoesToTheGraveyardByChoice)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Dina Guidance", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ask;
+    ASSERT_EQ(resolveInto(players[0], spell, ask), Response::RespOk) << refusalReason(ask).toStdString();
+    const Event_PromptRequest question = requestOf(ask);
+    ASSERT_EQ(optionWithLabel(question, "Into your graveyard"), 1);
+    GameEventStorage pick;
+    ASSERT_EQ(answer(players[0], pendingId(), {1u}, pick), Response::RespOk);
+    const int bear = optionWithLabel(requestOf(pick), "Test Bear");
+    ASSERT_GE(bear, 0);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], pendingId(), {unsigned(bear)}, done), Response::RespOk);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::HAND, "Test Bear"), 0);
+}
+
+TEST_F(ZoneAllShuffleTest, TargetedMoveShuffleQuestionCanBeDeclined)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    ASSERT_NE(bear, nullptr);
+    const int inLibrary = countNamed(players[0], ZoneNames::DECK, "Test Bear");
+    Server_Card *spell = castAt(players[0], "Test Recycle", bear);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ask;
+    ASSERT_EQ(resolveInto(players[0], spell, ask), Response::RespOk) << refusalReason(ask).toStdString();
+    ASSERT_NE(optionWithLabel(requestOf(ask), "Don't shuffle"), -1);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], pendingId(), {1u}, done), Response::RespOk);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::DECK, "Test Bear"), inLibrary + 1);
+    EXPECT_FALSE(hasShuffle(done));
 }
 
 } // namespace

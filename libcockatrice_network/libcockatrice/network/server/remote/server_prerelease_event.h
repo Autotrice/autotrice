@@ -11,6 +11,7 @@
 #include "server_swiss.h"
 #include "server_swiss_pods.h"
 
+#include <QDateTime>
 #include <QList>
 #include <QMutex>
 #include <QSharedPointer>
@@ -54,11 +55,17 @@ public:
                            const QString &hostName,
                            bool commanderSealed = false,
                            int rounds = 3,
-                           int podSize = 4);
+                           int podSize = 4,
+                           int roundMinutes = 50,
+                           const QString &code = {});
 
     bool isCommanderSealed() const
     {
         return commanderSealed;
+    }
+    const QString &getCode() const
+    {
+        return code;
     }
 
     int getLobbyGameId() const
@@ -107,6 +114,13 @@ public:
     /** Test hook: a deterministic shuffle. */
     void setRandom(swiss::RandBelow randBelow);
 
+    /** Restores a resumed event's rounds, results and clock from its saved state, and sends them to the lobby. */
+    void restoreEngine(const QJsonObject &state);
+
+    /** The round clock ran out (or a test fires it): records a draw for the round's open tables and closes their
+     *  games. Late, or for an already finished round: nothing. */
+    void onRoundTimeUp(int round);
+
     // Server_MatchGameFactory
     Server_Game *createMatchGame(const GameConfig &config, int &outGameId) override;
     Server_AbstractUserInterface *getUserInterface(const QString &playerName) override;
@@ -116,7 +130,10 @@ private:
     Server_Room *room;
     const int lobbyGameId;
     const QString hostName;
+    const QString code;
     const bool commanderSealed;
+    const int roundMinutes;
+    QDateTime roundStartedAt; ///< when the current round was paired (invalid before round 1)
     swiss::Event event;
     swiss::PodEvent podEvent;
     swiss::RandBelow randBelow;
@@ -128,10 +145,16 @@ private:
     mutable bool hasSent = false;
 
     /** The lobby's seated players and its config template; false when the lobby is gone. */
-    bool readLobby(QStringList &players, GameConfig &matchConfig) const;
+    bool readLobby(QStringList &players, GameConfig &matchConfig, bool &draftEvent) const;
     void sendToLobby(const ::google::protobuf::Message &gameEvent) const;
     void sendPairings() const;
     void sendStandings() const;
+    /** Writes the event's settings, pools and engine state to the store. Call under @c mutex. */
+    void persist() const;
+    /** Fires onRoundTimeUp(@p round) after @p seconds. */
+    void scheduleRoundTimer(int round, int seconds);
+    /** Closes the match game @p gameId, if it is still open. */
+    void closeMatchGame(int gameId);
 };
 
 /**

@@ -51,7 +51,10 @@ set(HEADERS
     server_remoteuserinterface.h
     server_response_containers.h
     server_room.h
+    server_pack_recipes.h
+    server_pack_collation.h
     server_prerelease_pools.h
+    server_prerelease_store.h
     server_swiss.h
     server_swiss_pods.h
     server_prerelease_event.h
@@ -193,7 +196,10 @@ add_library(
   server_remoteuserinterface.cpp
   server_response_containers.cpp
   server_room.cpp
+  server_pack_recipes.cpp
+  server_pack_collation.cpp
   server_prerelease_pools.cpp
+  server_prerelease_store.cpp
   server_swiss.cpp
   server_swiss_pods.cpp
   server_prerelease_event.cpp
