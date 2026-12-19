@@ -120,6 +120,10 @@ QStringList checkChangeType(const ScriptAbility &ability, const QMap<QString, QS
 /// text isn't that shape; a part left blank comes back as an empty string.
 QStringList eachChangeTypes(const QString &changeType);
 
+/// GRAVE-EACH: `ChangeType$ EACH A & B` picked from the caster's graveyard (or graveyard and exile): one question per
+/// type, up to one card each. Taking none is the "you may", so `Optional$ True` asks nothing of its own.
+bool picksOneOfEachFromGraveyard(const ScriptAbility &ability);
+
 /// `Reorder$ True` on a pick or search that puts cards on the top or bottom of a library: the chooser orders them.
 /// Empty when the link has no Reorder$ or has that shape.
 QStringList reorderReasons(const ScriptAbility &ability);
@@ -127,6 +131,10 @@ QStringList reorderReasons(const ScriptAbility &ability);
 /// RAMP-SEARCH: the reasons a `ChangeZone` of `Defined$ Remembered` out of the caster's library can't be automated
 /// (effects/library_search.cpp). Empty when the server can resolve it.
 QStringList checkChangeZoneRememberedFromLibrary(const ScriptAbility &ability, bool playerChosen);
+
+/// Whether @p ability is a gated (`ConditionPresent$` or `ConditionCheckSVar$`) move of `Defined$ Remembered` cards out
+/// of the library. Its `Optional$ True` is asked by the handler, once the condition holds and there is a card to move.
+bool movesRememberedFromLibraryIf(const ScriptAbility &ability);
 
 /// Built-in families, one file each under effects/. Called once by EffectRegistry's constructor.
 void registerTapUntapChecks(EffectRegistry &registry);

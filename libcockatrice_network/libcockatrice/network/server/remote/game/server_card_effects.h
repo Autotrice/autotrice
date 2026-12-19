@@ -292,6 +292,7 @@ struct ResolveUndoStep
         CounterSpell, ///< a spell countered off the stack (countered, counteredStackIndex, counteredGlobalIndex)
         Counter,      ///< a player counter, commander damage and poison included (playerId, counterId, delta)
         MillExile,    ///< Mill whose cards a graveyard redirect sent to playerId's exile (milledCardIds)
+        DayTime,      ///< day/night changed as a permanent entered (dayTimeBefore)
     } kind = Draw;
     int playerId = -1;
     int lifeDelta = 0;
@@ -302,8 +303,9 @@ struct ResolveUndoStep
     /// battlefield.
     QString counterZone;
     bool noLifeMirror = false; ///< Counter: a commander damage counter changed without the life mirror (infect)
-    int delta = 0; ///< Damage: damage added; CardCounter: change in the counter (negative when it was lowered);
-                   ///< Counter: change of playerId's counter
+    int delta = 0;         ///< Damage: damage added; CardCounter: change in the counter (negative when it was lowered);
+                           ///< Counter: change of playerId's counter
+    int dayTimeBefore = 0; ///< DayTime: Server_Game::DayTime before the resolve, as an int
     QList<int> drawnCardIds;
     QList<int> milledCardIds;  ///< Mill, MillExile: ids where they went, in the order they were milled (top first)
     bool tappedBefore = false; ///< Tap: its state before the resolve (it changed to the opposite)

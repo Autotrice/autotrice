@@ -6,6 +6,7 @@
 // undone. Phases out the targets or the Defined$ permanents (Self, Targeted, Enchanted, Valid <selector>...). The cards
 // attached to them phase out with them; they all phase in at their controller's next untap step
 // (Server_Game::phaseInActivePlayer). Nothing leaves the battlefield.
+// `AnyNumber$ True` asks the caster which of the Defined$ cards phase out (none up to all of them).
 // `PhaseInOrOut$ True` with `AllValid$` is the simultaneous swap: both groups are picked from the board as the link
 // finds it, so a creature that phases in is not phased out again by the same effect.
 
@@ -18,6 +19,7 @@
 #include "../server_game.h"
 #include "../server_phasing.h"
 #include "../server_player.h"
+#include "../server_prompt.h"
 #include "../server_rules_support.h"
 
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
@@ -38,6 +40,8 @@ namespace
 const QString kFamily = QStringLiteral("Phases");
 /// A mass phase-out larger than this is refused whole: half a board left for the wrath is worse than none.
 constexpr int kMassCap = 200;
+/// Most cards one "any number of them" question lists.
+constexpr int kMaxOptions = 150;
 
 /// One cardId:playerId:indirect entry per card whose flag the effect set.
 QString entry(const Server_Card *card, int playerId)
@@ -330,6 +334,36 @@ public:
         if (kept.size() + returning.size() > kMassCap) {
             return QStringLiteral("too many permanents to phase out at once (%1); do it by hand")
                 .arg(kept.size() + returning.size());
+        }
+        if (link.has(QStringLiteral("AnyNumber")) && !kept.isEmpty()) {
+            if (kept.size() > kMaxOptions) {
+                return QStringLiteral("too many permanents to choose from; phase them out by hand");
+            }
+            PromptSpec prompt;
+            prompt.kind = PromptSpec::PickCards;
+            prompt.responderId = ctx.caster->getPlayerId();
+            prompt.min = 0;
+            prompt.max = static_cast<int>(kept.size());
+            prompt.text = QStringLiteral("Choose any number of permanents to phase out");
+            QMap<QString, EffectTarget> byKey;
+            for (const EffectTarget &each : kept) {
+                PromptOption o;
+                o.key = QStringLiteral("c%1:%2").arg(each.controller->getPlayerId()).arg(each.card->getId());
+                o.label = nameOf(each.card);
+                o.playerId = each.controller->getPlayerId();
+                o.zoneName = ZoneNames::TABLE;
+                o.cardId = each.card->getId();
+                prompt.options.append(o);
+                byKey.insert(o.key, each);
+            }
+            QStringList keys;
+            if (!ctx.ask || !ctx.ask(prompt, keys)) {
+                return {}; // the resolver reports the question, or why the stored answer no longer fits
+            }
+            kept.clear();
+            for (const QString &key : keys) {
+                kept.append(byKey.value(key));
+            }
         }
         if (!kept.isEmpty() || !returning.isEmpty()) {
             out.effects.append(std::make_shared<PhasesEffect>(ctx.game, kept, returning));

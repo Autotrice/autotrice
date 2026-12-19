@@ -34,18 +34,32 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         spec.parts = parts;
         return spec;
     }
-    if (v == QLatin1String("Self")) {
+    if (v == QLatin1String("Self") || v == QLatin1String("EffectSource")) {
         spec.kind = Self;
-    } else if (v == QLatin1String("Targeted") || v == QLatin1String("ParentTarget")) {
+        spec.effectSource = v == QLatin1String("EffectSource");
+    } else if (v == QLatin1String("Targeted") || v == QLatin1String("ThisTargetedCard")) {
         spec.kind = Targeted;
+    } else if (v == QLatin1String("ParentTarget")) {
+        spec.kind = Targeted;
+        spec.parent = true;
     } else if (v == QLatin1String("Enchanted")) {
         spec.kind = Enchanted;
     } else if (v == QLatin1String("Equipped")) {
         spec.kind = Equipped;
-    } else if (v == QLatin1String("Remembered")) {
+    } else if (v == QLatin1String("Remembered") || v == QLatin1String("RememberedCard")) {
         spec.kind = Remembered;
+    } else if (v.startsWith(QLatin1String("Remembered."))) {
+        // A filtered remembering (`Remembered.Creature`): every remembered card matching the selector.
+        const QString rest = v.mid(11).trimmed();
+        spec.kind = Remembered;
+        if (!rest.isEmpty()) {
+            spec.selector = ValidSelector::parse(rest);
+            spec.selectorErrors = spec.selector.unsupported;
+        }
     } else if (v == QLatin1String("TriggeredCard") || v == QLatin1String("TriggeredCardLKICopy")) {
         spec.kind = Triggered;
+    } else if (v == QLatin1String("TriggeredCards")) {
+        spec.kind = TriggeredCards;
     } else if (v == QLatin1String("TriggeredNewCard") || v == QLatin1String("TriggeredNewCardLKICopy")) {
         spec.kind = TriggeredNew;
     } else if (v == QLatin1String("TriggeredAttacker") || v == QLatin1String("TriggeredAttackerLKICopy")) {
@@ -68,6 +82,8 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         spec.kind = DiscardedCards;
     } else if (v == QLatin1String("OriginalHost")) {
         spec.kind = OriginalHost;
+    } else if (v == QLatin1String("Sacrificed")) {
+        spec.kind = Sacrificed;
     } else if (v.startsWith(QLatin1String("Valid "))) {
         const QString rest = v.mid(6).trimmed();
         // Combined forms (`A & B`) and zone-scoped forms are not read.
@@ -93,6 +109,14 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
         return {QStringLiteral("defined:%1.%2").arg(api, form)}; // only Pump reads the player parts
     }
     if (kind == ValidCards && allowValid) {
+        QStringList out;
+        for (const QString &part : selectorErrors) {
+            out.append(QStringLiteral("valid:") + part);
+        }
+        return out;
+    }
+    if (kind == Remembered && !selectorErrors.isEmpty()) {
+        // A filtered remembering (`Remembered.Creature`): the selector must be fully understood.
         QStringList out;
         for (const QString &part : selectorErrors) {
             out.append(QStringLiteral("valid:") + part);

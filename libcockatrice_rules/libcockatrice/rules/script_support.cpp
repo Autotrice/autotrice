@@ -308,6 +308,8 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
 /// TRIG-CTX-b: every trigger value the expression reads is one the trigger's event fills.
 static bool triggerValuesAvailable(const CountExpr &expr, const TriggerScope &scope)
 {
+    // A final chapter trigger names no card or spell, only the Saga its ability came from.
+    const bool abilityCost = scope.hasTriggeredAbilityCard && expr.readsOnlyTriggeredAbilityCost();
     return (!expr.usesTriggerLifeAmount() || scope.hasLifeAmount) &&
            (!expr.usesTriggerDamageAmount() || scope.hasDamageAmount) &&
            (!expr.usesTriggerStormCount() || scope.hasStormCount) &&
@@ -315,9 +317,9 @@ static bool triggerValuesAvailable(const CountExpr &expr, const TriggerScope &sc
            (!expr.usesTriggerRollResult() || scope.hasRollResult) && (!expr.usesTriggerScryNum() || scope.hasScryNum) &&
            (!expr.usesTriggerAttackerCount() || scope.hasAttackerCount) &&
            (!expr.usesTriggerOpponentsAttackedCount() || scope.hasOpponentsAttackedCount) &&
-           (!expr.usesTriggeredCard() || scope.hasTriggeredCard || scope.hasTriggeredCardFacts) &&
+           (!expr.usesTriggeredCard() || abilityCost || scope.hasTriggeredCard || scope.hasTriggeredCardFacts) &&
            (!expr.usesTriggeredAttacker() || scope.hasTriggeredAttacker) &&
-           (!expr.usesTriggeredSpell() || scope.hasTriggeredSpell) &&
+           (!expr.usesTriggeredSpell() || abilityCost || scope.hasTriggeredSpell) &&
            (!expr.usesTriggeredDefendingPlayer() || scope.hasTriggeredDefendingPlayer) &&
            (!expr.usesTriggeredPlayerNamed() || scope.hasTriggeredPlayer) &&
            (!expr.usesTriggeredTargetPlayer() || scope.hasTriggeredTarget);
@@ -341,6 +343,10 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredSpell = true;
             scope.hasTriggeredActivator = true;
             scope.hasStormCount = true;
+            break;
+        case TriggerSpec::Event::ChapterResolved:
+        case TriggerSpec::Event::ChapterTriggered:
+            scope.hasTriggeredAbilityCard = true;
             break;
         case TriggerSpec::Event::LifeGained:
         case TriggerSpec::Event::LifeLost:
@@ -1318,6 +1324,7 @@ void checkParams(const ScriptAbility &ability,
             const bool cardForm =
                 defined.kind == DefinedSpec::Self || defined.kind == DefinedSpec::Enchanted ||
                 defined.kind == DefinedSpec::Equipped || defined.kind == DefinedSpec::Remembered ||
+                defined.kind == DefinedSpec::ChosenCard || defined.usesParentTarget() ||
                 (defined.kind == DefinedSpec::Triggered && triggerScope.hasTriggeredCard) ||
                 (defined.kind == DefinedSpec::TriggeredAttacker && triggerScope.hasTriggeredAttacker) ||
                 (defined.kind == DefinedSpec::TriggeredBlocker && triggerScope.hasTriggeredBlocker);
@@ -1746,7 +1753,8 @@ struct ChainFlow
     bool rememberedDraw = false;   ///< an earlier Draw remembers the cards it drew (RememberDrawn$)
     bool insideSpellCast = false;  ///< the chain is the Execute$ of a Mode$ SpellCast trigger
     bool sacRecorded = false;      ///< an activated ability whose cost records the card it sacrifices (Sacrificed)
-    bool discardRecorded = false;  ///< an activated ability whose cost records the card it discards (Discarded)
+    bool rememberedSacrificed = false; ///< an earlier link remembers the cards it sacrificed (RememberSacrificed)
+    bool discardRecorded = false;      ///< an activated ability whose cost records the card it discards (Discarded)
     bool hasRememberedCmc = false; ///< an ImmediateTrigger carried TriggeredCardLKICopy's mana value into this chain
     QString
         earlier; ///< the first earlier link that may change the board, a hand or a count (Branch reads counts up front)
@@ -2059,7 +2067,7 @@ void checkChain(const CardFace &face,
               !(flow.rememberedMayMissPlayers && (rememberedSize(count) || rememberedSize(operand))))) {
             reasons.append(QStringLiteral("condition:Remembered"));
         }
-        if (ability.has(QStringLiteral("Optional"))) {
+        if (ability.has(QStringLiteral("Optional")) && !movesRememberedFromLibraryIf(ability)) {
             reasons.append(QStringLiteral("condition:Optional"));
         }
         // H4a: a RepeatEach / GenericChoice measures its gate while the chain is expanded, where no trigger event,
@@ -2537,9 +2545,18 @@ void checkChain(const CardFace &face,
         }
         // ChangeZone keeps its own Remembered handling (checkChangeZoneRemembered, refusing at resolve time).
         // F3-5: a chain of another ability remembered it onto this permanent: the resolver reads the stored cards.
-        if (defined.needsRemembered() && !flow.remembers && ability.api != QLatin1String("ChangeZone") &&
+        // `Valid <selector>` reads the same set through `IsRemembered`.
+        const bool readsRemembered =
+            defined.needsRemembered() ||
+            (defined.kind == DefinedSpec::ValidCards &&
+             ability.param(QStringLiteral("Defined")).contains(QLatin1String("IsRemembered")));
+        if (readsRemembered && !flow.remembers && ability.api != QLatin1String("ChangeZone") &&
             !readsStoredMemory(face)) {
             reasons.append(QStringLiteral("defined:%1.Remembered-without-producer").arg(ability.api));
+        }
+        // COST-PAID-LKI: Sacrificed needs the card a cost paid or an earlier RememberSacrificed$ link.
+        if (defined.usesSacrificed() && !flow.sacRecorded && !flow.rememberedSacrificed) {
+            reasons.append(QStringLiteral("defined:%1.%2-without-producer").arg(ability.api, defined.form));
         }
     }
     if (ability.api == QLatin1String("Draw") &&
@@ -2581,6 +2598,9 @@ void checkChain(const CardFace &face,
     for (const auto &[key, value] : ability.params) {
         if (key.startsWith(QLatin1String("Remember")) && value.trimmed() != QLatin1String("False")) {
             flow.remembers = true;
+            if (key == QLatin1String("RememberSacrificed")) {
+                flow.rememberedSacrificed = true;
+            }
             if (key == QLatin1String("RememberDamaged") && damageMayHitPlayers(ability)) {
                 flow.rememberedMayMissPlayers = true;
             }
@@ -3297,15 +3317,17 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
     QStringList triggeredReasons;
     if (takesDefinedCards(ability.api) && ability.has(QStringLiteral("Defined"))) {
         const DefinedSpec named = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
-        // "When this dies, return it": from a graveyard, a leave trigger's TriggeredCard is the card it became there.
-        const bool diedCard = ability.api == QLatin1String("ChangeZone") && named.kind == DefinedSpec::Triggered &&
-                              triggerScope.hasTriggeredNewCard &&
-                              ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Graveyard");
-        if ((named.usesTriggered() && !triggerScope.hasTriggeredCard && !diedCard) ||
+        // A leave trigger's TriggeredCard is the card it became in its new zone (defined_resolver reads the record's
+        // new card). A graveyard link reads it there; elsewhere the card is not in the link's zone and stays manual.
+        const bool newCardForm = ability.api == QLatin1String("ChangeZone") && named.usesTriggered() &&
+                                 triggerScope.hasTriggeredNewCard &&
+                                 ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Graveyard");
+        if ((named.usesTriggered() && !triggerScope.hasTriggeredCard && !newCardForm) ||
             (named.usesTriggeredNew() && !triggerScope.hasTriggeredNewCard) ||
             (named.usesTriggeredAttacker() && !triggerScope.hasTriggeredAttacker) ||
             (named.usesTriggeredBlocker() && !triggerScope.hasTriggeredBlocker) ||
-            (named.usesTriggeredTargetCard() && !triggerScope.hasTriggeredTargetCard)) {
+            (named.usesTriggeredTargetCard() && !triggerScope.hasTriggeredTargetCard) ||
+            (named.usesTriggeredCards() && !triggerScope.hasTriggeredCards)) {
             triggeredReasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, named.form));
         }
     }

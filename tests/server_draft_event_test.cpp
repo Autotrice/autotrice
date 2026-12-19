@@ -1,0 +1,335 @@
+/** @file server_draft_event_test.cpp
+ *  @brief The Draft Commander lobby: packs, pick-and-pass waves and drafted pools.
+ *  @ingroup Tests
+ */
+
+#include "game/server_abstract_participant.h"
+#include "game/server_game.h"
+#include "libcockatrice/protocol/pb/event_draft.pb.h"
+#include "libcockatrice/protocol/pb/game_event_container.pb.h"
+#include "libcockatrice/protocol/pb/response.pb.h"
+#include "libcockatrice/protocol/pb/server_message.pb.h"
+#include "libcockatrice/protocol/pb/serverinfo_game.pb.h"
+#include "libcockatrice/server/dev/servatrice_in_memory_database_interface.h"
+#include "server.h"
+#include "server_draft.h"
+#include "server_draft_event.h"
+#include "server_prerelease_pools.h"
+#include "server_protocolhandler.h"
+#include "server_room.h"
+
+#include <QString>
+#include <gtest/gtest.h>
+#include <libcockatrice/protocol/pb/commands.pb.h>
+#include <libcockatrice/protocol/pb/room_commands.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/protocol/pb/session_commands.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <memory>
+#include <vector>
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+
+namespace
+{
+
+class FakeServer : public Server
+{
+public:
+    explicit FakeServer(Server_DatabaseInterface *db)
+    {
+        setDatabaseInterface(db);
+    }
+    void insertRoom(Server_Room *newRoom)
+    {
+        addRoom(newRoom);
+    }
+};
+
+class EventHandler : public Server_ProtocolHandler
+{
+public:
+    EventHandler(Server *_server, Server_DatabaseInterface *_db) : Server_ProtocolHandler(_server, _db)
+    {
+    }
+    QString getAddress() const override
+    {
+        return {};
+    }
+    QString getConnectionType() const override
+    {
+        return {};
+    }
+
+    Response::ResponseCode lastResponseCode = Response::RespNothing;
+    QList<Event_DraftStarted> started;
+    QList<Event_DraftState> states;
+    Response_Draft lastDraft;
+
+protected:
+    void transmitProtocolItem(const ServerMessage &item) override
+    {
+        if (item.message_type() == ServerMessage::RESPONSE) {
+            lastResponseCode = item.response().response_code();
+            if (item.response().HasExtension(Response_Draft::ext)) {
+                lastDraft = item.response().GetExtension(Response_Draft::ext);
+            }
+        } else if (item.message_type() == ServerMessage::GAME_EVENT_CONTAINER) {
+            for (const GameEvent &event : item.game_event_container().event_list()) {
+                if (event.HasExtension(Event_DraftStarted::ext)) {
+                    started.append(event.GetExtension(Event_DraftStarted::ext));
+                }
+                if (event.HasExtension(Event_DraftState::ext)) {
+                    states.append(event.GetExtension(Event_DraftState::ext));
+                }
+            }
+        }
+    }
+};
+
+PrereleasePoolCard poolCard(const char *name)
+{
+    PrereleasePoolCard card;
+    card.set_name(name);
+    card.set_set("fra");
+    card.set_collector_number("1");
+    card.set_count(1);
+    return card;
+}
+
+DraftPack pack(std::initializer_list<const char *> names)
+{
+    DraftPack out;
+    for (const char *name : names) {
+        *out.add_card() = poolCard(name);
+    }
+    return out;
+}
+
+QStringList namesOf(const QList<PrereleasePoolCard> &cards)
+{
+    QStringList out;
+    for (const PrereleasePoolCard &card : cards) {
+        out.append(QString::fromStdString(card.name()));
+    }
+    out.sort();
+    return out;
+}
+
+class DraftEventTest : public ::testing::Test
+{
+protected:
+    Servatrice_InMemoryDatabaseInterface db;
+    FakeServer server{&db};
+    Server_Room *room = nullptr;
+    int nextCmdId = 1;
+    std::vector<std::unique_ptr<EventHandler>> players; // players[0] is the host
+
+    void SetUp() override
+    {
+        const QStringList names{"host", "p2", "p3"};
+        for (int i = 0; i < names.size(); ++i) {
+            ServerInfo_User user;
+            user.set_name(names.at(i).toStdString());
+            user.set_user_level(ServerInfo_User::IsUser | ServerInfo_User::IsRegistered);
+            user.set_id(i + 1);
+            db.addUser(user);
+        }
+        db.setAuthenticationResult(PasswordRight);
+        room = new Server_Room(1, 1000, "test room", "", "", "", false, "Welcome", QStringList(), &server);
+        server.insertRoom(room);
+        for (int i = 0; i < names.size(); ++i) {
+            players.push_back(std::make_unique<EventHandler>(&server, &db));
+            login(*players.back(), names.at(i));
+        }
+    }
+
+    void TearDown() override
+    {
+        delete room; // drop the games while the handlers are alive
+        room = nullptr;
+    }
+
+    Response::ResponseCode send(EventHandler &h, CommandContainer &cont)
+    {
+        cont.set_cmd_id(nextCmdId++);
+        h.processCommandContainer(cont);
+        return h.lastResponseCode;
+    }
+
+    void login(EventHandler &h, const QString &name)
+    {
+        CommandContainer cont;
+        Command_Login cmd;
+        cmd.set_user_name(name.toStdString());
+        cmd.add_clientfeatures("commander_rules_v1");
+        cont.add_session_command()->MutableExtension(Command_Login::ext)->CopyFrom(cmd);
+        ASSERT_EQ(send(h, cont), Response::RespOk);
+        CommandContainer joinRoom;
+        Command_JoinRoom jr;
+        jr.set_room_id(1);
+        joinRoom.add_session_command()->MutableExtension(Command_JoinRoom::ext)->CopyFrom(jr);
+        ASSERT_EQ(send(h, joinRoom), Response::RespOk);
+    }
+
+    int createDraftGame()
+    {
+        CommandContainer cont;
+        cont.set_room_id(1);
+        Command_CreateGame cmd;
+        cmd.set_description("Draft Commander");
+        cmd.set_max_players(8);
+        cmd.set_draft_event(true);
+        cont.add_room_command()->MutableExtension(Command_CreateGame::ext)->CopyFrom(cmd);
+        EXPECT_EQ(send(*players[0], cont), Response::RespOk);
+        return room->getGames().lastKey();
+    }
+
+    Response::ResponseCode join(EventHandler &h, int gameId)
+    {
+        CommandContainer cont;
+        cont.set_room_id(1);
+        Command_JoinGame cmd;
+        cmd.set_game_id(gameId);
+        cont.add_room_command()->MutableExtension(Command_JoinGame::ext)->CopyFrom(cmd);
+        return send(h, cont);
+    }
+
+    int seatedGame(int count = 3)
+    {
+        const int gameId = createDraftGame();
+        for (int i = 1; i < count; ++i) {
+            EXPECT_EQ(join(*players[i], gameId), Response::RespOk);
+        }
+        return gameId;
+    }
+
+    Response::ResponseCode start(EventHandler &h, int gameId, const char *set = "fra", int packs = 1)
+    {
+        CommandContainer cont;
+        cont.set_room_id(1);
+        Command_DraftStart cmd;
+        cmd.set_game_id(gameId);
+        cmd.set_set_code(set);
+        cmd.set_packs(packs);
+        cont.add_room_command()->MutableExtension(Command_DraftStart::ext)->CopyFrom(cmd);
+        return send(h, cont);
+    }
+
+    Response::ResponseCode submit(EventHandler &h, int gameId, std::initializer_list<DraftPack> packs)
+    {
+        CommandContainer cont;
+        cont.set_room_id(1);
+        Command_DraftSubmitPacks cmd;
+        cmd.set_game_id(gameId);
+        for (const DraftPack &p : packs) {
+            *cmd.add_pack() = p;
+        }
+        cont.add_room_command()->MutableExtension(Command_DraftSubmitPacks::ext)->CopyFrom(cmd);
+        return send(h, cont);
+    }
+
+    Response::ResponseCode pick(EventHandler &h, int gameId, int index, const QString &player = {})
+    {
+        CommandContainer cont;
+        cont.set_room_id(1);
+        Command_DraftPick cmd;
+        cmd.set_game_id(gameId);
+        cmd.set_card_index(index);
+        if (!player.isEmpty()) {
+            cmd.set_player_name(player.toStdString());
+        }
+        cont.add_room_command()->MutableExtension(Command_DraftPick::ext)->CopyFrom(cmd);
+        return send(h, cont);
+    }
+};
+
+TEST_F(DraftEventTest, TheHostStartsAndThePacksAreDealtAndPassed)
+{
+    const int gameId = seatedGame();
+    EXPECT_EQ(start(*players[1], gameId), Response::RespFunctionNotAllowed);
+    EXPECT_EQ(start(*players[0], gameId), Response::RespOk);
+    ASSERT_EQ(players[0]->started.size(), 1);
+    EXPECT_EQ(players[0]->started.first().set_code(), "fra");
+    EXPECT_EQ(players[0]->started.first().seat_size(), 3);
+    EXPECT_EQ(start(*players[0], gameId), Response::RespContextError); // once
+
+    EXPECT_EQ(submit(*players[0], gameId, {pack({"h1", "h2"})}), Response::RespOk);
+    EXPECT_EQ(submit(*players[1], gameId, {pack({"b1", "b2"})}), Response::RespOk);
+    EXPECT_EQ(submit(*players[2], gameId, {pack({"c1", "c2"})}), Response::RespOk);
+    ASSERT_FALSE(players[0]->states.isEmpty());
+    EXPECT_EQ(namesOf(QList<PrereleasePoolCard>(players[0]->states.last().pack().begin(),
+                                                players[0]->states.last().pack().end())),
+              QStringList({"h1", "h2"}));
+    EXPECT_EQ(players[0]->states.last().pick_number(), 1);
+
+    // Wave 1: everyone picks from their own pack, then packs pass left.
+    EXPECT_EQ(pick(*players[0], gameId, 0), Response::RespOk);
+    EXPECT_EQ(pick(*players[1], gameId, 0), Response::RespOk);
+    EXPECT_EQ(pick(*players[2], gameId, 0), Response::RespOk);
+    EXPECT_EQ(namesOf(QList<PrereleasePoolCard>(players[0]->states.last().pack().begin(),
+                                                players[0]->states.last().pack().end())),
+              QStringList({"c2"}));
+    EXPECT_EQ(players[0]->states.last().pick_number(), 2);
+
+    // Wave 2: the last picks complete the draft and fill the pools.
+    EXPECT_EQ(pick(*players[0], gameId, 0), Response::RespOk);
+    EXPECT_EQ(pick(*players[1], gameId, 0), Response::RespOk);
+    EXPECT_EQ(pick(*players[2], gameId, 0), Response::RespOk);
+    EXPECT_TRUE(players[0]->states.last().complete());
+    EXPECT_TRUE(players[2]->lastDraft.complete());
+
+    Server_Game *game = room->getGames().value(gameId);
+    ASSERT_TRUE(game);
+    EXPECT_TRUE(game->isDraftComplete());
+
+    Server_PrereleasePools &pools = server.getPrereleasePools();
+    QList<PrereleasePoolCard> hostPool;
+    ASSERT_EQ(pools.fetch(gameId, "host", "host", hostPool), Server_PrereleasePools::Status::Ok);
+    EXPECT_EQ(namesOf(hostPool), QStringList({"c2", "h1"}));
+    QList<PrereleasePoolCard> p3Pool;
+    ASSERT_EQ(pools.fetch(gameId, "p3", "p3", p3Pool), Server_PrereleasePools::Status::Ok);
+    EXPECT_EQ(namesOf(p3Pool), QStringList({"b2", "c1"}));
+}
+
+TEST_F(DraftEventTest, RefusalsLeaveTheDraftUnchanged)
+{
+    const int gameId = seatedGame(2);
+    EXPECT_EQ(submit(*players[0], gameId, {pack({"h1"})}), Response::RespContextError); // not started
+    EXPECT_EQ(pick(*players[0], gameId, 0), Response::RespContextError);
+    ASSERT_EQ(start(*players[0], gameId), Response::RespOk);
+    EXPECT_EQ(pick(*players[0], gameId, 0), Response::RespContextError); // no pack yet
+    EXPECT_EQ(submit(*players[0], gameId, {pack({"h1", "h2"})}), Response::RespOk);
+    EXPECT_EQ(submit(*players[0], gameId, {pack({"h3", "h4"})}), Response::RespContextError); // once
+    EXPECT_EQ(submit(*players[1], gameId, {pack({"p1"})}), Response::RespContextError);       // a different size
+    EXPECT_EQ(submit(*players[1], gameId, {pack({"p1", "p2"})}), Response::RespOk);
+    EXPECT_EQ(pick(*players[0], gameId, 5), Response::RespContextError); // no such card
+    EXPECT_EQ(pick(*players[0], gameId, 0), Response::RespOk);
+    EXPECT_EQ(pick(*players[0], gameId, 0), Response::RespContextError); // already picked
+    EXPECT_FALSE(players[0]->states.last().complete());
+}
+
+TEST_F(DraftEventTest, TheHostMayPickForAnAbsentPlayer)
+{
+    const int gameId = seatedGame(2);
+    ASSERT_EQ(start(*players[0], gameId), Response::RespOk);
+    ASSERT_EQ(submit(*players[0], gameId, {pack({"h1", "h2"})}), Response::RespOk);
+    ASSERT_EQ(submit(*players[1], gameId, {pack({"p1", "p2"})}), Response::RespOk);
+    EXPECT_EQ(pick(*players[1], gameId, 0, "host"), Response::RespFunctionNotAllowed);
+    EXPECT_EQ(pick(*players[0], gameId, 0), Response::RespOk);
+    EXPECT_EQ(pick(*players[0], gameId, 0, "p2"), Response::RespOk);
+}
+
+TEST_F(DraftEventTest, ASeatedGameAdvertisesItselfAndNeedsTwoPlayers)
+{
+    const int gameId = createDraftGame();
+    Server_Game *game = room->getGames().value(gameId);
+    ASSERT_TRUE(game);
+    ServerInfo_Game info;
+    game->getInfo(info);
+    EXPECT_TRUE(info.draft_event());
+    EXPECT_TRUE(info.commander_rules());
+    EXPECT_EQ(start(*players[0], gameId), Response::RespContextError); // only the host is seated
+}
+
+} // namespace

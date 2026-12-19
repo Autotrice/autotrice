@@ -34,6 +34,7 @@ class Message;
 } // namespace google
 
 class Server_PrereleaseEvent;
+class Server_DraftEvent;
 
 class Server_Room : public QObject
 {
@@ -61,6 +62,10 @@ private:
     /// Prerelease events by lobby game id. Shared so a command in flight keeps its event alive if the lobby closes.
     QMap<int, QSharedPointer<Server_PrereleaseEvent>> prereleaseEvents;
     mutable QMutex prereleaseLock; ///< guards prereleaseEvents only; never held while taking another lock
+    /// Draft Commander drafts by lobby game id. Shared so a command in flight keeps its draft alive if the lobby
+    /// closes.
+    QMap<int, QSharedPointer<Server_DraftEvent>> draftEvents;
+    mutable QMutex draftLock; ///< guards draftEvents only; never held while taking another lock
 private slots:
     void broadcastGameListUpdate(const ServerInfo_Game &gameInfo, bool sendToIsl = true);
 
@@ -189,9 +194,13 @@ public:
         return users.value(name);
     }
     /** @brief Starts a prerelease event for lobby game @p lobbyGameId hosted by @p hostName. */
-    void addPrereleaseEvent(int lobbyGameId, const QString &hostName);
+    void addPrereleaseEvent(int lobbyGameId, const QString &hostName, bool commanderSealed = false);
     /** @brief The prerelease event run from lobby game @p lobbyGameId, or null. */
     QSharedPointer<Server_PrereleaseEvent> getPrereleaseEvent(int lobbyGameId) const;
+    /** @brief Starts a Draft Commander draft for lobby game @p gameId hosted by @p hostName. */
+    void addDraftEvent(int gameId, const QString &hostName);
+    /** @brief The Draft Commander draft run in lobby game @p gameId, or null. */
+    QSharedPointer<Server_DraftEvent> getDraftEvent(int gameId) const;
 
     void sendRoomEvent(RoomEvent *event,
                        bool sendToIsl = true,

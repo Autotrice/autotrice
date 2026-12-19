@@ -149,6 +149,7 @@ set(PROTO_FILES
     event_prompt_request.proto
     event_stack_changed.proto
     event_prerelease.proto
+    event_draft.proto
     event_player_properties_changed.proto
     event_remove_from_list.proto
     event_remove_messages.proto
@@ -192,6 +193,7 @@ set(PROTO_FILES
     response_submit_priority_deck.proto
     response_deck_validation.proto
     response_prerelease_pool.proto
+    response_draft.proto
     response_submit_issue_report.proto
     response_list_submissions.proto
     response_ack_submissions.proto

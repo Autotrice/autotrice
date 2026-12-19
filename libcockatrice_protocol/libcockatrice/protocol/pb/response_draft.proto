@@ -1,0 +1,53 @@
+syntax = "proto2";
+import "response.proto";
+import "command_prerelease_pool.proto";
+
+// Answer to the draft commands of room_commands.proto. The pushed Event_DraftState events carry the packs;
+// this response carries the caller's state for Command_DraftStatus and the outcome of every draft command.
+message Response_Draft {
+    extend Response {
+        optional Response_Draft ext = 1118;
+    }
+    enum Status {
+        OK = 0;
+        // No draft event with that game id (RespNameNotFound).
+        NO_SUCH_EVENT = 1;
+        // Only the event host may start the draft (RespFunctionNotAllowed).
+        NOT_HOST = 2;
+        // The draft already started (RespContextError).
+        ALREADY_STARTED = 3;
+        // The draft has not started yet (RespContextError).
+        NOT_STARTED = 4;
+        // The caller is not seated in the draft's game (RespFunctionNotAllowed).
+        NOT_SEATED = 5;
+        // The caller already submitted packs (RespContextError).
+        ALREADY_SUBMITTED = 6;
+        // Malformed packs, or packs not the same size (RespContextError).
+        BAD_PACKS = 7;
+        // The caller already picked in this wave (RespContextError).
+        ALREADY_PICKED = 8;
+        // No card with that index in the caller's pack (RespContextError).
+        BAD_INDEX = 9;
+        // The draft is over (RespContextError).
+        WRONG_PHASE = 10;
+        // No set code, or one too long (RespContextError).
+        BAD_SET = 11;
+        // The lobby has fewer than two or more than eight seated players (RespContextError).
+        BAD_PLAYERS = 12;
+    }
+    optional Status status = 1;
+    optional sint32 game_id = 2;
+    // Short explanation for every status except OK.
+    optional string message = 3;
+    // The state, as pushed by Event_DraftState.
+    optional string set_code = 4;
+    optional uint32 packs = 5;
+    repeated string seat = 6;
+    optional uint32 pack_round = 7;
+    optional uint32 pick_number = 8;
+    repeated PrereleasePoolCard pack = 9;
+    optional bool picked = 10;
+    optional bool waiting = 11;
+    optional bool complete = 12;
+    repeated PrereleasePoolCard pool = 13;
+}

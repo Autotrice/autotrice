@@ -160,7 +160,7 @@ TriggerEventRecord eventRecordFor(const TriggerEvent &event,
         record.attackerController =
             event.kind == rules::TriggerSpec::Event::Blocks ? event.blockerControllerId : event.controllerId;
     }
-    if (scope.hasTriggeredCardFacts) {
+    if (scope.hasTriggeredCardFacts || scope.hasTriggeredAbilityCard) {
         // EVENT-CARD-AMOUNTS: the card as it was when the event happened.
         const rules::CardFacts &seen =
             event.kind == rules::TriggerSpec::Event::SpellCast ? event.spell.card : event.facts;

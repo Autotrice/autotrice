@@ -62,7 +62,8 @@ QList<PrereleasePoolCard> Server_PrereleaseDeckValidation::poolFromDeck(const De
     return pool;
 }
 
-QStringList Server_PrereleaseDeckValidation::problems(const DeckList &deck, const QList<PrereleasePoolCard> &pool)
+QStringList
+Server_PrereleaseDeckValidation::problems(const DeckList &deck, const QList<PrereleasePoolCard> &pool, bool commander)
 {
     QStringList out;
 
@@ -85,10 +86,44 @@ QStringList Server_PrereleaseDeckValidation::problems(const DeckList &deck, cons
     }
 
     int mainCount = 0;
+    int commanderCount = 0;
+    int basicCommanders = 0;
+    QMap<QString, int> mainCopies; // sorted for stable messages
+    QMap<QString, QString> mainNames;
     for (const DecklistCardNode *node : deck.getCardNodes({DECK_ZONE_MAIN})) {
         mainCount += node->getNumber();
+        if (node->isCommander()) {
+            commanderCount += node->getNumber();
+            if (isBasicLand(node->getName())) {
+                basicCommanders += node->getNumber();
+            }
+        }
+        if (!isBasicLand(node->getName())) {
+            mainCopies[cardKey(node->getName())] += node->getNumber();
+            mainNames.insert(cardKey(node->getName()), node->getName());
+        }
     }
-    if (mainCount < kMinMainDeck) {
+    if (commander) {
+        if (mainCount != kCommanderDeckSize) {
+            out << QStringLiteral("The main deck has %1 cards; a Commander deck needs exactly %2, the commander "
+                                  "included.")
+                       .arg(mainCount)
+                       .arg(kCommanderDeckSize);
+        }
+        if (commanderCount != 1) {
+            out << QStringLiteral("Exactly one card must be marked as the commander; %1 are.").arg(commanderCount);
+        }
+        if (basicCommanders > 0) {
+            out << QStringLiteral("A basic land can't be your commander.");
+        }
+        for (auto it = mainCopies.constBegin(); it != mainCopies.constEnd(); ++it) {
+            if (it.value() > 1) {
+                out << QStringLiteral("%1: %2 copies in the deck; a Commander deck allows one.")
+                           .arg(mainNames.value(it.key()))
+                           .arg(it.value());
+            }
+        }
+    } else if (mainCount < kMinMainDeck) {
         out << QStringLiteral("The main deck has %1 cards; a prerelease deck needs at least %2.")
                    .arg(mainCount)
                    .arg(kMinMainDeck);
@@ -143,16 +178,17 @@ Response::ResponseCode Server_PrereleaseDeckValidation::validate(Server_Game *ga
     if (status == Server_PrereleasePools::Status::NoPool) {
         // A deck built outside the event becomes the pool (webatrice#290), once it is a legal deck for itself.
         const QList<PrereleasePoolCard> adopted = poolFromDeck(*deck);
-        found = problems(*deck, adopted);
+        found = problems(*deck, adopted, commander);
         if (found.isEmpty()) {
             QString why;
             status = pools.submit(eventId, userName, adopted, &why);
             if (status == Server_PrereleasePools::Status::AlreadySubmitted) {
                 // Another command submitted a pool first: that one decides.
                 status = pools.fetch(eventId, userName, userName, pool);
-                found = status == Server_PrereleasePools::Status::Ok
-                            ? problems(*deck, pool)
-                            : QStringList{QStringLiteral("Submit your opened pool for this event before choosing a deck.")};
+                found =
+                    status == Server_PrereleasePools::Status::Ok
+                        ? problems(*deck, pool, commander)
+                        : QStringList{QStringLiteral("Submit your opened pool for this event before choosing a deck.")};
             } else if (status != Server_PrereleasePools::Status::Ok) {
                 found << QStringLiteral("This deck can't be your event pool: %1.")
                              .arg(why.isEmpty() ? QStringLiteral("the event has ended") : why);
@@ -161,7 +197,7 @@ Response::ResponseCode Server_PrereleaseDeckValidation::validate(Server_Game *ga
     } else if (status != Server_PrereleasePools::Status::Ok) {
         found << QStringLiteral("Submit your opened pool for this event before choosing a deck.");
     } else {
-        found = problems(*deck, pool);
+        found = problems(*deck, pool, commander);
     }
     if (found.isEmpty()) {
         return Response::RespOk;

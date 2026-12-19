@@ -53,8 +53,12 @@ set(HEADERS
     server_room.h
     server_prerelease_pools.h
     server_swiss.h
+    server_swiss_pods.h
     server_prerelease_event.h
     server_prerelease_deck_validation.h
+    server_draft.h
+    server_draft_event.h
+    server_draft_deck_validation.h
     serverinfo_user_container.h
 )
 
@@ -191,8 +195,12 @@ add_library(
   server_room.cpp
   server_prerelease_pools.cpp
   server_swiss.cpp
+  server_swiss_pods.cpp
   server_prerelease_event.cpp
   server_prerelease_deck_validation.cpp
+  server_draft.cpp
+  server_draft_event.cpp
+  server_draft_deck_validation.cpp
   serverinfo_user_container.cpp
 )
 

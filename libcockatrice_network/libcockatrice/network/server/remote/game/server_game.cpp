@@ -63,6 +63,7 @@
 #include "server_cardzone.h"
 #include "server_combat.h"
 #include "server_control_statics.h"
+#include "server_draft_deck_validation.h"
 #include "server_enter_copy.h"
 #include "server_etb_counters.h"
 #include "server_gap_recorder.h"
@@ -288,9 +289,10 @@ Server_Game::Server_Game(const GameConfig &config, Server_Room *_room)
       spectatorsCanTalk(config.spectatorsCanTalk), spectatorsSeeEverything(config.spectatorsSeeEverything),
       startingLifeTotal(config.startingLifeTotal), shareDecklistsOnLoad(config.shareDecklistsOnLoad),
       shufflePlayers(config.shufflePlayers), commanderRules(config.commanderRules),
-      automateCardEffects(config.automateCardEffects), prereleaseEvent(config.prereleaseEvent), inactivityCounter(0),
-      startTimeOfThisGame(0), secondsElapsed(0), firstGameStarted(false), turnOrderReversed(false),
-      startTime(QDateTime::currentDateTime()), pingClock(nullptr),
+      automateCardEffects(config.automateCardEffects), prereleaseEvent(config.prereleaseEvent),
+      draftEvent(config.draftEvent), sealedCommander(config.sealedCommander), inactivityCounter(0),
+      startTimeOfThisGame(0), secondsElapsed(0),
+      firstGameStarted(false), turnOrderReversed(false), startTime(QDateTime::currentDateTime()), pingClock(nullptr),
       deckValidationStrategy(new Server_DefaultDeckValidationStrategy),
       lifecycleStrategy(new Server_DefaultLifecycleStrategy), matchResultStrategy(new Server_NullMatchResultStrategy),
       gameMutex()
@@ -298,7 +300,11 @@ Server_Game::Server_Game(const GameConfig &config, Server_Room *_room)
     registerTurnHooks();
     if (prereleaseEvent) {
         lifecycleStrategy.reset(new Server_PrereleaseLobbyLifecycle);
-        deckValidationStrategy.reset(new Server_PrereleaseDeckValidation(gameId));
+        deckValidationStrategy.reset(new Server_PrereleaseDeckValidation(gameId, sealedCommander));
+    }
+    if (draftEvent) {
+        // The drafted pool lives in the same store as a prerelease pool, but the deck must come from it.
+        deckValidationStrategy.reset(new Server_DraftDeckValidation(gameId));
     }
     currentReplay = new GameReplay;
     currentReplay->set_replay_id(room->getServer()->getDatabaseInterface()->getNextReplayId());
@@ -861,6 +867,11 @@ void Server_Game::doStartGameIfReady(bool forceStartGame)
     Server_DatabaseInterface *databaseInterface = room->getServer()->getDatabaseInterface();
     QMutexLocker locker(&gameMutex);
 
+    // A Draft Commander game waits for its draft: the host starts it once the last card is picked.
+    if (draftEvent && !draftComplete) {
+        return;
+    }
+
     if (getPlayerCount() < maxPlayers && !forceStartGame) {
         return;
     }
@@ -931,6 +942,9 @@ void Server_Game::doStartGameIfReady(bool forceStartGame)
 
     activePlayer = -1;
     turnNumber = 0;
+    dayTime = DayTime::Neither;
+    startingPlayerId = -1;
+    turnsTaken.clear();
     rolledFirstPlayer = -1;
     rules->extraTurnQueue.clear();
     rules->turnsToSkip.clear();
@@ -1227,7 +1241,7 @@ Response::ResponseCode Server_Game::checkJoin(ServerInfo_User *user,
             return Response::RespSpectatorsNotAllowed;
         }
     }
-    // A prerelease match seats only its two paired players; no override.
+    // A prerelease match seats only its paired players; no override.
     if (!roleInfo.isSpectator && !reservedPlayers.isEmpty() &&
         !reservedPlayers.contains(QString::fromStdString(user->name()))) {
         return Response::RespContextError;
@@ -3279,6 +3293,10 @@ void Server_Game::setActivePlayer(int _activePlayer)
     rules->pendingSkippedSeats.clear();
     activePlayer = _activePlayer;
     ++turnNumber;
+    if (startingPlayerId < 0) {
+        startingPlayerId = _activePlayer; // S2a2: Count$StartingPlayer reads the first turn's player
+    }
+    ++turnsTaken[_activePlayer]; // S2a2: Count$YourTurns
     if (!rules->startingExtraTurn) {
         rules->lastRegularTurnPlayer = _activePlayer;
     }
@@ -5149,6 +5167,10 @@ void Server_Game::getInfo(ServerInfo_Game &result) const
         result.set_automate_card_effects(automateCardEffects);
         if (prereleaseEvent) {
             result.set_prerelease_event(true);
+            result.set_sealed_commander(sealedCommander);
+        }
+        if (draftEvent) {
+            result.set_draft_event(true);
         }
         if (prereleaseEventId >= 0) {
             result.set_prerelease_event_id(prereleaseEventId);
@@ -5506,11 +5528,18 @@ void Server_Game::withdrawDrawOffer(GameEventStorage &ges)
     ges.enqueueGameEvent(cleared, offeredBy);
 }
 
-void Server_Game::setPrereleaseMatch(int eventId, const QStringList &players)
+void Server_Game::setPrereleaseMatch(int eventId, const QStringList &players, bool commanderSealed)
 {
     prereleaseEventId = eventId;
+    sealedCommander = commanderSealed;
     reservedPlayers = players;
-    deckValidationStrategy.reset(new Server_PrereleaseDeckValidation(eventId));
+    deckValidationStrategy.reset(new Server_PrereleaseDeckValidation(eventId, commanderSealed));
+}
+
+void Server_Game::setDraftComplete(bool complete)
+{
+    QMutexLocker locker(&gameMutex);
+    draftComplete = complete;
 }
 
 gaplog::GapRecorder &Server_Game::gapRecorder() const

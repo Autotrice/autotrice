@@ -58,6 +58,8 @@ struct EnterPlan
     bool finalTapped = false;
     bool doesntUntap = false;
     bool untappedGapRecorded = false;
+    /// S2a2: EffectStatics whose once-only enter line (a tap body with a self-exile tail) applied, retired on commit.
+    QList<int> retireEffectIds;
 
     // Pre-move S4-4 planned decisions committed atomically once the card/Batch lands on TABLE
     struct DevourChoice

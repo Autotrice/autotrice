@@ -3997,14 +3997,13 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                   // PLAY-CONTROLLER: the player who casts it is the one asked, in PlayHandler::plan.
                   (link.has(QStringLiteral("Controller")) &&
                    link.param(QStringLiteral("Controller")).trimmed() != QLatin1String("You")))) ||
-                (link.api == QLatin1String("ChangeZone") && link.has(QStringLiteral("ConditionPresent")) &&
-                 link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered") &&
-                 link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library") &&
-                 !link.has(QStringLiteral("ValidTgts")));
+                rules::movesRememberedFromLibraryIf(link);
             if (linkCheck.isEmpty() && link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True") &&
                 // G9a: a trigger's own cost is the one question ("you may pay ..."), not asked twice.
                 !link.has(QStringLiteral("UnlessTriggerCost")) &&
                 !(link.api == QLatin1String("Sacrifice") && link.has(QStringLiteral("SacValid"))) && !askedByHandler &&
+                // GRAVE-EACH: the "may" is each pick, which can take none and is asked when the cards are known.
+                !rules::picksOneOfEachFromGraveyard(link) &&
                 // An Optional$ Dig's (or DigMultiple's) "may" is its pick, which can take none; declining must not
                 // drop the rest.
                 !((link.api == QLatin1String("Dig") || link.api == QLatin1String("DigMultiple")) &&
@@ -9173,6 +9172,7 @@ QString runResolveSegment(SegmentContext &seg,
         chapterEvent.providerId = sourcePermanent->getProviderId();
         chapterEvent.faceDown = sourcePermanent->getFaceDown();
         chapterEvent.controllerId = caster->getPlayerId();
+        chapterEvent.facts = factsOf(library, sourcePermanent, true); // TriggeredSpellAbility$CardManaCost
         damageEvents.append(chapterEvent);
         seg.chapterResolvedNoted = true;
     }
@@ -10099,6 +10099,8 @@ bool withoutRestored(ResolveUndoStep &step, const QSet<CardIdKey> &restored)
             // KW-SUSPEND: a suspended card cast later in the same resolve comes back to exile before this is undone.
             return step.counterZone.isEmpty() ||
                    !restored.contains(cardKey(step.playerId, step.counterZone, step.cardId));
+        case ResolveUndoStep::DayTime:
+            return true; // no card is involved; it is undone in order like the others
         default:
             return true;
     }
@@ -10345,6 +10347,8 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
             }
             case ResolveUndoStep::Damage:
                 break; // damage that is gone (turn change, card moved by hand) is skipped, not a refusal
+            case ResolveUndoStep::DayTime:
+                break; // the day/night state is always there to put back
             case ResolveUndoStep::CardCounter: {
                 Server_Player *p = findLivePlayer(game, step.playerId);
                 if (!step.counterZone.isEmpty()) {
@@ -10680,6 +10684,9 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 break;
             case ResolveUndoStep::Designation:
                 game->setDesignationHolder(step.designation, step.previousHolder, ges);
+                break;
+            case ResolveUndoStep::DayTime:
+                game->setDayTime(Server_Game::DayTime(step.dayTimeBefore));
                 break;
             case ResolveUndoStep::Damage:
                 creaturedamage::undoDamageStep(game, step, ges);
