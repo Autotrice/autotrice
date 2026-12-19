@@ -607,4 +607,28 @@ TEST_F(ReduceCostAmountTest, SpellTargetFilterMatchesOnlySpellsOnTheStack)
     EXPECT_EQ(priced(p, toSpell), "2 U");
 }
 
+TEST(ReduceCostAmountParse, RelativeBoardCountsAndManaPlusAmountReductions)
+{
+    auto staticMod = [](const char *line, const QMap<QString, QString> &svars = {}) {
+        return rules::CostModifier::parse(rules::ScriptAbility::parse(QString::fromLatin1(line)), svars);
+    };
+    // `Relative$ True` with a board count is read from the caster's side of the table.
+    const auto radix = staticMod(
+        "Mode$ ReduceCost | ValidCard$ Artifact | Activator$ Player | Type$ Spell | Amount$ X | Relative$ True",
+        {{"X", "Count$Valid Artifact.YouCtrl"}});
+    EXPECT_TRUE(radix.isSupported()) << radix.reasons.join(",").toStdString();
+    EXPECT_TRUE(radix.relative);
+    // Counts of what was paid or targeted while casting still need the payment.
+    EXPECT_FALSE(staticMod("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ X | Relative$ True",
+                           {{"X", "Count$xPaid"}})
+                     .isSupported());
+    // An ability's `ReduceCost$ <mana> | ReduceAmount$ <count>`: the whole mana cost, while the count holds.
+    const rules::CostModifier drone = rules::CostModifier::fromAbilityParam(
+        rules::ScriptAbility::parse(QStringLiteral("AB$ Draw | Cost$ 1 U T | ReduceCost$ 1 U | ReduceAmount$ X")),
+        {{"X", "Count$Compare Y GE1.1.0"}, {"Y", "Count$Valid Artifact.YouCtrl"}});
+    EXPECT_TRUE(drone.isSupported()) << drone.reasons.join(",").toStdString();
+    EXPECT_TRUE(drone.counted);
+    EXPECT_FALSE(drone.colors.isEmpty());
+}
+
 } // namespace
