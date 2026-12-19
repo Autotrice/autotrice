@@ -1,5 +1,5 @@
 /** @file server_draft_event.h
- *  @brief The draft run in a Draft Commander game lobby: packs, picks and drafted pools.
+ *  @brief The draft run in a draft game lobby: pods, packs, picks and drafted pools.
  *  @ingroup Server
  */
 #ifndef SERVER_DRAFT_EVENT_H
@@ -10,18 +10,22 @@
 #include <QMutex>
 #include <QString>
 #include <libcockatrice/protocol/pb/response_draft.pb.h>
+#include <memory>
+#include <vector>
 
 class Server_Game;
 class Server_Room;
 
 /**
- * One Draft Commander draft, owned by its room and keyed by the lobby game's id. The host starts it with a set;
- * every seated player's client collates its packs from that set (as it does for a prerelease kit) and submits
- * them. The server deals the packs, takes one card per pick and passes the rest (Server_Draft).
+ * One draft event, owned by its room and keyed by the lobby game's id. The host starts it with a set; every
+ * seated player's client collates its packs from that set (as it does for a prerelease kit) and submits them.
+ * The server deals the packs, takes one card per pick and passes the rest.
  *
- * The packs go to each player as private Event_DraftState events; Event_DraftStarted and the pool are public.
- * Once every card is picked the drafted pools are submitted to Server_PrereleasePools, so the existing pool
- * commands and deck check apply, and the lobby game may start as one Commander pod.
+ * The seated players are split into pods of up to Server_Draft::kMaxSeats, each drafting on its own; a lobby of
+ * eight or fewer is a single pod. The packs go to each player as private Event_DraftState events;
+ * Event_DraftStarted and the pool are public. Once every pod has picked every card the drafted pools are
+ * submitted to Server_PrereleasePools, so the existing pool commands and deck check apply: a Draft Commander
+ * lobby then starts one Commander pod, a regular draft event pairs Swiss rounds.
  */
 class Server_DraftEvent
 {
@@ -52,38 +56,57 @@ public:
     Response_Draft::Status pick(const QString &requester, const QString &player, int cardIndex, Response_Draft &re);
     /** A seat's player left the lobby: resolve their pending picks so the draft can't stall. */
     void playerLeft(const QString &name);
+    /** The pick clock ran out on @p podIndex's wave: takes a card for every seat that hasn't picked. */
+    void expireWave(int podIndex);
     /** Every card of every pack has been picked. */
     bool complete() const;
     /** The caller's view of the draft, for Command_DraftStatus. */
     void status(const QString &requester, Response_Draft &re);
 
+    /** Splits @p seats into balanced pods of at most Server_Draft::kMaxSeats, keeping seat order. */
+    static QList<QStringList> splitIntoPods(const QStringList &seats);
+
 private:
+    /// One draft pod and the start of its current pick wave, for the clock.
+    struct Pod
+    {
+        std::unique_ptr<Server_Draft> draft;
+        qint64 waveStartedMs = 0;
+    };
+
     /** The lobby's seated players in seat order, and its game; empty when the lobby is gone. */
     QStringList seatedPlayers() const;
     int playerIdOf(const QString &name) const;
+    /** The pod @p player drafts in, or -1. */
+    int podOf(const QString &player) const;
+    bool allComplete() const;
     void sendPublic(const ::google::protobuf::Message &event) const;
     void sendState(const QString &player) const;
+    void sendPodStates(int podIndex) const;
     void sendAllStates() const;
     /** Picks for seats whose player left the lobby, so a disconnect can't stall the draft. */
     void pickAbsentSeats();
     /** After a pick wave changed: stores a finished draft's pools and pushes the new states. */
-    void afterChange(int beforeRound, int beforePick, const QString &player);
+    void afterChange(int podIndex, int beforeRound, int beforePick, const QString &player);
+    /** Arms the pick clock for @p podIndex's current wave; stale timers find a newer wave and do nothing. */
+    void scheduleTimeout(int podIndex);
+    void clockExpired(int podIndex);
+    void expireWaveLocked(int podIndex);
     void storePools();
     void fill(const QString &player, Response_Draft &re) const;
-    /** Seconds left in the current pick; the clock is shown, not enforced. */
-    int secondsLeft() const;
+    /** Seconds left in @p podIndex's current pick; the clock is shown, not enforced. */
+    int secondsLeft(int podIndex) const;
 
     Server_Room *room;
     const int gameId;
     const QString hostName;
     mutable QMutex mutex;
-    std::unique_ptr<Server_Draft> draft;
+    std::vector<Pod> pods;
     QString setCode;
     QList<PrereleasePoolCard> cube;
     int packCount = 3;
     int packSize = 15;
     int pickSeconds = 90;
-    qint64 waveStartedMs = 0;
     bool started = false;
 };
 

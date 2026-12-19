@@ -24,6 +24,12 @@ public:
     {
     }
 
+    /** The main-deck minimum this validation enforces: 60 for a Commander draft, 40 for a regular one. */
+    int minMainDeck() const
+    {
+        return commander ? kMinCommanderMainDeck : kMinMainDeck;
+    }
+
     Response::ResponseCode
     validate(Server_Game *game, Server_Player *player, DeckList *deck, ResponseContainer &rc) override;
 

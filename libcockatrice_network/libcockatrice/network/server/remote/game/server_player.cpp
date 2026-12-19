@@ -1155,10 +1155,14 @@ Response::ResponseCode Server_Player::cmdSetSideboardPlan(const Command_SetSideb
         sideboardPlan.append(move);
         mainAfterPlan += (move.target_zone() == DECK_ZONE_MAIN) - (move.start_zone() == DECK_ZONE_MAIN);
     }
-    // Sideboarding keeps a prerelease or draft deck inside its pool, but not necessarily at 40 cards.
+    // Sideboarding keeps a prerelease or draft deck inside its pool, but not necessarily at its full size.
+    int minMainDeck = Server_PrereleaseDeckValidation::kMinMainDeck;
+    if (const auto *draft = dynamic_cast<Server_DraftDeckValidation *>(game->getDeckValidationStrategy())) {
+        minMainDeck = draft->minMainDeck();
+    }
     const bool poolDeck = dynamic_cast<Server_PrereleaseDeckValidation *>(game->getDeckValidationStrategy()) ||
                           dynamic_cast<Server_DraftDeckValidation *>(game->getDeckValidationStrategy());
-    if (poolDeck && mainAfterPlan < Server_PrereleaseDeckValidation::kMinMainDeck) {
+    if (poolDeck && mainAfterPlan < minMainDeck) {
         return Response::RespContextError;
     }
     deck->setCurrentSideboardPlan(sideboardPlan);
