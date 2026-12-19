@@ -62,7 +62,9 @@ public:
         for (const Fighter *fighter : {&first, &second}) {
             if (fighter->removesCounters) {
                 removeCounters(*fighter, ges, undoSteps);
-                continue;
+                if (fighter->damage <= 0) {
+                    continue; // what was left of the damage was prevented
+                }
             }
             if (fighter->damage <= 0) {
                 continue;
@@ -260,6 +262,7 @@ public:
         // PHANTOM: "prevent that damage and remove a +1/+1 counter from it instead" is planned like DealDamage's line,
         // once for each fighter's damage event. The fight has no prevention shield (refused above).
         damagecounters::Outcome removals[2];
+        bool unpreventable[2] = {false, false}; // the dealer's damage can't be prevented (CR 615.12)
         for (int i = 0; i < 2; ++i) {
             FightEffect::Fighter &victim = fighters[i];
             const int dealer = 1 - i;
@@ -275,10 +278,12 @@ public:
                                   QStringLiteral("resolve"));
                 return reason;
             }
+            unpreventable[i] = effectsupport::damageCantBePrevented(ctx.game, *ctx.library, fighters[dealer].card,
+                                                                    fighters[dealer].controller->getPlayerId(), false);
             removals[i] = damagecounters::decide(
                 ctx.game, *ctx.library, victim.controller, victim.card,
-                {{fighters[dealer].card, fighters[dealer].controller->getPlayerId(), victim.damage, false}}, false, 0,
-                0, ctx.ask);
+                {{fighters[dealer].card, fighters[dealer].controller->getPlayerId(), victim.damage, unpreventable[i]}},
+                false, 0, 0, ctx.ask);
             if (!removals[i].refusal.isEmpty()) {
                 gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
                                   removals[i].refusal, QStringLiteral("resolve"));
@@ -299,8 +304,11 @@ public:
                 victim.removesCounters = true;
                 victim.countersRemoved = removals[i].removed;
                 victim.counterType = removals[i].counterType;
-                victim.damage = 0; // prevented: no damage was dealt, so no lifelink for it
-                continue;
+                if (!unpreventable[i]) {
+                    victim.damage = 0; // prevented: no damage was dealt, so no lifelink for it
+                    continue;
+                }
+                // CR 615.12: damage that can't be prevented is dealt, and the counters come off all the same.
             }
             if (victim.damage <= 0) {
                 continue;

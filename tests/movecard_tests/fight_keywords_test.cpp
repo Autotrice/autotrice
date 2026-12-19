@@ -123,14 +123,20 @@ const char *kScripts[][2] = {
     {"magnet", "Name:Test Magnet\nManaCost:1 R\nTypes:Sorcery\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 7 "
                "| ExcessDamage$ TargetedController | RememberRedirectedExcess$ True | SubAbility$ DBGain\n"
                "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ Count$RememberedNumber\n"},
+    {"brancher", "Name:Test Brancher\nManaCost:1 R\nTypes:Sorcery\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 7 "
+                 "| ExcessSVar$ X | SubAbility$ DBBranch\nSVar:DBBranch:DB$ Branch | BranchConditionSVar$ X | "
+                 "TrueSubAbility$ DBTrue | FalseSubAbility$ DBFalse\nSVar:DBTrue:DB$ GainLife | Defined$ You | "
+                 "LifeAmount$ 5\nSVar:DBFalse:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"torture", "Name:Test Torture\nManaCost:2 R\nTypes:Artifact\nS:Mode$ CantPreventDamage | Description$ No.\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Duel", "Test Bear", "Test Golem", "Test Leech", "Test Snake", "Test Blight",
-                             "Test Phyrex", "Test Banner", "Test Spark", "Test Spill", "Test Clash", "Test Phantom",
-                             "Test Barrage", "Test Trample", "Test Stomp", "Test Rampage", "Test Magnet"}) {
+    for (const char *name :
+         {"Test Duel", "Test Bear", "Test Golem", "Test Leech", "Test Snake", "Test Blight", "Test Phyrex",
+          "Test Banner", "Test Spark", "Test Spill", "Test Clash", "Test Phantom", "Test Barrage", "Test Trample",
+          "Test Stomp", "Test Rampage", "Test Magnet", "Test Brancher", "Test Torture"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -517,6 +523,45 @@ TEST_F(FightKeywordsTest, RedirectedExcessIsRememberedAsANumber)
     ASSERT_EQ(cast("Test Magnet", {golem}, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(life(players[2]), theirs - 3);
     EXPECT_EQ(life(players[0]), mine + 3); // Count$RememberedNumber read the redirected excess
+}
+
+TEST_F(FightKeywordsTest, BranchReadsTheExcessStoredByTheDamageLink)
+{
+    startGame();
+    Server_Card *golem = put(players[2], "Test Golem");
+    const int before = life(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Brancher", {golem}, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[0]), before + 5); // 7 damage to a 4/4: 3 excess, so the true arm
+}
+
+TEST_F(FightKeywordsTest, UnpreventableFightDamageIsStillDealtToThePhantom)
+{
+    startGame();
+    put(players[2], "Test Torture");
+    Server_Card *phantom = put(players[2], "Test Phantom");
+    phantom->setCounter(phantom->counterIdForType(QStringLiteral("P1P1")), 6);
+    phantom->setPT(QStringLiteral("6/6"));
+    Server_Card *golem = put(players[1], "Test Golem");
+    GameEventStorage ges;
+    ASSERT_EQ(duel(golem, phantom, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    // CR 615.12: the 4 damage can't be prevented, so it is dealt, and the counter comes off all the same.
+    EXPECT_EQ(phantom->getDamage(), 4);
+    EXPECT_EQ(plusCounters(phantom), 5);
+}
+
+TEST_F(FightKeywordsTest, UnpreventableEachDamageIsStillDealtToThePhantom)
+{
+    startGame();
+    put(players[2], "Test Torture");
+    put(players[0], "Test Bear");
+    Server_Card *phantom = put(players[2], "Test Phantom");
+    phantom->setCounter(phantom->counterIdForType(QStringLiteral("P1P1")), 6);
+    phantom->setPT(QStringLiteral("6/6"));
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Barrage", {phantom}, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(phantom->getDamage(), 3);
+    EXPECT_EQ(plusCounters(phantom), 5);
 }
 
 } // namespace

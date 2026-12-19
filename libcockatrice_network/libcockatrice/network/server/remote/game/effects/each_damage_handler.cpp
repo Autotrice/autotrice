@@ -42,6 +42,7 @@ struct Hit
     bool removesCounters = false;
     int countersRemoved = 0;
     QString counterType;
+    bool unpreventable = false; ///< the damage can't be prevented (CR 615.12): the line removes its counter anyway
 };
 
 class EachDamageEffect : public PlannedEffect
@@ -70,7 +71,9 @@ public:
                         }
                     }
                 }
-                continue;
+                if (!hit.unpreventable) {
+                    continue; // what was left of the damage was prevented
+                }
             }
             if (hit.player) {
                 const int lifeBefore = hit.player->getLifeTotal();
@@ -302,8 +305,15 @@ public:
                                                         recipient.card, amount, false, &byEffect)) {
                     return QStringLiteral("%1 changes how damage is dealt; do it by hand").arg(byEffect);
                 }
-                hits.append({recipient.card, recipient.controller, amount, nullptr, damager.card,
-                             damager.controller->getPlayerId()});
+                Hit hit;
+                hit.card = recipient.card;
+                hit.controller = recipient.controller;
+                hit.damage = amount;
+                hit.source = damager.card;
+                hit.sourceControllerId = damager.controller->getPlayerId();
+                hit.unpreventable = effectsupport::damageCantBePrevented(ctx.game, *ctx.library, damager.card,
+                                                                         damager.controller->getPlayerId(), false);
+                hits.append(hit);
             }
             for (Server_Player *victim : playerRecipients) {
                 if (!victim->hasLifeCounter()) {
@@ -354,7 +364,8 @@ public:
             const QList<int> event = eventHits.value(each);
             QList<damagecounters::Hit> damagers;
             for (int i : event) {
-                damagers.append({hits.at(i).source, hits.at(i).sourceControllerId, hits.at(i).damage, false});
+                damagers.append(
+                    {hits.at(i).source, hits.at(i).sourceControllerId, hits.at(i).damage, hits.at(i).unpreventable});
             }
             const damagecounters::Outcome outcome = damagecounters::decide(
                 ctx.game, *ctx.library, hits.at(event.first()).controller, each, damagers, false, 0, 0, ctx.ask);
@@ -368,7 +379,9 @@ public:
                 continue;
             }
             for (int i : event) {
-                hits[i].damage = 0;
+                if (!hits[i].unpreventable) {
+                    hits[i].damage = 0;
+                }
             }
             hits[event.first()].removesCounters = true;
             hits[event.first()].countersRemoved = outcome.removed;

@@ -2930,6 +2930,16 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     int rollsPlanned =
         0; // DICE-AND-COINS: rolls made so far in this plan (their results are kept on the spell by number)
     QMap<QString, QString> expandedSvars = face.svars;
+    // EXCESS-DAMAGE: SVars an earlier link of this chain stores (ExcessSVar$), which the links after it read. The value
+    // is a placeholder here, as on the support side: only its presence matters while the chain is expanded.
+    QMap<QString, QString> producedSvars;
+    const auto svarsWithProduced = [&]() {
+        QMap<QString, QString> all = face.svars;
+        for (auto it = producedSvars.cbegin(); it != producedSvars.cend(); ++it) {
+            all.insert(it.key(), it.value());
+        }
+        return all;
+    };
     bool charmModeChosen = false; // a Charm answer spliced its mode chain in (its targets can't have had arrows yet)
     // F1-5: a Branch whose condition an earlier link may change is planned in both arms and measured once, when the
     // first of its steps is reached. Each chain link of an arm is tagged with its gate and arm.
@@ -3057,8 +3067,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         QStringList keys;
         bool stopChain = false; // G9a: a trigger's own cost was declined: the SubAbility links don't run either
         bool deferSubs = false; // S3a2: UnlessResolveSubs$ decided once the targeted payer answers
+        const QMap<QString, QString> linkSvars = svarsWithProduced();
         const QStringList linkCheck =
-            rules::checkAbilityLink(link, playerWasChosen, &face.svars, triggerScope, expandedHasTarget);
+            rules::checkAbilityLink(link, playerWasChosen, &linkSvars, triggerScope, expandedHasTarget);
         if (!linkCheck.isEmpty()) {
             stoppedExpand = true;
             chain.append(link);
@@ -3372,12 +3383,12 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             }
             // LINK-FACTS-FIX: a count of types is only as good as the board's types; when a static ability may change
             // them, any earlier effect disturbs it (the same rule as the guarded effects, link_condition_gate.cpp).
-            rules::linkfacts::Reads branchReads = rules::linkfacts::branchReads(link, face.svars);
+            rules::linkfacts::Reads branchReads = rules::linkfacts::branchReads(link, linkSvars);
             if (branchReads.facts.types && earlierWrites.any && serverrules::anyTypeChangingStatic(players, library)) {
                 branchReads.facts = rules::linkfacts::Facts::everything();
             }
             const bool disturbed = rules::linkfacts::conflicts(branchReads, earlierWrites);
-            const rules::BranchPlan branch = rules::BranchPlan::parse(link, face.svars);
+            const rules::BranchPlan branch = rules::BranchPlan::parse(link, linkSvars);
             // F1-5: an arm planned now but measured later: only when the count can be read again when the step runs,
             // every link of both arms is a plain built-in form a guard can wrap, and every link after the Branch is
             // neutral (so a skipped arm leaves nothing built on it).
@@ -3394,9 +3405,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     QStringLiteral("[Rr]emembered|[Ii]mprinted|[Cc]hosen|[Tt]argeted|[Pp]arent"));
                 const QString checkName = link.param(QStringLiteral("BranchConditionSVar")).trimmed();
                 guardedBranch = branch.reasons.isEmpty() && !branch.links.isEmpty() &&
-                                !chainState.match(face.svars.value(checkName, checkName)).hasMatch();
+                                !chainState.match(linkSvars.value(checkName, checkName)).hasMatch();
                 for (const rules::ScriptAbility &sideLink : branch.links) {
-                    guardedBranch = guardedBranch && guardedeffect::canGuardArm(sideLink, &face.svars);
+                    guardedBranch = guardedBranch && guardedeffect::canGuardArm(sideLink, &linkSvars);
                 }
                 QString nextName = link.param(QStringLiteral("SubAbility")).trimmed();
                 for (int hops = 0; hops < 16 && guardedBranch && !nextName.isEmpty(); ++hops) {
@@ -4466,6 +4477,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             }
             if (run) {
                 chain.append(toRun);
+                // EXCESS-DAMAGE: the links after this one read the SVar it stores its excess damage in.
+                if (toRun.has(QStringLiteral("ExcessSVar"))) {
+                    producedSvars.insert(toRun.param(QStringLiteral("ExcessSVar")).trimmed(),
+                                         QStringLiteral("Number$0"));
+                }
                 if (toRun.has(QStringLiteral("ValidTgts"))) {
                     expandedHasTarget = true;
                 }
