@@ -1,6 +1,6 @@
 # Protocol number registry
 
-Numbers in use on `commander-rules`, plus a pointer for numbers reserved by branches still in flight.
+Numbers in use on `develop`, plus a pointer for numbers reserved by branches still in flight.
 `tests/protocol/check_proto_numbers.cmake` (CTest `proto_numbers_test`) scans every `.proto` file under
 `libcockatrice_protocol` and fails on a repeated `extend` number within one extendee, or a repeated value
 inside one enum. Keep this file in step when you add a number.

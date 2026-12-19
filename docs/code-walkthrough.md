@@ -77,7 +77,7 @@ Cockatrice's protobuf messages are extended cleanly in dedicated `.proto` files 
 - **Responses (`response.proto` & `response_*.proto`):** `Response_ValidTargets`, `Response_CardSupport`, `Response_CardSupportBatch`, `Response_TapForMana`, `Response_CombatDamagePlan`, `Response_PayCost`, `Response_Activate`.
 - **Events (`game_event.proto` & `event_*.proto`):** `Event_PromptRequest`, `Event_GameLogNotice`, `Event_StackChanged`, `Event_ChangeZoneProperties`, `Event_ReverseTurn`, `Event_PlayerOrderChanged`.
 
-When `libcockatrice_protocol/**` changes on `commander-rules`, `.github/workflows/webatrice-submodule.yml` opens a PR bumping the `vendor/cockatrice` submodule in `Autotrice/autotrice-web`.
+When `libcockatrice_protocol/**` changes on `develop`, `.github/workflows/webatrice-submodule.yml` opens a PR bumping the `vendor/cockatrice` submodule in `Autotrice/autotrice-web`.
 
 ---
 
@@ -160,4 +160,4 @@ tools/claude/check.sh <test_target> [-R 'Suite.*']
 2. Implement generic parsing + `EffectRegistry` checks in `libcockatrice_rules/` with unit tests in `tests/rules/`.
 3. Implement the server handler (`plan()` + `checkUndo()` + `undo()`) in `libcockatrice_network/libcockatrice/network/server/remote/game/effects/` with integration tests in `tests/movecard_tests/` (and scenarios in `tests/scenarios/` where relevant).
 4. Reserve any new protobuf numbers in [docs/proto-registry.md](proto-registry.md) and verify `proto_numbers_test` passes.
-5. Format touched files with `./format.sh` and open a PR against `commander-rules`.
+5. Format touched files with `./format.sh` and open a PR against `develop`.

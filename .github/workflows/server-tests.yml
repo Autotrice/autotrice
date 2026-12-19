@@ -2,7 +2,7 @@ name: Server Tests
 
 # Coalesced post-merge check for the server rules work: a headless build (servatrice, the rules
 # libraries and every test target that does not need the desktop client or Oracle) and a ctest
-# run on pushes to commander-rules (with cancel-in-progress: false so running jobs finish). No Qt GUI client, no Oracle,
+# run on pushes to develop (with cancel-in-progress: false so running jobs finish). No Qt GUI client, no Oracle,
 # no CodeQL, no packaging.
 
 permissions:
@@ -11,7 +11,7 @@ permissions:
 on:
   push:
     branches:
-      - commander-rules
+      - develop
   pull_request:
     branches:
       - main
