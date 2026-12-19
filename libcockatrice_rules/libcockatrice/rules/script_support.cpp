@@ -1417,13 +1417,15 @@ void checkParams(const ScriptAbility &ability,
             // also reaches cards in hands, graveyards and exile (not through targets); other pumps there stay manual.
             // PUMP-ZONE-FORMS: a Hand, Graveyard, Library or Exile pump without targets is accepted for every duration
             // (only a Perpetual one follows the card; any other ends as the card changes zone, CR 400.7, so the
-            // server records nothing for it). Stack stays manual.
+            // server records nothing for it). M5c: Stack is read too (a spell there is followed until the turn ends),
+            // and All means every zone.
             const bool offBattlefield = !ability.has(QStringLiteral("ValidTgts"));
             for (const QString &zone : value.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
                 const QString name = zone.trimmed();
                 if (name != QLatin1String("Battlefield") &&
                     !(offBattlefield && (name == QLatin1String("Hand") || name == QLatin1String("Graveyard") ||
-                                         name == QLatin1String("Exile") || name == QLatin1String("Library")))) {
+                                         name == QLatin1String("Exile") || name == QLatin1String("Library") ||
+                                         name == QLatin1String("Stack") || name == QLatin1String("All")))) {
                     reasons.append(QStringLiteral("param:%1.PumpZone").arg(ability.api));
                     break;
                 }
