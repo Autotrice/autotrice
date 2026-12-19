@@ -340,15 +340,26 @@ TEST_F(TokenAmountExprTest, AttackersDeclaredTriggerMakesOneTokenPerMatchedAttac
     EXPECT_EQ(herdTokens(players[0]), 0);
 }
 
-TEST_F(TokenAmountExprTest, AttackerCountWithAValidFilterStaysManualWithAReason)
+TEST_F(TokenAmountExprTest, AttackerValidFilterCountsMatchingAttackers)
 {
     startGame();
-    const rules::FaceSupport support = rules::checkSupport(server.library.find("Test Filter").script->faces[0]);
-    bool refused = false;
-    for (const auto &line : support.abilities) {
-        refused |= !line.supported && line.reasons.join(", ").contains("expr:Token.TokenAmount");
+    put(players[0], "Test Filter");
+    Server_Card *a = put(players[0], "Test Bear");
+    Server_Card *b = put(players[0], "Test Bear");
+    game->setActivePhase(5);
+    ASSERT_EQ(declare(players[0], a), Response::RespOk);
+    ASSERT_EQ(declare(players[0], b), Response::RespOk);
+    ASSERT_EQ(confirmAttackers(players[0]), Response::RespOk);
+    Server_Card *offer = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+        if (card->isOfferedTrigger()) {
+            offer = card;
+        }
     }
-    EXPECT_TRUE(refused);
+    ASSERT_NE(offer, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk);
+    EXPECT_EQ(herdTokens(players[0]), 2) << "TriggerObjectsAttackers$Valid counted the two nontoken attackers";
 }
 
 TEST_F(TokenAmountExprTest, AutomationOffMakesNoTokens)

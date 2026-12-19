@@ -464,7 +464,9 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         default:
             break;
     }
-    scope.hasRollResult = event == TriggerSpec::Event::RolledDie;
+    scope.hasRollResult =
+        event == TriggerSpec::Event::RolledDie ||
+        event == TriggerSpec::Event::RolledDieOnce; // the event's number is the die, or the total of the roll
     scope.hasScryNum = event == TriggerSpec::Event::Scry;
     scope.hasTriggerAmount =
         event == TriggerSpec::Event::CounterAddedOnce || event == TriggerSpec::Event::CounterRemovedOnce ||

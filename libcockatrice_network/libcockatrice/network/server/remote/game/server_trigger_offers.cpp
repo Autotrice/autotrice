@@ -85,6 +85,9 @@ struct Candidate
     /// AttackersDeclared: the distinct players this watcher's controller attacked (PlayerCountPropertyYou$
     /// OpponentsAttackedThisCombat); -1 outside that event.
     int opponentsAttacked = -1;
+    /// AttackersDeclared: the declaration's attackers as this watcher sees them (TriggerObjectsAttackers$Valid);
+    /// unset outside that event.
+    std::optional<QList<rules::CardFacts>> attackers;
 };
 
 /// The name CARDNAME and NICKNAME stand for in an offer's text: the face that is up (a transformed or modal card's
@@ -112,8 +115,10 @@ QString annotationFor(const rules::ScriptAbility &trigger, const QString &name, 
 
 /// TRIG-CTX: the record an ordinary trigger offer carries about @p event (see TriggerEventRecord). @p matchedBatch
 /// is this trigger's own ValidCards$ matches within event.batch (ChangesZoneAll only; see Candidate::matchedBatch).
-TriggerEventRecord
-eventRecordFor(const TriggerEvent &event, const QList<int> &matchedBatch = {}, int opponentsAttacked = -1)
+TriggerEventRecord eventRecordFor(const TriggerEvent &event,
+                                  const QList<int> &matchedBatch = {},
+                                  int opponentsAttacked = -1,
+                                  const std::optional<QList<rules::CardFacts>> &attackers = std::nullopt)
 {
     TriggerEventRecord record;
     record.player = event.controllerId;
@@ -121,6 +126,7 @@ eventRecordFor(const TriggerEvent &event, const QList<int> &matchedBatch = {}, i
     record.owner = event.ownerId;
     record.amount = event.eventAmount;
     record.opponentsAttacked = opponentsAttacked;
+    record.attackers = attackers;
     // PLAYER-SUBJECTS S2: each Triggered* player name reads its own field, filled only where the mode supplies it
     // (the rules-side TriggerScope says where; see rules::triggerScopeFor).
     const rules::TriggerScope scope = rules::triggerScopeFor(event.kind);
@@ -1490,6 +1496,11 @@ void offerTriggers(Server_Game *game,
                     }
                     candidates.append({e, w, i, rankOf(watcher.controller->getPlayerId()), -1, dealtAmount,
                                        matchedBatch, opponentsAttacked});
+                    if (event.kind == rules::TriggerSpec::Event::AttackersDeclared ||
+                        event.kind == rules::TriggerSpec::Event::AttackersDeclaredOneTarget) {
+                        // TriggerObjectsAttackers$Valid reads the attackers themselves, filtered at resolve.
+                        candidates.last().attackers = context.declared;
+                    }
                     recordOnceIndex(int(candidates.size()) - 1);
                     // Panharmonicon: each static whose ValidMode covers this trigger's mode and whose ValidCard (the
                     // watcher) and ValidCause (what caused it) match adds one more offer. Supported statics cover
@@ -1831,7 +1842,8 @@ void offerTriggers(Server_Game *game,
                 firstCapped = firstCapped ? firstCapped : controller;
                 continue;
             }
-            OfferedMember member{eventRecordFor(event, c.matchedBatch, c.opponentsAttacked), watcher.card.data(), -1};
+            OfferedMember member{eventRecordFor(event, c.matchedBatch, c.opponentsAttacked, c.attackers),
+                                 watcher.card.data(), -1};
             if ((event.kind == rules::TriggerSpec::Event::Entered ||
                  event.kind == rules::TriggerSpec::Event::SpellCast) &&
                 watcher.card && watcher.card.data() == event.subject.data() && watcher.card->getXPaid() >= 0) {
@@ -1935,7 +1947,7 @@ void offerTriggers(Server_Game *game,
             watcher.card->getXPaid() >= 0) {
             offer->setXPaid(watcher.card->getXPaid());
         }
-        offer->setOfferedEvent(eventRecordFor(event, c.matchedBatch, c.opponentsAttacked));
+        offer->setOfferedEvent(eventRecordFor(event, c.matchedBatch, c.opponentsAttacked, c.attackers));
         if (limit > 0) {
             if (watcher.card) {
                 watcher.card->addActivation(limitKey, turnEpoch);
