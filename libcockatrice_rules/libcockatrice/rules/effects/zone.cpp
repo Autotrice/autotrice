@@ -603,6 +603,7 @@ checkChangeZoneFromHand(const ScriptAbility &ability, bool playerChosen, const Q
                                           "WithCountersAmount",
                                           "AtRandom",
                                           "AttachedTo",
+                                          "ExileFaceDown",
                                           "NoReveal"};
     QStringList reasons = checkLinkParams(ability, pickParams(ability, allowed), playerChosen);
     // J4d: `NoReveal$ True` on a pick from a hand ("put a card from your hand on top of your library", Sylvan
@@ -634,6 +635,12 @@ checkChangeZoneFromHand(const ScriptAbility &ability, bool playerChosen, const Q
     if (destination != QLatin1String("Battlefield") && destination != QLatin1String("Library") &&
         destination != QLatin1String("Exile")) {
         reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
+    }
+    // Q2c: a card exiled from the hand goes face down (known to its owner alone). Only exile reads it.
+    if (ability.has(QStringLiteral("ExileFaceDown")) &&
+        (destination != QLatin1String("Exile") ||
+         ability.param(QStringLiteral("ExileFaceDown")).trimmed() != QLatin1String("True"))) {
+        reasons.append(QStringLiteral("param:ChangeZone.ExileFaceDown"));
     }
     const QString tapped = ability.param(QStringLiteral("Tapped"), QStringLiteral("False")).trimmed();
     if ((tapped != QLatin1String("True") && tapped != QLatin1String("False")) ||

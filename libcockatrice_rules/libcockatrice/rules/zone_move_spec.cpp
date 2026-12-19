@@ -271,6 +271,8 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             if (!spec.faceDownSetType.contains(QStringLiteral("Creature"))) {
                 refuse(QStringLiteral("param:ChangeZone.FaceDownSetType"));
             }
+        } else if (key == QLatin1String("ExileFaceDown") && !spec.all) {
+            isTrue(key, value, spec.exileFaceDown); // the exiled cards are face down
         } else if (key == QLatin1String("StaticEffect") && !spec.all) {
             spec.staticEffect = value; // CHANGEZONE-STATIC
         } else if (key == QLatin1String("StaticEffectCheckSVar") && !spec.all) {
@@ -399,6 +401,9 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
     }
     if (!spec.faceDownSetType.isEmpty() && !spec.faceDown) {
         refuse(QStringLiteral("param:ChangeZone.FaceDownSetType"));
+    }
+    if (spec.exileFaceDown && spec.destination != Zone::Exile) {
+        refuse(QStringLiteral("param:ChangeZone.ExileFaceDown")); // only an exile can be face down
     }
     return spec;
 }

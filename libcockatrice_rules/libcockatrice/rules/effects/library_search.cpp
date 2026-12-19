@@ -179,18 +179,18 @@ QStringList attachedToPlayerSearchReasons(const ScriptAbility &ability, bool alt
 QStringList
 checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> base = {"Origin",          "Destination",
-                                       "ChangeType",      "ChangeNum",
-                                       "Tapped",          "Reveal",
-                                       "Shuffle",         "ShuffleNonMandatory",
-                                       "Hidden",          "Mandatory",
-                                       "SelectPrompt",    "ChangeTypeDesc",
-                                       "DefinedPlayer",   "RememberChanged",
-                                       "LibraryPosition", "NoLooking",
-                                       "Reorder",         "ForgetOtherRemembered",
-                                       "DifferentNames",  "NoShuffle",
-                                       "NoReveal",        "AttachedTo",
-                                       "AttachedToPlayer"};
+    static const QSet<QString> base = {"Origin",           "Destination",
+                                       "ChangeType",       "ChangeNum",
+                                       "Tapped",           "Reveal",
+                                       "Shuffle",          "ShuffleNonMandatory",
+                                       "Hidden",           "Mandatory",
+                                       "SelectPrompt",     "ChangeTypeDesc",
+                                       "DefinedPlayer",    "RememberChanged",
+                                       "LibraryPosition",  "NoLooking",
+                                       "Reorder",          "ForgetOtherRemembered",
+                                       "DifferentNames",   "NoShuffle",
+                                       "NoReveal",         "AttachedTo",
+                                       "AttachedToPlayer", "ExileFaceDown"};
     // ORIGIN-ALT: "search your library and/or graveyard". `Optional$` is covered by picking nothing.
     const bool alternatives = ability.has(QStringLiteral("OriginAlternative"));
     QSet<QString> allowed = base;
@@ -285,6 +285,12 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
         }
     }
     const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
+    // Q2c: the found cards go face down into exile (known to their owner alone). Only exile reads it.
+    if (ability.has(QStringLiteral("ExileFaceDown")) &&
+        (destination != QLatin1String("Exile") ||
+         ability.param(QStringLiteral("ExileFaceDown")).trimmed() != QLatin1String("True"))) {
+        reasons.append(QStringLiteral("param:ChangeZone.ExileFaceDown"));
+    }
     // RAMP-SEARCH: "search, reveal, leave them in the library" remembers the picks for the next links; "put it on top"
     // (LibraryPosition$ 0, or -1 for the bottom) is a search that ends by moving the pick within the library.
     const bool staysInLibrary = destination == QLatin1String("Library") && !ability.has(QStringLiteral("Tapped"));

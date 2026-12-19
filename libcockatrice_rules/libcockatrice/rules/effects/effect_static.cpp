@@ -530,8 +530,13 @@ bool effectTriggerEndsEffect(const QMap<QString, QString> &svars, const QString 
 {
     const ScriptAbility line = ScriptAbility::parse(svars.value(name));
     if (!line.isValid() || line.kind != QLatin1String("Mode") ||
-        line.param(QStringLiteral("Static")).trimmed() != QLatin1String("True") ||
-        line.param(QStringLiteral("TriggerZones")).trimmed() != QLatin1String("Command")) {
+        line.param(QStringLiteral("Static")).trimmed() != QLatin1String("True")) {
+        return false;
+    }
+    // An Effect's triggers sit in the command zone in Forge; TriggerZones$ Command is only written when the
+    // script says so, and effectTriggerLine() drops it (any other zone keeps the trigger manual there).
+    const QString zones = line.param(QStringLiteral("TriggerZones")).trimmed();
+    if (!zones.isEmpty() && zones != QLatin1String("Command")) {
         return false;
     }
     return executeExilesEffect(svars, line.param(QStringLiteral("Execute")).trimmed());
