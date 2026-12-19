@@ -293,8 +293,8 @@ Server_Game::Server_Game(const GameConfig &config, Server_Room *_room)
       shufflePlayers(config.shufflePlayers), commanderRules(config.commanderRules),
       automateCardEffects(config.automateCardEffects), prereleaseEvent(config.prereleaseEvent),
       draftEvent(config.draftEvent), sealedCommander(config.sealedCommander), inactivityCounter(0),
-      startTimeOfThisGame(0), secondsElapsed(0),
-      firstGameStarted(false), turnOrderReversed(false), startTime(QDateTime::currentDateTime()), pingClock(nullptr),
+      startTimeOfThisGame(0), secondsElapsed(0), firstGameStarted(false), turnOrderReversed(false),
+      startTime(QDateTime::currentDateTime()), pingClock(nullptr),
       deckValidationStrategy(new Server_DefaultDeckValidationStrategy),
       lifecycleStrategy(new Server_DefaultLifecycleStrategy), matchResultStrategy(new Server_NullMatchResultStrategy),
       gameMutex()
@@ -5497,13 +5497,15 @@ Response::ResponseCode Server_Game::offerDraw(int playerId, GameEventStorage &ge
 {
     QMutexLocker locker(&gameMutex);
     auto *match = dynamic_cast<Server_PrereleaseMatchResult *>(matchResultStrategy.data());
-    if (!match || match->isDecided()) {
+    auto *pod = dynamic_cast<Server_CommanderPodMatchResult *>(matchResultStrategy.data());
+    if ((!match && !pod) || (match && match->isDecided()) || (pod && pod->isDecided())) {
         return Response::RespFunctionNotAllowed;
     }
     if (drawOfferedBy == playerId) {
         return Response::RespOk;
     }
     drawOfferedBy = playerId;
+    drawAcceptedBy.clear();
     Event_DrawOffer offer;
     offer.set_player_id(playerId);
     ges.enqueueGameEvent(offer, playerId);
@@ -5514,13 +5516,37 @@ Response::ResponseCode Server_Game::acceptDraw(int playerId, GameEventStorage &g
 {
     QMutexLocker locker(&gameMutex);
     auto *match = dynamic_cast<Server_PrereleaseMatchResult *>(matchResultStrategy.data());
-    if (!match || match->isDecided()) {
+    auto *pod = dynamic_cast<Server_CommanderPodMatchResult *>(matchResultStrategy.data());
+    if ((!match && !pod) || (match && match->isDecided()) || (pod && pod->isDecided())) {
         return Response::RespFunctionNotAllowed;
     }
     if (drawOfferedBy < 0 || drawOfferedBy == playerId) {
         return Response::RespContextError; // nothing to accept, or your own offer
     }
+    if (pod) {
+        // A pod draw needs every remaining player: each accepts once, and the last acceptance ends it.
+        if (drawAcceptedBy.contains(playerId)) {
+            return Response::RespContextError;
+        }
+        drawAcceptedBy.insert(playerId);
+        const auto seated = getPlayers();
+        for (auto it = seated.constBegin(); it != seated.constEnd(); ++it) {
+            if (it.key() != drawOfferedBy && !it.value()->getConceded() && !drawAcceptedBy.contains(it.key())) {
+                return Response::RespOk; // still waiting for someone
+            }
+        }
+        drawOfferedBy = -1;
+        drawAcceptedBy.clear();
+        Event_DrawOffer cleared;
+        ges.enqueueGameEvent(cleared, playerId);
+        pod->agreeDraw(this);
+        sendGameEventContainer(prepareGameEvent(Event_GameClosed(), -1));
+        gameClosed = true;
+        deleteLater();
+        return Response::RespOk;
+    }
     drawOfferedBy = -1;
+    drawAcceptedBy.clear();
     Event_DrawOffer cleared;
     ges.enqueueGameEvent(cleared, playerId);
     match->agreeDraw(this);
@@ -5539,6 +5565,7 @@ void Server_Game::withdrawDrawOffer(GameEventStorage &ges)
     }
     const int offeredBy = drawOfferedBy;
     drawOfferedBy = -1;
+    drawAcceptedBy.clear();
     Event_DrawOffer cleared;
     ges.enqueueGameEvent(cleared, offeredBy);
 }

@@ -62,6 +62,11 @@ bool Event::havePlayed(const QString &a, const QString &b) const
     return false;
 }
 
+bool Event::hasResult(int round, const QString &player) const
+{
+    return resultIndex(round, player) >= 0;
+}
+
 namespace
 {
 

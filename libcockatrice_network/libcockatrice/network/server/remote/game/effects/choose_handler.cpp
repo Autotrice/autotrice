@@ -949,6 +949,13 @@ public:
                     serverrules::factsOf(*ctx.library, card, player == ctx.caster, card == source, attachedTo, source);
                 facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
                 facts.controlledByTarget = ctx.targetPlayer == player;
+                // `Defined$ Player.IsRemembered` / `ChoiceController$ Remembered`: the player an earlier effect
+                // remembered, whose creatures `ControlledBy Remembered` names.
+                const int rememberedId = spec.chooserId >= 0 ? spec.chooserId : spec.controllerId;
+                if (rememberedId >= 0) {
+                    facts.rememberedPlayerKnown = true;
+                    facts.controlledByRememberedPlayer = player->getPlayerId() == rememberedId;
+                }
                 if (spec.exile || spec.graveyard || spec.hand || spec.library) {
                     facts.offBattlefield = true; // `Permanent` must not match an instant in hand
                     facts.ownerKnown = true;     // outside the battlefield the zone's player owns the card

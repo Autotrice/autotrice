@@ -228,6 +228,14 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     const bool controlRuns =
         ability.has(QStringLiteral("GainControl")) && controlStaticRuns(ControlSpec::parse(ability));
     TypeGrant typeGrant = TypeGrant::parse(ability, face.svars);
+    // CONT-BECOMES: one line may change several layers at once ("is a colorless land with '{T}: Add {C}' and loses all
+    // other card types and abilities"). A granted ability the server runs is AbilityGrant's key, not a reason to
+    // refuse the type grant: each reader applies its own layer in order.
+    if (abilityGrantRuns) {
+        for (const char *key : {"AddAbility", "AddTrigger", "AddSVar", "AddStaticAbility"}) {
+            typeGrant.unsupported.removeAll(QStringLiteral("param:") + QLatin1String(key));
+        }
+    }
     // A type change whose AffectedZone$ names other zones is applied there by the server's cross-zone reader.
     const bool crossZoneType = TypeGrant::isOn(ability) && TypeGrant::parse(ability, face.svars, true).supported();
     const bool standaloneAddColor =
@@ -462,9 +470,11 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
                 }
                 reasons.append(QStringLiteral("static-param:Continuous.") + key);
             }
-        } else if (key == QLatin1String("RemoveLandTypes") && removesLandTypes && typeGrant.supported() &&
+        } else if (key == QLatin1String("RemoveLandTypes") && removesLandTypes && typeGrant.unsupported.isEmpty() &&
                    !pt.defining) {
-            continue; // TypeGrant has read it with AddType$ (grantedTypesOf)
+            // CONT-GRANTS: the server drops the land subtypes itself (grantedTypesOf); a pure removal has no types
+            // for TypeGrant::supported(), so only its remaining reasons are checked here.
+            continue;
         } else if (key == QLatin1String("EffectZone") &&
                    (value.trimmed() == QLatin1String("Battlefield") ||
                     (!pt.defining && pt.kind != PtStatic::None && pt.reasons.isEmpty() &&

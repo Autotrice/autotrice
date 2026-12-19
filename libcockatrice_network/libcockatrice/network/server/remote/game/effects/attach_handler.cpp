@@ -312,6 +312,16 @@ private:
     Server_Card *source;
 };
 
+/// M5c: what an earlier Animate link of this resolve plans @p card to become (see RememberedCards).
+QStringList plannedTypesOf(const EffectPlanContext &ctx, const Server_Card *card)
+{
+    return ctx.remembered ? ctx.remembered->plannedTypes.value(card) : QStringList{};
+}
+QStringList plannedEnchantOf(const EffectPlanContext &ctx, const Server_Card *card)
+{
+    return ctx.remembered ? ctx.remembered->plannedEnchant.value(card) : QStringList{};
+}
+
 /// ATTACH-PLAYER: a `DB$ Attach` that puts Auras (Curses) on a player directly, moving them off a previous player or
 /// card host. Undo puts each one back where it was and is refused once it moved on.
 class AttachToPlayerStepEffect : public PlannedEffect
@@ -381,15 +391,22 @@ private:
 };
 
 /// ATTACH-NONSPELL: why @p attacher can't be attached to @p host, or empty. An Equipment goes on a creature, a
-/// Fortification on a land, an Aura on what its Enchant keyword allows; anything else is attached by hand.
-QString attachRefusal(const rules::CardScriptLibrary &library,
+/// Fortification on a land, an Aura on what its Enchant keyword allows; anything else is attached by hand. @p game is
+/// read for the Enchant an animation gives the Aura (M5c).
+QString attachRefusal(const Server_Game *game,
+                      const rules::CardScriptLibrary &library,
                       const Server_Card *attacher,
                       const Server_Card *host,
                       bool hostYours,
-                      bool *unsure = nullptr)
+                      bool *unsure = nullptr,
+                      const QStringList &plannedTypes = {},
+                      const QStringList &plannedEnchant = {})
 {
     const rules::CardFace *face = serverrules::faceOf(library, attacher);
-    const QString types = face ? face->types : QString();
+    // The current types, not the printed ones: an animation can turn a creature into an Aura (a Licid). An earlier
+    // Animate link of this same resolve has not run yet, so its planned result is passed in.
+    const QStringList types =
+        plannedTypes.isEmpty() ? serverrules::factsOf(library, attacher, true).types : plannedTypes;
     const rules::CardFacts facts = serverrules::factsOf(library, host, hostYours);
     auto is = [&](const QString &selector) { return rules::ValidSelector::parse(selector).matches(facts); };
     rules::Match match = rules::Match::Unknown;
@@ -397,8 +414,28 @@ QString attachRefusal(const rules::CardScriptLibrary &library,
         match = is(QStringLiteral("Creature"));
     } else if (types.contains(QLatin1String("Fortification"))) {
         match = is(QStringLiteral("Land"));
-    } else if (types.contains(QLatin1String("Aura")) && face) {
-        const rules::AttachSpec spec = rules::AttachSpec::parse(*face);
+    } else if (types.contains(QLatin1String("Aura"))) {
+        rules::AttachSpec spec;
+        if (face) {
+            spec = rules::AttachSpec::parse(*face);
+        }
+        // M5c: an animated Aura's `Enchant:<selector>` rides on its buff (or the plan of one), not on its printed
+        // keywords.
+        QStringList enchantKeywords = plannedEnchant;
+        if (game && attacher->getZone() && attacher->getZone()->getPlayer()) {
+            const int holderId = attacher->getZone()->getPlayer()->getPlayerId();
+            for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+                if (buff.targetPlayerId == holderId && buff.targetCardId == attacher->getId()) {
+                    enchantKeywords += buff.enchantKeywords;
+                }
+            }
+        }
+        for (const QString &keyword : enchantKeywords) {
+            rules::AttachSpec::Enchant enchant;
+            if (rules::AttachSpec::parseEnchant(keyword, enchant)) {
+                spec.enchants.append(enchant);
+            }
+        }
         if (spec.enchants.size() == 1 && spec.enchants.first().isSupported()) {
             // A player-only Enchant (a Curse) answers No for a permanent host.
             match = spec.enchants.first().matchesCard(facts);
@@ -561,7 +598,7 @@ public:
             return;
         }
         const bool hostYours = fixedController == tokenOwner;
-        if (!attachRefusal(*library, attacher, host, hostYours).isEmpty() ||
+        if (!attachRefusal(game, *library, attacher, host, hostYours).isEmpty() ||
             !protectionRefusal(*library, host, attacher).isEmpty() ||
             !cantAttachRefusal(game, *library, attacher, host).isEmpty()) {
             return;
@@ -701,7 +738,9 @@ public:
                                  bool &unsure)
     {
         unsure = false;
-        if (const QString reason = attachRefusal(*ctx.library, attacher, host, hostYours, &unsure); !reason.isEmpty()) {
+        if (const QString reason = attachRefusal(ctx.game, *ctx.library, attacher, host, hostYours, &unsure,
+                                                 plannedTypesOf(ctx, attacher), plannedEnchantOf(ctx, attacher));
+            !reason.isEmpty()) {
             return reason;
         }
         if (const QString protection = protectionRefusal(*ctx.library, host, attacher, &unsure);
@@ -1117,7 +1156,9 @@ public:
             if (card->getFaceDown() || card->isOfferedTrigger()) {
                 return QStringLiteral("a face-down permanent is attached by hand");
             }
-            if (const QString reason = attachRefusal(*ctx.library, card, host, hostYours); !reason.isEmpty()) {
+            if (const QString reason = attachRefusal(ctx.game, *ctx.library, card, host, hostYours, nullptr,
+                                                     plannedTypesOf(ctx, card), plannedEnchantOf(ctx, card));
+                !reason.isEmpty()) {
                 return reason;
             }
             if (const QString protection = protectionRefusal(*ctx.library, host, card); !protection.isEmpty()) {
@@ -1505,7 +1546,7 @@ public:
                     continue; // the host left the battlefield first: the token stays unattached
                 }
                 bool unsure = false;
-                if (!attachRefusal(*library, token, host, owner == hostController, &unsure).isEmpty() ||
+                if (!attachRefusal(game, *library, token, host, owner == hostController, &unsure).isEmpty() ||
                     !protectionRefusal(*library, host, token).isEmpty() ||
                     !cantAttachRefusal(game, *library, token, host).isEmpty()) {
                     continue;

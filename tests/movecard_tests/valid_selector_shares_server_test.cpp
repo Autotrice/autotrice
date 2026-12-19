@@ -138,6 +138,14 @@ const char *kScripts[][2] = {
              "S:Mode$ CantPlayLand | Player$ Opponent.withMoreLandsThanYou\n"},
     {"moon", "Name:Test Moon\nManaCost:no cost\nTypes:Enchantment\n"
              "S:Mode$ Continuous | Affected$ Land | AddType$ Creature\n"},
+    {"beast", "Name:Test Beast\nManaCost:no cost\nTypes:Creature Beast\nPT:4/4\n"},
+    {"topple", "Name:Test Topple\nManaCost:no cost\nTypes:Sorcery\n"
+               "A:SP$ ChangeZone | ValidTgts$ Creature.greatestPower | Origin$ Battlefield | Destination$ Exile | "
+               "SpellDescription$ Exile target creature with the greatest power.\n"},
+    {"triumph", "Name:Test Triumph\nManaCost:no cost\nTypes:Sorcery\n"
+                "A:SP$ PutCounter | ValidTgts$ Creature.greatestPowerControlledByYou | CounterType$ P1P1 | "
+                "CounterNum$ 1 | SpellDescription$ Put a counter on target creature you control with the greatest "
+                "power.\n"},
 };
 
 std::string makeDeck()
@@ -170,7 +178,13 @@ std::string makeDeck()
                              "Test Farmer",
                              "Test Chooser",
                              "Test Ward",
-                             "Test Moon"}) {
+                             "Test Moon",
+                             "Test Beast",
+                             "Test Beast",
+                             "Test Topple",
+                             "Test Topple",
+                             "Test Triumph",
+                             "Test Triumph"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -385,6 +399,21 @@ protected:
         ASSERT_EQ(caster->cmdCreateArrow(cmd, rc, ges), Response::RespOk);
     }
 
+    /// Aims the spell @p spell on @p caster's stack at the card @p target.
+    static Response::ResponseCode aimAtCard(Server_Player *caster, Server_Card *spell, Server_Card *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(caster->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        cmd.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+        cmd.set_target_zone(target->getZone()->getName().toStdString());
+        cmd.set_target_card_id(target->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return caster->cmdCreateArrow(cmd, rc, ges);
+    }
+
     static QString noticeText(const GameEventStorage &ges)
     {
         for (const auto *item : ges.getGameEventList()) {
@@ -586,6 +615,51 @@ TEST_F(ValidSelectorSharesServerTest, PeekAndRevealMatchesKindredCreatureSubtype
     EXPECT_EQ(resolve(players[0], manual, refused), Response::RespContextError);
     EXPECT_FALSE(noticeText(refused).isEmpty());
     EXPECT_NE(zone(players[0], ZoneNames::TABLE)->getCard(bear->getId()), nullptr);
+}
+
+TEST_F(ValidSelectorSharesServerTest, GreatestPowerTargetsOnlyTheBiggestCreature)
+{
+    startGame();
+    Server_Card *bear = put(players[0], QStringLiteral("Test Bear"));
+    Server_Card *beast = put(players[1], QStringLiteral("Test Beast"));
+    ASSERT_TRUE(bear && beast);
+    // The 2/2 is not the greatest: its target is never legal, so the resolve refuses and nothing moves.
+    Server_Card *miss = put(players[0], QStringLiteral("Test Topple"), ZoneNames::STACK);
+    ASSERT_NE(miss, nullptr);
+    ASSERT_EQ(aimAtCard(players[0], miss, bear), Response::RespOk);
+    GameEventStorage refused;
+    EXPECT_NE(resolve(players[0], miss, refused), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::EXILE)->getCards().size(), 0);
+    EXPECT_NE(zone(players[0], ZoneNames::TABLE)->getCard(bear->getId()), nullptr);
+    // The 4/4 is.
+    Server_Card *hit = put(players[0], QStringLiteral("Test Topple"), ZoneNames::STACK);
+    ASSERT_NE(hit, nullptr);
+    ASSERT_EQ(aimAtCard(players[0], hit, beast), Response::RespOk);
+    GameEventStorage res;
+    ASSERT_EQ(resolve(players[0], hit, res), Response::RespOk);
+    EXPECT_NE(zone(players[1], ZoneNames::EXILE)->getCard(beast->getId()), nullptr);
+}
+
+TEST_F(ValidSelectorSharesServerTest, GreatestPowerControlledByYouIgnoresOpponentsCreatures)
+{
+    startGame();
+    Server_Card *bear = put(players[0], QStringLiteral("Test Bear"));
+    Server_Card *beast = put(players[0], QStringLiteral("Test Beast"));
+    Server_Card *rival = put(players[1], QStringLiteral("Test Beast"));
+    ASSERT_TRUE(bear && beast && rival);
+    // Your 2/2 loses to your 4/4; the opponent's 4/4 is not in the compared set.
+    Server_Card *miss = put(players[0], QStringLiteral("Test Triumph"), ZoneNames::STACK);
+    ASSERT_NE(miss, nullptr);
+    ASSERT_EQ(aimAtCard(players[0], miss, bear), Response::RespOk);
+    GameEventStorage refused;
+    EXPECT_NE(resolve(players[0], miss, refused), Response::RespOk);
+    EXPECT_EQ(bear->getCounter(bear->counterIdForType(QStringLiteral("+1/+1"))), 0);
+    Server_Card *hit = put(players[0], QStringLiteral("Test Triumph"), ZoneNames::STACK);
+    ASSERT_NE(hit, nullptr);
+    ASSERT_EQ(aimAtCard(players[0], hit, beast), Response::RespOk);
+    GameEventStorage res;
+    ASSERT_EQ(resolve(players[0], hit, res), Response::RespOk);
+    EXPECT_EQ(beast->getCounter(beast->counterIdForType(QStringLiteral("+1/+1"))), 1);
 }
 
 TEST_F(ValidSelectorSharesServerTest, AutomationOffDoesNotAutomate)

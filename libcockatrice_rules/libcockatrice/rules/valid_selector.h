@@ -1,14 +1,29 @@
 #ifndef COCKATRICE_RULES_VALID_SELECTOR_H
 #define COCKATRICE_RULES_VALID_SELECTOR_H
 
+#include <QHash>
 #include <QList>
 #include <QMap>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <optional>
 
 namespace rules
 {
+
+/**
+ * greatestPower: the greatest power among the compared cards of one board read, per controller. The compared set
+ * is the battlefield creatures (Forge's `greatestPower` pool); `allKnown` is false when one of them might have a
+ * greater power the server can't read (an unknown type line or power), which makes every comparison Unknown.
+ */
+struct PowerExtremes
+{
+    bool allKnown = false;
+    int allMax = 0;
+    QHash<int, int> maxByController; ///< controller id -> greatest power among their creatures
+    QSet<int> unknownControllers;    ///< controller id -> one of their creatures' power is unreadable
+};
 
 /**
  * What a selector needs to know about one card. The server fills it from Server_Card and the
@@ -138,6 +153,10 @@ struct CardFacts
     /// Q1c: `inZoneHand`, `inZoneGraveyard`, `inZoneExile`: the zone the card is in (`hand`, `grave`, `rfg`, ...);
     /// empty (unknown) where the caller did not read it.
     QString zoneName;
+    /// `TopLibrary` / `TopGraveyardCreature`: the card is the top card of its zone (first in a library and in a
+    /// graveyard, which is how the server keeps their order). topOfZoneKnown is false in other zones.
+    bool topOfZoneKnown = false;
+    bool isTopOfZone = false;
     /// `attackingYou`: the card attacks the resolving player or a planeswalker/battle that player controls.
     bool attackingYouKnown = false;
     bool attackingYou = false;
@@ -212,6 +231,10 @@ struct CardFacts
     /// dealt damage" record; marked damage clears at cleanup and on a zone change, which is when Forge forgets it too).
     bool dealtDamageKnown = false;
     bool dealtDamage = false;
+    /// `dealtDamageThisTurn` (damage the card DEALT this turn, not received): read from the turn history's per-object
+    /// damage record. dealtDamageByKnown is false where the history is not kept or was truncated.
+    bool dealtDamageByKnown = false;
+    bool dealtDamageByThisTurn = false;
     /// `equipped`: an Equipment is attached to the card. equippedKnown is false when an attached card's types are
     /// unknown.
     bool equippedKnown = false;
@@ -271,6 +294,24 @@ struct CardFacts
     /// battlefield). crewedThisTurnKnown is false where the card's game is not read.
     bool crewedThisTurnKnown = false;
     bool crewedThisTurn = false;
+    /// `SaddledThisTurn`: the Mount/Vehicle was saddled this turn (the same kind of turn-epoch record as crew).
+    bool saddledThisTurnKnown = false;
+    bool saddledThisTurn = false;
+    /// `IsSuspected`: the permanent is suspected (CR 701.58, a designation the server keeps on the card).
+    bool suspectedKnown = false;
+    bool isSuspected = false;
+    /// `foretold`: the card was foretold (CR 702.143): exiled face down with the foretold record, cast later from
+    /// exile. foretoldKnown is false for a face-down card of another player, whose exile state the resolving player
+    /// can't see.
+    bool foretoldKnown = false;
+    bool foretold = false;
+    /// `prepared` / `IsPrepared`: the permanent is prepared (a designation the server keeps on the card).
+    bool preparedKnown = false;
+    bool prepared = false;
+    /// `ActivePlayerCtrl`: controlled by the player whose turn it is. activePlayerKnown is false where the game is not
+    /// read; the fact is only answered for battlefield permanents, whose controller the zone knows.
+    bool activePlayerKnown = false;
+    bool controlledByActivePlayer = false;
     /// CARDFACTS-NAME-MANACOST: the card's name (`Count$Valid ...$DifferentCardNames`) and printed mana cost as written
     /// (`2 W U/B`, empty for a token or land; `Count$Devotion`). Each Known flag is false where the server can't say
     /// (a face-down card's name, a card without a script), which makes the count unanswerable.
@@ -354,6 +395,13 @@ struct CardFacts
     TriggerObjectRef triggeredAttackerObject; ///< `TriggeredAttacker`: the attack or block trigger's attacker
     TriggerObjectRef triggeredNewCardObject;  ///< `TriggeredNewCard`: the event's card in the zone it moved to
     TriggerObjectRef triggeredTargetObject;   ///< `TriggeredTarget`: the permanent the event was aimed at
+    /// greatestPower: the board's creature powers, filled by the server from one shared board read. Empty (allKnown
+    /// false) where no board was read, so the comparison is Unknown rather than "everything".
+    PowerExtremes powerExtremes;
+    /// The player controlling this card, and the controller of the selector's source; -1 when not read. The
+    /// `greatestPowerControlledBy*` forms look their compared set up by these ids.
+    int controllerId = -1;
+    int sourceControllerId = -1;
 };
 
 /// CHOSEN-STATE: a face's colours as full names in WUBRG order, from its `Colors:` line (`red`, `white,blue`) when it
@@ -376,8 +424,9 @@ enum class Match
  * Forge's `Valid...` card expressions, the subset the server understands: comma-separated
  * alternatives of `Base[.prop+prop...]`, e.g. `Creature`, `Artifact,Enchantment`,
  * `Permanent.nonLand+OppCtrl`. Numeric tests (powerGE3, toughnessLE2, cmcGE4), withFlying style keyword tests,
- * attacking, blocking, nonToken and IsCommander / IsNotCommander are understood. Anything else (colors, X) makes the
- * selector unsupported, and the ability stays manual.
+ * attacking, blocking, nonToken and IsCommander / IsNotCommander are understood, as is the board-relative
+ * greatestPower (with the `ControlledBy` qualifiers). Anything else (colors, X) makes the selector unsupported, and
+ * the ability stays manual.
  */
 class ValidSelector
 {
