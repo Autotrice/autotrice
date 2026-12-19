@@ -197,6 +197,31 @@ TEST(PrereleaseDeckCheck, ACommanderNotInThePoolIsNamed)
     EXPECT_EQ(found.first(), "Zur the Enchanter isn't in your pool.");
 }
 
+TEST(PrereleaseDeckCheck, ABasicLandCantBeTheCommander)
+{
+    DeckList deck = commanderDeck(false, 97);
+    deck.addCard("Plains", DECK_ZONE_MAIN, -1, {"FRA"})->setCommander(true); // 100 cards, one (basic) commander
+    const QStringList found = Server_PrereleaseDeckValidation::problems(deck, commanderPool(), true);
+    ASSERT_EQ(found.size(), 1);
+    EXPECT_EQ(found.first(), "A basic land can't be your commander.");
+}
+
+TEST(PrereleaseDeckCheck, ARulesOverrideAllowsADraftDeckWithDuplicates)
+{
+    DeckList deck;
+    deck.addCard("Zur the Enchanter", DECK_ZONE_MAIN, -1, {"FRA"})->setCommander(true);
+    deck.addCards("Sol Ring", 2, DECK_ZONE_MAIN, -1, {"FRA"});
+    deck.addCards("Plains", 57, DECK_ZONE_MAIN, -1, {"FRA"}); // 60 cards
+    QList<PrereleasePoolCard> pool;
+    pool << poolCard("Zur the Enchanter") << poolCard("Sol Ring", 2);
+
+    const auto draft = Server_PrereleaseDeckValidation::DeckRules{
+        .commander = true, .singleton = false, .deckSize = 60};
+    EXPECT_TRUE(Server_PrereleaseDeckValidation::problems(deck, pool, draft).isEmpty());
+    // The default Commander rules refuse it: not 100 cards, and Sol Ring is not singleton.
+    EXPECT_EQ(Server_PrereleaseDeckValidation::problems(deck, pool, true).size(), 2);
+}
+
 // --- through Command_DeckSelect in a real lobby
 
 class FakeServer : public Server

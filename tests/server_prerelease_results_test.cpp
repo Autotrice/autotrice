@@ -566,7 +566,29 @@ TEST_F(CommanderPodResultsTest, TheLastPlayerStandingWinsThePodAndTheEventScores
             EXPECT_EQ(pointsOf(name), 0);
         }
     }
+    // The host corrects the reported winner.
+    const QString other = pod.at(1);
+    EXPECT_EQ(event->setResult("host", 1, 1, 0, 0, 0, false, {other}), Response::RespOk);
+    EXPECT_EQ(pointsOf(other), swiss::kWinPoints);
+    EXPECT_EQ(pointsOf(winner), 0);
     EXPECT_EQ(event->startNextRound("host"), Response::RespOk); // the round is complete
+}
+
+TEST_F(CommanderPodResultsTest, APodGameWithNobodyStandingIsADraw)
+{
+    startGame();
+    Server_Game *game = matchGame();
+    auto *podResult = dynamic_cast<Server_CommanderPodMatchResult *>(game->getMatchResultStrategy());
+    ASSERT_NE(podResult, nullptr);
+    {
+        QMutexLocker locker(&game->gameMutex);
+        EXPECT_TRUE(podResult->onGameFinished(game, 0, nullptr));
+    }
+    QCoreApplication::processEvents();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    for (const QString &name : pod) {
+        EXPECT_EQ(pointsOf(name), swiss::kDrawPoints);
+    }
 }
 
 } // namespace

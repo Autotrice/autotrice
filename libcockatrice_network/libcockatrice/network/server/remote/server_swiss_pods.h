@@ -97,6 +97,12 @@ public:
     /** How many pods a round of @p count players makes, and their sizes (2..maxPodSize; a lone player is a bye). */
     static QList<int> podSizes(int count, int maxPodSize);
 
+    /** Places @p ordered into pods of @p sizes, backtracking so no pod holds a pair @p may refuses. Empty when no
+     *  such arrangement exists (or the search gives up). Pure, for tests. */
+    static QList<Pod> arrange(const QStringList &ordered,
+                              const QList<int> &sizes,
+                              const std::function<bool(const QString &, const QString &)> &may);
+
 private:
     int maxRounds;
     int maxPodSize;
