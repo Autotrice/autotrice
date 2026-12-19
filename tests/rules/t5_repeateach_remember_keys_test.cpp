@@ -46,8 +46,8 @@ bool reasonContains(const QStringList &reasons, const QString &part)
 
 FaceSupport supportOf(const char *ability, const char *extra = "")
 {
-    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nA:SP$ ") +
-                         QString::fromLatin1(ability) + QLatin1Char('\n') + QString::fromLatin1(extra);
+    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nA:SP$ ") + QString::fromLatin1(ability) +
+                         QLatin1Char('\n') + QString::fromLatin1(extra);
     return checkSupport(CardScript::parse(text).faces[0]);
 }
 
@@ -61,8 +61,7 @@ bool supported(const char *ability, const char *extra = "")
 
 TEST(T5RepeateachRememberKeys, RememberOnlyInnerLinkIsPlanned)
 {
-    const auto plan =
-        planFor("DB$ Discard | Defined$ Player.IsRemembered | Mode$ Hand | RememberDiscarded$ True");
+    const auto plan = planFor("DB$ Discard | Defined$ Player.IsRemembered | Mode$ Hand | RememberDiscarded$ True");
     EXPECT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
 }
 
@@ -98,21 +97,22 @@ TEST(T5RepeateachRememberKeys, CardIterationRememberKeysArePlanned)
 TEST(T5RepeateachRememberKeys, RememberedAmountReadInsideAFramedIterationIsSupported)
 {
     // The Cleanup after the read empties the set, so the next iteration reads only its own discards.
-    const auto plan = planFor("DB$ Discard | Defined$ Player.IsRemembered | Mode$ Hand | RememberDiscarded$ True | "
-                              "SubAbility$ DBDraw",
-                              {{"DBDraw", "DB$ Draw | Defined$ Player.IsRemembered | NumCards$ X | SubAbility$ DBClean"},
-                               {"DBClean", "DB$ Cleanup | ClearRemembered$ True"},
-                               {"X", "Remembered$Amount"}});
+    const auto plan =
+        planFor("DB$ Discard | Defined$ Player.IsRemembered | Mode$ Hand | RememberDiscarded$ True | "
+                "SubAbility$ DBDraw",
+                {{"DBDraw", "DB$ Draw | Defined$ Player.IsRemembered | NumCards$ X | SubAbility$ DBClean"},
+                 {"DBClean", "DB$ Cleanup | ClearRemembered$ True"},
+                 {"X", "Remembered$Amount"}});
     EXPECT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
 }
 
 TEST(T5RepeateachRememberKeys, RememberedAmountReadWithoutACleanupStaysManual)
 {
     // Without the Cleanup, the second iteration would count the first iteration's discards too.
-    const auto plan = planFor("DB$ Discard | Defined$ Player.IsRemembered | Mode$ Hand | RememberDiscarded$ True | "
-                              "SubAbility$ DBDraw",
-                              {{"DBDraw", "DB$ Draw | Defined$ Player.IsRemembered | NumCards$ X"},
-                               {"X", "Remembered$Amount"}});
+    const auto plan =
+        planFor("DB$ Discard | Defined$ Player.IsRemembered | Mode$ Hand | RememberDiscarded$ True | "
+                "SubAbility$ DBDraw",
+                {{"DBDraw", "DB$ Draw | Defined$ Player.IsRemembered | NumCards$ X"}, {"X", "Remembered$Amount"}});
     EXPECT_FALSE(plan.isSupported());
     EXPECT_TRUE(reasonContains(plan.reasons, QStringLiteral("repeat:Remembered.no-cleanup")))
         << plan.reasons.join(",").toStdString();
