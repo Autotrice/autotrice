@@ -5842,8 +5842,13 @@ QString runResolveSegment(SegmentContext &seg,
     };
     auto damageCard = [&](Server_Card *permanent, Server_Player *battlefield, int amount) {
         if (amount > 0 && bodyFirst) {
-            // S2b: the redirect bodies are planned for player victims only; a permanent victim stays manual.
-            return QStringLiteral("%1 changes damage to a permanent; deal it by hand").arg(nameOf(permanent));
+            // S2b: redirect bodies are planned for player victims only, so a permanent one replaces stays manual.
+            // One that does not match this permanent replaces nothing, and the damage is dealt as usual.
+            const effectsupport::DamageBodyHit body = effectsupport::damageBody(
+                game, library, effectDamageSource, effectDamageSourceController, battlefield, permanent, amount, false);
+            if (!body.refusal.isEmpty()) {
+                return body.refusal;
+            }
         }
         if (amount > 0) {
             const effectsupport::DamageRedirect redirect =
@@ -7612,20 +7617,21 @@ QString runResolveSegment(SegmentContext &seg,
                         if (!body.refusal.isEmpty()) {
                             return body.refusal;
                         }
-                        if (!body.applied) {
-                            return QStringLiteral("%1 changes this damage; deal it by hand").arg(p->getPlayerName());
+                        if (body.applied) {
+                            for (const std::shared_ptr<PlannedEffect> &effect : body.effects) {
+                                Step step{Step::Handler, {}, 0};
+                                step.effect = effect;
+                                steps.append(step);
+                            }
+                            if (const int rest = amount - body.redirected; rest > 0) {
+                                Step hurt{Step::Life, {p}, -rest};
+                                hurt.dealsDamage = true;
+                                steps.append(hurt);
+                            }
+                            continue;
                         }
-                        for (const std::shared_ptr<PlannedEffect> &effect : body.effects) {
-                            Step step{Step::Handler, {}, 0};
-                            step.effect = effect;
-                            steps.append(step);
-                        }
-                        if (const int rest = amount - body.redirected; rest > 0) {
-                            Step hurt{Step::Life, {p}, -rest};
-                            hurt.dealsDamage = true;
-                            steps.append(hurt);
-                        }
-                        continue;
+                        // No body matches this damage: it is dealt like any other. The gate stays skipped only
+                        // because the board-wide body line it would block is not this event's replacer.
                     }
                     const effectsupport::DamageRedirect redirect =
                         effectsupport::damageRedirect(game, library, effectDamageSource, effectDamageSourceController,

@@ -535,4 +535,35 @@ TEST_F(DamageRunchainTest, DoublingBodyDoublesTheDamageAndUndoes)
     EXPECT_EQ(lifeOf(players[1]), before);
 }
 
+// S2b: a redirect that does not match the damaged player replaces nothing: the damage is dealt normally.
+TEST_F(DamageRunchainTest, RedirectorThatDoesNotMatchLeavesThePlayerDamageAndUndoes)
+{
+    startGame();
+    put(players[1], "Test Redirector"); // `ValidTarget$ You`: only its controller's damage
+    const int before0 = lifeOf(players[0]);
+    const int before1 = lifeOf(players[1]);
+    GameEventStorage ges;
+    ASSERT_EQ(bolt(players[0], players[0], ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(lifeOf(players[0]), before0 - 3);
+    EXPECT_EQ(lifeOf(players[1]), before1);
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(lifeOf(players[0]), before0);
+    EXPECT_EQ(lifeOf(players[1]), before1);
+}
+
+// S2b: the same non-matching redirect does not touch damage to a permanent either.
+TEST_F(DamageRunchainTest, RedirectorThatDoesNotMatchLeavesPermanentDamageAndUndoes)
+{
+    startGame();
+    put(players[1], "Test Redirector");
+    Server_Card *sponge = put(players[0], "Test Sponge");
+    GameEventStorage ges;
+    ASSERT_EQ(bolt(players[0], sponge, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(sponge->getDamage(), 3);
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(sponge->getDamage(), 0);
+}
+
 } // namespace
