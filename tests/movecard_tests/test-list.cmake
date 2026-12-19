@@ -459,6 +459,7 @@ set(MOVECARD_STANDARD_TESTS
   opp_non_triggered_resolver_test
   optional_attack_cost_test
   panharmonicon_forms_test
+  panharmonicon_landfall_test
   partner_with_tutor_test
   pay_cost_test
   payment_undo_test
