@@ -248,6 +248,9 @@ struct PendingResolve
     /// DEVOUR: with enterCopy, the question is a card's "sacrifice any number of other creatures as it enters"
     /// (PICK_CARDS, min 0, the controller's permanents the keyword allows); the answer sacrifices them and puts the counters.
     bool enterDevour = false;
+    /// BACKUP: with enterCopy, the question is a card's "put N +1/+1 counters on target creature" enters trigger
+    /// (PICK_CARDS, one of the creatures it can target); the answer puts the counters and grants the Backup abilities.
+    bool enterBackup = false;
     /// AURA-HOST (CR 303.4f): with enterCopy, an Aura entering without being cast chooses what it enchants
     /// (PICK_CARDS for a permanent, PICK_PLAYER for a Curse); the answer attaches it.
     bool enterAttachHost = false;

@@ -9,6 +9,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_keyword_statics.h"
 #include "game/server_player.h"
 #include "game/server_sba.h"
 #include "server_abstractuserinterface.h"
@@ -141,6 +142,16 @@ const char *kScripts[][2] = {
      "SVar:Rep:DB$ ReplaceCounter | ValidCounterType$ P1P1 | ChooseCounter$ True | Amount$ X\n"
      "SVar:X:ReplaceCount$CounterNum/Minus.1\n"},
     {"big", "Name:Test Big\nManaCost:4\nTypes:Creature Golem\nPT:4/4\n"},
+    {"backupfly", "Name:Test Backup Fly\nManaCost:2\nTypes:Creature Bird\nPT:1/1\nK:Backup:1:BackupAbility\n"
+                  "SVar:BackupAbility:DB$ Animate | Keywords$ Flying\n"},
+    {"backuppump", "Name:Test Backup Pump\nManaCost:2\nTypes:Creature Bird\nPT:1/1\nK:Backup:1:BackupAbility\n"
+                   "SVar:BackupAbility:DB$ Pump | KW$ Flying\n"},
+    {"backuptrig", "Name:Test Backup Trigger\nManaCost:2\nTypes:Creature Bird\nPT:1/1\nK:Backup:1:BackupAbility\n"
+                   "SVar:BackupAbility:DB$ Animate | Triggers$ DmgGain\n"
+                   "SVar:DmgGain:Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | CombatDamage$ True "
+                   "| TriggerZones$ Battlefield | Execute$ TrigLife | TriggerDescription$ Whenever this creature deals "
+                   "combat damage to a player, gain 1 life.\n"
+                   "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
 };
 
 /// The Forge cardsfolder: FORGE_CARDSFOLDER is the folder itself, or the Forge checkout root.
@@ -174,12 +185,16 @@ std::string makeDeck()
                              "Test Banner Bear",
                              "Test Minus Stone",
                              "Test Big",
+                             "Test Backup Fly",
+                             "Test Backup Pump",
+                             "Test Backup Trigger",
                              "Greenwheel Liberator",
                              "Ascendant Packleader",
                              "Myojin of Blooming Dawn",
                              "Ardenvale Paladin",
                              "Glinting Creeper",
-                             "Freestrider Commando"}) {
+                             "Freestrider Commando",
+                             "Archpriest of Shadows"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -880,6 +895,111 @@ TEST_F(EtbCountersTest, EtbOtherCounterAddsExtraCounterSkipsPhasedAndBatchAndHon
             EXPECT_EQ(entered->getCounter(entered->counterIdForType("P1P1")), 0);
         }
     }
+}
+
+TEST_F(EtbCountersTest, BackupGivesTheTargetCountersAndGrantsTheAbilitiesUntilEndOfTurn)
+{
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    Server_Card *bird = put(players[0], "Test Backup Fly");
+    ASSERT_NE(bird, nullptr);
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr);
+    EXPECT_TRUE(pending->enterBackup);
+    ASSERT_EQ(pending->spec.options.size(), 2);
+    EXPECT_EQ(pending->spec.options[0].label, QString("Test Backup Fly")); // the source first
+    EXPECT_EQ(pending->spec.options[1].label, QString("Test Bear"));
+    ASSERT_EQ(answer(players[0], {1}), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(bear->getCounter(bear->counterIdForType("P1P1")), 1);
+    EXPECT_EQ(bear->getPT(), QString("3/3"));
+    EXPECT_EQ(bird->getCounter(bird->counterIdForType("P1P1")), 0);
+    EXPECT_TRUE(combatKeywordsOf(server.library, bear).contains("Flying"));
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    // One undo takes back the counter and the granted keyword.
+    GameCommand undo;
+    undo.MutableExtension(Command_UndoResolve::ext);
+    ASSERT_EQ(send(players[0], undo), Response::RespOk);
+    EXPECT_EQ(bear->getCounter(bear->counterIdForType("P1P1")), 0);
+    EXPECT_FALSE(combatKeywordsOf(server.library, bear).contains("Flying"));
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(EtbCountersTest, BackupOnTheOnlyCreatureTargetsItselfAndOnlyAddsCounters)
+{
+    Server_Card *bird = put(players[0], "Test Backup Fly");
+    ASSERT_NE(bird, nullptr);
+    EXPECT_EQ(game->getPendingResolve(), nullptr); // no choice to make
+    EXPECT_EQ(bird->getCounter(bird->counterIdForType("P1P1")), 1);
+    EXPECT_FALSE(combatKeywordsOf(server.library, bird).contains("Flying"));
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(EtbCountersTest, BackupCanTargetAnOpponentsCreature)
+{
+    Server_Card *bear = put(players[1], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(put(players[0], "Test Backup Fly"), nullptr);
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr);
+    ASSERT_EQ(pending->spec.options.size(), 2); // the source, then the opponent's bear
+    EXPECT_EQ(pending->spec.options[1].label, QString("Test Bear"));
+    ASSERT_EQ(answer(players[0], {1}), Response::RespOk);
+    EXPECT_EQ(bear->getCounter(bear->counterIdForType("P1P1")), 1);
+    EXPECT_TRUE(combatKeywordsOf(server.library, bear).contains("Flying"));
+}
+
+TEST_F(EtbCountersTest, BackupGrantsTheSVarTrigger)
+{
+    ASSERT_NE(put(players[0], "Test Bear"), nullptr);
+    ASSERT_NE(put(players[0], "Test Backup Trigger"), nullptr);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(answer(players[0], {1}), Response::RespOk);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->getEotBuffs().first().addTriggers, QStringList{"DmgGain"});
+}
+
+TEST_F(EtbCountersTest, BackupWithAnUngrantableSVarStaysManualWithAReason)
+{
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(put(players[0], "Test Backup Pump"), nullptr); // DB$ Pump is not an Animate
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(bear->getCounter(bear->counterIdForType("P1P1")), 0);
+    bool seen = false;
+    for (const Event_GameLogNotice &notice : noticesOf(Event_GameLogNotice::RESOLVE_REFUSED)) {
+        seen = seen || QString::fromStdString(notice.reason()).contains("Backup");
+    }
+    EXPECT_TRUE(seen);
+}
+
+TEST_F(EtbCountersTest, BackupAutomationOffLeavesItManual)
+{
+    delete game;
+    game = nullptr;
+    startGame(false);
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(put(players[0], "Test Backup Fly"), nullptr);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(bear->getCounter(bear->counterIdForType("P1P1")), 0);
+}
+
+TEST_F(EtbCountersTest, RealBackupCardGrantsItsAbilities)
+{
+    loadReal("a/archpriest_of_shadows.txt");
+    if (IsSkipped()) {
+        return;
+    }
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(put(players[0], "Archpriest of Shadows"), nullptr);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(answer(players[0], {1}), Response::RespOk);
+    EXPECT_EQ(bear->getCounter(bear->counterIdForType("P1P1")), 1);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_TRUE(game->getEotBuffs().first().addKeywords.contains("Deathtouch"));
+    EXPECT_EQ(game->getEotBuffs().first().addTriggers, QStringList{"DamageTrig"});
 }
 
 } // namespace
