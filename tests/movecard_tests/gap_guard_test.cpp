@@ -209,6 +209,8 @@ TEST(GapGuardTest, RefusalHelpersLiveOnlyWhereTheWrappersRecord)
          QStringLiteral("checkAbility reason codes, recorded by callers via recordGaps")},
         {QStringLiteral("effect_support.cpp"),
          QStringLiteral("damageRedirect records refused:damage-redirect before it sets the refusal")},
+        {QStringLiteral("replacement_body.cpp"),
+         QStringLiteral("planReplacementBody records refused:resolve before it sets the refusal")},
         {QStringLiteral("server_combat.cpp"),
          QStringLiteral("deal() records the redirect-with-counter-removal refusal; damageRedirect records the rest")},
     };

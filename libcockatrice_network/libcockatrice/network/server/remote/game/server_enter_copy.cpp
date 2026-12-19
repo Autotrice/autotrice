@@ -22,6 +22,8 @@
 #include "server_rules_support.h"
 #include "server_saga.h"
 
+#include <libcockatrice/protocol/pb/command_attach_card.pb.h>
+#include <libcockatrice/protocol/pb/event_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -651,7 +653,11 @@ void EnterPromptQueue::closed(Server_Game *game, const PendingResolve &pending, 
     if (!controller) {
         return;
     }
-    if (!pending.enterCopy) {
+    if (pending.enterAttachHost) {
+        entry.plan.manualFallback = true;
+        refuse(game, controller, card, QStringLiteral("the question was not answered"), ges,
+               QStringLiteral("enters attached"));
+    } else if (!pending.enterCopy) {
         entry.plan.tapDecided = true;
         entry.plan.finalTapped = true;
     } else if (pending.spec.min == 0) {
@@ -952,6 +958,67 @@ void EnterPromptQueue::advance(Server_Game *game, GameEventStorage &ges)
     advancing = false;
 }
 
+/// AURA-HOST (CR 303.4f): applies the answer to an Aura entering without being cast: it is attached to the chosen
+/// permanent or player. A board that moved on closes the question as stale.
+Response::ResponseCode answerEnterAttachHost(Server_Game *game,
+                                             Server_Player *controller,
+                                             const PendingResolve &pending,
+                                             Server_Card *card,
+                                             const QStringList &keys,
+                                             GameEventStorage &ges)
+{
+    if (!keys.isEmpty() && (card->getParentCard() || card->getEnchantedPlayerId() >= 0)) {
+        game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the Aura has been attached since"), ges);
+        return Response::RespContextError;
+    }
+    Server_Card *hostCard = nullptr;
+    Server_Player *hostPlayer = nullptr;
+    if (!keys.isEmpty()) {
+        const QString key = keys.first();
+        const int id = key.mid(1).toInt();
+        if (key.startsWith(QLatin1Char('c'))) {
+            for (Server_Player *p : serverrules::livePlayers(game)) {
+                if (Server_Card *found = p->getZones().value(ZoneNames::TABLE)->getCard(id)) {
+                    hostCard = found;
+                }
+            }
+        } else if (key.startsWith(QLatin1Char('p'))) {
+            hostPlayer = effecthandlers::findLivePlayer(game, id);
+        }
+        if (!hostCard && !hostPlayer) {
+            game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the chosen host is no longer there"), ges);
+            return Response::RespContextError;
+        }
+    }
+    game->getEnterPrompts().onPromptAnswered(pending.promptId);
+    game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+    if (hostCard) {
+        Command_AttachCard cmd;
+        cmd.set_start_zone(ZoneNames::TABLE);
+        cmd.set_card_id(card->getId());
+        cmd.set_target_player_id(hostCard->getZone()->getPlayer()->getPlayerId());
+        cmd.set_target_zone(ZoneNames::TABLE);
+        cmd.set_target_card_id(hostCard->getId());
+        ResponseContainer rc(0);
+        controller->cmdAttachCard(cmd, rc, ges); // a host that can't take it leaves the Aura for the SBA
+    } else if (hostPlayer) {
+        card->setEnchantedPlayerId(hostPlayer->getPlayerId());
+        Event_AttachCard attach;
+        attach.set_start_zone(ZoneNames::TABLE);
+        attach.set_card_id(card->getId());
+        attach.set_target_player_id(hostPlayer->getPlayerId());
+        ges.enqueueGameEvent(attach, controller->getPlayerId());
+        Event_GameLogNotice notice;
+        notice.set_notice_type(Event_GameLogNotice::AURA_ATTACHED);
+        notice.set_card_id(card->getId());
+        notice.set_card_name(card->getName().toStdString());
+        notice.set_reason(hostPlayer->getPlayerName().toStdString());
+        ges.enqueueGameEvent(notice, controller->getPlayerId());
+    }
+    game->openDeferredEnterPrompt(ges);
+    return Response::RespOk;
+}
+
 Response::ResponseCode
 answerEnterCopy(Server_Game *game, const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges)
 {
@@ -962,6 +1029,9 @@ answerEnterCopy(Server_Game *game, const PendingResolve &pending, const QStringL
     if (!card || !controller || !face || card->getFaceDown()) {
         game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the card is no longer on the battlefield"), ges);
         return Response::RespContextError;
+    }
+    if (pending.enterAttachHost) {
+        return answerEnterAttachHost(game, controller, pending, card, keys, ges);
     }
     if (pending.enterChoice) {
         return answerEnterChoice(game, library, pending, controller, card, face, keys, ges);

@@ -41,6 +41,8 @@
 namespace
 {
 
+// The RNG hook is the engine's global one (libcockatrice_rng): RNG_Abstract *rng = nullptr; is pointed at the
+// fixed LowestRng below in each fixture's SetUp.
 class LowestRng : public RNG_Abstract
 {
 public:
@@ -124,13 +126,22 @@ const char *kScripts[][2] = {
      "TriggerDescription$ When CARDNAME enters, create a Monster Role token attached to it.\n"
      "SVar:TrigToken:DB$ Token | TokenScript$ role_monster | AttachedTo$ Self\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"remember",
+     "Name:Test Remember Role\nManaCost:1 B\nTypes:Sorcery\n"
+     "A:SP$ ChooseCard | Choices$ Creature | Mandatory$ True | RememberChosen$ True | SubAbility$ DBToken | "
+     "SpellDescription$ Choose a creature, then create a Wicked Role attached to it.\n"
+     "SVar:DBToken:DB$ Token | TokenScript$ role_wicked | AttachedTo$ Remembered\n"},
+    {"valid", "Name:Test Valid Role\nManaCost:1 B\nTypes:Sorcery\n"
+              "A:SP$ Token | TokenScript$ role_wicked | AttachedTo$ Valid Creature | "
+              "SpellDescription$ Create a Wicked Role attached to the only creature.\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Wicked Spell", "Test Optional Role", "Test Land Role", "Test Troll", "Test Bear",
-                             "Test Monster Spell", "Test Hammer", "Test Squire"}) {
+    for (const char *name :
+         {"Test Wicked Spell", "Test Optional Role", "Test Land Role", "Test Troll", "Test Bear", "Test Monster Spell",
+          "Test Hammer", "Test Squire", "Test Remember Role", "Test Valid Role"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -355,14 +366,14 @@ TEST_F(TokenAttachedTest, SupportCheck)
          {"DB$ Token | TokenScript$ role_wicked | TokenOwner$ You | AttachedTo$ Targeted | ValidTgts$ Creature",
           "DB$ Token | TokenScript$ role_wicked | AttachedTo$ ThisTargetedCard | ValidTgts$ Creature.YouCtrl | "
           "TargetMin$ 0 | TargetMax$ 1",
-          "DB$ Token | TokenScript$ role_monster | AttachedTo$ Self"}) {
+          "DB$ Token | TokenScript$ role_monster | AttachedTo$ Self",
+          "DB$ Token | TokenScript$ role_wicked | AttachedTo$ Remembered",
+          "DB$ Token | TokenScript$ role_wicked | AttachedTo$ Valid Creature"}) {
         EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(line)), QStringList{}) << line;
     }
     // Several hosts, a host that isn't found when the token is made, a target nothing reads, and a token that is also
     // tapped or attacking stay manual. A trigger's card needs a trigger that hands one over.
-    for (const char *line : {"DB$ Token | TokenScript$ role_wicked | AttachedTo$ Valid Creature",
-                             "DB$ Token | TokenScript$ role_wicked | AttachedTo$ Remembered",
-                             "DB$ Token | TokenScript$ role_wicked | AttachedTo$ Targeted",
+    for (const char *line : {"DB$ Token | TokenScript$ role_wicked | AttachedTo$ Targeted",
                              "DB$ Token | TokenScript$ role_wicked | AttachedTo$ Self | ValidTgts$ Creature",
                              "DB$ Token | TokenScript$ role_wicked | ValidTgts$ Creature",
                              "DB$ Token | TokenScript$ role_wicked | AttachedTo$ Self | TokenTapped$ True",
@@ -544,6 +555,32 @@ TEST_F(TokenAttachedTest, AnIllegalHostLeavesTheTokenUnattachedForTheStateBasedA
     EXPECT_EQ(found.first().cardIds, QList<int>{role->getId()});
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_TRUE(roles(players[0]).isEmpty());
+}
+
+TEST_F(TokenAttachedTest, ARoleAttachesToTheCardAnEarlierLinkRemembered)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(castAt(players[0], "Test Remember Role", nullptr), Response::RespOk);
+    ASSERT_EQ(roles(players[0]).size(), 1);
+    EXPECT_EQ(roles(players[0]).first()->getParentCard(), bear);
+    EXPECT_EQ(bear->getAttachedCards(), QList<Server_Card *>{roles(players[0]).first()});
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(roles(players[0]).isEmpty());
+    EXPECT_TRUE(bear->getAttachedCards().isEmpty());
+}
+
+TEST_F(TokenAttachedTest, ARoleAttachesToTheOnlyPermanentAValidHostNames)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(castAt(players[0], "Test Valid Role", nullptr), Response::RespOk);
+    ASSERT_EQ(roles(players[0]).size(), 1);
+    EXPECT_EQ(roles(players[0]).first()->getParentCard(), bear);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(roles(players[0]).isEmpty());
+    EXPECT_TRUE(bear->getAttachedCards().isEmpty());
 }
 
 TEST_F(TokenAttachedTest, WhenTheHostLeavesTheRoleIsLeftForTheStateBasedAction)

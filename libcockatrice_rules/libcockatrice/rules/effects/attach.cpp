@@ -18,6 +18,7 @@
 #include "../attach_spec.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
+#include "../player_spec.h"
 #include "../target_spec.h"
 #include "../valid_selector.h"
 
@@ -26,6 +27,25 @@ namespace rules
 
 namespace
 {
+
+/// ATTACH-PLAYER: a `Defined$` form that names players as the host (a Curse attached to a player), which the
+/// server's attach handler reads directly instead of the card resolver.
+bool isPlayerHostForm(const QString &defined)
+{
+    const DefinedSpec spec = DefinedSpec::parse(defined);
+    if (spec.isSupported() && spec.kind != DefinedSpec::Targeted) {
+        return false; // a card form
+    }
+    switch (PlayerSpec::parse(defined).kind) {
+        case PlayerSpec::Kind::You:
+        case PlayerSpec::Kind::Each:
+        case PlayerSpec::Kind::Opponents:
+        case PlayerSpec::Kind::ChosenPlayer:
+            return true;
+        default:
+            return false;
+    }
+}
 
 /// ATTACH-UNTARGETED: `Object$` names untargeted cards (anything but the target forms).
 bool objectIsUntargeted(const ScriptAbility &ability)
@@ -45,7 +65,7 @@ QStringList checkAttachStep(const ScriptAbility &ability, bool playerChosen)
     rest.params.removeIf([](const QPair<QString, QString> &p) {
         return p.first == QLatin1String("Defined") || p.first == QLatin1String("Object");
     });
-    const bool choosing = ability.has(QStringLiteral("Choices"));
+    const bool choosing = ability.has(QStringLiteral("Choices")) || ability.has(QStringLiteral("PlayerChoices"));
     QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "RememberAttached"};
     // ATTACH-REMEMBER: `RememberAttached$ True` remembers the attached permanent for the later links of the resolve.
     if (ability.has(QStringLiteral("RememberAttached")) &&
@@ -54,7 +74,7 @@ QStringList checkAttachStep(const ScriptAbility &ability, bool playerChosen)
         allowed.remove(QStringLiteral("RememberAttached"));
     }
     if (choosing) {
-        allowed.unite({"Choices", "ChoiceTitle", "Chooser", "Move"});
+        allowed.unite({"Choices", "ChoiceTitle", "Chooser", "Move", "PlayerChoices"});
     }
     QStringList reasons = checkLinkParams(rest, allowed, playerChosen);
     // ATTACH-CHOICES: `Choices$` is picked by the caster from a battlefield selector: the host when `Object$` (default
@@ -64,15 +84,27 @@ QStringList checkAttachStep(const ScriptAbility &ability, bool playerChosen)
         if (!chooser.isEmpty() && chooser != QLatin1String("You")) {
             reasons.append(QStringLiteral("attach:chooser"));
         }
-        const QString choices = ability.param(QStringLiteral("Choices")).trimmed();
-        if (!rules::ValidSelector::parse(choices).unsupported.isEmpty()) {
-            reasons.append(QStringLiteral("attach:choices"));
+        if (ability.has(QStringLiteral("Choices"))) {
+            const QString choices = ability.param(QStringLiteral("Choices")).trimmed();
+            if (!rules::ValidSelector::parse(choices).unsupported.isEmpty()) {
+                reasons.append(QStringLiteral("attach:choices"));
+            }
+            if (TargetSpec::parse(choices).players != TargetSpec::None) {
+                reasons.append(QStringLiteral("attach:player"));
+            }
+            if (ability.has(QStringLiteral("Object")) && ability.has(QStringLiteral("Defined"))) {
+                reasons.append(QStringLiteral("attach:choices-defined"));
+            }
         }
-        if (TargetSpec::parse(choices).players != TargetSpec::None) {
-            reasons.append(QStringLiteral("attach:player"));
-        }
-        if (ability.has(QStringLiteral("Object")) && ability.has(QStringLiteral("Defined"))) {
-            reasons.append(QStringLiteral("attach:choices-defined"));
+        // ATTACH-PLAYER: `PlayerChoices$` picks the host player instead of `Choices$` picking a card.
+        if (ability.has(QStringLiteral("PlayerChoices"))) {
+            if (ability.has(QStringLiteral("Choices"))) {
+                reasons.append(QStringLiteral("attach:choices"));
+            }
+            if (PlayerSpec::parse(ability.param(QStringLiteral("PlayerChoices"))).kind ==
+                PlayerSpec::Kind::Unsupported) {
+                reasons.append(QStringLiteral("attach:player-choices"));
+            }
         }
         // The object an earlier link targeted may be moved by that link (Aura Graft's GainControl moves the Aura to
         // the caster's side): the planned attach then no longer finds it and silently does nothing. Not automated.
@@ -95,10 +127,18 @@ QStringList checkAttachStep(const ScriptAbility &ability, bool playerChosen)
     const QString objectForm = ability.param(QStringLiteral("Object")).trimmed();
     const bool targetIsObject = !valid.isEmpty() && (objectForm == QLatin1String("Targeted") ||
                                                      objectForm == QLatin1String("ThisTargetedCard"));
-    if (!valid.isEmpty() && TargetSpec::parse(valid).players != TargetSpec::None) {
+    // ATTACH-PLAYER: a player target is the host (a Curse) when `Defined$` reads it as one; otherwise a player target
+    // is not something Attach can put a card onto.
+    if (!valid.isEmpty() && TargetSpec::parse(valid).players != TargetSpec::None &&
+        defined != QLatin1String("Targeted") && !isPlayerHostForm(defined)) {
         reasons.append(QStringLiteral("attach:player"));
     }
-    if (ability.has(QStringLiteral("Defined"))) {
+    if (ability.has(QStringLiteral("Defined")) && isPlayerHostForm(defined)) {
+        // ATTACH-PLAYER: the host is a player, so a card target can only be the object.
+        if (!valid.isEmpty() && !targetIsObject) {
+            reasons.append(QStringLiteral("defined:Attach.with-ValidTgts"));
+        }
+    } else if (ability.has(QStringLiteral("Defined"))) {
         const DefinedSpec host = DefinedSpec::parse(defined);
         reasons.append(host.reasons(QStringLiteral("Attach"), false));
         if (host.kind == DefinedSpec::Combined) {

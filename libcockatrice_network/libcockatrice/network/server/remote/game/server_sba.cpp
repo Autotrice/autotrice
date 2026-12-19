@@ -18,6 +18,7 @@
 #include <QMap>
 #include <algorithm>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/copy_spec.h>
@@ -85,21 +86,57 @@ bool anyStatic(const QList<Server_Player *> &players,
     return false;
 }
 
-/// An Aura whose `K:Enchant` names a player (Curses): the table has nothing to attach it to.
-bool enchantsPlayer(const rules::CardFace &face)
+/// Why @p card, an Aura with @p face controlled by @p you, is not attached to a legal host (CR 704.5m), or empty when
+/// it is or the server can't tell. `K:Enchant:<selector>` judges a permanent host, `K:Enchant:Player`/`Opponent` a
+/// player host (a Curse, attached through enchantedPlayerId rather than a parent card).
+QString auraHostIllegality(const rules::CardScriptLibrary &library,
+                           const Server_Player *you,
+                           const Server_Card *card,
+                           const rules::CardFace &face)
 {
-    for (const QString &keyword : face.keywords) {
-        const QString trimmed = keyword.trimmed();
-        if (trimmed.startsWith(QLatin1String("Enchant:"), Qt::CaseInsensitive) ||
-            trimmed.startsWith(QLatin1String("Enchant "), Qt::CaseInsensitive)) {
-            const QString restriction = trimmed.mid(8);
-            if (restriction.contains(QLatin1String("Player"), Qt::CaseInsensitive) ||
-                restriction.contains(QLatin1String("Opponent"), Qt::CaseInsensitive)) {
-                return true;
+    const Server_Card *host = card->getParentCard();
+    const int enchantedPlayer = card->getEnchantedPlayerId();
+    if (!host && enchantedPlayer < 0) {
+        return QStringLiteral("is not attached to anything");
+    }
+    const rules::AttachSpec spec = rules::AttachSpec::parse(face);
+    if (spec.enchants.isEmpty()) {
+        return {}; // nothing readable says what it may enchant
+    }
+    bool unreadable = false;
+    for (const rules::AttachSpec::Enchant &enchant : spec.enchants) {
+        if (!enchant.isSupported()) {
+            unreadable = true;
+            continue;
+        }
+        if (host) {
+            if (enchant.playerTarget) {
+                continue;
+            }
+            const bool hostYours = host->getZone() && host->getZone()->getPlayer() == you;
+            const rules::CardFacts facts = serverrules::factsOf(library, host, hostYours, false, true, card, false);
+            const rules::Match m = enchant.selector.matches(facts);
+            if (m == rules::Match::Unknown) {
+                unreadable = true;
+            } else if (m == rules::Match::Yes) {
+                return {};
+            }
+        } else {
+            if (!enchant.playerTarget) {
+                continue;
+            }
+            Server_CardZone *zone = card->getZone();
+            const int controllerId = zone && zone->getPlayer() ? zone->getPlayer()->getPlayerId() : -1;
+            if (enchant.allowsPlayer(enchantedPlayer, controllerId)) {
+                return {};
             }
         }
     }
-    return false;
+    if (unreadable) {
+        return {};
+    }
+    return host ? QStringLiteral("is attached to %1, which it can't enchant").arg(host->getName())
+                : QStringLiteral("is attached to a player it can't enchant");
 }
 
 /// Bestow isn't modelled: a bestowed Aura whose host leaves stays on the battlefield as a creature (CR 702.103f), so
@@ -409,12 +446,18 @@ QList<SbaFinding> computeAdvisorySbas(Server_Game *game, const rules::CardScript
                 }
             }
 
-            // Unattached Aura.
-            if (!typesMutable && !card->getParentCard() && facts.types.contains(QStringLiteral("Aura"))) {
-                const rules::CardFace *face = serverrules::faceOf(library, card);
-                if (face && !enchantsPlayer(*face)) {
-                    add({SbaFinding::UnattachedAura, playerId, {card->getId()}, 0,
-                         QStringLiteral("%1 is not attached to anything").arg(cardLabel(card))});
+            // An Aura attached to nothing, or to a host its Enchant restriction doesn't allow (CR 704.5m). A Curse
+            // on a player is attached there directly (enchantedPlayerId, not parentCard).
+            if (!typesMutable && facts.types.contains(QStringLiteral("Aura"))) {
+                if (const rules::CardFace *face = serverrules::faceOf(library, card)) {
+                    const QString illegal = auraHostIllegality(library, player, card, *face);
+                    if (!illegal.isEmpty()) {
+                        add({SbaFinding::UnattachedAura,
+                             playerId,
+                             {card->getId()},
+                             0,
+                             QStringLiteral("%1 %2").arg(cardLabel(card), illegal)});
+                    }
                 }
             }
 

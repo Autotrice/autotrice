@@ -13,6 +13,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_sba.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -20,6 +21,7 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -39,6 +41,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// `RNG_Abstract *rng` is defined by the linked server library; tests only assign it.
 
 namespace
 {
@@ -253,6 +256,30 @@ protected:
         return p->getZones().value(name);
     }
 
+    static Response::ResponseCode attachCard(Server_Player *player, Server_Card *card, Server_Card *host)
+    {
+        Command_AttachCard cmd;
+        cmd.set_start_zone(ZoneNames::TABLE);
+        cmd.set_card_id(card->getId());
+        cmd.set_target_player_id(host->getZone()->getPlayer()->getPlayerId());
+        cmd.set_target_zone(ZoneNames::TABLE);
+        cmd.set_target_card_id(host->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdAttachCard(cmd, rc, ges);
+    }
+
+    QList<SbaFinding> sbasOfKind(SbaFinding::Kind kind)
+    {
+        QList<SbaFinding> out;
+        for (const SbaFinding &finding : computeAdvisorySbas(game, server.library)) {
+            if (finding.kind == kind) {
+                out.append(finding);
+            }
+        }
+        return out;
+    }
+
     const rules::CardFace &face(const QString &name) const
     {
         const auto lookup = server.library.find(name);
@@ -426,6 +453,35 @@ TEST_F(AuraEnchantOnlyTest, ResolvingACurseAttachesToTheTargetedPlayerAndUndoPut
     EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(curseId), nullptr);
     ASSERT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1);
     EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().first()->getEnchantedPlayerId(), -1);
+}
+
+TEST_F(AuraEnchantOnlyTest, TheStateBasedActionReadsACurseAsAttachedToItsPlayer)
+{
+    // AURA-SBA: a Curse on a player is attached through enchantedPlayerId; one on nothing is not.
+    startGame();
+    Server_Card *curse = put(players[0], "Test Player Aura", ZoneNames::TABLE);
+    ASSERT_NE(curse, nullptr);
+    EXPECT_EQ(sbasOfKind(SbaFinding::UnattachedAura).size(), 1); // on nothing yet
+
+    curse->setEnchantedPlayerId(players[1]->getPlayerId());
+    EXPECT_TRUE(sbasOfKind(SbaFinding::UnattachedAura).isEmpty());
+}
+
+TEST_F(AuraEnchantOnlyTest, TheStateBasedActionJudgesTheHostAgainstTheEnchantRestriction)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *forest = put(players[1], "Forest", ZoneNames::TABLE);
+    Server_Card *aura = put(players[0], "Test Aura", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_EQ(attachCard(players[0], aura, bear), Response::RespOk);
+    EXPECT_TRUE(sbasOfKind(SbaFinding::UnattachedAura).isEmpty()); // Enchant:Creature on a creature
+
+    ASSERT_EQ(attachCard(players[0], aura, forest), Response::RespOk); // moved by hand onto a land
+    const QList<SbaFinding> found = sbasOfKind(SbaFinding::UnattachedAura);
+    ASSERT_EQ(found.size(), 1);
+    EXPECT_EQ(found.first().cardIds, QList<int>{aura->getId()});
+    EXPECT_TRUE(found.first().reason.contains(QStringLiteral("can't enchant")));
 }
 
 TEST_F(AuraEnchantOnlyTest, WithAutomationOffACurseStaysManual)
