@@ -190,7 +190,8 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
                                        "Reorder",          "ForgetOtherRemembered",
                                        "DifferentNames",   "NoShuffle",
                                        "NoReveal",         "AttachedTo",
-                                       "AttachedToPlayer", "ExileFaceDown"};
+                                       "AttachedToPlayer", "ExileFaceDown",
+                                       "GainControl"};
     // ORIGIN-ALT: "search your library and/or graveyard". `Optional$` is covered by picking nothing.
     const bool alternatives = ability.has(QStringLiteral("OriginAlternative"));
     QSet<QString> allowed = base;
@@ -203,6 +204,15 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
     }
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     reasons.append(reorderReasons(ability));
+    // Q2d: "search target opponent's library ... put that card onto the battlefield under your control" (Acquire,
+    // Bribery). Only the caster taking the found card onto the battlefield is read.
+    if (ability.has(QStringLiteral("GainControl"))) {
+        const QString gain = ability.param(QStringLiteral("GainControl")).trimmed();
+        if ((gain != QLatin1String("True") && gain != QLatin1String("You")) ||
+            ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield")) {
+            reasons.append(QStringLiteral("param:ChangeZone.GainControl"));
+        }
+    }
     if (alternatives) {
         const QString to = ability.param(QStringLiteral("Destination")).trimmed();
         bool zonesOk = true;
