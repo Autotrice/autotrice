@@ -416,12 +416,63 @@ QString planSearchBy(const rules::ScriptAbility &link,
     }
     // `Shuffle$ False` is automated only when a later link shuffles (the support check); the move itself doesn't.
     // `NoShuffle$ True` is the same: a later link shuffles.
-    const bool shuffle = link.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("False") && !spec.noShuffle;
-    const QString destination = spec.destination == Zone::Battlefield ? QString(ZoneNames::TABLE)
-                                : spec.destination == Zone::Hand      ? QString(ZoneNames::HAND)
-                                : spec.destination == Zone::Graveyard ? QString(ZoneNames::GRAVE)
-                                : spec.destination == Zone::Library   ? QString(ZoneNames::DECK)
-                                                                      : QString(ZoneNames::EXILE);
+    bool shuffle = link.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("False") && !spec.noShuffle;
+    if (spec.shuffleNonMandatory && shuffle) {
+        // CHANGEZONE-V8: `ShuffleNonMandatory$ True`: the searcher chooses whether the library is shuffled.
+        PromptSpec prompt;
+        prompt.kind = PromptSpec::PickMode;
+        prompt.responderId = searcher ? searcher->getPlayerId() : 0;
+        prompt.min = 1;
+        prompt.max = 1;
+        prompt.text = QStringLiteral("Shuffle your library?");
+        PromptOption yes;
+        yes.key = QStringLiteral("shuffle");
+        yes.label = QStringLiteral("Shuffle your library");
+        PromptOption no;
+        no.key = QStringLiteral("keep");
+        no.label = QStringLiteral("Don't shuffle");
+        prompt.options = {yes, no};
+        QStringList keys;
+        if (!ctx.ask(prompt, keys)) {
+            return {}; // the question is pending
+        }
+        if (keys.size() != 1 || (keys.first() != yes.key && keys.first() != no.key)) {
+            return QStringLiteral("pick shuffle or don't shuffle");
+        }
+        shuffle = keys.first() == yes.key;
+    }
+    Zone destinationZone = spec.destination;
+    if (spec.hasAlternative && spec.destination == Zone::Hand) {
+        // Q6c `DestinationAlternative$ Graveyard` ("put it into your hand or graveyard"): the searcher picks now.
+        PromptSpec prompt;
+        prompt.kind = PromptSpec::PickMode;
+        prompt.responderId = searcher ? searcher->getPlayerId() : 0;
+        prompt.min = 1;
+        prompt.max = 1;
+        prompt.text = QStringLiteral("Put the found card into your hand or graveyard?");
+        PromptOption hand;
+        hand.key = QStringLiteral("hand");
+        hand.label = QStringLiteral("Into your hand");
+        PromptOption grave;
+        grave.key = QStringLiteral("graveyard");
+        grave.label = QStringLiteral("Into your graveyard");
+        prompt.options = {hand, grave};
+        QStringList keys;
+        if (!ctx.ask(prompt, keys)) {
+            return {}; // the question is pending
+        }
+        if (keys.size() != 1 || (keys.first() != hand.key && keys.first() != grave.key)) {
+            return QStringLiteral("pick the hand or the graveyard");
+        }
+        if (keys.first() == grave.key) {
+            destinationZone = Zone::Graveyard;
+        }
+    }
+    const QString destination = destinationZone == Zone::Battlefield ? QString(ZoneNames::TABLE)
+                                : destinationZone == Zone::Hand      ? QString(ZoneNames::HAND)
+                                : destinationZone == Zone::Graveyard ? QString(ZoneNames::GRAVE)
+                                : destinationZone == Zone::Library   ? QString(ZoneNames::DECK)
+                                                                     : QString(ZoneNames::EXILE);
     Server_CardZone *deck = searcher ? searcher->getZones().value(ZoneNames::DECK) : nullptr;
     if (!deck) {
         return QStringLiteral("the library is unavailable");

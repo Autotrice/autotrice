@@ -117,10 +117,11 @@ QStringList shuffleReasons(const ScriptAbility &ability, bool pick = false)
     if (value == QLatin1String("False")) {
         return {};
     }
+    // L474: a spell shuffled into its owner's library from the stack.
     if (value != QLatin1String("True") ||
         ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Library") ||
         (origin != QLatin1String("Battlefield") && origin != QLatin1String("Graveyard") &&
-         !(pick && origin == QLatin1String("Hand"))) ||
+         origin != QLatin1String("Stack") && !(pick && origin == QLatin1String("Hand"))) ||
         (pick && ability.has(QStringLiteral("Reorder")))) {
         return {QStringLiteral("param:ChangeZone.Shuffle")};
     }
@@ -284,23 +285,30 @@ QStringList handPickAttachedToReasons(const ScriptAbility &ability)
     return ok ? QStringList() : QStringList{QStringLiteral("param:ChangeZone.AttachedTo")};
 }
 
-/// CHANGEZONE-V2: "its owner puts it on the top or bottom of their library": `AlternativeDecider$ TargetedOwner |
-/// Destination$ Library | DestinationAlternative$ Library | LibraryPositionAlternative$ -1`, on a targeted move. The
-/// target's owner picks. `LibraryPosition$` is the top (0, or left out) or second from the top (1, Deem Inferior;
-/// undone at the recorded index).
+/// CHANGEZONE-V2 / Q6c: the two-destination forms:
+/// - "put it on the top or the bottom of their library": `Destination$ Library | DestinationAlternative$ Library |
+///   LibraryPositionAlternative$ -1` (with `LibraryPosition$` the top's index), with `AlternativeDecider$
+///   TargetedOwner` (the target's owner picks, Power of Persuasion) or no decider (the player making the move picks,
+///   Dream Cache, Arashin Sovereign);
+/// - "put it into your hand or graveyard": `Destination$ Hand | DestinationAlternative$ Graveyard` on a search.
+/// `DestAltSVar$` (a conditional alternative) stays manual.
 QStringList alternativeReasons(const ScriptAbility &ability)
 {
     if (!ability.has(QStringLiteral("AlternativeDecider")) && !ability.has(QStringLiteral("DestinationAlternative")) &&
         !ability.has(QStringLiteral("LibraryPositionAlternative"))) {
         return {};
     }
-    const QString position = ability.param(QStringLiteral("LibraryPosition"), QStringLiteral("0")).trimmed();
-    if (ability.param(QStringLiteral("AlternativeDecider")).trimmed() != QLatin1String("TargetedOwner") ||
-        ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Library") ||
-        ability.param(QStringLiteral("DestinationAlternative")).trimmed() != QLatin1String("Library") ||
-        ability.param(QStringLiteral("LibraryPositionAlternative")).trimmed() != QLatin1String("-1") ||
-        (position != QLatin1String("0") && position != QLatin1String("1")) ||
-        !ability.has(QStringLiteral("ValidTgts"))) {
+    const QString decider = ability.param(QStringLiteral("AlternativeDecider")).trimmed();
+    const QString destination = ability.param(QStringLiteral("Destination")).trimmed();
+    const QString alternative = ability.param(QStringLiteral("DestinationAlternative")).trimmed();
+    const bool deciderOk = decider.isEmpty() || decider == QLatin1String("TargetedOwner");
+    const bool libraryChoice =
+        deciderOk && destination == QLatin1String("Library") && alternative == QLatin1String("Library") &&
+        ability.has(QStringLiteral("LibraryPositionAlternative")) && !ability.has(QStringLiteral("DestAltSVar"));
+    const bool graveChoice = decider.isEmpty() && destination == QLatin1String("Hand") &&
+                             alternative == QLatin1String("Graveyard") &&
+                             !ability.has(QStringLiteral("LibraryPositionAlternative"));
+    if (!libraryChoice && !graveChoice) {
         return {QStringLiteral("param:ChangeZone.AlternativeDecider")};
     }
     return {};
@@ -1614,6 +1622,54 @@ checkChangeZoneWithSvars(const ScriptAbility &ability, bool playerChosen, const 
     }
     return reasons;
 }
+/// L474: the `Defined$` forms that name a spell on the stack: an earlier link's target, the spell a SpellCast trigger
+/// is about, or the card that set the trigger off.
+bool stackDefinedForm(const QString &defined)
+{
+    return defined == QLatin1String("Targeted") || defined == QLatin1String("TriggeredSpellAbility") ||
+           defined == QLatin1String("TriggeredCardLKICopy");
+}
+
+/// L474: a spell on the stack named by an earlier effect or target moves off it. Destinations: the hand, a library (top
+/// or bottom, optionally shuffled), exile (counters, and remembered for a later return) or the command zone. The server
+/// reads the same forms (planStackDefined in game/effects/zone_handler.cpp).
+QStringList checkChangeZoneFromStack(const ScriptAbility &ability, bool playerChosen)
+{
+    static const QSet<QString> allowed = {"Origin",
+                                          "Destination",
+                                          "Defined",
+                                          "LibraryPosition",
+                                          "Shuffle",
+                                          "ShuffleNonMandatory",
+                                          "RememberChanged",
+                                          "WithCountersType",
+                                          "WithCountersAmount",
+                                          "Mandatory",
+                                          "Hidden"};
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
+    reasons.removeAll(QStringLiteral("defined:ChangeZone.") + defined); // read here
+    const QString destination = ability.param(QStringLiteral("Destination")).trimmed();
+    if (destination != QLatin1String("Hand") && destination != QLatin1String("Library") &&
+        destination != QLatin1String("Exile") && destination != QLatin1String("Command")) {
+        reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
+    }
+    const QString position = ability.param(QStringLiteral("LibraryPosition")).trimmed();
+    if (ability.has(QStringLiteral("LibraryPosition")) &&
+        (destination != QLatin1String("Library") ||
+         (position != QLatin1String("0") && position != QLatin1String("-1")))) {
+        reasons.append(QStringLiteral("param:ChangeZone.LibraryPosition"));
+    }
+    if (ability.has(QStringLiteral("Shuffle")) &&
+        (destination != QLatin1String("Library") ||
+         ability.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("True"))) {
+        reasons.append(QStringLiteral("param:ChangeZone.Shuffle"));
+    }
+    // Counters on the exiled spell (a hit counter, a suspend-like exile) ride along.
+    reasons.append(counterShapeReasons(ability, {QStringLiteral("Stack")}, QStringLiteral("Exile")));
+    return reasons;
+}
+
 static QStringList
 checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
@@ -1631,8 +1687,9 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
         // B4: "return CARDNAME to its owner's hand / shuffle it into its owner's library": the resolving spell moves
         // itself. Hand, exile, or the top or bottom of the library (with Shuffle$ True); the server refuses a copy, an
         // offered ability, Buyback, flashback, a face-down spell and a commander.
-        static const QSet<QString> allowed = {"Origin",  "Destination",      "Defined",           "LibraryPosition",
-                                              "Shuffle", "WithCountersType", "WithCountersAmount"};
+        static const QSet<QString> allowed = {
+            "Origin",           "Destination",        "Defined",        "LibraryPosition", "Shuffle",
+            "WithCountersType", "WithCountersAmount", "RememberChanged"};
         QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
         reasons.removeAll(QStringLiteral("defined:ChangeZone.Parent"));
         const QString destination = ability.param(QStringLiteral("Destination")).trimmed();
@@ -1663,6 +1720,11 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
             return {QStringLiteral("defined:ChangeZone.TopOfLibrary")}; // only a library origin reads it
         }
         return checkChangeZoneTopOfLibrary(ability, playerChosen);
+    }
+    if (!ability.has(QStringLiteral("ValidTgts")) &&
+        ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Stack") &&
+        stackDefinedForm(ability.param(QStringLiteral("Defined")).trimmed())) {
+        return checkChangeZoneFromStack(ability, playerChosen);
     }
     if (!ability.has(QStringLiteral("ValidTgts")) && ability.has(QStringLiteral("Defined")) &&
         ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Remembered")) {
@@ -1878,7 +1940,7 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
     reasons.append(shuffleReasons(ability)); // CHANGEZONE-V4
     reasons.append(tappedReasons(ability));
     reasons.append(returnAttackingReasons(ability)); // param:ChangeZone.Attacking
-    reasons.append(alternativeReasons(ability));
+    // The two-destination forms are checked centrally in checkChangeZone (they ride several shapes).
     reasons.append(faceDownReasons(ability, ability.param(QStringLiteral("Origin")).trimmed(),
                                    ability.param(QStringLiteral("Destination")).trimmed())); // FACEDOWN
     // CHANGEZONE-DURATION: `Duration$ UntilHostLeavesPlay` on a battlefield-to-exile move (an O-Ring, a Defined$ card,
@@ -1950,7 +2012,7 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
     const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
     static const QSet<QString> fromBattlefield = {"Graveyard", "Exile", "Hand", "Library"};
     static const QSet<QString> fromGraveyard = {"Exile", "Hand", "Library", "Battlefield"};
-    static const QSet<QString> fromStackTo = {"Exile", "Hand", "Library"};
+    static const QSet<QString> fromStackTo = {"Exile", "Hand", "Library", "Command"};
     if (fromStack) {
         // I-009: the stack alone or with the battlefield. The card goes to the hand, exile or the top or bottom of the
         // library.
@@ -1987,6 +2049,31 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
 QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     QStringList reasons = checkChangeZoneShapes(ability, playerChosen, svars);
+    // Q6c: the two-destination forms (top or bottom of a library, hand or graveyard) ride a targeted move, a pick or
+    // a search. The combination is checked once here; the single params are removed when it is one the server reads.
+    if (ability.has(QStringLiteral("AlternativeDecider")) || ability.has(QStringLiteral("DestinationAlternative")) ||
+        ability.has(QStringLiteral("LibraryPositionAlternative"))) {
+        const QStringList alt = alternativeReasons(ability);
+        if (alt.isEmpty()) {
+            for (const char *key : {"AlternativeDecider", "DestinationAlternative", "LibraryPositionAlternative"}) {
+                reasons.removeAll(QStringLiteral("param:ChangeZone.") + QLatin1String(key));
+            }
+        } else {
+            reasons.append(alt);
+        }
+    }
+    // CHANGEZONE-V8: `ShuffleNonMandatory$ True|False` makes the shuffle after a search or a move into a library the
+    // owner's choice (asked at resolve). It needs a shuffle to make optional.
+    if (ability.has(QStringLiteral("ShuffleNonMandatory"))) {
+        const QString value = ability.param(QStringLiteral("ShuffleNonMandatory")).trimmed();
+        const bool shuffles = ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library") ||
+                              ability.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("True");
+        if ((value == QLatin1String("True") || value == QLatin1String("False")) && shuffles) {
+            reasons.removeAll(QStringLiteral("param:ChangeZone.ShuffleNonMandatory"));
+        } else {
+            reasons.append(QStringLiteral("param:ChangeZone.ShuffleNonMandatory"));
+        }
+    }
     if (!ability.has(QStringLiteral("Duration"))) {
         return reasons;
     }

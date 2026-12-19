@@ -675,6 +675,9 @@ TEST_F(LibrarySearchTest, DefinedPlayerTargetedControllerPromptsOpponentPrivatel
     ASSERT_EQ(resolve(players[0], path2, optReq2), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
 
+    GameEventStorage accept;
+    ASSERT_EQ(answer(players[1], pendingId(), {0}, accept), Response::RespOk);
+    // ShuffleNonMandatory$: the searcher is asked whether to shuffle before the card pick.
     GameEventStorage searchReq;
     ASSERT_EQ(answer(players[1], pendingId(), {0}, searchReq), Response::RespOk);
     ASSERT_NE(pendingId(), 0u);
@@ -713,12 +716,17 @@ TEST_F(LibrarySearchTest, DefinedPlayerEachPlayerSearchesTheirOwnLibraryInTurn)
         const unsigned id = pendingId();
         ASSERT_EQ(answer(players[i], id, {0}, step), Response::RespOk);
         if (pendingId() != 0u && game->getPendingResolve()->responderId == players[i]->getPlayerId()) {
-            const Event_PromptRequest full = requestOf(step, false);
-            EXPECT_EQ(full.prompt().options_size(), 10);
-            GameEventStorage picked;
-            ASSERT_EQ(answer(players[i], pendingId(), {0}, picked), Response::RespOk);
-            if (i == 2) {
-                EXPECT_TRUE(hasShuffle(picked)) << "the whole resolve runs once the last player has answered";
+            // ShuffleNonMandatory$: the searcher is asked whether to shuffle before the card pick.
+            GameEventStorage shuffled;
+            ASSERT_EQ(answer(players[i], pendingId(), {0}, shuffled), Response::RespOk);
+            if (pendingId() != 0u && game->getPendingResolve()->responderId == players[i]->getPlayerId()) {
+                const Event_PromptRequest full = requestOf(shuffled, false);
+                EXPECT_EQ(full.prompt().options_size(), 10);
+                GameEventStorage picked;
+                ASSERT_EQ(answer(players[i], pendingId(), {0}, picked), Response::RespOk);
+                if (i == 2) {
+                    EXPECT_TRUE(hasShuffle(picked)) << "the whole resolve runs once the last player has answered";
+                }
             }
         }
     }

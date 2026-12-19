@@ -37,6 +37,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -374,7 +375,10 @@ TEST_F(OriginAlternativeTest, TakesFromGraveyardAndShuffles)
     Server_Card *spell = cast(players[0], "Test Finale");
     GameEventStorage ask;
     ASSERT_EQ(resolve(players[0], spell, ask), Response::RespOk);
-    const Event_PromptRequest request = requestOf(ask);
+    // ShuffleNonMandatory$: the searcher is asked whether to shuffle before choosing the zone.
+    GameEventStorage shuffled;
+    ASSERT_EQ(answer(players[0], pendingId(), {0u}, shuffled), Response::RespOk); // 0 = shuffle
+    const Event_PromptRequest request = requestOf(shuffled);
     const int option = optionIn(request, ZoneNames::GRAVE);
     ASSERT_GE(option, 0);
     EXPECT_GE(optionIn(request, ZoneNames::DECK), 0);
@@ -395,7 +399,10 @@ TEST_F(OriginAlternativeTest, TakesFromSideboardAndReveals)
     ASSERT_EQ(resolve(players[0], spell, ask), Response::RespOk);
     GameEventStorage pick; // Optional$: the "do you want to search?" question comes first
     ASSERT_EQ(answer(players[0], pendingId(), {0u}, pick), Response::RespOk);
-    const int option = optionIn(requestOf(pick), ZoneNames::SIDEBOARD);
+    // ShuffleNonMandatory$: the searcher is asked whether to shuffle before choosing the zone.
+    GameEventStorage shuffled;
+    ASSERT_EQ(answer(players[0], pendingId(), {0u}, shuffled), Response::RespOk); // 0 = shuffle
+    const int option = optionIn(requestOf(shuffled), ZoneNames::SIDEBOARD);
     ASSERT_GE(option, 0);
     GameEventStorage done;
     ASSERT_EQ(answer(players[0], pendingId(), {unsigned(option)}, done), Response::RespOk);
