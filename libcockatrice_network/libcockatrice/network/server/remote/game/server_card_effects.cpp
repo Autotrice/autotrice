@@ -2231,6 +2231,7 @@ struct SegmentContext
     int startLinkIndex = 0;
     QList<Target> latestTargets;
     QList<Target> parentTargets;
+    QList<Target> chainTargets; ///< every target the chain chose so far, for `Defined$ Targeted`
     Server_Player *targetedController = nullptr;
     Server_Player *targetedOwner = nullptr;
     Server_Player *chosenPlayer = nullptr;
@@ -4947,6 +4948,17 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     QList<Server_Arrow *> rest = arrows;
                     int minAfter = sumMin;
                     int maxAfter = sumMax;
+                    // TGT-ORDER: a pooled arrow belongs to the link that can legally take it: the caster may draw
+                    // the arrows in any order, so a purely positional split would drop a legal target (Decimate:
+                    // "target artifact, target creature, target enchantment, and target land"). The counts are
+                    // unchanged; only which arrow goes to which link changes when the positional one is illegal.
+                    const auto arrowFits = [&](const rules::ScriptAbility &link, const Server_Arrow *arrow,
+                                               const QStringList &otherZones) {
+                        Target probe;
+                        QString reason;
+                        return readTarget(library, caster, card, sourcePermanent, link, arrow, probe, otherZones,
+                                          reason, allowX, targetX) == Legality::Legal;
+                    };
                     for (int i = 0; i < ranges.size(); ++i) {
                         const LinkRange &range = ranges.at(i);
                         minAfter -= range.min;
@@ -4958,9 +4970,33 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         const int lo = qMax(range.min, int(rest.size()) - maxAfter);
                         const int hi = qMin(range.max, int(rest.size()) - minAfter);
                         if (allFixed || (lo == hi && lo == int(rest.size()))) {
-                            // Unambiguous: each link takes the next arrows in the order they were declared.
-                            assigned[i] = rest.mid(0, hi);
-                            rest = rest.mid(hi);
+                            // Unambiguous count: the link takes `hi` arrows, the first ones that fit it, keeping
+                            // the drawn order; arrows that fit no other link fill any slots left.
+                            QList<Server_Arrow *> fits;
+                            for (Server_Arrow *arrow : std::as_const(rest)) {
+                                if (fits.size() < hi &&
+                                    arrowFits(supportedLinks.at(range.index), arrow, range.otherZones)) {
+                                    fits.append(arrow);
+                                }
+                            }
+                            for (Server_Arrow *arrow : std::as_const(rest)) {
+                                if (fits.size() >= hi) {
+                                    break;
+                                }
+                                if (!fits.contains(arrow)) {
+                                    fits.append(arrow);
+                                }
+                            }
+                            QList<Server_Arrow *> took;
+                            for (Server_Arrow *arrow : std::as_const(rest)) {
+                                if (fits.contains(arrow)) {
+                                    took.append(arrow);
+                                }
+                            }
+                            for (Server_Arrow *arrow : std::as_const(took)) {
+                                rest.removeOne(arrow);
+                                assigned[i].append(arrow);
+                            }
                             continue;
                         }
                         PromptSpec spec;
@@ -6148,6 +6184,9 @@ QString runResolveSegment(SegmentContext &seg,
     // TARGET-DAMAGE-SOURCE: the targets of the latest targeted link, and of the one before it.
     QList<Target> latestTargets = seg.latestTargets;
     QList<Target> parentTargets = seg.parentTargets;
+    // DEFINED-TARGETED: every target the chain chose so far, in link order (Forge getAllTargetChoices). It never
+    // shrinks: a targeted link that ends up with no legal target leaves the earlier ones readable.
+    QList<Target> chainTargets = seg.chainTargets;
     // F1-5: a built-in link planned as if it will run, whose condition is read when its steps are reached: the steps it
     // appended from `from` on get the guard (and the amount read late) once the link is planned.
     struct PendingGuard
@@ -6568,11 +6607,24 @@ QString runResolveSegment(SegmentContext &seg,
             handlerContext.targets.clear();
             for (const Target &each : allTargets) {
                 handlerContext.targets.append({each.player, each.card, each.controller});
+                // DEFINED-TARGETED: a spell's target choices add up across its links (Forge getAllTargetChoices);
+                // one object counts once.
+                bool seen = false;
+                for (const Target &have : std::as_const(chainTargets)) {
+                    seen = seen || (each.card ? have.card == each.card : (each.player && have.player == each.player));
+                }
+                if (!seen) {
+                    chainTargets.append(each);
+                }
             }
             if (allTargets.isEmpty()) {
                 choiceResolvedToNoOp = true; // an amount that worked out to no targets: a resolution that does nothing
                 continue;
             }
+        }
+        handlerContext.chainTargets.clear();
+        for (const Target &each : std::as_const(chainTargets)) {
+            handlerContext.chainTargets.append({each.player, each.card, each.controller});
         }
         // TARGET-DAMAGE-SOURCE: the parent's one card target, for ParentTargeted$CardPower; none when the parent took
         // another number of targets or a player.
@@ -9593,6 +9645,10 @@ QString runResolveSegment(SegmentContext &seg,
         for (const Target &each : parentTargets) {
             resume->parentTargets.append(saveTargetValue(game, each));
         }
+        resume->chainTargets.clear();
+        for (const Target &each : std::as_const(chainTargets)) {
+            resume->chainTargets.append(saveTargetValue(game, each));
+        }
         resume->targetedControllerId = targetedController ? targetedController->getPlayerId() : -1;
         resume->targetedOwnerId = targetedOwner ? targetedOwner->getPlayerId() : -1;
         resume->chosenPlayerId = chosenPlayer ? chosenPlayer->getPlayerId() : -1;
@@ -9759,6 +9815,7 @@ QString resumeSegment(Server_Game *game,
     }
     QList<Target> restoredLatest = restoreTargetList(st.latestTargets);
     QList<Target> restoredParent = restoreTargetList(st.parentTargets);
+    QList<Target> restoredChain = restoreTargetList(st.chainTargets);
 
     SegmentContext seg{game,
                        caster,
@@ -9799,6 +9856,7 @@ QString resumeSegment(Server_Game *game,
     seg.startLinkIndex = st.nextLinkIndex;
     seg.latestTargets = std::move(restoredLatest);
     seg.parentTargets = std::move(restoredParent);
+    seg.chainTargets = std::move(restoredChain);
     seg.targetedController = findLivePlayer(game, st.targetedControllerId);
     seg.targetedOwner = findLivePlayer(game, st.targetedOwnerId);
     seg.chosenPlayer = findLivePlayer(game, st.chosenPlayerId);
