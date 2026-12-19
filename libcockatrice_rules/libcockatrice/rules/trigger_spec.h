@@ -270,6 +270,11 @@ struct TriggerSpec
     /// "grave", ...); empty means any.
     QStringList originZones;
     QStringList destinationZones;
+    /// ChangesZone: `ExcludedDestinations$` as zone names; a card that moves to one of these does not trigger it.
+    QStringList excludedDestinations;
+    /// ChangesZone (Static$ True): `TriggerController$ TriggeredCardController` on a card the watcher does not
+    /// control, so the stackless run belongs to that card's controller rather than the watcher's.
+    bool triggerControllerIsCard = false;
     /// CounterAddedOnce: `CounterType$` as the server names it ("+1/+1", "loyalty"); empty for any kind.
     QString counterType;
     /// CounterAdded: `CounterAmount$`, tested against the counters of that kind on the permanent once this one is on.

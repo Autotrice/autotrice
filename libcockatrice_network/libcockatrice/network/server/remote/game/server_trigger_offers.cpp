@@ -1782,7 +1782,6 @@ void offerTriggers(Server_Game *game,
         const TriggerEvent &event = c.amount >= 0 ? dealtCopy : events[c.event];
         const Watcher &watcher = watchers[c.watcher];
         Server_Player *controller = watcher.controller;
-        Server_CardZone *stack = controller->getZones().value(ZoneNames::STACK);
         const bool fromEffect = watcher.effectId >= 0 && c.ward < 0;
         const bool granted = watcher.granted && c.ward < 0;
         // The trigger's limits and the face its line is on (a ward offer has none of these).
@@ -1804,11 +1803,20 @@ void offerTriggers(Server_Game *game,
                 const auto *spellCard = qobject_cast<const Server_Card *>(event.subject.data());
                 staticRun = !spellCard || game->getPlayBook().castSourcesOf(spellCard).size() <= 1;
             }
+            // TriggerController$ TriggeredCardController: a static run belongs to the controller of the card that
+            // moved, not to the watcher's controller (the parser only accepts it for `Static$ True` lines).
+            if (staticRun && spec.triggerControllerIsCard) {
+                if (auto *movedController =
+                        qobject_cast<Server_Player *>(game->getPlayers().value(event.controllerId, nullptr))) {
+                    controller = movedController;
+                }
+            }
             limit = spec.activationLimit;
             limitKey = granted ? grantedActivationKey(watcher.grantName, grantSvar)
                                : rules::TriggerSpec::activationKey(c.trigger);
             resolvedLimit = fromEffect || granted ? 0 : spec.resolvedLimit;
         }
+        Server_CardZone *stack = controller->getZones().value(ZoneNames::STACK);
         const QString limitedKey = QStringLiteral("%1/%2/%3")
                                        .arg(controller->getPlayerId())
                                        .arg(fromEffect ? QStringLiteral("fx%1").arg(watcher.effectId) : watcher.name)

@@ -2973,6 +2973,11 @@ bool staticLineRuns(const CardFace &face,
     if (!spec.staticRuns || !spec.unsupported.isEmpty() || staticTriggerIsNoop(face, trigger)) {
         return false;
     }
+    // A gate (CheckSVar$, IsPresent$, ...) is judged from the watcher's controller when the offer is made. A run that
+    // belongs to the moved card's controller would judge it as the wrong "you", so it stays manual.
+    if (spec.triggerControllerIsCard && spec.gate.conditional) {
+        return false;
+    }
     const QString execute = trigger.param(QStringLiteral("Execute")).trimmed();
     if (execute.isEmpty() || !face.svars.contains(execute) ||
         !staticChainAsksNothing(face, trigger, remembers, effectHosted)) {
