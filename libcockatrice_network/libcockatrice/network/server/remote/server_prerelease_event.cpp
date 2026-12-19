@@ -506,6 +506,26 @@ bool Server_CommanderPodMatchResult::onGameFinished(Server_Game *game, int playi
     return true;
 }
 
+void Server_CommanderPodMatchResult::agreeDraw(Server_Game *game)
+{
+    if (decided) {
+        return;
+    }
+    decided = true;
+    Event_MatchScore score;
+    for (const QString &name : players) {
+        ServerInfo_MatchScoreLine *line = score.add_players();
+        line->set_player_name(name.toStdString());
+        line->set_wins(0);
+    }
+    score.set_draws(1);
+    score.set_games_played(1);
+    score.set_decided(true);
+    score.set_agreed_draw(true);
+    game->sendGameEventContainer(game->prepareGameEvent(score, -1));
+    deliver({players, QStringList(), true});
+}
+
 void Server_CommanderPodMatchResult::deliver(const swiss::PodResult &result) const
 {
     const QSharedPointer<Server_PrereleaseEvent> strong = event.toStrongRef();

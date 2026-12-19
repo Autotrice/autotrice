@@ -180,6 +180,12 @@ public:
     Server_CommanderPodMatchResult(QWeakPointer<Server_PrereleaseEvent> event, const QStringList &players);
 
     bool onGameFinished(Server_Game *game, int playing, Server_AbstractPlayer *lastPlayer) override;
+    /** Ends the pod as an agreed draw, all remaining players having accepted (game mutex held). */
+    void agreeDraw(Server_Game *game);
+    bool isDecided() const
+    {
+        return decided;
+    }
 
 private:
     QWeakPointer<Server_PrereleaseEvent> event;

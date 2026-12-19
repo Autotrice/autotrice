@@ -246,6 +246,7 @@ private:
     int prereleaseEventId = -1;  ///< for a prerelease match game: its event's lobby game id
     QStringList reservedPlayers; ///< when set, only these users may sit as players
     int drawOfferedBy = -1;      ///< a prerelease match: the player with a pending draw offer
+    QSet<int> drawAcceptedBy;    ///< a Commander pod: players who accepted the pending draw offer
     /// Events of the command being processed that may trigger cards; offerTriggers() turns them into trigger
     /// offers once the command is finished. Kept on Server_Game for friend class EnterBatch.
     QList<TriggerEvent> pendingTriggerEvents;
