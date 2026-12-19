@@ -375,6 +375,20 @@ void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)>
             }
         }
     }
+    // RING-TEMPTS: the Ring's level statics apply to its current Ring-bearer. The Ring emblem sits in the command zone,
+    // which the walks above don't read as a static source, so they are added here, derived from the Ring's level
+    // counter on every call (nothing stored, so nothing to undo).
+    if (card && card->isRingBearer()) {
+        const Server_CardZone *own = card->getZone();
+        const Server_Player *owner = own ? qobject_cast<const Server_Player *>(own->getPlayer()) : nullptr;
+        Server_Card *ring = owner ? serverrules::ringEmblemOf(owner) : nullptr;
+        if (ring) {
+            const rules::CardFace &face = serverrules::ringEmblemFace();
+            for (const rules::ScriptAbility *line : serverrules::ringGrantLines(serverrules::ringLevelOf(owner))) {
+                visit({owner, ring, &face, line, nullptr, false, card->getTimestamp()});
+            }
+        }
+    }
 }
 
 GrantedManaSet grantedManaOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
@@ -453,7 +467,11 @@ GrantedTriggerSet grantedTriggersOf(Server_Game *game, const rules::CardScriptLi
     }
     if (serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library)) {
         serverrules::ensureStaticIndex(*cache);
-        if (!cache->anyTriggerGrant && !cache->anyStaticGrantor) {
+        // RING-TEMPTS: the Ring's level statics are not on the board, so the index doesn't know them.
+        const Server_CardZone *own = card->getZone();
+        const Server_Player *owner = own ? qobject_cast<const Server_Player *>(own->getPlayer()) : nullptr;
+        const bool ringGrant = card->isRingBearer() && owner && serverrules::ringLevelOf(owner) >= 2;
+        if (!cache->anyTriggerGrant && !cache->anyStaticGrantor && !ringGrant) {
             return result;
         }
     }

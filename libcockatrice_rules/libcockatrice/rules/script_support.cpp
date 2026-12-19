@@ -1340,6 +1340,14 @@ void checkParams(const ScriptAbility &ability,
             }
             continue;
         }
+        if (key == QLatin1String("Defined") && allowed.contains(key) && ability.api == QLatin1String("Sacrifice") &&
+            DefinedSpec::parse(value.trimmed()).kind == DefinedSpec::Kind::TriggeredBlocker) {
+            // RING-TEMPTS: the exact creature that blocked, from the trigger's record (discard_sacrifice_arm).
+            if (!triggerScope.hasTriggeredBlocker) {
+                reasons.append(QStringLiteral("defined:Sacrifice.TriggeredBlocker-without-trigger"));
+            }
+            continue;
+        }
         if (key == QLatin1String("Defined") && allowed.contains(key) && !playerSupported(value.trimmed())) {
             reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, value.trimmed()));
             continue;
