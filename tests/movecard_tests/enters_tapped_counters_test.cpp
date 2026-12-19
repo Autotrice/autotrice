@@ -35,6 +35,7 @@
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
@@ -110,6 +111,10 @@ const char *kScripts[][2] = {
                   "SVar:LandTapped:DB$ Tap | Defined$ Self | ETB$ True | ConditionCheckSVar$ X | "
                   "ConditionSVarCompare$ LT1\n"
                   "SVar:X:Count$StartingPlayer.0.1\n"},
+    {"shock", "Name:Test Shock\nManaCost:no cost\nTypes:Land\n"
+              "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ DBTap | "
+              "ReplacementResult$ Updated\n"
+              "SVar:DBTap:DB$ Tap | ETB$ True | Defined$ Self | UnlessCost$ PayLife<2> | UnlessPayer$ You\n"},
     {"boon", "Name:Test Boon\nManaCost:B\nTypes:Sorcery\nA:SP$ Effect | ReplacementEffects$ ReMoved\n"
              "SVar:ReMoved:Event$ Moved | ValidCard$ Creature.YouCtrl | Destination$ Battlefield | "
              "ReplaceWith$ ETBTapped | ReplacementResult$ Updated\n"
@@ -132,6 +137,8 @@ std::string makeDeck()
     DeckList deck;
     deck.addCard("Test Vivid", "main");
     deck.addCard("Test Boon", "main");
+    deck.addCard("Test Shock", "main");
+    deck.addCard("Test Shock", "main");
     deck.addCard("Test First Land", "main");
     deck.addCard("Test First Land", "main");
     for (int i = 0; i < 40; ++i) {
@@ -510,5 +517,24 @@ TEST_F(EntersTappedCountersTest, AStartingPlayerOnlyLandTapsForTheStartingPlayer
     Server_Card *untapped = put(other, "Test First Land");
     ASSERT_NE(untapped, nullptr);
     EXPECT_FALSE(untapped->getTapped());
+}
+
+TEST_F(EntersTappedCountersTest, AnUnansweredShockQuestionEntersTapped)
+{
+    // A pay-life question that times out or is superseded has one fixed outcome: the permanent enters tapped and
+    // nothing is paid (the undo of a paid answer is covered by the spell-resolve tests).
+    for (const Event_PromptClosed::Reason reason : {Event_PromptClosed::TIMEOUT, Event_PromptClosed::SUPERSEDED}) {
+        Server_Card *land = put(players[0], "Test Shock");
+        ASSERT_NE(land, nullptr);
+        ASSERT_NE(game->getPendingResolve(), nullptr);
+        EXPECT_FALSE(land->getTapped()) << "nothing is decided while the question waits";
+        GameEventStorage ges;
+        game->closePrompt(reason, QStringLiteral("nobody answered"), ges);
+        game->openDeferredEnterPrompt(ges);
+        ges.sendToGame(game);
+        EXPECT_TRUE(land->getTapped()) << int(reason);
+        EXPECT_EQ(players[0]->getLifeTotal(), 40) << "no life was paid";
+        EXPECT_EQ(game->getPendingResolve(), nullptr);
+    }
 }
 } // namespace

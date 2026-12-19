@@ -74,9 +74,11 @@ Outcome decide(Server_Game *game,
     for (const Hit &hit : hits) {
         int stopped = 0;
         const int rest = effectsupport::replacedDamageAmount(game, library, hit.source, hit.sourceControllerId, victim,
-                                                             card, hit.amount, combat, &stopped);
+                                                             card, hit.amount, combat, &stopped, nullptr, nullptr,
+                                                             nullptr, 0, nullptr, hit.unpreventable);
         amountDependsOnOrder = amountDependsOnOrder || rest != hit.amount - stopped;
-        if (effectsupport::damageCantBePrevented(game, library, hit.source, hit.sourceControllerId, combat)) {
+        if (hit.unpreventable ||
+            effectsupport::damageCantBePrevented(game, library, hit.source, hit.sourceControllerId, combat)) {
             unpreventable += rest;
             continue;
         }
