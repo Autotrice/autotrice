@@ -5,6 +5,7 @@
 #ifndef SERVER_PRERELEASE_EVENT_H
 #define SERVER_PRERELEASE_EVENT_H
 
+#include "game/game_config.h"
 #include "game/server_game_lifecycle_strategy.h"
 #include "game/server_match_game_factory.h"
 #include "game/server_match_result_strategy.h"
@@ -57,7 +58,8 @@ public:
                            int rounds = 3,
                            int podSize = 4,
                            int roundMinutes = 50,
-                           const QString &code = {});
+                           const QString &code = {},
+                           const CommanderLimitedConfig &commanderLimited = {});
 
     bool isCommanderSealed() const
     {
@@ -133,6 +135,7 @@ private:
     const QString code;
     const bool commanderSealed;
     const int roundMinutes;
+    const CommanderLimitedConfig commanderLimited;
     QDateTime roundStartedAt; ///< when the current round was paired (invalid before round 1)
     swiss::Event event;
     swiss::PodEvent podEvent;

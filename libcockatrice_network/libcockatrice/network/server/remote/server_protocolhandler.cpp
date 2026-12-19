@@ -1210,6 +1210,30 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
                                   : QString();
         eventCode = asked.isEmpty() ? Server_PrereleaseStore::generateCode() : asked;
     }
+    // The Commander limited preset carries the event's deck construction rules.
+    CommanderLimitedConfig commanderLimited;
+    if (sealedCommander) {
+        commanderLimited.maxCommanders = 2; // a partner pair is legal whenever both cards are
+        switch (cmd.commander_preset()) {
+            case COMMANDER_SEALED_60:
+            case COMMANDER_DRAFT_60:
+                commanderLimited.deckSize = 60;
+                commanderLimited.singleton = false;
+                commanderLimited.deckSizeIsMinimum = true;
+                break;
+            case COMMANDER_BOX_LEAGUE:
+                commanderLimited.deckSize = 60;
+                commanderLimited.singleton = false;
+                commanderLimited.deckSizeIsMinimum = true;
+                commanderLimited.ignoreColorIdentity = true;
+                break;
+            case COMMANDER_SEALED_100:
+            case COMMANDER_SEALED_COMMUNITY_100:
+            case COMMANDER_LIMITED_CUSTOM:
+            default:
+                break; // 100 cards, singleton
+        }
+    }
     bool commanderRules = !prereleaseEvent && cmd.has_commander_rules() && cmd.commander_rules();
     if (commanderRules && !hasClientFeature(COMMANDER_RULES_CLIENT_FEATURE)) {
         return refuseCommanderRulesClient(rc);
@@ -1264,7 +1288,8 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
                       .prereleaseRounds = eventRounds,
                       .prereleasePodSize = eventPodSize,
                       .prereleaseRoundMinutes = eventRoundMinutes,
-                      .prereleaseCode = eventCode};
+                      .prereleaseCode = eventCode,
+                      .commanderLimited = commanderLimited};
 
     auto *game = new Server_Game(config, room);
 
@@ -1273,7 +1298,7 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
     room->addGame(game);
     if (prereleaseEvent) {
         room->addPrereleaseEvent(gameId, QString::fromStdString(userInfo->name()), sealedCommander, eventRounds,
-                                 eventPodSize, eventRoundMinutes, eventCode);
+                                 eventPodSize, eventRoundMinutes, eventCode, commanderLimited);
     }
     if (draftEvent) {
         room->addDraftEvent(gameId, QString::fromStdString(userInfo->name()));

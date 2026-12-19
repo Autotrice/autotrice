@@ -5,6 +5,16 @@
 #include <QString>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 
+/** Deck construction limits of a Commander limited event (the server maps them to DeckRules). */
+struct CommanderLimitedConfig
+{
+    int deckSize = 100;
+    bool singleton = true;
+    bool deckSizeIsMinimum = false;
+    int maxCommanders = 1;
+    bool ignoreColorIdentity = false;
+};
+
 struct GameConfig
 {
     ServerInfo_User creatorInfo;
@@ -37,6 +47,8 @@ struct GameConfig
     int prereleaseRoundMinutes = 50;
     /// The event's resume code (empty outside events).
     QString prereleaseCode;
+    /// The Commander limited rules of the event (sealed Commander).
+    CommanderLimitedConfig commanderLimited;
 };
 
 #endif
