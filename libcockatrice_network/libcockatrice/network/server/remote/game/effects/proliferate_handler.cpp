@@ -18,6 +18,7 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_counter.h"
+#include "../server_game.h"
 #include "../server_player.h"
 #include "../server_prompt.h"
 
@@ -117,6 +118,10 @@ public:
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
+        // P5d: Mode$ Proliferate triggers fire once for the proliferate action, whatever it changes.
+        if (caster) {
+            caster->getGame()->notePlayerEvent(rules::TriggerSpec::Event::Proliferate, caster->getPlayerId());
+        }
         // One undo step for all rounds: undo checks every step against the final board, so each counter is listed
         // once, with its total change.
         QMap<std::tuple<int, int, int>, std::pair<int, int>> cardTotals; // (player, card, counter) -> (delta, after)

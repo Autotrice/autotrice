@@ -792,7 +792,8 @@ bool commandOffersZoneBatches(GameCommand::GameCommandType type)
 {
     return type == GameCommand::RESOLVE_CARD || type == GameCommand::ACTIVATE_ABILITY ||
            type == GameCommand::PROMPT_RESPONSE || type == GameCommand::PAY_COST || type == GameCommand::TAP_FOR_MANA ||
-           type == GameCommand::DEAL_COMBAT_DAMAGE || type == GameCommand::CREATE_TOKEN;
+           type == GameCommand::DEAL_COMBAT_DAMAGE || type == GameCommand::CREATE_TOKEN ||
+           type == GameCommand::SET_DESIGNATION; // P5d: a judge-set monarch sets BecomeMonarch off
 }
 
 bool isReadOnlyOrUiPrefCommand(GameCommand::GameCommandType type, const GameCommand &command)

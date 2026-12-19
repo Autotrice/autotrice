@@ -136,6 +136,16 @@ struct TriggerEvent
     int tokenBatch = 0;  ///< tokens created together share it (TokenCreatedOnce offers once per batch)
     bool firstTokenBatch = false; ///< TokenCreatedOnce (OnlyFirst$): creator's first token batch this turn
     int expendBefore = 0;         ///< ManaExpend: mana spent casting spells this turn before paying this cost
+    // Crewed events: the subject is the Vehicle; this is the creature that crewed it (one event per crewer).
+    QPointer<QObject> crewCard;   ///< the crewing Server_Card
+    int crewControllerId = -1;    ///< who controlled it then
+    rules::CardFacts crewFacts;   ///< its facts, captured when the crew cost was paid
+    int crewCount = 0;            ///< Crewed / BecomesCrewed: how many creatures crewed the Vehicle
+    bool firstTimeCrewed = false; ///< BecomesCrewed: the first crew of the turn
+    // Explores events: the card the exploring creature revealed, captured before it left the library.
+    QPointer<QObject> exploredCard; ///< the revealed Server_Card
+    rules::CardFacts exploredFacts; ///< its facts at event time
+    bool exploredKnown = false;     ///< a card was revealed (false: an empty library)
 };
 
 /// Turns the events of one command into offered-trigger tokens on the controllers' stacks, in creation order APNAP

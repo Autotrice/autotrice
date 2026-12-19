@@ -703,10 +703,11 @@ public:
                     int _depth = 0,
                     QString _origin = QString(ZoneNames::HAND),
                     bool _faceDown = false,
-                    Server_Player *_taker = nullptr)
+                    Server_Player *_taker = nullptr,
+                    Server_Player *_mayLook = nullptr)
         : game(_game), card(_card), owner(_owner), destination(std::move(_destination)), x(_x), tapped(_tapped),
           counterType(std::move(_counterType)), counterAmount(_counterAmount), depth(_depth),
-          origin(std::move(_origin)), faceDown(_faceDown), taker(_taker)
+          origin(std::move(_origin)), faceDown(_faceDown), taker(_taker), mayLook(_mayLook)
     {
     }
 
@@ -734,6 +735,11 @@ public:
             moveCards(ges, enterer, hand, {card}, to, x);
         }
         owner->commanderMoveIsNotACast = false;
+        if (mayLook) {
+            // Z6 `WithMayLook$ True`: the chooser may look at the face-down exiled cards (Scroll Rack). The
+            // permission lives on the card and ends when it moves again (server_card.cpp).
+            card->addMayLookFaceDown(mayLook->getPlayerId());
+        }
         if (counterAmount > 0 && !counterType.isEmpty() && destination == QLatin1String(ZoneNames::TABLE)) {
             // ZONE-COUNTERS: the card lands with counters (a suspend-like move). They are state of this battlefield
             // visit, so undo needs no step of its own: moving the card back to the hand clears them with the rest of
@@ -783,8 +789,9 @@ private:
     int counterAmount;
     int depth; ///< library moves: how many cards of the same move end up beyond this one
     QString origin;
-    bool faceDown;        ///< Q2c `ExileFaceDown$ True`: the card goes to exile face down
-    Server_Player *taker; ///< Q2d `GainControl$ True`: who receives the card on the battlefield
+    bool faceDown;          ///< Q2c `ExileFaceDown$ True`: the card goes to exile face down
+    Server_Player *taker;   ///< Q2d `GainControl$ True`: who receives the card on the battlefield
+    Server_Player *mayLook; ///< Z6 `WithMayLook$ True`: who may look at the face-down exiled card
 };
 
 /// KW-NINJUTSU (`Attacking$ True`): the card that just entered the battlefield joins the combat attacking the defender
@@ -1697,6 +1704,11 @@ public:
         unsupported.removeAll(QStringLiteral("zone-param:Shuffle"));
         unsupported.removeAll(QStringLiteral("zone-param:ShuffleNonMandatory"));
         unsupported.removeAll(QStringLiteral("zone-param:DefinedPlayer"));
+        // Z6: a hand pick to face-down exile reads WithMayLook$ itself (planChosen keeps the look permission).
+        if (spec.exileFaceDown && spec.origins.size() == 1 && spec.origins.first() == rules::ZoneMoveSpec::Zone::Hand &&
+            spec.destination == rules::ZoneMoveSpec::Zone::Exile) {
+            unsupported.removeAll(QStringLiteral("zone-param:WithMayLook"));
+        }
         // RAMP-SEARCH: a library move reads these itself (planLibrarySearch, planLibraryRemembered).
         if (spec.origins.size() == 1 && spec.origins.first() == rules::ZoneMoveSpec::Zone::Library) {
             for (const QString &key : {QStringLiteral("NoLooking"), QStringLiteral("NoReveal"),
@@ -2410,6 +2422,29 @@ public:
         forgetOthers(spec, ctx);
         QList<Server_Player *> positionOwners;
         QList<PreMoveEnterItem> enterItems;
+        // Z6: `Optional$ You|True` on a targeted move: after targeting, the caster may still decline (Sword of Light
+        // and Shadow). Asked once; ctx.ask keeps the answer, so a re-plan asks nothing again.
+        {
+            const QString optional = link.param(QStringLiteral("Optional")).trimmed();
+            const bool allCards = std::all_of(targets.cbegin(), targets.cend(),
+                                              [](const EffectTarget &each) { return each.card != nullptr; });
+            if (!targets.isEmpty() && allCards && ctx.caster &&
+                (optional == QLatin1String("True") || optional == QLatin1String("You"))) {
+                PromptSpec may;
+                may.kind = PromptSpec::Confirm;
+                may.responderId = ctx.caster->getPlayerId();
+                may.text = QStringLiteral("Move the targeted card(s)?");
+                may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
+                               {QStringLiteral("no"), QStringLiteral("No")}};
+                QStringList keys;
+                if (!ctx.ask(may, keys)) {
+                    return {}; // the resolver reports the question
+                }
+                if (keys.value(0) != QLatin1String("yes")) {
+                    return {}; // declined: nothing moves, the chain goes on
+                }
+            }
+        }
         for (const EffectTarget &each : targets) {
             if (!each.card) {
                 return QStringLiteral("this spell targets a card, not a player");
@@ -3673,7 +3708,8 @@ private:
             if (leavesHand) {
                 out.effects.append(std::make_shared<LeaveHandEffect>(
                     ctx.game, card, caster, destination, x, spec.tapped, pickCounterType, pickCounterAmount, depth,
-                    QString(ZoneNames::HAND), spec.exileFaceDown, spec.gainControl ? ctx.caster : nullptr));
+                    QString(ZoneNames::HAND), spec.exileFaceDown, spec.gainControl ? ctx.caster : nullptr,
+                    link.param(QStringLiteral("WithMayLook")).trimmed() == QLatin1String("True") ? caster : nullptr));
             } else {
                 out.effects.append(std::make_shared<LeaveRememberedEffect>(
                     ctx.game, card, holderOf(card), originOf(card), destination, x, spec.tapped, QString(), false,

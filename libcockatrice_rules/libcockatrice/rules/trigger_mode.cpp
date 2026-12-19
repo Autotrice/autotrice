@@ -2,6 +2,7 @@
 
 #include "triggers/event_params.h"
 
+#include <QHash>
 #include <utility>
 
 namespace rules
@@ -113,6 +114,403 @@ void registerDungeonCompletedTrigger(TriggerModeRegistry &registry)
     registry.add(mode);
 }
 
+/// `Phase$` as Cockatrice phase numbers, for the modes that narrow by phase (Crewed, ...). The same names
+/// changes_zone.cpp reads: a comma list of steps, each a name or an `A->B` range in turn order. False when a name is
+/// unknown or a range runs backwards.
+bool parseEventPhases(const QString &text, QList<int> &out)
+{
+    static const QHash<QString, int> numbers = {{"Untap", 0},
+                                                {"Upkeep", 1},
+                                                {"Draw", 2},
+                                                {"Main1", 3},
+                                                {"BeginCombat", 4},
+                                                {"Declare Attackers", 5},
+                                                {"Declare Blockers", 6},
+                                                {"First Strike Damage", 7},
+                                                {"Combat Damage", 7},
+                                                {"EndCombat", 8},
+                                                {"Main2", 9},
+                                                {"End of Turn", 10},
+                                                {"End Of Turn", 10}};
+    out.clear();
+    for (const QString &part : text.split(QLatin1Char(','))) {
+        const QStringList ends = part.split(QStringLiteral("->"));
+        int first = 0;
+        int last = 0;
+        const auto found = numbers.constFind(ends.first().trimmed());
+        const auto foundLast = numbers.constFind(ends.last().trimmed());
+        if (ends.size() > 2 || found == numbers.constEnd() || foundLast == numbers.constEnd()) {
+            return false;
+        }
+        first = *found;
+        last = *foundLast;
+        if (last < first) {
+            return false;
+        }
+        for (int phase = first; phase <= last; ++phase) {
+            if (!out.contains(phase)) {
+                out.append(phase);
+            }
+        }
+    }
+    return !out.isEmpty();
+}
+
+/// The shared `ValidPlayer$` shape of a player-subject event: You, Opponent or any player.
+bool playerSubjectMatches(const TriggerSpec &spec, const TriggerContext &context)
+{
+    return spec.player == TriggerSpec::PlayerFilter::Any ||
+           (spec.player == TriggerSpec::PlayerFilter::You) == context.subjectIsController;
+}
+
+/// Mode$ Crewed: a creature crewed a Vehicle. ValidCrew$ judges the crewing creature (TriggerContext::crew); the
+/// Vehicle is the event's subject, so `Defined$ TriggeredCard*` names it. Phase$ / PlayerTurn$ narrow when.
+void parseCrewed(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::Crewed;
+    eventparams::checkParams(
+        trigger, spec, QStringLiteral("Crewed"),
+        {"ValidCrew", "Execute", "TriggerZones", "OptionalDecider", "Phase", "PlayerTurn", "OpponentTurn"});
+    const QString crew = trigger.param(QStringLiteral("ValidCrew")).trimmed();
+    spec.selfOnly = crew == QLatin1String("Card.Self");
+    spec.validCard =
+        eventparams::cardSelector(crew.isEmpty() ? QStringLiteral("Card") : crew, spec, QStringLiteral("ValidCrew"));
+    eventparams::parseTurnFilter(trigger, spec, QStringLiteral("Crewed"));
+    if (trigger.has(QStringLiteral("Phase")) &&
+        !parseEventPhases(trigger.param(QStringLiteral("Phase")), spec.eventPhases)) {
+        spec.eventPhases.clear();
+        spec.unsupported.append(QStringLiteral("trigger-param:Crewed.Phase"));
+    }
+}
+
+bool crewedMatches(const TriggerSpec &spec, const TriggerContext &context)
+{
+    return spec.validCard.matches(context.crew) == Match::Yes;
+}
+
+/// Mode$ BecomesCrewed: a Vehicle became crewed. ValidCard$ judges the Vehicle (the event's subject); the optional
+/// FirstTimeCrewed$ and ValidCrewAmount$ read how often and by how many creatures it was crewed.
+void parseBecomesCrewed(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::BecomesCrewed;
+    eventparams::checkParams(
+        trigger, spec, QStringLiteral("BecomesCrewed"),
+        {"ValidCard", "FirstTimeCrewed", "ValidCrewAmount", "Execute", "TriggerZones", "OptionalDecider"});
+    const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
+    spec.selfOnly = valid == QLatin1String("Card.Self");
+    spec.validCard =
+        eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec, QStringLiteral("ValidCard"));
+    const QString first = trigger.param(QStringLiteral("FirstTimeCrewed")).trimmed();
+    if (!first.isEmpty() && first != QLatin1String("True") && first != QLatin1String("False")) {
+        spec.unsupported.append(QStringLiteral("trigger-param:BecomesCrewed.FirstTimeCrewed"));
+    } else {
+        spec.firstTimeCrewed = first == QLatin1String("True");
+    }
+    const QString amount = trigger.param(QStringLiteral("ValidCrewAmount")).trimmed();
+    if (!amount.isEmpty()) {
+        bool ok = false;
+        spec.hasCrewAmount = true;
+        if (amount.at(0).isDigit()) {
+            spec.crewAmount.op = ConditionCompare::EQ; // a bare number is exactly that many crewers
+            spec.crewAmount.value = amount.toInt(&ok);
+        } else if (ConditionCompare::parse(amount, spec.crewAmount)) {
+            ok = true;
+        }
+        if (!ok) {
+            spec.hasCrewAmount = false;
+            spec.unsupported.append(QStringLiteral("trigger-param:BecomesCrewed.ValidCrewAmount"));
+        }
+    }
+}
+
+bool becomesCrewedMatches(const TriggerSpec &spec, const TriggerContext &context)
+{
+    if (spec.validCard.matches(context.facts) != Match::Yes) {
+        return false;
+    }
+    if (spec.firstTimeCrewed && !context.firstTimeCrewed) {
+        return false;
+    }
+    return !spec.hasCrewAmount || spec.crewAmount.test(context.crewCount, spec.crewAmount.value);
+}
+
+/// Mode$ Exerted: a permanent became exerted (an exert attack cost or an exert cost paid for mana).
+void parseExerted(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::Exerted;
+    eventparams::checkParams(trigger, spec, QStringLiteral("Exerted"),
+                             {"ValidCard", "Execute", "TriggerZones", "OptionalDecider"});
+    const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
+    spec.selfOnly = valid == QLatin1String("Card.Self");
+    spec.validCard =
+        eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec, QStringLiteral("ValidCard"));
+}
+
+bool exertedMatches(const TriggerSpec &spec, const TriggerContext &context)
+{
+    return spec.validCard.matches(context.facts) == Match::Yes;
+}
+
+/// Mode$ Explores: a creature explored. ValidCard$ judges the exploring creature, ValidExplored$ the card it
+/// revealed (Land, Card.nonLand, ...).
+void parseExplores(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::Explores;
+    eventparams::checkParams(trigger, spec, QStringLiteral("Explores"),
+                             {"ValidCard", "ValidExplored", "Execute", "TriggerZones", "OptionalDecider"});
+    const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
+    spec.selfOnly = valid == QLatin1String("Card.Self");
+    spec.validCard = eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Creature") : valid, spec,
+                                               QStringLiteral("ValidCard"));
+    const QString explored = trigger.param(QStringLiteral("ValidExplored")).trimmed();
+    if (!explored.isEmpty()) {
+        spec.anyExplored = false;
+        spec.validExplored = ValidSelector::parse(explored);
+        if (!spec.validExplored.isSupported()) {
+            spec.unsupported.append(QStringLiteral("trigger-valid:ValidExplored.") + explored);
+        }
+    }
+}
+
+bool exploresMatches(const TriggerSpec &spec, const TriggerContext &context)
+{
+    if (spec.validCard.matches(context.facts) != Match::Yes) {
+        return false;
+    }
+    return spec.anyExplored || (context.exploredKnown && spec.validExplored.matches(context.explored) == Match::Yes);
+}
+
+/// Mode$ Proliferate: a player proliferated. ValidPlayer$ names who.
+void parseProliferate(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::Proliferate;
+    eventparams::checkParams(
+        trigger, spec, QStringLiteral("Proliferate"),
+        {"ValidPlayer", "Execute", "TriggerZones", "OptionalDecider", "PlayerTurn", "OpponentTurn"});
+    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player)) {
+        spec.unsupported.append(QStringLiteral("trigger-param:Proliferate.ValidPlayer"));
+    }
+    eventparams::parseTurnFilter(trigger, spec, QStringLiteral("Proliferate"));
+}
+
+/// Mode$ SpellCopy: a spell was copied. ValidCard$ judges the copied spell, ValidActivatingPlayer$ who copied it.
+void parseSpellCopy(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::SpellCopy;
+    eventparams::checkParams(trigger, spec, QStringLiteral("SpellCopy"),
+                             {"ValidCard", "ValidActivatingPlayer", "Execute", "TriggerZones", "OptionalDecider"});
+    const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
+    spec.spellFilter = SpellFilter::parse(valid.isEmpty() ? QStringLiteral("Card") : valid);
+    for (const QString &reason : spec.spellFilter.unsupported) {
+        spec.unsupported.append(QStringLiteral("trigger-valid:ValidCard.") + reason);
+    }
+    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidActivatingPlayer")), spec.activator)) {
+        spec.unsupported.append(QStringLiteral("trigger-param:SpellCopy.ValidActivatingPlayer"));
+    }
+}
+
+bool spellCopyMatches(const TriggerSpec &spec, const TriggerContext &context)
+{
+    if (spec.spellFilter.matches(context.spell) != Match::Yes) {
+        return false;
+    }
+    return spec.activator == TriggerSpec::PlayerFilter::Any ||
+           (spec.activator == TriggerSpec::PlayerFilter::You) == context.casterIsController;
+}
+
+/// Mode$ BecomeMonarch: a player became the monarch. ValidPlayer$ names who. BeginTurn$ ("if you were the
+/// monarch as the turn began") is not read yet.
+void parseBecomeMonarch(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::BecomeMonarch;
+    eventparams::checkParams(trigger, spec, QStringLiteral("BecomeMonarch"),
+                             {"ValidPlayer", "Execute", "TriggerZones", "OptionalDecider", "BeginTurn"});
+    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player)) {
+        spec.unsupported.append(QStringLiteral("trigger-param:BecomeMonarch.ValidPlayer"));
+    }
+    if (trigger.has(QStringLiteral("BeginTurn"))) {
+        spec.unsupported.append(QStringLiteral("trigger-param:BecomeMonarch.BeginTurn"));
+    }
+}
+
+/// Mode$ Adapt: a permanent adapted (a PutCounter with `Adapt$ N` put counters on it). ValidCard$ judges it.
+void parseAdapt(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::Adapt;
+    eventparams::checkParams(trigger, spec, QStringLiteral("Adapt"),
+                             {"ValidCard", "Execute", "TriggerZones", "OptionalDecider"});
+    const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
+    spec.selfOnly = valid == QLatin1String("Card.Self");
+    spec.validCard =
+        eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec, QStringLiteral("ValidCard"));
+}
+
+bool adaptMatches(const TriggerSpec &spec, const TriggerContext &context)
+{
+    return spec.validCard.matches(context.facts) == Match::Yes;
+}
+
+/// Mode$ BecomeRenowned: a creature became renowned (K:Renown after it dealt combat damage to a player).
+void parseBecomeRenowned(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::BecomeRenowned;
+    eventparams::checkParams(trigger, spec, QStringLiteral("BecomeRenowned"),
+                             {"ValidCard", "Execute", "TriggerZones", "OptionalDecider"});
+    const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
+    spec.selfOnly = valid == QLatin1String("Card.Self");
+    spec.validCard =
+        eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec, QStringLiteral("ValidCard"));
+}
+
+bool becomeRenownedMatches(const TriggerSpec &spec, const TriggerContext &context)
+{
+    return spec.validCard.matches(context.facts) == Match::Yes;
+}
+
+void registerCrewedTrigger(TriggerModeRegistry &registry)
+{
+    TriggerMode mode;
+    mode.name = QStringLiteral("Crewed");
+    mode.apis = {QStringLiteral("Crewed")};
+    mode.parse = parseCrewed;
+    mode.checksChain = true;
+    TriggerEventRule rule;
+    rule.event = TriggerSpec::Event::Crewed;
+    rule.matches = crewedMatches;
+    rule.subjectIsLive = true;
+    rule.defaultText = QStringLiteral("Whenever a creature crews a Vehicle.");
+    mode.events.append(rule);
+    registry.add(mode);
+}
+
+void registerBecomesCrewedTrigger(TriggerModeRegistry &registry)
+{
+    TriggerMode mode;
+    mode.name = QStringLiteral("BecomesCrewed");
+    mode.apis = {QStringLiteral("BecomesCrewed")};
+    mode.parse = parseBecomesCrewed;
+    mode.checksChain = true;
+    TriggerEventRule rule;
+    rule.event = TriggerSpec::Event::BecomesCrewed;
+    rule.matches = becomesCrewedMatches;
+    rule.subjectIsLive = true;
+    rule.defaultText = QStringLiteral("Whenever a Vehicle becomes crewed.");
+    mode.events.append(rule);
+    registry.add(mode);
+}
+
+void registerExertedTrigger(TriggerModeRegistry &registry)
+{
+    TriggerMode mode;
+    mode.name = QStringLiteral("Exerted");
+    mode.apis = {QStringLiteral("Exerted")};
+    mode.parse = parseExerted;
+    mode.checksChain = true;
+    TriggerEventRule rule;
+    rule.event = TriggerSpec::Event::Exerted;
+    rule.matches = exertedMatches;
+    rule.subjectIsLive = true;
+    rule.defaultText = QStringLiteral("Whenever a permanent is exerted.");
+    mode.events.append(rule);
+    registry.add(mode);
+}
+
+void registerExploresTrigger(TriggerModeRegistry &registry)
+{
+    TriggerMode mode;
+    mode.name = QStringLiteral("Explores");
+    mode.apis = {QStringLiteral("Explores")};
+    mode.parse = parseExplores;
+    mode.checksChain = true;
+    TriggerEventRule rule;
+    rule.event = TriggerSpec::Event::Explores;
+    rule.matches = exploresMatches;
+    rule.subjectIsLive = true;
+    rule.defaultText = QStringLiteral("Whenever a creature explores.");
+    mode.events.append(rule);
+    registry.add(mode);
+}
+
+void registerProliferateTrigger(TriggerModeRegistry &registry)
+{
+    TriggerMode mode;
+    mode.name = QStringLiteral("Proliferate");
+    mode.apis = {QStringLiteral("Proliferate")};
+    mode.parse = parseProliferate;
+    mode.checksChain = true;
+    TriggerEventRule rule;
+    rule.event = TriggerSpec::Event::Proliferate;
+    rule.matches = playerSubjectMatches;
+    rule.subjectIsPlayer = true;
+    rule.defaultText = QStringLiteral("Whenever a player proliferates.");
+    mode.events.append(rule);
+    registry.add(mode);
+}
+
+void registerSpellCopyTrigger(TriggerModeRegistry &registry)
+{
+    TriggerMode mode;
+    mode.name = QStringLiteral("SpellCopy");
+    mode.apis = {QStringLiteral("SpellCopy")};
+    mode.parse = parseSpellCopy;
+    mode.checksChain = true;
+    TriggerEventRule rule;
+    rule.event = TriggerSpec::Event::SpellCopy;
+    rule.matches = spellCopyMatches;
+    rule.subjectIsSpell = true;
+    rule.defaultText = QStringLiteral("Whenever a spell is copied.");
+    mode.events.append(rule);
+    registry.add(mode);
+}
+
+void registerBecomeMonarchTrigger(TriggerModeRegistry &registry)
+{
+    TriggerMode mode;
+    mode.name = QStringLiteral("BecomeMonarch");
+    mode.apis = {QStringLiteral("BecomeMonarch")};
+    mode.parse = parseBecomeMonarch;
+    mode.checksChain = true;
+    TriggerEventRule rule;
+    rule.event = TriggerSpec::Event::BecomeMonarch;
+    rule.matches = playerSubjectMatches;
+    rule.subjectIsPlayer = true;
+    rule.defaultText = QStringLiteral("Whenever a player becomes the monarch.");
+    mode.events.append(rule);
+    registry.add(mode);
+}
+
+void registerAdaptTrigger(TriggerModeRegistry &registry)
+{
+    TriggerMode mode;
+    mode.name = QStringLiteral("Adapt");
+    mode.apis = {QStringLiteral("Adapt")};
+    mode.parse = parseAdapt;
+    mode.checksChain = true;
+    TriggerEventRule rule;
+    rule.event = TriggerSpec::Event::Adapt;
+    rule.matches = adaptMatches;
+    rule.subjectIsLive = true;
+    rule.defaultText = QStringLiteral("Whenever a permanent adapts.");
+    mode.events.append(rule);
+    registry.add(mode);
+}
+
+void registerBecomeRenownedTrigger(TriggerModeRegistry &registry)
+{
+    TriggerMode mode;
+    mode.name = QStringLiteral("BecomeRenowned");
+    mode.apis = {QStringLiteral("BecomeRenowned")};
+    mode.parse = parseBecomeRenowned;
+    mode.checksChain = true;
+    TriggerEventRule rule;
+    rule.event = TriggerSpec::Event::BecomeRenowned;
+    rule.matches = becomeRenownedMatches;
+    rule.subjectIsLive = true;
+    rule.defaultText = QStringLiteral("Whenever a creature becomes renowned.");
+    mode.events.append(rule);
+    registry.add(mode);
+}
+
 } // namespace
 
 TriggerModeRegistry::TriggerModeRegistry()
@@ -161,6 +559,15 @@ TriggerModeRegistry::TriggerModeRegistry()
     registerTokenCreatedTriggers(*this);
     registerManaExpendTrigger(*this);
     registerDungeonCompletedTrigger(*this);
+    registerCrewedTrigger(*this);
+    registerBecomesCrewedTrigger(*this);
+    registerExertedTrigger(*this);
+    registerExploresTrigger(*this);
+    registerProliferateTrigger(*this);
+    registerSpellCopyTrigger(*this);
+    registerBecomeMonarchTrigger(*this);
+    registerAdaptTrigger(*this);
+    registerBecomeRenownedTrigger(*this);
 }
 
 TriggerModeRegistry &TriggerModeRegistry::instance()

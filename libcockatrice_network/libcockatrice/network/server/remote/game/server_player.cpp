@@ -1725,7 +1725,12 @@ Response::ResponseCode Server_Player::cmdSetDesignation(const Command_SetDesigna
         }
         return Response::RespOk;
     }
+    const int previous = game->getDesignationHolder(cmd.designation());
     game->setDesignationHolder(cmd.designation(), target, ges);
+    if (cmd.designation() == Command_SetDesignation::MONARCH && target >= 0 && target != previous) {
+        // P5d: Mode$ BecomeMonarch triggers see the new monarch.
+        game->notePlayerEvent(rules::TriggerSpec::Event::BecomeMonarch, target);
+    }
     return Response::RespOk;
 }
 
@@ -3839,7 +3844,24 @@ Server_Player::answerCrewCost(const PendingResolve &pending, const QStringList &
         record.tappedIds.append(member->getId());
         record.tappedNames.append(member->getName());
         names << member->getName();
+        // P5d: each creature that crews sets off Crewed triggers (one event each). The Vehicle is the event's
+        // subject (so Defined$ TriggeredCard* names it); ValidCrew$ judges the crewing creature.
+        TriggerEvent crewed;
+        crewed.kind = rules::TriggerSpec::Event::Crewed;
+        crewed.subject = vehicle;
+        crewed.subjectZoneChanges = vehicle->getZoneChanges();
+        crewed.controllerId = playerId; // the Vehicle is on the activating player's battlefield
+        crewed.name = vehicle->getName();
+        crewed.activeFace = vehicle->getActiveFace();
+        crewed.providerId = vehicle->getProviderId();
+        crewed.crewCard = member;
+        crewed.crewControllerId = playerId; // only the activating player's creatures can crew
+        crewed.crewCount = int(crew.size());
+        crewed.crewFacts = serverrules::factsOf(*library, member, true, false);
+        game->noteTriggerEvent(crewed);
     }
+    // The Vehicle remembers how many crewed it, for the BecomesCrewed trigger when the crew ability resolves.
+    vehicle->setPendingCrewCount(int(crew.size()));
     recordManaAction(record);
     Event_GameLogNotice event;
     event.set_notice_type(Event_GameLogNotice::COST_PAID);

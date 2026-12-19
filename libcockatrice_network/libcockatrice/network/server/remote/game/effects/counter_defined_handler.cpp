@@ -112,6 +112,14 @@ public:
                 undoStep.delta = delta;
                 undoSteps.append(undoStep);
             }
+            if (adapt) {
+                // P5d: Mode$ Adapt triggers see the permanent that adapted (the check above says it had no +1/+1
+                // counter). TriggerCount$Amount is the N of Adapt$ N.
+                if (!subject.card->getFaceDown() && !subject.card->isOfferedTrigger()) {
+                    subject.controller->getGame()->noteCardEvent(rules::TriggerSpec::Event::Adapt, subject.card, -1,
+                                                                 nullptr, QString(), QString(), number);
+                }
+            }
             if (monstrosity) {
                 subject.card->setMonstrous(true);
                 if (!subject.card->getFaceDown() && !subject.card->isOfferedTrigger()) {

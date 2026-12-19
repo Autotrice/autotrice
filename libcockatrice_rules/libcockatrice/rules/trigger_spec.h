@@ -85,6 +85,15 @@ struct TriggerSpec
                           ///< (venture_handler.cpp notes it; the mode is in trigger_mode.cpp)
         Attached,         ///< a card became attached to a permanent (Aura/Equipment/Fortification; the mode is in
                           ///< trigger_mode.cpp, noted by Server_AbstractPlayer::cmdAttachCard)
+        Crewed,           ///< a creature crewed a Vehicle (the Vehicle is the subject; trigger_mode.cpp)
+        BecomesCrewed,    ///< a Vehicle became crewed (trigger_mode.cpp)
+        Exerted,          ///< a permanent became exerted (attack exert or an exert cost; trigger_mode.cpp)
+        Explores,         ///< a creature explored (trigger_mode.cpp; the revealed card is ValidExplored$)
+        Proliferate,      ///< a player proliferated (trigger_mode.cpp)
+        SpellCopy,        ///< a spell was copied (trigger_mode.cpp)
+        BecomeMonarch,    ///< a player became the monarch (trigger_mode.cpp)
+        Adapt,            ///< a permanent adapted (a PutCounter with Adapt$; trigger_mode.cpp)
+        BecomeRenowned,   ///< a creature became renowned (K:Renown; trigger_mode.cpp)
         State,            ///< a state trigger's condition may hold (CR 603.8; triggers/always.cpp)
     };
     enum class PlayerFilter
@@ -191,6 +200,15 @@ struct TriggerSpec
     ValidSelector validSource;
     bool anyAttachedSource = true;
     bool anyAttachedTarget = true;
+    /// Explores: `ValidExplored$`, judged against the card the exploring creature revealed. anyExplored is true when
+    /// the trigger names none (every reveal matches, and an explore that revealed nothing still counts).
+    ValidSelector validExplored;
+    bool anyExplored = true;
+    /// BecomesCrewed: `FirstTimeCrewed$ True` (only the first crew of the turn) and `ValidCrewAmount$` (how many
+    /// creatures crewed it: a bare number is EQ, a `GE2`-style text is that compare).
+    bool firstTimeCrewed = false;
+    bool hasCrewAmount = false;
+    ConditionCompare crewAmount;
     TriggerSelfState selfState; ///< ChangesZone: `IsSaddled` / `wasCastByYou` lifted out of `ValidCard$`
     bool damagedBySource =
         false; ///< ChangesZone (dies): `DamagedBy` lifted out of `ValidCard$`; this turn's damage from the watcher
