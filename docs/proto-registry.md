@@ -96,6 +96,7 @@ line there when you reserve one.
 | | 34 | `skip_turn_players` |
 | | 35 | `extra_phases` |
 | `ServerInfo_PlayerProperties` field | 15, 16 | `dungeons_completed_count`, `completed_dungeons` |
+| | 18 | `shared_address_count` (SHARED-IP) |
 | `Command_ResolveCard` field | 2 | `face_name` |
 | `Command_FlipCard` field | 5 | `pay_cost` (KW-MORPH) |
 | `ServerInfo_Game` field | 25 | `rules_capabilities` |
@@ -158,3 +159,4 @@ extendee, so the same number may appear under different extendees.
 - SHORTCUT-L1 (train-sl1-single-command-repeat, 2026-12-17): GameCommand ext 1366 `Command_ProposeShortcut` (PROPOSE_SHORTCUT), 1367 `Command_StopShortcut` (STOP_SHORTCUT); NoticeType 74 `SHORTCUT_DONE`, 75 `SHORTCUT_REFUSED`. Message-local: Command_ProposeShortcut fields 1-3. No others.
 - CARD-SUPPORT-ZONE (train-u5s-cardsupport-zone-key, 2026-12-18): message-local only: Response_CardSupport.Ability fields 8 `zone`, 9 `ability_key`. No global numbers.
 - U6S-VALID-MINMAX (train-u6s-validtargets-minmax, 2026-12-18): message-local only: Response_ValidTargets fields 6 `min_targets`, 7 `max_targets`. No global numbers.
+- SHARED-IP (shared-ip, 2026-12-18): message-local only: ServerInfo_PlayerProperties field 18 `shared_address_count`. No global numbers.

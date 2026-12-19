@@ -628,6 +628,53 @@ int Server_Game::getPlayerCount() const
     return participants.size() - getSpectatorCount();
 }
 
+QString Server_Game::participantAddress(const Server_AbstractParticipant *participant)
+{
+    if (participant == nullptr || participant->getUserInfo() == nullptr) {
+        return QString();
+    }
+    return QString::fromStdString(participant->getUserInfo()->address());
+}
+
+int Server_Game::getSharedAddressCount(const Server_AbstractParticipant *participant) const
+{
+    const QString address = participantAddress(participant);
+    if (address.isEmpty()) {
+        return 1;
+    }
+    int count = 0;
+    for (const Server_AbstractParticipant *other : participants) {
+        if (participantAddress(other) == address) {
+            ++count;
+        }
+    }
+    return qMax(1, count);
+}
+
+void Server_Game::sendSharedAddressCount(Server_AbstractParticipant *participant)
+{
+    // A hint for pacing third-party requests (Scryfall's per-address limit), not game state: it goes
+    // straight to the one participant instead of through the replay log.
+    Event_PlayerPropertiesChanged event;
+    event.mutable_player_properties()->set_player_id(participant->getPlayerId());
+    event.mutable_player_properties()->set_shared_address_count(getSharedAddressCount(participant));
+    GameEventContainer *cont = prepareGameEvent(event, participant->getPlayerId());
+    participant->sendGameEvent(*cont);
+    delete cont;
+}
+
+void Server_Game::sendSharedAddressCountUpdates(const QString &address, Server_AbstractParticipant *except)
+{
+    if (address.isEmpty()) {
+        return;
+    }
+    for (auto *participant : participants) {
+        if (participant != except && participantAddress(participant) == address) {
+            sendSharedAddressCount(participant);
+        }
+    }
+}
+
 int Server_Game::getCardsInGame() const
 {
     QMutexLocker locker(&gameMutex);
@@ -1228,6 +1275,9 @@ void Server_Game::addPlayer(Server_AbstractUserInterface *userInterface,
 
     const QString playerName = QString::fromStdString(newParticipant->getUserInfo()->name());
     participants.insert(newParticipant->getPlayerId(), newParticipant);
+    // Everyone already behind this address now shares it with one more client; the newcomer's own
+    // count arrives with the joined event below.
+    sendSharedAddressCountUpdates(participantAddress(newParticipant), newParticipant);
     if (roleInfo.isSpectator) {
         allSpectatorsEver.insert(playerName);
     } else {
@@ -2648,6 +2698,7 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
     pendingTriggerEvents.clear();
     room->getServer()->removePersistentPlayer(QString::fromStdString(participant->getUserInfo()->name()), room->getId(),
                                               gameId, participant->getPlayerId());
+    const QString leavingAddress = participantAddress(participant);
     participants.remove(participant->getPlayerId());
     if (!participant->isSpectator()) {
         // CR 800.4m: the seat stays in turn order for effects that wait for that player's turn.
@@ -2692,6 +2743,9 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
     event.set_reason(reason);
     ges.enqueueGameEvent(event, participant->getPlayerId());
     ges.sendToGame(this);
+
+    // The clients left behind that address get their share of the request budget back.
+    sendSharedAddressCountUpdates(leavingAddress);
 
     bool playerActive = activePlayer == participant->getPlayerId();
     bool playerHost = hostId == participant->getPlayerId();

@@ -3327,7 +3327,7 @@ void Server_AbstractPlayer::getInfo(ServerInfo_Player *info,
                                     bool omniscient,
                                     bool withUserInfo)
 {
-    getProperties(*info->mutable_properties(), withUserInfo);
+    Server_AbstractParticipant::getInfo(info, recipient, omniscient, withUserInfo);
 
     // Deck lists are only shared with other players when the game is in Open Decklists mode,
     // so a player joining an open lobby can see every deck that was loaded before they joined.

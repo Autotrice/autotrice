@@ -34,4 +34,8 @@ message ServerInfo_PlayerProperties {
     repeated string completed_dungeons = 16;
     // Automated card effects / Commander rules (CR 702.131): player has the city's blessing (non-exclusive, persists)
     optional bool citys_blessing = 17;
+    // How many participants in this game share this player's connection address, the player included.
+    // Only ever set in the recipient's own entry (a private update), so a client can divide a
+    // per-address request budget - such as Scryfall's - without learning anyone else's address or grouping.
+    optional sint32 shared_address_count = 18;
 }
