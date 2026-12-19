@@ -64,14 +64,29 @@ inline bool watchZonesSupported(const QString &triggerZones)
     return true;
 }
 
+/// Appends the reasons for a card selector to @p out, in the same `valid:<prop>` shape the effect parsers emit: one
+/// per failing property, so a property that blocks several parameters groups under one tag. An empty selector names
+/// no property: it gets its own `valid:(none)` tag.
+inline void appendSelectorReasons(const ValidSelector &selector, QStringList &out)
+{
+    if (selector.source.isEmpty()) {
+        out.append(QStringLiteral("valid:(none)"));
+        return;
+    }
+    for (const QString &part : selector.unsupported) {
+        const QString reason = QStringLiteral("valid:") + part;
+        if (!out.contains(reason)) {
+            out.append(reason);
+        }
+    }
+}
+
 /// A card selector the server can judge: supported, and not about the trigger's own attachments.
 inline ValidSelector cardSelector(const QString &text, TriggerSpec &spec, const QString &key)
 {
+    Q_UNUSED(key); // the failing property is what the reason names now; naming the parameter is its own slice
     const ValidSelector selector = ValidSelector::parse(text.trimmed());
-    if (text.trimmed().isEmpty() || !selector.isSupported()) {
-        spec.unsupported.append(QStringLiteral("trigger-valid:") + key + QLatin1Char('.') +
-                                (text.trimmed().isEmpty() ? QStringLiteral("(none)") : text.trimmed()));
-    }
+    appendSelectorReasons(selector, spec.unsupported);
     return selector;
 }
 

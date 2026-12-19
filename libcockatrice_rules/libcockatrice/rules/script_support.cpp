@@ -138,9 +138,10 @@ const QHash<QString, QSet<QString>> &supportedApis()
           "StackDescription", "PileStep", "Zone", "RememberChosen"}},
         // Prompts, slice S2: the affected player picks the cards to discard from their hand (Mode$ TgtChoose
         // only) or the permanents to sacrifice. Sacrifice needs an explicit SacValid$ (Forge's default is Self).
+        // DISCARD-DEFINED: Mode$ Defined discards exactly the cards Defined / DefinedCards names, nobody picks.
         {"Discard",
-         {"Mode", "NumCards", "Defined", "ValidTgts", "TargetMin", "TargetMax", "DiscardValid", "RememberDiscarded",
-          "RememberDiscardingPlayers", "RevealNumber"}},
+         {"Mode", "NumCards", "Defined", "DefinedCards", "ValidTgts", "TargetMin", "TargetMax", "DiscardValid",
+          "RememberDiscarded", "RememberDiscardingPlayers", "RevealNumber"}},
         // RememberSacrificed (LKI-PAID): the sacrificed cards stay remembered for the later links of the resolve.
         {"Sacrifice",
          {"SacValid", "Amount", "Defined", "ValidTgts", "TargetMin", "TargetMax", "RememberSacrificed", "Exploit"}},
@@ -852,6 +853,56 @@ bool targetBoundIsComputable(const ScriptAbility &ability, const QString &value,
     return expr.isSupported() && !expr.usesTarget();
 }
 
+/// DISCARD-DEFINED: the card set a `Discard | Mode$ Defined` link names, as the server's discard arm reads it.
+/// `DelayTriggerRemembered` is the delayed trigger's carried cards, which the parser rewrites to `Remembered` for
+/// `Defined$` (card_script.cpp DELAY-S1); `DefinedCards$` is normalized here the same way.
+QString discardDefinedSet(const QString &value)
+{
+    const QString v = value.trimmed();
+    if (v == QLatin1String("DelayTriggerRemembered") || v == QLatin1String("DelayTriggerRememberedLKI")) {
+        return QStringLiteral("Remembered");
+    }
+    return v;
+}
+
+/// DISCARD-DEFINED: the reasons a `Discard | Mode$ Defined` link's `Defined / DefinedCards` can't be read: a
+/// `ValidHand$ <selector>` filter needs a player `Defined$` names and a selector the server understands; any other
+/// set is a card-valued `Defined$` form resolved anywhere (effects/discard_sacrifice_arm.cpp).
+QStringList discardDefinedReasons(const ScriptAbility &ability)
+{
+    QStringList reasons;
+    const QString cards = ability.param(QStringLiteral("DefinedCards")).trimmed();
+    const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
+    if (cards.isEmpty() && defined.isEmpty()) {
+        return {QStringLiteral("param:Discard.DefinedCards")};
+    }
+    if (cards.isEmpty()) {
+        return reasons; // Defined$ alone names the set (or the hand's player): the resolver judges it
+    }
+    if (cards.startsWith(QLatin1String("ValidHand "))) {
+        if (defined.isEmpty()) {
+            reasons.append(QStringLiteral("param:Discard.DefinedCards")); // whose hand?
+        }
+        const QString filter = cards.mid(QStringLiteral("ValidHand ").size()).trimmed();
+        if (filter.isEmpty()) {
+            reasons.append(QStringLiteral("param:Discard.DefinedCards"));
+        } else {
+            for (const QString &part : ValidSelector::parse(filter).unsupported) {
+                reasons.append(QStringLiteral("valid:") + part);
+            }
+        }
+        return reasons;
+    }
+    const DefinedSpec set = DefinedSpec::parse(discardDefinedSet(cards));
+    if (set.kind == DefinedSpec::Self) {
+        // The ability token on the stack is the source, not the card in hand, so the discard can't take it.
+        reasons.append(QStringLiteral("defined:Discard.Self"));
+    } else {
+        reasons.append(set.reasons(ability.api, false));
+    }
+    return reasons;
+}
+
 void checkParams(const ScriptAbility &ability,
                  const QSet<QString> &allowed,
                  QStringList &reasons,
@@ -1394,7 +1445,14 @@ void checkParams(const ScriptAbility &ability,
             continue;
         }
         if (key == QLatin1String("Defined") && allowed.contains(key) && !playerSupported(value.trimmed())) {
-            reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, value.trimmed()));
+            // DISCARD-DEFINED: with Mode$ Defined, Defined$ may name a card set instead of a player (the set is
+            // resolved anywhere; ValidHand uses the player form).
+            const bool cardSet = ability.api == QLatin1String("Discard") &&
+                                 ability.param(QStringLiteral("Mode")).trimmed() == QLatin1String("Defined") &&
+                                 DefinedSpec::parse(discardDefinedSet(value)).isSupported();
+            if (!cardSet) {
+                reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, value.trimmed()));
+            }
             continue;
         }
         if (key == QLatin1String("ValidPlayers") && allowed.contains(key)) {
@@ -1407,10 +1465,23 @@ void checkParams(const ScriptAbility &ability,
             // Hand: each affected player discards their whole hand, nothing to choose (wheels).
             // RevealDiscardAll: the hand is revealed and every DiscardValid$ card goes.
             // Random: the server's RNG picks. RevealYouChoose/LookYouChoose/YouChoose: the controller picks.
-            static const QSet<QString> modes = {"TgtChoose",     "Hand",      "Random",          "RevealYouChoose",
-                                                "LookYouChoose", "YouChoose", "RevealDiscardAll"};
+            // Defined: exactly the cards Defined / DefinedCards names go, nobody picks (discard_sacrifice_arm).
+            static const QSet<QString> modes = {"TgtChoose",     "Hand",      "Random",           "RevealYouChoose",
+                                                "LookYouChoose", "YouChoose", "RevealDiscardAll", "Defined"};
             if (!modes.contains(value.trimmed())) {
                 reasons.append(QStringLiteral("param:Discard.Mode"));
+            } else if (value.trimmed() == QLatin1String("Defined") && !ability.has(QStringLiteral("DefinedCards")) &&
+                       !ability.has(QStringLiteral("Defined"))) {
+                reasons.append(QStringLiteral("param:Discard.DefinedCards")); // nothing names what to discard
+            }
+            continue;
+        }
+        if (key == QLatin1String("DefinedCards") && ability.api == QLatin1String("Discard")) {
+            // DISCARD-DEFINED: only Mode$ Defined reads a card set; anything else would silently ignore it.
+            if (ability.param(QStringLiteral("Mode")).trimmed() == QLatin1String("Defined")) {
+                reasons.append(discardDefinedReasons(ability));
+            } else {
+                reasons.append(QStringLiteral("param:Discard.DefinedCards"));
             }
             continue;
         }
@@ -3793,7 +3864,7 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
         }
         reasons.append(registeredReasons);
         reasons.append(triggeredReasons);
-        return reasons;
+        return attributedZoneReasons(reasons);
     }
     const auto api = supportedApis().constFind(ability.api);
     if (api == supportedApis().constEnd()) {
@@ -3803,14 +3874,14 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
         checkTargets(ability, reasons);
         reasons.append(triggeredReasons);
     }
-    return reasons;
+    return attributedZoneReasons(reasons);
 }
 
 QStringList checkTriggerLine(const CardFace &face, const ScriptAbility &trigger, bool remembers, bool remembersPlayers)
 {
     QStringList reasons;
     checkTrigger(face, trigger, reasons, remembers, false, false, remembersPlayers);
-    return reasons;
+    return attributedZoneReasons(reasons);
 }
 
 QStringList checkEffectTriggerLine(const CardFace &face, const ScriptAbility &trigger, bool remembers)
@@ -3819,7 +3890,7 @@ QStringList checkEffectTriggerLine(const CardFace &face, const ScriptAbility &tr
     // printed `Static$ True` line (a granted trigger is not: it has no Effect entry to read or end).
     QStringList reasons;
     checkTrigger(face, trigger, reasons, remembers, true, true);
-    return reasons;
+    return attributedZoneReasons(reasons);
 }
 
 bool staticTriggerRuns(const CardFace &face, const ScriptAbility &trigger)
@@ -3839,14 +3910,14 @@ QStringList checkAbilityChain(const CardFace &face, const ScriptAbility &ability
     bool playerChosen = false;
     ChainFlow flow;
     checkChain(face, ability, reasons, targeted, playerChosen, flow);
-    return reasons;
+    return attributedZoneReasons(reasons);
 }
 
 QStringList checkStaticLine(const CardFace &face, const ScriptAbility &ability)
 {
     QStringList reasons;
     checkStatic(face, ability, reasons);
-    return reasons;
+    return attributedZoneReasons(reasons);
 }
 
 QStringList checkLinkParams(const ScriptAbility &ability,
@@ -3856,7 +3927,7 @@ QStringList checkLinkParams(const ScriptAbility &ability,
 {
     QStringList reasons;
     checkParams(ability, allowed, reasons, playerChosen, svars);
-    return reasons;
+    return attributedZoneReasons(reasons);
 }
 
 bool isPlayerProtectionPump(const ScriptAbility &ability)
@@ -4177,6 +4248,12 @@ ScriptAbility bindTempRememberedChooser(const ScriptAbility &branch, int playerI
 bool isIgnoredParam(const QString &key)
 {
     static const QSet<QString> ignored = {"TgtPrompt", "SacMessage", "PrecostDesc", "CostDesc", "IsCurse", "DeckHints",
+                                          // TEXT-ONLY: prompt and title text (what a chooser or target prompt shows,
+                                          // a reveal's heading, an announce line). The server speaks its own prompts,
+                                          // so the value changes no rule and never blocks an effect.
+                                          "ChoiceTitle", "AnnounceTitle", "PrimaryPrompt", "ShowCurrentCard",
+                                          "OptionQuestion", "OptionPrompt", "OrString", "RevealTitle", "SelectPrompt",
+                                          "RepeatOptionalMessage", "OptionalAbilityPrompt",
                                           // PW-LOYALTY: marks a loyalty ability; the loyalty cost and the once-per-turn
                                           // limit are enforced where the ability is activated and paid
                                           "Planeswalker", "Ultimate",
@@ -4412,6 +4489,18 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             entry.recognised = true;
             const EtbDevour devour = EtbDevour::parse(line);
             prefixed(devour.unsupported);
+        } else if (entry.family == QLatin1String("Backup")) {
+            // BACKUP: applied as the creature enters (server_enter_copy.cpp asks for the target,
+            // server_etb_counters.cpp puts the counters, the Animate handler grants the SVar's abilities). The keyword
+            // line has no target of its own: the SVar must be an Animate the server runs on the chosen creature.
+            entry.recognised = true;
+            const EtbBackup backup = EtbBackup::parse(line);
+            prefixed(backup.unsupported);
+            if (backup.unsupported.isEmpty() && !backup.isValid()) {
+                entry.reasons.append(QStringLiteral("keyword:Backup.shape"));
+            } else if (backup.isValid()) {
+                prefixed(backupGrantProblems(backup.svar, face.svars));
+            }
         } else if (const ProtectionSpec protection = ProtectionSpec::parse(line); protection.present) {
             // KW-PROTECTION: `Protection from <colour|everything|each color>` and `Protection:<ValidCard>[:<text>]`.
             entry.family = QStringLiteral("Protection");
@@ -4706,6 +4795,15 @@ FaceSupport checkSupport(const CardFace &face)
         result.abilities.append(entry);
     }
     checkKeywords(face, result.keywordLines);
+    // A reason may embed a comma list of zone words (`Origin$ Hand,Graveyard`): expand it so each zone keeps its
+    // tag instead of reading as a bare reason of its own in the coverage dump.
+    result.vetoReasons = attributedZoneReasons(result.vetoReasons);
+    for (AbilitySupport &entry : result.abilities) {
+        entry.reasons = attributedZoneReasons(entry.reasons);
+    }
+    for (KeywordSupport &line : result.keywordLines) {
+        line.reasons = attributedZoneReasons(line.reasons);
+    }
     auto cached = std::make_shared<CachedFaceSupport>(CachedFaceSupport{
         result,
         face.name,
@@ -4767,6 +4865,10 @@ bool FaceSupport::hasAutomatedEtb(const CardFace &face) const
     }
     for (const QString &k : face.keywords) {
         if (EtbCounter::parse(k, face.svars).isValid()) {
+            return true;
+        }
+        const EtbBackup backup = EtbBackup::parse(k);
+        if (backup.isValid() && backupGrantProblems(backup.svar, face.svars).isEmpty()) {
             return true;
         }
     }

@@ -3141,6 +3141,49 @@ std::optional<PendingResolve> EnterBatch::evaluateCopyOrChoiceOrDevour(Server_Ga
         }
     }
 
+    // BACKUP: the enters trigger's target and counters (and the abilities it grants), asked like the other enters
+    // choices so it is part of the entry's undo unit.
+    const QString backupKey = QStringLiteral("backup:%1").arg(prof);
+    if (!plan.usedLines.contains(backupKey)) {
+        bool hasBackup = false;
+        for (const QString &kw : face->keywords) {
+            const rules::EtbBackup parsed = rules::EtbBackup::parse(kw);
+            if (!parsed.unsupported.isEmpty() || parsed.isValid()) {
+                hasBackup = true;
+                break;
+            }
+        }
+        if (hasBackup && !etbVetoed) {
+            if (lookahead.losesOwnEtbAbilities()) {
+                plan.usedLines.insert(backupKey);
+            } else if (lookahead.abilityLossUncertain()) {
+                emitPreMoveRefusal(
+                    game, controller, card,
+                    {lookahead.uncertaintyReason, QStringLiteral("enters with Backup"), QStringLiteral("enter-copy")},
+                    ges);
+                plan.usedLines.insert(backupKey);
+                plan.manualFallback = true;
+                return std::nullopt;
+            }
+        }
+        if (!plan.usedLines.contains(backupKey)) {
+            bool settled = false;
+            bool refused = false;
+            if (std::optional<PendingResolve> q =
+                    evaluateEtbBackupPrompt(game, library, controller, card, ges, settled, refused)) {
+                plan.pendingLineKey = backupKey;
+                return q;
+            }
+            if (settled) {
+                plan.usedLines.insert(backupKey);
+            }
+            if (refused) {
+                plan.manualFallback = true;
+                return std::nullopt;
+            }
+        }
+    }
+
     // CR 303.4f: an Aura entering the battlefield without being cast chooses what it enchants.
     const QString hostKey = QStringLiteral("attachHost:%1").arg(prof);
     if (!plan.usedLines.contains(hostKey)) {

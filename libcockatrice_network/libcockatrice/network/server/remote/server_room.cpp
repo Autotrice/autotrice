@@ -613,7 +613,8 @@ void Server_Room::addPrereleaseEvent(int lobbyGameId,
                                      int rounds,
                                      int podSize,
                                      int roundMinutes,
-                                     const QString &code)
+                                     const QString &code,
+                                     const CommanderLimitedConfig &commanderLimited)
 {
     Server_PrereleaseStore &store = getServer()->getPrereleaseStore();
     const Server_PrereleaseStore::SavedEvent saved = store.get(code);
@@ -625,9 +626,9 @@ void Server_Room::addPrereleaseEvent(int lobbyGameId,
     const int useMinutes = resume ? saved.roundMinutes : roundMinutes;
     {
         QMutexLocker prereleaseLocker(&prereleaseLock);
-        prereleaseEvents.insert(
-            lobbyGameId, QSharedPointer<Server_PrereleaseEvent>::create(this, lobbyGameId, hostName, useCommander,
-                                                                        useRounds, usePodSize, useMinutes, code));
+        prereleaseEvents.insert(lobbyGameId, QSharedPointer<Server_PrereleaseEvent>::create(
+                                                 this, lobbyGameId, hostName, useCommander, useRounds, usePodSize,
+                                                 useMinutes, code, commanderLimited));
     }
     if (resume) {
         getServer()->getPrereleasePools().restoreEvent(lobbyGameId, hostName, code, saved.pools);

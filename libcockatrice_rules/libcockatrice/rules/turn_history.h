@@ -115,6 +115,9 @@ struct TurnHistory
     QHash<int, int> landPlays; ///< lands each player has played this turn (PLAY-PERMISSION); advisory, see Server_Game
     QHash<int, int> attackersDeclared; ///< creatures declared as attackers by each player
     QHash<int, int> discarded;         ///< cards each player discarded this turn
+    /// MAYHEM: the identities (only compared, like `entered`) of the cards discarded this turn, whoever discarded
+    /// them. Cleared when a turn begins, restored with the rest of the history when a resolve is undone.
+    QSet<quintptr> discardedCards;
     QHash<int, int> crimes;            ///< crimes each player committed this turn (CR 700.13, `CommittedCrimeThisTurn`)
     QHash<int, int> surveilled;        ///< cards each player surveilled this turn (`Count$YouSurveilThisTurn`)
     /// TokenCreatedOnce (OnlyFirst$): each player's first token-creation batch id this turn (absent if none yet).
@@ -207,6 +210,12 @@ struct TurnHistory
     [[nodiscard]] bool attackedYouLastTurn(int attackerId, int viewerId) const
     {
         return attackedPlayersLastTurn.value(attackerId).contains(viewerId);
+    }
+    /// MAYHEM: whether the card with identity @p card was discarded this turn, so it may be cast from a graveyard for
+    /// its Mayhem cost.
+    [[nodiscard]] bool wasDiscarded(quintptr card) const
+    {
+        return card != 0 && discardedCards.contains(card);
     }
     /// Whether any such move happened: true as soon as one matches, nullopt when none did but one could not be judged.
     [[nodiscard]] std::optional<bool>

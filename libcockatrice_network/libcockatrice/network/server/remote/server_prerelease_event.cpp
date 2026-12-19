@@ -21,9 +21,10 @@ Server_PrereleaseEvent::Server_PrereleaseEvent(Server_Room *_room,
                                                int rounds,
                                                int podSize,
                                                int _roundMinutes,
-                                               const QString &_code)
+                                               const QString &_code,
+                                               const CommanderLimitedConfig &_commanderLimited)
     : room(_room), lobbyGameId(_lobbyGameId), hostName(_hostName), code(_code), commanderSealed(_commanderSealed),
-      roundMinutes(_roundMinutes), event(rounds), podEvent(rounds, podSize),
+      roundMinutes(_roundMinutes), commanderLimited(_commanderLimited), event(rounds), podEvent(rounds, podSize),
       randBelow([](int bound) { return static_cast<int>(QRandomGenerator::global()->bounded(bound)); })
 {
 }
@@ -167,7 +168,7 @@ Response::ResponseCode Server_PrereleaseEvent::startNextRound(const QString &req
             gameIds.append(-1);
             continue;
         }
-        game->setPrereleaseMatch(lobbyGameId, tablePlayers, commanderSealed, draftEvent);
+        game->setPrereleaseMatch(lobbyGameId, tablePlayers, commanderSealed, draftEvent, commanderLimited);
         if (commanderSealed) {
             game->setMatchResultStrategy(new Server_CommanderPodMatchResult(sharedFromThis(), tablePlayers));
         } else {

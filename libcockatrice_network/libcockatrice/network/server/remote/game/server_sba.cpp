@@ -165,8 +165,8 @@ const QStringList &unmodelledPtKeywords()
         QStringLiteral("graft"),          QStringLiteral("fabricate"),  QStringLiteral("bloodthirst"),
         QStringLiteral("riot"),           QStringLiteral("unleash"),    QStringLiteral("sunburst"),
         QStringLiteral("amplify"),        QStringLiteral("devour"),     QStringLiteral("ravenous"),
-        QStringLiteral("backup"),         QStringLiteral("mutate"),     QStringLiteral("prototype"),
-        QStringLiteral("level"),          QStringLiteral("reconfigure"), QStringLiteral("squad"),
+        QStringLiteral("mutate"),         QStringLiteral("prototype"),  QStringLiteral("level"),
+        QStringLiteral("reconfigure"),    QStringLiteral("squad"),
     };
     return keywords;
 }
@@ -566,6 +566,25 @@ QString ptUntrustedReason(const rules::CardScriptLibrary &library, const Server_
         }
         if (!faceReason.isEmpty()) {
             break;
+        }
+    }
+    // BACKUP: a readable Backup line the server runs is modelled; one it can't (an unreadable shape, an SVar Animate
+    // can't grant, several lines) leaves the counters, possibly on itself, to the players, so its P/T is not trusted.
+    if (faceReason.isEmpty()) {
+        int readableBackups = 0;
+        for (const QString &keyword : face->keywords) {
+            if (!keyword.trimmed().startsWith(QLatin1String("Backup"), Qt::CaseInsensitive)) {
+                continue;
+            }
+            const rules::EtbBackup backup = rules::EtbBackup::parse(keyword);
+            if (!backup.isValid() || !rules::backupGrantProblems(backup.svar, face->svars).isEmpty()) {
+                readableBackups = -1000; // one the server won't run
+            } else {
+                ++readableBackups;
+            }
+        }
+        if (readableBackups < 0 || readableBackups > 1) {
+            faceReason = QStringLiteral("it has an ability the server does not apply (Backup)");
         }
     }
     if (faceReason.isEmpty()) {
