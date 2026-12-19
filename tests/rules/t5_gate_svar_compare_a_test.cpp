@@ -34,8 +34,6 @@ QStringList chainReasons(const QString &first, const QString &gate, const QMap<Q
     face.svars.insert(QStringLiteral("Gate"), gate);
     return checkAbilityChain(face, ScriptAbility::parse(first));
 }
-
-const QMap<QString, QString> kXPaid = {{QStringLiteral("X"), QStringLiteral("Count$xPaid")}};
 } // namespace
 
 TEST(T5GateSvarCompareA, EveryRegisteredFamilyRunsTheGate)
