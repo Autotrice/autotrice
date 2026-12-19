@@ -118,6 +118,22 @@ const char *kScripts[][2] = {
             "ReplacementEffects$ Guard\n"
             "SVar:Guard:Event$ DamageDone | Prevent$ True | ValidTarget$ Creature.IsImprinted+IsRemembered\n"},
     {"spark", "Name:Test Spark\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 1\n"},
+    // MILL-IMPRINT: a Mill that keeps what it mills on its source, and a permanent whose second ability reads them
+    // back with Defined$ Imprinted.
+    {"miller", "Name:Test Miller\nManaCost:2\nTypes:Artifact\n"
+               "A:AB$ Mill | Cost$ 0 | NumCards$ 2 | Defined$ You | Imprint$ True\n"},
+    {"reclaimer", "Name:Test Reclaimer\nManaCost:2\nTypes:Artifact\n"
+                  "A:AB$ Mill | Cost$ 0 | NumCards$ 2 | Defined$ You | Imprint$ True\n"
+                  "A:AB$ ChangeZone | Cost$ 0 | Defined$ Imprinted | Origin$ Graveyard | Destination$ Hand\n"},
+    // The Rest in Peace shapes: a milled card replaced into exile still counts, one put into a hand does not.
+    {"voidstone",
+     "Name:Test Voidstone\nManaCost:2\nTypes:Enchantment\n"
+     "R:Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Card | Destination$ Graveyard | ReplaceWith$ Exiled\n"
+     "SVar:Exiled:DB$ ChangeZone | Origin$ All | Destination$ Exile | Defined$ ReplacedCard\n"},
+    {"handstone",
+     "Name:Test Handstone\nManaCost:2\nTypes:Enchantment\n"
+     "R:Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Card | Destination$ Graveyard | ReplaceWith$ Moved\n"
+     "SVar:Moved:DB$ ChangeZone | Origin$ All | Destination$ Hand | Defined$ ReplacedCard\n"},
 };
 
 std::string makeDeck()
@@ -126,9 +142,9 @@ std::string makeDeck()
     for (int i = 0; i < 18; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name :
-         {"Test Outlaw", "Test Outlaw", "Test Mark", "Test Mark", "Test Brand", "Test Brand", "Test Ward", "Test Ward",
-          "Test Duo", "Test Duo", "Test Spark", "Test Spark", "Test Spark", "Test Spark"}) {
+    for (const char *name : {"Test Outlaw", "Test Outlaw", "Test Mark", "Test Mark", "Test Brand", "Test Brand",
+                             "Test Ward", "Test Ward", "Test Duo", "Test Duo", "Test Spark", "Test Spark", "Test Spark",
+                             "Test Spark", "Test Miller", "Test Reclaimer", "Test Voidstone", "Test Handstone"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -304,6 +320,18 @@ protected:
         cmd.set_card_id(card->getId());
         cmd.set_zone(ZoneNames::HAND);
         cmd.set_ability_index(0);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return players[0]->cmdActivateAbility(cmd, rc, ges);
+    }
+
+    Response::ResponseCode activateFromTable(Server_Card *card, int ability = 0)
+    {
+        Command_ActivateAbility cmd;
+        cmd.set_card_id(card->getId());
+        cmd.set_zone(ZoneNames::TABLE);
+        cmd.set_ability_index(ability);
+        cmd.set_pay_cost(false);
         ResponseContainer rc(0);
         GameEventStorage ges;
         return players[0]->cmdActivateAbility(cmd, rc, ges);
@@ -490,6 +518,139 @@ TEST_F(EffectImprintRememberTest, PreventLineNeedsTheCardInBothSetsAndUndoDropsI
     GameEventStorage boltGes2;
     ASSERT_EQ(resolve(players[0], bolt2, boltGes2), Response::RespOk);
     EXPECT_EQ(guarded->getDamage(), 1);
+}
+
+TEST_F(EffectImprintRememberTest, MillImprintKeepsTheMilledCardsOnTheSource)
+{
+    startGame();
+    Server_Card *miller = put(players[0], "Test Miller", ZoneNames::TABLE);
+    ASSERT_NE(miller, nullptr);
+    const QList<Server_Card *> top = zone(players[0], ZoneNames::DECK)->getCards().mid(0, 2);
+    ASSERT_EQ(top.size(), 2);
+    ASSERT_EQ(activateFromTable(miller), Response::RespOk);
+    Server_Card *ability = stackTop();
+    ASSERT_NE(ability, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], ability, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 2);
+    // Not merely remembered for this resolve: the milled cards are the source's imprinted cards afterwards.
+    EXPECT_EQ(miller->getImprintedCards(), top);
+}
+
+TEST_F(EffectImprintRememberTest, MillImprintIsReadByALaterDefinedImprintedLink)
+{
+    startGame();
+    Server_Card *reclaimer = put(players[0], "Test Reclaimer", ZoneNames::TABLE);
+    ASSERT_NE(reclaimer, nullptr);
+    const QList<Server_Card *> top = zone(players[0], ZoneNames::DECK)->getCards().mid(0, 2);
+    ASSERT_EQ(top.size(), 2);
+    ASSERT_EQ(activateFromTable(reclaimer, 0), Response::RespOk);
+    Server_Card *mill = stackTop();
+    ASSERT_NE(mill, nullptr);
+    GameEventStorage millGes;
+    ASSERT_EQ(resolve(players[0], mill, millGes), Response::RespOk) << noticeText(millGes).toStdString();
+    ASSERT_EQ(reclaimer->getImprintedCards(), top);
+    // The second ability's `Defined$ Imprinted` link reads the cards the Mill kept on the source.
+    ASSERT_EQ(activateFromTable(reclaimer, 1), Response::RespOk);
+    Server_Card *returner = stackTop();
+    ASSERT_NE(returner, nullptr);
+    Server_CardZone *hand = zone(players[0], ZoneNames::HAND);
+    const int handBefore = hand->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], returner, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(hand->getCards().size(), handBefore + 2);
+    for (Server_Card *card : top) {
+        EXPECT_TRUE(hand->getCards().contains(card));
+    }
+}
+
+TEST_F(EffectImprintRememberTest, MillImprintKeepsACardRedirectedToExile)
+{
+    startGame();
+    put(players[0], "Test Voidstone", ZoneNames::TABLE);
+    Server_Card *miller = put(players[0], "Test Miller", ZoneNames::TABLE);
+    ASSERT_NE(miller, nullptr);
+    const QList<Server_Card *> top = zone(players[0], ZoneNames::DECK)->getCards().mid(0, 2);
+    ASSERT_EQ(top.size(), 2);
+    ASSERT_EQ(activateFromTable(miller), Response::RespOk);
+    Server_Card *ability = stackTop();
+    ASSERT_NE(ability, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], ability, ges), Response::RespOk) << noticeText(ges).toStdString();
+    for (Server_Card *card : top) {
+        EXPECT_EQ(card->getZone()->getName(), QString(ZoneNames::EXILE));
+    }
+    // CR 701.17c: a milled card put into exile is still one the mill found.
+    EXPECT_EQ(miller->getImprintedCards(), top);
+}
+
+TEST_F(EffectImprintRememberTest, MillImprintDropsACardRedirectedToHand)
+{
+    startGame();
+    put(players[0], "Test Handstone", ZoneNames::TABLE);
+    Server_Card *miller = put(players[0], "Test Miller", ZoneNames::TABLE);
+    ASSERT_NE(miller, nullptr);
+    const QList<Server_Card *> top = zone(players[0], ZoneNames::DECK)->getCards().mid(0, 2);
+    ASSERT_EQ(top.size(), 2);
+    ASSERT_EQ(activateFromTable(miller), Response::RespOk);
+    Server_Card *ability = stackTop();
+    ASSERT_NE(ability, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], ability, ges), Response::RespOk) << noticeText(ges).toStdString();
+    for (Server_Card *card : top) {
+        EXPECT_EQ(card->getZone()->getName(), QString(ZoneNames::HAND));
+    }
+    // CR 701.17c: a card put into a hidden zone (a hand) is not one a later link can find as milled.
+    EXPECT_TRUE(miller->getImprintedCards().isEmpty());
+}
+
+TEST_F(EffectImprintRememberTest, MillImprintUndoClearsTheSetAndRestoresTheLibrary)
+{
+    startGame();
+    Server_Card *miller = put(players[0], "Test Miller", ZoneNames::TABLE);
+    ASSERT_NE(miller, nullptr);
+    Server_CardZone *deck = zone(players[0], ZoneNames::DECK);
+    const QList<Server_Card *> before = deck->getCards();
+    ASSERT_EQ(activateFromTable(miller), Response::RespOk);
+    Server_Card *ability = stackTop();
+    ASSERT_NE(ability, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], ability, ges), Response::RespOk) << noticeText(ges).toStdString();
+    ASSERT_EQ(miller->getImprintedCards().size(), 2);
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_TRUE(miller->getImprintedCards().isEmpty());
+    EXPECT_EQ(deck->getCards(), before);
+}
+
+TEST_F(EffectImprintRememberTest, MillImprintUndoAfterALaterLinkConsumedTheCards)
+{
+    startGame();
+    Server_Card *reclaimer = put(players[0], "Test Reclaimer", ZoneNames::TABLE);
+    ASSERT_NE(reclaimer, nullptr);
+    Server_CardZone *deck = zone(players[0], ZoneNames::DECK);
+    const QList<Server_Card *> before = deck->getCards();
+    Server_CardZone *hand = zone(players[0], ZoneNames::HAND);
+    const int handBefore = hand->getCards().size();
+    ASSERT_EQ(activateFromTable(reclaimer, 0), Response::RespOk);
+    Server_Card *mill = stackTop();
+    ASSERT_NE(mill, nullptr);
+    GameEventStorage millGes;
+    ASSERT_EQ(resolve(players[0], mill, millGes), Response::RespOk) << noticeText(millGes).toStdString();
+    ASSERT_EQ(activateFromTable(reclaimer, 1), Response::RespOk);
+    Server_Card *returner = stackTop();
+    ASSERT_NE(returner, nullptr);
+    GameEventStorage returnGes;
+    ASSERT_EQ(resolve(players[0], returner, returnGes), Response::RespOk) << noticeText(returnGes).toStdString();
+    ASSERT_EQ(hand->getCards().size(), handBefore + 2);
+    // Undo the link that consumed the imprinted cards, then the mill: the set clears and the library comes back.
+    GameEventStorage undoReturn;
+    ASSERT_EQ(undoResolve(players[0], undoReturn), Response::RespOk);
+    ASSERT_EQ(hand->getCards().size(), handBefore);
+    GameEventStorage undoMill;
+    ASSERT_EQ(undoResolve(players[0], undoMill), Response::RespOk);
+    EXPECT_TRUE(reclaimer->getImprintedCards().isEmpty());
+    EXPECT_EQ(deck->getCards(), before);
 }
 
 } // namespace
