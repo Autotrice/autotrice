@@ -1715,8 +1715,6 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         // attachments.
         facts.dealtDamageKnown = true;
         facts.dealtDamage = card->getDamage() > 0;
-        facts.suspectedKnown = true;
-        facts.isSuspected = card->isSuspected();
         facts.preparedKnown = true;
         facts.prepared = card->isPrepared();
         facts.ringbearerKnown = true;
@@ -2467,6 +2465,10 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
     // on who is asking: a face-down exiled card's foretold state is hidden from the other players.
     facts.foretoldKnown = !card->getFaceDown() || youControl;
     facts.foretold = card->getForetoldEpoch() >= 0;
+    // `IsSuspected`: the designation the server keeps on the card (Server_Card::isSuspected). Like `foretold`, it is
+    // read after the base-facts caches: a face-down card of another player is hidden, so its answer is Unknown, not No.
+    facts.suspectedKnown = !card->getFaceDown() || youControl;
+    facts.isSuspected = card->isSuspected();
     if (noHostCache) {
         noHostCache->sourceFactsNoHost.insert(card, facts);
     }
