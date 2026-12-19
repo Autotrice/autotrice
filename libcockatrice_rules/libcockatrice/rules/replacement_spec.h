@@ -148,6 +148,9 @@ struct ReplacementSpec
     /// `Event$ Moved` zone filters (Forge names, `Battlefield`, `Graveyard`, ...); empty means any.
     QStringList origins;
     QStringList destinations;
+    /// `ActiveZones$` (Forge zone names, comma-separated); empty when the line names none. A holder's line is active
+    /// only while the holder is in one of these zones (an Effect's line is active while the Effect is).
+    QStringList activeZones;
     QString validCard; ///< ValidCard$ (Moved) or ValidTarget$ (DamageDone), verbatim.
 
     /**
@@ -518,13 +521,20 @@ struct ReplacementSpec
     };
     HolderState entersTappedHolder = HolderState::Any;
 
-    /// `RememberedEntersWithCounters`: the counters the remembered card enters with, and the type restriction beyond
-    /// `IsRemembered` (Heroic Return's `Hero.IsRemembered`; empty/`Card` for no further restriction).
+    /// `RememberedEntersWithCounters`: the counters an entering card gets from an Effect's or a permanent's
+    /// `Event$ Moved | Destination$ Battlefield | ReplaceWith$ <DB$ PutCounter | Defined$ ReplacedCard | ETB$ True>`
+    /// line. The subject is `ValidCard$`: `<selector>.IsRemembered` (the Effect remembered it; Heroic Return's
+    /// `Hero.IsRemembered`), `Card.EffectSource` (it is the Effect's own source card), or any other selector the
+    /// server can judge (Arlinn's `Creature.YouCtrl`).
     struct RememberedCounters
     {
-        ValidSelector validCard;
+        ValidSelector validCard;     ///< the entering card must match (empty when the subject is only `.IsRemembered`)
+        bool needsRemembered = true; ///< the subject was `<selector>.IsRemembered`: the card is in the Effect's set
+        bool effectSource = false;   ///< the subject was `Card.EffectSource`: the card is the Effect's source card
         QStringList counterTypes;
-        int counterNum = 0;
+        int counterNum = 0;          ///< literal `CounterNum$`
+        QString counterExpr;         ///< `CounterNum$` as a `CountExpr` when not a literal (`Count$ChosenNumber`, ...)
+        bool afterSelfExile = false; ///< the body's `SubAbility$` is the self-exile tail
     } rememberedCounters;
 
     /**
