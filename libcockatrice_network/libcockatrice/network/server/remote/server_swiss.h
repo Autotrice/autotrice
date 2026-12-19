@@ -5,6 +5,7 @@
 #ifndef SERVER_SWISS_H
 #define SERVER_SWISS_H
 
+#include <QJsonObject>
 #include <QList>
 #include <QSet>
 #include <QString>
@@ -119,6 +120,10 @@ public:
 
     /** Whether @p player's table in @p round has a recorded result (a bye counts). */
     bool hasResult(int round, const QString &player) const;
+
+    /** The whole event state as JSON, and back: for keeping an event across a restart. */
+    QJsonObject toJson() const;
+    static Event fromJson(const QJsonObject &json);
 
 private:
     int maxRounds;

@@ -56,11 +56,16 @@ public:
                            bool commanderSealed = false,
                            int rounds = 3,
                            int podSize = 4,
-                           int roundMinutes = 50);
+                           int roundMinutes = 50,
+                           const QString &code = {});
 
     bool isCommanderSealed() const
     {
         return commanderSealed;
+    }
+    const QString &getCode() const
+    {
+        return code;
     }
 
     int getLobbyGameId() const
@@ -109,6 +114,9 @@ public:
     /** Test hook: a deterministic shuffle. */
     void setRandom(swiss::RandBelow randBelow);
 
+    /** Restores a resumed event's rounds, results and clock from its saved state, and sends them to the lobby. */
+    void restoreEngine(const QJsonObject &state);
+
     // Server_MatchGameFactory
     Server_Game *createMatchGame(const GameConfig &config, int &outGameId) override;
     Server_AbstractUserInterface *getUserInterface(const QString &playerName) override;
@@ -118,6 +126,7 @@ private:
     Server_Room *room;
     const int lobbyGameId;
     const QString hostName;
+    const QString code;
     const bool commanderSealed;
     const int roundMinutes;
     QDateTime roundStartedAt; ///< when the current round was paired (invalid before round 1)
@@ -136,6 +145,8 @@ private:
     void sendToLobby(const ::google::protobuf::Message &gameEvent) const;
     void sendPairings() const;
     void sendStandings() const;
+    /** Writes the event's settings, pools and engine state to the store. Call under @c mutex. */
+    void persist() const;
 };
 
 /**

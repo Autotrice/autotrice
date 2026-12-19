@@ -6,6 +6,7 @@
 #define SERVER_PRERELEASE_STORE_H
 
 #include <QHash>
+#include <QJsonObject>
 #include <QList>
 #include <QMutex>
 #include <QString>
@@ -28,6 +29,8 @@ public:
         int podSize = 4;
         int roundMinutes = 50;
         QHash<QString, QList<PrereleasePoolCard>> pools;
+        /** The event engine's state (pairings, results, clock), for resuming the rounds too. */
+        QJsonObject engine;
     };
 
     explicit Server_PrereleaseStore(QString filePath = {});
