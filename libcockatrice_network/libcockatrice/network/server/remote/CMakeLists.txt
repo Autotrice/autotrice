@@ -56,6 +56,9 @@ set(HEADERS
     server_swiss_pods.h
     server_prerelease_event.h
     server_prerelease_deck_validation.h
+    server_draft.h
+    server_draft_event.h
+    server_draft_deck_validation.h
     serverinfo_user_container.h
 )
 
@@ -195,6 +198,9 @@ add_library(
   server_swiss_pods.cpp
   server_prerelease_event.cpp
   server_prerelease_deck_validation.cpp
+  server_draft.cpp
+  server_draft_event.cpp
+  server_draft_deck_validation.cpp
   serverinfo_user_container.cpp
 )
 

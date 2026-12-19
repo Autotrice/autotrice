@@ -59,6 +59,8 @@ message ServerInfo_Game {
     optional bool prerelease_event = 19;
     // a prerelease match game: the lobby game id of its event
     optional sint32 prerelease_event_id = 20 [default = -1];
+    // a Draft Commander game: the seated players draft in the lobby, then play one Commander pod
+    optional bool draft_event = 22;
     // the event is a sealed Commander event (Commander decks, Commander pods); only meaningful with
     // prerelease_event
     optional bool sealed_commander = 21 [default = false];
