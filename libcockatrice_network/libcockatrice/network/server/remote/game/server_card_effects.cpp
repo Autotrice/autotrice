@@ -5192,8 +5192,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     // WARD-PICK: a target answered in a prompt (a Charm mode, an offered trigger, an Aura with no arrow) becomes a
     // target just like one an arrow names, so each Ward on a permanent an opponent controls asks the spell's controller
     // to pay now. There is no stack to put the Ward trigger on while this spell resolves, so the payment is asked
-    // inline; unpaid (or unpayable, CR 118.3), the spell is countered and nothing else of it happens. Only mana costs
-    // are paid here: the payer's picks and moves (PayLife, Discard, Sac) stay a gap, as for a Ward the offer can't pay.
+    // inline; declined, the spell is countered and nothing else of it happens. An empty payment plan is not a refusal:
+    // they pay by hand, as for the Ward offer. Only mana costs are paid here: the payer's picks and moves (PayLife,
+    // Discard, Sac) stay a gap, as for a Ward the offer can't pay.
     if (!fizzled && !wardOffer && promptPickedTargets) {
         for (const int index : std::as_const(targetedIdx)) {
             for (const Target &picked : linkTargets.value(index)) {
@@ -5235,15 +5236,13 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     if (!unlessOwed(wardSpec, cost, wardContext, owedCost, costText, owedFree)) {
                         return QStringLiteral("can't work out what Ward %1 costs; resolve it by hand").arg(cost);
                     }
-                    const rules::ManaPool poolNow = unlessPoolLeft.contains(caster->getPlayerId())
-                                                        ? unlessPoolLeft.value(caster->getPlayerId())
-                                                        : CostPayer::poolOf(caster);
-                    const rules::ManaPool spend =
-                        owedFree ? rules::ManaPool() : unlessPayment(owedCost, poolNow, unlessConv(caster, library));
                     bool paid = false;
                     if (owedFree) {
                         paid = true;
-                    } else if (!spend.isEmpty()) {
+                    } else {
+                        // Ask first, as the Ward offer does: an empty plan only means the server can't choose the
+                        // payment (a short pool with untapped lands, a colour or hybrid choice, mana conversion),
+                        // and then the payer pays by hand. CR 118.3 is for them to judge, not for the pool to.
                         PromptSpec spec;
                         spec.kind = PromptSpec::UnlessPay;
                         spec.responderId = caster->getPlayerId();
@@ -5256,16 +5255,23 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                             return prompts.refusal; // empty when cursor->needed holds the question to ask
                         }
                         paid = keys.first() == QLatin1String("pay");
-                    } // else they can't pay it (CR 118.3): nothing is asked, the spell is countered
-                    if (paid && !owedFree && !spend.isEmpty()) {
-                        if (!unlessPoolLeft.contains(caster->getPlayerId())) {
-                            unlessPoolLeft.insert(caster->getPlayerId(), poolNow);
+                    }
+                    if (paid && !owedFree) {
+                        // The pool is read after the answer: they may have paid or tapped mana meanwhile.
+                        const rules::ManaPool poolNow = unlessPoolLeft.contains(caster->getPlayerId())
+                                                            ? unlessPoolLeft.value(caster->getPlayerId())
+                                                            : CostPayer::poolOf(caster);
+                        const rules::ManaPool spend = unlessPayment(owedCost, poolNow, unlessConv(caster, library));
+                        if (!spend.isEmpty()) {
+                            if (!unlessPoolLeft.contains(caster->getPlayerId())) {
+                                unlessPoolLeft.insert(caster->getPlayerId(), poolNow);
+                            }
+                            rules::ManaPool &pool = unlessPoolLeft[caster->getPlayerId()];
+                            for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
+                                pool.at(i) -= spend.at(i);
+                            }
+                            unlessPayments.append({caster, spend});
                         }
-                        rules::ManaPool &pool = unlessPoolLeft[caster->getPlayerId()];
-                        for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
-                            pool.at(i) -= spend.at(i);
-                        }
-                        unlessPayments.append({caster, spend});
                     }
                     if (!paid) {
                         fizzled = true;

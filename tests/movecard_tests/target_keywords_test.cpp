@@ -162,6 +162,7 @@ const char *kScripts[][2] = {
              "SVar:DBKill:DB$ Destroy | ValidTgts$ Artifact | TgtPrompt$ Choose an artifact.\n"
              "SVar:DBGain:DB$ GainLife | LifeAmount$ 1 | SpellDescription$ Gain 1 life.\n"},
     {"wardart", "Name:Test Ward Artifact\nManaCost:2\nTypes:Artifact\nK:Ward:2\n"},
+    {"wardhybrid", "Name:Test Ward Hybrid\nManaCost:2\nTypes:Artifact\nK:Ward:W/U\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -174,7 +175,7 @@ std::string makeDeck()
                              "Test Player Ward",    "Test Red Sorcery",  "Test Flash Granter", "Test Sorcery",
                              "Test Shock",          "Test Shock",        "Test Bolt",          "Test Bolt",
                              "Test Bolt",           "Test White Bolt",   "Test White Bolt",    "Test Raid",
-                             "Test Ward Artifact"}) {
+                             "Test Ward Artifact",  "Test Ward Hybrid"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -662,6 +663,100 @@ TEST_F(TargetKeywordsTest, PayingWardForAPromptPickedTargetLetsTheSpellResolve)
     ASSERT_EQ(answerPrompt(players[0], game->getPendingResolve()->promptId, {0}), Response::RespOk);
     EXPECT_EQ(players[0]->getCounters().value(colorless)->getCount(), 0) << "the Ward cost was paid";
     EXPECT_EQ(warded->getZone()->getName(), QString(ZoneNames::GRAVE)) << "paid: the spell still resolves";
+    EXPECT_EQ(spell->getZone()->getName(), QString(ZoneNames::GRAVE));
+}
+
+TEST_F(TargetKeywordsTest, WardForAPromptPickedTargetIsAskedWithAShortPool)
+{
+    // One mana floating is short of Ward {2}, but the caster may still have untapped lands: the server must ask,
+    // not decide from the pool alone that the cost is unpayable and counter the spell.
+    startGame();
+    Server_Card *warded = place(players[1], "Test Ward Artifact", ZoneNames::TABLE);
+    ASSERT_NE(warded, nullptr);
+    ASSERT_NE(place(players[0], "Forest", ZoneNames::TABLE), nullptr); // untapped: the pool does not count it
+    Server_Card *spell = place(players[0], "Test Raid", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage castGes;
+    game->openCastChoices(castGes);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    int killMode = -1;
+    for (int i = 0; i < game->getPendingResolve()->spec.options.size(); ++i) {
+        if (game->getPendingResolve()->spec.options[i].key == "DBKill") {
+            killMode = i;
+        }
+    }
+    ASSERT_GE(killMode, 0);
+    ASSERT_EQ(answerPrompt(players[0], game->getPendingResolve()->promptId, {unsigned(killMode)}), Response::RespOk);
+    const int colorless = ManaTapper::counterIdFor(players[0], QLatin1Char('C'));
+    ASSERT_GE(colorless, 0);
+    players[0]->getCounters().value(colorless)->setCount(1);
+
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::PickCards);
+    int target = -1;
+    const QList<PromptOption> options = game->getPendingResolve()->spec.options;
+    for (int i = 0; i < options.size(); ++i) {
+        if (options[i].cardId == warded->getId()) {
+            target = i;
+        }
+    }
+    ASSERT_GE(target, 0);
+    ASSERT_EQ(answerPrompt(players[0], game->getPendingResolve()->promptId, {unsigned(target)}), Response::RespOk);
+
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the caster is asked even though the pool is short";
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[0]->getPlayerId());
+
+    // Declining counters the spell.
+    ASSERT_EQ(answerPrompt(players[0], game->getPendingResolve()->promptId, {1}), Response::RespOk);
+    EXPECT_EQ(warded->getZone()->getName(), QString(ZoneNames::TABLE));
+    EXPECT_EQ(spell->getZone()->getName(), QString(ZoneNames::GRAVE));
+}
+
+TEST_F(TargetKeywordsTest, PayingWardForAPromptPickedTargetWithAPaymentChoiceLetsItResolve)
+{
+    // Ward {W/U} with both colours floating: the server can't choose the payment, so the caster is asked and pays
+    // by hand instead of the spell being countered.
+    startGame();
+    Server_Card *warded = place(players[1], "Test Ward Hybrid", ZoneNames::TABLE);
+    ASSERT_NE(warded, nullptr);
+    Server_Card *spell = place(players[0], "Test Raid", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage castGes;
+    game->openCastChoices(castGes);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    int killMode = -1;
+    for (int i = 0; i < game->getPendingResolve()->spec.options.size(); ++i) {
+        if (game->getPendingResolve()->spec.options[i].key == "DBKill") {
+            killMode = i;
+        }
+    }
+    ASSERT_GE(killMode, 0);
+    ASSERT_EQ(answerPrompt(players[0], game->getPendingResolve()->promptId, {unsigned(killMode)}), Response::RespOk);
+    for (const QChar color : {QLatin1Char('W'), QLatin1Char('U')}) {
+        const int id = ManaTapper::counterIdFor(players[0], color);
+        ASSERT_GE(id, 0);
+        players[0]->getCounters().value(id)->setCount(1);
+    }
+
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::PickCards);
+    int target = -1;
+    const QList<PromptOption> options = game->getPendingResolve()->spec.options;
+    for (int i = 0; i < options.size(); ++i) {
+        if (options[i].cardId == warded->getId()) {
+            target = i;
+        }
+    }
+    ASSERT_GE(target, 0);
+    ASSERT_EQ(answerPrompt(players[0], game->getPendingResolve()->promptId, {unsigned(target)}), Response::RespOk);
+
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "a payment choice still asks the caster";
+    ASSERT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay);
+    ASSERT_EQ(answerPrompt(players[0], game->getPendingResolve()->promptId, {0}), Response::RespOk);
+    EXPECT_EQ(warded->getZone()->getName(), QString(ZoneNames::GRAVE)) << "paid: the Raid's mode still resolves";
     EXPECT_EQ(spell->getZone()->getName(), QString(ZoneNames::GRAVE));
 }
 
