@@ -4,10 +4,12 @@
 #include <QFile>
 #include <QTemporaryDir>
 #include <gtest/gtest.h>
+#include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/etb_counter.h>
 #include <libcockatrice/rules/hand_size_static.h>
+#include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/panharmonicon_static.h>
 #include <libcockatrice/rules/pt_static.h>
 #include <libcockatrice/rules/replacement_spec.h>
@@ -2528,4 +2530,73 @@ TEST(ManualTokenTypes, MatchManualTokenResolvesUniqueAgreedDisambiguatedAndFallb
     const auto wrongColorHeartwood = library.matchManualToken("Heartwood", "w", "");
     EXPECT_TRUE(wrongColorHeartwood.scriptKey.isEmpty());
     EXPECT_EQ(wrongColorHeartwood.agreedTypes, (QStringList{"Artifact", "Heartwood"}));
+}
+
+// CONT-BECOMES: a line that turns a permanent into another kind of permanent (types, colour, no abilities, and a
+// granted ability) runs when each layer's reader runs.
+TEST(CardScriptParse, CombinedBecomesStaticRunsWhenEachLayerRuns)
+{
+    const auto veto = [](const char *script) {
+        const QString text = QStringLiteral("Name:Test\nTypes:Enchantment\n") + QString::fromLatin1(script);
+        return checkSupport(CardScript::parse(text).faces[0]).vetoReasons;
+    };
+    const char *const runs[] = {
+        // A land with a new land type and an added mana ability.
+        "S:Mode$ Continuous | Affected$ Land.nonBasic | AddType$ Mountain | RemoveLandTypes$ True\n",
+        // "Enchanted permanent is a colorless Forest land."
+        "S:Mode$ Continuous | AffectedDefined$ Enchanted | SetColor$ Colorless | AddType$ Land & Forest | "
+        "RemoveCardTypes$ True | RemoveLandTypes$ True\n",
+        // "Enchanted permanent is a colorless land with '{T}: Add {C}' and loses all other card types and abilities."
+        "S:Mode$ Continuous | AffectedDefined$ Enchanted | SetColor$ Colorless | AddType$ Land | "
+        "RemoveCardTypes$ True | RemoveAllAbilities$ True | AddAbility$ ABMana\n"
+        "SVar:ABMana:AB$ Mana | Cost$ T | Produced$ C\n",
+        // The Clue, Food and Treasure shapes: a new artifact type, no old types or abilities, a granted ability.
+        "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Permanent | SetColor$ Colorless | AddType$ Clue & "
+        "Artifact | RemoveCardTypes$ True | RemoveAllAbilities$ True | AddAbility$ ClueSac\n"
+        "SVar:ClueSac:AB$ Draw | Cost$ 2 Sac<1/CARDNAME> | NumCards$ 1\n",
+        "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Permanent | SetColor$ Colorless | AddType$ Food & "
+        "Artifact | RemoveCardTypes$ True | RemoveAllAbilities$ True | AddAbility$ FoodSac\n"
+        "SVar:FoodSac:AB$ GainLife | Cost$ 2 T Sac<1/CARDNAME> | LifeAmount$ 3\n",
+        "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Permanent | AddType$ Artifact & Treasure | "
+        "RemoveCardTypes$ True | RemoveArtifactTypes$ True | AddAbility$ TreasureSac | RemoveAllAbilities$ True\n"
+        "SVar:TreasureSac:AB$ Mana | Cost$ T Sac<1/CARDNAME> | Produced$ Any\n",
+        // A land that loses its land types and abilities and gains two mana abilities.
+        "S:Mode$ Continuous | Affected$ Land.nonBasic+OppCtrl | RemoveAllAbilities$ True | RemoveLandTypes$ True | "
+        "AddAbility$ ABMana\nSVar:ABMana:AB$ Mana | Cost$ T | Produced$ Any | Amount$ 1\n",
+        "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Land | RemoveLandTypes$ True | "
+        "RemoveAllAbilities$ True | AddAbility$ ABManaC & ABManaAny\n"
+        "SVar:ABManaC:AB$ Mana | Cost$ T | Produced$ C\n"
+        "SVar:ABManaAny:AB$ Mana | Cost$ T PayLife<1> | Produced$ Any\n",
+    };
+    for (const char *script : runs) {
+        const QStringList reasons = veto(script);
+        EXPECT_TRUE(reasons.isEmpty()) << script << ": " << reasons.join(',').toStdString();
+    }
+    // A name change has no server reader: the line stays manual and names that key.
+    const QStringList named =
+        veto("S:Mode$ Continuous | AffectedDefined$ Enchanted | AddType$ Citizen | SetName$ Humble Merchant\n");
+    EXPECT_TRUE(named.contains(QStringLiteral("static-param:Continuous.SetName"))) << named.join(',').toStdString();
+}
+
+// RemoveLandTypes$ is applied by the server apart from TypeGrant's added/removed types, so a line with only that
+// removal still runs (and can carry granted mana abilities).
+TEST(CardScriptParse, LandTypeRemovalAloneRunsWithoutAddedTypes)
+{
+    const QString text = QStringLiteral("Name:Test\nTypes:Enchantment\n"
+                                        "S:Mode$ Continuous | Affected$ Land.nonBasic+OppCtrl | "
+                                        "RemoveAllAbilities$ True | RemoveLandTypes$ True | AddAbility$ ABMana\n"
+                                        "SVar:ABMana:AB$ Mana | Cost$ T | Produced$ Any | Amount$ 1\n");
+    const CardFace face = CardScript::parse(text).faces[0];
+    ASSERT_EQ(face.statics.size(), 1);
+    EXPECT_TRUE(TypeGrant::isOn(face.statics[0]));
+    EXPECT_TRUE(TypeGrant::removesLandTypesOf(face.statics[0]));
+    TypeGrant types = TypeGrant::parse(face.statics[0], face.svars);
+    EXPECT_TRUE(types.unsupported.contains(QStringLiteral("param:RemoveLandTypes")))
+        << types.unsupported.join(',').toStdString();
+    types.unsupported.removeAll(QStringLiteral("param:RemoveLandTypes"));
+    EXPECT_TRUE(types.unsupported.isEmpty()) << types.unsupported.join(',').toStdString();
+    EXPECT_FALSE(types.supported()); // nothing for TypeGrant itself: the removal rides the server's flag
+    const AbilityGrant grant = AbilityGrant::parse(face.statics[0], face);
+    EXPECT_TRUE(grant.supported()) << grant.unsupported.join(',').toStdString();
+    EXPECT_TRUE(grant.manaOnly) << grant.manaAbilities.size() << "/" << grant.abilities.size();
 }

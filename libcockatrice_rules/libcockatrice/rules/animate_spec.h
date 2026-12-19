@@ -99,6 +99,18 @@ struct AnimateSpec
     /// (EndOfTurnBuff::removeAllAbilities, read by abilityLossOf like a `RemoveAllAbilities$` static). Not combined
     /// with grants in the same line.
     bool removeAllAbilities = false;
+    /// M5c: `RemoveThisAbility$ True`: the activated ability that made this animation is removed while it stands (a
+    /// Licid stops being a creature and cannot turn itself into a second Aura).
+    bool removeThisAbility = false;
+    /// M5c: `RevertCost$ <cost>`: what the controller may pay to end the animation early. Recorded on the buff; the
+    /// payment itself is offered by hand.
+    QString revertCost;
+    /// M5c: `RemoveEnchantmentTypes$ True`: the enchantment subtypes go (layer 4); read as RemoveSubTypes, as the only
+    /// cards using it animate a creature into an Aura whose added subtypes come back.
+    bool removeEnchantmentTypes = false;
+    /// M5c: `Keywords$ Enchant:<selector>`: the Aura's enchant restriction, kept beside `keywords` (the keyword walk
+    /// does not read it; attach legality does).
+    QStringList enchantKeywords;
     Duration duration = EndOfTurn;
     /// UntilUntaps / AsLongAsControl / AsLongAsInPlay / UntilHostLeavesPlay: the animation lapses when its source
     /// stops holding.

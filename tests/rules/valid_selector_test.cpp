@@ -258,6 +258,103 @@ TEST(ValidSelectorState, WasDealtDamageThisTurn)
     EXPECT_EQ(s.matches(c), Match::No);
 }
 
+// Pillar 04 tail: the remaining selector properties the server answers from its facts.
+TEST(ValidSelectorState, FaceUpIsTheOtherSideOfFaceDown)
+{
+    CardFacts c = creature(2, 2, 2);
+    EXPECT_EQ(test("Creature.faceUp", c), Match::Unknown);
+    c.faceDownKnown = true;
+    EXPECT_EQ(test("Creature.faceUp", c), Match::Yes);
+    EXPECT_EQ(test("Creature.!faceUp", c), Match::No);
+    c.faceDown = true;
+    EXPECT_EQ(test("Creature.faceUp", c), Match::No);
+    EXPECT_EQ(test("Creature.!faceUp", c), Match::Yes);
+}
+
+TEST(ValidSelectorState, DealtDamageThisTurnReadsTheHistory)
+{
+    CardFacts c = creature(2, 2, 2);
+    EXPECT_EQ(test("Creature.dealtDamageThisTurn", c), Match::Unknown);
+    c.dealtDamageByKnown = true;
+    EXPECT_EQ(test("Creature.dealtDamageThisTurn", c), Match::No);
+    c.dealtDamageByThisTurn = true;
+    EXPECT_EQ(test("Creature.dealtDamageThisTurn", c), Match::Yes);
+}
+
+TEST(ValidSelectorState, TopOfZoneProps)
+{
+    CardFacts c = creature(2, 2, 2);
+    EXPECT_EQ(test("Creature.TopLibrary", c), Match::Unknown); // no zone read
+    c.zoneName = "deck";
+    EXPECT_EQ(test("Creature.TopLibrary", c), Match::Unknown); // order not read
+    c.topOfZoneKnown = true;
+    EXPECT_EQ(test("Creature.TopLibrary", c), Match::No);
+    c.isTopOfZone = true;
+    EXPECT_EQ(test("Creature.TopLibrary", c), Match::Yes);
+    c.zoneName = "grave";
+    EXPECT_EQ(test("Creature.TopLibrary", c), Match::No); // a firm No outside the library
+    EXPECT_EQ(test("Creature.TopGraveyard", c), Match::Yes);
+    EXPECT_EQ(test("Creature.TopGraveyardCreature", c), Match::Yes);
+    CardFacts land = c;
+    land.types = {"Land"};
+    EXPECT_EQ(test("Card.TopGraveyardCreature", land), Match::No); // top, but not a creature
+    c.isTopOfZone = false;
+    EXPECT_EQ(test("Creature.TopGraveyard", c), Match::No);
+    EXPECT_EQ(test("Creature.TopGraveyardCreature", c), Match::No);
+    c.zoneName = "hand";
+    EXPECT_EQ(test("Creature.TopGraveyard", c), Match::No);
+}
+
+TEST(ValidSelectorState, DesignationProps)
+{
+    CardFacts c = creature(2, 2, 2);
+    EXPECT_EQ(test("Creature.SaddledThisTurn", c), Match::Unknown);
+    c.saddledThisTurnKnown = true;
+    EXPECT_EQ(test("Creature.SaddledThisTurn", c), Match::No);
+    c.saddledThisTurn = true;
+    EXPECT_EQ(test("Creature.SaddledThisTurn", c), Match::Yes);
+    EXPECT_EQ(test("Creature.IsSuspected", c), Match::Unknown);
+    c.suspectedKnown = true;
+    c.isSuspected = true;
+    EXPECT_EQ(test("Creature.IsSuspected", c), Match::Yes);
+    EXPECT_EQ(test("Creature.prepared", c), Match::Unknown);
+    c.preparedKnown = true;
+    EXPECT_EQ(test("Creature.prepared", c), Match::No);
+    EXPECT_EQ(test("Creature.IsPrepared", c), Match::No);
+    c.prepared = true;
+    EXPECT_EQ(test("Creature.IsPrepared", c), Match::Yes);
+    EXPECT_EQ(test("Creature.foretold", c), Match::Unknown);
+    c.foretoldKnown = true;
+    c.foretold = true;
+    EXPECT_EQ(test("Creature.foretold", c), Match::Yes);
+}
+
+TEST(ValidSelectorState, ActivePlayerAndRememberedPlayerCtrl)
+{
+    CardFacts c = creature(2, 2, 2);
+    EXPECT_EQ(test("Creature.ActivePlayerCtrl", c), Match::Unknown);
+    c.activePlayerKnown = true;
+    EXPECT_EQ(test("Creature.ActivePlayerCtrl", c), Match::No);
+    c.controlledByActivePlayer = true;
+    EXPECT_EQ(test("Creature.ActivePlayerCtrl", c), Match::Yes);
+    EXPECT_EQ(test("Creature.RememberedPlayerCtrl", c), Match::Unknown);
+    c.rememberedPlayerKnown = true;
+    c.controlledByRememberedPlayer = true;
+    EXPECT_EQ(test("Creature.RememberedPlayerCtrl", c), Match::Yes);
+}
+
+TEST(ValidSelector, PlayerWordForms)
+{
+    using W = ValidSelector::PlayerWord;
+    EXPECT_EQ(ValidSelector::parsePlayerWord("You"), W::You);
+    EXPECT_EQ(ValidSelector::parsePlayerWord("Player.You"), W::You);
+    EXPECT_EQ(ValidSelector::parsePlayerWord("Opponent"), W::Opponent);
+    EXPECT_EQ(ValidSelector::parsePlayerWord("Player.Opponent"), W::Opponent);
+    EXPECT_EQ(ValidSelector::parsePlayerWord("Player.Other"), W::Opponent);
+    EXPECT_EQ(ValidSelector::parsePlayerWord("Player"), W::Player);
+    EXPECT_EQ(ValidSelector::parsePlayerWord("Player.withMostLife"), W::None);
+}
+
 TEST(ValidSelectorState, EquippedAndAttached)
 {
     CardFacts c = creature(2, 2, 2);
@@ -674,6 +771,20 @@ TEST(ValidSelectorJ5e, AnyTargetsWithNegatedTypeKeepPlayersAndFilterCards)
     EXPECT_EQ(TargetSpec::parse("Any.!EnchantedBy").players, TargetSpec::Any);
 }
 
+TEST(ValidSelectorJ5e, AnyTargetsWithNegatedCommanderKeepPlayers)
+{
+    // A player is never a commander, so `!IsCommander` holds for one and the players stay.
+    const TargetSpec spec = TargetSpec::parse("Any.!IsCommander");
+    EXPECT_TRUE(spec.isSupported());
+    EXPECT_EQ(spec.players, TargetSpec::Any);
+    CardFacts c = creature(1, 1, 1);
+    EXPECT_EQ(spec.cards.matches(c), Match::Unknown); // not known to be a commander or not
+    c.commanderKnown = true;
+    EXPECT_EQ(spec.cards.matches(c), Match::Yes);
+    c.isCommander = true;
+    EXPECT_EQ(spec.cards.matches(c), Match::No);
+}
+
 TEST(ValidSelectorJ5e, AnyTargetsWithACardOnlyPropertyStayManual)
 {
     // Players can't be asked "was dealt damage this turn", so keeping them would silently drop them.
@@ -681,6 +792,119 @@ TEST(ValidSelectorJ5e, AnyTargetsWithACardOnlyPropertyStayManual)
     EXPECT_FALSE(spec.isSupported());
     EXPECT_EQ(spec.unsupported, QStringList{"Any.wasDealtDamageThisTurn"});
     EXPECT_FALSE(TargetSpec::parse("Any.bogus").isSupported());
+}
+
+// greatestPower: the card's power is the greatest among the board's creatures. The board read is filled by the
+// server; a hand-built CardFacts carries it directly.
+namespace
+{
+PowerExtremes extremesWith(int allMax, const QMap<int, int> &byController = {}, const QList<int> &unknown = {})
+{
+    PowerExtremes extremes;
+    extremes.allKnown = true;
+    extremes.allMax = allMax;
+    for (auto it = byController.cbegin(); it != byController.cend(); ++it) {
+        extremes.maxByController.insert(it.key(), it.value());
+    }
+    for (const int controller : unknown) {
+        extremes.unknownControllers.insert(controller);
+    }
+    return extremes;
+}
+} // namespace
+
+TEST(ValidSelectorGreatestPower, UnqualifiedComparesAgainstEveryCreatureAndTiesMatch)
+{
+    EXPECT_TRUE(ValidSelector::parse("Creature.greatestPower").isSupported());
+    EXPECT_TRUE(ValidSelector::parse("Permanent.EnchantedBy+greatestPower").isSupported());
+    EXPECT_TRUE(ValidSelector::parse("Creature.greatestPower+YouDontCtrl").isSupported());
+    EXPECT_FALSE(ValidSelector::parse("Creature.greatestPowerControlledByBogus").isSupported());
+
+    CardFacts biggest = creature(4, 4, 2);
+    biggest.powerExtremes = extremesWith(4);
+    EXPECT_EQ(test("Creature.greatestPower", biggest), Match::Yes);
+    // A tie for the greatest power matches too: only a strictly greater creature fails.
+    biggest.powerExtremes.maxByController.insert(2, 4);
+    EXPECT_EQ(test("Creature.greatestPower", biggest), Match::Yes);
+    CardFacts smaller = creature(3, 3, 2);
+    smaller.powerExtremes = biggest.powerExtremes;
+    EXPECT_EQ(test("Creature.greatestPower", smaller), Match::No);
+    EXPECT_EQ(test("Creature.!greatestPower", smaller), Match::Yes);
+    EXPECT_EQ(test("Creature.!greatestPower", biggest), Match::No);
+    // YouCtrl is an ordinary property beside it: it narrows the card, not the compared set.
+    EXPECT_EQ(test("Creature.greatestPower+YouDontCtrl", biggest), Match::Yes);
+    biggest.youControl = true;
+    EXPECT_EQ(test("Creature.greatestPower+YouDontCtrl", biggest), Match::No);
+}
+
+TEST(ValidSelectorGreatestPower, UnqualifiedIsUnknownWithoutAPowerOrABoard)
+{
+    CardFacts c = creature(4, 4, 2);
+    EXPECT_EQ(test("Creature.greatestPower", c), Match::Unknown); // no board read
+    c.powerExtremes = extremesWith(4);
+    EXPECT_EQ(test("Creature.greatestPower", c), Match::Yes);
+    c.powerExtremes.allKnown = false; // a creature's power might be greater
+    EXPECT_EQ(test("Creature.greatestPower", c), Match::Unknown);
+    EXPECT_EQ(test("Creature.!greatestPower", c), Match::Unknown); // negation keeps Unknown
+    c.powerExtremes = extremesWith(4);
+    c.powerKnown = false;
+    EXPECT_EQ(test("Creature.greatestPower", c), Match::Unknown);
+}
+
+TEST(ValidSelectorGreatestPower, ControlledByYouNeedsMembershipAndAReadableSet)
+{
+    EXPECT_TRUE(ValidSelector::parse("Creature.greatestPowerControlledByYou").isSupported());
+    CardFacts mine = creature(4, 4, 2);
+    mine.youControl = true;
+    mine.controllerId = 1;
+    mine.powerExtremes = extremesWith(5, {{1, 4}});
+    EXPECT_EQ(test("Creature.greatestPowerControlledByYou", mine), Match::Yes);
+    mine.power = 3;
+    EXPECT_EQ(test("Creature.greatestPowerControlledByYou", mine), Match::No);
+    mine.power = 4;
+    mine.youControl = false;
+    EXPECT_EQ(test("Creature.greatestPowerControlledByYou", mine), Match::No); // not in the compared set
+    mine.youControl = true;
+    mine.powerExtremes.unknownControllers.insert(1);
+    EXPECT_EQ(test("Creature.greatestPowerControlledByYou", mine), Match::Unknown);
+}
+
+TEST(ValidSelectorGreatestPower, ControlledByTargetedAndRememberedNeedTheirPlayer)
+{
+    for (const char *sel :
+         {"Creature.greatestPowerControlledByTargeted", "Creature.greatestPowerControlledByRemembered"}) {
+        CardFacts c = creature(4, 4, 2);
+        c.controllerId = 2;
+        c.powerExtremes = extremesWith(4, {{2, 4}});
+        EXPECT_EQ(test(sel, c), Match::Unknown) << sel; // the effect's player is not known
+    }
+    CardFacts targeted = creature(4, 4, 2);
+    targeted.controllerId = 2;
+    targeted.powerExtremes = extremesWith(4, {{2, 4}});
+    targeted.targetPlayerKnown = true;
+    EXPECT_EQ(test("Creature.greatestPowerControlledByTargeted", targeted), Match::No);
+    targeted.controlledByTarget = true;
+    EXPECT_EQ(test("Creature.greatestPowerControlledByTargeted", targeted), Match::Yes);
+
+    CardFacts remembered = targeted;
+    remembered.rememberedPlayerKnown = true;
+    remembered.controlledByRememberedPlayer = true;
+    EXPECT_EQ(test("Creature.greatestPowerControlledByRemembered", remembered), Match::Yes);
+    remembered.powerExtremes.unknownControllers.insert(2);
+    EXPECT_EQ(test("Creature.greatestPowerControlledByRemembered", remembered), Match::Unknown);
+}
+
+TEST(ValidSelectorGreatestPower, ControlledByCardControllerReadsTheSource)
+{
+    EXPECT_TRUE(ValidSelector::parse("Creature.greatestPowerControlledByCardController").isSupported());
+    CardFacts c = creature(4, 4, 2);
+    c.controllerId = 2;
+    c.powerExtremes = extremesWith(4, {{2, 4}});
+    EXPECT_EQ(test("Creature.greatestPowerControlledByCardController", c), Match::Unknown); // no source read
+    c.sourceControllerId = 2;
+    EXPECT_EQ(test("Creature.greatestPowerControlledByCardController", c), Match::Yes);
+    c.sourceControllerId = 3;
+    EXPECT_EQ(test("Creature.greatestPowerControlledByCardController", c), Match::No);
 }
 
 TEST(ValidSelectorH9a, AttackedAndBlockedThisCombat)

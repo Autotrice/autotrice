@@ -275,14 +275,19 @@ TEST_F(PumpZoneTest, PumpAllHandUndoRestoresTheSpell)
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
 }
 
-TEST_F(PumpZoneTest, StackPumpZoneStaysManual)
+TEST_F(PumpZoneTest, StackPumpZoneFollowsTheSpell)
 {
     startGame();
     Server_Card *spell = put(players[0], "Zone Stack", ZoneNames::STACK);
     GameEventStorage ges;
-    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
+    // M5c: a card on the stack is followed until the turn ends, so the +1 is kept for when it becomes a permanent.
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->getEotBuffs().first().targetCardId, EndOfTurnBuff::kOffBattlefield);
+    EXPECT_EQ(game->getEotBuffs().first().duration.card.data(), spell);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
-    EXPECT_NE(spell->getZone()->getName(), QString(ZoneNames::GRAVE)); // refused: the spell is left on the stack
 }
 
 // A pump that is not perpetual ends as the card changes zone (CR 400.7), so it records nothing and the spell still

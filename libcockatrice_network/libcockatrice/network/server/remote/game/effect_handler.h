@@ -105,6 +105,11 @@ struct RememberedCards
     /// Planning-time only: cards an earlier link of this resolve plans to put onto a player's battlefield (e.g., Dig
     /// DestinationZone$ Battlefield) so later links (Pump Defined$ Remembered) find them on the battlefield.
     QHash<const Server_Card *, Server_Player *> enteringBattlefield;
+    /// M5c: what an earlier Animate link of this resolve makes a card become: its types after the type change and the
+    /// Enchant restrictions it gains. A later Attach link judges the animated Aura by them, since the buff that will
+    /// carry them only exists once the plan runs.
+    QHash<const Server_Card *, QStringList> plannedTypes;
+    QHash<const Server_Card *, QStringList> plannedEnchant;
 };
 
 struct EffectPlanContext

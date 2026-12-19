@@ -294,8 +294,7 @@ TEST_F(PumpPerpetualTest, SupportCheck)
     EXPECT_TRUE(check("DB$ PumpAll | ValidCards$ Creature.YouOwn | NumAtt$ 1 | PumpZone$ Hand | Duration$ Perpetual")
                     .isEmpty());
     EXPECT_TRUE(check("DB$ Pump | Defined$ Self | NumAtt$ 1 | PumpZone$ Hand").isEmpty()); // PUMP-ZONE-FORMS
-    EXPECT_TRUE(check("DB$ Pump | Defined$ Self | NumAtt$ 1 | PumpZone$ Stack | Duration$ Perpetual")
-                    .contains("param:Pump.PumpZone"));
+    EXPECT_TRUE(check("DB$ Pump | Defined$ Self | NumAtt$ 1 | PumpZone$ Stack | Duration$ Perpetual").isEmpty());
 }
 
 TEST_F(PumpPerpetualTest, FollowsTheCardThroughZonesAndTurns)

@@ -118,6 +118,12 @@ const char *kScripts[][2] = {
     {"mimic", "Name:Test Mimic\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nA:AB$ ChooseType | Cost$ 0 | Defined$ You | "
               "Type$ Creature | ValidTypes$ Elf | SubAbility$ DBAnimate\nSVar:DBAnimate:DB$ Animate | Types$ "
               "ChosenType | RemoveCreatureTypes$ True\n"},
+    {"licid", "Name:Test Licid\nManaCost:1 G\nTypes:Creature Licid\nPT:1/1\n"
+              "A:AB$ Animate | Cost$ 0 | Defined$ Self | RemoveThisAbility$ True | Duration$ Permanent | "
+              "RevertCost$ G | Keywords$ Enchant:Creature | Types$ Enchantment,Aura | RemoveCardTypes$ True | "
+              "RemoveEnchantmentTypes$ True | SubAbility$ DBAttach\n"
+              "SVar:DBAttach:DB$ Attach | ValidTgts$ Creature | AILogic$ Pump\n"
+              "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddKeyword$ Flanking\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"schemer", "Name:Test Schemer\nManaCost:W U B\nTypes:Creature Wizard\nPT:1/4\nA:AB$ Animate | Cost$ 0 | "
                 "ValidTgts$ Enchantment.nonAura+YouCtrl | Power$ X | Toughness$ X | Types$ Creature | Duration$ "
@@ -158,7 +164,7 @@ std::string makeDeck()
           "Test Rally Forever",  "Test Hostly",    "Test Stay",        "Test Forest",     "Test Terra",
           "Test Terra",          "Test Prism",     "Test Prism",       "Test Mimic",      "Azorius Keyrune",
           "Amoeboid Changeling", "Test Schemer",   "Test Shrine",      "Test Color Pair", "Test Color Bleach",
-          "Test Color Chosen",   "Test Color CDA", "Test Color Gated", "Test Color Anim"}) {
+          "Test Color Chosen",   "Test Color CDA", "Test Color Gated", "Test Color Anim", "Test Licid"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -362,6 +368,11 @@ TEST_F(AnimateTest, SupportCheck)
     EXPECT_FALSE(reasons("SP$ Animate | Defined$ Self | Power$ 3 | Toughness$ 3 | Abilities$ Foo").isEmpty());
     EXPECT_TRUE(reasons("SP$ Animate | Defined$ Self | Power$ 3 | Toughness$ 3 | RemoveCreatureTypes$ True").isEmpty());
     EXPECT_TRUE(reasons("SP$ Animate | Defined$ Self | Types$ Artifact | RemoveCardTypes$ True").isEmpty());
+    // M5c: a Licid's animation into an Aura, with the ability it removes and the cost to end it.
+    EXPECT_TRUE(reasons("AB$ Animate | Cost$ G T | Defined$ Self | RemoveThisAbility$ True | Duration$ Permanent | "
+                        "RevertCost$ G | Keywords$ Enchant:Creature | Types$ Enchantment,Aura | "
+                        "RemoveCardTypes$ True | RemoveEnchantmentTypes$ True")
+                    .isEmpty());
 }
 
 TEST_F(AnimateTest, AnimatesALandUntilTheTurnEndsAndUndoTakesItBack)
@@ -509,6 +520,52 @@ TEST_F(AnimateTest, AnimateAllPermanentCoversEveryBattlefieldAndKeepsPastTheTurn
     EXPECT_EQ(game->getEotBuffs().size(), 2);
     EXPECT_EQ(mine->getPT(), QString("1/1"));
     EXPECT_EQ(theirs->getPT(), QString("1/1"));
+}
+
+TEST_F(AnimateTest, LicidBecomesAnAuraAttachesAndLosesItsAbility)
+{
+    startGame();
+    Server_Card *licid = put(players[0], "Test Licid", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_TRUE(licid && bear);
+    EXPECT_TRUE(serverrules::factsOf(server.library, licid, true).types.contains("Creature"));
+    EXPECT_EQ(licid->getParentCard(), nullptr);
+
+    Command_ActivateAbility cmd;
+    cmd.set_card_id(licid->getId());
+    cmd.set_ability_index(0);
+    ResponseContainer rc(0);
+    GameEventStorage activated;
+    ASSERT_EQ(players[0]->cmdActivateAbility(cmd, rc, activated), Response::RespOk);
+    Server_Card *ability = players[0]->getZones().value(ZoneNames::STACK)->getCards().last();
+    ASSERT_EQ(arrow(players[0], ability, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], ability, ges), Response::RespOk) << refusalOf(ges).toStdString();
+
+    rules::CardFacts facts = serverrules::factsOf(server.library, licid, true);
+    EXPECT_TRUE(facts.types.contains("Enchantment"));
+    EXPECT_TRUE(facts.types.contains("Aura"));
+    EXPECT_FALSE(facts.types.contains("Creature"));
+    EXPECT_EQ(licid->getParentCard(), bear);
+    EXPECT_TRUE(serverrules::factsOf(server.library, bear, true).keywords.contains("Flanking"));
+    // The cost to end the animation early is kept on the buff (paying it is by hand).
+    ASSERT_FALSE(game->getEotBuffs().isEmpty());
+    EXPECT_EQ(game->getEotBuffs().first().revertCost, QString("G"));
+
+    // The ability that made the Aura is gone while the Aura stands.
+    Command_ActivateAbility again;
+    again.set_card_id(licid->getId());
+    again.set_ability_index(0);
+    ResponseContainer rc2(0);
+    GameEventStorage refused;
+    EXPECT_NE(players[0]->cmdActivateAbility(again, rc2, refused), Response::RespOk);
+
+    // One undo takes the animation and the attach back.
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(licid->getParentCard(), nullptr);
+    facts = serverrules::factsOf(server.library, licid, true);
+    EXPECT_TRUE(facts.types.contains("Creature"));
+    EXPECT_FALSE(facts.types.contains("Aura"));
 }
 
 } // namespace
