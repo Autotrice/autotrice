@@ -442,7 +442,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
         shuffle = keys.first() == yes.key;
     }
     Zone destinationZone = spec.destination;
-    if (spec.hasAlternative && spec.destination == Zone::Hand) {
+    if (spec.hasAlternative && spec.alternativeGraveyard && spec.destination == Zone::Hand) {
         // Q6c `DestinationAlternative$ Graveyard` ("put it into your hand or graveyard"): the searcher picks now.
         PromptSpec prompt;
         prompt.kind = PromptSpec::PickMode;
