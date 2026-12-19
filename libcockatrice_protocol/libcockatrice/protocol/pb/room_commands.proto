@@ -28,6 +28,7 @@ message RoomCommand {
         DRAFT_SUBMIT_PACKS = 1008;
         DRAFT_PICK = 1009;
         DRAFT_STATUS = 1010;
+        PRERELEASE_TRADING_WINDOW = 1011;
     }
     extensions 100 to max;
 }
@@ -212,6 +213,16 @@ message Command_PrereleaseSetResult {
     optional bool agreed_draw = 7;
     // sealed Commander pods: the pod's winner(s) by name (empty with agreed_draw set is a pod draw)
     repeated string winners = 8;
+}
+
+// Host only: opens or closes the event's trading window. While it is open, players may replace their pool with
+// Command_PrereleasePoolUpdate (after trading cards with the pod).
+message Command_PrereleaseTradingWindow {
+    extend RoomCommand {
+        optional Command_PrereleaseTradingWindow ext = 1011;
+    }
+    optional sint32 event_id = 1 [default = -1];
+    optional bool open = 2;
 }
 
 message Command_JoinGame {

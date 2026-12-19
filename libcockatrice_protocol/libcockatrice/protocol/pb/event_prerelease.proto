@@ -76,3 +76,11 @@ message Event_MatchScore {
     optional bool decided = 4;
     optional bool agreed_draw = 5;
 }
+
+// Sent in the event lobby when the host opens or closes the trading window.
+message Event_PrereleaseTradingWindow {
+    extend GameEvent {
+        optional Event_PrereleaseTradingWindow ext = 2057;
+    }
+    optional bool open = 1;
+}

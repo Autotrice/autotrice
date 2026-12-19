@@ -104,6 +104,8 @@ public:
                                      int draws,
                                      bool agreedDraw,
                                      const QStringList &winners = {});
+    /** Host command: opens or closes the trading window, when players may replace their pools. */
+    Response::ResponseCode setTradingWindow(const QString &requester, bool open);
 
     /** The match game of @p table (1-based) in @p round, or -1. */
     int matchGameId(int round, int table) const;
@@ -136,7 +138,8 @@ private:
     const bool commanderSealed;
     const int roundMinutes;
     const CommanderLimitedConfig commanderLimited;
-    QDateTime roundStartedAt; ///< when the current round was paired (invalid before round 1)
+    QDateTime roundStartedAt;       ///< when the current round was paired (invalid before round 1)
+    bool tradingWindowOpen = false; ///< players may replace their pools (host opened the window)
     swiss::Event event;
     swiss::PodEvent podEvent;
     swiss::RandBelow randBelow;

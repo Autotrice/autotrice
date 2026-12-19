@@ -19,6 +19,8 @@ message Response_PrereleasePool {
         NOT_HOST = 4;
         // The submitted pool is empty or over the size limit, or a card has no name (RespContextError).
         INVALID = 5;
+        // The event's trading window is closed, so the pool can't be updated (RespContextError).
+        WINDOW_CLOSED = 6;
     }
     optional Status status = 1;
     optional sint32 event_id = 2;
