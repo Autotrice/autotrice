@@ -2602,6 +2602,29 @@ bool conditionReadsKeywords(const rules::StaticCondition &condition, const QMap<
     return false;
 }
 
+QList<rules::CardFacts>
+imprintedFacts(const rules::CardScriptLibrary &library, const Server_Card *source, const Server_Player *viewer)
+{
+    QList<rules::CardFacts> imprinted;
+    if (!source) {
+        return imprinted;
+    }
+    for (const Server_Card *card : source->getImprintedCards()) {
+        // Read against the source: `IsImprinted` and the source's chosen type/colour are then right, and a
+        // face-down card keeps its hidden values unknown, like the remembered list.
+        rules::CardFacts facts = factsOf(library, card, false, false, false, source);
+        if (card->getFaceDown()) {
+            facts.typesKnown = false;
+            facts.powerKnown = false;
+            facts.cmcKnown = false;
+        }
+        facts.ownerKnown = true;
+        facts.youOwn = viewer && card->getZone() && card->getZone()->getPlayer() == viewer;
+        imprinted.append(facts);
+    }
+    return imprinted;
+}
+
 /// What counts can see from @p source's side of the table. Face-down permanents carry no types.
 std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Player *> &players,
                                                          const rules::CardScriptLibrary &library,
@@ -2627,19 +2650,8 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
     auto boardPtr = std::make_shared<rules::BoardView>();
     rules::BoardView &board = *boardPtr;
     if (source) {
-        // The cards imprinted on the source (`Count$ImprintedSize`), read as facts: a face-down card's types stay
-        // unknown, like the remembered list. The list is empty when nothing is imprinted.
-        QList<rules::CardFacts> imprinted;
-        for (const Server_Card *card : source->getImprintedCards()) {
-            rules::CardFacts facts = factsOf(library, card, false);
-            if (card->getFaceDown()) {
-                facts.typesKnown = false;
-                facts.powerKnown = false;
-                facts.cmcKnown = false;
-            }
-            imprinted.append(facts);
-        }
-        board.imprinted = imprinted;
+        // The cards imprinted on the source (`Count$ImprintedSize`, `Imprinted$CardManaCost`), read as facts.
+        board.imprinted = imprintedFacts(library, source, controller);
     }
     if (controller && controller->getGame()) {
         board.yourTurn = controller->getGame()->getActivePlayer() == controller->getPlayerId();

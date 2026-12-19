@@ -39,6 +39,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -314,8 +315,18 @@ TEST(LookTopParser, ReadsTheRealCardsAndRefusesTheRest)
     EXPECT_TRUE(reasonsOf("Mode$ Continuous | Affected$ Card.TopLibrary+YouCtrl | IsPresent$ Card.Self+IsSolved | "
                           "AffectedZone$ Library | MayLookAt$ You")
                     .contains(QStringLiteral("maylookat:param.IsPresent")));
+    // A private look at hidden exiled cards is read when they may be played; a shared one (which would have to turn
+    // them face up for everyone), a look with nothing to play, and a look at a hand are not.
+    EXPECT_TRUE(reasonsOf("Mode$ Continuous | Affected$ Card.IsRemembered | AffectedZone$ Exile | MayLookAt$ You | "
+                          "MayPlay$ True")
+                    .isEmpty());
     EXPECT_TRUE(reasonsOf("Mode$ Continuous | Affected$ Card.IsRemembered | AffectedZone$ Exile | MayLookAt$ You")
-                    .contains(QStringLiteral("maylookat:zone.Exile")));
+                    .contains(QStringLiteral("maylookat:exile-alone")));
+    EXPECT_TRUE(reasonsOf("Mode$ Continuous | Affected$ Card.IsRemembered | AffectedZone$ Exile | MayLookAt$ Player | "
+                          "MayPlay$ True")
+                    .contains(QStringLiteral("maylookat:exile-shared")));
+    EXPECT_TRUE(reasonsOf("Mode$ Continuous | Affected$ Card.RememberedPlayerOwn | AffectedZone$ Hand | MayLookAt$ You")
+                    .contains(QStringLiteral("maylookat:zone.Hand")));
     EXPECT_TRUE(reasonsOf("Mode$ Continuous | Affected$ Card.TopLibrary+RememberedPlayerCtrl | AffectedZone$ Library | "
                           "MayLookAt$ You")
                     .contains(QStringLiteral("maylookat:selector.RememberedPlayerCtrl")));
@@ -339,7 +350,19 @@ TEST(LookTopParser, ReadsTheRealCardsAndRefusesTheRest)
     const auto privately = rules::PlayPermissionStatic::parse(
         rules::ScriptAbility::parse(QStringLiteral("Mode$ Continuous | Affected$ Card.TopLibrary+YouCtrl | "
                                                    "AffectedZone$ Library | MayLookAt$ You | MayPlay$ True")));
-    EXPECT_TRUE(privately.reasons.contains(QStringLiteral("mayplay:look-at-private")));
+    EXPECT_TRUE(privately.isSupported()) << privately.reasons.join(',').toStdString();
+    EXPECT_TRUE(privately.mayLookPrivate);
+    // A private look over every library cannot be shown for an opponent's top card, so the play part stays manual.
+    const auto everyLibrary = rules::PlayPermissionStatic::parse(
+        rules::ScriptAbility::parse(QStringLiteral("Mode$ Continuous | Affected$ Card.TopLibrary | "
+                                                   "AffectedZone$ Library | MayLookAt$ You | MayPlay$ True")));
+    EXPECT_TRUE(everyLibrary.reasons.contains(QStringLiteral("mayplay:look-at")));
+    // A private look at exiled cards makes them playable too.
+    const auto exiled = rules::PlayPermissionStatic::parse(
+        rules::ScriptAbility::parse(QStringLiteral("Mode$ Continuous | Affected$ Card.IsRemembered | "
+                                                   "AffectedZone$ Exile | MayLookAt$ You | MayPlay$ True")));
+    EXPECT_TRUE(exiled.isSupported()) << exiled.reasons.join(',').toStdString();
+    EXPECT_TRUE(exiled.mayLookPrivate);
 }
 
 TEST(LookTopParser, CoverageNoLongerBlocksTheThreeFaces)
