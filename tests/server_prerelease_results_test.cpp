@@ -22,11 +22,11 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
-#include <libcockatrice/protocol/pb/event_roll_die.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_match_draw.pb.h>
 #include <libcockatrice/protocol/pb/commands.pb.h>
+#include <libcockatrice/protocol/pb/event_roll_die.pb.h>
 #include <libcockatrice/protocol/pb/room_commands.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/protocol/pb/session_commands.pb.h>
@@ -400,6 +400,173 @@ TEST_F(PrereleaseResultsTest, TheHostSetsAndCorrectsAResult)
     ASSERT_EQ(send(*host, cont), Response::RespOk);
     EXPECT_EQ(pointsOf(playerA), swiss::kDrawPoints);
     EXPECT_EQ(send(*guest, cont), Response::RespFunctionNotAllowed);
+}
+
+/** A sealed Commander event: one pod of four, one game, the last player standing wins. */
+class CommanderPodResultsTest : public ::testing::Test
+{
+protected:
+    Servatrice_InMemoryDatabaseInterface db;
+    FakeServer server{&db};
+    Server_Room *room = nullptr;
+    int nextCmdId = 1;
+    std::vector<std::unique_ptr<ResultHandler>> handlers; // handlers[0] is the host
+    int lobby = -1;
+    int match = -1;
+    QSharedPointer<Server_PrereleaseEvent> event;
+    QStringList pod;
+
+    void SetUp() override
+    {
+        const QStringList names{"host", "p2", "p3", "p4"};
+        for (int i = 0; i < names.size(); ++i) {
+            ServerInfo_User user;
+            user.set_name(names.at(i).toStdString());
+            user.set_user_level(ServerInfo_User::IsUser | ServerInfo_User::IsRegistered);
+            user.set_id(i + 1);
+            db.addUser(user);
+        }
+        db.setAuthenticationResult(PasswordRight);
+        room = new Server_Room(1, 1000, "test room", "", "", "", false, "Welcome", QStringList(), &server);
+        server.insertRoom(room);
+        for (const QString &name : names) {
+            handlers.push_back(std::make_unique<ResultHandler>(&server, &db));
+            login(*handlers.back(), name);
+        }
+
+        CommandContainer create;
+        create.set_room_id(1);
+        Command_CreateGame cmd;
+        cmd.set_description("sealed commander");
+        cmd.set_prerelease_event(true);
+        cmd.set_sealed_commander(true);
+        create.add_room_command()->MutableExtension(Command_CreateGame::ext)->CopyFrom(cmd);
+        ASSERT_EQ(send(*handlers[0], create), Response::RespOk);
+        lobby = room->getGames().lastKey();
+        for (size_t i = 1; i < handlers.size(); ++i) {
+            CommandContainer join;
+            join.set_room_id(1);
+            Command_JoinGame joinCmd;
+            joinCmd.set_game_id(lobby);
+            join.add_room_command()->MutableExtension(Command_JoinGame::ext)->CopyFrom(joinCmd);
+            ASSERT_EQ(send(*handlers[i], join), Response::RespOk);
+        }
+
+        event = room->getPrereleaseEvent(lobby);
+        ASSERT_TRUE(event);
+        ASSERT_EQ(event->startNextRound("host"), Response::RespOk);
+        match = event->matchGameId(1, 1);
+        ASSERT_GE(match, 0);
+        for (auto *player : matchGame()->getPlayers()) {
+            pod << QString::fromStdString(player->getUserInfo()->name());
+        }
+        std::sort(pod.begin(), pod.end());
+        ASSERT_EQ(pod.size(), 4);
+    }
+
+    void TearDown() override
+    {
+        event.reset();
+        delete room;
+        room = nullptr;
+    }
+
+    Response::ResponseCode send(ResultHandler &h, CommandContainer &cont)
+    {
+        cont.set_cmd_id(nextCmdId++);
+        h.processCommandContainer(cont);
+        return h.lastResponseCode;
+    }
+
+    void login(ResultHandler &h, const QString &name)
+    {
+        CommandContainer cont;
+        Command_Login cmd;
+        cmd.set_user_name(name.toStdString());
+        cont.add_session_command()->MutableExtension(Command_Login::ext)->CopyFrom(cmd);
+        ASSERT_EQ(send(h, cont), Response::RespOk);
+        CommandContainer joinRoom;
+        Command_JoinRoom jr;
+        jr.set_room_id(1);
+        joinRoom.add_session_command()->MutableExtension(Command_JoinRoom::ext)->CopyFrom(jr);
+        ASSERT_EQ(send(h, joinRoom), Response::RespOk);
+    }
+
+    Server_Game *matchGame() const
+    {
+        return room->getGames().value(match);
+    }
+
+    Server_AbstractPlayer *seat(const QString &name) const
+    {
+        for (auto *player : matchGame()->getPlayers()) {
+            if (QString::fromStdString(player->getUserInfo()->name()) == name) {
+                return player;
+            }
+        }
+        return nullptr;
+    }
+
+    void startGame()
+    {
+        Server_Game *game = matchGame();
+        ASSERT_NE(game, nullptr);
+        game->setDeckValidationStrategy(new Server_DefaultDeckValidationStrategy);
+        for (auto *participant : game->getPlayers()) {
+            GameCommand deck;
+            deck.MutableExtension(Command_DeckSelect::ext)->set_deck(DeckList().writeToString_Native().toStdString());
+            ResponseContainer rc(1);
+            GameEventStorage ges;
+            ASSERT_EQ(participant->processGameCommand(deck, rc, ges), Response::RespOk);
+            participant->setReadyStart(true);
+        }
+        game->startGameIfReady(false);
+        QCoreApplication::processEvents();
+        ASSERT_TRUE(game->getGameStarted());
+    }
+
+    void concede(const QString &name)
+    {
+        GameCommand cmd;
+        cmd.MutableExtension(Command_Concede::ext);
+        ResponseContainer rc(1);
+        GameEventStorage ges;
+        ASSERT_EQ(seat(name)->processGameCommand(cmd, rc, ges), Response::RespOk);
+        ges.sendToGame(matchGame());
+        QCoreApplication::processEvents();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    }
+
+    int pointsOf(const QString &name) const
+    {
+        for (const auto &s : event->standings()) {
+            if (s.name == name) {
+                return s.matchPoints;
+            }
+        }
+        return -1;
+    }
+};
+
+TEST_F(CommanderPodResultsTest, TheLastPlayerStandingWinsThePodAndTheEventScoresIt)
+{
+    ASSERT_TRUE(matchGame()->getCommanderRules());
+    EXPECT_EQ(matchGame()->getStartingLifeTotal(), 40);
+    startGame();
+    const QString winner = pod.first();
+    for (const QString &name : pod) {
+        if (name != winner) {
+            concede(name);
+        }
+    }
+    EXPECT_EQ(matchGame(), nullptr) << "the pod's one game closes its table";
+    EXPECT_EQ(pointsOf(winner), swiss::kWinPoints);
+    for (const QString &name : pod) {
+        if (name != winner) {
+            EXPECT_EQ(pointsOf(name), 0);
+        }
+    }
+    EXPECT_EQ(event->startNextRound("host"), Response::RespOk); // the round is complete
 }
 
 } // namespace

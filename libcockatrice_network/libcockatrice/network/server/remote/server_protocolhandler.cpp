@@ -1191,6 +1191,8 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
     QString description = nameFromStdString(cmd.description());
     const bool draftEvent = cmd.has_draft_event() && cmd.draft_event();
     const bool prereleaseEvent = !draftEvent && cmd.has_prerelease_event() && cmd.prerelease_event();
+    // A sealed Commander event is a prerelease event: its lobby is still no Commander game, its pods are.
+    const bool sealedCommander = prereleaseEvent && cmd.has_sealed_commander() && cmd.sealed_commander();
     bool commanderRules = draftEvent || (!prereleaseEvent && cmd.has_commander_rules() && cmd.commander_rules());
     if (commanderRules && !hasClientFeature(COMMANDER_RULES_CLIENT_FEATURE)) {
         return refuseCommanderRulesClient(rc);
@@ -1239,7 +1241,8 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
                       .commanderRules = commanderRules,
                       .automateCardEffects = automateCardEffects,
                       .prereleaseEvent = prereleaseEvent,
-                      .draftEvent = draftEvent};
+                      .draftEvent = draftEvent,
+                      .sealedCommander = sealedCommander};
 
     auto *game = new Server_Game(config, room);
 
@@ -1247,7 +1250,7 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
     game->addPlayer(this, rc, roleInfo, false);
     room->addGame(game);
     if (prereleaseEvent) {
-        room->addPrereleaseEvent(gameId, QString::fromStdString(userInfo->name()));
+        room->addPrereleaseEvent(gameId, QString::fromStdString(userInfo->name()), sealedCommander);
     }
     if (draftEvent) {
         room->addDraftEvent(gameId, QString::fromStdString(userInfo->name()));
@@ -1281,9 +1284,13 @@ Response::ResponseCode Server_ProtocolHandler::cmdPrereleaseSetResult(const Comm
     if (!event) {
         return Response::RespNameNotFound;
     }
+    QStringList winners;
+    for (const std::string &winner : cmd.winners()) {
+        winners.append(QString::fromStdString(winner));
+    }
     return event->setResult(QString::fromStdString(userInfo->name()), static_cast<int>(cmd.round()),
                             static_cast<int>(cmd.table()), static_cast<int>(cmd.wins_a()),
-                            static_cast<int>(cmd.wins_b()), static_cast<int>(cmd.draws()), cmd.agreed_draw());
+                            static_cast<int>(cmd.wins_b()), static_cast<int>(cmd.draws()), cmd.agreed_draw(), winners);
 }
 
 namespace

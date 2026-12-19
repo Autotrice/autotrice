@@ -100,6 +100,9 @@ message Command_CreateGame {
     // a Draft Commander game: the seated players draft first (Command_DraftStart and the other draft commands),
     // build Commander decks from their pools, and then start the game as one Commander pod.
     optional bool draft_event = 19;
+    // a sealed Commander event: a prerelease event whose players build Commander decks from their sealed pool and
+    // play one 40-life Commander game per pod of up to four, with commander rules on.
+    optional bool sealed_commander = 20;
 }
 
 // Host only: start the draft of a draft event game. Every seated player's client then collates its packs from
@@ -175,6 +178,8 @@ message Command_PrereleaseSetResult {
     optional uint32 draws = 6;
     // the match is a draw whatever the game score (an intentional or agreed draw)
     optional bool agreed_draw = 7;
+    // sealed Commander pods: the pod's winner(s) by name (empty with agreed_draw set is a pod draw)
+    repeated string winners = 8;
 }
 
 message Command_JoinGame {

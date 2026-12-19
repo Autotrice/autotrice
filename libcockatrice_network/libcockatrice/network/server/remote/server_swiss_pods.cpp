@@ -1,0 +1,269 @@
+#include "server_swiss_pods.h"
+
+#include <QHash>
+#include <algorithm>
+
+namespace swiss
+{
+
+namespace
+{
+/** Whether two player lists hold the same names, whatever their order. */
+bool samePlayers(QStringList a, QStringList b)
+{
+    if (a.size() != b.size()) {
+        return false;
+    }
+    a.sort();
+    b.sort();
+    return a == b;
+}
+} // namespace
+
+bool PodEvent::addPlayer(const QString &name)
+{
+    if (name.isEmpty() || names.contains(name) || !rounds.isEmpty()) {
+        return false;
+    }
+    names.append(name);
+    return true;
+}
+
+void PodEvent::drop(const QString &name)
+{
+    if (names.contains(name)) {
+        droppedNames.insert(name);
+    }
+}
+
+int PodEvent::resultIndex(int round, const QString &player) const
+{
+    for (int i = 0; i < results.size(); ++i) {
+        if (resultRound.at(i) == round && results.at(i).players.contains(player)) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+bool PodEvent::roundOpen() const
+{
+    if (rounds.isEmpty()) {
+        return false;
+    }
+    for (const Pod &pod : rounds.last()) {
+        if (resultIndex(rounds.size(), pod.players.first()) < 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool PodEvent::havePlayed(const QString &a, const QString &b) const
+{
+    for (const PodResult &r : results) {
+        if (r.players.contains(a) && r.players.contains(b)) {
+            return true;
+        }
+    }
+    for (const QList<Pod> &round : rounds) {
+        for (const Pod &pod : round) {
+            if (pod.players.contains(a) && pod.players.contains(b)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+QList<int> PodEvent::podSizes(int count, int maxPodSize)
+{
+    QList<int> sizes;
+    if (count <= 0) {
+        return sizes;
+    }
+    if (count == 1) {
+        sizes.append(count);
+        return sizes;
+    }
+    if (maxPodSize <= 2) {
+        for (int left = count; left > 0; left -= 2) {
+            sizes.append(qMin(left, 2));
+        }
+        return sizes;
+    }
+    const int pods = (count + maxPodSize - 1) / maxPodSize;
+    const int base = count / pods;
+    const int extra = count % pods;
+    for (int i = 0; i < pods; ++i) {
+        sizes.append(base + (i < extra ? 1 : 0));
+    }
+    return sizes;
+}
+
+QList<Pod> PodEvent::pairNextRound(const RandBelow &randBelow)
+{
+    if (roundOpen() || rounds.size() >= maxRounds) {
+        return {};
+    }
+    QStringList active;
+    for (const QString &name : names) {
+        if (!droppedNames.contains(name)) {
+            active.append(name);
+        }
+    }
+    if (active.isEmpty()) {
+        return {};
+    }
+
+    // Random order first, then (after round 1) a stable sort by match points keeps ties in random order.
+    for (int i = active.size() - 1; i > 0; --i) {
+        active.swapItemsAt(i, randBelow(i + 1));
+    }
+    if (!rounds.isEmpty()) {
+        QHash<QString, int> points;
+        for (const Standing &s : standings()) {
+            points.insert(s.name, s.matchPoints);
+        }
+        std::stable_sort(active.begin(), active.end(),
+                         [&points](const QString &a, const QString &b) { return points.value(a) > points.value(b); });
+    }
+
+    QList<Pod> round;
+    for (const int size : podSizes(active.size(), maxPodSize)) {
+        Pod pod;
+        for (int slot = 0; slot < size; ++slot) {
+            int pick = 0;
+            for (int i = 0; i < active.size(); ++i) {
+                const bool may =
+                    std::none_of(pod.players.begin(), pod.players.end(),
+                                 [this, &active, i](const QString &other) { return havePlayed(active.at(i), other); });
+                if (may) {
+                    pick = i;
+                    break;
+                }
+            }
+            pod.players.append(active.takeAt(pick));
+        }
+        round.append(pod);
+    }
+
+    rounds.append(round);
+    for (const Pod &pod : round) {
+        if (pod.isBye()) {
+            results.append({pod.players, pod.players, false});
+            resultRound.append(rounds.size());
+        }
+    }
+    return round;
+}
+
+bool PodEvent::report(const PodResult &result)
+{
+    if (rounds.isEmpty()) {
+        return false;
+    }
+    const int round = rounds.size();
+    for (const Pod &pod : rounds.last()) {
+        if (!samePlayers(pod.players, result.players)) {
+            continue;
+        }
+        if (resultIndex(round, pod.players.first()) >= 0) {
+            return false;
+        }
+        for (const QString &winner : result.winners) {
+            if (!pod.players.contains(winner)) {
+                return false;
+            }
+        }
+        PodResult stored = result;
+        stored.players = pod.players;
+        results.append(stored);
+        resultRound.append(round);
+        return true;
+    }
+    return false;
+}
+
+bool PodEvent::correct(const PodResult &result)
+{
+    if (rounds.isEmpty()) {
+        return false;
+    }
+    const int round = rounds.size();
+    for (int i = 0; i < results.size(); ++i) {
+        if (resultRound.at(i) == round && samePlayers(results.at(i).players, result.players)) {
+            for (const QString &winner : result.winners) {
+                if (!results.at(i).players.contains(winner)) {
+                    return false;
+                }
+            }
+            results[i].winners = result.winners;
+            results[i].agreedDraw = result.agreedDraw;
+            return true;
+        }
+    }
+    return false;
+}
+
+QList<Standing> PodEvent::standings() const
+{
+    QHash<QString, Standing> by;
+    QHash<QString, QStringList> opponents;
+    for (const QString &name : names) {
+        Standing s;
+        s.name = name;
+        s.dropped = droppedNames.contains(name);
+        by.insert(name, s);
+    }
+    for (const PodResult &r : results) {
+        const bool draw = r.isDraw();
+        for (const QString &who : r.players) {
+            Standing &s = by[who];
+            s.matchesPlayed += 1;
+            s.matchPoints += draw ? kDrawPoints : (r.winners.contains(who) ? kWinPoints : 0);
+            s.gamesPlayed += 1;
+            s.gamePoints += draw ? kDrawPoints : (r.winners.contains(who) ? kWinPoints : 0);
+            for (const QString &other : r.players) {
+                if (other != who) {
+                    opponents[who].append(other);
+                }
+            }
+        }
+    }
+    for (Standing &s : by) {
+        s.matchWinPercent =
+            s.matchesPlayed ? qMax(kPercentFloor, double(s.matchPoints) / (kWinPoints * s.matchesPlayed)) : 0;
+        s.gameWinPercent = s.gamesPlayed ? qMax(kPercentFloor, double(s.gamePoints) / (kWinPoints * s.gamesPlayed)) : 0;
+    }
+    for (Standing &s : by) {
+        const QStringList &faced = opponents.value(s.name);
+        double omw = 0;
+        double ogw = 0;
+        for (const QString &o : faced) {
+            omw += by.value(o).matchWinPercent;
+            ogw += by.value(o).gameWinPercent;
+        }
+        s.opponentMatchWinPercent = faced.isEmpty() ? 0 : omw / faced.size();
+        s.opponentGameWinPercent = faced.isEmpty() ? 0 : ogw / faced.size();
+    }
+    QList<Standing> out = by.values();
+    std::sort(out.begin(), out.end(), [](const Standing &a, const Standing &b) {
+        if (a.matchPoints != b.matchPoints) {
+            return a.matchPoints > b.matchPoints;
+        }
+        if (!qFuzzyCompare(1 + a.opponentMatchWinPercent, 1 + b.opponentMatchWinPercent)) {
+            return a.opponentMatchWinPercent > b.opponentMatchWinPercent;
+        }
+        if (!qFuzzyCompare(1 + a.gameWinPercent, 1 + b.gameWinPercent)) {
+            return a.gameWinPercent > b.gameWinPercent;
+        }
+        if (!qFuzzyCompare(1 + a.opponentGameWinPercent, 1 + b.opponentGameWinPercent)) {
+            return a.opponentGameWinPercent > b.opponentGameWinPercent;
+        }
+        return a.name < b.name;
+    });
+    return out;
+}
+
+} // namespace swiss
