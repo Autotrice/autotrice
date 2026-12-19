@@ -28,6 +28,8 @@
 #include <algorithm>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/rules/attach_spec.h>
+#include <libcockatrice/rules/cant_attach.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/choose_spec.h>
 #include <libcockatrice/rules/copy_spec.h>
@@ -2883,6 +2885,120 @@ QString EnterBatch::profileKey(const rules::CardFace &face, const EnterPlan &pla
     return QStringLiteral("%1#%2#%3").arg(face.name).arg(plan.copyCount).arg(plan.backFaceUp ? 1 : 0);
 }
 
+/// AURA-HOST: whether a `Mode$ CantAttach` static may stop @p attacher going onto @p host. True when one forbids it or
+/// can't be judged (the host is then not offered). Mirrors attach_handler.cpp's cantAttachRefusal, conservatively: a
+/// part the server can't read means "maybe", never "no".
+bool cantAttachCovers(Server_Game *game,
+                      const rules::CardScriptLibrary &library,
+                      const Server_Card *attacher,
+                      const Server_Card *host)
+{
+    const int attacherController =
+        attacher->getZone() && attacher->getZone()->getPlayer() ? attacher->getZone()->getPlayer()->getPlayerId() : -1;
+    const int hostController =
+        host->getZone() && host->getZone()->getPlayer() ? host->getZone()->getPlayer()->getPlayerId() : -1;
+    for (Server_Player *p : serverrules::livePlayers(game)) {
+        for (const Server_Card *card : serverrules::permanentsOf(p)) {
+            const rules::CardFace *face =
+                (card->getFaceDown() || !serverrules::exists(card)) ? nullptr : serverrules::faceOf(library, card);
+            if (!face) {
+                continue;
+            }
+            for (const rules::ScriptAbility &line : face->statics) {
+                const rules::CantAttachStatic spec = rules::CantAttachStatic::parse(line);
+                if (!spec.present) {
+                    continue;
+                }
+                auto judge = [&](bool has, const rules::ValidSelector &selector, const Server_Card *subject,
+                                 int subjectController) {
+                    if (!has) {
+                        return rules::Match::Yes;
+                    }
+                    if (!selector.unsupported.isEmpty()) {
+                        return rules::Match::Unknown;
+                    }
+                    const rules::CardFacts facts =
+                        serverrules::factsOf(library, subject, subjectController == p->getPlayerId(), subject == card,
+                                             card->getParentCard() == subject, card);
+                    return selector.matches(facts);
+                };
+                QList<rules::Match> parts = {judge(spec.hasCard, spec.card, attacher, attacherController),
+                                             judge(spec.hasTarget, spec.target, host, hostController)};
+                if (spec.hasCardToTarget || spec.condition.conditional || !spec.reasons.isEmpty()) {
+                    parts.append(rules::Match::Unknown); // a part judged only while casting, or not at all
+                }
+                if (parts.contains(rules::Match::No)) {
+                    continue; // this static doesn't cover this attach
+                }
+                return true; // it forbids it, or may and the server can't tell
+            }
+        }
+    }
+    return false;
+}
+
+/// AURA-HOST (CR 303.4f): an Aura entering the battlefield without being cast chooses what it enchants. Returns the
+/// question, or nothing when there is nothing to ask (not an Aura, already attached, cast, no legal host).
+std::optional<PendingResolve>
+auraHostPrompt(Server_Game *game, const rules::CardScriptLibrary &library, Server_Player *controller, Server_Card *card)
+{
+    const rules::CardFace *face = serverrules::faceOf(library, card);
+    if (!face || !face->types.contains(QLatin1String("Aura")) || card->getFaceDown() || card->getParentCard() ||
+        card->getEnchantedPlayerId() >= 0 || !card->getEnteredCastFrom().isEmpty() ||
+        rules::checkSupport(*face).etbVetoed) {
+        return std::nullopt;
+    }
+    const rules::AttachSpec spec = rules::AttachSpec::parse(*face);
+    if (spec.enchants.size() != 1 || !spec.enchants.first().isSupported()) {
+        return std::nullopt;
+    }
+    const rules::AttachSpec::Enchant &enchant = spec.enchants.first();
+    PendingResolve pending;
+    pending.casterId = controller->getPlayerId();
+    pending.responderId = controller->getPlayerId();
+    pending.cardId = card->getId();
+    pending.cardName = card->getName();
+    pending.enterCopy = true; // answered through answerEnterCopy
+    pending.enterAttachHost = true;
+    pending.spec.min = 1;
+    pending.spec.max = 1;
+    pending.spec.text = QStringLiteral("Choose what %1 enchants").arg(card->getName());
+    if (enchant.playerTarget) {
+        pending.spec.kind = PromptSpec::PickPlayer;
+        for (Server_Player *p : serverrules::livePlayers(game)) {
+            if (!enchant.allowsPlayer(p->getPlayerId(), controller->getPlayerId())) {
+                continue;
+            }
+            pending.spec.options.append({QStringLiteral("p%1").arg(p->getPlayerId()),
+                                         QString::fromStdString(p->getUserInfo()->name()), p->getPlayerId()});
+        }
+    } else {
+        pending.spec.kind = PromptSpec::PickCards;
+        for (Server_Player *p : serverrules::livePlayers(game)) {
+            Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+            for (Server_Card *host : table ? table->getCards() : QList<Server_Card *>()) {
+                if (host == card || host->isOfferedTrigger() || host->getFaceDown() || !serverrules::exists(host)) {
+                    continue;
+                }
+                const rules::CardFacts facts = serverrules::factsOf(library, host, p == controller, false, false, card);
+                if (enchant.selector.matches(facts) != rules::Match::Yes) {
+                    continue; // no, or a host the server can't judge: never offer it
+                }
+                if (protectedFrom(library, host, card) != rules::Match::No ||
+                    cantAttachCovers(game, library, card, host)) {
+                    continue;
+                }
+                pending.spec.options.append({QStringLiteral("c%1").arg(host->getId()), effecthandlers::nameOf(host),
+                                             p->getPlayerId(), ZoneNames::TABLE, host->getId()});
+            }
+        }
+    }
+    if (pending.spec.options.isEmpty() || pending.spec.options.size() > 40) {
+        return std::nullopt; // nothing legal (the Aura SBA reports it), or too many to ask safely
+    }
+    return pending;
+}
+
 std::optional<PendingResolve> EnterBatch::evaluateCopyOrChoiceOrDevour(Server_Game *game,
                                                                        const rules::CardScriptLibrary &library,
                                                                        Server_Player *controller,
@@ -3023,6 +3139,16 @@ std::optional<PendingResolve> EnterBatch::evaluateCopyOrChoiceOrDevour(Server_Ga
                 return std::nullopt;
             }
         }
+    }
+
+    // CR 303.4f: an Aura entering the battlefield without being cast chooses what it enchants.
+    const QString hostKey = QStringLiteral("attachHost:%1").arg(prof);
+    if (!plan.usedLines.contains(hostKey)) {
+        if (std::optional<PendingResolve> q = auraHostPrompt(game, library, controller, card)) {
+            plan.pendingLineKey = hostKey;
+            return q;
+        }
+        plan.usedLines.insert(hostKey); // nothing to ask, now or after a re-evaluation
     }
 
     return std::nullopt;

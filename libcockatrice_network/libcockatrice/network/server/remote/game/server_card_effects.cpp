@@ -566,6 +566,22 @@ Legality playerTargetLegality(const rules::TargetSpec &spec,
         reason = QStringLiteral("this spell targets the opponent whose turn it is");
         return Legality::Illegal;
     }
+    if (spec.moreLandsThanYou) {
+        // The player must control more lands than the source's controller. An unreadable board is Unknown, never a
+        // silent No: the resolve is refused with the reason instead of dropping the target.
+        const std::optional<bool> more =
+            library ? serverrules::controlsMoreLandsThanYou(*library, player, caster) : std::nullopt;
+        if (!more) {
+            reason = QStringLiteral("can't read the land counts of %1 and you; resolve it by hand")
+                         .arg(QString::fromStdString(player->getUserInfo()->name()));
+            return Legality::Unknown;
+        }
+        if (!*more) {
+            reason = QStringLiteral("%1 does not control more lands than you")
+                         .arg(QString::fromStdString(player->getUserInfo()->name()));
+            return Legality::Illegal;
+        }
+    }
     if (library && targeting) {
         // CANT-TARGET: a `Mode$ CantTarget` static on the board names this player.
         reason = serverrules::cantTargetPlayerRefusal(player->getGame(), *library, caster, targeting, player);
@@ -3965,13 +3981,39 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             PromptSpec spec;
             spec.kind = PromptSpec::PickPlayer;
             spec.text = link.param(QStringLiteral("ChoiceTitle"), QStringLiteral("Choose a player"));
-            const bool opponentsOnly = rules::PlayerSpec::parse(link.param(QStringLiteral("Choices"))).kind ==
-                                       rules::PlayerSpec::Kind::Opponents;
-            for (Server_Player *p : players) {
-                if (!opponentsOnly || p != caster) {
-                    spec.options.append({QStringLiteral("p%1").arg(p->getPlayerId()),
-                                         QString::fromStdString(p->getUserInfo()->name()), p->getPlayerId()});
+            const rules::PlayerSpec choices = rules::PlayerSpec::parse(link.param(QStringLiteral("Choices")));
+            QList<Server_Player *> choosable;
+            if (choices.kind == rules::PlayerSpec::Kind::MoreLandsThanYou) {
+                // `Choices$ Player.Opponent+withMoreLandsThanYou`: the opponents who control more lands than you. An
+                // unreadable board is a refusal, never a shorter list.
+                for (Server_Player *p : players) {
+                    if (choices.opponentsOnly && p == caster) {
+                        continue;
+                    }
+                    const std::optional<bool> more = serverrules::controlsMoreLandsThanYou(library, p, caster);
+                    if (!more) {
+                        halted = true;
+                        const QString reason =
+                            QStringLiteral("can't read the land counts to choose a player; resolve it by hand");
+                        gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api, reason,
+                                          QStringLiteral("resolve"));
+                        prompts.refusal = reason;
+                        return;
+                    }
+                    if (*more) {
+                        choosable.append(p);
+                    }
                 }
+            } else {
+                for (Server_Player *p : players) {
+                    if (choices.kind != rules::PlayerSpec::Kind::Opponents || p != caster) {
+                        choosable.append(p);
+                    }
+                }
+            }
+            for (Server_Player *p : choosable) {
+                spec.options.append({QStringLiteral("p%1").arg(p->getPlayerId()),
+                                     QString::fromStdString(p->getUserInfo()->name()), p->getPlayerId()});
             }
             if (spec.options.isEmpty()) {
                 halted = true;
@@ -5903,6 +5945,9 @@ QString runResolveSegment(SegmentContext &seg,
         return planned;
     };
     RememberedCards remembered = seg.remembered; // planning-time / segment-local; serialized by ID across pauses
+    // IMPRINT-TOKENS: an earlier Token link of this segment imprints its tokens on the source, so a later link that
+    // reads `Imprinted` is planned after a pause, once they exist.
+    bool tokenImprintPending = false;
     handlerContext.remembered = &remembered;
     rememberedForPlayers = &remembered;
     handlerContext.chosenPlayer = chosenPlayer;
@@ -5972,6 +6017,8 @@ QString runResolveSegment(SegmentContext &seg,
         QHash<const Server_Player *, QList<Server_Card *>> plannedDrawn;
         int tokensPlanned = 0;
         QList<rules::CardFacts> plannedTokenFacts;
+        QList<int> pendingTokenGroups; ///< tokens the arm makes that a later link reads
+        bool tokenImprintPending = false;
     };
     std::optional<ArmSnapshot> armSnapshot;
     int armGroup = -1;
@@ -5984,10 +6031,45 @@ QString runResolveSegment(SegmentContext &seg,
         plannedDrawn = armSnapshot->plannedDrawn;
         tokensPlanned = armSnapshot->tokensPlanned;
         plannedTokenFacts = armSnapshot->plannedTokenFacts;
+        remembered.pendingTokenGroups = armSnapshot->pendingTokenGroups;
+        tokenImprintPending = armSnapshot->tokenImprintPending;
     };
     int pausedAtLink = -1;
     bool gateMeasuredAtPause = false; // P1a: the paused link's gate was read when the pause was planned
     QString pauseApiName;
+    // TOKEN-MEMORY: whether @p link reads tokens an earlier Token link of this chain made (`Remembered`) or imprinted
+    // (`Imprinted`). The shapes already planned while the tokens are pending (a counter on them, the token-tail
+    // attach, the sweeps and pumps that spare them) are left to those paths.
+    const auto readsPendingTokenMemory = [](const rules::ScriptAbility &link, bool imprintedPending) {
+        bool reads = false;
+        for (const auto &[key, value] : link.params) {
+            if (rules::isIgnoredParam(key)) {
+                continue;
+            }
+            reads = reads || value.contains(QLatin1String("Remembered")) ||
+                    (imprintedPending && value.contains(QLatin1String("Imprinted")));
+        }
+        if (!reads) {
+            return false;
+        }
+        static const QSet<QString> alreadyPlanned = {"Attach", "DestroyAll", "Pump", "PumpAll", "PutCounterAll"};
+        if (alreadyPlanned.contains(link.api)) {
+            return false;
+        }
+        return !(link.api == QLatin1String("PutCounter") &&
+                 link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered") &&
+                 !link.has(QStringLiteral("ValidTgts")));
+    };
+    // IMPRINT-TOKENS: whether @p link reads the source's imprinted cards, which the tokens an earlier Token link's
+    // `ImprintTokens$ True` adds only join once its CreateTokens step runs.
+    const auto readsImprinted = [](const rules::ScriptAbility &link) {
+        for (const auto &[key, value] : link.params) {
+            if (!rules::isIgnoredParam(key) && value.contains(QLatin1String("Imprinted"))) {
+                return true;
+            }
+        }
+        return false;
+    };
     QList<int> linkStarts; // where each link's steps begin
     const bool allowPause = prompts.canPause && skippedWarnings.isEmpty() && branchTags.isEmpty() &&
                             !(card->isOfferedTrigger() && card->getOfferedTrigger() == rules::kImmediateTriggerOffer) &&
@@ -6167,8 +6249,14 @@ QString runResolveSegment(SegmentContext &seg,
             if (group != -1) {
                 if (armGroup != group) {
                     armGroup = group;
-                    armSnapshot = ArmSnapshot{leaving,      plannedDamage, milledSoFar,
-                                              plannedDrawn, tokensPlanned, plannedTokenFacts};
+                    armSnapshot = ArmSnapshot{leaving,
+                                              plannedDamage,
+                                              milledSoFar,
+                                              plannedDrawn,
+                                              tokensPlanned,
+                                              plannedTokenFacts,
+                                              remembered.pendingTokenGroups,
+                                              tokenImprintPending};
                     armIsTrue = tagIt->trueArm;
                     armTrueStart = int(steps.size());
                 } else if (armIsTrue && !tagIt->trueArm) {
@@ -6258,6 +6346,13 @@ QString runResolveSegment(SegmentContext &seg,
             // as it was: measure the gate now, skip the link if it fails, and save the link without its gate otherwise.
             // Only the first segment does this; a resumed one reads the board after earlier links ran and keeps
             // refusing.
+            if (!shouldPause && !seg.repeatPass.contains(linkIndex) &&
+                (!remembered.pendingTokenGroups.isEmpty() || tokenImprintPending) &&
+                readsPendingTokenMemory(link, tokenImprintPending)) {
+                // The tokens an earlier Token link of this chain makes exist only once its steps run, so this link
+                // is planned in the resumed segment, on the real board (the remembered list then holds them).
+                shouldPause = true;
+            }
             if (shouldPause && !seg.isResume && !targetedLink) {
                 const rules::LinkGate pauseGate = rules::LinkGate::parse(linkGates.at(linkIndex));
                 if (pauseGate.present && !pauseGate.onBattlefield && !pauseGate.parentTarget &&
@@ -6441,6 +6536,17 @@ QString runResolveSegment(SegmentContext &seg,
             guardGate = true;
         } else if (!gate.isEmpty()) {
             return gate;
+        }
+        if (tokenImprintPending && readsImprinted(link)) {
+            // IMPRINT-TOKENS: the tokens an earlier Token link imprints exist only once its CreateTokens step runs,
+            // and this link is planned before that. The pause above is where they become readable; without one (an
+            // ImmediateTrigger offer, a RepeatEach pass, a chain with a Branch) the reader would silently find none
+            // of them, so the resolve stays manual instead.
+            gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api,
+                              QStringLiteral("a later link reads the tokens an earlier link imprints"),
+                              QStringLiteral("resolve"));
+            return QStringLiteral("this effect reads the tokens an earlier effect imprints, before they are made; "
+                                  "resolve it by hand");
         }
         if (link.isSpellSelfExile()) {
             if (card->isOfferedTrigger()) {
@@ -7924,6 +8030,16 @@ QString runResolveSegment(SegmentContext &seg,
                 return QStringLiteral(
                     "the event card's controller is not known or has left the game; create the tokens by hand");
             }
+            // IMPRINT-TOKENS: the made tokens go onto the source permanent, where a later link reads them as
+            // `Defined$ Imprinted`. Only a permanent on the battlefield can hold them.
+            const bool imprintTokens = link.param(QStringLiteral("ImprintTokens")).trimmed() == QLatin1String("True");
+            if (imprintTokens && (!sourcePermanent || !sourcePermanent->getZone() ||
+                                  sourcePermanent->getZone()->getName() != QLatin1String(ZoneNames::TABLE))) {
+                gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api,
+                                  QStringLiteral("the source of the imprint is not on the battlefield"),
+                                  QStringLiteral("resolve"));
+                return QStringLiteral("the source of the imprint is not on the battlefield; resolve it by hand");
+            }
             int batchSum = 0;
             for (const auto &made : tokenPlan.tokens) {
                 batchSum += made.second;
@@ -7951,6 +8067,7 @@ QString runResolveSegment(SegmentContext &seg,
                 step.controller = tokenOwner;
                 step.endStepAction = static_cast<int>(perOwnerPlan.atEot);
                 step.tokenGroup = nextTokenGroup++;
+                step.imprintOnSource = imprintTokens;
                 if (perOwnerPlan.rememberTokens) {
                     remembered.pendingTokenGroups.append(step.tokenGroup);
                 }
@@ -8084,6 +8201,10 @@ QString runResolveSegment(SegmentContext &seg,
                 }
                 if (ownerHasTokens) {
                     ++createStepCount;
+                    if (imprintTokens) {
+                        // A later link reading `Imprinted` is planned after the pause, on the real tokens.
+                        tokenImprintPending = true;
+                    }
                 }
                 steps.append(step);
             }
@@ -9015,6 +9136,28 @@ QString runResolveSegment(SegmentContext &seg,
                         }
                     }
                 }
+                if (step.imprintOnSource && !undoStep.createdTokenIds.isEmpty() && sourcePermanent &&
+                    sourcePermanent->getZone() &&
+                    sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+                    // IMPRINT-TOKENS: the made tokens are imprinted on the source permanent (Defined$ Imprinted).
+                    QList<Server_Card *> imprinted = sourcePermanent->getImprintedCards();
+                    QVariantList imprintedIds;
+                    for (int tokenId : undoStep.createdTokenIds) {
+                        if (Server_Card *token = table->getCard(tokenId)) {
+                            if (!imprinted.contains(token)) {
+                                imprinted.append(token);
+                            }
+                            imprintedIds.append(tokenId);
+                        }
+                    }
+                    if (!imprintedIds.isEmpty()) {
+                        sourcePermanent->setImprintedCards(imprinted);
+                        undoStep.data.insert(QStringLiteral("imprintSourcePlayerId"),
+                                             sourcePermanent->getZone()->getPlayer()->getPlayerId());
+                        undoStep.data.insert(QStringLiteral("imprintSourceId"), sourcePermanent->getId());
+                        undoStep.data.insert(QStringLiteral("imprintTokenIds"), imprintedIds);
+                    }
+                }
                 if (!undoStep.createdTokenIds.isEmpty()) {
                     record.steps.append(undoStep);
                     if (!step.buffs.isEmpty()) {
@@ -9489,6 +9632,19 @@ QString resumeSegment(Server_Game *game,
             }
         }
         seg.tokenGroupCards.insert(it.key(), toks);
+    }
+    if (!seg.remembered.pendingTokenGroups.isEmpty()) {
+        // TOKEN-MEMORY: the pause was made so a later link could read the tokens an earlier Token link made. They are
+        // on the battlefield now, so the resumed segment reads them as the ordinary remembered cards.
+        for (int group : seg.remembered.pendingTokenGroups) {
+            for (Server_Card *token : seg.tokenGroupCards.value(group)) {
+                if (!seg.remembered.cards.contains(token)) {
+                    seg.remembered.cards.append(token);
+                }
+            }
+        }
+        seg.remembered.pendingTokenGroups.clear();
+        seg.remembered.produced = true;
     }
 
     cursor = PromptCursor(answers);
@@ -10582,6 +10738,28 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
             case ResolveUndoStep::CreateTokens: {
                 Server_Player *p = findLivePlayer(game, step.playerId);
                 Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+                if (step.data.contains(QStringLiteral("imprintSourceId"))) {
+                    // IMPRINT-TOKENS: take the tokens off the source's imprinted set again.
+                    Server_Player *holder =
+                        findLivePlayer(game, step.data.value(QStringLiteral("imprintSourcePlayerId")).toInt());
+                    Server_CardZone *holderTable = holder ? holder->getZones().value(ZoneNames::TABLE) : nullptr;
+                    Server_Card *source =
+                        holderTable ? holderTable->getCard(step.data.value(QStringLiteral("imprintSourceId")).toInt())
+                                    : nullptr;
+                    if (source) {
+                        QList<int> imprintedIds;
+                        for (const QVariant &id : step.data.value(QStringLiteral("imprintTokenIds")).toList()) {
+                            imprintedIds.append(id.toInt());
+                        }
+                        QList<Server_Card *> keep;
+                        for (Server_Card *card : source->getImprintedCards()) {
+                            if (!imprintedIds.contains(card->getId())) {
+                                keep.append(card);
+                            }
+                        }
+                        source->setImprintedCards(keep);
+                    }
+                }
                 QList<Server_Card *> tokensToRemove;
                 tokensToRemove.reserve(step.createdTokenIds.size());
                 for (int k = step.createdTokenIds.size() - 1; k >= 0; --k) {

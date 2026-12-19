@@ -749,10 +749,10 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
         return refused(result, QStringLiteral("there is no stack to put the ability on"), true);
     }
     evalScope.reset();
-    Server_Card *token =
-        player->createTokenCard(stack, {source->getName(), source->getProviderId()}, stack->getCards().size(), 0,
-                                annotationFor(granted.line, source->getName()), true, ges, false, QString(), QString(),
-                                AbilityTokenMark{source, rules::kGrantedAbilityOffer, -1});
+    Server_Card *token = player->createTokenCard(
+        stack, {source->getName(), source->getProviderId()}, stack->getCards().size(), 0,
+        annotationFor(granted.line, source->getName()), true, ges, false, QString(), QString(),
+        AbilityTokenMark{source, rules::kGrantedAbilityOffer, -1, const_cast<Server_Card *>(granted.grantor)});
     token->setActiveFace(source->getActiveFace());
     token->setOfferedTriggerSvar(grantToken);
     result.token = token;

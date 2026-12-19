@@ -859,18 +859,78 @@ bool faceColors(const QString &colorsLine, const QString &manaCost, QStringList 
 
 ValidSelector::PlayerWord ValidSelector::parsePlayerWord(const QString &text)
 {
-    const QString word = text.trimmed();
-    if (word == QLatin1String("You") || word == QLatin1String("Player.You")) {
-        return PlayerWord::You;
+    const PlayerTerm term = parsePlayerTerm(text);
+    if (term.moreLandsThanYou) {
+        return PlayerWord::None; // the callers of the plain word can't judge the property
     }
-    if (word == QLatin1String("Player")) {
-        return PlayerWord::Player;
-    }
-    if (word == QLatin1String("Opponent") || word == QLatin1String("Player.Opponent") ||
-        word == QLatin1String("Player.Other")) {
-        return PlayerWord::Opponent;
+    switch (term.base) {
+        case PlayerTerm::Base::You:
+            return PlayerWord::You;
+        case PlayerTerm::Base::Player:
+            return PlayerWord::Player;
+        case PlayerTerm::Base::Opponent:
+            return PlayerWord::Opponent;
+        case PlayerTerm::Base::None:
+            break;
     }
     return PlayerWord::None;
+}
+
+ValidSelector::PlayerTerm ValidSelector::parsePlayerTerm(const QString &text)
+{
+    PlayerTerm term;
+    QStringList words = text.trimmed().split(QLatin1Char('+'));
+    QString base = words.takeFirst().trimmed();
+    // `Opponent.withMoreLandsThanYou` writes the property after a dot. `Player.Opponent` has a dot of its own, so only
+    // a known property is split off.
+    const int lastDot = base.lastIndexOf(QLatin1Char('.'));
+    if (lastDot > 0 && base.mid(lastDot + 1) == QLatin1String("withMoreLandsThanYou")) {
+        words.prepend(base.mid(lastDot + 1));
+        base = base.left(lastDot);
+    }
+    if (base == QLatin1String("You") || base == QLatin1String("Player.You")) {
+        term.base = PlayerTerm::Base::You;
+    } else if (base == QLatin1String("Player")) {
+        term.base = PlayerTerm::Base::Player;
+    } else if (base == QLatin1String("Opponent") || base == QLatin1String("Player.Opponent") ||
+               base == QLatin1String("Player.Other")) {
+        term.base = PlayerTerm::Base::Opponent;
+    }
+    for (const QString &raw : words) {
+        const QString prop = raw.trimmed();
+        if (prop == QLatin1String("withMoreLandsThanYou")) {
+            term.moreLandsThanYou = true;
+        } else if (!prop.isEmpty()) {
+            term.base = PlayerTerm::Base::None; // a property this reader does not know: never guess
+        }
+    }
+    return term;
+}
+
+bool ValidSelector::PlayerTerm::allows(bool isController) const
+{
+    switch (base) {
+        case Base::Player:
+            return true;
+        case Base::You:
+            return isController;
+        case Base::Opponent:
+            return !isController;
+        case Base::None:
+            break;
+    }
+    return false;
+}
+
+Match ValidSelector::PlayerTerm::moreLands(std::optional<bool> hasMoreLands) const
+{
+    if (!moreLandsThanYou) {
+        return Match::Yes;
+    }
+    if (!hasMoreLands) {
+        return Match::Unknown;
+    }
+    return *hasMoreLands ? Match::Yes : Match::No;
 }
 
 QStringList

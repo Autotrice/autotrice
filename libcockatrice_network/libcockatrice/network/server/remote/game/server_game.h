@@ -240,6 +240,8 @@ private:
     bool commanderRules;
     bool automateCardEffects;
     bool prereleaseEvent;        ///< this game is a prerelease event lobby
+    bool draftEvent;             ///< this game runs a Draft Commander draft before it starts
+    bool draftComplete = false;  ///< the draft is over; the game may start
     bool sealedCommander;        ///< the prerelease event is a sealed Commander event
     int prereleaseEventId = -1;  ///< for a prerelease match game: its event's lobby game id
     QStringList reservedPlayers; ///< when set, only these users may sit as players
@@ -1000,6 +1002,16 @@ public:
     {
         return prereleaseEvent;
     }
+    bool isDraftEvent() const
+    {
+        return draftEvent;
+    }
+    bool isDraftComplete() const
+    {
+        return draftComplete;
+    }
+    /** @brief The draft is over: the Draft Commander game may start. Takes gameMutex. */
+    void setDraftComplete(bool complete);
     bool isSealedCommander() const
     {
         return sealedCommander;

@@ -2953,6 +2953,43 @@ int countControlledPermanents(const Server_Player *player)
     return count;
 }
 
+std::optional<bool>
+controlsMoreLandsThanYou(const rules::CardScriptLibrary &library, const Server_Player *player, const Server_Player *you)
+{
+    if (!player || !you) {
+        return std::nullopt;
+    }
+    Server_Game *game = player->getGame();
+    // Scope the board read so the per-card facts are computed once, unless a caller already scoped it.
+    std::unique_ptr<BoardEvalScope> evalScope;
+    if (game && !activeEvalCache(game)) {
+        evalScope = std::make_unique<BoardEvalScope>(game, library);
+    }
+    // A static that may add, remove or set types makes every type test unreadable: a land could be one (or stop
+    // being one). factsOf alone does not carry that flag, so ask the board.
+    const QList<Server_Player *> players = game ? livePlayers(game) : QList<Server_Player *>();
+    if (!game || anyTypeChangingStatic(players, library)) {
+        return std::nullopt;
+    }
+    const auto landCount = [&](const Server_Player *who) -> std::optional<int> {
+        int count = 0;
+        for (const Server_Card *card : permanentsOf(who)) {
+            const rules::CardFacts facts = factsOf(library, card, true, false, false, card, false);
+            if (!facts.typesKnown || facts.typesMutable) {
+                return std::nullopt; // a face-down permanent, or a static may change types: never guess
+            }
+            count += facts.types.contains(QLatin1String("Land")) ? 1 : 0;
+        }
+        return count;
+    };
+    const std::optional<int> yours = landCount(you);
+    const std::optional<int> theirs = landCount(player);
+    if (!yours || !theirs) {
+        return std::nullopt;
+    }
+    return *theirs > *yours;
+}
+
 void checkPermanentAscend(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage &ges)
 {
     if (!game || !game->getAutomateCardEffects() || !game->getGameStarted()) {

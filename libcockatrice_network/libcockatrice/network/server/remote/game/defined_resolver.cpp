@@ -172,6 +172,22 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 return add(ctx.spell); // the spell itself, on the stack
             }
             return QStringLiteral("this effect needs its own card (Defined$ Self); resolve it by hand");
+        case Kind::OriginalHost: {
+            // R6a: the card the ability was printed on. A granted ability token keeps its grantor; a printed one's
+            // host is its own source (or the spell itself, for an ability activated off the battlefield).
+            Server_Card *host = ctx.spell ? ctx.spell->getOriginalHost() : nullptr;
+            if (!host) {
+                host = ctx.sourcePermanent;
+            }
+            if (!host && ctx.spell && !ctx.spell->isOfferedTrigger()) {
+                host = ctx.spell;
+            }
+            if (!host) {
+                return QStringLiteral("this effect needs the card that granted it (Defined$ OriginalHost), and it is "
+                                      "gone; resolve it by hand");
+            }
+            return add(host);
+        }
         case Kind::Targeted: {
             // ParentTarget is the targeted link just before this one (`ctx.parentTargets`), Targeted is the chain's
             // target as the link's own context has it.

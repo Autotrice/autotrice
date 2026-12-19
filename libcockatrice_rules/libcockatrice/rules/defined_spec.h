@@ -84,6 +84,9 @@ struct DefinedSpec
         /// COST-PAID-LKI: `DiscardedCards`: the cards the activated ability's discard cost paid, as the objects they
         /// became. Only ChangeZone reads it (reasons() refuses it for every other API).
         DiscardedCards,
+        /// R6a: `OriginalHost`: the card the ability was originally printed on. For a granted ability that is the
+        /// grantor (the static's source); for a printed one it is the ability's own source.
+        OriginalHost,
         /// COST-PAID-LKI: `Sacrificed`: the cards an activated ability's cost sacrificed, or the cards an earlier
         /// `RememberSacrificed$` link of this resolve remembered, as the objects they became.
         Sacrificed,

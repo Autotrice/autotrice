@@ -11,6 +11,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_gap_recorder.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -54,6 +55,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
@@ -63,6 +65,8 @@
 namespace
 {
 
+// The RNG hook is the engine's global one (libcockatrice_rng): RNG_Abstract *rng = nullptr; is pointed at the
+// fixed LowestRng below in the fixture's SetUp.
 class LowestRng : public RNG_Abstract
 {
 public:
@@ -121,6 +125,28 @@ public:
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    // TOKEN-GATE: an activation condition on a Token ability is measured by the activation check.
+    {"gatekeeper", "Name:Test Gatekeeper\nManaCost:1\nTypes:Artifact\n"
+                   "A:AB$ Token | Cost$ T | TokenScript$ tok_goblin | IsPresent$ Creature.YouCtrl | "
+                   "SpellDescription$ Create a Goblin if you control a creature.\n"},
+    {"strict gate", "Name:Test Strict Gate\nManaCost:1\nTypes:Artifact\n"
+                    "A:AB$ Token | Cost$ T | TokenScript$ tok_goblin | IsPresent$ Creature.YouCtrl | "
+                    "PresentCompare$ GE2 | SpellDescription$ Create a Goblin if you control two creatures.\n"},
+    // IMPRINT-TOKENS: the made token is kept on the source where the next link reads it.
+    {"imprinter", "Name:Test Imprinter\nManaCost:1\nTypes:Artifact\n"
+                  "A:AB$ Token | Cost$ T | TokenScript$ tok_goblin | ImprintTokens$ True | SubAbility$ DBCounter\n"
+                  "SVar:DBCounter:DB$ PutCounter | Defined$ Imprinted | CounterType$ P1P1 | CounterNum$ 2\n"},
+    // IMPRINT-TOKENS: a reflexive trigger (an ImmediateTrigger offer) resolves without a pause, so a link reading the
+    // tokens the Token link imprints can't be planned: the resolve is refused instead of reading none of them.
+    {"quick imprinter", "Name:Test Quick Imprinter\nManaCost:1\nTypes:Artifact\n"
+                        "A:AB$ ImmediateTrigger | Cost$ T | Execute$ DBToken\n"
+                        "SVar:DBToken:DB$ Token | TokenScript$ tok_goblin | ImprintTokens$ True | SubAbility$ DBCounter\n"
+                        "SVar:DBCounter:DB$ PutCounter | Defined$ Imprinted | CounterType$ P1P1 | CounterNum$ 2\n"},
+    // IMPRINT-TOKENS: the same inside a RepeatEach pass, which is planned without a pause too.
+    {"each imprinter", "Name:Test Each Imprinter\nManaCost:1\nTypes:Artifact\n"
+                       "A:AB$ RepeatEach | Cost$ T | RepeatPlayers$ Player | RepeatSubAbility$ DBToken\n"
+                       "SVar:DBToken:DB$ Token | TokenScript$ tok_goblin | ImprintTokens$ True | SubAbility$ DBCounter\n"
+                       "SVar:DBCounter:DB$ PutCounter | Defined$ Imprinted | CounterType$ P1P1 | CounterNum$ 2\n"},
 };
 
 /// The real script of @p file ("a/aerid_konstrari.txt"), or an empty string.
@@ -146,6 +172,12 @@ std::string makeDeck()
     for (int i = 0; i < 4; ++i) {
         deck.addCard("Test Bear", "main");
     }
+    for (const char *name : {"Test Gatekeeper", "Test Strict Gate", "Test Imprinter", "Test Quick Imprinter",
+                             "Test Each Imprinter"}) {
+        for (int i = 0; i < 4; ++i) {
+            deck.addCard(name, "main");
+        }
+    }
     for (int i = 0; i < 20; ++i) {
         deck.addCard("Forest", "main");
     }
@@ -170,6 +202,7 @@ protected:
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
+        server.library.addTokenScript("tok_goblin", "Name:Goblin\nManaCost:no cost\nTypes:Creature Goblin\nPT:1/1\n");
         if (!realScript(kRealCards[0]).isEmpty()) {
             for (const char *file : kRealCards) {
                 server.library.addScript(file, realScript(file));
@@ -344,6 +377,17 @@ protected:
         return result;
     }
 
+    /// Whether the last refusal was the Imprinted reader the pending token imprint can't serve.
+    bool refusedForImprintedTokens() const
+    {
+        for (const gaplog::GapRecord &gap : game->gapRecorder().snapshot().gaps) {
+            if (gap.api == QLatin1String("PutCounter") && gap.detail.contains(QStringLiteral("imprints"))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     static constexpr int kDeclareAttackers = 5;
 };
 
@@ -443,6 +487,86 @@ TEST_F(TokenEtbTest, TokensEnteringAttackingOfferEntersButNotAttackTriggers)
     const QList<Server_Card *> after = offers(players[0]);
     ASSERT_EQ(after.size(), 1) << "Soul Warden for the Human; no attack trigger for a token put onto the battlefield attacking";
     EXPECT_EQ(after.first()->getName(), QString("Soul Warden"));
+}
+
+TEST_F(TokenEtbTest, AnActivationConditionOnATokenAbilityIsMeasured)
+{
+    startGame();
+    Server_Card *gate = place(players[0], "Test Gatekeeper", ZoneNames::TABLE);
+    ASSERT_NE(gate, nullptr);
+    EXPECT_NE(activate(players[0], gate, 0), Response::RespOk) << "no creature yet";
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_EQ(activate(players[0], gate, 0), Response::RespOk);
+    Server_Card *ability = stackTop(players[0]);
+    ASSERT_NE(ability, nullptr);
+    ASSERT_EQ(resolve(players[0], ability), Response::RespOk);
+    EXPECT_EQ(tokensNamed(players[0], "Goblin").size(), 1);
+}
+
+TEST_F(TokenEtbTest, AnActivationConditionWithACompareCountsTheBoard)
+{
+    startGame();
+    Server_Card *gate = place(players[0], "Test Strict Gate", ZoneNames::TABLE);
+    ASSERT_NE(gate, nullptr);
+    ASSERT_NE(place(players[0], "Test Bear", ZoneNames::TABLE), nullptr);
+    EXPECT_NE(activate(players[0], gate, 0), Response::RespOk) << "one creature is fewer than two";
+    ASSERT_NE(place(players[0], "Test Bear", ZoneNames::TABLE), nullptr);
+    ASSERT_EQ(activate(players[0], gate, 0), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], stackTop(players[0])), Response::RespOk);
+    EXPECT_EQ(tokensNamed(players[0], "Goblin").size(), 1);
+}
+
+TEST_F(TokenEtbTest, ImprintedTokensAreReadByTheNextLinkAndUndoRemovesThem)
+{
+    startGame();
+    Server_Card *imprinter = place(players[0], "Test Imprinter", ZoneNames::TABLE);
+    ASSERT_NE(imprinter, nullptr);
+    ASSERT_EQ(activate(players[0], imprinter, 0), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], stackTop(players[0])), Response::RespOk);
+    const QList<Server_Card *> goblins = tokensNamed(players[0], "Goblin");
+    ASSERT_EQ(goblins.size(), 1);
+    EXPECT_EQ(goblins.first()->getCounter(goblins.first()->counterIdForType("+1/+1")), 2)
+        << "the next link read Defined$ Imprinted";
+    EXPECT_EQ(imprinter->getImprintedCards(), QList<Server_Card *>{goblins.first()});
+
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_TRUE(tokensNamed(players[0], "Goblin").isEmpty());
+    EXPECT_TRUE(imprinter->getImprintedCards().isEmpty());
+}
+
+TEST_F(TokenEtbTest, AnImprintedTokenReadInAReflexiveTriggerStaysManual)
+{
+    startGame();
+    Server_Card *imprinter = place(players[0], "Test Quick Imprinter", ZoneNames::TABLE);
+    ASSERT_NE(imprinter, nullptr);
+    ASSERT_EQ(activate(players[0], imprinter, 0), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], stackTop(players[0])), Response::RespOk); // the ImmediateTrigger makes its offer
+    Server_Card *offer = nullptr;
+    for (Server_Card *card : offers(players[0])) {
+        if (card->getOfferedTrigger() == rules::kImmediateTriggerOffer) {
+            offer = card;
+        }
+    }
+    ASSERT_NE(offer, nullptr);
+    EXPECT_NE(resolve(players[0], offer), Response::RespOk)
+        << "the imprinted token can't be read before the Token step runs";
+    EXPECT_TRUE(tokensNamed(players[0], "Goblin").isEmpty());
+    EXPECT_TRUE(imprinter->getImprintedCards().isEmpty());
+    EXPECT_TRUE(refusedForImprintedTokens()) << "the reader was refused for reading the imprinted tokens";
+}
+
+TEST_F(TokenEtbTest, AnImprintedTokenReadInARepeatEachPassStaysManual)
+{
+    startGame();
+    Server_Card *imprinter = place(players[0], "Test Each Imprinter", ZoneNames::TABLE);
+    ASSERT_NE(imprinter, nullptr);
+    ASSERT_EQ(activate(players[0], imprinter, 0), Response::RespOk);
+    EXPECT_NE(resolve(players[0], stackTop(players[0])), Response::RespOk)
+        << "a RepeatEach pass is planned without a pause, so the imprinted token can't be read";
+    EXPECT_TRUE(tokensNamed(players[0], "Goblin").isEmpty());
+    EXPECT_TRUE(imprinter->getImprintedCards().isEmpty());
+    EXPECT_TRUE(refusedForImprintedTokens()) << "the reader was refused for reading the imprinted tokens";
 }
 
 TEST_F(TokenEtbTest, AutomationOffOffersNothing)

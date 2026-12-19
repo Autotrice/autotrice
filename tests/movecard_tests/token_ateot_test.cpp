@@ -38,6 +38,8 @@
 namespace
 {
 
+// The RNG hook is the engine's global one (libcockatrice_rng): RNG_Abstract *rng = nullptr; is pointed at the
+// fixed LowestRng below in the fixture's SetUp.
 class LowestRng : public RNG_Abstract
 {
 public:
@@ -87,18 +89,30 @@ public:
     }
 };
 const char *kScripts[][2] = {
-    {"feral", "Name:Feral Lightning\nManaCost:3 R R R\nTypes:Sorcery\nA:SP$ Token | TokenAmount$ 3 | TokenScript$ r_3_1_elemental_haste | AtEOT$ Exile\n"},
-    {"angelic", "Name:Angelic Favor\nManaCost:3 W W\nTypes:Instant\nA:SP$ Token | TokenScript$ w_4_4_angel_flying | AtEOT$ Sacrifice\n"},
+    {"feral", "Name:Feral Lightning\nManaCost:3 R R R\nTypes:Sorcery\nA:SP$ Token | TokenAmount$ 3 | TokenScript$ "
+              "r_3_1_elemental_haste | AtEOT$ Exile\n"},
+    {"angelic", "Name:Angelic Favor\nManaCost:3 W W\nTypes:Instant\nA:SP$ Token | TokenScript$ w_4_4_angel_flying | "
+                "AtEOT$ Sacrifice\n"},
     {"body", "Name:Body of Research\nManaCost:G G G U U U\nTypes:Sorcery\n"
              "A:SP$ Token | TokenScript$ gu_0_0_fractal | RememberTokens$ True | SubAbility$ DBCounters\n"
-             "SVar:DBCounters:DB$ PutCounter | Defined$ Remembered | CounterType$ P1P1 | CounterNum$ 3 | SubAbility$ DBCleanup\n"
+             "SVar:DBCounters:DB$ PutCounter | Defined$ Remembered | CounterType$ P1P1 | CounterNum$ 3 | SubAbility$ "
+             "DBCleanup\n"
              "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    // TOKEN-MEMORY: a delayed trigger reads the token an earlier link remembered; the resolve pauses after the
+    // Token link so the trigger is planned on the real token.
+    {"token delay",
+     "Name:Test Token Delay\nManaCost:1 G\nTypes:Sorcery\n"
+     "A:SP$ Token | TokenScript$ gu_0_0_fractal | RememberTokens$ True | SubAbility$ Delay\n"
+     "SVar:Delay:DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | RememberObjects$ Remembered "
+     "| Execute$ Kill | TriggerDescription$ At the beginning of the next end step, exile that token.\n"
+     "SVar:Kill:DB$ ChangeZone | Defined$ DelayTriggerRememberedLKI | Origin$ Battlefield | Destination$ "
+     "Exile\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Feral Lightning", "Angelic Favor", "Body of Research"}) {
+    for (const char *name : {"Feral Lightning", "Angelic Favor", "Body of Research", "Test Token Delay"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -309,6 +323,36 @@ TEST_F(TokenAteotTest, RememberedTokenGetsTheCounters)
     EXPECT_EQ(token->getCounter(token->counterIdForType("+1/+1")), 3);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(tokenCount(players[0], "gu_0_0_fractal"), 0);
+}
+
+TEST_F(TokenAteotTest, ADelayedTriggerReadsTheRememberedToken)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Token Delay", ZoneNames::STACK);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    ASSERT_EQ(tokenCount(players[0], "gu_0_0_fractal"), 1);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    EXPECT_EQ(game->getEffectStatics().first().remembered.size(), 1) << "the delayed trigger carries the token";
+    game->setActivePhase(10);
+    Server_Card *offer = nullptr;
+    for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+        if (card->isOfferedTrigger()) {
+            offer = card;
+        }
+    }
+    ASSERT_NE(offer, nullptr);
+    ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
+    EXPECT_EQ(tokenCount(players[0], "gu_0_0_fractal"), 0) << "the delayed trigger exiled the token";
+}
+
+TEST_F(TokenAteotTest, UndoOfThePausedResolveTakesTheTokenAndTheDelayedTrigger)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Token Delay", ZoneNames::STACK);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(tokenCount(players[0], "gu_0_0_fractal"), 0);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }
 
 TEST_F(TokenAteotTest, AutomationOffLeavesEverythingManual)

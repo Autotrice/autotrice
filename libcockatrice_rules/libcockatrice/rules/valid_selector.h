@@ -442,6 +442,34 @@ public:
     };
     static PlayerWord parsePlayerWord(const QString &text);
 
+    /// A player word with the properties Forge writes after a dot or a plus: the base word (with `Player.Opponent` /
+    /// `Player.Other` read as opponents) and `withMoreLandsThanYou`. A word with a property this does not know is
+    /// unsupported, so a caller never silently ignores it.
+    struct PlayerTerm
+    {
+        enum class Base
+        {
+            None,
+            You,
+            Player,
+            Opponent,
+        };
+        Base base = Base::None;
+        /// `withMoreLandsThanYou`: the player controls more lands than the source's controller.
+        bool moreLandsThanYou = false;
+
+        [[nodiscard]] bool isSupported() const
+        {
+            return base != Base::None;
+        }
+        /// Whether the base word allows a player who is (@p isController) the source's controller.
+        [[nodiscard]] bool allows(bool isController) const;
+        /// The more-lands property against @p hasMoreLands (unset: the board can't be read). Yes without the property;
+        /// Unknown never satisfies a restriction (a "can't" needs to be certain).
+        [[nodiscard]] Match moreLands(std::optional<bool> hasMoreLands) const;
+    };
+    static PlayerTerm parsePlayerTerm(const QString &text);
+
     [[nodiscard]] bool isSupported() const
     {
         return unsupported.isEmpty();

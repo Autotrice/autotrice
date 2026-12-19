@@ -26,13 +26,13 @@ FaceSupport faceOf(const char *staticLine)
 
 TEST(CantplaylandSpecTest, PlayerWordsAreRead)
 {
-    using W = ValidSelector::PlayerWord;
+    using B = ValidSelector::PlayerTerm::Base;
     const LandPlayStatic you = parse("Mode$ CantPlayLand | Player$ You | Description$ You can't play lands.");
     EXPECT_TRUE(you.isSupported());
     EXPECT_TRUE(you.forbids);
     EXPECT_TRUE(you.affects(true));
     EXPECT_FALSE(you.affects(false));
-    EXPECT_EQ(parse("Mode$ CantPlayLand | Player$ Opponent").target, W::Opponent);
+    EXPECT_EQ(parse("Mode$ CantPlayLand | Player$ Opponent").target.base, B::Opponent);
     EXPECT_TRUE(parse("Mode$ CantPlayLand | Player$ Opponent").affects(false));
     EXPECT_FALSE(parse("Mode$ CantPlayLand | Player$ Opponent").affects(true));
     // No Player$: "Players can't play lands."
@@ -42,15 +42,25 @@ TEST(CantplaylandSpecTest, PlayerWordsAreRead)
     EXPECT_TRUE(all.affects(false));
 }
 
+TEST(CantplaylandSpecTest, MoreLandsThanYouNeedsAReadableCount)
+{
+    const LandPlayStatic spec = parse("Mode$ CantPlayLand | Player$ Opponent.withMoreLandsThanYou");
+    EXPECT_TRUE(spec.present);
+    EXPECT_TRUE(spec.isSupported());
+    EXPECT_TRUE(spec.target.moreLandsThanYou);
+    EXPECT_FALSE(spec.affects(false)); // Unknown: never restricts
+    EXPECT_FALSE(spec.affects(false, false));
+    EXPECT_TRUE(spec.affects(false, true));
+    EXPECT_FALSE(spec.affects(true, true)); // the controller is not an opponent
+}
+
 TEST(CantplaylandSpecTest, OtherFormsStayManual)
 {
     for (const char *line :
          {"Mode$ CantPlayLand | ValidCard$ Card.setARN", "Mode$ CantPlayLand | ValidCard$ Card.NamedCard",
           "Mode$ CantPlayLand | Player$ You | Origin$ Hand",
           "Mode$ CantPlayLand | IsPresent$ Land | PresentCompare$ GE10",
-          "Mode$ CantPlayLand | Player$ You | CheckSVar$ X",
-          "Mode$ CantPlayLand | Player$ Opponent.withMoreLandsThanYou",
-          "Mode$ CantPlayLand | Player$ Player.IsRemembered"}) {
+          "Mode$ CantPlayLand | Player$ You | CheckSVar$ X", "Mode$ CantPlayLand | Player$ Player.IsRemembered"}) {
         const LandPlayStatic spec = parse(line);
         EXPECT_TRUE(spec.present) << line;
         EXPECT_FALSE(spec.isSupported()) << line;
