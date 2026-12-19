@@ -191,9 +191,12 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             return add(host);
         }
         case Kind::Targeted: {
-            // ParentTarget is the targeted link just before this one (`ctx.parentTargets`), Targeted is the chain's
-            // target as the link's own context has it.
-            QList<EffectTarget> named = spec.parent ? ctx.parentTargets : ctx.targets;
+            // ParentTarget is the targeted link just before this one (`ctx.parentTargets`). Targeted is every target
+            // the chain chose (Forge getAllTargetChoices: "Destroy target artifact, target creature, target
+            // enchantment, and target land"), so a later link still reads them when the nearest one took none;
+            // `ctx.targets` is the fallback for contexts built without the chain.
+            QList<EffectTarget> named =
+                spec.parent ? ctx.parentTargets : (ctx.chainTargets.isEmpty() ? ctx.targets : ctx.chainTargets);
             if (named.isEmpty() && spec.parent && (ctx.parentTargetCard || ctx.parentTargetController)) {
                 named.append({nullptr, ctx.parentTargetCard, ctx.parentTargetController});
             }

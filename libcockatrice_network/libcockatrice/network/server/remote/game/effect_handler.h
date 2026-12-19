@@ -155,6 +155,11 @@ struct EffectPlanContext
     /// The link's targets as a list: still at most one, the same one as targetPlayer / targetCard. Empty when
     /// the link isn't targeted.
     QList<EffectTarget> targets;
+    /// Every target the chain chose before (and, for a targeted link, including) this one, in link order and
+    /// without repeats. Forge `Defined$ Targeted` names all of a spell's target choices, not only the nearest
+    /// link's ("Destroy target artifact, target creature, target enchantment, and target land"): a later link
+    /// reads them here even when the nearest targeted link had none. `ParentTarget` stays the nearest link's.
+    QList<EffectTarget> chainTargets;
     /// The zone targetCard is in (ZoneNames): the battlefield, or another zone the handler named in targetZones().
     QString targetZone;
     /// The card an earlier targeted link of the chain chose (`ParentTargeted$CardPower`,
