@@ -193,18 +193,36 @@ public:
     void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
     {
         const int epoch = controller->getGame()->getTurnEpoch();
-        if (card->isCrewed(epoch)) {
-            return; // already crewed this turn: nothing to change or undo
+        const bool alreadyCrewed = card->isCrewed(epoch);
+        const int crewCount = card->getPendingCrewCount();
+        card->setPendingCrewCount(0);
+        if (!alreadyCrewed) {
+            ResolveUndoStep undoStep;
+            undoStep.kind = ResolveUndoStep::Handler;
+            undoStep.handler = kFamily;
+            undoStep.playerId = controller->getPlayerId();
+            undoStep.cardId = card->getId();
+            undoStep.data.insert(QStringLiteral("crewedBefore"), card->getCrewedEpoch());
+            undoStep.data.insert(QStringLiteral("crewedNow"), epoch);
+            card->setCrewedEpoch(epoch);
+            undoSteps.append(undoStep);
         }
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = controller->getPlayerId();
-        undoStep.cardId = card->getId();
-        undoStep.data.insert(QStringLiteral("crewedBefore"), card->getCrewedEpoch());
-        undoStep.data.insert(QStringLiteral("crewedNow"), epoch);
-        card->setCrewedEpoch(epoch);
-        undoSteps.append(undoStep);
+        // P5d: the Vehicle became crewed (again): Mode$ BecomesCrewed triggers see it as the subject, with the number
+        // of crewers kept from the paid cost and whether this was its first crew of the turn.
+        Server_CardZone *zone = card->getZone();
+        if (zone && zone->getName() == QLatin1String(ZoneNames::TABLE) && !card->isOfferedTrigger()) {
+            TriggerEvent event;
+            event.kind = rules::TriggerSpec::Event::BecomesCrewed;
+            event.subject = card;
+            event.subjectZoneChanges = card->getZoneChanges();
+            event.controllerId = controller->getPlayerId();
+            event.name = card->getName();
+            event.activeFace = card->getActiveFace();
+            event.providerId = card->getProviderId();
+            event.crewCount = crewCount;
+            event.firstTimeCrewed = !alreadyCrewed;
+            controller->getGame()->noteTriggerEvent(event);
+        }
     }
 
 private:

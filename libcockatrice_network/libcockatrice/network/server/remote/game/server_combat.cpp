@@ -1380,6 +1380,22 @@ Server_Card *tableCard(Server_Game *game, int playerId, int cardId)
     return table ? table->getCard(cardId) : nullptr;
 }
 
+/// KW-RENOWN (CR 702.111): the number after `Renown:` among @p keywords, 0 when it has none.
+int renownOf(const QStringList &keywords)
+{
+    for (const QString &keyword : keywords) {
+        if (!keyword.startsWith(QLatin1String("Renown:"))) {
+            continue;
+        }
+        bool ok = false;
+        const int amount = keyword.mid(7).toInt(&ok);
+        if (ok && amount > 0) {
+            return amount;
+        }
+    }
+    return 0;
+}
+
 void addIssue(Plan &plan, Plan::Issue::Severity severity, int playerId, int cardId, const QString &reason)
 {
     Plan::Issue *issue = plan.add_issue();
@@ -2910,6 +2926,32 @@ QString CombatResolver::deal(Server_Player *dealer,
             }
             record.steps.append(undoStep);
             noteDamage(source, controller, victim, nullptr, dealtAmount);
+            // KW-RENOWN (CR 702.111): combat damage to a player from a creature with Renown that is not renowned
+            // yet puts that many +1/+1 counters on it and makes it renowned (the trigger sees the new state).
+            if (Server_Card *hero = tableCard(game, a.source_player_id(), a.source_card_id());
+                hero && !hero->isRenowned()) {
+                const int renown = renownOf(combatKeywordsOf(library, hero));
+                Server_CardZone *heroTable = controller->getZones().value(ZoneNames::TABLE);
+                if (renown > 0 && heroTable) {
+                    const QString kind = QStringLiteral("P1P1");
+                    const int before = hero->getCounter(hero->counterIdForType(kind));
+                    ResolveUndoStep counterStep;
+                    counterStep.kind = ResolveUndoStep::CardCounter;
+                    counterStep.playerId = controller->getPlayerId();
+                    if (mutators::setCardCounterByType(ges, controller->getPlayerId(), heroTable, hero, kind,
+                                                       before + renown, &counterStep)) {
+                        record.steps.append(counterStep);
+                        hero->setRenowned(true);
+                        ResolveUndoStep renownStep;
+                        renownStep.kind = ResolveUndoStep::Renowned;
+                        renownStep.playerId = controller->getPlayerId();
+                        renownStep.cardId = hero->getId();
+                        record.steps.append(renownStep);
+                        game->noteCardEvent(rules::TriggerSpec::Event::BecomeRenowned, hero);
+                        summary += QStringLiteral("; %1 becomes renowned").arg(nameOf(hero));
+                    }
+                }
+            }
             // TOXIC (CR 702.164): the damaged player also gets poison counters; only the computed deal does this,
             // explicit assignments leave the poison to the players.
             int toxic = 0;
@@ -3540,6 +3582,16 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
                     (void)mutators::setCardCounter(ges, p->getPlayerId(), table, held, step.counterId, step.counterType,
                                                    qMax(0, held->getCounter(step.counterId) - step.delta), nullptr,
                                                    false);
+                }
+                break;
+            }
+            case ResolveUndoStep::Renowned: {
+                // KW-RENOWN: the creature that became renowned is no longer, if it is still there.
+                Server_Player *p = findLivePlayer(game, step.playerId);
+                Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
+                const int cardId = restored.value({step.playerId, step.cardId}, step.cardId);
+                if (Server_Card *renowned = table ? table->getCard(cardId) : nullptr) {
+                    renowned->setRenowned(false);
                 }
                 break;
             }

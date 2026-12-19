@@ -27,6 +27,15 @@ struct TriggerContext
     bool turnPlayerControlsRemembered = false;
     CardFacts facts;          ///< Entered / Dies / Attacks events: the card as the watcher sees it
     CardFacts attachedTarget; ///< Attached events: the permanent the source became attached to, as the watcher sees it
+    /// Crewed events: the creature that crewed the Vehicle, as the watcher sees it (ValidCrew$). The Vehicle is
+    /// `facts` (the event's subject).
+    CardFacts crew;
+    /// Crewed / BecomesCrewed events: how many creatures crewed the Vehicle.
+    int crewCount = 0;
+    bool firstTimeCrewed = false; ///< BecomesCrewed events: the first crew of the turn (FirstTimeCrewed$)
+    /// Explores events: the card the exploring creature revealed (ValidExplored$), and whether one was revealed.
+    CardFacts explored;
+    bool exploredKnown = false;
     SpellFacts spell;         ///< SpellCast events: the spell, with youControl set for the watcher
     bool casterIsController = false; ///< SpellCast events: the watcher's controller cast the spell
     bool casterIsTurnPlayer = false; ///< SpellCast events: the caster is the player whose turn it is

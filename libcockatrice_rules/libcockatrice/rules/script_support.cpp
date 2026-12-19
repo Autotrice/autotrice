@@ -472,6 +472,37 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         case TriggerSpec::Event::ChangesZoneAll:
             scope.hasTriggeredCards = true; // Defined$ TriggeredCards: the batch's own ValidCards$ matches
             break;
+        case TriggerSpec::Event::Crewed:
+            // The Vehicle is the subject and so the triggered card; ValidCrew$ judges the crewing creature.
+            scope.hasTriggeredCardFacts = true;
+            scope.hasTriggeredCard = true;
+            scope.hasTriggeredCardController = true;
+            break;
+        case TriggerSpec::Event::BecomesCrewed:
+            scope.hasTriggeredCardFacts = true;
+            scope.hasTriggeredCard = true;
+            scope.hasTriggeredCardController = true;
+            break;
+        case TriggerSpec::Event::Exerted:
+        case TriggerSpec::Event::Adapt:
+        case TriggerSpec::Event::BecomeRenowned:
+            scope.hasTriggeredCardFacts = true;
+            scope.hasTriggeredCardController = true;
+            break;
+        case TriggerSpec::Event::Explores:
+            scope.hasTriggeredCardFacts = true;
+            scope.hasTriggeredCard = true;
+            scope.hasTriggeredCardController = true;
+            break;
+        case TriggerSpec::Event::SpellCopy:
+            scope.hasTriggeredSpell = true;
+            scope.hasTriggeredActivator = true;
+            scope.hasTriggeredCardFacts = true;
+            break;
+        case TriggerSpec::Event::Proliferate:
+        case TriggerSpec::Event::BecomeMonarch:
+            scope.hasTriggeredPlayer = true;
+            break;
         default:
             break;
     }
@@ -481,7 +512,8 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
     scope.hasScryNum = event == TriggerSpec::Event::Scry;
     scope.hasTriggerAmount =
         event == TriggerSpec::Event::CounterAddedOnce || event == TriggerSpec::Event::CounterRemovedOnce ||
-        event == TriggerSpec::Event::BecomeMonstrous || event == TriggerSpec::Event::ChangesZoneAll ||
+        event == TriggerSpec::Event::BecomeMonstrous || event == TriggerSpec::Event::Adapt ||
+        event == TriggerSpec::Event::ChangesZoneAll ||
         event == TriggerSpec::Event::DiscardedAll; // the discarded cards that matched, as a batch counts them
     // LKI-TRIGGERED: the card in its new zone. For an entering permanent that is the permanent itself; for a card
     // leaving the battlefield (or another zone) it is the object it became where it went, one zone change later.

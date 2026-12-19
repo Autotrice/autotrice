@@ -9329,6 +9329,10 @@ QString runResolveSegment(SegmentContext &seg,
                     undoStep.designation = step.designation;
                     undoStep.previousHolder = previous;
                     game->setDesignationHolder(step.designation, holder->getPlayerId(), ges);
+                    if (step.designation == int(Command_SetDesignation::MONARCH)) {
+                        // P5d: Mode$ BecomeMonarch triggers see the new monarch.
+                        game->notePlayerEvent(rules::TriggerSpec::Event::BecomeMonarch, holder->getPlayerId());
+                    }
                     record.steps.append(undoStep);
                 }
                 break;
@@ -11167,6 +11171,14 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                     cmd.set_counter_value(qMax(0, cur - step.delta));
                     ResponseContainer rc(0);
                     p->cmdSetCardCounter(cmd, rc, ges);
+                }
+                break;
+            }
+            case ResolveUndoStep::Renowned: {
+                Server_Player *p = findLivePlayer(game, step.playerId);
+                Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
+                if (Server_Card *renowned = table ? table->getCard(step.cardId) : nullptr) {
+                    renowned->setRenowned(false);
                 }
                 break;
             }

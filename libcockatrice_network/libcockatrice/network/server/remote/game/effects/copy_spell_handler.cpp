@@ -184,6 +184,23 @@ public:
                 ges.enqueueGameEvent(event, caster->getPlayerId());
             }
             ids.append(copy->getId());
+            // P5d: Mode$ SpellCopy triggers see the copied spell (a copy is made, not cast). A copied ability is
+            // not a spell, so only a spell original is noted.
+            if (!original->isOfferedTrigger() && !original->isOfferedAbility()) {
+                TriggerEvent event;
+                event.kind = rules::TriggerSpec::Event::SpellCopy;
+                event.subject = original;
+                event.subjectZoneChanges = original->getZoneChanges();
+                event.controllerId = caster->getPlayerId(); // who copied
+                event.name = original->getName();
+                event.activeFace = original->getActiveFace();
+                event.providerId = original->getProviderId();
+                if (library) {
+                    event.spell = serverrules::spellFactsOf(*library, original, true);
+                    event.facts = event.spell.card;
+                }
+                game->noteTriggerEvent(event);
+            }
         }
         ResolveUndoStep step;
         step.kind = ResolveUndoStep::Handler;

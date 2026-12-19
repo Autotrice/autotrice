@@ -219,7 +219,7 @@ TriggerEventRecord eventRecordFor(const TriggerEvent &event,
         record.blockerZoneChanges = blocker ? blocker->getZoneChanges() : -1;
         record.blockerController = event.blockerControllerId;
     }
-    if (event.kind == rules::TriggerSpec::Event::SpellCast) {
+    if (event.kind == rules::TriggerSpec::Event::SpellCast || event.kind == rules::TriggerSpec::Event::SpellCopy) {
         record.spell = qobject_cast<Server_Card *>(event.subject.data()); // Defined$ TriggeredSpellAbility
     } else if (event.kind == rules::TriggerSpec::Event::AbilityActivated) {
         record.spell = qobject_cast<Server_Card *>(event.abilityToken.data());
@@ -1351,6 +1351,25 @@ void offerTriggers(Server_Game *game,
                     }
                 }
             }
+            // Crewed / BecomesCrewed: the Vehicle is the subject; Crewed also names the creature that crewed it,
+            // judged by ValidCrew$.
+            if (event.kind == rules::TriggerSpec::Event::Crewed) {
+                context.crew = event.crewFacts;
+                context.crew.youControl = event.crewControllerId == watcher.controller->getPlayerId();
+                context.crew.isSource = watcher.card && watcher.card.data() == event.crewCard.data();
+                context.crewCount = event.crewCount;
+            } else if (event.kind == rules::TriggerSpec::Event::BecomesCrewed) {
+                context.crewCount = event.crewCount;
+                context.firstTimeCrewed = event.firstTimeCrewed;
+            } else if (event.kind == rules::TriggerSpec::Event::Explores) {
+                // ValidExplored$ judges the revealed card as this watcher's controller sees it.
+                const int watcherId = watcher.controller->getPlayerId();
+                context.explored = event.exploredFacts;
+                context.exploredKnown = event.exploredKnown;
+                context.explored.youControl = subjectController == watcherId;
+                context.explored.ownerKnown = true;
+                context.explored.youOwn = subjectController == watcherId;
+            }
             for (int i = 0; i < prep.specs.size(); ++i) {
                 if (!watcher.granted && watcher.effectId < 0 && watcher.printedLost) {
                     continue; // printed triggers removed in layer 6
@@ -2187,6 +2206,10 @@ bool offeredByAutomation(const TriggerEvent &event)
         Event::TokenCreated, Event::TokenCreatedOnce,
         // Attached: a card an effect (Attach, Equip, a token entering attached, an ETB attached) attached to a host.
         Event::Attached,
+        // P5d trigger modes: crewed (cost paid and resolve), exerted, explores, proliferate, spell copy, monarch,
+        // adapt and renowned, each noted by the handler that performs the action.
+        Event::Crewed, Event::BecomesCrewed, Event::Exerted, Event::Explores, Event::Proliferate, Event::SpellCopy,
+        Event::BecomeMonarch, Event::Adapt, Event::BecomeRenowned,
         // ETB: a token an effect created, or a card an effect moved there, entered the battlefield.
         Event::Entered};
     // CS3: the cost-paid event of a free cast an effect made (`Spell.ManaSpent EQ0`). The cast event itself stays

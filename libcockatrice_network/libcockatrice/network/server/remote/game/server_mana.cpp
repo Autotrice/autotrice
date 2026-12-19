@@ -1187,6 +1187,7 @@ void ManaTapper::apply(const ManaTapResult &checked, GameEventStorage &ges) cons
         Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
         if (Server_Card *card = table ? table->getCard(checked.record.cardId) : nullptr) {
             card->setExerted(true);
+            game->noteCardEvent(rules::TriggerSpec::Event::Exerted, card); // P5d: Mode$ Exerted
         }
     }
     if (checked.record.limitIndex >= 0) {
