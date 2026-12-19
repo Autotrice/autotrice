@@ -33,6 +33,8 @@
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/link_condition.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/trigger_mode.h>
+#include <libcockatrice/rules/trigger_spec.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -336,6 +338,142 @@ TEST(ConditionXGateSupportTest, CastFixedCountsDoNotChangeAfterLinks)
     }
     // A board count is not: a link may change the board it counts.
     EXPECT_FALSE(rules::LinkGate::xStableAfter(QStringLiteral("Count$Valid Creature.YouCtrl"), false));
+}
+
+// PHASE-STEPS: a Phase$ names any step the server numbers, as a comma list or an A->B range, plus the
+// first-upkeep forms and the watcher zone.
+namespace
+{
+
+rules::TriggerSpec phaseSpec(const QString &params)
+{
+    return rules::TriggerSpec::parse(rules::ScriptAbility::parse(QStringLiteral("Mode$ Phase | ") + params));
+}
+
+const rules::TriggerEventRule *phaseRule()
+{
+    return rules::TriggerModeRegistry::instance().ruleFor(rules::TriggerSpec::Event::Phase);
+}
+
+} // namespace
+
+TEST(PhaseStepList, AStepRangeMatchesEveryPhaseInIt)
+{
+    using namespace rules;
+    const TriggerSpec range = phaseSpec("Phase$ BeginCombat->EndCombat | Execute$ X");
+    EXPECT_TRUE(range.unsupported.isEmpty()) << range.unsupported.join(' ').toStdString();
+    EXPECT_EQ(range.eventPhases, (QList<int>{4, 5, 6, 7, 8}));
+    ASSERT_NE(phaseRule(), nullptr);
+    TriggerContext context;
+    for (const int phase : {4, 5, 6, 7, 8}) {
+        context.phase = phase;
+        EXPECT_TRUE(phaseRule()->matches(range, context)) << phase;
+    }
+    context.phase = 3;
+    EXPECT_FALSE(phaseRule()->matches(range, context));
+}
+
+TEST(PhaseStepList, BothMainsAndAnOpenRange)
+{
+    using namespace rules;
+    const TriggerSpec mains = phaseSpec("Phase$ Main1,Main2 | Execute$ X");
+    EXPECT_TRUE(mains.unsupported.isEmpty()) << mains.unsupported.join(' ').toStdString();
+    EXPECT_EQ(mains.phase, 3);
+    EXPECT_EQ(mains.secondPhase, 9);
+    EXPECT_EQ(mains.eventPhases, (QList<int>{3, 9}));
+    const TriggerSpec open = phaseSpec("Phase$ Upkeep-> | Execute$ X");
+    EXPECT_TRUE(open.unsupported.isEmpty()) << open.unsupported.join(' ').toStdString();
+    EXPECT_EQ(open.eventPhases.first(), 1);
+    EXPECT_EQ(open.eventPhases.last(), 10);
+    for (const int phase : {1, 4, 6, 10}) {
+        TriggerContext context;
+        context.phase = phase;
+        EXPECT_TRUE(phaseRule()->matches(open, context)) << phase;
+    }
+}
+
+TEST(PhaseStepList, UntapAndCleanupStillNeedStaticTrue)
+{
+    using namespace rules;
+    for (const char *step : {"Untap", "Cleanup"}) {
+        const TriggerSpec plain = phaseSpec(QStringLiteral("Phase$ %1 | Execute$ X").arg(QLatin1String(step)));
+        EXPECT_TRUE(plain.unsupported.contains(QStringLiteral("trigger-param:Phase.Phase"))) << step;
+        const TriggerSpec held =
+            phaseSpec(QStringLiteral("Phase$ %1 | Static$ True | Execute$ X").arg(QLatin1String(step)));
+        EXPECT_TRUE(held.unsupported.isEmpty()) << step << held.unsupported.join(' ').toStdString();
+    }
+}
+
+TEST(PhaseStepList, FirstUpkeepIsTheFirstUpkeepOfTheTurn)
+{
+    using namespace rules;
+    const TriggerSpec spec = phaseSpec("FirstUpkeep$ True | Execute$ X");
+    EXPECT_TRUE(spec.unsupported.isEmpty()) << spec.unsupported.join(' ').toStdString();
+    EXPECT_EQ(spec.phase, 1);
+    EXPECT_EQ(spec.phaseCount, 1);
+    TriggerContext context;
+    context.phase = 1;
+    context.phaseCount = 1;
+    EXPECT_TRUE(phaseRule()->matches(spec, context));
+    context.phaseCount = 2; // an extra upkeep
+    EXPECT_FALSE(phaseRule()->matches(spec, context));
+    // The game-wide first upkeep needs a count the server does not keep: still a reason.
+    const TriggerSpec game = phaseSpec("FirstUpkeepThisGame$ True | Execute$ X");
+    EXPECT_TRUE(game.unsupported.contains(QStringLiteral("trigger-param:Phase.FirstUpkeepThisGame")));
+}
+
+TEST(PhaseStepList, EffectZoneIsWhereAWatcherWaits)
+{
+    using namespace rules;
+    const TriggerSpec spec = phaseSpec("Phase$ Upkeep | EffectZone$ Command | Execute$ X");
+    EXPECT_TRUE(spec.unsupported.isEmpty()) << spec.unsupported.join(' ').toStdString();
+    EXPECT_TRUE(spec.watchesFrom(QStringLiteral("command")));
+    EXPECT_FALSE(spec.watchesFrom(QStringLiteral("table")));
+    // TriggerZones$ is the zone list when both are written.
+    const TriggerSpec zones = phaseSpec("Phase$ Upkeep | TriggerZones$ Graveyard | EffectZone$ Command | Execute$ X");
+    EXPECT_TRUE(zones.watchesFrom(QStringLiteral("grave")));
+    EXPECT_FALSE(zones.watchesFrom(QStringLiteral("command")));
+}
+
+TEST(PhaseGateAttribution, AnUnreadableValueIsNamedInsteadOfTheGateParam)
+{
+    rules::CardScriptLibrary library;
+    library.addScript("phase-count", "Name:Test Phase Count\nManaCost:1\nTypes:Enchantment\n"
+                                     "T:Mode$ Phase | Phase$ Upkeep | CheckSVar$ X | Execute$ Go\n"
+                                     "SVar:Go:DB$ GainLife | LifeAmount$ 1\nSVar:X:Count$NoSuchHead\n");
+    library.addScript("phase-present", "Name:Test Phase Present\nManaCost:1\nTypes:Enchantment\n"
+                                       "T:Mode$ Phase | Phase$ Upkeep | IsPresent$ Creature.bogus | Execute$ Go\n"
+                                       "SVar:Go:DB$ GainLife | LifeAmount$ 1\n");
+    auto reasons = [&](const char *name) {
+        QStringList all;
+        const auto found = library.find(QString::fromLatin1(name));
+        for (const auto &ability : rules::checkSupport(found.script->faces.first()).abilities) {
+            if (ability.source.startsWith(QLatin1String("T:"))) {
+                all += ability.reasons;
+            }
+        }
+        return all;
+    };
+    const QStringList count = reasons("Test Phase Count");
+    EXPECT_TRUE(count.join(' ').contains(QLatin1String("count:NoSuchHead"))) << count.join(' ').toStdString();
+    EXPECT_FALSE(count.contains(QStringLiteral("trigger-param:Phase.CheckSVar")));
+    const QStringList present = reasons("Test Phase Present");
+    EXPECT_TRUE(present.join(' ').contains(QLatin1String("selector:"))) << present.join(' ').toStdString();
+    EXPECT_FALSE(present.contains(QStringLiteral("trigger-param:Phase.IsPresent")));
+}
+
+TEST(LinkConditionAttribution, SelectorAndDefinedFormsAreNamed)
+{
+    using namespace rules;
+    const LinkCondition present =
+        LinkCondition::parse(ScriptAbility::parse(QStringLiteral("DB$ Tap | ConditionPresent$ Creature.bogus")));
+    EXPECT_TRUE(present.reasons.join(' ').contains(QLatin1String("valid:"))) << present.reasons.join(' ').toStdString();
+    const LinkCondition defined = LinkCondition::parse(
+        ScriptAbility::parse(QStringLiteral("DB$ Tap | ConditionDefined$ Bogus | ConditionPresent$ Card")));
+    EXPECT_EQ(defined.reasons, QStringList{QStringLiteral("defined:Bogus")});
+    const LinkCondition compare = LinkCondition::parse(
+        ScriptAbility::parse(QStringLiteral("DB$ Tap | ConditionPresent$ Card | ConditionCompare$ XX1")));
+    EXPECT_TRUE(compare.reasons.contains(QStringLiteral("compare:XX1"))) << compare.reasons.join(' ').toStdString();
 }
 
 } // namespace
