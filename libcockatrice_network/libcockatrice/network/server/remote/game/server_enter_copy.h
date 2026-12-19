@@ -124,6 +124,13 @@ std::optional<PendingResolve> evaluateEtbDevourPrompt(Server_Game *game,
                                                       GameEventStorage &ges,
                                                       bool &settled,
                                                       bool &refused);
+std::optional<PendingResolve> evaluateEtbBackupPrompt(Server_Game *game,
+                                                      const rules::CardScriptLibrary &library,
+                                                      Server_Player *controller,
+                                                      Server_Card *card,
+                                                      GameEventStorage &ges,
+                                                      bool &settled,
+                                                      bool &refused);
 
 /**
  * Cards that enter the battlefield "as a copy" (ETB-COPY): `K:ETBReplacement:Copy:<SVar>[:Optional]` with a plain

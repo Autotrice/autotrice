@@ -148,6 +148,16 @@ struct TargetZones
  */
 bool targetZonesSupported(const ScriptAbility &ability);
 
+/**
+ * Expands a reason that embeds a comma list of zone words into one reason per zone, each with the same tag prefix:
+ * `zone:ChangeZone.Origin.Hand,Graveyard` becomes `zone:ChangeZone.Origin.Hand` and
+ * `zone:ChangeZone.Origin.Graveyard`. A reason is one `category:detail` tag, and the coverage dump joins a face's
+ * reasons with commas, so without this every zone after the first reads as a bare reason of its own (`Graveyard`) and
+ * the report blames a tag no parser emits. A list whose first word carries no zone (a selector list, say) is kept as
+ * written.
+ */
+QStringList attributedZoneReasons(const QStringList &reasons);
+
 } // namespace rules
 
 #endif

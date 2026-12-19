@@ -92,8 +92,8 @@ void parseCounterPlayerAddedAll(const ScriptAbility &trigger, TriggerSpec &spec)
                              {"ValidObject", "ValidSource", "CounterType", "Execute", "TriggerZones", "OptionalDecider"});
     const QStringList kept = battlefieldAlternatives(trigger.param(QStringLiteral("ValidObject")), true);
     if (kept.isEmpty()) {
-        spec.unsupported.append(QStringLiteral("trigger-valid:ValidObject.") +
-                                trigger.param(QStringLiteral("ValidObject")).trimmed());
+        const ValidSelector selector = ValidSelector::parse(trigger.param(QStringLiteral("ValidObject")).trimmed());
+        eventparams::appendSelectorReasons(selector, spec.unsupported);
     } else {
         const QString valid = kept.join(QLatin1Char(','));
         spec.selfOnly = valid == QLatin1String("Card.Self");

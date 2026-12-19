@@ -1,5 +1,6 @@
 #include "etb_counter.h"
 
+#include "animate_spec.h"
 #include "card_script.h"
 #include "count_expr.h"
 #include "valid_selector.h"
@@ -172,6 +173,66 @@ EtbDevour EtbDevour::parse(const QString &keyword)
     result.perCreature = n;
     result.selector = type + QStringLiteral(".YouCtrl+Other");
     return result;
+}
+
+EtbBackup EtbBackup::parse(const QString &keyword)
+{
+    EtbBackup result;
+    const QStringList parts = keyword.split(QLatin1Char(':'));
+    if (parts.value(0).trimmed() != QLatin1String("Backup")) {
+        return result;
+    }
+    bool ok = false;
+    const int count = parts.value(1).trimmed().toInt(&ok);
+    if (!ok || count <= 0) {
+        result.unsupported.append(QStringLiteral("keyword:Backup.count"));
+        return result;
+    }
+    const QString svar = parts.value(2).trimmed();
+    if (svar.isEmpty()) {
+        result.unsupported.append(QStringLiteral("keyword:Backup.svar"));
+        return result;
+    }
+    if (parts.size() > 3) {
+        result.unsupported.append(QStringLiteral("keyword:Backup.variant"));
+        return result;
+    }
+    result.count = count;
+    result.svar = svar;
+    return result;
+}
+
+QStringList backupGrantProblems(const QString &svar, const QMap<QString, QString> &svars)
+{
+    QStringList problems;
+    if (svar.isEmpty() || !svars.contains(svar)) {
+        problems.append(QStringLiteral("keyword:Backup.svar"));
+        return problems;
+    }
+    const ScriptAbility link = ScriptAbility::parse(svars.value(svar));
+    if (!link.isValid() || link.kind != QLatin1String("DB") || link.api != QLatin1String("Animate")) {
+        problems.append(QStringLiteral("keyword:Backup.grant"));
+        return problems;
+    }
+    const AnimateSpec spec = AnimateSpec::parse(link, svars);
+    if (!spec.present) {
+        problems.append(QStringLiteral("keyword:Backup.grant"));
+        return problems;
+    }
+    for (const QString &reason : spec.unsupported) {
+        problems.append(QStringLiteral("keyword:Backup.") + reason);
+    }
+    // The grant always goes on the Backup target, for the rest of the turn, from the Backup source's script.
+    if (spec.all || spec.hasTargets || spec.defineRemembered || spec.defineTriggered) {
+        problems.append(QStringLiteral("keyword:Backup.target"));
+    }
+    if (spec.duration != AnimateSpec::EndOfTurn) {
+        problems.append(QStringLiteral("keyword:Backup.duration"));
+    }
+    if (spec.removeThisAbility || spec.chosenType || spec.chosenColor) {
+        problems.append(QStringLiteral("keyword:Backup.source-state"));
+    }
+    return problems;
 }
 
 } // namespace rules
