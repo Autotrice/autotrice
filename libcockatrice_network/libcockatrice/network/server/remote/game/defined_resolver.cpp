@@ -162,13 +162,24 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             if (ctx.sourcePermanent) {
                 return add(ctx.sourcePermanent);
             }
+            if (spec.effectSource && ctx.spell && ctx.spell->isOfferedTrigger()) {
+                // EffectSource also names a source that has left the battlefield (the offer still records it).
+                if (Server_Card *source = ctx.spell->getOfferedTriggerSource()) {
+                    return add(source);
+                }
+            }
             if (anywhere && ctx.spell && !ctx.spell->isOfferedTrigger()) {
                 return add(ctx.spell); // the spell itself, on the stack
             }
             return QStringLiteral("this effect needs its own card (Defined$ Self); resolve it by hand");
         case Kind::Targeted: {
-            QList<EffectTarget> named = ctx.targets;
-            if (named.isEmpty() && (ctx.targetCard || ctx.targetPlayer)) {
+            // ParentTarget is the targeted link just before this one (`ctx.parentTargets`), Targeted is the chain's
+            // target as the link's own context has it.
+            QList<EffectTarget> named = spec.parent ? ctx.parentTargets : ctx.targets;
+            if (named.isEmpty() && spec.parent && (ctx.parentTargetCard || ctx.parentTargetController)) {
+                named.append({nullptr, ctx.parentTargetCard, ctx.parentTargetController});
+            }
+            if (named.isEmpty() && !spec.parent && (ctx.targetCard || ctx.targetPlayer)) {
                 named.append({ctx.targetPlayer, ctx.targetCard, ctx.targetController});
             }
             if (named.isEmpty()) {
@@ -259,6 +270,22 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             }
             return add(named);
         }
+        case Kind::TriggeredCards: {
+            // COPY-BATCH: a ChangesZoneAll trigger's own matching cards, each still the object it was when the event
+            // fired (batchPtrs() drops the ones that moved since).
+            const QList<Server_Card *> cards =
+                ctx.spell ? ctx.spell->getOfferedEvent().batchPtrs() : QList<Server_Card *>();
+            if (cards.isEmpty()) {
+                return QStringLiteral(
+                    "this effect needs the cards of a batch trigger, and there are none; resolve it by hand");
+            }
+            for (Server_Card *card : cards) {
+                if (const QString reason = add(card); !reason.isEmpty()) {
+                    return reason;
+                }
+            }
+            return {};
+        }
         case Kind::Combined:
             // The union of the parts, in order, each card once. A part that can't be read refuses the whole value.
             for (const rules::DefinedSpec &part : spec.parts) {
@@ -291,8 +318,25 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             }
             for (Server_Card *card : *remembered) {
                 if (zoneName == QLatin1String(ZoneNames::TABLE) &&
-                    !ctx.remembered->enteringBattlefield.contains(card) && leftSinceRemembered(ctx, card)) {
+                    !(ctx.remembered && ctx.remembered->enteringBattlefield.contains(card)) &&
+                    leftSinceRemembered(ctx, card)) {
                     continue; // the delayed trigger's card is another object now: nothing happens to it
+                }
+                if (!spec.selector.source.isEmpty() && ctx.library) {
+                    // A filtered remembering (`Remembered.Creature`): keep only what matches now.
+                    Server_CardZone *cardZone = card ? card->getZone() : nullptr;
+                    auto *cardHolder = cardZone ? qobject_cast<Server_Player *>(cardZone->getPlayer()) : nullptr;
+                    const rules::Match m = spec.selector.matches(
+                        serverrules::factsOf(*ctx.library, card, cardHolder == ctx.caster,
+                                             ctx.sourcePermanent && card == ctx.sourcePermanent,
+                                             ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card));
+                    if (m == rules::Match::Unknown) {
+                        return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
+                            .arg(nameOf(card), spec.form);
+                    }
+                    if (m == rules::Match::No) {
+                        continue;
+                    }
                 }
                 if (const QString reason = add(card); !reason.isEmpty()) {
                     return reason;
@@ -320,6 +364,37 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 }
             }
             return {};
+        }
+        case Kind::Sacrificed: {
+            // COST-PAID-LKI: the cards an activated ability's cost sacrificed, recorded as objects on the ability
+            // token, or the cards an earlier RememberSacrificed$ link of this resolve remembered. Only the same
+            // object is read (CR 400.7): a card that moved again since is not it.
+            QList<RememberedObject> objects;
+            if (ctx.spell) {
+                objects = ctx.spell->getPaidSacrificedObjects();
+            }
+            if (!objects.isEmpty()) {
+                for (const RememberedObject &object : objects) {
+                    Server_Card *card = sameObject(object);
+                    if (!card) {
+                        return QStringLiteral("the sacrificed card has moved since it was paid; resolve it by hand");
+                    }
+                    if (const QString reason = add(card); !reason.isEmpty()) {
+                        return reason;
+                    }
+                }
+                return {};
+            }
+            if (ctx.remembered && ctx.remembered->produced) {
+                for (Server_Card *card : ctx.remembered->cards) {
+                    if (const QString reason = add(card); !reason.isEmpty()) {
+                        return reason;
+                    }
+                }
+                return {};
+            }
+            return QStringLiteral("this effect reads a card sacrificed earlier, and this resolve has none; "
+                                  "resolve it by hand");
         }
         case Kind::ChosenCard:
         case Kind::Imprinted: {
