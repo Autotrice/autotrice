@@ -187,11 +187,17 @@ struct Server_Game::RulesState
     {
         int id = 0;
         int playerId = -1;
-        int firstPhase = -1;
-        int lastPhase = -1;
+        /// The server phase numbers this skips, one bit each: combat is 4..8, `Phase$ Main` is both mains (3 and 9).
+        quint32 phaseMask = 0;
         PhaseSkipSpan span = PhaseSkipSpan::NextOne;
         bool live = true;
         bool used = false;
+    };
+    /// A queued extra turn: whose it is, and whether its untap step is skipped (`AddTurn | SkipUntap$ True`).
+    struct PendingExtraTurn
+    {
+        int playerId = -1;
+        bool skipUntap = false;
     };
 
     mutable std::unique_ptr<gaplog::GapRecorder> gapRecorderPtr;
@@ -267,10 +273,11 @@ struct Server_Game::RulesState
     int heldHopEpoch = -1;
     std::shared_ptr<CombatAdvance> combatAdvance;
     QList<std::pair<int, int>> untapHolds;
-    QList<int> extraTurnQueue;
+    QList<PendingExtraTurn> extraTurnQueue;
     QMap<int, int> turnsToSkip;
     int lastRegularTurnPlayer = -1;
     bool startingExtraTurn = false;
+    bool startingExtraTurnSkipUntap = false;
     QList<ExtraPhaseEntry> extraPhaseQueue;
     int nextExtraPhaseId = 1;
     bool extraPhasesDirty = false;
@@ -741,7 +748,7 @@ void Server_Game::fillRulesGameState(Event_GameStateChanged &event,
     event.set_turn_number(turnNumber);
     // The extra turns still to come, next first, and one entry per turn a player will skip.
     for (int i = rules->extraTurnQueue.size() - 1; i >= 0; --i) {
-        event.add_extra_turn_players(rules->extraTurnQueue.at(i));
+        event.add_extra_turn_players(rules->extraTurnQueue.at(i).playerId);
     }
     for (auto it = rules->turnsToSkip.constBegin(); it != rules->turnsToSkip.constEnd(); ++it) {
         for (int n = 0; n < it.value(); ++n) {
@@ -2735,7 +2742,8 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
         }
     }
     seatOrder.removeAll(participant->getPlayerId());
-    rules->extraTurnQueue.removeAll(participant->getPlayerId());
+    rules->extraTurnQueue.removeIf(
+        [id = participant->getPlayerId()](const RulesState::PendingExtraTurn &entry) { return entry.playerId == id; });
     rules->turnsToSkip.remove(participant->getPlayerId());
     rules->phaseSkips.removeIf(
         [id = participant->getPlayerId()](const RulesState::PhaseSkipEntry &entry) { return entry.playerId == id; });
@@ -3376,10 +3384,18 @@ void Server_Game::setActivePlayer(int _activePlayer)
         ges.sendToGame(this);
     }
 
-    phaseInActivePlayer();
-    holdUntapRestricted();
-    setActivePhase(0);
-    untapForOtherPlayerStatics();
+    // SKIP-PHASE: a skipped untap step does none of its work (phasing in, untap holds, its triggers), and the turn
+    // goes straight on to upkeep. `AddTurn | SkipUntap$ True` starts an extra turn that way too.
+    const bool skipQueuedUntap = takeUntapStepSkip();
+    const bool skipUntap = skipQueuedUntap || rules->startingExtraTurnSkipUntap;
+    if (!skipUntap) {
+        phaseInActivePlayer();
+        holdUntapRestricted();
+    }
+    setActivePhase(skipUntap ? UPKEEP_PHASE : 0);
+    if (!skipUntap) {
+        untapForOtherPlayerStatics();
+    }
 }
 
 void Server_Game::phaseInActivePlayer()
@@ -3693,7 +3709,11 @@ void Server_Game::finishCombatAdvance()
     }
 }
 
-void Server_Game::rewindStep(int phase, int offeredPhases, int stopsNotified, GameEventStorage &ges)
+void Server_Game::rewindStep(int phase,
+                             int offeredPhases,
+                             int stopsNotified,
+                             const QList<PhaseSkipState> &phaseSkips,
+                             GameEventStorage &ges)
 {
     QMutexLocker locker(&gameMutex);
 
@@ -3701,9 +3721,34 @@ void Server_Game::rewindStep(int phase, int offeredPhases, int stopsNotified, Ga
     rules->offeredPhasesThisTurn = offeredPhases;
     rules->stopsNotifiedThisTurn = stopsNotified;
     rules->heldHopPhase = -1; // nothing advances again by itself after an undo
+    restorePhaseSkips(phaseSkips);
     Event_SetActivePhase event;
     event.set_phase(activePhase);
     ges.enqueueGameEvent(event, -1);
+}
+
+QList<PhaseSkipState> Server_Game::phaseSkipsSnapshot() const
+{
+    QList<PhaseSkipState> entries;
+    for (const RulesState::PhaseSkipEntry &entry : rules->phaseSkips) {
+        entries.append({entry.id, entry.playerId, entry.phaseMask, int(entry.span), entry.live, entry.used});
+    }
+    return entries;
+}
+
+void Server_Game::restorePhaseSkips(const QList<PhaseSkipState> &entries)
+{
+    rules->phaseSkips.clear();
+    for (const PhaseSkipState &state : entries) {
+        RulesState::PhaseSkipEntry entry;
+        entry.id = state.id;
+        entry.playerId = state.playerId;
+        entry.phaseMask = state.phaseMask;
+        entry.span = PhaseSkipSpan(state.span);
+        entry.live = state.live;
+        entry.used = state.used;
+        rules->phaseSkips.append(entry);
+    }
 }
 
 QString Server_Game::stepBookkeepingDigest() const
@@ -3714,7 +3759,7 @@ QString Server_Game::stepBookkeepingDigest() const
           << QString::number(rules->resolvesRecorded) << QString::number(rules->monarchId)
           << QString::number(rules->initiativeId) << QString::number(rules->endStepHandled);
     for (const RulesState::PhaseSkipEntry &skip : rules->phaseSkips) {
-        parts << QStringLiteral("s%1:%2:%3").arg(skip.id).arg(skip.live).arg(skip.used);
+        parts << QStringLiteral("s%1:%2:%3:%4").arg(skip.id).arg(skip.phaseMask).arg(skip.live).arg(skip.used);
     }
     for (const StackRef &ref : rules->stackOrder) {
         parts << QStringLiteral("t%1.%2").arg(ref.playerId).arg(ref.cardId);
@@ -4534,15 +4579,18 @@ void Server_Game::nextTurn()
     // CR 500.7: extra turns go first, the most recently added one before the others. A turn its player skips
     // (500.11) is not taken, and the next one in the queue is.
     while (beginTurnAllowed && !rules->extraTurnQueue.isEmpty()) {
-        const int extraPlayer = rules->extraTurnQueue.takeLast();
+        const RulesState::PendingExtraTurn extraTurn = rules->extraTurnQueue.takeLast();
+        const int extraPlayer = extraTurn.playerId;
         Server_AbstractPlayer *extra = players.value(extraPlayer);
         if (!extra || extra->getConceded() || takeSkippedTurn(extraPlayer)) {
             continue;
         }
         rolledFirstPlayer = -1;
         rules->startingExtraTurn = true;
+        rules->startingExtraTurnSkipUntap = extraTurn.skipUntap;
         setActivePlayer(extraPlayer);
         rules->startingExtraTurn = false;
+        rules->startingExtraTurnSkipUntap = false;
         return;
     }
     int listPos = -1;
@@ -4591,22 +4639,31 @@ void Server_Game::nextTurn()
     setActivePlayer(keys[listPos]);
 }
 
-void Server_Game::addExtraTurns(int playerId, int count)
+void Server_Game::addExtraTurns(int playerId, int count, bool skipUntap)
 {
     QMutexLocker locker(&gameMutex);
     for (int i = 0; i < count; ++i) {
-        rules->extraTurnQueue.append(playerId);
+        rules->extraTurnQueue.append({playerId, skipUntap});
     }
 }
 
 bool Server_Game::removeExtraTurns(int playerId, int count)
 {
     QMutexLocker locker(&gameMutex);
-    if (rules->extraTurnQueue.count(playerId) < count) {
+    int matching = 0;
+    for (const RulesState::PendingExtraTurn &entry : rules->extraTurnQueue) {
+        matching += entry.playerId == playerId ? 1 : 0;
+    }
+    if (matching < count) {
         return false;
     }
     for (int i = 0; i < count; ++i) {
-        rules->extraTurnQueue.removeAt(rules->extraTurnQueue.lastIndexOf(playerId));
+        for (int index = rules->extraTurnQueue.size() - 1; index >= 0; --index) {
+            if (rules->extraTurnQueue.at(index).playerId == playerId) {
+                rules->extraTurnQueue.removeAt(index);
+                break;
+            }
+        }
     }
     return true;
 }
@@ -4702,12 +4759,20 @@ void Server_Game::forgetPhasesReached(int firstPhase, int lastPhase)
 
 int Server_Game::addPhaseSkip(int playerId, int firstPhase, int lastPhase, PhaseSkipSpan span)
 {
+    quint32 mask = 0;
+    for (int phase = qMax(0, firstPhase); phase <= lastPhase && phase < 31; ++phase) {
+        mask |= 1u << phase;
+    }
+    return addPhaseSkip(playerId, mask, span);
+}
+
+int Server_Game::addPhaseSkip(int playerId, quint32 phaseMask, PhaseSkipSpan span)
+{
     QMutexLocker locker(&gameMutex);
     RulesState::PhaseSkipEntry entry;
     entry.id = rules->nextPhaseSkipId++;
     entry.playerId = playerId;
-    entry.firstPhase = firstPhase;
-    entry.lastPhase = lastPhase;
+    entry.phaseMask = phaseMask;
     entry.span = span;
     entry.live = span != PhaseSkipSpan::WholeNextTurn;
     rules->phaseSkips.append(entry);
@@ -4770,8 +4835,11 @@ bool standingSkipsPhase(const Server_Game &game, const rules::CardScriptLibrary 
 }
 } // namespace
 
-int Server_Game::takePhaseSkip(int origin, int newPhase)
+int Server_Game::takePhaseSkip(int origin, int newPhase, bool *redirect)
 {
+    if (redirect) {
+        *redirect = false;
+    }
     if (!automateCardEffects || !gameStarted) {
         return -1;
     }
@@ -4782,36 +4850,47 @@ int Server_Game::takePhaseSkip(int origin, int newPhase)
     if (origin < 2 && newPhase == 2 && standingSkipsPhase(*this, standingLibrary, 2)) {
         rules->offeredPhasesThisTurn |= 1 << 2;
         rules->stopsNotifiedThisTurn |= 1 << 2;
+        if (redirect) {
+            *redirect = true;
+        }
         return 2;
     }
-    // One skip is used per step or phase skipped (CR 614.10a: two "skip your next" effects skip the next two). With
-    // several to choose from the affected player would spend the lasting one first (the enum's order), then the oldest.
-    int best = -1;
-    for (int i = 0; i < rules->phaseSkips.size(); ++i) {
-        const RulesState::PhaseSkipEntry &entry = rules->phaseSkips.at(i);
-        if (!entry.live || entry.playerId != activePlayer || origin >= entry.firstPhase ||
-            newPhase < entry.firstPhase || newPhase > entry.lastPhase) {
-            continue;
-        }
-        if (best == -1 || entry.span < rules->phaseSkips.at(best).span) {
-            best = i;
-        }
+    QList<phasetrack::Skip> view;
+    for (const RulesState::PhaseSkipEntry &entry : rules->phaseSkips) {
+        const bool applies = entry.live && entry.playerId == activePlayer;
+        view.append({applies ? entry.phaseMask : 0u, int(entry.span)});
     }
-    if (best == -1) {
+    // One skip is used per step or phase skipped (CR 614.10a: two "skip your next" effects skip the next two). A move
+    // that passes a skipped one without landing in it still uses it up: a manual jump past draw or combat spends it.
+    const phasetrack::SkipMatch match = phasetrack::matchSkip(view, origin, newPhase);
+    if (match.index == -1) {
         return -1;
     }
-    const RulesState::PhaseSkipEntry taken = rules->phaseSkips.at(best);
+    const RulesState::PhaseSkipEntry taken = rules->phaseSkips.at(match.index);
     if (taken.span == PhaseSkipSpan::NextOne || taken.span == PhaseSkipSpan::NextOneThisTurn) {
-        rules->phaseSkips.removeAt(best);
+        rules->phaseSkips.removeAt(match.index);
     } else {
-        rules->phaseSkips[best].used = true;
+        rules->phaseSkips[match.index].used = true;
     }
     // Nothing happens in a skipped step: no "at the beginning of" offers and no stop notices for it.
-    for (int phase = taken.firstPhase; phase <= taken.lastPhase; ++phase) {
+    for (int phase = match.runStart; phase <= match.runEnd; ++phase) {
         rules->offeredPhasesThisTurn |= 1 << phase;
         rules->stopsNotifiedThisTurn |= 1 << phase;
     }
-    return taken.lastPhase;
+    if (redirect) {
+        *redirect = match.redirect;
+    }
+    return match.redirect ? match.runEnd : newPhase;
+}
+
+bool Server_Game::takeUntapStepSkip()
+{
+    if (!automateCardEffects || !gameStarted) {
+        return false;
+    }
+    // A turn's untap step is entered from no phase (the previous turn's last phase is not "before" it), so a skip for
+    // it is read from -1 rather than from the phase the game was left in.
+    return takePhaseSkip(-1, 0) != -1;
 }
 
 int Server_Game::redirectPhase(int intendedPhase)
@@ -4824,8 +4903,9 @@ int Server_Game::redirectPhase(int intendedPhase)
         RulesState::ExtraPhaseRedirect redirect;
         redirect.origin = fromPhase;
         const int newPhase = rules->takeExtraPhaseRedirect(*this, fromPhase, intendedPhase, redirect);
-        const int skippedTo = takePhaseSkip(redirect.origin, newPhase);
-        if (skippedTo == -1) {
+        bool skipRedirect = false;
+        const int skippedTo = takePhaseSkip(redirect.origin, newPhase, &skipRedirect);
+        if (skippedTo == -1 || !skipRedirect) {
             return newPhase;
         }
         rules->startingExtraPhase = {}; // a skipped extra phase never begins
@@ -4972,7 +5052,7 @@ void Server_Game::flushRulesState(GameEventStorage &ges)
         Event_GameStateChanged stateEvent;
         stateEvent.set_turn_order_reversed(turnOrderReversed);
         for (int i = rules->extraTurnQueue.size() - 1; i >= 0; --i) {
-            stateEvent.add_extra_turn_players(rules->extraTurnQueue.at(i));
+            stateEvent.add_extra_turn_players(rules->extraTurnQueue.at(i).playerId);
         }
         for (auto it = rules->turnsToSkip.constBegin(); it != rules->turnsToSkip.constEnd(); ++it) {
             for (int n = 0; n < it.value(); ++n) {
@@ -6425,9 +6505,13 @@ quint32 Server_Game::getPhaseStops(int playerId) const
     return rules->phaseStops.value(playerId, 0);
 }
 
-const QList<int> &Server_Game::getExtraTurnQueue() const
+QList<int> Server_Game::getExtraTurnQueue() const
 {
-    return rules->extraTurnQueue;
+    QList<int> players;
+    for (const RulesState::PendingExtraTurn &entry : rules->extraTurnQueue) {
+        players.append(entry.playerId);
+    }
+    return players;
 }
 
 int Server_Game::getTurnsToSkip(int playerId) const

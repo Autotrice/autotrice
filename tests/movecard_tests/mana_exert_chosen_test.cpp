@@ -278,14 +278,13 @@ protected:
 
 } // namespace
 
-TEST_F(ManaExertChosenTest, ExertAbilityIsSupportedAndKeywordRiderStaysManual)
+TEST_F(ManaExertChosenTest, ExertAbilityAndKeywordRiderAreSupported)
 {
     startGame();
     Server_Card *idol = put(players[0], "Test Idol", ZoneNames::TABLE);
     const rules::CardFace &face = server.library.find(idol->getName()).script->faces[0];
     EXPECT_TRUE(rules::manaAbilityReasons(face, 0).isEmpty());
-    EXPECT_EQ(rules::manaAbilityReasons(face, 2), QStringList{"param:Mana.AddsKeywords"})
-        << "the haste rider is not read, so the line stays manual";
+    EXPECT_TRUE(rules::manaAbilityReasons(face, 2).isEmpty()) << "the haste rider travels with the mana";
     EXPECT_FALSE(rules::manaAbilityReasons(face, 3).isEmpty()) << "an exert without {T} is not read";
 }
 
@@ -333,7 +332,7 @@ TEST_F(ManaExertChosenTest, RefusalsChangeNothing)
     EXPECT_FALSE(idol->getExerted());
     EXPECT_EQ(pool(players[0], "g"), 0);
     idol->setTapped(false);
-    EXPECT_NE(tap(players[0], idol, 2), Response::RespOk) << "the keyword rider line is manual";
+    EXPECT_NE(tap(players[0], idol, 2), Response::RespOk) << "its {R} is not in the pool";
     EXPECT_FALSE(idol->getExerted());
     EXPECT_FALSE(idol->getTapped());
     EXPECT_EQ(pool(players[0], "r"), 0);

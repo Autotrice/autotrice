@@ -6,10 +6,12 @@
 
 #include "game/game_config.h"
 #include "game/server_card.h"
+#include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -20,6 +22,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
@@ -39,9 +42,14 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/mana_ability.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/trigger_mode.h>
+#include <libcockatrice/rules/trigger_spec.h>
+#include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -96,6 +104,7 @@ public:
 };
 
 const char *kScripts[][2] = {
+    {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"lord", "Name:Test Lord\nManaCost:2 G\nTypes:Enchantment\n"
              "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ Mana | Description$ Creatures you control "
              "have T: Add G.\n"
@@ -112,12 +121,40 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"mule", "Name:Test Mule\nManaCost:2\nTypes:Creature Beast\nPT:1/1\nK:Flash\n"
              "A:AB$ Mana | Cost$ T | Produced$ C\n"},
+    {"glory", "Name:Test Glory\nTypes:Land\n"
+              "A:AB$ Mana | Cost$ T | Produced$ G | AddsKeywords$ Haste | AddsKeywordsValid$ Spell.Creature | "
+              "AddsKeywordsUntil$ UntilEOT\n"},
+    {"bandit", "Name:Test Bandit\nTypes:Land\n"
+               "A:AB$ Mana | Cost$ T | Produced$ G | AddsKeywords$ Haste | AddsKeywordsValid$ Spell.Creature\n"},
+    {"sprawl", "Name:Test Sprawl\nManaCost:G\nTypes:Enchantment Aura\nK:Enchant:Forest\n"
+               "T:Mode$ TapsForMana | ValidCard$ Card.AttachedBy | Execute$ TrigMana | TriggerZones$ Battlefield | "
+               "Static$ True | TriggerDescription$ Whenever enchanted Forest is tapped for mana, its controller adds "
+               "an additional one mana of the chosen color.\n"
+               "SVar:TrigMana:DB$ Mana | Produced$ Chosen\n"},
+    {"scorch", "Name:Test Scorch\nManaCost:2\nTypes:Artifact\n"
+               "T:Mode$ TapsForMana | ValidCard$ Land | TriggerZones$ Battlefield | Execute$ TrigDmg\n"
+               "SVar:TrigDmg:DB$ DealDamage | Defined$ TriggeredActivator | NumDmg$ 2\n"},
+    {"gauntlet", "Name:Test Gauntlet\nManaCost:5\nTypes:Artifact\n"
+                 "T:Mode$ TapsForMana | ValidCard$ Land.Basic | Produced$ ChosenColor | Execute$ TrigGain | "
+                 "TriggerZones$ Battlefield | TriggerDescription$ Whenever a basic land is tapped for mana of the "
+                 "chosen color, its controller gains 1 life.\n"
+                 "SVar:TrigGain:DB$ GainLife | LifeAmount$ 1\n"},
+    {"warroom", "Name:Test War Room\nTypes:Land\n"
+                "A:AB$ Draw | Cost$ 3 T PayLife<2> | ActivationGameTypes$ Commander,Brawl,TinyLeaders,Oathbreaker | "
+                "NumCards$ 1 | SpellDescription$ Draw a card.\n"},
+    {"imp", "Name:Test Imp\nManaCost:G\nTypes:Creature Imp\nPT:1/1\nK:Flash\n"},
+    {"rune", "Name:Test Rune\nManaCost:G\nTypes:Instant\n"},
+    {"dawn", "Name:Test Dawn\nManaCost:2\nTypes:Artifact\n"
+             "S:Mode$ ManaConvert | ValidPlayer$ You | ManaConversion$ White->AnyColor nonWhite<-C\n"},
+    {"costly", "Name:Test Costly\nManaCost:U\nTypes:Instant\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Lord", "Test Patron", "Test Rider", "Test Bear", "Test Mule"}) {
+    for (const char *name : {"Test Lord", "Test Patron", "Test Rider", "Test Bear", "Test Mule", "Test Glory",
+                             "Test Bandit", "Test Sprawl", "Test Gauntlet", "Test War Room", "Test Imp", "Test Rune",
+                             "Test Dawn", "Test Costly", "Test Bandit", "Test Scorch"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -172,7 +209,7 @@ protected:
         rng = nullptr;
     }
 
-    void startGame(bool automate = true)
+    void startGame(bool automate = true, bool commander = false)
     {
         GameConfig config{.creatorInfo = users[0],
                           .gameId = 1,
@@ -189,7 +226,7 @@ protected:
                           .startingLifeTotal = 40,
                           .shareDecklistsOnLoad = false,
                           .shufflePlayers = false,
-                          .commanderRules = false,
+                          .commanderRules = commander,
                           .automateCardEffects = automate};
         game = new Server_Game(config, &room);
         ResponseContainer rc(0);
@@ -311,6 +348,95 @@ protected:
         Command_UndoMana cmd;
         ResponseContainer rc(0);
         return player->cmdUndoMana(cmd, rc, ges);
+    }
+
+    /// Moves the first card called @p name from the library onto @p player's stack and returns it.
+    static Server_Card *toStack(Server_Player *player, const QString &name)
+    {
+        Server_CardZone *deck = zone(player, ZoneNames::DECK);
+        Server_CardZone *stack = zone(player, ZoneNames::STACK);
+        const QList<Server_Card *> cards = deck->getCards();
+        for (int i = 0; i < cards.size(); ++i) {
+            if (cards[i]->getName() == name) {
+                const QList<Server_Card *> before = stack->getCards();
+                CardToMove move;
+                move.set_card_id(i);
+                GameEventStorage ges;
+                EXPECT_EQ(player->moveCard(ges, deck, {&move}, stack, 0, 0), Response::RespOk);
+                for (Server_Card *moved : stack->getCards()) {
+                    if (!before.contains(moved)) {
+                        return moved;
+                    }
+                }
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    /// Pays @p spell's cost, tapping @p source for the mana; @p why gets the answer's issues.
+    static Response::ResponseCode payWith(Server_Player *player,
+                                          Server_Card *spell,
+                                          Server_Card *source,
+                                          GameEventStorage &ges,
+                                          QString *why = nullptr)
+    {
+        Command_PayCost cmd;
+        cmd.set_card_id(spell->getId());
+        auto *entry = cmd.add_sources();
+        entry->set_card_id(source->getId());
+        entry->set_ability_index(0);
+        ResponseContainer rc(0);
+        const Response::ResponseCode code = player->cmdPayCost(cmd, rc, ges);
+        if (why) {
+            if (auto *re = dynamic_cast<Response_PayCost *>(rc.getResponseExtension())) {
+                why->append(QStringLiteral("status=%1 shortfall=%2 ").arg(re->status()).arg(re->shortfall()));
+                for (const std::string &reason : re->reasons()) {
+                    why->append(QStringLiteral("reason=%1 ").arg(QString::fromStdString(reason)));
+                }
+                for (const std::string &issue : re->issues()) {
+                    why->append(QStringLiteral("issue=%1 ").arg(QString::fromStdString(issue)));
+                }
+            } else {
+                why->append(QStringLiteral("no Response_PayCost; "));
+                for (const auto *item : ges.getGameEventList()) {
+                    const GameEvent &event = item->getGameEvent();
+                    if (event.HasExtension(Event_GameLogNotice::ext)) {
+                        const Event_GameLogNotice &notice = event.GetExtension(Event_GameLogNotice::ext);
+                        why->append(QStringLiteral("notice(%1)=%2 ")
+                                        .arg(int(notice.notice_type()))
+                                        .arg(QString::fromStdString(notice.reason())));
+                    }
+                }
+            }
+        }
+        return code;
+    }
+
+    /// Sets one of the six stock mana counters (w, u, b, r, g, x) directly, as floating mana.
+    static void setPool(Server_Player *player, const QString &name, int count)
+    {
+        for (Server_Counter *counter : player->getCounters()) {
+            if (counter->getName() == name) {
+                counter->setCount(count);
+            }
+        }
+    }
+
+    /// Runs a game command the way a client does (the command's trigger offers are assembled).
+    static Response::ResponseCode runCommand(Server_Player *player, const GameCommand &cmd, GameEventStorage &ges)
+    {
+        ResponseContainer rc(0);
+        return player->processGameCommand(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode activate(Server_Player *player, Server_Card *card, int index, GameEventStorage &ges)
+    {
+        Command_ActivateAbility cmd;
+        cmd.set_card_id(card->getId());
+        cmd.set_ability_index(index);
+        ResponseContainer rc(0);
+        return player->cmdActivateAbility(cmd, rc, ges);
     }
 
     static QString reasonOf(const GameEventStorage &ges, Event_GameLogNotice::NoticeType type)
@@ -486,4 +612,219 @@ TEST_F(GrantedManaTest, PayCostListsAGrantedSourceByKeyAndTapsItForTheSpell)
     EXPECT_EQ(undoMana(players[0], undo), Response::RespOk);
     EXPECT_FALSE(bear->getTapped());
     EXPECT_EQ(pool(players[0], "g"), 1);
+}
+
+TEST_F(GrantedManaTest, KeywordManaGivesTheCreatureSpellHasteUntilEOTAndUndoTakesItBack)
+{
+    startGame();
+    Server_Card *glory = put(players[0], "Test Glory");
+    Server_Card *imp = toStack(players[0], "Test Imp");
+    ASSERT_TRUE(glory && imp);
+    GameEventStorage ges;
+    QString why;
+    ASSERT_EQ(payWith(players[0], imp, glory, ges, &why), Response::RespOk) << why.toStdString();
+    EXPECT_TRUE(glory->getTapped());
+    EXPECT_EQ(game->eotKeywordsOf(players[0]->getPlayerId(), imp->getId()), QStringList{"Haste"});
+    bool endOfTurn = false;
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        if (buff.targetCardId == imp->getId() && buff.addKeywords.contains(QStringLiteral("Haste"))) {
+            endOfTurn = buff.duration.kind == serverrules::Duration::Kind::EndOfTurn;
+        }
+    }
+    EXPECT_TRUE(endOfTurn) << "AddsKeywordsUntil$ UntilEOT";
+    GameEventStorage undo;
+    ASSERT_EQ(undoMana(players[0], undo), Response::RespOk);
+    EXPECT_TRUE(game->eotKeywordsOf(players[0]->getPlayerId(), imp->getId()).isEmpty());
+    EXPECT_FALSE(glory->getTapped());
+}
+
+TEST_F(GrantedManaTest, KeywordManaStaysOnThePermanentWhenTheSpellEnters)
+{
+    startGame();
+    Server_Card *glory = put(players[0], "Test Glory");
+    Server_Card *imp = toStack(players[0], "Test Imp");
+    ASSERT_TRUE(glory && imp);
+    GameEventStorage ges;
+    ASSERT_EQ(payWith(players[0], imp, glory, ges), Response::RespOk);
+    CardToMove move;
+    move.set_card_id(imp->getId());
+    GameEventStorage enters;
+    ASSERT_EQ(players[0]->moveCard(enters, zone(players[0], ZoneNames::STACK), {&move},
+                                   zone(players[0], ZoneNames::TABLE), 0, 0),
+              Response::RespOk);
+    EXPECT_EQ(game->eotKeywordsOf(players[0]->getPlayerId(), imp->getId()), QStringList{"Haste"})
+        << "the buff follows the card onto the battlefield";
+}
+
+TEST_F(GrantedManaTest, KeywordManaWithoutUntilStaysAndOnlyOnMatchingSpells)
+{
+    startGame();
+    Server_Card *bandit = put(players[0], "Test Bandit");
+    Server_Card *bandit2 = put(players[0], "Test Bandit");
+    Server_Card *imp = toStack(players[0], "Test Imp");
+    ASSERT_TRUE(bandit && bandit2 && imp);
+    GameEventStorage ges;
+    ASSERT_EQ(payWith(players[0], imp, bandit, ges), Response::RespOk);
+    bool permanent = false;
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        if (buff.targetCardId == imp->getId() && buff.addKeywords.contains(QStringLiteral("Haste"))) {
+            permanent = buff.duration.kind == serverrules::Duration::Kind::Permanent;
+        }
+    }
+    EXPECT_TRUE(permanent) << "no AddsKeywordsUntil$: the keyword stays";
+
+    // AddsKeywordsValid$ Spell.Creature: an instant gets nothing.
+    Server_Card *rune = toStack(players[0], "Test Rune");
+    ASSERT_TRUE(rune);
+    GameEventStorage ges2;
+    QString why;
+    ASSERT_EQ(payWith(players[0], rune, bandit2, ges2, &why), Response::RespOk) << why.toStdString();
+    const rules::CardFacts runeFacts = serverrules::factsOf(server.library, rune, true);
+    EXPECT_TRUE(runeFacts.onStackZone);
+    EXPECT_FALSE(runeFacts.types.contains(QStringLiteral("Creature")));
+    EXPECT_EQ(rules::ValidSelector::parse(QStringLiteral("Spell.Creature"), false, false, false, false, true)
+                  .matches(runeFacts),
+              rules::Match::No);
+    EXPECT_TRUE(game->eotKeywordsOf(players[0]->getPlayerId(), rune->getId()).isEmpty());
+}
+
+TEST_F(GrantedManaTest, TapsForManaChosenBonusFollowsTheChosenColourAndUndoRestores)
+{
+    startGame();
+    Server_Card *forest = put(players[0], "Forest");
+    Server_Card *sprawl = put(players[0], "Test Sprawl");
+    ASSERT_TRUE(forest && sprawl);
+    sprawl->setParentCard(forest);
+    sprawl->setChosenColor(QStringLiteral("Green"));
+    GameEventStorage ges;
+    ASSERT_EQ(tap(players[0], forest, ges).code, Response::RespOk)
+        << reasonOf(ges, Event_GameLogNotice::MANA_REFUSED).toStdString();
+    EXPECT_EQ(pool(players[0], "g"), 2) << "the Forest's own G and the chosen G";
+    GameEventStorage undo;
+    ASSERT_EQ(undoMana(players[0], undo), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "g"), 0);
+    EXPECT_FALSE(forest->getTapped());
+
+    // The Aura adds the chosen colour whenever the Forest is tapped for any mana (Utopia Sprawl's own wording).
+    sprawl->setChosenColor(QStringLiteral("Red"));
+    GameEventStorage ges2;
+    ASSERT_EQ(tap(players[0], forest, ges2).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "g"), 1);
+    EXPECT_EQ(pool(players[0], "r"), 1);
+}
+
+TEST_F(GrantedManaTest, ATapsForManaChosenColorTriggerIsOfferedOnlyForThatColour)
+{
+    startGame();
+    Server_Card *gauntlet = put(players[0], "Test Gauntlet");
+    Server_Card *forest = put(players[0], "Forest");
+    ASSERT_TRUE(gauntlet && forest);
+    const rules::CardFace &gauntletFace = server.library.find(gauntlet->getName()).script->faces[0];
+    const rules::TriggerSpec spec = rules::TriggerSpec::parse(gauntletFace.triggers[0]);
+    ASSERT_TRUE(spec.unsupported.isEmpty()) << spec.unsupported.join(' ').toStdString();
+    EXPECT_TRUE(spec.producedChosen);
+    const rules::TriggerEventRule *rule =
+        rules::TriggerModeRegistry::instance().ruleFor(rules::TriggerSpec::Event::TapsForMana);
+    ASSERT_NE(rule, nullptr);
+    rules::TriggerContext context;
+    context.produced = QStringLiteral("G");
+    context.sourceChosenKnown = true;
+    context.sourceChosenColor = QStringLiteral("Green");
+    context.facts = serverrules::factsOf(server.library, forest, true);
+    EXPECT_EQ(spec.validCard.matches(context.facts), rules::Match::Yes);
+    EXPECT_TRUE(rule->matches(spec, context));
+    const rules::FaceSupport support = rules::checkSupport(gauntletFace);
+    EXPECT_TRUE(support.vetoReasons.isEmpty()) << support.vetoReasons.join(' ').toStdString();
+    for (const rules::AbilitySupport &trigger : support.abilities) {
+        EXPECT_TRUE(trigger.supported) << trigger.source.toStdString() << ' '
+                                       << trigger.reasons.join(' ').toStdString();
+    }
+    put(players[1], "Test Scorch");
+    gauntlet->setChosenColor(QStringLiteral("Green"));
+    auto tapForest = [](Server_Player *player, Server_Card *land, GameEventStorage &ges) {
+        GameCommand cmd;
+        auto *ext = cmd.MutableExtension(Command_TapForMana::ext);
+        ext->set_card_id(land->getId());
+        ext->set_ability_index(0);
+        return runCommand(player, cmd, ges);
+    };
+    GameEventStorage ges;
+    ASSERT_EQ(tapForest(players[0], forest, ges), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::STACK)->getCards().size(), 1) << "control: a plain TapsForMana watcher";
+    ASSERT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1) << "G is the chosen colour";
+    Server_Card *offer = zone(players[0], ZoneNames::STACK)->getCards().first();
+    const int life = players[0]->getLifeTotal();
+    GameCommand resolve;
+    resolve.MutableExtension(Command_ResolveCard::ext)->set_card_id(offer->getId());
+    GameEventStorage resolved;
+    ASSERT_EQ(runCommand(players[0], resolve, resolved), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), life + 1);
+
+    gauntlet->setChosenColor(QStringLiteral("Red"));
+    Server_Card *other = put(players[0], "Forest");
+    GameEventStorage ges2;
+    ASSERT_EQ(tapForest(players[0], other, ges2), Response::RespOk);
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().isEmpty()) << "the Forest made G, not R";
+}
+
+TEST_F(GrantedManaTest, CommanderOnlyActivationIsRefusedOutsideACommanderGame)
+{
+    startGame();
+    Server_Card *room = put(players[0], "Test War Room");
+    ASSERT_TRUE(room);
+    const rules::CardFace &face = server.library.find(room->getName()).script->faces[0];
+    for (const rules::AbilitySupport &ability : rules::checkSupport(face).abilities) {
+        EXPECT_FALSE(ability.reasons.contains(QStringLiteral("param:Draw.ActivationGameTypes")));
+    }
+    GameEventStorage ges;
+    EXPECT_NE(activate(players[0], room, 0, ges), Response::RespOk);
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().isEmpty());
+    EXPECT_FALSE(room->getTapped());
+}
+
+TEST_F(GrantedManaTest, CommanderOnlyActivationRunsInACommanderGame)
+{
+    startGame(true, true);
+    Server_Card *room = put(players[0], "Test War Room");
+    ASSERT_TRUE(room);
+    GameEventStorage ges;
+    ASSERT_EQ(activate(players[0], room, 0, ges), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1);
+}
+
+TEST_F(GrantedManaTest, ManaConvertOnlyAsColorlessBoundsThePayment)
+{
+    startGame();
+    put(players[0], "Test Dawn");
+    Server_Card *spell = toStack(players[0], "Test Costly"); // costs {U}
+    ASSERT_TRUE(spell);
+    setPool(players[0], "b", 1);
+    Command_PayCost pay;
+    pay.set_card_id(spell->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    const Response::ResponseCode code = players[0]->cmdPayCost(pay, rc, ges);
+    QStringList issues;
+    if (auto *re = dynamic_cast<Response_PayCost *>(rc.getResponseExtension())) {
+        for (const std::string &issue : re->issues()) {
+            issues << QString::fromStdString(issue);
+        }
+    }
+    ASSERT_EQ(code, Response::RespOk) << issues.join(QStringLiteral(" ")).toStdString();
+    auto *answer = dynamic_cast<Response_PayCost *>(rc.getResponseExtension());
+    ASSERT_NE(answer, nullptr);
+    EXPECT_FALSE(answer->paid()) << "Celestial Dawn spends nonwhite mana only as colourless";
+    EXPECT_EQ(pool(players[0], "b"), 1);
+
+    setPool(players[0], "b", 0);
+    setPool(players[0], "w", 1);
+    Command_PayCost pay2;
+    pay2.set_card_id(spell->getId());
+    ResponseContainer rc2(0);
+    GameEventStorage ges2;
+    ASSERT_EQ(players[0]->cmdPayCost(pay2, rc2, ges2), Response::RespOk);
+    auto *paid = dynamic_cast<Response_PayCost *>(rc2.getResponseExtension());
+    ASSERT_NE(paid, nullptr);
+    EXPECT_TRUE(paid->paid()) << "white mana may be spent as any colour";
+    EXPECT_EQ(pool(players[0], "w"), 0);
 }

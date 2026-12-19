@@ -23,11 +23,18 @@ namespace
 
 QStringList checkMana(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"Produced",  "RestrictValid", "PersistentMana", "Defined",
-                                          "ValidTgts", "TargetMin",     "TargetMax"};
+    static const QSet<QString> allowed = {"Produced",          "RestrictValid",    "PersistentMana", "Defined",
+                                          "ValidTgts",         "TargetMin",        "TargetMax",      "AddsKeywords",
+                                          "AddsKeywordsValid", "AddsKeywordsUntil"};
     ScriptAbility rest = ability;
     rest.params.removeIf([](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("Amount"); });
     QStringList reasons = checkLinkParams(rest, allowed, playerChosen);
+    if (ability.kind != QLatin1String("AB") &&
+        (ability.has(QStringLiteral("AddsKeywords")) || ability.has(QStringLiteral("AddsKeywordsValid")) ||
+         ability.has(QStringLiteral("AddsKeywordsUntil")))) {
+        // The keyword rider belongs to the mana a permanent's mana ability makes (ManaAbility reads it there).
+        reasons.append(QStringLiteral("param:Mana.AddsKeywords"));
+    }
     if (ability.param(QStringLiteral("Defined")).trimmed().startsWith(QLatin1String("Triggered"))) {
         reasons.append(QStringLiteral("defined:Mana.%1").arg(ability.param(QStringLiteral("Defined")).trimmed()));
     }

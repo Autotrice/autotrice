@@ -72,15 +72,18 @@ void runDelayedExecute(Server_Game *game,
     ges.sendToGame(game);
 }
 
-/// `ConditionPhases$` is a comma list of phase names. Plain "Main" is refused: phaseNumber() reads it as Main1
-/// only, and it would have to stand for both main phases.
+/// `ConditionPhases$` is a comma list of phase names; `Main` stands for both main phases.
 bool parseConditionPhases(const QString &list, QList<int> *out)
 {
     QList<int> phases;
     for (const QString &raw : list.split(QLatin1Char(','))) {
         const QString name = raw.trimmed();
+        if (name == QLatin1String("Main")) {
+            phases << 3 << 9;
+            continue;
+        }
         int number = -1;
-        if (name == QLatin1String("Main") || !rules::addphase::phaseNumber(name, &number)) {
+        if (!rules::addphase::phaseNumber(name, &number)) {
             return false;
         }
         phases.append(number);
@@ -89,6 +92,17 @@ bool parseConditionPhases(const QString &list, QList<int> *out)
         *out = phases;
     }
     return true;
+}
+
+/// The phase `AfterPhase$` @p name means from @p currentPhase: plain `Main` is the main phase the effect resolves in,
+/// not always the first one.
+int afterPhaseNumber(const QString &name, int currentPhase)
+{
+    if (name.trimmed() == QLatin1String("Main") && (currentPhase == 3 || currentPhase == 9)) {
+        return currentPhase;
+    }
+    int phase = -1;
+    return rules::addphase::phaseNumber(name, &phase) ? phase : -1;
 }
 
 class AddPhaseEffect : public PlannedEffect
@@ -142,7 +156,8 @@ public:
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         if (link.has(QStringLiteral("ConditionPlayerTurn"))) {
-            const bool wantsOwnTurn = link.param(QStringLiteral("ConditionPlayerTurn")).trimmed() == QLatin1String("True");
+            const bool wantsOwnTurn =
+                link.param(QStringLiteral("ConditionPlayerTurn")).trimmed() == QLatin1String("True");
             const bool isOwnTurn = ctx.caster && ctx.game->getActivePlayer() == ctx.caster->getPlayerId();
             if (wantsOwnTurn != isOwnTurn) {
                 return {}; // the condition failed: this link does nothing, like any other Condition*.
@@ -165,9 +180,11 @@ public:
         const QString extraPhaseName = link.param(QStringLiteral("ExtraPhase"));
         const int exitPhase = rules::addphase::extraPhaseExit(extraPhaseName, startPhase);
         int afterPhase = ctx.game->getActivePhase();
-        if (link.has(QStringLiteral("AfterPhase")) &&
-            !rules::addphase::phaseNumber(link.param(QStringLiteral("AfterPhase")), &afterPhase)) {
-            return QStringLiteral("%1 has no AfterPhase$ the server knows; resolve it by hand").arg(link.api);
+        if (link.has(QStringLiteral("AfterPhase"))) {
+            afterPhase = afterPhaseNumber(link.param(QStringLiteral("AfterPhase")), ctx.game->getActivePhase());
+            if (afterPhase == -1) {
+                return QStringLiteral("%1 has no AfterPhase$ the server knows; resolve it by hand").arg(link.api);
+            }
         }
         int followedByPhase = -1;
         if (link.has(QStringLiteral("FollowedBy")) &&
@@ -201,10 +218,18 @@ public:
             const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
             const Server_Card *source = ctx.spell && !ctx.spell->isOfferedTrigger() ? ctx.spell : ctx.sourcePermanent;
             if (!svars || !source || !ctx.caster || !rules::checkAbilityLink(link, false, svars).isEmpty()) {
-                return QStringLiteral("%1 has a delayed trigger the server can't run; resolve it by hand").arg(link.api);
+                return QStringLiteral("%1 has a delayed trigger the server can't run; resolve it by hand")
+                    .arg(link.api);
             }
+            const rules::ScriptAbility trigger = rules::ScriptAbility::parse(
+                svars->value(link.param(QStringLiteral("ExtraPhaseDelayedTrigger")).trimmed()));
+            const bool ownCombatOnly = trigger.param(QStringLiteral("ValidPlayer")).trimmed() == QLatin1String("You");
             onStart = [game = ctx.game, library = ctx.library, controllerId = ctx.caster->getPlayerId(), source,
-                       vars = *svars, next = link.param(QStringLiteral("ExtraPhaseDelayedTriggerExecute")).trimmed()] {
+                       vars = *svars, next = link.param(QStringLiteral("ExtraPhaseDelayedTriggerExecute")).trimmed(),
+                       ownCombatOnly] {
+                if (ownCombatOnly && game->getActivePlayer() != controllerId) {
+                    return;
+                }
                 runDelayedExecute(game, library, controllerId, source, vars, next);
             };
         }

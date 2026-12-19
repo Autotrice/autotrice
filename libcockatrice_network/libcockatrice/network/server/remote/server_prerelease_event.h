@@ -49,7 +49,12 @@ public:
     /// A lobby holds at most this many players.
     static constexpr int kMaxPlayers = 128;
 
-    Server_PrereleaseEvent(Server_Room *room, int lobbyGameId, const QString &hostName, bool commanderSealed = false);
+    Server_PrereleaseEvent(Server_Room *room,
+                           int lobbyGameId,
+                           const QString &hostName,
+                           bool commanderSealed = false,
+                           int rounds = 3,
+                           int podSize = 4);
 
     bool isCommanderSealed() const
     {

@@ -61,6 +61,9 @@ struct TriggerContext
     CardFacts blocker; ///< the blocker, with youControl / isSource set for the watcher
     // Blocks events: `facts` is the blocker and `blocker` holds the attacker it blocks (the other party of the pair).
     QString produced; ///< TapsForMana events: the mana letters the tap added
+    /// TapsForMana events: the colour the watcher (the trigger's source) chose, for `Produced$ Chosen`.
+    QString sourceChosenColor;
+    bool sourceChosenKnown = false;
     // DamageDone events: `facts` is the damage source; these describe what it hit.
     bool damageToPlayer = false;    ///< the damaged thing is a player (otherwise a card, `damageTarget`)
     bool damageTargetYours = false; ///< damaged player is the watcher's controller

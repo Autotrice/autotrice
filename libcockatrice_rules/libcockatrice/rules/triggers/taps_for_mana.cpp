@@ -9,6 +9,8 @@
 #include "../trigger_mode.h"
 #include "event_params.h"
 
+#include <QHash>
+
 namespace rules
 {
 
@@ -29,7 +31,10 @@ void parseTapsForMana(const ScriptAbility &trigger, TriggerSpec &spec)
     for (const QChar c : produced) {
         ok = ok && letters.contains(c);
     }
-    if (!ok) {
+    if (produced == QLatin1String("Chosen") || produced == QLatin1String("ChosenColor")) {
+        // The colour the trigger's source chose, matched against what the tap added.
+        spec.producedChosen = true;
+    } else if (!ok) {
         spec.unsupported.append(QStringLiteral("trigger-param:TapsForMana.Produced"));
     } else {
         spec.produced = produced;
@@ -55,6 +60,14 @@ bool tapsForManaMatches(const TriggerSpec &spec, const TriggerContext &context)
     }
     for (const QChar c : spec.produced) {
         if (!context.produced.contains(c)) {
+            return false;
+        }
+    }
+    if (spec.producedChosen) {
+        static const QHash<QString, QChar> letters = {
+            {"White", 'W'}, {"Blue", 'U'}, {"Black", 'B'}, {"Red", 'R'}, {"Green", 'G'}};
+        const QChar chosen = letters.value(context.sourceChosenColor, QChar());
+        if (!context.sourceChosenKnown || chosen.isNull() || !context.produced.contains(chosen)) {
             return false;
         }
     }

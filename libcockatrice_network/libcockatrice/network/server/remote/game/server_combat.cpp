@@ -3234,6 +3234,7 @@ std::shared_ptr<CombatAdvance> begin(Server_Game *game)
     advance->turnEpoch = game->getTurnHistoryEpoch();
     advance->offeredPhases = game->getOfferedPhasesThisTurn();
     advance->stopsNotified = game->getStopsNotifiedThisTurn();
+    advance->phaseSkipsBefore = game->phaseSkipsSnapshot();
     advance->combat = state;
     for (Server_AbstractPlayer *each : game->getPlayers()) {
         auto *player = qobject_cast<Server_Player *>(each);
@@ -3275,7 +3276,15 @@ void finish(Server_Game *game, CombatAdvance &advance)
     for (const auto &expired : advance.statics) {
         expected.remove(expired.entry.id);
     }
-    if (advance.coreAfter != advance.coreBefore) {
+    // Pending phase skips are put back by the undo itself (CombatAdvance::phaseSkipsBefore), so a hop using one up is
+    // not what blocks it; the full digest comparison in check() still catches any later change to them.
+    const auto withoutPhaseSkips = [](const QString &digest) {
+        QStringList parts = digest.split(QLatin1Char('|'));
+        parts.removeIf(
+            [](const QString &part) { return part.startsWith(QLatin1Char('s')) && part.count(QLatin1Char(':')) == 3; });
+        return parts.join(QLatin1Char('|'));
+    };
+    if (withoutPhaseSkips(advance.coreAfter) != withoutPhaseSkips(advance.coreBefore)) {
         advance.blockedBy =
             QStringLiteral("the step change offered a trigger or changed the board, so it can't be taken back exactly");
     } else if (advance.historyBefore != advance.historyAfter) {
@@ -3360,7 +3369,7 @@ QString check(Server_Game *game, const CombatAdvance &advance)
 
 void apply(Server_Game *game, const CombatAdvance &advance, GameEventStorage &ges)
 {
-    game->rewindStep(advance.phaseBefore, advance.offeredPhases, advance.stopsNotified, ges);
+    game->rewindStep(advance.phaseBefore, advance.offeredPhases, advance.stopsNotified, advance.phaseSkipsBefore, ges);
     game->getCombat() = advance.combat;
     for (const CombatAdvance::Flag &flag : advance.attacking) {
         if (Server_Player *player = findLivePlayer(game, flag.playerId)) {
