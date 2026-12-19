@@ -248,6 +248,9 @@ struct PendingResolve
     /// DEVOUR: with enterCopy, the question is a card's "sacrifice any number of other creatures as it enters"
     /// (PICK_CARDS, min 0, the controller's permanents the keyword allows); the answer sacrifices them and puts the counters.
     bool enterDevour = false;
+    /// AURA-HOST (CR 303.4f): with enterCopy, an Aura entering without being cast chooses what it enchants
+    /// (PICK_CARDS for a permanent, PICK_PLAYER for a Curse); the answer attaches it.
+    bool enterAttachHost = false;
     /// REPL-ETB-TAP: positive when the question is a permanent's "pay N life or enter tapped" replacement (UNLESS_PAY).
     /// casterId is the controller and cardId is the permanent on the battlefield.
     int enterTapUnlessLife = 0;

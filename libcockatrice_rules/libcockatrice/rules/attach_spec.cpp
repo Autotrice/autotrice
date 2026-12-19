@@ -27,13 +27,34 @@ bool AttachSpec::parseEnchant(const QString &keyword, Enchant &out)
     out = Enchant();
     out.valid = f.at(1).trimmed();
     out.description = f.size() > 2 ? f.mid(2).join(QLatin1Char(':')).trimmed() : QString();
-    if (out.valid == QLatin1String("Player") || out.valid == QLatin1String("Opponent")) {
+    const ValidSelector::PlayerWord word = ValidSelector::parsePlayerWord(out.valid);
+    if (word != ValidSelector::PlayerWord::None) {
         out.playerTarget = true;
-        out.opponentOnly = out.valid == QLatin1String("Opponent");
+        out.playerWord = word;
+        out.opponentOnly = word == ValidSelector::PlayerWord::Opponent;
     } else {
         out.selector = ValidSelector::parse(out.valid);
     }
     return true;
+}
+
+rules::Match AttachSpec::Enchant::matchesCard(const CardFacts &facts) const
+{
+    if (playerTarget) {
+        return rules::Match::No; // a permanent is not a player
+    }
+    return selector.matches(facts);
+}
+
+bool AttachSpec::Enchant::allowsPlayer(int playerId, int controllerId) const
+{
+    if (!playerTarget) {
+        return false;
+    }
+    if (playerWord == ValidSelector::PlayerWord::Opponent) {
+        return playerId != controllerId;
+    }
+    return playerId >= 0; // Player/You: any live player at the table
 }
 
 bool AttachSpec::parseEquip(const QString &keyword, Equip &out)
@@ -209,6 +230,7 @@ bool AttachSpec::parseAbility(const CardFace *face, const ScriptAbility &line, A
     out.object = line.param(QStringLiteral("Object")).trimmed();
     out.defined = line.param(QStringLiteral("Defined")).trimmed();
     out.choices = line.param(QStringLiteral("Choices")).trimmed();
+    out.playerChoices = line.param(QStringLiteral("PlayerChoices")).trimmed();
     out.move = isTrue(line, "Move");
     out.optional = isTrue(line, "Optional");
     out.sorcerySpeed = isTrue(line, "SorcerySpeed");
