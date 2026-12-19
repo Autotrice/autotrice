@@ -144,6 +144,8 @@ struct ManaRecord
     std::shared_ptr<ResolveRecord> riderRecord;
     /// TapForMana (MANA-S9): the ability's cost had no `T`, so nothing was tapped (and undo untaps nothing).
     bool notTapped = false;
+    /// TapForMana (MANA-Q): the ability's cost had `Q` instead of `T`: the permanent was untapped, and undo taps it.
+    bool untappedSource = false;
     /// TapForMana (MANA-S9): the cost sacrificed the permanent. The step is the resolver's own LeaveBattlefield undo
     /// (state, attachments, place), filled when the move is made; undo puts the permanent back with it.
     bool sacrificed = false;

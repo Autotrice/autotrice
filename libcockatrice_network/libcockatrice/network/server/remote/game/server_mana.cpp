@@ -1144,6 +1144,13 @@ void ManaTapper::apply(const ManaTapResult &checked, GameEventStorage &ges) cons
                                       QStringLiteral("1"));
         }
     }
+    // MANA-Q: a `Q` cost untaps the permanent instead of tapping it.
+    if (checked.record.untappedSource) {
+        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
+        if (Server_Card *card = table ? table->getCard(checked.record.cardId) : nullptr) {
+            mutators::setCardTapped(player, ges, card, false, true);
+        }
+    }
     // MANA-TAPX: the permanents a `tapXType<N/Valid>` cost taps (check() picked them from the untapped ones).
     for (const int id : checked.record.tappedIds) {
         mutators::setCardTapped(player, ges, id, true, true);
@@ -1351,6 +1358,10 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     if (ability.taps && card->getTapped()) {
         return refused(QStringLiteral("it is already tapped"));
     }
+    if (ability.untaps && !card->getTapped()) {
+        // MANA-Q: `Q` (the untap symbol) can only be paid by untapping a tapped permanent (CR 107.6).
+        return refused(QStringLiteral("it is already untapped"));
+    }
     if (ability.taps) {
         // CAST-RESTRICT: a `{T}` ability is refused (before any prompt) while a HasTapCost restriction is active.
         if (const QString forbidden =
@@ -1359,8 +1370,8 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
             return refused(forbidden);
         }
     }
-    if (ability.taps && !ability.tapValid.isEmpty() && card->getSummoningSick()) {
-        // CR 302.6: sickness does not stop the other permanent from being tapped, only this creature's own {T}.
+    if (((ability.taps && !ability.tapValid.isEmpty()) || ability.untaps) && card->getSummoningSick()) {
+        // CR 302.6: sickness does not stop the other permanent from being tapped, only this creature's own {T}/{Q}.
         const rules::CardFacts facts = serverrules::factsOf(library, card, true);
         if (facts.typesKnown && facts.types.contains(QStringLiteral("Creature"))) {
             bool unknown = false;
@@ -1464,16 +1475,18 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     QSet<int> discardToExile; ///< the discarded cards a replacement sends to exile instead
     if (!ability.cardPick.kind.isEmpty()) {
         const bool fromGrave = ability.cardPick.kind == QLatin1String("ExileFromGrave");
+        // `Discard<0/Hand>` discards the whole hand: every card in it, with nothing to pick.
+        const bool wholeHand = ability.cardPick.wholeHand;
         Server_CardZone *fromZone = player->getZones().value(fromGrave ? ZoneNames::GRAVE : ZoneNames::HAND, nullptr);
         if (fromZone) {
             for (Server_Card *candidate : fromZone->getCards()) {
-                if (ability.cardPick.selector.matches(serverrules::factsOf(library, candidate, true)) ==
-                    rules::Match::Yes) {
+                if (wholeHand || ability.cardPick.selector.matches(serverrules::factsOf(library, candidate, true)) ==
+                                     rules::Match::Yes) {
                     cardPickCandidates.append(candidate);
                 }
             }
         }
-        const int need = qMax(1, ability.cardPick.amount);
+        const int need = wholeHand ? 0 : qMax(1, ability.cardPick.amount);
         if (cardPickCandidates.size() < need) {
             return refused(QStringLiteral("you have %1 it can use, not %2 (%3)")
                                .arg(cardPickCandidates.size())
@@ -1481,22 +1494,26 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
                                .arg(ability.cardPick.description.isEmpty() ? ability.cardPick.valid
                                                                            : ability.cardPick.description));
         }
-        QSet<int> seen;
-        for (const int id : std::as_const(pickIds)) {
-            Server_Card *chosen = nullptr;
-            for (Server_Card *candidate : std::as_const(cardPickCandidates)) {
-                if (candidate->getId() == id) {
-                    chosen = candidate;
+        if (wholeHand) {
+            cardPickChosen = cardPickCandidates;
+        } else {
+            QSet<int> seen;
+            for (const int id : std::as_const(pickIds)) {
+                Server_Card *chosen = nullptr;
+                for (Server_Card *candidate : std::as_const(cardPickCandidates)) {
+                    if (candidate->getId() == id) {
+                        chosen = candidate;
+                    }
                 }
+                if (!chosen || seen.contains(id)) {
+                    return refused(QStringLiteral("that card can't pay this cost"));
+                }
+                seen.insert(id);
+                cardPickChosen.append(chosen);
             }
-            if (!chosen || seen.contains(id)) {
-                return refused(QStringLiteral("that card can't pay this cost"));
+            if (pickIds.size() > need) {
+                return refused(QStringLiteral("pick %1 card(s) for this cost, not %2").arg(need).arg(pickIds.size()));
             }
-            seen.insert(id);
-            cardPickChosen.append(chosen);
-        }
-        if (pickIds.size() > need) {
-            return refused(QStringLiteral("pick %1 card(s) for this cost, not %2").arg(need).arg(pickIds.size()));
         }
         // The move each pick makes is judged now: a replacement the server can't apply refuses the tap.
         for (Server_Card *chosen : std::as_const(cardPickChosen)) {
@@ -1936,7 +1953,8 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     // prompt can offer it).
     if ((!ability.sacValid.isEmpty() && !victim) ||
         (!ability.tapValid.isEmpty() && tapChosen.size() < qMax(1, ability.tapAmount)) ||
-        (!ability.cardPick.kind.isEmpty() && cardPickChosen.size() < qMax(1, ability.cardPick.amount))) {
+        (!ability.cardPick.kind.isEmpty() && !ability.cardPick.wholeHand &&
+         cardPickChosen.size() < qMax(1, ability.cardPick.amount))) {
         ManaTapResult r;
         r.status = ManaTapResult::NeedsChoice;
         r.amount = produced.size();
@@ -1971,6 +1989,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     record.lifePaid =
         serverrules::canLoseLife(player) ? ability.lifeCost + ability.selfDamage + manaPlan.payment.life : 0;
     record.notTapped = !ability.taps;
+    record.untappedSource = ability.untaps;
     record.sacrificed = ability.sacrificesSelf || runsOut || sacrificedId >= 0;
     if (ability.sacrificesSelf && !runsOut) {
         record.leftTo = ability.selfDestination;
@@ -2479,6 +2498,7 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
 {
     Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
     QList<Server_Card *> toUntap;
+    QList<Server_Card *> toTap;
     if (record.kind == ManaRecord::TapForMana) {
         if (record.sacrificed) {
             // The permanent was sacrificed: undo brings it back from the graveyard as the resolver's undo does.
@@ -2498,6 +2518,12 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
                     return QStringLiteral("%1 was untapped since").arg(record.cardName);
                 }
                 toUntap.append(card);
+            }
+            if (record.untappedSource) {
+                if (card->getTapped()) {
+                    return QStringLiteral("%1 was tapped since").arg(record.cardName);
+                }
+                toTap.append(card);
             }
         }
         if (record.loyaltyRecorded) {
@@ -2662,6 +2688,9 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
     }
     for (Server_Card *card : toUntap) {
         mutators::setCardTapped(player, ges, card, false, false);
+    }
+    for (Server_Card *card : toTap) {
+        mutators::setCardTapped(player, ges, card, true, false);
     }
     if (record.kind == ManaRecord::TapForMana && record.sacrificed) {
         creaturedamage::undoLeaveStep(game, record.leftStep, ges);
@@ -3212,6 +3241,17 @@ void considerCostStatic(CostChanges &out,
         return;
     }
     if (mod.activator == rules::CostModifier::Activator::Opponent && controller == caster) {
+        return;
+    }
+    // Activator$ You.Active / Player.Active / Player.!Active: the caster's turn decides.
+    const bool casterIsActive = caster && caster->getPlayerId() == game->getActivePlayer();
+    if (mod.activator == rules::CostModifier::Activator::YouActive && (controller != caster || !casterIsActive)) {
+        return;
+    }
+    if (mod.activator == rules::CostModifier::Activator::Active && !casterIsActive) {
+        return;
+    }
+    if (mod.activator == rules::CostModifier::Activator::NotActive && casterIsActive) {
         return;
     }
     rules::CardFacts facts = serverrules::factsOf(library, spell, controller == caster, spell == source, false, source);
