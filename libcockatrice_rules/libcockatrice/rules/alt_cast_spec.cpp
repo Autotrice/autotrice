@@ -71,6 +71,8 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
         spec.kind = Miracle; // KW-MIRACLE
     } else if (name == QLatin1String("Prowl")) {
         spec.kind = Prowl; // KW-PROWL
+    } else if (name == QLatin1String("Mayhem")) {
+        spec.kind = Mayhem; // KW-MAYHEM
     } else {
         return spec;
     }
@@ -110,6 +112,11 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
     // KW-PROWL: only a mana cost; the condition is read from the turn's combat damage.
     if (spec.kind == Prowl && !spec.cost.parts.isEmpty()) {
         spec.reasons.append(QStringLiteral("prowl:cost:") + spec.cost.parts.first().kind);
+    }
+
+    // KW-MAYHEM: only a mana cost; the condition (discarded this turn) is read from the turn's history.
+    if (spec.kind == Mayhem && !spec.cost.parts.isEmpty()) {
+        spec.reasons.append(QStringLiteral("mayhem:cost:") + spec.cost.parts.first().kind);
     }
 
     if (spec.kind == Escape) {
@@ -475,19 +482,24 @@ QList<AlternativeCostStatic> AlternativeCostStatic::forSpell(const CardFace &fac
             result.append(parsed);
         }
     }
-    // KW-PROWL: `K:Prowl:<cost>` is an alternative cost from hand, gated by prowlHolds() on the server.
+    // KW-PROWL / KW-MAYHEM: `K:Prowl:<cost>` is an alternative cost from hand, gated by prowlHolds() on the server;
+    // `K:Mayhem:<cost>` one from a graveyard, gated on the card having been discarded this turn.
     for (const QString &keyword : face.keywords) {
         const AltCastSpec spec = AltCastSpec::parse(keyword);
-        if (spec.kind != AltCastSpec::Prowl) {
+        AlternativeCostStatic alt;
+        if (spec.kind == AltCastSpec::Prowl) {
+            alt.prowl = true;
+            alt.effectZone = QStringLiteral("Hand");
+        } else if (spec.kind == AltCastSpec::Mayhem) {
+            alt.mayhem = true;
+            alt.effectZone = QStringLiteral("Graveyard");
+        } else {
             continue;
         }
-        AlternativeCostStatic prowl;
-        prowl.valid = true;
-        prowl.prowl = true;
-        prowl.cost = spec.cost;
-        prowl.effectZone = QStringLiteral("Hand");
-        prowl.reasons = spec.reasons;
-        result.append(prowl);
+        alt.valid = true;
+        alt.cost = spec.cost;
+        alt.reasons = spec.reasons;
+        result.append(alt);
     }
     return result;
 }

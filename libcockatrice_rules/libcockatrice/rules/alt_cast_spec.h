@@ -54,6 +54,7 @@ struct AltCastSpec
         Miracle,     ///< `Miracle:<cost>`: the first card drawn this turn may be revealed and cast for the cost
         Prowl,       ///< `Prowl:<cost>`: cast from hand for the cost if a creature sharing a type dealt a player combat
                      ///< damage
+        Mayhem,      ///< `Mayhem:<cost>`: cast from the graveyard for the cost if the card was discarded this turn
     };
 
     Kind kind = None;
@@ -189,6 +190,9 @@ struct AlternativeCostStatic
     /// `K:Prowl:<cost>` (CR 702.76): made by forSpell, not a script line. Usable only when a player was dealt combat
     /// damage this turn by a creature sharing a creature type with the spell (see prowlHolds).
     bool prowl = false;
+    /// `K:Mayhem:<cost>`: made by forSpell, not a script line. Usable only from a graveyard, for a card discarded this
+    /// turn (see TurnHistory::wasDiscarded).
+    bool mayhem = false;
     QString effectZone = QStringLiteral("All"); ///< `EffectZone$`: where the card can be cast from this way
     /// `Announce$ X`: X is announced for the cost. Read when a pick's `cmcEQX` fills it (the Shoals) or when the mana
     /// cost itself has X; the server then records the value as the spell's X.
