@@ -1,6 +1,6 @@
 name: Daily Merge to Main
 
-# Proposes the daily commander-rules -> main merge by opening (or refreshing)
+# Proposes the daily develop -> main merge by opening (or refreshing)
 # the PR. main is protected, so the PR still needs an approval and the required
 # checks before it can merge; this workflow never merges by itself.
 #
@@ -24,7 +24,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          ref: commander-rules
+          ref: develop
           fetch-depth: 0
           persist-credentials: false
 
@@ -40,16 +40,16 @@ jobs:
           fi
           AHEAD="$(git rev-list --count origin/main..HEAD)"
           if [ "$AHEAD" -eq 0 ]; then
-            echo "commander-rules has nothing new over main; nothing to do."
+            echo "develop has nothing new over main; nothing to do."
             exit 0
           fi
-          BODY="$(printf 'Automated daily merge of `commander-rules` into `main` (%s commits ahead).\n\nThis PR needs an approval and green required checks before it can merge.' "$AHEAD")"
-          EXISTING="$(gh pr list --base main --head commander-rules --state open --json number --jq '.[0].number // empty')"
+          BODY="$(printf 'Automated daily merge of `develop` into `main` (%s commits ahead).\n\nThis PR needs an approval and green required checks before it can merge.' "$AHEAD")"
+          EXISTING="$(gh pr list --base main --head develop --state open --json number --jq '.[0].number // empty')"
           if [ -n "$EXISTING" ]; then
-            gh pr edit "$EXISTING" --title "Daily merge: commander-rules -> main" --body "$BODY"
+            gh pr edit "$EXISTING" --title "Daily merge: develop -> main" --body "$BODY"
             echo "Refreshed PR #$EXISTING ($AHEAD commits ahead)." >> "$GITHUB_STEP_SUMMARY"
           else
-            gh pr create --base main --head commander-rules \
-              --title "Daily merge: commander-rules -> main" --body "$BODY"
+            gh pr create --base main --head develop \
+              --title "Daily merge: develop -> main" --body "$BODY"
             echo "Opened the daily merge PR ($AHEAD commits ahead)." >> "$GITHUB_STEP_SUMMARY"
           fi

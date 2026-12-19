@@ -1,6 +1,6 @@
 # Autotrice (server + rules engine)
 
-Fork of Cockatrice (`Autotrice/autotrice`). Default branch: `commander-rules` (see [README.md](README.md) and [docs/code-walkthrough.md](docs/code-walkthrough.md)).
+Fork of Cockatrice (`Autotrice/autotrice`). Default branch: `develop` (see [README.md](README.md) and [docs/code-walkthrough.md](docs/code-walkthrough.md)).
 Work here = Forge-script rules automation for Servatrice; the web client is the sibling repo
 `../webatrice` (`Autotrice/autotrice-web`).
 
@@ -26,7 +26,7 @@ tools/claude/check.sh                                # build everything, no test
 Format with `./format.sh` on touched files only.
 
 ## Conventions
-- One slice = one PR from `commander-rules`; no stacked branches. Parser slice, then server slice, then
+- One slice = one PR from `develop`; no stacked branches. Parser slice, then server slice, then
   webatrice slice. Branch names are the slice tag (e.g. `mana-sub`), PR titles `TAG: summary`.
 - Rules are generic: never branch on a card name. Unsupported → stay manual with a coverage reason.
 - Every automated action undoable as one unit; refusals change nothing.
