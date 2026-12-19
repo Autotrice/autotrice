@@ -229,6 +229,7 @@ void offerRaised(Server_Game *game,
         event.activeFace = entry.first->getActiveFace();
         event.providerId = entry.first->getProviderId();
         event.controllerId = entry.second;
+        event.facts = serverrules::factsOf(*library, entry.first, true); // TriggeredSpellAbility$CardManaCost
         events.append(event);
     }
     if (!events.isEmpty()) {
