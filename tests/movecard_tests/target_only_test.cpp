@@ -105,6 +105,11 @@ const char *kScripts[][2] = {
              "FlipWin | LoseSubAbility$ FlipLose\nSVar:FlipWin:DB$ Destroy | Defined$ Targeted\nSVar:FlipLose:DB$ "
              "GainLife | Defined$ You | LifeAmount$ 5\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"toptomb", "Name:Test Top Tomb\nManaCost:1 B\nTypes:Instant\nA:SP$ TargetOnly | ValidTgts$ "
+                "Creature.TopGraveyardCreature | TgtZone$ Graveyard | SubAbility$ Back\nSVar:Back:DB$ ChangeZone | "
+                "Defined$ ParentTarget | Origin$ Graveyard | Destination$ Hand\n"},
+    {"lead", "Name:Test Lead\nManaCost:1 B\nTypes:Instant\nA:SP$ TargetOnly | ValidTgts$ Creature.ActivePlayerCtrl | "
+             "SubAbility$ Hit\nSVar:Hit:DB$ Destroy | Defined$ ParentTarget\n"},
 };
 
 std::string makeDeck()
@@ -117,6 +122,8 @@ std::string makeDeck()
     deck.addCard("Test Sweep", "main");
     deck.addCard("Test Raze", "main");
     deck.addCard("Test Flip", "main");
+    deck.addCard("Test Top Tomb", "main");
+    deck.addCard("Test Lead", "main");
     for (int i = 0; i < 6; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -378,6 +385,53 @@ TEST_F(TargetOnlyTest, GraveyardTargetResolvesAndUndoes)
     EXPECT_EQ(count(players[0], ZoneNames::HAND, "Test Bear"), 1);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
+}
+
+TEST_F(TargetOnlyTest, OnlyTheTopGraveyardCreatureIsATarget)
+{
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *top = put(players[0], "Test Bear", ZoneNames::GRAVE); // the last card moved is the top
+    Server_Card *spell = put(players[0], "Test Top Tomb", ZoneNames::STACK);
+    Command_QueryValidTargets query;
+    query.set_card_id(spell->getId());
+    ResponseContainer rc(0);
+    GameEventStorage qges;
+    ASSERT_EQ(players[0]->cmdQueryValidTargets(query, rc, qges), Response::RespOk);
+    const auto *valid = dynamic_cast<const Response_ValidTargets *>(rc.getResponseExtension());
+    ASSERT_NE(valid, nullptr);
+    ASSERT_EQ(valid->legal_cards_size(), 1); // not the Bear below it
+    EXPECT_EQ(valid->legal_cards(0).card_id(), top->getId());
+    EXPECT_EQ(valid->legal_cards(0).zone(), std::string(ZoneNames::GRAVE));
+    // It resolves and moves the top card to its owner's hand.
+    ASSERT_EQ(arrow(players[0], spell, top), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[0], ZoneNames::HAND, "Test Bear"), 1);
+}
+
+TEST_F(TargetOnlyTest, ActivePlayerCtrlTargetsOnlyTheTurnPlayersPermanents)
+{
+    startGame();
+    Server_Card *bears[3] = {};
+    for (int i = 0; i < 3; ++i) {
+        bears[i] = put(players[i], "Test Bear", ZoneNames::TABLE);
+    }
+    Server_Card *spell = put(players[0], "Test Lead", ZoneNames::STACK);
+    Command_QueryValidTargets query;
+    query.set_card_id(spell->getId());
+    ResponseContainer rc(0);
+    GameEventStorage qges;
+    ASSERT_EQ(players[0]->cmdQueryValidTargets(query, rc, qges), Response::RespOk);
+    const auto *valid = dynamic_cast<const Response_ValidTargets *>(rc.getResponseExtension());
+    ASSERT_NE(valid, nullptr);
+    ASSERT_EQ(valid->legal_cards_size(), 1); // only the active player's Bear
+    int active = 0;
+    while (active < 3 && players[active]->getPlayerId() != game->getActivePlayer()) {
+        ++active;
+    }
+    ASSERT_LT(active, 3);
+    EXPECT_EQ(valid->legal_cards(0).card_id(), bears[active]->getId());
 }
 
 TEST_F(TargetOnlyTest, RememberObjectsCarriesTheTargetToTheNextLink)
