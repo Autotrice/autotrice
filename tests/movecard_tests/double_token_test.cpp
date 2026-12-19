@@ -34,6 +34,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -103,6 +104,17 @@ const char *kScripts[][2] = {
     {"missing", "Name:Test Missing\nManaCost:2 G\nTypes:Creature Elf\nPT:3/3\nR:Event$ CreateToken | ActiveZones$ "
                 "Battlefield | ValidToken$ Card.YouCtrl | ReplaceWith$ Add\nSVar:Add:DB$ ReplaceToken | Type$ AddToken "
                 "| TokenScript$ no_such_token\n"},
+    {"saps3", "Name:Test Three Saprolings\nManaCost:3 G\nTypes:Sorcery\nA:SP$ Token | TokenScript$ g_1_1_saproling | "
+              "TokenAmount$ 3\n"},
+    {"halving", "Name:Test Halving\nManaCost:3 B\nTypes:Enchantment\nR:Event$ CreateToken | ActiveZones$ Battlefield | "
+                "ValidToken$ Card.OppCtrl | ReplaceWith$ HalveToken | EffectOnly$ True\n"
+                "SVar:HalveToken:DB$ ReplaceToken | Type$ Amount | Amount$ HalfDown\n"},
+    {"visitation", "Name:Test Visitation\nManaCost:3 W\nTypes:Enchantment\nR:Event$ CreateToken | ActiveZones$ "
+                   "Battlefield | ValidToken$ Creature.YouCtrl | ReplaceWith$ TokenReplace\n"
+                   "SVar:TokenReplace:DB$ ReplaceToken | Type$ ReplaceToken | TokenScript$ w_4_4_angel\n"},
+    {"doubler", "Name:Test Doubler\nManaCost:3 G\nTypes:Enchantment\nR:Event$ CreateToken | ActiveZones$ Battlefield | "
+                "ValidToken$ Card.YouCtrl | ReplaceWith$ DoubleToken | EffectOnly$ True\n"
+                "SVar:DoubleToken:DB$ ReplaceToken | Type$ Amount\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -110,7 +122,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Two Clues", "Test Sixty Clues", "Test Two Saprolings", "Test Investigate",
-                             "Test Fang", "Test Fang", "Test Helm", "Test Missing"}) {
+                             "Test Fang", "Test Fang", "Test Helm", "Test Missing", "Test Three Saprolings",
+                             "Test Halving", "Test Visitation", "Test Doubler"}) {
         deck.addCard(name, "main");
     }
     // Two of each real replacer, so one can sit on each side of the table.
@@ -143,6 +156,8 @@ protected:
                                       "Oracle:{2}, Sacrifice this artifact: Draw a card.\n");
         server.library.addTokenScript("g_1_1_saproling",
                                       "Name:Saproling Token\nManaCost:no cost\nTypes:Creature Saproling\nPT:1/1\n");
+        server.library.addTokenScript("w_4_4_angel", "Name:Angel Token\nManaCost:no cost\nTypes:Creature Angel\nPT:4/4\n"
+                                                     "K:Flying\n");
         for (const auto &script : kScripts) {
             server.library.addScript(script[0], script[1]);
         }
@@ -320,6 +335,70 @@ TEST(DoubleTokenParse, TheForgeShapesAreApplied)
     EXPECT_EQ(parse("Event$ CreateToken | ActiveZones$ Battlefield | ValidToken$ Card.YouCtrl | ReplaceWith$ R | Optional$ True", twice).kind, ReplacementSpec::Unsupported);
 }
 
+TEST(DoubleTokenParse, HalvingAndReplacingTokenShapesAreApplied)
+{
+    using rules::CardFace;
+    using rules::ReplacementSpec;
+    using rules::ScriptAbility;
+    auto parse = [](const QString &line, const QString &svar) {
+        CardFace f;
+        f.replacements.append(ScriptAbility::parse(line));
+        f.svars.insert("R", svar);
+        return ReplacementSpec::parse(f, f.replacements[0]);
+    };
+    const QString create = "Event$ CreateToken | ActiveZones$ Battlefield | ValidToken$ Card.OppCtrl | ReplaceWith$ R";
+    const ReplacementSpec halve = parse(create, "DB$ ReplaceToken | Type$ Amount | Amount$ HalfDown");
+    EXPECT_EQ(halve.kind, ReplacementSpec::TokenAmountLine);
+    EXPECT_EQ(halve.tokenAmount.mode, ReplacementSpec::TokenAmount::HalfDown);
+    EXPECT_EQ(halve.tokenAmount.apply(3), 1); // rounded down
+    EXPECT_EQ(halve.tokenAmount.apply(4), 2);
+    EXPECT_EQ(parse(create, "DB$ ReplaceToken | Type$ Amount | Amount$ HalfUp").tokenAmount.apply(3), 2);
+    const ReplacementSpec replace =
+        parse(create, "DB$ ReplaceToken | Type$ ReplaceToken | TokenScript$ w_4_4_angel, c_a_clue_draw");
+    EXPECT_EQ(replace.kind, ReplacementSpec::TokenAmountLine);
+    EXPECT_EQ(replace.tokenAmount.replaceScripts, (QStringList{"w_4_4_angel", "c_a_clue_draw"}));
+    // A chosen token needs the player's choice, and a replacement needs a script.
+    EXPECT_EQ(parse(create, "DB$ ReplaceToken | Type$ ReplaceToken | TokenScript$ Chosen").kind,
+              ReplacementSpec::Unsupported);
+    EXPECT_EQ(parse(create, "DB$ ReplaceToken | Type$ ReplaceToken").kind, ReplacementSpec::Unsupported);
+}
+
+TEST(DoubleTokenParse, HalfAndOpponentCounterShapesAreApplied)
+{
+    using rules::CardFace;
+    using rules::ReplacementSpec;
+    using rules::ScriptAbility;
+    auto parse = [](const QString &line, const QString &svar, const QString &extraName = QString(),
+                    const QString &extraValue = QString()) {
+        CardFace f;
+        f.replacements.append(ScriptAbility::parse(line));
+        f.svars.insert("R", svar);
+        if (!extraName.isEmpty()) {
+            f.svars.insert(extraName, extraValue);
+        }
+        return ReplacementSpec::parse(f, f.replacements[0]);
+    };
+    const QString line = "Event$ AddCounter | ActiveZones$ Battlefield | ValidSource$ Opponent | ValidObject$ "
+                         "Permanent.inZoneBattlefield,Player | ReplaceWith$ R";
+    const ReplacementSpec half =
+        parse(line, "DB$ ReplaceCounter | ValidSource$ Opponent | Amount$ Y", "Y", "ReplaceCount$CounterNum/HalfDown");
+    EXPECT_EQ(half.kind, ReplacementSpec::CounterAmountLine);
+    EXPECT_EQ(half.counterAmount.mode, ReplacementSpec::CounterAmount::HalfDown);
+    EXPECT_TRUE(half.counterAmount.sourceOpponent);
+    EXPECT_TRUE(half.counterAmount.playerAny);
+    EXPECT_TRUE(half.counterAmount.cards);
+    EXPECT_EQ(half.counterAmount.apply(5), 2); // rounded down
+    // A source filter the body repeats must be the line's.
+    EXPECT_EQ(
+        parse(line, "DB$ ReplaceCounter | ValidSource$ You | Amount$ Y", "Y", "ReplaceCount$CounterNum/HalfDown").kind,
+        ReplacementSpec::Unsupported);
+    // A source filter the server does not read stays manual.
+    EXPECT_EQ(parse("Event$ AddCounter | ActiveZones$ Battlefield | ValidSource$ Enchanted | ReplaceWith$ R",
+                    "DB$ ReplaceCounter | Amount$ X", "X", "ReplaceCount$CounterNum/Twice")
+                  .kind,
+              ReplacementSpec::Unsupported);
+}
+
 TEST_F(DoubleTokenTest, TheRealScriptsOfTheNamedCardsAreApplied)
 {
     NEED_REAL_SCRIPTS();
@@ -425,6 +504,50 @@ TEST_F(DoubleTokenTest, TheTokenCapCountsTheDoubledAmount)
     EXPECT_EQ(resolve(players[0], spell), Response::RespContextError);
     EXPECT_EQ(tokenCount(players[0]), 0);
     EXPECT_EQ(spell->getZone()->getName(), QString(ZoneNames::STACK));
+}
+
+TEST_F(DoubleTokenTest, AHalvingLineHalvesAnOpponentsTokensRoundedDownAndUndoRestores)
+{
+    startGame();
+    put(players[1], "Test Halving", ZoneNames::TABLE);
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Three Saprolings", ZoneNames::STACK)), Response::RespOk);
+    EXPECT_EQ(tokenCount(players[0], "g_1_1_saproling"), 1); // 3 / 2, rounded down
+    // Card.OppCtrl: its controller's own tokens are not halved (resolved before any undo, which would put the first
+    // spell back on its caster's stack).
+    ASSERT_EQ(resolve(players[1], put(players[1], "Test Three Saprolings", ZoneNames::STACK)), Response::RespOk);
+    EXPECT_EQ(tokenCount(players[1], "g_1_1_saproling"), 3);
+    ASSERT_EQ(undoResolve(players[1]), Response::RespOk);
+    EXPECT_EQ(tokenCount(players[1], "g_1_1_saproling"), 0);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(tokenCount(players[0], "g_1_1_saproling"), 0);
+}
+
+TEST_F(DoubleTokenTest, AHalvingLineAndADoublerUseTheOrderThatMakesMore)
+{
+    startGame();
+    put(players[1], "Test Halving", ZoneNames::TABLE);
+    put(players[0], "Test Doubler", ZoneNames::TABLE);
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Three Saprolings", ZoneNames::STACK)), Response::RespOk);
+    // Halve then double: 1 -> 2. Double then halve: 6 -> 3. The creating player picks 3 (MTG 616.1).
+    EXPECT_EQ(tokenCount(players[0], "g_1_1_saproling"), 3);
+}
+
+TEST_F(DoubleTokenTest, AReplaceTokenLineMakesOneOfEachInsteadAndUndoRemovesThem)
+{
+    startGame();
+    put(players[0], "Test Visitation", ZoneNames::TABLE);
+    // A Clue is no creature: it stays a Clue.
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Two Clues", ZoneNames::STACK)), Response::RespOk);
+    EXPECT_EQ(tokenCount(players[0]), 2);
+    // Creature tokens become one Angel each.
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Two Saprolings", ZoneNames::STACK)), Response::RespOk);
+    EXPECT_EQ(tokenCount(players[0], "g_1_1_saproling"), 0);
+    EXPECT_EQ(tokenCount(players[0], "w_4_4_angel"), 2);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk); // the Saproling resolve
+    EXPECT_EQ(tokenCount(players[0], "w_4_4_angel"), 0);
+    EXPECT_EQ(tokenCount(players[0]), 2); // the Clues stay
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk); // the Clue resolve
+    EXPECT_EQ(tokenCount(players[0]), 0);
 }
 
 } // namespace
