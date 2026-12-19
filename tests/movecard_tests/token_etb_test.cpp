@@ -11,6 +11,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_gap_recorder.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -54,6 +55,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
@@ -134,6 +136,17 @@ const char *kScripts[][2] = {
     {"imprinter", "Name:Test Imprinter\nManaCost:1\nTypes:Artifact\n"
                   "A:AB$ Token | Cost$ T | TokenScript$ tok_goblin | ImprintTokens$ True | SubAbility$ DBCounter\n"
                   "SVar:DBCounter:DB$ PutCounter | Defined$ Imprinted | CounterType$ P1P1 | CounterNum$ 2\n"},
+    // IMPRINT-TOKENS: a reflexive trigger (an ImmediateTrigger offer) resolves without a pause, so a link reading the
+    // tokens the Token link imprints can't be planned: the resolve is refused instead of reading none of them.
+    {"quick imprinter", "Name:Test Quick Imprinter\nManaCost:1\nTypes:Artifact\n"
+                        "A:AB$ ImmediateTrigger | Cost$ T | Execute$ DBToken\n"
+                        "SVar:DBToken:DB$ Token | TokenScript$ tok_goblin | ImprintTokens$ True | SubAbility$ DBCounter\n"
+                        "SVar:DBCounter:DB$ PutCounter | Defined$ Imprinted | CounterType$ P1P1 | CounterNum$ 2\n"},
+    // IMPRINT-TOKENS: the same inside a RepeatEach pass, which is planned without a pause too.
+    {"each imprinter", "Name:Test Each Imprinter\nManaCost:1\nTypes:Artifact\n"
+                       "A:AB$ RepeatEach | Cost$ T | RepeatPlayers$ Player | RepeatSubAbility$ DBToken\n"
+                       "SVar:DBToken:DB$ Token | TokenScript$ tok_goblin | ImprintTokens$ True | SubAbility$ DBCounter\n"
+                       "SVar:DBCounter:DB$ PutCounter | Defined$ Imprinted | CounterType$ P1P1 | CounterNum$ 2\n"},
 };
 
 /// The real script of @p file ("a/aerid_konstrari.txt"), or an empty string.
@@ -159,7 +172,8 @@ std::string makeDeck()
     for (int i = 0; i < 4; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name : {"Test Gatekeeper", "Test Strict Gate", "Test Imprinter"}) {
+    for (const char *name : {"Test Gatekeeper", "Test Strict Gate", "Test Imprinter", "Test Quick Imprinter",
+                             "Test Each Imprinter"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -363,6 +377,17 @@ protected:
         return result;
     }
 
+    /// Whether the last refusal was the Imprinted reader the pending token imprint can't serve.
+    bool refusedForImprintedTokens() const
+    {
+        for (const gaplog::GapRecord &gap : game->gapRecorder().snapshot().gaps) {
+            if (gap.api == QLatin1String("PutCounter") && gap.detail.contains(QStringLiteral("imprints"))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     static constexpr int kDeclareAttackers = 5;
 };
 
@@ -508,6 +533,40 @@ TEST_F(TokenEtbTest, ImprintedTokensAreReadByTheNextLinkAndUndoRemovesThem)
     ASSERT_EQ(undo(players[0]), Response::RespOk);
     EXPECT_TRUE(tokensNamed(players[0], "Goblin").isEmpty());
     EXPECT_TRUE(imprinter->getImprintedCards().isEmpty());
+}
+
+TEST_F(TokenEtbTest, AnImprintedTokenReadInAReflexiveTriggerStaysManual)
+{
+    startGame();
+    Server_Card *imprinter = place(players[0], "Test Quick Imprinter", ZoneNames::TABLE);
+    ASSERT_NE(imprinter, nullptr);
+    ASSERT_EQ(activate(players[0], imprinter, 0), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], stackTop(players[0])), Response::RespOk); // the ImmediateTrigger makes its offer
+    Server_Card *offer = nullptr;
+    for (Server_Card *card : offers(players[0])) {
+        if (card->getOfferedTrigger() == rules::kImmediateTriggerOffer) {
+            offer = card;
+        }
+    }
+    ASSERT_NE(offer, nullptr);
+    EXPECT_NE(resolve(players[0], offer), Response::RespOk)
+        << "the imprinted token can't be read before the Token step runs";
+    EXPECT_TRUE(tokensNamed(players[0], "Goblin").isEmpty());
+    EXPECT_TRUE(imprinter->getImprintedCards().isEmpty());
+    EXPECT_TRUE(refusedForImprintedTokens()) << "the reader was refused for reading the imprinted tokens";
+}
+
+TEST_F(TokenEtbTest, AnImprintedTokenReadInARepeatEachPassStaysManual)
+{
+    startGame();
+    Server_Card *imprinter = place(players[0], "Test Each Imprinter", ZoneNames::TABLE);
+    ASSERT_NE(imprinter, nullptr);
+    ASSERT_EQ(activate(players[0], imprinter, 0), Response::RespOk);
+    EXPECT_NE(resolve(players[0], stackTop(players[0])), Response::RespOk)
+        << "a RepeatEach pass is planned without a pause, so the imprinted token can't be read";
+    EXPECT_TRUE(tokensNamed(players[0], "Goblin").isEmpty());
+    EXPECT_TRUE(imprinter->getImprintedCards().isEmpty());
+    EXPECT_TRUE(refusedForImprintedTokens()) << "the reader was refused for reading the imprinted tokens";
 }
 
 TEST_F(TokenEtbTest, AutomationOffOffersNothing)

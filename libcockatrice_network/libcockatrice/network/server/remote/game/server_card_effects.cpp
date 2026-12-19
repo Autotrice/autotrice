@@ -6019,6 +6019,16 @@ QString runResolveSegment(SegmentContext &seg,
                  link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered") &&
                  !link.has(QStringLiteral("ValidTgts")));
     };
+    // IMPRINT-TOKENS: whether @p link reads the source's imprinted cards, which the tokens an earlier Token link's
+    // `ImprintTokens$ True` adds only join once its CreateTokens step runs.
+    const auto readsImprinted = [](const rules::ScriptAbility &link) {
+        for (const auto &[key, value] : link.params) {
+            if (!rules::isIgnoredParam(key) && value.contains(QLatin1String("Imprinted"))) {
+                return true;
+            }
+        }
+        return false;
+    };
     QList<int> linkStarts; // where each link's steps begin
     const bool allowPause = prompts.canPause && skippedWarnings.isEmpty() && branchTags.isEmpty() &&
                             !(card->isOfferedTrigger() && card->getOfferedTrigger() == rules::kImmediateTriggerOffer) &&
@@ -6485,6 +6495,17 @@ QString runResolveSegment(SegmentContext &seg,
             guardGate = true;
         } else if (!gate.isEmpty()) {
             return gate;
+        }
+        if (tokenImprintPending && readsImprinted(link)) {
+            // IMPRINT-TOKENS: the tokens an earlier Token link imprints exist only once its CreateTokens step runs,
+            // and this link is planned before that. The pause above is where they become readable; without one (an
+            // ImmediateTrigger offer, a RepeatEach pass, a chain with a Branch) the reader would silently find none
+            // of them, so the resolve stays manual instead.
+            gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api,
+                              QStringLiteral("a later link reads the tokens an earlier link imprints"),
+                              QStringLiteral("resolve"));
+            return QStringLiteral("this effect reads the tokens an earlier effect imprints, before they are made; "
+                                  "resolve it by hand");
         }
         if (link.isSpellSelfExile()) {
             if (card->isOfferedTrigger()) {
@@ -8009,10 +8030,6 @@ QString runResolveSegment(SegmentContext &seg,
                 if (perOwnerPlan.rememberTokens) {
                     remembered.pendingTokenGroups.append(step.tokenGroup);
                 }
-                if (imprintTokens) {
-                    // A later link reading `Imprinted` is planned after the pause, on the real tokens.
-                    tokenImprintPending = true;
-                }
                 step.tapped = perOwnerPlan.tapped;
                 if (perOwnerPlan.attacking != rules::TokenEffect::Attacking::None && perOwnerPlan.total > 0 &&
                     game->getActivePlayer() == tokenOwner->getPlayerId() &&
@@ -8143,6 +8160,10 @@ QString runResolveSegment(SegmentContext &seg,
                 }
                 if (ownerHasTokens) {
                     ++createStepCount;
+                    if (imprintTokens) {
+                        // A later link reading `Imprinted` is planned after the pause, on the real tokens.
+                        tokenImprintPending = true;
+                    }
                 }
                 steps.append(step);
             }
