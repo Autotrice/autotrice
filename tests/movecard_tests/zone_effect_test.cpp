@@ -722,7 +722,8 @@ TEST_F(ZoneEffectTest, HandOriginSupportCheck)
         checkAbilityLink(ScriptAbility::parse(
                              "DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature.cmcLEX"))
             .isEmpty());
-    EXPECT_FALSE(
+    // Q2b made this a pick across two of the caster's own zones, so it is read now.
+    EXPECT_TRUE(
         checkAbilityLink(
             ScriptAbility::parse(
                 "DB$ ChangeZone | Origin$ Hand,Graveyard | Destination$ Battlefield | ChangeType$ Land | Hidden$ True"))

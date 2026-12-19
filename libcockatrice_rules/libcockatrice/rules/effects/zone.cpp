@@ -906,10 +906,15 @@ checkChangeZoneOwnTwoZonePick(const ScriptAbility &ability, bool playerChosen, c
          ability.param(QStringLiteral("Reveal")).trimmed() == QLatin1String("True"))) {
         reasons.append(QStringLiteral("param:ChangeZone.NoReveal"));
     }
-    if (ability.has(QStringLiteral("Optional")) &&
-        ability.param(QStringLiteral("Optional")).trimmed() != QLatin1String("True") &&
-        ability.param(QStringLiteral("Optional")).trimmed() != QLatin1String("You")) {
-        reasons.append(QStringLiteral("param:ChangeZone.Optional"));
+    // `Optional$ You` asks the caster like `Optional$ True` (Kastral, the Windcrested): the generic param check
+    // refuses anything but True, so accept both here.
+    if (ability.has(QStringLiteral("Optional"))) {
+        const QString optional = ability.param(QStringLiteral("Optional")).trimmed();
+        if (optional == QLatin1String("True") || optional == QLatin1String("You")) {
+            reasons.removeAll(QStringLiteral("param:ChangeZone.Optional"));
+        } else {
+            reasons.append(QStringLiteral("param:ChangeZone.Optional"));
+        }
     }
     // The counters go onto a battlefield entry, from either zone (the pick reads both).
     reasons.append(counterShapeReasons(ability, {QStringLiteral("Hand,Graveyard"), QStringLiteral("Graveyard,Hand")},
@@ -1650,6 +1655,15 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
     // Q2b: one untargeted pick across two of the caster's own zones (hand, graveyard, library).
     if (ownTwoZonePick(ability)) {
         return checkChangeZoneOwnTwoZonePick(ability, playerChosen, svars);
+    }
+    // Q6a: one untargeted pick across the hand and graveyard of the player the parent link targeted
+    // (`DefinedPlayer$ Targeted`, `Chooser$ You`): the caster picks the card (Memory Leak).
+    if (!ability.has(QStringLiteral("ValidTgts")) && !ability.has(QStringLiteral("Defined")) &&
+        originIs(ability, {QStringLiteral("Hand"), QStringLiteral("Graveyard")}) &&
+        (ability.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("Targeted") ||
+         ability.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("TargetedPlayer")) &&
+        ability.param(QStringLiteral("Chooser")).trimmed() == QLatin1String("You")) {
+        return checkChangeZoneFromHand(ability, playerChosen, svars);
     }
     // Q2a: "search target player's graveyard, hand, and library": the caster picks named cards across the three zones
     // of the targeted player, to exile (the server reads the same shape in planChosen).
