@@ -156,8 +156,9 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
         return {QStringLiteral("defined:%1.%2").arg(api, form)};
     }
     // TriggeredSource is accepted only by script_support's scoped PutCounter branch, never here.
+    // TopOfLibrary is read by Play (the top card of the caster's library is cast).
     if (kind == Unsupported || kind == ValidCards || kind == PlayerPart || kind == TriggeredSource ||
-        kind == TopOfLibrary) {
+        (kind == TopOfLibrary && api != QLatin1String("Play"))) {
         return {QStringLiteral("defined:%1.%2").arg(api, form)};
     }
     return {};
