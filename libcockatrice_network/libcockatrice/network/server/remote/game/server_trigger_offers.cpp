@@ -2037,6 +2037,13 @@ void offerTriggers(Server_Game *game,
                              fromEffect ? rules::effectTriggerOfferIndex(watcher.effectId, c.trigger)
                              : granted  ? rules::kGrantedTriggerOffer
                                         : c.trigger});
+        // The token keeps the card's name (clients look it up by that), so carry the face that was up with it: the
+        // resolver reads the trigger line by the token's name and would otherwise take the front face's line at the
+        // same index (a transformed permanent's back-face trigger running the front face's effect, #1762). A granted
+        // trigger's face is the grantor's, not the host's, so its active face is not set here.
+        if (!watcher.granted && !watcher.activeFace.isEmpty()) {
+            offer->setActiveFace(watcher.activeFace);
+        }
         // A card that left is no longer a permanent to act on; the resolver finds its face by the token's name.
         // An effect's offer names the effect (the resolver finds its trigger line through the game's effect list) and
         // has no source permanent.
