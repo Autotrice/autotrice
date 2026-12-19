@@ -310,6 +310,12 @@ private:
                             bool omniscient) const;
     Event_GameStateChanged
     createGameStateChangedEvent(Server_AbstractParticipant *recipient, bool omniscient, bool withUserInfo) const;
+    /// The connection address a participant's entry was joined with, or an empty string.
+    static QString participantAddress(const Server_AbstractParticipant *participant);
+    /// Tells @p participant, privately, how many participants share its address.
+    void sendSharedAddressCount(Server_AbstractParticipant *participant);
+    /// Tells everyone behind @p address except @p except their new shared-address count.
+    void sendSharedAddressCountUpdates(const QString &address, Server_AbstractParticipant *except = nullptr);
     QList<Server_AbstractParticipant *> getParticipantsInSeatOrder() const;
     void reseatPlayers(const QList<Server_AbstractParticipant *> &orderedParticipants, bool randomized);
     void storeGameInformation();
@@ -343,6 +349,9 @@ public:
         return gameStarted;
     }
     int getPlayerCount() const;
+    /// How many participants in this game share @p participant's connection address, itself included.
+    /// An unset address never groups (returns 1). Read on the game thread.
+    int getSharedAddressCount(const Server_AbstractParticipant *participant) const;
     /// Total cards across all players' zones. Takes gameMutex itself.
     int getCardsInGame() const;
     int getSpectatorCount() const;

@@ -1251,9 +1251,17 @@ void Server_AbstractParticipant::disconnectClient(Server_AbstractUserInterface *
 }
 
 void Server_AbstractParticipant::getInfo(ServerInfo_Player *info,
-                                         Server_AbstractParticipant * /*recipient*/,
+                                         Server_AbstractParticipant *recipient,
                                          bool /* omniscient */,
                                          bool withUserInfo)
 {
     getProperties(*info->mutable_properties(), withUserInfo);
+    // Only the recipient learns its own sharing factor: everyone else's entry stays untouched, so
+    // no client can tell who shares an address with whom.
+    if (recipient == this) {
+        const int sharedAddressCount = game->getSharedAddressCount(this);
+        if (sharedAddressCount > 1) {
+            info->mutable_properties()->set_shared_address_count(sharedAddressCount);
+        }
+    }
 }
