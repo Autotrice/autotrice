@@ -56,6 +56,40 @@ bool parseLiteralCompare(const QString &text, ConditionCompare &out)
     return ok;
 }
 
+/// S2a2: `Count$StartingPlayer.<a>.<b>` (a for the starting player, b for anyone else), alone or added to the
+/// controller's own turn count (`Count$YourTurns/Plus.<expr or n>`): Captivating Crossroads, Desert Cenote.
+bool parseStartingPlayerTurns(const CardFace &face,
+                              const QString &expr,
+                              bool &usesYourTurns,
+                              int &startingValue,
+                              int &otherwiseValue)
+{
+    usesYourTurns = false;
+    QString inner = expr.trimmed();
+    static const QRegularExpression turnsForm(QStringLiteral("^Count\\$YourTurns/Plus\\.(.+)$"));
+    const QRegularExpressionMatch turns = turnsForm.match(inner);
+    if (turns.hasMatch()) {
+        usesYourTurns = true;
+        const QString plus = turns.captured(1).trimmed();
+        bool ok = false;
+        const int literal = plus.toInt(&ok);
+        if (ok) {
+            startingValue = literal;
+            otherwiseValue = literal;
+            return true;
+        }
+        inner = face.svars.value(plus).trimmed();
+    }
+    static const QRegularExpression startForm(QStringLiteral("^Count\\$StartingPlayer\\.(-?\\d+)\\.(-?\\d+)$"));
+    const QRegularExpressionMatch start = startForm.match(inner);
+    if (!start.hasMatch()) {
+        return false;
+    }
+    startingValue = start.captured(1).toInt();
+    otherwiseValue = start.captured(2).toInt();
+    return true;
+}
+
 /// `DB$ PutCounter | Defined$ Self | ETB$ True | CounterType$ <type> | CounterNum$ <n>`: the counters a permanent that
 /// enters tapped also enters with (vivid and depletion lands, "enters tapped with three stun counters"). The server
 /// applies the stun untap rule (CR 122.1d) in Server_Game::holdUntapRestricted.
@@ -271,6 +305,17 @@ classifyApplied(const CardFace &face, const ScriptAbility &r, ReplacementSpec::E
             enterTapped.compare = cmp;
             return ReplacementSpec::SelfEntersTapped;
         }
+        int startingValue = 0;
+        int otherwiseValue = 0;
+        bool usesYourTurns = false;
+        if (parseStartingPlayerTurns(face, svarExpr, usesYourTurns, startingValue, otherwiseValue)) {
+            enterTapped.mode = ReplacementSpec::EnterTapped::ConditionStartingPlayerTurns;
+            enterTapped.compare = cmp;
+            enterTapped.startingValue = startingValue;
+            enterTapped.otherwiseValue = otherwiseValue;
+            enterTapped.usesYourTurns = usesYourTurns;
+            return ReplacementSpec::SelfEntersTapped;
+        }
         return ReplacementSpec::Unsupported;
     }
     static const QSet<QString> unlessTapKeys = {"Defined", "ETB", "UnlessCost", "UnlessPayer"};
@@ -315,7 +360,8 @@ bool parseEntersTappedLine(const CardFace &face,
                            const ScriptAbility &r,
                            ValidSelector &out,
                            bool &untaps,
-                           ReplacementSpec::HolderState &holder)
+                           ReplacementSpec::HolderState &holder,
+                           bool &selfExile)
 {
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Moved")) {
         return false;
@@ -340,12 +386,27 @@ bool parseEntersTappedLine(const CardFace &face,
         }
     }
     const ScriptAbility tap = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
-    static const QSet<QString> tapKeys = {"Defined", "ETB"};
+    static const QSet<QString> tapKeys = {"Defined", "ETB", "SubAbility"};
     if (!tap.isValid() || tap.kind != QLatin1String("DB") ||
         (tap.api != QLatin1String("Tap") && tap.api != QLatin1String("Untap")) || !onlyKeys(tap, tapKeys) ||
         tap.param(QStringLiteral("ETB")).trimmed() != QLatin1String("True") ||
         tap.param(QStringLiteral("Defined")).trimmed() != QLatin1String("ReplacedCard")) {
         return false;
+    }
+    selfExile = false;
+    if (tap.has(QStringLiteral("SubAbility"))) {
+        // The tail some printings spell out ("then exile this effect"): it only ends the Effect, which is read here
+        // so the line counts as understood.
+        const ScriptAbility exile =
+            ScriptAbility::parse(face.svars.value(tap.param(QStringLiteral("SubAbility")).trimmed()));
+        static const QSet<QString> exileKeys = {"Defined", "Origin", "Destination"};
+        if (!exile.isValid() || exile.kind != QLatin1String("DB") || exile.api != QLatin1String("ChangeZone") ||
+            !onlyKeys(exile, exileKeys) || exile.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self") ||
+            exile.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Command") ||
+            exile.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile")) {
+            return false;
+        }
+        selfExile = true;
     }
     const ValidSelector selector = ValidSelector::parse(r.param(QStringLiteral("ValidCard")).trimmed());
     if (!selector.isSupported()) {
@@ -353,6 +414,39 @@ bool parseEntersTappedLine(const CardFace &face,
     }
     out = selector;
     untaps = tap.api == QLatin1String("Untap");
+    return true;
+}
+
+/// S2a2: `Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | DayTime$ Neither | ReplaceWith$ <SVar:
+/// DB$ DayTime | Value$ Day|Night>`: as the card enters, it becomes day (or night) if it is neither (Brimstone
+/// Vandal, Firmament Sage, The Celestus). The line is the card's own and changes the game's day/night state.
+bool parseEnterDayTime(const CardFace &face, const ScriptAbility &r, ReplacementSpec::EnterDayTime &out)
+{
+    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Moved")) {
+        return false;
+    }
+    static const QSet<QString> keys = {"ValidCard", "Destination", "DayTime", "ReplaceWith", "ReplacementResult"};
+    if (!onlyKeys(r, keys) || r.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self") ||
+        r.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield") ||
+        r.param(QStringLiteral("DayTime")).trimmed() != QLatin1String("Neither") ||
+        r.param(QStringLiteral("ReplacementResult"), QStringLiteral("Updated")).trimmed() != QLatin1String("Updated")) {
+        return false;
+    }
+    const ScriptAbility body = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
+    static const QSet<QString> bodyKeys = {"Value"};
+    if (!body.isValid() || body.kind != QLatin1String("DB") || body.api != QLatin1String("DayTime") ||
+        !onlyKeys(body, bodyKeys)) {
+        return false;
+    }
+    const QString value = body.param(QStringLiteral("Value")).trimmed();
+    if (value == QLatin1String("Day")) {
+        out.value = ReplacementSpec::EnterDayTime::Day;
+    } else if (value == QLatin1String("Night")) {
+        out.value = ReplacementSpec::EnterDayTime::Night;
+    } else {
+        return false;
+    }
+    out.present = true;
     return true;
 }
 
@@ -1930,8 +2024,14 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
     }
 
     bool untaps = false;
-    if (parseEntersTappedLine(face, line, spec.entersTappedValid, untaps, spec.entersTappedHolder)) {
+    if (parseEntersTappedLine(face, line, spec.entersTappedValid, untaps, spec.entersTappedHolder,
+                              spec.entersTappedSelfExile)) {
         spec.kind = untaps ? EntersUntappedLine : EntersTappedLine;
+        return spec;
+    }
+
+    if (parseEnterDayTime(face, line, spec.enterDayTime)) {
+        spec.kind = EnterDayTimeLine;
         return spec;
     }
 
