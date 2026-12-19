@@ -189,6 +189,9 @@ struct CountExpr::Node
     /// ListProp over TriggeredCard written `TriggeredSpellAbility$`, or TriggeredSpellManaSpent: only a SpellCast
     /// trigger has it.
     bool triggeredSpell = false;
+    /// ListProp written `TriggeredSpellAbility$CardManaCost[LKI]`: the mana value of the spell, or of the card the
+    /// ability came from, which a final chapter trigger has as well.
+    bool triggeredAbilityCost = false;
     /// Cards: `$GreatestCardPower`, `$GreatestCardToughness`, `$GreatestCardManaCost`: the largest value instead of the
     /// count.
     QString greatest;
@@ -2035,6 +2038,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->listName = QStringLiteral("TriggeredCard");
         node->listProp = QStringLiteral("CardManaCost");
         node->triggeredSpell = true;
+        node->triggeredAbilityCost = true;
         return node;
     }
     if (head.startsWith(QLatin1String("Count$Sacrificed$")) || head.startsWith(QLatin1String("Count$Discarded$")) ||
@@ -3439,6 +3443,15 @@ bool nodeUsesTriggeredSpell(const Node &root)
 {
     return anyNode(root, [](const Node &node) { return node.triggeredSpell; });
 }
+/// Whether some read of the triggering card or spell is not the mana value of the spell or ability's card.
+bool nodeReadsMoreThanAbilityCost(const Node &root)
+{
+    return anyNode(root, [](const Node &node) {
+        const bool reads =
+            node.triggeredSpell || (node.kind == Node::ListProp && node.listName == QLatin1String("TriggeredCard"));
+        return reads && !node.triggeredAbilityCost;
+    });
+}
 bool nodeUsesSacrificedThisTurn(const Node &root)
 {
     return anyNode(root, [](const Node &node) { return node.kind == Node::HistorySacrificed; });
@@ -3565,6 +3578,11 @@ bool CountExpr::usesLibraryCards() const
 bool CountExpr::usesTriggeredSpell() const
 {
     return root && nodeUsesTriggeredSpell(*root);
+}
+
+bool CountExpr::readsOnlyTriggeredAbilityCost() const
+{
+    return usesTriggeredSpell() && !nodeReadsMoreThanAbilityCost(*root);
 }
 
 bool CountExpr::usesSacrificedThisTurn() const

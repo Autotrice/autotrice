@@ -9143,6 +9143,7 @@ QString runResolveSegment(SegmentContext &seg,
         chapterEvent.providerId = sourcePermanent->getProviderId();
         chapterEvent.faceDown = sourcePermanent->getFaceDown();
         chapterEvent.controllerId = caster->getPlayerId();
+        chapterEvent.facts = factsOf(library, sourcePermanent, true); // TriggeredSpellAbility$CardManaCost
         damageEvents.append(chapterEvent);
         seg.chapterResolvedNoted = true;
     }

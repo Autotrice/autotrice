@@ -324,6 +324,9 @@ public:
     [[nodiscard]] bool usesTriggeredAttacker() const;
     /// The expression reads the spell that set a SpellCast trigger off (`TriggeredSpellAbility$CardManaCostLKI`).
     [[nodiscard]] bool usesTriggeredSpell() const;
+    /// Everything it reads of the triggering card or spell is `TriggeredSpellAbility$CardManaCost[LKI]`, which names the
+    /// card an ability came from as well as a spell (the Saga of a final chapter trigger).
+    [[nodiscard]] bool readsOnlyTriggeredAbilityCost() const;
     /// The expression reads the attacked player of an attack trigger (`TriggeredDefendingPlayer$CardsInHand`).
     [[nodiscard]] bool usesTriggeredDefendingPlayer() const;
     /// The expression reads the player whose phase began (`TriggeredPlayer$CardsInHand`, `TriggeredPlayer$LifeTotal`,
