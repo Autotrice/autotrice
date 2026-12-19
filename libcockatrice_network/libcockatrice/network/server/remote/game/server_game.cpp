@@ -300,6 +300,7 @@ Server_Game::Server_Game(const GameConfig &config, Server_Room *_room)
       shufflePlayers(config.shufflePlayers), commanderRules(config.commanderRules),
       automateCardEffects(config.automateCardEffects), prereleaseEvent(config.prereleaseEvent),
       draftEvent(config.draftEvent), sealedCommander(config.sealedCommander), prereleaseCode(config.prereleaseCode),
+      commanderPartyRuleset(config.commanderPartyRuleset),
       inactivityCounter(0), startTimeOfThisGame(0), secondsElapsed(0), firstGameStarted(false),
       turnOrderReversed(false), startTime(QDateTime::currentDateTime()), pingClock(nullptr),
       deckValidationStrategy(new Server_DefaultDeckValidationStrategy),
@@ -318,6 +319,7 @@ Server_Game::Server_Game(const GameConfig &config, Server_Room *_room)
         // only needs a pool-legal 40-card deck.
         deckValidationStrategy.reset(new Server_DraftDeckValidation(gameId, commanderRules));
     }
+    commanderParty.init(this, rules::party::findRuleset(commanderPartyRuleset));
     currentReplay = new GameReplay;
     currentReplay->set_replay_id(room->getServer()->getDatabaseInterface()->getNextReplayId());
 
@@ -814,6 +816,7 @@ Event_GameStateChanged Server_Game::createGameStateChangedEvent(Server_AbstractP
         event.set_game_started(false);
     }
     fillRulesGameState(event, recipient, omniscient);
+    commanderParty.fillState(event);
 
     // Emit the player list in seat order so every client (including old ones
     // that ignore Event_PlayerOrderChanged) sees the current seating. Player
@@ -914,6 +917,9 @@ void Server_Game::doStartGameIfReady(bool forceStartGame)
         shufflePlayerSeats();
         players = getPlayers();
     }
+
+    // A new game starts the party over: fresh board, no party cards, no counters.
+    commanderParty.init(this, rules::party::findRuleset(commanderPartyRuleset));
 
     for (Server_AbstractPlayer *player : players.values()) {
         player->setupZones();
@@ -5390,6 +5396,7 @@ void Server_Game::getInfo(ServerInfo_Game &result) const
         if (prereleaseEventId >= 0) {
             result.set_prerelease_event_id(prereleaseEventId);
         }
+        result.set_commander_party_ruleset(commanderPartyRuleset.toStdString());
         result.set_rules_capabilities(
             serverrules::rulesCapabilities(room->getServer()->getCardScriptLibrary(), automateCardEffects));
         result.set_spectators_count(getSpectatorCount());
