@@ -1758,8 +1758,22 @@ void Server_Game::recordTurnHistory(const TriggerEvent &event)
                 editTurnHistory().lifeLost[event.controllerId] += event.eventAmount;
             }
             break;
-        case rules::TriggerSpec::Event::Attacks:
-            ++editTurnHistory().attackersDeclared[event.controllerId];
+        case rules::TriggerSpec::Event::Attacks: {
+            rules::TurnHistory &history = editTurnHistory();
+            ++history.attackersDeclared[event.controllerId];
+            // CreaturesAttackedThisTurn: the attacker as declared, kept for a later count.
+            const auto *card = qobject_cast<const Server_Card *>(event.subject.data());
+            rules::TurnAttacker attacker;
+            attacker.controllerId = event.controllerId;
+            attacker.defenderId = event.defenderPlayerId;
+            attacker.card = qMakePair(quintptr(card), card ? card->getZoneChanges() : event.subjectZoneChanges);
+            attacker.facts = event.facts;
+            history.addAttacker(attacker);
+            break;
+        }
+        case rules::TriggerSpec::Event::Surveil:
+            // YouSurveilThisTurn: the cards looked at (the handler passes how many).
+            editTurnHistory().surveilled[event.controllerId] += qMax(0, event.eventAmount);
             break;
         case rules::TriggerSpec::Event::Discarded:
             ++editTurnHistory().discarded[event.controllerId];
@@ -3414,6 +3428,23 @@ void Server_Game::setActivePlayer(int _activePlayer)
     rules->turnHistory = std::make_shared<rules::TurnHistory>();
     rules->turnHistory->lifeLostLastTurn = rules->lastTurnHistory->lifeLost;
     rules->turnHistory->drawnLastTurn = rules->lastTurnHistory->drawn;
+    // LastTurnEntered: the moves of the turn that just ended.
+    rules->turnHistory->movesLastTurn = rules->lastTurnHistory->moves;
+    rules->turnHistory->movesTruncatedLastTurn = rules->lastTurnHistory->movesTruncated;
+    // attackedYouTheirLastTurn: the outgoing player's attacks are now their last turn's; every other player keeps
+    // what their own last turn left.
+    rules->turnHistory->attackedPlayersLastTurn = rules->lastTurnHistory->attackedPlayersLastTurn;
+    if (rules->turnChange.outgoingPlayer >= 0) {
+        QSet<int> defenders;
+        const auto &byDefender =
+            rules->lastTurnHistory->attackedOpponentsByPlayer.value(rules->turnChange.outgoingPlayer);
+        for (auto it = byDefender.cbegin(); it != byDefender.cend(); ++it) {
+            if (!it.value().isEmpty()) {
+                defenders.insert(it.key());
+            }
+        }
+        rules->turnHistory->attackedPlayersLastTurn[rules->turnChange.outgoingPlayer] = defenders;
+    }
     rules->historyAtCommandStart = rules->turnHistory;
     ++rules->turnHistoryEpoch;
     dropCombatAdvances(); // COMBAT-UNDO: a snapshot of an earlier turn is of no use

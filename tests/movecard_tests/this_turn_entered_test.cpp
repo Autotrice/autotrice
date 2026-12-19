@@ -41,6 +41,7 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/trigger_self_state.h>
@@ -48,10 +49,10 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 namespace
 {
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 class LowestRng : public RNG_Abstract
 {
 public:
@@ -221,6 +222,22 @@ protected:
         EXPECT_TRUE(parsed.isSupported()) << selector;
         return parsed.matches(serverrules::factsOf(server.library, card, true)) == rules::Match::Yes;
     }
+
+    /// Evaluates a Forge count from @p player's side against the turn history now.
+    std::optional<int> evalCount(Server_Player *player, const char *expr) const
+    {
+        const rules::CountExpr parsed = rules::CountExpr::parse(QString::fromLatin1(expr), {});
+        EXPECT_TRUE(parsed.isSupported()) << expr << " " << parsed.unsupported.join(",").toStdString();
+        rules::BoardView board;
+        board.turnHistory = game->getTurnHistory();
+        board.viewerId = player->getPlayerId();
+        for (Server_Player *p : players) {
+            if (p != player) {
+                board.opponentIds.append(p->getPlayerId());
+            }
+        }
+        return parsed.evaluate(board);
+    }
 };
 
 TEST_F(EnteredTest, AMovedCardRemembersTheTurnAndTheZoneItCameFrom)
@@ -261,6 +278,27 @@ TEST_F(EnteredTest, TheRecordLapsesWhenTheNextTurnBegins)
     EXPECT_FALSE(matches("Creature.ThisTurnEntered", giant));
     EXPECT_TRUE(matches("Creature.!ThisTurnEntered", giant));
     EXPECT_FALSE(matches("Creature.ThisTurnEnteredFrom_Library", giant));
+}
+
+TEST_F(EnteredTest, LastTurnEnteredSeesWhatThePreviousTurnMoved)
+{
+    startGame();
+    // No previous turn yet: nothing entered last turn.
+    EXPECT_EQ(evalCount(players[0], "Count$LastTurnEntered_Battlefield_Creature"), 0);
+    Server_Card *giant = move(players[0], "Test Giant", ZoneNames::DECK, ZoneNames::TABLE);
+    ASSERT_NE(giant, nullptr);
+    EXPECT_EQ(evalCount(players[0], "Count$ThisTurnEntered_Battlefield_Creature"), 1);
+    EXPECT_EQ(evalCount(players[0], "Count$LastTurnEntered_Battlefield_Creature"), 0);
+    game->setActivePlayer(1);
+    EXPECT_EQ(evalCount(players[0], "Count$ThisTurnEntered_Battlefield_Creature"), 0);
+    EXPECT_EQ(evalCount(players[0], "Count$LastTurnEntered_Battlefield_Creature"), 1);
+    EXPECT_EQ(evalCount(players[0], "Count$LastTurnEntered_Battlefield_from_Library_Creature"), 1);
+    EXPECT_EQ(evalCount(players[0], "Count$LastTurnEntered_Battlefield_from_Hand_Creature"), 0);
+    EXPECT_EQ(evalCount(players[0], "Count$LastTurnEntered_Graveyard_Creature"), 0);
+    EXPECT_EQ(evalCount(players[1], "Count$LastTurnEntered_Battlefield_Creature.YouCtrl"), 0);
+    // One more turn and the record is two turns old: LastTurnEntered lapses too.
+    game->setActivePlayer(0);
+    EXPECT_EQ(evalCount(players[0], "Count$LastTurnEntered_Battlefield_Creature"), 0);
 }
 
 TEST_F(EnteredTest, AnUnparsedZoneWordStaysUnsupported)

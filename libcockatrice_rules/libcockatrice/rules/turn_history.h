@@ -29,6 +29,15 @@ struct TurnMove
     QPair<quintptr, int> token = {0, 0};
 };
 
+/// An attacking creature this turn, as it was when it was declared (`Count$CreaturesAttackedThisTurn <sel>`).
+struct TurnAttacker
+{
+    int controllerId = -1;              ///< who attacked with it
+    int defenderId = -1;                ///< the attacked player, or the controller of the attacked planeswalker/battle
+    QPair<quintptr, int> card = {0, 0}; ///< identity and zone-change count
+    CardFacts facts;                    ///< the attacker as declared
+};
+
 /// A spell cast this turn.
 struct TurnCast
 {
@@ -107,6 +116,7 @@ struct TurnHistory
     QHash<int, int> attackersDeclared; ///< creatures declared as attackers by each player
     QHash<int, int> discarded;         ///< cards each player discarded this turn
     QHash<int, int> crimes;            ///< crimes each player committed this turn (CR 700.13, `CommittedCrimeThisTurn`)
+    QHash<int, int> surveilled;        ///< cards each player surveilled this turn (`Count$YouSurveilThisTurn`)
     /// TokenCreatedOnce (OnlyFirst$): each player's first token-creation batch id this turn (absent if none yet).
     QHash<int, int> firstTokenBatch;
     /// ManaExpend (CR 700.14): total mana each player has spent this turn to cast spells.
@@ -115,10 +125,17 @@ struct TurnHistory
     QHash<int, int> lifeLostLastTurn;
     QHash<int, int> drawnLastTurn;
     QList<TurnMove> moves;
+    /// The previous turn's moves, carried over when a turn begins (`Count$LastTurnEntered_...`).
+    QList<TurnMove> movesLastTurn;
+    /// For each player, the players they attacked during their own last turn (`attackedYouTheirLastTurn`); refreshed
+    /// when that player's turn ends.
+    QHash<int, QSet<int>> attackedPlayersLastTurn;
     QList<TurnCast> casts;
     QList<TurnSacrifice> sacrifices;
     QList<TurnDamage> nonCombatDamage;
     QList<TurnCounters> countersAdded;
+    /// Attacking creatures this turn, as declared (`Count$CreaturesAttackedThisTurn <sel>`).
+    QList<TurnAttacker> attackers;
     /// Damage dealt to each player this turn, and the combat part of it.
     QHash<int, int> damageTaken;
     QHash<int, int> combatDamageTaken;
@@ -150,12 +167,15 @@ struct TurnHistory
     /// can be told from the first (ActivationFirstCombat$).
     int combatsBegun = 0;
     bool movesTruncated = false;
+    bool movesTruncatedLastTurn = false;
     bool castsTruncated = false;
     bool sacrificesTruncated = false;
     bool damageTruncated = false;
     bool countersTruncated = false;
+    bool attackersTruncated = false;
 
     void addMove(const TurnMove &move);
+    void addAttacker(const TurnAttacker &attacker);
     void addCast(const TurnCast &cast);
     void addSacrifice(const TurnSacrifice &sac);
     void addNonCombatDamage(const TurnDamage &damage);
@@ -176,6 +196,18 @@ struct TurnHistory
     /// @p viewerId; nullopt when a move's card could not be judged or entries were dropped.
     [[nodiscard]] std::optional<int>
     countMoves(const QString &to, const QString &from, const ValidSelector &selector, int viewerId) const;
+    /// The same for the previous turn's moves (`Count$LastTurnEntered_...`); nullopt when a move could not be judged
+    /// or last turn's entries were dropped.
+    [[nodiscard]] std::optional<int>
+    countMovesLastTurn(const QString &to, const QString &from, const ValidSelector &selector, int viewerId) const;
+    /// Attacking creatures this turn matching @p selector as seen by @p viewerId; nullopt when one could not be judged
+    /// or entries were dropped.
+    [[nodiscard]] std::optional<int> countAttackers(const ValidSelector &selector, int viewerId) const;
+    /// Whether @p attackerId attacked @p viewerId during @p attackerId's own last turn (false when it has none).
+    [[nodiscard]] bool attackedYouLastTurn(int attackerId, int viewerId) const
+    {
+        return attackedPlayersLastTurn.value(attackerId).contains(viewerId);
+    }
     /// Whether any such move happened: true as soon as one matches, nullopt when none did but one could not be judged.
     [[nodiscard]] std::optional<bool>
     anyMove(const QString &to, const QString &from, const ValidSelector &selector, int viewerId) const;
