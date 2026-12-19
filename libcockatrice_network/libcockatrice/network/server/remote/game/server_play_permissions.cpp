@@ -798,14 +798,30 @@ int maxLandPlays(Server_Game *game, int playerId)
     int extra = 0;
     bool unlimited = false;
     bool forbidden = false; // a CantPlayLand static wins over any number of extra plays
-    auto checkCard = [&](bool isController, const Server_Card *card) -> bool {
+    // The player whose land plays are counted, for a `withMoreLandsThanYou` static (it compares with that player).
+    Server_Player *limited = nullptr;
+    for (Server_Player *p : livePlayers(game)) {
+        if (p->getPlayerId() == playerId) {
+            limited = p;
+        }
+    }
+    // The more-lands answer for @p controller's static: unset when it doesn't ask or the board can't be read, which
+    // never restricts.
+    auto moreLandsFor = [&](const rules::LandPlayStatic &spec, const Server_Player *controller) -> std::optional<bool> {
+        if (!spec.target.moreLandsThanYou || !controller || !limited) {
+            return std::nullopt;
+        }
+        return serverrules::controlsMoreLandsThanYou(*library, limited, controller);
+    };
+    auto checkCard = [&](Server_Player *controller, const Server_Card *card) -> bool {
+        const bool isController = controller && controller->getPlayerId() == playerId;
         const rules::CardFace *face = faceOf(*library, card);
         if (!face) {
             return false;
         }
         for (const rules::ScriptAbility &ability : liveStaticsOf(card, *face)) {
             const rules::LandPlayStatic spec = rules::LandPlayStatic::parse(ability);
-            if (!spec.isSupported() || !spec.affects(isController)) {
+            if (!spec.isSupported() || !spec.affects(isController, moreLandsFor(spec, controller))) {
                 continue;
             }
             if (spec.forbids) {
@@ -821,7 +837,7 @@ int maxLandPlays(Server_Game *game, int playerId)
     if (BoardEvalCache *cache = activeEvalCache(game, *library)) {
         ensureStaticIndex(*cache);
         for (const BoardEvalCache::StaticCardRef &ref : cache->cardsWithStatics) {
-            checkCard(ref.player->getPlayerId() == playerId, ref.card);
+            checkCard(ref.player, ref.card);
         }
     } else {
         for (Server_Player *controller : livePlayers(game)) {
@@ -829,7 +845,6 @@ int maxLandPlays(Server_Game *game, int playerId)
             if (!table) {
                 continue;
             }
-            const bool isController = controller->getPlayerId() == playerId;
             for (const Server_Card *card : table->getCards()) {
                 if (card->getFaceDown() || card->isOfferedTrigger()) {
                     continue;
@@ -838,7 +853,7 @@ int maxLandPlays(Server_Game *game, int playerId)
                 if (!printed || printed->statics.isEmpty()) {
                     continue;
                 }
-                checkCard(isController, card);
+                checkCard(controller, card);
             }
         }
     }
@@ -864,7 +879,10 @@ int maxLandPlays(Server_Game *game, int playerId)
                 continue;
             }
             const rules::LandPlayStatic spec = rules::LandPlayStatic::parse(rules::grantedAbilityLine(source, name));
-            if (!spec.isSupported() || !spec.affects(buff.targetPlayerId == playerId)) {
+            Server_Player *hostController =
+                host->getZone() ? qobject_cast<Server_Player *>(host->getZone()->getPlayer()) : nullptr;
+            if (!spec.isSupported() ||
+                !spec.affects(buff.targetPlayerId == playerId, moreLandsFor(spec, hostController))) {
                 continue;
             }
             if (grantedSurvives(abilityLossOf(game, *library, host), buff.timestamp) != GrantedSurvival::Survives) {
@@ -882,7 +900,8 @@ int maxLandPlays(Server_Game *game, int playerId)
     // The statics of an Effect lasting this turn ("you may play an additional land this turn").
     for (const serverrules::EffectStaticSource &effect : serverrules::effectStaticSources(game, *library)) {
         const rules::LandPlayStatic spec = rules::LandPlayStatic::parse(effect.ability);
-        if (!spec.isSupported() || !effect.controller || !spec.affects(effect.controller->getPlayerId() == playerId)) {
+        if (!spec.isSupported() || !effect.controller ||
+            !spec.affects(effect.controller->getPlayerId() == playerId, moreLandsFor(spec, effect.controller))) {
             continue;
         }
         if (spec.forbids) {

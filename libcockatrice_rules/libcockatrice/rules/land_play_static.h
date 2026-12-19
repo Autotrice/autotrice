@@ -5,6 +5,7 @@
 #include "valid_selector.h"
 
 #include <QStringList>
+#include <optional>
 
 namespace rules
 {
@@ -25,7 +26,7 @@ struct LandPlayStatic
     bool unlimited = false;
     bool forbids = false; ///< `Mode$ CantPlayLand | Player$ You|Player|Opponent`: the plays drop to none
     int extra = 0;        ///< additional plays; ignored when unlimited
-    ValidSelector::PlayerWord target = ValidSelector::PlayerWord::None;
+    ValidSelector::PlayerTerm target;
     QStringList reasons;
 
     [[nodiscard]] bool isSupported() const
@@ -34,10 +35,11 @@ struct LandPlayStatic
     }
 
     /// Whether the static changes the plays of the player it is controlled by (@p isController) or of another one.
-    [[nodiscard]] bool affects(bool isController) const
+    /// @p moreLands: for a `withMoreLandsThanYou` Player$, whether that player controls more lands than the static's
+    /// controller (unset: the board can't be read). An unreadable count never restricts.
+    [[nodiscard]] bool affects(bool isController, std::optional<bool> moreLands = std::nullopt) const
     {
-        using W = ValidSelector::PlayerWord;
-        return target == W::Player || (target == W::You && isController) || (target == W::Opponent && !isController);
+        return target.allows(isController) && target.moreLands(moreLands) == Match::Yes;
     }
 
     /// Lines without `AdjustLandPlays$` are not this static (present false).

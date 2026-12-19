@@ -1128,7 +1128,8 @@ void checkParams(const ScriptAbility &ability,
         }
         if (key == QLatin1String("Choices") && ability.api == QLatin1String("ChoosePlayer")) {
             const PlayerSpec::Kind choices = PlayerSpec::parse(value).kind;
-            if (choices != PlayerSpec::Kind::Each && choices != PlayerSpec::Kind::Opponents) {
+            if (choices != PlayerSpec::Kind::Each && choices != PlayerSpec::Kind::Opponents &&
+                choices != PlayerSpec::Kind::MoreLandsThanYou) {
                 reasons.append(QStringLiteral("valid:ChoosePlayer.") + value.trimmed());
             }
             continue;

@@ -12,25 +12,40 @@ TargetSpec TargetSpec::parse(const QString &text, bool allowX, bool allowCombatR
 {
     TargetSpec spec;
     QStringList cardParts;
-    bool anyTurnPlayerTerm = false; // a player term with no whose-turn restriction
+    bool anyTurnPlayerTerm = false;  // a player term with no whose-turn restriction
+    bool anyPlainPlayerTerm = false; // a player term without withMoreLandsThanYou
     for (const QString &alternative : text.trimmed().split(QLatin1Char(','))) {
         const QString part = alternative.trimmed();
         if (part == QLatin1String("Player")) {
             spec.players = Any;
             anyTurnPlayerTerm = true;
+            anyPlainPlayerTerm = true;
         } else if (part == QLatin1String("Opponent") || part == QLatin1String("Player.Opponent") ||
                    part == QLatin1String("Player.Other")) {
             anyTurnPlayerTerm = true;
+            anyPlainPlayerTerm = true;
             if (spec.players == None) {
                 spec.players = OpponentsOnly;
             }
         } else if (part == QLatin1String("Player.Opponent+Active")) {
             spec.activeOnly = true;
+            anyPlainPlayerTerm = true;
+            if (spec.players == None) {
+                spec.players = OpponentsOnly;
+            }
+        } else if (part == QLatin1String("Player.withMoreLandsThanYou")) {
+            spec.moreLandsThanYou = true;
+            anyTurnPlayerTerm = true;
+            spec.players = Any;
+        } else if (part == QLatin1String("Opponent.withMoreLandsThanYou")) {
+            spec.moreLandsThanYou = true;
+            anyTurnPlayerTerm = true;
             if (spec.players == None) {
                 spec.players = OpponentsOnly;
             }
         } else if (part == QLatin1String("Any")) {
             anyTurnPlayerTerm = true;
+            anyPlainPlayerTerm = true;
             spec.players = Any;
             spec.cardTerms.append(part);
             cardParts << QStringLiteral("Creature") << QStringLiteral("Planeswalker") << QStringLiteral("Battle");
@@ -56,8 +71,10 @@ TargetSpec TargetSpec::parse(const QString &text, bool allowX, bool allowCombatR
             cardParts.append(part);
         }
     }
-    // The broader term wins: `Player,Player.Opponent+Active` allows any player on any turn.
+    // The broader term wins: `Player,Player.Opponent+Active` allows any player on any turn, and
+    // `Player,Opponent.withMoreLandsThanYou` allows any player, lands or not.
     spec.activeOnly = spec.activeOnly && !anyTurnPlayerTerm;
+    spec.moreLandsThanYou = spec.moreLandsThanYou && !anyPlainPlayerTerm;
     if (!cardParts.isEmpty()) {
         spec.hasCards = true;
         spec.cards = ValidSelector::parse(cardParts.join(QLatin1Char(',')), allowX, false, allowCombatRefs);
