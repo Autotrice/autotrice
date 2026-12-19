@@ -652,6 +652,32 @@ struct ReplacementSpec
         StaticCondition condition;
     } counterGrant;
 
+    /**
+     * S5a: the follow-up a `DB$ PreventDamage` shield runs once it actually prevented damage. `PreventionSubAbility$`
+     * names a body read with `ShieldEffectTarget$` as its subject and `PreventedDamage` as its amount; only the
+     * bodies the server can run are read here, so the shield is never automated with its follow-up dropped.
+     */
+    struct ShieldFollowUp
+    {
+        enum class Target
+        {
+            You,      ///< ShieldEffectTarget$ You: the shield's controller
+            Targeted, ///< ShieldEffectTarget$ Targeted: the shield's target (a card, or a player)
+        };
+        enum class Api
+        {
+            GainLife,  ///< DB$ GainLife | Defined$ ShieldEffectTarget | LifeAmount$ PreventedDamage
+            PutCounter ///< DB$ PutCounter | Defined$ ShieldEffectTarget | CounterType$ T | CounterNum$ PreventedDamage
+        };
+        bool present = false;
+        Api api = Api::GainLife;
+        Target target = Target::You;
+        QString counterType; ///< PutCounter: Forge's counter name (`P1P1`)
+        /// Parses @p link when it is a `PreventDamage` shield with a follow-up the server can run; false keeps it
+        /// manual. @p svars are the face's.
+        static bool parse(const ScriptAbility &link, const QMap<QString, QString> &svars, ShieldFollowUp &out);
+    };
+
     /// False when a Moved line names zones that this move (Forge zone names; empty = unspecified)
     /// can't match. Other events always match.
     [[nodiscard]] bool matchesMove(const QString &origin, const QString &destination) const;

@@ -1143,6 +1143,12 @@ parsePrevention(const ScriptAbility &r, bool amountForm = false, bool allowGate 
             if (alt == QLatin1String("Emblem") || alt.startsWith(QLatin1String("Emblem."))) {
                 continue;
             }
+            // S5a: `Card.EffectSource` is the card holding an Effect's line, which the server passes as the line's
+            // holder: read it as `Self` against that card. A permanent's own line has no effect source.
+            if (alt.contains(QLatin1String("EffectSource"))) {
+                alt.replace(QLatin1String("EffectSource"), QLatin1String("Self"));
+                perm.append(QStringLiteral("prevent:ValidSource"));
+            }
             const int dot = alt.indexOf(QLatin1Char('.'));
             if (dot > 0 && alt.left(dot) != QLatin1String("Card") && alt.left(dot) != QLatin1String("Permanent")) {
                 QStringList props = alt.mid(dot + 1).split(QLatin1Char('+'));
@@ -1184,7 +1190,7 @@ parsePrevention(const ScriptAbility &r, bool amountForm = false, bool allowGate 
         if (!out.source.isSupported() || holderRelative(source)) {
             reasons.append(QStringLiteral("prevent:ValidSource"));
             perm.append(QStringLiteral("prevent:ValidSource"));
-        } else if (source.contains(QLatin1String("Self")) || source.contains(QLatin1String("Player")) ||
+        } else if (source.contains(QLatin1String("Player")) ||
                    // `YouCtrl` / `YouDontCtrl` read against an Effect's controller as well as a permanent's.
                    QString(source)
                        .remove(QStringLiteral("YouCtrl"))
@@ -1201,7 +1207,13 @@ parsePrevention(const ScriptAbility &r, bool amountForm = false, bool allowGate 
         out.anyTarget = false;
         QStringList cards;
         for (const QString &raw : target.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-            const QString alt = raw.trimmed();
+            QString alt = raw.trimmed();
+            // S5a: `Card.EffectSource` is the card holding an Effect's line, which the server passes as the line's
+            // holder: read it as `Self` against that card. A permanent's own line has no effect source.
+            if (alt.contains(QLatin1String("EffectSource"))) {
+                alt.replace(QLatin1String("EffectSource"), QLatin1String("Self"));
+                perm.append(QStringLiteral("prevent:ValidTarget"));
+            }
             if (alt == QLatin1String("You")) {
                 out.targetYou = true;
             } else if (alt == QLatin1String("Player")) {
@@ -1213,9 +1225,8 @@ parsePrevention(const ScriptAbility &r, bool amountForm = false, bool allowGate 
                 reasons.append(QStringLiteral("prevent:ValidTarget"));
                 perm.append(QStringLiteral("prevent:ValidTarget"));
             } else {
-                if (alt.contains(QLatin1String("Self")) || alt.contains(QLatin1String("EnchantedBy")) ||
-                    alt.contains(QLatin1String("EquippedBy")) || alt.contains(QLatin1String("AttachedBy")) ||
-                    alt.contains(QLatin1String("Other"))) {
+                if (alt.contains(QLatin1String("EnchantedBy")) || alt.contains(QLatin1String("EquippedBy")) ||
+                    alt.contains(QLatin1String("AttachedBy")) || alt.contains(QLatin1String("Other"))) {
                     reasons.append(QStringLiteral("prevent:ValidTarget"));
                 }
                 cards.append(alt);
@@ -2287,6 +2298,63 @@ std::optional<ReplacementSpec::DrawBody> ReplacementSpec::parseDrawBody(const Ca
     }
     out.numCards = amount.toInt(&ok);
     return ok && out.numCards >= 1 && out.numCards <= 100 ? std::optional<DrawBody>(out) : std::nullopt;
+}
+
+bool ReplacementSpec::ShieldFollowUp::parse(const ScriptAbility &link,
+                                            const QMap<QString, QString> &svars,
+                                            ShieldFollowUp &out)
+{
+    if (link.api != QLatin1String("PreventDamage")) {
+        return false;
+    }
+    const QString sub = link.param(QStringLiteral("PreventionSubAbility")).trimmed();
+    const QString target = link.param(QStringLiteral("ShieldEffectTarget")).trimmed();
+    if (sub.isEmpty() || target.isEmpty()) {
+        return false;
+    }
+    if (target == QLatin1String("You")) {
+        out.target = Target::You;
+    } else if (target == QLatin1String("Targeted")) {
+        out.target = Target::Targeted;
+    } else {
+        return false; // ParentTarget and anything else: the shield's target isn't the body's
+    }
+    const ScriptAbility body = ScriptAbility::parse(svars.value(sub));
+    if (!body.isValid() || body.kind != QLatin1String("DB") || body.has(QStringLiteral("SubAbility")) ||
+        body.param(QStringLiteral("Defined")).trimmed() != QLatin1String("ShieldEffectTarget")) {
+        return false;
+    }
+    // The amount the body works with is the damage the shield prevented (`PreventedDamage`, maybe through SVars).
+    const auto amountIsPrevented = [&svars](QString text) {
+        text = text.trimmed();
+        for (int depth = 0; depth < 4 && text != QLatin1String("PreventedDamage") && svars.contains(text); ++depth) {
+            text = svars.value(text).trimmed();
+        }
+        return text == QLatin1String("PreventedDamage");
+    };
+    if (body.api == QLatin1String("GainLife")) {
+        static const QSet<QString> keys = {"Defined", "LifeAmount", "SpellDescription", "StackDescription"};
+        if (!onlyKeys(body, keys) || !amountIsPrevented(body.param(QStringLiteral("LifeAmount")))) {
+            return false;
+        }
+        out.present = true;
+        out.api = Api::GainLife;
+        return true;
+    }
+    if (body.api == QLatin1String("PutCounter")) {
+        static const QSet<QString> keys = {"Defined", "CounterType", "CounterNum", "SpellDescription",
+                                           "StackDescription"};
+        const QString type = body.param(QStringLiteral("CounterType")).trimmed();
+        if (!onlyKeys(body, keys) || type.isEmpty() || type.contains(QLatin1Char(',')) ||
+            !amountIsPrevented(body.param(QStringLiteral("CounterNum")))) {
+            return false;
+        }
+        out.present = true;
+        out.api = Api::PutCounter;
+        out.counterType = type;
+        return true;
+    }
+    return false;
 }
 
 bool ReplacementSpec::bodySupported(const CardFace &face) const
