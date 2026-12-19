@@ -2,10 +2,11 @@
 
 #include <QMutexLocker>
 
-void Server_PrereleasePools::registerEvent(int eventId, const QString &hostName)
+void Server_PrereleasePools::registerEvent(int eventId, const QString &hostName, const QString &code)
 {
     QMutexLocker locker(&mutex);
     events[eventId].host = hostName;
+    events[eventId].code = code;
 }
 
 void Server_PrereleasePools::unregisterEvent(int eventId)
@@ -25,6 +26,38 @@ QString Server_PrereleasePools::hostOf(int eventId) const
     QMutexLocker locker(&mutex);
     const auto it = events.constFind(eventId);
     return it == events.constEnd() ? QString() : it->host;
+}
+
+QString Server_PrereleasePools::codeOf(int eventId) const
+{
+    QMutexLocker locker(&mutex);
+    const auto it = events.constFind(eventId);
+    return it == events.constEnd() ? QString() : it->code;
+}
+
+QHash<QString, QHash<QString, QList<PrereleasePoolCard>>> Server_PrereleasePools::poolsByCode() const
+{
+    QMutexLocker locker(&mutex);
+    QHash<QString, QHash<QString, QList<PrereleasePoolCard>>> out;
+    for (auto it = events.constBegin(); it != events.constEnd(); ++it) {
+        if (!it->code.isEmpty()) {
+            out.insert(it->code, it->pools);
+        }
+    }
+    return out;
+}
+
+void Server_PrereleasePools::restoreEvent(int eventId,
+                                          const QString &hostName,
+                                          const QString &code,
+                                          const QHash<QString, QList<PrereleasePoolCard>> &pools)
+{
+    QMutexLocker locker(&mutex);
+    Event event;
+    event.host = hostName;
+    event.code = code;
+    event.pools = pools;
+    events.insert(eventId, event);
 }
 
 Server_PrereleasePools::Status Server_PrereleasePools::submit(int eventId,

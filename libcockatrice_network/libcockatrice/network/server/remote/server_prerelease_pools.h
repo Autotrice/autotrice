@@ -33,10 +33,19 @@ public:
     /** Upper bound on the copies in one pool: six packs of up to 15 cards plus promos, with ample room. */
     static constexpr int kMaxPoolCopies = 300;
 
-    void registerEvent(int eventId, const QString &hostName);
+    void registerEvent(int eventId, const QString &hostName, const QString &code = {});
     void unregisterEvent(int eventId);
     bool hasEvent(int eventId) const;
     QString hostOf(int eventId) const;
+    QString codeOf(int eventId) const;
+
+    /** Every live event's pools by its resume code, for the persistence store. */
+    QHash<QString, QHash<QString, QList<PrereleasePoolCard>>> poolsByCode() const;
+    /** Registers @p eventId (a resumed event) with @p code and the pools kept for it. */
+    void restoreEvent(int eventId,
+                      const QString &hostName,
+                      const QString &code,
+                      const QHash<QString, QList<PrereleasePoolCard>> &pools);
 
     /** Stores @p cards as @p userName's pool; refused when the event is unknown, a pool exists or it is malformed. */
     Status submit(int eventId, const QString &userName, const QList<PrereleasePoolCard> &cards, QString *why = nullptr);
@@ -49,6 +58,7 @@ private:
     struct Event
     {
         QString host;
+        QString code;
         QHash<QString, QList<PrereleasePoolCard>> pools;
     };
     mutable QMutex mutex;

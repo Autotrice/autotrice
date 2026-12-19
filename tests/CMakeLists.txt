@@ -805,6 +805,17 @@ cockatrice_add_test(
 )
 cockatrice_add_test(
   NAME
+  server_prerelease_store_test
+  SOURCES
+  server_prerelease_store_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  LABELS
+  server
+)
+cockatrice_add_test(
+  NAME
   server_pack_collation_test
   SOURCES
   server_pack_collation_test.cpp

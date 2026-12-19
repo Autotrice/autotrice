@@ -606,15 +606,35 @@ void Server_Room::addPrereleaseEvent(int lobbyGameId,
                                      bool commanderSealed,
                                      int rounds,
                                      int podSize,
-                                     int roundMinutes)
+                                     int roundMinutes,
+                                     const QString &code)
 {
+    Server_PrereleaseStore &store = getServer()->getPrereleaseStore();
+    const Server_PrereleaseStore::SavedEvent saved = store.get(code);
+    const bool resume = !saved.code.isEmpty();
+    // A resumed event keeps the settings it was created with; a new one takes the lobby's.
+    const int useRounds = resume ? saved.rounds : rounds;
+    const int usePodSize = resume ? saved.podSize : podSize;
+    const int useMinutes = resume ? saved.roundMinutes : roundMinutes;
     {
         QMutexLocker prereleaseLocker(&prereleaseLock);
         prereleaseEvents.insert(lobbyGameId, QSharedPointer<Server_PrereleaseEvent>::create(this, lobbyGameId, hostName,
-                                                                                            commanderSealed, rounds,
-                                                                                            podSize, roundMinutes));
+                                                                                            commanderSealed, useRounds,
+                                                                                            usePodSize, useMinutes));
     }
-    getServer()->getPrereleasePools().registerEvent(lobbyGameId, hostName);
+    if (resume) {
+        getServer()->getPrereleasePools().restoreEvent(lobbyGameId, hostName, code, saved.pools);
+    } else {
+        getServer()->getPrereleasePools().registerEvent(lobbyGameId, hostName, code);
+    }
+    Server_PrereleaseStore::SavedEvent record = saved;
+    record.code = code;
+    record.host = hostName;
+    record.commanderSealed = commanderSealed;
+    record.rounds = useRounds;
+    record.podSize = usePodSize;
+    record.roundMinutes = useMinutes;
+    store.save(record); // a resumed event keeps its pools
 }
 
 QSharedPointer<Server_PrereleaseEvent> Server_Room::getPrereleaseEvent(int lobbyGameId) const
