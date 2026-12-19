@@ -3997,10 +3997,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                   // PLAY-CONTROLLER: the player who casts it is the one asked, in PlayHandler::plan.
                   (link.has(QStringLiteral("Controller")) &&
                    link.param(QStringLiteral("Controller")).trimmed() != QLatin1String("You")))) ||
-                (link.api == QLatin1String("ChangeZone") && link.has(QStringLiteral("ConditionPresent")) &&
-                 link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered") &&
-                 link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library") &&
-                 !link.has(QStringLiteral("ValidTgts")));
+                rules::movesRememberedFromLibraryIf(link);
             if (linkCheck.isEmpty() && link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True") &&
                 // G9a: a trigger's own cost is the one question ("you may pay ..."), not asked twice.
                 !link.has(QStringLiteral("UnlessTriggerCost")) &&

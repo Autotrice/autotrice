@@ -834,7 +834,7 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
     }
     // FORGET-PLAYED: a conditional "you may" move is asked here, once there is a card to move. "No" moves and forgets
     // nothing.
-    if (condition.present && paramTrue(link, QStringLiteral("Optional")) && !moving.isEmpty()) {
+    if (rules::movesRememberedFromLibraryIf(link) && paramTrue(link, QStringLiteral("Optional")) && !moving.isEmpty()) {
         QStringList names;
         for (const Server_Card *card : moving) {
             names.append(card->getName());
@@ -871,7 +871,8 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
             ctx.remembered->cards.removeAll(const_cast<Server_Card *>(card));
         }
     }
-    if (!ids.isEmpty()) {
+    // "Then shuffle" happens even when no card is left to move: the search looked through the library all the same.
+    if (!ids.isEmpty() || paramTrue(link, QStringLiteral("Shuffle"))) {
         out.effects.append(std::make_shared<LibrarySearchEffect>(
             ctx.game, searcher, ids, destination, spec.tapped, ctx.remembered->revealed, nameOf(ctx.spell),
             SearchMode::Move, paramTrue(link, QStringLiteral("Shuffle")), 0, false, QStringList{},

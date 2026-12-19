@@ -2065,7 +2065,7 @@ void checkChain(const CardFace &face,
               !(flow.rememberedMayMissPlayers && (rememberedSize(count) || rememberedSize(operand))))) {
             reasons.append(QStringLiteral("condition:Remembered"));
         }
-        if (ability.has(QStringLiteral("Optional"))) {
+        if (ability.has(QStringLiteral("Optional")) && !movesRememberedFromLibraryIf(ability)) {
             reasons.append(QStringLiteral("condition:Optional"));
         }
         // H4a: a RepeatEach / GenericChoice measures its gate while the chain is expanded, where no trigger event,
