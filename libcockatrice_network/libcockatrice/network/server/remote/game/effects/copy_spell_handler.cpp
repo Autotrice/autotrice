@@ -5,8 +5,8 @@
 // or a triggered ability, and YouCtrl whose). Each copy is a token on the caster's stack named after the copied card,
 // carrying the same ability or trigger mark and the trigger's event details, so it resolves like the original. The
 // original's arrows are drawn again from each copy (same targets); "you may choose new targets" is the existing target
-// path: the player redraws the copy's arrows before resolving it. Copies are made, not cast, so nothing that watches for
-// casting sees them. Undo takes the copies off the stack.
+// path: the player redraws the copy's arrows before resolving it. Copies are made, not cast, so nothing that watches
+// for casting sees them. Undo takes the copies off the stack.
 //
 // Generic: no card name is looked at. A face-down original stays manual.
 
@@ -19,14 +19,13 @@
 #include "../server_player.h"
 #include "../server_rules_support.h"
 
+#include <QVariantList>
 #include <libcockatrice/protocol/pb/event_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_arrow.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/copy_spec.h>
 #include <libcockatrice/utility/zone_names.h>
-
-#include <QVariantList>
 
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
@@ -51,7 +50,9 @@ QString stackKindOf(const Server_Card *card)
 }
 
 /// Whether @p card on @p controller's stack is one of the kinds @p targetType allows (empty: a spell).
-bool targetTypeAllows(const QString &targetType, const Server_Card *card, const Server_Player *controller,
+bool targetTypeAllows(const QString &targetType,
+                      const Server_Card *card,
+                      const Server_Player *controller,
                       const Server_Player *caster)
 {
     const QString kind = stackKindOf(card);
@@ -69,11 +70,31 @@ bool targetTypeAllows(const QString &targetType, const Server_Card *card, const 
     return false;
 }
 
+/// Whether @p face is a permanent card (anything but an instant or sorcery), as the resolver's permanent-spell path
+/// decides it (server_card_effects.cpp isPermanentFace).
+bool isPermanentSpellFace(const rules::CardFace &face)
+{
+    const QStringList types = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    if (types.contains(QLatin1String("Instant")) || types.contains(QLatin1String("Sorcery"))) {
+        return false;
+    }
+    for (const char *type : {"Creature", "Artifact", "Enchantment", "Planeswalker", "Battle", "Land"}) {
+        if (types.contains(QLatin1String(type))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 class CopySpellEffect : public PlannedEffect
 {
 public:
-    CopySpellEffect(Server_Game *_game, Server_Player *_caster, Server_Card *_original, int _amount)
-        : game(_game), caster(_caster), original(_original), amount(_amount)
+    CopySpellEffect(Server_Game *_game,
+                    Server_Player *_caster,
+                    Server_Card *_original,
+                    const rules::CardScriptLibrary *_library,
+                    int _amount)
+        : game(_game), caster(_caster), original(_original), library(_library), amount(_amount)
     {
     }
 
@@ -100,9 +121,9 @@ public:
             } else if (original->isOfferedTrigger()) {
                 mark = AbilityTokenMark{original->getOfferedTriggerSource(), -1, original->getOfferedTrigger()};
             }
-            Server_Card *copy = caster->createTokenCard(stack, {original->getName(), original->getProviderId()},
-                                                        int(stack->getCards().size()), 0, original->getAnnotation(),
-                                                        true, ges, false, original->getColor(), original->getPT(), mark);
+            Server_Card *copy = caster->createTokenCard(
+                stack, {original->getName(), original->getProviderId()}, int(stack->getCards().size()), 0,
+                original->getAnnotation(), true, ges, false, original->getColor(), original->getPT(), mark);
             if (original->isOfferedTrigger()) {
                 copy->setOfferedTriggerSvar(original->getOfferedTriggerSvar());
                 copy->setOfferedEvent(original->getOfferedEvent()); // the whole record, every Triggered* field
@@ -110,10 +131,33 @@ public:
             if (original->isOfferedAbility()) {
                 copy->setOfferedTriggerSvar(original->getOfferedTriggerSvar()); // a granted ability's line
             }
-            // A copy copies the choices made for the original: X and kicker (707.10).
+            // A copy copies the choices made for the original: X, kicker and chosen modes (707.10).
             copy->setXPaid(original->getXPaid());
             copy->setKickerPaid(original->getTimesKicked(), false);
             copy->setGiftPromisedTo(original->getGiftPromisedTo());
+            if (original->getCastModesChosen()) {
+                copy->setCastModes(original->getCastModes());
+            }
+            if (!original->getChosenMode().isEmpty()) {
+                copy->setChosenMode(original->getChosenMode());
+            }
+            if (!original->getChosenType().isEmpty()) {
+                copy->setChosenType(original->getChosenType());
+            }
+            if (!original->getChosenColor().isEmpty()) {
+                copy->setChosenColor(original->getChosenColor());
+            }
+            if (!original->getChosenName().isEmpty()) {
+                copy->setChosenName(original->getChosenName());
+            }
+            // A copy of a permanent spell enters as a token permanent: it keeps the copiable values (the copy's
+            // exceptions included) of what it copies, read from this snapshot when the original is gone (LKI).
+            // An ability token is not a permanent spell, whatever the face of the card that made it says.
+            const rules::CardFace *face = library ? serverrules::faceOf(*library, original) : nullptr;
+            if (face && isPermanentSpellFace(*face) && !original->isOfferedTrigger() && !original->isOfferedAbility()) {
+                copy->setCopyOf(original->getCopyOf().isEmpty() ? original->getName() : original->getCopyOf());
+                copy->setCopyMods(original->getCopyMods());
+            }
             for (const Server_Arrow *arrow : originalArrows) {
                 Server_ArrowTarget *target = arrow->getTargetItem();
                 auto *targetCard = qobject_cast<Server_Card *>(target);
@@ -153,6 +197,7 @@ private:
     Server_Game *game;
     Server_Player *caster;
     Server_Card *original;
+    const rules::CardScriptLibrary *library; ///< to read the original's face (a permanent spell or not)
     int amount;
 };
 
@@ -176,7 +221,8 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        const rules::CardFace *spellFace = ctx.spell && ctx.library ? serverrules::faceOf(*ctx.library, ctx.spell) : nullptr;
+        const rules::CardFace *spellFace =
+            ctx.spell && ctx.library ? serverrules::faceOf(*ctx.library, ctx.spell) : nullptr;
         const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
         static const QMap<QString, QString> none;
         rules::CopySpec spec;
@@ -184,12 +230,12 @@ public:
             spec.api != rules::CopySpec::Api::CopySpellAbility) {
             return QStringLiteral("this copy is made by hand");
         }
-        // CopySpec refuses every Controller$ here; `You` and `TriggeredCardController` (with a triggered spell) are read
-        // below, anything else keeps the copy manual.
+        // CopySpec refuses every Controller$ here; `You` and `TriggeredCardController` (with a triggered spell) are
+        // read below, anything else keeps the copy manual.
         const QString controller = link.param(QStringLiteral("Controller")).trimmed();
         const bool controlledByOriginal = controller == QLatin1String("TriggeredCardController");
-        if (controller == QLatin1String("You") ||
-            (controlledByOriginal && spec.validTgts.isEmpty() && spec.defined == QLatin1String("TriggeredSpellAbility"))) {
+        if (controller == QLatin1String("You") || (controlledByOriginal && spec.validTgts.isEmpty() &&
+                                                   spec.defined == QLatin1String("TriggeredSpellAbility"))) {
             spec.unsupported.removeAll(QStringLiteral("param:CopySpellAbility.Controller"));
         }
         if (!spec.isSupported()) {
@@ -198,7 +244,8 @@ public:
         Server_Card *original = nullptr;
         if (!spec.validTgts.isEmpty()) {
             if (!ctx.targeted || !ctx.targetCard || ctx.targetZone != QLatin1String(ZoneNames::STACK)) {
-                return QStringLiteral("draw an arrow from this to the spell or ability on the stack to copy, then resolve");
+                return QStringLiteral(
+                    "draw an arrow from this to the spell or ability on the stack to copy, then resolve");
             }
             original = ctx.targetCard;
             if (!targetTypeAllows(spec.targetType, original, ctx.targetController, ctx.caster)) {
@@ -207,7 +254,8 @@ public:
             }
         } else if (spec.defined == QLatin1String("TriggeredSpellAbility")) {
             original = ctx.triggeredSpell;
-            if (!original || !original->getZone() || original->getZone()->getName() != QLatin1String(ZoneNames::STACK)) {
+            if (!original || !original->getZone() ||
+                original->getZone()->getName() != QLatin1String(ZoneNames::STACK)) {
                 return QStringLiteral("the spell to copy is no longer on the stack; move this away");
             }
         } else {
@@ -234,7 +282,7 @@ public:
             }
         }
         if (amount > 0) {
-            out.effects.append(std::make_shared<CopySpellEffect>(ctx.game, owner, original, amount));
+            out.effects.append(std::make_shared<CopySpellEffect>(ctx.game, owner, original, ctx.library, amount));
         }
         return {};
     }
