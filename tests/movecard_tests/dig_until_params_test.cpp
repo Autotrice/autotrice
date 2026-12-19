@@ -101,6 +101,10 @@ const char *kScripts[][2] = {
     {"imprinter", "Name:Test Imprinter\nManaCost:G\nTypes:Creature Bear\nPT:1/1\n"
                   "A:AB$ DigUntil | Cost$ T | Valid$ Card.Land | FoundDestination$ Exile | RevealedDestination$ "
                   "Graveyard | ImprintFound$ True\n"},
+    {"topone", "Name:Test Top One\nManaCost:G\nTypes:Sorcery\n"
+               "A:SP$ DigUntil | Valid$ Card.Land | RevealedDestination$ Library | RevealedLibraryPosition$ 0\n"},
+    {"topmany", "Name:Test Top Many\nManaCost:G\nTypes:Sorcery\n"
+                "A:SP$ DigUntil | Valid$ Card.Land | RevealedDestination$ Library | RevealedLibraryPosition$ 0\n"},
 };
 
 std::string makeDeck()
@@ -109,7 +113,8 @@ std::string makeDeck()
     for (int i = 0; i < 20; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name : {"Test NoMove", "Test NoMove Hand", "Test Optional", "Test Imprinter"}) {
+    for (const char *name :
+         {"Test NoMove", "Test NoMove Hand", "Test Optional", "Test Imprinter", "Test Top One", "Test Top Many"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 3; ++i) {
@@ -387,6 +392,74 @@ TEST_F(DigUntilParamsTest, ImprintFoundKeepsTheFoundCardOnTheSourcePermanent)
     EXPECT_EQ(source->getImprintedCards().first()->getZone()->getName(), QString(ZoneNames::EXILE));
     EXPECT_EQ(undoResolve(players[0], ges), Response::RespOk);
     EXPECT_TRUE(source->getImprintedCards().isEmpty());
+}
+
+TEST_F(DigUntilParamsTest, RevealedTopWithOneRestCardLeavesItOnTop)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Top One", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    forestAt(players[0], 1);
+    const QList<int> before = library(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr); // one rest card needs no order
+    EXPECT_NE(zone(players[0], ZoneNames::HAND)->getCard(before[1]), nullptr);
+    QList<int> expected = before;
+    expected.removeAt(1); // the bear above the found forest stays on top
+    EXPECT_EQ(library(players[0]), expected);
+    EXPECT_EQ(undoResolve(players[0], ges), Response::RespOk);
+    EXPECT_EQ(library(players[0]), before);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCard(before[1]), nullptr);
+}
+
+TEST_F(DigUntilParamsTest, RevealedTopWithSeveralRestCardsKeepsTheChosenOrderOnTop)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Top Many", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    forestAt(players[0], 3);
+    const QList<int> before = library(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(library(players[0]), before); // nothing moves until answered
+    Command_PromptResponse cmd;
+    cmd.set_prompt_id(game->getPendingResolve()->promptId);
+    cmd.add_option(2);
+    cmd.add_option(0);
+    cmd.add_option(1);
+    ResponseContainer rc(0);
+    GameEventStorage done;
+    ASSERT_EQ(players[0]->cmdPromptResponse(cmd, rc, done), Response::RespOk);
+    EXPECT_NE(zone(players[0], ZoneNames::HAND)->getCard(before[3]), nullptr);
+    // The options are the rest in reveal order; the first of the answer is the topmost card.
+    QList<int> expected = before.mid(4);
+    expected.prepend(before[1]);
+    expected.prepend(before[0]);
+    expected.prepend(before[2]);
+    EXPECT_EQ(library(players[0]), expected);
+    EXPECT_EQ(undoResolve(players[0], done), Response::RespOk);
+    EXPECT_EQ(library(players[0]), before);
+}
+
+TEST_F(DigUntilParamsTest, RevealedTopUndoRefusedOnceTheTopOfTheLibraryChanges)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Top One", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    forestAt(players[0], 1);
+    const QList<int> before = library(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    // The rest is checked at the top: moving the bottom card there changes what an undo would overwrite.
+    Server_CardZone *deck = zone(players[0], ZoneNames::DECK);
+    CardToMove move;
+    move.set_card_id(int(deck->getCards().size()) - 1);
+    GameEventStorage moved;
+    ASSERT_EQ(players[0]->moveCard(moved, deck, {&move}, deck, 0, 0), Response::RespOk);
+    EXPECT_NE(undoResolve(players[0], ges), Response::RespOk);
+    EXPECT_NE(library(players[0]).first(), before[0]);
 }
 
 } // namespace
