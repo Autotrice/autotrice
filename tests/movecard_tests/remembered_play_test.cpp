@@ -113,6 +113,32 @@ const char *kScripts[][2] = {
                       "SVar:DBDraw:DB$ Draw | NumCards$ 1 | ConditionDefined$ Remembered | ConditionPresent$ Card | "
                       "ConditionCompare$ EQ0 | SubAbility$ DBCleanup\n"
                       "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    // COPY-FROM-NAME: NameCard hands the name to a Play that copies that card and casts the copy for free.
+    {"chosen_copy", "Name:Test Chosen Copy\nManaCost:U\nTypes:Sorcery\n"
+                    "A:SP$ NameCard | Defined$ You | ChooseFromList$ Test Bear | SubAbility$ DBCast\n"
+                    "SVar:DBCast:DB$ Play | CopyFromChosenName$ True | WithoutManaCost$ True\n"},
+    // PLAY-COST: the pool cast is automated; the alternative cost ({1}) is the caster's to pay by hand.
+    {"play_cost", "Name:Test Play Cost\nManaCost:U\nTypes:Sorcery\n"
+                  "A:SP$ Play | Valid$ Card.YouOwn | ValidZone$ Hand | ValidSA$ Spell | PlayCost$ 1\n"},
+    // SHOW-CARDS: Sunbird's Invocation's window: reveal N, cast one remembered card with mana value <= X.
+    {"reveal_window",
+     "Name:Test Reveal Window\nManaCost:U\nTypes:Sorcery\n"
+     "A:SP$ PeekAndReveal | PeekAmount$ 2 | RememberRevealed$ True | SubAbility$ DBPlay\n"
+     "SVar:DBPlay:DB$ Play | ValidZone$ Library | Valid$ Card.nonLand+IsRemembered | ValidSA$ Spell.cmcLEX | "
+     "WithoutManaCost$ True | Amount$ 1 | ShowCards$ Card.IsRemembered | ForgetPlayed$ True | SubAbility$ DBRest\n"
+     "SVar:DBRest:DB$ ChangeZoneAll | ChangeType$ Card.IsRemembered | Origin$ Library | Destination$ Library | "
+     "LibraryPosition$ -1 | RandomOrder$ True\n"
+     "SVar:X:Number$2\n"},
+    // TOP-LIBRARY: Defined$ TopOfLibrary casts the top card of the caster's library.
+    {"top_cast", "Name:Test Top Cast\nManaCost:U\nTypes:Sorcery\n"
+                 "A:SP$ Play | Defined$ TopOfLibrary | WithoutManaCost$ True | ValidSA$ Spell\n"},
+    // EMPTY-REMEMBERED: a reveal that remembers nothing leaves the Play with nothing to cast; the chain goes on.
+    {"empty_window", "Name:Test Empty Window\nManaCost:U\nTypes:Sorcery\n"
+                     "A:SP$ PeekAndReveal | PeekAmount$ 1 | RevealValid$ Card.nonLand | RememberRevealed$ True | "
+                     "SubAbility$ DBPlay\n"
+                     "SVar:DBPlay:DB$ Play | Defined$ Remembered | ValidSA$ Spell | WithoutManaCost$ True | "
+                     "SubAbility$ DBDraw\n"
+                     "SVar:DBDraw:DB$ Draw | NumCards$ 1\n"},
 };
 
 QString cardsFolder()
@@ -135,7 +161,8 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name :
          {"Baral's Expertise", "Test Remember Play", "Test Replay", "Test Replay", "Test Exile Replay",
-          "Test Hand Replay", "Test Three Drop", "Test Three Drop", "Test Five Drop", "Test Bear"}) {
+          "Test Hand Replay", "Test Three Drop", "Test Three Drop", "Test Five Drop", "Test Bear", "Test Chosen Copy",
+          "Test Play Cost", "Test Reveal Window", "Test Top Cast", "Test Empty Window"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -322,6 +349,59 @@ protected:
             }
         }
         return false;
+    }
+
+    /// Moves every card in the caster's hand onto the top of their library (position 0), leaving it empty.
+    void emptyHandToDeck()
+    {
+        Server_Player *me = players[0];
+        Server_CardZone *hand = me->getZones().value(ZoneNames::HAND);
+        while (!hand->getCards().isEmpty()) {
+            CardToMove move;
+            move.set_card_id(0);
+            GameEventStorage ges;
+            EXPECT_EQ(me->moveCard(ges, hand, {&move}, me->getZones().value(ZoneNames::DECK), 0, 0), Response::RespOk);
+        }
+    }
+
+    /// Moves @p name out of the library (or hand) onto the top of the library.
+    static void putOnTop(Server_Player *player, const QString &name)
+    {
+        Server_Card *card = moveFromDeck(player, name, ZoneNames::HAND);
+        Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
+        Server_CardZone *library = player->getZones().value(ZoneNames::DECK);
+        if (!card) {
+            return;
+        }
+        CardToMove move;
+        move.set_card_id(card->getId()); // the hand is a private zone: it addresses cards by unique id
+        GameEventStorage ges;
+        EXPECT_EQ(player->moveCard(ges, hand, {&move}, library, 0, 0), Response::RespOk);
+    }
+
+    /// Acknowledges the first pending prompt without choosing anything (a "look at these cards" prompt), if one is.
+    static void dismissFirstPrompt(Server_Player *responder, const GameEventStorage &ges)
+    {
+        const Event_PromptRequest req = promptRequestOf(ges);
+        if (!req.has_prompt()) {
+            return;
+        }
+        Command_PromptResponse cmd;
+        cmd.set_prompt_id(req.prompt().prompt_id());
+        ResponseContainer rc(0);
+        GameEventStorage answerGes;
+        EXPECT_EQ(responder->cmdPromptResponse(cmd, rc, answerGes), Response::RespOk);
+    }
+
+    /// Answers the first pending prompt with @p option, if one is pending.
+    static void answerFirstPrompt(Server_Player *responder, const GameEventStorage &ges, unsigned option)
+    {
+        const Event_PromptRequest req = promptRequestOf(ges);
+        if (!req.has_prompt()) {
+            return;
+        }
+        GameEventStorage answerGes;
+        EXPECT_EQ(answerPrompt(responder, req.prompt().prompt_id(), option, answerGes), Response::RespOk);
     }
 
     /// Puts Baral's Expertise on the stack with Three Drop, Five Drop and a Forest in hand (nothing else there).
@@ -603,4 +683,189 @@ TEST_F(RememberedPlayTest, RememberPlayedGatesTheFollowUpAndUndoes)
     EXPECT_TRUE(inZone(me, ZoneNames::HAND, "Test Three Drop"));
     EXPECT_FALSE(inZone(me, ZoneNames::STACK, "Test Three Drop"));
     EXPECT_EQ(hand->getCards().size(), 2);
+}
+
+// --- R7b: Play links, ValidSA SVars, PlayCost, ShowCards and CopyFromChosenName ---
+
+TEST(RememberedPlaySupport, PlayCostCopiesAndShowCards)
+{
+    const auto reasons = [](const char *tail) {
+        return rules::checkAbilityLink(
+            rules::ScriptAbility::parse(QStringLiteral("SP$ Play | ") + QString::fromLatin1(tail)));
+    };
+    // PlayCost$ names an alternative cost: the cast is automated and the payment is the caster's.
+    EXPECT_TRUE(reasons("Defined$ Self | PlayCost$ 1").isEmpty());
+    EXPECT_TRUE(reasons("Defined$ Self | PlayCost$ PayLife<2>").isEmpty());
+    // A copy may keep its cost: the copy goes to the stack and is paid by hand.
+    EXPECT_TRUE(reasons("Defined$ Self | CopyCard$ True").isEmpty());
+    EXPECT_TRUE(reasons("Defined$ Self | CopyCard$ True | PlayCost$ 1").isEmpty());
+    EXPECT_TRUE(
+        reasons("Defined$ Self | WithoutManaCost$ Maybe").contains(QStringLiteral("param:Play.WithoutManaCost")));
+    // ShowCards$ is the cast window's display filter; a selector the server can't read is refused.
+    EXPECT_TRUE(reasons("Defined$ Self | ShowCards$ Card.IsRemembered").isEmpty());
+    EXPECT_TRUE(reasons("Defined$ Self | ShowCards$ Bogus+Thing").contains(QStringLiteral("param:Play.ShowCards")));
+}
+
+TEST(RememberedPlaySupport, CopyFromChosenNameForms)
+{
+    const auto reasons = [](const char *tail) {
+        return rules::checkAbilityLink(
+            rules::ScriptAbility::parse(QStringLiteral("SP$ Play | ") + QString::fromLatin1(tail)));
+    };
+    EXPECT_TRUE(reasons("CopyFromChosenName$ True | WithoutManaCost$ True | Optional$ True").isEmpty());
+    EXPECT_TRUE(reasons("CopyFromChosenName$ True | Optional$ True").isEmpty()); // the copy's cost is paid by hand
+    EXPECT_TRUE(reasons("CopyFromChosenName$ False | Defined$ Self").isEmpty());
+    EXPECT_TRUE(reasons("CopyFromChosenName$ True | Defined$ Remembered")
+                    .contains(QStringLiteral("param:Play.CopyFromChosenName")));
+    EXPECT_TRUE(reasons("CopyFromChosenName$ Maybe").contains(QStringLiteral("param:Play.CopyFromChosenName")));
+    // A copy is a token that does not exist while the chain is planned, so it can't stay remembered.
+    EXPECT_TRUE(reasons("CopyFromChosenName$ True | WithoutManaCost$ True | RememberPlayed$ True")
+                    .contains(QStringLiteral("param:Play.RememberPlayed")));
+}
+
+TEST(RememberedPlaySupport, NameCardHandsTheNameToCopyFromChosenName)
+{
+    const rules::CardScript script = rules::CardScript::parse(
+        QStringLiteral("Name:Test Named Copy\nManaCost:U\nTypes:Sorcery\n"
+                       "A:SP$ NameCard | Defined$ You | ChooseFromList$ Test Bear | SubAbility$ DBCast\n"
+                       "SVar:DBCast:DB$ Play | CopyFromChosenName$ True | WithoutManaCost$ True\n"));
+    ASSERT_FALSE(script.faces.isEmpty());
+    const rules::FaceSupport support = rules::checkSupport(script.faces.first());
+    ASSERT_FALSE(support.abilities.isEmpty());
+    EXPECT_TRUE(support.abilities.first().supported) << support.abilities.first().reasons.join(',').toStdString();
+}
+
+TEST(RememberedPlaySupport, SunbirdWindowReadsTheTriggeringSpellsManaValue)
+{
+    const rules::CardScript script = rules::CardScript::parse(QStringLiteral(
+        "Name:Test Sunbird\nManaCost:5 R\nTypes:Enchantment\n"
+        "T:Mode$ SpellCast | ValidCard$ Card.wasCastFromYourHand | ValidActivatingPlayer$ You | Execute$ TrigDig\n"
+        "SVar:TrigDig:DB$ PeekAndReveal | Defined$ You | PeekAmount$ X | RememberRevealed$ True | SubAbility$ DBPlay\n"
+        "SVar:DBPlay:DB$ Play | ValidZone$ Library | Valid$ Card.nonLand+IsRemembered | ValidSA$ Spell.cmcLEX | "
+        "WithoutManaCost$ True | Optional$ True | Amount$ 1 | ShowCards$ Card.IsRemembered | ForgetPlayed$ True\n"
+        "SVar:X:TriggeredSpellAbility$CardManaCostLKI\n"));
+    ASSERT_FALSE(script.faces.isEmpty());
+    const rules::FaceSupport support = rules::checkSupport(script.faces.first());
+    ASSERT_EQ(support.abilities.size(), 1);
+    EXPECT_TRUE(support.abilities.first().supported) << support.abilities.first().reasons.join(',').toStdString();
+}
+
+TEST(RememberedPlaySupport, ValidSAReadsAnyComputableSVar)
+{
+    const auto reasons = [](const char *svarLine, const char *tail) {
+        const rules::CardScript script =
+            rules::CardScript::parse(QStringLiteral("Name:Test Var\nManaCost:U\nTypes:Sorcery\nA:SP$ Play | ") +
+                                     QString::fromLatin1(tail) + QLatin1Char('\n') + QString::fromLatin1(svarLine));
+        const rules::FaceSupport support = rules::checkSupport(script.faces.first());
+        return support.abilities.isEmpty() ? QStringList{QStringLiteral("no ability")}
+                                           : support.abilities.first().reasons;
+    };
+    EXPECT_TRUE(reasons("SVar:Y:Number$2\n", "Valid$ Card.YouOwn | ValidZone$ Hand | ValidSA$ Spell.cmcLEY").isEmpty())
+        << reasons("SVar:Y:Number$2\n", "Valid$ Card.YouOwn | ValidZone$ Hand | ValidSA$ Spell.cmcLEY")
+               .join(',')
+               .toStdString();
+    EXPECT_FALSE(reasons("", "Valid$ Card.YouOwn | ValidZone$ Hand | ValidSA$ Spell.cmcLEY").isEmpty());
+    EXPECT_TRUE(
+        reasons("SVar:Z:Number$1\n", "Valid$ Card.YouOwn | ValidZone$ Hand | ValidSA$ Instant.cmcLEZ").isEmpty());
+}
+
+TEST(RememberedPlaySupport, TopOfLibraryIsACastableSource)
+{
+    const rules::CardScript script = rules::CardScript::parse(
+        QStringLiteral("Name:Test Top\nManaCost:U\nTypes:Sorcery\n"
+                       "A:SP$ Play | Defined$ TopOfLibrary | WithoutManaCost$ True | ValidSA$ Spell\n"));
+    ASSERT_FALSE(script.faces.isEmpty());
+    const rules::FaceSupport support = rules::checkSupport(script.faces.first());
+    ASSERT_FALSE(support.abilities.isEmpty());
+    EXPECT_TRUE(support.abilities.first().supported) << support.abilities.first().reasons.join(',').toStdString();
+}
+
+TEST_F(RememberedPlayTest, CopyFromChosenNameCastsACopyAndUndoes)
+{
+    startGame(true);
+    Server_Player *me = players[0];
+    Server_Card *spell = moveFromDeck(me, "Test Chosen Copy", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(me, spell, ges), Response::RespOk);
+    answerFirstPrompt(me, ges, 0); // NameCard's one listed name, if it asks at all
+    // The copy of the chosen card is on the stack.
+    EXPECT_TRUE(inZone(me, ZoneNames::STACK, "Test Bear"));
+    ASSERT_EQ(undoResolve(me), Response::RespOk);
+    EXPECT_FALSE(inZone(me, ZoneNames::STACK, "Test Bear"));
+}
+
+TEST_F(RememberedPlayTest, PlayCostCastsAndLeavesPaymentToTheCaster)
+{
+    startGame(true);
+    Server_Player *me = players[0];
+    emptyHandToDeck();
+    moveFromDeck(me, "Test Bear", ZoneNames::HAND);
+    Server_Card *spell = moveFromDeck(me, "Test Play Cost", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(me, spell, ges), Response::RespOk);
+    EXPECT_TRUE(inZone(me, ZoneNames::STACK, "Test Bear"));
+    ASSERT_EQ(undoResolve(me), Response::RespOk);
+    EXPECT_TRUE(inZone(me, ZoneNames::HAND, "Test Bear"));
+}
+
+TEST_F(RememberedPlayTest, ShowCardsWindowCastsOneRevealedCard)
+{
+    startGame(true);
+    Server_Player *me = players[0];
+    emptyHandToDeck();
+    putOnTop(me, "Test Three Drop");
+    putOnTop(me, "Test Bear"); // top two: Test Bear (cmc 2), Test Three Drop (cmc 3)
+    Server_Card *spell = moveFromDeck(me, "Test Reveal Window", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(me, spell, ges), Response::RespOk);
+    dismissFirstPrompt(me, ges);                                   // the peek's "look at the top cards" prompt
+    EXPECT_TRUE(inZone(me, ZoneNames::STACK, "Test Bear"));        // cmc 2 <= X
+    EXPECT_FALSE(inZone(me, ZoneNames::STACK, "Test Three Drop")); // cmc 3 > X
+    ASSERT_EQ(undoResolve(me), Response::RespOk);
+    EXPECT_TRUE(inZone(me, ZoneNames::DECK, "Test Bear"));
+}
+
+TEST_F(RememberedPlayTest, TopOfLibraryCastsTheTopCard)
+{
+    startGame(true);
+    Server_Player *me = players[0];
+    emptyHandToDeck();
+    putOnTop(me, "Test Three Drop");
+    Server_Card *spell = moveFromDeck(me, "Test Top Cast", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(me, spell, ges), Response::RespOk);
+    EXPECT_TRUE(inZone(me, ZoneNames::STACK, "Test Three Drop"));
+}
+
+TEST_F(RememberedPlayTest, TopOfLibraryLandIsNotCast)
+{
+    startGame(true);
+    Server_Player *me = players[0];
+    emptyHandToDeck();
+    putOnTop(me, "Forest");
+    Server_Card *spell = moveFromDeck(me, "Test Top Cast", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(me, spell, ges), Response::RespOk);
+    EXPECT_FALSE(inZone(me, ZoneNames::STACK, "Forest"));
+}
+
+TEST_F(RememberedPlayTest, EmptyRememberedListIsANoOpAndTheChainGoesOn)
+{
+    startGame(true);
+    Server_Player *me = players[0];
+    emptyHandToDeck();
+    putOnTop(me, "Forest"); // a land: the nonland reveal remembers nothing
+    Server_Card *spell = moveFromDeck(me, "Test Empty Window", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(me, spell, ges), Response::RespOk);
+    dismissFirstPrompt(me, ges); // the peek's "look at the top card" prompt
+    // Play had nothing to cast; the follow-up Draw ran and drew the Forest.
+    EXPECT_TRUE(inZone(me, ZoneNames::HAND, "Forest"));
+    EXPECT_FALSE(inZone(me, ZoneNames::STACK, "Forest"));
 }

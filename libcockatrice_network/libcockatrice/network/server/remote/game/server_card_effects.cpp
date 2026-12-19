@@ -1053,12 +1053,13 @@ Legality readTarget(const rules::CardScriptLibrary &library,
     }
     Server_Player *controller = nullptr;
     const rules::CounterKinds counterKinds = rules::CounterKinds::parse(link.param(QStringLiteral("TargetType")));
-    const Legality legality =
-        link.api == QLatin1String("Counter")
-            ? stackTargetLegality(library, caster, spec, valid, card, spell, controller, reasonOut, xValue,
-                                  &counterKinds)
-            : cardTargetLegality(library, caster, spec, valid, card, controller, reasonOut, source, otherZones, spell,
-                                 xValue, link.api == QLatin1String("CopySpellAbility"));
+    const Legality legality = link.api == QLatin1String("Counter")
+                                  ? stackTargetLegality(library, caster, spec, valid, card, spell, controller,
+                                                        reasonOut, xValue, &counterKinds)
+                                  : cardTargetLegality(library, caster, spec, valid, card, controller, reasonOut,
+                                                       source, otherZones, spell, xValue,
+                                                       link.api == QLatin1String("CopySpellAbility") ||
+                                                           link.api == QLatin1String("ChangeTargets"));
     if (legality != Legality::Legal) {
         return legality;
     }
@@ -1619,8 +1620,8 @@ void resolvearms::runLeaveStep(Server_Game *game,
         if (step.redirector) {
             notices.append(redirectNotice(step.redirector, step.destination, undoStep.leftBattlefield));
         }
-        // Shuffled into a library: the old order is gone, so undo refuses (the Shuffle handler says why) instead of
-        // pulling the wrong card back.
+        // Shuffled into a library: the Shuffle handler keeps the order from before the shuffle, so undo can restore it
+        // and then pull the cards back out.
         if (step.shuffle && step.destination == QLatin1String(ZoneNames::DECK)) {
             QList<Server_Player *> shuffled;
             for (auto it = step.cards.cbegin(); it != step.cards.cend(); ++it) {
@@ -1629,6 +1630,11 @@ void resolvearms::runLeaveStep(Server_Game *game,
                 }
             }
             for (Server_Player *owner : shuffled) {
+                Server_CardZone *ownerDeck = owner->getZones().value(ZoneNames::DECK);
+                QVariantList order;
+                for (const Server_Card *card : ownerDeck ? ownerDeck->getCards() : QList<Server_Card *>()) {
+                    order.append(card->getId());
+                }
                 Command_Shuffle shuffle;
                 shuffle.set_zone_name(ZoneNames::DECK);
                 ResponseContainer rc(0);
@@ -1637,6 +1643,7 @@ void resolvearms::runLeaveStep(Server_Game *game,
                 shuffleStep.kind = ResolveUndoStep::Handler;
                 shuffleStep.handler = QStringLiteral("Shuffle");
                 shuffleStep.playerId = owner->getPlayerId();
+                shuffleStep.data.insert(QStringLiteral("order"), order);
                 undoSteps.append(shuffleStep);
             }
         }
@@ -9239,8 +9246,13 @@ QString runResolveSegment(SegmentContext &seg,
                         record.steps.append(undoStep);
                     }
                     if (shuffleLibrary) {
-                        // The old library order is gone: the Shuffle handler's undo refuses, which keeps the mill
-                        // undo from pulling the wrong card back.
+                        // The Shuffle handler keeps the order from before the shuffle, so the mill undo can put the
+                        // milled cards back on top of it afterwards.
+                        Server_CardZone *millDeck = p->getZones().value(ZoneNames::DECK);
+                        QVariantList order;
+                        for (const Server_Card *card : millDeck ? millDeck->getCards() : QList<Server_Card *>()) {
+                            order.append(card->getId());
+                        }
                         Command_Shuffle shuffleCmd;
                         shuffleCmd.set_zone_name(ZoneNames::DECK);
                         ResponseContainer shuffleRc(0);
@@ -9249,6 +9261,7 @@ QString runResolveSegment(SegmentContext &seg,
                         shuffleStep.kind = ResolveUndoStep::Handler;
                         shuffleStep.handler = QStringLiteral("Shuffle");
                         shuffleStep.playerId = p->getPlayerId();
+                        shuffleStep.data.insert(QStringLiteral("order"), order);
                         record.steps.append(shuffleStep);
                     }
                     for (auto it = redirected.cbegin(); it != redirected.cend(); ++it) {
@@ -10823,7 +10836,28 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 break;
             }
             case ResolveUndoStep::LeaveBattlefield: {
-                const QString problem = creaturedamage::checkLeaveStep(game, step);
+                ResolveUndoStep checked = step;
+                // A later shuffle step restores its library's order first, so cards shuffled into that library are
+                // back at the position the move left them before this step's undo reads it.
+                QSet<int> restoredLibraries;
+                for (int later = stepIndex + 1; later < int(record.steps.size()); ++later) {
+                    const ResolveUndoStep &laterStep = record.steps.at(later);
+                    if (laterStep.kind == ResolveUndoStep::Handler && laterStep.handler == QLatin1String("Shuffle") &&
+                        laterStep.data.contains(QStringLiteral("order"))) {
+                        restoredLibraries.insert(laterStep.playerId);
+                    }
+                }
+                if (!restoredLibraries.isEmpty()) {
+                    QList<ResolveSnapshotCard> kept;
+                    for (const ResolveSnapshotCard &snap : checked.leftBattlefield) {
+                        if (snap.destinationZone != QLatin1String(ZoneNames::DECK) ||
+                            !restoredLibraries.contains(snap.ownerId)) {
+                            kept.append(snap);
+                        }
+                    }
+                    checked.leftBattlefield = kept;
+                }
+                const QString problem = creaturedamage::checkLeaveStep(game, checked);
                 if (!problem.isEmpty()) {
                     return problem;
                 }

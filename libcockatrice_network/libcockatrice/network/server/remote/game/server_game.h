@@ -240,8 +240,9 @@ private:
     bool commanderRules;
     bool automateCardEffects;
     bool prereleaseEvent;        ///< this game is a prerelease event lobby
-    bool draftEvent;             ///< this game runs a Draft Commander draft before it starts
+    bool draftEvent;             ///< this game runs a draft before it starts (Draft Commander or a regular draft event)
     bool draftComplete = false;  ///< the draft is over; the game may start
+    QStringList draftSeats;      ///< once the draft starts, the seats it locked: no other player may join
     bool sealedCommander;        ///< the prerelease event is a sealed Commander event
     QString prereleaseCode;      ///< the event's resume code
     int prereleaseEventId = -1;  ///< for a prerelease match game: its event's lobby game id
@@ -1030,6 +1031,13 @@ public:
     {
         return draftComplete;
     }
+    /** The seats the running draft locked; empty before it starts. Caller holds gameMutex. */
+    QStringList getDraftSeats() const
+    {
+        return draftSeats;
+    }
+    /** Locks the draft's seats, so no one else may join as a player. Takes gameMutex. */
+    void setDraftSeats(const QStringList &seats);
     /** @brief The draft is over: the Draft Commander game may start. Takes gameMutex. */
     void setDraftComplete(bool complete);
     bool isSealedCommander() const

@@ -82,6 +82,30 @@ void Server_CardZone::shuffle(int start, int end)
     playersWithWritePermission.clear();
 }
 
+void Server_CardZone::restoreCardOrder(const QList<int> &cardIds)
+{
+    if (cards.size() < 2) {
+        return;
+    }
+    QMap<int, Server_Card *> byId;
+    for (Server_Card *card : cards) {
+        byId.insert(card->getId(), card);
+    }
+    QList<Server_Card *> restored;
+    restored.reserve(cards.size());
+    for (const int id : cardIds) {
+        if (Server_Card *card = byId.take(id)) {
+            restored.append(card);
+        }
+    }
+    for (Server_Card *card : cards) {
+        if (byId.contains(card->getId())) {
+            restored.append(card);
+        }
+    }
+    cards = restored;
+}
+
 void Server_CardZone::removeCardFromCoordMap(Server_Card *card, int oldX, int oldY)
 {
     if (oldX < 0) {

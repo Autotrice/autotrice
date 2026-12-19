@@ -20,8 +20,14 @@ public:
     static constexpr int kMinMainDeck = 40;
     static constexpr int kMinCommanderMainDeck = 60;
 
-    explicit Server_DraftDeckValidation(int eventId, bool commander = false) : eventId(eventId), commander(commander)
+    explicit Server_DraftDeckValidation(int eventId, bool commander = true) : eventId(eventId), commander(commander)
     {
+    }
+
+    /** The main-deck minimum this validation enforces: 60 for a Commander draft, 40 for a regular one. */
+    int minMainDeck() const
+    {
+        return commander ? kMinCommanderMainDeck : kMinMainDeck;
     }
 
     Response::ResponseCode

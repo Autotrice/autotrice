@@ -17,44 +17,46 @@
 #include "server_test_helpers.h"
 
 #include <QList>
-#include <iostream>
 #include <QString>
+#include <algorithm>
 #include <gtest/gtest.h>
+#include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
-#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
-#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
-#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
-#include <libcockatrice/utility/game_role_info.h>
-#include <libcockatrice/utility/zone_names.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
-#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/rules/change_targets.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every movecard test links it); SetUp points it at LowestRng.
 
 namespace
 {
@@ -120,8 +122,9 @@ const char *kScripts[][2] = {
                 "A:SP$ ChangeTargets | TargetType$ Spell.singleTarget | ValidTgts$ Card | TgtPrompt$ x\n"},
     {"redirect", "Name:Test Redirect\nManaCost:U U\nTypes:Instant\n"
                  "A:SP$ ChangeTargets | TargetType$ Spell | Optional$ True | ValidTgts$ Card\n"},
-    {"magnet", "Name:Test Magnet\nManaCost:U U\nTypes:Instant\n"
-               "A:SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | DefinedMagnet$ Self | ChangeSingleTarget$ True\n"},
+    {"magnet",
+     "Name:Test Magnet\nManaCost:U U\nTypes:Instant\n"
+     "A:SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | DefinedMagnet$ Self | ChangeSingleTarget$ True\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"pest", "Name:Test Pest\nManaCost:X X G\nTypes:Sorcery\n"
              "A:SP$ Destroy | TargetMin$ 0 | TargetMax$ X | ValidTgts$ Artifact,Enchantment | TgtPrompt$ x\n"
@@ -131,19 +134,30 @@ const char *kScripts[][2] = {
              "A:SP$ ChangeTargets | TargetType$ Spell,Activated,Triggered | Optional$ True | ValidTgts$ Card,Emblem\n"},
     {"pinger", "Name:Test Pinger\nManaCost:1 R\nTypes:Creature Human\nPT:1/1\n"
                "A:AB$ DealDamage | Cost$ T | ValidTgts$ Any | NumDmg$ 1\n"},
-    {"flametongue", "Name:Test Flametongue\nManaCost:3 R\nTypes:Creature Kavu\nPT:4/2\n"
-                    "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDmg\n"
-                    "SVar:TrigDmg:DB$ DealDamage | ValidTgts$ Any | NumDmg$ 2\n"},
-    {"rebound", "Name:Test Rebound\nManaCost:U U\nTypes:Instant\n"
-                "A:SP$ ChangeTargets | TargetType$ Spell.numTargets EQ1 | TargetValidTargeting$ Player | ValidTgts$ Card | "
-                "TargetRestriction$ Player\n"},
+    {"flametongue",
+     "Name:Test Flametongue\nManaCost:3 R\nTypes:Creature Kavu\nPT:4/2\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDmg\n"
+     "SVar:TrigDmg:DB$ DealDamage | ValidTgts$ Any | NumDmg$ 2\n"},
+    {"rebound",
+     "Name:Test Rebound\nManaCost:U U\nTypes:Instant\n"
+     "A:SP$ ChangeTargets | TargetType$ Spell.numTargets EQ1 | TargetValidTargeting$ Player | ValidTgts$ Card | "
+     "TargetRestriction$ Player\n"},
+    {"bounce", "Name:Test Bounce\nManaCost:U\nTypes:Instant\n"
+               "A:SP$ TargetOnly | ValidTgts$ Card | TgtZone$ Stack | SubAbility$ DBChange\n"
+               "SVar:DBChange:DB$ ChangeTargets | Defined$ Targeted | TargetType$ Spell\n"},
+    {"chef", "Name:Test Chef\nManaCost:U\nTypes:Instant\n"
+             "A:SP$ TargetOnly | ValidTgts$ Card | TgtZone$ Stack | RememberTargets$ True | SubAbility$ DBChange\n"
+             "SVar:DBChange:DB$ ChangeTargets | Defined$ Remembered | TargetType$ Spell\n"},
+    {"meddle", "Name:Test Meddle\nManaCost:U\nTypes:Instant\n"
+               "A:SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | TargetRestriction$ Creature.Other\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bolt", "Test Deflect", "Test Redirect", "Test Magnet", "Test Bear", "Test Rebound",
-                             "Test Pest", "Test Relic", "Test Swat", "Test Swat", "Test Pinger", "Test Flametongue"}) {
+                             "Test Pest", "Test Relic", "Test Relic", "Test Swat", "Test Swat", "Test Pinger",
+                             "Test Flametongue", "Test Bounce", "Test Chef", "Test Meddle"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -416,16 +430,32 @@ TEST(ChangeTargetsSpecTest, ParsesTheSupportedShapesAndRefusesTheRest)
         rules::ScriptAbility::parse("DB$ ChangeTargets | Defined$ TriggeredSpellAbility | Optional$ True"), spec));
     EXPECT_TRUE(spec.isSupported());
     EXPECT_TRUE(spec.optional);
-    for (const char *text : {"SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | DefinedMagnet$ Self",
-                             "DB$ ChangeTargets | Defined$ TriggeredSpellAbility | RandomTarget$ True",
-                             "DB$ ChangeTargets | Defined$ Targeted | Optional$ True",
-                             "SP$ ChangeTargets | TargetType$ Spell.numTargets EQ2 | ValidTgts$ Card",
-                             "SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | TargetValidTargeting$ Creature.cmcLEX",
-                             "SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | TargetRestriction$ Creature.Other",
-                             "SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ 2"}) {
+    ASSERT_TRUE(ChangeTargetsSpec::parse(
+        rules::ScriptAbility::parse("DB$ ChangeTargets | Defined$ Targeted | Optional$ True"), spec));
+    EXPECT_TRUE(spec.isSupported()) << spec.unsupported.join(",").toStdString();
+    EXPECT_EQ(spec.defined, QStringLiteral("Targeted"));
+    ASSERT_TRUE(ChangeTargetsSpec::parse(rules::ScriptAbility::parse("DB$ ChangeTargets | Defined$ Remembered"), spec));
+    EXPECT_TRUE(spec.isSupported()) << spec.unsupported.join(",").toStdString();
+    EXPECT_EQ(spec.defined, QStringLiteral("Remembered"));
+    for (const char *text :
+         {"SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | DefinedMagnet$ Self",
+          "DB$ ChangeTargets | Defined$ TriggeredSpellAbility | RandomTarget$ True",
+          "DB$ ChangeTargets | Defined$ SourceFirstSpell | Optional$ True",
+          "SP$ ChangeTargets | TargetType$ Spell.numTargets EQ2 | ValidTgts$ Card",
+          "SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | TargetValidTargeting$ Creature.cmcLEX",
+          "SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | TargetRestriction$ Creature.cmcLEX",
+          "SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ 2"}) {
         ASSERT_TRUE(ChangeTargetsSpec::parse(rules::ScriptAbility::parse(text), spec));
         EXPECT_FALSE(spec.isSupported()) << text;
     }
+    ASSERT_TRUE(ChangeTargetsSpec::parse(
+        rules::ScriptAbility::parse("SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | TargetRestriction$ "
+                                    "Creature.Other"),
+        spec));
+    EXPECT_TRUE(spec.isSupported()) << spec.unsupported.join(",").toStdString();
+    EXPECT_TRUE(spec.hasRestriction());
+    EXPECT_TRUE(spec.restrictsCards);
+    EXPECT_TRUE(spec.restrictPlayers.isEmpty());
     ASSERT_TRUE(ChangeTargetsSpec::parse(
         rules::ScriptAbility::parse("SP$ ChangeTargets | TargetType$ Spell.numTargets EQ1 | TargetValidTargeting$ Player | "
                                     "ValidTgts$ Card | TargetRestriction$ Player"),
@@ -761,4 +791,215 @@ TEST_F(ChangeTargetsTest, SwatRedirectsActivatedAndTriggeredAbilitiesAndUndoRest
     }
     ASSERT_EQ(arrowsFrom(players[0], triggerToken).size(), 1);
     EXPECT_EQ(arrowsFrom(players[0], triggerToken).first()->getTargetItem(), bear);
+}
+
+TEST_F(ChangeTargetsTest, SeveralArrowsAreEachChangedAndUndoRestoresEveryArrow)
+{
+    startGame();
+    Server_Card *first = place(players[0], "Test Relic", ZoneNames::TABLE);
+    Server_Card *second = place(players[1], "Test Relic", ZoneNames::TABLE);
+    Server_Card *third = place(players[1], "Test Relic", ZoneNames::TABLE);
+    Server_Card *fourth = place(players[2], "Test Relic", ZoneNames::TABLE);
+    Server_Card *pest = place(players[0], "Test Pest", ZoneNames::HAND);
+    Server_Card *redirect = place(players[0], "Test Redirect", ZoneNames::HAND);
+    ASSERT_TRUE(first && second && third && fourth && pest && redirect);
+
+    ASSERT_EQ(moveCmd(players[0], {pest}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    pest->setXPaid(2);
+    ASSERT_EQ(arrowTo(players[0], pest, players[0], first), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], pest, players[1], second), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {redirect}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], redirect, players[0], pest), Response::RespOk);
+
+    ASSERT_EQ(resolveCmd(players[0], redirect), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::Confirm);
+    {
+        Command_PromptResponse yes;
+        yes.set_prompt_id(game->getPendingResolve()->promptId);
+        yes.add_option(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdPromptResponse(yes, rc, ges), Response::RespOk);
+    }
+    // One pick per arrow, in arrow order.
+    for (Server_Card *want : {third, fourth}) {
+        ASSERT_NE(game->getPendingResolve(), nullptr);
+        const PromptSpec &spec = game->getPendingResolve()->spec;
+        ASSERT_EQ(spec.kind, PromptSpec::PickCards) << want->getName().toStdString();
+        int index = -1;
+        for (int i = 0; i < spec.options.size(); ++i) {
+            if (spec.options[i].cardId == want->getId()) {
+                index = i;
+            }
+        }
+        ASSERT_GE(index, 0) << want->getName().toStdString();
+        Command_PromptResponse pick;
+        pick.set_prompt_id(game->getPendingResolve()->promptId);
+        pick.add_option(unsigned(index));
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdPromptResponse(pick, rc, ges), Response::RespOk);
+    }
+    QList<Server_Arrow *> changed = arrowsFrom(players[0], pest);
+    ASSERT_EQ(changed.size(), 2);
+    std::sort(changed.begin(), changed.end(),
+              [](const Server_Arrow *a, const Server_Arrow *b) { return a->getId() < b->getId(); });
+    EXPECT_EQ(changed[0]->getTargetItem(), third);
+    EXPECT_EQ(changed[1]->getTargetItem(), fourth);
+
+    // One undo step per changed arrow, so the single undo restores both (in reverse order, so only the set is fixed).
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    QList<Server_ArrowTarget *> restored;
+    for (Server_Arrow *arrow : arrowsFrom(players[0], pest)) {
+        restored.append(arrow->getTargetItem());
+    }
+    ASSERT_EQ(restored.size(), 2);
+    EXPECT_TRUE(restored.contains(first));
+    EXPECT_TRUE(restored.contains(second));
+}
+
+TEST_F(ChangeTargetsTest, FaceDownSpellChangesItsArrowWithoutReadingItsFace)
+{
+    startGame();
+    Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
+    Server_Card *deflect = place(players[0], "Test Deflect", ZoneNames::HAND);
+    ASSERT_TRUE(bolt && deflect);
+    ASSERT_EQ(moveCmd(players[0], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], bolt, players[1], nullptr), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {deflect}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], deflect, players[0], bolt), Response::RespOk);
+    bolt->setFaceDown(true);
+
+    ASSERT_EQ(resolveCmd(players[0], deflect), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    const PromptSpec &spec = game->getPendingResolve()->spec;
+    EXPECT_EQ(spec.kind, PromptSpec::PickPlayer);
+    EXPECT_FALSE(spec.text.contains(QStringLiteral("Test Bolt"))) << "a face-down spell is never named";
+    int index = -1;
+    for (int i = 0; i < spec.options.size(); ++i) {
+        EXPECT_LT(spec.options[i].cardId, 0) << "the arrow points at a player, so only players are public peers";
+        if (spec.options[i].playerId == players[2]->getPlayerId()) {
+            index = i;
+        }
+    }
+    ASSERT_GE(index, 0);
+    Command_PromptResponse pick;
+    pick.set_prompt_id(game->getPendingResolve()->promptId);
+    pick.add_option(unsigned(index));
+    GameEventStorage done;
+    ASSERT_EQ(players[0]->cmdPromptResponse(pick, rc, done), Response::RespOk);
+    ASSERT_EQ(arrowsFrom(players[0], bolt).size(), 1);
+    EXPECT_EQ(arrowsFrom(players[0], bolt).first()->getTargetItem(), players[2]);
+
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    ASSERT_EQ(arrowsFrom(players[0], bolt).size(), 1);
+    EXPECT_EQ(arrowsFrom(players[0], bolt).first()->getTargetItem(), players[1]);
+}
+
+TEST_F(ChangeTargetsTest, DefinedTargetedChangesTheEarlierLinksSpell)
+{
+    startGame();
+    Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
+    Server_Card *bounce = place(players[0], "Test Bounce", ZoneNames::HAND);
+    ASSERT_TRUE(bolt && bounce);
+    ASSERT_EQ(moveCmd(players[0], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], bolt, players[1], nullptr), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {bounce}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], bounce, players[0], bolt), Response::RespOk);
+
+    ASSERT_EQ(resolveCmd(players[0], bounce), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the earlier link's target spell is changed";
+    const PromptSpec &spec = game->getPendingResolve()->spec;
+    EXPECT_EQ(spec.kind, PromptSpec::PickPlayer);
+    int index = -1;
+    for (int i = 0; i < spec.options.size(); ++i) {
+        if (spec.options[i].playerId == players[2]->getPlayerId()) {
+            index = i;
+        }
+    }
+    ASSERT_GE(index, 0);
+    Command_PromptResponse pick;
+    pick.set_prompt_id(game->getPendingResolve()->promptId);
+    pick.add_option(unsigned(index));
+    GameEventStorage done;
+    ASSERT_EQ(players[0]->cmdPromptResponse(pick, rc, done), Response::RespOk);
+    ASSERT_EQ(arrowsFrom(players[0], bolt).size(), 1);
+    EXPECT_EQ(arrowsFrom(players[0], bolt).first()->getTargetItem(), players[2]);
+
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(arrowsFrom(players[0], bolt).first()->getTargetItem(), players[1]);
+}
+
+TEST_F(ChangeTargetsTest, DefinedRememberedChangesTheRememberedSpell)
+{
+    startGame();
+    Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
+    Server_Card *chef = place(players[0], "Test Chef", ZoneNames::HAND);
+    ASSERT_TRUE(bolt && chef);
+    ASSERT_EQ(moveCmd(players[0], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], bolt, players[1], nullptr), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {chef}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], chef, players[0], bolt), Response::RespOk);
+
+    ASSERT_EQ(resolveCmd(players[0], chef), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the remembered spell is changed";
+    const PromptSpec &spec = game->getPendingResolve()->spec;
+    EXPECT_EQ(spec.kind, PromptSpec::PickPlayer);
+    int index = -1;
+    for (int i = 0; i < spec.options.size(); ++i) {
+        if (spec.options[i].playerId == players[2]->getPlayerId()) {
+            index = i;
+        }
+    }
+    ASSERT_GE(index, 0);
+    Command_PromptResponse pick;
+    pick.set_prompt_id(game->getPendingResolve()->promptId);
+    pick.add_option(unsigned(index));
+    GameEventStorage done;
+    ASSERT_EQ(players[0]->cmdPromptResponse(pick, rc, done), Response::RespOk);
+    ASSERT_EQ(arrowsFrom(players[0], bolt).size(), 1);
+    EXPECT_EQ(arrowsFrom(players[0], bolt).first()->getTargetItem(), players[2]);
+}
+
+TEST_F(ChangeTargetsTest, TargetRestrictionCardSelectorNarrowsTheNewTarget)
+{
+    startGame();
+    Server_Card *bear = place(players[2], "Test Bear", ZoneNames::TABLE);
+    Server_Card *otherBear = place(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *relic = place(players[0], "Test Relic", ZoneNames::TABLE);
+    Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
+    Server_Card *meddle = place(players[0], "Test Meddle", ZoneNames::HAND);
+    ASSERT_TRUE(bear && otherBear && relic && bolt && meddle);
+    ASSERT_EQ(moveCmd(players[0], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], bolt, players[2], bear), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {meddle}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], meddle, players[0], bolt), Response::RespOk);
+
+    ASSERT_EQ(resolveCmd(players[0], meddle), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    const PromptSpec &spec = game->getPendingResolve()->spec;
+    EXPECT_EQ(spec.kind, PromptSpec::PickCards) << "TargetRestriction$ Creature.Other offers no player";
+    int index = -1;
+    for (int i = 0; i < spec.options.size(); ++i) {
+        EXPECT_GE(spec.options[i].cardId, 0);
+        const bool isRelic =
+            spec.options[i].playerId == players[0]->getPlayerId() && spec.options[i].cardId == relic->getId();
+        const bool isOldTarget =
+            spec.options[i].playerId == players[2]->getPlayerId() && spec.options[i].cardId == bear->getId();
+        EXPECT_FALSE(isRelic) << "a non-creature is not offered";
+        EXPECT_FALSE(isOldTarget) << "the old target is not offered";
+        if (spec.options[i].playerId == players[1]->getPlayerId() && spec.options[i].cardId == otherBear->getId()) {
+            index = i;
+        }
+    }
+    ASSERT_GE(index, 0);
+    Command_PromptResponse pick;
+    pick.set_prompt_id(game->getPendingResolve()->promptId);
+    pick.add_option(unsigned(index));
+    GameEventStorage done;
+    ASSERT_EQ(players[0]->cmdPromptResponse(pick, rc, done), Response::RespOk);
+    ASSERT_EQ(arrowsFrom(players[0], bolt).size(), 1);
+    EXPECT_EQ(arrowsFrom(players[0], bolt).first()->getTargetItem(), otherBear);
+
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(arrowsFrom(players[0], bolt).first()->getTargetItem(), bear);
 }

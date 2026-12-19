@@ -35,9 +35,23 @@ struct CardFacts
     QStringList types; ///< every word of the type line: "Legendary", "Creature", "Elf", ...
     bool tapped = false;
     bool youControl = false; ///< controlled by the player resolving the effect
-    bool ownerKnown =
-        false; ///< youOwn is meaningful (graveyard and hand cards; on the battlefield the owner is not tracked)
-    bool youOwn = false;   ///< owned by the player resolving the effect
+    /// ownerId (and youOwn) are meaningful. Filled for the zones that belong to their owner (hand, graveyard,
+    /// library, exile, command) and wherever a caller resolves the owner of a battlefield card.
+    bool ownerKnown = false;
+    bool youOwn = false; ///< owned by the player resolving the effect: the shortcut for `ownerId == you`
+    int ownerId = -1;    ///< the owner's player id, -1 when not known
+    /// OWNED-BY: the player ids an `OwnedBy <player spec>` property can name, filled by the caller that resolves
+    /// the selector. -1 means that player is not known there, so the property answers Unknown, never No.
+    struct OwnedByIds
+    {
+        int chosen = -1;            ///< the player an earlier ChoosePlayer picked
+        int targeted = -1;          ///< the effect's targeted player
+        int parentTarget = -1;      ///< the player an earlier link targeted
+        int triggered = -1;         ///< the offered trigger's event player
+        int triggeredTarget = -1;   ///< the player a DamageDone trigger's damage went to
+        int triggeredDefender = -1; ///< the player an attacker is attacking
+    };
+    OwnedByIds ownedBy;
     bool isSource = false; ///< the card whose effect is resolving
     /// The card is counted from a zone that is not the battlefield (graveyard, hand): `Permanent` then means a card
     /// with a permanent type, not any card (an instant in a graveyard is not a permanent card).
