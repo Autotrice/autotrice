@@ -60,7 +60,8 @@ QStringList checkUntapChosen(const ScriptAbility &ability, bool playerChosen, co
 /// other than the controller, or any other parameter, stays manual. `RememberTapped$ True` is read like a plain Tap.
 QStringList checkTapAnyNumber(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> read = {"CardChoices", "AnyNumber", "ChoiceAmount", "ChoicePrompt", "RememberTapped"};
+    static const QSet<QString> read = {"CardChoices",   "AnyNumber",    "ChoiceAmount",
+                                       "ChoiceExactly", "ChoicePrompt", "RememberTapped"};
     ScriptAbility rest = ability;
     rest.params.removeIf([](const QPair<QString, QString> &p) { return read.contains(p.first); });
     QStringList reasons = checkLinkParams(rest, {}, playerChosen, svars);
@@ -80,6 +81,14 @@ QStringList checkTapAnyNumber(const ScriptAbility &ability, bool playerChosen, c
             reasons.append(QStringLiteral("param:Tap.ChoiceAmount"));
         }
     }
+    // ChoiceExactly$ True: the pick is exactly ChoiceAmount$ cards (a cost), not up to it.
+    if (ability.has(QStringLiteral("ChoiceExactly"))) {
+        const QString exactly = ability.param(QStringLiteral("ChoiceExactly")).trimmed();
+        if ((exactly != QLatin1String("True") && exactly != QLatin1String("False")) ||
+            (exactly == QLatin1String("True") && !ability.has(QStringLiteral("ChoiceAmount")))) {
+            reasons.append(QStringLiteral("param:Tap.ChoiceExactly"));
+        }
+    }
     if (ability.has(QStringLiteral("RememberTapped")) &&
         ability.param(QStringLiteral("RememberTapped")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:Tap.RememberTapped"));
@@ -92,7 +101,8 @@ QStringList checkTapAnyNumber(const ScriptAbility &ability, bool playerChosen, c
 /// Forge reads a missing `Defined$` as Self ("untap this artifact").
 /// W12-EXPR-PUMP-AND-TAP: `TargetMin$ X | TargetMax$ X` ("tap X target lands") is read through the SVars, as the other
 /// several-target effects read theirs, so a bound the server can count (`Count$xPaid`) no longer refuses the link.
-QStringList checkTapUntap(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars = nullptr)
+QStringList
+checkTapUntap(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars = nullptr)
 {
     if (ability.api == QLatin1String("Untap") && !ability.has(QStringLiteral("ValidTgts")) &&
         ability.has(QStringLiteral("UntapType"))) {

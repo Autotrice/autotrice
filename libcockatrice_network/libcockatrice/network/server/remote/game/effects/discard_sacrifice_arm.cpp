@@ -3,6 +3,7 @@
 #include "../../server_room.h"
 #include "../defined_resolver.h"
 #include "../effect_support.h"
+#include "../server_cant_actions.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
@@ -98,9 +99,13 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
     // candidates than the amount there is nothing to choose and nothing is asked.
     const bool discard = api == QLatin1String("Discard");
     const QString validKey = discard ? QStringLiteral("DiscardValid") : QStringLiteral("SacValid");
-    // Sacrifice with no SacValid$ is Forge's default Self: the controller sacrifices the source.
+    // Sacrifice with no SacValid$ is Forge's default Self: the controller sacrifices the source. A written bare
+    // `Self` names the same card (the selector understands `Card.Self`).
     const bool sacSelf = !discard && !link.has(validKey);
-    const QString valid = sacSelf ? QStringLiteral("Card.Self") : link.param(validKey).trimmed();
+    QString valid = sacSelf ? QStringLiteral("Card.Self") : link.param(validKey).trimmed();
+    if (!discard && valid == QLatin1String("Self")) {
+        valid = QStringLiteral("Card.Self");
+    }
     const QString discardMode = discard ? link.param(QStringLiteral("Mode")).trimmed() : QString();
     // Random: the server picks (never the client). RevealYouChoose/LookYouChoose/YouChoose: the effect's
     // controller picks from the affected player's hand instead of that player.
@@ -229,6 +234,10 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                     .arg(discard ? QStringLiteral("a card in %1's hand").arg(p->getPlayerName()) : nameOf(c), valid);
             }
             if (m == rules::Match::Yes) {
+                // CANT-ACTION: a `Mode$ CantSacrifice` static covers it, so the effect can't sacrifice it.
+                if (!discard && !serverrules::canSacrifice(c, /*forCost=*/false)) {
+                    continue;
+                }
                 candidates.append(c);
             }
         }

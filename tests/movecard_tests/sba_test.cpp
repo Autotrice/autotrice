@@ -101,6 +101,9 @@ const char *kScripts[][2] = {
     {"other legend", "Name:Test Other Legend\nManaCost:1 W\nTypes:Legendary Creature Human\nPT:1/1\n"},
     {"mirror", "Name:Test Mirror\nManaCost:3\nTypes:Artifact\n"
                "S:Mode$ IgnoreLegendRule | ValidCard$ Permanent.YouCtrl | Description$ No legend rule.\n"},
+    {"opp mirror", "Name:Test Opp Mirror\nManaCost:3\nTypes:Artifact\n"
+                   "S:Mode$ IgnoreLegendRule | ValidCard$ Creature.OppCtrl | Description$ No legend rule for your "
+                   "opponents' creatures.\n"},
     {"aura", "Name:Test Aura\nManaCost:W\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
              "A:SP$ Attach | Cost$ W | ValidTgts$ Creature | AILogic$ Pump\n"},
     {"curse", "Name:Test Curse\nManaCost:R\nTypes:Enchantment Aura Curse\nK:Enchant:Player\n"
@@ -127,11 +130,11 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Bear",         "Test Bear",    "Test Legend", "Test Legend",      "Test Legend",
-          "Test Other Legend", "Test Mirror",  "Test Aura",   "Test Aura",        "Test Curse",
-          "Test Star",         "Test Shifter", "Test Clone",  "Test Walker",      "Test Vanilla Zero",
-          "Test Warden",       "Test Warden",  "Test Bestow", "Test Pyre Walker", "Test Blank Walker"}) {
+    for (const char *name : {"Test Bear",         "Test Bear",   "Test Legend",     "Test Legend", "Test Legend",
+                             "Test Other Legend", "Test Mirror", "Test Opp Mirror", "Test Aura",   "Test Aura",
+                             "Test Curse",        "Test Star",   "Test Shifter",    "Test Clone",  "Test Walker",
+                             "Test Vanilla Zero", "Test Warden", "Test Warden",     "Test Bestow", "Test Pyre Walker",
+                             "Test Blank Walker"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -444,6 +447,23 @@ TEST_F(SbaTest, LegendRuleSkippedWhileSomethingDisablesIt)
     Server_Card *mirror = put(players[0], "Test Mirror");
     EXPECT_TRUE(sbasOfKind(SbaFinding::LegendRule).isEmpty());
     mirror->setFaceDown(true); // a face-down permanent has no abilities
+    EXPECT_EQ(sbasOfKind(SbaFinding::LegendRule).size(), 1);
+}
+
+TEST_F(SbaTest, LegendRuleExemptionFollowsValidCardAndEndsWithItsSource)
+{
+    put(players[0], "Test Legend");
+    put(players[0], "Test Legend");
+    ASSERT_EQ(sbasOfKind(SbaFinding::LegendRule).size(), 1);
+    // A static that exempts only its controller's permanents does nothing for another player's duplicates.
+    Server_Card *mirror = put(players[1], "Test Mirror");
+    ASSERT_NE(mirror, nullptr);
+    EXPECT_EQ(sbasOfKind(SbaFinding::LegendRule).size(), 1);
+    // One that exempts the opponent's creatures covers them, and stops when it leaves the battlefield.
+    Server_Card *oppMirror = put(players[1], "Test Opp Mirror");
+    ASSERT_NE(oppMirror, nullptr);
+    EXPECT_TRUE(sbasOfKind(SbaFinding::LegendRule).isEmpty());
+    move(players[1], oppMirror, ZoneNames::GRAVE);
     EXPECT_EQ(sbasOfKind(SbaFinding::LegendRule).size(), 1);
 }
 

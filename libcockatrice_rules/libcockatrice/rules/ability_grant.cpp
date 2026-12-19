@@ -293,8 +293,8 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
             result.unsupported.append(result.condition.unmeasurable(face.svars));
         }
     }
-    if (ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed() !=
-        QLatin1String("Battlefield")) {
+    // EffectZone$ is where the line is hosted; the walk reads it from any zone it hosts statics in.
+    if (!effectZonesWalked(ability)) {
         result.unsupported.append(QStringLiteral("param:EffectZone"));
     }
     result.affected = ValidSelector::parse(continuousAffectedSelector(ability, result.unsupported));

@@ -10,6 +10,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_gap_recorder.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -44,6 +45,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every movecard test links it).
 
 namespace
 {
@@ -125,6 +127,43 @@ const char *kScripts[][2] = {
      "Player.Opponent | LifeAmount$ 3\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 4\n"},
     {"legend", "Name:Test Legend\nManaCost:1 G\nTypes:Legendary Creature Bear\nPT:2/2\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    // A hand pick after a zone move: the discard can only be asked once the bounce has happened, so the resolve pauses.
+    {"pause", "Name:Test Pause\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | ValidTgts$ Creature | Origin$ "
+              "Battlefield | Destination$ Hand | SubAbility$ DBDiscard\nSVar:DBDiscard:DB$ Discard | Defined$ You | "
+              "NumCards$ 1 | Mode$ TgtChoose\n"},
+    // Harvest Wurm's shape: the sacrifice's gate reads what the move remembered, and a bare Sacrifice takes the source.
+    {"wurm", "Name:Test Wurm\nManaCost:B\nTypes:Artifact Creature Wurm\nPT:1/1\nA:AB$ Discard | Cost$ 0 | Defined$ You "
+             "| NumCards$ 1 | Mode$ Hand | RememberDiscarded$ True | SubAbility$ DBSac\nSVar:DBSac:DB$ Sacrifice | "
+             "ConditionCheckSVar$ X | ConditionSVarCompare$ LT1\nSVar:X:Remembered$Amount\n"},
+    // Strixhaven Stadium's shape: a Branch after a counter, counting the counters the earlier link put on.
+    {"stadium", "Name:Test Stadium\nManaCost:B\nTypes:Sorcery\nA:SP$ PutCounter | ValidTgts$ Creature.YouCtrl | "
+                "CounterType$ CHARGE | CounterNum$ 1 | SubAbility$ DBBranch\nSVar:DBBranch:DB$ Branch | "
+                "BranchConditionSVar$ X | BranchConditionSVarCompare$ GE1 | TrueSubAbility$ DBHit | "
+                "FalseSubAbility$ DBGain\nSVar:X:Count$Valid Creature.YouCtrl+counters_GE1_CHARGE\n"
+                "SVar:DBHit:DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ 3\n"
+                "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 4\n"},
+    // A Branch after a Dig: the condition counts what the Dig remembered.
+    {"digbranch", "Name:Test Dig Branch\nManaCost:B\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 1 | ChangeNum$ All | "
+                  "DestinationZone$ Hand | RememberChanged$ True | SubAbility$ DBBranch\nSVar:DBBranch:DB$ Branch | "
+                  "BranchConditionSVar$ X | TrueSubAbility$ DBHit | FalseSubAbility$ DBGain\n"
+                  "SVar:X:Remembered$Valid Card\nSVar:DBHit:DB$ LoseLife | Defined$ Player.Opponent | "
+                  "LifeAmount$ 3\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 4\n"},
+    // A Branch after a bounce: the condition counts the creatures you control, which the bounce changes.
+    {"bouncebranch", "Name:Test Bounce Branch\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | ValidTgts$ Creature | "
+                     "Origin$ Battlefield | Destination$ Hand | SubAbility$ DBBranch\nSVar:DBBranch:DB$ Branch | "
+                     "BranchConditionSVar$ X | TrueSubAbility$ DBHit | FalseSubAbility$ DBGain\n"
+                     "SVar:X:Count$Valid Creature.YouCtrl\nSVar:DBHit:DB$ LoseLife | Defined$ Player.Opponent | "
+                     "LifeAmount$ 3\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 4\n"},
+    // A link gated on whose turn it is: the gate holds only on the controller's turn.
+    {"turngate", "Name:Test Turn Gate\nManaCost:B\nTypes:Sorcery\nA:SP$ GainLife | Defined$ You | LifeAmount$ 1 | "
+                 "SubAbility$ DBGate\nSVar:DBGate:DB$ GainLife | Defined$ You | LifeAmount$ 2 | "
+                 "ConditionPlayerTurn$ True | SubAbility$ DBTail\nSVar:DBTail:DB$ GainLife | Defined$ You | "
+                 "LifeAmount$ 4\n"},
+    // A link gated on a count: the gate is measured when the link is planned.
+    {"sgate", "Name:Test Svar Gate\nManaCost:B\nTypes:Sorcery\nA:SP$ GainLife | Defined$ You | LifeAmount$ 1 | "
+              "SubAbility$ DBGate\nSVar:DBGate:DB$ GainLife | Defined$ You | LifeAmount$ 2 | ConditionCheckSVar$ X | "
+              "ConditionSVarCompare$ GE1 | SubAbility$ DBTail\nSVar:X:Count$Valid Creature.YouCtrl\n"
+              "SVar:DBTail:DB$ GainLife | Defined$ You | LifeAmount$ 4\n"},
 };
 
 Event_PromptRequest requestOf(const GameEventStorage &ges)
@@ -143,12 +182,16 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Fork", "Test Fork Two", "Test Fork Two", "Test Late", "Test Nested", "Test Aim",
-                             "Test Aim", "Test Legend", "Test Wiped"}) {
+                             "Test Aim", "Test Legend", "Test Wiped", "Test Pause", "Test Wurm", "Test Stadium",
+                             "Test Dig Branch", "Test Bounce Branch", "Test Turn Gate", "Test Svar Gate"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
         deck.addCard("Test Bear", "main");
     }
+    // These run twice in one test, each cast needing its own card.
+    deck.addCard("Test Turn Gate", "main");
+    deck.addCard("Test Svar Gate", "main");
     for (int i = 0; i < 40; ++i) {
         deck.addCard("Forest", "main");
     }
@@ -295,6 +338,17 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
+    static Response::ResponseCode activate(Server_Player *player, Server_Card *source, GameEventStorage &ges)
+    {
+        Command_ActivateAbility cmd;
+        cmd.set_card_id(source->getId());
+        cmd.set_zone(source->getZone() ? source->getZone()->getName().toStdString() : "table");
+        cmd.set_ability_index(0);
+        cmd.set_pay_cost(true);
+        ResponseContainer rc(0);
+        return player->cmdActivateAbility(cmd, rc, ges);
+    }
+
     static Response::ResponseCode arrow(Server_Player *player, const Server_Card *spell, const Server_Card *target)
     {
         Command_CreateArrow cmd;
@@ -330,9 +384,55 @@ protected:
         return player->cmdPromptResponse(cmd, rc, ges);
     }
 
+    /// Answers the open question with the option for card @p cardId.
+    Response::ResponseCode answerPending(Server_Player *player, int cardId, GameEventStorage &ges)
+    {
+        const PendingResolve *pending = game->getPendingResolve();
+        if (!pending) {
+            ADD_FAILURE() << "no question is open";
+            return Response::RespContextError;
+        }
+        Command_PromptResponse cmd;
+        cmd.set_prompt_id(pending->promptId);
+        for (int i = 0; i < pending->spec.options.size(); ++i) {
+            if (pending->spec.options[i].cardId == cardId) {
+                cmd.add_option(i);
+                ResponseContainer rc(0);
+                return player->cmdPromptResponse(cmd, rc, ges);
+            }
+        }
+        ADD_FAILURE() << "card " << cardId << " is not an option";
+        return Response::RespContextError;
+    }
+
     static int handSize(Server_Player *player)
     {
         return zone(player, ZoneNames::HAND)->getCards().size();
+    }
+
+    /// The gap records written so far, as `code: detail`, for a failing expectation.
+    QStringList gaps() const
+    {
+        QStringList out;
+        for (const gaplog::GapRecord &gap : game->gapRecorder().snapshot().gaps) {
+            out << gap.code + QStringLiteral(": ") + gap.detail;
+        }
+        return out;
+    }
+
+    /// The reason of a RESOLVE_REFUSED notice in @p ges, empty when the resolve was not refused.
+    static QString refusalOf(const GameEventStorage &ges)
+    {
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_GameLogNotice::ext)) {
+                const Event_GameLogNotice &notice = event.GetExtension(Event_GameLogNotice::ext);
+                if (notice.notice_type() == Event_GameLogNotice::RESOLVE_REFUSED) {
+                    return QString::fromStdString(notice.reason());
+                }
+            }
+        }
+        return {};
     }
 };
 
@@ -446,6 +546,135 @@ TEST_F(BranchTest, ConditionAnEarlierEffectChangesIsMeasuredAfterIt)
     EXPECT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     EXPECT_EQ(players[1]->getLifeTotal(), 40);
     EXPECT_EQ(bear->getZone()->getName(), ZoneNames::GRAVE);
+}
+
+// A hand pick after a zone move pauses: the discard is asked once the bounce has happened, and the whole resolve is
+// one undo unit.
+TEST_F(BranchTest, DiscardAfterAZoneMovePausesAndResolves)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear");
+    put(players[0], "Forest", ZoneNames::HAND);
+    put(players[0], "Forest", ZoneNames::HAND);
+    CAST(spell, "Test Pause", players[0]);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    const int hand = handSize(players[0]);
+    ASSERT_GT(hand, 0);
+    Server_Card *toDiscard = zone(players[0], ZoneNames::HAND)->getCards().first();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the discard is asked after the bounce";
+    GameEventStorage done;
+    ASSERT_EQ(answerPending(players[0], toDiscard->getId(), done), Response::RespOk);
+    EXPECT_EQ(handSize(players[0]), hand - 1);
+    EXPECT_EQ(bear->getZone()->getName(), ZoneNames::HAND);
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(bear->getZone()->getName(), ZoneNames::TABLE) << "undo takes the bounce back too";
+}
+
+// A Branch after a counter reads the counters when the branch is reached.
+TEST_F(BranchTest, BranchAfterACounterCountsTheNewCounters)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    CAST(spell, "Test Stadium", players[0]);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(players[1]->getLifeTotal(), 40 - 3) << "the counter is there when the condition is read";
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+}
+
+// A Branch that counts what a Dig remembered stays manual: the remembered cards are not re-read when the arm is
+// reached (design-f1-step-conditions.md, rule 1).
+TEST_F(BranchTest, BranchAfterADigStaysManual)
+{
+    startGame();
+    CAST(spell, "Test Dig Branch", players[0]);
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
+    EXPECT_TRUE(refusalOf(ges).contains(QStringLiteral("branch:after-dig"))) << refusalOf(ges).toStdString();
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+}
+
+// A Branch after a bounce counts the board the bounce left.
+TEST_F(BranchTest, BranchAfterABounceReadsTheNewBoard)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    CAST(spell, "Test Bounce Branch", players[0]);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40 + 4) << "the bounced creature is gone when the condition is read";
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+}
+
+// A bare Sacrifice (no SacValid$) takes the source, and its gate is read after the move that remembered a card.
+TEST_F(BranchTest, BareSacrificeGateAfterAZoneMove)
+{
+    startGame();
+    game->setActivePlayer(players[0]->getPlayerId());
+    game->setActivePhase(3);
+    Server_Card *wurm = put(players[0], "Test Wurm");
+    ASSERT_NE(wurm, nullptr);
+    Server_Card *forest = put(players[0], "Forest", ZoneNames::HAND);
+    ASSERT_NE(forest, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(activate(players[0], wurm, ges), Response::RespOk) << gaps().join(QStringLiteral("; ")).toStdString();
+    Server_Card *token = zone(players[0], ZoneNames::STACK)->getCards().last();
+    GameEventStorage done;
+    ASSERT_EQ(resolve(players[0], token, done), Response::RespOk) << gaps().join(QStringLiteral("; ")).toStdString();
+    EXPECT_EQ(forest->getZone()->getName(), ZoneNames::GRAVE) << "the hand card was discarded";
+    EXPECT_EQ(wurm->getZone()->getName(), ZoneNames::TABLE) << "one remembered card: no sacrifice";
+}
+
+TEST_F(BranchTest, BareSacrificeHappensWhenNothingWasRemembered)
+{
+    startGame();
+    game->setActivePlayer(players[0]->getPlayerId());
+    game->setActivePhase(3);
+    Server_Card *wurm = put(players[0], "Test Wurm");
+    ASSERT_NE(wurm, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(activate(players[0], wurm, ges), Response::RespOk) << gaps().join(QStringLiteral("; ")).toStdString();
+    Server_Card *token = zone(players[0], ZoneNames::STACK)->getCards().last();
+    GameEventStorage done;
+    ASSERT_EQ(resolve(players[0], token, done), Response::RespOk) << gaps().join(QStringLiteral("; ")).toStdString();
+    EXPECT_EQ(wurm->getZone()->getName(), ZoneNames::GRAVE) << "nothing remembered: the source is sacrificed";
+}
+
+// ConditionPlayerTurn$ on a link: it runs on its controller's turn and is skipped on another player's.
+TEST_F(BranchTest, PlayerTurnGateRunsOnlyOnTheControllersTurn)
+{
+    startGame();
+    game->setActivePlayer(players[0]->getPlayerId());
+    CAST(own, "Test Turn Gate", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], own, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(players[0]->getLifeTotal(), 40 + 1 + 2 + 4);
+    game->setActivePlayer(players[1]->getPlayerId());
+    CAST(other, "Test Turn Gate", players[0]);
+    GameEventStorage more;
+    ASSERT_EQ(resolve(players[0], other, more), Response::RespOk) << refusalOf(more).toStdString();
+    EXPECT_EQ(players[0]->getLifeTotal(), 40 + 1 + 2 + 4 + 1 + 4) << "the gated link is skipped, the tail still runs";
+}
+
+// ConditionCheckSVar$ on a link: it runs when the count passes the compare.
+TEST_F(BranchTest, ConditionCheckSVarGateRunsWhenTheCountPasses)
+{
+    startGame();
+    CAST(without, "Test Svar Gate", players[0]);
+    GameEventStorage none;
+    ASSERT_EQ(resolve(players[0], without, none), Response::RespOk) << refusalOf(none).toStdString();
+    EXPECT_EQ(players[0]->getLifeTotal(), 40 + 1 + 4) << "no creature: the gated link is skipped";
+    put(players[0], "Test Bear");
+    CAST(with, "Test Svar Gate", players[0]);
+    GameEventStorage one;
+    ASSERT_EQ(resolve(players[0], with, one), Response::RespOk) << refusalOf(one).toStdString();
+    EXPECT_EQ(players[0]->getLifeTotal(), 40 + 1 + 4 + 1 + 2 + 4) << "one creature: the gated link runs";
 }
 
 } // namespace

@@ -2,6 +2,7 @@
 
 #include "effects/link_condition_gate.h"
 #include "effects/replacement_order.h"
+#include "server_cant_actions.h"
 #include "server_cant_target.h"
 #include "server_card.h"
 #include "server_cardzone.h"
@@ -425,10 +426,21 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary)
             ctx.spell->getGiftPromisedTo() >= 0; // recorded by CostPayer; a manual cast leaves it unknown
     }
     if (ctx.spell) {
-        // COST-PAID-LKI: what the ability's cost sacrificed or discarded, recorded by CostPayer; unset for a manual
-        // payment.
+        // COST-PAID-LKI: what the ability's cost sacrificed, discarded or exiled from a graveyard, recorded by
+        // CostPayer; unset for a manual payment.
         board.paidSacrificed = ctx.spell->getPaidSacrificed();
         board.paidDiscarded = ctx.spell->getPaidDiscarded();
+        board.paidExiled = ctx.spell->getPaidExiled();
+    }
+    if (source) {
+        // The cards imprinted on the source (`Count$ImprintedSize`, `Imprinted$CardManaCost`), read as facts. An
+        // ability token carries no imprint of its own: read its source permanent, and stay manual when that is gone.
+        const Server_Card *imprintSource = ctx.sourcePermanent                             ? ctx.sourcePermanent
+                                           : (ctx.spell && !ctx.spell->isOfferedTrigger()) ? ctx.spell
+                                                                                           : nullptr;
+        if (imprintSource) {
+            board.imprinted = serverrules::imprintedFacts(library, imprintSource, ctx.caster);
+        }
     }
     if (ctx.spell && ctx.spell->getOfferedEventCmc() >= 0) {
         board.triggerRememberedCmc = ctx.spell->getOfferedEventCmc();
@@ -459,6 +471,10 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary)
         board.triggerAmount = ctx.spell->getOfferedEventAmount();
         board.triggerStormCount = ctx.spell->getOfferedEventAmount();    // SpellCast: spells cast before it (KW-STORM)
         board.triggerAttackerCount = ctx.spell->getOfferedEventAmount(); // AttackersDeclared: matched attackers
+    }
+    if (ctx.spell && ctx.spell->isOfferedTrigger()) {
+        // TriggerObjectsAttackers$Valid: the declaration's attackers, as the watcher's counts see them.
+        board.triggeredAttackers = ctx.spell->getOfferedEvent().attackers;
     }
     if (ctx.spell && ctx.spell->getOfferedEventOpponentsAttacked() >= 0) {
         board.triggerOpponentsAttackedCount = ctx.spell->getOfferedEventOpponentsAttacked();
@@ -1481,6 +1497,9 @@ int replacedCounterCount(const rules::CardScriptLibrary &library,
     if (count <= 0 || !target) {
         return count;
     }
+    if (!serverrules::canPutCounter(target, counterType)) {
+        return 0; // CANT-ACTION: a CantPutCounter static stops these counters entirely
+    }
     std::optional<serverrules::BoardEvalScope> evalScope;
     if (!players.isEmpty() && players.first()->getGame()) {
         evalScope.emplace(players.first()->getGame(), library);
@@ -1517,6 +1536,9 @@ int replacedPlayerCounterCount(const rules::CardScriptLibrary &library,
 {
     if (count <= 0 || !target) {
         return count;
+    }
+    if (!serverrules::canPutPlayerCounter(target, counterName)) {
+        return 0; // CANT-ACTION: a CantPutCounter static (ValidPlayer$) stops these counters entirely
     }
     std::optional<serverrules::BoardEvalScope> evalScope;
     if (!players.isEmpty() && players.first()->getGame()) {

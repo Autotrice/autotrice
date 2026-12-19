@@ -5,13 +5,43 @@
 namespace rules
 {
 
+namespace
+{
+/// `Spawner>TriggeredX`: a reflexive trigger names the players of the trigger that spawned it. Its offer token
+/// carries the spawner's record, so the ordinary Triggered* kind reads it; only player-valued kinds map.
+bool parseSpawnerForm(const QString &form, PlayerSpec &spec)
+{
+    const QString prefix = QStringLiteral("Spawner>");
+    if (!form.startsWith(prefix)) {
+        return false;
+    }
+    const PlayerSpec inner = PlayerSpec::parse(form.mid(prefix.size()));
+    switch (inner.kind) {
+        case PlayerSpec::Kind::TriggeredPlayer:
+        case PlayerSpec::Kind::TriggeredActivator:
+        case PlayerSpec::Kind::TriggeredCardController:
+        case PlayerSpec::Kind::TriggeredCardOwner:
+        case PlayerSpec::Kind::TriggeredDefendingPlayer:
+        case PlayerSpec::Kind::TriggeredAttackerController:
+        case PlayerSpec::Kind::TriggeredBlockerController:
+        case PlayerSpec::Kind::TriggeredTarget:
+        case PlayerSpec::Kind::TriggeredSourceController:
+            spec.kind = inner.kind;
+            return true;
+        default:
+            return false;
+    }
+}
+} // namespace
+
 PlayerSpec PlayerSpec::parse(const QString &value)
 {
     PlayerSpec spec;
     spec.form = value.trimmed();
     const QString &f = spec.form;
     using K = Kind;
-    if (isRememberedPlayer(f)) {
+    if (parseSpawnerForm(f, spec)) {
+    } else if (isRememberedPlayer(f)) {
         spec.kind = K::RememberedPlayer;
         spec.rememberedId = rememberedPlayerId(f);
     } else if (f == QLatin1String("Remembered")) {
@@ -77,12 +107,20 @@ PlayerSpec PlayerSpec::parse(const QString &value)
         spec.kind = K::EquippedOwner;
     } else if (f == QLatin1String("Player.lifeEQX")) {
         spec.kind = K::HighestLife;
+    } else if (f.startsWith(QLatin1String("Player.OpponentOf ")) || f.startsWith(QLatin1String("OpponentOf "))) {
+        spec.kind = K::OpponentOf;
+        spec.innerForm = f.mid(f.indexOf(QLatin1Char(' ')) + 1).trimmed();
+    } else if (f == QLatin1String("Player.LostLifeThisTurn") || f == QLatin1String("LostLifeThisTurn")) {
+        spec.kind = K::LostLifeThisTurn;
     }
     return spec;
 }
 
 bool PlayerSpec::usesTriggered() const
 {
+    if (kind == Kind::OpponentOf) {
+        return PlayerSpec::parse(innerForm).usesTriggered();
+    }
     return kind == Kind::TriggeredPlayer || kind == Kind::TriggeredActivator || kind == Kind::TriggeredCardController ||
            kind == Kind::TriggeredCardOwner || kind == Kind::TriggeredDefendingPlayer ||
            kind == Kind::TriggeredAttackerController || kind == Kind::TriggeredBlockerController ||

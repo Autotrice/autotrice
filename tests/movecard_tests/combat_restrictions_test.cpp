@@ -1,12 +1,13 @@
 /** @file combat_restrictions_test.cpp
-*  @brief Tests for combatRestrictionIssues(): the advisory issues combat-restriction statics imply. Scripts are made-up cards in Forge syntax.
-*  @ingroup Tests
-*/
+ *  @brief Tests for combatRestrictionIssues(): the advisory issues combat-restriction statics imply. Scripts are
+ * made-up cards in Forge syntax.
+ *  @ingroup Tests
+ */
 
 #include "game/game_config.h"
-#include "game/server_combat_restrictions.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_combat_restrictions.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
@@ -22,29 +23,32 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
-#include <libcockatrice/protocol/pb/event_combat_changed.pb.h>
-#include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
-#include <libcockatrice/protocol/pb/event_game_joined.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
-#include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_combat_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
+#include <libcockatrice/protocol/pb/event_game_joined.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/combat_restriction.h>
+#include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/untap_other_static.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -200,6 +204,13 @@ const char *kScripts[][2] = {
                  "UnlessDefender$ HasCardsInGraveyard_Card_GE2\n"},
     {"selfbite", "Name:Test Self Bite\nManaCost:1 R\nTypes:Creature\nPT:1/1\nS:Mode$ CantAttack | ValidCard$ Card.Self "
                  "| Target$ Player.attackedBySourceThisTurn\n"},
+    // DECLARES-COMBAT: controller overrides
+    {"warlord", "Name:Test Warlord\nManaCost:2 R\nTypes:Creature Human Soldier\nPT:2/2\n"
+                "S:Mode$ Continuous | Affected$ Player | DeclaresAttackers$ You | DeclaresBlockers$ You\n"},
+    {"plans", "Name:Test Plans\nManaCost:2 R\nTypes:Enchantment\n"
+              "S:Mode$ Continuous | Affected$ Player | DeclaresBlockers$ AttackingPlayer\n"},
+    {"evenward", "Name:Test Even Ward\nManaCost:2 W\nTypes:Enchantment\nS:Mode$ CantBlockBy | ValidAttacker$ "
+                 "Creature.YouCtrl | ValidBlocker$ Creature.cmcEven\n"},
 };
 
 std::string makeDeck()
@@ -209,19 +220,19 @@ std::string makeDeck()
         deck.addCard("Test Bear", "main");
     }
     for (const char *name :
-         {"Test Defwall",   "Test Plain Ench",     "Test Moat",       "Test Fog Bank", "Test Veil",
-          "Test Horde",     "Test Rage",           "Test Tax",        "Test Wall",     "Test Wall",
-          "Test Condx",     "Test Swamphold",      "Test Turnwall",   "Test NegSwamp", "Test Crown",
-          "Test Swarm",     "Test CondReach",      "Armored Galleon", "Test Reach",    "Test Cond",
-          "Test Gift",      "Test Prison",         "Test Annex",      "Test Archon",   "Test Walker",
-          "Test Tower",     "Test Global Library", "Test Small Hand", "Test Shrink",   "Test Muse",
-          "Test Self Rock", "Test Gated Muse",     "Battering Wurm",  "Aura Gnarlid",  "Cynical Loner",
+         {"Test Defwall",   "Test Plain Ench",     "Test Moat",        "Test Fog Bank", "Test Veil",
+          "Test Horde",     "Test Rage",           "Test Tax",         "Test Wall",     "Test Wall",
+          "Test Condx",     "Test Swamphold",      "Test Turnwall",    "Test NegSwamp", "Test Crown",
+          "Test Swarm",     "Test CondReach",      "Armored Galleon",  "Test Reach",    "Test Cond",
+          "Test Gift",      "Test Prison",         "Test Annex",       "Test Archon",   "Test Walker",
+          "Test Tower",     "Test Global Library", "Test Small Hand",  "Test Shrink",   "Test Muse",
+          "Test Self Rock", "Test Gated Muse",     "Battering Wurm",   "Aura Gnarlid",  "Cynical Loner",
           "Test Glimmer",   "Test Jace Guard",     "Test Jace Walker", "Test Opp Watch"}) {
         deck.addCard(name, "main");
     }
-    for (const char *name :
-         {"Test Stasis", "Test Shackle", "Test Lobster Ban", "Test Legion", "Test Aura Ward", "Test Leash",
-          "Test Bridge", "Test Queen", "Test Mindful", "Test Gargoyle", "Test Glimmer", "Test Self Bite"}) {
+    for (const char *name : {"Test Stasis", "Test Shackle", "Test Lobster Ban", "Test Legion", "Test Aura Ward",
+                             "Test Leash", "Test Bridge", "Test Queen", "Test Mindful", "Test Gargoyle", "Test Glimmer",
+                             "Test Self Bite", "Test Warlord", "Test Plans", "Test Even Ward"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -332,8 +343,9 @@ protected:
         return nullptr;
     }
 
-
-    static CombatAttack attack(const Server_Card *attacker, int attackerPlayer, int defender,
+    static CombatAttack attack(const Server_Card *attacker,
+                               int attackerPlayer,
+                               int defender,
                                QList<QPair<int, const Server_Card *>> blockers = {})
     {
         CombatAttack result;
@@ -664,7 +676,7 @@ TEST_F(RestrictionTest, TargetPlaneswalkerOppCtrlReadsFromTheAttackedPlaneswalke
     Server_Card *bear = put(players[0], "Test Bear");
     put(players[1], "Test Opp Watch");
     Server_Card *theirWalker = put(players[1], "Test Walker"); // P1's own planeswalker: not an opponent's.
-    Server_Card *otherWalker = put(players[2], "Test Walker");  // P2's planeswalker: an opponent of P1.
+    Server_Card *otherWalker = put(players[2], "Test Walker"); // P2's planeswalker: an opponent of P1.
 
     CombatAttack onOwn = attack(bear, 0, 1);
     onOwn.defenderCardId = theirWalker->getId();
@@ -744,14 +756,21 @@ TEST_F(RestrictionTest, HandSizeFixedAndRaiseAdjustCleanupThreshold)
 TEST_F(RestrictionTest, UntapOtherPlayerParsesAndRefusesGates)
 {
     using rules::UntapOtherStatic;
-    EXPECT_TRUE(UntapOtherStatic::parse(rules::ScriptAbility::parse(
-                    QStringLiteral("Mode$ UntapOtherPlayer | ValidCard$ Creature.YouCtrl,Land.YouCtrl"))).isSupported());
-    EXPECT_TRUE(UntapOtherStatic::parse(rules::ScriptAbility::parse(
-                    QStringLiteral("Mode$ UntapOtherPlayer | ValidCard$ Permanent.YouCtrl | ValidPlayer$ Opponent"))).isSupported());
-    EXPECT_FALSE(UntapOtherStatic::parse(rules::ScriptAbility::parse(
-                     QStringLiteral("Mode$ UntapOtherPlayer | ValidCard$ Creature.YouCtrl | IsPresent$ Card.Self"))).isSupported());
-    EXPECT_FALSE(UntapOtherStatic::parse(rules::ScriptAbility::parse(
-                     QStringLiteral("Mode$ UntapOtherPlayer | ValidCard$ Creature.YouCtrl | EffectZone$ Command"))).isSupported());
+    EXPECT_TRUE(UntapOtherStatic::parse(rules::ScriptAbility::parse(QStringLiteral(
+                                            "Mode$ UntapOtherPlayer | ValidCard$ Creature.YouCtrl,Land.YouCtrl")))
+                    .isSupported());
+    EXPECT_TRUE(
+        UntapOtherStatic::parse(rules::ScriptAbility::parse(QStringLiteral(
+                                    "Mode$ UntapOtherPlayer | ValidCard$ Permanent.YouCtrl | ValidPlayer$ Opponent")))
+            .isSupported());
+    EXPECT_FALSE(
+        UntapOtherStatic::parse(rules::ScriptAbility::parse(QStringLiteral(
+                                    "Mode$ UntapOtherPlayer | ValidCard$ Creature.YouCtrl | IsPresent$ Card.Self")))
+            .isSupported());
+    EXPECT_FALSE(
+        UntapOtherStatic::parse(rules::ScriptAbility::parse(QStringLiteral(
+                                    "Mode$ UntapOtherPlayer | ValidCard$ Creature.YouCtrl | EffectZone$ Command")))
+            .isSupported());
     EXPECT_FALSE(UntapOtherStatic::parse(rules::ScriptAbility::parse(QStringLiteral(
                                              "Mode$ UntapOtherPlayer | ValidCard$ Creature.Unreadable+YouCtrl")))
                      .isSupported());
@@ -950,7 +969,8 @@ TEST_F(RestrictionTest, CanAttackDefenderLetsADefenderDeclare)
     CardToMove move;
     move.set_card_id(reach->getId());
     GameEventStorage ges3;
-    ASSERT_EQ(players[0]->moveCard(ges3, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE), 0, 0),
+    ASSERT_EQ(players[0]->moveCard(ges3, zone(players[0], ZoneNames::TABLE), {&move},
+                                   zone(players[0], ZoneNames::GRAVE), 0, 0),
               Response::RespOk);
     Server_Card *wall2 = put(players[0], "Test Wall");
     ASSERT_NE(wall2, nullptr);
@@ -973,11 +993,13 @@ TEST_F(RestrictionTest, UnlessDefenderNegatedMonarchAndFewerCreaturesHold)
     CardToMove move;
     move.set_card_id(negSwamp->getId());
     GameEventStorage ges;
-    ASSERT_EQ(players[1]->moveCard(ges, zone(players[1], ZoneNames::TABLE), {&move}, zone(players[1], ZoneNames::GRAVE), 0, 0),
+    ASSERT_EQ(players[1]->moveCard(ges, zone(players[1], ZoneNames::TABLE), {&move}, zone(players[1], ZoneNames::GRAVE),
+                                   0, 0),
               Response::RespOk);
 
-    // hasFewerCreaturesInPlayThanYou: P1 controls Test Swarm (0 creatures), P0 has 1 bear -> blocked (0 < 1? wait: defender P1 has 0 < controller P1? Wait: controller is P1!)
-    // Put Swarm under P0 so controller=P0 (2 creatures) vs defender=P1 (0 creatures): 0 < 2 -> allowed; give P1 2 creatures -> blocked.
+    // hasFewerCreaturesInPlayThanYou: P1 controls Test Swarm (0 creatures), P0 has 1 bear -> blocked (0 < 1? wait:
+    // defender P1 has 0 < controller P1? Wait: controller is P1!) Put Swarm under P0 so controller=P0 (2 creatures) vs
+    // defender=P1 (0 creatures): 0 < 2 -> allowed; give P1 2 creatures -> blocked.
     put(players[0], "Test Bear");
     Server_Card *swarm = put(players[0], "Test Swarm");
     EXPECT_TRUE(issues({attack(bear, 0, 1)}).isEmpty());
@@ -985,7 +1007,8 @@ TEST_F(RestrictionTest, UnlessDefenderNegatedMonarchAndFewerCreaturesHold)
     put(players[1], "Test Bear");
     EXPECT_EQ(issues({attack(bear, 0, 1)}).size(), 1);
     move.set_card_id(swarm->getId());
-    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE), 0, 0),
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE),
+                                   0, 0),
               Response::RespOk);
 
     // isMonarch,IsPoisoned: blocked until defender becomes Monarch.
@@ -1097,4 +1120,119 @@ TEST_F(RestrictionTest, TargetAttackedBySourceThisTurnFlagsOnlyARepeatAttackOnTh
     remove.set_remove(true);
     ASSERT_EQ(players[0]->cmdDeclareAttacker(remove, rc, ges), Response::RespOk);
     EXPECT_TRUE(issues({attack(biter, 0, 1)}).isEmpty());
+}
+
+TEST_F(RestrictionTest, CantBlockByReadsTheBlockersManaValueParity)
+{
+    startGame();
+    Server_Card *attacker = put(players[0], "Test Bear");
+    Server_Card *odd = put(players[1], "Test Wall");  // mana value 1
+    Server_Card *even = put(players[1], "Test Bear"); // mana value 2
+    put(players[0], "Test Even Ward");
+    EXPECT_TRUE(issues({attack(attacker, 0, 1, {{1, odd}})}).isEmpty());
+    const auto blocked = issues({attack(attacker, 0, 1, {{1, even}})});
+    ASSERT_EQ(blocked.size(), 1);
+    EXPECT_TRUE(blocked[0].reason.contains("Test Even Ward"));
+}
+
+// ---- DECLARES-COMBAT: `DeclaresAttackers$` / `DeclaresBlockers$` controller overrides ----
+
+TEST_F(RestrictionTest, DeclaresCombatReadsPlayerSelectorsAndDeclarers)
+{
+    using rules::DeclaresCombat;
+    const auto parse = [](const char *line) {
+        return DeclaresCombat::parse(rules::ScriptAbility::parse(QString::fromLatin1(line)));
+    };
+    EXPECT_TRUE(
+        parse("Mode$ Continuous | Affected$ Player | DeclaresAttackers$ You | DeclaresBlockers$ AttackingPlayer")
+            .isSupported());
+    EXPECT_TRUE(parse("Mode$ Continuous | Affected$ Player.Opponent | DeclaresBlockers$ You").isSupported());
+    // Only player selectors and known declarers are read.
+    EXPECT_FALSE(parse("Mode$ Continuous | Affected$ Creature | DeclaresBlockers$ You").isSupported());
+    EXPECT_FALSE(parse("Mode$ Continuous | Affected$ Player | DeclaresBlockers$ Opponent").isSupported());
+    EXPECT_FALSE(parse("Mode$ Continuous | Affected$ Player | DeclaresBlockers$ You | Target$ You").isSupported());
+    EXPECT_FALSE(parse("Mode$ CantAttack | ValidCard$ Creature").present);
+}
+
+TEST_F(RestrictionTest, DeclaresCombatStaticHasNoSupportVeto)
+{
+    const rules::CardFace face;
+    const QStringList reasons = rules::checkStaticLine(
+        face,
+        rules::ScriptAbility::parse(QStringLiteral("Mode$ Continuous | Affected$ Player | DeclaresBlockers$ You")));
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(",").toStdString();
+}
+
+TEST_F(RestrictionTest, DeclaresAttackersMovesTheDeclarationToTheStaticsController)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    put(players[1], "Test Warlord");
+    game->setActivePhase(5);
+    Command_DeclareAttacker cmd;
+    cmd.set_card_id(bear->getId());
+    cmd.set_defender_player_id(1);
+    {
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_NE(players[0]->cmdDeclareAttacker(cmd, rc, ges), Response::RespOk)
+            << "the Warlord's controller declares for the active player";
+    }
+    {
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(players[1]->cmdDeclareAttacker(cmd, rc, ges), Response::RespOk);
+    }
+    ASSERT_EQ(game->getCombat().getAttacks().size(), 1);
+    EXPECT_EQ(game->getCombat().getAttacks()[0].attackerPlayerId, 0);
+    EXPECT_EQ(game->getCombat().getAttacks()[0].attackerCardId, bear->getId());
+}
+
+TEST_F(RestrictionTest, DeclaresBlockersMovesTheBlockAndConfirmationToTheAttackingPlayer)
+{
+    startGame();
+    Server_Card *attacker = put(players[0], "Test Bear");
+    Server_Card *blocker = put(players[1], "Test Bear");
+    put(players[0], "Test Plans"); // the attacking player chooses how each creature blocks
+    game->setActivePhase(5);
+    {
+        Command_DeclareAttacker cmd;
+        cmd.set_card_id(attacker->getId());
+        cmd.set_defender_player_id(1);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdDeclareAttacker(cmd, rc, ges), Response::RespOk);
+    }
+    {
+        Command_ConfirmCombat cmd;
+        cmd.set_step(Command_ConfirmCombat::ATTACKERS);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdConfirmCombat(cmd, rc, ges), Response::RespOk);
+    }
+    game->setActivePhase(6);
+    Command_DeclareBlocker block;
+    block.set_card_id(blocker->getId());
+    block.set_attacker_player_id(0);
+    block.set_attacker_card_id(attacker->getId());
+    {
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_NE(players[1]->cmdDeclareBlocker(block, rc, ges), Response::RespOk)
+            << "the defending player no longer declares their own blocks";
+    }
+    {
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(players[0]->cmdDeclareBlocker(block, rc, ges), Response::RespOk);
+    }
+    ASSERT_EQ(game->getCombat().blockedAttackCount(1, blocker->getId()), 1);
+    {
+        Command_ConfirmCombat cmd;
+        cmd.set_step(Command_ConfirmCombat::BLOCKERS);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(players[0]->cmdConfirmCombat(cmd, rc, ges), Response::RespOk);
+    }
+    EXPECT_TRUE(game->getCombat().getBlockConfirmedBy().contains(1));
 }

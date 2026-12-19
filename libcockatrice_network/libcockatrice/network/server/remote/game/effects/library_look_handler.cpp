@@ -4,6 +4,8 @@
 // the responder; everyone else gets the prompt without options and a LIBRARY_LOOKED notice that names no card.
 // Planning reads the library once and changes nothing; the answers are stored as card ids, so an answer that no
 // longer fits the library (a shuffle, a draw) refuses the resolve instead of acting on the wrong card.
+// WithMayLook$ keeps a permission on the exiled cards so the activator's zone view shows them while they are face
+// down; ForceRevealToController$ / ForceRevealToChoser$ send the looked cards to that player privately.
 
 #include "../effect_handler.h"
 #include "../effect_support.h"
@@ -17,12 +19,14 @@
 #include "../server_player.h"
 #include "../server_rules_support.h"
 #include "defined_choosers.h"
+#include "server_response_containers.h"
 
 #include <QHash>
 #include <QSet>
 #include <QVariant>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_reveal_cards.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -182,6 +186,7 @@ struct LookResult
 {
     Server_Player *player = nullptr;
     QList<int> looked;          ///< the top cards when planned, top first
+    QList<int> lookedAt;        ///< the library position of each looked card, for a private reveal
     QList<int> top;             ///< cards that stay on top, top first
     QList<int> bottom;          ///< cards that go to the bottom, the first of them the highest
     QList<int> mid;             ///< cards that go to a fixed place N from the top (`LibraryPosition$ N`, N >= 1)
@@ -199,6 +204,11 @@ struct LookResult
     QString withCountersType;   ///< normalized counter type (e.g. "P1P1") for Dig | DestinationZone$ Battlefield
     int withCountersAmount = 0;
     QHash<int, QString> manualTableReasons; ///< card id -> manual follow-up notice after entering the battlefield
+    /// DIG-WITHMAYLOOK: the player who may look at the face-down exiled cards (the activator), -1 without
+    /// WithMayLook$.
+    int mayLookPlayerId = -1;
+    /// ForceRevealToController$ / ForceRevealToChoser$: players shown the looked cards in a private reveal.
+    QList<int> privateRevealTo;
 };
 
 /// Does one player's look. Execute rechecks that the top of the library is what was planned; if it moved on the look
@@ -236,6 +246,26 @@ public:
             ges.enqueueGameEvent(notice, caster->getPlayerId());
             return;
         }
+        // ForceRevealToController$ / ForceRevealToChoser$ (and WithMayLook$, as in Forge's revealTo): the activator or
+        // the chooser is shown the looked cards in a private reveal, before any of them moves.
+        if (!result.privateRevealTo.isEmpty() && !result.looked.isEmpty()) {
+            Event_RevealCards reveal;
+            reveal.set_zone_name(ZoneNames::DECK);
+            for (int i = 0; i < result.looked.size(); ++i) {
+                const int position = result.lookedAt.value(i, i);
+                Server_Card *card = deck->getCards().value(position, nullptr);
+                if (!card || card->getId() != result.looked[i]) {
+                    continue;
+                }
+                reveal.add_card_id(position);
+                card->getInfo(reveal.add_cards());
+            }
+            if (reveal.cards_size() > 0) {
+                for (int recipient : result.privateRevealTo) {
+                    ges.enqueueGameEvent(reveal, player->getPlayerId(), GameEventStorageItem::SendToPrivate, recipient);
+                }
+            }
+        }
         Server_CardZone *exileZone = player->getZones().value(ZoneNames::EXILE);
         Server_CardZone *tableZone = player->getZones().value(ZoneNames::TABLE);
         QList<int> movedGrave;
@@ -260,6 +290,25 @@ public:
             if (exileZone && card && moveFromLibrary(player, ges, id, exileZone, 0, result.exileFaceDown)) {
                 movedExile.append(card->getId());
                 exileOldIds.append(id);
+            }
+        }
+        // DIG-WITHMAYLOOK: the activator may look at the exiled face-down cards. The permission lives on the card (so
+        // their zone view keeps showing it), and they are sent the faces now since the move event hides them.
+        if (result.mayLookPlayerId >= 0 && exileZone && !movedExile.isEmpty()) {
+            Event_RevealCards reveal;
+            reveal.set_zone_name(ZoneNames::EXILE);
+            for (int id : movedExile) {
+                Server_Card *card = exileZone->getCard(id);
+                if (!card) {
+                    continue;
+                }
+                card->addMayLookFaceDown(result.mayLookPlayerId);
+                reveal.add_card_id(id);
+                card->getInfo(reveal.add_cards(), true);
+            }
+            if (reveal.cards_size() > 0) {
+                ges.enqueueGameEvent(reveal, player->getPlayerId(), GameEventStorageItem::SendToPrivate,
+                                     result.mayLookPlayerId);
             }
         }
         for (int id : result.table) {
@@ -620,15 +669,15 @@ public:
             return reason;
         }
         const bool exileFaceDown = link.param(QStringLiteral("ExileFaceDown")).trimmed() == QLatin1String("True");
-        // WithMayLook$: the owner already sees their own face-down exile; another player's would need a permission.
-        if (isDig && link.param(QStringLiteral("WithMayLook")).trimmed() == QLatin1String("True")) {
-            for (Server_Player *p : lookers) {
-                if (ctx.targeted || p != ctx.caster || !exileFaceDown || pickedZone != QLatin1String(ZoneNames::EXILE)) {
-                    return QStringLiteral("Dig may-look at another player's exiled cards is not supported; resolve it "
-                                          "by hand");
-                }
-            }
-        }
+        // DIG-WITHMAYLOOK: the activator may look at the face-down exiled cards, whoever's library they came from
+        // (the permission is kept per card). ForceRevealToController$ / ForceRevealToChoser$ show the looked cards to
+        // them privately.
+        const bool withMayLook = isDig && exileFaceDown && pickedZone == QLatin1String(ZoneNames::EXILE) &&
+                                 link.param(QStringLiteral("WithMayLook")).trimmed() == QLatin1String("True");
+        const bool forceRevealToController =
+            link.param(QStringLiteral("ForceRevealToController")).trimmed() == QLatin1String("True");
+        const bool forceRevealToChoser =
+            link.param(QStringLiteral("ForceRevealToChoser")).trimmed() == QLatin1String("True");
         QString withCountersType;
         int withCountersAmount = 0;
         if (isDig && (link.has(QStringLiteral("WithCounters")) || link.has(QStringLiteral("WithCountersAmount")))) {
@@ -662,6 +711,8 @@ public:
                 return QStringLiteral("Dig puts another player's cards where the server doesn't; resolve it by hand");
             }
             const QString yours = chooser == p ? QStringLiteral("your") : p->getPlayerName() + QStringLiteral("'s");
+            const int chooserPlayerId = chooser ? chooser->getPlayerId() : -1;
+            const int activatorId = ctx.caster ? ctx.caster->getPlayerId() : -1;
             // The top cards as they will be once the earlier links have taken theirs out of the library.
             QList<Server_Card *> looked;
             QList<int> positions;
@@ -685,8 +736,18 @@ public:
             QHash<int, int> positionById;
             for (int i = 0; i < looked.size(); ++i) {
                 result.looked.append(looked[i]->getId());
+                result.lookedAt.append(positions[i]);
                 byKey.insert(keyOf(looked[i]), looked[i]);
                 positionById.insert(looked[i]->getId(), positions[i]);
+            }
+            if ((forceRevealToController || withMayLook) && activatorId >= 0) {
+                result.privateRevealTo.append(activatorId);
+            }
+            if (forceRevealToChoser && chooserPlayerId >= 0 && !result.privateRevealTo.contains(chooserPlayerId)) {
+                result.privateRevealTo.append(chooserPlayerId);
+            }
+            if (withMayLook) {
+                result.mayLookPlayerId = activatorId;
             }
             // The option's card id is the card's place in the library, since the prompt looks cards up in the
             // hidden library by position; the key is the card's id, which stays valid for the stored answers.

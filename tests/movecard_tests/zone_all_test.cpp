@@ -264,13 +264,14 @@ TEST_F(ZoneAllTest, SupportCheck)
              "SP$ ChangeZoneAll | ChangeType$ Card | Origin$ Hand | Destination$ Exile",
              "SP$ ChangeZoneAll | ChangeType$ Card | Origin$ Library | Destination$ Exile",
              "SP$ ChangeZoneAll | ChangeType$ Card | Origin$ Graveyard | Destination$ Library",
+             // A missing ChangeType$ is every card, as the resolver reads it.
+             "SP$ ChangeZoneAll | Origin$ Graveyard | Destination$ Hand",
          }) {
         EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(ok)), QStringList{}) << ok;
     }
     for (const char *manual : {
              "SP$ ChangeZoneAll | ChangeType$ Card | Origin$ Graveyard | Destination$ Hand | Tapped$ True",
              "SP$ ChangeZoneAll | ChangeType$ Card | Origin$ Graveyard | Destination$ Hand | ChangeNum$ 2",
-             "SP$ ChangeZoneAll | Origin$ Graveyard | Destination$ Hand",
              "SP$ ChangeZoneAll | ChangeType$ Card | Origin$ Graveyard | Destination$ Graveyard",
              "SP$ SacrificeAll | Defined$ Targeted | ValidTgts$ Creature",
              "SP$ SacrificeAll | Defined$ DelayTriggerRememberedLKI",

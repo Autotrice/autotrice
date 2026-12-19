@@ -172,14 +172,67 @@ const char *kScripts[][2] = {
      "A:AB$ Draw | Cost$ T | NumCards$ 1 | SpellDescription$ Draw a card.\n"
      "S:Mode$ CastWithFlash | ValidCard$ Card.Self | ValidSA$ Activated.Loyalty | Caster$ You | Description$ Flash "
      "loyalty.\n"},
+    {"chill", "Name:Test Chill\nManaCost:1\nTypes:Enchantment\n"
+              "S:Mode$ CantDraw | ValidPlayer$ Opponent | Description$ Opponents can't draw cards.\n"},
+    {"narset", "Name:Test Narset\nManaCost:1\nTypes:Enchantment\n"
+               "S:Mode$ CantDraw | ValidPlayer$ Opponent | DrawLimit$ 1 | Description$ Each opponent can't draw more "
+               "than one card each turn.\n"},
+    {"guard", "Name:Test Sac Guard\nManaCost:1\nTypes:Enchantment\n"
+              "S:Mode$ CantSacrifice | ValidCard$ Creature.YouCtrl | Description$ Your creatures can't be "
+              "sacrificed.\n"},
+    {"sacspell", "Name:Test Sacrifice Spell\nManaCost:B\nTypes:Sorcery\n"
+                 "A:SP$ Sacrifice | Defined$ You | SacValid$ Creature | Amount$ 1\n"},
+    {"ward", "Name:Test Counter Ward\nManaCost:1\nTypes:Enchantment\n"
+             "S:Mode$ CantPutCounter | ValidCard$ Creature.YouCtrl | CounterType$ P1P1 | Description$ Creatures you "
+             "control can't have +1/+1 counters put on them.\n"},
+    {"grower", "Name:Test Grower\nManaCost:1\nTypes:Creature Bear\nPT:2/2\n"
+               "A:AB$ PutCounter | Cost$ 0 | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1 | SpellDescription$ "
+               "Put a +1/+1 counter on CARDNAME.\n"},
+    {"expgiver", "Name:Test Exp Giver\nManaCost:1\nTypes:Sorcery\n"
+                 "A:SP$ PutCounter | Defined$ You | CounterType$ EXPERIENCE | CounterNum$ 1\n"},
+    {"explock", "Name:Test Exp Lock\nManaCost:1\nTypes:Enchantment\n"
+                "S:Mode$ CantPutCounter | ValidPlayer$ You | CounterType$ EXPERIENCE | Description$ You can't get "
+                "experience counters.\n"},
+    {"bind", "Name:Test Counter Bind\nManaCost:1\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
+             "S:Mode$ CantPutCounter | ValidCard$ Creature.EnchantedBy | CounterType$ P1P1 | Description$ The "
+             "enchanted creature can't have +1/+1 counters put on it.\n"},
+    {"sacsuit", "Name:Test Sac Suit\nManaCost:1\nTypes:Artifact Equipment\nK:Equip:1\n"
+                "S:Mode$ CantSacrifice | ValidCard$ Creature.EquippedBy | Description$ The equipped creature can't be "
+                "sacrificed.\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Rule of Law", "Null Lock", "Test Rock", "Combo Pin",
-                             "Flash Walker", "Test Cage", "Tap Rock", "Life Rock", "Tap Bear", "Serra Pin",
-                             "Loyalty Lock", "Test Walker", "Vedalken Orrery", "Tap Curse", "Test Binder"}) {
+    for (const char *name : {"Test Bear",
+                             "Test Bear",
+                             "Rule of Law",
+                             "Null Lock",
+                             "Test Rock",
+                             "Combo Pin",
+                             "Flash Walker",
+                             "Test Cage",
+                             "Tap Rock",
+                             "Life Rock",
+                             "Tap Bear",
+                             "Serra Pin",
+                             "Loyalty Lock",
+                             "Test Walker",
+                             "Vedalken Orrery",
+                             "Tap Curse",
+                             "Test Binder",
+                             "Test Chill",
+                             "Test Narset",
+                             "Test Sac Guard",
+                             "Test Sacrifice Spell",
+                             "Test Sacrifice Spell",
+                             "Test Counter Ward",
+                             "Test Grower",
+                             "Test Exp Giver",
+                             "Test Exp Giver",
+                             "Test Exp Lock",
+                             "Test Counter Bind",
+                             "Test Sac Suit"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 8; ++i) {
@@ -314,6 +367,75 @@ protected:
         const auto response = player->processGameCommand(command, rc, ges);
         ges.sendToGame(game);
         return response;
+    }
+
+    Response::ResponseCode send(Server_Player *player, const GameCommand &command)
+    {
+        GameEventStorage ges;
+        const auto response = player->processGameCommand(command, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    }
+
+    Response::ResponseCode drawCmd(Server_Player *player, int number)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_DrawCards::ext)->set_number(number);
+        return send(player, command);
+    }
+
+    Response::ResponseCode resolve(Server_Player *player, Server_Card *card)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_ResolveCard::ext)->set_card_id(card->getId());
+        return send(player, command);
+    }
+
+    Response::ResponseCode activate(Server_Player *player, Server_Card *card, int index)
+    {
+        Command_ActivateAbility cmd;
+        cmd.set_zone(ZoneNames::TABLE);
+        cmd.set_card_id(card->getId());
+        cmd.set_ability_index(index);
+        GameEventStorage ges;
+        return player->cmdActivateAbility(cmd, rc, ges);
+    }
+
+    /// Attaches @p card to @p host with a client's Command_AttachCard.
+    Response::ResponseCode attach(Server_Player *player, Server_Card *card, Server_Card *host)
+    {
+        Command_AttachCard cmd;
+        cmd.set_start_zone(ZoneNames::TABLE);
+        cmd.set_card_id(card->getId());
+        cmd.set_target_player_id(player->getPlayerId());
+        cmd.set_target_zone(ZoneNames::TABLE);
+        cmd.set_target_card_id(host->getId());
+        GameEventStorage ges;
+        const Response::ResponseCode response = player->cmdAttachCard(cmd, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    }
+
+    Server_Card *stackTop(Server_Player *player)
+    {
+        const QList<Server_Card *> cards = zone(player, ZoneNames::STACK)->getCards();
+        return cards.isEmpty() ? nullptr : cards.last();
+    }
+
+    static int counterOf(const Server_Card *card, const char *type)
+    {
+        const int id = card->counterIdForType(QString::fromLatin1(type));
+        return id < 0 ? 0 : card->getCounter(id);
+    }
+
+    static int playerCounterOf(const Server_Player *player, const QString &name)
+    {
+        for (const Server_Counter *counter : player->getCounters()) {
+            if (counter->getName().compare(name, Qt::CaseInsensitive) == 0) {
+                return counter->getCount();
+            }
+        }
+        return 0;
     }
 
     int landsPlayed(int playerId)
@@ -593,6 +715,21 @@ TEST_F(CastRestrictTest, CantBeActivatedRefusesTheAutomatedActivationOnly)
     EXPECT_EQ(play(p, ZoneNames::TABLE, rock, ZoneNames::GRAVE), Response::RespOk);
 }
 
+TEST_F(CastRestrictTest, CantBeActivatedEndsWhenItsSourceLeaves)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    Server_Player *other = players[1 - p->getPlayerId()];
+    Server_Card *rock = place(p, "Test Rock", ZoneNames::DECK, ZoneNames::TABLE);
+    Server_Card *lock = place(other, "Null Lock", ZoneNames::DECK, ZoneNames::TABLE);
+    ASSERT_NE(rock, nullptr);
+    ASSERT_NE(lock, nullptr);
+    const rules::ScriptAbility tapAb = rules::ScriptAbility::parse(QStringLiteral("AB$ Draw | Cost$ T | NumCards$ 1"));
+    EXPECT_FALSE(serverrules::activationRefusal(game, server.library, p->getPlayerId(), rock, &tapAb).isEmpty());
+    ASSERT_EQ(play(other, ZoneNames::TABLE, lock, ZoneNames::GRAVE), Response::RespOk);
+    EXPECT_TRUE(serverrules::activationRefusal(game, server.library, p->getPlayerId(), rock, &tapAb).isEmpty());
+}
+
 TEST_F(CastRestrictTest, HasTapCostRefusesOnlyAbilitiesWithTapInTheCost)
 {
     startGame();
@@ -763,6 +900,123 @@ TEST_F(CastRestrictTest, NumLimitCountsHandCastAgainstSecondCastFromGraveyard)
     EXPECT_EQ(p->cmdPayCost(pay, rc, ges), Response::RespContextError);
 }
 
+TEST(CastRestrictParser, CantActionStaticsAreReadAndUnreadableFormsStayManual)
+{
+    // CANT-ACTION: the non-combat Cant* statics and IgnoreLegendRule.
+    EXPECT_TRUE(reasonsOf("S:Mode$ CantDraw | ValidPlayer$ Player").isEmpty());
+    EXPECT_TRUE(reasonsOf("S:Mode$ CantDraw | ValidPlayer$ Opponent | DrawLimit$ 1").isEmpty());
+    // Only an Effect's own static lives in the command zone.
+    EXPECT_FALSE(reasonsOf("S:Mode$ CantDraw | ValidPlayer$ Player | EffectZone$ Command").isEmpty());
+    EXPECT_FALSE(reasonsOf("S:Mode$ CantDraw | ValidPlayer$ Player | DrawLimit$ X").isEmpty());
+    EXPECT_TRUE(reasonsOf("S:Mode$ CantSacrifice | ValidCard$ Creature.YouCtrl").isEmpty());
+    EXPECT_TRUE(reasonsOf("S:Mode$ CantSacrifice | ValidCard$ Card.Self | ForCost$ True").isEmpty());
+    EXPECT_TRUE(reasonsOf("S:Mode$ CantSacrifice | ValidCause$ Spell,Activated").isEmpty());
+    // A cause the server can't judge stays manual.
+    EXPECT_FALSE(reasonsOf("S:Mode$ CantSacrifice | ValidCause$ Triggered.YouCtrl").isEmpty());
+    EXPECT_TRUE(reasonsOf("S:Mode$ CantPutCounter | ValidCard$ Creature.OppCtrl | CounterType$ P1P1").isEmpty());
+    EXPECT_TRUE(reasonsOf("S:Mode$ CantPutCounter | ValidPlayer$ You | CounterType$ POISON").isEmpty());
+    EXPECT_FALSE(reasonsOf("S:Mode$ CantPutCounter | ValidPlayer$ Player.IsRemembered").isEmpty());
+    EXPECT_TRUE(reasonsOf("S:Mode$ IgnoreLegendRule | ValidCard$ Permanent.YouCtrl").isEmpty());
+    EXPECT_TRUE(reasonsOf("S:Mode$ IgnoreLegendRule").isEmpty());
+    EXPECT_FALSE(reasonsOf("S:Mode$ IgnoreLegendRule | ValidCard$ Permanent.YouCtrl | Foo$ Bar").isEmpty());
+}
+
+TEST_F(CastRestrictTest, CantDrawSkipsTheNamedPlayersDrawsUntilTheSourceLeaves)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    Server_Player *other = players[1 - p->getPlayerId()];
+    Server_Card *chill = place(p, "Test Chill", ZoneNames::DECK, ZoneNames::TABLE);
+    ASSERT_NE(chill, nullptr);
+    const int mine = zone(p, ZoneNames::HAND)->getCards().size();
+    const int theirs = zone(other, ZoneNames::HAND)->getCards().size();
+    EXPECT_EQ(drawCmd(p, 1), Response::RespOk);
+    EXPECT_EQ(zone(p, ZoneNames::HAND)->getCards().size(), mine + 1); // ValidPlayer$ Opponent: not its controller
+    EXPECT_EQ(drawCmd(other, 1), Response::RespOk);
+    EXPECT_EQ(zone(other, ZoneNames::HAND)->getCards().size(), theirs); // the draw is skipped
+    // The restriction ends when its source leaves the battlefield.
+    ASSERT_EQ(play(p, ZoneNames::TABLE, chill, ZoneNames::GRAVE), Response::RespOk);
+    EXPECT_EQ(drawCmd(other, 1), Response::RespOk);
+    EXPECT_EQ(zone(other, ZoneNames::HAND)->getCards().size(), theirs + 1);
+}
+
+TEST_F(CastRestrictTest, CantDrawLimitCapsEachTurnAndResetsOnTheNextTurn)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    Server_Player *other = players[1 - p->getPlayerId()];
+    ASSERT_NE(place(p, "Test Narset", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
+    const int theirs = zone(other, ZoneNames::HAND)->getCards().size();
+    EXPECT_EQ(drawCmd(other, 3), Response::RespOk);
+    EXPECT_EQ(zone(other, ZoneNames::HAND)->getCards().size(), theirs + 1); // DrawLimit$ 1
+    ASSERT_EQ(nextTurn(p), Response::RespOk);                               // a new turn resets the count
+    EXPECT_EQ(drawCmd(other, 1), Response::RespOk);
+    EXPECT_EQ(zone(other, ZoneNames::HAND)->getCards().size(), theirs + 2);
+}
+
+TEST_F(CastRestrictTest, CantSacrificeKeepsTheProtectedCreatureUntilTheSourceLeaves)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    Server_Card *bear = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::TABLE);
+    Server_Card *guard = place(p, "Test Sac Guard", ZoneNames::DECK, ZoneNames::TABLE);
+    Server_Card *spell = place(p, "Test Sacrifice Spell", ZoneNames::DECK, ZoneNames::HAND);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(guard, nullptr);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(play(p, ZoneNames::HAND, spell, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(resolve(p, spell), Response::RespOk);
+    EXPECT_TRUE(zone(p, ZoneNames::TABLE)->getCards().contains(bear)); // CantSacrifice stops it
+    // Source gone: the next sacrifice happens.
+    ASSERT_EQ(play(p, ZoneNames::TABLE, guard, ZoneNames::GRAVE), Response::RespOk);
+    Server_Card *second = place(p, "Test Sacrifice Spell", ZoneNames::DECK, ZoneNames::HAND);
+    ASSERT_NE(second, nullptr);
+    ASSERT_EQ(play(p, ZoneNames::HAND, second, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(resolve(p, second), Response::RespOk);
+    EXPECT_FALSE(zone(p, ZoneNames::TABLE)->getCards().contains(bear));
+    EXPECT_TRUE(zone(p, ZoneNames::GRAVE)->getCards().contains(bear));
+}
+
+TEST_F(CastRestrictTest, CantPutCounterStopsTheNamedCounterKindUntilTheSourceLeaves)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    Server_Card *grower = place(p, "Test Grower", ZoneNames::DECK, ZoneNames::TABLE);
+    Server_Card *ward = place(p, "Test Counter Ward", ZoneNames::DECK, ZoneNames::TABLE);
+    ASSERT_NE(grower, nullptr);
+    ASSERT_NE(ward, nullptr);
+    auto grow = [&]() {
+        ASSERT_EQ(activate(p, grower, 0), Response::RespOk);
+        Server_Card *token = stackTop(p);
+        ASSERT_NE(token, nullptr);
+        ASSERT_EQ(resolve(p, token), Response::RespOk);
+    };
+    grow();
+    EXPECT_EQ(counterOf(grower, "+1/+1"), 0); // CantPutCounter | CounterType$ P1P1
+    ASSERT_EQ(play(p, ZoneNames::TABLE, ward, ZoneNames::GRAVE), Response::RespOk);
+    grow();
+    EXPECT_EQ(counterOf(grower, "+1/+1"), 1);
+}
+
+TEST_F(CastRestrictTest, CantPutCounterValidPlayerStopsPlayerCountersUntilTheSourceLeaves)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    Server_Card *lock = place(p, "Test Exp Lock", ZoneNames::DECK, ZoneNames::TABLE);
+    Server_Card *first = place(p, "Test Exp Giver", ZoneNames::DECK, ZoneNames::HAND);
+    ASSERT_NE(lock, nullptr);
+    ASSERT_NE(first, nullptr);
+    ASSERT_EQ(play(p, ZoneNames::HAND, first, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(resolve(p, first), Response::RespOk);
+    EXPECT_EQ(playerCounterOf(p, "experience"), 0); // CantPutCounter | ValidPlayer$ You
+    ASSERT_EQ(play(p, ZoneNames::TABLE, lock, ZoneNames::GRAVE), Response::RespOk);
+    Server_Card *second = place(p, "Test Exp Giver", ZoneNames::DECK, ZoneNames::HAND);
+    ASSERT_NE(second, nullptr);
+    ASSERT_EQ(play(p, ZoneNames::HAND, second, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(resolve(p, second), Response::RespOk);
+    EXPECT_EQ(playerCounterOf(p, "experience"), 1);
+}
+
 TEST_F(CastRestrictTest, LoyaltyOnlyRestrictionAndCastWithFlashLoyalty)
 {
     startGame();
@@ -790,6 +1044,51 @@ TEST_F(CastRestrictTest, LoyaltyOnlyRestrictionAndCastWithFlashLoyalty)
     tapCmd.set_ability_index(1);
     GameEventStorage ges1;
     EXPECT_EQ(opp->cmdActivateAbility(tapCmd, rc, ges1), Response::RespOk);
+}
+
+TEST_F(CastRestrictTest, CantPutCounterOnAnEnchantedCreatureUsesTheAuraSelector)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    Server_Card *grower = place(p, "Test Grower", ZoneNames::DECK, ZoneNames::TABLE);
+    Server_Card *bind = place(p, "Test Counter Bind", ZoneNames::DECK, ZoneNames::TABLE);
+    ASSERT_NE(grower, nullptr);
+    ASSERT_NE(bind, nullptr);
+    ASSERT_EQ(attach(p, bind, grower), Response::RespOk);
+    auto grow = [&]() {
+        ASSERT_EQ(activate(p, grower, 0), Response::RespOk);
+        Server_Card *token = stackTop(p);
+        ASSERT_NE(token, nullptr);
+        ASSERT_EQ(resolve(p, token), Response::RespOk);
+    };
+    grow();
+    EXPECT_EQ(counterOf(grower, "+1/+1"), 0); // CantPutCounter | ValidCard$ Creature.EnchantedBy
+    ASSERT_EQ(play(p, ZoneNames::TABLE, bind, ZoneNames::GRAVE), Response::RespOk);
+    grow();
+    EXPECT_EQ(counterOf(grower, "+1/+1"), 1);
+}
+
+TEST_F(CastRestrictTest, CantSacrificeOnAnEquippedCreatureUsesTheEquipmentSelector)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    Server_Card *bear = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::TABLE);
+    Server_Card *suit = place(p, "Test Sac Suit", ZoneNames::DECK, ZoneNames::TABLE);
+    Server_Card *spell = place(p, "Test Sacrifice Spell", ZoneNames::DECK, ZoneNames::HAND);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(suit, nullptr);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(attach(p, suit, bear), Response::RespOk);
+    ASSERT_EQ(play(p, ZoneNames::HAND, spell, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(resolve(p, spell), Response::RespOk);
+    EXPECT_TRUE(zone(p, ZoneNames::TABLE)->getCards().contains(bear)); // CantSacrifice protects the equipped creature
+    ASSERT_EQ(play(p, ZoneNames::TABLE, suit, ZoneNames::GRAVE), Response::RespOk);
+    Server_Card *second = place(p, "Test Sacrifice Spell", ZoneNames::DECK, ZoneNames::HAND);
+    ASSERT_NE(second, nullptr);
+    ASSERT_EQ(play(p, ZoneNames::HAND, second, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(resolve(p, second), Response::RespOk);
+    EXPECT_FALSE(zone(p, ZoneNames::TABLE)->getCards().contains(bear));
+    EXPECT_TRUE(zone(p, ZoneNames::GRAVE)->getCards().contains(bear));
 }
 
 } // namespace

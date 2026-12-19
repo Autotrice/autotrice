@@ -397,7 +397,10 @@ TEST(ScriptSupport, PlainCombatKeywordGrantsDoNotVetoTheFace)
                              "Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | AddPower$ 1",
                              "Mode$ Continuous | AffectedDefined$ Enchanted | AddToughness$ 3",
                              "Mode$ Continuous | AffectedDefined$ Enchanted | AddKeyword$ "
-                             "Protection:Card.Black:black:Card.CardUID_HostCardUID"}) {
+                             "Protection:Card.Black:black:Card.CardUID_HostCardUID",
+                             // An exception naming a card the server can read is read too (ProtectionSpec).
+                             "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ "
+                             "Protection:Card.Black:black:Aura.YouCtrl"}) {
         CardFace face;
         face.statics.append(ScriptAbility::parse(line));
         const FaceSupport s = checkSupport(face);
@@ -410,7 +413,7 @@ TEST(ScriptSupport, ParameterisedAndUnreadableKeywordGrantsStayVetoed)
 {
     for (const char *line :
          {"Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ "
-          "Protection:Card.Black:black:Aura.YouCtrl", // only the host exception is read (J2a)
+          "Protection:Card.Black:black:Odd.Thing", // an exception the selector can't read stays manual
           "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Ward:Sacrifice a creature",
           "Mode$ Continuous | AffectedDefined$ Remembered | AddKeyword$ Flying",
           "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | Condition$ TestNeverSupported",
@@ -2075,31 +2078,45 @@ TEST(ReplacementClassTest, SelfEnterStateLinesAreSupportedAndOthersAreNot)
     EXPECT_EQ(ReplacementSpec::parse(others, others.replacements[0]).kind, ReplacementSpec::UntapPrevention);
 }
 
-TEST(PanharmoniconStaticTest, ReadsOnlyTheEnteringForm)
+TEST(PanharmoniconStaticTest, ReadsTheSupportedForms)
 {
     const PanharmoniconStatic st = PanharmoniconStatic::parse(ScriptAbility::parse(
         "Mode$ Panharmonicon | ValidMode$ ChangesZone,ChangesZoneAll | ValidCard$ Permanent.YouCtrl | "
         "ValidCause$ Artifact,Creature | Destination$ Battlefield | Description$ x"));
     EXPECT_TRUE(st.isSupported());
-    // Dying, attacking, drawing and the no-ValidMode form are read too.
+    EXPECT_EQ(st.cause, PanharmoniconStatic::Cause::Moved);
+    EXPECT_EQ(st.destinationZones, QStringList{"table"});
+    // Every trigger mode the offer path knows can be doubled, with the cause its ValidCause$ is judged against.
     for (const char *line :
          {"Mode$ Panharmonicon | ValidMode$ Attacks,AttackersDeclared | ValidCard$ Permanent.YouCtrl | ValidCause$ "
           "Creature",
           "Mode$ Panharmonicon | ValidMode$ ChangesZone | ValidCard$ Permanent.YouCtrl | ValidCause$ Creature | "
           "Origin$ Battlefield | Destination$ Graveyard",
+          "Mode$ Panharmonicon | ValidMode$ ChangesZone | ValidCard$ Permanent.YouCtrl | Origin$ Battlefield",
           "Mode$ Panharmonicon | ValidMode$ Drawn | ValidCard$ Permanent.YouCtrl",
+          "Mode$ Panharmonicon | ValidMode$ LifeGained | ValidPlayer$ You | ValidCard$ Permanent.YouCtrl",
+          "Mode$ Panharmonicon | ValidMode$ SpellCast,SpellCastOrCopy | ValidCause$ Instant,Sorcery | ValidActivator$ "
+          "You | ValidCard$ Permanent.YouCtrl",
+          "Mode$ Panharmonicon | ValidMode$ Discarded,Sacrificed,CounterAdded | ValidCard$ Permanent.YouCtrl",
+          "Mode$ Panharmonicon | ValidMode$ TurnFaceUp | ValidCard$ Permanent.YouCtrl",
+          // A StaticCondition gate the server can measure.
+          "Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl | IsPresent$ Artifact.YouCtrl | PresentCompare$ GE3",
+          // Secondary$ True only marks a repeated rules-text line.
+          "Mode$ Panharmonicon | ValidMode$ Attacks | ValidCard$ Permanent.YouCtrl | ValidCause$ Creature | Secondary$ "
+          "True",
           "Mode$ Panharmonicon | ValidCard$ Creature.YouCtrl+powerLE2"}) {
         EXPECT_TRUE(PanharmoniconStatic::parse(ScriptAbility::parse(line)).isSupported()) << line;
     }
-    // Other modes, conditions, Secondary$ and a stray ValidCause stay manual.
+    // Modes with no event, mixed mode families, stray params and unreadable conditions stay manual.
     for (const char *line :
-         {"Mode$ Panharmonicon | ValidMode$ LifeGained | ValidPlayer$ You | ValidCard$ Permanent.YouCtrl",
-          "Mode$ Panharmonicon | ValidMode$ Attacks | ValidCard$ Permanent.YouCtrl | ValidCause$ Creature | Secondary$ "
-          "True",
+         {"Mode$ Panharmonicon | ValidMode$ RoomEntered | ValidCard$ Dungeon.YouOwn",
+          "Mode$ Panharmonicon | ValidMode$ Drawn,LifeGained | ValidCard$ Permanent.YouCtrl",
           "Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl | ValidCause$ Land",
           "Mode$ Panharmonicon | ValidCard$ Dwarf.YouCtrl | Condition$ EnduringStory",
           "Mode$ Panharmonicon | ValidMode$ ChangesZone | ValidCard$ Permanent.YouCtrl | ValidCause$ Land | "
-          "Destination$ Battlefield | Condition$ EnduringStory"}) {
+          "Destination$ Battlefield | Condition$ EnduringStory",
+          "Mode$ Panharmonicon | ValidMode$ Drawn | ValidCard$ Permanent.YouCtrl | ValidPlayer$ You",
+          "Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl | ValidZone$ Command"}) {
         EXPECT_FALSE(PanharmoniconStatic::parse(ScriptAbility::parse(line)).isSupported()) << line;
     }
     const CardScript panha = CardScript::parse(

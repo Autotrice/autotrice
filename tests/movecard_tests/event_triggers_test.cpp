@@ -58,6 +58,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/rules/script_support.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -1474,7 +1475,8 @@ TEST_F(EventTriggersTest, DrawSpellOffersDrawnWatchersPerCardAndUndoWithdrawsThe
     auto count = [&](const char *name) {
         int n = 0;
         for (Server_Card *offer : offers(players[0])) {
-            n += offer->getName() == name ? 1 : 0;
+            // G1a: identical offers from one event share a token; count the triggers it stands for.
+            n += offer->getName() == name ? offer->getOfferCount() : 0;
         }
         return n;
     };

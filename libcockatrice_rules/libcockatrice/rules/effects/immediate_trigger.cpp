@@ -2,6 +2,7 @@
 // library. When its optional Remembered condition holds, it puts a reflexive trigger token on the controller's stack
 // that resolves Execute$ on its own (letting the controller choose targets after the first half of the ability ran).
 
+#include "../count_expr.h"
 #include "../effect_registry.h"
 #include "../link_condition.h"
 #include "../script_support.h"
@@ -120,8 +121,8 @@ CarriedObjects carriedObjects(const QString &value)
 
 QStringList checkImmediateTrigger(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"Execute", "ConditionDefined", "ConditionPresent", "ConditionCompare",
-                                          "RememberObjects"};
+    static const QSet<QString> allowed = {"Execute",          "ConditionDefined", "ConditionPresent",
+                                          "ConditionCompare", "RememberObjects",  "TriggerAmount"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
 
     const QString execute = ability.param(QStringLiteral("Execute")).trimmed();
@@ -129,6 +130,16 @@ QStringList checkImmediateTrigger(const ScriptAbility &ability, bool playerChose
         reasons.append(QStringLiteral("param:ImmediateTrigger.Execute"));
     } else if (svars && !svars->contains(execute)) {
         reasons.append(QStringLiteral("svar-missing:") + execute);
+    }
+
+    if (ability.has(QStringLiteral("TriggerAmount"))) {
+        // The amount rides on the reflexive trigger's event and is read there from this resolve's remembered
+        // values (Remembered$Amount, Count$RememberedNumber, /DivideEvenlyDown.N). Only an expression the ordinary
+        // amount evaluator can parse is automated.
+        const QString amount = ability.param(QStringLiteral("TriggerAmount")).trimmed();
+        if (amount.isEmpty() || (svars && !CountExpr::parseAmount(amount, *svars).isSupported())) {
+            reasons.append(QStringLiteral("param:ImmediateTrigger.TriggerAmount"));
+        }
     }
 
     const bool hasCondDef = ability.has(QStringLiteral("ConditionDefined"));

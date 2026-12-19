@@ -32,7 +32,16 @@ struct KeywordGrant
     QStringList keywords; ///< each keyword as written, e.g. "First Strike"
     /// The `CheckSVar$` / `IsPresent$` gate; not conditional for a plain grant. Evaluate it with measure().
     StaticCondition condition;
-    QStringList unsupported; ///< stable reasons (`keyword:...`, `valid:...`, `param:...`, `affected:...`)
+    /// TOP-CARD-GATE: `TopCardOfLibraryIs$ <selector>`: the grant applies only while the top card of the controller's
+    /// library matches (Vampire Nocturnus). The server matches it against the live library on every call.
+    bool hasTopCard = false;
+    ValidSelector topCard;
+    /// SHARED-KEYWORDS: `SharedKeywordsZone$ <zones> | SharedRestrictions$ <selector>`: each AddKeyword$ is granted
+    /// only while some card in those zones matching the restriction has it (Cairn Wanderer, Soulflayer).
+    bool shared = false;
+    QStringList sharedZones;          ///< the zones named by SharedKeywordsZone$
+    ValidSelector sharedRestrictions; ///< SharedRestrictions$: which cards in those zones share their keywords
+    QStringList unsupported;          ///< stable reasons (`keyword:...`, `valid:...`, `param:...`, `affected:...`)
 
     [[nodiscard]] bool supported() const
     {
@@ -53,19 +62,25 @@ struct KeywordGrant
 /**
  * What one `S:Mode$ Continuous | Affected$ <selector> | RemoveKeyword$ A & B` line takes away: the affected battlefield
  * permanents lose the named plain keywords while the static applies (Archetype of Aggression / Courage). The server
- * reads it in combatKeywordsOf. Gates, selectors that test keywords (the walk would loop), parameterised keywords and
- * any other parameter than the affected set, the zone and descriptive text leave the line unsupported.
+ * reads it in combatKeywordsOf.
+ *
+ * CANT-HAVE-KEYWORD: `CantHaveKeyword$ A & B` is the stronger half of the same line ("lose trample and can't have or
+ * gain trample"): the affected permanents lose the keyword and no grant can give it back while the line applies. The
+ * keywords are kept apart (`cantHave`) because the keyword walk applies them after every grant, so a later AddKeyword$
+ * loses to them whatever its timestamp. Gates, selectors that test keywords (the walk would loop), parameterised
+ * keywords and any other parameter than the affected set, the zone and descriptive text leave the line unsupported.
  */
 struct KeywordRemoval
 {
-    bool present = false; ///< a Continuous static with RemoveKeyword$
+    bool present = false; ///< a Continuous static with RemoveKeyword$ or CantHaveKeyword$
     ValidSelector affected;
-    QStringList keywords;    ///< each keyword as written, e.g. "First Strike"
+    QStringList keywords;    ///< each RemoveKeyword$ keyword as written, e.g. "First Strike"
+    QStringList cantHave;    ///< each CantHaveKeyword$ keyword as written
     QStringList unsupported; ///< stable reasons (`keyword:...`, `valid:...`, `param:...`, `affected:...`)
 
     [[nodiscard]] bool supported() const
     {
-        return present && unsupported.isEmpty() && !keywords.isEmpty();
+        return present && unsupported.isEmpty() && (!keywords.isEmpty() || !cantHave.isEmpty());
     }
     static KeywordRemoval parse(const ScriptAbility &ability);
 };

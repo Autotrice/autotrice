@@ -262,6 +262,22 @@ struct CardFacts
     bool drawnThisTurn = false;
     bool enteredThisTurn = false;
     QString enteredFromZone;
+    /// `suspended`: the card is a suspended card: face up in exile with a time counter on it (how the server keeps
+    /// suspend; a card that left exile is no longer suspended). Known from the card's zone and counters.
+    bool suspendedKnown = false;
+    bool suspended = false;
+    /// `AdventureCard`: the card has an Adventure half (`AlternateMode: Adventure` in its script). adventureCardKnown
+    /// is false when no script could be read (a token, a face-down card).
+    bool adventureCardKnown = false;
+    bool adventureCard = false;
+    /// `ThisTurnEnteredYourHand`: the card entered the resolving player's hand this turn. Known only while it is in
+    /// that hand: the turn history records moves by card and owner, not by the hand they went to.
+    bool enteredYourHandKnown = false;
+    bool enteredYourHand = false;
+    /// `CrewedThisTurn`: the Vehicle was crewed this turn (a turn-epoch record on the card, cleared when it leaves the
+    /// battlefield). crewedThisTurnKnown is false where the card's game is not read.
+    bool crewedThisTurnKnown = false;
+    bool crewedThisTurn = false;
     /// CARDFACTS-NAME-MANACOST: the card's name (`Count$Valid ...$DifferentCardNames`) and printed mana cost as written
     /// (`2 W U/B`, empty for a token or land; `Count$Devotion`). Each Known flag is false where the server can't say
     /// (a face-down card's name, a card without a script), which makes the count unanswerable.
@@ -290,6 +306,13 @@ struct CardFacts
         bool typesMutable = false;
         bool changeling = false;
         QStringList types;
+    };
+    /// Reference card's colours for `SharesColorWith <ref>` (full names, WUBRG order). `known` is true when every
+    /// object of the reference set has known colours; an empty list is a colourless reference.
+    struct ColorRef
+    {
+        bool known = false;
+        QStringList colors;
     };
     NameRef sourceNameRef;               ///< bare / `Self`
     NameRef attachedHostNameRef;         ///< `Enchanted` / `Equipped`
@@ -327,6 +350,18 @@ struct CardFacts
     CardSetRef discardedRef;         ///< `Discarded` (cards the ability's own cost discarded)
     CardSetRef triggeredCardsRef;    ///< `TriggeredCards` (every object of the offered trigger)
     CardSetRef triggeredAttackerRef; ///< `TriggeredAttacker` / `TriggeredAttackerLKICopy`
+    /// `SharesColorWith` references: bare / `Self`, `Enchanted` / `Equipped`, `ChosenCard`, `Imprinted`, `Targeted`
+    /// and `TriggeredCard` / `TriggeredCardLKICopy`.
+    ColorRef sourceColorRef;
+    ColorRef attachedHostColorRef;
+    ColorRef chosenCardColorRef;
+    ColorRef imprintedColorRef;
+    ColorRef targetedColorRef;
+    ColorRef triggeredCardColorRef;
+    /// `TriggeredCards`: the card is one of the batch cards of the ChangesZoneAll trigger being resolved. `known` is
+    /// true only while such a trigger resolves; outside one the property is unanswerable, never "every card".
+    bool triggeredCardsKnown = false;
+    bool isTriggeredCardsMember = false;
     /// Q1b: `TriggeredCard` / `TriggeredAttacker` / `TriggeredNewCard` / `TriggeredTarget` as selector properties: the
     /// card is that object of the offered trigger being resolved. known is true only while that trigger's event
     /// supplied the object (a damage trigger that hit a player supplies no target card: it is known and matches no

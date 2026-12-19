@@ -357,9 +357,11 @@ bool parseSelfDamageSubAbility(const ScriptAbility &ability, const QMap<QString,
 /// already added), judged by the same checks as any ability chain.
 bool riderRunnable(const CardFace &face, const QString &name, bool sacrificesSelf)
 {
-    static const QSet<QString> apis = {"GainLife",        "LoseLife", "Draw",   "DealDamage", "PutCounter",
-                                       "RemoveCounter",   "Mill",     "Poison", "Effect",     "DelayedTrigger",
-                                       "ImmediateTrigger"};
+    // RollDice only announces the roll: the triggers it makes are kept with the mana action, so undoing the mana
+    // withdraws them too.
+    static const QSet<QString> apis = {"GainLife",         "LoseLife", "Draw",   "DealDamage", "PutCounter",
+                                       "RemoveCounter",    "Mill",     "Poison", "Effect",     "DelayedTrigger",
+                                       "ImmediateTrigger", "RollDice"};
     static const QStringList questions = {"ValidTgts", "Optional", "OptionalDecider", "UnlessCost", "TargetMin",
                                           "TargetMax", "Choices",  "ChooseCounter",   "TgtPrompt",  "UpTo"};
     QString next = name;
@@ -982,28 +984,12 @@ TypeGrant TypeGrant::parse(const ScriptAbility &ability, const QMap<QString, QSt
         }
     }
     const bool hasAffected = ability.has(QStringLiteral("Affected"));
-    const QString affected = ability.param(QStringLiteral("Affected")).trimmed();
     QString selector;
     if (ability.has(QStringLiteral("AffectedDefined"))) {
-        const QString defined = ability.param(QStringLiteral("AffectedDefined")).trimmed();
-        QString attached;
-        if (defined == QLatin1String("Self") && !hasAffected) {
-            selector = QStringLiteral("Card.Self");
-        } else if (defined == QLatin1String("Self") && !affected.contains(QLatin1Char(','))) {
-            // The source itself, while it matches the filter (see continuousAffectedSelector).
-            selector =
-                affected + (affected.contains(QLatin1Char('.')) ? QStringLiteral("+Self") : QStringLiteral(".Self"));
-        } else if ((defined == QLatin1String("Enchanted") || defined == QLatin1String("Equipped")) &&
-                   !affected.contains(QLatin1Char(','))) {
-            attached =
-                defined == QLatin1String("Enchanted") ? QStringLiteral("EnchantedBy") : QStringLiteral("EquippedBy");
-            const QString base = hasAffected ? affected : QStringLiteral("Card");
-            selector = base + (base.contains(QLatin1Char('.')) ? QStringLiteral("+") : QStringLiteral(".")) + attached;
-        } else {
-            result.unsupported.append(QStringLiteral("affected:") + defined);
-        }
+        // Self / Enchanted / Equipped / AttachedBy Self, shared with the P/T and keyword readers.
+        selector = continuousAffectedSelector(ability, result.unsupported);
     } else if (hasAffected) {
-        selector = affected;
+        selector = ability.param(QStringLiteral("Affected")).trimmed();
     } else {
         result.unsupported.append(QStringLiteral("affected:missing"));
     }

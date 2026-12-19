@@ -28,6 +28,7 @@
 #include <libcockatrice/protocol/pb/command_query_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
@@ -184,6 +185,33 @@ const char *kScripts[][2] = {
                     "Execute$ TrigGain\n"
                     "SVar:TrigGain:DB$ GainLife | LifeAmount$ X\n"
                     "SVar:X:TriggerRemembered$CardManaCost\n"},
+    // TriggerAmount$: the number the setting-up chain remembered travels to the reflexive trigger, whose Execute$
+    // chain reads it as `TriggerCount$Amount`.
+    {"amount_mover", "Name:Test Amount Mover\n"
+                     "ManaCost:2\n"
+                     "Types:Artifact Creature Construct\n"
+                     "PT:1/1\n"
+                     "A:AB$ MoveCounter | Cost$ 0 | Source$ Self | ValidTgts$ Creature.Other | CounterType$ P1P1 | "
+                     "CounterNum$ 2 | RememberAmount$ True | SubAbility$ DBImm\n"
+                     "SVar:DBImm:DB$ ImmediateTrigger | TriggerAmount$ Count$RememberedNumber | Execute$ TrigDmg\n"
+                     "SVar:TrigDmg:DB$ DealDamage | ValidTgts$ Any | NumDmg$ X\n"
+                     "SVar:X:TriggerCount$Amount\n"},
+    {"half_mover", "Name:Test Half Mover\n"
+                   "ManaCost:2\n"
+                   "Types:Artifact Creature Construct\n"
+                   "PT:1/1\n"
+                   "A:AB$ MoveCounter | Cost$ 0 | Source$ Self | ValidTgts$ Creature.Other | CounterType$ P1P1 | "
+                   "CounterNum$ 3 | RememberAmount$ True | SubAbility$ DBImm\n"
+                   "SVar:DBImm:DB$ ImmediateTrigger | TriggerAmount$ Remembered$Amount/DivideEvenlyDown.2 | "
+                   "Execute$ TrigDmg\n"
+                   "SVar:TrigDmg:DB$ DealDamage | ValidTgts$ Any | NumDmg$ X\n"
+                   "SVar:X:TriggerCount$Amount\n"},
+    {"amount_gapper", "Name:Test Amount Gapper\n"
+                      "ManaCost:U\n"
+                      "Types:Sorcery\n"
+                      "A:SP$ ImmediateTrigger | TriggerAmount$ Count$RememberedNumber | Execute$ TrigDmg\n"
+                      "SVar:TrigDmg:DB$ DealDamage | ValidTgts$ Any | NumDmg$ X\n"
+                      "SVar:X:TriggerCount$Amount\n"},
 };
 
 std::string makeDeck()
@@ -191,7 +219,8 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name :
          {"Test Recycler", "Test Returner", "Test Powerer", "Test Cheap Bolt", "Test Target Returner", "Test Lki Biter",
-          "Test Player Returner", "Test Chosen Player", "Test Chosen Carder", "Test Sac Imm", "Test Discard Imm"}) {
+          "Test Player Returner", "Test Chosen Player", "Test Chosen Carder", "Test Sac Imm", "Test Discard Imm",
+          "Test Amount Mover", "Test Half Mover", "Test Amount Gapper"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -799,6 +828,131 @@ TEST_F(ImmediateTriggerRememberTest, ReflexiveTriggerCarriesTheDiscardedCard)
     GameEventStorage ges2;
     ASSERT_EQ(resolveCard(p0, reflex, ges2), Response::RespOk);
     EXPECT_EQ(lifeOf(p0), before + 2); // the discarded bolt's mana value
+}
+
+namespace
+{
+QString refusalReason(const GameEventStorage &ges)
+{
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (!event.HasExtension(Event_GameLogNotice::ext)) {
+            continue;
+        }
+        const Event_GameLogNotice notice = event.GetExtension(Event_GameLogNotice::ext);
+        if (notice.notice_type() == Event_GameLogNotice::RESOLVE_REFUSED) {
+            return QString::fromStdString(notice.reason());
+        }
+    }
+    return {};
+}
+} // namespace
+
+// TriggerAmount$: the setting-up chain's remembered number rides on the reflexive offer's event, where the
+// Execute$ chain reads it as `TriggerCount$Amount`.
+TEST_F(ImmediateTriggerRememberTest, ReflexiveTriggerCarriesTheRememberedTriggerAmount)
+{
+    Server_Player *p0 = players[0];
+    Server_Player *p1 = players[1];
+    Server_Card *mover = moveFromDeck(p0, QStringLiteral("Test Amount Mover"), ZoneNames::TABLE);
+    Server_Card *bear = moveFromDeck(p0, QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    ASSERT_NE(mover, nullptr);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_TRUE(mover->setCounterByType(QStringLiteral("P1P1"), 3));
+
+    GameEventStorage act;
+    Server_Card *token = activate(p0, mover, act);
+    ASSERT_NE(token, nullptr);
+    drawArrow(p0, token, p0, ZoneNames::TABLE, bear);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(p0, token, ges), Response::RespOk);
+    Server_Card *reflex = reflexiveOnStack(p0);
+    ASSERT_NE(reflex, nullptr);
+    EXPECT_EQ(reflex->getOfferedEventAmount(), 2); // Count$RememberedNumber, after moving 2 counters
+
+    const int before = lifeOf(p1);
+    drawPlayerArrow(p0, reflex, p1);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolveCard(p0, reflex, ges2), Response::RespOk);
+    EXPECT_EQ(lifeOf(p1), before - 2); // NumDmg$ TriggerCount$Amount
+}
+
+TEST_F(ImmediateTriggerRememberTest, ReflexiveTriggerDividesTheTriggerAmountDown)
+{
+    Server_Player *p0 = players[0];
+    Server_Player *p1 = players[1];
+    Server_Card *mover = moveFromDeck(p0, QStringLiteral("Test Half Mover"), ZoneNames::TABLE);
+    Server_Card *bear = moveFromDeck(p0, QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    ASSERT_NE(mover, nullptr);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_TRUE(mover->setCounterByType(QStringLiteral("P1P1"), 3));
+
+    GameEventStorage act;
+    Server_Card *token = activate(p0, mover, act);
+    ASSERT_NE(token, nullptr);
+    drawArrow(p0, token, p0, ZoneNames::TABLE, bear);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(p0, token, ges), Response::RespOk);
+    Server_Card *reflex = reflexiveOnStack(p0);
+    ASSERT_NE(reflex, nullptr);
+    EXPECT_EQ(reflex->getOfferedEventAmount(), 1); // Remembered$Amount 3, DivideEvenlyDown.2
+
+    const int before = lifeOf(p1);
+    drawPlayerArrow(p0, reflex, p1);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolveCard(p0, reflex, ges2), Response::RespOk);
+    EXPECT_EQ(lifeOf(p1), before - 1);
+}
+
+TEST_F(ImmediateTriggerRememberTest, UnreadableTriggerAmountStaysRefusedWithItsReason)
+{
+    Server_Player *p0 = players[0];
+    Server_Card *gapper = moveFromDeck(p0, QStringLiteral("Test Amount Gapper"), ZoneNames::HAND);
+    ASSERT_NE(gapper, nullptr);
+    Server_Card *spell = castFromHand(p0, gapper);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(p0, spell, ges), Response::RespContextError);
+    const QString reason = refusalReason(ges);
+    EXPECT_TRUE(reason.contains(QStringLiteral("can't be read"))) << reason.toStdString();
+    EXPECT_EQ(reflexiveOnStack(p0), nullptr);
+}
+
+TEST_F(ImmediateTriggerRememberTest, SupportCheckReadsTriggerAmountOnlyWhenTheLinkCarriesIt)
+{
+    const QString withAmount =
+        QStringLiteral("Name:Test\nManaCost:U\nTypes:Sorcery\n"
+                       "A:SP$ ImmediateTrigger | TriggerAmount$ Count$RememberedNumber | Execute$ TrigDmg\n"
+                       "SVar:TrigDmg:DB$ DealDamage | ValidTgts$ Any | NumDmg$ X\n"
+                       "SVar:X:TriggerCount$Amount\n");
+    const rules::FaceSupport supported = rules::checkSupport(rules::CardScript::parse(withAmount).faces[0]);
+    ASSERT_EQ(supported.abilities.size(), 1);
+    EXPECT_TRUE(supported.abilities[0].supported) << supported.abilities[0].reasons.join(",").toStdString();
+
+    // Without TriggerAmount$ the Execute$ chain has no event amount to read.
+    const QString withoutAmount = QStringLiteral("Name:Test\nManaCost:U\nTypes:Sorcery\n"
+                                                 "A:SP$ ImmediateTrigger | Execute$ TrigDmg\n"
+                                                 "SVar:TrigDmg:DB$ DealDamage | ValidTgts$ Any | NumDmg$ X\n"
+                                                 "SVar:X:TriggerCount$Amount\n");
+    const rules::FaceSupport refused = rules::checkSupport(rules::CardScript::parse(withoutAmount).faces[0]);
+    ASSERT_EQ(refused.abilities.size(), 1);
+    EXPECT_FALSE(refused.abilities[0].supported);
+    EXPECT_TRUE(refused.abilities[0].reasons.contains(QStringLiteral("expr:DealDamage.NumDmg")))
+        << refused.abilities[0].reasons.join(",").toStdString();
+
+    // An amount expression the evaluator can't parse is refused on the link itself.
+    const QMap<QString, QString> svars{{"Go", "DB$ GainLife | LifeAmount$ 1"}};
+    EXPECT_TRUE(rules::checkAbilityLink(
+                    rules::ScriptAbility::parse("DB$ ImmediateTrigger | TriggerAmount$ Count$Bogus | Execute$ Go"),
+                    false, &svars)
+                    .contains(QStringLiteral("param:ImmediateTrigger.TriggerAmount")));
+    EXPECT_FALSE(rules::checkAbilityLink(
+                     rules::ScriptAbility::parse("DB$ ImmediateTrigger | TriggerAmount$ Count$RememberedNumber | "
+                                                 "Execute$ Go"),
+                     false, &svars)
+                     .contains(QStringLiteral("param:ImmediateTrigger.TriggerAmount")));
 }
 
 } // namespace

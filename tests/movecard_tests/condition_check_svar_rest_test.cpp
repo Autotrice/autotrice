@@ -29,6 +29,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -343,6 +344,22 @@ TEST(ConditionCheckSvarRestSupport, SplicersReadTheBoardOnly)
         QString text = scriptFor(*form, true);
         text.replace(QStringLiteral("SVar:X:Number$1"), QStringLiteral("SVar:X:TriggerCount$Amount"));
         EXPECT_FALSE(supported(text)) << form->id;
+    }
+}
+
+TEST(ConditionCheckSvarRestSupport, ACastFixedCountStandsAfterAnEarlierLink)
+{
+    // P6a: the paid X and an optional additional cost's answer are fixed when the spell was cast, so no link of the
+    // resolve can change them (an earlier Draw writes the hand and the library, not these).
+    for (const char *count : {"Count$xPaid", "Count$OptionalGenericCostPaid.1.0"}) {
+        rules::CardFace face;
+        face.svars.insert("Gate", "DB$ Dig | DigNum$ 1 | ChangeNum$ 1 | DestinationZone$ Hand | "
+                                  "ConditionCheckSVar$ X | ConditionSVarCompare$ GE1");
+        face.svars.insert("X", QString::fromLatin1(count));
+        EXPECT_EQ(
+            rules::checkAbilityChain(face, rules::ScriptAbility::parse("DB$ Draw | NumCards$ 1 | SubAbility$ Gate")),
+            QStringList{})
+            << count;
     }
 }
 

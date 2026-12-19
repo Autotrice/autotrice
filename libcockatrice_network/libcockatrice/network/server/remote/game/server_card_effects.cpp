@@ -1495,16 +1495,19 @@ bool onlyUnpromptedParams(const rules::ScriptAbility &link)
                  (value == QLatin1String("Hand") || value == QLatin1String("Random"))) ||
                 (pair.first == QLatin1String("Defined") &&
                  (value == QLatin1String("You") || value == QLatin1String("Player") ||
-                  value == QLatin1String("Player.Opponent"))) ||
+                  value == QLatin1String("Player.Opponent") || rules::isRememberedPlayer(value))) ||
                 (pair.first == QLatin1String("NumCards") && mode == QLatin1String("Random") && value.toInt(&ok) >= 0 &&
-                 ok)) {
+                 ok) ||
+                (pair.first == QLatin1String("RememberDiscarded") && value == QLatin1String("True"))) {
+                // Q8a: a RepeatEach iteration's player is fixed, and remembering the discard asks nothing.
                 continue;
             }
             return false;
         }
         if ((pair.first == QLatin1String("SacValid") &&
              (value == QLatin1String("Self") || value == QLatin1String("Card.Self"))) ||
-            (pair.first == QLatin1String("Amount") && value == QLatin1String("1"))) {
+            (pair.first == QLatin1String("Amount") && value == QLatin1String("1")) ||
+            (pair.first == QLatin1String("RememberSacrificed") && value == QLatin1String("True"))) {
             continue;
         }
         return false;
@@ -2218,6 +2221,7 @@ struct SegmentContext
     bool nonDrawStepPlanned = false;
     int nextTokenGroup = 0;
     bool spellSelfExile = false;
+    bool retireOfferedEffect = false; ///< P3b: the static chain of an Effect trigger exiles the Effect itself
     rules::ZoneMoveSpec exileCounters;
     RememberedCards remembered;
     QHash<int, QList<Server_Card *>> tokenGroupCards;
@@ -2389,8 +2393,15 @@ QString CardEffectResolver::resolve(Server_Card *card,
         const TriggerEventRecord &event = card->getOfferedEvent();
         // The target is known when the event aimed at a player or at a card: a DamageDone trigger that hit a
         // permanent carries damagedCard and leaves damagedPlayer at -1.
+        // Q7a: the trigger's count value (X for `cmcEQX`-style tests) and its ChangesZoneAll batch (`TriggeredCards`).
+        const QList<Server_Card *> batch = event.batchPtrs();
+        std::optional<int> xValue = event.amount >= 0 ? std::optional<int>(event.amount) : std::nullopt;
+        if (!xValue && !batch.isEmpty()) {
+            xValue = static_cast<int>(batch.size()); // TriggerCount$Amount of a batch trigger
+        }
         triggeredObjects.emplace(event.cardPtr(), event.attackerPtr(), event.newCardPtr(), event.damagedCardPtr(),
-                                 event.damagedPlayer >= 0 || event.damagedCardPtr() != nullptr, event.batchPtrs());
+                                 event.damagedPlayer >= 0 || event.damagedCardPtr() != nullptr, batch, !batch.isEmpty(),
+                                 xValue);
     }
     // GAP-LOG: every refusal and partial resolve passes through here. Reasons recorded with codes further in are
     // not repeated as free text.
@@ -2626,6 +2637,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     delayedChosen = card->getChosenCards();
                 }
             }
+            // TriggerAmount$: the reflexive trigger's event carries the number its chain reads as
+            // `TriggerCount$Amount`.
+            if (card->getOfferedEventAmount() >= 0) {
+                triggerScope.hasTriggerAmount = true;
+            }
         } else if (index == rules::kAttackCostOffer) {
             // OPT-ATTACK-COST: exert the attacker (the cost), then run the static's Trigger$ chain ("when you do").
             rules::OptionalAttackCost cost;
@@ -2694,7 +2710,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     }
                 }
             }
-            if (const QStringList why = rules::checkTriggerLine(
+            if (const QStringList why = rules::checkEffectTriggerLine(
                     face, triggerLine, rules::effectTriggerRemembers(face.svars.value(triggerSvar)));
                 !why.isEmpty()) {
                 return QStringLiteral("not automated yet (%1)").arg(why.join(QStringLiteral(", ")));
@@ -2873,6 +2889,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     QList<std::tuple<int, int, int>> unlessSubRanges;
     bool halted = false;
     bool stoppedExpand = false;
+    bool retireOfferedEffect = false; // P3b: the Effect's static chain exiles the Effect itself
     bool playerWasChosen = false;
     bool expandedHasTarget = false;
     bool choiceResolvedToNoOp = false;
@@ -2994,6 +3011,14 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 followSubAbility(rawLink);
                 return;
             }
+        }
+        // P3b: an Effect's static trigger that exiles the Effect itself retires it instead of moving a card; the
+        // retirement is planned as a step after the chain.
+        if (card->isOfferedTrigger() && rules::isEffectTriggerOffer(card->getOfferedTrigger()) &&
+            rules::effectExileLink(link)) {
+            retireOfferedEffect = true;
+            followSubAbility(link);
+            return;
         }
         QStringList keys;
         bool stopChain = false; // G9a: a trigger's own cost was declined: the SubAbility links don't run either
@@ -3961,8 +3986,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 // G9a: a trigger's own cost is the one question ("you may pay ..."), not asked twice.
                 !link.has(QStringLiteral("UnlessTriggerCost")) &&
                 !(link.api == QLatin1String("Sacrifice") && link.has(QStringLiteral("SacValid"))) && !askedByHandler &&
-                // An Optional$ Dig's "may" is its pick, which can take none; declining must not drop the rest.
-                !(link.api == QLatin1String("Dig") &&
+                // An Optional$ Dig's (or DigMultiple's) "may" is its pick, which can take none; declining must not
+                // drop the rest.
+                !((link.api == QLatin1String("Dig") || link.api == QLatin1String("DigMultiple")) &&
                   link.param(QStringLiteral("ChangeNum")) != QLatin1String("All"))) {
                 PromptSpec spec;
                 spec.kind = PromptSpec::Confirm;
@@ -5275,6 +5301,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     seg.remembered.chosenProduced = !delayedChosen.isEmpty();
     seg.definedRefusal = definedRefusal;
     seg.hasCursor = (cursor != nullptr);
+    seg.retireOfferedEffect = retireOfferedEffect;
     evalScope.reset();
     return runResolveSegment(seg, ges, recordOut, warningOut, prompts);
 }
@@ -6492,6 +6519,37 @@ QString runResolveSegment(SegmentContext &seg,
             int pickAmount = 0;
             if (randomLink) {
                 pickAmount = link.param(QStringLiteral("NumCards"), QStringLiteral("1")).trimmed().toInt();
+            }
+            // Q8a: `RememberDiscarded$ True` remembers the cards this late pick takes. For a discard of the
+            // whole hand they are the hand it will have, known here when no earlier step changed that player's
+            // hand (steps name their player).
+            if (discardLink && !randomLink &&
+                link.param(QStringLiteral("RememberDiscarded")).trimmed() == QLatin1String("True")) {
+                for (const int id : pickPlayers) {
+                    Server_Player *pick = nullptr;
+                    for (Server_Player *candidate : players) {
+                        pick = candidate->getPlayerId() == id ? candidate : pick;
+                    }
+                    bool touched = false;
+                    for (const Step &earlier : steps) {
+                        for (const Server_Player *who : earlier.players) {
+                            if (who && who->getPlayerId() == id &&
+                                (earlier.kind == Step::Draw || earlier.kind == Step::Discard ||
+                                 earlier.kind == Step::Handler)) {
+                                touched = true;
+                            }
+                        }
+                    }
+                    if (!pick || touched) {
+                        continue;
+                    }
+                    remembered.produced = true;
+                    for (Server_Card *each : pick->getZones().value(ZoneNames::HAND)->getCards()) {
+                        if (!remembered.cards.contains(each)) {
+                            remembered.cards.append(each);
+                        }
+                    }
+                }
             }
             Step late{Step::Handler, {}, 0};
             late.effect = std::make_shared<UnpromptedPickEffect>(
@@ -8068,6 +8126,13 @@ QString runResolveSegment(SegmentContext &seg,
     }
     flushDeferredTokens();
     flushGuard(); // F1-5: the last link's steps get their guard
+    // P3b: the Effect exiles itself after its static body ran; undo puts the Effect back.
+    if (seg.retireOfferedEffect && pausedAtLink < 0) {
+        Step retire{Step::Handler, {}, 0};
+        retire.effect = std::make_shared<RetireEffectEffect>(game, rules::effectIdOfOffer(card->getOfferedTrigger()));
+        steps.append(retire);
+        ++supportedEffects;
+    }
     // F3-4: a permanent whose other ability reads what this chain remembered keeps it. The write is the last planned
     // step, so the cards are recorded where this resolve left them. Refused chains never get here (see
     // noteRefusedRemember).
@@ -9603,9 +9668,16 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
     std::optional<serverrules::TriggeredObjectsScope> triggeredObjects;
     if (spell->isOfferedTrigger()) {
         const TriggerEventRecord &event = spell->getOfferedEvent();
-        // See resolve(): a target card counts as known too, not only a damaged player.
+        // See resolve(): a target card counts as known too, not only a damaged player; Q7a adds the trigger's count
+        // value and ChangesZoneAll batch.
+        const QList<Server_Card *> batch = event.batchPtrs();
+        std::optional<int> xValue = event.amount >= 0 ? std::optional<int>(event.amount) : std::nullopt;
+        if (!xValue && !batch.isEmpty()) {
+            xValue = static_cast<int>(batch.size());
+        }
         triggeredObjects.emplace(event.cardPtr(), event.attackerPtr(), event.newCardPtr(), event.damagedCardPtr(),
-                                 event.damagedPlayer >= 0 || event.damagedCardPtr() != nullptr, event.batchPtrs());
+                                 event.damagedPlayer >= 0 || event.damagedCardPtr() != nullptr, batch, !batch.isEmpty(),
+                                 xValue);
     }
     auto refuse = [&out](Response_ValidTargets::Status status, const QString &reason) {
         out.set_status(status);

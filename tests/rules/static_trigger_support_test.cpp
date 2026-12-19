@@ -9,6 +9,7 @@
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/trigger_mode.h>
 
 using namespace rules;
 
@@ -133,6 +134,16 @@ const QMap<QString, QString> kEndSvars{
                 "Static$ True"},
     {"CastMore", "Mode$ SpellCast | TriggerZones$ Command | Execute$ ExileMore | Static$ True"},
     {"CastHand", "Mode$ SpellCast | TriggerZones$ Command | Execute$ ExileHand | Static$ True"},
+    // P3b: an Effect-hosted static line whose body can run without asking, and one that asks.
+    {"HostedRun", "Mode$ SpellCast | ValidCard$ Card | Static$ True | Execute$ DBRun"},
+    {"HostedAsk", "Mode$ SpellCast | ValidCard$ Card | Static$ True | Execute$ DBAsk"},
+    {"HostedExile", "Mode$ SpellCast | ValidCard$ Card | Static$ True | Execute$ DBExileAfterDraw"},
+    {"DBExileAfterDraw", "DB$ Draw | Defined$ You | NumCards$ 1 | SubAbility$ ExileSelf"},
+    {"HostedRemember", "Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.IsRemembered | "
+                       "Static$ True | Execute$ DBReturn"},
+    {"DBRun", "DB$ Draw | Defined$ You | NumCards$ 1"},
+    {"DBAsk", "DB$ Draw | Defined$ You | NumCards$ 1 | Optional$ True"},
+    {"DBReturn", "DB$ ChangeZone | Origin$ Exile | Destination$ Hand | Defined$ Remembered"},
 };
 
 EffectStaticSpec parseEnds(const QString &link)
@@ -181,6 +192,37 @@ TEST(StaticTriggerSupport, NearMissEndsStayRefused)
     const EffectStaticSpec noPermission = parseEnds("DB$ Effect | Triggers$ Play1 | RememberObjects$ Remembered");
     EXPECT_FALSE(noPermission.playLimitOne);
     EXPECT_EQ(noPermission.triggers, QStringList{"Play1"});
+}
+
+// ---- P3b: Effect-hosted static triggers the runner resolves ------------------------------------------------
+
+TEST(StaticTriggerSupport, EffectHostedStaticLineThatAsksNothingIsSupported)
+{
+    const EffectStaticSpec spec = parseEnds("DB$ Effect | Triggers$ HostedRun");
+    EXPECT_EQ(spec.reasons, QStringList{});
+    EXPECT_EQ(spec.triggers, QStringList{"HostedRun"});
+}
+
+TEST(StaticTriggerSupport, EffectHostedStaticLineThatAsksStaysRefused)
+{
+    const EffectStaticSpec spec = parseEnds("DB$ Effect | Triggers$ HostedAsk");
+    EXPECT_TRUE(spec.reasons.contains("trigger-param:SpellCast.Static"));
+}
+
+TEST(StaticTriggerSupport, EffectHostedStaticLineReadsTheEffectsRememberedCards)
+{
+    // The trigger names the remembered set and its chain reads it: the Effect keeps the set, so both are read.
+    const EffectStaticSpec spec = parseEnds("DB$ Effect | Triggers$ HostedRemember | RememberObjects$ Remembered");
+    EXPECT_EQ(spec.reasons, QStringList{});
+    EXPECT_EQ(spec.triggers, QStringList{"HostedRemember"});
+}
+
+TEST(StaticTriggerSupport, EffectHostedStaticThatExilesTheEffectIsSupported)
+{
+    // The Effect exiling itself is the server retiring it, not a card move it can't plan.
+    const EffectStaticSpec spec = parseEnds("DB$ Effect | Triggers$ HostedExile");
+    EXPECT_EQ(spec.reasons, QStringList{});
+    EXPECT_EQ(spec.triggers, QStringList{"HostedExile"});
 }
 
 // ---- M1-2: static lines the runner resolves at the end of the command --------------------------------------------
@@ -245,13 +287,13 @@ TEST(StaticTriggerSupport, TargetedOrChosenStaticStaysManual)
 
 TEST(StaticTriggerSupport, OtherModesKeepTheirReason)
 {
-    // A mode the runner does not cover, and the phases it never runs (untap, cleanup), keep the static reason.
+    // A mode the runner does not cover keeps the static reason; a Phase line runs in every step since M1-3.
     EXPECT_TRUE(reasonsFor("Mode$ Drawn | ValidCard$ Card.YouCtrl | Static$ True | Execute$ DBRun",
                            {"DBRun:DB$ Draw | Defined$ You | NumCards$ 1"})
                     .contains(kStaticReason.arg("Drawn")));
-    EXPECT_FALSE(reasonsFor("Mode$ Phase | Phase$ Untap | ValidPlayer$ You | Static$ True | Execute$ DBRun",
-                            {"DBRun:DB$ Draw | Defined$ You | NumCards$ 1"})
-                     .isEmpty());
+    EXPECT_TRUE(reasonsFor("Mode$ Phase | Phase$ Untap | ValidPlayer$ You | Static$ True | Execute$ DBRun",
+                           {"DBRun:DB$ Draw | Defined$ You | NumCards$ 1"})
+                    .isEmpty());
 }
 
 TEST(StaticTriggerSupport, RunnableLineIsRecognizedOnlyForRunnableChains)
@@ -272,4 +314,112 @@ TEST(StaticTriggerSupport, EffectBorneStaticLineIsStillRefused)
     face.svars.insert("DBRun", "DB$ Draw | Defined$ You | NumCards$ 1");
     const ScriptAbility line = ScriptAbility::parse(kPhaseLine);
     EXPECT_FALSE(checkTriggerLine(face, line, false).isEmpty());
+}
+
+// ---- P3b rest: ExcludedDestinations$ and TriggerController$ TriggeredCardController on ChangesZone ---------------
+
+namespace
+{
+/// Whether the ChangesZone event @p event, arriving in @p destination, sets @p line off.
+bool eventMatches(const QString &line, TriggerSpec::Event event, const QString &destination)
+{
+    const TriggerSpec spec = TriggerSpec::parse(ScriptAbility::parse(line));
+    const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(event);
+    TriggerContext context;
+    context.facts.typesKnown = true;
+    context.facts.types = {QStringLiteral("Creature")};
+    context.facts.isSource = true;
+    context.destinationZone = destination;
+    return rule && rule->matches(spec, context);
+}
+} // namespace
+
+TEST(StaticTriggerSupport, ExcludedDestinationStaticLineIsSupported)
+{
+    // Kardum: the static line runs when the card leaves for anything but a graveyard.
+    const QString line = "Mode$ ChangesZone | Origin$ Battlefield | ExcludedDestinations$ Graveyard | Static$ True | "
+                         "Destination$ Any | ValidCard$ Card.Self | Execute$ DBCleanup";
+    EXPECT_EQ(reasonsFor(line, {"DBCleanup:DB$ Cleanup | ClearRemembered$ True"}), QStringList{});
+}
+
+TEST(StaticTriggerSupport, UnknownExcludedDestinationStaysManual)
+{
+    const QStringList reasons =
+        reasonsFor("Mode$ ChangesZone | Origin$ Battlefield | ExcludedDestinations$ Bogus | Static$ True | "
+                   "Destination$ Any | ValidCard$ Card.Self | Execute$ DBCleanup",
+                   {"DBCleanup:DB$ Cleanup | ClearRemembered$ True"});
+    EXPECT_TRUE(reasons.contains("trigger-zone:ExcludedDestinations.Bogus"));
+}
+
+TEST(StaticTriggerSupport, ExcludedDestinationDoesNotMatchTheMove)
+{
+    const QString line = "Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | "
+                         "ExcludedDestinations$ Graveyard | ValidCard$ Card.Self | Execute$ DBRun";
+    EXPECT_TRUE(eventMatches(line, TriggerSpec::Event::Dies, "rfg"));
+    EXPECT_FALSE(eventMatches(line, TriggerSpec::Event::Dies, "grave"));
+}
+
+TEST(StaticTriggerSupport, ExcludedDestinationsStandInForADestination)
+{
+    // A line with no Origin$ or Destination$ watches every move but the excluded ones.
+    const QString line = "Mode$ ChangesZone | ExcludedDestinations$ Battlefield | ValidCard$ Creature | Static$ True | "
+                         "Execute$ DBRun";
+    EXPECT_EQ(reasonsFor(line, {"DBRun:DB$ Draw | Defined$ You | NumCards$ 1"}), QStringList{});
+    const QString plain =
+        "Mode$ ChangesZone | ExcludedDestinations$ Battlefield | ValidCard$ Creature | Execute$ DBRun";
+    EXPECT_TRUE(eventMatches(plain, TriggerSpec::Event::ZoneChanged, "grave"));
+    EXPECT_FALSE(eventMatches(plain, TriggerSpec::Event::ZoneChanged, "table"));
+}
+
+TEST(StaticTriggerSupport, EffectEndingOnAnExcludedDestinationIsSupported)
+{
+    // The Effect ends when its remembered card leaves the battlefield for anything but a graveyard.
+    const QMap<QString, QString> svars = {
+        {"Moved", "Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.IsRemembered | "
+                  "ExcludedDestinations$ Graveyard | TriggerZones$ Command | Static$ True | Execute$ ExileSelf"},
+        {"ExileSelf", "DB$ ChangeZone | Origin$ Command | Destination$ Exile | Defined$ Self"},
+    };
+    const EffectStaticSpec spec = EffectStaticSpec::parse(
+        ScriptAbility::parse("DB$ Effect | Triggers$ Moved | RememberObjects$ Remembered"), svars);
+    EXPECT_EQ(spec.reasons, QStringList{});
+}
+
+TEST(StaticTriggerSupport, PhasesBodyWithTappedStaysManual)
+{
+    // A `Phases$` body that asks to tap as it phases in is not run yet.
+    const QMap<QString, QString> svars = {
+        {"Moved", "Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.IsRemembered | "
+                  "TriggerZones$ Command | Static$ True | Execute$ PhaseIn"},
+        {"PhaseIn", "DB$ Phases | Defined$ Remembered | Tapped$ True | PhaseInOrOut$ True"},
+    };
+    const EffectStaticSpec spec = EffectStaticSpec::parse(
+        ScriptAbility::parse("DB$ Effect | Triggers$ Moved | RememberObjects$ Remembered"), svars);
+    EXPECT_TRUE(spec.reasons.contains("trigger-param:ChangesZone.Static"));
+}
+
+TEST(StaticTriggerSupport, MovedCardsControllerRunsAStaticLine)
+{
+    EXPECT_EQ(reasonsFor("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Creature | "
+                         "TriggerController$ TriggeredCardController | Static$ True | Execute$ DBRun",
+                         {"DBRun:DB$ Draw | Defined$ You | NumCards$ 1"}),
+              QStringList{});
+}
+
+TEST(StaticTriggerSupport, MovedCardsControllerOnAnOrdinaryOfferStaysManual)
+{
+    // Without Static$ True the offer would be put on another player's stack.
+    EXPECT_TRUE(reasonsFor("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Creature | "
+                           "TriggerController$ TriggeredCardController | Execute$ DBRun",
+                           {"DBRun:DB$ Draw | Defined$ You | NumCards$ 1"})
+                    .contains("trigger-param:ChangesZone.TriggerController"));
+}
+
+TEST(StaticTriggerSupport, MovedCardsControllerWithAGateStaysManual)
+{
+    // The gate is judged as the watcher's controller, so a run that belongs to another player is not offered.
+    EXPECT_TRUE(reasonsFor("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Creature | "
+                           "CheckSVar$ X | SVarCompare$ GE1 | "
+                           "TriggerController$ TriggeredCardController | Static$ True | Execute$ DBRun",
+                           {"DBRun:DB$ Draw | Defined$ You | NumCards$ 1", "X:Count$YourLifeTotal"})
+                    .contains("trigger-param:ChangesZone.Static"));
 }

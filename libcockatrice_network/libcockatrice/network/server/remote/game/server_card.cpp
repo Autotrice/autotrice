@@ -111,6 +111,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     rememberedKnown = false;
     rememberedMissed = false; // F3-4
     notedCards.clear();       // NOTED-CARD
+    mayLookFaceDownPlayers.clear(); // DIG-WITHMAYLOOK: a new object is shown to nobody
     summoningSick = false;
     hasteReported = false;
     doesntUntapOnce = false;
@@ -129,6 +130,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     phasedOutIndirectly = false;
     exerted = false;
     saddledEpoch = -1;
+    crewedEpoch = -1;
     suspected = false;
     prepared = false;
     unlockedDoors.clear();
@@ -144,7 +146,8 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     if (fromZone != toZone) {
         ++zoneChanges; // a new object (rule 400.7)
         vanishedTargets = 0;
-        exhausted.clear(); // EXHAUST: the new object has activated nothing
+        exhausted.clear();              // EXHAUST: the new object has activated nothing
+        mayLookFaceDownPlayers.clear(); // DIG-WITHMAYLOOK: a look permission lasts only where it was granted
     }
     // KW-MADNESS: waiting in exile ends with any move; a madness cast lasts while the card stays on the stack.
     if (!toStack || (fromZone != toZone && madness == 1)) {
@@ -184,6 +187,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         overloaded = false;
         paidSacrificed.reset();
         paidDiscarded.reset();
+        paidExiled.reset();
         paidSacrificedObjects.clear();
         paidDiscardedObjects.clear();
         castModes.clear();
@@ -208,6 +212,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         overloaded = false;
         paidSacrificed.reset();
         paidDiscarded.reset();
+        paidExiled.reset();
         paidSacrificedObjects.clear();
         paidDiscardedObjects.clear();
     }
@@ -217,6 +222,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         phasedOutIndirectly = false;
         exerted = false;       // OPT-ATTACK-COST: a new object is not exerted
         saddledEpoch = -1;     // TRIGGER-VALID-SADDLE
+        crewedEpoch = -1;      // KW-CREW: a new object was not crewed
         suspected = false;     // ALTER-ATTRIBUTE: a new object is not suspected
         prepared = false;      // PREPARED-1: nor prepared
         unlockedDoors.clear(); // TRIGGER-MODES-4: a new Room object has no unlocked door
@@ -764,6 +770,9 @@ void Server_Card::setFaceDown(bool _facedown)
         return;
     }
     facedown = _facedown;
+    if (facedown) {
+        rules.mayLookFaceDownPlayers.clear(); // DIG-WITHMAYLOOK: a newly hidden card is shown to nobody yet
+    }
     if (zone && zone->getName() == ZoneNames::TABLE && zone->getPlayer() && zone->getPlayer()->getGame()) {
         rules.timestamp = zone->getPlayer()->getGame()->nextTimestamp();
     }
@@ -792,14 +801,16 @@ void Server_Card::setParentCard(Server_Card *_parentCard)
     }
 }
 
-void Server_Card::getInfo(ServerInfo_Card *info)
+void Server_Card::getInfo(ServerInfo_Card *info, bool revealFaceDown)
 {
-    QString displayedName = facedown ? QString() : cardRef.name;
+    // DIG-WITHMAYLOOK: a player allowed to look at the face-down card gets its face, as if it were turned up.
+    const bool hidden = facedown && !revealFaceDown;
+    QString displayedName = hidden ? QString() : cardRef.name;
 
     info->set_id(id);
     info->set_provider_id(cardRef.providerId.toStdString());
     info->set_name(displayedName.toStdString());
-    if (!facedown && !foil.isEmpty()) {
+    if (!hidden && !foil.isEmpty()) {
         info->set_foil(foil.toStdString());
     }
     info->set_x(coord_x);
@@ -808,7 +819,7 @@ void Server_Card::getInfo(ServerInfo_Card *info)
         info->set_free_x(freeX);
         info->set_free_y(freeY);
     }
-    if (facedown) {
+    if (hidden) {
         info->set_face_down(true);
     }
     info->set_tapped(tapped);
@@ -842,13 +853,13 @@ void Server_Card::getInfo(ServerInfo_Card *info)
     if (doesntUntap) {
         info->set_doesnt_untap(true);
     }
-    if (!facedown && !tokenScript.isEmpty()) {
+    if (!hidden && !tokenScript.isEmpty()) {
         info->set_token_script(tokenScript.toStdString());
         if (!tokenTypes.isEmpty()) {
             info->set_types(tokenTypes.toStdString());
         }
     }
-    rules.fillInfo(info, facedown, zone && zone->getName() == ZoneNames::TABLE);
+    rules.fillInfo(info, hidden, zone && zone->getName() == ZoneNames::TABLE);
 
     QMapIterator<int, int> cardCounterIterator(counters);
     while (cardCounterIterator.hasNext()) {
@@ -868,7 +879,7 @@ void Server_Card::getInfo(ServerInfo_Card *info)
                 info->set_eot_buffs(eot.toStdString());
             }
             // Keywords the battlefield's statics grant this card, recomputed from the board for each snapshot.
-            if (!facedown && game->getAutomateCardEffects() && game->getRoom() && game->getRoom()->getServer()) {
+            if (!hidden && game->getAutomateCardEffects() && game->getRoom() && game->getRoom()->getServer()) {
                 if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
                     for (const QString &keyword : grantedKeywordsOf(game, *library, this).keywords) {
                         info->add_granted_keywords(keyword.toStdString());

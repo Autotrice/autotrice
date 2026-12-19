@@ -11,6 +11,7 @@
 #include <libcockatrice/rules/trigger_spellcast.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <memory>
+#include <optional>
 
 class GameEventStorage;
 class CombatState;
@@ -183,7 +184,9 @@ public:
                           const Server_Card *triggeredNewCard,
                           const Server_Card *triggeredTarget,
                           bool triggeredTargetKnown,
-                          const QList<Server_Card *> &triggeredCards = {});
+                          const QList<Server_Card *> &triggeredCards = {},
+                          bool triggeredCardsKnown = false,
+                          std::optional<int> xValue = std::nullopt);
     ~TriggeredObjectsScope();
     TriggeredObjectsScope(const TriggeredObjectsScope &) = delete;
     TriggeredObjectsScope &operator=(const TriggeredObjectsScope &) = delete;
@@ -194,8 +197,14 @@ public:
     const Server_Card *triggeredNewCard = nullptr;
     const Server_Card *triggeredTarget = nullptr;
     bool triggeredTargetKnown = false;
-    /// The event's batch (ChangesZoneAll and kin): every card the trigger is about together.
-    QList<Server_Card *> triggeredCards;
+    /// `TriggeredCards`: the batch cards of a ChangesZoneAll trigger (`Defined$ TriggeredCards`), so a ValidCard$
+    /// selector can tell whether it is judging one of them. The event's batch (ChangesZoneAll and kin) is every
+    /// card the trigger is about together.
+    QList<const Server_Card *> triggeredCards;
+    bool triggeredCardsKnown = false;
+    /// The trigger's count value (Forge's X: the amount of a life/damage/counter event, the batch size), read by
+    /// `cmcEQX`-style tests in selectors the resolve evaluates.
+    std::optional<int> xValue;
     /// Q1b: the shares-<Attr> reference sets, the same for every judged card of this resolve. factsOf builds them
     /// on first use (mutable: the scope is read through a const pointer).
     mutable bool refsBuilt = false;
@@ -217,6 +226,11 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
                          bool sourceAttachedTo = false,
                          const Server_Card *source = nullptr,
                          bool needKeywords = true);
+
+/// The cards imprinted on @p source as count facts (`Imprinted$Amount`, `Imprinted$CardManaCost`, ...), owned
+/// relative to @p viewer. Empty when nothing is imprinted; a face-down card keeps its hidden values unknown.
+QList<rules::CardFacts>
+imprintedFacts(const rules::CardScriptLibrary &library, const Server_Card *source, const Server_Player *viewer);
 
 /// COMBAT-SELECTOR-PROPS: fills `blockingSource`, `blockedBySource` (from @p source) and `blockingTriggeredAttacker`
 /// (from @p triggerAttacker, the attacker of an offered attack or block trigger) on the facts of battlefield card

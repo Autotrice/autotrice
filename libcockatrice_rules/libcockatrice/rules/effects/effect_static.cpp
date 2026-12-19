@@ -28,6 +28,7 @@
 #include "../replacement_spec.h"
 #include "../script_support.h"
 #include "../target_spec.h"
+#include "../untap_other_static.h"
 #include "../valid_selector.h"
 
 #include <QRegularExpression>
@@ -139,6 +140,20 @@ ScriptAbility effectStaticLine(const QString &svarValue)
         });
     }
     return CombatRestriction::parse(renamed).kind != CombatRestriction::None ? renamed : line;
+}
+
+bool effectStackKeywordGrantSupported(const ZoneKeywordGrant &grant)
+{
+    if (!grant.present || !grant.stack || grant.keywords.isEmpty()) {
+        return false;
+    }
+    for (const QString &why : grant.unsupported) {
+        // A keyword the stack readers don't run is applied by the player: the grant is still carried.
+        if (!why.startsWith(QLatin1String("zone-keyword:"))) {
+            return false;
+        }
+    }
+    return true;
 }
 
 namespace
@@ -477,6 +492,17 @@ bool executeExilesEffect(const QMap<QString, QString> &svars, const QString &exe
 }
 } // namespace
 
+bool effectExileLink(const ScriptAbility &link)
+{
+    if (link.api != QLatin1String("ChangeZone") ||
+        link.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Command") ||
+        link.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile")) {
+        return false;
+    }
+    const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+    return defined.isEmpty() || defined == QLatin1String("Self");
+}
+
 bool effectTriggerEndsEffect(const QMap<QString, QString> &svars, const QString &name)
 {
     const ScriptAbility line = ScriptAbility::parse(svars.value(name));
@@ -633,7 +659,8 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
                                         "Destination",
                                         "ValidCard",
                                         "RememberNumber",
-                                        "ConditionCompare"};
+                                        "ConditionCompare",
+                                        "Static"};
     for (const auto &pair : link.params) {
         if (!isIgnoredParam(pair.first) && !known.contains(pair.first)) {
             r << QStringLiteral("param:DelayedTrigger.") + pair.first;
@@ -743,8 +770,8 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
             }
             return parts.join(QStringLiteral(" | "));
         }());
-        r.append(
-            checkTriggerLine(scratch, trigger, link.has(QStringLiteral("RememberObjects")) || spec.rememberNumber));
+        r.append(checkEffectTriggerLine(scratch, trigger,
+                                        link.has(QStringLiteral("RememberObjects")) || spec.rememberNumber));
         // F3-10: a delayed trigger carries cards or a number, never a player.
         if (TriggerSpec::parse(trigger).player == TriggerSpec::PlayerFilter::Remembered) {
             r << QStringLiteral("delayed:Phase.ValidPlayer");
@@ -868,7 +895,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         "Targeted",      "Self",       "Remembered", "RememberedCard",          "TriggeredPlayer",
         "TriggeredCard", "ChosenCard", "Imprinted",  "TriggeredAttackerLKICopy"};
     spec.remembersTriggered = spec.rememberObjects == QLatin1String("TriggeredCard");
-    static const QSet<QString> moveZones = {"Battlefield", "Exile", "Graveyard"};
+    // Zones an `ExileOnMoved` / `ForgetOnMoved` watch may name: the card is watched where it sits, a spell on the
+    // Stack included (an effect that forgets itself once the spell it remembered resolves).
+    static const QSet<QString> moveZones = {"Battlefield", "Exile", "Graveyard", "Stack"};
     // `RememberObjects$ Valid <selector>`: the permanents matching the selector when the effect resolves.
     if (spec.rememberObjects.startsWith(QLatin1String("Valid "))) {
         spec.rememberValid = spec.rememberObjects.mid(6).trimmed();
@@ -1190,7 +1219,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                         spec.reasons.append(QStringLiteral("trigger-zone:TriggerZones.") + zone.trimmed());
                     }
                 }
-                spec.reasons.append(checkTriggerLine(
+                spec.reasons.append(checkEffectTriggerLine(
                     scratch, trigger, effectTriggerRemembers(svars.value(triggerName)) || chainReadsRemembered));
                 spec.triggers.append(triggerName);
             }
@@ -1595,6 +1624,34 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 spec.reasons.append(QStringLiteral("static:goad"));
                 for (const QString &why : goad.unsupported) {
                     spec.reasons.append(QStringLiteral("static:goad:") + why);
+                }
+                anyReason = true;
+            }
+        }
+        // R5a STACK-GRANTS: `AffectedZone$ Stack | AddKeyword$ ...` gives the spells it names the keyword while they
+        // are on the stack (grantedStackKeywordsOf): the cast cost, payment and cast triggers read it.
+        const ZoneKeywordGrant zoneGrant = ZoneKeywordGrant::parse(ability, svars);
+        if (zoneGrant.present) {
+            if (effectStackKeywordGrantSupported(zoneGrant)) {
+                usable = true;
+            } else {
+                spec.reasons.append(QStringLiteral("static:zone-keyword"));
+                for (const QString &why : zoneGrant.unsupported) {
+                    spec.reasons.append(QStringLiteral("static:zone-keyword:") + why);
+                }
+                anyReason = true;
+            }
+        }
+        // R5a UNTAP-HOLD: `AddHiddenKeyword$ This card doesn't untap during your next untap step.` (Exhaustion,
+        // Imaginary Threats, Icebreaker Kraken) is held by the untap step (Server_Game::holdUntapRestricted).
+        const UntapHoldStatic hold = UntapHoldStatic::parse(ability, svars);
+        if (hold.present) {
+            if (hold.isSupported()) {
+                usable = true;
+            } else {
+                spec.reasons.append(QStringLiteral("static:untap-hold"));
+                for (const QString &why : hold.reasons) {
+                    spec.reasons.append(QStringLiteral("static:untap-hold:") + why);
                 }
                 anyReason = true;
             }

@@ -11,11 +11,13 @@
 #include "server_lost_abilities.h"
 #include "server_player.h"
 #include "server_rules_support.h"
+#include "server_top_card_statics.h"
 
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/count_expr.h>
+#include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/play_permission_static.h>
@@ -336,6 +338,81 @@ bool anyProtection(const QStringList &keywords)
     return false;
 }
 
+/// SHARED-KEYWORDS: whether a card in one of the grant's SharedKeywordsZone$ zones matches its SharedRestrictions$ and
+/// has @p keyword (Cairn Wanderer: "as long as a creature card with flying is in a graveyard"). Unknown when a card
+/// that might match can't be judged (face down, an ability-loss effect that may remove its keywords).
+rules::Match sharedKeywordMatch(Server_Game *game,
+                                const rules::CardScriptLibrary &library,
+                                const ContinuousStatic &line,
+                                const rules::KeywordGrant &grant,
+                                const QString &keyword)
+{
+    const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
+    bool unknown = false;
+    for (const Server_Player *player : serverrules::livePlayers(game)) {
+        for (const QString &zoneWord : grant.sharedZones) {
+            const char *zoneName = zoneWord == QLatin1String("Battlefield") ? ZoneNames::TABLE
+                                   : zoneWord == QLatin1String("Graveyard") ? ZoneNames::GRAVE
+                                   : zoneWord == QLatin1String("Exile")     ? ZoneNames::EXILE
+                                   : zoneWord == QLatin1String("Command")   ? ZoneNames::COMMAND
+                                   : zoneWord == QLatin1String("Stack")     ? ZoneNames::STACK
+                                   : zoneWord == QLatin1String("Hand")      ? ZoneNames::HAND
+                                                                            : nullptr;
+            if (!zoneName) {
+                unknown = true; // a zone the server doesn't read
+                continue;
+            }
+            const Server_CardZone *zone = player->getZones().value(zoneName);
+            if (!zone) {
+                continue;
+            }
+            for (const Server_Card *card : zone->getCards()) {
+                if (card->getFaceDown() || !serverrules::exists(card)) {
+                    unknown = true;
+                    continue;
+                }
+                const bool mine = zone->getPlayer() == line.player;
+                rules::CardFacts facts = serverrules::factsOf(library, card, mine, card == line.source,
+                                                              line.source->getParentCard() == card, line.source);
+                if (zoneName != ZoneNames::TABLE) {
+                    facts.ownerKnown = true; // a card off the battlefield is in its owner's zone
+                    facts.youOwn = mine;
+                    facts.offBattlefield = true;
+                }
+                const rules::Match match = grant.sharedRestrictions.matches(facts);
+                if (match == rules::Match::No) {
+                    continue;
+                }
+                const AbilityLoss loss = abilityLossOf(game, library, card);
+                if (match == rules::Match::Unknown || loss.kind != AbilityLossKind::None) {
+                    unknown = true;
+                    continue;
+                }
+                QStringList keywords = printedKeywordsOf(library, card);
+                for (const QString &have : card->getCopyMods().addKeywords) {
+                    if (!keywords.contains(have)) {
+                        keywords.append(have);
+                    }
+                }
+                addCounterKeywords(card, keywords);
+                if (zone->getPlayer()) {
+                    for (const QString &have : game->eotKeywordsOf(zone->getPlayer()->getPlayerId(), card->getId())) {
+                        if (!keywords.contains(have)) {
+                            keywords.append(have);
+                        }
+                    }
+                }
+                for (const QString &have : keywords) {
+                    if (keywordIs(have, name)) {
+                        return rules::Match::Yes;
+                    }
+                }
+            }
+        }
+    }
+    return unknown ? rules::Match::Unknown : rules::Match::No;
+}
+
 bool anyKeywordLine(Server_Game *game, const rules::CardScriptLibrary &library)
 {
     serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library);
@@ -350,10 +427,11 @@ bool anyKeywordLine(Server_Game *game, const rules::CardScriptLibrary &library)
     };
     const auto isKeywordLine = [](const rules::ScriptAbility &line) {
         return line.has(QStringLiteral("AddKeyword")) || line.has(QStringLiteral("AddStaticAbility")) ||
-               line.has(QStringLiteral("RemoveAllAbilities"));
+               line.has(QStringLiteral("RemoveAllAbilities")) || line.has(QStringLiteral("CantHaveKeyword"));
     };
     for (const Server_Player *player : serverrules::livePlayers(game)) {
-        for (const char *name : {ZoneNames::TABLE, ZoneNames::GRAVE, ZoneNames::EXILE, ZoneNames::COMMAND}) {
+        for (const char *name :
+             {ZoneNames::TABLE, ZoneNames::GRAVE, ZoneNames::EXILE, ZoneNames::COMMAND, ZoneNames::STACK}) {
             const Server_CardZone *zone = player->getZones().value(name);
             for (const Server_Card *source : zone ? zone->getCards() : QList<Server_Card *>()) {
                 const rules::CardFace *face = (source->getFaceDown() || !serverrules::exists(source))
@@ -515,7 +593,7 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
                         entry.onlySelf = affectedDef == QLatin1String("Self");
                         entry.onlyAttached =
                             affectedDef == QLatin1String("Enchanted") || affectedDef == QLatin1String("Equipped");
-                        entry.allLiteral = !grant.keywords.isEmpty();
+                        entry.allLiteral = !grant.keywords.isEmpty() && !grant.hasTopCard && !grant.shared;
                         for (const QString &kw : grant.keywords) {
                             if (rules::isChosenColorProtection(kw) || rules::isChosenTypeProtection(kw) ||
                                 rules::isChosenTypeLandwalk(kw) || rules::isYourBasicLandwalk(kw) ||
@@ -561,13 +639,42 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
                 cache->parsedKeywordGrants = built;
                 cachedGrants = built;
             }
-            if (cachedGrants->entries.isEmpty()) {
-                return storeAndReturn(std::move(result));
-            }
         }
     }
     const KeywordWalkGuard guard; // factsOf answers printed keywords until we leave
     ContinuousWalk walk(game, library, card);
+    // CANT-HAVE-KEYWORD: `CantHaveKeyword$ Flying` ("can't have or gain flying") wins over every grant, whatever its
+    // timestamp: the keywords are taken off after all grants. An undecidable selector makes the list incomplete.
+    QStringList cantHave;
+    bool cantUnknown = false;
+    walk.forEach([&](const ContinuousStatic &line) {
+        if (!line.ability->has(QStringLiteral("CantHaveKeyword"))) {
+            return;
+        }
+        const rules::KeywordRemoval removal = rules::KeywordRemoval::parse(*line.ability);
+        if (!removal.supported() || removal.cantHave.isEmpty()) {
+            return; // a line the server can't read is manual: coverage names it
+        }
+        const rules::Match match = walk.affects(line, removal.affected);
+        if (match == rules::Match::Unknown || (line.uncertain && match != rules::Match::No)) {
+            cantUnknown = true;
+        } else if (match == rules::Match::Yes) {
+            cantHave.append(removal.cantHave);
+        }
+    });
+    const auto finish = [&] {
+        for (const QString &keyword : cantHave) {
+            result.keywords.removeAll(keyword);
+            result.uncertainKeywords.removeAll(keyword);
+        }
+        if (cantUnknown) {
+            result.unknown = true;
+        }
+        return storeAndReturn(std::move(result));
+    };
+    if (cachedGrants && cachedGrants->entries.isEmpty()) {
+        return finish();
+    }
     // KEYWORD-FACTS: a grant whose selector or gate reads a keyword waits for the second pass (see below).
     struct Deferred
     {
@@ -590,9 +697,25 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
         }
         return out;
     };
-    const auto visitParsed = [&](const ContinuousStatic &line, const rules::KeywordGrant &grant,
+    const auto visitParsed = [&](const ContinuousStatic &line, const rules::KeywordGrant &parsedGrant,
                                  const QStringList &selectorReads, const QStringList &gateReads, bool reader,
                                  bool secondPass, bool precollected) {
+        // SHARED-KEYWORDS: each written keyword is granted only while a card in SharedKeywordsZone$ matching
+        // SharedRestrictions$ has it (Cairn Wanderer). A keyword that may be there stays, marked unknown.
+        rules::KeywordGrant grant = parsedGrant;
+        if (grant.shared) {
+            QStringList kept;
+            for (const QString &keyword : grant.keywords) {
+                const rules::Match shared = sharedKeywordMatch(game, library, line, grant, keyword);
+                if (shared == rules::Match::Yes) {
+                    kept.append(keyword);
+                } else if (shared == rules::Match::Unknown) {
+                    kept.append(keyword);
+                    result.unknown = true;
+                }
+            }
+            grant.keywords = kept;
+        }
         // R2c2: a keyword on a `RemoveAllAbilities$` line is granted after that line's own removal.
         const bool sameLine = !line.effect && line.ability && line.ability->has(QStringLiteral("RemoveAllAbilities"));
         const GrantedSurvival survival = grantedSurvives(loss, line.timestamp, sameLine);
@@ -608,6 +731,19 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
                 }
             }
             return;
+        }
+        // TOP-CARD-GATE: "as long as the top card of your library is a Goblin card, ..." is read from the live library.
+        if (grant.hasTopCard) {
+            const rules::Match top = serverrules::topCardOfLibraryMatches(library, line.player, grant.topCard);
+            if (top == rules::Match::No) {
+                return;
+            }
+            if (top == rules::Match::Unknown) {
+                result.unknown = true;
+                bool unused = false;
+                addUncertain(resolveGiven(line, grant.keywords, unused));
+                return;
+            }
         }
         if (!secondPass) {
             if (!precollected) {
@@ -801,7 +937,7 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
             markUncertainProtection();
         }
     }
-    return storeAndReturn(std::move(result));
+    return finish();
 }
 
 GrantedKeywords
@@ -921,7 +1057,9 @@ grantedStackKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &librar
     ContinuousWalk walk(game, library, card);
     walk.forEach([&](const ContinuousStatic &line) {
         const rules::ZoneKeywordGrant grant = rules::ZoneKeywordGrant::parse(*line.ability, line.face->svars);
-        if (!grant.supported() || !grant.stack) {
+        // R5a: an Effect-hosted stack grant carries every keyword (the cast cost, payment and trigger readers below
+        // run the ones they know); a printed static keeps the shared reader's verdict.
+        if (line.effect ? !rules::effectStackKeywordGrantSupported(grant) : (!grant.supported() || !grant.stack)) {
             return;
         }
         // STACK-GATE: read from the board on every call; a gate that fails grants nothing, one that can't be decided
@@ -949,7 +1087,7 @@ grantedStackKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &librar
             result.unknown = true;
         } else if (match == rules::Match::Yes) {
             for (const QString &keyword : grant.keywords) {
-                if (keyword == QLatin1String("Cascade") && !line.effect && line.source) {
+                if (keyword == QLatin1String("Cascade") && line.source) {
                     result.cascadeGrantors.append(line.source); // each grantor is its own trigger (CR 702.85)
                 }
                 if (!result.keywords.contains(keyword)) {

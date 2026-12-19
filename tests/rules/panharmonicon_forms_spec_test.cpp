@@ -29,7 +29,8 @@ TEST(PanharmoniconFormsSpecTest, LandCauseEnteringFormIsSupported)
                        "ValidCause$ Land | Destination$ Battlefield | Description$ x";
     const PanharmoniconStatic st = parse(line);
     EXPECT_TRUE(st.isSupported());
-    EXPECT_EQ(st.mode, PanharmoniconStatic::Mode::Entered);
+    EXPECT_EQ(st.cause, PanharmoniconStatic::Cause::Moved);
+    EXPECT_EQ(st.destinationZones, QStringList{"table"});
     EXPECT_FALSE(faceVetoed(line));
 }
 
@@ -38,6 +39,6 @@ TEST(PanharmoniconFormsSpecTest, CommaListedOtherValidCardIsSupported)
     const char *line = "Mode$ Panharmonicon | ValidCard$ Wolf.Other+YouCtrl,Battle.Other+YouCtrl | Description$ x";
     const PanharmoniconStatic st = parse(line);
     EXPECT_TRUE(st.isSupported());
-    EXPECT_EQ(st.mode, PanharmoniconStatic::Mode::Any);
+    EXPECT_TRUE(st.modes.isEmpty());
     EXPECT_FALSE(faceVetoed(line));
 }

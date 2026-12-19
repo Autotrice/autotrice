@@ -38,13 +38,13 @@ bool parseAmount(const ScriptAbility &ability,
     }
     bool perAffected = false;
     if (text.startsWith(QLatin1String("Affected"))) {
-        // Counted from each affected card, not the source. Only an additive static reads it per card, and only for
-        // counts about that card (its counters, colours, mana symbols) or the permanents the static's controller sees
-        // (`Count$Valid`, with "You" meaning the static's controller and "Other" excluding the affected card).
-        // `Attached` would need the selector to say attached to *that* card, which it does not.
+        // Counted from each affected card, not the source. Only a static that changes P/T per card reads it, and only
+        // for counts about that card (its counters, colours, mana value, mana symbols) or the permanents the static's
+        // controller sees (`Count$Valid`, with "You" meaning the static's controller and "Other" excluding the affected
+        // card). `Attached` would need the selector to say attached to *that* card, which it does not.
         const QString body = svars.value(text);
-        static const QStringList heads = {"Count$CardCounters.", "Count$CardNumColors", "Count$ChromaSource.",
-                                          "Count$Valid "};
+        static const QStringList heads = {"Count$CardCounters.", "Count$CardNumColors", "Count$CardManaCost",
+                                          "Count$ChromaSource.", "Count$Valid "};
         bool headOk = false;
         for (const QString &head : heads) {
             headOk = headOk || body.startsWith(head);
@@ -189,20 +189,21 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
                              : ability.has(QStringLiteral("Affected")) ? ability.param(QStringLiteral("Affected"))
                                                                        : QStringLiteral("Card"));
     // CanBlock*, AddType, Add{Ability,Trigger}: other readers. Gate keys are StaticCondition's.
-    static const QSet<QString> additiveKeys = {"Affected",    "AffectedDefined", "AddPower",   "AddToughness",
-                                               "AddKeyword",  "AffectedZone",    "AddType",    "CanBlockAmount",
-                                               "CanBlockAny", "Station",         "AddAbility", "AddTrigger",
-                                               "AddSVar",     "EffectZone",      "SetColor",   "Goad",
-                                               "Secondary"}; // SetColor$: ColorStatic's, Goad$: GoadStatic's
-    static const QSet<QString> definingKeys = {"CharacteristicDefining", "EffectZone", "Affected", "SetPower",
-                                               "SetToughness",           "SetColor"};
+    static const QSet<QString> additiveKeys = {
+        "Affected",     "AffectedDefined", "AddPower",          "AddToughness", "AddKeyword",
+        "AffectedZone", "AddType",         "CanBlockAmount",    "CanBlockAny",  "Station",
+        "AddAbility",   "AddTrigger",      "AddSVar",           "EffectZone",   "SetColor",
+        "Goad",         "Secondary",       "TopCardOfLibraryIs"}; // SetColor$: ColorStatic's, Goad$: GoadStatic's
+    static const QSet<QString> definingKeys = {"CharacteristicDefining", "EffectZone", "Affected",          "SetPower",
+                                               "SetToughness",           "SetColor",   "TopCardOfLibraryIs"};
     // SET-PT-STATION: a non-defining SetPower$/SetToughness$ sets the base P/T of the cards it affects (layer 7b). It
     // can't also add (AddPower$ belongs to 7c, a later sublayer of the same line) and may be gated by `Station$ N`.
     const bool sets =
         !result.defining && (ability.has(QStringLiteral("SetPower")) || ability.has(QStringLiteral("SetToughness")));
-    static const QSet<QString> setKeys = {"Affected",     "AffectedDefined", "SetPower", "SetToughness", "AddKeyword",
-                                          "AffectedZone", "AddType",         "Station",  "EffectZone",   "AddAbility",
-                                          "AddTrigger",   "AddSVar",         "SetColor", "Goad",         "Secondary"};
+    static const QSet<QString> setKeys = {
+        "Affected",  "AffectedDefined",   "SetPower",   "SetToughness", "AddKeyword", "AffectedZone", "AddType",
+        "Station",   "EffectZone",        "AddAbility", "AddTrigger",   "AddSVar",    "SetColor",     "Goad",
+        "Secondary", "TopCardOfLibraryIs"};
     if (sets && (ability.has(QStringLiteral("AddPower")) || ability.has(QStringLiteral("AddToughness")))) {
         return result;
     }
@@ -233,6 +234,16 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
             return result;
         }
     }
+    // TOP-CARD-GATE: "as long as the top card of your library is a creature card" (Mul Daya Channelers). The server
+    // matches the selector against the controller's live top card.
+    if (ability.has(QStringLiteral("TopCardOfLibraryIs"))) {
+        result.hasTopCard = true;
+        result.topCard = ValidSelector::parse(ability.param(QStringLiteral("TopCardOfLibraryIs")).trimmed());
+        if (!result.topCard.unsupported.isEmpty()) {
+            result.reasons.append(QStringLiteral("param:TopCardOfLibraryIs"));
+            return result;
+        }
+    }
     if (result.defining) {
         const QString zone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("All")).trimmed();
         if ((zone != QLatin1String("All") && zone != QLatin1String("Battlefield")) ||
@@ -257,8 +268,8 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
         }
         result.setsPower = ability.has(QStringLiteral("SetPower"));
         result.setsToughness = ability.has(QStringLiteral("SetToughness"));
-        if (!parseAmount(ability, QStringLiteral("SetPower"), svars, result.power, result.reasons) ||
-            !parseAmount(ability, QStringLiteral("SetToughness"), svars, result.toughness, result.reasons)) {
+        if (!parseAmount(ability, QStringLiteral("SetPower"), svars, result.power, result.reasons, true) ||
+            !parseAmount(ability, QStringLiteral("SetToughness"), svars, result.toughness, result.reasons, true)) {
             return result;
         }
         result.kind = Cda;
@@ -290,9 +301,10 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
     if (sets) {
         result.setsPower = ability.has(QStringLiteral("SetPower"));
         result.setsToughness = ability.has(QStringLiteral("SetToughness"));
+        // SET-PT-AFFECTEDX: `SetPower$ AffectedX` (Opalescence, March of the Machines) is read per affected card.
         if (!result.affected.isSupported() ||
-            !parseAmount(ability, QStringLiteral("SetPower"), svars, result.power, result.reasons) ||
-            !parseAmount(ability, QStringLiteral("SetToughness"), svars, result.toughness, result.reasons)) {
+            !parseAmount(ability, QStringLiteral("SetPower"), svars, result.power, result.reasons, true) ||
+            !parseAmount(ability, QStringLiteral("SetToughness"), svars, result.toughness, result.reasons, true)) {
             return result;
         }
         result.kind = Set;

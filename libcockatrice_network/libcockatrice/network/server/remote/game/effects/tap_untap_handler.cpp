@@ -181,6 +181,37 @@ private:
     Server_Player *controller;
 };
 
+/// KW-CREW (CR 702.122): the Vehicle was crewed this turn (Server_Card::crewedEpoch). Undo puts back the epoch it had
+/// before; it is refused once the Vehicle has left the battlefield.
+class CrewedEffect : public PlannedEffect
+{
+public:
+    CrewedEffect(Server_Card *_card, Server_Player *_controller) : card(_card), controller(_controller)
+    {
+    }
+
+    void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
+    {
+        const int epoch = controller->getGame()->getTurnEpoch();
+        if (card->isCrewed(epoch)) {
+            return; // already crewed this turn: nothing to change or undo
+        }
+        ResolveUndoStep undoStep;
+        undoStep.kind = ResolveUndoStep::Handler;
+        undoStep.handler = kFamily;
+        undoStep.playerId = controller->getPlayerId();
+        undoStep.cardId = card->getId();
+        undoStep.data.insert(QStringLiteral("crewedBefore"), card->getCrewedEpoch());
+        undoStep.data.insert(QStringLiteral("crewedNow"), epoch);
+        card->setCrewedEpoch(epoch);
+        undoSteps.append(undoStep);
+    }
+
+private:
+    Server_Card *card;
+    Server_Player *controller;
+};
+
 /// RAMP-SEARCH: untaps the cards an earlier link remembered, if the link's condition holds when it runs (the cards the
 /// search put onto the battlefield are counted among the lands: "if you control four or more lands, untap that land").
 class UntapRememberedEffect : public PlannedEffect
@@ -269,9 +300,16 @@ public:
         if (!animate) {
             return QStringLiteral("Animate is not available; crew by hand");
         }
-        return animate->plan(rules::ScriptAbility::parse(QStringLiteral(
-                                 "DB$ Animate | Defined$ Self | Types$ Creature,Artifact | Duration$ UntilEndOfTurn")),
-                             ctx, out);
+        const QString reason =
+            animate->plan(rules::ScriptAbility::parse(QStringLiteral(
+                              "DB$ Animate | Defined$ Self | Types$ Creature,Artifact | Duration$ UntilEndOfTurn")),
+                          ctx, out);
+        if (!reason.isEmpty()) {
+            return reason;
+        }
+        // The Vehicle was crewed this turn (`Card.CrewedThisTurn`); the undo of the resolve puts it back.
+        out.effects.append(std::make_shared<CrewedEffect>(vehicle, ctx.caster));
+        return {};
     }
 
     /// KW-STATION (CR 702.184): "Tap another untapped creature you control: put charge counters equal to its power on
@@ -541,7 +579,8 @@ public:
         PromptSpec prompt;
         prompt.kind = PromptSpec::PickCards;
         prompt.responderId = ctx.caster->getPlayerId();
-        prompt.min = 0;
+        // ChoiceExactly$ True: a cost, so the payer must tap exactly the amount picked above.
+        prompt.min = link.param(QStringLiteral("ChoiceExactly")).trimmed() == QLatin1String("True") ? most : 0;
         prompt.max = most;
         prompt.text = link.has(QStringLiteral("ChoicePrompt")) ? link.param(QStringLiteral("ChoicePrompt"))
                                                                : QStringLiteral("Tap any number of permanents");
@@ -701,6 +740,12 @@ public:
             }
             return {};
         }
+        if (step.data.contains(QStringLiteral("crewedNow"))) {
+            if (!permanent || permanent->getCrewedEpoch() != step.data.value(QStringLiteral("crewedNow")).toInt()) {
+                return QStringLiteral("a crewed Vehicle is no longer crewed");
+            }
+            return {};
+        }
         if (!permanent) {
             return QStringLiteral("a tapped or untapped permanent is no longer on the battlefield");
         }
@@ -717,6 +762,13 @@ public:
             Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
             if (Server_Card *mount = table ? table->getCard(step.cardId) : nullptr) {
                 mount->setSaddledEpoch(step.data.value(QStringLiteral("saddledBefore")).toInt());
+            }
+            return;
+        }
+        if (step.data.contains(QStringLiteral("crewedNow"))) {
+            Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
+            if (Server_Card *vehicle = table ? table->getCard(step.cardId) : nullptr) {
+                vehicle->setCrewedEpoch(step.data.value(QStringLiteral("crewedBefore")).toInt());
             }
             return;
         }

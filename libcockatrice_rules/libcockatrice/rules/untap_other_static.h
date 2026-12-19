@@ -2,6 +2,7 @@
 #define COCKATRICE_RULES_UNTAP_OTHER_STATIC_H
 
 #include "card_script.h"
+#include "static_condition.h"
 #include "valid_selector.h"
 
 #include <QStringList>
@@ -29,6 +30,36 @@ struct UntapOtherStatic
     }
 
     static UntapOtherStatic parse(const ScriptAbility &ability);
+};
+
+/// The hidden keyword a `Continuous` static uses to hold a permanent through its controller's next untap step
+/// (Exhaustion, Imaginary Threats, Icebreaker Kraken), with or without Forge's `HIDDEN ` prefix.
+[[nodiscard]] bool isNoUntapHiddenKeyword(const QString &keyword);
+
+/**
+ * `S:Mode$ Continuous | AffectedZone$ Battlefield | Affected$ <selector> | AddHiddenKeyword$ This card doesn't untap
+ * during your next untap step.` (or `DontUntap$ True`): the affected permanents skip their controller's next untap
+ * step. The server holds them for that step (Server_Game::holdUntapRestricted), then releases them, so the hold
+ * lasts exactly one untap step and expires with the Effect's duration like every other static.
+ *
+ * The selector is judged by the line's holder (an Effect remembers the player it targeted, so
+ * `Creature.RememberedPlayerCtrl` is the remembered player's creatures). A `CheckSVar$` / `IsPresent$` gate
+ * StaticCondition reads is accepted; a non-battlefield AffectedZone, an unreadable selector or gate keeps the line
+ * unsupported with a stable reason.
+ */
+struct UntapHoldStatic
+{
+    bool present = false; ///< a Continuous line holding permanents through the untap step
+    ValidSelector affected;
+    StaticCondition condition; ///< the `CheckSVar$` / `IsPresent$` gate; not conditional for a plain hold
+    QStringList reasons;       ///< stable reasons (`zone:...`, `valid:...`, `param:...`, `keyword:...`)
+
+    [[nodiscard]] bool isSupported() const
+    {
+        return present && reasons.isEmpty();
+    }
+
+    static UntapHoldStatic parse(const ScriptAbility &ability, const QMap<QString, QString> &svars = {});
 };
 
 } // namespace rules

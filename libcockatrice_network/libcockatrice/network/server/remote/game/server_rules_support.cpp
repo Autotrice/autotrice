@@ -1370,6 +1370,20 @@ void fillTypeRefFromFacts(const rules::CardFacts &src, bool cardMutable, rules::
     out.types = src.types;
 }
 
+/// Q7a: the reference's colours for `SharesColorWith <ref>`; a card whose colours can't be read leaves it unknown.
+void fillColorRefFromFacts(const rules::CardFacts &src, rules::CardFacts::ColorRef &out)
+{
+    out.known = src.colorsKnown;
+    if (!src.colorsKnown) {
+        return;
+    }
+    for (const QString &color : src.colors) {
+        if (!out.colors.contains(color)) {
+            out.colors.append(color);
+        }
+    }
+}
+
 bool anyKeywordGrantOnBoard(Server_Game *game, const rules::CardScriptLibrary &library)
 {
     BoardEvalCache *cache = activeEvalCache(game, library);
@@ -1451,6 +1465,19 @@ void overlayTriggeredObjects(rules::CardFacts &facts, const Server_Card *card)
     if (objects->triggeredTargetKnown) {
         facts.triggeredTargetObject.known = true;
         facts.triggeredTargetObject.isObject = objects->triggeredTarget && objects->triggeredTarget == card;
+    }
+    if (objects->xValue) {
+        facts.xValue = objects->xValue; // the trigger's count value, for `cmcEQX`-style tests
+    }
+    // `TriggeredCards`: the card is one of the ChangesZoneAll trigger's batch cards.
+    if (objects->triggeredCardsKnown) {
+        facts.triggeredCardsKnown = true;
+        for (const Server_Card *batchCard : objects->triggeredCards) {
+            if (batchCard == card) {
+                facts.isTriggeredCardsMember = true;
+                break;
+            }
+        }
     }
 }
 
@@ -1547,6 +1574,11 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         }
         if (card->getZone()) {
             facts.zoneName = card->getZone()->getName(); // Q1c: `inZoneHand` / `inZoneGraveyard` / `inZoneExile`
+            // `suspended`: face up in exile with a time counter (how the server keeps suspend; a card that left exile
+            // is not suspended any more).
+            facts.suspendedKnown = true;
+            facts.suspended = facts.zoneName == QLatin1String(ZoneNames::EXILE) && !card->getFaceDown() &&
+                              card->getCounter(card->counterIdForType(QStringLiteral("time"))) > 0;
         }
         // CARDFACTS-NAME-MANACOST: a face-down card has no name, and a copy's name isn't tracked here.
         facts.nameless = card->getFaceDown(); // CR 708.2: a face-down card has no name, so it is named nothing
@@ -1554,6 +1586,13 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             facts.nameKnown = true;
             facts.name = card->getName();
             facts.nameBothHalves = splitAwayFromStack(library, card) != nullptr;
+            // `AdventureCard`: the card has an Adventure half. The library indexes the whole script, so its alternate
+            // mode answers it; a card with no script stays Unknown.
+            const rules::CardScriptLibrary::Lookup lookup = library.find(card->getName());
+            if (lookup.script) {
+                facts.adventureCardKnown = true;
+                facts.adventureCard = lookup.script->alternateMode == QLatin1String("Adventure");
+            }
         }
         facts.kickedKnown = card->getTimesKicked() >= 0; // recorded by CostPayer when the kicker was paid or declined
         facts.kicked = card->getTimesKicked() > 0;
@@ -1839,6 +1878,11 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     game && card->isSaddled(game->getTurnEpoch())) {
                     facts.keywords.append(rules::TriggerSelfState::saddledMarker());
                 }
+                if (const Server_Game *game = zone->getPlayer()->getGame()) {
+                    // KW-CREW: crewed in the current turn (the epoch ends it without a cleanup step).
+                    facts.crewedThisTurnKnown = true;
+                    facts.crewedThisTurn = card->isCrewed(game->getTurnEpoch());
+                }
                 if (!card->getEnteredCastFrom().isEmpty()) {
                     facts.keywords.append(rules::TriggerSelfState::castMarker());
                 }
@@ -1974,9 +2018,10 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         };
         // E3: `sharesNameWith ChosenCard|Imprinted` and `sharesCreatureTypeWith ChosenCard|Imprinted`.
         auto fillCardSetRefs = [&](const QList<Server_Card *> &cards, rules::CardFacts::NameRef &names,
-                                   rules::CardFacts::CreatureTypeRef &typeRef) {
+                                   rules::CardFacts::CreatureTypeRef &typeRef, rules::CardFacts::ColorRef &colorRef) {
             bool namesKnown = true;
             typeRef.known = true;
+            colorRef.known = true;
             for (const Server_Card *c : cards) {
                 if (!c || !exists(c)) {
                     continue;
@@ -1992,6 +2037,12 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                         typeRef.types.append(t);
                     }
                 }
+                colorRef.known = colorRef.known && cf.colorsKnown;
+                for (const QString &color : cf.colors) {
+                    if (!colorRef.colors.contains(color)) {
+                        colorRef.colors.append(color);
+                    }
+                }
             }
             names.known = namesKnown;
         };
@@ -1999,21 +2050,27 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             if (source == card) {
                 fillNameRefFromFacts(facts, facts.sourceNameRef);
                 fillTypeRefFromFacts(facts, onTable(source) && isTableMutable(), facts.sourceTypeRef);
+                fillColorRefFromFacts(facts, facts.sourceColorRef);
             } else {
                 const rules::CardFacts src = buildFacts(library, source, false, true, false, nullptr, false);
                 fillNameRefFromFacts(src, facts.sourceNameRef);
                 fillTypeRefFromFacts(src, onTable(source) && isTableMutable(), facts.sourceTypeRef);
+                fillColorRefFromFacts(src, facts.sourceColorRef);
             }
-            fillCardSetRefs(source->getChosenCards(), facts.chosenCardNames, facts.chosenCardTypeRef);
-            fillCardSetRefs(source->getImprintedCards(), facts.imprintedNames, facts.imprintedTypeRef);
+            fillCardSetRefs(source->getChosenCards(), facts.chosenCardNames, facts.chosenCardTypeRef,
+                            facts.chosenCardColorRef);
+            fillCardSetRefs(source->getImprintedCards(), facts.imprintedNames, facts.imprintedTypeRef,
+                            facts.imprintedColorRef);
             if (const Server_Card *hostCard = source->getParentCard(); hostCard && exists(hostCard)) {
                 if (hostCard == card) {
                     fillNameRefFromFacts(facts, facts.attachedHostNameRef);
                     fillTypeRefFromFacts(facts, onTable(hostCard) && isTableMutable(), facts.attachedHostTypeRef);
+                    fillColorRefFromFacts(facts, facts.attachedHostColorRef);
                 } else {
                     const rules::CardFacts host = buildFacts(library, hostCard, false, false, false, nullptr, false);
                     fillNameRefFromFacts(host, facts.attachedHostNameRef);
                     fillTypeRefFromFacts(host, onTable(hostCard) && isTableMutable(), facts.attachedHostTypeRef);
+                    fillColorRefFromFacts(host, facts.attachedHostColorRef);
                 }
             }
         }
@@ -2035,20 +2092,23 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             if (refs->targetedSet) {
                 fillCardSetRefs(refs->targeted ? QList<Server_Card *>{const_cast<Server_Card *>(refs->targeted)}
                                                : QList<Server_Card *>{},
-                                facts.targetedNames, facts.targetedTypeRef);
+                                facts.targetedNames, facts.targetedTypeRef, facts.targetedColorRef);
             }
             if (refs->triggeredSet) {
                 fillCardSetRefs(refs->triggered ? QList<Server_Card *>{const_cast<Server_Card *>(refs->triggered)}
                                                 : QList<Server_Card *>{},
-                                facts.triggeredCardNames, facts.triggeredCardTypeRef);
+                                facts.triggeredCardNames, facts.triggeredCardTypeRef, facts.triggeredCardColorRef);
                 triggeredCardFilled = true;
             }
-            // Q1b: the resolve's memory, as live lists the resolver keeps while it plans.
+            // Q1b: the resolve's memory, as live lists the resolver keeps while it plans. The memory lists have no
+            // shares-<colour> reference, so their colours are filled into a scratch ref that nobody reads.
+            rules::CardFacts::ColorRef unusedColorRef;
             if (refs->rememberedCards) {
-                fillCardSetRefs(*refs->rememberedCards, facts.rememberedRef.names, facts.rememberedRef.types);
+                fillCardSetRefs(*refs->rememberedCards, facts.rememberedRef.names, facts.rememberedRef.types,
+                                unusedColorRef);
             }
             if (refs->exiledCards) {
-                fillCardSetRefs(*refs->exiledCards, facts.exiledRef.names, facts.exiledRef.types);
+                fillCardSetRefs(*refs->exiledCards, facts.exiledRef.names, facts.exiledRef.types, unusedColorRef);
             }
             const auto fillFactsSetRef = [](const QList<rules::CardFacts> &list, rules::CardFacts::CardSetRef &out) {
                 bool namesKnown = true;
@@ -2235,6 +2295,14 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 facts.otherYourBattlefieldNames.known = otherKnown;
                 facts.roomYouCtrlNames.known = roomKnown;
             }
+            // ThisTurnEnteredYourHand: the card is in your hand now and entered its zone this turn. Anywhere else the
+            // history does not record whose hand it entered, so it stays unknown there.
+            if (const Server_CardZone *zone = card->getZone();
+                zone && zone->getName() == QLatin1String(ZoneNames::HAND) &&
+                qobject_cast<Server_Player *>(zone->getPlayer()) == youPlayer) {
+                facts.enteredYourHandKnown = facts.enteredKnown;
+                facts.enteredYourHand = facts.enteredKnown && facts.enteredThisTurn;
+            }
         }
     }
     if (noHostCache) {
@@ -2285,11 +2353,16 @@ TriggeredObjectsScope::TriggeredObjectsScope(const Server_Card *triggeredCard,
                                              const Server_Card *triggeredNewCard,
                                              const Server_Card *triggeredTarget,
                                              bool triggeredTargetKnown,
-                                             const QList<Server_Card *> &batch)
+                                             const QList<Server_Card *> &triggeredCards,
+                                             bool triggeredCardsKnown,
+                                             std::optional<int> xValue)
     : triggeredCard(triggeredCard), triggeredAttacker(triggeredAttacker), triggeredNewCard(triggeredNewCard),
-      triggeredTarget(triggeredTarget), triggeredTargetKnown(triggeredTargetKnown), triggeredCards(batch),
-      previous(activeTriggeredObjects)
+      triggeredTarget(triggeredTarget), triggeredTargetKnown(triggeredTargetKnown),
+      triggeredCardsKnown(triggeredCardsKnown), xValue(xValue), previous(activeTriggeredObjects)
 {
+    for (const Server_Card *batchCard : triggeredCards) {
+        this->triggeredCards.append(batchCard);
+    }
     activeTriggeredObjects = this;
 }
 
@@ -2622,6 +2695,29 @@ bool conditionReadsKeywords(const rules::StaticCondition &condition, const QMap<
     return false;
 }
 
+QList<rules::CardFacts>
+imprintedFacts(const rules::CardScriptLibrary &library, const Server_Card *source, const Server_Player *viewer)
+{
+    QList<rules::CardFacts> imprinted;
+    if (!source) {
+        return imprinted;
+    }
+    for (const Server_Card *card : source->getImprintedCards()) {
+        // Read against the source: `IsImprinted` and the source's chosen type/colour are then right, and a
+        // face-down card keeps its hidden values unknown, like the remembered list.
+        rules::CardFacts facts = factsOf(library, card, false, false, false, source);
+        if (card->getFaceDown()) {
+            facts.typesKnown = false;
+            facts.powerKnown = false;
+            facts.cmcKnown = false;
+        }
+        facts.ownerKnown = true;
+        facts.youOwn = viewer && card->getZone() && card->getZone()->getPlayer() == viewer;
+        imprinted.append(facts);
+    }
+    return imprinted;
+}
+
 /// What counts can see from @p source's side of the table. Face-down permanents carry no types.
 std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Player *> &players,
                                                          const rules::CardScriptLibrary &library,
@@ -2646,6 +2742,10 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
     }
     auto boardPtr = std::make_shared<rules::BoardView>();
     rules::BoardView &board = *boardPtr;
+    if (source) {
+        // The cards imprinted on the source (`Count$ImprintedSize`, `Imprinted$CardManaCost`), read as facts.
+        board.imprinted = imprintedFacts(library, source, controller);
+    }
     if (controller && controller->getGame()) {
         board.yourTurn = controller->getGame()->getActivePlayer() == controller->getPlayerId();
         board.commanderCasts = commanderCastCount(controller);
