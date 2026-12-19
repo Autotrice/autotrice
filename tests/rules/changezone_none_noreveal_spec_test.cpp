@@ -82,6 +82,76 @@ TEST(ChangezoneNoneNorevealSpecTest, UntargetedCommandZonePickIsSupported)
                           "True | ChangeNum$ 1"));
 }
 
+// Q2b: a named card in the library moves out (Defined$ ChosenCard / Imprinted; the top card is ZO1 and the
+// remembered cards RAMP-SEARCH, read before this).
+TEST(ChangezoneNoneNorevealSpecTest, DefinedLibraryMoveToEveryReadDestinationIsSupported)
+{
+    for (const char *destination : {"Hand", "Graveyard", "Exile", "Battlefield"}) {
+        EXPECT_TRUE(
+            supported((QByteArray("ChangeZone | Defined$ ChosenCard | Origin$ Library | Destination$ ") + destination)
+                          .constData()))
+            << destination;
+        EXPECT_TRUE(
+            supported((QByteArray("ChangeZone | Defined$ Imprinted | Origin$ Library | Destination$ ") + destination)
+                          .constData()))
+            << destination;
+    }
+    EXPECT_TRUE(supported("ChangeZone | Defined$ ChosenCard | Origin$ Library | Destination$ Battlefield | "
+                          "Imprint$ True | Optional$ True"));
+}
+
+TEST(ChangezoneNoneNorevealSpecTest, DefinedLibraryMoveReadsHiddenAndNoReveal)
+{
+    const char *base = "ChangeZone | Defined$ ChosenCard | Origin$ Library | Destination$ Hand | ";
+    EXPECT_TRUE(supported((QByteArray(base) + "Hidden$ True").constData()));
+    EXPECT_TRUE(supported((QByteArray(base) + "Hidden$ False").constData()));
+    EXPECT_TRUE(supported((QByteArray(base) + "NoReveal$ True").constData()));
+    EXPECT_TRUE(supported((QByteArray(base) + "Reveal$ False").constData()));
+    EXPECT_FALSE(supported((QByteArray(base) + "NoReveal$ Maybe").constData()));
+    EXPECT_FALSE(supported((QByteArray(base) + "NoReveal$ True | Reveal$ True").constData()));
+}
+
+TEST(ChangezoneNoneNorevealSpecTest, DefinedLibraryMoveOtherShapesStayManual)
+{
+    // Only ChosenCard and Imprinted name a library card here.
+    EXPECT_FALSE(supported("ChangeZone | Defined$ Self | Origin$ Library | Destination$ Hand"));
+    // A destination the library move does not read.
+    EXPECT_FALSE(supported("ChangeZone | Defined$ ChosenCard | Origin$ Library | Destination$ Stack"));
+    EXPECT_FALSE(supported("ChangeZone | Defined$ ChosenCard | Origin$ Library | Destination$ Ante"));
+}
+
+// Q2b: one untargeted pick across two of the caster's own zones.
+TEST(ChangezoneNoneNorevealSpecTest, OwnTwoZonePicksAreSupported)
+{
+    for (const char *origins : {"Hand,Graveyard", "Graveyard,Hand", "Library,Graveyard", "Graveyard,Library",
+                                "Hand,Library", "Library,Hand"}) {
+        EXPECT_TRUE(supported((QByteArray("ChangeZone | Origin$ ") + origins +
+                               " | Destination$ Battlefield | ChangeType$ Creature | ChangeNum$ 1")
+                                  .constData()))
+            << origins;
+    }
+    EXPECT_TRUE(supported("ChangeZone | Origin$ Library,Graveyard | Destination$ Hand | ChangeType$ Land.Basic | "
+                          "ChangeNum$ 1"));
+    EXPECT_TRUE(supported("ChangeZone | Origin$ Graveyard,Library | Destination$ Library | ChangeType$ Card | "
+                          "ChangeNum$ 5 | Shuffle$ False | RememberChanged$ True | Mandatory$ True"));
+    EXPECT_TRUE(supported("ChangeZone | Origin$ Hand,Graveyard | Destination$ Battlefield | ChangeType$ Aura | "
+                          "AttachedTo$ Self | ChangeNum$ 1"));
+}
+
+TEST(ChangezoneNoneNorevealSpecTest, OwnTwoZonePickOtherShapesStayManual)
+{
+    // A named player's zones follow their own path; this pick is the caster's own.
+    EXPECT_FALSE(supported("ChangeZone | Origin$ Hand,Graveyard | Destination$ Battlefield | ChangeType$ Creature | "
+                           "DefinedPlayer$ Targeted"));
+    // A pick is private: Hidden$ False would name the card to the table.
+    EXPECT_FALSE(supported("ChangeZone | Origin$ Hand,Library | Destination$ Hand | ChangeType$ Card | Hidden$ False"));
+    // A third zone, or the sideboard (Commander has none), is not this pick.
+    EXPECT_FALSE(supported("ChangeZone | Origin$ Hand,Graveyard,Library | Destination$ Hand | ChangeType$ Card"));
+    EXPECT_FALSE(supported("ChangeZone | Origin$ Hand,Sideboard | Destination$ Hand | ChangeType$ Card"));
+    // A destination the pick does not read.
+    EXPECT_FALSE(supported("ChangeZone | Origin$ Hand,Graveyard | Destination$ Graveyard | ChangeType$ Card"));
+}
+
 TEST(ChangezoneNoneNorevealSpecTest, CommandZonePickOtherShapesStayManual)
 {
     // A pick needs ChangeType$; other destinations, a target and ForgetChanged$ are not read.

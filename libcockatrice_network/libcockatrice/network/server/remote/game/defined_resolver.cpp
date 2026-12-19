@@ -99,8 +99,8 @@ std::optional<QList<Server_Card *>> rememberedCardsOf(const EffectPlanContext &c
     if (ctx.remembered && ctx.remembered->produced) {
         return ctx.remembered->cards;
     }
-    if (ctx.spell && ctx.spell->isOfferedTrigger() &&
-        ctx.spell->getOfferedTrigger() == rules::kImmediateTriggerOffer && ctx.spell->isRememberedKnown()) {
+    if (ctx.spell && ctx.spell->isOfferedTrigger() && ctx.spell->getOfferedTrigger() == rules::kImmediateTriggerOffer &&
+        ctx.spell->isRememberedKnown()) {
         return ctx.spell->getRememberedCards(); // the cards a reflexive trigger carries (RememberObjects$)
     }
     if (const Server_Card *holder = memoryHolder(ctx)) {
@@ -428,6 +428,9 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                         }
                     }
                 }
+            } else if (!chosen && ctx.remembered && !ctx.remembered->imprinted.isEmpty()) {
+                // Q2b: a spell imprinted the cards earlier in this resolve; there is no permanent to keep them on.
+                cards = ctx.remembered->imprinted;
             } else if (const auto departed =
                            chosen ? std::optional<Server_Card::DepartedView>() : departedMemoryOf(ctx)) {
                 cards = departed->imprinted; // F3-6: what it had imprinted as it left the battlefield
