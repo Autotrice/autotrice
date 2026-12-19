@@ -2678,7 +2678,7 @@ QString CombatResolver::deal(Server_Player *dealer,
             }
             if (shieldUsed > 0) {
                 preventedTotal += effectsupport::usePreventShields(game, victim, victimCard, shieldUsed, record, ges,
-                                                                   game->getActivePlayer(), source);
+                                                                   game->getActivePlayer(), source, &library);
             }
             if (countersOwed > 0 && victimCard) {
                 // "Put that many counters on it instead": the damage is prevented, the victim gets the counters.

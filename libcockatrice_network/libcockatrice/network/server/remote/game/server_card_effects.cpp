@@ -9264,7 +9264,7 @@ QString runResolveSegment(SegmentContext &seg,
             }
             case Step::Prevent:
                 effectsupport::usePreventShields(game, step.controller, step.card, step.amount, record, ges,
-                                                 caster->getPlayerId(), step.source);
+                                                 caster->getPlayerId(), step.source, &library);
                 break;
             case Step::Regenerate:
                 regenerateCard(game, step.controller, step.card, record, ges, caster->getPlayerId());

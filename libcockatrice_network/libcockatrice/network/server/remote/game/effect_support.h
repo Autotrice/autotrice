@@ -394,6 +394,8 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
 /// prevention shields (PreventDamage) against it, records one undo step per shield touched in @p record, tells the
 /// players (DAMAGE_PREVENTED, sent to @p noticePlayerId's view) and returns how much is prevented. Manual damage
 /// never calls this. A null @p card is the shield on the player himself (card id -1).
+/// S5a: a shield with a `PreventionSubAbility$` runs it after preventing damage; @p library (when given) lets the
+/// counters it puts go through the counter replacement lines too.
 int usePreventShields(Server_Game *game,
                       Server_Player *controller,
                       const Server_Card *card,
@@ -401,7 +403,8 @@ int usePreventShields(Server_Game *game,
                       ResolveRecord &record,
                       GameEventStorage &ges,
                       int noticePlayerId,
-                      const Server_Card *damageSource = nullptr);
+                      const Server_Card *damageSource = nullptr,
+                      const rules::CardScriptLibrary *library = nullptr);
 
 /// CANT-PREVENT: whether a `Mode$ CantPreventDamage` static (a face-up permanent's or a resolved Effect's) applies to
 /// the damage @p source (controlled by @p sourceControllerId; null for unknown) deals now (CR 615.12). A spell whose

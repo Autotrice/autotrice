@@ -41,18 +41,36 @@ bool leadsToDamage(const QString &name, const QMap<QString, QString> &svars, QSe
 
 } // namespace
 
-CantPreventStatic CantPreventStatic::parse(const ScriptAbility &ability)
+CantPreventStatic CantPreventStatic::parse(const ScriptAbility &ability, const QMap<QString, QString> *svars)
 {
     CantPreventStatic out;
     out.present = ability.api == QLatin1String("CantPreventDamage");
     if (!out.present) {
         return out;
     }
-    static const QSet<QString> known = {"Mode", "Description", "Secondary", "IsCombat", "ValidSource"};
+    static const QSet<QString> known = {"Mode", "Description", "Secondary", "IsCombat", "ValidSource", "EffectZone"};
     for (const auto &[key, value] : ability.params) {
         Q_UNUSED(value);
-        if (!known.contains(key)) {
+        if (!known.contains(key) && !StaticCondition::isGateKey(key)) {
             out.reasons.append(QStringLiteral("param:") + key);
+        }
+    }
+    // S5a: `EffectZone$ Stack` is a spell's own line (Banefire, Demonfire): it works while the card is on the stack.
+    const QString effectZone = ability.param(QStringLiteral("EffectZone")).trimmed();
+    if (!effectZone.isEmpty()) {
+        if (effectZone == QLatin1String("Stack")) {
+            out.stackOnly = true;
+        } else {
+            out.reasons.append(QStringLiteral("param:EffectZone"));
+        }
+    }
+    // S5a: `CheckSVar$` with `SVarCompare$` gates the line ("if X is 5 or more"). Measured when the damage is dealt.
+    out.condition = StaticCondition::parseParams(ability);
+    if (out.condition.conditional) {
+        if (!out.condition.isSupported()) {
+            out.reasons.append(out.condition.reasons);
+        } else if (svars && !out.condition.unmeasurable(*svars).isEmpty()) {
+            out.reasons.append(QStringLiteral("param:CheckSVar"));
         }
     }
     if (ability.has(QStringLiteral("IsCombat"))) {
@@ -63,7 +81,7 @@ CantPreventStatic CantPreventStatic::parse(const ScriptAbility &ability)
     }
     if (ability.has(QStringLiteral("ValidSource"))) {
         const QString who = ability.param(QStringLiteral("ValidSource")).trimmed();
-        if (who == QLatin1String("Card.Self")) {
+        if (who == QLatin1String("Card.Self") || (who == QLatin1String("Spell.Self") && out.stackOnly)) {
             out.source = Self;
         } else if (who == QLatin1String("Creature.YouCtrl") && out.combatOnly) {
             out.source = YourCreatures;
@@ -78,6 +96,9 @@ QStringList
 cantPreventEffectReasons(const CantPreventStatic &spec, const ScriptAbility &link, const QMap<QString, QString> &svars)
 {
     QStringList reasons = spec.reasons;
+    if (spec.stackOnly) {
+        reasons.append(QStringLiteral("param:EffectZone")); // an Effect's source card is not on the stack
+    }
     if (spec.source == CantPreventStatic::Self) {
         reasons.append(QStringLiteral("source:Card.Self")); // the Effect itself, which deals no damage
     }
@@ -136,11 +157,12 @@ const ScriptAbility *preventionStopper(const CardFace &face)
             return nullptr;
         }
         const EffectStaticSpec effect = EffectStaticSpec::parse(LinkGate::without(ability), face.svars);
-        const bool stops = effect.reasons.isEmpty() &&
-                           std::any_of(effect.abilities.begin(), effect.abilities.end(), [](const ScriptAbility &line) {
-                               const CantPreventStatic spec = CantPreventStatic::parse(line);
-                               return spec.supported() && spec.source == CantPreventStatic::Any && !spec.combatOnly;
-                           });
+        const bool stops =
+            effect.reasons.isEmpty() &&
+            std::any_of(effect.abilities.begin(), effect.abilities.end(), [&](const ScriptAbility &line) {
+                const CantPreventStatic spec = CantPreventStatic::parse(line, &face.svars);
+                return spec.supported() && spec.source == CantPreventStatic::Any && !spec.combatOnly;
+            });
         return stops ? &ability : nullptr;
     }
     return nullptr;

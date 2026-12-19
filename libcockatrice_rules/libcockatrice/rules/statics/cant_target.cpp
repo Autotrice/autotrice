@@ -11,7 +11,7 @@ namespace statics
 
 /// Mode$ CantTarget (CANT-TARGET), the life locks (CantChangeLife / CantGainLife / CantLoseLife)
 /// and Mode$ CantPreventDamage.
-bool checkCantTarget(const CardFace &, const ScriptAbility &ability, QStringList &reasons)
+bool checkCantTarget(const CardFace &face, const ScriptAbility &ability, QStringList &reasons)
 {
     if (const LifeStatic life = LifeStatic::parse(ability); life.present) {
         for (const QString &reason : life.reasons) {
@@ -19,7 +19,7 @@ bool checkCantTarget(const CardFace &, const ScriptAbility &ability, QStringList
         }
         return true;
     }
-    if (const CantPreventStatic prevent = CantPreventStatic::parse(ability); prevent.present) {
+    if (const CantPreventStatic prevent = CantPreventStatic::parse(ability, &face.svars); prevent.present) {
         for (const QString &reason : prevent.reasons) {
             reasons.append(QStringLiteral("static:CantPreventDamage:") + reason);
         }

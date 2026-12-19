@@ -1070,6 +1070,35 @@ QString forgeZone(const QString &zone)
 
 namespace
 {
+/// S5a: whether the `CheckSVar$` / `SVarCompare$` gate of a CantPreventDamage static holds now, measured from
+/// @p holder's side of the table (the spell itself for an `EffectZone$ Stack` line). An undecidable gate does not
+/// apply the static: prevention stays on.
+bool cantPreventConditionHolds(Server_Game *game,
+                               const rules::CardScriptLibrary &library,
+                               const rules::CantPreventStatic &spec,
+                               const rules::CardFace *face,
+                               const Server_Card *holder,
+                               Server_Player *controller)
+{
+    if (!spec.condition.conditional) {
+        return true;
+    }
+    if (!face || !controller) {
+        return false;
+    }
+    const QList<Server_Player *> live = serverrules::livePlayers(game);
+    rules::BoardView board =
+        serverrules::buildBoard(live, library, controller, holder, serverrules::anyTypeChangingStatic(live, library));
+    board.yourTurn = game->getActivePlayer() == controller->getPlayerId();
+    if (const Server_Counter *life = controller->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
+        board.yourLife = life->getCount(); // buildBoard leaves it to the caller
+    }
+    if (holder && holder->getZone() && holder->getZone()->getName() == QLatin1String(ZoneNames::STACK)) {
+        board.xPaid = holder->getXPaid(); // a spell's X, read by `Count$xPaid`
+    }
+    return spec.condition.evaluate(spec.condition.measure(board, face->svars)) == rules::Match::Yes;
+}
+
 /// CANT-PREVENT: whether a CantPreventDamage static on the battlefield or in a resolved Effect passes @p covers, which
 /// gets the static, the permanent carrying it (null for an Effect's) and its controller.
 template <typename Covers>
@@ -1083,17 +1112,49 @@ bool anyCantPrevent(Server_Game *game, const rules::CardScriptLibrary &library, 
             const rules::CardFace *face =
                 (holder->getFaceDown() || !serverrules::exists(holder)) ? nullptr : faceOf(library, holder);
             for (const rules::ScriptAbility &line : face ? face->statics : QList<rules::ScriptAbility>()) {
-                const rules::CantPreventStatic spec = rules::CantPreventStatic::parse(line);
-                if (spec.supported() && covers(spec, holder, player)) {
+                const rules::CantPreventStatic spec = rules::CantPreventStatic::parse(line, &face->svars);
+                if (!spec.supported() || spec.stackOnly ||
+                    !cantPreventConditionHolds(game, library, spec, face, holder, player)) {
+                    continue;
+                }
+                if (covers(spec, holder, player)) {
                     return true;
                 }
             }
         }
     }
     for (const serverrules::EffectStaticSource &effect : serverrules::effectStaticSources(game, library)) {
-        const rules::CantPreventStatic spec = rules::CantPreventStatic::parse(effect.ability);
-        if (spec.supported() && covers(spec, nullptr, effect.controller)) {
+        const rules::CantPreventStatic spec =
+            rules::CantPreventStatic::parse(effect.ability, effect.face ? &effect.face->svars : nullptr);
+        if (!spec.supported() || spec.stackOnly ||
+            !cantPreventConditionHolds(game, library, spec, effect.face, nullptr, effect.controller)) {
+            continue;
+        }
+        if (covers(spec, nullptr, effect.controller)) {
             return true;
+        }
+    }
+    // S5a: a spell's own line on the stack (`ValidSource$ Spell.Self | EffectZone$ Stack`): its damage can't be
+    // prevented while it resolves.
+    for (Server_AbstractPlayer *each : game->getPlayers()) {
+        auto *player = qobject_cast<Server_Player *>(each);
+        const Server_CardZone *stack =
+            (player && !player->getConceded()) ? player->getZones().value(ZoneNames::STACK) : nullptr;
+        for (const Server_Card *spell : stack ? stack->getCards() : QList<Server_Card *>()) {
+            if (spell->getFaceDown() || spell->isOfferedTrigger()) {
+                continue;
+            }
+            const rules::CardFace *face = faceOf(library, spell);
+            for (const rules::ScriptAbility &line : face ? face->statics : QList<rules::ScriptAbility>()) {
+                const rules::CantPreventStatic spec = rules::CantPreventStatic::parse(line, &face->svars);
+                if (!spec.supported() || !spec.stackOnly ||
+                    !cantPreventConditionHolds(game, library, spec, face, spell, player)) {
+                    continue;
+                }
+                if (covers(spec, spell, player)) {
+                    return true;
+                }
+            }
         }
     }
     return false;
@@ -2062,7 +2123,8 @@ int usePreventShields(Server_Game *game,
                       ResolveRecord &record,
                       GameEventStorage &ges,
                       int noticePlayerId,
-                      const Server_Card *damageSource)
+                      const Server_Card *damageSource,
+                      const rules::CardScriptLibrary *library)
 {
     const int playerId = controller->getPlayerId();
     const int cardId = card ? card->getId() : -1; // no card: a shield on the player
@@ -2104,6 +2166,46 @@ int usePreventShields(Server_Game *game,
                 ResolveUndoStep lifeStep;
                 mutators::changeLife(gainer, ges, taken, &lifeStep);
                 record.steps.append(lifeStep);
+            }
+        }
+        // S5a: the shield's own follow-up (`PreventionSubAbility$`), with the damage it prevented as its amount. The
+        // steps are recorded after the shield's, so undo takes them back before restoring the shield.
+        if (taken > 0 && buff.preventFollowUpPlayerId >= 0) {
+            if (buff.preventFollowUpGainLife) {
+                if (auto *gainer =
+                        qobject_cast<Server_Player *>(game->getPlayers().value(buff.preventFollowUpPlayerId))) {
+                    ResolveUndoStep followStep;
+                    mutators::changeLife(gainer, ges, taken, &followStep);
+                    record.steps.append(followStep);
+                }
+            } else if (!buff.preventFollowUpCounterType.isEmpty() && card) {
+                auto *target = const_cast<Server_Card *>(card);
+                Server_CardZone *table = target->getZone();
+                auto *battlefield = table ? qobject_cast<Server_Player *>(table->getPlayer()) : nullptr;
+                if (battlefield && table->getName() == QLatin1String(ZoneNames::TABLE)) {
+                    // COUNTER-REPLACE (CR 614.5): "that many plus one" and kin apply to these counters too.
+                    int landing = taken;
+                    if (library) {
+                        QList<Server_Player *> live;
+                        for (Server_AbstractPlayer *each : game->getPlayers()) {
+                            if (auto *player = qobject_cast<Server_Player *>(each); player && !player->getConceded()) {
+                                live.append(player);
+                            }
+                        }
+                        landing = replacedCounterCount(*library, live, target, battlefield,
+                                                       buff.preventFollowUpCounterType, taken, controller);
+                    }
+                    const int counterId = target->counterIdForType(buff.preventFollowUpCounterType);
+                    const int before = target->getCounter(counterId);
+                    ResolveUndoStep counterStep;
+                    counterStep.kind = ResolveUndoStep::CardCounter;
+                    counterStep.playerId = battlefield->getPlayerId();
+                    if (landing > 0 && mutators::setCardCounterByType(ges, battlefield->getPlayerId(), table, target,
+                                                                      buff.preventFollowUpCounterType, before + landing,
+                                                                      &counterStep)) {
+                        record.steps.append(counterStep);
+                    }
+                }
             }
         }
         if (!buff.sourceName.isEmpty() && !sources.contains(buff.sourceName)) {
@@ -2381,7 +2483,8 @@ bool effectPreventsDamage(Server_Game *game,
                 (impSource && !entry.imprinted.contains(source)) ||
                 (impTarget && !entry.imprinted.contains(victimCard)) || !spec.prevention.supported() ||
                 !spec.prevention.redirectTo.isEmpty() || // RX3: sends the damage on (damageRedirect), prevents none
-                !lineHits(spec.prevention, nullptr, entry.controller->getPlayerId())) {
+                // S5a: an Effect's line reads `Self` / `EffectSource` against its source card.
+                !lineHits(spec.prevention, entry.card, entry.controller->getPlayerId())) {
                 continue;
             }
             const bool retires = i < entry.retiresEffect.size() && entry.retiresEffect[i];
@@ -2497,7 +2600,8 @@ DamageTokenPrevention tokenPreventionLine(Server_Game *game,
                 (byTarget && !entry.remembered.contains(victimCard)) ||
                 (impSource && !entry.imprinted.contains(source)) ||
                 (impTarget && !entry.imprinted.contains(victimCard)) ||
-                !damageLineHits(library, spec.prevention, nullptr, entry.controller->getPlayerId(), source,
+                // S5a: an Effect's line reads `Self` / `EffectSource` against its source card.
+                !damageLineHits(library, spec.prevention, entry.card, entry.controller->getPlayerId(), source,
                                 sourceControllerId, victim, victimCard, true, amount, game->getActivePlayer(),
                                 game->getCombat())) {
                 continue;
@@ -2867,7 +2971,8 @@ DamageRedirect damageRedirect(Server_Game *game,
                 (byTarget && !entry.remembered.contains(victimCard)) ||
                 (impSource && !entry.imprinted.contains(source)) ||
                 (impTarget && !entry.imprinted.contains(victimCard)) ||
-                !damageLineHits(library, spec.prevention, nullptr, entry.controller->getPlayerId(), source,
+                // S5a: an Effect's line reads `Self` / `EffectSource` against its source card.
+                !damageLineHits(library, spec.prevention, entry.card, entry.controller->getPlayerId(), source,
                                 sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),
                                 game->getCombat())) {
                 continue;

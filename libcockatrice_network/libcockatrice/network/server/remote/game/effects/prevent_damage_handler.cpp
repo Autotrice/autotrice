@@ -15,6 +15,7 @@
 #include "../server_player.h"
 
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::findLivePlayer;
@@ -35,8 +36,11 @@ public:
                           Server_Card *_card,
                           Server_AbstractPlayer *_controller,
                           int _amount,
-                          const QString &_sourceName)
-        : game(_game), card(_card), controller(_controller), amount(_amount), sourceName(_sourceName)
+                          const QString &_sourceName,
+                          const rules::ReplacementSpec::ShieldFollowUp &_followUp,
+                          int _followUpPlayerId)
+        : game(_game), card(_card), controller(_controller), amount(_amount), sourceName(_sourceName),
+          followUp(_followUp), followUpPlayerId(_followUpPlayerId)
     {
     }
 
@@ -47,6 +51,15 @@ public:
         shield.targetCardId = card ? card->getId() : -1;
         shield.sourceName = sourceName;
         shield.preventAmount = amount;
+        // S5a: the shield's follow-up, run when it actually prevents damage (the amount is known then).
+        if (followUp.present) {
+            shield.preventFollowUpPlayerId = followUpPlayerId;
+            if (followUp.api == rules::ReplacementSpec::ShieldFollowUp::Api::GainLife) {
+                shield.preventFollowUpGainLife = true;
+            } else {
+                shield.preventFollowUpCounterType = followUp.counterType;
+            }
+        }
         game->addEotBuffs({shield});
         ResolveUndoStep undoStep;
         undoStep.kind = ResolveUndoStep::Handler;
@@ -64,6 +77,8 @@ private:
     Server_AbstractPlayer *controller;
     int amount;
     QString sourceName;
+    rules::ReplacementSpec::ShieldFollowUp followUp;
+    int followUpPlayerId = -1;
 };
 
 class PreventDamageHandler : public EffectHandler
@@ -94,6 +109,9 @@ public:
                               QStringLiteral("resolve"));
             return reason;
         };
+        if (link.has(QStringLiteral("PreventionSubAbility")) || link.has(QStringLiteral("ShieldEffectTarget"))) {
+            return refuse(QStringLiteral("a divided shield can't run a follow-up; prevent the damage by hand"));
+        }
         if (!link.has(QStringLiteral("ValidTgts")) || !ctx.targeted ||
             (ctx.targetCard && ctx.targetZone != ZoneNames::TABLE)) {
             return refuse(QStringLiteral("a divided shield needs its targets; prevent the damage by hand"));
@@ -171,8 +189,9 @@ public:
             }
         }
         for (int i = 0; i < hit.size(); ++i) {
-            out.effects.append(
-                std::make_shared<GrantPreventionEffect>(ctx.game, hit[i].card, hit[i].controller, split[i], source));
+            out.effects.append(std::make_shared<GrantPreventionEffect>(ctx.game, hit[i].card, hit[i].controller,
+                                                                       split[i], source,
+                                                                       rules::ReplacementSpec::ShieldFollowUp(), -1));
         }
         return {};
     }
@@ -235,9 +254,31 @@ public:
                 return {};
             }
         }
+        // S5a: the shield's follow-up (`PreventionSubAbility$` with `ShieldEffectTarget$`), run when it prevents
+        // damage. Its subject is worked out now: the shield is on one target.
+        rules::ReplacementSpec::ShieldFollowUp followUp;
+        int followUpPlayerId = -1;
+        if (link.has(QStringLiteral("PreventionSubAbility")) || link.has(QStringLiteral("ShieldEffectTarget"))) {
+            if (!ctx.svars || !rules::ReplacementSpec::ShieldFollowUp::parse(link, *ctx.svars, followUp)) {
+                return QStringLiteral("the shield's follow-up can't be read; prevent the damage by hand");
+            }
+            if (followUp.target == rules::ReplacementSpec::ShieldFollowUp::Target::You) {
+                followUpPlayerId = ctx.caster ? ctx.caster->getPlayerId() : -1;
+            } else if (ctx.targetCard) {
+                followUpPlayerId = ctx.targetController ? ctx.targetController->getPlayerId() : -1;
+            } else if (ctx.targetPlayer) {
+                followUpPlayerId = ctx.targetPlayer->getPlayerId();
+            }
+            if (followUpPlayerId < 0 ||
+                (followUp.api == rules::ReplacementSpec::ShieldFollowUp::Api::PutCounter &&
+                 (!card || !card->getZone() || card->getZone()->getName() != ZoneNames::TABLE))) {
+                return QStringLiteral(
+                    "the shield's follow-up has no target the server can find; prevent the damage by hand");
+            }
+        }
         const QString source = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
-        out.effects.append(std::make_shared<GrantPreventionEffect>(ctx.game, card, controller,
-                                                                   qMin(amount, EndOfTurnBuff::kPreventAll), source));
+        out.effects.append(std::make_shared<GrantPreventionEffect>(
+            ctx.game, card, controller, qMin(amount, EndOfTurnBuff::kPreventAll), source, followUp, followUpPlayerId));
         return {};
     }
 

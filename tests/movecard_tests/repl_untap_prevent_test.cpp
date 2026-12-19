@@ -5,12 +5,14 @@
 
 #include "game/effect_support.h"
 #include "game/game_config.h"
-#include "game/server_combat.h"
-#include "game/server_card_effects.h"
+#include "game/server_arrow.h"
 #include "game/server_card.h"
+#include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
+#include "game/server_combat.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_mutators.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -22,30 +24,32 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
-#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
-#include <libcockatrice/protocol/pb/response_combat_damage_plan.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_combat_changed.pb.h>
-#include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
-#include <libcockatrice/protocol/pb/event_game_joined.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
-#include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_combat_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
+#include <libcockatrice/protocol/pb/event_game_joined.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/response_combat_damage_plan.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -133,15 +137,37 @@ const char *kScripts[][2] = {
              "Creature.ChosenType | ValidStepTurnToController$ You | Layer$ CantHappen\n"},
     {"mire", "Name:Test Mire\nManaCost:2\nTypes:Enchantment\nR:Event$ Untap | ActiveZones$ Battlefield | ValidCard$ "
              "Creature.Bear | Layer$ CantHappen\n"},
+    // S5a: an Effect's prevention line filtered by Card.EffectSource (the card holding the Effect).
+    {"warden", "Name:Test Warden\nManaCost:2 W\nTypes:Creature Warden\nPT:1/4\nA:AB$ Effect | Cost$ 0 | "
+               "ReplacementEffects$ RGuard | Duration$ UntilHostLeavesPlayOrEOT\n"
+               "SVar:RGuard:Event$ DamageDone | ValidTarget$ Card.EffectSource | Prevent$ True\n"},
+    // S5a: a CheckSVar$ / SVarCompare$ gate on a CantPreventDamage static.
+    {"gated", "Name:Test Gated\nManaCost:1 R\nTypes:Creature Gated\nPT:2/2\n"
+              "S:Mode$ CantPreventDamage | ValidSource$ Card.Self | CheckSVar$ X | SVarCompare$ GE40\n"
+              "SVar:X:Count$YourLifeTotal\n"},
+    // S5a: a spell's own line, active only while it is on the stack (EffectZone$ Stack).
+    {"stacker", "Name:Test Stacker\nManaCost:1 R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\n"
+                "S:Mode$ CantPreventDamage | ValidSource$ Spell.Self | EffectZone$ Stack | CheckSVar$ X | "
+                "SVarCompare$ EQ0\nSVar:X:Count$ValidExile Card.YouOwn\n"},
+    // S5a: PreventDamage shields that run a follow-up on the damage they prevented.
+    {"glow", "Name:Test Glow\nManaCost:1 W\nTypes:Instant\nA:SP$ PreventDamage | ValidTgts$ Any | Amount$ 3 | "
+             "PreventionSubAbility$ GlowGain | ShieldEffectTarget$ You\n"
+             "SVar:GlowGain:DB$ GainLife | Defined$ ShieldEffectTarget | LifeAmount$ PreventedDamage\n"},
+    {"temper", "Name:Test Temper\nManaCost:1 W\nTypes:Instant\nA:SP$ PreventDamage | ValidTgts$ Creature | "
+               "Amount$ 3 | PreventionSubAbility$ EvenTemper | ShieldEffectTarget$ Targeted\n"
+               "SVar:EvenTemper:DB$ PutCounter | Defined$ ShieldEffectTarget | CounterType$ P1P1 | "
+               "CounterNum$ PreventedDamage\n"},
+    {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Test Ogre", "Test Shield", "Test Nomad", "Test Cond",
-                             "Test Sanctuary", "Test Giant", "Test Armor", "Test Bind", "Test Netwall", "Test Thorn",
-                             "Test Dome", "Test Snare", "Test Tide", "Test Mire"}) {
+    for (const char *name : {"Test Bear",      "Test Bear",  "Test Ogre",   "Test Shield", "Test Nomad",   "Test Cond",
+                             "Test Sanctuary", "Test Giant", "Test Armor",  "Test Bind",   "Test Netwall", "Test Thorn",
+                             "Test Dome",      "Test Snare", "Test Tide",   "Test Mire",   "Test Warden",  "Test Gated",
+                             "Test Stacker",   "Test Glow",  "Test Temper", "Test Bolt"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -279,7 +305,7 @@ protected:
                                 {"Test Toxic", "1/1"},   {"Test Star", "*/2"},     {"Test Wall", "0/4"},
                                 {"Test Spider", "1/3"},  {"Test Trampler", "4/4"}, {"Test Assassin", "1/1"},
                                 {"Test Golem", "3/3"},   {"Test Giant", "7/7"},    {"Test Netwall", "0/4"},
-                                {"Test Thorn", "0/4"}};
+                                {"Test Thorn", "0/4"},   {"Test Warden", "1/4"},   {"Test Gated", "2/2"}};
                             moved->setPT(pts.value(name));
                             return moved;
                         }
@@ -366,6 +392,51 @@ protected:
     int attackCount() const
     {
         return game->getCombat().getAttacks().size();
+    }
+
+    static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
+    {
+        Command_ResolveCard cmd;
+        cmd.set_card_id(card->getId());
+        ResponseContainer rc(0);
+        return player->cmdResolveCard(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode arrow(Server_Player *player, const Server_Card *spell, Server_ArrowTarget *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(spell->getZone()->getPlayer()->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        if (const auto *card = dynamic_cast<Server_Card *>(target)) {
+            cmd.set_target_player_id(card->getZone()->getPlayer()->getPlayerId());
+            cmd.set_target_zone(card->getZone()->getName().toStdString());
+            cmd.set_target_card_id(card->getId());
+        } else {
+            cmd.set_target_player_id(dynamic_cast<Server_Player *>(target)->getPlayerId());
+        }
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdCreateArrow(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode undoResolve(Server_Player *player, QString *reason = nullptr)
+    {
+        Command_UndoResolve cmd;
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        const Response::ResponseCode code = player->cmdUndoResolve(cmd, rc, ges);
+        if (reason) {
+            for (const auto *item : ges.getGameEventList()) {
+                const GameEvent &event = item->getGameEvent();
+                if (event.HasExtension(Event_GameLogNotice::ext) &&
+                    event.GetExtension(Event_GameLogNotice::ext).notice_type() ==
+                        Event_GameLogNotice::UNDO_RESOLVE_FAILED) {
+                    *reason = QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason());
+                }
+            }
+        }
+        return code;
     }
 };
 
@@ -602,5 +673,145 @@ TEST_F(CombatDamageTest, AnUntapLineReadsTheHoldersChosenType)
     game->setActivePlayer(1);
     EXPECT_TRUE(ogre->getDoesntUntap());
     EXPECT_FALSE(bear->getDoesntUntap());
+}
+
+// S5a: an Effect's `ValidTarget$ Card.EffectSource` line shields the card that holds the Effect, and undo takes the
+// Effect (and so the shield) back.
+TEST_F(CombatDamageTest, AnEffectShieldOnItsEffectSourcePreventsDamageToItAndUndoes)
+{
+    startGame();
+    Server_Card *warden = put(players[1], "Test Warden");
+    Server_Card *bear = put(players[1], "Test Bear");
+    ASSERT_TRUE(warden && bear);
+    Command_ActivateAbility activate;
+    activate.set_card_id(warden->getId());
+    activate.set_ability_index(0);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[1]->cmdActivateAbility(activate, rc, ges), Response::RespOk);
+    Server_Card *token = zone(players[1], ZoneNames::STACK)->getCards().last();
+    ASSERT_EQ(resolve(players[1], token, ges), Response::RespOk);
+
+    EXPECT_TRUE(
+        effectsupport::effectPreventsDamage(game, server.library, bear, 1, players[1], warden, 2, false, nullptr));
+    EXPECT_FALSE(
+        effectsupport::effectPreventsDamage(game, server.library, bear, 1, players[1], bear, 2, false, nullptr));
+
+    ASSERT_EQ(undoResolve(players[1]), Response::RespOk);
+    EXPECT_FALSE(
+        effectsupport::effectPreventsDamage(game, server.library, bear, 1, players[1], warden, 2, false, nullptr));
+}
+
+// S5a: a CheckSVar$ / SVarCompare$ gate on a CantPreventDamage static decides when it applies.
+TEST_F(CombatDamageTest, ACantPreventStaticGateFollowsTheBoard)
+{
+    startGame();
+    Server_Card *gated = put(players[0], "Test Gated");
+    ASSERT_TRUE(gated);
+    int used = -1;
+    EXPECT_EQ(effectsupport::replacedDamageAmount(game, server.library, gated, 0, players[1], nullptr, 3, false,
+                                                  nullptr, nullptr, nullptr, nullptr, 2, &used),
+              3);
+    EXPECT_EQ(used, 0) << "life 40: the gate holds, so the shield is untouched";
+    GameEventStorage ges;
+    mutators::changeLife(players[0], ges, -1);
+    used = -1;
+    EXPECT_EQ(effectsupport::replacedDamageAmount(game, server.library, gated, 0, players[1], nullptr, 3, false,
+                                                  nullptr, nullptr, nullptr, nullptr, 2, &used),
+              1);
+    EXPECT_EQ(used, 2) << "life 39: the gate fails, so prevention applies again";
+}
+
+// S5a: a spell's own `ValidSource$ Spell.Self | EffectZone$ Stack` line applies only while it is on the stack.
+TEST_F(CombatDamageTest, ASpellsOwnStackCantPreventLineAppliesOnlyOnTheStack)
+{
+    startGame();
+    Server_Card *stacker = put(players[0], "Test Stacker", ZoneNames::STACK);
+    ASSERT_TRUE(stacker);
+    EXPECT_EQ(stacker->getZone()->getName(), QString::fromLatin1(ZoneNames::STACK));
+    int used = -1;
+    EXPECT_EQ(effectsupport::replacedDamageAmount(game, server.library, stacker, 0, players[1], nullptr, 3, false,
+                                                  nullptr, nullptr, nullptr, nullptr, 2, &used),
+              3);
+    EXPECT_EQ(used, 0) << "on the stack: its own damage can't be prevented";
+    CardToMove move;
+    move.set_card_id(stacker->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::STACK), {&move}, zone(players[0], ZoneNames::GRAVE),
+                                   0, 0),
+              Response::RespOk);
+    used = -1;
+    EXPECT_EQ(effectsupport::replacedDamageAmount(game, server.library, stacker, 0, players[1], nullptr, 3, false,
+                                                  nullptr, nullptr, nullptr, nullptr, 2, &used),
+              1);
+    EXPECT_EQ(used, 2) << "off the stack: prevention applies again";
+}
+
+// S5a: a shield follow-up that is not a body the server can run stays manual.
+TEST_F(CombatDamageTest, PreventionSubAbilityWithAnUnreadBodyStaysManual)
+{
+    using rules::ScriptAbility;
+    const QMap<QString, QString> svars{
+        {QStringLiteral("DBNope"),
+         QStringLiteral("DB$ ChangeZone | Defined$ ShieldEffectTarget | Destination$ Exile")}};
+    const QStringList reasons = rules::checkAbilityLink(
+        ScriptAbility::parse(QStringLiteral("SP$ PreventDamage | ValidTgts$ Any | Amount$ 2 | PreventionSubAbility$ "
+                                            "DBNope | ShieldEffectTarget$ Targeted")),
+        false, &svars);
+    EXPECT_TRUE(reasons.contains(QStringLiteral("param:PreventDamage.PreventionSubAbility")))
+        << reasons.join(QLatin1Char(',')).toStdString();
+}
+
+// S5a: the GainLife follow-up of a shield gets the damage it prevented, and undo takes it back with the shield.
+TEST_F(CombatDamageTest, APreventionShieldFollowUpGainsLifeAndUndoes)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *glow = put(players[0], "Test Glow", ZoneNames::STACK);
+    ASSERT_TRUE(bear && glow);
+    ASSERT_EQ(arrow(players[0], glow, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], glow, ges), Response::RespOk);
+    EXPECT_EQ(game->preventShieldOf(1, bear->getId()), 3);
+
+    Server_Card *bolt = put(players[0], "Test Bolt", ZoneNames::STACK);
+    ASSERT_TRUE(bolt);
+    ASSERT_EQ(arrow(players[0], bolt, bear), Response::RespOk);
+    GameEventStorage dealt;
+    ASSERT_EQ(resolve(players[0], bolt, dealt), Response::RespOk);
+    EXPECT_EQ(bear->getDamage(), 0);
+    EXPECT_EQ(game->preventShieldOf(1, bear->getId()), 0);
+    EXPECT_EQ(players[0]->getLifeTotal(), 43); // the caster gains the 3 the shield prevented
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(game->preventShieldOf(1, bear->getId()), 3);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+}
+
+// S5a: the PutCounter follow-up puts the prevented damage as +1/+1 counters on the shield's target; undo takes them
+// back with the shield.
+TEST_F(CombatDamageTest, APreventionShieldFollowUpPutsCountersAndUndoes)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *temper = put(players[0], "Test Temper", ZoneNames::STACK);
+    ASSERT_TRUE(bear && temper);
+    ASSERT_EQ(arrow(players[0], temper, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], temper, ges), Response::RespOk);
+
+    Server_Card *bolt = put(players[0], "Test Bolt", ZoneNames::STACK);
+    ASSERT_TRUE(bolt);
+    ASSERT_EQ(arrow(players[0], bolt, bear), Response::RespOk);
+    GameEventStorage dealt;
+    ASSERT_EQ(resolve(players[0], bolt, dealt), Response::RespOk);
+    const int counter = bear->counterIdForType("+1/+1");
+    EXPECT_EQ(bear->getCounter(counter), 3);
+    EXPECT_EQ(bear->getDamage(), 0);
+
+    QString why;
+    ASSERT_EQ(undoResolve(players[0], &why), Response::RespOk) << why.toStdString();
+    EXPECT_EQ(bear->getCounter(counter), 0);
+    EXPECT_EQ(game->preventShieldOf(1, bear->getId()), 3);
 }
 } // namespace
