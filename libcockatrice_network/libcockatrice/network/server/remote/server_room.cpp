@@ -605,12 +605,14 @@ void Server_Room::addPrereleaseEvent(int lobbyGameId,
                                      const QString &hostName,
                                      bool commanderSealed,
                                      int rounds,
-                                     int podSize)
+                                     int podSize,
+                                     int roundMinutes)
 {
     {
         QMutexLocker prereleaseLocker(&prereleaseLock);
-        prereleaseEvents.insert(lobbyGameId, QSharedPointer<Server_PrereleaseEvent>::create(
-                                                 this, lobbyGameId, hostName, commanderSealed, rounds, podSize));
+        prereleaseEvents.insert(lobbyGameId, QSharedPointer<Server_PrereleaseEvent>::create(this, lobbyGameId, hostName,
+                                                                                            commanderSealed, rounds,
+                                                                                            podSize, roundMinutes));
     }
     getServer()->getPrereleasePools().registerEvent(lobbyGameId, hostName);
 }

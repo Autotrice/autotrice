@@ -18,9 +18,10 @@ Server_PrereleaseEvent::Server_PrereleaseEvent(Server_Room *_room,
                                                const QString &_hostName,
                                                bool _commanderSealed,
                                                int rounds,
-                                               int podSize)
-    : room(_room), lobbyGameId(_lobbyGameId), hostName(_hostName), commanderSealed(_commanderSealed), event(rounds),
-      podEvent(rounds, podSize),
+                                               int podSize,
+                                               int _roundMinutes)
+    : room(_room), lobbyGameId(_lobbyGameId), hostName(_hostName), commanderSealed(_commanderSealed),
+      roundMinutes(_roundMinutes), event(rounds), podEvent(rounds, podSize),
       randBelow([](int bound) { return static_cast<int>(QRandomGenerator::global()->bounded(bound)); })
 {
 }
@@ -134,6 +135,7 @@ Response::ResponseCode Server_PrereleaseEvent::startNextRound(const QString &req
         }
     }
     const int round = commanderSealed ? podEvent.roundNumber() : event.roundNumber();
+    roundStartedAt = QDateTime::currentDateTimeUtc();
 
     Server *server = room->getServer();
     matchConfig.spectatorsAllowed = true;
@@ -332,6 +334,9 @@ void Server_PrereleaseEvent::sendPairings() const
     const int round = commanderSealed ? podEvent.roundNumber() : event.roundNumber();
     pairingsEvent.set_round(round);
     pairingsEvent.set_max_rounds(commanderSealed ? podEvent.maxRoundCount() : event.maxRoundCount());
+    if (roundStartedAt.isValid() && roundMinutes > 0) {
+        pairingsEvent.set_round_end_time(roundStartedAt.toSecsSinceEpoch() + qint64(roundMinutes) * 60);
+    }
     if (commanderSealed) {
         const QList<swiss::Pod> &tables = podEvent.pairings(round);
         for (int i = 0; i < tables.size(); ++i) {

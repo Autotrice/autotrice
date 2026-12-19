@@ -36,6 +36,8 @@ message Event_PrereleasePairings {
     optional uint32 round = 1;
     optional uint32 max_rounds = 2;
     repeated ServerInfo_PrereleaseTable tables = 3;
+    // when this round's clock runs out (epoch seconds), 0 when the event has no clock
+    optional int64 round_end_time = 4;
 }
 
 // Sent in the event lobby when a round is paired and when its last result comes in.
