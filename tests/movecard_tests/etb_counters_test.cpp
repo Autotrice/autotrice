@@ -108,39 +108,37 @@ const char *kScripts[][2] = {
     {"xpaid", "Name:Test XPaid\nManaCost:X\nTypes:Creature Hydra\nPT:0/0\nK:etbCounter:P1P1:X\n"
               "SVar:X:Count$xPaid\n"},
     {"kicker", "Name:Test Kicker\nManaCost:2\nTypes:Creature Elf\nPT:1/1\nK:Kicker:3\n"
-              "K:etbCounter:P1P1:2:CheckSVar$ WasKicked:If kicked, it enters with two +1/+1 counters.\n"
-              "SVar:WasKicked:Count$Kicked.1.0\n"},
+               "K:etbCounter:P1P1:2:CheckSVar$ WasKicked:If kicked, it enters with two +1/+1 counters.\n"
+               "SVar:WasKicked:Count$Kicked.1.0\n"},
     {"timeskicked", "Name:Test Times Kicked\nManaCost:2\nTypes:Creature Elf\nPT:1/1\nK:Multikicker:1\n"
-              "K:etbCounter:P1P1:X\nSVar:X:Count$TimesKicked\n"},
+                    "K:etbCounter:P1P1:X\nSVar:X:Count$TimesKicked\n"},
     {"revolt", "Name:Test Revolt\nManaCost:2\nTypes:Creature Elf\nPT:1/1\n"
-              "K:etbCounter:P1P1:1:Revolt$ True:Revolt - it enters with a counter.\n"},
+               "K:etbCounter:P1P1:1:Revolt$ True:Revolt - it enters with a counter.\n"},
     {"revolt2", "Name:Test Revolt Two\nManaCost:2\nTypes:Creature Elf\nPT:1/1\n"
-              "K:etbCounter:P1P1:1:Revolt$ True:Revolt - counter.\n"},
+                "K:etbCounter:P1P1:1:Revolt$ True:Revolt - counter.\n"},
     {"adamant", "Name:Test Adamant\nManaCost:2\nTypes:Creature Elf\nPT:1/1\n"
-              "K:etbCounter:P1P1:1:Adamant$ Red:Adamant counter.\n"},
+                "K:etbCounter:P1P1:1:Adamant$ Red:Adamant counter.\n"},
     {"castby", "Name:Test CastBy\nManaCost:2\nTypes:Creature Elf\nPT:1/1\n"
-              "K:etbCounter:P1P1:2:ValidCard$ Card.Self+wasCastByYou:If you cast it, two counters.\n"},
+               "K:etbCounter:P1P1:2:ValidCard$ Card.Self+wasCastByYou:If you cast it, two counters.\n"},
     {"hand", "Name:Test Hand\nManaCost:2\nTypes:Creature Elf\nPT:1/1\n"
-              "K:etbCounter:P1P1:2:CheckSVar$ FromHand:If cast from hand, two counters.\n"
-              "SVar:FromHand:Count$wasCastFromYourHandByYou.1.0\n"},
+             "K:etbCounter:P1P1:2:CheckSVar$ FromHand:If cast from hand, two counters.\n"
+             "SVar:FromHand:Count$wasCastFromYourHandByYou.1.0\n"},
     {"notHand", "Name:Test NotHand\nManaCost:2\nTypes:Creature Elf\nPT:1/1\n"
-              "K:etbCounter:P1P1:2:ValidCard$ Card.Self+!wasCastFromYourHandByYou:Not from hand.\n"},
+                "K:etbCounter:P1P1:2:ValidCard$ Card.Self+!wasCastFromYourHandByYou:Not from hand.\n"},
     {"present", "Name:Test Present\nManaCost:2\nTypes:Creature Elf\nPT:1/1\n"
-              "K:etbCounter:P1P1:1:IsPresent$ Creature.YouCtrl:If you control a creature.\n"},
+                "K:etbCounter:P1P1:1:IsPresent$ Creature.YouCtrl:If you control a creature.\n"},
     {"fromcount", "Name:Test FromCount\nManaCost:2\nTypes:Creature Elf\nPT:0/0\n"
-              "K:etbCounter:P1P1:X:no Condition:Counters.\n"
-              "SVar:X:Count$wasCastFromYourHandByYou.3.1\n"},
-    {"bannerman",
-     "Name:Test Banner Bear\nManaCost:2\nTypes:Artifact Creature Shapeshifter\nPT:2/1\n"
-     "K:ETBReplacement:Other:AddExtraCounter:Mandatory:Battlefield:Creature.Other+YouCtrl\n"
-     "SVar:AddExtraCounter:DB$ PutCounter | ETB$ True | Defined$ ReplacedCard | CounterType$ P1P1 | "
-     "CounterNum$ 1\n"},
-    {"minusone",
-     "Name:Test Minus Stone\nManaCost:3\nTypes:Enchantment\n"
-     "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Creature.YouCtrl+inZoneBattlefield | "
-     "ValidCounterType$ P1P1 | ReplaceWith$ Rep\n"
-     "SVar:Rep:DB$ ReplaceCounter | ValidCounterType$ P1P1 | ChooseCounter$ True | Amount$ X\n"
-     "SVar:X:ReplaceCount$CounterNum/Minus.1\n"},
+                  "K:etbCounter:P1P1:X:no Condition:Counters.\n"
+                  "SVar:X:Count$wasCastFromYourHandByYou.3.1\n"},
+    {"bannerman", "Name:Test Banner Bear\nManaCost:2\nTypes:Artifact Creature Shapeshifter\nPT:2/1\n"
+                  "K:ETBReplacement:Other:AddExtraCounter:Mandatory:Battlefield:Creature.Other+YouCtrl\n"
+                  "SVar:AddExtraCounter:DB$ PutCounter | ETB$ True | Defined$ ReplacedCard | CounterType$ P1P1 | "
+                  "CounterNum$ 1\n"},
+    {"minusone", "Name:Test Minus Stone\nManaCost:3\nTypes:Enchantment\n"
+                 "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Creature.YouCtrl+inZoneBattlefield | "
+                 "ValidCounterType$ P1P1 | ReplaceWith$ Rep\n"
+                 "SVar:Rep:DB$ ReplaceCounter | ValidCounterType$ P1P1 | ChooseCounter$ True | Amount$ X\n"
+                 "SVar:X:ReplaceCount$CounterNum/Minus.1\n"},
     {"big", "Name:Test Big\nManaCost:4\nTypes:Creature Golem\nPT:4/4\n"},
     {"backupfly", "Name:Test Backup Fly\nManaCost:2\nTypes:Creature Bird\nPT:1/1\nK:Backup:1:BackupAbility\n"
                   "SVar:BackupAbility:DB$ Animate | Keywords$ Flying\n"},
