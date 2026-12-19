@@ -1,4 +1,5 @@
 syntax = "proto2";
+import "command_prerelease_pool.proto";
 message RoomCommand {
     enum RoomCommandType {
         LEAVE_ROOM = 1000;
@@ -8,6 +9,10 @@ message RoomCommand {
         ROOM_CHANNEL_SAY = 1004;
         PRERELEASE_NEXT_ROUND = 1005;
         PRERELEASE_SET_RESULT = 1006;
+        DRAFT_START = 1007;
+        DRAFT_SUBMIT_PACKS = 1008;
+        DRAFT_PICK = 1009;
+        DRAFT_STATUS = 1010;
     }
     extensions 100 to max;
 }
@@ -91,6 +96,57 @@ message Command_CreateGame {
     // a prerelease event lobby (cockatrice-commander#720): no player cap, never starts as a game. The host pairs
     // Swiss rounds from it with Command_PrereleaseNextRound and each table gets its own 2-player game.
     optional bool prerelease_event = 18;
+
+    // a Draft Commander game: the seated players draft first (Command_DraftStart and the other draft commands),
+    // build Commander decks from their pools, and then start the game as one Commander pod.
+    optional bool draft_event = 19;
+}
+
+// Host only: start the draft of a draft event game. Every seated player's client then collates its packs from
+// set_code (as a prerelease kit is collated) and submits them with Command_DraftSubmitPacks.
+message Command_DraftStart {
+    extend RoomCommand {
+        optional Command_DraftStart ext = 1007;
+    }
+    // the draft event's game id
+    optional sint32 game_id = 1 [default = -1];
+    // the set the packs are collated from
+    optional string set_code = 2;
+    // packs per player
+    optional uint32 packs = 3 [default = 3];
+}
+
+// One submitted pack: one entry per card, count 1.
+message DraftPack {
+    repeated PrereleasePoolCard card = 1;
+}
+
+// A seated player submits every pack it opened, once. The first pick wave starts when all seats submitted.
+message Command_DraftSubmitPacks {
+    extend RoomCommand {
+        optional Command_DraftSubmitPacks ext = 1008;
+    }
+    optional sint32 game_id = 1 [default = -1];
+    repeated DraftPack pack = 2;
+}
+
+// Take card card_index of the pack in front of you. The wave passes on when every seat has picked.
+message Command_DraftPick {
+    extend RoomCommand {
+        optional Command_DraftPick ext = 1009;
+    }
+    optional sint32 game_id = 1 [default = -1];
+    optional uint32 card_index = 2;
+    // Empty: the caller picks. The host may name another player, to resolve an absent one's pick.
+    optional string player_name = 3;
+}
+
+// The caller's view of the draft, answered with Response_Draft: for a player who (re)joined the lobby.
+message Command_DraftStatus {
+    extend RoomCommand {
+        optional Command_DraftStatus ext = 1010;
+    }
+    optional sint32 game_id = 1 [default = -1];
 }
 
 // Host only: pair the next round of a prerelease event and create its match games. Refused while a round still has

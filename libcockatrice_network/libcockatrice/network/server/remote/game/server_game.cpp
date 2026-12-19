@@ -63,6 +63,7 @@
 #include "server_cardzone.h"
 #include "server_combat.h"
 #include "server_control_statics.h"
+#include "server_draft_deck_validation.h"
 #include "server_enter_copy.h"
 #include "server_etb_counters.h"
 #include "server_gap_recorder.h"
@@ -288,9 +289,9 @@ Server_Game::Server_Game(const GameConfig &config, Server_Room *_room)
       spectatorsCanTalk(config.spectatorsCanTalk), spectatorsSeeEverything(config.spectatorsSeeEverything),
       startingLifeTotal(config.startingLifeTotal), shareDecklistsOnLoad(config.shareDecklistsOnLoad),
       shufflePlayers(config.shufflePlayers), commanderRules(config.commanderRules),
-      automateCardEffects(config.automateCardEffects), prereleaseEvent(config.prereleaseEvent), inactivityCounter(0),
-      startTimeOfThisGame(0), secondsElapsed(0), firstGameStarted(false), turnOrderReversed(false),
-      startTime(QDateTime::currentDateTime()), pingClock(nullptr),
+      automateCardEffects(config.automateCardEffects), prereleaseEvent(config.prereleaseEvent),
+      draftEvent(config.draftEvent), inactivityCounter(0), startTimeOfThisGame(0), secondsElapsed(0),
+      firstGameStarted(false), turnOrderReversed(false), startTime(QDateTime::currentDateTime()), pingClock(nullptr),
       deckValidationStrategy(new Server_DefaultDeckValidationStrategy),
       lifecycleStrategy(new Server_DefaultLifecycleStrategy), matchResultStrategy(new Server_NullMatchResultStrategy),
       gameMutex()
@@ -299,6 +300,10 @@ Server_Game::Server_Game(const GameConfig &config, Server_Room *_room)
     if (prereleaseEvent) {
         lifecycleStrategy.reset(new Server_PrereleaseLobbyLifecycle);
         deckValidationStrategy.reset(new Server_PrereleaseDeckValidation(gameId));
+    }
+    if (draftEvent) {
+        // The drafted pool lives in the same store as a prerelease pool, but the deck must come from it.
+        deckValidationStrategy.reset(new Server_DraftDeckValidation(gameId));
     }
     currentReplay = new GameReplay;
     currentReplay->set_replay_id(room->getServer()->getDatabaseInterface()->getNextReplayId());
@@ -860,6 +865,11 @@ void Server_Game::doStartGameIfReady(bool forceStartGame)
     rules->manualTappedOnMove.clear();
     Server_DatabaseInterface *databaseInterface = room->getServer()->getDatabaseInterface();
     QMutexLocker locker(&gameMutex);
+
+    // A Draft Commander game waits for its draft: the host starts it once the last card is picked.
+    if (draftEvent && !draftComplete) {
+        return;
+    }
 
     if (getPlayerCount() < maxPlayers && !forceStartGame) {
         return;
@@ -5150,6 +5160,9 @@ void Server_Game::getInfo(ServerInfo_Game &result) const
         if (prereleaseEvent) {
             result.set_prerelease_event(true);
         }
+        if (draftEvent) {
+            result.set_draft_event(true);
+        }
         if (prereleaseEventId >= 0) {
             result.set_prerelease_event_id(prereleaseEventId);
         }
@@ -5511,6 +5524,12 @@ void Server_Game::setPrereleaseMatch(int eventId, const QStringList &players)
     prereleaseEventId = eventId;
     reservedPlayers = players;
     deckValidationStrategy.reset(new Server_PrereleaseDeckValidation(eventId));
+}
+
+void Server_Game::setDraftComplete(bool complete)
+{
+    QMutexLocker locker(&gameMutex);
+    draftComplete = complete;
 }
 
 gaplog::GapRecorder &Server_Game::gapRecorder() const

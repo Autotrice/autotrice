@@ -59,6 +59,8 @@ message ServerInfo_Game {
     optional bool prerelease_event = 19;
     // a prerelease match game: the lobby game id of its event
     optional sint32 prerelease_event_id = 20 [default = -1];
+    // a Draft Commander game: the seated players draft in the lobby, then play one Commander pod
+    optional bool draft_event = 22;
 
     // Bitmask of what this server's rules automation offers (bits in server_rules_capabilities.h:
     // 0 forge_scripts_loaded, 1 active_face, 2 creature_damage, 3 valid_targets, 4 prompt_protocol, 5 combat_model,
