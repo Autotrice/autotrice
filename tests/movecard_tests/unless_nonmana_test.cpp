@@ -468,6 +468,12 @@ TEST(UnlessNonManaSupportTest, TheNewPartsAreReadForYouAndTheTriggeringPlayer)
           "DB$ Tap | UnlessCost$ Return<1/Permanent.nonLand/nonland permanent> | UnlessPayer$ You",
           "DB$ Tap | UnlessCost$ Return<1/Creature.Other/other creature> | UnlessPayer$ You",
           "DB$ Tap | UnlessCost$ Return<3/Land.Basic> | UnlessPayer$ TriggeredCardController",
+          "DB$ Tap | UnlessCost$ Return<1/Land.nonLair/non-Lair land> | UnlessPayer$ You",
+          "DB$ Tap | UnlessCost$ tapXType<1/Creature> | UnlessPayer$ You",
+          "DB$ Tap | UnlessCost$ Reveal<1/Swamp;Mountain/Swamp or Mountain> | UnlessPayer$ You",
+          "DB$ Tap | UnlessCost$ AddCounter<1/M1M1/Creature.YouCtrl/a creature you control> | UnlessPayer$ You",
+          "DB$ Tap | UnlessCost$ AddCounter<1/Stun/Card.targetedBy/stun counter on targeted creature> | UnlessPayer$ "
+          "You",
           "DB$ Tap | UnlessCost$ ExileFromGrave<3/Card> | UnlessPayer$ You",
           "DB$ Tap | UnlessCost$ ExileFromGrave<1/Creature;Enchantment/creature or enchantment card>"}) {
         const UnlessSpec spec = parseUnless(link);
@@ -480,11 +486,8 @@ TEST(UnlessNonManaSupportTest, TheNewPartsAreReadForYouAndTheTriggeringPlayer)
 
 TEST(UnlessNonManaSupportTest, UnsupportedFormsKeepTheirCostReason)
 {
-    for (const char *cost : {"PayEnergy<X>", "tapXType<1/Creature>", "Reveal<1/Swamp;Mountain/Swamp or Mountain>",
-                             "ExileFromGrave<1/Card.TopGraveyardCreature>", "Return<X/Land>", "Return<1/CARDNAME>",
-                             "AddCounter<1/M1M1/Creature.YouCtrl/a creature you control>",
-                             "AddCounter<1/Stun/Card.targetedBy/stun counter on targeted creature>",
-                             "SubCounter<1/LOYALTY>", "SubCounter<X/OIL>", "Return<0/Land>"}) {
+    for (const char *cost : {"PayEnergy<X>", "Return<X/Land>", "Return<1/CARDNAME>", "SubCounter<1/LOYALTY>",
+                             "SubCounter<X/OIL>", "Return<0/Land>"}) {
         const UnlessSpec spec =
             parseUnless((std::string("DB$ Tap | UnlessCost$ ") + cost + " | UnlessPayer$ You").c_str());
         EXPECT_FALSE(spec.hasPart) << cost;
@@ -492,11 +495,20 @@ TEST(UnlessNonManaSupportTest, UnsupportedFormsKeepTheirCostReason)
     }
 }
 
+TEST(UnlessNonManaSupportTest, TopGraveyardCreatureIsAPayableExile)
+{
+    // The selector is now read, so exiling the top creature card of the graveyard is a payable part.
+    const UnlessSpec spec =
+        parseUnless("DB$ Tap | UnlessCost$ ExileFromGrave<1/Card.TopGraveyardCreature> | UnlessPayer$ You");
+    EXPECT_TRUE(spec.isSupported());
+    EXPECT_TRUE(spec.hasPart);
+}
+
 TEST(UnlessNonManaSupportTest, DefinedPayersAreReadForNonManaCosts)
 {
     for (const char *payer :
          {"Opponent", "Player.Opponent", "Remembered", "ChosenPlayer", "EnchantedController", "EnchantedPlayer",
-          "TriggeredTarget", "TriggeredDefendingPlayer", "TriggeredAttackerController"}) {
+          "TriggeredTarget", "TriggeredDefendingPlayer", "TriggeredAttackerController", "TriggeredSourceController"}) {
         for (const char *cost : {"Return<1/Land>", "ExileFromGrave<1/Card>", "Discard<1/Card>", "PayLife<2>"}) {
             const UnlessSpec spec =
                 parseUnless((std::string("DB$ Tap | UnlessCost$ ") + cost + " | UnlessPayer$ " + payer).c_str());
@@ -565,7 +577,7 @@ TEST(UnlessNonManaSupportTest, EveryPartKindCanBePaidByOneNamedPayer)
 TEST(UnlessNonManaSupportTest, PayerFormsThePlayerSpecDoesNotReadStayUnsupported)
 {
     // S3a1: DefendingPlayer and ThisTargetedController are read now (see unless_payer_spec_test).
-    for (const char *payer : {"TriggeredSourceSAController", "TriggeredSourceController", "Nobody"}) {
+    for (const char *payer : {"Nobody"}) {
         const UnlessSpec spec =
             parseUnless((std::string("DB$ Tap | UnlessCost$ Return<1/Land> | UnlessPayer$ ") + payer).c_str());
         EXPECT_FALSE(spec.isSupported()) << payer;

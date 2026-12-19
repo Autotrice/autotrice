@@ -122,6 +122,10 @@ const char *kScripts[][2] = {
     {"walker", "Name:Test Walker\nManaCost:3\nTypes:Planeswalker\nLoyalty:3\n"},
     {"bastion", "Name:Test Bastion\nManaCost:2\nTypes:Planeswalker\nLoyalty:4\n"
                 "S:Mode$ AttackRestrict | MaxAttackers$ 1 | ValidDefender$ Card.Self\n"},
+    // R6a: a static another permanent grants: the cap is read as the receiver's own.
+    {"donor", "Name:Test Donor\nManaCost:2 W\nTypes:Artifact\n"
+              "S:Mode$ Continuous | Affected$ Planeswalker.YouCtrl | AddStaticAbility$ GrantedCap\n"
+              "SVar:GrantedCap:Mode$ AttackRestrict | MaxAttackers$ 1 | ValidDefender$ Card.Self\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -131,7 +135,7 @@ std::string makeDeck()
     for (int i = 0; i < 5; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name : {"Test Crawl", "Test Arbiter", "Test Gated", "Test Walker", "Test Bastion"}) {
+    for (const char *name : {"Test Crawl", "Test Arbiter", "Test Gated", "Test Walker", "Test Bastion", "Test Donor"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -379,6 +383,19 @@ TEST_F(RestrictionTest, ValidDefenderCardSelfCapsOnlyAttacksOnSourcePermanent)
 
     // Attacking its controller or another planeswalker is unaffected.
     EXPECT_TRUE(issues({attack(a, 0, 1, {}, -1), attack(b, 0, 1, {}, walker->getId())}).isEmpty());
+}
+
+TEST_F(RestrictionTest, AGrantedAttackRestrictCapsAttacksOnItsReceiver)
+{
+    startGame();
+    Server_Card *a = put(players[0], "Test Bear");
+    Server_Card *b = put(players[0], "Test Bear");
+    put(players[1], "Test Donor");
+    Server_Card *walker = put(players[1], "Test Walker");
+    EXPECT_TRUE(issues({attack(a, 0, 1, {}, walker->getId())}).isEmpty());
+    const auto result = issues({attack(a, 0, 1, {}, walker->getId()), attack(b, 0, 1, {}, walker->getId())});
+    ASSERT_EQ(result.size(), 1);
+    EXPECT_EQ(result[0].cardId, b->getId());
 }
 
 TEST_F(RestrictionTest, ValidDefenderYouIgnoresPlaneswalkerAttacks)

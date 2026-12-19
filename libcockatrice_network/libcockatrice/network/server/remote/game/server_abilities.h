@@ -10,6 +10,7 @@ class GameEventStorage;
 class Server_Card;
 class Server_Game;
 class Server_Player;
+struct GrantedActivatedAbility;
 namespace rules
 {
 struct CardFace;
@@ -109,6 +110,15 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
                                          Server_Card *source,
                                          const QString &key,
                                          GameEventStorage &ges);
+
+/// Why activating @p granted (an ability of @p source found by its key) would be refused right now; empty when it
+/// would run. These are the checks activateGrantedAbility makes before it puts the token on the stack, shared with
+/// the ability list of Response_CardSupport so both agree.
+QString grantedAbilityRefusal(Server_Game *game,
+                              const rules::CardScriptLibrary &library,
+                              int activatorId,
+                              const Server_Card *source,
+                              const GrantedActivatedAbility &granted);
 
 /// What Command_ActivateAbility with `cycle` found on a card in hand.
 struct CyclingCheck

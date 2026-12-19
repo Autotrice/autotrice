@@ -46,7 +46,8 @@ TEST(DelayedSpellCastSpec, ReadableFormsAreSupported)
 
 TEST(DelayedSpellCastSpec, UnreadFormsStayManualWithAReason)
 {
-    EXPECT_TRUE(parse("Static").reasons.contains("param:DelayedTrigger.Static"));
+    EXPECT_FALSE(parse("Static").supported());
+    EXPECT_TRUE(parse("Static").reasons.contains("trigger-param:SpellCast.Static"));
     EXPECT_FALSE(parse("BadFilter").supported());
     EXPECT_FALSE(parse("BadWho").supported());
     EXPECT_FALSE(parse("BadExec").supported());

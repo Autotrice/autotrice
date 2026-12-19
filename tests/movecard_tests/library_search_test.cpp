@@ -16,6 +16,7 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <algorithm>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
@@ -126,6 +127,17 @@ const char *kScripts[][2] = {
      "SVar:DBChangeZone2:DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Land.IsRemembered | "
      "Mandatory$ True | NoLooking$ True | SubAbility$ DBCleanup\n"
      "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"explore",
+     "Name:Test Explore\nManaCost:W\nTypes:Sorcery\n"
+     "A:SP$ ChangeZone | Origin$ Library | Destination$ Library | ChangeType$ Forest | ChangeNum$ 1 | "
+     "RememberChanged$ True | Reveal$ True | Shuffle$ False | SubAbility$ DBField\n"
+     "SVar:DBField:DB$ ChangeZone | ConditionCheckSVar$ Y | ConditionSVarCompare$ GTX | Defined$ Remembered | "
+     "Optional$ True | Origin$ Library | Destination$ Battlefield | Tapped$ True | ForgetChanged$ True | "
+     "SubAbility$ DBHand\n"
+     "SVar:DBHand:DB$ ChangeZone | Defined$ Remembered | Origin$ Library | Destination$ Hand | Shuffle$ True | "
+     "SubAbility$ DBCleanup\n"
+     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+     "SVar:X:Count$Valid Land.YouCtrl\nSVar:Y:PlayerCountOpponents$HighestValid Land.YouCtrl\n"},
     {"passage", "Name:Test Passage\n"
                 "ManaCost:1\n"
                 "Types:Sorcery\n"
@@ -188,7 +200,7 @@ std::string makeDeck(int unscripted = 0, bool split = false, bool includeWalker 
                              "Test Cultivate",     "Test Passage",     "Test Worldly",
                              "Test Capped Tutor",  "Test Gem",         "Test Gem",
                              "Test Idol",          "Test Idol",        "Test Different Names",
-                             "Test No Shuffle"}) {
+                             "Test No Shuffle",    "Test Explore"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -862,6 +874,98 @@ TEST_F(LibrarySearchTest, ASplitCardInTheLibraryIsCheckedWithBothHalves)
     }
     EXPECT_EQ(split, 1);
     EXPECT_EQ(full.prompt().text().find("not checked"), std::string::npos);
+}
+
+int forestsIn(Server_Player *player, const char *zone)
+{
+    const QList<Server_Card *> cards = player->getZones().value(zone)->getCards();
+    return static_cast<int>(std::count_if(cards.cbegin(), cards.cend(), [](const Server_Card *card) {
+        return card->getName() == QLatin1String("Test Forest");
+    }));
+}
+
+TEST_F(LibrarySearchTest, AFoundLandMayEnterOnlyWhileAnOpponentIsAhead)
+{
+    startGame();
+    putOnTable(players[1], "Test Forest"); // one opponent controls more lands than the caster
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], cast(players[0], "Test Explore"), ges), Response::RespOk);
+    GameEventStorage picked;
+    ASSERT_EQ(answer(players[0], requestOf(ges).prompt().prompt_id(), {0}, picked), Response::RespOk);
+    const Event_PromptRequest offer = requestOf(picked);
+    ASSERT_EQ(offer.prompt().kind(), ServerInfo_Prompt::CONFIRM); // asked once there is a card to put
+    const int hand = forestsIn(players[0], ZoneNames::HAND);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], offer.prompt().prompt_id(), {0}, done), Response::RespOk);
+    ASSERT_EQ(forestsIn(players[0], ZoneNames::TABLE), 1);
+    EXPECT_TRUE(players[0]->getZones().value(ZoneNames::TABLE)->getCards().first()->getTapped());
+    EXPECT_EQ(forestsIn(players[0], ZoneNames::HAND), hand);
+    EXPECT_TRUE(hasShuffle(done)); // the hand link has no card left to move, and still shuffles
+    EXPECT_EQ(pendingId(), 0u);
+}
+
+TEST_F(LibrarySearchTest, ADeclinedLandGoesToTheHand)
+{
+    startGame();
+    putOnTable(players[1], "Test Forest");
+    const int hand = forestsIn(players[0], ZoneNames::HAND);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], cast(players[0], "Test Explore"), ges), Response::RespOk);
+    GameEventStorage picked;
+    ASSERT_EQ(answer(players[0], requestOf(ges).prompt().prompt_id(), {0}, picked), Response::RespOk);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], requestOf(picked).prompt().prompt_id(), {1}, done), Response::RespOk);
+    EXPECT_EQ(forestsIn(players[0], ZoneNames::TABLE), 0);
+    EXPECT_EQ(forestsIn(players[0], ZoneNames::HAND), hand + 1);
+    EXPECT_TRUE(hasShuffle(done));
+}
+
+TEST_F(LibrarySearchTest, WithNoOpponentAheadTheLandGoesToTheHandUnasked)
+{
+    startGame();
+    putOnTable(players[0], "Test Forest");
+    putOnTable(players[1], "Test Forest");
+    const int hand = forestsIn(players[0], ZoneNames::HAND);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], cast(players[0], "Test Explore"), ges), Response::RespOk);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], requestOf(ges).prompt().prompt_id(), {0}, done), Response::RespOk);
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_EQ(forestsIn(players[0], ZoneNames::TABLE), 1); // only the one that was there
+    EXPECT_EQ(forestsIn(players[0], ZoneNames::HAND), hand + 1);
+    EXPECT_TRUE(hasShuffle(done));
+}
+
+TEST_F(LibrarySearchTest, FindingNothingAsksNothingMoreAndShuffles)
+{
+    startGame();
+    putOnTable(players[1], "Test Forest");
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], cast(players[0], "Test Explore"), ges), Response::RespOk);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], requestOf(ges).prompt().prompt_id(), {}, done), Response::RespOk);
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_EQ(forestsIn(players[0], ZoneNames::TABLE), 0);
+    EXPECT_TRUE(hasShuffle(done));
+}
+
+TEST_F(LibrarySearchTest, ASplitSearchNeedsALinkThatAlwaysShuffles)
+{
+    const auto reasonsOf = [](const QString &last) {
+        const rules::CardScript card = rules::CardScript::parse(
+            QStringLiteral("Name:Test Split Search\nManaCost:W\nTypes:Sorcery\n"
+                           "A:SP$ ChangeZone | Origin$ Library | Destination$ Library | ChangeType$ Forest | "
+                           "RememberChanged$ True | Shuffle$ False | SubAbility$ DBHand\n"
+                           "SVar:DBHand:DB$ ChangeZone | Defined$ Remembered | Origin$ Library | Destination$ Hand") +
+            last + QLatin1Char('\n'));
+        return rules::checkSupport(card.faces.at(0)).abilities.first().reasons;
+    };
+    EXPECT_EQ(reasonsOf(" | Shuffle$ True"), QStringList{});
+    EXPECT_TRUE(reasonsOf("").contains("zone:ChangeZone.Shuffle"));
+    // A link that may be skipped may skip the shuffle.
+    EXPECT_TRUE(reasonsOf(" | Shuffle$ True | Optional$ True").contains("zone:ChangeZone.Shuffle"));
+    EXPECT_TRUE(reasonsOf(" | Shuffle$ True | ConditionDefined$ Remembered | ConditionPresent$ Land")
+                    .contains("zone:ChangeZone.Shuffle"));
 }
 
 } // namespace

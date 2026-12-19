@@ -2,6 +2,7 @@
 #define COCKATRICE_RULES_EFFECTS_EFFECT_STATIC_H
 
 #include "../card_script.h"
+#include "../valid_selector.h"
 
 #include <QMap>
 #include <QString>
@@ -49,6 +50,10 @@ constexpr int kGrantedTriggerOffer = 92001;
 /// `DB$ ChangeZone | Origin$ Command | Destination$ Exile` (the Effect exiling itself). A match ends the Effect in the
 /// same command, with nothing offered or put on the stack.
 [[nodiscard]] bool effectTriggerEndsEffect(const QMap<QString, QString> &svars, const QString &name);
+/// P3b: whether @p link is "the Effect exiles itself": a `ChangeZone` out of the command zone into exile that acts on
+/// the Effect itself (no `Defined$`, or `Defined$ Self`). The server retires the Effect for it instead of moving a
+/// card.
+[[nodiscard]] bool effectExileLink(const ScriptAbility &link);
 /// CE6: which sets an Effect's end trigger watches leaving the battlefield (`Mode$ ChangesZone | Origin$ Battlefield |
 /// Destination$ Any | ValidCard$ <Type>.IsRemembered / <Type>.IsImprinted | Static$ True` whose chain is the Effect
 /// exiling itself). Both false when @p name is not such a line. It is a lapse condition, like `ExileOnMoved$`: nothing
@@ -87,16 +92,18 @@ inline constexpr const char *kEndsEffectNoopSvar = "EndsEffectNoop";
 struct DelayedTriggerSpec
 {
     QString svar; ///< the SVar of the face that holds this link (the trigger line is read from it)
-    /// `RememberObjects$`: Targeted, ParentTarget, Remembered, RememberedLKI, Self, one of the trigger event's cards
-    /// (see triggeredObject), or empty.
+    /// `RememberObjects$`: Targeted, ParentTarget, Remembered, RememberedLKI, ImprintedLKI, Self, one of the trigger
+    /// event's cards (see triggeredObject), or empty.
     QString rememberObjects;
     /// DELAYED-REFS: the trigger event's card `RememberObjects$` names: the card in its new zone
-    /// (`TriggeredNewCardLKICopy`), the attacker, the blocker or the damaged permanent. The line alone doesn't say
-    /// which event set the outer trigger off, so the server refuses when that event supplied no such card.
+    /// (`TriggeredNewCardLKICopy`), the triggering card itself (`TriggeredCardLKICopy`), the attacker, the blocker or
+    /// the damaged permanent. The line alone doesn't say which event set the outer trigger off, so the server refuses
+    /// when that event supplied no such card.
     enum class TriggeredObject
     {
         None,
         NewCard,
+        Card,
         Attacker,
         Blocker,
         Target
@@ -150,6 +157,20 @@ struct EffectReplacementLine
 };
 /// @p svars lets the line's `ReplaceWith$` body be read (RX1); without it only the plain `Prevent$ True` form is.
 EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap<QString, QString> &svars = {});
+
+/// `Event$ Counter | ValidSA$ Spell[.<props>] | Layer$ CantHappen` held by an Effect: "spells you control can't be
+/// countered this turn" (also with a `ValidCard$`, a `ValidCause$` or a condition). Returns the selector of the
+/// shielded spells, judged with the Effect's controller as "you"; empty when the line is not that shape. The server
+/// applies the shield when a Counter resolves (effectsupport::counterShieldMatch).
+ValidSelector counterShieldSelector(const ScriptAbility &line);
+
+struct ZoneKeywordGrant;
+
+/// R5a: true when @p grant is an Effect-hosted `AffectedZone$ Stack` keyword grant the server carries. The stack
+/// readers run the keywords they know (Cascade, Convoke, Affinity, Lifelink: a granted cost keyword only keeps the
+/// cost manual); a keyword with no reader is applied by the player, like a GRANTED-INFO keyword on a printed static,
+/// so it is not a refusal here. Any other reason (an unreadable selector, gate or parameter) refuses.
+[[nodiscard]] bool effectStackKeywordGrantSupported(const ZoneKeywordGrant &grant);
 
 /// Whether the effect trigger line @p svarValue carries `OneOff$ True` (the trigger is spent after it offers once).
 /// effectTriggerLine drops the key, so the mode's own parse never sees it.

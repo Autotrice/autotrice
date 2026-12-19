@@ -77,7 +77,17 @@ QStringList checkLinkParams(const ScriptAbility &ability,
 
 /// Why a trigger line (the value of an SVar a `Triggers$` list names, or a `T:` line) can't be offered and run on
 /// @p face, whose `svars` hold its Execute$ chain. Empty when it can. Used by the Effect-with-triggers check (FX-S3).
-QStringList checkTriggerLine(const CardFace &face, const ScriptAbility &trigger, bool remembers = false);
+QStringList checkTriggerLine(const CardFace &face,
+                             const ScriptAbility &trigger,
+                             bool remembers = false,
+                             bool remembersPlayers = false);
+/// P3b: the same check for a trigger an Effect hosts (a `Triggers$` SVar of a `DB$ Effect` line). A `Static$ True` line
+/// whose chain asks nothing is accepted: the server runs it at the end of the causing command. @p remembers says the
+/// Effect keeps cards its trigger and chain read as `Remembered`.
+QStringList checkEffectTriggerLine(const CardFace &face, const ScriptAbility &trigger, bool remembers = false);
+/// P3b: whether an Effect-hosted `Static$ True` line is one the runner resolves (not a no-op, its chain supported and
+/// asking nothing). The offer then lifts the static refusal and queues it.
+bool effectStaticTriggerRuns(const CardFace &face, const ScriptAbility &trigger, bool remembers);
 /// Why an ability line (an `AB$` / `SP$` / `DB$` SVar, with its SubAbility$ chain read from @p face's SVars) can't be
 /// run as written, with no trigger or target context. Empty when it can (GRANTED-ABILITIES S1).
 QStringList checkAbilityChain(const CardFace &face, const ScriptAbility &ability);
@@ -110,6 +120,10 @@ QStringList checkChangeType(const ScriptAbility &ability, const QMap<QString, QS
 /// text isn't that shape; a part left blank comes back as an empty string.
 QStringList eachChangeTypes(const QString &changeType);
 
+/// GRAVE-EACH: `ChangeType$ EACH A & B` picked from the caster's graveyard (or graveyard and exile): one question per
+/// type, up to one card each. Taking none is the "you may", so `Optional$ True` asks nothing of its own.
+bool picksOneOfEachFromGraveyard(const ScriptAbility &ability);
+
 /// `Reorder$ True` on a pick or search that puts cards on the top or bottom of a library: the chooser orders them.
 /// Empty when the link has no Reorder$ or has that shape.
 QStringList reorderReasons(const ScriptAbility &ability);
@@ -117,6 +131,10 @@ QStringList reorderReasons(const ScriptAbility &ability);
 /// RAMP-SEARCH: the reasons a `ChangeZone` of `Defined$ Remembered` out of the caster's library can't be automated
 /// (effects/library_search.cpp). Empty when the server can resolve it.
 QStringList checkChangeZoneRememberedFromLibrary(const ScriptAbility &ability, bool playerChosen);
+
+/// Whether @p ability is a gated (`ConditionPresent$` or `ConditionCheckSVar$`) move of `Defined$ Remembered` cards out
+/// of the library. Its `Optional$ True` is asked by the handler, once the condition holds and there is a card to move.
+bool movesRememberedFromLibraryIf(const ScriptAbility &ability);
 
 /// Built-in families, one file each under effects/. Called once by EffectRegistry's constructor.
 void registerTapUntapChecks(EffectRegistry &registry);

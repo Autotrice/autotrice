@@ -92,6 +92,9 @@ struct Step
     /// `tokenGroup`; a NamedCounter or Pump step with the same id (no card) puts its counters or template buff on each
     /// matching token (if `tokenScripts` is non-empty, only tokens whose script is in `tokenScripts`).
     int tokenGroup = -1;
+    /// IMPRINT-TOKENS: the tokens this CreateTokens step makes are imprinted on the resolving source permanent, where
+    /// a later link of the resolve reads them as `Defined$ Imprinted` (`ImprintTokens$ True`).
+    bool imprintOnSource = false;
     QSet<QString> tokenScripts = {};
     /// CreateTokens: TOKEN-ATTACKING: the tokens join the combat attacking this player (and planeswalker/battle, or -1)
     bool attackIn = false;

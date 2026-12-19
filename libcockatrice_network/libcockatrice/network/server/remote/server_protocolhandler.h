@@ -43,6 +43,10 @@ class Command_CreateGame;
 class Command_JoinGame;
 class Command_PrereleaseNextRound;
 class Command_PrereleaseSetResult;
+class Command_DraftStart;
+class Command_DraftSubmitPacks;
+class Command_DraftPick;
+class Command_DraftStatus;
 
 class Server_ProtocolHandler : public QObject, public Server_AbstractUserInterface
 {
@@ -112,6 +116,11 @@ private:
     cmdPrereleaseNextRound(const Command_PrereleaseNextRound &cmd, Server_Room *room, ResponseContainer &rc);
     Response::ResponseCode
     cmdPrereleaseSetResult(const Command_PrereleaseSetResult &cmd, Server_Room *room, ResponseContainer &rc);
+    Response::ResponseCode cmdDraftStart(const Command_DraftStart &cmd, Server_Room *room, ResponseContainer &rc);
+    Response::ResponseCode
+    cmdDraftSubmitPacks(const Command_DraftSubmitPacks &cmd, Server_Room *room, ResponseContainer &rc);
+    Response::ResponseCode cmdDraftPick(const Command_DraftPick &cmd, Server_Room *room, ResponseContainer &rc);
+    Response::ResponseCode cmdDraftStatus(const Command_DraftStatus &cmd, Server_Room *room, ResponseContainer &rc);
 
     Response::ResponseCode processSessionCommandContainer(const CommandContainer &cont, ResponseContainer &rc);
     virtual Response::ResponseCode

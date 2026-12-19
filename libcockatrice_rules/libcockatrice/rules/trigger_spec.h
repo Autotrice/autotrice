@@ -81,6 +81,10 @@ struct TriggerSpec
         TokenCreated, ///< a token permanent was created on a battlefield (triggers/token_created.cpp)
         TokenCreatedOnce, ///< one or more matching tokens were created together on a battlefield (same file)
         ManaExpend,       ///< a player's mana spent casting spells this turn reached N (triggers/mana_expend.cpp)
+        DungeonCompleted, ///< a player completed a dungeon: the dungeon left and its name is on the player
+                          ///< (venture_handler.cpp notes it; the mode is in trigger_mode.cpp)
+        Attached,         ///< a card became attached to a permanent (Aura/Equipment/Fortification; the mode is in
+                          ///< trigger_mode.cpp, noted by Server_AbstractPlayer::cmdAttachCard)
         State,            ///< a state trigger's condition may hold (CR 603.8; triggers/always.cpp)
     };
     enum class PlayerFilter
@@ -179,6 +183,12 @@ struct TriggerSpec
     bool requiresXCost = false; ///< `HasXManaCost$ True`: only a spell or ability with {X} in its cost counts
     bool selfOnly = false;      ///< `ValidCard$ Card.Self` exactly: only the card itself can set it off
     ValidSelector validCard;    ///< `ValidCard$`, judged against the card that entered or died
+    /// Attached: `ValidSource$` (the card that became attached) and `ValidTarget$` (the permanent it attached to, read
+    /// as validCard above). anyAttachedSource / anyAttachedTarget are true when the selector is absent: every card
+    /// matches then (an empty ValidSelector matches nothing).
+    ValidSelector validSource;
+    bool anyAttachedSource = true;
+    bool anyAttachedTarget = true;
     TriggerSelfState selfState; ///< ChangesZone: `IsSaddled` / `wasCastByYou` lifted out of `ValidCard$`
     bool damagedBySource =
         false; ///< ChangesZone (dies): `DamagedBy` lifted out of `ValidCard$`; this turn's damage from the watcher
@@ -193,6 +203,8 @@ struct TriggerSpec
     bool staticMana =
         false; ///< TapsForMana: `Static$ True`, a triggered mana ability the mana path resolves at once (never offered)
     QString produced; ///< TapsForMana: `Produced$` mana letters (WUBRGC) the tap must have added; empty for any
+    /// TapsForMana: `Produced$ Chosen` / `ChosenColor`: the tap must have added the colour the trigger's source chose.
+    bool producedChosen = false;
     TargetsFilter targetsValid; ///< SpellCast triggers: `TargetsValid$`, judged against each target as it is chosen
     bool hasTargetsValid = false;
     /// SpellCast triggers: `IsSingleTarget$ True` (with TargetsValid$): offered only when the spell can have no other
@@ -260,6 +272,11 @@ struct TriggerSpec
     /// "grave", ...); empty means any.
     QStringList originZones;
     QStringList destinationZones;
+    /// ChangesZone: `ExcludedDestinations$` as zone names; a card that moves to one of these does not trigger it.
+    QStringList excludedDestinations;
+    /// ChangesZone (Static$ True): `TriggerController$ TriggeredCardController` on a card the watcher does not
+    /// control, so the stackless run belongs to that card's controller rather than the watcher's.
+    bool triggerControllerIsCard = false;
     /// CounterAddedOnce: `CounterType$` as the server names it ("+1/+1", "loyalty"); empty for any kind.
     QString counterType;
     /// CounterAdded: `CounterAmount$`, tested against the counters of that kind on the permanent once this one is on.

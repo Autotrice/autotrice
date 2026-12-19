@@ -253,12 +253,12 @@ TEST_F(ManaEffectTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Mana | Produced$ Combo B R")), QStringList{});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Mana | Produced$ Combo B Bogus")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Mana | Produced$ W U | Amount$ 2")).isEmpty());
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Mana | Produced$ Any | PersistentMana$ True")),
-              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Mana | Produced$ Any | PersistentMana$ True")), QStringList{});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Mana | Produced$ R | PersistentMana$ Maybe")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Mana | Produced$ R | Bogus$ 1")).isEmpty());
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Mana | Produced$ Any | Amount$ 2 | RestrictValid$ Spell.cmcGE4")),
-              QStringList{});
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse("DB$ Mana | Produced$ Any | Amount$ 2 | RestrictValid$ Spell.cmcGE4")),
+        QStringList{});
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("Mana")), nullptr);
 }
 
@@ -477,7 +477,8 @@ TEST_F(ManaEffectTest, UnrestrictedManaPostsNoRestrictionNotice)
     for (const GameEventStorageItem *item : ges.getGameEventList()) {
         const GameEvent &event = item->getGameEvent();
         if (event.HasExtension(Event_GameLogNotice::ext)) {
-            EXPECT_NE(event.GetExtension(Event_GameLogNotice::ext).notice_type(), Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+            EXPECT_NE(event.GetExtension(Event_GameLogNotice::ext).notice_type(),
+                      Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
         }
     }
 }
@@ -573,14 +574,14 @@ TEST(ManaAmountExprTest, DiscardedAllAmountFeedsDamage)
     EXPECT_TRUE(reasonsOf(single).contains(QStringLiteral("expr:DealDamage.NumDmg")));
 }
 
-// Forms that stay manual: counters paid by the cost and snow mana have no recorded count.
-TEST(ManaAmountExprTest, CostCountersRemovedStaysManual)
+// Counters paid by the cost have no recorded count; the mana spent to cast a spell is recorded (CS9), so the snow
+// count is read now (at resolve it is unknown for a manual cast, which the resolver refuses then).
+TEST(ManaAmountExprTest, CostCountersRemovedStaysManualButSnowManaIsCounted)
 {
     EXPECT_TRUE(reasonsOf(QStringLiteral("A:AB$ DealDamage | Cost$ T SubCounter<All/P1P1> | ValidTgts$ Any | "
                                          "NumDmg$ X\nSVar:X:SVar$CostCountersRemoved\n"))
                     .contains(QStringLiteral("expr:DealDamage.NumDmg")));
-    // Typed totals of mana spent are read since CS9 (#1608).
-    EXPECT_FALSE(reasonsOf(QStringLiteral("A:SP$ Mana | Produced$ C | Amount$ X\n"
-                                         "SVar:X:Count$CastTotalManaSpent Snow\n"))
-                    .contains(QStringLiteral("expr:Mana.Amount")));
+    EXPECT_EQ(reasonsOf(QStringLiteral("A:SP$ Mana | Produced$ C | Amount$ X\n"
+                                       "SVar:X:Count$CastTotalManaSpent Snow\n")),
+              QStringList{});
 }

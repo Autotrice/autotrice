@@ -23,8 +23,7 @@ ReplacementSpec parse(const CardFace &f)
 
 const char *kMoved = "Event$ Moved | Origin$ Stack | Destination$ Battlefield | ValidCard$ Creature.IsRemembered | "
                      "ReplaceWith$ Boon | ReplacementResult$ Updated";
-const char *kPutCounter =
-    "DB$ PutCounter | Defined$ ReplacedCard | ETB$ True | CounterType$ P1P1 | CounterNum$ 2";
+const char *kPutCounter = "DB$ PutCounter | Defined$ ReplacedCard | ETB$ True | CounterType$ P1P1 | CounterNum$ 2";
 } // namespace
 
 /// The "boon" idiom: an Effect remembers a card about to resolve and grants it extra counters as it enters
@@ -61,12 +60,26 @@ TEST(ReplacementRememberedCounters, WithSelfExileSubAbility)
     EXPECT_TRUE(s.isApplied());
 }
 
-/// A variable amount (`CounterNum$ Count$ChosenNumber`) is not a literal integer and stays manual.
-TEST(ReplacementRememberedCounters, VariableCounterNumStaysManual)
+/// A variable amount the count expressions read (`CounterNum$ Count$ChosenNumber`) is kept as an expression: the
+/// server reads it against the Effect's chosen number when it applies the counters.
+TEST(ReplacementRememberedCounters, ChosenNumberCounterNumIsRead)
 {
     const char *put =
         "DB$ PutCounter | Defined$ ReplacedCard | ETB$ True | CounterType$ P1P1 | CounterNum$ Count$ChosenNumber";
     const ReplacementSpec s = parse(face(kMoved, put));
+    EXPECT_EQ(s.kind, ReplacementSpec::RememberedEntersWithCounters);
+    EXPECT_TRUE(s.isApplied());
+    EXPECT_EQ(s.rememberedCounters.counterExpr, "Count$ChosenNumber");
+}
+
+/// A variable amount the count expressions cannot read stays manual.
+TEST(ReplacementRememberedCounters, VariableCounterNumStaysManual)
+{
+    CardFace f;
+    f.replacements.append(ScriptAbility::parse(kMoved));
+    f.svars.insert("Boon", "DB$ PutCounter | Defined$ ReplacedCard | ETB$ True | CounterType$ P1P1 | CounterNum$ X");
+    f.svars.insert("X", "CastSA>Returned$CardManaCost");
+    const ReplacementSpec s = parse(f);
     EXPECT_EQ(s.kind, ReplacementSpec::Unsupported);
     EXPECT_FALSE(s.isApplied());
 }

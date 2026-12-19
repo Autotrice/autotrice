@@ -51,6 +51,7 @@
 #include <libcockatrice/rules/cost.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/etb_counter.h>
 #include <libcockatrice/rules/gap_report.h>
@@ -1639,6 +1640,7 @@ public:
             destination == QLatin1String(ZoneNames::DECK) &&
             (origin == QLatin1String(ZoneNames::HAND) || origin == QLatin1String(ZoneNames::GRAVE));
         const bool shuffleAfter = spec.shuffle && origin != QLatin1String(ZoneNames::DECK) && !shufflePick;
+        // DiscardedCards is not in the refused list below: planCards shuffles it in (it reads the paid discard).
         if (shuffleAfter && (stackLink || destination != QLatin1String(ZoneNames::DECK) ||
                              (origin != QLatin1String(ZoneNames::TABLE) && origin != QLatin1String(ZoneNames::GRAVE)) ||
                              (!ctx.targeted && (spec.defined.isEmpty() || spec.defined == QLatin1String("Remembered") ||
@@ -2602,10 +2604,20 @@ private:
         return effecthandlers::entersBattlefieldReason(ctx, card);
     }
 
+    /// The words a question uses for one type of `EACH A & B`: `Saga.YouOwn+IsRemembered` is "Saga", `Land.Basic`
+    /// "Basic Land". A type with other properties is named by the type alone.
+    static QString selectorNoun(const QString &selector)
+    {
+        const QString type = selector.section(QLatin1Char('.'), 0, 0).trimmed();
+        const QStringList properties = selector.section(QLatin1Char('.'), 1).split(QLatin1Char('+'));
+        return properties.contains(QLatin1String("Basic")) ? QStringLiteral("Basic ") + type : type;
+    }
+
     /// Cards of the caster's own hand or graveyard, picked by the caster among those matching ChangeType$ (ZONE-S3: up
     /// to ChangeNum$ of them, an integer or an X amount), go to the battlefield or the library (from the hand) or to
     /// the hand, battlefield, library or exile (from the graveyard). Nothing is asked when the choice is forced (as
-    /// many candidates as are allowed and no "may").
+    /// many candidates as are allowed and no "may"). GRAVE-EACH: a graveyard pick of `EACH A & B` asks once per type,
+    /// up to one card for each; a card that is both can be taken for either, but only once.
     static QString planChosen(const rules::ScriptAbility &link,
                               const rules::ZoneMoveSpec &spec,
                               const EffectPlanContext &ctx,
@@ -2649,22 +2661,34 @@ private:
             return QStringLiteral("the %1 is unavailable").arg(origin);
         }
         const QString valid = spec.changeType.isEmpty() ? QStringLiteral("Card") : spec.changeType;
-        const rules::ValidSelector selector = rules::ValidSelector::parse(valid, true, true, false, true);
-        if (!selector.isSupported()) {
+        const QStringList each = rules::eachChangeTypes(valid);
+        if (!each.isEmpty() &&
+            (fromHand || origin == QLatin1String(ZoneNames::COMMAND) || caster != ctx.caster || spec.gainControl ||
+             spec.atRandom || spec.reorder || spec.attacking || wanted != 1 || link.has(QStringLiteral("Mandatory")))) {
             return manual;
         }
-        // cmcLEX style tests read X from the ability's SVar (xPaid, a sacrificed card's value, a land count, ...).
-        std::optional<int> selectorX;
-        if (selector.usesX()) {
-            int xv = 0;
-            if (!effectsupport::evalAmount(selector.xVar, ctx, &xv)) {
+        QList<rules::ValidSelector> selectors;
+        QList<std::optional<int>> selectorXs;
+        for (const QString &want : each.isEmpty() ? QStringList{valid} : each) {
+            const rules::ValidSelector selector = rules::ValidSelector::parse(want, true, true, false, true);
+            if (!selector.isSupported()) {
                 return manual;
             }
-            selectorX = xv;
+            // cmcLEX style tests read X from the ability's SVar (xPaid, a sacrificed card's value, a land count, ...).
+            std::optional<int> selectorX;
+            if (selector.usesX()) {
+                int xv = 0;
+                if (!effectsupport::evalAmount(selector.xVar, ctx, &xv)) {
+                    return manual;
+                }
+                selectorX = xv;
+            }
+            selectors.append(selector);
+            selectorXs.append(selectorX);
         }
         // W15-GAINCONTROL: "put a creature card from a graveyard onto the battlefield under your control": every
         // graveyard, unless the script names a player (DefinedPlayer$, a player target) or says the cards are yours.
-        const QStringList alternatives = valid.split(QLatin1Char(','));
+        const QStringList alternatives = each.isEmpty() ? valid.split(QLatin1Char(',')) : each;
         // J4d: "put a creature card exiled with this onto the battlefield under your control": the cards the source's
         // exiled-with records name, in any player's exile (a card exiled from an opponent's zone stays there).
         const bool exiledWithPick =
@@ -2698,7 +2722,8 @@ private:
              destination == QLatin1String(ZoneNames::DECK))) {
             return manual;
         }
-        QList<Server_Card *> candidates;
+        QList<QList<Server_Card *>> matching(selectors.size()); // per type of EACH; one list otherwise
+        QList<Server_Card *> candidates;                        // the cards of every list, each once
         QList<Server_Card *> pool;
         QHash<Server_Card *, Server_Player *> holders; // only the cards of another player's graveyard
         QHash<const Server_Card *, QString> otherZone; // only the cards that are not in `origin`
@@ -2789,7 +2814,9 @@ private:
         for (Server_Card *card : pool) {
             const bool yours = holderOf(card) == caster;
             rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, yours, false);
-            facts.xValue = selectorX;
+            // `ChangeType$ ...ControlledByTargeted`: the holder is the link's player target.
+            facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
+            facts.controlledByTarget = ctx.targetPlayer != nullptr && holderOf(card) == ctx.targetPlayer;
             facts.exiledWithSourceKnown = readsExiledWithSource;
             facts.exiledWithSource = exiledWithSource.contains(card);
             facts.offBattlefield = originOf(card) != QLatin1String(ZoneNames::TABLE); // `Permanent`: no instants
@@ -2798,12 +2825,18 @@ private:
             facts.rememberedKnown = ctx.remembered && ctx.remembered->produced;
             facts.isRemembered = ctx.remembered && ctx.remembered->cards.contains(card);
             effectsupport::applySpellChosenType(facts, ctx.remembered); // N2: `Card.NamedCard` from a spell's name
-            const rules::Match m = selector.matches(facts);
-            if (m == rules::Match::Unknown) {
-                return QStringLiteral("can't tell whether %1 is %2; resolve it by hand").arg(nameOf(card), valid);
-            }
-            if (m == rules::Match::Yes) {
-                candidates.append(card);
+            for (int i = 0; i < selectors.size(); ++i) {
+                facts.xValue = selectorXs[i];
+                const rules::Match m = selectors[i].matches(facts);
+                if (m == rules::Match::Unknown) {
+                    return QStringLiteral("can't tell whether %1 is %2; resolve it by hand").arg(nameOf(card), valid);
+                }
+                if (m == rules::Match::Yes) {
+                    matching[i].append(card);
+                    if (!candidates.contains(card)) {
+                        candidates.append(card);
+                    }
+                }
             }
         }
         if (ctx.remembered) {
@@ -2908,56 +2941,70 @@ private:
                 chosen.append(entry.second);
             }
         } else {
-            PromptSpec prompt;
-            prompt.kind = PromptSpec::PickCards;
-            prompt.responderId = decider->getPlayerId(); // only the chooser gets the options
-            prompt.min = mustChoose ? most : 0;
-            prompt.max = most;
-            const QString what = wanted == 1 ? QStringLiteral("a card") : QStringLiteral("up to %1 cards").arg(wanted);
-            const QString whose = own ? QStringLiteral("your") : QStringLiteral("that player's");
-            const QString where = oppExilePick ? QStringLiteral("an opponent's exile")
-                                  : anyGrave   ? QStringLiteral("a graveyard")
-                                               : whose + (handOrGrave    ? QStringLiteral(" hand or graveyard")
-                                                          : fromHand     ? QStringLiteral(" hand")
-                                                          : graveOrExile ? QStringLiteral(" graveyard or exile")
-                                                          : commandOnly  ? QStringLiteral(" command zone")
-                                                                         : QStringLiteral(" graveyard"));
-            prompt.text =
-                destination == QLatin1String(ZoneNames::TABLE)
-                    ? QStringLiteral("Choose %1 from %2 to put onto the battlefield").arg(what, where)
-                : destination == QLatin1String(ZoneNames::HAND)
-                    ? QStringLiteral("Choose %1 from %2 to return to %3 hand")
-                          .arg(what, where, own ? QStringLiteral("your") : QStringLiteral("their"))
-                : destination == QLatin1String(ZoneNames::EXILE)
-                    ? QStringLiteral("Choose %1 from %2 to exile").arg(what, where)
-                : destination == QLatin1String(ZoneNames::GRAVE)
-                    ? QStringLiteral("Choose %1 from %2 to put into its owner's graveyard").arg(what, where)
-                    : QStringLiteral("Choose %1 from %2 to put %3 %4 library")
-                          .arg(what, where, x == -1 ? QStringLiteral("on the bottom of") : QStringLiteral("on top of"),
-                               own ? QStringLiteral("your") : QStringLiteral("their"));
-            for (const Server_Card *card : candidates) {
-                prompt.options.append(optionFor(card));
-            }
-            QStringList keys;
-            if (!askAbout(prompt, candidates, keys)) {
-                return {}; // the resolver reports the question, or why the stored answer no longer fits
-            }
-            for (const QString &key : keys) {
-                Server_Card *picked = nullptr;
-                for (Server_Card *card : candidates) {
-                    if (keyOf(card) == key) {
-                        picked = card;
+            for (int type = 0; type < matching.size(); ++type) {
+                QList<Server_Card *> offered;
+                for (Server_Card *card : std::as_const(matching[type])) {
+                    if (!chosen.contains(card)) { // already taken for an earlier EACH type
+                        offered.append(card);
                     }
                 }
-                if (!picked) {
-                    return QStringLiteral("the chosen card is no longer in the %1").arg(origin);
+                if (offered.isEmpty()) {
+                    continue;
                 }
-                if (!chosen.contains(picked)) {
-                    chosen.append(picked);
+                PromptSpec prompt;
+                prompt.kind = PromptSpec::PickCards;
+                prompt.responderId = decider->getPlayerId(); // only the chooser gets the options
+                prompt.min = mustChoose ? most : 0;
+                prompt.max = most;
+                const QString what = !each.isEmpty() ? QStringLiteral("up to one %1 card").arg(selectorNoun(each[type]))
+                                     : wanted == 1   ? QStringLiteral("a card")
+                                                     : QStringLiteral("up to %1 cards").arg(wanted);
+                const QString whose = own ? QStringLiteral("your") : QStringLiteral("that player's");
+                const QString where = oppExilePick ? QStringLiteral("an opponent's exile")
+                                      : anyGrave   ? QStringLiteral("a graveyard")
+                                                   : whose + (handOrGrave    ? QStringLiteral(" hand or graveyard")
+                                                              : fromHand     ? QStringLiteral(" hand")
+                                                              : graveOrExile ? QStringLiteral(" graveyard or exile")
+                                                              : commandOnly  ? QStringLiteral(" command zone")
+                                                                             : QStringLiteral(" graveyard"));
+                prompt.text =
+                    destination == QLatin1String(ZoneNames::TABLE)
+                        ? QStringLiteral("Choose %1 from %2 to put onto the battlefield").arg(what, where)
+                    : destination == QLatin1String(ZoneNames::HAND)
+                        ? QStringLiteral("Choose %1 from %2 to return to %3 hand")
+                              .arg(what, where, own ? QStringLiteral("your") : QStringLiteral("their"))
+                    : destination == QLatin1String(ZoneNames::EXILE)
+                        ? QStringLiteral("Choose %1 from %2 to exile").arg(what, where)
+                    : destination == QLatin1String(ZoneNames::GRAVE)
+                        ? QStringLiteral("Choose %1 from %2 to put into its owner's graveyard").arg(what, where)
+                        : QStringLiteral("Choose %1 from %2 to put %3 %4 library")
+                              .arg(what, where,
+                                   x == -1 ? QStringLiteral("on the bottom of") : QStringLiteral("on top of"),
+                                   own ? QStringLiteral("your") : QStringLiteral("their"));
+                for (const Server_Card *card : std::as_const(offered)) {
+                    prompt.options.append(optionFor(card));
                 }
-            }
-            if (chosen.size() > wanted) {
-                return QStringLiteral("more cards were chosen than the effect allows");
+                QStringList keys;
+                if (!askAbout(prompt, offered, keys)) {
+                    return {}; // the resolver reports the question, or why the stored answer no longer fits
+                }
+                for (const QString &key : keys) {
+                    Server_Card *picked = nullptr;
+                    for (Server_Card *card : std::as_const(offered)) {
+                        if (keyOf(card) == key) {
+                            picked = card;
+                        }
+                    }
+                    if (!picked) {
+                        return QStringLiteral("the chosen card is no longer in the %1").arg(origin);
+                    }
+                    if (!chosen.contains(picked)) {
+                        chosen.append(picked);
+                    }
+                }
+                if (chosen.size() > (type + 1) * wanted) {
+                    return QStringLiteral("more cards were chosen than the effect allows");
+                }
             }
         }
         // `Reorder$ True`: the chooser orders them, the first the highest in the library.
@@ -3508,6 +3555,19 @@ private:
             if (defenderPlayerId >= 0) {
                 out.effects.append(std::make_shared<EnterAttackingDefenderEffect>(ctx.game, attackerCard, attackerCtrl,
                                                                                   defenderPlayerId));
+            }
+        }
+        // CHANGEZONE-V4: `Shuffle$ True` into a library shuffles each owner's library after the moves, as the move path
+        // for arrows does; an undo then refuses (the old order is not kept).
+        if (spec.shuffle && destination == QLatin1String(ZoneNames::DECK)) {
+            QList<Server_Player *> shuffled;
+            for (Server_Card *card : cards) {
+                Server_CardZone *zone = card->getZone();
+                auto *owner = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+                if (owner && !shuffled.contains(owner)) {
+                    shuffled.append(owner);
+                    out.effects.append(effecthandlers::makeShuffleEffect(owner));
+                }
             }
         }
         return {};

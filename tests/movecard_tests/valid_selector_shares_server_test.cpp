@@ -8,6 +8,7 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
+#include "game/server_play_permissions.h"
 #include "game/server_player.h"
 #include "game/server_prompt.h"
 #include "game/server_pt_statics.h"
@@ -126,6 +127,25 @@ const char *kScripts[][2] = {
              "RememberRevealed$ True\n"},
     {"manualref", "Name:Test Manual Ref\nManaCost:no cost\nTypes:Sorcery\n"
                   "A:SP$ DestroyAll | ValidCards$ Creature.sharesNameWith Targeted\n"},
+    {"field", "Name:Test Field\nManaCost:no cost\nTypes:Land\n"},
+    {"farmer", "Name:Test Farmer\nManaCost:no cost\nTypes:Sorcery\n"
+               "A:SP$ DealDamage | ValidTgts$ Player.withMoreLandsThanYou | NumDmg$ 2\n"},
+    {"chooser", "Name:Test Chooser\nManaCost:no cost\nTypes:Sorcery\n"
+                "A:SP$ ChoosePlayer | Defined$ You | Choices$ Player.Opponent+withMoreLandsThanYou | "
+                "SubAbility$ ChosenHit\n"
+                "SVar:ChosenHit:DB$ DealDamage | Defined$ ChosenPlayer | NumDmg$ 1\n"},
+    {"ward", "Name:Test Ward\nManaCost:no cost\nTypes:Artifact\n"
+             "S:Mode$ CantPlayLand | Player$ Opponent.withMoreLandsThanYou\n"},
+    {"moon", "Name:Test Moon\nManaCost:no cost\nTypes:Enchantment\n"
+             "S:Mode$ Continuous | Affected$ Land | AddType$ Creature\n"},
+    {"beast", "Name:Test Beast\nManaCost:no cost\nTypes:Creature Beast\nPT:4/4\n"},
+    {"topple", "Name:Test Topple\nManaCost:no cost\nTypes:Sorcery\n"
+               "A:SP$ ChangeZone | ValidTgts$ Creature.greatestPower | Origin$ Battlefield | Destination$ Exile | "
+               "SpellDescription$ Exile target creature with the greatest power.\n"},
+    {"triumph", "Name:Test Triumph\nManaCost:no cost\nTypes:Sorcery\n"
+                "A:SP$ PutCounter | ValidTgts$ Creature.greatestPowerControlledByYou | CounterType$ P1P1 | "
+                "CounterNum$ 1 | SpellDescription$ Put a counter on target creature you control with the greatest "
+                "power.\n"},
 };
 
 std::string makeDeck()
@@ -134,11 +154,37 @@ std::string makeDeck()
     for (int i = 0; i < 4; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name :
-         {"Test Wolf", "Test Shifter", "Test Kindred", "Test Kindred", "Test Banner", "Test Pack", "Test Market",
-          "Test Market", "Test Charm", "Test Copier", "Test Seeker", "Test Left // Test Right",
-          "Test Left // Test Right", "Test Other Left // Test Other Right", "Test Room Seeker", "Test Peek",
-          "Test Manual Ref"}) {
+    for (int i = 0; i < 6; ++i) {
+        deck.addCard("Test Field", "main");
+    }
+    for (const char *name : {"Test Wolf",
+                             "Test Shifter",
+                             "Test Kindred",
+                             "Test Kindred",
+                             "Test Banner",
+                             "Test Pack",
+                             "Test Market",
+                             "Test Market",
+                             "Test Charm",
+                             "Test Copier",
+                             "Test Seeker",
+                             "Test Left // Test Right",
+                             "Test Left // Test Right",
+                             "Test Other Left // Test Other Right",
+                             "Test Room Seeker",
+                             "Test Peek",
+                             "Test Manual Ref",
+                             "Test Farmer",
+                             "Test Farmer",
+                             "Test Chooser",
+                             "Test Ward",
+                             "Test Moon",
+                             "Test Beast",
+                             "Test Beast",
+                             "Test Topple",
+                             "Test Topple",
+                             "Test Triumph",
+                             "Test Triumph"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -337,6 +383,35 @@ protected:
         ResponseContainer rc(0);
         GameEventStorage ges;
         return player->cmdPromptResponse(cmd, rc, ges);
+    }
+
+    /// Aims the spell @p spell on @p caster's stack at the player @p target (no card).
+    static void aimAtPlayer(Server_Player *caster, Server_Card *spell, Server_Player *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(caster->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        cmd.set_target_player_id(target->getPlayerId());
+        cmd.set_target_card_id(-1);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(caster->cmdCreateArrow(cmd, rc, ges), Response::RespOk);
+    }
+
+    /// Aims the spell @p spell on @p caster's stack at the card @p target.
+    static Response::ResponseCode aimAtCard(Server_Player *caster, Server_Card *spell, Server_Card *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(caster->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        cmd.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+        cmd.set_target_zone(target->getZone()->getName().toStdString());
+        cmd.set_target_card_id(target->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return caster->cmdCreateArrow(cmd, rc, ges);
     }
 
     static QString noticeText(const GameEventStorage &ges)
@@ -542,6 +617,51 @@ TEST_F(ValidSelectorSharesServerTest, PeekAndRevealMatchesKindredCreatureSubtype
     EXPECT_NE(zone(players[0], ZoneNames::TABLE)->getCard(bear->getId()), nullptr);
 }
 
+TEST_F(ValidSelectorSharesServerTest, GreatestPowerTargetsOnlyTheBiggestCreature)
+{
+    startGame();
+    Server_Card *bear = put(players[0], QStringLiteral("Test Bear"));
+    Server_Card *beast = put(players[1], QStringLiteral("Test Beast"));
+    ASSERT_TRUE(bear && beast);
+    // The 2/2 is not the greatest: its target is never legal, so the resolve refuses and nothing moves.
+    Server_Card *miss = put(players[0], QStringLiteral("Test Topple"), ZoneNames::STACK);
+    ASSERT_NE(miss, nullptr);
+    ASSERT_EQ(aimAtCard(players[0], miss, bear), Response::RespOk);
+    GameEventStorage refused;
+    EXPECT_NE(resolve(players[0], miss, refused), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::EXILE)->getCards().size(), 0);
+    EXPECT_NE(zone(players[0], ZoneNames::TABLE)->getCard(bear->getId()), nullptr);
+    // The 4/4 is.
+    Server_Card *hit = put(players[0], QStringLiteral("Test Topple"), ZoneNames::STACK);
+    ASSERT_NE(hit, nullptr);
+    ASSERT_EQ(aimAtCard(players[0], hit, beast), Response::RespOk);
+    GameEventStorage res;
+    ASSERT_EQ(resolve(players[0], hit, res), Response::RespOk);
+    EXPECT_NE(zone(players[1], ZoneNames::EXILE)->getCard(beast->getId()), nullptr);
+}
+
+TEST_F(ValidSelectorSharesServerTest, GreatestPowerControlledByYouIgnoresOpponentsCreatures)
+{
+    startGame();
+    Server_Card *bear = put(players[0], QStringLiteral("Test Bear"));
+    Server_Card *beast = put(players[0], QStringLiteral("Test Beast"));
+    Server_Card *rival = put(players[1], QStringLiteral("Test Beast"));
+    ASSERT_TRUE(bear && beast && rival);
+    // Your 2/2 loses to your 4/4; the opponent's 4/4 is not in the compared set.
+    Server_Card *miss = put(players[0], QStringLiteral("Test Triumph"), ZoneNames::STACK);
+    ASSERT_NE(miss, nullptr);
+    ASSERT_EQ(aimAtCard(players[0], miss, bear), Response::RespOk);
+    GameEventStorage refused;
+    EXPECT_NE(resolve(players[0], miss, refused), Response::RespOk);
+    EXPECT_EQ(bear->getCounter(bear->counterIdForType(QStringLiteral("+1/+1"))), 0);
+    Server_Card *hit = put(players[0], QStringLiteral("Test Triumph"), ZoneNames::STACK);
+    ASSERT_NE(hit, nullptr);
+    ASSERT_EQ(aimAtCard(players[0], hit, beast), Response::RespOk);
+    GameEventStorage res;
+    ASSERT_EQ(resolve(players[0], hit, res), Response::RespOk);
+    EXPECT_EQ(beast->getCounter(beast->counterIdForType(QStringLiteral("+1/+1"))), 1);
+}
+
 TEST_F(ValidSelectorSharesServerTest, AutomationOffDoesNotAutomate)
 {
     startGame(false, false);
@@ -551,6 +671,74 @@ TEST_F(ValidSelectorSharesServerTest, AutomationOffDoesNotAutomate)
     GameEventStorage res;
     EXPECT_NE(resolve(players[0], seeker, res), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
+}
+
+TEST_F(ValidSelectorSharesServerTest, PlayerWithMoreLandsThanYouTargetResolves)
+{
+    startGame();
+    ASSERT_NE(put(players[1], QStringLiteral("Test Field")), nullptr);
+    ASSERT_NE(put(players[1], QStringLiteral("Test Field")), nullptr);
+    Server_Card *spell = put(players[0], QStringLiteral("Test Farmer"), ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    aimAtPlayer(players[0], spell, players[1]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 38);
+}
+
+TEST_F(ValidSelectorSharesServerTest, PlayerWithMoreLandsThanYouRefusesAPlayerWithNoMoreLands)
+{
+    startGame();
+    Server_Card *spell = put(players[0], QStringLiteral("Test Farmer"), ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    aimAtPlayer(players[0], spell, players[2]);
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
+    EXPECT_EQ(players[2]->getLifeTotal(), 40);
+}
+
+TEST_F(ValidSelectorSharesServerTest, UnreadableLandCountsRefuseInsteadOfDroppingTheTarget)
+{
+    startGame();
+    ASSERT_NE(put(players[1], QStringLiteral("Test Field")), nullptr);
+    ASSERT_NE(put(players[1], QStringLiteral("Test Field")), nullptr);
+    // A type-changing static makes every permanent's types unreadable: the count is Unknown, so the resolve refuses
+    // with a reason instead of treating the target as having no more lands.
+    ASSERT_NE(put(players[0], QStringLiteral("Test Moon")), nullptr);
+    Server_Card *spell = put(players[0], QStringLiteral("Test Farmer"), ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    aimAtPlayer(players[0], spell, players[1]);
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+}
+
+TEST_F(ValidSelectorSharesServerTest, ChoosePlayerOffersOnlyOpponentsWithMoreLands)
+{
+    startGame();
+    ASSERT_NE(put(players[1], QStringLiteral("Test Field")), nullptr);
+    Server_Card *spell = put(players[0], QStringLiteral("Test Chooser"), ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage res;
+    ASSERT_EQ(resolve(players[0], spell, res), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(game->getPendingResolve()->spec.options.size(), 1); // only player 1 controls more lands than the caster
+    ASSERT_EQ(answerPrompt(players[0], {0}), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 39);
+    EXPECT_EQ(players[2]->getLifeTotal(), 40);
+}
+
+TEST_F(ValidSelectorSharesServerTest, CantPlayLandStaticAppliesOnlyToOpponentsWithMoreLands)
+{
+    startGame();
+    ASSERT_NE(put(players[0], QStringLiteral("Test Ward")), nullptr);
+    // Nobody controls more lands than the Ward's controller yet: no restriction.
+    EXPECT_EQ(serverrules::maxLandPlays(game, players[1]->getPlayerId()), 1);
+    ASSERT_NE(put(players[1], QStringLiteral("Test Field")), nullptr);
+    ASSERT_NE(put(players[1], QStringLiteral("Test Field")), nullptr);
+    EXPECT_EQ(serverrules::maxLandPlays(game, players[0]->getPlayerId()), 1); // its controller is never restricted
+    EXPECT_EQ(serverrules::maxLandPlays(game, players[1]->getPlayerId()), 0); // two lands against none
+    EXPECT_EQ(serverrules::maxLandPlays(game, players[2]->getPlayerId()), 1); // no more lands than the controller
 }
 
 } // namespace

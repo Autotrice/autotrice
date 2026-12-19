@@ -19,6 +19,7 @@
 #include "libcockatrice/utility/playmat_params.h"
 #include "resolve_pause.h"
 #include "server_abilities.h"
+#include "server_cant_actions.h"
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"
@@ -773,6 +774,12 @@ const Server_Card *drawReplacerNear(Server_Game *game, const rules::CardScriptLi
 
 Response::ResponseCode Server_Player::drawCards(GameEventStorage &ges, int number, bool announceEmptyLibrary)
 {
+    // CANT-ACTION: `Mode$ CantDraw` replaces draws (a "skip that draw"): a player it covers draws none, or only up to
+    // its DrawLimit$ for the turn. The count comes from the turn history, so a limit is per turn and per player.
+    if (const int limit = serverrules::drawLimit(this); limit >= 0 && number > 0) {
+        const int drawn = game->getTurnHistory() ? game->getTurnHistory()->drawn.value(playerId, 0) : 0;
+        number = qBound(0, limit - drawn, number);
+    }
     Server_CardZone *deckZone = zones.value(ZoneNames::DECK);
     Server_CardZone *handZone = zones.value(ZoneNames::HAND);
     if (deckZone->getCards().size() < number) {
@@ -4020,13 +4027,13 @@ Server_Player::cmdDealCombatDamage(const Command_DealCombatDamage &cmd, Response
 void Server_Player::getPlayerProperties(ServerInfo_PlayerProperties &result)
 {
     Server_AbstractPlayer::getPlayerProperties(result);
-    if (game->getCommanderRules()) {
-        result.set_monarch(game->getDesignationHolder(Command_SetDesignation::MONARCH) == playerId);
-        result.set_initiative(game->getDesignationHolder(Command_SetDesignation::INITIATIVE) == playerId);
-        result.set_dungeons_completed_count(static_cast<unsigned int>(completedDungeons.size()));
-        for (const QString &name : completedDungeons) {
-            result.add_completed_dungeons(name.toStdString());
-        }
+    // Monarch, the initiative and completed dungeons are ordinary Magic state (CR 724, 725, 309.7), not
+    // Commander-only: a non-Commander game shows the right holder too.
+    result.set_monarch(game->getDesignationHolder(Command_SetDesignation::MONARCH) == playerId);
+    result.set_initiative(game->getDesignationHolder(Command_SetDesignation::INITIATIVE) == playerId);
+    result.set_dungeons_completed_count(static_cast<unsigned int>(completedDungeons.size()));
+    for (const QString &name : completedDungeons) {
+        result.add_completed_dungeons(name.toStdString());
     }
     if (game->getCommanderRules() || game->getAutomateCardEffects()) {
         result.set_citys_blessing(game->hasCitysBlessing(playerId));

@@ -38,6 +38,8 @@ line there when you reserve one.
 | | 1310 | `Response_TapForMana` (`TAP_FOR_MANA`) |
 | | 1311 | `Response_CombatDamagePlan` |
 | | 1312 | `Response_PayCost` (`PAY_COST`) |
+| | 1118 | `Response_Draft` (`DRAFT`) |
+| `extend RoomCommand` | 1007-1010 | `Command_DraftStart`, `Command_DraftSubmitPacks`, `Command_DraftPick`, `Command_DraftStatus` |
 | `extend GameEvent` | 2020 | `Event_ChangeZoneProperties` |
 | | 2021 | `Event_ReverseTurn` |
 | | 2022 | `Event_GameLogNotice` |
@@ -46,6 +48,7 @@ line there when you reserve one.
 | | 2025 | `Event_PromptClosed` |
 | | 2030 | `Event_CombatChanged` |
 | | 2040 | `Event_StackChanged` |
+| | 2055-2056 | `Event_DraftStarted`, `Event_DraftState` |
 | `Event_GameLogNotice.NoticeType` | 1-14 | `UNDO_DRAW_FAILED` through `TRIGGER_OFFERED` |
 | | 15 | `LIBRARY_LOOKED` |
 | | 20-22 | `COMBAT_DAMAGE_DEALT`, `COMBAT_REFUSED`, `COMBAT_DAMAGE_UNDONE` |
@@ -96,9 +99,12 @@ line there when you reserve one.
 | | 34 | `skip_turn_players` |
 | | 35 | `extra_phases` |
 | `ServerInfo_PlayerProperties` field | 15, 16 | `dungeons_completed_count`, `completed_dungeons` |
+| | 18 | `shared_address_count` (SHARED-IP) |
 | `Command_ResolveCard` field | 2 | `face_name` |
 | `Command_FlipCard` field | 5 | `pay_cost` (KW-MORPH) |
 | `ServerInfo_Game` field | 25 | `rules_capabilities` |
+| | 22 | `draft_event` (DRAFT-COMMANDER) |
+| `Command_CreateGame` field | 19 | `draft_event` (DRAFT-COMMANDER) |
 
 The older core ranges (1000-1036 for game commands and so on) are not repeated here; the test covers them.
 The `extend` blocks for `Response`, `SessionCommand`, `ModeratorCommand` and the rest are likewise checked per
@@ -156,3 +162,7 @@ extendee, so the same number may appear under different extendees.
 - TRIGGER-GROUP-1 (train-sg1a-trigger-groups, 2026-12-17): ServerInfo_Card field 50 `offer_count`. Event_GameLogNotice TRIGGER_OFFERED now sets the existing `value` (no new number). No others.
 - TRIGGER-GROUP-2 (train-sg1b-group-resolve-n, 2026-12-17): NoticeType 73 `OFFER_GROUP_STOPPED`. Message-local: Command_ResolveCard field 3 `count`, Event_GameLogNotice field 9 `remaining`. No others.
 - SHORTCUT-L1 (train-sl1-single-command-repeat, 2026-12-17): GameCommand ext 1366 `Command_ProposeShortcut` (PROPOSE_SHORTCUT), 1367 `Command_StopShortcut` (STOP_SHORTCUT); NoticeType 74 `SHORTCUT_DONE`, 75 `SHORTCUT_REFUSED`. Message-local: Command_ProposeShortcut fields 1-3. No others.
+- CARD-SUPPORT-ZONE (train-u5s-cardsupport-zone-key, 2026-12-18): message-local only: Response_CardSupport.Ability fields 8 `zone`, 9 `ability_key`. No global numbers.
+- U6S-VALID-MINMAX (train-u6s-validtargets-minmax, 2026-12-18): message-local only: Response_ValidTargets fields 6 `min_targets`, 7 `max_targets`. No global numbers.
+- SHARED-IP (shared-ip, 2026-12-18): message-local only: ServerInfo_PlayerProperties field 18 `shared_address_count`. No global numbers.
+- DRAFT-COMMANDER (draft-commander, 2026-12-18): Command_CreateGame field 19 `draft_event`; ServerInfo_Game field 22 `draft_event`; RoomCommand ext 1007-1010 `Command_DraftStart`/`SubmitPacks`/`Pick`/`Status`; Response ext 1118 `Response_Draft` (DRAFT); GameEvent ext 2055 `Event_DraftStarted`, 2056 `Event_DraftState`. Message-local: the draft messages' fields and `Response_Draft.Status`. No others.

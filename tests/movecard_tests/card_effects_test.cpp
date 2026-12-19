@@ -2664,14 +2664,19 @@ TEST_F(CardEffectsTest, MillYourselfByDefinedAndUndoRefusedWhenAMilledCardMoved)
     EXPECT_EQ(count(players[0], ZoneNames::DECK), size - 3);
 }
 
-TEST_F(CardEffectsTest, MonarchAndInitiativeNeedCommanderRules)
+TEST_F(CardEffectsTest, MonarchAndInitiativeWorkWithoutCommanderRules)
 {
+    // #1711: both are ordinary designations (CR 724, CR 725), not Commander-only.
     startGame();
-    Server_Card *spell = put(players[0], "Test Crown", ZoneNames::STACK);
-    GameEventStorage ges;
-    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
-    EXPECT_TRUE(refusalOf(ges).contains("Commander rules")) << refusalOf(ges).toStdString();
-    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Crown"), 1);
+    Server_Card *crown = put(players[0], "Test Crown", ZoneNames::STACK);
+    GameEventStorage crownGes;
+    ASSERT_EQ(resolve(players[0], crown, crownGes), Response::RespOk) << refusalOf(crownGes).toStdString();
+    EXPECT_EQ(game->getDesignationHolder(Command_SetDesignation::MONARCH), players[0]->getPlayerId());
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Crown"), 0);
+    Server_Card *dare = put(players[1], "Test Dare", ZoneNames::STACK);
+    GameEventStorage dareGes;
+    ASSERT_EQ(resolve(players[1], dare, dareGes), Response::RespOk) << refusalOf(dareGes).toStdString();
+    EXPECT_EQ(game->getDesignationHolder(Command_SetDesignation::INITIATIVE), players[1]->getPlayerId());
 }
 
 TEST_F(CardEffectsTest, BecomeMonarchTakesTheCrownAndUndoReturnsIt)

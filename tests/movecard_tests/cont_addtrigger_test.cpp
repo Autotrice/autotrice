@@ -54,9 +54,11 @@
 #include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/rules/script_support.h>
 
-
 namespace
 {
+
+// RNG_Abstract *rng = nullptr; is defined by servatrice_globals.cpp (a definition here would be a duplicate
+// symbol); the fixture swaps in LowestRng for its lifetime.
 
 class LowestRng : public RNG_Abstract
 {
@@ -117,7 +119,9 @@ public:
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Plague Sliver", "Energy Flux", "Retaliation", "Test Rock", "Test Banner"}) {
+    for (const char *name : {"Plague Sliver", "Energy Flux", "Retaliation", "Test Rock", "Test Rock", "Test Banner",
+                             "Test Bear", "Test Bear", "Test Gate Enchant", "Test Speed Core", "Test Lock Enchant",
+                             "Test Pair Lord", "Test Mode Enchant", "Test Present Enchant", "Test Lowest Enchant"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -156,6 +160,60 @@ protected:
                                  "S:Mode$ Continuous | Affected$ Artifact.YouCtrl | AddTrigger$ T | AddSVar$ A\n"
                                  "SVar:T:Mode$ Taps | ValidCard$ Card.Self | Execute$ A | ActivationLimit$ 1\n"
                                  "SVar:A:DB$ GainLife | Defined$ You | LifeAmount$ 1\n");
+        server.library.addScript("bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n");
+        // R6b: a granted trigger whose intervening-if compares two counts, one of them an inline count expression.
+        server.library.addScript("gate_enchant",
+                                 "Name:Test Gate Enchant\nManaCost:2\nTypes:Enchantment\n"
+                                 "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddTrigger$ GateTrig\n"
+                                 "SVar:GateTrig:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | CheckSVar$ "
+                                 "Count$YourLifeTotal | SVarCompare$ GECount$OppGreatestLifeTotal | Execute$ GateGain\n"
+                                 "SVar:GateGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n");
+        // R6b: `Count$MaxSpeed.A.B` in a granted trigger's gate.
+        server.library.addScript("speed_core",
+                                 "Name:Test Speed Core\nManaCost:1\nTypes:Artifact\n"
+                                 "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddTrigger$ SpeedTrig\n"
+                                 "SVar:SpeedTrig:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | CheckSVar$ SpeedX | "
+                                 "SVarCompare$ GE2 | Execute$ SpeedGain\n"
+                                 "SVar:SpeedX:Count$MaxSpeed.2.1\n"
+                                 "SVar:SpeedGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n");
+        // R6b: `LockInText$ True` is a text marker on the granting line, like `Secondary$ True`.
+        server.library.addScript("lock_enchant",
+                                 "Name:Test Lock Enchant\nManaCost:2\nTypes:Enchantment\n"
+                                 "S:Mode$ Continuous | Affected$ Creature.YouCtrl | LockInText$ True | AddTrigger$ "
+                                 "LockTrig\n"
+                                 "SVar:LockTrig:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | Execute$ LockGain\n"
+                                 "SVar:LockGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n");
+        // R6b: the Paired selectors on a granting line (the real form is a creature granting to itself and its
+        // partner).
+        server.library.addScript("pair_lord",
+                                 "Name:Test Pair Lord\nManaCost:2\nTypes:Creature Human\nPT:1/1\n"
+                                 "S:Mode$ Continuous | Affected$ Creature.PairedWith,Creature.Self+Paired | "
+                                 "AddTrigger$ PairTrig\n"
+                                 "SVar:PairTrig:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | Execute$ PairGain\n"
+                                 "SVar:PairGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n");
+        // R6b: the ChosenMode selector on a granting line.
+        server.library.addScript("mode_enchant",
+                                 "Name:Test Mode Enchant\nManaCost:2\nTypes:Enchantment\n"
+                                 "S:Mode$ Continuous | AffectedDefined$ Self | Affected$ Card.ChosenModeMirran | "
+                                 "AddTrigger$ ModeTrig\n"
+                                 "SVar:ModeTrig:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | Execute$ ModeGain\n"
+                                 "SVar:ModeGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n");
+        // R6b: a presence gate measured from the live board.
+        server.library.addScript("present_enchant",
+                                 "Name:Test Present Enchant\nManaCost:2\nTypes:Enchantment\n"
+                                 "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddTrigger$ PresentTrig\n"
+                                 "SVar:PresentTrig:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | IsPresent$ "
+                                 "Artifact.YouCtrl | PresentCompare$ GE2 | Execute$ PresentGain\n"
+                                 "SVar:PresentGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n");
+        // R6b: `PlayerCountOpponents$LowestValid` in the granted trigger's gate.
+        server.library.addScript(
+            "lowest_enchant", "Name:Test Lowest Enchant\nManaCost:2\nTypes:Enchantment\n"
+                              "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddTrigger$ LowestTrig | AddSVar$ "
+                              "LowestX\n"
+                              "SVar:LowestTrig:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | CheckSVar$ LowestX | "
+                              "SVarCompare$ EQ0 | Execute$ LowestGain\n"
+                              "SVar:LowestX:PlayerCountOpponents$LowestValid Creature.YouCtrl\n"
+                              "SVar:LowestGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n");
         server.library.addScript("forest", "Name:Forest\nTypes:Basic Land Forest\n");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
@@ -226,9 +284,9 @@ protected:
                 CardToMove move;
                 move.set_card_id(i);
                 GameEventStorage ges;
-                EXPECT_EQ(player->moveCard(ges, zone(player, ZoneNames::DECK), {&move}, zone(player, ZoneNames::TABLE),
-                                           0, 0),
-                          Response::RespOk);
+                EXPECT_EQ(
+                    player->moveCard(ges, zone(player, ZoneNames::DECK), {&move}, zone(player, ZoneNames::TABLE), 0, 0),
+                    Response::RespOk);
                 for (Server_Card *card : zone(player, ZoneNames::TABLE)->getCards()) {
                     if (!before.contains(card)) {
                         return card;
@@ -307,7 +365,6 @@ protected:
     }
 };
 
-
 static int lifeOf(Server_Player *player)
 {
     for (const Server_Counter *c : player->getCounters()) {
@@ -355,7 +412,8 @@ TEST_F(ContAddTriggerTest, TheTriggerIsGoneWhenTheStaticEnds)
     CardToMove move;
     move.set_card_id(sliver->getId());
     GameEventStorage ges;
-    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE), 0, 0),
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE),
+                                   0, 0),
               Response::RespOk);
     ASSERT_EQ(phase(players[0], 1), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty());
@@ -395,8 +453,8 @@ TEST_F(ContAddTriggerTest, GrantedActivationLimitStopsASecondOfferThatTurn)
     CardToMove move;
     move.set_card_id(tokens[0]->getId());
     GameEventStorage ges;
-    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::STACK), {&move},
-                                   zone(players[0], ZoneNames::GRAVE), 0, 0),
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::STACK), {&move}, zone(players[0], ZoneNames::GRAVE),
+                                   0, 0),
               Response::RespOk);
     ASSERT_EQ(setTapped(players[0], rock, false), Response::RespOk);
     ASSERT_EQ(setTapped(players[0], rock, true), Response::RespOk);
@@ -407,6 +465,167 @@ TEST_F(ContAddTriggerTest, AutomationOffChangesNothing)
 {
     startGame(false);
     put(players[0], "Plague Sliver");
+    ASSERT_EQ(phase(players[0], 1), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+// R6b: a granted trigger's gate compares your life with an inline count expression operand
+// (`SVarCompare$ GECount$OppGreatestLifeTotal`).
+TEST_F(ContAddTriggerTest, CountCompareOperandGateOffersWhenItHolds)
+{
+    startGame();
+    put(players[0], "Test Bear");
+    put(players[0], "Test Gate Enchant");
+    ASSERT_EQ(phase(players[0], 1), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "40 life is not less than the greatest opponent's 40";
+}
+
+TEST_F(ContAddTriggerTest, CountCompareOperandGateRefusesWhenAnOpponentHasMoreLife)
+{
+    startGame();
+    put(players[0], "Test Bear");
+    put(players[0], "Test Gate Enchant");
+    GameEventStorage ges;
+    players[1]->changeLife(1, ges); // 41 > 40
+    ASSERT_EQ(phase(players[0], 1), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+TEST_F(ContAddTriggerTest, CountCompareOperandGateRefusesWhenYouHaveLessLife)
+{
+    startGame();
+    put(players[0], "Test Bear");
+    put(players[0], "Test Gate Enchant");
+    GameEventStorage ges;
+    players[0]->changeLife(-1, ges); // 39 < 40
+    ASSERT_EQ(phase(players[0], 1), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+// R6b: `Count$MaxSpeed.A.B` in a granted trigger's gate: at max speed the count is 2.
+TEST_F(ContAddTriggerTest, MaxSpeedCountInAGrantedGateReadsTheLiveSpeed)
+{
+    startGame();
+    put(players[0], "Test Bear");
+    put(players[0], "Test Speed Core");
+    GameEventStorage ges;
+    players[0]->setSpeed(4, ges);
+    ASSERT_EQ(phase(players[0], 1), Response::RespOk);
+    const QList<Server_Card *> tokens = offers(players[0]);
+    ASSERT_EQ(tokens.size(), 1);
+    const int life = lifeOf(players[0]);
+    Command_ResolveCard cmd;
+    cmd.set_card_id(tokens[0]->getId());
+    GameEventStorage g1;
+    ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, g1), Response::RespOk);
+    EXPECT_EQ(lifeOf(players[0]), life + 1);
+}
+
+TEST_F(ContAddTriggerTest, MaxSpeedCountBelowMaxSpeedFailsTheGate)
+{
+    startGame();
+    put(players[0], "Test Bear");
+    put(players[0], "Test Speed Core");
+    GameEventStorage ges;
+    players[0]->setSpeed(2, ges); // Count$MaxSpeed.2.1 is 1: GE2 fails
+    ASSERT_EQ(phase(players[0], 1), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+// R6b: `LockInText$ True` only says the line's text is printed elsewhere; the grant still runs.
+TEST_F(ContAddTriggerTest, LockInTextMarkerDoesNotBlockTheGrant)
+{
+    startGame();
+    put(players[0], "Test Bear");
+    put(players[0], "Test Lock Enchant");
+    ASSERT_EQ(phase(players[0], 1), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
+// R6b: the Paired selectors on the granting line follow the live pair state.
+TEST_F(ContAddTriggerTest, PairedSelectorRefusesWhenNobodyIsPaired)
+{
+    startGame();
+    put(players[0], "Test Bear");
+    put(players[0], "Test Pair Lord");
+    ASSERT_EQ(phase(players[0], 1), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+TEST_F(ContAddTriggerTest, PairedSelectorGrantsToThePairedCreatures)
+{
+    startGame();
+    Server_Card *lord = put(players[0], "Test Pair Lord");
+    Server_Card *bear = put(players[0], "Test Bear");
+    lord->setPairedWith(bear);
+    bear->setPairedWith(lord);
+    ASSERT_EQ(phase(players[0], 1), Response::RespOk);
+    const QList<Server_Card *> tokens = offers(players[0]);
+    ASSERT_FALSE(tokens.isEmpty());
+    for (const Server_Card *token : tokens) {
+        EXPECT_TRUE(token->getOfferedTriggerSource() == lord || token->getOfferedTriggerSource() == bear);
+    }
+}
+
+// R6b: the ChosenMode selector on the granting line follows the source's chosen mode.
+TEST_F(ContAddTriggerTest, ChosenModeSelectorGrantsOnlyForTheChosenMode)
+{
+    startGame();
+    put(players[0], "Test Bear");
+    Server_Card *mode = put(players[0], "Test Mode Enchant");
+    mode->setChosenMode("Mirran");
+    ASSERT_EQ(phase(players[0], 1), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
+TEST_F(ContAddTriggerTest, ChosenModeSelectorRefusesAnotherMode)
+{
+    startGame();
+    put(players[0], "Test Bear");
+    Server_Card *mode = put(players[0], "Test Mode Enchant");
+    mode->setChosenMode("Phyrexian");
+    ASSERT_EQ(phase(players[0], 1), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+// R6b: IsPresent$ / PresentCompare$ on a granted trigger is measured from the live board.
+TEST_F(ContAddTriggerTest, PresenceGateOnAGrantedTriggerRefusesBelowTheCount)
+{
+    startGame();
+    put(players[0], "Test Bear");
+    put(players[0], "Test Present Enchant");
+    ASSERT_EQ(phase(players[0], 1), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "no artifacts yet";
+}
+
+TEST_F(ContAddTriggerTest, PresenceGateOnAGrantedTriggerCountsTheBoard)
+{
+    startGame();
+    put(players[0], "Test Bear");
+    put(players[0], "Test Present Enchant");
+    put(players[0], "Test Rock");
+    put(players[0], "Test Rock");
+    ASSERT_EQ(phase(players[0], 1), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
+// R6b: `PlayerCountOpponents$LowestValid` in a granted trigger's gate.
+TEST_F(ContAddTriggerTest, LowestOpponentCountHoldsWhenOpponentsControlNothing)
+{
+    startGame();
+    put(players[0], "Test Bear");
+    put(players[0], "Test Lowest Enchant");
+    ASSERT_EQ(phase(players[0], 1), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
+TEST_F(ContAddTriggerTest, LowestOpponentCountRefusesWhenAnOpponentControlsACreature)
+{
+    startGame();
+    put(players[0], "Test Bear");
+    put(players[0], "Test Lowest Enchant");
+    put(players[1], "Test Bear");
+    put(players[2], "Test Bear");
     ASSERT_EQ(phase(players[0], 1), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty());
 }

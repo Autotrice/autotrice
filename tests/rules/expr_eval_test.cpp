@@ -119,6 +119,38 @@ TEST(ExprEval, RememberedAndTargetedLists)
     EXPECT_EQ(eval("P", svars, board), std::nullopt); // a card of unknown power
 }
 
+// The cards imprinted on the source (ImprintedSize): counted from the list the server fills, never guessed.
+TEST(ExprEval, ImprintedSize)
+{
+    BoardView board;
+    const QMap<QString, QString> svars = {{"I", "Count$ImprintedSize"},
+                                          {"J", "Count$ImprintedSize/Plus.1"},
+                                          {"P", "Count$ImprintedSize/Plus.X"},
+                                          {"X", "Count$CardPower"}};
+    EXPECT_EQ(eval("I", svars, board), std::nullopt); // the server didn't say what is imprinted: manual
+    board.imprinted = QList<CardFacts>{};
+    EXPECT_EQ(eval("I", svars, board), 0); // an empty imprint list is a real zero
+    EXPECT_EQ(eval("J", svars, board), 1);
+    // The imprint link already filtered the cards by type; the list keeps the facts of each imprinted card.
+    CardFacts creatureCard;
+    creatureCard.typesKnown = true;
+    creatureCard.types = {"Creature", "Elf"};
+    creatureCard.powerKnown = true;
+    creatureCard.power = 2;
+    CardFacts instantCard;
+    instantCard.typesKnown = true;
+    instantCard.types = {"Instant"};
+    board.imprinted = QList<CardFacts>{creatureCard, instantCard};
+    EXPECT_EQ(eval("I", svars, board), 2);
+    board.sourcePower = 3;
+    EXPECT_EQ(eval("P", svars, board), 5);
+    // A face-down imprinted card has unknown types, but it is still one card.
+    CardFacts faceDown;
+    faceDown.typesKnown = false;
+    board.imprinted->append(faceDown);
+    EXPECT_EQ(eval("I", svars, board), 3);
+}
+
 TEST(ExprEval, CountersPlayersAndHands)
 {
     BoardView board;
@@ -252,7 +284,7 @@ TEST(ExprEval, SacrificedThisTurnScopesSelectorsAndTruncation)
         {"YouFood2", "PlayerCountPropertyYou$SacrificedThisTurn Food/Times.2"},
         {"YouNonTok", "PlayerCountPropertyYou$SacrificedThisTurn Permanent.!token"},
         {"OppCreat", "PlayerCountOpponents$SacrificedThisTurn Creature"},
-        {"BadSel", "PlayerCountPlayers$SacrificedThisTurn Card.StrictlySelf"},
+        {"BadSel", "PlayerCountPlayers$SacrificedThisTurn Card.IsSolved"},
     };
 
     BoardView emptyBoard;

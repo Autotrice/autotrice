@@ -2,6 +2,7 @@
 
 #include "effects/link_condition_gate.h"
 #include "effects/replacement_order.h"
+#include "server_cant_actions.h"
 #include "server_cant_target.h"
 #include "server_card.h"
 #include "server_cardzone.h"
@@ -252,6 +253,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary)
     }
     for (const Server_Player *player : ctx.players) {
         const bool mine = player == ctx.caster;
+        if (!mine) {
+            board.allOpponentIds.append(player->getPlayerId()); // "the most one opponent controls"
+        }
         if (const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE)) {
             for (const Server_Card *card : table->getCards()) {
                 if (ctx.excludeFromBoard.contains(card)) {
@@ -422,10 +426,21 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary)
             ctx.spell->getGiftPromisedTo() >= 0; // recorded by CostPayer; a manual cast leaves it unknown
     }
     if (ctx.spell) {
-        // COST-PAID-LKI: what the ability's cost sacrificed or discarded, recorded by CostPayer; unset for a manual
-        // payment.
+        // COST-PAID-LKI: what the ability's cost sacrificed, discarded or exiled from a graveyard, recorded by
+        // CostPayer; unset for a manual payment.
         board.paidSacrificed = ctx.spell->getPaidSacrificed();
         board.paidDiscarded = ctx.spell->getPaidDiscarded();
+        board.paidExiled = ctx.spell->getPaidExiled();
+    }
+    if (source) {
+        // The cards imprinted on the source (`Count$ImprintedSize`, `Imprinted$CardManaCost`), read as facts. An
+        // ability token carries no imprint of its own: read its source permanent, and stay manual when that is gone.
+        const Server_Card *imprintSource = ctx.sourcePermanent                             ? ctx.sourcePermanent
+                                           : (ctx.spell && !ctx.spell->isOfferedTrigger()) ? ctx.spell
+                                                                                           : nullptr;
+        if (imprintSource) {
+            board.imprinted = serverrules::imprintedFacts(library, imprintSource, ctx.caster);
+        }
     }
     if (ctx.spell && ctx.spell->getOfferedEventCmc() >= 0) {
         board.triggerRememberedCmc = ctx.spell->getOfferedEventCmc();
@@ -456,6 +471,10 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary)
         board.triggerAmount = ctx.spell->getOfferedEventAmount();
         board.triggerStormCount = ctx.spell->getOfferedEventAmount();    // SpellCast: spells cast before it (KW-STORM)
         board.triggerAttackerCount = ctx.spell->getOfferedEventAmount(); // AttackersDeclared: matched attackers
+    }
+    if (ctx.spell && ctx.spell->isOfferedTrigger()) {
+        // TriggerObjectsAttackers$Valid: the declaration's attackers, as the watcher's counts see them.
+        board.triggeredAttackers = ctx.spell->getOfferedEvent().attackers;
     }
     if (ctx.spell && ctx.spell->getOfferedEventOpponentsAttacked() >= 0) {
         board.triggerOpponentsAttackedCount = ctx.spell->getOfferedEventOpponentsAttacked();
@@ -1129,31 +1148,115 @@ bool countersEvenIfUnpreventable(const rules::ScriptAbility &line)
     return line.param(QStringLiteral("AlwaysReplace")).trimmed() == QLatin1String("True");
 }
 
-/// A `GrantedCantBeCountered` line on @p permanent covers the spell @p spell (on a stack): the selectors judge it from
-/// the permanent's controller. A selector the server can't answer counts as covering, so the Counter refuses.
-bool grantShields(const rules::CardScriptLibrary &library,
-                  const rules::ReplacementSpec &grant,
-                  const Server_Card *permanent,
-                  const Server_Card *spell)
+/// The spell selectors of a "can't be countered" line against @p spell: `ValidCard$` ANDed with any `ValidSA$`
+/// alternative, judged from @p controller's side ("You"). @p remembered is the Effect's remembered cards for a
+/// `Card.IsRemembered` subject (null when the holder keeps none). Yes/No/Unknown, like any selector.
+rules::Match counterSelectorsHold(const rules::CardScriptLibrary &library,
+                                  const rules::ReplacementSpec::CounterGrant &grant,
+                                  const Server_Player *controller,
+                                  const Server_Card *spell,
+                                  const QList<const Server_Card *> *remembered)
 {
-    if (!spell || spell->isOfferedTrigger() || spell->getFaceDown()) {
-        return false;
+    if (!spell || spell->getFaceDown()) {
+        return rules::Match::No;
     }
-    const Server_CardZone *stack = spell->getZone();
-    if (!stack || stack->getName() != QLatin1String(ZoneNames::STACK)) {
-        return false;
+    const bool mine = spell->getZone() && spell->getZone()->getPlayer() == controller;
+    rules::CardFacts facts = serverrules::factsOf(library, spell, mine);
+    if (remembered) {
+        facts.rememberedKnown = true;
+        facts.isRemembered = remembered->contains(spell);
     }
-    const bool mine = stack->getPlayer() == permanent->getZone()->getPlayer();
-    const rules::CardFacts facts = serverrules::factsOf(library, spell, mine);
-    if (grant.counterGrant.hasValidCard && grant.counterGrant.validCard.matches(facts) == rules::Match::No) {
-        return false;
+    bool anySpell = false;
+    bool unknownSpell = false;
+    for (const rules::ValidSelector &selector : grant.spells) {
+        const rules::Match m = selector.matches(facts);
+        anySpell = anySpell || m == rules::Match::Yes;
+        unknownSpell = unknownSpell || m == rules::Match::Unknown;
     }
-    for (const rules::ValidSelector &selector : grant.counterGrant.spells) {
-        if (selector.matches(facts) != rules::Match::No) {
-            return true;
+    if (!anySpell) {
+        return unknownSpell ? rules::Match::Unknown : rules::Match::No;
+    }
+    if (!grant.hasValidCard) {
+        return rules::Match::Yes;
+    }
+    return grant.validCard.matches(facts);
+}
+
+/// A "can't be countered" line's condition, judged when the counter resolves (CR 101.2) from @p controller's side
+/// of the table. Yes when it holds, No when it certainly does not, Unknown when a count can't be read.
+rules::Match counterConditionHolds(Server_Game *game,
+                                   const rules::CardScriptLibrary &library,
+                                   const rules::StaticCondition &condition,
+                                   Server_Player *controller,
+                                   const rules::CardFace *face,
+                                   const Server_Card *holder,
+                                   const Server_Card *spell)
+{
+    if (!condition.conditional) {
+        return rules::Match::Yes;
+    }
+    if (!game || !controller || !face) {
+        return rules::Match::Unknown;
+    }
+    EffectPlanContext ctx;
+    ctx.game = game;
+    ctx.library = &library;
+    ctx.caster = controller;
+    ctx.spell = const_cast<Server_Card *>(spell);
+    ctx.sourcePermanent = const_cast<Server_Card *>(holder);
+    for (Server_AbstractPlayer *participant : game->getPlayers()) {
+        auto *player = qobject_cast<Server_Player *>(participant);
+        if (player && !player->getConceded()) {
+            ctx.players.append(player);
         }
     }
-    return false;
+    const rules::BoardView board = boardFor(ctx, false);
+    return condition.evaluate(condition.measure(board, face->svars));
+}
+
+/// `ValidCause$`: whether the countering spell @p cause is covered, judged from @p controller's side. Unknown when
+/// the cause is unknown or not readable as a spell.
+rules::Match counterCauseHolds(const rules::CardScriptLibrary &library,
+                               const rules::ReplacementSpec::CounterGrant &grant,
+                               const Server_Player *controller,
+                               const Server_Card *cause)
+{
+    if (!grant.hasValidCause) {
+        return rules::Match::Yes;
+    }
+    if (!cause || cause->isOfferedTrigger()) {
+        return rules::Match::Unknown;
+    }
+    auto *causeController = cause->getZone() ? qobject_cast<Server_Player *>(cause->getZone()->getPlayer()) : nullptr;
+    const rules::CardFacts facts = serverrules::factsOf(library, cause, causeController == controller);
+    return grant.cause.matches(facts);
+}
+
+/// Judges one "can't be countered" line: its selectors (unless it is the spell's own line), its condition, then the
+/// cause. @p holder is the permanent (or Effect source card) carrying the line, null for the spell's own line. Yes when
+/// it covers @p spell, No when it certainly does not, Unknown when a part can't be read.
+rules::Match counterShieldHolds(Server_Game *game,
+                                const rules::CardScriptLibrary &library,
+                                const rules::ReplacementSpec &spec,
+                                Server_Player *controller,
+                                const rules::CardFace *face,
+                                const Server_Card *holder,
+                                const QList<const Server_Card *> *remembered,
+                                const Server_Card *spell,
+                                const Server_Card *cause)
+{
+    if (spec.kind != rules::ReplacementSpec::SelfCantBeCountered) {
+        const rules::Match selectors = counterSelectorsHold(library, spec.counterGrant, controller, spell, remembered);
+        if (selectors != rules::Match::Yes) {
+            return selectors;
+        }
+    }
+    const rules::Match condition =
+        counterConditionHolds(game, library, spec.counterGrant.condition, controller, face, holder, spell);
+    if (condition != rules::Match::Yes) {
+        return condition;
+    }
+    return counterCauseHolds(library, spec.counterGrant, controller, cause);
 }
 
 /// The first face-up permanent whose replacement line blocks an automated move: one the server can't apply
@@ -1166,7 +1269,8 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
                                 const QString &destination,
                                 bool redirectsBlock,
                                 bool appliesPrevention = false,
-                                bool appliesDamageAmount = false)
+                                bool appliesDamageAmount = false,
+                                const Server_Card *cause = nullptr)
 {
     std::optional<serverrules::BoardEvalScope> evalScope;
     if (!players.isEmpty() && players.first()->getGame()) {
@@ -1193,11 +1297,20 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
         }
         return *preventionOff;
     };
-    // "This spell can't be countered": an automated Counter aimed at the spell itself refuses.
+    // "This spell can't be countered": an automated Counter aimed at the spell itself refuses. Its condition is
+    // judged now, as the counter resolves (CR 101.2): a line that certainly does not hold does not block.
+    Server_Game *game = players.isEmpty() ? nullptr : players.first()->getGame();
     if ((events & rules::ReplacementSpec::CounterEvent) && affected && !affected->getFaceDown()) {
         if (const rules::CardFace *own = faceOf(library, affected)) {
+            auto *spellController =
+                qobject_cast<Server_Player *>(affected->getZone() ? affected->getZone()->getPlayer() : nullptr);
             for (const rules::ScriptAbility &r : own->replacements) {
-                if (rules::cachedReplacementSpec(*own, r).kind == rules::ReplacementSpec::SelfCantBeCountered) {
+                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*own, r);
+                if (spec.kind != rules::ReplacementSpec::SelfCantBeCountered) {
+                    continue;
+                }
+                if (counterShieldHolds(game, library, spec, spellController, own, nullptr, nullptr, affected, cause) !=
+                    rules::Match::No) {
                     return affected;
                 }
             }
@@ -1231,8 +1344,11 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
                     return permanent;
                 }
                 if ((events & rules::ReplacementSpec::CounterEvent) &&
-                    spec.kind == rules::ReplacementSpec::GrantedCantBeCountered &&
-                    grantShields(library, spec, permanent, affected)) {
+                    spec.kind == rules::ReplacementSpec::GrantedCantBeCountered && affected &&
+                    !affected->getFaceDown() && !affected->isOfferedTrigger() && affected->getZone() &&
+                    affected->getZone()->getName() == QLatin1String(ZoneNames::STACK) &&
+                    counterShieldHolds(game, library, spec, p, face, permanent, nullptr, affected, cause) !=
+                        rules::Match::No) {
                     return permanent;
                 }
                 const bool blocks =
@@ -1267,6 +1383,21 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
              serverrules::effectReplacementSources(players.first()->getGame(), library)) {
             for (const rules::ScriptAbility &r : source.lines) {
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*source.face, r);
+                if ((events & rules::ReplacementSpec::CounterEvent) &&
+                    (spec.kind == rules::ReplacementSpec::SelfCantBeCountered ||
+                     spec.kind == rules::ReplacementSpec::GrantedCantBeCountered)) {
+                    if (spec.selfOnly && affected != source.card) {
+                        continue;
+                    }
+                    // A "can't be countered" line an Effect holds ("spells you control can't be countered this
+                    // turn", or one that remembers the spell) is applied here: judged as the counter resolves, a
+                    // certain No does not block, while a Yes (or a part that can't be read) refuses the counter.
+                    if (counterShieldHolds(game, library, spec, source.controller, source.face, nullptr,
+                                           &source.remembered, affected, cause) != rules::Match::No) {
+                        return source.card;
+                    }
+                    continue;
+                }
                 // FX-PREVENT: only DamagePrevention (when supported and appliesPrevention), GraveyardRedirect (for
                 // moveVerdict), RememberedEntersWithCounters, and Inert lines can avoid blocking from an Effect; every
                 // other kind (amounts, tokens, draws, counters, ETB tap/untap, unsupported) is never applied from an
@@ -1299,24 +1430,70 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
 }
 } // namespace
 
-const Server_Card *grantedUncounterableBy(const rules::CardScriptLibrary &library,
-                                          const QList<Server_Player *> &players,
-                                          const Server_Card *spell)
+rules::Match counterShieldMatch(Server_Game *game,
+                                const rules::CardScriptLibrary &library,
+                                const QList<Server_Player *> &players,
+                                const Server_Card *spell,
+                                const Server_Card *cause)
 {
-    for (Server_Player *p : players) {
-        Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-        for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
-            const rules::CardFace *face = permanent->getFaceDown() ? nullptr : faceOf(library, permanent);
-            for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
-                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
-                if (spec.kind == rules::ReplacementSpec::GrantedCantBeCountered &&
-                    grantShields(library, spec, permanent, spell)) {
-                    return permanent;
+    if (!spell || spell->getFaceDown() || spell->isOfferedTrigger()) {
+        // An ability on the stack is not a spell: the shield lines read here name spells only.
+        return rules::Match::No;
+    }
+    bool unknown = false;
+    const auto combine = [&unknown](rules::Match m) {
+        if (m == rules::Match::Unknown) {
+            unknown = true;
+        }
+        return m == rules::Match::Yes;
+    };
+    auto *spellController = qobject_cast<Server_Player *>(spell->getZone() ? spell->getZone()->getPlayer() : nullptr);
+    // The spell's own "can't be countered" line.
+    if (const rules::CardFace *own = faceOf(library, spell)) {
+        for (const rules::ScriptAbility &r : own->replacements) {
+            const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*own, r);
+            if (spec.kind == rules::ReplacementSpec::SelfCantBeCountered &&
+                combine(
+                    counterShieldHolds(game, library, spec, spellController, own, nullptr, nullptr, spell, cause))) {
+                return rules::Match::Yes;
+            }
+        }
+    }
+    if (spell->getZone() && spell->getZone()->getName() == QLatin1String(ZoneNames::STACK)) {
+        // A face-up permanent granting it.
+        for (Server_Player *p : players) {
+            const Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
+            for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+                const rules::CardFace *face = permanent->getFaceDown() ? nullptr : faceOf(library, permanent);
+                for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
+                    const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
+                    if (spec.kind == rules::ReplacementSpec::GrantedCantBeCountered &&
+                        combine(counterShieldHolds(game, library, spec, p, face, permanent, nullptr, spell, cause))) {
+                        return rules::Match::Yes;
+                    }
+                }
+            }
+        }
+        // An Effect holding it ("spells you control can't be countered this turn", or one remembering the spell).
+        if (game) {
+            for (const serverrules::EffectReplacementSource &source :
+                 serverrules::effectReplacementSources(game, library)) {
+                for (const rules::ScriptAbility &r : source.lines) {
+                    const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*source.face, r);
+                    if (spec.selfOnly && spell != source.card) {
+                        continue;
+                    }
+                    if ((spec.kind == rules::ReplacementSpec::GrantedCantBeCountered ||
+                         spec.kind == rules::ReplacementSpec::SelfCantBeCountered) &&
+                        combine(counterShieldHolds(game, library, spec, source.controller, source.face, nullptr,
+                                                   &source.remembered, spell, cause))) {
+                        return rules::Match::Yes;
+                    }
                 }
             }
         }
     }
-    return nullptr;
+    return unknown ? rules::Match::Unknown : rules::Match::No;
 }
 
 /// A face-up permanent with a replacement effect the server can't apply, for any of the event kinds
@@ -1331,10 +1508,11 @@ const Server_Card *blockingReplacer(const rules::CardScriptLibrary &library,
                                     const QString &origin,
                                     const QString &destination,
                                     bool appliesPrevention,
-                                    bool appliesDamageAmount)
+                                    bool appliesDamageAmount,
+                                    const Server_Card *cause)
 {
     return firstBlocker(library, players, events, affected, origin, destination, true, appliesPrevention,
-                        appliesDamageAmount);
+                        appliesDamageAmount, cause);
 }
 
 EventGateResult eventGate(Server_Game *game,
@@ -1348,11 +1526,12 @@ EventGateResult eventGate(Server_Game *game,
                           bool appliesDamageAmount,
                           const QString &gapSource,
                           const QString &gapApi,
-                          const QString &gapSite)
+                          const QString &gapSite,
+                          const Server_Card *cause)
 {
     EventGateResult out;
     const Server_Card *replacer = blockingReplacer(library, players, events, affected, origin, destination,
-                                                   appliesPrevention, appliesDamageAmount);
+                                                   appliesPrevention, appliesDamageAmount, cause);
     if (!replacer) {
         return out;
     }
@@ -1478,6 +1657,9 @@ int replacedCounterCount(const rules::CardScriptLibrary &library,
     if (count <= 0 || !target) {
         return count;
     }
+    if (!serverrules::canPutCounter(target, counterType)) {
+        return 0; // CANT-ACTION: a CantPutCounter static stops these counters entirely
+    }
     std::optional<serverrules::BoardEvalScope> evalScope;
     if (!players.isEmpty() && players.first()->getGame()) {
         evalScope.emplace(players.first()->getGame(), library);
@@ -1514,6 +1696,9 @@ int replacedPlayerCounterCount(const rules::CardScriptLibrary &library,
 {
     if (count <= 0 || !target) {
         return count;
+    }
+    if (!serverrules::canPutPlayerCounter(target, counterName)) {
+        return 0; // CANT-ACTION: a CantPutCounter static (ValidPlayer$) stops these counters entirely
     }
     std::optional<serverrules::BoardEvalScope> evalScope;
     if (!players.isEmpty() && players.first()->getGame()) {
@@ -2395,7 +2580,8 @@ int replacedDamageAmount(Server_Game *game,
                          int *counters,
                          QString *counterType,
                          int shield,
-                         int *shieldUsed)
+                         int *shieldUsed,
+                         bool forceUnpreventable)
 {
     if (prevented) {
         *prevented = 0;
@@ -2420,7 +2606,8 @@ int replacedDamageAmount(Server_Game *game,
     // CANT-PREVENT (CR 615.12): the "prevent N" / "prevent half" / "prevent all but N" lines and the shield do nothing
     // to this damage, and the shield keeps all it has. Doubling, tripling, additions, "minus N" and "put that many
     // counters on it instead" are not prevention and still apply.
-    const bool unpreventable = damageCantBePrevented(game, library, source, sourceControllerId, combat);
+    const bool unpreventable =
+        forceUnpreventable || damageCantBePrevented(game, library, source, sourceControllerId, combat);
     if (unpreventable) {
         shield = 0;
     }

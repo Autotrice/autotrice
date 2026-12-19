@@ -11,6 +11,7 @@
 #include <libcockatrice/rules/trigger_spellcast.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <memory>
+#include <optional>
 
 class GameEventStorage;
 class CombatState;
@@ -53,6 +54,10 @@ QList<Server_Card *> permanentsOf(const Server_Player *player);
 /// PHASING: every card physically on @p player's battlefield, phased out or not. For protocol and manual-play code.
 QList<Server_Card *> tableCardsOf(const Server_Player *player);
 
+/// ZONE-SET: the `AffectedZone$` word of a protocol zone name (table -> Battlefield, grave -> Graveyard, ...), or empty
+/// for a zone no Continuous line names (sideboard).
+QString affectedZoneWordOf(const QString &zoneName);
+
 /// A script and the index of the face of it that a card is showing; face is -1 when that is ambiguous.
 struct FaceChoice
 {
@@ -84,8 +89,9 @@ const rules::CardFace *faceOf(const rules::CardScriptLibrary &library, const Ser
 std::shared_ptr<const rules::CardScript> splitAwayFromStack(const rules::CardScriptLibrary &library,
                                                             const Server_Card *card);
 
-/// Types that plain `AddType$` statics of face-up permanents give @p card (MANA-S7), e.g. a land type. Empty off the
-/// battlefield and for statics the server cannot read in full (those leave type tests unknown, see
+/// Types that plain `AddType$` statics of face-up permanents give @p card (MANA-S7), e.g. a land type. A line with
+/// `AffectedZone$ All` (or a list naming the card's zone) also applies off the battlefield; battlefield-only lines
+/// give nothing there. Empty for statics the server cannot read in full (those leave type tests unknown, see
 /// anyTypeChangingStatic).
 QStringList grantedTypesOf(const rules::CardScriptLibrary &library, const Server_Card *card);
 
@@ -96,16 +102,40 @@ struct TypeGrantStep
     QStringList types;
     bool removesLand = false;
     rules::TypeRemoval removal;
+    /// CONT-GRANTS-4: `AddAllCreatureTypes$ True`: the card is every creature type while it is a creature.
+    bool allCreatureTypes = false;
 };
 
 /// The grants that apply to @p card, in layer order: the order of the sources on the battlefield (the server keeps no
-/// timestamps, so players in seat order, then each table in entry order). The flat list grantedTypesOf reads.
+/// timestamps, so players in seat order, then each table in entry order). The flat list grantedTypesOf reads. A line
+/// applies only in the zones its `AffectedZone$` names, so an `All` grant also changes a card in a graveyard, hand,
+/// library or on the stack. RING-TEMPTS: a Ring-bearer is legendary while its Ring is level 1 or more.
 QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const Server_Card *card);
+
+/// RING-TEMPTS: the Ring emblem in @p player's command zone (a token named "The Ring" with no token script), or
+/// nullptr.
+Server_Card *ringEmblemOf(const Server_Player *player);
+
+/// RING-TEMPTS: the Ring level of @p player (0 with no Ring): the "level" counter of the Ring emblem, 1 to 4.
+int ringLevelOf(const Server_Player *player);
+
+/// RING-TEMPTS: the Ring emblem's built-in face: the level statics, the level triggers and their chains. The Ring is a
+/// token with no Forge script of its own, so this stands in for one where the Ring's face is read (chooseFace).
+const rules::CardFace &ringEmblemFace();
+
+/// RING-TEMPTS: the continuous lines the Ring grants its current Ring-bearer at @p level (empty below level 2), as
+/// `Mode$ Continuous | Affected$ Creature.IsRingbearer | AddTrigger$ ...` lines of ringEmblemFace() (stable pointers).
+QList<const rules::ScriptAbility *> ringGrantLines(int level);
 
 /// Layers @p steps over @p types in order: a removing step clears the land subtypes (also earlier grants') before
 /// adding its own, an additive one just adds. @p losesAbilities is set when a removing step sets a basic land type
 /// (CR 305.7): the land's own rules-text abilities go and the intrinsic ones of the new type stand.
 void applyTypeGrants(QStringList &types, const QList<TypeGrantStep> &steps, bool *losesAbilities = nullptr);
+
+/// The changeling flag after @p steps over @p types, in layer order: a grant of every creature type sets it, a later
+/// removal of the creature types clears it (CR 613.7), and it holds only while the card is a creature or Kindred
+/// (CR 205.3m). @p changeling is the flag from the printed keywords.
+bool changelingAfter(const QStringList &types, bool changeling, const QList<TypeGrantStep> &steps);
 
 /// True when a removing grant makes @p card a basic land type (it loses its printed abilities and triggers).
 bool losesIntrinsicAbilities(const rules::CardScriptLibrary &library, const Server_Card *card);
@@ -157,7 +187,10 @@ public:
                           const Server_Card *triggeredAttacker,
                           const Server_Card *triggeredNewCard,
                           const Server_Card *triggeredTarget,
-                          bool triggeredTargetKnown);
+                          bool triggeredTargetKnown,
+                          const QList<Server_Card *> &triggeredCards = {},
+                          bool triggeredCardsKnown = false,
+                          std::optional<int> xValue = std::nullopt);
     ~TriggeredObjectsScope();
     TriggeredObjectsScope(const TriggeredObjectsScope &) = delete;
     TriggeredObjectsScope &operator=(const TriggeredObjectsScope &) = delete;
@@ -168,6 +201,13 @@ public:
     const Server_Card *triggeredNewCard = nullptr;
     const Server_Card *triggeredTarget = nullptr;
     bool triggeredTargetKnown = false;
+    /// `TriggeredCards`: the batch cards of a ChangesZoneAll trigger (`Defined$ TriggeredCards`), so a ValidCard$
+    /// selector can tell whether it is judging one of them.
+    QList<const Server_Card *> triggeredCards;
+    bool triggeredCardsKnown = false;
+    /// The trigger's count value (Forge's X: the amount of a life/damage/counter event, the batch size), read by
+    /// `cmcEQX`-style tests in selectors the resolve evaluates.
+    std::optional<int> xValue;
 
 private:
     const TriggeredObjectsScope *previous;
@@ -183,6 +223,11 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
                          bool sourceAttachedTo = false,
                          const Server_Card *source = nullptr,
                          bool needKeywords = true);
+
+/// The cards imprinted on @p source as count facts (`Imprinted$Amount`, `Imprinted$CardManaCost`, ...), owned
+/// relative to @p viewer. Empty when nothing is imprinted; a face-down card keeps its hidden values unknown.
+QList<rules::CardFacts>
+imprintedFacts(const rules::CardScriptLibrary &library, const Server_Card *source, const Server_Player *viewer);
 
 /// COMBAT-SELECTOR-PROPS: fills `blockingSource`, `blockedBySource` (from @p source) and `blockingTriggeredAttacker`
 /// (from @p triggerAttacker, the attacker of an offered attack or block trigger) on the facts of battlefield card
@@ -264,6 +309,14 @@ bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::C
 /// CR 702.131: number of permanents @p player controls (live battlefield cards excluding phased-out and ability
 /// tokens).
 int countControlledPermanents(const Server_Player *player);
+
+/// Whether @p player controls more lands than @p you (the source's controller), counted on the live battlefield with
+/// the types the permanents have now (granted ones included). Unset when a count can't be read: no library, or a
+/// permanent whose types are hidden (face-down) or mutable (a type-changing static). Callers answer Unknown then, and
+/// a restriction must not apply on Unknown.
+std::optional<bool> controlsMoreLandsThanYou(const rules::CardScriptLibrary &library,
+                                             const Server_Player *player,
+                                             const Server_Player *you);
 
 /// CR 702.131b: grants the city's blessing to any live player controlling 10+ permanents and a face-up Ascend
 /// permanent.

@@ -196,6 +196,16 @@ QString planPumpArm(PlanArmContext &arm,
             pumpZones.append(QLatin1String(ZoneNames::EXILE));
         } else if (zone == QLatin1String("Library")) {
             pumpZones.append(QLatin1String(ZoneNames::DECK));
+        } else if (zone == QLatin1String("Stack")) {
+            pumpZones.append(QLatin1String(ZoneNames::STACK));
+        } else if (zone == QLatin1String("All")) {
+            // M5c: every zone a card can be pumped in, each once.
+            for (const char *every : {ZoneNames::TABLE, ZoneNames::HAND, ZoneNames::GRAVE, ZoneNames::EXILE,
+                                      ZoneNames::DECK, ZoneNames::STACK, ZoneNames::COMMAND}) {
+                if (!pumpZones.contains(QLatin1String(every))) {
+                    pumpZones.append(QLatin1String(every));
+                }
+            }
         } else {
             return QStringLiteral("this pump works in a zone the server does not pump; apply it by hand");
         }
@@ -215,9 +225,14 @@ QString planPumpArm(PlanArmContext &arm,
         // A card the earlier link is putting onto the battlefield is still in its old zone while this plans.
         const bool offTable = zone && zone->getName() != QLatin1String(ZoneNames::TABLE) &&
                               !arm.remembered.enteringBattlefield.contains(subject);
-        offBattlefieldSubject = offTable && !perpetual;
-        proto.targetCardId = offTable && perpetual ? EndOfTurnBuff::kOffBattlefield : subject->getId();
-        proto.duration.card = perpetual ? subject : nullptr;
+        // M5c: a card on the stack is followed like a perpetual one (it becomes a permanent), but the buff still
+        // lapses at end of turn unless the duration says otherwise.
+        const bool onStack = offTable && zone->getName() == QLatin1String(ZoneNames::STACK) &&
+                             proto.duration.kind == serverrules::Duration::Kind::EndOfTurn;
+        const bool follows = perpetual || onStack;
+        offBattlefieldSubject = offTable && !follows;
+        proto.targetCardId = offTable && follows ? EndOfTurnBuff::kOffBattlefield : subject->getId();
+        proto.duration.card = follows ? subject : nullptr;
     };
     Step step{Step::Pump, {}, endStepAction};
     QString doubleFailure;
@@ -258,11 +273,13 @@ QString planPumpArm(PlanArmContext &arm,
         }
     };
     // PLAYER-HEXPROOF-2: the Hexproof and Shroud among the keywords: all a player can hold from a Pump (no other
-    // keyword means anything on a player, and a quality hexproof is not read by the server).
+    // keyword means anything on a player). A quality hexproof (`Hexproof:Black`) is kept too: the targeting check
+    // reads its quality against the source.
     auto playerKeywords = [&]() {
         QStringList kept;
         for (const QString &keyword : proto.addKeywords) {
-            if (keyword == QLatin1String("Hexproof") || keyword == QLatin1String("Shroud")) {
+            if (keyword == QLatin1String("Hexproof") || keyword == QLatin1String("Shroud") ||
+                keyword.startsWith(QLatin1String("Hexproof:"))) {
                 kept.append(keyword);
             }
         }
@@ -370,7 +387,10 @@ QString planPumpArm(PlanArmContext &arm,
         bool resolved = false;
         for (const QString &zoneName : pumpZones) {
             QList<EffectTarget> found;
-            const QString reason = definedresolver::resolveCards(definedSpec, handlerContext, zoneName, found);
+            // The resolving spell is its own card on the stack, which no named zone holds while it resolves.
+            const QString reason = zoneName == QLatin1String(ZoneNames::STACK)
+                                       ? definedresolver::resolveCardsAnywhere(definedSpec, handlerContext, found)
+                                       : definedresolver::resolveCards(definedSpec, handlerContext, zoneName, found);
             if (!reason.isEmpty()) {
                 failure = reason;
                 continue;

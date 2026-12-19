@@ -117,6 +117,9 @@ public:
 
     bool havePlayed(const QString &a, const QString &b) const;
 
+    /** Whether @p player's table in @p round has a recorded result (a bye counts). */
+    bool hasResult(int round, const QString &player) const;
+
 private:
     int maxRounds;
     QStringList names;

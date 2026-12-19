@@ -27,11 +27,11 @@ bool amountIsKnown(const QString &value, const QMap<QString, QString> *svars)
            !expr.usesTriggerOpponentsAttackedCount() && !expr.usesTriggeredCard() && !expr.usesTriggeredSpell();
 }
 
-/// The caster picks the permanents and players; Amount$ repeats that. Conditions and anything else keep the link
-/// manual.
+/// The caster picks the permanents and players; Amount$ repeats that. `RememberPut$ True` remembers the permanents that
+/// got a counter for the later links. Conditions and anything else keep the link manual.
 QStringList checkProliferate(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {QStringLiteral("Amount")};
+    static const QSet<QString> allowed = {QStringLiteral("Amount"), QStringLiteral("RememberPut")};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     if (ability.has(QStringLiteral("Amount"))) {
         const QString reason = QStringLiteral("expr:%1.Amount").arg(ability.api);
@@ -39,6 +39,10 @@ QStringList checkProliferate(const ScriptAbility &ability, bool playerChosen, co
         if (!amountIsKnown(ability.param(QStringLiteral("Amount")).trimmed(), svars)) {
             reasons.append(reason);
         }
+    }
+    if (ability.has(QStringLiteral("RememberPut")) &&
+        ability.param(QStringLiteral("RememberPut")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:%1.RememberPut").arg(ability.api));
     }
     if (ability.has(QStringLiteral("ValidTgts"))) {
         reasons.append(QStringLiteral("targets:%1").arg(ability.api));

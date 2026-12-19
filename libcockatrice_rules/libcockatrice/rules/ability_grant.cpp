@@ -6,6 +6,9 @@
 #include "effect_registry.h"
 #include "keyword_grant.h"
 #include "mana_ability.h"
+#include "panharmonicon_static.h"
+#include "play_permission_static.h"
+#include "replacement_spec.h"
 #include "script_support.h"
 
 #include <QRegularExpression>
@@ -32,10 +35,16 @@ QStringList namesOf(const ScriptAbility &ability, const QString &key)
     return names;
 }
 
+bool hasReplacementGrant(const ScriptAbility &line)
+{
+    // Forge writes both the singular (cardsfolder) and the plural (older scripts).
+    return line.has(QStringLiteral("AddReplacementEffect")) || line.has(QStringLiteral("AddReplacementEffects"));
+}
+
 bool grantsMore(const ScriptAbility &line)
 {
     return line.has(QStringLiteral("AddAbility")) || line.has(QStringLiteral("AddTrigger")) ||
-           line.has(QStringLiteral("AddStaticAbility"));
+           line.has(QStringLiteral("AddStaticAbility")) || hasReplacementGrant(line);
 }
 
 /// STATION-ADDSTATIC: the keys of a granted static whose readers expand the source's live statics (keyword walk,
@@ -61,9 +70,12 @@ bool readAsLiveStatic(const ScriptAbility &line)
 
 bool isGrantedCombatMode(const QString &mode)
 {
-    static const QSet<QString> modes = {"MustAttack",    "CantBlockBy",       "CantBlock",
-                                        "CantAttack",    "CantAttackUnless",  "CantBlockUnless",
-                                        "MinMaxBlocker", "CanAttackDefender", "AssignCombatDamageAsUnblocked"};
+    static const QSet<QString> modes = {"MustAttack", "CantBlockBy", "CantBlock", "CantAttack", "CantAttackUnless",
+                                        "CantBlockUnless", "MinMaxBlocker", "CanAttackDefender",
+                                        "AssignCombatDamageAsUnblocked",
+                                        // R6a: a granted AttackRestrict (Tomik: "no more than one creature can
+                                        // attack this planeswalker") is read by the combat restriction holders.
+                                        "AttackRestrict"};
     return modes.contains(mode);
 }
 
@@ -81,9 +93,10 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
     result.present = true;
 
     static const QSet<QString> allowed = {
-        "Affected", "AffectedDefined", "AddAbility", "AddTrigger", "AddStaticAbility", "AddSVar", "AddKeyword",
-        "AddPower", "AddToughness", "AddType", "AffectedZone", "EffectZone", "CheckSVar", "SVarCompare", "IsPresent",
-        "PresentCompare", "PresentZone", "Condition", "Station", "SetPower", "SetToughness", "SetColor",
+        "Affected", "AffectedDefined", "AddAbility", "AddTrigger", "AddStaticAbility", "AddReplacementEffect",
+        "AddReplacementEffects", "AddSVar", "AddKeyword", "AddPower", "AddToughness", "AddType", "AffectedZone",
+        "EffectZone", "CheckSVar", "SVarCompare", "IsPresent", "PresentCompare", "PresentZone", "Condition", "Station",
+        "SetPower", "SetToughness", "SetColor",
         // STATIC-CONDITIONS: the rest of the gate StaticCondition reads (whose zone, a second count, a second
         // presence).
         "PresentPlayer", "PresentDefined", "CheckSecondSVar", "SecondSVarCompare", "IsPresent2", "PresentCompare2",
@@ -93,8 +106,10 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
         "RemoveAllAbilities", "RemoveCardTypes", "RemoveArtifactTypes", "RemoveCreatureTypes", "RemoveLandTypes",
         "RemoveType"}; // the Add* / Set* of other grants are judged by theirs
     for (const auto &param : ability.params) {
-        // AG1: `Secondary$ True` on the outer line only says its text is printed elsewhere.
-        if (param.first == QLatin1String("Secondary") && param.second.trimmed() == QLatin1String("True")) {
+        // AG1: `Secondary$ True` on the outer line only says its text is printed elsewhere; `LockInText$ True` says
+        // the same about a modal line's text (Mirrodin Besieged).
+        if ((param.first == QLatin1String("Secondary") || param.first == QLatin1String("LockInText")) &&
+            param.second.trimmed() == QLatin1String("True")) {
             continue;
         }
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first)) {
@@ -141,7 +156,8 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
     // AddTrigger$: each name is an SVar holding a `Mode$ ...` trigger line whose Execute$ is on the grantor's face.
     result.triggers = namesOf(ability, QStringLiteral("AddTrigger"));
     for (const QString &name : result.triggers) {
-        const ScriptAbility line = ScriptAbility::parse(grantorFace.svars.value(name));
+        // R6b: the same marker strip and `#<n>` form as the other grants read.
+        const ScriptAbility line = grantedAbilityLine(grantorFace, name);
         const QStringList inner = line.isValid() ? checkTriggerLine(grantorFace, line) : QStringList();
         if (!line.isValid() || !inner.isEmpty()) {
             result.unsupported.append(QStringLiteral("static-param:Continuous.AddTrigger"));
@@ -158,16 +174,26 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
     // GRANT-STATIC: no Station$, and only a zone the server walks (a static granted from another zone is not
     // walked). The command zone is walked for vanguard, plane and commander statics.
     const QString grantorZone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
-    result.otherStatics = !result.statics.isEmpty() && !hasStation &&
-                          (grantorZone == QLatin1String("Battlefield") || grantorZone == QLatin1String("Command"));
+    const bool grantorWalked = grantorZone == QLatin1String("Battlefield") || grantorZone == QLatin1String("Command");
+    result.otherStatics = !result.statics.isEmpty() && !hasStation && grantorWalked;
     result.costStatics = result.otherStatics;
     result.combatStatics = result.otherStatics;
+    // R6a: the categories with their own server reader. Each line has to be one of them; a mixed grant stays manual.
+    result.playStatics = !result.statics.isEmpty() && !hasStation && grantorWalked;
+    result.panharmoniconStatics =
+        !result.statics.isEmpty() && !hasStation && grantorZone == QLatin1String("Battlefield");
     for (const QString &name : result.statics) {
         // J2c: a `Secondary$ True` marker on the granted line only says its text is printed elsewhere.
         const ScriptAbility line = grantedAbilityLine(grantorFace, name);
         result.costStatics = result.costStatics && line.isValid() && CostModifier::isCostModifier(line);
         result.combatStatics = result.combatStatics && line.isValid() && line.kind == QLatin1String("Mode") &&
                                isGrantedCombatMode(line.api);
+        const bool playLine = line.isValid() && line.kind == QLatin1String("Mode") &&
+                              line.api == QLatin1String("Continuous") && line.has(QStringLiteral("MayPlay")) &&
+                              PlayPermissionStatic::parse(line).isSupported();
+        result.playStatics = result.playStatics && playLine;
+        result.panharmoniconStatics =
+            result.panharmoniconStatics && line.isValid() && PanharmoniconStatic::parse(line).isSupported();
         if (!line.isValid()) {
             result.unsupported.append(QStringLiteral("static-param:Continuous.AddStaticAbility"));
         } else if (grantsMore(line)) {
@@ -175,10 +201,22 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
         } else if (!checkStaticLine(grantorFace, line).isEmpty()) {
             result.unsupported.append(QStringLiteral("static-param:Continuous.AddStaticAbility"));
         }
-        result.stationStatics = result.stationStatics && line.isValid() && readAsLiveStatic(line);
+        result.stationStatics = result.stationStatics && line.isValid() && (readAsLiveStatic(line) || playLine);
         // Land plays are read from the source's own live statics only, so a granted one would be ignored.
         result.otherStatics = result.otherStatics && line.isValid() && readAsLiveStatic(line) &&
                               !line.has(QStringLiteral("AdjustLandPlays"));
+    }
+    // AddReplacementEffect$: each name is an `Event$ ...` line the replacement readers can apply.
+    result.replacements = namesOf(ability, QStringLiteral("AddReplacementEffect")) +
+                          namesOf(ability, QStringLiteral("AddReplacementEffects"));
+    result.replacementStatics = !result.replacements.isEmpty() && !hasStation && grantorWalked;
+    for (const QString &name : result.replacements) {
+        const ScriptAbility line = ScriptAbility::parse(grantorFace.svars.value(name));
+        const bool applied = line.isValid() && ReplacementSpec::parse(grantorFace, line).isApplied();
+        result.replacementStatics = result.replacementStatics && applied;
+        if (!applied) {
+            result.unsupported.append(QStringLiteral("static-param:Continuous.AddReplacementEffect"));
+        }
     }
     // AG1: AddSVar$ never refuses on its own. A name the grantor face lacks, or one whose value is no ability or
     // trigger line, is an AI hint the server never reads.
@@ -195,22 +233,28 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
     const bool clean = result.present && result.unsupported.isEmpty();
     const bool everyAbility = result.manaAbilities.size() + result.activatedAbilities.size() == result.abilities.size();
     result.hintOnly = clean && result.abilities.isEmpty() && result.triggers.isEmpty() && result.statics.isEmpty() &&
-                      !result.addSvars.isEmpty();
+                      result.replacements.isEmpty() && !result.addSvars.isEmpty();
     result.stationStatics = result.stationStatics && clean;
     result.otherStatics = result.otherStatics && clean;
     result.costStatics = result.costStatics && clean;
     result.combatStatics = result.combatStatics && clean;
+    result.playStatics = result.playStatics && clean;
+    result.panharmoniconStatics = result.panharmoniconStatics && clean;
+    result.replacementStatics = result.replacementStatics && clean;
     result.runs = clean &&
                   (result.statics.isEmpty() || result.stationStatics || result.otherStatics || result.costStatics ||
-                   result.combatStatics) &&
-                  everyAbility && !result.hintOnly &&
-                  !(result.abilities.isEmpty() && result.triggers.isEmpty() && result.statics.isEmpty());
+                   result.combatStatics || result.playStatics || result.panharmoniconStatics) &&
+                  (result.replacements.isEmpty() || result.replacementStatics) && everyAbility && !result.hintOnly &&
+                  !(result.abilities.isEmpty() && result.triggers.isEmpty() && result.statics.isEmpty() &&
+                    result.replacements.isEmpty());
     result.manaOnly = result.present && !result.abilities.isEmpty() && result.triggers.isEmpty() &&
-                      result.statics.isEmpty() && result.manaAbilities.size() == result.abilities.size();
-    result.triggerOnly =
-        result.present && !result.triggers.isEmpty() && result.abilities.isEmpty() && result.statics.isEmpty();
+                      result.statics.isEmpty() && result.replacements.isEmpty() &&
+                      result.manaAbilities.size() == result.abilities.size();
+    result.triggerOnly = result.present && !result.triggers.isEmpty() && result.abilities.isEmpty() &&
+                         result.statics.isEmpty() && result.replacements.isEmpty();
     result.activatedOnly = result.present && !result.abilities.isEmpty() && result.triggers.isEmpty() &&
-                           result.statics.isEmpty() && result.activatedAbilities.size() == result.abilities.size();
+                           result.statics.isEmpty() && result.replacements.isEmpty() &&
+                           result.activatedAbilities.size() == result.abilities.size();
     return result;
 }
 
@@ -293,8 +337,8 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
             result.unsupported.append(result.condition.unmeasurable(face.svars));
         }
     }
-    if (ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed() !=
-        QLatin1String("Battlefield")) {
+    // EffectZone$ is where the line is hosted; the walk reads it from any zone it hosts statics in.
+    if (!effectZonesWalked(ability)) {
         result.unsupported.append(QStringLiteral("param:EffectZone"));
     }
     result.affected = ValidSelector::parse(continuousAffectedSelector(ability, result.unsupported));
@@ -326,9 +370,6 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
 
 bool grantedCostPayable(const QString &costText)
 {
-    if (costText.contains(QLatin1String("OriginalHost"))) {
-        return false;
-    }
     Cost cost = Cost::parse(costText);
     if (cost.isSupported()) {
         return true;

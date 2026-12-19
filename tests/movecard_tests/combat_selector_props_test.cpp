@@ -226,12 +226,13 @@ TEST(CombatSelectorRefusals, PathsThatCannotFillTheReferencesStayManual)
         return !rules::checkAbilityLink(ScriptAbility::parse(line), false, nullptr).isEmpty();
     };
     // J5c wired single-card targets of Destroy / DealDamage / Pump / Tap and DestroyAll (blocking_selector_test). A
-    // Defined$ list, a static's Affected$ / IsPresent$ and the other mass effects read facts the server doesn't fill.
+    // Defined$ list and the other mass effects read facts the server doesn't fill. An AB's IsPresent$ gate is judged
+    // on the activation board, which fills the source-relative combat relations, so it is supported.
     EXPECT_FALSE(refused("AB$ Destroy | Cost$ B B | ValidTgts$ Creature.blockingSource"));
     EXPECT_FALSE(refused("AB$ DealDamage | Cost$ T | ValidTgts$ Creature.blockedBySource | NumDmg$ 1"));
     EXPECT_FALSE(refused("SP$ DestroyAll | ValidCards$ Creature.blockingSource,Creature.blockedBySource"));
     EXPECT_FALSE(refused("SP$ TapAll | ValidCards$ Creature.blockingSource")); // Q1c
-    EXPECT_TRUE(refused("AB$ Pump | Cost$ R | Defined$ Self | NumAtt$ +2 | IsPresent$ Creature.blockingSource"));
+    EXPECT_FALSE(refused("AB$ Pump | Cost$ R | Defined$ Self | NumAtt$ +2 | IsPresent$ Creature.blockingSource"));
     EXPECT_TRUE(
         refused("DB$ Sacrifice | Defined$ TriggeredDefendingPlayer | SacValid$ Creature.blockingTriggeredAttacker"));
     // blocked is filled by factsOf, so a target of it works.

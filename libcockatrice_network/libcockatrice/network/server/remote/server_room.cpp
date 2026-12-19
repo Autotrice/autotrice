@@ -8,6 +8,7 @@
 #include "libcockatrice/protocol/pb/serverinfo_user.pb.h"
 #include "server.h"
 #include "server_abstractuserinterface.h"
+#include "server_draft_event.h"
 #include "server_prerelease_event.h"
 #include "server_protocolhandler.h"
 #include "server_response_containers.h"
@@ -546,6 +547,16 @@ void Server_Room::removeGame(Server_Game *game)
         getServer()->getPrereleasePools().unregisterEvent(game->getGameId());
     }
 
+    // Closing a Draft Commander lobby ends its draft too.
+    QSharedPointer<Server_DraftEvent> endedDraft;
+    {
+        QMutexLocker draftLocker(&draftLock);
+        endedDraft = draftEvents.take(game->getGameId());
+    }
+    if (endedDraft) {
+        getServer()->getPrereleasePools().unregisterEvent(game->getGameId());
+    }
+
     ServerInfo_Room roomInfo;
     roomInfo.set_room_id(id);
     roomInfo.set_game_count(games.size() + externalGames.size());
@@ -590,12 +601,16 @@ QList<ServerInfo_Game> Server_Room::getGamesOfUser(const QString &userName) cons
     return result;
 }
 
-void Server_Room::addPrereleaseEvent(int lobbyGameId, const QString &hostName)
+void Server_Room::addPrereleaseEvent(int lobbyGameId,
+                                     const QString &hostName,
+                                     bool commanderSealed,
+                                     int rounds,
+                                     int podSize)
 {
     {
         QMutexLocker prereleaseLocker(&prereleaseLock);
-        prereleaseEvents.insert(lobbyGameId,
-                                QSharedPointer<Server_PrereleaseEvent>::create(this, lobbyGameId, hostName));
+        prereleaseEvents.insert(lobbyGameId, QSharedPointer<Server_PrereleaseEvent>::create(
+                                                 this, lobbyGameId, hostName, commanderSealed, rounds, podSize));
     }
     getServer()->getPrereleasePools().registerEvent(lobbyGameId, hostName);
 }
@@ -604,4 +619,19 @@ QSharedPointer<Server_PrereleaseEvent> Server_Room::getPrereleaseEvent(int lobby
 {
     QMutexLocker prereleaseLocker(&prereleaseLock);
     return prereleaseEvents.value(lobbyGameId);
+}
+
+void Server_Room::addDraftEvent(int gameId, const QString &hostName)
+{
+    {
+        QMutexLocker draftLocker(&draftLock);
+        draftEvents.insert(gameId, QSharedPointer<Server_DraftEvent>::create(this, gameId, hostName));
+    }
+    getServer()->getPrereleasePools().registerEvent(gameId, hostName);
+}
+
+QSharedPointer<Server_DraftEvent> Server_Room::getDraftEvent(int gameId) const
+{
+    QMutexLocker draftLocker(&draftLock);
+    return draftEvents.value(gameId);
 }

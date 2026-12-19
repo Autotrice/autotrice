@@ -88,18 +88,52 @@ TEST(ManaConvertSpec, ReadsTheLinesInUse)
 
 TEST(ManaConvertSpec, RefusesWhatItDoesNotRead)
 {
-    const ManaConvertStatic dawn = convert("ValidPlayer$ You | ManaConversion$ White->AnyColor nonWhite<-C");
-    EXPECT_TRUE(dawn.present);
-    EXPECT_FALSE(dawn.isSupported());
-    EXPECT_TRUE(dawn.restricts);
     for (const char *line : {"ManaConversion$ AnyType->Purple", "ValidPlayer$ You",
                              "ValidPlayer$ Opponent | ManaConversion$ AnyType->AnyColor",
                              "ValidPlayer$ You | EffectZone$ Command | ManaConversion$ AnyType->AnyColor",
                              "ValidSA$ Triggered | ManaConversion$ AnyType->AnyColor",
-                             "ValidCard$ Card.YouDontOwn+YouCtrl | ValidSA$ Spell | ManaConversion$ AnyType->AnyColor",
                              "Optional$ True | ManaConversion$ AnyType->AnyColor"}) {
         EXPECT_FALSE(convert(QString::fromLatin1(line)).isSupported()) << line;
     }
+}
+
+TEST(ManaConvertSpec, DawnReadsTheOnlyAsWord)
+{
+    // Celestial Dawn: white may pay any colour, every other type only as colourless.
+    const ManaConvertStatic dawn = convert("ValidPlayer$ You | ManaConversion$ White->AnyColor nonWhite<-C");
+    ASSERT_TRUE(dawn.isSupported()) << dawn.reasons.join(' ').toStdString();
+    EXPECT_TRUE(dawn.restricts);
+    EXPECT_FALSE(dawn.conversion.isIdentity());
+    EXPECT_TRUE(dawn.conversion.pays(0, 3)) << "white as red";
+    EXPECT_TRUE(dawn.conversion.pays(0, 0)) << "white still as white";
+    EXPECT_TRUE(dawn.conversion.pays(2, 5)) << "black as colourless";
+    EXPECT_FALSE(dawn.conversion.pays(2, 2)) << "black is spent only as colourless";
+    EXPECT_FALSE(dawn.conversion.pays(2, 3)) << "not as red";
+    EXPECT_EQ(plan("U", pool(0, 0, 1, 0, 0, 0), dawn.conversion).status, PaymentPlan::Insufficient);
+    EXPECT_EQ(plan("C", pool(0, 0, 1, 0, 0, 0), dawn.conversion).status, PaymentPlan::Forced);
+    EXPECT_EQ(plan("R", pool(1, 0, 0, 0, 0, 0), dawn.conversion).status, PaymentPlan::Forced);
+}
+
+TEST(ManaConvertSpec, YouDontOwnBoundsTheCard)
+{
+    const ManaConvertStatic drake = convert("ValidPlayer$ You | ValidCard$ Card.YouDontOwn+YouCtrl | ValidSA$ "
+                                            "Spell,Activated | ManaConversion$ AnyType->AnyColor");
+    ASSERT_TRUE(drake.isSupported()) << drake.reasons.join(' ').toStdString();
+    EXPECT_TRUE(drake.notOwned);
+    SpendPurpose spell;
+    spell.kind = SpendPurpose::Spell;
+    CardFacts facts;
+    facts.youControl = true;
+    facts.ownerKnown = true;
+    facts.youOwn = false;
+    spell.facts = facts;
+    EXPECT_EQ(drake.covers(spell, true), Match::Yes);
+    facts.youOwn = true;
+    spell.facts = facts;
+    EXPECT_EQ(drake.covers(spell, true), Match::No);
+    facts.ownerKnown = false; // on a battlefield the owner is not tracked: no guess
+    spell.facts = facts;
+    EXPECT_EQ(drake.covers(spell, true), Match::Unknown);
 }
 
 TEST(ManaConvertSpec, AnUnreadLineStillRulesOutWhatItsValidSaExcludes)
@@ -110,7 +144,7 @@ TEST(ManaConvertSpec, AnUnreadLineStillRulesOutWhatItsValidSaExcludes)
     ability.kind = SpendPurpose::Ability;
     ability.onBattlefield = true;
     const ManaConvertStatic unread =
-        convert("ValidCard$ Card.YouDontOwn+YouCtrl | ValidSA$ Spell | ManaConversion$ AnyType->AnyColor");
+        convert("ValidCard$ Card.Bogus | ValidSA$ Spell | ManaConversion$ AnyType->AnyColor");
     ASSERT_FALSE(unread.isSupported());
     EXPECT_EQ(unread.covers(ability, true), Match::No);
     EXPECT_EQ(unread.covers(spell, true), Match::Unknown);
@@ -130,9 +164,10 @@ TEST(ManaConvertSpec, CardSupportFollows)
         return checkSupport(script.faces.at(0)).vetoReasons;
     };
     EXPECT_TRUE(reasonsOf("ValidPlayer$ You | ManaConversion$ White->Red").isEmpty());
-    const QStringList refused = reasonsOf("ValidPlayer$ You | ManaConversion$ White->AnyColor nonWhite<-C");
-    ASSERT_EQ(refused.size(), 1);
-    EXPECT_TRUE(refused.first().startsWith("static:ManaConvert:conversion"));
+    EXPECT_TRUE(reasonsOf("ValidPlayer$ You | ManaConversion$ White->AnyColor nonWhite<-C").isEmpty());
+    EXPECT_TRUE(reasonsOf("ValidPlayer$ You | ValidCard$ Card.YouDontOwn+YouCtrl | ValidSA$ Spell | ManaConversion$ "
+                          "AnyType->AnyColor")
+                    .isEmpty());
 }
 
 TEST(ManaConvertPayment, AnyColorPaysColorsButNotColorless)

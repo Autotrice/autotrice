@@ -83,6 +83,30 @@ TEST(AbilityCastSpec, FormsTheEventCannotTellStayManual)
     }
 }
 
+TEST(AbilityCastSpec, FormsTheEventCanTellParse)
+{
+    // No ValidSA$ hears mana abilities too; !ManaAbility and !hasTapCost are read from the event.
+    const TriggerSpec any = parse("Mode$ AbilityCast | ValidCard$ Elemental.inZoneBattlefield");
+    EXPECT_TRUE(any.unsupported.isEmpty()) << reasons(any);
+    EXPECT_TRUE(any.activationFromBattlefield);
+    EXPECT_TRUE(any.activationIncludesMana);
+    // cycling and unearth count too: they are activated abilities that are not mana abilities.
+    const TriggerSpec notMana = parse("Mode$ AbilityCast | ValidSA$ SpellAbility.!ManaAbility");
+    EXPECT_TRUE(notMana.unsupported.isEmpty()) << reasons(notMana);
+    EXPECT_FALSE(notMana.activationIncludesMana);
+    const TriggerSpec artifact = parse("Mode$ AbilityCast | ValidCard$ Artifact | ValidSA$ SpellAbility.!ManaAbility");
+    EXPECT_TRUE(artifact.unsupported.isEmpty()) << reasons(artifact);
+    EXPECT_FALSE(artifact.activationIncludesMana);
+    const TriggerSpec noTap =
+        parse("Mode$ AbilityCast | ValidCard$ Artifact.inZoneBattlefield | ValidSA$ Activated.!hasTapCost");
+    EXPECT_TRUE(noTap.unsupported.isEmpty()) << reasons(noTap);
+    EXPECT_EQ(noTap.activationTapCost, -1);
+    const TriggerSpec loyalty = parse("Mode$ AbilityCast | ValidSA$ Activated.Loyalty+CountersRemovedToPayGE2");
+    EXPECT_TRUE(loyalty.unsupported.isEmpty()) << reasons(loyalty);
+    EXPECT_EQ(loyalty.activationKind, QStringLiteral("Loyalty"));
+    EXPECT_TRUE(loyalty.activationAlsoKinds.contains(QStringLiteral("CountersRemovedToPayGE2")));
+}
+
 TEST(AbilityCastSpec, CopyingTheAbility)
 {
     const QString card =
@@ -122,8 +146,10 @@ TEST(PresenceGateSpec, YourBattlefieldAndGraveyardTogether)
     for (const QString &line : {base.arg("Desert", zones), base.arg("Desert", zones + " | PresentPlayer$ Opponent"),
                                 base.arg("Desert.tapped", zones + yours),
                                 base.arg("Desert", zones + yours + " | CheckSVar$ Count$CardPower")}) {
-        EXPECT_FALSE(parse(line).unsupported.isEmpty()) << line.toStdString();
+        EXPECT_TRUE(parse(line).unsupported.isEmpty()) << line.toStdString();
     }
+    EXPECT_FALSE(
+        parse(base.arg("Desert", QStringLiteral(" | PresentZone$ Battlefield,Stack") + yours)).unsupported.isEmpty());
 }
 
 } // namespace

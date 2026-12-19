@@ -26,6 +26,13 @@ struct GameConfig
     bool automateCardEffects = false;
     /// A prerelease event lobby (cockatrice-commander#720): never starts, the host pairs match games from it.
     bool prereleaseEvent = false;
+    /// A Draft Commander game: the seated players draft in the lobby, then play one Commander pod.
+    bool draftEvent = false;
+    /// The event is a sealed Commander event: Commander decks and 40-life Commander pods.
+    bool sealedCommander = false;
+    /// A prerelease event's rounds and, for sealed Commander, players per pod.
+    int prereleaseRounds = 3;
+    int prereleasePodSize = 4;
 };
 
 #endif

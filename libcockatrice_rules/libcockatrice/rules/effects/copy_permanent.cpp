@@ -12,7 +12,7 @@
 // makes the ability's own permanent a copy of one permanent, targeted or picked from `Choices$`. A Clone with
 // exceptions (`AddTypes$`, `AddKeywords$`, `SetPower$`/`SetToughness$`, CR 707.9) is applied as copy mods.
 // `TokenAttacking$ True` makes the tokens enter attacking. A CopyPermanent's exceptions (`NonLegendary$`, `AddTypes$`,
-// `AddKeywords$`, `SetPower$` with `SetToughness$`) are copy mods on the tokens. `AtEOT$ Exile|Sacrifice|Destroy` acts
+// `AddKeywords$`, `SetPower$`, `SetToughness$`) are copy mods on the tokens. `AtEOT$ Exile|Sacrifice|Destroy` acts
 // on the tokens at the next end step. `Controller$` (see CopySpec::controller) says who creates the tokens.
 // `NumCopies$` may be an SVar the server computes at resolve (countIsComputable). `NewName$` on a Clone (and on an
 // enters-as-a-copy line) is a copy exception the copy keeps (CR 707.9b); `GainThisAbility$ True` on an activated Clone
@@ -30,6 +30,7 @@
 #include "../copy_spec.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
+#include "../target_spec.h"
 
 namespace rules
 {
@@ -71,6 +72,20 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
     }
     QStringList reasons = spec.unsupported;
     const bool targeted = !spec.validTgts.isEmpty();
+    // TGTZONE: `TgtZone$` picks the copied target in another zone (a card in a graveyard or exile). The shared reader
+    // knows the zones; the server reads the same list (CopyHandler::targetZonesFor) and copies a plain card there.
+    // A stack target is a spell, not a permanent to copy, and a `Choices$`/`CloneTarget$` pick keeps its own zone.
+    const TargetZones zones = TargetZones::parse(ability);
+    if (zones.written) {
+        const bool plainSubject = spec.defined.isEmpty() || spec.defined == QLatin1String("Targeted");
+        const bool cloneKeepsItsZone = spec.api == CopySpec::Api::Clone &&
+                                       (!spec.cloneTarget.isEmpty() || !spec.choiceZone.isEmpty() || !plainSubject);
+        if (!zones.unsupported.isEmpty() || zones.zones.isEmpty() || zones.has(QStringLiteral("Stack")) ||
+            spec.targetsController() || cloneKeepsItsZone ||
+            (spec.api == CopySpec::Api::CopyPermanent && !plainSubject)) {
+            reasons.append(QStringLiteral("param:%1.TgtZone").arg(ability.api));
+        }
+    }
     // `PumpKeywords$` on tokens that leave at the next end step is applied as keywords on the token (a token made
     // this turn only outlives the pump by an end step it doesn't survive); otherwise it stays manual.
     const bool pumpAsKeywords =
@@ -91,9 +106,16 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
             reasons.append(QStringLiteral("param:CopyPermanent.Populate"));
         } else if ((!targeted || spec.targetsController()) && spec.defined != QLatin1String("Self") && !spec.populate &&
                    spec.definedName.isEmpty() && !spec.defined.startsWith(QLatin1String("TriggeredCard")) &&
-                   spec.defined != QLatin1String("Remembered") &&
+                   spec.defined != QLatin1String("Remembered") && spec.choices.isEmpty() &&
                    DefinedSpec::parse(spec.defined).kind != DefinedSpec::ValidCards) {
             reasons.append(QStringLiteral("defined:CopyPermanent.%1").arg(spec.defined));
+        }
+        // Choices$: the caster picks one matching battlefield permanent to copy. The selector must be read, and the
+        // form has no target, no Defined$ and no other controller (the tokens go to the caster).
+        if (!spec.choices.isEmpty() &&
+            (!spec.choicesSelector.isSupported() || targeted || !spec.defined.isEmpty() || spec.attacking ||
+             (!spec.controller.isEmpty() && spec.controller != QLatin1String("You")))) {
+            reasons.append(QStringLiteral("valid:CopyPermanent.Choices"));
         }
         if (!targeted && DefinedSpec::parse(spec.defined).kind == DefinedSpec::ValidCards) {
             reasons.append(DefinedSpec::parse(spec.defined).reasons(ability.api, true)); // P4b: selector parts
@@ -110,18 +132,16 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
              (!spec.controller.isEmpty() && spec.controller != QLatin1String("You")))) {
             reasons.append(QStringLiteral("param:CopyPermanent.TokenAttacking"));
         }
-        // PumpKeywords$ without AtEOT$ is not a copy exception; a lone SetPower$/SetToughness$ and a populate with
-        // exceptions are left manual too.
+        // PumpKeywords$ without AtEOT$ is not a copy exception; a populate with exceptions is left manual too.
         const bool exceptions = spec.nonLegendary || !spec.addTypes.isEmpty() || !spec.addKeywords.isEmpty() ||
                                 spec.setsPower || spec.setsToughness || spec.setsColor || spec.setsCreatureTypes ||
-                                spec.removeCardTypes || spec.removeSubTypes;
+                                spec.removeCardTypes || spec.removeSubTypes || !spec.newName.isEmpty();
         // A targeted token is copied the way populate copies one, without the link's exceptions; when every target
         // alternative is a token the exceptions can't be applied. (The check can't see a token's own copy exceptions,
         // a face-down token or a token without a script: the handler refuses those at resolve.)
         const bool tokenTarget = targeted && !spec.targetsController() && targetsOnlyTokens(spec);
         if ((tokenTarget && (exceptions || (!spec.pumpKeywords.isEmpty() && !spec.pumpIsHasteUntilEot()))) ||
-            (!spec.pumpKeywords.isEmpty() && !pumpAsKeywords) || spec.setsPower != spec.setsToughness ||
-            (spec.populate && exceptions) ||
+            (!spec.pumpKeywords.isEmpty() && !pumpAsKeywords) || (spec.populate && exceptions) ||
             (!spec.definedName.isEmpty() && (exceptions || !spec.pumpKeywords.isEmpty()))) {
             reasons.append(QStringLiteral("copy:exceptions"));
         }

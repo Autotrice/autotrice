@@ -266,6 +266,7 @@ void appendGrantedCycling(Server_Game *game,
         }
         Response_CardSupport::Ability *entry = out.add_abilities();
         entry->set_ability_index(static_cast<quint32>(index));
+        entry->set_zone(ZoneNames::HAND);
         entry->set_text(QStringLiteral("%1cycling %2")
                             .arg(spec.cardType.left(1).toUpper() + spec.cardType.mid(1), costLabel.join(QString()))
                             .left(MAX_TEXT_LENGTH)
@@ -304,6 +305,7 @@ void appendGrantedCycling(Server_Game *game,
     }
     Response_CardSupport::Ability *entry = out.add_abilities();
     entry->set_ability_index(0);
+    entry->set_zone(ZoneNames::HAND);
     entry->set_text(QStringLiteral("Cycling %1").arg(label.join(QString())).left(MAX_TEXT_LENGTH).toStdString());
     entry->set_cost(cost.left(MAX_TEXT_LENGTH).toStdString());
     entry->set_is_mana_ability(false);
@@ -321,17 +323,21 @@ Response::ResponseCode Server_AbstractParticipant::cmdQueryCardSupport(const Com
     }
     const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
     auto *re = new Response_CardSupport;
+    // The card the id names on the asker's own battlefield, when the name matches too.
+    const auto *asker = dynamic_cast<const Server_AbstractPlayer *>(this);
+    Server_Card *tableCard = nullptr;
+    if (cmd.has_card_id() && asker) {
+        Server_CardZone *table = asker->getZones().value(ZoneNames::TABLE, nullptr);
+        tableCard = table ? table->getCard(static_cast<int>(cmd.card_id())) : nullptr;
+        if (tableCard &&
+            (tableCard->getFaceDown() || tableCard->getName() != QString::fromStdString(cmd.card_name()))) {
+            tableCard = nullptr;
+        }
+    }
     // cockatrice-commander#1199: a token on the table made from a script is described by that script, not its name.
     std::shared_ptr<const rules::CardScript> tokenScript;
-    if (cmd.has_card_id() && library) {
-        if (const auto *asker = dynamic_cast<const Server_AbstractPlayer *>(this)) {
-            Server_CardZone *table = asker->getZones().value(ZoneNames::TABLE, nullptr);
-            const Server_Card *card = table ? table->getCard(static_cast<int>(cmd.card_id())) : nullptr;
-            if (card && !card->getFaceDown() && !card->getTokenScript().isEmpty() &&
-                card->getName() == QString::fromStdString(cmd.card_name())) {
-                tokenScript = library->findToken(card->getTokenScript());
-            }
-        }
+    if (tableCard && library && !tableCard->getTokenScript().isEmpty()) {
+        tokenScript = library->findToken(tableCard->getTokenScript());
     }
     const bool known = serverrules::describeCardSupport(library, QString::fromStdString(cmd.card_name()),
                                                         QString::fromStdString(cmd.face_name()), *re, tokenScript);
@@ -341,6 +347,9 @@ Response::ResponseCode Server_AbstractParticipant::cmdQueryCardSupport(const Com
     }
     if (cmd.has_card_id()) {
         appendGrantedCycling(game, this, cmd, library, *re);
+        if (tableCard) {
+            serverrules::appendGrantedAbilities(game, getPlayerId(), tableCard, *re);
+        }
     }
     rc.setResponseExtension(re);
     return Response::RespOk;
@@ -771,10 +780,10 @@ namespace
 /// Commands whose events may offer triggers. Everything else (resolves, undos, judge commands) clears the queue.
 bool commandOffersTriggers(GameCommand::GameCommandType type)
 {
-    // Manual play only: a hand-made draw, tap, life change or targeting arrow offers what a script waits for.
+    // Manual play only: a hand-made draw, tap, life change, attach or targeting arrow offers what a script waits for.
     return type == GameCommand::MOVE_CARD || type == GameCommand::DRAW_CARDS || type == GameCommand::SET_CARD_ATTR ||
            type == GameCommand::INC_COUNTER || type == GameCommand::SET_COUNTER || type == GameCommand::CREATE_ARROW ||
-           type == GameCommand::FLIP_CARD;
+           type == GameCommand::FLIP_CARD || type == GameCommand::ATTACH_CARD;
 }
 
 /// Commands whose automated moves offer ChangesZoneAll triggers (and nothing else): a resolve, an ability's effect,
@@ -1242,9 +1251,17 @@ void Server_AbstractParticipant::disconnectClient(Server_AbstractUserInterface *
 }
 
 void Server_AbstractParticipant::getInfo(ServerInfo_Player *info,
-                                         Server_AbstractParticipant * /*recipient*/,
+                                         Server_AbstractParticipant *recipient,
                                          bool /* omniscient */,
                                          bool withUserInfo)
 {
     getProperties(*info->mutable_properties(), withUserInfo);
+    // Only the recipient learns its own sharing factor: everyone else's entry stays untouched, so
+    // no client can tell who shares an address with whom.
+    if (recipient == this) {
+        const int sharedAddressCount = game->getSharedAddressCount(this);
+        if (sharedAddressCount > 1) {
+            info->mutable_properties()->set_shared_address_count(sharedAddressCount);
+        }
+    }
 }

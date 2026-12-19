@@ -4,10 +4,12 @@
 #include <QFile>
 #include <QTemporaryDir>
 #include <gtest/gtest.h>
+#include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/etb_counter.h>
 #include <libcockatrice/rules/hand_size_static.h>
+#include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/panharmonicon_static.h>
 #include <libcockatrice/rules/pt_static.h>
 #include <libcockatrice/rules/replacement_spec.h>
@@ -397,7 +399,10 @@ TEST(ScriptSupport, PlainCombatKeywordGrantsDoNotVetoTheFace)
                              "Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | AddPower$ 1",
                              "Mode$ Continuous | AffectedDefined$ Enchanted | AddToughness$ 3",
                              "Mode$ Continuous | AffectedDefined$ Enchanted | AddKeyword$ "
-                             "Protection:Card.Black:black:Card.CardUID_HostCardUID"}) {
+                             "Protection:Card.Black:black:Card.CardUID_HostCardUID",
+                             // An exception naming a card the server can read is read too (ProtectionSpec).
+                             "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ "
+                             "Protection:Card.Black:black:Aura.YouCtrl"}) {
         CardFace face;
         face.statics.append(ScriptAbility::parse(line));
         const FaceSupport s = checkSupport(face);
@@ -410,7 +415,7 @@ TEST(ScriptSupport, ParameterisedAndUnreadableKeywordGrantsStayVetoed)
 {
     for (const char *line :
          {"Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ "
-          "Protection:Card.Black:black:Aura.YouCtrl", // only the host exception is read (J2a)
+          "Protection:Card.Black:black:Odd.Thing", // an exception the selector can't read stays manual
           "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Ward:Sacrifice a creature",
           "Mode$ Continuous | AffectedDefined$ Remembered | AddKeyword$ Flying",
           "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | Condition$ TestNeverSupported",
@@ -2061,10 +2066,12 @@ TEST(ReplacementClassTest, SelfEnterStateLinesAreSupportedAndOthersAreNot)
     EXPECT_EQ(ReplacementSpec::parse(behold, behold.replacements[0]).kind, ReplacementSpec::Unsupported);
     EXPECT_TRUE(checkSupport(behold).vetoed);
     EXPECT_TRUE(ReplacementSpec::parse(tapped, tapped.replacements[0]).isApplied());
+    // S2a2: a global enter-tapped line is applied from the battlefield (or an Effect) with or without ActiveZones$.
     CardFace global =
         face("Event$ Moved | ValidCard$ Creature.OppCtrl | Destination$ Battlefield | ReplaceWith$ ETBTapped",
              "DB$ Tap | Defined$ ReplacedCard | ETB$ True");
-    EXPECT_TRUE(checkSupport(global).vetoed);
+    EXPECT_EQ(ReplacementSpec::parse(global, global.replacements[0]).kind, ReplacementSpec::EntersTappedLine);
+    EXPECT_FALSE(checkSupport(global).vetoed);
     CardFace untap =
         face("Event$ Untap | ValidCard$ Card.Self | ValidStepTurnToController$ You | Layer$ CantHappen", {});
     EXPECT_EQ(ReplacementSpec::parse(untap, untap.replacements[0]).kind, ReplacementSpec::SelfDoesntUntap);
@@ -2075,31 +2082,45 @@ TEST(ReplacementClassTest, SelfEnterStateLinesAreSupportedAndOthersAreNot)
     EXPECT_EQ(ReplacementSpec::parse(others, others.replacements[0]).kind, ReplacementSpec::UntapPrevention);
 }
 
-TEST(PanharmoniconStaticTest, ReadsOnlyTheEnteringForm)
+TEST(PanharmoniconStaticTest, ReadsTheSupportedForms)
 {
     const PanharmoniconStatic st = PanharmoniconStatic::parse(ScriptAbility::parse(
         "Mode$ Panharmonicon | ValidMode$ ChangesZone,ChangesZoneAll | ValidCard$ Permanent.YouCtrl | "
         "ValidCause$ Artifact,Creature | Destination$ Battlefield | Description$ x"));
     EXPECT_TRUE(st.isSupported());
-    // Dying, attacking, drawing and the no-ValidMode form are read too.
+    EXPECT_EQ(st.cause, PanharmoniconStatic::Cause::Moved);
+    EXPECT_EQ(st.destinationZones, QStringList{"table"});
+    // Every trigger mode the offer path knows can be doubled, with the cause its ValidCause$ is judged against.
     for (const char *line :
          {"Mode$ Panharmonicon | ValidMode$ Attacks,AttackersDeclared | ValidCard$ Permanent.YouCtrl | ValidCause$ "
           "Creature",
           "Mode$ Panharmonicon | ValidMode$ ChangesZone | ValidCard$ Permanent.YouCtrl | ValidCause$ Creature | "
           "Origin$ Battlefield | Destination$ Graveyard",
+          "Mode$ Panharmonicon | ValidMode$ ChangesZone | ValidCard$ Permanent.YouCtrl | Origin$ Battlefield",
           "Mode$ Panharmonicon | ValidMode$ Drawn | ValidCard$ Permanent.YouCtrl",
+          "Mode$ Panharmonicon | ValidMode$ LifeGained | ValidPlayer$ You | ValidCard$ Permanent.YouCtrl",
+          "Mode$ Panharmonicon | ValidMode$ SpellCast,SpellCastOrCopy | ValidCause$ Instant,Sorcery | ValidActivator$ "
+          "You | ValidCard$ Permanent.YouCtrl",
+          "Mode$ Panharmonicon | ValidMode$ Discarded,Sacrificed,CounterAdded | ValidCard$ Permanent.YouCtrl",
+          "Mode$ Panharmonicon | ValidMode$ TurnFaceUp | ValidCard$ Permanent.YouCtrl",
+          // A StaticCondition gate the server can measure.
+          "Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl | IsPresent$ Artifact.YouCtrl | PresentCompare$ GE3",
+          // Secondary$ True only marks a repeated rules-text line.
+          "Mode$ Panharmonicon | ValidMode$ Attacks | ValidCard$ Permanent.YouCtrl | ValidCause$ Creature | Secondary$ "
+          "True",
           "Mode$ Panharmonicon | ValidCard$ Creature.YouCtrl+powerLE2"}) {
         EXPECT_TRUE(PanharmoniconStatic::parse(ScriptAbility::parse(line)).isSupported()) << line;
     }
-    // Other modes, conditions, Secondary$ and a stray ValidCause stay manual.
+    // Modes with no event, mixed mode families, stray params and unreadable conditions stay manual.
     for (const char *line :
-         {"Mode$ Panharmonicon | ValidMode$ LifeGained | ValidPlayer$ You | ValidCard$ Permanent.YouCtrl",
-          "Mode$ Panharmonicon | ValidMode$ Attacks | ValidCard$ Permanent.YouCtrl | ValidCause$ Creature | Secondary$ "
-          "True",
+         {"Mode$ Panharmonicon | ValidMode$ RoomEntered | ValidCard$ Dungeon.YouOwn",
+          "Mode$ Panharmonicon | ValidMode$ Drawn,LifeGained | ValidCard$ Permanent.YouCtrl",
           "Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl | ValidCause$ Land",
           "Mode$ Panharmonicon | ValidCard$ Dwarf.YouCtrl | Condition$ EnduringStory",
           "Mode$ Panharmonicon | ValidMode$ ChangesZone | ValidCard$ Permanent.YouCtrl | ValidCause$ Land | "
-          "Destination$ Battlefield | Condition$ EnduringStory"}) {
+          "Destination$ Battlefield | Condition$ EnduringStory",
+          "Mode$ Panharmonicon | ValidMode$ Drawn | ValidCard$ Permanent.YouCtrl | ValidPlayer$ You",
+          "Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl | ValidZone$ Command"}) {
         EXPECT_FALSE(PanharmoniconStatic::parse(ScriptAbility::parse(line)).isSupported()) << line;
     }
     const CardScript panha = CardScript::parse(
@@ -2509,4 +2530,73 @@ TEST(ManualTokenTypes, MatchManualTokenResolvesUniqueAgreedDisambiguatedAndFallb
     const auto wrongColorHeartwood = library.matchManualToken("Heartwood", "w", "");
     EXPECT_TRUE(wrongColorHeartwood.scriptKey.isEmpty());
     EXPECT_EQ(wrongColorHeartwood.agreedTypes, (QStringList{"Artifact", "Heartwood"}));
+}
+
+// CONT-BECOMES: a line that turns a permanent into another kind of permanent (types, colour, no abilities, and a
+// granted ability) runs when each layer's reader runs.
+TEST(CardScriptParse, CombinedBecomesStaticRunsWhenEachLayerRuns)
+{
+    const auto veto = [](const char *script) {
+        const QString text = QStringLiteral("Name:Test\nTypes:Enchantment\n") + QString::fromLatin1(script);
+        return checkSupport(CardScript::parse(text).faces[0]).vetoReasons;
+    };
+    const char *const runs[] = {
+        // A land with a new land type and an added mana ability.
+        "S:Mode$ Continuous | Affected$ Land.nonBasic | AddType$ Mountain | RemoveLandTypes$ True\n",
+        // "Enchanted permanent is a colorless Forest land."
+        "S:Mode$ Continuous | AffectedDefined$ Enchanted | SetColor$ Colorless | AddType$ Land & Forest | "
+        "RemoveCardTypes$ True | RemoveLandTypes$ True\n",
+        // "Enchanted permanent is a colorless land with '{T}: Add {C}' and loses all other card types and abilities."
+        "S:Mode$ Continuous | AffectedDefined$ Enchanted | SetColor$ Colorless | AddType$ Land | "
+        "RemoveCardTypes$ True | RemoveAllAbilities$ True | AddAbility$ ABMana\n"
+        "SVar:ABMana:AB$ Mana | Cost$ T | Produced$ C\n",
+        // The Clue, Food and Treasure shapes: a new artifact type, no old types or abilities, a granted ability.
+        "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Permanent | SetColor$ Colorless | AddType$ Clue & "
+        "Artifact | RemoveCardTypes$ True | RemoveAllAbilities$ True | AddAbility$ ClueSac\n"
+        "SVar:ClueSac:AB$ Draw | Cost$ 2 Sac<1/CARDNAME> | NumCards$ 1\n",
+        "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Permanent | SetColor$ Colorless | AddType$ Food & "
+        "Artifact | RemoveCardTypes$ True | RemoveAllAbilities$ True | AddAbility$ FoodSac\n"
+        "SVar:FoodSac:AB$ GainLife | Cost$ 2 T Sac<1/CARDNAME> | LifeAmount$ 3\n",
+        "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Permanent | AddType$ Artifact & Treasure | "
+        "RemoveCardTypes$ True | RemoveArtifactTypes$ True | AddAbility$ TreasureSac | RemoveAllAbilities$ True\n"
+        "SVar:TreasureSac:AB$ Mana | Cost$ T Sac<1/CARDNAME> | Produced$ Any\n",
+        // A land that loses its land types and abilities and gains two mana abilities.
+        "S:Mode$ Continuous | Affected$ Land.nonBasic+OppCtrl | RemoveAllAbilities$ True | RemoveLandTypes$ True | "
+        "AddAbility$ ABMana\nSVar:ABMana:AB$ Mana | Cost$ T | Produced$ Any | Amount$ 1\n",
+        "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Land | RemoveLandTypes$ True | "
+        "RemoveAllAbilities$ True | AddAbility$ ABManaC & ABManaAny\n"
+        "SVar:ABManaC:AB$ Mana | Cost$ T | Produced$ C\n"
+        "SVar:ABManaAny:AB$ Mana | Cost$ T PayLife<1> | Produced$ Any\n",
+    };
+    for (const char *script : runs) {
+        const QStringList reasons = veto(script);
+        EXPECT_TRUE(reasons.isEmpty()) << script << ": " << reasons.join(',').toStdString();
+    }
+    // A name change has no server reader: the line stays manual and names that key.
+    const QStringList named =
+        veto("S:Mode$ Continuous | AffectedDefined$ Enchanted | AddType$ Citizen | SetName$ Humble Merchant\n");
+    EXPECT_TRUE(named.contains(QStringLiteral("static-param:Continuous.SetName"))) << named.join(',').toStdString();
+}
+
+// RemoveLandTypes$ is applied by the server apart from TypeGrant's added/removed types, so a line with only that
+// removal still runs (and can carry granted mana abilities).
+TEST(CardScriptParse, LandTypeRemovalAloneRunsWithoutAddedTypes)
+{
+    const QString text = QStringLiteral("Name:Test\nTypes:Enchantment\n"
+                                        "S:Mode$ Continuous | Affected$ Land.nonBasic+OppCtrl | "
+                                        "RemoveAllAbilities$ True | RemoveLandTypes$ True | AddAbility$ ABMana\n"
+                                        "SVar:ABMana:AB$ Mana | Cost$ T | Produced$ Any | Amount$ 1\n");
+    const CardFace face = CardScript::parse(text).faces[0];
+    ASSERT_EQ(face.statics.size(), 1);
+    EXPECT_TRUE(TypeGrant::isOn(face.statics[0]));
+    EXPECT_TRUE(TypeGrant::removesLandTypesOf(face.statics[0]));
+    TypeGrant types = TypeGrant::parse(face.statics[0], face.svars);
+    EXPECT_TRUE(types.unsupported.contains(QStringLiteral("param:RemoveLandTypes")))
+        << types.unsupported.join(',').toStdString();
+    types.unsupported.removeAll(QStringLiteral("param:RemoveLandTypes"));
+    EXPECT_TRUE(types.unsupported.isEmpty()) << types.unsupported.join(',').toStdString();
+    EXPECT_FALSE(types.supported()); // nothing for TypeGrant itself: the removal rides the server's flag
+    const AbilityGrant grant = AbilityGrant::parse(face.statics[0], face);
+    EXPECT_TRUE(grant.supported()) << grant.unsupported.join(',').toStdString();
+    EXPECT_TRUE(grant.manaOnly) << grant.manaAbilities.size() << "/" << grant.abilities.size();
 }

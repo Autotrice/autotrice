@@ -152,13 +152,17 @@ void parseReflected(const ScriptAbility &ability, ManaAbility &out)
         out.unsupported << QStringLiteral("reflect-kind:%1").arg(colorOrType);
     }
     const QString valid = ability.param(QStringLiteral("Valid")).trimmed();
-    if (valid.startsWith(QLatin1String("Defined")) || valid.isEmpty()) {
+    if (valid == QLatin1String("Defined.Imprinted") && out.reflectIs) {
+        // MANA-REFLECT-IMPRINT: the card imprinted on this permanent (Chrome Mox), read by the server at tap time.
+        out.reflectImprinted = true;
+    } else if (valid.startsWith(QLatin1String("Defined")) || valid.isEmpty()) {
         out.unsupported << QStringLiteral("reflect-valid:%1").arg(valid);
         return;
-    }
-    out.reflectValid = ValidSelector::parse(valid);
-    for (const QString &part : out.reflectValid.unsupported) {
-        out.unsupported << QStringLiteral("valid:") + part;
+    } else {
+        out.reflectValid = ValidSelector::parse(valid);
+        for (const QString &part : out.reflectValid.unsupported) {
+            out.unsupported << QStringLiteral("valid:") + part;
+        }
     }
     for (const QString &key : {QStringLiteral("SubAbility"), QStringLiteral("RestrictValid")}) {
         if (ability.has(key)) {
@@ -357,9 +361,11 @@ bool parseSelfDamageSubAbility(const ScriptAbility &ability, const QMap<QString,
 /// already added), judged by the same checks as any ability chain.
 bool riderRunnable(const CardFace &face, const QString &name, bool sacrificesSelf)
 {
-    static const QSet<QString> apis = {"GainLife",        "LoseLife", "Draw",   "DealDamage", "PutCounter",
-                                       "RemoveCounter",   "Mill",     "Poison", "Effect",     "DelayedTrigger",
-                                       "ImmediateTrigger"};
+    // RollDice only announces the roll: the triggers it makes are kept with the mana action, so undoing the mana
+    // withdraws them too.
+    static const QSet<QString> apis = {"GainLife",         "LoseLife", "Draw",   "DealDamage", "PutCounter",
+                                       "RemoveCounter",    "Mill",     "Poison", "Effect",     "DelayedTrigger",
+                                       "ImmediateTrigger", "RollDice"};
     static const QStringList questions = {"ValidTgts", "Optional", "OptionalDecider", "UnlessCost", "TargetMin",
                                           "TargetMax", "Choices",  "ChooseCounter",   "TgtPrompt",  "UpTo"};
     QString next = name;
@@ -589,10 +595,36 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
     mana.sacrificesSelf = shape.sacSelf;
     mana.selfDestination = shape.selfDestination;
     mana.exerts = shape.exert;
-    if (shape.exert && ability.has(QStringLiteral("AddsKeywords"))) {
-        // The keyword rider on the spell the mana pays for is not read: the mana would be added without it. (Lines
-        // without an exert cost that carry one are not touched here.)
+    if (!ability.has(QStringLiteral("AddsKeywords")) &&
+        (ability.has(QStringLiteral("AddsKeywordsValid")) || ability.has(QStringLiteral("AddsKeywordsUntil")))) {
         mana.unsupported << QStringLiteral("param:Mana.AddsKeywords");
+    }
+    if (ability.has(QStringLiteral("AddsKeywords"))) {
+        // MANA-ADDKEYWORDS: the keyword rider on the spell the mana pays for travels with the mana (ProvenanceLot).
+        const QString until = ability.param(QStringLiteral("AddsKeywordsUntil")).trimmed();
+        if (!until.isEmpty() && until != QLatin1String("UntilEOT")) {
+            mana.unsupported << QStringLiteral("param:Mana.AddsKeywordsUntil");
+        } else {
+            mana.addsKeywordsPermanent = until.isEmpty();
+            for (const QString &word :
+                 ability.param(QStringLiteral("AddsKeywords")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                if (!word.trimmed().isEmpty()) {
+                    mana.addsKeywords.append(word.trimmed());
+                }
+            }
+            if (mana.addsKeywords.isEmpty()) {
+                mana.unsupported << QStringLiteral("param:Mana.AddsKeywords");
+            }
+            const QString valid = ability.param(QStringLiteral("AddsKeywordsValid")).trimmed();
+            if (!valid.isEmpty()) {
+                // Judged against a spell on the stack, so the `Spell` base is read.
+                const ValidSelector selector = ValidSelector::parse(valid, false, false, false, false, true);
+                for (const QString &part : selector.unsupported) {
+                    mana.unsupported << QStringLiteral("valid:") + part;
+                }
+                mana.addsKeywordsValidText = valid;
+            }
+        }
     }
     if (!shape.sacValid.isEmpty()) {
         mana.sacValid = shape.sacValid;
@@ -754,10 +786,12 @@ QList<ManaAbility> manaAbilities(const CardFace &face, const QStringList &extraT
 
 bool TypeGrant::removesLandTypesOf(const ScriptAbility &ability)
 {
+    // A granted ability (Alpine Moon's "{T}: Add one mana of any color") is applied by its own reader after the type
+    // change, so it no longer keeps the land-type removal manual. Additive P/T still does: that combination is not
+    // applied end-to-end.
     return ability.has(QStringLiteral("RemoveLandTypes")) &&
            ability.param(QStringLiteral("RemoveLandTypes")).trimmed() == QLatin1String("True") &&
-           !ability.has(QStringLiteral("AddAbility")) && !ability.has(QStringLiteral("AddPower")) &&
-           !ability.has(QStringLiteral("AddToughness"));
+           !ability.has(QStringLiteral("AddPower")) && !ability.has(QStringLiteral("AddToughness"));
 }
 
 bool TypeRemoval::isKey(const QString &key)
@@ -774,6 +808,12 @@ bool TypeRemoval::isOn(const ScriptAbility &ability)
         }
     }
     return false;
+}
+
+bool TypeGrant::isOn(const ScriptAbility &ability)
+{
+    return ability.has(QStringLiteral("AddType")) || ability.has(QStringLiteral("AddAllCreatureTypes")) ||
+           TypeRemoval::isOn(ability) || ability.has(QStringLiteral("RemoveLandTypes"));
 }
 
 void TypeRemoval::apply(QStringList &types, const QStringList &add, const QStringList &planeswalkerTypes) const
@@ -858,7 +898,7 @@ void parseTypeRemoval(const ScriptAbility &ability,
 {
     if (ability.has(QStringLiteral("RemoveLandTypes"))) {
         // Its own reason: callers that read RemoveLandTypes$ with AddType$ take the `param:` one back.
-        grant.unsupported.append(QStringLiteral("removal:with-RemoveLandTypes"));
+        grant.unsupported.append(QStringLiteral("param:RemoveLandTypes"));
     }
     ScriptAbility rest = ability; // the line without its removals, for the readers of its other parts
     rest.params.clear();
@@ -886,7 +926,10 @@ void parseTypeRemoval(const ScriptAbility &ability,
             grant.removal.artifactTypes = true;
         }
     }
-    for (const char *key : {"AddAbility", "AddTrigger", "AddSVar", "AddStaticAbility"}) {
+    // CONT-BECOMES: an ability, trigger or SVar grant is another layer read by its own server path, so it does not
+    // block the type change. A granted static is kept out: it may itself change types, and the two would have to be
+    // applied in one layer order.
+    for (const char *key : {"AddStaticAbility"}) {
         if (ability.has(QLatin1String(key))) {
             grant.unsupported.append(QStringLiteral("param:") + QLatin1String(key));
         }
@@ -925,24 +968,29 @@ bool TypeGrant::decidedInLayerOrder(const ScriptAbility &ability) const
     return selector.isEmpty() || selectorTestsNoType(selector, keepsCreature);
 }
 
-TypeGrant TypeGrant::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars)
+TypeGrant TypeGrant::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars, bool anyZone)
 {
     TypeGrant result;
     if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous") ||
-        !(ability.has(QStringLiteral("AddType")) || TypeRemoval::isOn(ability))) {
+        !isOn(ability)) {
         return result;
     }
-    if (ability.has(QStringLiteral("AffectedZone")) &&
-        ability.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Battlefield")) {
-        return result; // a static on cards in another zone changes nothing on the battlefield
+    result.zones = AffectedZones::parse(ability);
+    // A static on cards in another zone changes nothing on the battlefield unless the list names it. `anyZone` is
+    // the server's cross-zone reader, which matches the card's own zone and keeps the grant for it.
+    if (!anyZone && !result.zones.names(QStringLiteral("Battlefield"))) {
+        return result;
+    }
+    if (!result.zones.isSupported()) {
+        result.unsupported.append(QStringLiteral("zone:Continuous.AffectedZone.") + result.zones.text());
     }
     result.present = true;
-    // All but Station: other readers (KeywordGrant, PtStatic).
-    static const QSet<QString> allowed = {"Secondary",         "Affected",   "AffectedDefined", "AddType",
-                                          "AffectedZone",      "EffectZone", "AddKeyword",      "AddPower",
-                                          "AddToughness",      "SetPower",   "SetToughness",    "Station",
-                                          "AddAbility",        "AddTrigger", "AddSVar",         "SetColor",
-                                          "RemoveAllAbilities"}; // the last two: ColorStatic, LoseAbilities
+    // All but Station: other readers (KeywordGrant, PtStatic). SetColor$ is ColorStatic's, RemoveAllAbilities$
+    // LoseAbilities', AddAllCreatureTypes$ read here.
+    static const QSet<QString> allowed = {
+        "Secondary",  "Affected",   "AffectedDefined", "AddType",  "AffectedZone",        "EffectZone",
+        "AddKeyword", "AddPower",   "AddToughness",    "SetPower", "SetToughness",        "Station",
+        "AddAbility", "AddTrigger", "AddSVar",         "SetColor", "AddAllCreatureTypes", "RemoveAllAbilities"};
     for (const auto &param : ability.params) {
         // STATION-ADDSTATIC: a Station line's AddStaticAbility$ is AbilityGrant's to judge.
         const bool stationGrant =
@@ -971,28 +1019,12 @@ TypeGrant TypeGrant::parse(const ScriptAbility &ability, const QMap<QString, QSt
         }
     }
     const bool hasAffected = ability.has(QStringLiteral("Affected"));
-    const QString affected = ability.param(QStringLiteral("Affected")).trimmed();
     QString selector;
     if (ability.has(QStringLiteral("AffectedDefined"))) {
-        const QString defined = ability.param(QStringLiteral("AffectedDefined")).trimmed();
-        QString attached;
-        if (defined == QLatin1String("Self") && !hasAffected) {
-            selector = QStringLiteral("Card.Self");
-        } else if (defined == QLatin1String("Self") && !affected.contains(QLatin1Char(','))) {
-            // The source itself, while it matches the filter (see continuousAffectedSelector).
-            selector =
-                affected + (affected.contains(QLatin1Char('.')) ? QStringLiteral("+Self") : QStringLiteral(".Self"));
-        } else if ((defined == QLatin1String("Enchanted") || defined == QLatin1String("Equipped")) &&
-                   !affected.contains(QLatin1Char(','))) {
-            attached =
-                defined == QLatin1String("Enchanted") ? QStringLiteral("EnchantedBy") : QStringLiteral("EquippedBy");
-            const QString base = hasAffected ? affected : QStringLiteral("Card");
-            selector = base + (base.contains(QLatin1Char('.')) ? QStringLiteral("+") : QStringLiteral(".")) + attached;
-        } else {
-            result.unsupported.append(QStringLiteral("affected:") + defined);
-        }
+        // Self / Enchanted / Equipped / AttachedBy Self, shared with the P/T and keyword readers.
+        selector = continuousAffectedSelector(ability, result.unsupported);
     } else if (hasAffected) {
-        selector = affected;
+        selector = ability.param(QStringLiteral("Affected")).trimmed();
     } else {
         result.unsupported.append(QStringLiteral("affected:missing"));
     }
@@ -1007,6 +1039,14 @@ TypeGrant TypeGrant::parse(const ScriptAbility &ability, const QMap<QString, QSt
     }
     static const QStringList basics = {QStringLiteral("Plains"), QStringLiteral("Island"), QStringLiteral("Swamp"),
                                        QStringLiteral("Mountain"), QStringLiteral("Forest")};
+    if (ability.has(QStringLiteral("AddAllCreatureTypes"))) {
+        // CONT-GRANTS-4: every creature type, i.e. changeling: only `True` is a grant the server can run.
+        if (ability.param(QStringLiteral("AddAllCreatureTypes")).trimmed() == QLatin1String("True")) {
+            result.allCreatureTypes = true;
+        } else {
+            result.unsupported.append(QStringLiteral("param:AddAllCreatureTypes"));
+        }
+    }
     for (const QString &raw : ability.param(QStringLiteral("AddType")).split(QLatin1Char('&'))) {
         const QString type = raw.trimmed();
         if (type.isEmpty()) {
@@ -1044,10 +1084,25 @@ QList<ManaBonus> manaBonuses(const CardFace &face)
         }
         ManaBonus bonus;
         bonus.triggerIndex = triggerIndex;
-        static const QSet<QString> allowed = {"ValidCard", "Activator", "Execute", "TriggerZones", "Static"};
+        static const QSet<QString> allowed = {"ValidCard",    "Activator", "Execute",
+                                              "TriggerZones", "Static",    "Produced"};
         for (const auto &param : trigger.params) {
             if (!isIgnoredParam(param.first) && !allowed.contains(param.first)) {
                 bonus.unsupported << QStringLiteral("param:") + param.first;
+            }
+        }
+        const QString triggerProduced = trigger.param(QStringLiteral("Produced")).trimmed();
+        if (triggerProduced == QLatin1String("Chosen") || triggerProduced == QLatin1String("ChosenColor")) {
+            bonus.producedChosen = true; // only when the tap added the source's chosen colour
+        } else if (!triggerProduced.isEmpty()) {
+            bool letters = true;
+            for (const QChar c : triggerProduced) {
+                letters = letters && kSymbols.contains(c);
+            }
+            if (letters) {
+                bonus.producedMatch = triggerProduced;
+            } else {
+                bonus.unsupported << QStringLiteral("produced:") + triggerProduced;
             }
         }
         const QString activator = trigger.param(QStringLiteral("Activator")).trimmed();
@@ -1094,14 +1149,17 @@ QList<ManaBonus> manaBonuses(const CardFace &face)
         ManaAbility parsed;
         parseProduced(effect, face.svars, parsed);
         bonus.unsupported += parsed.unsupported;
-        if (parsed.unsupported.isEmpty()) {
+        if (parsed.chosenColor && parsed.unsupported.isEmpty()) {
+            // `DB$ Mana | Produced$ Chosen` (Utopia Sprawl): one mana of the trigger source's chosen colour.
+            bonus.chosenColor = true;
+        } else if (parsed.unsupported.isEmpty()) {
             // `Produced$ Any` / `Combo Any`: one mana of a colour the player picks at tap time (BONUS-PICK).
             const bool anyOne = parsed.choose && parsed.options == kColors && !parsed.chosenColor &&
                                 !parsed.commanderIdentity && !parsed.anyDifferent && !parsed.counted &&
                                 parsed.amount == 1 && parsed.fixed.isEmpty();
             if (anyOne) {
                 bonus.anyColor = true;
-            } else if (parsed.choose || parsed.chosenColor || parsed.counted || parsed.fixed.isEmpty()) {
+            } else if (parsed.choose || parsed.counted || parsed.fixed.isEmpty()) {
                 bonus.unsupported << QStringLiteral("produced:%1").arg(effect.param(QStringLiteral("Produced")));
             }
         }

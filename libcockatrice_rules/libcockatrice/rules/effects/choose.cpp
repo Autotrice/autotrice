@@ -244,11 +244,12 @@ QStringList chosenTypeSpellReaderReasons(const ScriptAbility &choose, const QMap
     // spell's choice to each permanent's facts, like the mass move).
     // Q3a: the library dig, the dig-until, the discard pick and the animation build their facts through
     // applySpellChosenType too (an animation takes the planned type or colour into its buff).
-    static const QSet<QString> typeReaders = {"ChangeZoneAll", "PumpAll", "GainLife", "LoseLife", "Draw",
-                                              "DestroyAll",    "Dig",     "DigUntil", "Discard",  "Animate"};
-    static const QSet<QString> colorReaders = {"ChangeZoneAll", "PumpAll",       "GainLife",   "LoseLife",
-                                               "Draw",          "ProtectionAll", "DestroyAll", "Dig",
-                                               "DigUntil",      "Discard",       "Animate"};
+    static const QSet<QString> typeReaders = {"ChangeZoneAll", "PumpAll",    "GainLife",      "LoseLife",
+                                              "Draw",          "DestroyAll", "Dig",           "DigUntil",
+                                              "Discard",       "Animate",    "CopyPermanent", "Clone"};
+    static const QSet<QString> colorReaders = {"ChangeZoneAll", "PumpAll",       "GainLife", "LoseLife", "Draw",
+                                               "ProtectionAll", "DestroyAll",    "Dig",      "DigUntil", "Discard",
+                                               "Animate",       "CopyPermanent", "Clone"};
     QStringList reasons;
     const bool color = choose.api == QLatin1String("ChooseColor");
     if ((!color && choose.api != QLatin1String("ChooseType")) || !svars) {
@@ -273,10 +274,22 @@ QStringList chosenTypeSpellReaderReasons(const ScriptAbility &choose, const QMap
         }
         bool reading = false;
         bool unreadable = false;
+        // A copy only hands the choice to the parameters its handler applies it to: a CopyPermanent's Defined$
+        // selector, a Clone's Choices$ / CloneTarget$ selector.
+        const auto readsHere = [&link](const QString &key) {
+            if (link.api == QLatin1String("CopyPermanent")) {
+                return key == QLatin1String("Defined");
+            }
+            if (link.api == QLatin1String("Clone")) {
+                return key == QLatin1String("Choices") || key == QLatin1String("CloneTarget");
+            }
+            return true;
+        };
         for (const auto &param : link.params) {
             const QString value = param.second.trimmed();
             const QString resolved = svars->value(value);
-            reading = reading || reads(value) || (svars->contains(value) && reads(resolved));
+            const bool here = readsHere(param.first) && (reads(value) || (svars->contains(value) && reads(resolved)));
+            reading = reading || here;
             unreadable = unreadable || devotion(value) || (svars->contains(value) && devotion(resolved));
         }
         if ((reading && !readers.contains(link.api)) || unreadable) {
@@ -293,8 +306,9 @@ QStringList chosenNameSpellReaderReasons(const ScriptAbility &choose, const QMap
     // (hand, graveyard, library, battlefield pick).
     // Q3c: a Cleanup | ClearNamedCard$ True only forgets the name (the stored name ends with the resolve anyway).
     // Q3a: the dig, the dig-until, the discard pick and the draw amount read it too.
-    static const QSet<QString> readers = {"DestroyAll", "ChangeZoneAll", "PumpAll",  "ChangeZone", "Cleanup",
-                                          "MakeCard",   "Dig",           "DigUntil", "Discard",    "Draw"};
+    static const QSet<QString> readers = {"DestroyAll", "ChangeZoneAll", "PumpAll",       "ChangeZone",
+                                          "Cleanup",    "MakeCard",      "Dig",           "DigUntil",
+                                          "Discard",    "Draw",          "CopyPermanent", "Clone"};
     QStringList reasons;
     if (choose.api != QLatin1String("NameCard") || !svars) {
         return reasons;
@@ -315,7 +329,19 @@ QStringList chosenNameSpellReaderReasons(const ScriptAbility &choose, const QMap
             break;
         }
         bool reading = false;
+        const auto readsHere = [&link](const QString &key) {
+            if (link.api == QLatin1String("CopyPermanent")) {
+                return key == QLatin1String("Defined");
+            }
+            if (link.api == QLatin1String("Clone")) {
+                return key == QLatin1String("Choices") || key == QLatin1String("CloneTarget");
+            }
+            return true;
+        };
         for (const auto &param : link.params) {
+            if (!readsHere(param.first)) {
+                continue;
+            }
             const QString value = param.second.trimmed();
             reading = reading || reads(value) || (svars->contains(value) && reads(svars->value(value)));
         }
@@ -727,14 +753,14 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
             spec.reasons.append(QStringLiteral("choosecard:definedcards-shape"));
         }
         spec.graveyard = false;
-    } else if (spec.choices.isEmpty()) {
-        spec.reasons.append(QStringLiteral("choosecard:no-choices"));
-    } else {
+    } else if (!spec.choices.isEmpty()) {
         // Q1a: `cmcEQX` and kin read an SVar X the resolve can compute (xPaid, the source's power, ...).
         for (const QString &part : ValidSelector::unsupportedWithSVars(spec.choices, svars)) {
             spec.reasons.append(QStringLiteral("valid:") + part);
         }
     }
+    // Without Choices$ the pool is every card in the zone (Forge's fallback), narrowed only by the chooser's
+    // ControlledByPlayer$ / the zone's own visibility.
     if (spec.library) {
         bool remembered = !spec.choices.isEmpty();
         bool owned = remembered;

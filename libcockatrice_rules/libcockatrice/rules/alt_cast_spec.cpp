@@ -300,6 +300,11 @@ bool readPickBody(const CostPart &part, AltCostPick &pick, QStringList &reasons,
         pick.self = true;
         return true;
     }
+    // R6a: `Sac<1/OriginalHost/...>`: the card that granted the ability pays, not the permanent that received it.
+    if (allowSelf && pick.kind == AltCostPick::Sacrifice && selector.startsWith(QLatin1String("OriginalHost"))) {
+        pick.originalHost = true;
+        return true;
+    }
     if (selector.isEmpty() || selector == QLatin1String("CARDNAME") || selector.contains(QLatin1Char(','))) {
         reasons.append(tag + QStringLiteral(":") + (selector.isEmpty() ? QStringLiteral("selector") : selector));
         return false;
@@ -524,6 +529,8 @@ bool AltCostPick::fromAbilityCostPart(const CostPart &part, AltCostPick &out, QS
         out.kind = Discard;
     } else if (part.kind == QLatin1String("Return")) {
         out.kind = ReturnToHand; // KW-NINJUTSU: `Return<1/Creature.attacking+unblocked>`
+    } else if (part.kind == QLatin1String("ExileFromGrave")) {
+        out.kind = ExileFromGrave; // P2b: `ExileFromGrave<1/Creature>`: the exiled card feeds `Exiled$Card*`
     } else {
         return false;
     }

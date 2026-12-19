@@ -4,6 +4,7 @@
 #include "card_script.h"
 #include "cost.h"
 #include "count_expr.h"
+#include "pt_static.h"
 #include "restricted_mana.h"
 #include "static_condition.h"
 #include "valid_selector.h"
@@ -40,6 +41,12 @@ struct ManaAbility
     /// The parsed `RestrictValid$` (F4-S2): the auto-payer uses the source only for what it allows; an unreadable one
     /// answers Unknown, so the source is never auto-paid. Meaningful when @c restricted.
     ManaRestriction restriction;
+    /// MANA-ADDKEYWORDS: `AddsKeywords$` on the line: keywords the mana carries to the spell it pays for (Haste,
+    /// Riot). `addsKeywordsValidText` is `AddsKeywordsValid$` as written (empty: any spell). `addsKeywordsPermanent`
+    /// is true without `AddsKeywordsUntil$ UntilEOT` ("gains haste", not "until end of turn"): the keyword stays.
+    QStringList addsKeywords;
+    QString addsKeywordsValidText;
+    bool addsKeywordsPermanent = false;
     int lifeCost = 0;   ///< `PayLife<N>` in the cost: life lost when it is tapped for mana
     int selfDamage = 0; ///< `SubAbility$` `DB$ DealDamage | NumDmg$ N | Defined$ You` (painlands, talismans)
     /// MANA-SUB: the SVar a `SubAbility$` rider (GainLife, Draw, LoseLife, DealDamage, PutCounter, Effect...) names,
@@ -105,6 +112,9 @@ struct ManaAbility
     bool reflectType = false; ///< `ColorOrType$ Type`: colourless counts
     /// MANA-QW: `ReflectProperty$ Is`: a colour the matching permanents are (Mox Amber), not one they could produce.
     bool reflectIs = false;
+    /// `Valid$ Defined.Imprinted` (Chrome Mox): the colours of the cards imprinted on the source, not of permanents on
+    /// the table. reflectValid is then unused.
+    bool reflectImprinted = false;
     ValidSelector reflectValid;
     /// MANA-EACHCOLOR: `Produced$ Special EachColorAmong_Valid <sel>`: one mana of each colour among the permanents
     /// matching `eachColorValid`, read from the board at tap time (colourless does not count).
@@ -170,16 +180,21 @@ struct TypeRemoval
     static bool isOn(const ScriptAbility &ability);
 };
 
-/// A plain `S:Mode$ Continuous | AddType$ ...` line (MANA-S7), for the types it gives the cards it affects, and the
-/// types it takes away (`removal`). `unsupported` lists why the server can't run it. A grant may be gated
-/// (`condition`); the caller evaluates it.
+/// A plain `S:Mode$ Continuous | AddType$ ...` line (MANA-S7), for the types it gives the cards it affects, the
+/// creature types it gives (`AddAllCreatureTypes$ True`), and the types it takes away (`removal`). `unsupported`
+/// lists why the server can't run it. A grant may be gated (`condition`); the caller evaluates it.
 struct TypeGrant
 {
-    bool present = false; ///< a Continuous static with AddType$ or a TypeRemoval key
+    bool present = false; ///< a Continuous static with AddType$, AddAllCreatureTypes$ or a TypeRemoval key
+    /// `AffectedZone$`: the zones the line applies in (Battlefield by default). The battlefield readers use the
+    /// grant when it names Battlefield; the cross-zone reader in the server also reads it for the other zones.
+    AffectedZones zones;
     ValidSelector affected;
     TypeRemoval removal;     ///< taken away before `types` are added
     QStringList types;       ///< each type word added, `AllBasicLandType` expanded
     bool chosenType = false; ///< `AddType$ ChosenType`: also the type the source chose (Server_Card::chosenType)
+    /// CONT-GRANTS-4: `AddAllCreatureTypes$ True`: each affected creature is every creature type (changeling).
+    bool allCreatureTypes = false;
     int station = 0; ///< SET-PT-STATION: `Station$ N`, the grant holds only while the source has N+ charge counters
     QStringList unsupported;
 
@@ -187,12 +202,19 @@ struct TypeGrant
     /// whose combination with a type change is not applied end-to-end (those stay manual).
     [[nodiscard]] static bool removesLandTypesOf(const ScriptAbility &ability);
 
+    /// True for a Continuous line that changes types: `AddType$`, `AddAllCreatureTypes$` or a Remove key.
+    static bool isOn(const ScriptAbility &ability);
+
     [[nodiscard]] bool supported() const
     {
-        return present && unsupported.isEmpty() && (!types.isEmpty() || chosenType || removal.any());
+        return present && unsupported.isEmpty() &&
+               (!types.isEmpty() || chosenType || removal.any() || allCreatureTypes);
     }
     StaticCondition condition; ///< the shared gate (Condition$, IsPresent$, CheckSVar$); not conditional when none
-    static TypeGrant parse(const ScriptAbility &ability, const QMap<QString, QString> &svars = {});
+    /// @p anyZone: read the line even when its `AffectedZone$` names no battlefield (the server's cross-zone reader,
+    /// which matches the card's own zone). The default keeps a line that changes nothing on the battlefield absent.
+    static TypeGrant
+    parse(const ScriptAbility &ability, const QMap<QString, QString> &svars = {}, bool anyZone = false);
 
     /// J2d: true when the server can work out what this grant does from the grants before it alone: supported, no gate,
     /// no chosen type, and its `Affected$` reads no type another grant could change. Then a type test on the board
@@ -207,6 +229,12 @@ struct ManaBonus
     ValidSelector valid;       ///< `ValidCard$`: the permanent tapped
     bool activatorYou = false; ///< `Activator$ You`: only when the trigger's controller taps
     QString fixed;             ///< letters added, already multiplied by Amount$
+    /// `Produced$ Chosen` / `ChosenColor` on the trigger: it applies only when the tap added the colour the
+    /// trigger's source chose. `producedMatch` is `Produced$ R` (only when R was added).
+    bool producedChosen = false;
+    QString producedMatch;
+    /// The effect is `DB$ Mana | Produced$ Chosen`: it adds one mana of the trigger source's chosen colour.
+    bool chosenColor = false;
     /// MANA-QW: `DB$ ManaReflected | ReflectProperty$ Produced` (Kinnan, Dictate of Karametra): one more mana of a type
     /// the tapped permanent just produced, added to the tapping player's pool. `fixed` is then empty.
     bool reflectProduced = false;

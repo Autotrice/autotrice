@@ -227,13 +227,18 @@ const Server_Card *blockingReplacer(const rules::CardScriptLibrary &library,
                                     const QString &origin = {},
                                     const QString &destination = {},
                                     bool appliesPrevention = false,
-                                    bool appliesDamageAmount = false);
+                                    bool appliesDamageAmount = false,
+                                    const Server_Card *cause = nullptr);
 
-/// A face-up battlefield permanent whose `GrantedCantBeCountered` line ("spells you control can't be countered")
-/// covers the spell @p spell on a stack; null when none does.
-const Server_Card *grantedUncounterableBy(const rules::CardScriptLibrary &library,
-                                          const QList<Server_Player *> &players,
-                                          const Server_Card *spell);
+/// Whether @p spell, being countered by @p cause (the counterspell; null when unknown), can't be countered now: a
+/// `SelfCantBeCountered` line on the spell itself, a `GrantedCantBeCountered` line on a face-up permanent, or one an
+/// Effect holds. Every condition and `ValidCause$` is judged here, as the counter resolves (CR 101.2). Yes when a
+/// line covers it, No when none does, Unknown when a line might but a part can't be read (the caller refuses).
+rules::Match counterShieldMatch(Server_Game *game,
+                                const rules::CardScriptLibrary &library,
+                                const QList<Server_Player *> &players,
+                                const Server_Card *spell,
+                                const Server_Card *cause);
 
 /// S1-I: outcome of checking whether an automated event can proceed against face-up permanents
 /// and active Effects carrying replacement lines.
@@ -261,7 +266,8 @@ EventGateResult eventGate(Server_Game *game,
                           bool appliesDamageAmount = false,
                           const QString &gapSource = {},
                           const QString &gapApi = {},
-                          const QString &gapSite = QStringLiteral("resolve"));
+                          const QString &gapSite = QStringLiteral("resolve"),
+                          const Server_Card *cause = nullptr);
 
 /// COUNTER-REPLACE: how many counters of @p counterType really land when @p count are put on @p target (a permanent
 /// @p targetController controls) by an effect the server automates, after every face-up battlefield line the layer
@@ -485,7 +491,8 @@ int replacedDamageAmount(Server_Game *game,
                          int *counters = nullptr,
                          QString *counterType = nullptr,
                          int shield = 0,
-                         int *shieldUsed = nullptr);
+                         int *shieldUsed = nullptr,
+                         bool forceUnpreventable = false);
 
 /// C3a: the permanent whose supported `DamageDone | DamageTarget$ Self` line (rules::ReplacementSpec::
 /// DamageRedirectLine) takes this damage instead of @p victim / @p victimCard ("all damage that would be dealt to you

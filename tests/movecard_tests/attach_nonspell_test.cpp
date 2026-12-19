@@ -36,6 +36,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// `RNG_Abstract *rng` is defined by the linked server library; tests only assign it.
 
 namespace
 {
@@ -182,16 +183,62 @@ const char *kScripts[][2] = {
     {"brawler", "Name:Goblin Brawler\nManaCost:2 R\nTypes:Creature Goblin Warrior\nPT:2/2\nK:First Strike\n"
                 "S:Mode$ CantAttach | ValidCard$ Card.Equipment | Target$ Card.Self | Description$ CARDNAME can't be "
                 "equipped.\n"},
+    // ATTACH-PLAYER: a `DB$ Attach` that puts a Curse on the player its trigger targeted.
+    {"hex", "Name:Test Hex\nManaCost:1 B\nTypes:Enchantment Aura Curse\nK:Enchant:Player\n"},
+    {"cursekeeper",
+     "Name:Curse Keeper\nManaCost:2 B\nTypes:Creature Human Wizard\nPT:2/2\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigAttach | "
+     "TriggerDescription$ When CARDNAME enters, attach a Curse you control to target player.\n"
+     "SVar:TrigAttach:DB$ Attach | ValidTgts$ Player | TgtPrompt$ Select target player | Object$ Valid Aura.YouCtrl | "
+     "Defined$ Targeted\n"},
+    // ATTACH-PLAYER: `PlayerChoices$` picks the host player.
+    {"cursemover",
+     "Name:Curse Mover\nManaCost:2 B\nTypes:Creature Human Wizard\nPT:2/2\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigAttach | "
+     "TriggerDescription$ When CARDNAME enters, move a Curse you control to an opponent of your choice.\n"
+     "SVar:TrigAttach:DB$ Attach | Object$ Valid Aura.YouCtrl | PlayerChoices$ Opponent | ChoiceTitle$ Choose an "
+     "opponent\n"},
+    // ATTACH-NONCREATURE: a `DB$ Attach` that puts an Aura on a targeted non-creature permanent.
+    {"landbinder",
+     "Name:Land Binder\nManaCost:2 G\nTypes:Creature Human Druid\nPT:2/2\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigAttach | "
+     "TriggerDescription$ When CARDNAME enters, attach an Aura you control to target land.\n"
+     "SVar:TrigAttach:DB$ Attach | ValidTgts$ Land | Object$ Valid Aura.YouCtrl | Defined$ Targeted\n"},
+    // ATTACH-PLAYER: an Equipment can't be attached to a player.
+    {"swordbearer",
+     "Name:Sword Bearer\nManaCost:2 W\nTypes:Creature Human Soldier\nPT:2/2\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigAttach | "
+     "TriggerDescription$ When CARDNAME enters, attach an Equipment you control to target opponent.\n"
+     "SVar:TrigAttach:DB$ Attach | ValidTgts$ Player | Object$ Valid Equipment.YouCtrl | Defined$ Targeted\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Mithril Coat", "Cloak and Dagger", "Vulshok Battlemaster", "Aura Finesse", "Holy Strength", "Bonesplitter",
-          "Isamaru, Hound of Konda", "Amphin Cutthroat", "Wild Growth", "Forest", "Goblin Brawler", "Consecrate Land",
-          "Test Land Aura", "Optional Coat", "Roving Armorer", "Gift Coat", "Forced Coat", "Equipment Heir",
-          "Fussy Bear"}) {
+    for (const char *name : {"Mithril Coat",
+                             "Cloak and Dagger",
+                             "Vulshok Battlemaster",
+                             "Aura Finesse",
+                             "Holy Strength",
+                             "Bonesplitter",
+                             "Isamaru, Hound of Konda",
+                             "Amphin Cutthroat",
+                             "Wild Growth",
+                             "Forest",
+                             "Goblin Brawler",
+                             "Consecrate Land",
+                             "Test Land Aura",
+                             "Optional Coat",
+                             "Roving Armorer",
+                             "Gift Coat",
+                             "Forced Coat",
+                             "Equipment Heir",
+                             "Fussy Bear",
+                             "Test Hex",
+                             "Curse Keeper",
+                             "Curse Mover",
+                             "Land Binder",
+                             "Sword Bearer"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -309,6 +356,18 @@ protected:
         return player->cmdUndoResolve(cmd, rc, ges);
     }
 
+    static Response::ResponseCode arrowToPlayer(Server_Player *player, const Server_Card *spell, Server_Player *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(spell->getZone()->getPlayer()->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        cmd.set_target_player_id(target->getPlayerId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdCreateArrow(cmd, rc, ges);
+    }
+
     static Response::ResponseCode arrow(Server_Player *player, const Server_Card *spell, const Server_Card *target)
     {
         Command_CreateArrow cmd;
@@ -331,8 +390,9 @@ protected:
         return resolve(caster, onStack);
     }
 
-    /// Enters a card from hand onto the battlefield by a move, as a client would, and returns it.
-    Server_Card *enter(Server_Player *player, const QString &name)
+    /// Enters a card from hand onto the battlefield by a move, as a client would, and returns it. @p promptOut gets
+    /// the question the move asked (an Aura entering without being cast asks what it enchants).
+    Server_Card *enter(Server_Player *player, const QString &name, ServerInfo_Prompt *promptOut = nullptr)
     {
         Server_Card *card = put(player, name, ZoneNames::HAND);
         GameCommand command;
@@ -347,6 +407,9 @@ protected:
         ResponseContainer rc(0);
         GameEventStorage ges;
         EXPECT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
+        if (promptOut) {
+            *promptOut = promptOf(ges);
+        }
         return player->getZones().value(ZoneNames::TABLE)->getCard(card->getId());
     }
 
@@ -395,6 +458,17 @@ protected:
         return -1;
     }
 
+    /// The index of the option that names player @p player (not a card) in @p prompt, or -1.
+    static int optionForPlayer(const ServerInfo_Prompt &prompt, const Server_Player *player)
+    {
+        for (int i = 0; i < prompt.options_size(); ++i) {
+            if (prompt.options(i).player_id() == player->getPlayerId() && prompt.options(i).card_id() == -1) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
     static Server_Card *offerOn(Server_Player *player)
     {
         for (Server_Card *card : player->getZones().value(ZoneNames::STACK)->getCards()) {
@@ -422,27 +496,34 @@ TEST_F(AttachNonSpellTest, SupportCheck)
           "DB$ Attach | Choices$ Equipment.YouCtrl | Defined$ Self | Optional$ True | Move$ True",
           "DB$ Attach | Object$ Remembered | Choices$ Creature.YouCtrl | Chooser$ You",
           "AB$ Attach | Cost$ 1 | ValidTgts$ Aura.AttachedTo Creature | Object$ Targeted | Choices$ Creature | "
-          "Move$ True"}) {
+          "Move$ True",
+          // ATTACH-PLAYER: a Curse's player host, named or picked.
+          "DB$ Attach | Defined$ Opponent", "DB$ Attach | Defined$ Player", "DB$ Attach | Defined$ Targeted",
+          "DB$ Attach | ValidTgts$ Player | Object$ Valid Aura.YouCtrl | Defined$ Targeted",
+          "DB$ Attach | Object$ Valid Aura.YouCtrl | PlayerChoices$ Opponent | ChoiceTitle$ Choose an opponent"}) {
         EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(line)), QStringList{}) << line;
     }
     // Players, a chosen host, an Aura moved by an earlier link's target (Aura Graft's GainControl takes it first),
     // several hosts and a host the ability both targets and names stay manual. The activated "move target Aura attached
     // to a creature" shape with `Choices$ Creature` is automated (attach_move_aura_test).
-    for (const char *line : {"DB$ Attach | ValidTgts$ Player", "DB$ Attach | Choices$ Opponent",
-                             "DB$ Attach | Choices$ Creature | Chooser$ Opponent",
-                             "DB$ Attach | Choices$ Creature.sharesControllerWith Targeted",
-                             "DB$ Attach | Choices$ Creature | Object$ Self | Defined$ Targeted",
-                             "DB$ Attach | Chooser$ You | Defined$ Self",
-                             "DB$ Attach | Choices$ Creature.YouCtrl | RememberAttached$ Maybe",
-                             "DB$ Attach | ValidTgts$ Creature | Move$ True | Choices$ Creature | Chooser$ Defined",
-                             "DB$ Attach | Choices$ Creature | PlayerChoices$ Player",
-                             "DB$ Attach | Object$ ParentTarget | Move$ True | Choices$ Permanent",
-                             "DB$ Attach | Defined$ Self & Remembered",
-                             "DB$ Attach | ValidTgts$ Creature | Defined$ Self", "DB$ Attach | Defined$ Valid Creature",
-                             "DB$ Attach", "DB$ Attach | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ MaxTargets",
-                             "DB$ Attach | ValidTgts$ Creature | TargetMax$ 2",
-                             "DB$ Attach | ValidTgts$ Equipment | Object$ Targeted | Defined$ Targeted",
-                             "DB$ Attach | ValidTgts$ Equipment | Object$ Targeted"}) {
+    for (const char *line :
+         {"DB$ Attach | ValidTgts$ Player", "DB$ Attach | Choices$ Opponent",
+          "DB$ Attach | Choices$ Creature | Chooser$ Opponent",
+          "DB$ Attach | Choices$ Creature.sharesControllerWith Targeted",
+          "DB$ Attach | Choices$ Creature | Object$ Self | Defined$ Targeted",
+          "DB$ Attach | Chooser$ You | Defined$ Self",
+          "DB$ Attach | Choices$ Creature.YouCtrl | RememberAttached$ Maybe",
+          "DB$ Attach | ValidTgts$ Creature | Move$ True | Choices$ Creature | Chooser$ Defined",
+          "DB$ Attach | Choices$ Creature | PlayerChoices$ Player",
+          "DB$ Attach | Object$ ParentTarget | Move$ True | Choices$ Permanent",
+          "DB$ Attach | Defined$ Self & Remembered", "DB$ Attach | ValidTgts$ Creature | Defined$ Self",
+          "DB$ Attach | Defined$ Valid Creature", "DB$ Attach",
+          "DB$ Attach | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ MaxTargets",
+          "DB$ Attach | ValidTgts$ Creature | TargetMax$ 2",
+          "DB$ Attach | ValidTgts$ Equipment | Object$ Targeted | Defined$ Targeted",
+          "DB$ Attach | ValidTgts$ Equipment | Object$ Targeted",
+          // ATTACH-PLAYER: a player target without a host form to read it, and two choice forms.
+          "DB$ Attach | ValidTgts$ Player", "DB$ Attach | Choices$ Creature | PlayerChoices$ Opponent"}) {
         EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(line)).isEmpty()) << line;
     }
     // A face whose only gap was the step is now fully automated.
@@ -822,6 +903,128 @@ TEST_F(AttachNonSpellTest, TheChosenEquipmentMovesToTheSourceAndUndoPutsItBack)
     EXPECT_EQ(mithril->getParentCard(), nullptr);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(sword->getParentCard(), isamaru);
+}
+
+TEST_F(AttachNonSpellTest, ACurseIsAttachedToTheTargetedPlayerAndUndoPutsItBack)
+{
+    // ATTACH-PLAYER: `DB$ Attach | ValidTgts$ Player | Object$ Valid Aura.YouCtrl | Defined$ Targeted`.
+    startGame();
+    Server_Card *hex = put(players[0], "Test Hex", ZoneNames::TABLE);
+    ASSERT_NE(hex, nullptr);
+    Server_Card *keeper = enter(players[0], "Curse Keeper");
+    ASSERT_NE(keeper, nullptr);
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr);
+    ASSERT_EQ(arrowToPlayer(players[0], offer, players[1]), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
+    EXPECT_EQ(hex->getEnchantedPlayerId(), players[1]->getPlayerId());
+    EXPECT_EQ(hex->getParentCard(), nullptr); // on a player, not a permanent
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(hex->getEnchantedPlayerId(), -1);
+}
+
+TEST_F(AttachNonSpellTest, PlayerChoicesAsksWhichOpponentAndMovesTheCurse)
+{
+    // ATTACH-PLAYER: the Curse starts on player A and `PlayerChoices$ Opponent` asks the caster which opponent.
+    startGame();
+    Server_Card *hex = put(players[0], "Test Hex", ZoneNames::TABLE);
+    ASSERT_NE(hex, nullptr);
+    hex->setEnchantedPlayerId(players[0]->getPlayerId());
+    Server_Card *mover = enter(players[0], "Curse Mover");
+    ASSERT_NE(mover, nullptr);
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr);
+    GameEventStorage asked;
+    ASSERT_EQ(resolve(players[0], offer, asked), Response::RespOk);
+    const ServerInfo_Prompt ask = promptOf(asked);
+    ASSERT_EQ(ask.kind(), ServerInfo_Prompt::PICK_PLAYER);
+    EXPECT_EQ(ask.options_size(), 2); // the two opponents, not the caster
+    EXPECT_EQ(optionForPlayer(ask, players[0]), -1);
+    const int pick = optionForPlayer(ask, players[2]);
+    ASSERT_GE(pick, 0);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], ask.prompt_id(), {unsigned(pick)}, done), Response::RespOk);
+    EXPECT_EQ(hex->getEnchantedPlayerId(), players[2]->getPlayerId());
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(hex->getEnchantedPlayerId(), players[0]->getPlayerId());
+}
+
+TEST_F(AttachNonSpellTest, AnAuraIsAttachedToATargetedLand)
+{
+    // ATTACH-NONCREATURE: an Aura on a non-creature permanent, judged by its Enchant restriction.
+    startGame();
+    Server_Card *growth = put(players[0], "Wild Growth", ZoneNames::TABLE);
+    Server_Card *forest = put(players[0], "Forest", ZoneNames::TABLE);
+    ASSERT_NE(growth, nullptr);
+    Server_Card *binder = enter(players[0], "Land Binder");
+    ASSERT_NE(binder, nullptr);
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr);
+    ASSERT_EQ(arrow(players[0], offer, forest), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
+    EXPECT_EQ(growth->getParentCard(), forest);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(growth->getParentCard(), nullptr);
+}
+
+TEST_F(AttachNonSpellTest, AnEquipmentCantBeAttachedToAPlayer)
+{
+    startGame();
+    Server_Card *sword = put(players[0], "Bonesplitter", ZoneNames::TABLE);
+    ASSERT_NE(sword, nullptr);
+    Server_Card *bearer = enter(players[0], "Sword Bearer");
+    ASSERT_NE(bearer, nullptr);
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr);
+    ASSERT_EQ(arrowToPlayer(players[0], offer, players[1]), Response::RespOk);
+    EXPECT_NE(resolve(players[0], offer), Response::RespOk); // an Equipment has no player to be attached to
+    EXPECT_EQ(sword->getParentCard(), nullptr);
+}
+
+TEST_F(AttachNonSpellTest, AnAuraMovedToTheBattlefieldChoosesAHostAndAttaches)
+{
+    // AURA-HOST (CR 303.4f): an Aura entering without being cast chooses a legal Enchant host as it enters.
+    startGame();
+    Server_Card *bears = put(players[0], "Grizzly Bears", ZoneNames::TABLE);
+    ASSERT_NE(bears, nullptr);
+    ServerInfo_Prompt ask;
+    Server_Card *aura = enter(players[0], "Holy Strength", &ask);
+    ASSERT_NE(aura, nullptr);
+    ASSERT_EQ(ask.kind(), ServerInfo_Prompt::PICK_CARDS);
+    const int pick = optionFor(ask, bears);
+    ASSERT_GE(pick, 0);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], ask.prompt_id(), {unsigned(pick)}, done), Response::RespOk);
+    EXPECT_EQ(aura->getParentCard(), bears);
+}
+
+TEST_F(AttachNonSpellTest, ACurseMovedToTheBattlefieldChoosesAPlayer)
+{
+    // AURA-HOST: `K:Enchant:Player` offers players: every one at the table for `Player`.
+    startGame();
+    ServerInfo_Prompt ask;
+    Server_Card *hex = enter(players[0], "Test Hex", &ask);
+    ASSERT_NE(hex, nullptr);
+    ASSERT_EQ(ask.kind(), ServerInfo_Prompt::PICK_PLAYER);
+    EXPECT_EQ(ask.options_size(), 3);
+    const int pick = optionForPlayer(ask, players[2]);
+    ASSERT_GE(pick, 0);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], ask.prompt_id(), {unsigned(pick)}, done), Response::RespOk);
+    EXPECT_EQ(hex->getEnchantedPlayerId(), players[2]->getPlayerId());
+    EXPECT_EQ(hex->getParentCard(), nullptr);
+}
+
+TEST_F(AttachNonSpellTest, AnAuraWithNoLegalHostIsLeftUnattached)
+{
+    startGame();
+    ServerInfo_Prompt ask;
+    Server_Card *aura = enter(players[0], "Holy Strength", &ask);
+    ASSERT_NE(aura, nullptr);
+    EXPECT_EQ(ask.options_size(), 0); // no creature to enchant: nothing to ask
+    EXPECT_EQ(aura->getParentCard(), nullptr);
 }
 
 TEST_F(AttachNonSpellTest, WithAutomationOffNothingIsOfferedAndAttachingByHandWorks)

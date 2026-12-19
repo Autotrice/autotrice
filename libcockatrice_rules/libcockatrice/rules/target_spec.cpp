@@ -12,25 +12,40 @@ TargetSpec TargetSpec::parse(const QString &text, bool allowX, bool allowCombatR
 {
     TargetSpec spec;
     QStringList cardParts;
-    bool anyTurnPlayerTerm = false; // a player term with no whose-turn restriction
+    bool anyTurnPlayerTerm = false;  // a player term with no whose-turn restriction
+    bool anyPlainPlayerTerm = false; // a player term without withMoreLandsThanYou
     for (const QString &alternative : text.trimmed().split(QLatin1Char(','))) {
         const QString part = alternative.trimmed();
         if (part == QLatin1String("Player")) {
             spec.players = Any;
             anyTurnPlayerTerm = true;
+            anyPlainPlayerTerm = true;
         } else if (part == QLatin1String("Opponent") || part == QLatin1String("Player.Opponent") ||
                    part == QLatin1String("Player.Other")) {
             anyTurnPlayerTerm = true;
+            anyPlainPlayerTerm = true;
             if (spec.players == None) {
                 spec.players = OpponentsOnly;
             }
         } else if (part == QLatin1String("Player.Opponent+Active")) {
             spec.activeOnly = true;
+            anyPlainPlayerTerm = true;
+            if (spec.players == None) {
+                spec.players = OpponentsOnly;
+            }
+        } else if (part == QLatin1String("Player.withMoreLandsThanYou")) {
+            spec.moreLandsThanYou = true;
+            anyTurnPlayerTerm = true;
+            spec.players = Any;
+        } else if (part == QLatin1String("Opponent.withMoreLandsThanYou")) {
+            spec.moreLandsThanYou = true;
+            anyTurnPlayerTerm = true;
             if (spec.players == None) {
                 spec.players = OpponentsOnly;
             }
         } else if (part == QLatin1String("Any")) {
             anyTurnPlayerTerm = true;
+            anyPlainPlayerTerm = true;
             spec.players = Any;
             spec.cardTerms.append(part);
             cardParts << QStringLiteral("Creature") << QStringLiteral("Planeswalker") << QStringLiteral("Battle");
@@ -56,8 +71,10 @@ TargetSpec TargetSpec::parse(const QString &text, bool allowX, bool allowCombatR
             cardParts.append(part);
         }
     }
-    // The broader term wins: `Player,Player.Opponent+Active` allows any player on any turn.
+    // The broader term wins: `Player,Player.Opponent+Active` allows any player on any turn, and
+    // `Player,Opponent.withMoreLandsThanYou` allows any player, lands or not.
     spec.activeOnly = spec.activeOnly && !anyTurnPlayerTerm;
+    spec.moreLandsThanYou = spec.moreLandsThanYou && !anyPlainPlayerTerm;
     if (!cardParts.isEmpty()) {
         spec.hasCards = true;
         spec.cards = ValidSelector::parse(cardParts.join(QLatin1Char(',')), allowX, false, allowCombatRefs);
@@ -119,25 +136,18 @@ CounterKinds CounterKinds::parse(const QString &text)
 QStringList targetCountReasons(const ScriptAbility &ability, const QMap<QString, QString> &svars)
 {
     QStringList reasons;
-    const auto read = [&](const QString &key, int *number) {
-        const QString text = ability.param(key, QStringLiteral("1")).trimmed();
-        bool isNumber = false;
-        *number = text.toInt(&isNumber);
-        if (!isNumber) {
-            const CountExpr expr = CountExpr::parseAmount(text, svars);
-            if (!ability.has(QStringLiteral("ValidTgts")) || !expr.isSupported() || expr.usesTarget() ||
-                expr.usesParentTarget()) {
-                reasons.append(QStringLiteral("expr:%1.%2").arg(ability.api, key));
-            }
+    const TargetCountBounds bounds = targetCountBounds(ability);
+    const bool minIsNumber = !bounds.amounts.contains(QStringLiteral("TargetMin"));
+    const bool maxIsNumber = !bounds.amounts.contains(QStringLiteral("TargetMax"));
+    for (const QString &key : bounds.amounts) {
+        const CountExpr expr = CountExpr::parseAmount(ability.param(key).trimmed(), svars);
+        if (!ability.has(QStringLiteral("ValidTgts")) || !expr.isSupported() || expr.usesTarget() ||
+            expr.usesParentTarget()) {
+            reasons.append(QStringLiteral("expr:%1.%2").arg(ability.api, key));
         }
-        return isNumber;
-    };
-    int min = 0;
-    int max = 0;
-    const bool minIsNumber = read(QStringLiteral("TargetMin"), &min);
-    const bool maxIsNumber = read(QStringLiteral("TargetMax"), &max);
-    if ((minIsNumber && min < 0) || (maxIsNumber && max < 1) ||
-        (minIsNumber && maxIsNumber && ability.has(QStringLiteral("TargetMin")) && min > max)) {
+    }
+    if ((minIsNumber && bounds.min < 0) || (maxIsNumber && bounds.max < 1) ||
+        (minIsNumber && maxIsNumber && ability.has(QStringLiteral("TargetMin")) && bounds.min > bounds.max)) {
         reasons.append(QStringLiteral("targets:many"));
     }
     // "X target lands" with a cost of X: nothing ties the X that was paid to the number of targets.
@@ -147,6 +157,29 @@ QStringList targetCountReasons(const ScriptAbility &ability, const QMap<QString,
         reasons.append(QStringLiteral("expr:%1.Cost").arg(ability.api));
     }
     return reasons;
+}
+
+TargetCountBounds targetCountBounds(const ScriptAbility &ability)
+{
+    TargetCountBounds bounds;
+    // Forge's default minimum: none when the link may take several targets, one otherwise. A divided link takes
+    // several even without TargetMax$ (DividedAsYouChoose$ N splits N among them).
+    bounds.min = mayTakeSeveralTargets(ability) || ability.has(QStringLiteral("DividedAsYouChoose")) ? 0 : 1;
+    const auto read = [&](const QString &key, int *number) {
+        if (!ability.has(key)) {
+            return;
+        }
+        bool isNumber = false;
+        const int value = ability.param(key).trimmed().toInt(&isNumber);
+        if (isNumber) {
+            *number = value;
+        } else {
+            bounds.amounts.append(key);
+        }
+    };
+    read(QStringLiteral("TargetMax"), &bounds.max);
+    read(QStringLiteral("TargetMin"), &bounds.min);
+    return bounds;
 }
 
 TargetZones TargetZones::parse(const ScriptAbility &ability)

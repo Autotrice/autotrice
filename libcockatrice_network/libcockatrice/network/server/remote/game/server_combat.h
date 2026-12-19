@@ -225,6 +225,18 @@ public:
     void fillInfo(ServerInfo_Combat *info) const;
 };
 
+/// SKIP-PHASE: one pending step/phase skip, as COMBAT-UNDO snapshots it (Server_Game::phaseSkipsSnapshot). Kept
+/// plain so a combat snapshot can hold it without the game's private rules state.
+struct PhaseSkipState
+{
+    int id = 0;
+    int playerId = -1;
+    quint32 phaseMask = 0;
+    int span = 0;
+    bool live = true;
+    bool used = false;
+};
+
 /// COMBAT-UNDO: what the server's own step changes after a combat damage deal (damage -> end of combat -> second main
 /// phase) did, kept with the deal's ResolveRecord so the deal can still be undone. Taken before the first hop; the
 /// hops fill in the rest. When something besides the step change happened, `blockedBy` says what and undo refuses.
@@ -250,10 +262,11 @@ struct CombatAdvance
     int phaseAfter = -1;
     int activePlayer = -1;
     int turnEpoch = -1;
-    int offeredPhases = 0; ///< Server_Game::offeredPhasesThisTurn before the hops
-    int stopsNotified = 0; ///< and stopsNotifiedThisTurn
-    CombatState combat;    ///< the whole combat before the hops
-    QList<Flag> attacking; ///< permanents that carried the attacking flag before the hops
+    int offeredPhases = 0;                  ///< Server_Game::offeredPhasesThisTurn before the hops
+    int stopsNotified = 0;                  ///< and stopsNotifiedThisTurn
+    QList<PhaseSkipState> phaseSkipsBefore; ///< and the pending phase skips
+    CombatState combat;                     ///< the whole combat before the hops
+    QList<Flag> attacking;                  ///< permanents that carried the attacking flag before the hops
     QList<ExpiredStatic> statics;
     QList<ExpiredBuff> buffs;
     QString blockedBy; ///< non-empty: undo is refused with this reason

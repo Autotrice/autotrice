@@ -86,6 +86,7 @@ DamageDoneSpec DamageDoneSpec::parse(const ScriptAbility &trigger)
     DamageDoneSpec spec;
     spec.once = trigger.api == QLatin1String("DamageDoneOnce");
     spec.dealtOnce = trigger.api == QLatin1String("DamageDealtOnce");
+    spec.all = trigger.api == QLatin1String("DamageAll");
     const QString prefix = QStringLiteral("trigger-param:") + trigger.api + QLatin1Char('.');
 
     static const QSet<QString> known = {"Execute",     "OptionalDecider", "TriggerZones",
@@ -111,8 +112,8 @@ DamageDoneSpec DamageDoneSpec::parse(const ScriptAbility &trigger)
     if (trigger.has(QStringLiteral("DamageAmount"))) {
         static const QRegularExpression compare(QStringLiteral("^(EQ|NE|GE|GT|LE|LT)(\\d+)$"));
         const auto match = compare.match(trigger.param(QStringLiteral("DamageAmount")).trimmed());
-        // The Once forms judge a batch's total, which is not known when each hit is matched: they stay manual.
-        if (match.hasMatch() && !spec.once && !spec.dealtOnce) {
+        // The Once and All forms judge a batch's total, which is not known when each hit is matched: they stay manual.
+        if (match.hasMatch() && !spec.once && !spec.dealtOnce && !spec.all) {
             spec.amountCompare = match.captured(1);
             spec.amountOperand = match.captured(2).toInt();
         } else {
@@ -191,7 +192,8 @@ void registerDamageDoneTrigger(TriggerModeRegistry &registry)
 {
     TriggerMode mode;
     mode.name = QStringLiteral("DamageDone");
-    mode.apis = {QStringLiteral("DamageDone"), QStringLiteral("DamageDoneOnce"), QStringLiteral("DamageDealtOnce")};
+    mode.apis = {QStringLiteral("DamageDone"), QStringLiteral("DamageDoneOnce"), QStringLiteral("DamageDealtOnce"),
+                 QStringLiteral("DamageAll")};
     mode.parse = parseDamageDone;
     mode.checksChain = true;
 

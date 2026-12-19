@@ -96,13 +96,15 @@ struct ReplacementSpec
         /// Scrivener, Bard style). Each draw is replaced individually (CR 121.6).
         DrawAmountLine,
         /// `Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell | Layer$ CantHappen` (\"This spell can't be
-        /// countered\"). Casting it is automated; the server's event gate refuses any automated Counter aimed at
-        /// the spell, so it is never countered (resolve by hand).
+        /// countered\"). Casting it is automated; an automated Counter aimed at it is skipped (the counterspell
+        /// resolves and does nothing). A `CheckSVar$`/`IsPresent$` condition is judged when the counter resolves
+        /// (CR 101.2), never when the target is picked.
         SelfCantBeCountered,
-        /// `Event$ Counter | ValidSA$ Spell[.<props>][,...] [| ValidCard$ <selector>] | Layer$ CantHappen |
-        /// ActiveZones$ Battlefield` on a permanent (Rhythm of the Wild, Chimil, Nezahal style: "spells you control
-        /// can't be countered"). The server's event gate refuses an automated Counter aimed at a spell the
-        /// `counterGrant` selectors match, judged from the permanent's controller ("You").
+        /// `Event$ Counter | ValidSA$ Spell[.<props>][,...] [| ValidCard$ <selector>] [| ValidCause$ <selector>]
+        /// [| CheckSVar$ ...] | Layer$ CantHappen [| ActiveZones$ Battlefield]` on a permanent or held by an Effect
+        /// (Rhythm of the Wild, Chimil, Autumn's Veil, Insist style: "spells you control can't be countered"). The
+        /// server skips an automated Counter aimed at a spell the `counterGrant` selectors match, judged from the
+        /// holder's controller ("You"); its condition and cause are judged as the counter resolves (CR 101.2).
         GrantedCantBeCountered,
         /// C3a: `Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ <selector> | DamageTarget$ Self |
         /// ReplaceWith$ <SVar: DB$ ReplaceEffect | VarName$ Affected | VarValue$ Self | VarType$ Card>` on a permanent
@@ -121,6 +123,10 @@ struct ReplacementSpec
         /// `Shuffle$`, `NoShuffle$`, `LibraryPosition$`) whose `moveBody` is supported. The card goes to that zone
         /// instead; moveVerdict applies it to automated and manual moves alike (a library destination says where).
         MoveBodyLine,
+        /// S2a2: `Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | DayTime$ Neither | ReplaceWith$
+        /// <SVar: DB$ DayTime | Value$ Day|Night>` (Brimstone Vandal, Firmament Sage, The Celestus style): as the card
+        /// enters, it becomes day (or night) if it is neither. The server keeps the day/night state.
+        EnterDayTimeLine,
     };
 
     /// Events an automated resolve can cause, as a bit set (see events).
@@ -148,6 +154,9 @@ struct ReplacementSpec
     /// `Event$ Moved` zone filters (Forge names, `Battlefield`, `Graveyard`, ...); empty means any.
     QStringList origins;
     QStringList destinations;
+    /// `ActiveZones$` (Forge zone names, comma-separated); empty when the line names none. A holder's line is active
+    /// only while the holder is in one of these zones (an Effect's line is active while the Effect is).
+    QStringList activeZones;
     QString validCard; ///< ValidCard$ (Moved) or ValidTarget$ (DamageDone), verbatim.
 
     /**
@@ -161,6 +170,9 @@ struct ReplacementSpec
      *   (`PlayerCountPlayers$LowestLifeTotal`).
      * - `ConditionNotYourTurn`: enters tapped when the controller is not the active player
      *   (`ConditionPlayerTurn$ False`).
+     * - `ConditionStartingPlayerTurns`: enters tapped when the controller's `Count$StartingPlayer.<a>.<b>` value
+     *   (plus their own turn count for `Count$YourTurns/Plus.`) satisfies `compare` (Captivating Crossroads,
+     *   Desert Cenote, Potential Horizon).
      * - `UnlessPayLife`: prompts the controller (`UNLESS_PAY`) to pay `payLife` life or enter tapped
      *   (shocklands `PayLife<2>`, bolt-land MDFCs `PayLife<3>`).
      * - `UnlessReveal`: prompts the controller (`UNLESS_PAY`) to reveal a hand card matching `selector` or enter
@@ -175,15 +187,21 @@ struct ReplacementSpec
             ConditionOpponents,
             ConditionLowestLife,
             ConditionNotYourTurn,
+            ConditionStartingPlayerTurns,
             UnlessPayLife,
             UnlessReveal,
         };
         Mode mode = Unconditional;
         ValidSelector selector;   ///< ConditionPresent; UnlessReveal: the hand cards that may be revealed
-        ConditionCompare compare; ///< ConditionPresent / ConditionOpponents / ConditionLowestLife
-        int payLife = 0;          ///< UnlessPayLife (> 0)
-        QString counterType;      ///< Unconditional: it also enters with `counterCount` counters of this type
-        int counterCount = 0;     ///< 0 when the line puts no counters
+        ConditionCompare compare; ///< ConditionPresent / ConditionOpponents / ConditionLowestLife / StartingPlayerTurns
+        /// ConditionStartingPlayerTurns: `Count$StartingPlayer.<starting>.<otherwise>`: the value added for the
+        /// starting player and for anyone else.
+        int startingValue = 0;
+        int otherwiseValue = 0;
+        bool usesYourTurns = false; ///< the expression also added the controller's own turn count (`Count$YourTurns`)
+        int payLife = 0;            ///< UnlessPayLife (> 0)
+        QString counterType;        ///< Unconditional: it also enters with `counterCount` counters of this type
+        int counterCount = 0;       ///< 0 when the line puts no counters
     } enterTapped;
 
     /**
@@ -412,7 +430,10 @@ struct ReplacementSpec
         {
             Mill,
             GainLife,
-            PutCounter ///< `DB$ PutCounter | Defined$ Self`: counters on the holder (Force Bubble, Nine Lives style)
+            PutCounter, ///< `DB$ PutCounter | Defined$ Self`: counters on the holder (Force Bubble, Nine Lives style)
+            /// S2b: `DB$ ReplaceEffect | VarName$ Affected | VarValue$ <where> | VarType$ Card|Player` or
+            /// `DB$ ReplaceSplitDamage | DamageTarget$ <where>`: the damage is dealt to `redirectTo` instead.
+            Redirect
         };
         enum Who
         {
@@ -420,8 +441,20 @@ struct ReplacementSpec
             You,       ///< `Defined$ You` (or omitted): the holder's controller
             Opponents, ///< `Defined$ Opponent`: each opponent of the holder's controller
         };
+        /// S2b: where a `Redirect` body sends the damage.
+        enum RedirectTo
+        {
+            Holder,           ///< `VarValue$ Self` / `EffectSource`: this permanent
+            Controller,       ///< `VarValue$ You`: the holder's controller
+            SourceController, ///< `VarValue$ ReplacedSourceController`: the damage source's controller
+            Remembered        ///< `VarValue$ Remembered`: the card or player the holder remembers
+        };
         Api api = Mill;
         Who who = Victim;
+        RedirectTo redirectTo = Holder;
+        /// S2b: `ReplaceSplitDamage` sends at most this much (`Amount$`, default 1) and the rest is dealt normally;
+        /// 0 sends all of it.
+        int split = 0;
         int multiplier = 1;  ///< `ReplaceCount$DamageAmount` (1) or `/Twice` (2)
         QString counterType; ///< PutCounter: Forge's name (`DEPLETION`, `P1P1`)
         int fixedCount = 0;  ///< PutCounter: a literal `CounterNum$ N` (then `multiplier` is unused); 0 = the amount
@@ -494,6 +527,18 @@ struct ReplacementSpec
         bool shuffle = false;   ///< `Shuffle$ True` (Library)
     } enterRedirect;
 
+    /// `EnterDayTime`: a `DayTime$ Neither` enter line makes it day (or night) as the card enters.
+    struct EnterDayTime
+    {
+        enum Value
+        {
+            Day,
+            Night,
+        };
+        bool present = false;
+        Value value = Day; ///< the `DB$ DayTime | Value$` of the body
+    } enterDayTime;
+
     /// C1-9: a body that is itself `DB$ Draw | Defined$ <You / ReplacedPlayer / both> | NumCards$ <N or
     /// ReplaceCount$Number/Plus.N>`. The draw gate turns it into draws by other players instead of running a handler.
     struct DrawBody
@@ -517,14 +562,25 @@ struct ReplacementSpec
         Untapped
     };
     HolderState entersTappedHolder = HolderState::Any;
+    /// `EntersTappedLine`: the body's `SubAbility$` is the self-exile tail
+    /// (`DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile`): the Effect is used up once the line
+    /// has applied (Edgar, Master Machinist; Loch Larent's boon).
+    bool entersTappedSelfExile = false;
 
-    /// `RememberedEntersWithCounters`: the counters the remembered card enters with, and the type restriction beyond
-    /// `IsRemembered` (Heroic Return's `Hero.IsRemembered`; empty/`Card` for no further restriction).
+    /// `RememberedEntersWithCounters`: the counters an entering card gets from an Effect's or a permanent's
+    /// `Event$ Moved | Destination$ Battlefield | ReplaceWith$ <DB$ PutCounter | Defined$ ReplacedCard | ETB$ True>`
+    /// line. The subject is `ValidCard$`: `<selector>.IsRemembered` (the Effect remembered it; Heroic Return's
+    /// `Hero.IsRemembered`), `Card.EffectSource` (it is the Effect's own source card), or any other selector the
+    /// server can judge (Arlinn's `Creature.YouCtrl`).
     struct RememberedCounters
     {
-        ValidSelector validCard;
+        ValidSelector validCard;     ///< the entering card must match (empty when the subject is only `.IsRemembered`)
+        bool needsRemembered = true; ///< the subject was `<selector>.IsRemembered`: the card is in the Effect's set
+        bool effectSource = false;   ///< the subject was `Card.EffectSource`: the card is the Effect's source card
         QStringList counterTypes;
-        int counterNum = 0;
+        int counterNum = 0;          ///< literal `CounterNum$`
+        QString counterExpr;         ///< `CounterNum$` as a `CountExpr` when not a literal (`Count$ChosenNumber`, ...)
+        bool afterSelfExile = false; ///< the body's `SubAbility$` is the self-exile tail
     } rememberedCounters;
 
     /**
@@ -587,6 +643,13 @@ struct ReplacementSpec
         QList<ValidSelector> spells;
         ValidSelector validCard;
         bool hasValidCard = false;
+        /// `ValidCause$`: the countering spell (Autumn's Veil: "by blue or black spells"), judged when the counter
+        /// resolves. `Spell` is read as `Card`, like ValidSA$.
+        ValidSelector cause;
+        bool hasValidCause = false;
+        /// `CheckSVar$`/`SVarCompare$`, `IsPresent$`/...: the shield holds only while the condition does. It is
+        /// judged when the counter resolves (CR 101.2), never when the target is picked.
+        StaticCondition condition;
     } counterGrant;
 
     /// False when a Moved line names zones that this move (Forge zone names; empty = unspecified)
@@ -608,7 +671,7 @@ struct ReplacementSpec
                kind == EntersUntappedLine || kind == RememberedEntersWithCounters || kind == LifeGainAmountLine ||
                kind == RollDiceAdvantageLine || kind == DamageCounterRemovalLine || kind == DrawAmountLine ||
                kind == SelfCantBeCountered || kind == GrantedCantBeCountered || kind == DamageRedirectLine ||
-               kind == DamageBodyLine || kind == MoveBodyLine;
+               kind == DamageBodyLine || kind == MoveBodyLine || kind == EnterDayTimeLine;
     }
     [[nodiscard]] QString reason() const
     {

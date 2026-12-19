@@ -114,6 +114,12 @@ struct TriggerEvent
     // it blocks.
     QString produced;              ///< TapsForMana events: the mana letters the tap added
     rules::CardFacts blockerFacts; ///< the blocker's facts (blocking set)
+    // Attached events: the subject is the card that became attached, `facts` its facts then and controllerId its
+    // controller. attachedTo is the permanent (or player) it attached to.
+    QPointer<QObject> attachedTo;     ///< the permanent it attached to (a Server_Card)
+    int attachedToZoneChanges = 0;    ///< that permanent's zone-change count at event time
+    int attachedToControllerId = -1;  ///< who controlled it then
+    rules::CardFacts attachedToFacts; ///< its facts, captured at event time
     // DamageDone events: the subject is the source of the damage, `facts` its facts when it dealt it and
     // controllerId its controller. One event per source and damaged thing.
     bool damageToPlayer = false;   ///< a player was damaged (damagedPlayerId); otherwise a card (damagedCard)

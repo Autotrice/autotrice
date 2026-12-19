@@ -34,12 +34,14 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/trigger_spec.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 namespace
 {
+
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 class LowestRng : public RNG_Abstract
 {
@@ -93,6 +95,19 @@ const char *kScripts[][2] = {
     {"venture",
      "Name:Test Venture\nManaCost:1 W\nTypes:Sorcery\nA:SP$ Venture | SpellDescription$ Venture into the dungeon.\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"watcher", "Name:Test Dungeon Watcher\nManaCost:1 W\nTypes:Enchantment\n"
+                "T:Mode$ DungeonCompleted | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigDraw | "
+                "TriggerDescription$ Whenever you complete a dungeon, draw a card.\n"
+                "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
+    {"opponentwatcher", "Name:Test Opponent Dungeon Watcher\nManaCost:1 W\nTypes:Enchantment\n"
+                        "T:Mode$ DungeonCompleted | ValidPlayer$ Opponent | TriggerZones$ Battlefield | "
+                        "Execute$ TrigLife | TriggerDescription$ Whenever an opponent completes a dungeon, gain 1 "
+                        "life.\n"
+                        "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"graveyardwatcher", "Name:Test Graveyard Dungeon Watcher\nManaCost:B\nTypes:Creature Zombie\nPT:1/1\n"
+                         "T:Mode$ DungeonCompleted | ValidPlayer$ You | TriggerZones$ Graveyard | Execute$ TrigDraw | "
+                         "TriggerDescription$ Whenever you complete a dungeon, draw a card.\n"
+                         "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
 };
 
 const char *kDungeons[][2] = {
@@ -116,6 +131,9 @@ std::string makeDeck()
     for (int i = 0; i < 4; ++i) {
         deck.addCard("Test Venture", "main");
     }
+    deck.addCard("Test Dungeon Watcher", "main");
+    deck.addCard("Test Opponent Dungeon Watcher", "main");
+    deck.addCard("Test Graveyard Dungeon Watcher", "main");
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -315,6 +333,45 @@ protected:
         ASSERT_TRUE(ask.has_prompt());
         ASSERT_EQ(answer(player, ask.prompt().prompt_id(), {option}, next), Response::RespOk);
     }
+
+    /// Resolves @p card through the command pipeline, which offers the triggers its effects noted. The plain resolve
+    /// helper calls the command directly and so sees none of them.
+    static Response::ResponseCode resolveCommand(Server_Player *player, Server_Card *card, GameEventStorage &ges)
+    {
+        Command_ResolveCard cmd;
+        cmd.set_card_id(card->getId());
+        ResponseContainer rc(0);
+        GameCommand command;
+        *command.MutableExtension(Command_ResolveCard::ext) = cmd;
+        return player->processGameCommand(command, rc, ges);
+    }
+
+    /// The trigger offer named @p name on @p player's stack, or null.
+    static Server_Card *offerNamed(Server_Player *player, const QString &name)
+    {
+        for (Server_Card *card : player->getZones().value(ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger() && card->getName() == name) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+
+    static int handSize(Server_Player *player)
+    {
+        return int(player->getZones().value(ZoneNames::HAND)->getCards().size());
+    }
+
+    /// Ventures @p player into Test Tomb (one room), so its bottom room ability is on the stack.
+    void enterTomb(Server_Player *player)
+    {
+        GameEventStorage first;
+        ASSERT_EQ(castVenture(player, first), Response::RespOk);
+        GameEventStorage entered;
+        pick(player, first, 1, entered); // Test Tomb (keys are sorted)
+        ASSERT_NE(dungeonOf(player), nullptr);
+        ASSERT_EQ(dungeonOf(player)->getName(), QStringLiteral("Test Tomb"));
+    }
 };
 
 TEST_F(VentureTest, SupportCheck)
@@ -454,6 +511,99 @@ TEST_F(VentureTest, NoCommandZoneIsRefused)
     GameEventStorage ges;
     EXPECT_NE(castVenture(a, ges), Response::RespOk);
     EXPECT_EQ(topOfStack(a)->getName(), QStringLiteral("Test Venture"));
+}
+
+TEST_F(VentureTest, DungeonCompletedTriggerParses)
+{
+    using rules::ScriptAbility;
+    using rules::TriggerSpec;
+    for (const char *line : {"Mode$ DungeonCompleted | ValidPlayer$ You | Execute$ T",
+                             "Mode$ DungeonCompleted | ValidPlayer$ Opponent | Execute$ T",
+                             "Mode$ DungeonCompleted | ValidPlayer$ Player | Execute$ T",
+                             "Mode$ DungeonCompleted | TriggerZones$ Graveyard | Execute$ T"}) {
+        const TriggerSpec spec = TriggerSpec::parse(ScriptAbility::parse(line));
+        EXPECT_TRUE(spec.matches(TriggerSpec::Event::DungeonCompleted))
+            << line << " " << spec.unsupported.join(",").toStdString();
+    }
+    const TriggerSpec bogus =
+        TriggerSpec::parse(ScriptAbility::parse("Mode$ DungeonCompleted | ValidPlayer$ Monarch | Execute$ T"));
+    EXPECT_FALSE(bogus.matches(TriggerSpec::Event::DungeonCompleted));
+    EXPECT_TRUE(bogus.unsupported.contains("trigger-param:DungeonCompleted.ValidPlayer"));
+}
+
+TEST_F(VentureTest, DungeonCompletedTriggerFiresOnCompletion)
+{
+    startGame();
+    Server_Player *a = players[0];
+    put(a, "Test Dungeon Watcher", ZoneNames::TABLE);
+    enterTomb(a);
+    const int hand = handSize(a);
+    GameEventStorage doorRes;
+    ASSERT_EQ(resolveCommand(a, topOfStack(a), doorRes), Response::RespOk);
+    EXPECT_EQ(dungeonOf(a), nullptr);
+    EXPECT_EQ(a->getCompletedDungeons(), (QStringList{QStringLiteral("Test Tomb")}));
+
+    Server_Card *offer = offerNamed(a, QStringLiteral("Test Dungeon Watcher"));
+    ASSERT_NE(offer, nullptr);
+    GameEventStorage resolved;
+    ASSERT_EQ(resolveCommand(a, offer, resolved), Response::RespOk);
+    EXPECT_EQ(handSize(a), hand + 1);
+}
+
+TEST_F(VentureTest, DungeonCompletedTriggerInAGraveyardFires)
+{
+    startGame();
+    Server_Player *a = players[0];
+    put(a, "Test Graveyard Dungeon Watcher", ZoneNames::GRAVE);
+    enterTomb(a);
+    GameEventStorage doorRes;
+    ASSERT_EQ(resolveCommand(a, topOfStack(a), doorRes), Response::RespOk);
+    EXPECT_NE(offerNamed(a, QStringLiteral("Test Graveyard Dungeon Watcher")), nullptr);
+}
+
+TEST_F(VentureTest, DungeonCompletedYouTriggerDoesNotFireForAnotherPlayer)
+{
+    startGame();
+    Server_Player *a = players[0];
+    Server_Player *b = players[1];
+    put(b, "Test Dungeon Watcher", ZoneNames::TABLE);
+    enterTomb(a);
+    GameEventStorage doorRes;
+    ASSERT_EQ(resolveCommand(a, topOfStack(a), doorRes), Response::RespOk);
+    EXPECT_EQ(offerNamed(b, QStringLiteral("Test Dungeon Watcher")), nullptr);
+}
+
+TEST_F(VentureTest, DungeonCompletedOpponentTriggerFiresForAnotherPlayersCompletion)
+{
+    startGame();
+    Server_Player *a = players[0];
+    Server_Player *b = players[1];
+    put(b, "Test Opponent Dungeon Watcher", ZoneNames::TABLE);
+    enterTomb(a);
+    GameEventStorage doorRes;
+    ASSERT_EQ(resolveCommand(a, topOfStack(a), doorRes), Response::RespOk);
+    EXPECT_NE(offerNamed(b, QStringLiteral("Test Opponent Dungeon Watcher")), nullptr);
+}
+
+TEST_F(VentureTest, UndoOfCompletionRemovesTheDungeonAndItsTrigger)
+{
+    startGame();
+    Server_Player *a = players[0];
+    put(a, "Test Dungeon Watcher", ZoneNames::TABLE);
+    enterTomb(a);
+    GameEventStorage doorRes;
+    ASSERT_EQ(resolveCommand(a, topOfStack(a), doorRes), Response::RespOk);
+    ASSERT_EQ(dungeonOf(a), nullptr);
+    ASSERT_EQ(a->getCompletedDungeons(), (QStringList{QStringLiteral("Test Tomb")}));
+    ASSERT_NE(offerNamed(a, QStringLiteral("Test Dungeon Watcher")), nullptr);
+
+    ASSERT_EQ(undoResolve(a), Response::RespOk);
+    EXPECT_TRUE(a->getCompletedDungeons().isEmpty());
+    Server_Card *back = dungeonOf(a);
+    ASSERT_NE(back, nullptr);
+    EXPECT_EQ(back->getName(), QStringLiteral("Test Tomb"));
+    EXPECT_EQ(roomOf(back), 1);
+    EXPECT_EQ(offerNamed(a, QStringLiteral("Test Dungeon Watcher")), nullptr);
 }
 
 } // namespace

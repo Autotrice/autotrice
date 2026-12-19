@@ -27,4 +27,8 @@ message Response_ValidTargets {
     repeated CardRef legal_cards = 3;
     repeated CardRef unknown_cards = 4;
     repeated sint32 legal_player_ids = 5;
+    // How many targets the first targeted link of the chain takes: the fewest and the most the client may pick.
+    // min_targets is 0 for an "any number" link and max_targets is above 1 for a divided one.
+    optional sint32 min_targets = 6 [default = 1];
+    optional sint32 max_targets = 7 [default = 1];
 }

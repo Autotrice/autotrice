@@ -1,6 +1,7 @@
 #include "animate_spec.h"
 
 #include "ability_grant.h"
+#include "attach_spec.h"
 #include "effect_registry.h"
 #include "effects/effect_static.h"
 #include "keyword_grant.h"
@@ -622,19 +623,60 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                 refuse(spec, QStringLiteral("param:") + key);
             }
         } else if (key == QLatin1String("Keywords")) {
-            ScriptAbility grant;
-            grant.kind = QStringLiteral("Mode");
-            grant.api = QStringLiteral("Continuous");
-            grant.params = {{QStringLiteral("Affected"), QStringLiteral("Card.Self")},
-                            {QStringLiteral("AddKeyword"), value}};
-            const KeywordGrant parsed = KeywordGrant::parse(grant);
-            for (const QString &keyword : parsed.keywords) {
-                if (!spec.keywords.contains(keyword)) {
-                    spec.keywords.append(keyword);
+            QStringList plain;
+            for (const QString &raw : value.split(QLatin1Char('&'))) {
+                const QString keyword = raw.trimmed();
+                if (keyword.isEmpty()) {
+                    continue;
+                }
+                // M5c: `Enchant:Creature` is the Aura's enchant restriction, not a keyword the keyword walk grants.
+                AttachSpec::Enchant enchant;
+                if (AttachSpec::parseEnchant(keyword, enchant)) {
+                    if (!enchant.isSupported() || enchant.playerTarget) {
+                        refuse(spec, QStringLiteral("keyword:") + keyword);
+                    } else if (!spec.enchantKeywords.contains(keyword)) {
+                        spec.enchantKeywords.append(keyword);
+                    }
+                    continue;
+                }
+                plain.append(keyword);
+            }
+            if (!plain.isEmpty()) {
+                ScriptAbility grant;
+                grant.kind = QStringLiteral("Mode");
+                grant.api = QStringLiteral("Continuous");
+                grant.params = {{QStringLiteral("Affected"), QStringLiteral("Card.Self")},
+                                {QStringLiteral("AddKeyword"), plain.join(QLatin1Char('&'))}};
+                const KeywordGrant parsed = KeywordGrant::parse(grant);
+                for (const QString &keyword : parsed.keywords) {
+                    if (!spec.keywords.contains(keyword)) {
+                        spec.keywords.append(keyword);
+                    }
+                }
+                for (const QString &reason : parsed.unsupported) {
+                    refuse(spec, reason);
                 }
             }
-            for (const QString &reason : parsed.unsupported) {
-                refuse(spec, reason);
+        } else if (key == QLatin1String("RemoveThisAbility")) {
+            // M5c: the ability that made this animation is removed while it stands (a Licid's aura animation).
+            if (isTrue(value)) {
+                spec.removeThisAbility = true;
+            } else {
+                refuse(spec, QStringLiteral("param:") + key);
+            }
+        } else if (key == QLatin1String("RevertCost")) {
+            // M5c: what may be paid to end the animation early. Read and kept on the buff; the payment is by hand.
+            if (value.isEmpty()) {
+                refuse(spec, QStringLiteral("param:") + key);
+            } else {
+                spec.revertCost = value;
+            }
+        } else if (key == QLatin1String("RemoveEnchantmentTypes")) {
+            // M5c: the enchantment subtypes go (layer 4), like RemoveSubTypes: the added ones come after.
+            if (isTrue(value)) {
+                spec.removeEnchantmentTypes = true;
+            } else {
+                refuse(spec, QStringLiteral("param:") + key);
             }
         } else if (key == QLatin1String("Duration")) {
             if (value == QLatin1String("UntilEndOfTurn")) {

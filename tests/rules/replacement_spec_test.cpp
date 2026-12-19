@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
 
@@ -351,7 +352,7 @@ TEST(ReplacementEnterTapped, ConditionalAndPayLifeModes)
         unknownSvar.replacements.append(ScriptAbility::parse(rLine));
         unknownSvar.svars.insert(
             "LandTapped", "DB$ Tap | Defined$ Self | ETB$ True | ConditionCheckSVar$ X | ConditionSVarCompare$ LT1");
-        unknownSvar.svars.insert("X", "Count$StartingPlayer.0.1");
+        unknownSvar.svars.insert("X", "Count$ValidHand Card.YouOwn");
         EXPECT_EQ(parse(unknownSvar).kind, ReplacementSpec::Unsupported);
     }
 }
@@ -1104,4 +1105,242 @@ TEST(ReplacementRunChain, UnreadableDrawBodiesStayRefused)
     CardFace number = drawFace("Event$ DrawCards | ValidPlayer$ Opponent | Number$ GE3 | ReplaceWith$ Body",
                                "DB$ Draw | Defined$ You");
     EXPECT_FALSE(parse(number).bodySupported(number));
+}
+
+// S2a2: an enter-tapped line held by an Effect (no ActiveZones$) or active from the command zone.
+TEST(ReplacementEnterTappedStructural, EffectHeldAndCommandZoneLines)
+{
+    const ReplacementSpec due =
+        parse(face("Event$ Moved | ValidCard$ Permanent | Destination$ Battlefield | ReplaceWith$ Redir | "
+                   "ReplacementResult$ Updated",
+                   "DB$ Tap | ETB$ True | Defined$ ReplacedCard"));
+    EXPECT_EQ(due.kind, ReplacementSpec::EntersTappedLine);
+    EXPECT_TRUE(due.isApplied());
+    EXPECT_TRUE(due.activeZones.isEmpty());
+    rules::CardFacts creature;
+    creature.typesKnown = true;
+    creature.types = {"Creature"};
+    EXPECT_EQ(due.entersTappedValid.matches(creature), Match::Yes);
+
+    CardFace barn;
+    barn.replacements.append(ScriptAbility::parse(
+        "Event$ Moved | ValidCard$ Creature | Destination$ Battlefield | ReplaceWith$ Redir | ReplacementResult$ "
+        "Updated | ActiveZones$ Command"));
+    barn.svars.insert("Redir", "DB$ Tap | ETB$ True | Defined$ ReplacedCard");
+    const ReplacementSpec command = ReplacementSpec::parse(barn, barn.replacements[0]);
+    EXPECT_EQ(command.kind, ReplacementSpec::EntersTappedLine);
+    EXPECT_EQ(command.activeZones, QStringList{"Command"});
+
+    // A line that still needs something the server does not read stays manual.
+    const ReplacementSpec cause =
+        parse(face("Event$ Moved | ValidCard$ Card.Self | ValidCause$ LandAbility.YouCtrl | Origin$ Hand | "
+                   "Destination$ Battlefield | ReplaceWith$ Redir",
+                   "DB$ Tap | Defined$ Self | ETB$ True"));
+    EXPECT_EQ(cause.kind, ReplacementSpec::Unsupported);
+    const ReplacementSpec tail =
+        parse(face("Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ Redir",
+                   "DB$ Tap | ETB$ True | Defined$ ReplacedCard | SubAbility$ RemoveSelf"));
+    EXPECT_EQ(tail.kind, ReplacementSpec::Unsupported);
+    // With the self-exile tail defined, the line is understood and the Effect is used up once it applies.
+    CardFace withTail;
+    withTail.replacements.append(ScriptAbility::parse(
+        "Event$ Moved | ValidCard$ Creature | Destination$ Battlefield | ReplaceWith$ Redir | ReplacementResult$ "
+        "Updated"));
+    withTail.svars.insert("Redir", "DB$ Tap | ETB$ True | Defined$ ReplacedCard | SubAbility$ RemoveSelf");
+    withTail.svars.insert("RemoveSelf", "DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile");
+    const ReplacementSpec once = ReplacementSpec::parse(withTail, withTail.replacements[0]);
+    EXPECT_EQ(once.kind, ReplacementSpec::EntersTappedLine);
+    EXPECT_TRUE(once.entersTappedSelfExile);
+    // A tail that does something else stays manual.
+    withTail.svars.insert("RemoveSelf", "DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Graveyard");
+    EXPECT_EQ(ReplacementSpec::parse(withTail, withTail.replacements[0]).kind, ReplacementSpec::Unsupported);
+
+    // An Effect may hold the line too (Edgar, Master Machinist; Loch Larent's boon): the server applies it.
+    CardFace held;
+    held.abilities.append(ScriptAbility::parse("SP$ Effect | ReplacementEffects$ ETBCreat"));
+    held.svars.insert("ETBCreat", "Event$ Moved | ValidCard$ Creature.YouCtrl | Destination$ Battlefield | "
+                                  "ReplaceWith$ Redir | ReplacementResult$ Updated");
+    held.svars.insert("Redir", "DB$ Tap | ETB$ True | Defined$ ReplacedCard");
+    const EffectStaticSpec heldSpec = EffectStaticSpec::parse(held.abilities[0], held.svars);
+    EXPECT_TRUE(heldSpec.supported()) << heldSpec.reasons.join(",").toStdString();
+    EXPECT_EQ(heldSpec.replacements, QStringList{"ETBCreat"});
+}
+
+// S2a2: counter bodies on entering, held by an Effect that remembers a card, is the card's own source, or just
+// controls it, with amounts the count expressions read.
+TEST(ReplacementEnterCounters, EffectHeldSubjectsAndComputedAmounts)
+{
+    auto counterFace = [](const QString &line, const QString &body, const QMap<QString, QString> &extra = {}) {
+        CardFace f;
+        f.replacements.append(ScriptAbility::parse(line));
+        f.svars.insert("Rep", body);
+        for (auto it = extra.begin(); it != extra.end(); ++it) {
+            f.svars.insert(it.key(), it.value());
+        }
+        return ReplacementSpec::parse(f, f.replacements[0]);
+    };
+    const QString line = "Event$ Moved | ValidCard$ %1 | Destination$ Battlefield | ReplaceWith$ Rep | "
+                         "ReplacementResult$ Updated";
+
+    const ReplacementSpec remembered =
+        counterFace(line.arg("Card.IsRemembered"),
+                    "DB$ PutCounter | Defined$ ReplacedCard | CounterType$ P1P1 | ETB$ True | CounterNum$ X",
+                    {{"X", "Count$ChosenNumber"}});
+    EXPECT_EQ(remembered.kind, ReplacementSpec::RememberedEntersWithCounters);
+    EXPECT_TRUE(remembered.rememberedCounters.needsRemembered);
+    EXPECT_FALSE(remembered.rememberedCounters.effectSource);
+    EXPECT_EQ(remembered.rememberedCounters.counterExpr, "X");
+
+    const ReplacementSpec source =
+        counterFace(line.arg("Card.EffectSource"), "DB$ PutCounter | Defined$ ReplacedCard | CounterType$ P1P1 | "
+                                                   "ETB$ True | CounterNum$ 2 | SubAbility$ RemoveSelf");
+    // The self-exile tail needs its SVar; without it the body is refused.
+    EXPECT_EQ(source.kind, ReplacementSpec::Unsupported);
+
+    CardFace withTail;
+    withTail.replacements.append(ScriptAbility::parse(line.arg("Card.EffectSource")));
+    withTail.svars.insert("Rep", "DB$ PutCounter | Defined$ ReplacedCard | CounterType$ P1P1 | ETB$ True | "
+                                 "CounterNum$ 2 | SubAbility$ RemoveSelf");
+    withTail.svars.insert("RemoveSelf", "DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile");
+    const ReplacementSpec held = ReplacementSpec::parse(withTail, withTail.replacements[0]);
+    EXPECT_EQ(held.kind, ReplacementSpec::RememberedEntersWithCounters);
+    EXPECT_FALSE(held.rememberedCounters.needsRemembered);
+    EXPECT_TRUE(held.rememberedCounters.effectSource);
+    EXPECT_EQ(held.rememberedCounters.counterNum, 2);
+    EXPECT_TRUE(held.rememberedCounters.afterSelfExile);
+
+    const ReplacementSpec controls =
+        counterFace(line.arg("Creature.YouCtrl"), "DB$ PutCounter | Defined$ ReplacedCard | CounterType$ P1P1 | "
+                                                  "ETB$ True | CounterNum$ 1");
+    EXPECT_EQ(controls.kind, ReplacementSpec::RememberedEntersWithCounters);
+    EXPECT_FALSE(controls.rememberedCounters.needsRemembered);
+    EXPECT_TRUE(controls.rememberedCounters.validCard.isSupported());
+
+    // An amount only a spell's cost can give stays manual.
+    const ReplacementSpec castAmount = counterFace(line.arg("Card.Self+wasCast"),
+                                                   "DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | ETB$ True | "
+                                                   "CounterNum$ X",
+                                                   {{"X", "CastSA>Returned$CardManaCost"}});
+    EXPECT_EQ(castAmount.kind, ReplacementSpec::Unsupported);
+
+    // An Effect link holding the counter line (a literal amount) is automated whole.
+    CardFace effect;
+    effect.abilities.append(ScriptAbility::parse("SP$ Effect | ReplacementEffects$ ETBCreat"));
+    effect.svars.insert("ETBCreat", "Event$ Moved | ValidCard$ Creature.YouCtrl | Destination$ Battlefield | "
+                                    "ReplaceWith$ Rep | ReplacementResult$ Updated");
+    effect.svars.insert("Rep", "DB$ PutCounter | Defined$ ReplacedCard | CounterType$ P1P1 | ETB$ True | "
+                               "CounterNum$ 2");
+    const FaceSupport support = checkSupport(effect);
+    EXPECT_FALSE(support.vetoed) << support.vetoReasons.join(";").toStdString();
+}
+
+// S2a2: `DayTime$ Neither` enter lines become day (or night) as the card enters.
+TEST(ReplacementEnterDayTime, NeitherBecomesDayOrNight)
+{
+    const QString line = "Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | DayTime$ Neither | "
+                         "ReplaceWith$ Redir | ReplacementResult$ Updated";
+    const ReplacementSpec day = parse(face(line, "DB$ DayTime | Value$ Day"));
+    EXPECT_EQ(day.kind, ReplacementSpec::EnterDayTimeLine);
+    EXPECT_TRUE(day.isApplied());
+    EXPECT_TRUE(day.enterDayTime.present);
+    EXPECT_EQ(day.enterDayTime.value, ReplacementSpec::EnterDayTime::Day);
+
+    const ReplacementSpec night = parse(face(line, "DB$ DayTime | Value$ Night"));
+    EXPECT_EQ(night.kind, ReplacementSpec::EnterDayTimeLine);
+    EXPECT_EQ(night.enterDayTime.value, ReplacementSpec::EnterDayTime::Night);
+
+    // Only "neither" is read: a line that only works while it is day or night stays manual.
+    EXPECT_EQ(parse(face("Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | DayTime$ Day | "
+                         "ReplaceWith$ Redir",
+                         "DB$ DayTime | Value$ Day"))
+                  .kind,
+              ReplacementSpec::Unsupported);
+    // Only the card's own enter is read, and only the plain DayTime body.
+    EXPECT_EQ(parse(face("Event$ Moved | ValidCard$ Creature | Destination$ Battlefield | DayTime$ Neither | "
+                         "ReplaceWith$ Redir",
+                         "DB$ DayTime | Value$ Day"))
+                  .kind,
+              ReplacementSpec::Unsupported);
+    EXPECT_EQ(parse(face(line, "DB$ DayTime | Value$ Day | SubAbility$ Next")).kind, ReplacementSpec::Unsupported);
+    EXPECT_EQ(parse(face(line, "DB$ DayTime | Value$ Twilight")).kind, ReplacementSpec::Unsupported);
+    EXPECT_EQ(parse(face(line)).kind, ReplacementSpec::Unsupported);
+}
+
+// S2a2: `SetChosenNumber$` read by the Effect's own replacement (an enter-with-counters body).
+TEST(ReplacementEnterCounters, EffectChosenNumberIsReadByItsReplacement)
+{
+    const QMap<QString, QString> svars{
+        {"ETBCreat", "Event$ Moved | ValidCard$ Creature.YouCtrl | Destination$ Battlefield | ReplaceWith$ Rep | "
+                     "ReplacementResult$ Updated"},
+        {"Rep",
+         "DB$ PutCounter | Defined$ ReplacedCard | CounterType$ P1P1 | ETB$ True | CounterNum$ Count$ChosenNumber"},
+        {"X", "Count$Valid Creature.YouCtrl"}};
+    const EffectStaticSpec read = EffectStaticSpec::parse(
+        ScriptAbility::parse("DB$ Effect | ReplacementEffects$ ETBCreat | SetChosenNumber$ X"), svars);
+    EXPECT_TRUE(read.supported()) << read.reasons.join(",").toStdString();
+    EXPECT_EQ(read.chosenNumber, "X");
+
+    // Nothing reads the number, or only a trigger does, or it is not computable: still manual.
+    QMap<QString, QString> unread = svars;
+    unread.insert("Rep", "DB$ PutCounter | Defined$ ReplacedCard | CounterType$ P1P1 | ETB$ True");
+    EXPECT_FALSE(EffectStaticSpec::parse(ScriptAbility::parse("DB$ Effect | ReplacementEffects$ ETBCreat | "
+                                                              "SetChosenNumber$ X"),
+                                         unread)
+                     .supported());
+
+    QMap<QString, QString> triggerOnly = svars;
+    triggerOnly.insert("TrigRead", "Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | Execute$ Rep | "
+                                   "TriggerDescription$ x");
+    EXPECT_FALSE(EffectStaticSpec::parse(ScriptAbility::parse("DB$ Effect | Triggers$ TrigRead | SetChosenNumber$ X"),
+                                         triggerOnly)
+                     .supported());
+
+    QMap<QString, QString> unreadable = svars;
+    unreadable.insert("X", "Count$MadeUpCount");
+    EXPECT_FALSE(EffectStaticSpec::parse(ScriptAbility::parse("DB$ Effect | ReplacementEffects$ ETBCreat | "
+                                                              "SetChosenNumber$ X"),
+                                         unreadable)
+                     .supported());
+}
+
+// S2a2: starting-player / turn-count enter-tapped conditions (Captivating Crossroads, Desert Cenote).
+TEST(ReplacementEnterTapped, StartingPlayerAndTurnCountConditions)
+{
+    const QString line = "Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ LandTapped | "
+                         "ReplacementResult$ Updated";
+    auto parseTapped = [&](const QString &svar, const QString &compare) {
+        CardFace f;
+        f.replacements.append(ScriptAbility::parse(line));
+        f.svars.insert("LandTapped", "DB$ Tap | Defined$ Self | ETB$ True | ConditionCheckSVar$ X | "
+                                     "ConditionSVarCompare$ " +
+                                         compare);
+        f.svars.insert("X", svar);
+        return ReplacementSpec::parse(f, f.replacements[0]);
+    };
+    ReplacementSpec s = parseTapped("Count$StartingPlayer.0.1", "LT1");
+    EXPECT_EQ(s.kind, ReplacementSpec::SelfEntersTapped);
+    EXPECT_EQ(s.enterTapped.mode, ReplacementSpec::EnterTapped::ConditionStartingPlayerTurns);
+    EXPECT_FALSE(s.enterTapped.usesYourTurns);
+    EXPECT_EQ(s.enterTapped.startingValue, 0);
+    EXPECT_EQ(s.enterTapped.otherwiseValue, 1);
+    EXPECT_EQ(s.enterTapped.compare.op, ConditionCompare::LT);
+    EXPECT_EQ(s.enterTapped.compare.value, 1);
+
+    CardFace f;
+    f.replacements.append(ScriptAbility::parse(line));
+    f.svars.insert("LandTapped",
+                   "DB$ Tap | Defined$ Self | ETB$ True | ConditionCheckSVar$ Y | ConditionSVarCompare$ LT3");
+    f.svars.insert("Y", "Count$YourTurns/Plus.X");
+    f.svars.insert("X", "Count$StartingPlayer.0.3");
+    s = ReplacementSpec::parse(f, f.replacements[0]);
+    EXPECT_EQ(s.kind, ReplacementSpec::SelfEntersTapped);
+    EXPECT_EQ(s.enterTapped.mode, ReplacementSpec::EnterTapped::ConditionStartingPlayerTurns);
+    EXPECT_TRUE(s.enterTapped.usesYourTurns);
+    EXPECT_EQ(s.enterTapped.startingValue, 0);
+    EXPECT_EQ(s.enterTapped.otherwiseValue, 3);
+
+    // A count that is not this shape stays manual.
+    EXPECT_EQ(parseTapped("Count$StartingPlayer.0", "LT1").kind, ReplacementSpec::Unsupported);
+    EXPECT_EQ(parseTapped("Count$StartingPlayer.x.1", "LT1").kind, ReplacementSpec::Unsupported);
+    EXPECT_EQ(parseTapped("Count$ChosenNumber", "LT1").kind, ReplacementSpec::Unsupported);
 }

@@ -193,7 +193,7 @@ int supplyFor(const ManaPool &pool, int types, const ManaConversion &conversion)
 {
     int supply = 0;
     for (int i = 0; i < ManaPool::TypeCount; ++i) {
-        supply += ((conversion.also[i] | (1 << i)) & types) != 0 ? pool.at(i) : 0;
+        supply += (conversion.payableTypes(i) & types) != 0 ? pool.at(i) : 0;
     }
     return supply;
 }
@@ -242,7 +242,7 @@ std::optional<ManaPool> onlySpend(const Alt &alt, const ManaPool &pool, const Ma
     for (int i = 0; i < ManaPool::TypeCount; ++i) {
         int slack = qMin(spend.at(i), spend.total() - alt.manaCount());
         for (int types = 1; types < kTypeSets; ++types) {
-            if (((conversion.also[i] | (1 << i)) & types) != 0) {
+            if ((conversion.payableTypes(i) & types) != 0) {
                 slack = qMin(slack, supplyFor(spend, types, conversion) - needOf(alt.fixed, types));
             }
         }
@@ -353,6 +353,9 @@ void ManaConversion::merge(const ManaConversion &other)
 {
     for (int i = 0; i < ManaPool::TypeCount; ++i) {
         also[i] |= other.also[i];
+        if (other.only[i] != 0) {
+            restrictTo(i, other.only[i]);
+        }
         literal.at(i) += other.literal.at(i);
     }
 }
@@ -360,7 +363,7 @@ void ManaConversion::merge(const ManaConversion &other)
 bool ManaConversion::isIdentity() const
 {
     for (int i = 0; i < ManaPool::TypeCount; ++i) {
-        if ((also[i] & ~(1 << i)) != 0) {
+        if ((also[i] & ~(1 << i)) != 0 || only[i] != 0) {
             return false;
         }
     }
@@ -371,31 +374,59 @@ std::optional<ManaConversion> ManaConversion::parse(const QString &text)
 {
     ManaConversion result;
     const QStringList words = text.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    const auto typesNamed = [](const QString &word) -> QList<int> {
+        // `AnyType` is every type; `nonWhite` is every type but White; else the one named type.
+        if (word == QLatin1String("AnyType")) {
+            QList<int> all;
+            for (int i = 0; i < ManaPool::TypeCount; ++i) {
+                all.append(i);
+            }
+            return all;
+        }
+        if (word.startsWith(QLatin1String("non")) && typeNamed(word.mid(3)) >= 0) {
+            const int except = typeNamed(word.mid(3));
+            QList<int> rest;
+            for (int i = 0; i < ManaPool::TypeCount; ++i) {
+                if (i != except) {
+                    rest.append(i);
+                }
+            }
+            return rest;
+        }
+        const int one = typeNamed(word);
+        return one >= 0 ? QList<int>{one} : QList<int>{};
+    };
     for (const QString &word : words) {
-        const QStringList sides = word.split(QStringLiteral("->"));
+        const bool takesAway = word.contains(QLatin1String("<-"));
+        const QStringList sides = word.split(takesAway ? QStringLiteral("<-") : QStringLiteral("->"));
         if (sides.size() != 2) {
             return std::nullopt;
         }
-        const int from = typeNamed(sides[0]);
-        const int to = typeNamed(sides[1]);
-        ManaConversion all;
+        const QList<int> fromTypes = typesNamed(sides[0]);
+        if (fromTypes.isEmpty()) {
+            return std::nullopt;
+        }
+        int toMask = 0;
         if (sides[1] == QLatin1String("AnyColor")) {
-            all.allowAnyColor();
+            toMask = (1 << (ManaPool::TypeCount - 1)) - 1;
         } else if (sides[1] == QLatin1String("AnyType")) {
-            all.allowAnyType();
-        } else if (to >= 0) {
-            for (int i = 0; i < ManaPool::TypeCount; ++i) {
-                all.allow(i, to);
-            }
+            toMask = (1 << ManaPool::TypeCount) - 1;
+        } else if (const int to = typeNamed(sides[1]); to >= 0) {
+            toMask = 1 << to;
         } else {
             return std::nullopt;
         }
-        if (from < 0 && sides[0] != QLatin1String("AnyType")) {
-            return std::nullopt;
-        }
-        for (int i = 0; i < ManaPool::TypeCount; ++i) {
-            if (from < 0 || from == i) {
-                result.also[i] |= all.also[i];
+        for (const int i : fromTypes) {
+            if (takesAway) {
+                result.restrictTo(i, toMask); // "only as though it were X"
+            } else if (toMask == 1) {
+                result.allow(i, typeNamed(sides[1]));
+            } else {
+                for (int j = 0; j < ManaPool::TypeCount; ++j) {
+                    if ((toMask & (1 << j)) != 0) {
+                        result.allow(i, j);
+                    }
+                }
             }
         }
     }

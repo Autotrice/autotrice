@@ -3,6 +3,7 @@
 #include "../../server_room.h"
 #include "../defined_resolver.h"
 #include "../effect_support.h"
+#include "../server_cant_actions.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
@@ -98,9 +99,13 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
     // candidates than the amount there is nothing to choose and nothing is asked.
     const bool discard = api == QLatin1String("Discard");
     const QString validKey = discard ? QStringLiteral("DiscardValid") : QStringLiteral("SacValid");
-    // Sacrifice with no SacValid$ is Forge's default Self: the controller sacrifices the source.
+    // Sacrifice with no SacValid$ is Forge's default Self: the controller sacrifices the source. A written bare
+    // `Self` names the same card (the selector understands `Card.Self`).
     const bool sacSelf = !discard && !link.has(validKey);
-    const QString valid = sacSelf ? QStringLiteral("Card.Self") : link.param(validKey).trimmed();
+    QString valid = sacSelf ? QStringLiteral("Card.Self") : link.param(validKey).trimmed();
+    if (!discard && valid == QLatin1String("Self")) {
+        valid = QStringLiteral("Card.Self");
+    }
     const QString discardMode = discard ? link.param(QStringLiteral("Mode")).trimmed() : QString();
     // Random: the server picks (never the client). RevealYouChoose/LookYouChoose/YouChoose: the effect's
     // controller picks from the affected player's hand instead of that player.
@@ -172,14 +177,39 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
     if (targeted && targetedAffected.isEmpty()) {
         targetedAffected.append(target.player);
     }
-    const QList<Server_Player *> affected = sacSelf          ? QList<Server_Player *>{caster}
-                                            : targeted       ? targetedAffected
-                                            : readsOwnTarget ? definedTargeted
-                                                             : definedPlayers(defined);
+    // A card-valued Defined$ (TriggeredBlocker): the exact permanents to sacrifice, not a player to pick one. Their
+    // controllers are the affected players and only those cards are candidates, so nothing is asked.
+    QSet<const Server_Card *> namedCards;
+    QList<Server_Player *> namedControllers;
+    if (!discard && !sacSelf && rules::DefinedSpec::parse(defined).kind == rules::DefinedSpec::Kind::TriggeredBlocker) {
+        QList<EffectTarget> resolved;
+        const QString why = definedresolver::resolveCards(rules::DefinedSpec::parse(defined), handlerContext,
+                                                          ZoneNames::TABLE, resolved);
+        if (!why.isEmpty()) {
+            return why;
+        }
+        for (const EffectTarget &each : resolved) {
+            if (!each.card) {
+                continue;
+            }
+            namedCards.insert(each.card);
+            if (each.controller && !namedControllers.contains(each.controller)) {
+                namedControllers.append(each.controller);
+            }
+        }
+    }
+    const QList<Server_Player *> affected = !namedControllers.isEmpty() ? namedControllers
+                                            : sacSelf                   ? QList<Server_Player *>{caster}
+                                            : targeted                  ? targetedAffected
+                                            : readsOwnTarget            ? definedTargeted
+                                                                        : definedPlayers(defined);
     for (Server_Player *p : affected) {
         Server_CardZone *zone = p->getZones().value(discard ? ZoneNames::HAND : ZoneNames::TABLE);
         QList<Server_Card *> candidates;
         QList<Server_Card *> pool = zone ? zone->getCards() : QList<Server_Card *>();
+        if (!namedCards.isEmpty()) {
+            pool.removeIf([&namedCards](const Server_Card *c) { return !namedCards.contains(c); });
+        }
         if (discard) {
             pool.append(plannedDrawn.value(p)); // PROMPT-AFTER: cards an earlier Draw link will have put here
         }
@@ -222,6 +252,9 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
         bool asked = false;
         for (Server_Card *c : pool) {
             rules::CardFacts pickFacts = factsOf(library, c, p == caster, sourcePermanent && c == sourcePermanent);
+            // `SacValid$ ...ControlledByTargeted`: the affected player is the link's player target.
+            pickFacts.targetPlayerKnown = targeted && target.player != nullptr;
+            pickFacts.controlledByTarget = target.player != nullptr && p == target.player;
             effectsupport::applySpellChosenType(pickFacts, &remembered); // Q3a: a spell's chosen type/colour/name
             const rules::Match m = valid.isEmpty() ? rules::Match::Yes : selector.matches(pickFacts);
             if (m == rules::Match::Unknown) {
@@ -229,6 +262,10 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                     .arg(discard ? QStringLiteral("a card in %1's hand").arg(p->getPlayerName()) : nameOf(c), valid);
             }
             if (m == rules::Match::Yes) {
+                // CANT-ACTION: a `Mode$ CantSacrifice` static covers it, so the effect can't sacrifice it.
+                if (!discard && !serverrules::canSacrifice(c, /*forCost=*/false)) {
+                    continue;
+                }
                 candidates.append(c);
             }
         }

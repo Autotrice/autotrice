@@ -23,7 +23,8 @@ struct TriggerContext
     bool turnPlayerControlsEnchanted = false; ///< Phase events: the turn player controls what the watcher enchants
     bool turnPlayerIsRemembered = false;      ///< Phase events: the turn player is a player the effect remembered
     CardFacts facts;                          ///< Entered / Dies / Attacks events: the card as the watcher sees it
-    SpellFacts spell;                         ///< SpellCast events: the spell, with youControl set for the watcher
+    CardFacts attachedTarget; ///< Attached events: the permanent the source became attached to, as the watcher sees it
+    SpellFacts spell;         ///< SpellCast events: the spell, with youControl set for the watcher
     bool casterIsController = false;          ///< SpellCast events: the watcher's controller cast the spell
     bool casterIsTurnPlayer = false;          ///< SpellCast events: the caster is the player whose turn it is
     bool turnPlayerKnown = false;  ///< SpellCast events: whose turn it is is known (casterIsTurnPlayer is meaningful)
@@ -60,6 +61,9 @@ struct TriggerContext
     CardFacts blocker; ///< the blocker, with youControl / isSource set for the watcher
     // Blocks events: `facts` is the blocker and `blocker` holds the attacker it blocks (the other party of the pair).
     QString produced; ///< TapsForMana events: the mana letters the tap added
+    /// TapsForMana events: the colour the watcher (the trigger's source) chose, for `Produced$ Chosen`.
+    QString sourceChosenColor;
+    bool sourceChosenKnown = false;
     // DamageDone events: `facts` is the damage source; these describe what it hit.
     bool damageToPlayer = false;    ///< the damaged thing is a player (otherwise a card, `damageTarget`)
     bool damageTargetYours = false; ///< damaged player is the watcher's controller

@@ -115,13 +115,18 @@ const char *kScripts[][2] = {
      "Name:Test Live Cap\nManaCost:B\nTypes:Sorcery\nA:SP$ Repeat | MaxRepeat$ 3 | RepeatSubAbility$ DBLose | "
      "RepeatCheckSVar$ Z | RepeatSVarCompare$ GE1\nSVar:DBLose:DB$ LoseLife | Defined$ Player.Opponent | "
      "LifeAmount$ 1\nSVar:Z:Count$Valid Creature.YouCtrl\n"},
+    // The stop count is written by the pass's own StoreSVar: the marker reads it after each pass.
+    {"stored",
+     "Name:Test Stored\nManaCost:B\nTypes:Sorcery\nA:SP$ Repeat | RepeatSubAbility$ DBStore | RepeatCheckSVar$ Z | "
+     "RepeatSVarCompare$ LT2\nSVar:DBStore:DB$ StoreSVar | SVar$ Z | Type$ CountSVar | Expression$ Z/Plus.1 | "
+     "SubAbility$ DBLose\nSVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 1\nSVar:Z:Number$0\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Crusher", "Test Capped", "Test Hidden", "Test Live", "Test Live Cap", "Test Land A",
-                             "Test Land B", "Test Land C"}) {
+    for (const char *name : {"Test Crusher", "Test Capped", "Test Hidden", "Test Live", "Test Live Cap", "Test Stored",
+                             "Test Land A", "Test Land B", "Test Land C"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -357,6 +362,17 @@ TEST_F(RepeatUntilTest, ARunawayLoopIsRefusedAtTheLinkCapAndChangesNothing)
     EXPECT_NE(resolve(p, spell, ges), Response::RespOk);
     EXPECT_EQ(players[1]->getLifeTotal(), 40);
     EXPECT_EQ(players[2]->getLifeTotal(), 40);
+}
+
+TEST_F(RepeatUntilTest, AStopCountStoredByThePassIsReadAfterEachPass)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *spell = put(p, "Test Stored", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+    EXPECT_EQ(p->getLifeTotal(), 38) << "pass 1 stores 1 (1 < 2: again), pass 2 stores 2 and stops";
 }
 
 TEST_F(RepeatUntilTest, MaxRepeatCapsALiveCheck)

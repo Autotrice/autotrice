@@ -80,14 +80,15 @@ public:
                            QString _executeSvar,
                            TriggerEventRecord _eventPlayers,
                            int _eventCmc,
+                           int _eventAmount,
                            QString _annotation,
                            QList<QPointer<Server_ArrowTarget>> _carried,
                            QList<int> _carriedPlayers,
                            QList<QPointer<Server_ArrowTarget>> _carriedChosen)
         : caster(_caster), name(std::move(_name)), providerId(std::move(_providerId)),
           activeFace(std::move(_activeFace)), sourcePermanent(_sourcePermanent), executeSvar(std::move(_executeSvar)),
-          eventPlayers(std::move(_eventPlayers)), eventCmc(_eventCmc), annotation(std::move(_annotation)),
-          carried(std::move(_carried)), carriedPlayers(std::move(_carriedPlayers)),
+          eventPlayers(std::move(_eventPlayers)), eventCmc(_eventCmc), eventAmount(_eventAmount),
+          annotation(std::move(_annotation)), carried(std::move(_carried)), carriedPlayers(std::move(_carriedPlayers)),
           carriedChosen(std::move(_carriedChosen))
     {
     }
@@ -108,6 +109,8 @@ public:
         // The reflexive trigger sees the same players as the trigger that made it (S2: one field per Triggered* name).
         TriggerEventRecord record = eventPlayers;
         record.cmc = eventCmc;
+        // TriggerAmount$: the number the setting-up chain remembered, read by Execute$ as `TriggerCount$Amount`.
+        record.amount = eventAmount;
         offer->setOfferedEvent(record);
         // RememberObjects$: the offer keeps the cards and players, as they are now, so its chain reads them as
         // `Remembered` after the setting-up chain has cleared its own memory.
@@ -152,6 +155,7 @@ private:
     QString executeSvar;
     TriggerEventRecord eventPlayers; ///< only the player fields are kept (see playersOf)
     int eventCmc;
+    int eventAmount; ///< TriggerAmount$, or -1 when the link carries none
     QString annotation;
     QList<QPointer<Server_ArrowTarget>> carried;       ///< the cards the offer carries
     QList<int> carriedPlayers;                         ///< the player ids the offer carries
@@ -241,6 +245,19 @@ public:
             if (eventCmc < 0) {
                 return QStringLiteral("the triggering spell's mana value isn't known; resolve it by hand");
             }
+        }
+
+        // TriggerAmount$: the reflexive trigger's own number, read now from this resolve's remembered values
+        // (Remembered$Amount, Count$RememberedNumber, /DivideEvenlyDown.N). Its Execute$ chain reads it as
+        // `TriggerCount$Amount`.
+        int eventAmount = -1;
+        const QString triggerAmount = link.param(QStringLiteral("TriggerAmount")).trimmed();
+        if (!triggerAmount.isEmpty() &&
+            !effectsupport::amountOf(link, QStringLiteral("TriggerAmount"), ctx, &eventAmount)) {
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                              QStringLiteral("param:ImmediateTrigger.TriggerAmount"), QStringLiteral("resolve"));
+            return QStringLiteral("this reflexive trigger's amount (%1) can't be read; resolve it by hand")
+                .arg(triggerAmount);
         }
 
         const QString rememberObjects = link.param(QStringLiteral("RememberObjects")).trimmed();
@@ -468,10 +485,10 @@ public:
                             : QStringLiteral("Trigger: %1 — %2").arg(sourceName, desc))
                 .left(kMaxAnnotationLength);
 
-        auto effect = std::make_shared<ImmediateTriggerEffect>(ctx.caster, sourceName, ctx.spell->getProviderId(),
-                                                               ctx.spell->getActiveFace(), ctx.sourcePermanent, execute,
-                                                               playersOf(ctx.spell->getOfferedEvent()), eventCmc,
-                                                               annotation, carried, carriedPlayers, carriedChosen);
+        auto effect = std::make_shared<ImmediateTriggerEffect>(
+            ctx.caster, sourceName, ctx.spell->getProviderId(), ctx.spell->getActiveFace(), ctx.sourcePermanent,
+            execute, playersOf(ctx.spell->getOfferedEvent()), eventCmc, eventAmount, annotation, carried,
+            carriedPlayers, carriedChosen);
         effect->carriedKnown = carriesCards || carriesPlayers;
         out.effects.append(effect);
         return {};

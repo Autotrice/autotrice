@@ -187,6 +187,16 @@ class Server_Game : public QObject
 {
     Q_OBJECT
     friend struct SimGameAccess; // tests/sim/sim_runner reads the reconnect snapshot
+public:
+    /// S2a2: the game's day/night state (CR 730). Only a `DayTime$ Neither` enter line changes it so far; it is kept
+    /// for the game and taken back with the resolve that set it.
+    enum class DayTime
+    {
+        Neither,
+        Day,
+        Night,
+    };
+
 private:
     struct RulesState;
     std::unique_ptr<RulesState> rules;
@@ -213,6 +223,10 @@ private:
     QList<int> gameTypes;
     int activePlayer, activePhase;
     int turnNumber = 0; ///< turns the current game has had, the current one included (0 before the first)
+    /// S2a2: day or night (CR 730), set by a `DayTime$ Neither` enter line; neither before the first such card.
+    DayTime dayTime = DayTime::Neither;
+    int startingPlayerId = -1;  ///< S2a2: who took the first turn (Forge `Count$StartingPlayer`)
+    QHash<int, int> turnsTaken; ///< S2a2: turns each player has taken (Forge `Count$YourTurns`)
     /// Winner of the start-of-game d20 roll-off; the first nextTurn() starts with them, then it is cleared.
     int rolledFirstPlayer = -1;
     bool onlyBuddies, onlyRegistered;
@@ -226,9 +240,13 @@ private:
     bool commanderRules;
     bool automateCardEffects;
     bool prereleaseEvent;        ///< this game is a prerelease event lobby
+    bool draftEvent;             ///< this game runs a Draft Commander draft before it starts
+    bool draftComplete = false;  ///< the draft is over; the game may start
+    bool sealedCommander;        ///< the prerelease event is a sealed Commander event
     int prereleaseEventId = -1;  ///< for a prerelease match game: its event's lobby game id
     QStringList reservedPlayers; ///< when set, only these users may sit as players
     int drawOfferedBy = -1;      ///< a prerelease match: the player with a pending draw offer
+    QSet<int> drawAcceptedBy;    ///< a Commander pod: players who accepted the pending draw offer
     /// Events of the command being processed that may trigger cards; offerTriggers() turns them into trigger
     /// offers once the command is finished. Kept on Server_Game for friend class EnterBatch.
     QList<TriggerEvent> pendingTriggerEvents;
@@ -285,9 +303,13 @@ private:
     /// At a turn change, with the new active player set: drops the skips that ended with the turn and starts the
     /// WholeNextTurn ones of the new active player.
     void turnOverPhaseSkips();
-    /// Uses a skip of the active player when moving from @p origin to @p newPhase enters a step or phase they skip.
-    /// Returns the last phase number of what is skipped, or -1.
-    int takePhaseSkip(int origin, int newPhase);
+    /// Uses a skip of the active player when moving from @p origin to @p newPhase enters or passes a step or phase
+    /// they skip. Returns the last phase of what is skipped and sets @p redirect when the move lands in it; -1 when
+    /// no skip applies.
+    int takePhaseSkip(int origin, int newPhase, bool *redirect = nullptr);
+    /// The untap step that begins a turn is entered from no phase: uses a skip of the new active player for it, and
+    /// reports whether the step is skipped (its untap-step work must not run).
+    bool takeUntapStepSkip();
     /// Where a move to @p intendedPhase really ends up, after inserted extra phases and skipped ones.
     int redirectPhase(int intendedPhase);
     QDateTime startTime;
@@ -310,6 +332,12 @@ private:
                             bool omniscient) const;
     Event_GameStateChanged
     createGameStateChangedEvent(Server_AbstractParticipant *recipient, bool omniscient, bool withUserInfo) const;
+    /// The connection address a participant's entry was joined with, or an empty string.
+    static QString participantAddress(const Server_AbstractParticipant *participant);
+    /// Tells @p participant, privately, how many participants share its address.
+    void sendSharedAddressCount(Server_AbstractParticipant *participant);
+    /// Tells everyone behind @p address except @p except their new shared-address count.
+    void sendSharedAddressCountUpdates(const QString &address, Server_AbstractParticipant *except = nullptr);
     QList<Server_AbstractParticipant *> getParticipantsInSeatOrder() const;
     void reseatPlayers(const QList<Server_AbstractParticipant *> &orderedParticipants, bool randomized);
     void storeGameInformation();
@@ -343,6 +371,9 @@ public:
         return gameStarted;
     }
     int getPlayerCount() const;
+    /// How many participants in this game share @p participant's connection address, itself included.
+    /// An unset address never groups (returns 1). Read on the game thread.
+    int getSharedAddressCount(const Server_AbstractParticipant *participant) const;
     /// Total cards across all players' zones. Takes gameMutex itself.
     int getCardsInGame() const;
     int getSpectatorCount() const;
@@ -809,6 +840,24 @@ public:
     {
         return turnNumber;
     }
+    /// S2a2: who took the first turn (Forge `Count$StartingPlayer`), -1 before the first turn.
+    int getStartingPlayer() const
+    {
+        return startingPlayerId;
+    }
+    /// S2a2: how many turns @p playerId has taken (Forge `Count$YourTurns`), extra turns included.
+    int getTurnsTaken(int playerId) const
+    {
+        return turnsTaken.value(playerId);
+    }
+    DayTime getDayTime() const
+    {
+        return dayTime;
+    }
+    void setDayTime(DayTime value)
+    {
+        dayTime = value;
+    }
     /// D5 DURATION-SWEEP: ends every timed effect that is over at @p moment: until-end-of-turn buffs, effect statics
     /// and delayed triggers, and (after a TurnStart sweep) control gained for a turn. Each group that ends is announced
     /// in one notice and sent before the next ends, so @p ges comes back empty. TurnEnd and TurnStart are swept from
@@ -851,12 +900,21 @@ public:
     /// Turn change: the snapshots of an earlier turn can never be used.
     void dropCombatAdvances();
     /// COMBAT-UNDO: the rewind of an automatic step change. Sets the phase without any hook (no trigger offers, no
-    /// stop notices, no expiry), gives back the per-turn "already offered / announced" bits, and tells the clients.
-    void rewindStep(int phase, int offeredPhases, int stopsNotified, GameEventStorage &ges);
+    /// stop notices, no expiry), gives back the per-turn "already offered / announced" bits and the pending phase
+    /// skips, and tells the clients.
+    void rewindStep(int phase,
+                    int offeredPhases,
+                    int stopsNotified,
+                    const QList<PhaseSkipState> &phaseSkips,
+                    GameEventStorage &ges);
     /// Whether this turn's history was edited since @p snapshot was taken (an edit copies it, see editTurnHistory).
     bool turnHistoryChangedSince(const std::shared_ptr<const rules::TurnHistory> &snapshot) const;
     int getOfferedPhasesThisTurn() const;
     int getStopsNotifiedThisTurn() const;
+    /// SKIP-PHASE: the pending skips, and putting them back (COMBAT-UNDO takes a hop that used one back). The game's
+    /// lock is held by the caller.
+    QList<PhaseSkipState> phaseSkipsSnapshot() const;
+    void restorePhaseSkips(const QList<PhaseSkipState> &entries);
     /// Text that changes when a step change did more than move on: extra or skipped phases used, anything waiting.
     QString stepBookkeepingDigest() const;
     /// COMBAT-UNDO: put an expired effect back at the place it had in its list.
@@ -892,16 +950,17 @@ public:
     {
         return secondsElapsed;
     }
-    /// EXTRA-TURNS: queue @p count extra turns for @p playerId, taken after the current turn, most recent first.
-    void addExtraTurns(int playerId, int count);
+    /// EXTRA-TURNS: queue @p count extra turns for @p playerId, taken after the current turn, most recent first;
+    /// @p skipUntap starts each without its untap step (`AddTurn | SkipUntap$ True`).
+    void addExtraTurns(int playerId, int count, bool skipUntap = false);
     /// Removes the @p count most recently queued extra turns of @p playerId (undo). False, changing nothing, when
     /// fewer are still queued (one of them already started).
     bool removeExtraTurns(int playerId, int count);
+    QList<int> getExtraTurnQueue() const;
     /// Makes @p playerId skip their next @p count turns (extra turns included).
     void addTurnsToSkip(int playerId, int count);
     /// Undo of addTurnsToSkip; false, changing nothing, when fewer than @p count are left to skip.
     bool removeTurnsToSkip(int playerId, int count);
-    const QList<int> &getExtraTurnQueue() const;
     int getTurnsToSkip(int playerId) const;
     /// EXTRA-PHASES: queues @p count copies of an extra phase (`ExtraPhase$` @p startPhase, exiting @p exitPhase)
     /// to insert the next @p count times the game leaves @p afterPhase forward (`AfterPhase$`), resuming at
@@ -919,9 +978,12 @@ public:
     /// checkUndo()'s read-only half of removeExtraPhase().
     bool extraPhaseStarted(int id) const;
     int getExtraPhaseQueueSize() const;
-    /// SKIP-PHASE: @p playerId skips the step or phase @p firstPhase..@p lastPhase as @p span says. Only entering it
-    /// from an earlier phase uses a skip; a manual jump past it does not. Returns the entry id, for undo.
+    /// SKIP-PHASE: @p playerId skips the step or phase @p firstPhase..@p lastPhase as @p span says. The next move
+    /// into or past it uses a skip (a manual jump past it included). Returns the entry id, for undo.
     int addPhaseSkip(int playerId, int firstPhase, int lastPhase, PhaseSkipSpan span);
+    /// Same, for a skip that covers several separate phases at once (`Phase$ Main`: 3 and 9): one bit per server
+    /// phase number.
+    int addPhaseSkip(int playerId, quint32 phaseMask, PhaseSkipSpan span);
     /// Undo of addPhaseSkip. False, changing nothing, once it has skipped something or is over.
     bool removePhaseSkip(int id);
     /// True while the skip @p id is still there and has skipped nothing: checkUndo()'s half of removePhaseSkip().
@@ -958,12 +1020,26 @@ public:
     {
         return prereleaseEvent;
     }
+    bool isDraftEvent() const
+    {
+        return draftEvent;
+    }
+    bool isDraftComplete() const
+    {
+        return draftComplete;
+    }
+    /** @brief The draft is over: the Draft Commander game may start. Takes gameMutex. */
+    void setDraftComplete(bool complete);
+    bool isSealedCommander() const
+    {
+        return sealedCommander;
+    }
     int getPrereleaseEventId() const
     {
         return prereleaseEventId;
     }
     /** @brief Marks this game as a match of prerelease event @p eventId that only @p players may sit in. */
-    void setPrereleaseMatch(int eventId, const QStringList &players);
+    void setPrereleaseMatch(int eventId, const QStringList &players, bool commanderSealed = false);
 
     /** @brief The match result strategy (non-owning). */
     Server_MatchResultStrategy *getMatchResultStrategy() const

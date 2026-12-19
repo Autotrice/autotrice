@@ -2,14 +2,15 @@
 // network library.
 //
 // Supported: `Defined$` (You when absent) or a player `ValidTgts$`, and `NumTurns$` (an integer, or an SVar the
-// server can count). Refused with their own reason: ExtraTurnDelayedTrigger$ (the "lose at the end of that turn"
-// trigger), SkipUntap$, NoSchemes$, PlayerTurn$ and anything else.
+// server can count). AddTurn also takes `SkipUntap$ True`: the extra turn starts without its untap step. Refused
+// with their own reason: ExtraTurnDelayedTrigger$ (the "lose at the end of that turn" trigger), NoSchemes$,
+// PlayerTurn$ and anything else.
 //
-// SkipPhase takes the same players, `Step$ Draw` or `Phase$ BeginCombat` (the whole combat phase), and one of these
-// spans: no Duration$ (the next one, whenever it comes), `Duration$ NextThisTurn` (the next one this turn),
-// `Duration$ EndOfTurn` (every one this turn), or `Start$ FromNext` with `Duration$ UntilTheEndOfTargetedNextTurn` on
-// a target player (every one of that player's next turn). The untap step, main phases and other spans are refused;
-// extra_turn_handler.cpp reads exactly the same shapes.
+// SkipPhase takes the same players, `Step$ Draw`, `Step$ Untap`, `Phase$ BeginCombat` (the whole combat phase) or
+// `Phase$ Main` (both main phases), and one of these spans: no Duration$ (the next one, whenever it comes),
+// `Duration$ NextThisTurn` (the next one this turn), `Duration$ EndOfTurn` (every one this turn), or
+// `Start$ FromNext` with `Duration$ UntilTheEndOfTargetedNextTurn` on a target player (every one of that player's
+// next turn). Other steps, phases and spans are refused; extra_turn_handler.cpp reads exactly the same shapes.
 
 #include "../count_expr.h"
 #include "../effect_registry.h"
@@ -39,8 +40,8 @@ QStringList checkSkipPhase(const ScriptAbility &ability, bool playerChosen, cons
     checkPlayerTargets(ability, reasons);
     const QString step = ability.param(QStringLiteral("Step")).trimmed();
     const QString phase = ability.param(QStringLiteral("Phase")).trimmed();
-    if (!(step == QLatin1String("Draw") && phase.isEmpty()) &&
-        !(step.isEmpty() && phase == QLatin1String("BeginCombat"))) {
+    if (!(step == QLatin1String("Draw") && phase.isEmpty()) && !(step == QLatin1String("Untap") && phase.isEmpty()) &&
+        !(step.isEmpty() && (phase == QLatin1String("BeginCombat") || phase == QLatin1String("Main")))) {
         reasons.append(QStringLiteral("phase:SkipPhase.%1").arg(step.isEmpty() ? phase : step));
     }
     const QString start = ability.param(QStringLiteral("Start")).trimmed();
@@ -62,9 +63,13 @@ QStringList checkSkipPhase(const ScriptAbility &ability, bool playerChosen, cons
 
 QStringList checkExtraTurn(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"Defined", "ValidTgts", "TargetMin", "TargetMax", "NumTurns"};
+    static const QSet<QString> allowed = {"Defined", "ValidTgts", "TargetMin", "TargetMax", "NumTurns", "SkipUntap"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     checkPlayerTargets(ability, reasons);
+    if (ability.has(QStringLiteral("SkipUntap")) &&
+        ability.param(QStringLiteral("SkipUntap")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:AddTurn.SkipUntap"));
+    }
     if (ability.has(QStringLiteral("NumTurns"))) {
         const QString text = ability.param(QStringLiteral("NumTurns")).trimmed();
         bool integer = false;

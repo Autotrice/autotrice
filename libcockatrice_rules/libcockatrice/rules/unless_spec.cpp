@@ -42,6 +42,7 @@ bool isDefinedPayer(const QString &payer)
         case K::TriggeredAttackerController:
         case K::TriggeredBlockerController:
         case K::TriggeredTarget:
+        case K::TriggeredSourceController:
         case K::EnchantedPlayer:
         case K::EnchantedController:
         case K::EnchantedOwner:
@@ -74,7 +75,8 @@ bool payablePart(const CostPart &part, const QMap<QString, QString> *svars = nul
         }
         const bool takesAmount = part.kind == QLatin1String("PayLife") || part.kind == QLatin1String("PayEnergy") ||
                                  part.kind == QLatin1String("DamageYou") || part.kind == QLatin1String("Discard") ||
-                                 part.kind == QLatin1String("Sac") || part.kind == QLatin1String("Draw");
+                                 part.kind == QLatin1String("Sac") || part.kind == QLatin1String("Draw") ||
+                                 part.kind == QLatin1String("Reveal") || part.kind == QLatin1String("tapXType");
         if (!takesAmount || isSourceSelector(part.selector) || part.selector == QLatin1String("Hand") ||
             part.selector == QLatin1String("Random")) {
             return false;
@@ -104,6 +106,24 @@ bool payablePart(const CostPart &part, const QMap<QString, QString> *svars = nul
         // G9b: `Draw<N/You>` (or `Draw<N>`): the payer draws N cards.
         return (part.selector.isEmpty() || part.selector == QLatin1String("You")) && part.description.isEmpty();
     }
+    if (part.kind == QLatin1String("Reveal")) {
+        // The payer shows N cards of a type from their hand (the Reveal link, RevealValid$); nothing moves.
+        for (const QString &each : part.selector.split(QLatin1Char(';'))) {
+            if (each.isEmpty() || !ValidSelector::parse(each).isSupported()) {
+                return false;
+            }
+        }
+        return !part.selector.isEmpty();
+    }
+    if (part.kind == QLatin1String("tapXType")) {
+        // The payer taps N untapped permanents of a type they control (Tap, CardChoices$).
+        for (const QString &each : part.selector.split(QLatin1Char(';'))) {
+            if (each.isEmpty() || !ValidSelector::parse(each).isSupported()) {
+                return false;
+            }
+        }
+        return !part.selector.isEmpty();
+    }
     if (part.kind == QLatin1String("Sac") && isSourceSelector(part.selector)) {
         return true; // G9b: sacrifice the source itself; the payer must be its controller (see parse)
     }
@@ -111,8 +131,13 @@ bool payablePart(const CostPart &part, const QMap<QString, QString> *svars = nul
         return plainCounterType(part.selector) && part.description.isEmpty();
     }
     if (part.kind == QLatin1String("AddCounter")) {
-        // Only `AddCounter<N/TYPE/CARDNAME>`: the counters go on the source. Another permanent is chosen or targeted.
-        return plainCounterType(part.selector) && part.description == QLatin1String("CARDNAME");
+        // On the source (`CARDNAME`, or no third argument: Forge's default), or on another permanent of a type the
+        // payer picks (`AddCounter<1/M1M1/Creature.YouCtrl/a creature you control>`, ChooseCard then PutCounter).
+        if (!plainCounterType(part.selector)) {
+            return false;
+        }
+        const QString where = part.description.section(QLatin1Char('/'), 0, 0);
+        return where.isEmpty() || where == QLatin1String("CARDNAME") || ValidSelector::parse(where).isSupported();
     }
     if (part.kind == QLatin1String("Discard") &&
         (part.selector == QLatin1String("Hand") || part.selector == QLatin1String("Random"))) {
@@ -145,16 +170,20 @@ bool payablePart(const CostPart &part, const QMap<QString, QString> *svars = nul
     return true;
 }
 
-/// L1c: a cost of only `Sac<N/V>` parts of cards the payer picks (no source, no SVar amount): the payer's own cards are
-/// named through paymentLinks(payerId), so a payer other than the caster, chosen only once the targets are read or from
-/// every player, still sacrifices from their own battlefield. L1d: or `DamageYou<N>` (N may be an SVar), the source
-/// dealing that damage to the payer.
-bool onlyOwnPickSacrifices(const QList<CostPart> &parts)
+/// L1c: a cost of only parts the one payer pays from their own resources: `Sac<N/V>` of their own cards (no source),
+/// `Discard`, `PayLife`, `PayEnergy`, `Draw`, `Reveal` and L1d `DamageYou` (N may be an SVar, the source dealing that
+/// damage to the payer). Their own cards and resources are named through paymentLinks(payerId), so a payer other than
+/// the caster, chosen only once the targets are read or from every player, still pays only their own.
+bool payerPaysOwnParts(const QList<CostPart> &parts)
 {
     return !parts.isEmpty() && std::all_of(parts.cbegin(), parts.cend(), [](const CostPart &each) {
-        return each.kind == QLatin1String("DamageYou") ||
-               (each.kind == QLatin1String("Sac") && !isSourceSelector(each.selector) &&
-                !UnlessSpec::isVariableAmount(each));
+        if (each.kind == QLatin1String("DamageYou") || each.kind == QLatin1String("PayLife") ||
+            each.kind == QLatin1String("PayEnergy") || each.kind == QLatin1String("Draw") ||
+            each.kind == QLatin1String("Reveal") || each.kind == QLatin1String("Discard")) {
+            return true;
+        }
+        return each.kind == QLatin1String("Sac") && !isSourceSelector(each.selector) &&
+               !UnlessSpec::isVariableAmount(each);
     });
 }
 } // namespace
@@ -269,6 +298,9 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
         payer = QStringLiteral("TargetedController");
     } else if (payer == QLatin1String("DefendingPlayer")) {
         payer = QStringLiteral("TriggeredDefendingPlayer");
+    } else if (payer == QLatin1String("TriggeredSourceSAController")) {
+        // The triggering spell ability's controller is the controller of its source, which the trigger records.
+        payer = QStringLiteral("TriggeredSourceController");
     }
     spec.payerText = payer;
     const QList<CostPart> everyPart = spec.allParts();
@@ -287,9 +319,9 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
     } else if (payer == QLatin1String("TargetedController") || payer == QLatin1String("Targeted")) {
         // `Targeted` is the link's targeted player (or a targeted card's controller): the same reading.
         spec.payer = Payer::Targeted; // read from the link's own target once targets are known (needs ValidTgts$)
-        if (spec.hasPart && !onlyOwnPickSacrifices(everyPart)) {
-            // UNLESS-COSTS: the targeted payer is asked after the links are planned; L1c: mana and own-pick
-            // sacrifices are paid there, any other part stays manual.
+        if (spec.hasPart && !payerPaysOwnParts(everyPart)) {
+            // UNLESS-COSTS: the targeted payer is asked after the links are planned; mana and the parts they pay
+            // from their own resources are paid there, any other part stays manual.
             spec.unsupported.append(QStringLiteral("unless:cost:") + costText);
         }
     } else if (payer == QLatin1String("TriggeredCardController") || payer == QLatin1String("TriggeredPlayer")) {
@@ -299,14 +331,28 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
         spec.activator = true;
     } else if (payer == QLatin1String("Player")) {
         spec.payer = Payer::Any;
-        if ((spec.hasPart && !onlyOwnPickSacrifices(everyPart)) || spec.variable) {
-            // Only a literal mana cost (or, L1c, own-pick sacrifices) is asked of every player in turn.
+        if ((spec.hasPart && !payerPaysOwnParts(everyPart)) || spec.variable) {
+            // Only a literal mana cost (or the parts each player pays from their own resources) is asked of every
+            // player in turn.
             spec.unsupported.append(QStringLiteral("unless:cost:") + costText);
         }
     } else if (isDefinedPayer(payer)) {
         spec.payer = Payer::Defined;
     } else {
         spec.unsupported.append(QStringLiteral("unless:payer:") + payer);
+    }
+    // tapXType and AddCounter on another permanent ask the payer to pick cards; their payment links name the caster
+    // (Tap asks the caster, ChooseCard is written as You), so only ask when the payer is the caster.
+    if (spec.hasPart && spec.payer != Payer::You) {
+        for (const CostPart &each : everyPart) {
+            const QString where = each.description.section(QLatin1Char('/'), 0, 0);
+            const bool otherPermanent =
+                each.kind == QLatin1String("AddCounter") && !where.isEmpty() && where != QLatin1String("CARDNAME");
+            if (each.kind == QLatin1String("tapXType") || otherPermanent) {
+                spec.unsupported.append(QStringLiteral("unless:cost:") + costText);
+                break;
+            }
+        }
     }
     if (link.has(QStringLiteral("UnlessSwitched"))) {
         const QString switched = link.param(QStringLiteral("UnlessSwitched")).trimmed();
@@ -369,6 +415,21 @@ ScriptAbility linkOf(const CostPart &part, const QString &payerText)
                 .arg(amount);
     } else if (part.kind == QLatin1String("Draw")) {
         text = QStringLiteral("DB$ Draw | Defined$ %1 | NumCards$ %2").arg(who, amount);
+    } else if (part.kind == QLatin1String("Reveal")) {
+        // The payer shows N cards of the type from their hand; nothing moves, so there is nothing to undo.
+        QString valid = part.selector;
+        valid.replace(QLatin1Char(';'), QLatin1Char(','));
+        text = QStringLiteral("DB$ Reveal | Defined$ %1 | RevealValid$ %2 | NumCards$ %3").arg(who, valid, amount);
+    } else if (part.kind == QLatin1String("tapXType")) {
+        // N untapped permanents of the type, picked by the caster (the payer when it is You). Each alternative is
+        // narrowed to the payer's own permanents.
+        QStringList alternatives;
+        for (const QString &each : part.selector.split(QLatin1Char(';'))) {
+            alternatives.append(each.contains(QLatin1String("YouCtrl")) ? each : each + QStringLiteral(".YouCtrl"));
+        }
+        text = QStringLiteral("DB$ Tap | CardChoices$ %1 | AnyNumber$ True | ChoiceAmount$ %2 | ChoiceExactly$ True | "
+                              "ChoicePrompt$ Tap %2 permanent(s)")
+                   .arg(alternatives.join(QLatin1Char(',')), amount);
     } else if (part.kind == QLatin1String("Sac") && isSourceSelector(part.selector)) {
         text = QStringLiteral("DB$ Sacrifice | Defined$ Self");
     } else if (part.kind == QLatin1String("Sac")) {
@@ -379,8 +440,18 @@ ScriptAbility linkOf(const CostPart &part, const QString &payerText)
         text = QStringLiteral("DB$ RemoveCounter | Defined$ Self | CounterType$ %1 | CounterNum$ %2")
                    .arg(part.selector, amount);
     } else if (part.kind == QLatin1String("AddCounter")) {
-        text = QStringLiteral("DB$ PutCounter | Defined$ Self | CounterType$ %1 | CounterNum$ %2")
-                   .arg(part.selector, amount);
+        const QString where = part.description.section(QLatin1Char('/'), 0, 0);
+        if (where.isEmpty() || where == QLatin1String("CARDNAME")) {
+            text = QStringLiteral("DB$ PutCounter | Defined$ Self | CounterType$ %1 | CounterNum$ %2")
+                       .arg(part.selector, amount);
+        } else {
+            // Another permanent of that type: the payer picks one (ChooseCard remembers it), and paymentLinks()
+            // puts the counters on it with PutCounter.
+            const QString words = part.description.section(QLatin1Char('/'), 1);
+            text = QStringLiteral("DB$ ChooseCard | Defined$ %1 | Choices$ %2 | ControlledByPlayer$ Chooser | "
+                                  "Mandatory$ True | RememberChosen$ True | ChoiceTitle$ Choose %3")
+                       .arg(who, where, words.isEmpty() ? where : words);
+        }
     } else if (part.kind == QLatin1String("Return") || part.kind == QLatin1String("ExileFromGrave")) {
         // The payer picks exactly N of their own cards (Mandatory$ keeps the pick from being short).
         const bool back = part.kind == QLatin1String("Return");
@@ -430,6 +501,13 @@ QList<ScriptAbility> UnlessSpec::paymentLinks(int payerId) const
     for (const CostPart &each : allParts()) {
         if (each.amount >= 1 || (each.kind == QLatin1String("Sac") && isSourceSelector(each.selector))) {
             links.append(linkOf(each, who));
+            const QString where = each.description.section(QLatin1Char('/'), 0, 0);
+            if (each.kind == QLatin1String("AddCounter") && !where.isEmpty() && where != QLatin1String("CARDNAME")) {
+                // The permanent ChooseCard remembered gets the counters.
+                links.append(ScriptAbility::parse(
+                    QStringLiteral("DB$ PutCounter | Defined$ Remembered | CounterType$ %1 | CounterNum$ %2")
+                        .arg(each.selector, QString::number(each.amount))));
+            }
         }
     }
     return links;
@@ -461,6 +539,12 @@ QString textOf(const CostPart &part)
     if (part.kind == QLatin1String("Draw")) {
         return QStringLiteral("draw %1 card(s)").arg(part.amount);
     }
+    if (part.kind == QLatin1String("Reveal")) {
+        return QStringLiteral("reveal %1 %2").arg(part.amount).arg(what);
+    }
+    if (part.kind == QLatin1String("tapXType")) {
+        return QStringLiteral("tap %1 %2").arg(part.amount).arg(what);
+    }
     if (part.kind == QLatin1String("Sac") && isSourceSelector(part.selector)) {
         return QStringLiteral("sacrifice this permanent");
     }
@@ -471,7 +555,15 @@ QString textOf(const CostPart &part)
         return QStringLiteral("remove %1 %2 counter(s) from this permanent").arg(part.amount).arg(part.selector);
     }
     if (part.kind == QLatin1String("AddCounter")) {
-        return QStringLiteral("put %1 %2 counter(s) on this permanent").arg(part.amount).arg(part.selector);
+        const QString where = part.description.section(QLatin1Char('/'), 0, 0);
+        if (where.isEmpty() || where == QLatin1String("CARDNAME")) {
+            return QStringLiteral("put %1 %2 counter(s) on this permanent").arg(part.amount).arg(part.selector);
+        }
+        const QString words = part.description.section(QLatin1Char('/'), 1);
+        return QStringLiteral("put %1 %2 counter(s) on %3")
+            .arg(part.amount)
+            .arg(part.selector)
+            .arg(words.isEmpty() ? where : words);
     }
     if (part.kind == QLatin1String("Return")) {
         return QStringLiteral("return %1 %2 you control to your hand").arg(part.amount).arg(what);

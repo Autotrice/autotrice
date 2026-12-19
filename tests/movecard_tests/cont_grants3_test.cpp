@@ -10,6 +10,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_play_permissions.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -18,6 +19,7 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
@@ -26,12 +28,15 @@
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -91,6 +96,35 @@ const char *kScripts[][2] = {
     {"landaura", "Name:Test Land Aura\nManaCost:3 U\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
                  "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Land | GainControl$ You\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\n"
+             "A:SP$ DealDamage | Cost$ R | ValidTgts$ Any | NumDmg$ 3 | SpellDescription$ Test Bolt deals 3 damage to "
+             "any target.\n"},
+    // R6a: a granted ability whose Defined$ OriginalHost names the grantor, not the receiver.
+    {"relic", "Name:Test Relic\nManaCost:2\nTypes:Artifact\n"
+              "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ Mark\n"
+              "SVar:Mark:AB$ PutCounter | Cost$ T | Defined$ OriginalHost | CounterType$ P1P1 | CounterNum$ 1 | "
+              "SpellDescription$ Put a +1/+1 counter on ORIGINALHOST.\n"},
+    // R6a: a granted ability whose cost sacrifices the grantor.
+    {"sacrelic", "Name:Test Sac Relic\nManaCost:1\nTypes:Artifact\n"
+                 "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ Pay\n"
+                 "SVar:Pay:AB$ Draw | Cost$ Sac<1/OriginalHost/Test Sac Relic> | NumCards$ 1 | "
+                 "SpellDescription$ Sacrifice ORIGINALHOST: Draw a card.\n"},
+    // R6a: a MayPlay static granted to another permanent.
+    {"mentor", "Name:Test Yard Mentor\nManaCost:1 G\nTypes:Creature Human\nPT:1/1\n"
+               "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddStaticAbility$ GravePermit\n"
+               "SVar:GravePermit:Mode$ Continuous | Affected$ Land.YouOwn | AffectedZone$ Graveyard | MayPlay$ True | "
+               "Description$ You may play lands from your graveyard.\n"},
+    // R6a: a Station line whose MayPlay grant holds only at its charge threshold.
+    {"station", "Name:Test Station\nManaCost:2\nTypes:Artifact\nK:Station\n"
+                "S:Mode$ Continuous | AffectedDefined$ Self | Station$ 1 | AddStaticAbility$ StationPermit\n"
+                "SVar:StationPermit:Mode$ Continuous | Affected$ Land.YouOwn | AffectedZone$ Graveyard | MayPlay$ "
+                "True | Description$ You may play lands from your graveyard.\n"},
+    // R6a: a replacement line granted to another permanent.
+    {"totem", "Name:Test Ward Totem\nManaCost:2\nTypes:Artifact\n"
+              "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddReplacementEffect$ WardLine\n"
+              "SVar:WardLine:Event$ DamageDone | ValidTarget$ You | Prevent$ True | "
+              "Description$ Prevent that damage.\n"},
 };
 
 std::string makeDeck()
@@ -103,6 +137,12 @@ std::string makeDeck()
     }
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
+    }
+    for (const char *name : {"Forest", "Test Bolt", "Test Relic", "Test Sac Relic", "Test Yard Mentor", "Test Station",
+                             "Test Ward Totem"}) {
+        for (int i = 0; i < 4; ++i) {
+            deck.addCard(name, "main");
+        }
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -324,6 +364,40 @@ TEST_F(ContGrants3Test, SupportCheck)
                      .isEmpty());
 }
 
+// EffectZone$ names the zone the line is hosted in, not the zone its affected cards are in; TopCardOfLibraryIs$ and
+// SharedKeywordsZone$ are read by the keyword static.
+TEST_F(ContGrants3Test, OffboardEffectZoneSupportCheck)
+{
+    rules::CardFace face;
+    const auto reasons = [&](const char *line) {
+        return rules::checkStaticLine(face, rules::ScriptAbility::parse(QString::fromLatin1(line)));
+    };
+    EXPECT_TRUE(
+        reasons("Mode$ Continuous | Affected$ Creature | AddKeyword$ Flying | TopCardOfLibraryIs$ Creature").isEmpty());
+    EXPECT_TRUE(
+        reasons("Mode$ Continuous | Affected$ Creature | AddPower$ 1 | TopCardOfLibraryIs$ Creature").isEmpty());
+    EXPECT_TRUE(reasons("Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Flying | SharedKeywordsZone$ "
+                        "Graveyard | SharedRestrictions$ Creature")
+                    .isEmpty());
+    EXPECT_TRUE(reasons("Mode$ Continuous | Affected$ Creature.OppCtrl | RemoveKeyword$ Trample | CantHaveKeyword$ "
+                        "Trample")
+                    .isEmpty());
+    EXPECT_TRUE(reasons("Mode$ Continuous | EffectZone$ Command | Affected$ Card | AffectedZone$ Hand | AddKeyword$ "
+                        "Cycling:2")
+                    .isEmpty());
+    EXPECT_TRUE(reasons("Mode$ Continuous | EffectZone$ All | Affected$ Creature | AddKeyword$ Flying").isEmpty());
+    EXPECT_TRUE(reasons("Mode$ Continuous | EffectZone$ Command | Affected$ Creature.YouCtrl | GainsAbilitiesOf$ "
+                        "Creature")
+                    .isEmpty());
+    EXPECT_FALSE(reasons("Mode$ Continuous | EffectZone$ Hand | Affected$ Card | AffectedZone$ Hand | AddKeyword$ "
+                         "Cycling:2")
+                     .isEmpty());
+    EXPECT_FALSE(reasons("Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Flying | SharedKeywordsZone$ "
+                         "Library | SharedRestrictions$ Creature")
+                     .isEmpty());
+    EXPECT_FALSE(reasons("Mode$ Continuous | Affected$ Creature | CantHaveKeyword$ Protection from black").isEmpty());
+}
+
 TEST_F(ContGrants3Test, TheAuraTakesTheEnchantedCreatureAndStaysAttached)
 {
     startGame();
@@ -435,6 +509,180 @@ TEST_F(ContGrants3Test, NothingMovesWithAutomationOff)
     Server_Card *aura = put(players[0], "Test Mind Aura", ZoneNames::TABLE);
     attach(players[0], aura, bear);
     EXPECT_EQ(onTable(players[1]), 1);
+}
+
+// R6a: OriginalHost on a granted ability is the grantor, for Defined$ and for a cost part alike.
+namespace
+{
+std::string grantKey(const Server_Card *grantor, const char *svar)
+{
+    return QStringLiteral("G:%1:%2:%3")
+        .arg(grantor->getZone()->getPlayer()->getPlayerId())
+        .arg(grantor->getId())
+        .arg(QLatin1String(svar))
+        .toStdString();
+}
+
+int p1p1(const Server_Card *card)
+{
+    return card->getCounters().value(card->counterIdForType(QStringLiteral("P1P1")), 0);
+}
+
+int lifeOf(const Server_Player *player)
+{
+    for (const Server_Counter *c : player->getCounters()) {
+        if (c->getName() == QLatin1String("life")) {
+            return c->getCount();
+        }
+    }
+    return -1;
+}
+} // namespace
+
+class ContGrants3R6aTest : public ContGrants3Test
+{
+protected:
+    Response::ResponseCode activate(Server_Player *player,
+                                    Server_Card *card,
+                                    const std::string &key,
+                                    bool payCost,
+                                    Server_Card **token = nullptr)
+    {
+        Command_ActivateAbility cmd;
+        cmd.set_card_id(card->getId());
+        cmd.set_ability_key(key);
+        cmd.set_pay_cost(payCost);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        const Response::ResponseCode code = player->cmdActivateAbility(cmd, rc, ges);
+        ges.sendToGame(game);
+        if (token) {
+            *token = nullptr;
+            for (Server_Card *c : player->getZones().value(ZoneNames::STACK)->getCards()) {
+                if (c->isOfferedAbility()) {
+                    *token = c;
+                }
+            }
+        }
+        return code;
+    }
+
+    /// Puts @p spell on @p caster's stack and draws its arrow at @p target, a player.
+    static Response::ResponseCode boltAt(Server_Player *caster, const QString &spell, Server_Player *target)
+    {
+        Server_Card *card = put(caster, spell, ZoneNames::STACK);
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(caster->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(card->getId());
+        cmd.set_target_player_id(target->getPlayerId());
+        cmd.set_target_card_id(-1);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        const Response::ResponseCode code = caster->cmdCreateArrow(cmd, rc, ges);
+        if (code != Response::RespOk) {
+            return code;
+        }
+        return resolve(caster, card);
+    }
+};
+
+TEST_F(ContGrants3R6aTest, ADefinedOriginalHostActsOnTheGrantor)
+{
+    startGame();
+    Server_Card *relic = put(players[0], "Test Relic", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *token = nullptr;
+    ASSERT_EQ(activate(players[0], bear, grantKey(relic, "Mark"), false, &token), Response::RespOk);
+    ASSERT_NE(token, nullptr);
+    EXPECT_EQ(token->getOfferedTriggerSource(), bear);
+    ASSERT_EQ(token->getOriginalHost(), relic);
+    ASSERT_EQ(resolve(players[0], token), Response::RespOk);
+    EXPECT_EQ(p1p1(relic), 1) << "OriginalHost is the grantor";
+    EXPECT_EQ(p1p1(bear), 0) << "not the permanent that received the ability";
+}
+
+TEST_F(ContGrants3R6aTest, ACostNamingOriginalHostSacrificesTheGrantor)
+{
+    startGame();
+    Server_Card *relic = put(players[0], "Test Sac Relic", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(activate(players[0], bear, grantKey(relic, "Pay"), true), Response::RespOk);
+    EXPECT_EQ(relic->getZone()->getName(), ZoneNames::GRAVE) << "the grantor paid its own sacrifice cost";
+    EXPECT_EQ(bear->getZone()->getName(), ZoneNames::TABLE);
+}
+
+TEST_F(ContGrants3R6aTest, AMayPlayStaticGrantedToAPermanentListsItsCards)
+{
+    startGame();
+    Server_Card *mentor = put(players[0], "Test Yard Mentor", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *forest = put(players[0], "Forest", ZoneNames::GRAVE);
+    const auto permissions = [&]() {
+        return serverrules::playPermissionsOf(game, server.library, players[0]->getPlayerId());
+    };
+    bool listed = false;
+    for (const serverrules::PlayPermission &p : permissions()) {
+        listed = listed || (p.cardId == forest->getId() && p.zone == QLatin1String(ZoneNames::GRAVE) &&
+                            p.sourceCardId == bear->getId());
+    }
+    EXPECT_TRUE(listed) << "the receiver's granted MayPlay covers the graveyard land";
+    // The grant ends with the grantor.
+    moveByHand(players[0], mentor, players[0], ZoneNames::GRAVE);
+    for (const serverrules::PlayPermission &p : permissions()) {
+        EXPECT_NE(p.cardId, forest->getId());
+    }
+}
+
+TEST_F(ContGrants3R6aTest, AStationMayPlayGrantHoldsOnlyAtItsChargeThreshold)
+{
+    startGame();
+    Server_Card *station = put(players[0], "Test Station", ZoneNames::TABLE);
+    Server_Card *forest = put(players[0], "Forest", ZoneNames::GRAVE);
+    const auto listed = [&]() {
+        for (const serverrules::PlayPermission &p :
+             serverrules::playPermissionsOf(game, server.library, players[0]->getPlayerId())) {
+            if (p.cardId == forest->getId() && p.zone == QLatin1String(ZoneNames::GRAVE) &&
+                p.sourceCardId == station->getId()) {
+                return true;
+            }
+        }
+        return false;
+    };
+    EXPECT_FALSE(listed());
+    ASSERT_TRUE(station->setCounterByType(QStringLiteral("charge"), 1));
+    EXPECT_TRUE(listed());
+    ASSERT_TRUE(station->setCounterByType(QStringLiteral("charge"), 0));
+    EXPECT_FALSE(listed());
+}
+
+TEST_F(ContGrants3R6aTest, ABoltToAPlayerDealsItsDamage)
+{
+    startGame();
+    const int before = lifeOf(players[0]);
+    ASSERT_EQ(boltAt(players[1], "Test Bolt", players[0]), Response::RespOk);
+    EXPECT_EQ(lifeOf(players[0]), before - 3);
+}
+
+TEST_F(ContGrants3R6aTest, AGrantedReplacementPreventsDamageToItsController)
+{
+    startGame();
+    put(players[0], "Test Ward Totem", ZoneNames::TABLE);
+    put(players[0], "Test Bear", ZoneNames::TABLE); // the grant's receiver
+    settle();
+    const auto lookup = server.library.find(QStringLiteral("Test Ward Totem"));
+    ASSERT_TRUE(lookup);
+    const rules::CardFace &totemFace = lookup.script->faces[lookup.face];
+    const rules::AbilityGrant grant = rules::AbilityGrant::parse(totemFace.statics.first(), totemFace);
+    EXPECT_TRUE(grant.replacementStatics) << grant.unsupported.join(',').toStdString();
+    const rules::ScriptAbility wardLine = rules::ScriptAbility::parse(totemFace.svars.value("WardLine"));
+    const rules::ReplacementSpec wardSpec = rules::ReplacementSpec::parse(totemFace, wardLine);
+    EXPECT_EQ(wardSpec.kind, rules::ReplacementSpec::DamagePrevention);
+    EXPECT_TRUE(wardSpec.prevention.supported()) << wardSpec.prevention.reasons.join(',').toStdString();
+    EXPECT_FALSE(serverrules::effectReplacementSources(game, server.library).isEmpty());
+    const int before = lifeOf(players[0]);
+    ASSERT_EQ(boltAt(players[1], "Test Bolt", players[0]), Response::RespOk);
+    EXPECT_EQ(lifeOf(players[0]), before) << "the granted replacement prevented it";
 }
 
 } // namespace

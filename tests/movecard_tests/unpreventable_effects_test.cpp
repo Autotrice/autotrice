@@ -41,6 +41,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -97,33 +98,33 @@ const char *kScripts[][2] = {
     {"torment", "Name:Test Torment\nManaCost:2 R\nTypes:Artifact\nS:Mode$ CantPreventDamage | Description$ No.\n"},
     {"zap", "Name:Test Zap\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 2\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\n"},
-    {"venom",
-     "Name:Test Venom\nManaCost:3 G\nTypes:Creature Hydra\nPT:2/2\n"
-     "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self | ReplaceWith$ Counters | "
-     "PreventionEffect$ True | AlwaysReplace$ True\n"
-     "SVar:Counters:DB$ PutCounter | Defined$ ReplacedTarget | CounterType$ P1P1 | CounterNum$ X\n"
-     "SVar:X:ReplaceCount$DamageAmount\n"},
-    {"twin",
-     "Name:Test Twin Venom\nManaCost:3 G\nTypes:Creature Hydra\nPT:2/2\n"
-     "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self | ReplaceWith$ Counters | "
-     "PreventionEffect$ True | AlwaysReplace$ True\n"
-     "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self | ReplaceWith$ Counters | "
-     "PreventionEffect$ True | AlwaysReplace$ True\n"
-     "SVar:Counters:DB$ PutCounter | Defined$ ReplacedTarget | CounterType$ P1P1 | CounterNum$ X\n"
-     "SVar:X:ReplaceCount$DamageAmount\n"},
-    {"capridor",
-     "Name:Test Capridor\nManaCost:3 G\nTypes:Creature Hydra\nPT:2/2\n"
-     "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self | ReplaceWith$ Counters | "
-     "PreventionEffect$ True\n"
-     "SVar:Counters:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ X\n"
-     "SVar:X:ReplaceCount$DamageAmount\n"},
-    {"doubler",
-     "Name:Test Doubler\nManaCost:2 G\nTypes:Creature Elf\nPT:2/2\n"
-     "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Creature.inZoneBattlefield | "
-     "ValidCounterType$ P1P1 | ReplaceWith$ DoubleCounters | Description$ twice\n"
-     "SVar:DoubleCounters:DB$ ReplaceCounter | ValidCounterType$ P1P1 | Amount$ X\n"
-     "SVar:X:ReplaceCount$CounterNum/Twice\n"},
+    {"venom", "Name:Test Venom\nManaCost:3 G\nTypes:Creature Hydra\nPT:2/2\n"
+              "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self | ReplaceWith$ Counters | "
+              "PreventionEffect$ True | AlwaysReplace$ True\n"
+              "SVar:Counters:DB$ PutCounter | Defined$ ReplacedTarget | CounterType$ P1P1 | CounterNum$ X\n"
+              "SVar:X:ReplaceCount$DamageAmount\n"},
+    {"twin", "Name:Test Twin Venom\nManaCost:3 G\nTypes:Creature Hydra\nPT:2/2\n"
+             "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self | ReplaceWith$ Counters | "
+             "PreventionEffect$ True | AlwaysReplace$ True\n"
+             "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self | ReplaceWith$ Counters | "
+             "PreventionEffect$ True | AlwaysReplace$ True\n"
+             "SVar:Counters:DB$ PutCounter | Defined$ ReplacedTarget | CounterType$ P1P1 | CounterNum$ X\n"
+             "SVar:X:ReplaceCount$DamageAmount\n"},
+    {"capridor", "Name:Test Capridor\nManaCost:3 G\nTypes:Creature Hydra\nPT:2/2\n"
+                 "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self | ReplaceWith$ Counters | "
+                 "PreventionEffect$ True\n"
+                 "SVar:Counters:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ X\n"
+                 "SVar:X:ReplaceCount$DamageAmount\n"},
+    {"doubler", "Name:Test Doubler\nManaCost:2 G\nTypes:Creature Elf\nPT:2/2\n"
+                "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Creature.inZoneBattlefield | "
+                "ValidCounterType$ P1P1 | ReplaceWith$ DoubleCounters | Description$ twice\n"
+                "SVar:DoubleCounters:DB$ ReplaceCounter | ValidCounterType$ P1P1 | Amount$ X\n"
+                "SVar:X:ReplaceCount$CounterNum/Twice\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"guard", "Name:Test Guard\nManaCost:2 W\nTypes:Creature Human Soldier\nPT:1/4\n"
+              "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Creature | Prevent$ True\n"},
+    {"no_prev_zap", "Name:Test No-Prev Zap\nManaCost:R\nTypes:Instant\n"
+                    "A:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 2 | NoPrevention$ True\n"},
 };
 
 std::string makeDeck()
@@ -468,6 +469,43 @@ TEST_F(UnpreventableEffectsTest, ACounterDoublerAppliesToTheCounters)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(venom->getDamage(), 0);
     EXPECT_EQ(venom->getCounter(venom->counterIdForType("+1/+1")), 0);
+}
+
+TEST_F(UnpreventableEffectsTest, NoPreventionKeepsTheShield)
+{
+    // `NoPrevention$ True` on DealDamage: the shield prevents nothing (CR 615.12) and stays whole.
+    startGame();
+    Server_Card *bear = creature(1, "Test Bear", "5/5");
+    shield(1, bear, 3);
+    ASSERT_EQ(cast("Test No-Prev Zap", bear), Response::RespOk);
+    EXPECT_EQ(bear->getDamage(), 2);
+    EXPECT_EQ(game->preventShieldOf(1, bear->getId()), 3) << "the shield was not used";
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(bear->getDamage(), 0);
+}
+
+TEST_F(UnpreventableEffectsTest, NoPreventionIgnoresPreventionLines)
+{
+    startGame();
+    put(players[2], "Test Guard", ZoneNames::TABLE);
+    Server_Card *bear = creature(1, "Test Bear", "5/5");
+    ASSERT_EQ(cast("Test No-Prev Zap", bear), Response::RespOk);
+    EXPECT_EQ(bear->getDamage(), 2) << "the prevention line does not reduce it";
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(bear->getDamage(), 0);
+    // The same damage without the flag is prevented.
+    ASSERT_EQ(cast("Test Zap", bear), Response::RespOk);
+    EXPECT_EQ(bear->getDamage(), 0);
+}
+
+TEST_F(UnpreventableEffectsTest, NoPreventionStillPutsThatManyCounters)
+{
+    // "Prevent that damage and put that many counters" still puts them on damage that can't be prevented.
+    startGame();
+    Server_Card *venom = creature(1, "Test Venom", "5/5");
+    ASSERT_EQ(cast("Test No-Prev Zap", venom), Response::RespOk);
+    EXPECT_EQ(venom->getDamage(), 2);
+    EXPECT_EQ(venom->getCounter(venom->counterIdForType("+1/+1")), 2);
 }
 
 TEST_F(UnpreventableEffectsTest, CombatThatManyStaysManualWhenTheDamageReachesTheDisplayedToughness)

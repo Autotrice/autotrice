@@ -38,13 +38,13 @@ bool parseAmount(const ScriptAbility &ability,
     }
     bool perAffected = false;
     if (text.startsWith(QLatin1String("Affected"))) {
-        // Counted from each affected card, not the source. Only an additive static reads it per card, and only for
-        // counts about that card (its counters, colours, mana symbols) or the permanents the static's controller sees
-        // (`Count$Valid`, with "You" meaning the static's controller and "Other" excluding the affected card).
-        // `Attached` would need the selector to say attached to *that* card, which it does not.
+        // Counted from each affected card, not the source. Only a static that changes P/T per card reads it, and only
+        // for counts about that card (its counters, colours, mana value, mana symbols) or the permanents the static's
+        // controller sees (`Count$Valid`, with "You" meaning the static's controller and "Other" excluding the affected
+        // card). `Attached` would need the selector to say attached to *that* card, which it does not.
         const QString body = svars.value(text);
-        static const QStringList heads = {"Count$CardCounters.", "Count$CardNumColors", "Count$ChromaSource.",
-                                          "Count$Valid "};
+        static const QStringList heads = {"Count$CardCounters.", "Count$CardNumColors", "Count$CardManaCost",
+                                          "Count$ChromaSource.", "Count$Valid "};
         bool headOk = false;
         for (const QString &head : heads) {
             headOk = headOk || body.startsWith(head);
@@ -80,7 +80,77 @@ bool parseAmount(const ScriptAbility &ability,
     return true;
 }
 
+/// The zone words `AffectedZone$` may name, as Forge writes them.
+const QStringList &knownZoneWords()
+{
+    static const QStringList known = {
+        QStringLiteral("Battlefield"), QStringLiteral("Stack"), QStringLiteral("Graveyard"), QStringLiteral("Library"),
+        QStringLiteral("Hand"),        QStringLiteral("Exile"), QStringLiteral("Command")};
+    return known;
+}
+
 } // namespace
+
+AffectedZones AffectedZones::parse(const ScriptAbility &ability)
+{
+    AffectedZones result;
+    if (!ability.has(QStringLiteral("AffectedZone"))) {
+        result.words.append(QStringLiteral("Battlefield"));
+        return result;
+    }
+    for (const QString &raw : ability.param(QStringLiteral("AffectedZone")).split(QLatin1Char(','))) {
+        const QString part = raw.trimmed();
+        if (part.compare(QLatin1String("All"), Qt::CaseInsensitive) == 0) {
+            result.all = true;
+            continue;
+        }
+        QString canonical = part;
+        for (const QString &known : knownZoneWords()) {
+            if (known.compare(part, Qt::CaseInsensitive) == 0) {
+                canonical = known;
+                break;
+            }
+        }
+        result.words.append(canonical);
+    }
+    return result;
+}
+
+bool AffectedZones::isSupported() const
+{
+    for (const QString &word : words) {
+        if (!knownZoneWords().contains(word)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool AffectedZones::names(const QString &zoneWord) const
+{
+    if (all) {
+        return true;
+    }
+    for (const QString &word : words) {
+        if (word.compare(zoneWord, Qt::CaseInsensitive) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool AffectedZones::battlefieldOnly() const
+{
+    return !all && words.size() == 1 && words.first() == QLatin1String("Battlefield");
+}
+
+QString AffectedZones::text() const
+{
+    if (all) {
+        return words.isEmpty() ? QStringLiteral("All") : QStringLiteral("All,") + words.join(QLatin1Char(','));
+    }
+    return words.join(QLatin1Char(','));
+}
 
 PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars)
 {
@@ -97,9 +167,9 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
     if (!touchesPt) {
         return result;
     }
-    // A static that works on cards in another zone does not change what is on the battlefield.
-    if (ability.has(QStringLiteral("AffectedZone")) &&
-        ability.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Battlefield")) {
+    // A static that works only on cards in another zone does not change what is on the battlefield. `All` (or a list
+    // naming Battlefield) does, so its battlefield half is read; P/T in the other zones is not applied.
+    if (!AffectedZones::parse(ability).names(QStringLiteral("Battlefield"))) {
         return result;
     }
 
@@ -119,20 +189,21 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
                              : ability.has(QStringLiteral("Affected")) ? ability.param(QStringLiteral("Affected"))
                                                                        : QStringLiteral("Card"));
     // CanBlock*, AddType, Add{Ability,Trigger}: other readers. Gate keys are StaticCondition's.
-    static const QSet<QString> additiveKeys = {"Affected",    "AffectedDefined", "AddPower",   "AddToughness",
-                                               "AddKeyword",  "AffectedZone",    "AddType",    "CanBlockAmount",
-                                               "CanBlockAny", "Station",         "AddAbility", "AddTrigger",
-                                               "AddSVar",     "EffectZone",      "SetColor",   "Goad",
-                                               "Secondary"}; // SetColor$: ColorStatic's, Goad$: GoadStatic's
-    static const QSet<QString> definingKeys = {"CharacteristicDefining", "EffectZone", "Affected", "SetPower",
-                                               "SetToughness",           "SetColor"};
+    static const QSet<QString> additiveKeys = {
+        "Affected",     "AffectedDefined", "AddPower",          "AddToughness", "AddKeyword",
+        "AffectedZone", "AddType",         "CanBlockAmount",    "CanBlockAny",  "Station",
+        "AddAbility",   "AddTrigger",      "AddSVar",           "EffectZone",   "SetColor",
+        "Goad",         "Secondary",       "TopCardOfLibraryIs"}; // SetColor$: ColorStatic's, Goad$: GoadStatic's
+    static const QSet<QString> definingKeys = {"CharacteristicDefining", "EffectZone", "Affected",          "SetPower",
+                                               "SetToughness",           "SetColor",   "TopCardOfLibraryIs"};
     // SET-PT-STATION: a non-defining SetPower$/SetToughness$ sets the base P/T of the cards it affects (layer 7b). It
     // can't also add (AddPower$ belongs to 7c, a later sublayer of the same line) and may be gated by `Station$ N`.
     const bool sets =
         !result.defining && (ability.has(QStringLiteral("SetPower")) || ability.has(QStringLiteral("SetToughness")));
-    static const QSet<QString> setKeys = {"Affected",     "AffectedDefined", "SetPower", "SetToughness", "AddKeyword",
-                                          "AffectedZone", "AddType",         "Station",  "EffectZone",   "AddAbility",
-                                          "AddTrigger",   "AddSVar",         "SetColor", "Goad",         "Secondary"};
+    static const QSet<QString> setKeys = {
+        "Affected",  "AffectedDefined",   "SetPower",   "SetToughness", "AddKeyword", "AffectedZone", "AddType",
+        "Station",   "EffectZone",        "AddAbility", "AddTrigger",   "AddSVar",    "SetColor",     "Goad",
+        "Secondary", "TopCardOfLibraryIs"};
     if (sets && (ability.has(QStringLiteral("AddPower")) || ability.has(QStringLiteral("AddToughness")))) {
         return result;
     }
@@ -147,6 +218,9 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
         // REMOVE-TYPES: the Remove keys are TypeGrant's; a line it refuses changes no P/T either.
         const bool typeRemoval =
             TypeRemoval::isKey(key) && !result.defining && TypeGrant::parse(ability, svars).supported();
+        // CONT-GRANTS-4: AddAllCreatureTypes$ (layer 4) is TypeGrant's too; the P/T half still applies.
+        const bool allCreatureTypes = key == QLatin1String("AddAllCreatureTypes") && !result.defining &&
+                                      TypeGrant::parse(ability, svars).supported();
         // LOSE-ABILITIES: RemoveAllAbilities$ True shares a line with P/T when LoseAbilitiesStatic supports it.
         const bool loseAbilities = key == QLatin1String("RemoveAllAbilities") && !result.defining &&
                                    LoseAbilitiesStatic::parse(ability, svars).supported();
@@ -156,7 +230,17 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
             key == QLatin1String("AddHiddenKeyword") && !result.defining && !sets &&
             CombatRestriction::fromHiddenKeyword(value, ValidSelector()).kind != CombatRestriction::None;
         if (!isIgnoredParam(key) && !allowed.contains(key) && !gate && !stationGrant && !typeRemoval &&
-            !loseAbilities && !combatKeyword && !marker) {
+            !allCreatureTypes && !loseAbilities && !combatKeyword && !marker) {
+            return result;
+        }
+    }
+    // TOP-CARD-GATE: "as long as the top card of your library is a creature card" (Mul Daya Channelers). The server
+    // matches the selector against the controller's live top card.
+    if (ability.has(QStringLiteral("TopCardOfLibraryIs"))) {
+        result.hasTopCard = true;
+        result.topCard = ValidSelector::parse(ability.param(QStringLiteral("TopCardOfLibraryIs")).trimmed());
+        if (!result.topCard.unsupported.isEmpty()) {
+            result.reasons.append(QStringLiteral("param:TopCardOfLibraryIs"));
             return result;
         }
     }
@@ -184,8 +268,8 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
         }
         result.setsPower = ability.has(QStringLiteral("SetPower"));
         result.setsToughness = ability.has(QStringLiteral("SetToughness"));
-        if (!parseAmount(ability, QStringLiteral("SetPower"), svars, result.power, result.reasons) ||
-            !parseAmount(ability, QStringLiteral("SetToughness"), svars, result.toughness, result.reasons)) {
+        if (!parseAmount(ability, QStringLiteral("SetPower"), svars, result.power, result.reasons, true) ||
+            !parseAmount(ability, QStringLiteral("SetToughness"), svars, result.toughness, result.reasons, true)) {
             return result;
         }
         result.kind = Cda;
@@ -217,9 +301,10 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
     if (sets) {
         result.setsPower = ability.has(QStringLiteral("SetPower"));
         result.setsToughness = ability.has(QStringLiteral("SetToughness"));
+        // SET-PT-AFFECTEDX: `SetPower$ AffectedX` (Opalescence, March of the Machines) is read per affected card.
         if (!result.affected.isSupported() ||
-            !parseAmount(ability, QStringLiteral("SetPower"), svars, result.power, result.reasons) ||
-            !parseAmount(ability, QStringLiteral("SetToughness"), svars, result.toughness, result.reasons)) {
+            !parseAmount(ability, QStringLiteral("SetPower"), svars, result.power, result.reasons, true) ||
+            !parseAmount(ability, QStringLiteral("SetToughness"), svars, result.toughness, result.reasons, true)) {
             return result;
         }
         result.kind = Set;
@@ -240,12 +325,12 @@ ColorStatic ColorStatic::parse(const ScriptAbility &ability, const QMap<QString,
     if (!ability.isValid() || ability.api != QLatin1String("Continuous") || !ability.has(QStringLiteral("SetColor"))) {
         return result;
     }
-    // A static that works on cards in another zone does not change what is on the battlefield.
+    // A static that works only on cards in another zone does not change what is on the battlefield. `All` (or a list
+    // naming Battlefield) does, so its battlefield half is read; the server also applies it in the other zones.
     result.present = true;
-    if (ability.has(QStringLiteral("AffectedZone")) &&
-        ability.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Battlefield")) {
-        result.unsupported.append(QStringLiteral("zone:Continuous.AffectedZone.") +
-                                  ability.param(QStringLiteral("AffectedZone")).trimmed());
+    result.zones = AffectedZones::parse(ability);
+    if (!result.zones.isSupported() || !result.zones.names(QStringLiteral("Battlefield"))) {
+        result.unsupported.append(QStringLiteral("zone:Continuous.AffectedZone.") + result.zones.text());
         return result;
     }
     static const QSet<QString> known = {"White", "Blue", "Black", "Red", "Green"};

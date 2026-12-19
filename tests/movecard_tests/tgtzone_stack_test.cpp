@@ -17,6 +17,7 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -135,15 +136,24 @@ const char *kScripts[][2] = {
     {"decay", "Name:Test Decay\nManaCost:B G\nTypes:Instant\nK:CantBeCountered\nA:SP$ Draw | NumCards$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"waste", "Name:Test Waste\nTypes:Land\n"},
+    // Q7c: TgtZone$ on a copy effect (Shifting Woodland's shape, without its Delirium gate, and a Feldon-like token
+    // copy). The target is a permanent card in a graveyard.
+    {"shifting", "Name:Test Shifting\nManaCost:no cost\nTypes:Land\n"
+                 "A:AB$ Clone | Cost$ 2 G G | TgtZone$ Graveyard | TgtPrompt$ Select target permanent card in your "
+                 "graveyard | ValidTgts$ Permanent.YouOwn | Duration$ UntilEndOfTurn\n"},
+    {"reanimator", "Name:Test Reanimator\nManaCost:2 R\nTypes:Artifact\n"
+                   "A:AB$ CopyPermanent | Cost$ 2 R T | TgtZone$ Graveyard | ValidTgts$ Creature.YouOwn | AddTypes$ "
+                   "Artifact | PumpKeywords$ Haste | AtEOT$ Sacrifice\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Reprieve", "Sink into Stupor", "Test Banish", "Test Tuck", "Test Topdeck", "Test Second", "Test Insight",
-          "Test Insight", "Test Decay", "Test Waste", "Sink into Stupor", "Test Grave Counter", "Test Exile Counter",
-          "Test Both Counter", "Test Remove Counter", "Test Add Remove", "Test Pick Spell", "Test Pick Exile"}) {
+         {"Reprieve",         "Sink into Stupor",   "Test Banish",        "Test Tuck",         "Test Topdeck",
+          "Test Second",      "Test Insight",       "Test Insight",       "Test Decay",        "Test Waste",
+          "Sink into Stupor", "Test Grave Counter", "Test Exile Counter", "Test Both Counter", "Test Remove Counter",
+          "Test Add Remove",  "Test Pick Spell",    "Test Pick Exile",    "Test Shifting",     "Test Reanimator"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 60; ++i) {
@@ -313,6 +323,24 @@ protected:
         Command_UndoResolve cmd;
         ResponseContainer rc(0);
         return player->cmdUndoResolve(cmd, rc, ges);
+    }
+
+    /// Activates ability @p index of @p permanent (the costs are advisory: nothing is paid).
+    static Response::ResponseCode
+    activate(Server_Player *player, Server_Card *permanent, int index, GameEventStorage &ges)
+    {
+        Command_ActivateAbility cmd;
+        cmd.set_card_id(permanent->getId());
+        cmd.set_ability_index(index);
+        ResponseContainer rc(0);
+        return player->cmdActivateAbility(cmd, rc, ges);
+    }
+
+    /// The ability token an activation just put on top of @p player's stack.
+    static Server_Card *lastAbility(Server_Player *player)
+    {
+        const QList<Server_Card *> stack = zone(player, ZoneNames::STACK)->getCards();
+        return stack.isEmpty() ? nullptr : stack.last();
     }
 
     static Response::ResponseCode query(Server_Player *player, const Server_Card *card, Response_ValidTargets &out)
@@ -756,6 +784,92 @@ TEST_F(TgtZoneStackTest, TargetOnlyExileTargetIsListedAndChosen)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(count(players[0], ZoneNames::HAND), handBefore + 1);
     EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Insight"), 1);
+}
+
+// ---- Q7c: TgtZone$ on copy effects (Shifting Woodland) ----
+
+TEST_F(TgtZoneStackTest, CloneAndCopyPermanentTgtZoneSupport)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    // Shifting Woodland's own line: a permanent card in a graveyard is the copy's source.
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "AB$ Clone | Cost$ 2 G G | TgtZone$ Graveyard | TgtPrompt$ Select target permanent card in your "
+                  "graveyard | ValidTgts$ Permanent.YouOwn | Duration$ UntilEndOfTurn")),
+              QStringList{});
+    // Feldon of the Third Path: a token copy of a creature card in a graveyard.
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "AB$ CopyPermanent | Cost$ 2 R T | TgtZone$ Graveyard | ValidTgts$ Creature.YouOwn | AddTypes$ "
+                  "Artifact | PumpKeywords$ Haste | AtEOT$ Sacrifice")),
+              QStringList{});
+    // A stack target is a spell, not a permanent to copy; an unknown zone stays manual.
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("AB$ Clone | TgtZone$ Stack | ValidTgts$ Card")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("AB$ Clone | TgtZone$ Hand | ValidTgts$ Creature")).isEmpty());
+}
+
+TEST_F(TgtZoneStackTest, CloneTgtZoneGraveyardCopiesACardInAGraveyardAndUndoes)
+{
+    startGame();
+    Server_Card *dead = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *live = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *shifting = put(players[0], "Test Shifting", ZoneNames::TABLE);
+    GameEventStorage act;
+    ASSERT_EQ(activate(players[0], shifting, 0, act), Response::RespOk) << refusalOf(act).toStdString();
+    Server_Card *ability = lastAbility(players[0]);
+    ASSERT_NE(ability, nullptr);
+    Response_ValidTargets listed;
+    ASSERT_EQ(query(players[0], ability, listed), Response::RespOk);
+    EXPECT_TRUE(hasCard(listed.legal_cards(), players[0], dead)) << "the graveyard card is a legal target";
+    EXPECT_FALSE(hasCard(listed.legal_cards(), players[0], live)) << "a Graveyard link does not take the battlefield";
+    ASSERT_EQ(arrow(players[0], ability, dead), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], ability, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(shifting->getCopyOf(), "Test Bear");
+    EXPECT_TRUE(shifting->getAnnotation().contains("Copy of: Test Bear"));
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_TRUE(shifting->getCopyOf().isEmpty());
+}
+
+TEST(TgtZoneStackTargetsTest, AGraveyardLinkDoesNotListABattlefieldCard)
+{
+    // The support side alone: the shared reader knows the zone list, and a Stack target is refused for a copy.
+    using rules::ScriptAbility;
+    using rules::TargetZones;
+    const TargetZones read =
+        TargetZones::parse(ScriptAbility::parse("AB$ Clone | TgtZone$ Graveyard | ValidTgts$ Permanent.YouOwn"));
+    EXPECT_TRUE(read.written);
+    EXPECT_EQ(read.zones, QStringList{"Graveyard"});
+    EXPECT_TRUE(read.has("Graveyard"));
+    EXPECT_FALSE(read.has("Battlefield"));
+}
+
+TEST_F(TgtZoneStackTest, CopyPermanentTgtZoneGraveyardMakesATokenCopyAndUndoes)
+{
+    startGame();
+    Server_Card *dead = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *reanimator = put(players[0], "Test Reanimator", ZoneNames::TABLE);
+    const int tableBefore = count(players[0], ZoneNames::TABLE);
+    GameEventStorage act;
+    ASSERT_EQ(activate(players[0], reanimator, 0, act), Response::RespOk) << refusalOf(act).toStdString();
+    Server_Card *ability = lastAbility(players[0]);
+    ASSERT_NE(ability, nullptr);
+    ASSERT_EQ(arrow(players[0], ability, dead), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], ability, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(count(players[0], ZoneNames::TABLE), tableBefore + 1);
+    Server_Card *token = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        if (card != reanimator) {
+            token = card;
+        }
+    }
+    ASSERT_NE(token, nullptr);
+    EXPECT_EQ(token->getCopyOf(), "Test Bear");
+    EXPECT_EQ(token->getName(), "Test Bear");
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE), tableBefore);
 }
 
 } // namespace

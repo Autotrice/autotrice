@@ -19,6 +19,7 @@
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <memory>
+#include <utility>
 
 namespace
 {
@@ -221,8 +222,9 @@ AbilityLoss staticAbilityLossOf(Server_Game *game, const rules::CardScriptLibrar
         auto collectRemovers = [&](const Server_Player *player, const Server_Card *source,
                                    const rules::CardFace *face) {
             for (const rules::ScriptAbility &ability : face->statics) {
-                if (!ability.has(QStringLiteral("RemoveAllAbilities"))) {
-                    continue;
+                if (!ability.has(QStringLiteral("RemoveAllAbilities")) ||
+                    !rules::effectZoneNames(ability, QStringLiteral("Battlefield"))) {
+                    continue; // hosted elsewhere (EffectZone$ Command): read from that zone, below
                 }
                 rules::LoseAbilitiesStatic spec = rules::cachedLoseAbilitiesStatic(*face, ability);
                 if (spec.present) {
@@ -231,11 +233,30 @@ AbilityLoss staticAbilityLossOf(Server_Game *game, const rules::CardScriptLibrar
                 }
             }
         };
+        // EffectZone$ Graveyard / Exile / Command / Stack: a card hosted there whose line says it works from that
+        // zone (an emblem in the command zone removing abilities, a static in a graveyard). It has no reliable
+        // timestamp, so grants that could survive it stay Unknown.
+        auto collectOffBoardRemovers = [&](const Server_Player *player, const Server_Card *source,
+                                           const rules::CardFace *face, const QString &zoneWord) {
+            for (const rules::ScriptAbility &ability : face->statics) {
+                if (!ability.has(QStringLiteral("RemoveAllAbilities")) || !ability.has(QStringLiteral("EffectZone")) ||
+                    !rules::effectZoneNames(ability, zoneWord)) {
+                    continue;
+                }
+                rules::LoseAbilitiesStatic spec = rules::LoseAbilitiesStatic::parse(ability, face->svars);
+                if (spec.present) {
+                    removers.append({player, source, face, &ability, nullptr, 0, std::move(spec), false});
+                }
+            }
+        };
         if (cache) {
             for (const serverrules::BoardEvalCache::StaticCardRef &ref : cache->cardsWithStatics) {
                 if (ref.hasRemoveAllAbilities) {
                     collectRemovers(ref.player, ref.card, ref.printedFace);
                 }
+            }
+            for (const serverrules::BoardEvalCache::OffBoardStaticRef &ref : cache->offBoardStaticCards) {
+                collectOffBoardRemovers(ref.player, ref.card, ref.printedFace, ref.zoneWord);
             }
         } else {
             for (const Server_Player *player : players) {
@@ -246,6 +267,25 @@ AbilityLoss staticAbilityLossOf(Server_Game *game, const rules::CardScriptLibrar
                     const rules::CardFace *face = serverrules::printedFaceOf(library, source);
                     if (face) {
                         collectRemovers(player, source, face);
+                    }
+                }
+                const std::pair<const char *, QString> offBoard[] = {{ZoneNames::GRAVE, QStringLiteral("Graveyard")},
+                                                                     {ZoneNames::EXILE, QStringLiteral("Exile")},
+                                                                     {ZoneNames::COMMAND, QStringLiteral("Command")},
+                                                                     {ZoneNames::STACK, QStringLiteral("Stack")}};
+                for (const auto &[zoneName, zoneWord] : offBoard) {
+                    const Server_CardZone *zone = player->getZones().value(zoneName, nullptr);
+                    if (!zone) {
+                        continue;
+                    }
+                    for (const Server_Card *source : zone->getCards()) {
+                        if (source->getFaceDown()) {
+                            continue;
+                        }
+                        const rules::CardFace *face = serverrules::printedFaceOf(library, source);
+                        if (face) {
+                            collectOffBoardRemovers(player, source, face, zoneWord);
+                        }
                     }
                 }
             }
