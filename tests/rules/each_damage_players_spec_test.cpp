@@ -56,3 +56,15 @@ TEST(EachDamagePlayersSpecTest, ToEachOther)
                            "NumDmg$ 1"));
     EXPECT_FALSE(supported("EachDamage | ValidTgts$ Player | ToEachOther$ True | NumDmg$ 1"));
 }
+
+TEST(EachDamagePlayersSpecTest, PlaneswalkerAndBattleTargets)
+{
+    EXPECT_TRUE(supported("EachDamage | ValidCards$ Creature.YouCtrl | NumDmg$ 2 | ValidTgts$ Planeswalker"));
+    EXPECT_TRUE(supported("EachDamage | ValidCards$ Creature.YouCtrl | NumDmg$ 2 | ValidTgts$ Battle"));
+    EXPECT_TRUE(supported("EachDamage | DefinedDamagers$ ParentTarget | NumDmg$ 2 | ValidTgts$ Creature,Planeswalker"));
+    EXPECT_TRUE(supported("EachDamage | DefinedDamagers$ Valid Creature.YouCtrl | NumDmg$ 2 | ValidTgts$ Permanent"));
+    // a player mixed with a permanent, or a target list that includes players, stays manual
+    EXPECT_FALSE(supported("EachDamage | ValidCards$ Creature.YouCtrl | NumDmg$ 1 | ValidTgts$ Planeswalker,Player"));
+    EXPECT_FALSE(supported("EachDamage | ValidCards$ Creature.YouCtrl | NumDmg$ 1 | ValidTgts$ Battle,Opponent"));
+    EXPECT_FALSE(supported("EachDamage | ValidCards$ Creature.YouCtrl | NumDmg$ 1 | ValidTgts$ Any"));
+}
