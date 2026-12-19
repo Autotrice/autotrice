@@ -1223,9 +1223,11 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
     int startingLifeTotal =
         prereleaseEvent ? 20 : (cmd.has_starting_life_total() ? cmd.starting_life_total() : (commanderRules ? 40 : 20));
     int maxPlayers = static_cast<int>(cmd.max_players());
-    if (draftEvent) {
+    if (draftEvent && !prereleaseEvent) {
+        // One Draft Commander pod.
         maxPlayers = qBound(2, maxPlayers > 0 ? maxPlayers : Server_Draft::kMaxSeats, Server_Draft::kMaxSeats);
     } else if (prereleaseEvent) {
+        // A regular draft event runs pods of up to eight in the event lobby.
         maxPlayers = Server_PrereleaseEvent::kMaxPlayers;
     }
 

@@ -13,7 +13,7 @@ message Event_DraftStarted {
     }
     optional string set_code = 1;
     optional uint32 packs = 2;
-    // passing order
+    // every seated player, in seat order; packs pass inside each pod of up to 8 players
     repeated string seat = 3;
     // the custom cube, empty when the packs come from set_code
     repeated PrereleasePoolCard cube = 4;
