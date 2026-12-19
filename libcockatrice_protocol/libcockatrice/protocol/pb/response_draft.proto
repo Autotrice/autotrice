@@ -50,4 +50,7 @@ message Response_Draft {
     optional bool waiting = 11;
     optional bool complete = 12;
     repeated PrereleasePoolCard pool = 13;
+    // the pick clock, for the lobby panel
+    optional uint32 pick_seconds = 14;
+    optional uint32 seconds_left = 15;
 }

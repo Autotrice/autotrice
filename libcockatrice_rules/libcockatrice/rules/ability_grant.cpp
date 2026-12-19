@@ -106,8 +106,10 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
         "RemoveAllAbilities", "RemoveCardTypes", "RemoveArtifactTypes", "RemoveCreatureTypes", "RemoveLandTypes",
         "RemoveType"}; // the Add* / Set* of other grants are judged by theirs
     for (const auto &param : ability.params) {
-        // AG1: `Secondary$ True` on the outer line only says its text is printed elsewhere.
-        if (param.first == QLatin1String("Secondary") && param.second.trimmed() == QLatin1String("True")) {
+        // AG1: `Secondary$ True` on the outer line only says its text is printed elsewhere; `LockInText$ True` says
+        // the same about a modal line's text (Mirrodin Besieged).
+        if ((param.first == QLatin1String("Secondary") || param.first == QLatin1String("LockInText")) &&
+            param.second.trimmed() == QLatin1String("True")) {
             continue;
         }
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first)) {
@@ -154,7 +156,8 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
     // AddTrigger$: each name is an SVar holding a `Mode$ ...` trigger line whose Execute$ is on the grantor's face.
     result.triggers = namesOf(ability, QStringLiteral("AddTrigger"));
     for (const QString &name : result.triggers) {
-        const ScriptAbility line = ScriptAbility::parse(grantorFace.svars.value(name));
+        // R6b: the same marker strip and `#<n>` form as the other grants read.
+        const ScriptAbility line = grantedAbilityLine(grantorFace, name);
         const QStringList inner = line.isValid() ? checkTriggerLine(grantorFace, line) : QStringList();
         if (!line.isValid() || !inner.isEmpty()) {
             result.unsupported.append(QStringLiteral("static-param:Continuous.AddTrigger"));

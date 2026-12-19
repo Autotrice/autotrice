@@ -22,7 +22,7 @@ namespace effectsupport
 {
 struct DrawReplacementPlan;
 struct MoveFollowUp;
-}
+} // namespace effectsupport
 
 namespace effecthandlers
 {
@@ -49,6 +49,10 @@ struct ReplacementBodyRequest
     /// S2a1: cards an earlier step of this resolve already remembered (a Moved replacement's exiled card, named
     /// `Remembered` by its follow-up links). They count as produced, so a link may read them.
     QList<Server_Card *> seededRemembered;
+    /// S2b: the damage a DamageBodyLine replaces, and the controller of its source (a redirect body sends it
+    /// elsewhere).
+    int replacedAmount = 0;
+    int replacedSourceControllerId = -1;
 };
 
 /// Plans every link of the body (`spec.runChain`, followed through `SubAbility$`) with a context built fresh from
@@ -70,6 +74,31 @@ QString planDrawOutcomes(const EffectPlanContext &ctx,
                          const effectsupport::DrawReplacementPlan &plan,
                          const std::function<std::shared_ptr<PlannedEffect>(Server_Player *who, int amount)> &makeDraw,
                          QList<std::shared_ptr<PlannedEffect>> &out);
+
+/// S2b: what the DamageBodyLine of one damage event did when planned by planDamageRedirectBody.
+struct DamageRedirectBodyPlan
+{
+    bool applied = false; ///< a body replaces the damage (its effects are in @ref effects)
+    int redirected = 0;   ///< how much of the damage the body sends elsewhere (the rest is dealt normally)
+    QString refusal;      ///< why the damage stays manual (already in the gap log)
+    QList<std::shared_ptr<PlannedEffect>> effects;
+};
+
+/// S2b: plans the `ReplaceEffect | VarName$ Affected` or `ReplaceSplitDamage` body of the permanent-hosted
+/// DamageBodyLine that applies to this damage to a player, through planReplacementBody. A plain redirect to the holder
+/// (C3a) and the Mill/GainLife/PutCounter bodies (C3b) are not planned here: they keep their own paths.
+DamageRedirectBodyPlan planDamageRedirectBody(Server_Game *game,
+                                              const rules::CardScriptLibrary &library,
+                                              const QList<Server_Player *> &players,
+                                              const EffectPlanContext &outer,
+                                              Server_Card *source,
+                                              int sourceControllerId,
+                                              Server_Player *victim,
+                                              int amount);
+
+/// S2b: true when a permanent holds a redirect DamageBodyLine (and no Effect holds one, which stays manual). Callers
+/// use it to decide whether the damage gate may let the event through to planDamageRedirectBody.
+bool hasDamageRedirectBody(Server_Game *game, const rules::CardScriptLibrary &library);
 
 /// S2a1: plans the follow-up links of a Moved replacement body (see effectsupport::MoveFollowUp) as an ordinary
 /// chain, with the moved card seeded as `Remembered` and the face's `ReplacedCard` references rewritten to it.

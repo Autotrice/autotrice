@@ -35,6 +35,16 @@ Server_DraftDeckValidation::validate(Server_Game *game, Server_Player *player, D
                          .arg(kMinMainDeck);
         }
     }
+    bool hasCommander = false;
+    for (const DecklistCardNode *node : deck->getCardNodes({DECK_ZONE_MAIN, DECK_ZONE_SIDE})) {
+        if (node->isCommander()) {
+            hasCommander = true;
+            break;
+        }
+    }
+    if (!hasCommander) {
+        found << QStringLiteral("Designate a commander for your draft deck.");
+    }
     if (found.isEmpty()) {
         return Response::RespOk;
     }

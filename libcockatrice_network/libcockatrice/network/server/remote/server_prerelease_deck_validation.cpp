@@ -65,6 +65,14 @@ QList<PrereleasePoolCard> Server_PrereleaseDeckValidation::poolFromDeck(const De
 QStringList
 Server_PrereleaseDeckValidation::problems(const DeckList &deck, const QList<PrereleasePoolCard> &pool, bool commander)
 {
+    return problems(deck, pool, DeckRules{.commander = commander});
+}
+
+QStringList Server_PrereleaseDeckValidation::problems(const DeckList &deck,
+                                                      const QList<PrereleasePoolCard> &pool,
+                                                      const DeckRules &rules)
+{
+    const bool commander = rules.commander;
     QStringList out;
 
     QHash<QString, int> opened;      // card key -> copies in the pool
@@ -104,11 +112,10 @@ Server_PrereleaseDeckValidation::problems(const DeckList &deck, const QList<Prer
         }
     }
     if (commander) {
-        if (mainCount != kCommanderDeckSize) {
-            out << QStringLiteral("The main deck has %1 cards; a Commander deck needs exactly %2, the commander "
-                                  "included.")
+        if (mainCount != rules.deckSize) {
+            out << QStringLiteral("The main deck has %1 cards; it needs exactly %2, the commander included.")
                        .arg(mainCount)
-                       .arg(kCommanderDeckSize);
+                       .arg(rules.deckSize);
         }
         if (commanderCount != 1) {
             out << QStringLiteral("Exactly one card must be marked as the commander; %1 are.").arg(commanderCount);
@@ -116,11 +123,13 @@ Server_PrereleaseDeckValidation::problems(const DeckList &deck, const QList<Prer
         if (basicCommanders > 0) {
             out << QStringLiteral("A basic land can't be your commander.");
         }
-        for (auto it = mainCopies.constBegin(); it != mainCopies.constEnd(); ++it) {
-            if (it.value() > 1) {
-                out << QStringLiteral("%1: %2 copies in the deck; a Commander deck allows one.")
-                           .arg(mainNames.value(it.key()))
-                           .arg(it.value());
+        if (rules.singleton) {
+            for (auto it = mainCopies.constBegin(); it != mainCopies.constEnd(); ++it) {
+                if (it.value() > 1) {
+                    out << QStringLiteral("%1: %2 copies in the deck; a Commander deck allows one.")
+                               .arg(mainNames.value(it.key()))
+                               .arg(it.value());
+                }
             }
         }
     } else if (mainCount < kMinMainDeck) {

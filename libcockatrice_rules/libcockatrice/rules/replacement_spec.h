@@ -428,7 +428,10 @@ struct ReplacementSpec
         {
             Mill,
             GainLife,
-            PutCounter ///< `DB$ PutCounter | Defined$ Self`: counters on the holder (Force Bubble, Nine Lives style)
+            PutCounter, ///< `DB$ PutCounter | Defined$ Self`: counters on the holder (Force Bubble, Nine Lives style)
+            /// S2b: `DB$ ReplaceEffect | VarName$ Affected | VarValue$ <where> | VarType$ Card|Player` or
+            /// `DB$ ReplaceSplitDamage | DamageTarget$ <where>`: the damage is dealt to `redirectTo` instead.
+            Redirect
         };
         enum Who
         {
@@ -436,8 +439,20 @@ struct ReplacementSpec
             You,       ///< `Defined$ You` (or omitted): the holder's controller
             Opponents, ///< `Defined$ Opponent`: each opponent of the holder's controller
         };
+        /// S2b: where a `Redirect` body sends the damage.
+        enum RedirectTo
+        {
+            Holder,           ///< `VarValue$ Self` / `EffectSource`: this permanent
+            Controller,       ///< `VarValue$ You`: the holder's controller
+            SourceController, ///< `VarValue$ ReplacedSourceController`: the damage source's controller
+            Remembered        ///< `VarValue$ Remembered`: the card or player the holder remembers
+        };
         Api api = Mill;
         Who who = Victim;
+        RedirectTo redirectTo = Holder;
+        /// S2b: `ReplaceSplitDamage` sends at most this much (`Amount$`, default 1) and the rest is dealt normally;
+        /// 0 sends all of it.
+        int split = 0;
         int multiplier = 1;  ///< `ReplaceCount$DamageAmount` (1) or `/Twice` (2)
         QString counterType; ///< PutCounter: Forge's name (`DEPLETION`, `P1P1`)
         int fixedCount = 0;  ///< PutCounter: a literal `CounterNum$ N` (then `multiplier` is unused); 0 = the amount

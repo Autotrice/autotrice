@@ -34,6 +34,14 @@ public:
     static constexpr int kMinMainDeck = 40;
     static constexpr int kCommanderDeckSize = 100;
 
+    /** Limits a pool-built deck is checked against. A Commander draft uses 60 cards and allows duplicates. */
+    struct DeckRules
+    {
+        bool commander = false;
+        bool singleton = true;
+        int deckSize = kCommanderDeckSize;
+    };
+
     explicit Server_PrereleaseDeckValidation(int eventId, bool commander = false)
         : eventId(eventId), commander(commander)
     {
@@ -44,6 +52,8 @@ public:
 
     /** The problems with @p deck for @p pool, empty when it is legal. Pure, for tests. */
     static QStringList problems(const DeckList &deck, const QList<PrereleasePoolCard> &pool, bool commander = false);
+    /** The problems with @p deck for @p pool under @p rules: Commander size and singleton can be relaxed. */
+    static QStringList problems(const DeckList &deck, const QList<PrereleasePoolCard> &pool, const DeckRules &rules);
     /** @p deck's main deck and sideboard as a pool, one entry per printing with its copies. Pure, for tests. */
     static QList<PrereleasePoolCard> poolFromDeck(const DeckList &deck);
     static bool isBasicLand(const QString &name);

@@ -64,6 +64,7 @@
 #include "server_combat.h"
 #include "server_control_statics.h"
 #include "server_draft_deck_validation.h"
+#include "server_draft_event.h"
 #include "server_enter_copy.h"
 #include "server_etb_counters.h"
 #include "server_gap_recorder.h"
@@ -92,6 +93,7 @@ bool changeController(Server_Game *game,
 
 #include <QDebug>
 #include <QElapsedTimer>
+#include <QMetaObject>
 #include <QMutexLocker>
 #include <QReadWriteLock>
 #include <QRegularExpression>
@@ -2709,6 +2711,7 @@ void Server_Game::offerStateTriggers(GameEventStorage &ges)
 
 void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Event_Leave::LeaveReason reason)
 {
+    const QString leavingName = QString::fromStdString(participant->getUserInfo()->name());
     pendingTriggerEvents.clear();
     room->getServer()->removePersistentPlayer(QString::fromStdString(participant->getUserInfo()->name()), room->getId(),
                                               gameId, participant->getPlayerId());
@@ -2801,6 +2804,18 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
     ServerInfo_Game gameInfo;
     getInfo(gameInfo);
     emit gameInfoChanged(gameInfo);
+
+    // A Draft Commander lobby: resolve the leaving player's pending pick once this command is done.
+    if (draftEvent) {
+        QMetaObject::invokeMethod(
+            room,
+            [room = room, id = gameId, leavingName] {
+                if (const QSharedPointer<Server_DraftEvent> event = room->getDraftEvent(id)) {
+                    event->playerLeft(leavingName);
+                }
+            },
+            Qt::QueuedConnection);
+    }
 }
 
 void Server_Game::removeArrowsRelatedToPlayer(GameEventStorage &ges, Server_AbstractPlayer *player)
