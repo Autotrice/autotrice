@@ -43,7 +43,7 @@ TEST(ChangezoneCountersAttachedSpecTest, UnsupportedFormsStayManual)
 {
     EXPECT_FALSE(supported(line("WithCountersAmount$ 2").constData()));
     EXPECT_FALSE(supported(line("WithCountersType$ DECAYED").constData()));
-    EXPECT_FALSE(supported(line("AttachedTo$ ChosenCard | WithCountersType$ P1P1").constData()));
+    EXPECT_FALSE(supported(line("AttachedTo$ Creature.YouCtrl | WithCountersType$ P1P1").constData()));
     EXPECT_FALSE(
         supported(line("AttachedTo$ TriggeredCardLKICopy | WithCountersType$ P1P1 | Tapped$ True").constData()));
     EXPECT_FALSE(
@@ -65,13 +65,79 @@ TEST(ChangezoneCountersAttachedSpecTest, LibrarySearchOtherAttachedShapesStayMan
     const char *search = "Origin$ Library | Destination$ Battlefield | ChangeType$ Aura.YouOwn | ChangeNum$ 1 | ";
     EXPECT_FALSE(supported(QByteArray(search).append("AttachedTo$ ChosenCard").constData()));
     EXPECT_FALSE(supported(QByteArray(search).append("AttachedTo$ Self | Tapped$ True").constData()));
-    EXPECT_FALSE(supported(QByteArray(search).append("AttachedToPlayer$ Targeted").constData()));
+    // B5 reads AttachedToPlayer$ Targeted; another host is manual.
+    EXPECT_FALSE(supported(QByteArray(search).append("AttachedToPlayer$ You").constData()));
     EXPECT_FALSE(
         supported("Origin$ Library | Destination$ Hand | ChangeType$ Aura.YouOwn | ChangeNum$ 1 | AttachedTo$ Self"));
     EXPECT_FALSE(supported(
         "Origin$ Library | Destination$ Battlefield | ChangeType$ Aura.YouOwn | ChangeNum$ 2 | AttachedTo$ Self"));
     EXPECT_FALSE(supported("Origin$ Library | OriginAlternative$ Graveyard | Destination$ Battlefield | "
                            "ChangeType$ Aura.YouOwn | AttachedTo$ Self"));
+}
+
+TEST(ChangezoneCountersAttachedSpecTest, HandPickToExileWithCountersIsSupported)
+{
+    const char *pick = "Origin$ Hand | Destination$ Exile | ChangeType$ Card | ChangeNum$ 1 | Hidden$ True | ";
+    EXPECT_TRUE(supported(QByteArray(pick).append("WithCountersType$ TIME | WithCountersAmount$ 2").constData()));
+    EXPECT_TRUE(supported(QByteArray(pick).append("WithCountersType$ TIME").constData()));
+}
+
+TEST(ChangezoneCountersAttachedSpecTest, HandPickToExileCounterShapesStayManual)
+{
+    const char *pick = "Origin$ Hand | Destination$ Exile | ChangeType$ Card | ChangeNum$ 1 | Hidden$ True | ";
+    EXPECT_FALSE(supported(QByteArray(pick).append("WithCountersAmount$ 2").constData()));
+    EXPECT_FALSE(supported(QByteArray(pick).append("WithCountersType$ P1P1,TIME").constData()));
+    // A keyword counter on a card that is not entering the battlefield stays manual.
+    EXPECT_FALSE(supported(QByteArray(pick).append("WithCountersType$ FLYING").constData()));
+}
+
+TEST(ChangezoneCountersAttachedSpecTest, GraveyardToExileWithCountersIsSupported)
+{
+    EXPECT_TRUE(supported("ValidTgts$ Creature | Origin$ Graveyard | Destination$ Exile | "
+                          "WithCountersType$ TIME | WithCountersAmount$ 2"));
+    EXPECT_TRUE(supported("Defined$ TriggeredNewCardLKICopy | Origin$ Graveyard | Destination$ Exile | "
+                          "WithCountersType$ HIT"));
+}
+
+TEST(ChangezoneCountersAttachedSpecTest, BattlefieldAndStackToExileWithCountersIsSupported)
+{
+    EXPECT_TRUE(supported("ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | "
+                          "WithCountersType$ TIME | WithCountersAmount$ 2"));
+    EXPECT_TRUE(supported("Origin$ Stack | Destination$ Exile | WithCountersType$ TIME | WithCountersAmount$ 3"));
+}
+
+TEST(ChangezoneCountersAttachedSpecTest, SelfExileFromTheBattlefieldWithCountersIsSupported)
+{
+    EXPECT_TRUE(
+        supported("Origin$ Battlefield | Destination$ Exile | RememberChanged$ True | WithCountersType$ FETCH"));
+}
+
+TEST(ChangezoneCountersAttachedSpecTest, GainControlFromLibraryAndHandIsSupported)
+{
+    EXPECT_TRUE(supported("Origin$ Library | Destination$ Battlefield | ValidTgts$ Opponent | "
+                          "ChangeType$ Artifact | GainControl$ True"));
+    EXPECT_TRUE(supported("Origin$ Hand | Destination$ Battlefield | ValidTgts$ Opponent | "
+                          "ChangeType$ Creature | GainControl$ True"));
+    // GainControl only makes sense onto the battlefield.
+    EXPECT_FALSE(supported("Origin$ Hand | Destination$ Exile | ChangeType$ Creature | GainControl$ True"));
+}
+
+TEST(ChangezoneCountersAttachedSpecTest, TargetedGraveyardReturnAttachedToSelfIsSupported)
+{
+    EXPECT_TRUE(supported("ValidTgts$ Aura.YouOwn | Origin$ Graveyard | Destination$ Battlefield | AttachedTo$ Self"));
+    EXPECT_TRUE(supported("ValidTgts$ Aura | Origin$ Graveyard | Destination$ Battlefield | AttachedTo$ Self | "
+                          "GainControl$ True"));
+    // Another host on a targeted move stays manual.
+    EXPECT_FALSE(
+        supported("ValidTgts$ Aura | Origin$ Graveyard | Destination$ Battlefield | AttachedTo$ TriggeredCardLKICopy"));
+}
+
+TEST(ChangezoneCountersAttachedSpecTest, SelfReturnAttachedToChosenCardOrDelayedTriggerIsSupported)
+{
+    EXPECT_TRUE(supported(
+        "Defined$ Self | Origin$ Graveyard | Destination$ Battlefield | AttachedTo$ ChosenCard | GainControl$ True"));
+    EXPECT_TRUE(supported(
+        "Defined$ Self | Origin$ Graveyard | Destination$ Battlefield | AttachedTo$ DelayTriggerRememberedLKI"));
 }
 
 TEST(ChangezoneCountersAttachedSpecTest, HandPickAttachedToSelfOrParentTargetIsSupported)

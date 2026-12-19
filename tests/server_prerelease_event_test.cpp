@@ -16,9 +16,11 @@
 #include "server_protocolhandler.h"
 #include "server_room.h"
 
+#include <QDateTime>
 #include <QSet>
 #include <QString>
 #include <gtest/gtest.h>
+#include <libcockatrice/protocol/pb/command_prerelease_pool.pb.h>
 #include <libcockatrice/protocol/pb/commands.pb.h>
 #include <libcockatrice/protocol/pb/room_commands.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -88,12 +90,15 @@ protected:
     Servatrice_InMemoryDatabaseInterface db;
     FakeServer server{&db};
     Server_Room *room = nullptr;
+    QTemporaryDir storeDir;
     int nextCmdId = 1;
     std::vector<std::unique_ptr<EventHandler>> players; // players[0] is the host
     std::unique_ptr<EventHandler> outsider;
 
     void SetUp() override
     {
+        ASSERT_TRUE(storeDir.isValid());
+        server.getPrereleaseStore().setPath(storeDir.filePath("prerelease-events.json"));
         const QStringList names{"host", "p2", "p3", "p4", "p5", "outsider"};
         for (int i = 0; i < names.size(); ++i) {
             ServerInfo_User user;
@@ -140,7 +145,8 @@ protected:
         ASSERT_EQ(send(h, joinRoom), Response::RespOk);
     }
 
-    int createLobby(bool commander = false, int rounds = 0, int podSize = 0)
+    int
+    createLobby(bool commander = false, int rounds = 0, int podSize = 0, int roundMinutes = 0, const QString &code = {})
     {
         CommandContainer cont;
         cont.set_room_id(1);
@@ -157,6 +163,12 @@ protected:
         }
         if (podSize > 0) {
             cmd.set_event_pod_size(podSize);
+        }
+        if (roundMinutes > 0) {
+            cmd.set_event_round_minutes(roundMinutes);
+        }
+        if (!code.isEmpty()) {
+            cmd.set_event_resume_code(code.toStdString());
         }
         cont.add_room_command()->MutableExtension(Command_CreateGame::ext)->CopyFrom(cmd);
         EXPECT_EQ(send(*players[0], cont), Response::RespOk);
@@ -455,6 +467,58 @@ TEST_F(PrereleaseEventTest, TheHostChoosesRoundsAndPodSize)
     for (const auto &table : round1.tables()) {
         EXPECT_LE(table.players_size(), 3);
     }
+}
+
+TEST_F(PrereleaseEventTest, ThePairingsCarryTheRoundClock)
+{
+    const int lobby = createLobby(false, 0, 0, 30); // 30-minute rounds
+    ASSERT_EQ(join(*players[1], lobby), Response::RespOk);
+    ASSERT_EQ(nextRound(*players[0], lobby), Response::RespOk);
+    const Event_PrereleasePairings &round1 = players[1]->pairings.first();
+    const qint64 now = QDateTime::currentSecsSinceEpoch();
+    EXPECT_GE(round1.round_end_time(), now + 29 * 60);
+    EXPECT_LE(round1.round_end_time(), now + 31 * 60);
+}
+
+TEST_F(PrereleaseEventTest, AnEventResumesByCodeWithItsPoolsAndStandings)
+{
+    const int first = createLobby(false, 0, 0, 0, "RES234");
+    ASSERT_EQ(join(*players[1], first), Response::RespOk);
+    CommandContainer cont;
+    Command_PrereleasePoolSubmit cmd;
+    cmd.set_event_id(first);
+    cmd.add_card()->set_name("Grunt");
+    cont.add_session_command()->MutableExtension(Command_PrereleasePoolSubmit::ext)->CopyFrom(cmd);
+    ASSERT_EQ(send(*players[1], cont), Response::RespOk);
+
+    // Play a round so the event has a recorded result to resume too.
+    ASSERT_EQ(nextRound(*players[0], first), Response::RespOk);
+    const Event_PrereleasePairings &round1 = players[1]->pairings.last();
+    ASSERT_EQ(round1.tables_size(), 1);
+    const QString winner = QString::fromStdString(round1.tables(0).player_a());
+    const QSharedPointer<Server_PrereleaseEvent> firstEvent = room->getPrereleaseEvent(first);
+    ASSERT_TRUE(firstEvent);
+    ASSERT_TRUE(firstEvent->reportResult({winner, QString::fromStdString(round1.tables(0).player_b()), 2, 0, 0}));
+
+    // The host reopens the event by its code: pools and standings come back with it.
+    const int second = createLobby(false, 0, 0, 0, "RES234");
+    QList<PrereleasePoolCard> pool;
+    ASSERT_EQ(server.getPrereleasePools().fetch(second, "p2", "p2", pool), Server_PrereleasePools::Status::Ok);
+    ASSERT_EQ(pool.size(), 1);
+    EXPECT_EQ(pool.first().name(), "Grunt");
+    const QSharedPointer<Server_PrereleaseEvent> secondEvent = room->getPrereleaseEvent(second);
+    ASSERT_TRUE(secondEvent);
+    EXPECT_EQ(secondEvent->roundNumber(), 1);
+    int winnerPoints = -1;
+    for (const swiss::Standing &s : secondEvent->standings()) {
+        if (s.name == winner) {
+            winnerPoints = s.matchPoints;
+        }
+    }
+    EXPECT_EQ(winnerPoints, 3);
+    // A different code is a different event.
+    const int third = createLobby(false, 0, 0, 0, "OTHER1");
+    EXPECT_EQ(server.getPrereleasePools().fetch(third, "p2", "p2", pool), Server_PrereleasePools::Status::NoPool);
 }
 
 TEST_F(PrereleaseEventTest, LeavingTheLobbyDropsAPlayerFromLaterRounds)

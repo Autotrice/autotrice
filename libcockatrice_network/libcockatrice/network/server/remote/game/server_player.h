@@ -133,8 +133,10 @@ public:
     /// True if any mana pool counter exceeds what @p retainedMask and persistentMana retain.
     bool hasManaToEmpty(int retainedMask) const;
     /// Empties unspent mana not covered by @p retainedMask or persistentMana and records a PoolEmptied undo entry.
-    /// With @p manaBurn, the player also loses that much life, recorded in the same undo entry.
-    void emptyManaPool(int retainedMask, GameEventStorage &ges, bool manaBurn = false);
+    /// With @p manaBurn, the player also loses that much life, recorded in the same undo entry. @p convertTo (a
+    /// ManaPool index, -1: none) is the type a LoseMana replacement makes that mana instead: it moves to that pool
+    /// counter, restricted lots keep their restriction, and nothing is lost or burned.
+    void emptyManaPool(int retainedMask, GameEventStorage &ges, bool manaBurn = false, int convertTo = -1);
     const QMap<int, Server_Counter *> &getCounters() const
     {
         return counters;

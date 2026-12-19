@@ -3,6 +3,7 @@
 #include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../target_spec.h"
+#include "../valid_selector.h"
 
 namespace rules
 {
@@ -17,8 +18,18 @@ namespace
 /// other Defined$ forms stay manual.
 QStringList checkFight(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "Defined"};
+    static const QSet<QString> allowed = {"ValidTgts", "TargetMin",  "TargetMax",
+                                          "Defined",   "ExcessSVar", "ExcessSVarCondition"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    // EXCESS-DAMAGE: the excess damage dealt to a fighter is stored in an SVar later links read; the condition
+    // (a Valid$ selector on the damaged fighter) gates the store.
+    if (ability.has(QStringLiteral("ExcessSVar")) && ability.param(QStringLiteral("ExcessSVar")).trimmed().isEmpty()) {
+        reasons.append(QStringLiteral("param:Fight.ExcessSVar"));
+    }
+    if (ability.has(QStringLiteral("ExcessSVarCondition")) &&
+        !ValidSelector::parse(ability.param(QStringLiteral("ExcessSVarCondition"))).isSupported()) {
+        reasons.append(QStringLiteral("param:Fight.ExcessSVarCondition"));
+    }
     const bool hasTgts = ability.has(QStringLiteral("ValidTgts"));
     const bool hasDefined = ability.has(QStringLiteral("Defined"));
     // A1: with neither, Forge's Defined$ defaults to Self, like every other no-subject effect; the server reads the

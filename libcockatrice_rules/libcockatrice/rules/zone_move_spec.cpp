@@ -220,6 +220,10 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             }
         } else if (key == QLatin1String("RememberChanged")) {
             isTrue(key, value, spec.rememberChanged);
+        } else if (key == QLatin1String("ForgetChanged") && !spec.all) {
+            isTrue(key, value, spec.forgetChanged); // the moved cards are dropped from the remembered set
+        } else if (key == QLatin1String("ChooseFromDefined") && !spec.all && !value.isEmpty()) {
+            spec.chooseFromDefined = value; // the cards to pick among, named by a Defined$ value
         } else if (key == QLatin1String("ForgetOtherRemembered") && !spec.all) {
             isTrue(key, value, spec.forgetOtherRemembered);
         } else if (key == QLatin1String("ForgetOtherTargets") && !spec.all) {
@@ -230,6 +234,8 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             isTrue(key, value, spec.tapped);
         } else if (key == QLatin1String("Shuffle") && !spec.all) {
             isTrue(key, value, spec.shuffle);
+        } else if (key == QLatin1String("ShuffleNonMandatory") && !spec.all) {
+            isTrue(key, value, spec.shuffleNonMandatory);
         } else if (key == QLatin1String("DifferentNames") && !spec.all) {
             isTrue(key, value, spec.differentNames);
         } else if (key == QLatin1String("NoShuffle") && !spec.all) {
@@ -271,6 +277,8 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             if (!spec.faceDownSetType.contains(QStringLiteral("Creature"))) {
                 refuse(QStringLiteral("param:ChangeZone.FaceDownSetType"));
             }
+        } else if (key == QLatin1String("ExileFaceDown") && !spec.all) {
+            isTrue(key, value, spec.exileFaceDown); // the exiled cards are face down
         } else if (key == QLatin1String("StaticEffect") && !spec.all) {
             spec.staticEffect = value; // CHANGEZONE-STATIC
         } else if (key == QLatin1String("StaticEffectCheckSVar") && !spec.all) {
@@ -307,8 +315,10 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             }
         } else if (key == QLatin1String("AlternativeDecider") && !spec.all) {
             spec.alternativeDecider = value;
-        } else if (key == QLatin1String("DestinationAlternative") && value == QLatin1String("Library") && !spec.all) {
+        } else if (key == QLatin1String("DestinationAlternative") && !spec.all &&
+                   (value == QLatin1String("Library") || value == QLatin1String("Graveyard"))) {
             spec.hasAlternative = true;
+            spec.alternativeGraveyard = value == QLatin1String("Graveyard");
         } else if (key == QLatin1String("LibraryPositionAlternative") && !spec.all) {
             bool ok = false;
             spec.libraryPositionAlternative = value.toInt(&ok);
@@ -343,6 +353,11 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             const int n = value.toInt(&ok);
             if (ok && n >= -1) {
                 spec.libraryPosition = n;
+                spec.hasLibraryPosition = true;
+            } else if (!ok && !value.isEmpty()) {
+                // CHANGEZONE-V8: `X` / `Count$...`; the server works it out when the move is planned (the support
+                // check only lets a computable one through).
+                spec.libraryPositionExpr = value;
                 spec.hasLibraryPosition = true;
             } else {
                 refuse(QStringLiteral("expr:ChangeZone.LibraryPosition"));
@@ -391,7 +406,9 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
         spec.withCountersAmountExpr.isEmpty()) {
         spec.withCountersAmount = 1; // Forge's default amount
     }
-    if (spec.hasAlternative != !spec.alternativeDecider.isEmpty()) {
+    // Q6c: a decider is optional (without one the player making the move chooses), but it needs a destination to
+    // choose between.
+    if (!spec.alternativeDecider.isEmpty() && !spec.hasAlternative) {
         refuse(QStringLiteral("zone-param:AlternativeDecider"));
     }
     if (spec.hasFaceDownPower != spec.hasFaceDownToughness) { // FACEDOWN: given together or not at all
@@ -399,6 +416,9 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
     }
     if (!spec.faceDownSetType.isEmpty() && !spec.faceDown) {
         refuse(QStringLiteral("param:ChangeZone.FaceDownSetType"));
+    }
+    if (spec.exileFaceDown && spec.destination != Zone::Exile) {
+        refuse(QStringLiteral("param:ChangeZone.ExileFaceDown")); // only an exile can be face down
     }
     return spec;
 }

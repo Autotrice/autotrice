@@ -43,6 +43,10 @@ TEST(PlayerTargetZoneEffectSpecTest, HandOrGraveyardPickOnATargetPlayerIsSupport
     EXPECT_TRUE(zoneReasons("Origin$ Hand | Destination$ Exile | ValidTgts$ Opponent | DefinedPlayer$ Targeted | "
                             "Chooser$ You | ChangeType$ Card.nonLand | ChangeNum$ 1")
                     .isEmpty());
+    // Q2a also supports searching the target's hand, graveyard, and library into exile.
+    EXPECT_TRUE(zoneReasons("Origin$ Hand,Graveyard,Library | Destination$ Exile | ValidTgts$ Opponent | "
+                            "DefinedPlayer$ Targeted | Chooser$ You | ChangeType$ Card.nonLand | ChangeNum$ 1")
+                    .isEmpty());
 }
 
 TEST(PlayerTargetZoneEffectSpecTest, HandOrGraveyardPickStaysManualForOtherShapes)
@@ -54,8 +58,8 @@ TEST(PlayerTargetZoneEffectSpecTest, HandOrGraveyardPickStaysManualForOtherShape
     EXPECT_FALSE(
         zoneReasons((QString::fromLatin1(kHandOrGrave) + QStringLiteral(" | Tapped$ True")).toLatin1()).isEmpty());
     EXPECT_FALSE(zoneReasons((QString::fromLatin1(kHandOrGrave) + QStringLiteral(" | Bogus$ 1")).toLatin1()).isEmpty());
-    // A third zone is still a different feature.
-    EXPECT_FALSE(zoneReasons("Origin$ Hand,Graveyard,Library | Destination$ Exile | ValidTgts$ Opponent | "
+    // Including another zone such as Battlefield stays manual.
+    EXPECT_FALSE(zoneReasons("Origin$ Hand,Graveyard,Battlefield | Destination$ Exile | ValidTgts$ Opponent | "
                              "DefinedPlayer$ Targeted | Chooser$ You | ChangeType$ Card.nonLand | ChangeNum$ 1")
                      .isEmpty());
 }

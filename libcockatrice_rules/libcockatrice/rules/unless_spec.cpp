@@ -106,6 +106,10 @@ bool payablePart(const CostPart &part, const QMap<QString, QString> *svars = nul
         // G9b: `Draw<N/You>` (or `Draw<N>`): the payer draws N cards.
         return (part.selector.isEmpty() || part.selector == QLatin1String("You")) && part.description.isEmpty();
     }
+    if (part.kind == QLatin1String("Mill")) {
+        // The payer mills N cards of their own library (Deep Spawn).
+        return part.selector.isEmpty() && part.description.isEmpty();
+    }
     if (part.kind == QLatin1String("Reveal")) {
         // The payer shows N cards of a type from their hand (the Reveal link, RevealValid$); nothing moves.
         for (const QString &each : part.selector.split(QLatin1Char(';'))) {
@@ -179,11 +183,18 @@ bool payerPaysOwnParts(const QList<CostPart> &parts)
     return !parts.isEmpty() && std::all_of(parts.cbegin(), parts.cend(), [](const CostPart &each) {
         if (each.kind == QLatin1String("DamageYou") || each.kind == QLatin1String("PayLife") ||
             each.kind == QLatin1String("PayEnergy") || each.kind == QLatin1String("Draw") ||
-            each.kind == QLatin1String("Reveal") || each.kind == QLatin1String("Discard")) {
+            each.kind == QLatin1String("Reveal") || each.kind == QLatin1String("Discard") ||
+            each.kind == QLatin1String("Mill")) {
             return true;
         }
-        return each.kind == QLatin1String("Sac") && !isSourceSelector(each.selector) &&
-               !UnlessSpec::isVariableAmount(each);
+        if (UnlessSpec::isVariableAmount(each)) {
+            return false;
+        }
+        // The payer's own cards are named through paymentLinks(payerId): a sacrifice, a return or an
+        // exile from their graveyard.
+        return (each.kind == QLatin1String("Sac") || each.kind == QLatin1String("Return") ||
+                each.kind == QLatin1String("ExileFromGrave")) &&
+               !isSourceSelector(each.selector);
     });
 }
 } // namespace
@@ -415,6 +426,8 @@ ScriptAbility linkOf(const CostPart &part, const QString &payerText)
                 .arg(amount);
     } else if (part.kind == QLatin1String("Draw")) {
         text = QStringLiteral("DB$ Draw | Defined$ %1 | NumCards$ %2").arg(who, amount);
+    } else if (part.kind == QLatin1String("Mill")) {
+        text = QStringLiteral("DB$ Mill | Defined$ %1 | NumCards$ %2").arg(who, amount);
     } else if (part.kind == QLatin1String("Reveal")) {
         // The payer shows N cards of the type from their hand; nothing moves, so there is nothing to undo.
         QString valid = part.selector;
@@ -538,6 +551,9 @@ QString textOf(const CostPart &part)
     }
     if (part.kind == QLatin1String("Draw")) {
         return QStringLiteral("draw %1 card(s)").arg(part.amount);
+    }
+    if (part.kind == QLatin1String("Mill")) {
+        return QStringLiteral("mill %1 card(s)").arg(part.amount);
     }
     if (part.kind == QLatin1String("Reveal")) {
         return QStringLiteral("reveal %1 %2").arg(part.amount).arg(what);

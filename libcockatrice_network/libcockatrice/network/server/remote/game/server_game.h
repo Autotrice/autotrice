@@ -244,6 +244,7 @@ private:
     bool draftComplete = false;  ///< the draft is over; the game may start
     QStringList draftSeats;      ///< once the draft starts, the seats it locked: no other player may join
     bool sealedCommander;        ///< the prerelease event is a sealed Commander event
+    QString prereleaseCode;      ///< the event's resume code
     int prereleaseEventId = -1;  ///< for a prerelease match game: its event's lobby game id
     QStringList reservedPlayers; ///< when set, only these users may sit as players
     int drawOfferedBy = -1;      ///< a prerelease match: the player with a pending draw offer

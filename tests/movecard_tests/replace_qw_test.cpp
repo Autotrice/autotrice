@@ -39,6 +39,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -146,6 +147,15 @@ const char *kScripts[][2] = {
      "instead.\n"
      "SVar:AddOneMoreCounters:DB$ ReplaceCounter | ChooseCounter$ True | Amount$ X\n"
      "SVar:X:ReplaceCount$CounterNum/Plus.1\nK:Choose a Background\n"},
+    {"vorinclex", "Name:Test Vorinclex\nManaCost:3 G G\nTypes:Legendary Creature Praetor\nPT:6/6\n"
+                  "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidSource$ You | ValidObject$ "
+                  "Permanent.inZoneBattlefield,Player | ReplaceWith$ DoubleCounters\n"
+                  "SVar:DoubleCounters:DB$ ReplaceCounter | ValidSource$ You | Amount$ X\n"
+                  "SVar:X:ReplaceCount$CounterNum/Twice\n"
+                  "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidSource$ Opponent | ValidObject$ "
+                  "Permanent.inZoneBattlefield,Player | ReplaceWith$ HalfCounters\n"
+                  "SVar:HalfCounters:DB$ ReplaceCounter | ValidSource$ Opponent | Amount$ Y\n"
+                  "SVar:Y:ReplaceCount$CounterNum/HalfDown\n"},
     {"minusspell", "Name:Test Minusspell\nManaCost:B\nTypes:Instant\n"
                    "A:SP$ PutCounter | ValidTgts$ Creature | CounterType$ M1M1 | CounterNum$ 1\n"},
     {"expspell", "Name:Test Expspell\nManaCost:G\nTypes:Instant\n"
@@ -161,10 +171,10 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Game Trail", "Hardened Scales", "Pir, Imaginative Rascal", "Test Plusspell", "Test Plusspell",
-          "Test Chargespell", "Forest", "Doc Samson, Super Psychiatrist", "Winding Constrictor",
-          "Lae'zel, Vlaakith's Champion", "Test Minusspell", "Test Minusspell", "Test Expspell", "Test Expspell"}) {
+    for (const char *name : {"Game Trail", "Hardened Scales", "Pir, Imaginative Rascal", "Test Plusspell",
+                             "Test Plusspell", "Test Chargespell", "Forest", "Doc Samson, Super Psychiatrist",
+                             "Winding Constrictor", "Lae'zel, Vlaakith's Champion", "Test Vorinclex", "Test Minusspell",
+                             "Test Minusspell", "Test Expspell", "Test Expspell"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -669,6 +679,28 @@ TEST_F(ReplaceQwTest, LaezelAddsOneMoreOnYourCreaturesAndYou)
     EXPECT_EQ(playerCounter(players[1], "experience"), 1);
     castAndResolve(players[1], "Test Minusspell", bear);
     EXPECT_EQ(countOf(bear, "-1/-1"), 1) << "ValidSource$ You: an opponent's counters get no extra";
+}
+
+TEST_F(ReplaceQwTest, VorinclexDoublesYourCountersAndHalvesOpponents)
+{
+    startGame();
+    put(players[0], "Test Vorinclex", ZoneNames::TABLE);
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    // You put counters: twice as many.
+    castAndResolve(players[0], "Test Plusspell", mine);
+    EXPECT_EQ(countOf(mine, "+1/+1"), 4);
+    // An opponent puts counters: half, rounded down.
+    castAndResolve(players[1], "Test Plusspell", theirs);
+    EXPECT_EQ(countOf(theirs, "+1/+1"), 1);
+    // Your counters on an opponent's permanent still double (ValidObject$ Permanent).
+    castAndResolve(players[0], "Test Plusspell", theirs);
+    EXPECT_EQ(countOf(theirs, "+1/+1"), 5);
+    // Player counters: yours double, an opponent's halve.
+    castAndResolve(players[0], "Test Expspell", nullptr);
+    EXPECT_EQ(playerCounter(players[0], "experience"), 2);
+    castAndResolve(players[1], "Test Expspell", nullptr);
+    EXPECT_EQ(playerCounter(players[1], "experience"), 0);
 }
 
 } // namespace

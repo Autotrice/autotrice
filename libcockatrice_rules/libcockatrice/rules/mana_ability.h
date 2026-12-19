@@ -62,6 +62,7 @@ struct ManaAbility
     /// the permanent is sacrificed when this activation removes its last counter of counterCostType.
     bool sacrificesWhenEmpty = false;
     bool taps = true;            ///< the cost has `T` (false for `Sac<1/CARDNAME>` alone and the like)
+    bool untaps = false;         ///< the cost has `Q` (the untap symbol): the permanent untaps instead of tapping
     bool sacrificesSelf = false; ///< `Sac<1/CARDNAME>` in the cost: the permanent goes to its owner's graveyard
     /// `Exile<1/CARDNAME>` (`Exile`) or `Return<1/CARDNAME>` (`Hand`): sacrificesSelf is also set, but the permanent
     /// goes to its owner's exile or hand instead, and is not sacrificed. Empty: a sacrifice to the graveyard.
@@ -71,12 +72,27 @@ struct ManaAbility
     QString sacValid;
     ValidSelector sacSelector;
     QString sacDescription; ///< the cost's own words (`another Goblin`), empty when it has none
-    /// MANA-TAPX: `tapXType<1/Valid>` in the cost: the player taps an untapped permanent they control that matches
-    /// tapSelector. Picked like the sacrifice above and sent in the same field; a cost never has both. Empty when the
-    /// cost has none.
+    /// MANA-TAPX: `tapXType<N/Valid>` in the cost: the player taps N untapped permanents they control that match
+    /// tapSelector. Picked like the sacrifice above (numeric entries of Command_TapForMana::choice); a cost never has
+    /// both. Empty when the cost has none.
     QString tapValid;
     ValidSelector tapSelector;
+    int tapAmount = 1;      ///< MANA-TAPX: the N of `tapXType<N/Valid>` (1 for the older single-pick form)
     QString tapDescription; ///< the cost's own words (`untapped legendary creature`), empty when it has none
+    /// MANA-COST-PICK: a `Discard<N/Valid>`, `ExileFromGrave<N/Valid>` or `ExileFromHand<N/Valid>` cost part. The
+    /// player picks N matching cards from the hand (or the graveyard for ExileFromGrave), sent like the tap picks
+    /// above; a cost has at most one of these today.
+    struct CardPick
+    {
+        QString kind; ///< `Discard`, `ExileFromGrave`, `ExileFromHand`; empty when the cost has none
+        QString valid;
+        ValidSelector selector;
+        int amount = 1;
+        /// `Discard<0/Hand>`: the whole hand is discarded, with nothing to pick.
+        bool wholeHand = false;
+        QString description; ///< the cost's own words, empty when it has none
+    };
+    CardPick cardPick;
     /// MANA-EXERT: `Exert<1/CARDNAME>` in the cost (with `T`): the permanent is exerted, so it skips its controller's
     /// next untap step. Server_Card::exerted is the mark; undo clears it again.
     bool exerts = false;

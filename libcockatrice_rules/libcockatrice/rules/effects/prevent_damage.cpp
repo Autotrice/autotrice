@@ -2,11 +2,14 @@
 // library. A prevention shield ("prevent the next N damage that would be dealt to target creature this turn") on the
 // ability's own permanent, one targeted permanent or one targeted player (keyed with card id -1). The amount is an
 // integer from 1 up, `All`, or an SVar count the server works out once when the effect resolves (a count of 0 makes no
-// shield). A count that reads the target stays manual, as do sub-abilities (PreventionSubAbility). A divided shield
-// (DividedAsYouChoose$ N over several targets) is read: the caster splits N among the targets, at least 1 each.
+// shield). A count that reads the target stays manual. A divided shield (DividedAsYouChoose$ N over several targets)
+// is read: the caster splits N among the targets, at least 1 each. A follow-up (PreventionSubAbility$ with
+// ShieldEffectTarget$) is read only when it is a body the server can run (life gain, counters); see
+// ReplacementSpec::ShieldFollowUp.
 
 #include "../count_expr.h"
 #include "../effect_registry.h"
+#include "../replacement_spec.h"
 
 namespace rules
 {
@@ -21,6 +24,18 @@ QStringList checkPreventDamage(const ScriptAbility &ability, bool playerChosen, 
     rest.params.removeIf([](const QPair<QString, QString> &pair) {
         return pair.first == QLatin1String("Defined") || pair.first == QLatin1String("Amount");
     });
+    // S5a: a shield follow-up (`PreventionSubAbility$` with `ShieldEffectTarget$`) runs when the shield prevents
+    // damage. Only bodies the server can run are read; the rest keep the shield manual, under their own reason.
+    if (ability.has(QStringLiteral("PreventionSubAbility")) || ability.has(QStringLiteral("ShieldEffectTarget"))) {
+        ReplacementSpec::ShieldFollowUp followUp;
+        if (svars && !ability.has(QStringLiteral("DividedAsYouChoose")) &&
+            ReplacementSpec::ShieldFollowUp::parse(ability, *svars, followUp)) {
+            rest.params.removeIf([](const QPair<QString, QString> &pair) {
+                return pair.first == QLatin1String("PreventionSubAbility") ||
+                       pair.first == QLatin1String("ShieldEffectTarget");
+            });
+        }
+    }
     QStringList reasons = checkLinkParams(rest, allowed, playerChosen, svars);
     const QString amount = ability.param(QStringLiteral("Amount"), QStringLiteral("1")).trimmed();
     bool ok = false;

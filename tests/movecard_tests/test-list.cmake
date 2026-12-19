@@ -94,6 +94,7 @@ set(MOVECARD_STANDARD_TESTS
   change_zone_forget_test
   changetext_test
   changecombatants_test
+  changezone_attach_control_test
   changezone_attached_to_test
   changezone_attacking_return_test
   changezone_attacking_test
@@ -103,10 +104,13 @@ set(MOVECARD_STANDARD_TESTS
   changezone_chooser_player_test
   changezone_chooser_rest_test
   changezone_chooser_test
+  changezone_command_facedown_test
   changezone_counters_attached_test
+  changezone_defined_player_rest_test
   changezone_diff_cmc_test
   changezone_duration_test
   changezone_exiled_with_test
+  changezone_from_library_defined_test
   changezone_none_noreveal_test
   changezone_stack_parent_test
   choices_namecard_test
@@ -666,6 +670,7 @@ set(MOVECARD_STANDARD_TESTS
   token_row_test
   token_unread_test
   train_j5a_valid_targeted_test
+  train_q6a_changezone_targets_none_changetype_test
   trigger_attacker_dig_test
   trigger_conditions_2_test
   trigger_cost_test

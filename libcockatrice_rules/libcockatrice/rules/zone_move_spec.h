@@ -42,6 +42,8 @@ struct ZoneMoveSpec
     bool tapped = false;    ///< `Tapped$ True`: enters tapped.
     bool reorder = false;   ///< `Reorder$ True`: the chooser orders the cards put into the library.
     bool shuffle = false;   ///< CHANGEZONE-V4 `Shuffle$ True`: the owner shuffles their library afterwards.
+    /// CHANGEZONE-V8 `ShuffleNonMandatory$ True`: the shuffle after the move is the owner's choice (asked at resolve).
+    bool shuffleNonMandatory = false;
     bool gainControl = false; ///< `GainControl$ True`: the caster controls it on the battlefield.
     /// `AttachedTo$ <host>` (ChangeZone only): the Aura or Equipment enters the battlefield attached to this permanent;
     /// unparsed (`ParentTarget`, `TriggeredCardLKICopy`...). Empty when not given.
@@ -65,11 +67,19 @@ struct ZoneMoveSpec
     /// `FaceDownSetType$ Artifact & Creature & Cyberman`: the types of the face-down permanent. Always includes
     /// `Creature` (a non-creature face-down permanent is not represented).
     QStringList faceDownSetType;
+    /// `ExileFaceDown$ True` (ChangeZone only): the cards are exiled face down, known to their owner alone. Only a
+    /// move into exile reads it.
+    bool exileFaceDown = false;
     /// `DifferentNames$ True` (ChangeZone out of a library only): the cards taken must all have different names.
     bool differentNames = false;
     /// `NoShuffle$ True` (ChangeZone out of a library only): the search doesn't shuffle (a later link does).
     bool noShuffle = false;
     bool rememberChanged = false; ///< `RememberChanged$ True`: later links of the resolve read the moved cards.
+    /// `ForgetChanged$ True` (ChangeZone only): the moved cards are dropped from the remembered set.
+    bool forgetChanged = false;
+    /// `ChooseFromDefined$ <defined>` (ChangeZone only): the cards to pick among are these (a Defined$ value such as
+    /// `TriggeredCards` or `Remembered`) instead of the whole origin zone; unparsed. Empty when not given.
+    QString chooseFromDefined;
     /// `ForgetOtherRemembered$ True` (ChangeZone only): earlier remembered cards are dropped before the moved ones are
     /// remembered.
     bool forgetOtherRemembered = false;
@@ -98,13 +108,18 @@ struct ZoneMoveSpec
     /// LibraryPositionAlternative$ n`: the target's owner picks between the two library positions ("on the top or
     /// bottom of their library").
     QString alternativeDecider;
-    bool hasAlternative = false; ///< `DestinationAlternative$` read (only `Library` is accepted).
+    bool hasAlternative = false; ///< `DestinationAlternative$` read (only `Library` and `Graveyard` are accepted).
+    /// Q6c `DestinationAlternative$ Graveyard` (with `Destination$ Hand`): the card goes to the hand or the graveyard.
+    bool alternativeGraveyard = false;
     int libraryPositionAlternative = 0;
     /// `AtRandom$ True` (ChangeZone only): the cards are picked at random from the origin zone instead of by a player.
     bool atRandom = false;
     bool hidden = false;     ///< `Hidden$ True`: moved without targeting, chosen by a player.
     int libraryPosition = 0; ///< `LibraryPosition$`: 0 top, -1 bottom, n from the top.
     bool hasLibraryPosition = false;
+    /// CHANGEZONE-V8: a `LibraryPosition$` given as an amount (`X`, `Count$...`) rather than a number; the server
+    /// works it out when the move is planned. Empty when the position is a number or left out.
+    QString libraryPositionExpr;
     /// CHANGEZONE-STATIC `StaticEffect$ <SVar>`: the continuous effect the moved cards get for as long as they stay
     /// on the battlefield (the Enduring cycle's "it's an enchantment").
     QString staticEffect;

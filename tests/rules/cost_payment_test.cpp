@@ -349,6 +349,7 @@ TEST(ManaCostSelfLeaves, ExileAndReturnOfTheSourceAreRun)
     EXPECT_TRUE(manaReasons("T Exile<1/CARDNAME>").isEmpty());
     EXPECT_TRUE(manaReasons("T Exile<1/CARDNAME/this artifact>").isEmpty());
     EXPECT_TRUE(manaReasons("2 Return<1/CARDNAME>").isEmpty());
+    EXPECT_TRUE(manaReasons("T ExileFromGrave<1/Card>").isEmpty()) << "a card pick from the graveyard";
     const ManaAbility exile = manaOf("T Exile<1/CARDNAME>");
     EXPECT_TRUE(exile.sacrificesSelf);
     EXPECT_EQ(exile.selfDestination, QStringLiteral("Exile"));
@@ -362,5 +363,5 @@ TEST(ManaCostSelfLeaves, OtherFormsStayManualWithTheirPartNamed)
     EXPECT_EQ(manaReasons("T Exile<2/CARDNAME>"), QStringList{QStringLiteral("mana-cost:Exile<2/CARDNAME>")});
     EXPECT_FALSE(manaReasons("T Exile<X/CARDNAME>").isEmpty());
     EXPECT_FALSE(manaReasons("T Exile<1/CARDNAME> Sac<1/CARDNAME>").isEmpty()) << "two self-leaving parts";
-    EXPECT_FALSE(manaReasons("T ExileFromGrave<1/Card>").isEmpty());
+    EXPECT_EQ(manaReasons("T ExileFromGrave<X/Card>"), QStringList{QStringLiteral("mana-cost:ExileFromGrave<X/Card>")});
 }

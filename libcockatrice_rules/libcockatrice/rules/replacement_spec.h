@@ -127,6 +127,18 @@ struct ReplacementSpec
         /// <SVar: DB$ DayTime | Value$ Day|Night>` (Brimstone Vandal, Firmament Sage, The Celestus style): as the card
         /// enters, it becomes day (or night) if it is neither. The server keeps the day/night state.
         EnterDayTimeLine,
+        /// LOSEMANA-CONVERT: `Event$ LoseMana | [ValidPlayer$ You |] ReplaceWith$ <SVar: DB$ ReplaceMana | ReplaceType$
+        /// <colour>>` (Horizon Stone, Kruphix, Omnath, Ozai): unspent mana that would be lost becomes that type
+        /// instead. The server applies it in emptyManaPools.
+        LoseManaConvertLine,
+        /// S5c: `Event$ GameLoss | ActiveZones$ Battlefield | ValidPlayer$ <You|Opponent|Player> | Layer$ CantHappen`
+        /// ("you can't lose the game", "your opponents can't lose the game"). The life-end handler leaves that player
+        /// in the game when a `LosesGame` effect would make them lose. A `ValidLoseReason$` narrows it to one cause.
+        GameLossShieldLine,
+        /// S5c: `Event$ LifeReduced | ActiveZones$ Battlefield | ValidPlayer$ You[.lifeGE<n>] | Result$ LT<m> |
+        /// IsDamage$ True | ReplaceWith$ ReduceLoss` where the body limits the loss to the player's life above a
+        /// floor (Worship, Ali from Cairo, Elderscale Wurm, Angel of Grace). Applied by lifeReplace's loss path.
+        LifeReducedLine,
     };
 
     /// Events an automated resolve can cause, as a bit set (see events).
@@ -266,11 +278,11 @@ struct ReplacementSpec
     } moveBody;
 
     /**
-     * COUNTER-REPLACE: a "that many plus one / twice that many / one fewer counters are put on it instead" line for
+     * COUNTER-REPLACE: a "that many plus one / twice / half / one fewer counters are put on it instead" line for
      * counters placed on permanents or players. ValidCard$ (and an optional ValidCounterType$) is read, plus
-     * REPLACE-QW-2's `ValidPlayer$ You` (counters you get), `ValidSource$ You` (counters you put) and `ValidObject$`
-     * (cards, and a bare `You` for yourself). Other players, other sources, effect-zone Command lines and other amounts
-     * stay Unsupported.
+     * REPLACE-QW-2's `ValidPlayer$ You` (counters you get), `ValidSource$ You`/`Opponent` (counters you or an opponent
+     * put) and `ValidObject$` (cards, a bare `You` for yourself, and `Player` for any player). Other players, other
+     * sources, effect-zone Command lines and other amounts stay Unsupported.
      */
     struct CounterAmount
     {
@@ -279,6 +291,8 @@ struct ReplacementSpec
             PlusOne,
             Twice,
             MinusOne,
+            HalfDown, ///< `ReplaceCount$CounterNum/HalfDown`: half, rounded down (Vorinclex, Halving Season)
+            HalfUp,   ///< `ReplaceCount$CounterNum/HalfUp`: half, rounded up
         };
         Mode mode = PlusOne;
         ValidSelector
@@ -286,12 +300,15 @@ struct ReplacementSpec
         bool cards = true; ///< the line applies to permanents (false for a `ValidPlayer$`-only line)
         bool playerYou =
             false; ///< the line applies to its controller as a player (`ValidPlayer$ You`, `ValidObject$ ...,You`)
-        bool sourceYou = false;  ///< `ValidSource$ You`: only counters the line's controller puts
+        bool playerAny = false; ///< the line applies to any player (`ValidObject$ ...,Player`)
+        bool sourceYou = false; ///< `ValidSource$ You`: only counters the line's controller puts
+        bool sourceOpponent =
+            false;               ///< `ValidSource$ Opponent`: only counters an opponent of the line's controller puts
         QString counterType;     ///< ValidCounterType$ verbatim (`P1P1`), empty = every kind
         bool effectOnly = false; ///< `EffectOnly$ True`: informational, every placement the server makes is an effect
 
-        /// The new count for @p count counters. PlusOne adds one, Twice doubles, MinusOne takes one away (never below
-        /// 0).
+        /// The new count for @p count counters. PlusOne adds one, Twice doubles, HalfDown/HalfUp halve it and MinusOne
+        /// takes one away (never below 0).
         [[nodiscard]] int apply(int count) const
         {
             switch (mode) {
@@ -299,6 +316,10 @@ struct ReplacementSpec
                     return count + 1;
                 case Twice:
                     return count * 2;
+                case HalfDown:
+                    return count / 2;
+                case HalfUp:
+                    return (count + 1) / 2;
                 case MinusOne:
                     return count > 0 ? count - 1 : 0;
             }
@@ -313,7 +334,14 @@ struct ReplacementSpec
      */
     struct TokenAmount
     {
-        int factor = 2;           ///< 2 (`Amount` omitted) or 3 (`Amount$ Thrice`)
+        enum Mode
+        {
+            Multiply, ///< `factor` times the count
+            HalfDown, ///< `Amount$ HalfDown`: half, rounded down (Halving Season)
+            HalfUp,   ///< `Amount$ HalfUp`: half, rounded up
+        };
+        Mode mode = Multiply;
+        int factor = 2;           ///< Multiply: 2 (`Amount` omitted) or 3 (`Amount$ Thrice`)
         ValidSelector validToken; ///< ValidToken$
         bool effectOnly =
             false; ///< `EffectOnly$ True`: informational, every token the server makes comes from an effect
@@ -322,6 +350,23 @@ struct ReplacementSpec
         /// script and the count does not change (factor 1). Empty for a multiplying line.
         QString addScript;
         int addAmount = 0; ///< `Amount$`; 0 when omitted: "that many" of the matching tokens (Chatterfang)
+        /// `Type$ ReplaceToken | TokenScript$ a,b` (Divine Visitation, Academy Manufactor): each matching token becomes
+        /// one of every script here. Empty for a line that only scales the count.
+        QStringList replaceScripts;
+
+        /// The new count of one matching token kind: Multiply scales it, HalfDown/HalfUp halve it.
+        [[nodiscard]] int apply(int count) const
+        {
+            switch (mode) {
+                case Multiply:
+                    return count * factor;
+                case HalfDown:
+                    return count / 2;
+                case HalfUp:
+                    return (count + 1) / 2;
+            }
+            return count;
+        }
     } tokenAmount;
 
     /**
@@ -539,6 +584,62 @@ struct ReplacementSpec
         Value value = Day; ///< the `DB$ DayTime | Value$` of the body
     } enterDayTime;
 
+    /// LOSEMANA-CONVERT: a `LoseMana` line whose body turns the mana that would be lost into one type instead
+    /// (`DB$ ReplaceMana | ReplaceType$ <colour>`). Applied by emptyManaPools: the mana moves to that pool counter.
+    struct LoseManaConvert
+    {
+        bool present = false;
+        int type = -1;          ///< ManaPool index (0..5 = WUBRGC) the mana becomes; -1 when not read
+        bool anyPlayer = false; ///< no ValidPlayer$ (or Player): every player's pool, else only the holder's controller
+    } loseManaConvert;
+
+    /// S5c: a `GameLossShieldLine`: who does not lose the game while the holder is on the battlefield.
+    struct GameLossShield
+    {
+        bool present = false;
+        enum class Who
+        {
+            You,      ///< `ValidPlayer$ You`: the holder's controller
+            Opponent, ///< `ValidPlayer$ Opponent`: everyone but the holder's controller
+            Player,   ///< `ValidPlayer$ Player`: every player
+        };
+        Who who = Who::You;
+        /// `ValidLoseReason$` verbatim (`LifeReachedZero`, `Milled`, ...); empty = every way of losing. A caller that
+        /// knows the reason only applies the shield when it matches.
+        QString loseReason;
+        /// Whether a player @p playerId loses the game from @p reason while the holder is controlled by
+        /// @p holderPlayerId. @p reason empty means the caller can't tell: only a shield for every reason applies.
+        [[nodiscard]] bool shields(int playerId, int holderPlayerId, const QString &reason) const
+        {
+            if (!present || (!loseReason.isEmpty() && (reason.isEmpty() || loseReason != reason))) {
+                return false;
+            }
+            switch (who) {
+                case Who::You:
+                    return playerId == holderPlayerId;
+                case Who::Opponent:
+                    return playerId != holderPlayerId;
+                case Who::Player:
+                    return true;
+            }
+            return false;
+        }
+    } gameLoss;
+
+    /// S5c: a `LifeReducedLine`: a life loss is limited so the total does not drop below @ref floor.
+    struct LifeReduced
+    {
+        bool present = false;
+        /// The life total the loss is limited to (1 for Worship and Ali from Cairo, 7 for Elderscale Wurm): the body
+        /// is `ReplaceCount$Amount/LimitMax.Difference` with `Difference:Count$YourLifeTotal/Minus.<floor>`.
+        int floor = 1;
+        /// `ValidPlayer$ You.lifeGE<n>`: the line applies only while the player has at least this much life (0 when
+        /// no such suffix is named).
+        int minLife = 0;
+        /// `IsDamage$ True`: only damage causes the loss (every ReduceLoss line names it).
+        bool damageOnly = true;
+    } lifeReduced;
+
     /// C1-9: a body that is itself `DB$ Draw | Defined$ <You / ReplacedPlayer / both> | NumCards$ <N or
     /// ReplaceCount$Number/Plus.N>`. The draw gate turns it into draws by other players instead of running a handler.
     struct DrawBody
@@ -629,6 +730,9 @@ struct ReplacementSpec
         /// `ValidStepTurnToController$ Player.Activator`: the step held is the one of the Effect's controller
         /// ("doesn't untap during your next untap step"), not of the card's controller.
         bool activator = false;
+        /// S5c: `ValidStepTurnToController$ Player.IsRemembered`: the step held is the one of the player the Effect
+        /// remembers (Blinding Beam: "creatures don't untap during target player's next untap step").
+        bool rememberedPlayer = false;
     } untapBlock;
 
     /// C4: reads an `Event$ Untap` line held by an Effect: `ValidCard$ <selector>.IsRemembered |
@@ -652,6 +756,32 @@ struct ReplacementSpec
         StaticCondition condition;
     } counterGrant;
 
+    /**
+     * S5a: the follow-up a `DB$ PreventDamage` shield runs once it actually prevented damage. `PreventionSubAbility$`
+     * names a body read with `ShieldEffectTarget$` as its subject and `PreventedDamage` as its amount; only the
+     * bodies the server can run are read here, so the shield is never automated with its follow-up dropped.
+     */
+    struct ShieldFollowUp
+    {
+        enum class Target
+        {
+            You,      ///< ShieldEffectTarget$ You: the shield's controller
+            Targeted, ///< ShieldEffectTarget$ Targeted: the shield's target (a card, or a player)
+        };
+        enum class Api
+        {
+            GainLife,  ///< DB$ GainLife | Defined$ ShieldEffectTarget | LifeAmount$ PreventedDamage
+            PutCounter ///< DB$ PutCounter | Defined$ ShieldEffectTarget | CounterType$ T | CounterNum$ PreventedDamage
+        };
+        bool present = false;
+        Api api = Api::GainLife;
+        Target target = Target::You;
+        QString counterType; ///< PutCounter: Forge's counter name (`P1P1`)
+        /// Parses @p link when it is a `PreventDamage` shield with a follow-up the server can run; false keeps it
+        /// manual. @p svars are the face's.
+        static bool parse(const ScriptAbility &link, const QMap<QString, QString> &svars, ShieldFollowUp &out);
+    };
+
     /// False when a Moved line names zones that this move (Forge zone names; empty = unspecified)
     /// can't match. Other events always match.
     [[nodiscard]] bool matchesMove(const QString &origin, const QString &destination) const;
@@ -671,7 +801,8 @@ struct ReplacementSpec
                kind == EntersUntappedLine || kind == RememberedEntersWithCounters || kind == LifeGainAmountLine ||
                kind == RollDiceAdvantageLine || kind == DamageCounterRemovalLine || kind == DrawAmountLine ||
                kind == SelfCantBeCountered || kind == GrantedCantBeCountered || kind == DamageRedirectLine ||
-               kind == DamageBodyLine || kind == MoveBodyLine || kind == EnterDayTimeLine;
+               kind == DamageBodyLine || kind == MoveBodyLine || kind == EnterDayTimeLine ||
+               kind == LoseManaConvertLine || kind == GameLossShieldLine || kind == LifeReducedLine;
     }
     [[nodiscard]] QString reason() const
     {

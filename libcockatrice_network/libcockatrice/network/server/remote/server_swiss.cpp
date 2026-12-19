@@ -1,6 +1,7 @@
 #include "server_swiss.h"
 
 #include <QHash>
+#include <QJsonArray>
 #include <algorithm>
 
 namespace swiss
@@ -269,6 +270,77 @@ QList<Standing> Event::standings() const
         return a.name < b.name;
     });
     return out;
+}
+
+QJsonObject Event::toJson() const
+{
+    QJsonObject o;
+    QJsonArray nameList;
+    for (const QString &name : names) {
+        nameList.append(name);
+    }
+    o.insert("names", nameList);
+    QJsonArray dropped;
+    for (const QString &name : droppedNames) {
+        dropped.append(name);
+    }
+    o.insert("dropped", dropped);
+    QJsonArray roundList;
+    for (const QList<Pairing> &round : rounds) {
+        QJsonArray tables;
+        for (const Pairing &p : round) {
+            tables.append(QJsonArray{p.first, p.second});
+        }
+        roundList.append(tables);
+    }
+    o.insert("rounds", roundList);
+    QJsonArray resultList;
+    for (const MatchResult &r : results) {
+        QJsonObject ro;
+        ro.insert("first", r.first);
+        ro.insert("second", r.second);
+        ro.insert("firstWins", r.firstWins);
+        ro.insert("secondWins", r.secondWins);
+        ro.insert("draws", r.draws);
+        ro.insert("agreedDraw", r.agreedDraw);
+        resultList.append(ro);
+    }
+    o.insert("results", resultList);
+    QJsonArray resultRounds;
+    for (const int round : resultRound) {
+        resultRounds.append(round);
+    }
+    o.insert("resultRounds", resultRounds);
+    o.insert("maxRounds", maxRounds);
+    return o;
+}
+
+Event Event::fromJson(const QJsonObject &json)
+{
+    Event e(json.value("maxRounds").toInt(3));
+    for (const QJsonValue &v : json.value("names").toArray()) {
+        e.names.append(v.toString());
+    }
+    for (const QJsonValue &v : json.value("dropped").toArray()) {
+        e.droppedNames.insert(v.toString());
+    }
+    for (const QJsonValue &rv : json.value("rounds").toArray()) {
+        QList<Pairing> round;
+        for (const QJsonValue &tv : rv.toArray()) {
+            const QJsonArray pair = tv.toArray();
+            round.append({pair.at(0).toString(), pair.at(1).toString()});
+        }
+        e.rounds.append(round);
+    }
+    for (const QJsonValue &v : json.value("results").toArray()) {
+        const QJsonObject ro = v.toObject();
+        e.results.append({ro.value("first").toString(), ro.value("second").toString(), ro.value("firstWins").toInt(),
+                          ro.value("secondWins").toInt(), ro.value("draws").toInt(), ro.value("agreedDraw").toBool()});
+    }
+    for (const QJsonValue &v : json.value("resultRounds").toArray()) {
+        e.resultRound.append(v.toInt());
+    }
+    return e;
 }
 
 } // namespace swiss

@@ -466,6 +466,26 @@ TEST_F(DraftEventTest, ARegularDraftEventIsAPrereleaseEventAndPairsOnlyAfterTheD
     EXPECT_EQ(selectDeck(40, legalDeck), Response::RespOk);
 }
 
+TEST_F(DraftEventTest, ADraftIsNotCommanderUnlessTheGameSaysSo)
+{
+    CommandContainer cont;
+    cont.set_room_id(1);
+    Command_CreateGame cmd;
+    cmd.set_description("Regular draft");
+    cmd.set_max_players(8);
+    cmd.set_draft_event(true);
+    cmd.set_commander_rules(false);
+    cmd.set_starting_life_total(20);
+    cont.add_room_command()->MutableExtension(Command_CreateGame::ext)->CopyFrom(cmd);
+    ASSERT_EQ(send(*players[0], cont), Response::RespOk);
+    Server_Game *game = room->getGames().value(room->getGames().lastKey());
+    ASSERT_TRUE(game);
+    ServerInfo_Game info;
+    game->getInfo(info);
+    EXPECT_TRUE(info.draft_event());
+    EXPECT_FALSE(info.commander_rules());
+}
+
 TEST_F(DraftEventTest, TheClockAndACustomCubeAreAnnounced)
 {
     const int gameId = seatedGame(2);

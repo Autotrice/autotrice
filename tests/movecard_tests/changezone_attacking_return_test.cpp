@@ -40,6 +40,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -99,7 +100,7 @@ const char *kReturn = "Name:Test Return\nManaCost:2 B\nTypes:Sorcery\n"
 const char *kReturnUntapped = "Name:Test Untapped Return\nManaCost:2 B\nTypes:Sorcery\n"
                               "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature | "
                               "Attacking$ True\n";
-// Olivia, Crimson Bride's extra parameter: stays manual.
+// Olivia, Crimson Bride: remembering the returned card rides along with the attack (Q6b).
 const char *kReturnRemember = "Name:Test Remember Return\nManaCost:2 B\nTypes:Sorcery\n"
                               "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature | "
                               "Tapped$ True | Attacking$ True | RememberChanged$ True\n";
@@ -438,14 +439,16 @@ TEST_F(ChangeZoneAttackingReturnTest, ACardOfANonAttackingPlayerEntersWithoutAtt
     EXPECT_EQ(attackOf(players[1], victim), nullptr);
 }
 
-TEST_F(ChangeZoneAttackingReturnTest, AnExtraParameterIsRefusedByTheServerToo)
+TEST_F(ChangeZoneAttackingReturnTest, RememberingTheReturnedCardRidesAlongWithTheAttack)
 {
     startGame(2);
     makeCombatActive(players[0], put(players[0], "Test Bear", ZoneNames::TABLE), players[1]->getPlayerId());
     Server_Card *victim = put(players[0], "Test Bear", ZoneNames::GRAVE);
     GameEventStorage ges;
-    EXPECT_EQ(castAt(players[0], "Test Remember Return", victim, ges), Response::RespContextError);
-    EXPECT_EQ(victim->getZone(), zone(players[0], ZoneNames::GRAVE));
+    ASSERT_EQ(castAt(players[0], "Test Remember Return", victim, ges), Response::RespOk);
+    ASSERT_TRUE(onTable(players[0], victim));
+    EXPECT_TRUE(victim->getTapped());
+    EXPECT_TRUE(victim->getAttacking());
 }
 
 TEST(ChangeZoneAttackingReturnSupport, OnlyThePlainReturnIsSupported)
@@ -460,15 +463,17 @@ TEST(ChangeZoneAttackingReturnSupport, OnlyThePlainReturnIsSupported)
     const QString self = QStringLiteral("Origin$ Graveyard | Defined$ Self | ");
     for (const QString &shape : {targeted, self}) {
         EXPECT_FALSE(manual(shape + "Attacking$ True"));
-        for (const char *rest :
-             {"Attacking$ TriggeredDefender", "Attacking$ TriggeredTarget", "Attacking$ True | RememberChanged$ True",
-              "Attacking$ True | WithCountersType$ FINALITY", "Attacking$ True | GainControl$ True",
-              "Attacking$ True | FaceDown$ True"}) {
+        // Q6b: remembering the card and counters put on as it enters ride along.
+        EXPECT_FALSE(manual(shape + "Attacking$ True | RememberChanged$ True")) << shape.toStdString();
+        EXPECT_FALSE(manual(shape + "Attacking$ True | WithCountersType$ FINALITY")) << shape.toStdString();
+        for (const char *rest : {"Attacking$ TriggeredDefender", "Attacking$ TriggeredTarget",
+                                 "Attacking$ True | GainControl$ True", "Attacking$ True | FaceDown$ True"}) {
             EXPECT_TRUE(manual(shape + rest)) << shape.toStdString() << rest;
         }
     }
     EXPECT_FALSE(manual("Origin$ Graveyard | Attacking$ True")) << "the implicit self return (Interceptor)";
-    EXPECT_TRUE(manual("Origin$ Exile | Defined$ Self | Attacking$ True"));
+    // Q6b: the card itself returning from exile attacks (Senu, Keen-Eyed Protector).
+    EXPECT_FALSE(manual("Origin$ Exile | Defined$ Self | Attacking$ True"));
     EXPECT_TRUE(manual("Origin$ Graveyard | Defined$ TriggeredNewCardLKICopy | Attacking$ True"));
 }
 

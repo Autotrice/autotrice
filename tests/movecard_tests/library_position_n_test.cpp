@@ -34,6 +34,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -386,7 +387,7 @@ TEST_F(LibraryPositionNTest, UndoAfterAShortLibraryTakesTheCardOffTheBottom)
     EXPECT_EQ(names(players[1]), before);
 }
 
-TEST_F(LibraryPositionNTest, AnXFormStaysManual)
+TEST_F(LibraryPositionNTest, AnXFormIsSupportedAndRefusedWhenXIsUnknown)
 {
     startGame();
     Server_Card *victim = enter(players[1], QStringLiteral("Test Zombie"));
@@ -394,7 +395,8 @@ TEST_F(LibraryPositionNTest, AnXFormStaysManual)
     const QStringList before = names(players[1]);
     const auto lookup = server.library.find(QStringLiteral("Test Push X"));
     ASSERT_TRUE(lookup);
-    EXPECT_FALSE(rules::checkSupport(lookup.script->faces[lookup.face]).abilities.first().supported);
+    EXPECT_TRUE(rules::checkSupport(lookup.script->faces[lookup.face]).abilities.first().supported);
+    // The card is put on the stack without being cast, so its X is unknown: the server refuses rather than guess.
     (void)castAt(players[0], QStringLiteral("Test Push X"), victim);
     EXPECT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1)
         << "nothing was moved by the server";

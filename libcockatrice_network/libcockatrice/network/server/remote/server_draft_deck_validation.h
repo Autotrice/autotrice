@@ -1,5 +1,5 @@
 /** @file server_draft_deck_validation.h
- *  @brief Checks a Draft Commander deck against the drafted pool.
+ *  @brief Checks a draft deck (regular or Commander) against the drafted pool.
  *  @ingroup Server
  */
 #ifndef SERVER_DRAFT_DECK_VALIDATION_H
@@ -20,7 +20,7 @@ public:
     static constexpr int kMinMainDeck = 40;
     static constexpr int kMinCommanderMainDeck = 60;
 
-    explicit Server_DraftDeckValidation(int eventId, bool commander = false) : eventId(eventId), commander(commander)
+    explicit Server_DraftDeckValidation(int eventId, bool commander = true) : eventId(eventId), commander(commander)
     {
     }
 

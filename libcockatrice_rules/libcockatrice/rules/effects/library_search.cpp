@@ -179,18 +179,20 @@ QStringList attachedToPlayerSearchReasons(const ScriptAbility &ability, bool alt
 QStringList
 checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> base = {"Origin",          "Destination",
-                                       "ChangeType",      "ChangeNum",
-                                       "Tapped",          "Reveal",
-                                       "Shuffle",         "ShuffleNonMandatory",
-                                       "Hidden",          "Mandatory",
-                                       "SelectPrompt",    "ChangeTypeDesc",
-                                       "DefinedPlayer",   "RememberChanged",
-                                       "LibraryPosition", "NoLooking",
-                                       "Reorder",         "ForgetOtherRemembered",
-                                       "DifferentNames",  "NoShuffle",
-                                       "NoReveal",        "AttachedTo",
-                                       "AttachedToPlayer"};
+    static const QSet<QString> base = {"Origin",           "Destination",
+                                       "ChangeType",       "ChangeNum",
+                                       "Tapped",           "Reveal",
+                                       "Shuffle",          "ShuffleNonMandatory",
+                                       "Hidden",           "Mandatory",
+                                       "SelectPrompt",     "ChangeTypeDesc",
+                                       "DefinedPlayer",    "RememberChanged",
+                                       "LibraryPosition",  "NoLooking",
+                                       "Reorder",          "ForgetOtherRemembered",
+                                       "DifferentNames",   "NoShuffle",
+                                       "NoReveal",         "AttachedTo",
+                                       "AttachedToPlayer", "ExileFaceDown",
+                                       "GainControl",      "ForgetChanged",
+                                       "Imprint"};
     // ORIGIN-ALT: "search your library and/or graveyard". `Optional$` is covered by picking nothing.
     const bool alternatives = ability.has(QStringLiteral("OriginAlternative"));
     QSet<QString> allowed = base;
@@ -203,6 +205,15 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
     }
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     reasons.append(reorderReasons(ability));
+    // Q2d: "search target opponent's library ... put that card onto the battlefield under your control" (Acquire,
+    // Bribery). Only the caster taking the found card onto the battlefield is read.
+    if (ability.has(QStringLiteral("GainControl"))) {
+        const QString gain = ability.param(QStringLiteral("GainControl")).trimmed();
+        if ((gain != QLatin1String("True") && gain != QLatin1String("You")) ||
+            ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield")) {
+            reasons.append(QStringLiteral("param:ChangeZone.GainControl"));
+        }
+    }
     if (alternatives) {
         const QString to = ability.param(QStringLiteral("Destination")).trimmed();
         bool zonesOk = true;
@@ -224,6 +235,20 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
     const bool remember = ability.param(QStringLiteral("RememberChanged")).trimmed() == QLatin1String("True");
     if (ability.has(QStringLiteral("RememberChanged")) && !remember) {
         reasons.append(QStringLiteral("param:ChangeZone.RememberChanged"));
+    }
+    // Q6b: `ForgetChanged$ True` drops the found cards from the remembered set; `Imprint$ True` keeps them on the
+    // source permanent. Both are read by planSearchBy after the pick.
+    for (const char *key : {"ForgetChanged", "Imprint"}) {
+        const QString name = QLatin1String(key);
+        if (ability.has(name) && ability.param(name).trimmed() != QLatin1String("True")) {
+            reasons.append(QStringLiteral("param:ChangeZone.") + name);
+        }
+    }
+    // Q6b: only the caster's own search imprints the found cards on the source (distant_memories); a search of
+    // another player's library by their choice keeps its pick on their side.
+    if (ability.has(QStringLiteral("Imprint")) &&
+        (ability.has(QStringLiteral("ValidTgts")) || ability.has(QStringLiteral("DefinedPlayer")))) {
+        reasons.append(QStringLiteral("param:ChangeZone.Imprint"));
     }
     if (ability.has(QStringLiteral("ForgetOtherRemembered")) &&
         (ability.param(QStringLiteral("ForgetOtherRemembered")).trimmed() != QLatin1String("True") || !remember ||
@@ -285,6 +310,12 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
         }
     }
     const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
+    // Q2c: the found cards go face down into exile (known to their owner alone). Only exile reads it.
+    if (ability.has(QStringLiteral("ExileFaceDown")) &&
+        (destination != QLatin1String("Exile") ||
+         ability.param(QStringLiteral("ExileFaceDown")).trimmed() != QLatin1String("True"))) {
+        reasons.append(QStringLiteral("param:ChangeZone.ExileFaceDown"));
+    }
     // RAMP-SEARCH: "search, reveal, leave them in the library" remembers the picks for the next links; "put it on top"
     // (LibraryPosition$ 0, or -1 for the bottom) is a search that ends by moving the pick within the library.
     const bool staysInLibrary = destination == QLatin1String("Library") && !ability.has(QStringLiteral("Tapped"));
@@ -333,15 +364,17 @@ bool movesRememberedFromLibraryIf(const ScriptAbility &ability)
 /// itself.
 QStringList checkChangeZoneRememberedFromLibrary(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"Origin",           "Destination",      "Defined",
-                                          "Tapped",           "ConditionDefined", "ConditionPresent",
-                                          "ConditionCompare", "ForgetChanged",    "Shuffle"};
+    static const QSet<QString> allowed = {"Origin",           "Destination",      "Defined",          "Tapped",
+                                          "ConditionDefined", "ConditionPresent", "ConditionCompare", "ForgetChanged",
+                                          "Shuffle",          "Imprint"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     reasons.removeAll(QStringLiteral("defined:ChangeZone.Remembered")); // read here
     reasons.append(LinkCondition::parse(ability).reasons);
-    if (ability.has(QStringLiteral("ForgetChanged")) &&
-        ability.param(QStringLiteral("ForgetChanged")).trimmed() != QLatin1String("True")) {
-        reasons.append(QStringLiteral("param:ChangeZone.ForgetChanged"));
+    for (const char *key : {"ForgetChanged", "Imprint"}) {
+        const QString name = QLatin1String(key);
+        if (ability.has(name) && ability.param(name).trimmed() != QLatin1String("True")) {
+            reasons.append(QStringLiteral("param:ChangeZone.") + name);
+        }
     }
     // `Shuffle$ True`: the caster's library is shuffled after the move ("put it into your hand. Then shuffle.").
     if (ability.has(QStringLiteral("Shuffle")) &&

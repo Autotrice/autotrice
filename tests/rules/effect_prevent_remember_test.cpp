@@ -37,9 +37,13 @@ TEST(EffectPreventRememberTest, RememberedSourceOrTargetIsSupported)
 
 TEST(EffectPreventRememberTest, OtherRememberedShapesStayManual)
 {
-    for (const char *name : {"Mixed", "Who"}) {
-        EXPECT_TRUE(parse(name).reasons.contains("replacement:remembered")) << name;
-    }
+    // A mixed player/card selector is not stripped (one alternative names no held set).
+    EXPECT_TRUE(parse("Mixed").reasons.contains("replacement:remembered"));
+    // S5b: a remembered player is read too; the server matches it against the Effect's remembered players.
+    const EffectReplacementLine who = effectReplacementLine(kSvars.value("Who"));
+    EXPECT_TRUE(who.targetRemembered);
+    EXPECT_EQ(who.line.param("ValidTarget"), QString("Player"));
+    EXPECT_FALSE(parse("Who").reasons.contains("replacement:remembered"));
     // An untap line that names no step also stops untap effects, which an Effect's hold doesn't do.
     EXPECT_TRUE(parse("Stuck").reasons.contains("replacement:Untap"));
     EXPECT_TRUE(parse("By", QString()).reasons.contains("replacement:remembered")) << "nothing is remembered";
