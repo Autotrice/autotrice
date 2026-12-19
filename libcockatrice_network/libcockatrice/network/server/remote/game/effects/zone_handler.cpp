@@ -1253,6 +1253,41 @@ PreMoveEnterItem makePreMoveEnterItem(Server_Card *card,
     return item;
 }
 
+/// CHANGEZONE-V8: `ShuffleNonMandatory$ True`: the owner of the library chooses whether it is shuffled after the
+/// move. Returns a refusal reason (empty while all is well); @p shuffle is the answer and @p pending says the
+/// question is still open.
+QString askOptionalShuffle(const EffectPlanContext &ctx, Server_Player *owner, bool &shuffle, bool &pending)
+{
+    pending = false;
+    shuffle = false;
+    if (!owner || owner->getConceded()) {
+        return {};
+    }
+    PromptSpec prompt;
+    prompt.kind = PromptSpec::PickMode;
+    prompt.responderId = owner->getPlayerId();
+    prompt.min = 1;
+    prompt.max = 1;
+    prompt.text = QStringLiteral("Shuffle your library?");
+    PromptOption yes;
+    yes.key = QStringLiteral("shuffle");
+    yes.label = QStringLiteral("Shuffle your library");
+    PromptOption no;
+    no.key = QStringLiteral("keep");
+    no.label = QStringLiteral("Don't shuffle");
+    prompt.options = {yes, no};
+    QStringList keys;
+    if (!ctx.ask(prompt, keys)) {
+        pending = true;
+        return {};
+    }
+    if (keys.size() != 1 || (keys.first() != yes.key && keys.first() != no.key)) {
+        return QStringLiteral("pick shuffle or don't shuffle");
+    }
+    shuffle = keys.first() == yes.key;
+    return {};
+}
+
 QString planPreMoveBatch(const EffectPlanContext &ctx,
                          const QList<PreMoveEnterItem> &enterItems,
                          EffectPlan &out,
@@ -1477,6 +1512,13 @@ public:
         }
         out.effects.append(std::make_shared<LeaveStackEffect>(ctx.game, spell, ctx.caster, destination, x,
                                                               spec.withCountersType, counterAmount));
+        // L474: a self-exile whose card a later link reads back ("exile CARDNAME with ... counters; return it ...").
+        if (spec.rememberChanged && ctx.remembered) {
+            if (!ctx.remembered->cards.contains(spell)) {
+                ctx.remembered->cards.append(spell);
+            }
+            ctx.remembered->produced = true;
+        }
         if (spec.shuffle && toLibrary) {
             out.effects.append(effecthandlers::makeShuffleEffect(ctx.caster));
         }
@@ -1484,9 +1526,95 @@ public:
         return {};
     }
 
+    /// L474: a spell on the stack named by the chain moves off it: an earlier link's target (`Targeted`), the spell a
+    /// SpellCast trigger is about (`TriggeredSpellAbility`), or the card that set the trigger off
+    /// (`TriggeredCardLKICopy`). Destinations: hand, library (top or bottom, shuffled after when asked), exile (with
+    /// counters, remembered for a later return) and the command zone.
+    static QString planStackDefined(const rules::ScriptAbility &link,
+                                    const rules::ZoneMoveSpec &spec,
+                                    const EffectPlanContext &ctx,
+                                    EffectPlan &out)
+    {
+        if (!spec.unsupported.isEmpty()) {
+            return QStringLiteral("this ChangeZone is not resolved by the server yet");
+        }
+        Server_Card *card = nullptr;
+        if (spec.defined == QLatin1String("Targeted")) {
+            // This link has no arrow of its own: the card is the parent link's one target.
+            if (ctx.parentTargets.size() == 1) {
+                card = ctx.parentTargets.first().card;
+            } else if (ctx.targetCard) {
+                card = ctx.targetCard;
+            }
+        } else if (spec.defined == QLatin1String("TriggeredSpellAbility")) {
+            card = ctx.triggeredSpell;
+        } else if (spec.defined == QLatin1String("TriggeredCardLKICopy")) {
+            QList<EffectTarget> named;
+            if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(spec.defined), ctx,
+                                                                     ZoneNames::STACK, named);
+                !reason.isEmpty()) {
+                return reason;
+            }
+            card = named.isEmpty() ? nullptr : named.first().card;
+        }
+        if (!card) {
+            return QStringLiteral("this ChangeZone names a spell the chain doesn't have; resolve it by hand");
+        }
+        Server_CardZone *zone = card->getZone();
+        auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+        if (!holder || zone->getName() != QLatin1String(ZoneNames::STACK)) {
+            return QStringLiteral("%1 is no longer on the stack; resolve it by hand").arg(nameOf(card));
+        }
+        int counterAmount = 0;
+        if (!spec.withCountersType.isEmpty() && !counterAmountOf(spec, ctx, counterAmount)) {
+            return QStringLiteral("the number of counters can't be worked out; do it by hand");
+        }
+        const QString destination = zoneNameFor(spec.destination);
+        const int x = spec.hasLibraryPosition && spec.libraryPosition < 0 ? -1 : 0;
+        if (const QString reason = planFromStack(link, ctx, card, holder, destination, x, out, spec.withCountersType,
+                                                 counterAmount, false);
+            !reason.isEmpty()) {
+            return reason;
+        }
+        if (spec.rememberChanged && ctx.remembered) {
+            if (!ctx.remembered->cards.contains(card)) {
+                ctx.remembered->cards.append(card);
+            }
+            ctx.remembered->produced = true;
+        }
+        if (destination == QLatin1String(ZoneNames::DECK) && spec.shuffle) {
+            Server_Player *owner = effectsupport::cardOwner(ctx.game, card, holder);
+            bool doShuffle = true;
+            bool pending = false;
+            if (spec.shuffleNonMandatory) {
+                // CHANGEZONE-V8: the owner decides whether to shuffle.
+                if (const QString reason = askOptionalShuffle(ctx, owner, doShuffle, pending); !reason.isEmpty()) {
+                    return reason;
+                }
+                if (pending) {
+                    return {};
+                }
+            }
+            if (owner && doShuffle) {
+                out.effects.append(effecthandlers::makeShuffleEffect(owner));
+            }
+        }
+        return {};
+    }
+
     static QString planMove(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
     {
         rules::ZoneMoveSpec spec = rules::ZoneMoveSpec::parse(link);
+        // CHANGEZONE-V8: `LibraryPosition$ X` (an amount: the paid X, a board count) is worked out once, here, so
+        // every path below reads it as a plain number. A position that can't be worked out stays manual.
+        if (!spec.libraryPositionExpr.isEmpty()) {
+            int position = 0;
+            if (!effectsupport::evalAmount(spec.libraryPositionExpr, ctx, &position) || position < 0) {
+                return QStringLiteral("can't work out the library position; resolve it by hand");
+            }
+            spec.libraryPosition = position;
+            spec.libraryPositionExpr.clear();
+        }
         // B1: Forge reads a move with no ValidTgts$ and no Defined$ as a hidden pick even without Hidden$.
         if (!ctx.targeted && !link.has(QStringLiteral("Hidden")) && !link.has(QStringLiteral("ValidTgts")) &&
             !link.has(QStringLiteral("Defined"))) {
@@ -1497,6 +1625,12 @@ public:
         if (!ctx.targeted && spec.origins.size() == 1 && spec.origins.first() == rules::ZoneMoveSpec::Zone::Stack &&
             (spec.defined == QLatin1String("Parent") || spec.defined.isEmpty())) {
             return planOwnSpell(link, ctx, spec, out);
+        }
+        // L474: a spell on the stack named by an earlier link or target (Narset's Reversal, Krark, Knowledge Pool).
+        if (!ctx.targeted && spec.origins.size() == 1 && spec.origins.first() == rules::ZoneMoveSpec::Zone::Stack &&
+            (spec.defined == QLatin1String("Targeted") || spec.defined == QLatin1String("TriggeredSpellAbility") ||
+             spec.defined == QLatin1String("TriggeredCardLKICopy"))) {
+            return planStackDefined(link, spec, ctx, out);
         }
         QStringList unsupported = spec.unsupported;
         // W15-GAINCONTROL: `GainControl$ <player>` names who gets the card; resolved below.
@@ -1821,8 +1955,10 @@ public:
             (origin == QLatin1String(ZoneNames::HAND) || origin == QLatin1String(ZoneNames::GRAVE));
         const bool shuffleAfter = spec.shuffle && origin != QLatin1String(ZoneNames::DECK) && !shufflePick;
         // DiscardedCards is not in the refused list below: planCards shuffles it in (it reads the paid discard).
-        if (shuffleAfter && (stackLink || destination != QLatin1String(ZoneNames::DECK) ||
-                             (origin != QLatin1String(ZoneNames::TABLE) && origin != QLatin1String(ZoneNames::GRAVE)) ||
+        const bool shuffleOriginOk =
+            origin == QLatin1String(ZoneNames::TABLE) || origin == QLatin1String(ZoneNames::GRAVE) ||
+            (stackLink && origin == QLatin1String(ZoneNames::STACK)); // L474: shuffled in from the stack
+        if (shuffleAfter && (destination != QLatin1String(ZoneNames::DECK) || !shuffleOriginOk ||
                              (!ctx.targeted && (spec.defined.isEmpty() || spec.defined == QLatin1String("Remembered") ||
                                                 spec.defined == QLatin1String("Imprinted") ||
                                                 spec.defined == QLatin1String("ChosenCard"))))) {
@@ -2057,9 +2193,10 @@ public:
         const int baseX = !spec.hasAlternative && spec.hasLibraryPosition && spec.libraryPosition >= 1
                               ? spec.libraryPosition
                               : libraryX(spec);
-        if (spec.hasAlternative && (useDefined || destination != QLatin1String(ZoneNames::DECK) ||
-                                    spec.alternativeDecider != QLatin1String("TargetedOwner") || baseX != 0 ||
-                                    spec.libraryPositionAlternative != -1)) {
+        const bool altDeciderOk =
+            spec.alternativeDecider.isEmpty() || spec.alternativeDecider == QLatin1String("TargetedOwner");
+        if (spec.hasAlternative &&
+            (destination != QLatin1String(ZoneNames::DECK) || !altDeciderOk || spec.libraryPositionAlternative < -1)) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
         Server_Card *untilHost = nullptr;
@@ -2365,7 +2502,21 @@ public:
                 }
                 if (owner && !shuffled.contains(owner)) {
                     shuffled.append(owner);
-                    out.effects.append(effecthandlers::makeShuffleEffect(owner));
+                    bool doShuffle = true;
+                    bool pending = false;
+                    if (spec.shuffleNonMandatory) {
+                        // CHANGEZONE-V8: the owner decides whether to shuffle.
+                        if (const QString reason = askOptionalShuffle(ctx, owner, doShuffle, pending);
+                            !reason.isEmpty()) {
+                            return reason;
+                        }
+                        if (pending) {
+                            return {};
+                        }
+                    }
+                    if (doShuffle) {
+                        out.effects.append(effecthandlers::makeShuffleEffect(owner));
+                    }
                 }
             }
         }
@@ -2612,8 +2763,9 @@ private:
 
     static constexpr int kNoAnswer = -2; ///< askOwnerPosition: the question is pending (no reason, nothing planned)
 
-    /// CHANGEZONE-V2 (`AlternativeDecider$ TargetedOwner`): the target's owner picks the top or the bottom of their
-    /// library. Sets @p x to 0 or -1, or to kNoAnswer while the question is open; returns a reason to refuse.
+    /// CHANGEZONE-V2 / Q6c: the top or the bottom of a library. With `AlternativeDecider$ TargetedOwner` the target's
+    /// owner picks; without it the player making the move does (Dream Cache, Arashin Sovereign). Sets @p x to the
+    /// chosen index, or to kNoAnswer while the question is open; returns a reason to refuse.
     static QString
     askOwnerPosition(const rules::ZoneMoveSpec &spec, const EffectPlanContext &ctx, const EffectTarget &target, int &x)
     {
@@ -2625,24 +2777,32 @@ private:
                 return reason;
             }
         }
-        if (!owner || owner->getConceded()) {
-            return QStringLiteral("the owner of %1 has left the game; resolve it by hand").arg(nameOf(target.card));
+        const bool ownerDecides = spec.alternativeDecider == QLatin1String("TargetedOwner");
+        Server_Player *decider = ownerDecides ? owner : ctx.caster;
+        if (!decider || decider->getConceded()) {
+            return QStringLiteral("the player who chooses the position of %1 has left the game; resolve it by hand")
+                .arg(nameOf(target.card));
         }
         PromptSpec prompt;
         prompt.kind = PromptSpec::PickMode;
-        prompt.responderId = owner->getPlayerId();
+        prompt.responderId = decider->getPlayerId();
         prompt.min = 1;
         prompt.max = 1;
         // CHANGEZONE-V3: "second from the top" (LibraryPosition$ 1) is the top choice's index; only a permanent's undo
         // records it, so a spell on the stack is refused.
-        const int topX = spec.hasLibraryPosition && spec.libraryPosition == 1 ? 1 : 0;
+        const int topX = spec.hasLibraryPosition && spec.libraryPosition >= 1 ? spec.libraryPosition : 0;
         if (topX > 0 && onStack) {
             return QStringLiteral("a spell can't be put second from the top by the server yet; resolve it by hand");
         }
-        prompt.text = QStringLiteral("Put %1 on the top or the bottom of your library?").arg(nameOf(target.card));
+        prompt.text =
+            decider == owner
+                ? QStringLiteral("Put %1 on the top or the bottom of your library?").arg(nameOf(target.card))
+                : QStringLiteral("Put %1 on the top or the bottom of its owner's library?").arg(nameOf(target.card));
         PromptOption top;
         top.key = QStringLiteral("top");
-        top.label = topX > 0 ? QStringLiteral("Second from the top of library") : QStringLiteral("Top of library");
+        top.label = topX > 1   ? QStringLiteral("%1 cards from the top of library").arg(topX)
+                    : topX > 0 ? QStringLiteral("Second from the top of library")
+                               : QStringLiteral("Top of library");
         PromptOption bottom;
         bottom.key = QStringLiteral("bottom");
         bottom.label = QStringLiteral("Bottom of library");
@@ -2659,10 +2819,13 @@ private:
         return {};
     }
 
-    /// Forge's library positions: 0 is the top, -1 the bottom.
+    /// Forge's library positions: 0 is the top, -1 the bottom, N is N cards down.
     static int libraryX(const rules::ZoneMoveSpec &spec)
     {
-        return spec.hasLibraryPosition && spec.libraryPosition == -1 ? -1 : 0;
+        if (!spec.hasLibraryPosition) {
+            return 0;
+        }
+        return spec.libraryPosition < 0 ? -1 : spec.libraryPosition;
     }
 
     /// The zone an undo step's card came from: the hand for hand-origin moves, else the graveyard.
@@ -2766,7 +2929,8 @@ private:
                                  int x,
                                  EffectPlan &out,
                                  const QString &counterType = QString(),
-                                 int counterAmount = 0)
+                                 int counterAmount = 0,
+                                 bool checkTarget = true)
     {
         if (!holder || holder->getConceded()) {
             return QStringLiteral("the controller of %1 has left the game; resolve it by hand").arg(nameOf(card));
@@ -2780,23 +2944,26 @@ private:
         if (card->getFaceDown()) {
             return QStringLiteral("%1 is face down; resolve it by hand").arg(nameOf(card));
         }
-        const QStringList zones = stackLinkZones(link);
-        const rules::TargetSpec stackSpec = rules::TargetSpec::parse(
-            stackAlternatives(link.param(QStringLiteral("ValidTgts")).trimmed(), zones.contains(ZoneNames::TABLE)),
-            false);
-        rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, holder == ctx.caster, false);
-        facts.offBattlefield = true; // a spell on the stack is not a permanent
-        facts.ownerKnown = true;
-        facts.youOwn = holder == ctx.caster;
-        if (!stackSpec.isSupported() || stackSpec.cards.matches(facts) != rules::Match::Yes) {
-            return QStringLiteral("%1 is not a legal target (%2); resolve it by hand")
-                .arg(nameOf(card), link.param(QStringLiteral("ValidTgts")).trimmed());
+        if (checkTarget) {
+            const QStringList zones = stackLinkZones(link);
+            const rules::TargetSpec stackSpec = rules::TargetSpec::parse(
+                stackAlternatives(link.param(QStringLiteral("ValidTgts")).trimmed(), zones.contains(ZoneNames::TABLE)),
+                false);
+            rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, holder == ctx.caster, false);
+            facts.offBattlefield = true; // a spell on the stack is not a permanent
+            facts.ownerKnown = true;
+            facts.youOwn = holder == ctx.caster;
+            if (!stackSpec.isSupported() || stackSpec.cards.matches(facts) != rules::Match::Yes) {
+                return QStringLiteral("%1 is not a legal target (%2); resolve it by hand")
+                    .arg(nameOf(card), link.param(QStringLiteral("ValidTgts")).trimmed());
+            }
         }
         if (card->getCastFromZone() == QLatin1String(ZoneNames::GRAVE)) {
             return QStringLiteral("%1 was cast from the graveyard (it would be exiled); resolve it by hand")
                 .arg(nameOf(card));
         }
-        if (card->isCommander() && destination != QLatin1String(ZoneNames::EXILE)) {
+        if (card->isCommander() && destination != QLatin1String(ZoneNames::EXILE) &&
+            destination != QLatin1String(ZoneNames::COMMAND)) {
             return QStringLiteral("%1 is a commander and may go to the command zone; resolve it by hand")
                 .arg(nameOf(card));
         }
@@ -3350,6 +3517,16 @@ private:
                 }
             }
         }
+        // Q6c: the top or the bottom of the library for the picked cards (Dream Cache): asked once, after the pick.
+        if (spec.hasAlternative && destination == QLatin1String(ZoneNames::DECK) && !chosen.isEmpty()) {
+            EffectTarget subject{nullptr, chosen.first(), caster};
+            if (const QString reason = askOwnerPosition(spec, ctx, subject, x); !reason.isEmpty()) {
+                return reason;
+            }
+            if (x == kNoAnswer) {
+                return {};
+            }
+        }
         // `Reorder$ True`: the chooser orders them, the first the highest in the library.
         if (spec.reorder && chosen.size() > 1) {
             PromptSpec order;
@@ -3498,7 +3675,20 @@ private:
         }
         // `Shuffle$ True` into a library: each owner shuffles once, after every card has moved.
         for (Server_Player *owner : toShuffle) {
-            out.effects.append(effecthandlers::makeShuffleEffect(owner));
+            bool doShuffle = true;
+            bool pending = false;
+            if (spec.shuffleNonMandatory) {
+                // CHANGEZONE-V8: the owner decides whether to shuffle.
+                if (const QString reason = askOptionalShuffle(ctx, owner, doShuffle, pending); !reason.isEmpty()) {
+                    return reason;
+                }
+                if (pending) {
+                    return {};
+                }
+            }
+            if (doShuffle) {
+                out.effects.append(effecthandlers::makeShuffleEffect(owner));
+            }
         }
         return {};
     }

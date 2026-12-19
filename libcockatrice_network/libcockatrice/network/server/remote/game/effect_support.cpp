@@ -1065,6 +1065,9 @@ QString forgeZone(const QString &zone)
     if (zone == QLatin1String(ZoneNames::TABLE)) {
         return QStringLiteral("Battlefield");
     }
+    if (zone == QLatin1String(ZoneNames::COMMAND)) {
+        return QStringLiteral("Command");
+    }
     return {};
 }
 
