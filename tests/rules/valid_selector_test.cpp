@@ -314,9 +314,13 @@ TEST(ValidSelectorState, DesignationProps)
     c.saddledThisTurn = true;
     EXPECT_EQ(test("Creature.SaddledThisTurn", c), Match::Yes);
     EXPECT_EQ(test("Creature.IsSuspected", c), Match::Unknown);
+    EXPECT_EQ(test("Creature.!IsSuspected", c), Match::Unknown);
     c.suspectedKnown = true;
+    EXPECT_EQ(test("Creature.IsSuspected", c), Match::No);
+    EXPECT_EQ(test("Creature.!IsSuspected", c), Match::Yes);
     c.isSuspected = true;
     EXPECT_EQ(test("Creature.IsSuspected", c), Match::Yes);
+    EXPECT_EQ(test("Creature.!IsSuspected", c), Match::No);
     EXPECT_EQ(test("Creature.prepared", c), Match::Unknown);
     c.preparedKnown = true;
     EXPECT_EQ(test("Creature.prepared", c), Match::No);

@@ -155,6 +155,11 @@ struct EffectPlanContext
     /// The link's targets as a list: still at most one, the same one as targetPlayer / targetCard. Empty when
     /// the link isn't targeted.
     QList<EffectTarget> targets;
+    /// Every target the chain chose before (and, for a targeted link, including) this one, in link order and
+    /// without repeats. Forge `Defined$ Targeted` names all of a spell's target choices, not only the nearest
+    /// link's ("Destroy target artifact, target creature, target enchantment, and target land"): a later link
+    /// reads them here even when the nearest targeted link had none. `ParentTarget` stays the nearest link's.
+    QList<EffectTarget> chainTargets;
     /// The zone targetCard is in (ZoneNames): the battlefield, or another zone the handler named in targetZones().
     QString targetZone;
     /// The card an earlier targeted link of the chain chose (`ParentTargeted$CardPower`,
@@ -189,8 +194,12 @@ struct EffectPlanContext
     /// permanent, so a later `Count$CardCounters.TYPE` amount sees them (an ability that adds a counter and then
     /// adds that many mana). Null when the resolve plans none.
     std::function<QMap<QString, int>()> plannedSourceCounters;
-    std::function<bool(const Server_Card *)> isLeaving;         ///< a card an earlier link sends off the battlefield
-    std::function<void(const Server_Card *)> markLeaving;       ///< records that this link does so
+    std::function<bool(const Server_Card *)> isLeaving; ///< a card an earlier link sends off the battlefield
+    /// Where a leaving card goes (ZoneNames), or empty when no link planned a zone move for it. A card matched by
+    /// several modes of one spell leaves once: a later link with the same destination plans nothing.
+    std::function<QString(const Server_Card *)> leavingDestination;
+    std::function<void(const Server_Card *, const QString &destination)>
+        markLeaving;                                            ///< records that this link does so
     std::function<bool(const Server_Card *)> isDamaged;         ///< a card an earlier link damages
     std::function<void(Server_Card *, int amount)> markDamaged; ///< records damage this link deals
     /// EXCESS-DAMAGE: records an SVar this link computes (`ExcessSVar$`) so the links after it can read it.

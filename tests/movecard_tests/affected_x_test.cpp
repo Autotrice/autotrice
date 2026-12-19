@@ -357,15 +357,15 @@ TEST(AffectedXParse, UnsupportedShapesStayManual)
     using namespace rules;
     const char *line = "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ AffectedX";
     for (const char *svar : {"Count$Valid Equipment.Attached/Times.2", "Count$ValidSelf Card$CreatureType/LimitMax.10",
-                             "Count$CardManaCost", "ChosenCard$TotalValue Toxic"}) {
+                             "ChosenCard$TotalValue Toxic"}) {
         const PtStatic s = PtStatic::parse(ScriptAbility::parse(QString::fromLatin1(line)),
                                            {{"AffectedX", QString::fromLatin1(svar)}});
         EXPECT_EQ(s.kind, PtStatic::Unsupported) << svar;
     }
-    // Setting P/T (Opalescence, Spark Rupture) is not an additive amount: still manual.
+    // A per-affected amount whose inner count can't be read stays manual.
     const PtStatic set = PtStatic::parse(
         ScriptAbility::parse(QStringLiteral("Mode$ Continuous | Affected$ Creature | SetPower$ AffectedX")),
-        {{"AffectedX", "Count$CardCounters.LOYALTY"}});
+        {{"AffectedX", "Count$ChosenCard$TotalValue Toxic"}});
     EXPECT_EQ(set.kind, PtStatic::Unsupported);
 }
 

@@ -122,9 +122,11 @@ cardsfolder.
     worked example; `tests/movecard_tests/effect_handler_test.cpp` registers a fake family. What a handler sees
     (`EffectPlanContext`, `game/effect_handler.h`):
     - the target as `targets` (a list, still at most one), `targetZone` and the raw `arrows` the caster drew;
-    - the cross-link sets as callbacks: `isLeaving`/`markLeaving` (cards an earlier link sends off the
-      battlefield) and `isDamaged`/`markDamaged` (planned damage). Mark what you plan so later links refuse
-      to act on the same card twice. Nothing is stored; the context is rebuilt on every resolve;
+    - the cross-link sets as callbacks: `isLeaving`/`leavingDestination`/`markLeaving` (cards an earlier link
+      sends off the battlefield, and where to) and `isDamaged`/`markDamaged` (planned damage). Mark what you
+      plan so later links don't act on the same card twice; a card matched by several modes of one spell
+      leaves once, so a repeat with the same destination is skipped (a different one is refused). Nothing is
+      stored; the context is rebuilt on every resolve;
     - `ask(spec, keys)`: the resolver's own stateless prompt (plan-prompt-protocol.md). It returns the stored
       answer, or false when `plan()` must return an empty string so the resolver can ask (or refuse a stale
       answer) with nothing changed. Ask the same questions in the same order on every re-plan;

@@ -58,8 +58,15 @@ void TurnHistory::addSacrifice(const TurnSacrifice &sac)
     sacrifices.append(sac);
 }
 
-std::optional<int>
-TurnHistory::countMoves(const QString &to, const QString &from, const ValidSelector &selector, int viewerId) const
+namespace
+{
+std::optional<int> countMovesIn(const QList<TurnMove> &moves,
+                                bool truncated,
+                                const TriggeredObjectIds &triggeredObjects,
+                                const QString &to,
+                                const QString &from,
+                                const ValidSelector &selector,
+                                int viewerId)
 {
     int total = 0;
     bool unknown = false;
@@ -80,7 +87,52 @@ TurnHistory::countMoves(const QString &to, const QString &from, const ValidSelec
         }
     }
     // A move that could not be judged may or may not have counted: only an answer that no unknown can change stands.
-    if (unknown || movesTruncated) {
+    if (unknown || truncated) {
+        return std::nullopt;
+    }
+    return total;
+}
+} // namespace
+
+std::optional<int>
+TurnHistory::countMoves(const QString &to, const QString &from, const ValidSelector &selector, int viewerId) const
+{
+    return countMovesIn(moves, movesTruncated, triggeredObjects, to, from, selector, viewerId);
+}
+
+std::optional<int> TurnHistory::countMovesLastTurn(const QString &to,
+                                                   const QString &from,
+                                                   const ValidSelector &selector,
+                                                   int viewerId) const
+{
+    return countMovesIn(movesLastTurn, movesTruncatedLastTurn, triggeredObjects, to, from, selector, viewerId);
+}
+
+void TurnHistory::addAttacker(const TurnAttacker &attacker)
+{
+    if (attackers.size() >= kMaxEntries) {
+        attackersTruncated = true;
+        return;
+    }
+    attackers.append(attacker);
+}
+
+std::optional<int> TurnHistory::countAttackers(const ValidSelector &selector, int viewerId) const
+{
+    int total = 0;
+    bool unknown = attackersTruncated;
+    for (const TurnAttacker &attacker : attackers) {
+        CardFacts facts = attacker.facts;
+        facts.youControl = attacker.controllerId == viewerId;
+        facts.attacking = true;
+        const Match m = selector.matches(facts);
+        if (m == Match::Unknown) {
+            unknown = true;
+        } else if (m == Match::Yes) {
+            ++total;
+        }
+    }
+    if (unknown) {
         return std::nullopt;
     }
     return total;

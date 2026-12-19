@@ -156,6 +156,15 @@ struct BoardView
     /// The cards imprinted on the source permanent (`Count$ImprintedSize`, `Imprinted$CardManaCost`), as facts; unset
     /// when the server didn't say, so the amount stays manual. An empty list means nothing is imprinted.
     std::optional<QList<CardFacts>> imprinted;
+    /// The cards exiled with the source (`ExiledWith$Amount`, `ExiledWith$CardManaCost`), as facts; unset when the
+    /// server has no record of them, so the amount stays manual.
+    std::optional<QList<CardFacts>> exiledWith;
+    /// The caster's current mana pool, one count per type in `WUBRGC` order (`Count$ManaPool:All`,
+    /// `Count$ManaPool:green`); unset when the server does not read it.
+    std::optional<QList<int>> manaPool;
+    /// Whether the spell being resolved was cast using teamwork (`Count$Teamwork.A.B`); unset when the server did not
+    /// see the cast, so the amount stays manual.
+    std::optional<bool> teamwork;
     /// COST-PAID-LKI: the cards the ability's own cost sacrificed, discarded or exiled from a graveyard
     /// (`Sacrificed$CardPower`, `Discarded$CardManaCost`, `Exiled$CardManaCost`), as they were when the cost was
     /// paid; unset when the server did not pay that cost.
@@ -212,6 +221,14 @@ struct BoardView
     std::optional<int> targetPlayerLife;
     std::optional<int> targetPlayerId;
     std::optional<QList<CardFacts>> targetPlayerGraveyardCards;
+    /// The targeted player's cards discarded this turn (`TargetedPlayer$CardsDiscardedThisTurn`); unset without a
+    /// player target or turn history.
+    std::optional<int> targetPlayerDiscarded;
+    /// The targeted player's counters by lower-case kind (`TargetedPlayer$Counters.Poison`); empty without a target.
+    QMap<QString, int> targetPlayerCounters;
+    /// The targeted player's commander casts this game (`TargetedPlayer$TotalCommanderCastFromCommandZone`); unset
+    /// when a commander's tax counter is missing.
+    std::optional<int> targetPlayerCommanderCasts;
     /// The hand size of the player the trigger's attacker was attacking (`TriggeredDefendingPlayer$CardsInHand`);
     /// unset outside an attack trigger.
     std::optional<int> defendingPlayerHand;
@@ -348,9 +365,11 @@ public:
     [[nodiscard]] bool usesTriggeredTargetPlayer() const;
     /// The expression reads permanents sacrificed this turn (`PlayerCount*$SacrificedThisTurn`).
     [[nodiscard]] bool usesSacrificedThisTurn() const;
-    /// The expression looks inside the caster's library (`Count$ValidLibrary <selector>`), so the board needs it
-    /// listed.
+    /// The expression looks inside the caster's library (`Count$ValidLibrary <selector>`, `Count$TopOfLibraryCMC`), so
+    /// the board needs it listed.
     [[nodiscard]] bool usesLibraryCards() const;
+    /// The expression reads the cards exiled with the source (`ExiledWith$...`), so the server has to gather them.
+    [[nodiscard]] bool usesExiledWith() const;
 
     [[nodiscard]] bool isSupported() const
     {

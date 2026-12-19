@@ -238,6 +238,7 @@ set(MOVECARD_STANDARD_TESTS
   copy_permanent_test
   copy_pump_haste_test
   copy_setcolor_test
+  copy_spell_chosen_type_test
   copy_spell_controller_test
   copy_spell_test
   copy_token_test
@@ -459,6 +460,7 @@ set(MOVECARD_STANDARD_TESTS
   opp_non_triggered_resolver_test
   optional_attack_cost_test
   panharmonicon_forms_test
+  panharmonicon_landfall_test
   partner_with_tutor_test
   pay_cost_test
   payment_undo_test

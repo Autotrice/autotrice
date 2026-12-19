@@ -26,6 +26,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_reveal_cards.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
@@ -102,6 +103,15 @@ public:
         if (top) {
             notice.set_card_id(top->getId());
             notice.set_card_name(top->getName().toStdString());
+            // CR 701.44a: the revealed card is public, so send the actual reveal too (the notice alone is not
+            // enough for a client to show the card). card_id 0 addresses the top of the library by position, the
+            // same shape a "reveal the top card" uses elsewhere; the default recipients reach everyone.
+            Event_RevealCards reveal;
+            reveal.set_zone_name(ZoneNames::DECK);
+            reveal.set_number_of_cards(1);
+            reveal.add_card_id(0);
+            top->getInfo(reveal.add_cards());
+            ges.enqueueGameEvent(reveal, controller->getPlayerId());
         }
         QString what = QStringLiteral("explore");
         int movedCardId = -1;

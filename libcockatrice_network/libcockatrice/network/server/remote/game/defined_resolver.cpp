@@ -132,11 +132,9 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
     auto add = [&](Server_Card *card) -> QString {
         Server_CardZone *zone = card ? card->getZone() : nullptr;
         auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
-        if (!card || !zone || !holder || (!anywhere && zone->getName() != zoneName)) {
-            return QStringLiteral("%1 is not in the %2; resolve it by hand")
-                .arg(card ? nameOf(card) : spec.form, where);
-        }
-        if (zone->getName() == QLatin1String(ZoneNames::TABLE) && ctx.remembered &&
+        // A card an earlier link of this resolve plans to put onto the battlefield is still in its old zone while
+        // the chain is planned; the remembering says where it will be, so the zone it is in now does not matter.
+        if (card && zone && holder && zoneName == QLatin1String(ZoneNames::TABLE) && ctx.remembered &&
             ctx.remembered->enteringBattlefield.contains(card)) {
             Server_Player *enterer = ctx.remembered->enteringBattlefield.value(card);
             if (!enterer) {
@@ -148,6 +146,10 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             }
             out.append({nullptr, card, enterer});
             return {};
+        }
+        if (!card || !zone || !holder || (!anywhere && zone->getName() != zoneName)) {
+            return QStringLiteral("%1 is not in the %2; resolve it by hand")
+                .arg(card ? nameOf(card) : spec.form, where);
         }
         if (ctx.isLeaving && ctx.isLeaving(card)) {
             return QStringLiteral("%1 would leave the %2 before this effect; resolve it by hand")
@@ -189,9 +191,12 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             return add(host);
         }
         case Kind::Targeted: {
-            // ParentTarget is the targeted link just before this one (`ctx.parentTargets`), Targeted is the chain's
-            // target as the link's own context has it.
-            QList<EffectTarget> named = spec.parent ? ctx.parentTargets : ctx.targets;
+            // ParentTarget is the targeted link just before this one (`ctx.parentTargets`). Targeted is every target
+            // the chain chose (Forge getAllTargetChoices: "Destroy target artifact, target creature, target
+            // enchantment, and target land"), so a later link still reads them when the nearest one took none;
+            // `ctx.targets` is the fallback for contexts built without the chain.
+            QList<EffectTarget> named =
+                spec.parent ? ctx.parentTargets : (ctx.chainTargets.isEmpty() ? ctx.targets : ctx.chainTargets);
             if (named.isEmpty() && spec.parent && (ctx.parentTargetCard || ctx.parentTargetController)) {
                 named.append({nullptr, ctx.parentTargetCard, ctx.parentTargetController});
             }
