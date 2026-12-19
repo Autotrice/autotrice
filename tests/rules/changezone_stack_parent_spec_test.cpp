@@ -1,5 +1,6 @@
-// B4: ChangeZone Origin.Stack, Defined Parent, Origin.Command/Exile: B4: ChangeZone Origin.Stack, Defined Parent,
-// Origin.Command/Exile Scripts are made-up cards.
+// B4: ChangeZone Origin.Stack, Defined Parent, Origin.Command/Exile.
+// Q2c: an Effect exiles itself from the command zone (its triggers live there by default), and ExileFaceDown moves
+// from the hand, the library or the top of the library. Scripts are made-up cards.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
@@ -79,6 +80,65 @@ TEST(ChangezoneStackParentSpecTest, CommandZoneCommanderPickStillWorks)
 
 TEST(ChangezoneStackParentSpecTest, EffectObjectCommandExileStaysManual)
 {
-    // An Effect object leaving the command zone is not a card the server models.
+    // A spell is not an Effect: only an Effect's SVars read the self-exile as ending it.
     EXPECT_FALSE(supported("ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile"));
+}
+
+namespace
+{
+bool effectSupported(const char *svars)
+{
+    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Enchantment\n"
+                                        "A:SP$ Effect | Triggers$ T | Duration$ EOT\n") +
+                         QString::fromLatin1(svars);
+    const FaceSupport s = checkSupport(CardScript::parse(text).faces[0]);
+    return s.abilities.size() == 1 && s.abilities[0].supported;
+}
+} // namespace
+
+TEST(ChangezoneStackParentSpecTest, EffectStaticSelfExileEndsTheEffect)
+{
+    // An Effect's triggers are in the command zone by default, so TriggerZones$ Command may be left out.
+    EXPECT_TRUE(effectSupported("SVar:T:Mode$ SpellCast | ValidActivatingPlayer$ You | Execute$ Gone | Static$ True\n"
+                                "SVar:Gone:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile"));
+    // The parameters may come in either order.
+    EXPECT_TRUE(effectSupported("SVar:T:Mode$ SpellCast | ValidActivatingPlayer$ You | Execute$ Gone | Static$ True\n"
+                                "SVar:Gone:DB$ ChangeZone | Origin$ Command | Destination$ Exile | Defined$ Self"));
+}
+
+TEST(ChangezoneStackParentSpecTest, EffectStaticSelfExileFromAnotherZoneStaysManual)
+{
+    EXPECT_FALSE(effectSupported("SVar:T:Mode$ SpellCast | ValidActivatingPlayer$ You | Execute$ Gone | Static$ True | "
+                                 "TriggerZones$ Graveyard\n"
+                                 "SVar:Gone:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile"));
+    // An Effect's other SVar reaches the same line: the chain is read without it, as the server retires the Effect.
+    EXPECT_TRUE(effectSupported("SVar:T:Mode$ Phase | Phase$ Upkeep | Execute$ Do\n"
+                                "SVar:Do:DB$ Draw | Defined$ You | NumCards$ 1 | SubAbility$ Gone\n"
+                                "SVar:Gone:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile"));
+}
+
+TEST(ChangezoneStackParentSpecTest, HandPickExilesFaceDown)
+{
+    EXPECT_TRUE(supported(
+        "ChangeZone | Origin$ Hand | Destination$ Exile | ChangeType$ Card | ExileFaceDown$ True | Mandatory$ True"));
+}
+
+TEST(ChangezoneStackParentSpecTest, LibrarySearchExilesFaceDown)
+{
+    EXPECT_TRUE(supported("ChangeZone | Origin$ Library | Destination$ Exile | ChangeType$ Card | ChangeNum$ 1 | "
+                          "ExileFaceDown$ True | Mandatory$ True"));
+    // ZO1: the named top card could already be exiled face down.
+    EXPECT_TRUE(supported("ChangeZone | Defined$ TopOfLibrary | Origin$ Library | Destination$ Exile | "
+                          "ExileFaceDown$ True"));
+}
+
+TEST(ChangezoneStackParentSpecTest, ExileFaceDownOtherShapesStayManual)
+{
+    // Only a move into exile goes face down, and only True is read.
+    EXPECT_FALSE(supported("ChangeZone | Origin$ Hand | Destination$ Library | ChangeType$ Card | "
+                           "ExileFaceDown$ True"));
+    EXPECT_FALSE(supported("ChangeZone | Origin$ Hand | Destination$ Exile | ChangeType$ Card | ExileFaceDown$ False"));
+    // A Defined$ move out of a hand other than Self stays manual.
+    EXPECT_FALSE(supported("ChangeZone | Origin$ Hand | Destination$ Exile | Defined$ Remembered | "
+                           "ExileFaceDown$ True"));
 }

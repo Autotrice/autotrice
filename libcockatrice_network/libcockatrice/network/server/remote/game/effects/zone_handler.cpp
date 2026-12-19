@@ -642,9 +642,11 @@ public:
                     QString _counterType = QString(),
                     int _counterAmount = 0,
                     int _depth = 0,
-                    QString _origin = QString(ZoneNames::HAND))
+                    QString _origin = QString(ZoneNames::HAND),
+                    bool _faceDown = false)
         : game(_game), card(_card), owner(_owner), destination(std::move(_destination)), x(_x), tapped(_tapped),
-          counterType(std::move(_counterType)), counterAmount(_counterAmount), depth(_depth), origin(std::move(_origin))
+          counterType(std::move(_counterType)), counterAmount(_counterAmount), depth(_depth),
+          origin(std::move(_origin)), faceDown(_faceDown)
     {
     }
 
@@ -660,7 +662,15 @@ public:
         const int fromId = card->getId(); // an earlier Draw step of this resolve may have recorded it
         // A commander put onto the battlefield from the command zone by an ability was not cast: no tax.
         owner->commanderMoveIsNotACast = origin == QLatin1String(ZoneNames::COMMAND);
-        moveCards(ges, owner, hand, {card}, to, x);
+        if (faceDown) {
+            // Q2c: exiled face down (the card gets a new id; the undo step names both).
+            CardToMove move;
+            move.set_card_id(card->getId());
+            move.set_face_down(true);
+            mutators::moveCard(owner, ges, hand, {&move}, to, x, 0);
+        } else {
+            moveCards(ges, owner, hand, {card}, to, x);
+        }
         owner->commanderMoveIsNotACast = false;
         if (counterAmount > 0 && !counterType.isEmpty()) {
             // ZONE-COUNTERS: the card lands with counters (a suspend-like move). They are state of this zone visit, so
@@ -707,6 +717,7 @@ private:
     int counterAmount;
     int depth; ///< library moves: how many cards of the same move end up beyond this one
     QString origin;
+    bool faceDown; ///< Q2c `ExileFaceDown$ True`: the card goes to exile face down
 };
 
 /// KW-NINJUTSU (`Attacking$ True`): the card that just entered the battlefield joins the combat attacking the defender
@@ -1423,10 +1434,9 @@ public:
         unsupported.removeAll(QStringLiteral("zone-param:DefinedPlayer"));
         // RAMP-SEARCH: a library move reads these itself (planLibrarySearch, planLibraryRemembered).
         if (spec.origins.size() == 1 && spec.origins.first() == rules::ZoneMoveSpec::Zone::Library) {
-            for (const QString &key :
-                 {QStringLiteral("NoLooking"), QStringLiteral("NoReveal"), QStringLiteral("ForgetChanged"),
-                  QStringLiteral("ExileFaceDown"), QStringLiteral("ConditionDefined"),
-                  QStringLiteral("ConditionPresent"), QStringLiteral("ConditionCompare")}) {
+            for (const QString &key : {QStringLiteral("NoLooking"), QStringLiteral("NoReveal"),
+                                       QStringLiteral("ForgetChanged"), QStringLiteral("ConditionDefined"),
+                                       QStringLiteral("ConditionPresent"), QStringLiteral("ConditionCompare")}) {
                 unsupported.removeAll(QStringLiteral("zone-param:") + key);
             }
         }
@@ -1526,6 +1536,16 @@ public:
                                : ownTwoZone                 ? ownTwoZoneZone
                                                             : zoneNameFor(spec.origins.first());
         const QString destination = zoneNameFor(spec.destination);
+        // Q2c: `ExileFaceDown$ True` is read by the hand pick (planChosen), the library search (planLibrarySearch)
+        // and the named top card (planLibraryRemembered); any other move stays manual rather than exiling face up.
+        if (spec.exileFaceDown &&
+            (destination != QLatin1String(ZoneNames::EXILE) ||
+             !((picking && spec.defined.isEmpty() && spec.origins.size() == 1 &&
+                (origin == QLatin1String(ZoneNames::HAND) || origin == QLatin1String(ZoneNames::DECK))) ||
+               (!ctx.targeted && spec.defined == QLatin1String("TopOfLibrary") &&
+                origin == QLatin1String(ZoneNames::DECK))))) {
+            return QStringLiteral("this ChangeZone's ExileFaceDown is not resolved by the server yet");
+        }
         // CHANGEZONE-V7: `LibraryPosition$ N` (N >= 1, "N cards down from the top") is carried out only for a targeted
         // or Defined$ Self permanent put into a library without a search, shuffle or choice, where the library insert
         // index and the battlefield undo (libraryIndexOf) both address the N-th card. Every other shape stays manual.
@@ -3233,7 +3253,8 @@ private:
             Server_Player *enterer = fromHand ? caster : (spec.gainControl ? ctx.caster : holderOf(card));
             if (leavesHand) {
                 out.effects.append(std::make_shared<LeaveHandEffect>(
-                    ctx.game, card, caster, destination, x, spec.tapped, pickCounterType, pickCounterAmount, depth));
+                    ctx.game, card, caster, destination, x, spec.tapped, pickCounterType, pickCounterAmount, depth,
+                    QString(ZoneNames::HAND), spec.exileFaceDown));
             } else {
                 out.effects.append(std::make_shared<LeaveRememberedEffect>(
                     ctx.game, card, holderOf(card), originOf(card), destination, x, spec.tapped, QString(), false,

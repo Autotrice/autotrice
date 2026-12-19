@@ -97,12 +97,13 @@ public:
                         QHash<int, QString> _manualTableReasons = {},
                         Server_Card *_attachHost = nullptr,
                         Server_Player *_hostController = nullptr,
-                        Server_Player *_attachPlayer = nullptr)
+                        Server_Player *_attachPlayer = nullptr,
+                        bool _faceDown = false)
         : game(_game), player(_player), cardIds(std::move(_cardIds)), destination(std::move(_destination)),
           tapped(_tapped), reveal(_reveal), source(std::move(_source)), mode(_mode), shuffle(_shuffle),
           libraryX(_libraryX), announceEmpty(_announceEmpty), alsoFrom(std::move(_alsoFrom)),
           manualTableReasons(std::move(_manualTableReasons)), attachHost(_attachHost), hostController(_hostController),
-          attachPlayer(_attachPlayer)
+          attachPlayer(_attachPlayer), faceDown(_faceDown)
     {
     }
 
@@ -141,6 +142,9 @@ public:
                 CardToMove move;
                 // hidden zones (library, sideboard) address cards by position, the others by id
                 move.set_card_id(from->getType() == ServerInfo_Zone::HiddenZone ? pos : cardId);
+                if (faceDown) {
+                    move.set_face_down(true); // Q2c: exiled face down, known to its owner alone
+                }
                 const int x = mode == SearchMode::Position ? libraryX : 0;
                 if (mutators::moveCard(player, ges, from, {&move}, to, x,
                                        to->getName() == QLatin1String(ZoneNames::TABLE) ? kAutoTableRow : 0) !=
@@ -203,7 +207,8 @@ public:
             return; // a later link of a split search: the first link already announced the search
         }
         const bool movesOut = mode == SearchMode::Move;
-        const bool isPublic = found && (movesOut ? (destination != QLatin1String(ZoneNames::HAND) || reveal) : reveal);
+        const bool isPublic =
+            found && !faceDown && (movesOut ? (destination != QLatin1String(ZoneNames::HAND) || reveal) : reveal);
         Event_GameLogNotice notice;
         notice.set_notice_type(Event_GameLogNotice::LIBRARY_SEARCHED);
         notice.set_card_name(source.toStdString());
@@ -242,6 +247,7 @@ private:
     Server_Card *attachHost;                ///< B3 `AttachedTo$`: the permanent the pick is attached to, or null
     Server_Player *hostController;          ///< whose battlefield attachHost is on
     Server_Player *attachPlayer;            ///< B5 `AttachedToPlayer$`: the player the Curse is attached to, or null
+    bool faceDown;                          ///< Q2c `ExileFaceDown$ True`: the picked cards are exiled face down
 };
 
 /// ZO1: one named library card (`Defined$ TopOfLibrary`) goes to the hand, graveyard or exile (face down on request),
@@ -351,7 +357,8 @@ QString planSearchBy(const rules::ScriptAbility &link,
     if (otherChooser &&
         ((spec.destination == Zone::Battlefield && (spec.gainControl || link.has(QStringLiteral("GainControl")))) ||
          !spec.originAlternatives.isEmpty() ||
-         (spec.destination == Zone::Library && !remembersInLibrary && (!spec.hasLibraryPosition || spec.rememberChanged)) ||
+         (spec.destination == Zone::Library && !remembersInLibrary &&
+          (!spec.hasLibraryPosition || spec.rememberChanged)) ||
          (spec.reorder && spec.destination != Zone::Library))) {
         return manual;
     }
@@ -692,12 +699,12 @@ QString planSearchBy(const rules::ScriptAbility &link,
     const bool restricted = valid != QLatin1String("Card");
     const bool revealOptOut = paramTrue(link, QStringLiteral("NoReveal")) ||
                               link.param(QStringLiteral("Reveal")).trimmed() == QLatin1String("False");
-    const bool reveal =
-        !revealOptOut && (paramTrue(link, QStringLiteral("Reveal")) ||
-                          // "reveal those cards": the scripts leave Reveal$ off a restricted EACH search to the hand
-                          (!each.isEmpty() && destination == QLatin1String(ZoneNames::HAND)) ||
-                          (restricted && mode == SearchMode::Position && spec.libraryPosition == 0) ||
-                          (restricted && mode == SearchMode::Move && destination == QLatin1String(ZoneNames::HAND)));
+    const bool reveal = !spec.exileFaceDown && !revealOptOut &&
+                        (paramTrue(link, QStringLiteral("Reveal")) ||
+                         // "reveal those cards": the scripts leave Reveal$ off a restricted EACH search to the hand
+                         (!each.isEmpty() && destination == QLatin1String(ZoneNames::HAND)) ||
+                         (restricted && mode == SearchMode::Position && spec.libraryPosition == 0) ||
+                         (restricted && mode == SearchMode::Move && destination == QLatin1String(ZoneNames::HAND)));
     if (ctx.remembered) {
         if (spec.forgetOtherRemembered) { // after the pick, which may read the old ones
             ctx.remembered->cards.clear();
@@ -726,7 +733,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
     out.effects.append(std::make_shared<LibrarySearchEffect>(
         ctx.game, searcher, chosenIds, destination, spec.tapped, reveal, nameOf(ctx.spell), mode, shuffle,
         spec.libraryPosition == -1 ? -1 : 0, !fromRemembered, alsoFrom, std::move(manualTableReasons), attachHost,
-        attachController, attachPlayer));
+        attachController, attachPlayer, spec.exileFaceDown));
     return {};
 }
 
@@ -751,7 +758,7 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
         const bool plain =
             spec.destination == Zone::Hand || spec.destination == Zone::Graveyard || spec.destination == Zone::Exile;
         if ((!bottom && !plain) || !spec.changeType.isEmpty() || (spec.hasLibraryPosition && !bottom) ||
-            (paramTrue(link, QStringLiteral("ExileFaceDown")) && spec.destination != Zone::Exile)) {
+            (spec.exileFaceDown && spec.destination != Zone::Exile)) {
             gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
                               QStringLiteral("zone:ChangeZone.TopOfLibrary"), QStringLiteral("resolve"));
             return manual;
@@ -865,8 +872,7 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
     if (top) {
         if (!moving.isEmpty()) {
             // The card is picked when the effect runs: an earlier link of the chain (a mill) may have changed the top.
-            out.effects.append(std::make_shared<NamedLibraryMoveEffect>(
-                searcher, destination, paramTrue(link, QStringLiteral("ExileFaceDown"))));
+            out.effects.append(std::make_shared<NamedLibraryMoveEffect>(searcher, destination, spec.exileFaceDown));
         }
         return {};
     }
@@ -880,7 +886,7 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
         out.effects.append(std::make_shared<LibrarySearchEffect>(
             ctx.game, searcher, ids, destination, spec.tapped, ctx.remembered->revealed, nameOf(ctx.spell),
             SearchMode::Move, paramTrue(link, QStringLiteral("Shuffle")), 0, false, QStringList{},
-            std::move(manualTableReasons)));
+            std::move(manualTableReasons), nullptr, nullptr, nullptr, spec.exileFaceDown));
     }
     return {};
 }

@@ -103,6 +103,7 @@ set(MOVECARD_STANDARD_TESTS
   changezone_chooser_player_test
   changezone_chooser_rest_test
   changezone_chooser_test
+  changezone_command_facedown_test
   changezone_counters_attached_test
   changezone_defined_player_rest_test
   changezone_diff_cmc_test
