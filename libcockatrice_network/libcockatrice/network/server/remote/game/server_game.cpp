@@ -5728,6 +5728,18 @@ void Server_Game::withdrawDrawOffer(GameEventStorage &ges)
     ges.enqueueGameEvent(cleared, offeredBy);
 }
 
+void Server_Game::forceClose()
+{
+    QMutexLocker locker(&gameMutex);
+    if (gameClosed) {
+        return;
+    }
+    sendGameEventContainer(prepareGameEvent(Event_GameClosed(), -1));
+    gameClosed = true;
+    gameStarted = false;
+    deleteLater();
+}
+
 void Server_Game::setPrereleaseMatch(int eventId, const QStringList &players, bool commanderSealed, bool draftEvent)
 {
     prereleaseEventId = eventId;
