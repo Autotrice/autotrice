@@ -11,6 +11,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -141,13 +142,19 @@ const char *kScripts[][2] = {
                   "A:AB$ CopySpellAbility | Cost$ 2 T | TargetType$ Triggered.YouCtrl | ValidTgts$ Card,Emblem | "
                   "MayChooseTarget$ True\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"legend", "Name:Test Legend\nManaCost:2 G\nTypes:Legendary Creature Bear\nPT:3/3\n"},
+    {"twin_legend", "Name:Test Twin Legend\nManaCost:U U\nTypes:Instant\n"
+                    "A:SP$ CopySpellAbility | ValidTgts$ Card | TargetType$ Spell | NonLegendary$ True\n"},
+    {"twin_legend2", "Name:Test Twin Legend Two\nManaCost:U U\nTypes:Instant\n"
+                     "A:SP$ CopySpellAbility | ValidTgts$ Card | TargetType$ Spell | NonLegendary$ True | Amount$ 2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bolt", "Test Twin", "Test Twin Ctrl", "Test Mimic", "Test Echo", "Test Gainer",
-                             "Test Resonator", "Test Bear"}) {
+    for (const char *name :
+         {"Test Bolt", "Test Twin", "Test Twin Ctrl", "Test Mimic", "Test Echo", "Test Gainer", "Test Resonator",
+          "Test Bear", "Test Legend", "Test Twin Legend", "Test Twin Legend Two"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -564,6 +571,69 @@ TEST_F(CopySpellTest, ACopyKeepsTheOriginalsXAndChosenModes)
     EXPECT_EQ(copies.first()->getXPaid(), 3);
     EXPECT_TRUE(copies.first()->getCastModesChosen());
     EXPECT_EQ(copies.first()->getCastModes(), QStringList{"ModeA"});
+}
+
+// COPY-SPELL: NonLegendary$ True is a copiable-value exception: the copy isn't legendary, and the non-legendary token
+// permanent coexists with the legendary original (the legend rule skips it).
+TEST_F(CopySpellTest, NonLegendaryCopyLosesLegendaryAndCoexistsWithTheOriginal)
+{
+    startGame();
+    Server_Card *legend = place(players[0], "Test Legend", ZoneNames::HAND);
+    Server_Card *twin = place(players[0], "Test Twin Legend", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], {legend}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {twin}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], twin, players[0], legend), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], twin), Response::RespOk) << refusalText().toStdString();
+    const QList<Server_Card *> copies = copiesOn(players[0]);
+    ASSERT_EQ(copies.size(), 1);
+    Server_Card *copy = copies.first();
+    EXPECT_TRUE(copy->getCopyMods().nonLegendary);
+    EXPECT_FALSE(serverrules::factsOf(server.library, copy, true).types.contains(QStringLiteral("Legendary")))
+        << "the copy spell is not legendary";
+
+    ASSERT_EQ(resolveCmd(players[0], copy), Response::RespOk);
+    Server_CardZone *table = zone(players[0], ZoneNames::TABLE);
+    ASSERT_EQ(table->getCards().size(), 1);
+    Server_Card *token = table->getCards().first();
+    EXPECT_EQ(token->getName(), QString("Test Legend"));
+    EXPECT_FALSE(serverrules::factsOf(server.library, token, true).types.contains(QStringLiteral("Legendary")))
+        << "the token permanent kept the copy exception";
+
+    ASSERT_EQ(resolveCmd(players[0], legend), Response::RespOk);
+    EXPECT_EQ(table->getCards().size(), 2) << "the non-legendary copy and the legendary original coexist";
+}
+
+// COPY-SPELL: without NonLegendary$ the copy of a legendary spell stays legendary.
+TEST_F(CopySpellTest, CopyWithoutNonLegendaryStaysLegendary)
+{
+    startGame();
+    Server_Card *legend = place(players[0], "Test Legend", ZoneNames::HAND);
+    Server_Card *mimic = place(players[0], "Test Mimic", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], {legend}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {mimic}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], mimic, players[0], legend), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], mimic), Response::RespOk) << refusalText().toStdString();
+    const QList<Server_Card *> copies = copiesOn(players[0]);
+    ASSERT_EQ(copies.size(), 1);
+    EXPECT_FALSE(copies.first()->getCopyMods().nonLegendary);
+    EXPECT_TRUE(serverrules::factsOf(server.library, copies.first(), true).types.contains(QStringLiteral("Legendary")));
+}
+
+// COPY-SPELL: two non-legendary copies are undone together, as any copy spell's copies are.
+TEST_F(CopySpellTest, UndoRemovesBothNonLegendaryCopies)
+{
+    startGame();
+    Server_Card *legend = place(players[0], "Test Legend", ZoneNames::HAND);
+    Server_Card *twin = place(players[0], "Test Twin Legend Two", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], {legend}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {twin}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], twin, players[0], legend), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], twin), Response::RespOk) << refusalText().toStdString();
+    ASSERT_EQ(copiesOn(players[0]).size(), 2);
+
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_TRUE(copiesOn(players[0]).isEmpty());
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 2) << "the original and the copy spell are back";
 }
 
 } // namespace

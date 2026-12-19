@@ -6,7 +6,8 @@
 // carrying the same ability or trigger mark and the trigger's event details, so it resolves like the original. The
 // original's arrows are drawn again from each copy (same targets); "you may choose new targets" is the existing target
 // path: the player redraws the copy's arrows before resolving it. Copies are made, not cast, so nothing that watches
-// for casting sees them. Undo takes the copies off the stack.
+// for casting sees them. `NonLegendary$ True` makes the copy's copiable values non-legendary (CR 707.9b): its types
+// lose the Legendary supertype and the legend rule skips it. Undo takes the copies off the stack.
 //
 // Generic: no card name is looked at. A face-down original stays manual.
 
@@ -93,8 +94,10 @@ public:
                     Server_Player *_caster,
                     Server_Card *_original,
                     const rules::CardScriptLibrary *_library,
-                    int _amount)
-        : game(_game), caster(_caster), original(_original), library(_library), amount(_amount)
+                    int _amount,
+                    bool _nonLegendary)
+        : game(_game), caster(_caster), original(_original), library(_library), amount(_amount),
+          nonLegendary(_nonLegendary)
     {
     }
 
@@ -158,6 +161,13 @@ public:
                 copy->setCopyOf(original->getCopyOf().isEmpty() ? original->getName() : original->getCopyOf());
                 copy->setCopyMods(original->getCopyMods());
             }
+            if (nonLegendary) {
+                // "except the copy isn't legendary" (CR 707.9b): a copiable-value exception, so it rides with the copy
+                // onto the battlefield and the legend rule skips it there.
+                CardRulesState::CopyMods mods = copy->getCopyMods();
+                mods.nonLegendary = true;
+                copy->setCopyMods(mods);
+            }
             for (const Server_Arrow *arrow : originalArrows) {
                 Server_ArrowTarget *target = arrow->getTargetItem();
                 auto *targetCard = qobject_cast<Server_Card *>(target);
@@ -216,6 +226,7 @@ private:
     Server_Card *original;
     const rules::CardScriptLibrary *library; ///< to read the original's face (a permanent spell or not)
     int amount;
+    bool nonLegendary; ///< `NonLegendary$ True`: the copies aren't legendary
 };
 
 class CopySpellHandler : public EffectHandler
@@ -299,7 +310,8 @@ public:
             }
         }
         if (amount > 0) {
-            out.effects.append(std::make_shared<CopySpellEffect>(ctx.game, owner, original, ctx.library, amount));
+            out.effects.append(
+                std::make_shared<CopySpellEffect>(ctx.game, owner, original, ctx.library, amount, spec.nonLegendary));
         }
         return {};
     }

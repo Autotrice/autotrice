@@ -5,11 +5,12 @@
 // "whenever you cast" trigger is about) or by one target (`ValidTgts$` with `TargetType$ Spell`, `Activated` or
 // `Triggered`, optionally `.YouCtrl`). `Amount$` may be an integer or an amount the server computes. The copies are
 // put on the caster's stack with the original's targets as arrows; with `MayChooseTarget$` the player redraws them by
-// hand (the existing target path). Copies are not cast. `Controller$ You` (the default) and, with
+// hand (the existing target path). Copies are not cast. `NonLegendary$ True`: the copy isn't legendary (its types lose
+// the Legendary supertype and the legend rule skips it). `Controller$ You` (the default) and, with
 // `Defined$ TriggeredSpellAbility`, `Controller$ TriggeredCardController` (the copy goes on the stack of whoever
 // controls the copied spell) are read here: CopySpec refuses every Controller$ on this API, so the check drops that one
 // reason for those two values. Everything else CopySpec refuses (other Controller$ values, RememberNewCard$,
-// NonLegendary$, CopyForEachCanTarget$, numTargets type filters, several targets, ...) stays manual.
+// CopyForEachCanTarget$, numTargets type filters, several targets, ...) stays manual.
 
 #include "../copy_spec.h"
 #include "../effect_registry.h"
