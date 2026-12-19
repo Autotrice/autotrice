@@ -66,6 +66,7 @@ static constexpr qint64 kAuthNonceLifetimeSeconds = 60;
 #include <libcockatrice/protocol/pb/response_login.pb.h>
 #include <libcockatrice/protocol/pb/response_prerelease_pool.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rules/commander_party.h>
 #include <libcockatrice/utility/string_limits.h>
 #include <qlogging.h>
 #include <string>
@@ -1242,6 +1243,13 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
     if (automateCardEffects && !server->getCardScriptLibrary()) {
         return Response::RespFunctionNotAllowed; // never silently create a manual game instead
     }
+    const QString commanderPartyRuleset = QString::fromStdString(cmd.commander_party_ruleset());
+    if (!commanderPartyRuleset.isEmpty()) {
+        // Commander Party layers onto Commander rules; an unknown id is refused, never ignored.
+        if (!commanderRules || rules::party::findRuleset(commanderPartyRuleset) == nullptr) {
+            return Response::RespInvalidCommand;
+        }
+    }
     // A draft event is not Commander by itself: Draft Commander sends Commander rules and 40 life, a regular
     // draft does not (Dan 2026-12-19: group Commander draft with sealed, keep regular draft separate).
     int startingLifeTotal =
@@ -1289,7 +1297,8 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
                       .prereleasePodSize = eventPodSize,
                       .prereleaseRoundMinutes = eventRoundMinutes,
                       .prereleaseCode = eventCode,
-                      .commanderLimited = commanderLimited};
+                      .commanderLimited = commanderLimited,
+                      .commanderPartyRuleset = commanderPartyRuleset};
 
     auto *game = new Server_Game(config, room);
 

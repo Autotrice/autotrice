@@ -28,6 +28,8 @@
 #include "server_card.h"
 #include "server_combat.h"
 #include "server_journal.h"
+#include "server_commander_party.h"
+#include "server_effect_statics.h"
 #include "server_play_permissions.h"
 #include "server_trigger_offers.h"
 
@@ -249,6 +251,9 @@ private:
     QStringList reservedPlayers; ///< when set, only these users may sit as players
     int drawOfferedBy = -1;      ///< a prerelease match: the player with a pending draw offer
     QSet<int> drawAcceptedBy;    ///< a Commander pod: players who accepted the pending draw offer
+    /// Commander Party: the ruleset id from the create-game command (empty is off) and the table's state.
+    QString commanderPartyRuleset;
+    Server_CommanderParty commanderParty;
     /// Events of the command being processed that may trigger cards; offerTriggers() turns them into trigger
     /// offers once the command is finished. Kept on Server_Game for friend class EnterBatch.
     QList<TriggerEvent> pendingTriggerEvents;
@@ -446,6 +451,19 @@ public:
     bool getAutomateCardEffects() const
     {
         return automateCardEffects;
+    }
+    /// Commander Party state; inactive in a game without a ruleset.
+    Server_CommanderParty &getCommanderParty()
+    {
+        return commanderParty;
+    }
+    const Server_CommanderParty &getCommanderParty() const
+    {
+        return commanderParty;
+    }
+    const QString &getCommanderPartyRuleset() const
+    {
+        return commanderPartyRuleset;
     }
     /// GAP-LOG: this game's aggregate of places automation fell back to manual (server_gap_recorder.h).
     gaplog::GapRecorder &gapRecorder() const;

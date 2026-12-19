@@ -293,6 +293,11 @@ message GameCommand {
         /// Stop a shortcut that is running; it halts at the end of the current iteration.
         /// Server: shortcut::stop (server_shortcut.cpp). Client: Event_GameLogNotice SHORTCUT_DONE
         STOP_SHORTCUT = 1367;
+
+        /// Commander Party: pick a party card or act on the shared play aid (position, counters, statuses).
+        /// Server: Server_Player::cmdCommanderParty
+        /// Client: reflected via Event_GameStateChanged.commander_party
+        COMMANDER_PARTY = 1368;
     }
 
     extensions 100 to max;

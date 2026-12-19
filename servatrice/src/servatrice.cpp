@@ -72,6 +72,7 @@
 #include <libcockatrice/protocol/pb/event_server_message.pb.h>
 #include <libcockatrice/protocol/pb/event_server_shutdown.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_room_channel.pb.h>
+#include <libcockatrice/rules/commander_party.h>
 #include <new>
 #include <optional>
 #include <qlogging.h>
@@ -354,6 +355,20 @@ bool Servatrice::initServer()
             qDebug() << "Forge token scripts:" << library->tokenCount() << "from" << tokensFolder;
         } else {
             qWarning() << "No Forge token scripts found, spells that create tokens stay manual:" << tokensFolder;
+        }
+        // Commander Party pieces that carry an automation script are indexed like tokens, under
+        // their own keys, so a party emblem resolves its script through the same lookup.
+        for (const rules::party::PartyRulesetDef &ruleset : rules::party::rulesets()) {
+            for (const rules::party::PartyCardDef &card : ruleset.cards) {
+                if (!card.scriptKey.isEmpty() && !card.script.isEmpty()) {
+                    library->addTokenScript(card.scriptKey, card.script);
+                }
+            }
+            for (const rules::party::PartySpaceDef &space : ruleset.spaces) {
+                if (!space.scriptKey.isEmpty() && !space.script.isEmpty()) {
+                    library->addTokenScript(space.scriptKey, space.script);
+                }
+            }
         }
         if (scripts > 0) {
             qDebug() << "Forge card scripts:" << scripts << "from" << cardsFolder;

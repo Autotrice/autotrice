@@ -220,6 +220,7 @@ set(MOVECARD_STANDARD_TESTS
   combat_test
   combat_triggers_test
   commander_pairing_notice_test
+  commander_party_test
   commander_rules_test
   condition_gate_test
   condition_x_gate_test

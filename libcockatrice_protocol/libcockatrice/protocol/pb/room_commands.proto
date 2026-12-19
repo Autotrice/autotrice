@@ -130,6 +130,10 @@ message Command_CreateGame {
     optional string event_resume_code = 24;
     // Commander limited rules (sealed Commander); CUSTOM leaves the server defaults (100, singleton)
     optional CommanderLimitedPreset commander_preset = 25;
+
+    // Commander Party ruleset id (see libcockatrice_rules/commander_party.h); empty is off.
+    // Requires commander_rules and a known id.
+    optional string commander_party_ruleset = 26;
 }
 
 // Host only: start the draft of a draft event game. Every seated player's client then collates its packs from

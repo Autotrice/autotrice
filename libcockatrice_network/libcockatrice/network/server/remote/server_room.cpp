@@ -34,6 +34,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_chat_message.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_room.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_room_channel.pb.h>
+#include <libcockatrice/rules/commander_party.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/string_limits.h>
 #include <qlogging.h>
@@ -160,6 +161,14 @@ const ServerInfo_Room &Server_Room::getInfo(ServerInfo_Room &result,
             ServerInfo_GameType *gameTypeInfo = result.add_gametype_list();
             gameTypeInfo->set_game_type_id(i);
             gameTypeInfo->set_description(gameTypes[i].toStdString());
+        }
+    }
+
+    if (complete || showGameTypes) {
+        for (const rules::party::PartyRulesetDef &ruleset : rules::party::rulesets()) {
+            ServerInfo_PartyRuleset *partyInfo = result.add_commander_party_rulesets();
+            partyInfo->set_ruleset_id(ruleset.id.toStdString());
+            partyInfo->set_name(ruleset.name.toStdString());
         }
     }
 

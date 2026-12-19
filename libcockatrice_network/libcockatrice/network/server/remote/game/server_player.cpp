@@ -67,6 +67,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_mulligan.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/command_commander_party.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_query_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -1731,6 +1732,77 @@ Response::ResponseCode Server_Player::cmdSetDesignation(const Command_SetDesigna
         // P5d: Mode$ BecomeMonarch triggers see the new monarch.
         game->notePlayerEvent(rules::TriggerSpec::Event::BecomeMonarch, target);
     }
+    return Response::RespOk;
+}
+
+Response::ResponseCode Server_Player::cmdCommanderParty(const Command_CommanderParty &cmd,
+                                                       ResponseContainer & /*rc*/,
+                                                       GameEventStorage &ges)
+{
+    if (!game->getGameStarted()) {
+        return Response::RespGameNotStarted;
+    }
+    if (conceded && !isJudge()) {
+        return Response::RespContextError;
+    }
+    Server_CommanderParty &party = game->getCommanderParty();
+    if (!party.active()) {
+        return Response::RespFunctionNotAllowed;
+    }
+
+    bool changed = false;
+    switch (cmd.action()) {
+        case Command_CommanderParty::CHOOSE_CARD:
+            changed = party.chooseCard(this, QString::fromStdString(cmd.card_id()), ges);
+            break;
+        case Command_CommanderParty::SET_POSITION:
+            if (cmd.player_id() != -1 && cmd.player_id() != playerId && !isJudge()) {
+                return Response::RespFunctionNotAllowed;
+            }
+            changed = party.setPosition(cmd.amount(), cmd.player_id(), ges);
+            break;
+        case Command_CommanderParty::ADVANCE_POSITION:
+            if (cmd.player_id() != -1 && cmd.player_id() != playerId && !isJudge()) {
+                return Response::RespFunctionNotAllowed;
+            }
+            changed = party.advancePosition(cmd.amount(), cmd.player_id(), ges);
+            break;
+        case Command_CommanderParty::SET_COUNTER:
+            changed = party.changeCounter(QString::fromStdString(cmd.counter_key()), cmd.amount(), ges);
+            break;
+        case Command_CommanderParty::SET_PLAYER_COUNTER: {
+            const int target = cmd.player_id();
+            if (target != playerId && !isJudge()) {
+                return Response::RespFunctionNotAllowed;
+            }
+            changed = party.changePlayerCounter(target, QString::fromStdString(cmd.counter_key()), cmd.amount(), ges);
+            break;
+        }
+        case Command_CommanderParty::SET_STATUS: {
+            const int target = cmd.player_id();
+            if (target != playerId && !isJudge()) {
+                return Response::RespFunctionNotAllowed;
+            }
+            changed = party.setStatus(target, QString::fromStdString(cmd.status_id()), ges);
+            break;
+        }
+        case Command_CommanderParty::MOVE_COUNTERS: {
+            const int target = cmd.player_id();
+            if (target != playerId && !isJudge()) {
+                return Response::RespFunctionNotAllowed;
+            }
+            changed = party.moveCounters(QString::fromStdString(cmd.counter_key()),
+                                         QString::fromStdString(cmd.target_counter_key()), target, cmd.amount(), ges);
+            break;
+        }
+        default:
+            return Response::RespContextError;
+    }
+    if (!changed) {
+        return Response::RespContextError;
+    }
+    // The party state travels in the game state event, so every client refreshes from one place.
+    game->sendGameStateToPlayers();
     return Response::RespOk;
 }
 
