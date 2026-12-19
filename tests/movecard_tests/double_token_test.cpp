@@ -121,9 +121,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Two Clues", "Test Sixty Clues", "Test Two Saprolings", "Test Investigate",
-                             "Test Fang", "Test Fang", "Test Helm", "Test Missing", "Test Three Saprolings",
-                             "Test Halving", "Test Visitation", "Test Doubler"}) {
+    for (const char *name :
+         {"Test Two Clues", "Test Sixty Clues", "Test Two Saprolings", "Test Investigate", "Test Fang", "Test Fang",
+          "Test Helm", "Test Missing", "Test Three Saprolings", "Test Halving", "Test Visitation", "Test Doubler"}) {
         deck.addCard(name, "main");
     }
     // Two of each real replacer, so one can sit on each side of the table.
@@ -156,8 +156,9 @@ protected:
                                       "Oracle:{2}, Sacrifice this artifact: Draw a card.\n");
         server.library.addTokenScript("g_1_1_saproling",
                                       "Name:Saproling Token\nManaCost:no cost\nTypes:Creature Saproling\nPT:1/1\n");
-        server.library.addTokenScript("w_4_4_angel", "Name:Angel Token\nManaCost:no cost\nTypes:Creature Angel\nPT:4/4\n"
-                                                     "K:Flying\n");
+        server.library.addTokenScript("w_4_4_angel",
+                                      "Name:Angel Token\nManaCost:no cost\nTypes:Creature Angel\nPT:4/4\n"
+                                      "K:Flying\n");
         for (const auto &script : kScripts) {
             server.library.addScript(script[0], script[1]);
         }
@@ -545,7 +546,7 @@ TEST_F(DoubleTokenTest, AReplaceTokenLineMakesOneOfEachInsteadAndUndoRemovesThem
     EXPECT_EQ(tokenCount(players[0], "w_4_4_angel"), 2);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk); // the Saproling resolve
     EXPECT_EQ(tokenCount(players[0], "w_4_4_angel"), 0);
-    EXPECT_EQ(tokenCount(players[0]), 2); // the Clues stay
+    EXPECT_EQ(tokenCount(players[0]), 2);                 // the Clues stay
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk); // the Clue resolve
     EXPECT_EQ(tokenCount(players[0]), 0);
 }

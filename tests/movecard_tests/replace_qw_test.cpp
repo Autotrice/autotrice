@@ -147,16 +147,15 @@ const char *kScripts[][2] = {
      "instead.\n"
      "SVar:AddOneMoreCounters:DB$ ReplaceCounter | ChooseCounter$ True | Amount$ X\n"
      "SVar:X:ReplaceCount$CounterNum/Plus.1\nK:Choose a Background\n"},
-    {"vorinclex",
-     "Name:Test Vorinclex\nManaCost:3 G G\nTypes:Legendary Creature Praetor\nPT:6/6\n"
-     "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidSource$ You | ValidObject$ "
-     "Permanent.inZoneBattlefield,Player | ReplaceWith$ DoubleCounters\n"
-     "SVar:DoubleCounters:DB$ ReplaceCounter | ValidSource$ You | Amount$ X\n"
-     "SVar:X:ReplaceCount$CounterNum/Twice\n"
-     "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidSource$ Opponent | ValidObject$ "
-     "Permanent.inZoneBattlefield,Player | ReplaceWith$ HalfCounters\n"
-     "SVar:HalfCounters:DB$ ReplaceCounter | ValidSource$ Opponent | Amount$ Y\n"
-     "SVar:Y:ReplaceCount$CounterNum/HalfDown\n"},
+    {"vorinclex", "Name:Test Vorinclex\nManaCost:3 G G\nTypes:Legendary Creature Praetor\nPT:6/6\n"
+                  "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidSource$ You | ValidObject$ "
+                  "Permanent.inZoneBattlefield,Player | ReplaceWith$ DoubleCounters\n"
+                  "SVar:DoubleCounters:DB$ ReplaceCounter | ValidSource$ You | Amount$ X\n"
+                  "SVar:X:ReplaceCount$CounterNum/Twice\n"
+                  "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidSource$ Opponent | ValidObject$ "
+                  "Permanent.inZoneBattlefield,Player | ReplaceWith$ HalfCounters\n"
+                  "SVar:HalfCounters:DB$ ReplaceCounter | ValidSource$ Opponent | Amount$ Y\n"
+                  "SVar:Y:ReplaceCount$CounterNum/HalfDown\n"},
     {"minusspell", "Name:Test Minusspell\nManaCost:B\nTypes:Instant\n"
                    "A:SP$ PutCounter | ValidTgts$ Creature | CounterType$ M1M1 | CounterNum$ 1\n"},
     {"expspell", "Name:Test Expspell\nManaCost:G\nTypes:Instant\n"
@@ -172,11 +171,10 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Game Trail", "Hardened Scales", "Pir, Imaginative Rascal", "Test Plusspell", "Test Plusspell",
-          "Test Chargespell", "Forest", "Doc Samson, Super Psychiatrist", "Winding Constrictor",
-          "Lae'zel, Vlaakith's Champion", "Test Vorinclex", "Test Minusspell", "Test Minusspell", "Test Expspell",
-          "Test Expspell"}) {
+    for (const char *name : {"Game Trail", "Hardened Scales", "Pir, Imaginative Rascal", "Test Plusspell",
+                             "Test Plusspell", "Test Chargespell", "Forest", "Doc Samson, Super Psychiatrist",
+                             "Winding Constrictor", "Lae'zel, Vlaakith's Champion", "Test Vorinclex", "Test Minusspell",
+                             "Test Minusspell", "Test Expspell", "Test Expspell"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
