@@ -343,8 +343,10 @@ Server_DraftEvent::pick(const QString &requester, const QString &rawPlayer, int 
         fill(requester, re);
         return Response_Draft::NOT_SEATED;
     }
-    const int beforeRound = pods[podIndex].draft->packRound();
-    const int beforePick = pods[podIndex].draft->pickNumber();
+    QList<QPair<int, int>> before; // per pod: pack round and pick
+    for (const Pod &pod : pods) {
+        before.append({pod.draft->packRound(), pod.draft->pickNumber()});
+    }
     const Server_Draft::Status status = pods[podIndex].draft->pick(player, cardIndex);
     if (status != Server_Draft::Status::Ok) {
         fill(requester, re);
@@ -360,7 +362,11 @@ Server_DraftEvent::pick(const QString &requester, const QString &rawPlayer, int 
         }
     }
     pickAbsentSeats();
-    afterChange(podIndex, beforeRound, beforePick, player);
+    // pickAbsentSeats can advance or complete other pods too: each changed pod needs its state push and a
+    // new clock, not just the picker's.
+    for (int i = 0; i < static_cast<int>(pods.size()); ++i) {
+        afterChange(i, before.at(i).first, before.at(i).second, i == podIndex ? player : QString());
+    }
     fill(requester, re);
     return Response_Draft::OK;
 }
@@ -454,8 +460,17 @@ void Server_DraftEvent::expireWaveLocked(int podIndex)
     }
     const int beforeRound = pod.draft->packRound();
     const int beforePick = pod.draft->pickNumber();
+    // Snapshot the seats missing this wave: the last of them completes it, which resets pickedThisWave and
+    // passes the packs. Iterating the live seats would then auto-pick the following wave for every later seat,
+    // whose clock never expired.
+    QStringList missing;
     for (const QString &name : pod.draft->seats()) {
-        if (!pod.draft->complete() && !pod.draft->hasPickedThisWave(name)) {
+        if (!pod.draft->hasPickedThisWave(name)) {
+            missing.append(name);
+        }
+    }
+    for (const QString &name : missing) {
+        if (!pod.draft->complete()) {
             pod.draft->pick(name, 0);
         }
     }

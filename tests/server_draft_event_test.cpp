@@ -134,6 +134,7 @@ protected:
     Server_Room *room = nullptr;
     int nextCmdId = 1;
     std::vector<std::unique_ptr<EventHandler>> players; // players[0] is the host
+    QHash<QString, EventHandler *> byName;
 
     void SetUp() override
     {
@@ -150,6 +151,7 @@ protected:
         server.insertRoom(room);
         for (int i = 0; i < names.size(); ++i) {
             players.push_back(std::make_unique<EventHandler>(&server, &db));
+            byName.insert(names.at(i), players.back().get());
             login(*players.back(), names.at(i));
         }
     }
@@ -282,8 +284,21 @@ protected:
         return send(h, cont);
     }
 
-    /** Takes @p name out of the lobby as a player, as a disconnect would. */
-    void leaveGame(int gameId, const QString &name)
+    /** The seats the draft was started with, in pod order. */
+    QStringList seatsOf(const EventHandler &h) const
+    {
+        QStringList out;
+        for (int i = 0; i < h.started.last().seat_size(); ++i) {
+            out.append(QString::fromStdString(h.started.last().seat(i)));
+        }
+        return out;
+    }
+
+    /**
+     * Takes @p name out of the lobby as a player, as a disconnect would. @p drain runs the queued playerLeft
+     * that picks for the absent seat; a test can keep it pending to act in the window before it runs.
+     */
+    void leaveGame(int gameId, const QString &name, bool drain = true)
     {
         Server_Game *game = room->getGames().value(gameId);
         ASSERT_NE(game, nullptr);
@@ -299,7 +314,9 @@ protected:
         ResponseContainer rc(1);
         GameEventStorage ges;
         ASSERT_EQ(player->processGameCommand(leave, rc, ges), Response::RespOk);
-        QCoreApplication::processEvents(); // the queued playerLeft picks for the absent seat
+        if (drain) {
+            QCoreApplication::processEvents(); // the queued playerLeft picks for the absent seat
+        }
     }
 };
 
@@ -621,6 +638,76 @@ TEST_F(DraftEventTest, AnExpiredPickClockPicksForEveryone)
     event->expireWave(0); // wave 2: the last cards
     EXPECT_TRUE(event->complete());
     EXPECT_TRUE(players[0]->states.last().complete());
+}
+
+TEST_F(DraftEventTest, AnExpiredPickClockPicksOnlyItsOwnWave)
+{
+    const int gameId = seatedGame(3);
+    ASSERT_EQ(start(*players[0], gameId), Response::RespOk);
+    ASSERT_EQ(submit(*players[0], gameId, {pack({"h1", "h2"})}), Response::RespOk);
+    ASSERT_EQ(submit(*players[1], gameId, {pack({"p1", "p2"})}), Response::RespOk);
+    ASSERT_EQ(submit(*players[2], gameId, {pack({"q1", "q2"})}), Response::RespOk);
+    const auto event = room->getDraftEvent(gameId);
+    ASSERT_TRUE(event);
+
+    const QStringList seats = seatsOf(*players[0]);
+    ASSERT_EQ(seats.size(), 3);
+    const QString late = seats.first(); // the only seat that has not picked wave 1
+    for (const QString &name : seats) {
+        if (name != late) {
+            ASSERT_EQ(pick(*byName.value(name), gameId, 0), Response::RespOk);
+        }
+    }
+    event->expireWave(0); // the late seat ends wave 1; wave 2 has not started for anyone
+
+    for (const QString &name : seats) {
+        if (name == late) {
+            continue;
+        }
+        const Event_DraftState &state = byName.value(name)->states.last();
+        EXPECT_EQ(state.pick_number(), 2) << name.toStdString();
+        EXPECT_FALSE(state.picked()) << name.toStdString(); // the next wave's clock has not run out
+        EXPECT_EQ(state.pack_size(), 1) << name.toStdString();
+    }
+}
+
+TEST_F(DraftEventTest, APickThatAdvancesAnotherPodPushesItsState)
+{
+    const int gameId = createDraftGame(true);
+    for (int i = 1; i < 9; ++i) {
+        ASSERT_EQ(join(*players[i], gameId), Response::RespOk);
+    }
+    ASSERT_EQ(start(*players[0], gameId, "fra", 1, 90, {}, 3), Response::RespOk);
+    const QStringList seats = seatsOf(*players[0]);
+    for (const QString &name : seats) {
+        ASSERT_EQ(submit(*byName.value(name), gameId, {pack({"a", "b", "c"})}), Response::RespOk);
+    }
+    const QList<QStringList> pods = Server_DraftEvent::splitIntoPods(seats);
+    ASSERT_EQ(pods.size(), 2);
+    const QStringList pod = pods.at(1);
+    const QString absent = pod.first();
+    const QString trigger = pods.at(0).first();
+
+    // Every present seat of the pod picks wave 1, so only the absent seat is missing from it.
+    for (const QString &name : pod) {
+        if (name != absent) {
+            ASSERT_EQ(pick(*byName.value(name), gameId, 0), Response::RespOk);
+        }
+    }
+    // The leave is applied but its queued playerLeft has not run: the pick in the other pod auto-picks the
+    // absent seat and ends the wave, so this pod's players must still get the new wave's state.
+    leaveGame(gameId, absent, false);
+    ASSERT_EQ(pick(*byName.value(trigger), gameId, 0), Response::RespOk);
+
+    for (const QString &name : pod) {
+        if (name == absent) {
+            continue;
+        }
+        const Event_DraftState &state = byName.value(name)->states.last();
+        EXPECT_EQ(state.pick_number(), 2) << name.toStdString();
+        EXPECT_FALSE(state.picked()) << name.toStdString();
+    }
+    QCoreApplication::processEvents(); // the queued playerLeft still runs, harmlessly
 }
 
 } // namespace
