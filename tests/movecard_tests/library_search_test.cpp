@@ -177,6 +177,18 @@ const char *kScripts[][2] = {
     {"walker", "Name:Test Walker\nManaCost:3 U\nTypes:Legendary Planeswalker Jace\nLoyalty:4\n"},
     {"walkersearch", "Name:Test Walker Tutor\nManaCost:2 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | "
                      "Destination$ Battlefield | ChangeType$ Planeswalker | ChangeNum$ 1\n"},
+    {"optgrave",
+     "Name:Test Optional Grave\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | ValidTgts$ Opponent | Origin$ "
+     "Graveyard | Destination$ Exile | ChangeType$ Card.TargetedPlayerCtrl | ChangeNum$ 1 | Hidden$ True | "
+     "Chooser$ Targeted | Optional$ Targeted\n"},
+    {"opttable", "Name:Test Optional Table\nManaCost:U\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Battlefield | "
+                 "Destination$ Hand | ChangeType$ Creature.YouCtrl | ChangeNum$ 1 | Hidden$ True | Optional$ You\n"},
+    {"maylook", "Name:Test May Look\nManaCost:U\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Hand | Destination$ Exile | "
+                "ChangeType$ Card | ChangeNum$ 1 | ExileFaceDown$ True | WithMayLook$ True\n"},
+    {"nolook", "Name:Test No Look\nManaCost:U\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Hand | Destination$ Exile | "
+               "ChangeType$ Card | ChangeNum$ 1 | ExileFaceDown$ True\n"},
+    {"optmove", "Name:Test Optional Move\nManaCost:W\nTypes:Instant\nA:SP$ ChangeZone | Origin$ Graveyard | "
+                "Destination$ Hand | ValidTgts$ Creature.YouCtrl | TargetMin$ 0 | TargetMax$ 1 | Optional$ You\n"},
 };
 
 std::string makeDeck(int unscripted = 0, bool split = false, bool includeWalker = false)
@@ -193,14 +205,35 @@ std::string makeDeck(int unscripted = 0, bool split = false, bool includeWalker 
     for (int i = 0; i < unscripted; ++i) {
         deck.addCard("Test Unscripted Oddity", "main"); // LIB-UNKNOWN: no script under this name
     }
-    for (const char *name : {"Test Ramp",          "Test Tutor",       "Test Quiet Tutor",
-                             "Test Trinket Tutor", "Test Any Tutor",   "Test Nothing",
-                             "Test Two",           "Test Mill Tutor",  "Test Path",
-                             "Test Path",          "Test Each Search", "Test Each Hand",
-                             "Test Cultivate",     "Test Passage",     "Test Worldly",
-                             "Test Capped Tutor",  "Test Gem",         "Test Gem",
-                             "Test Idol",          "Test Idol",        "Test Different Names",
-                             "Test No Shuffle",    "Test Explore"}) {
+    for (const char *name : {"Test Ramp",
+                             "Test Tutor",
+                             "Test Quiet Tutor",
+                             "Test Trinket Tutor",
+                             "Test Any Tutor",
+                             "Test Nothing",
+                             "Test Two",
+                             "Test Mill Tutor",
+                             "Test Path",
+                             "Test Path",
+                             "Test Each Search",
+                             "Test Each Hand",
+                             "Test Cultivate",
+                             "Test Passage",
+                             "Test Worldly",
+                             "Test Capped Tutor",
+                             "Test Gem",
+                             "Test Gem",
+                             "Test Idol",
+                             "Test Idol",
+                             "Test Different Names",
+                             "Test No Shuffle",
+                             "Test Explore",
+                             "Test Optional Grave",
+                             "Test Optional Table",
+                             "Test May Look",
+                             "Test No Look",
+                             "Test Optional Move",
+                             "Test Optional Move"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -369,8 +402,21 @@ protected:
         cmd.set_start_zone(ZoneNames::STACK);
         cmd.set_start_card_id(spell->getId());
         cmd.set_target_player_id(to->getPlayerId());
-        cmd.set_target_zone(ZoneNames::TABLE);
+        cmd.set_target_zone(target->getZone()->getName().toStdString());
         cmd.set_target_card_id(target->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(from->cmdCreateArrow(cmd, rc, ges), Response::RespOk);
+    }
+
+    /// An arrow from @p spell to @p to themself (no target zone: a player target).
+    static void pointAtPlayer(Server_Player *from, Server_Card *spell, Server_Player *to)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(from->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        cmd.set_target_player_id(to->getPlayerId());
         ResponseContainer rc(0);
         GameEventStorage ges;
         EXPECT_EQ(from->cmdCreateArrow(cmd, rc, ges), Response::RespOk);
@@ -487,7 +533,7 @@ TEST_F(LibrarySearchTest, SupportCheck)
             .isEmpty());
 }
 
-TEST_F(LibrarySearchTest, RampPicksPrivatelyShufflesAndRefusesUndo)
+TEST_F(LibrarySearchTest, RampPicksPrivatelyShufflesAndUndoRestores)
 {
     startGame();
     Server_Card *spell = cast(players[0], "Test Ramp");
@@ -518,9 +564,11 @@ TEST_F(LibrarySearchTest, RampPicksPrivatelyShufflesAndRefusesUndo)
     EXPECT_EQ(notices[0].card_id(), pickedId); // on the battlefield, so public
     EXPECT_NE(notices[0].reason().find("Test Forest"), std::string::npos);
 
-    // The shuffle can't be taken back.
-    EXPECT_NE(undoResolve(players[0]), Response::RespOk);
-    EXPECT_EQ(table->getCards().size(), 1);
+    // #1830: undo restores the library order the shuffle replaced and puts the picked card back.
+    EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(table->getCards().isEmpty());
+    EXPECT_EQ(library(players[0]).size(), before.size());
+    EXPECT_TRUE(library(players[0]).contains(pickedId));
 }
 
 TEST_F(LibrarySearchTest, FailingToFindStillShuffles)
@@ -1199,8 +1247,8 @@ TEST_F(LibrarySearchTest, DifferentNamesTakesTwoDifferentlyNamedCardsAndShuffles
     EXPECT_EQ(idols, 1);
     EXPECT_EQ(library(players[0]).size(), before.size() - 2);
     EXPECT_TRUE(hasShuffle(done));
-    EXPECT_NE(undoResolve(players[0]), Response::RespOk); // the shuffle can't be taken back
-    EXPECT_EQ(library(players[0]).size(), before.size() - 2);
+    EXPECT_EQ(undoResolve(players[0]), Response::RespOk); // #1830: the shuffle is undone
+    EXPECT_EQ(library(players[0]).size(), before.size());
 }
 
 TEST_F(LibrarySearchTest, NoShuffleSearchLeavesTheShuffleToTheLaterLink)
@@ -1217,7 +1265,7 @@ TEST_F(LibrarySearchTest, NoShuffleSearchLeavesTheShuffleToTheLaterLink)
     }
     EXPECT_EQ(shuffles, 1); // only the DB$ Shuffle link, not the search itself
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size() >= 1, true);
-    EXPECT_NE(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(undoResolve(players[0]), Response::RespOk); // #1830: the shuffle is undone
 }
 
 TEST_F(LibrarySearchTest, SearchToBattlefieldManualCardEntersAndEmitsPartialNotice)
@@ -1251,8 +1299,8 @@ TEST_F(LibrarySearchTest, SearchToBattlefieldManualCardEntersAndEmitsPartialNoti
         }
     }
     EXPECT_TRUE(foundNotice);
-    EXPECT_NE(undoResolve(players[0]), Response::RespOk); // library search shuffles and cannot be undone
-    EXPECT_EQ(table->getCards().size(), 1);
+    EXPECT_EQ(undoResolve(players[0]), Response::RespOk); // #1830: the shuffle is undone
+    EXPECT_TRUE(table->getCards().isEmpty());
 }
 
 // #1249 (Trinket Mage): "search your library for ..., reveal it" shows the found card though the script has no Reveal$.
@@ -1282,4 +1330,230 @@ TEST_F(LibrarySearchTest, UnrestrictedTutorStaysPrivate)
     const auto notices = noticesOf(done, Event_GameLogNotice::LIBRARY_SEARCHED);
     ASSERT_EQ(notices.size(), 1);
     EXPECT_EQ(notices[0].card_id(), -1);
+}
+
+// Z6 tail: `Optional$` on the untargeted picks the server asks about (planChosen / planPickFromBattlefield /
+// planLibrarySearch), and the outer-line markers that change no rule.
+TEST_F(LibrarySearchTest, OptionalPickShapesAreReadWhenTheServerAsks)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    // A graveyard pick of the targeted opponent's cards: that opponent may decline.
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "SP$ ChangeZone | ValidTgts$ Opponent | Origin$ Graveyard | Destination$ Exile | ChangeType$ "
+                  "Card.TargetedPlayerCtrl | ChangeNum$ 1 | Hidden$ True | Chooser$ Targeted | Optional$ Targeted")),
+              QStringList{});
+    // A battlefield pick: the caster may decline.
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse(
+            "SP$ ChangeZone | Origin$ Battlefield | Destination$ Hand | ChangeType$ Creature.YouCtrl | ChangeNum$ "
+            "1 | Hidden$ True | Optional$ You")),
+        QStringList{});
+    // A search is always optional (failing to find is allowed), so Optional$ You adds nothing.
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature | Optional$ You")),
+              QStringList{});
+    // Optional$ Targeted needs the targeted player as the chooser; nobody else can decline for them.
+    EXPECT_TRUE(checkAbilityLink(
+                    ScriptAbility::parse(
+                        "SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ChangeType$ Card | Hidden$ True | "
+                        "Optional$ Targeted"))
+                    .contains(QStringLiteral("param:ChangeZone.Optional")));
+    // A targeted move may be declined after targeting: the resolver asks once (planCards).
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse(
+            "SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ValidTgts$ Creature.YouOwn | TargetMin$ 0 | "
+            "TargetMax$ 1 | Optional$ You")),
+        QStringList{});
+}
+
+TEST_F(LibrarySearchTest, HarmlessOuterLineMarkersAreRead)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    // `Secondary$ True` / `LockInText$ True` only say a line's text is printed elsewhere (ability_grant.cpp AG1).
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | "
+                                                    "Secondary$ True")),
+              QStringList{});
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse(
+            "SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ValidTgts$ Card.White+YouOwn | TargetMin$ 0 "
+            "| TargetMax$ 1 | LockInText$ True")),
+        QStringList{});
+    // `SelectPrompt$` is the pick's display text and `Mandatory$ True` the default (no may question).
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature.YouOwn+cmcLE2 | "
+                  "SelectPrompt$ Select up to two target creature cards | TargetMin$ 0 | TargetMax$ 2")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | Defined$ Remembered | "
+                  "ConditionPresent$ Card | Mandatory$ True")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "SP$ Play | CopyFromChosenName$ True | Mandatory$ True | WithoutManaCost$ True")),
+              QStringList{});
+}
+
+TEST_F(LibrarySearchTest, AnOptionalGraveyardPickLetsTheTargetedOpponentDecline)
+{
+    startGame();
+    Server_CardZone *deck = players[1]->getZones().value(ZoneNames::DECK);
+    Server_CardZone *grave = players[1]->getZones().value(ZoneNames::GRAVE);
+    Server_Card *bear = nullptr;
+    const QList<Server_Card *> cards = deck->getCards();
+    for (int i = 0; i < cards.size() && !bear; ++i) {
+        if (cards[i]->getName() == QLatin1String("Test Bear")) {
+            CardToMove move;
+            move.set_card_id(i);
+            GameEventStorage ges;
+            ASSERT_EQ(players[1]->moveCard(ges, deck, {&move}, grave, 0, 0), Response::RespOk);
+            bear = grave->getCards().last();
+        }
+    }
+    ASSERT_NE(bear, nullptr);
+    Server_Card *spell = cast(players[0], "Test Optional Grave");
+    pointAtPlayer(players[0], spell, players[1]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(pendingId(), 0u);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[1], pendingId(), {}, done), Response::RespOk);
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_TRUE(grave->getCards().contains(bear)) << "declining moves nothing";
+}
+
+TEST_F(LibrarySearchTest, AnOptionalBattlefieldPickLetsTheCasterDecline)
+{
+    startGame();
+    Server_Card *bear = putOnTable(players[0], "Test Bear");
+    Server_Card *spell = cast(players[0], "Test Optional Table");
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(pendingId(), 0u);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[0]->getPlayerId());
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], pendingId(), {}, done), Response::RespOk);
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_TRUE(players[0]->getZones().value(ZoneNames::TABLE)->getCards().contains(bear)) << "declining moves nothing";
+}
+
+// Z6: `WithMayLook$ True` on a hand card exiled face down keeps it lookable by the chooser; without it the card is
+// hidden like any other face-down exile.
+TEST_F(LibrarySearchTest, AHandCardExiledFaceDownIsLookableOnlyWithWithMayLook)
+{
+    startGame();
+    Server_CardZone *deck = players[0]->getZones().value(ZoneNames::DECK);
+    Server_CardZone *hand = players[0]->getZones().value(ZoneNames::HAND);
+    const QList<Server_Card *> cards = deck->getCards();
+    for (int i = 0; i < cards.size(); ++i) {
+        if (cards[i]->getName() == QLatin1String("Test Bear")) {
+            CardToMove move;
+            move.set_card_id(i);
+            GameEventStorage moved;
+            ASSERT_EQ(players[0]->moveCard(moved, deck, {&move}, hand, 0, 0), Response::RespOk);
+            break;
+        }
+    }
+    ASSERT_FALSE(hand->getCards().isEmpty());
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], cast(players[0], "Test May Look"), ges), Response::RespOk);
+    ASSERT_NE(pendingId(), 0u);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[0]->getPlayerId());
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], pendingId(), {0}, done), Response::RespOk);
+    Server_CardZone *exile = players[0]->getZones().value(ZoneNames::EXILE);
+    ASSERT_EQ(exile->getCards().size(), 1);
+    Server_Card *lookable = exile->getCards().first();
+    EXPECT_TRUE(lookable->getFaceDown());
+    EXPECT_TRUE(lookable->mayLookFaceDown(players[0]->getPlayerId()));
+    EXPECT_FALSE(lookable->mayLookFaceDown(players[1]->getPlayerId()));
+
+    GameEventStorage ges2;
+    const QList<Server_Card *> rest = deck->getCards();
+    for (int i = 0; i < rest.size(); ++i) {
+        if (rest[i]->getName() == QLatin1String("Test Bear")) {
+            CardToMove move;
+            move.set_card_id(i);
+            GameEventStorage moved;
+            ASSERT_EQ(players[0]->moveCard(moved, deck, {&move}, hand, 0, 0), Response::RespOk);
+            break;
+        }
+    }
+    ASSERT_FALSE(hand->getCards().isEmpty());
+    ASSERT_EQ(resolve(players[0], cast(players[0], "Test No Look"), ges2), Response::RespOk);
+    ASSERT_NE(pendingId(), 0u);
+    GameEventStorage done2;
+    ASSERT_EQ(answer(players[0], pendingId(), {0}, done2), Response::RespOk);
+    ASSERT_EQ(exile->getCards().size(), 2);
+    Server_Card *plain = nullptr;
+    for (Server_Card *each : exile->getCards()) {
+        if (each != lookable) {
+            plain = each;
+        }
+    }
+    ASSERT_NE(plain, nullptr);
+    EXPECT_FALSE(plain->mayLookFaceDown(players[0]->getPlayerId()));
+}
+
+TEST_F(LibrarySearchTest, WithMayLookNeedsAFaceDownExile)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "SP$ ChangeZone | Origin$ Hand | Destination$ Exile | ChangeType$ Card | ExileFaceDown$ True | "
+                  "WithMayLook$ True")),
+              QStringList{});
+    EXPECT_TRUE(
+        checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Hand | Destination$ Hand | WithMayLook$ True"))
+            .contains(QStringLiteral("param:ChangeZone.WithMayLook")));
+}
+
+// Z6: `Optional$ You` on a targeted move asks the caster after targeting; declining moves nothing.
+TEST_F(LibrarySearchTest, AnOptionalTargetedMoveAsksAndMayBeDeclined)
+{
+    startGame();
+    Server_CardZone *deck = players[0]->getZones().value(ZoneNames::DECK);
+    Server_CardZone *grave = players[0]->getZones().value(ZoneNames::GRAVE);
+    Server_CardZone *hand = players[0]->getZones().value(ZoneNames::HAND);
+    auto toGrave = [&]() -> Server_Card * {
+        const QList<Server_Card *> cards = deck->getCards();
+        for (int i = 0; i < cards.size(); ++i) {
+            if (cards[i]->getName() == QLatin1String("Test Bear")) {
+                Server_Card *bear = cards[i];
+                CardToMove move;
+                move.set_card_id(i);
+                GameEventStorage ges;
+                EXPECT_EQ(players[0]->moveCard(ges, deck, {&move}, grave, 0, 0), Response::RespOk);
+                return bear;
+            }
+        }
+        return nullptr;
+    };
+    Server_Card *first = toGrave();
+    ASSERT_NE(first, nullptr);
+    Server_Card *decline = cast(players[0], "Test Optional Move");
+    pointAt(players[0], decline, players[0], first);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], decline, ges), Response::RespOk);
+    ASSERT_NE(pendingId(), 0u);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[0]->getPlayerId());
+    GameEventStorage no;
+    ASSERT_EQ(answer(players[0], pendingId(), {1}, no), Response::RespOk); // the second option: No
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_TRUE(grave->getCards().contains(first)) << "declining moves nothing";
+
+    Server_Card *second = toGrave();
+    ASSERT_NE(second, nullptr);
+    const int handBefore = int(hand->getCards().size());
+    Server_Card *accept = cast(players[0], "Test Optional Move");
+    pointAt(players[0], accept, players[0], second);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], accept, ges2), Response::RespOk);
+    ASSERT_NE(pendingId(), 0u);
+    GameEventStorage yes;
+    ASSERT_EQ(answer(players[0], pendingId(), {0}, yes), Response::RespOk); // Yes
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_EQ(hand->getCards().size(), handBefore + 1);
+    EXPECT_TRUE(hand->getCards().contains(second));
 }

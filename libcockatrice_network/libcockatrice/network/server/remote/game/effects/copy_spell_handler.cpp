@@ -124,6 +124,11 @@ public:
             Server_Card *copy = caster->createTokenCard(
                 stack, {original->getName(), original->getProviderId()}, int(stack->getCards().size()), 0,
                 original->getAnnotation(), true, ges, false, original->getColor(), original->getPT(), mark);
+            // The copy is the same spell or ability, so it shows the same face: the name alone finds the front face of
+            // a double-faced card, and an offer or spell of the back face would resolve the front face's line.
+            if (!original->getActiveFace().isEmpty()) {
+                copy->setActiveFace(original->getActiveFace());
+            }
             if (original->isOfferedTrigger()) {
                 copy->setOfferedTriggerSvar(original->getOfferedTriggerSvar());
                 copy->setOfferedEvent(original->getOfferedEvent()); // the whole record, every Triggered* field
