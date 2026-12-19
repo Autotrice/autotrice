@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/rng/rng_abstract.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -52,4 +53,55 @@ TEST(TurnHooks, EmptyListsAreHarmlessAndIndependent)
     hooks.runPhaseBegan(dummyGame(), 0, 1);
     EXPECT_EQ(turns, 0);
     EXPECT_EQ(hooks.phaseBeganCount(), 0);
+}
+
+using phasetrack::matchSkip;
+using phasetrack::Skip;
+using phasetrack::SkipMatch;
+
+TEST(TurnHooks, PhaseSkipRedirectsOnlyWhenTheMoveEntersTheSkippedRun)
+{
+    const QList<Skip> combat{{0x1Fu << 4, 0}}; // begin combat through end of combat, the next one
+    SkipMatch match = matchSkip(combat, 3, 4);
+    EXPECT_EQ(match.index, 0);
+    EXPECT_EQ(match.runStart, 4);
+    EXPECT_EQ(match.runEnd, 8);
+    EXPECT_TRUE(match.redirect) << "entering the combat skips the whole combat";
+
+    match = matchSkip(combat, 3, 9);
+    EXPECT_EQ(match.index, 0) << "a manual jump past combat still uses the skip";
+    EXPECT_FALSE(match.redirect) << "but it lands where the jump wanted to go";
+
+    match = matchSkip(combat, 6, 8);
+    EXPECT_EQ(match.index, 0);
+    EXPECT_FALSE(match.redirect) << "already inside the combat: its steps are not skipped";
+
+    EXPECT_EQ(matchSkip(combat, 9, 3).index, -1) << "moving backwards uses nothing";
+    EXPECT_EQ(matchSkip(combat, 9, 10).index, -1);
+}
+
+TEST(TurnHooks, PhaseSkipCoversTheSeparateRunsOfOneEntry)
+{
+    const QList<Skip> mains{{(1u << 3) | (1u << 9), 2}}; // Phase$ Main, every one this turn
+    EXPECT_TRUE(matchSkip(mains, 1, 3).redirect);
+    const SkipMatch intoSecond = matchSkip(mains, 3, 9);
+    EXPECT_EQ(intoSecond.index, 0);
+    EXPECT_EQ(intoSecond.runStart, 9);
+    EXPECT_EQ(intoSecond.runEnd, 9);
+    EXPECT_TRUE(intoSecond.redirect) << "landing in the second main phase skips it too";
+    EXPECT_EQ(matchSkip(mains, 1, 2).index, -1);
+}
+
+TEST(TurnHooks, PhaseSkipUntapIsEnteredFromNoPhase)
+{
+    const QList<Skip> untap{{1u, 0}};
+    const SkipMatch match = matchSkip(untap, -1, 0);
+    EXPECT_EQ(match.index, 0);
+    EXPECT_TRUE(match.redirect);
+}
+
+TEST(TurnHooks, TheShortestSpanWinsThenTheEarliest)
+{
+    const QList<Skip> entries{{1u << 2, 2}, {1u << 2, 0}, {1u << 2, 0}};
+    EXPECT_EQ(matchSkip(entries, 1, 2).index, 1);
 }
