@@ -3160,13 +3160,48 @@ void checkTrigger(const CardFace &face,
     // must be expressions the evaluator reads. What it can't (a this-turn history count) keeps the trigger manual
     // behind this reason. Only a Phase gate is measured with the turn player's hand and life filled in
     // (phaseGateHolds); elsewhere a TriggeredPlayer$ count would read as unknown, so it stays unmeasurable.
-    if (spec.gate.conditional && spec.gate.isSupported() &&
-        !spec.gate.unmeasurable(face.svars, spec.event == TriggerSpec::Event::Phase).isEmpty()) {
-        const QString reason =
-            QStringLiteral("trigger-param:") + trigger.api + QLatin1Char('.') +
-            (spec.gate.hasSVarCheck ? QStringLiteral("CheckSVar") : QStringLiteral("PresentCompare"));
-        if (!reasons.contains(reason)) {
-            reasons.append(reason);
+    if (spec.gate.conditional) {
+        const bool phaseGate = spec.event == TriggerSpec::Event::Phase;
+        const QStringList causes =
+            spec.gate.isSupported() ? spec.gate.unmeasurable(face.svars, phaseGate) : spec.gate.reasons;
+        // BLOCKER-ATTRIBUTION: an unreadable CountExpr or selector is that value's gap, not the gate's, so name it
+        // instead of the parameter hiding it. An event-level unknown (TriggeredPlayer$ outside a phase, the library
+        // the board never lists) stays with the gate.
+        bool valueCause = false;
+        for (const QString &cause : causes) {
+            valueCause =
+                valueCause ||
+                (!cause.startsWith(QLatin1String("param:")) && cause != QLatin1String("count:TriggeredPlayer") &&
+                 cause != QLatin1String("count:ValidLibrary") && !cause.startsWith(QLatin1String("svar-missing:")));
+        }
+        if (valueCause) {
+            static const QStringList gateKeys = {
+                QStringLiteral("CheckSVar"),           QStringLiteral("SVarCompare"),
+                QStringLiteral("IsPresent"),           QStringLiteral("PresentCompare"),
+                QStringLiteral("PresentZone"),         QStringLiteral("PresentPlayer"),
+                QStringLiteral("PresentDefined"),      QStringLiteral("IsPresent2"),
+                QStringLiteral("PresentCompare2"),     QStringLiteral("PresentZone2"),
+                QStringLiteral("PresentPlayer2"),      QStringLiteral("CheckSecondSVar"),
+                QStringLiteral("SecondSVarCompare"),   QStringLiteral("CheckThirdSVar"),
+                QStringLiteral("ThirdSVarCompare"),    QStringLiteral("IsPresent3"),
+                QStringLiteral("PresentCompare3"),     QStringLiteral("PresentZone3"),
+                QStringLiteral("Condition"),           QStringLiteral("ConditionCheckSVar"),
+                QStringLiteral("ConditionSVarCompare")};
+            for (const QString &key : gateKeys) {
+                reasons.removeAll(QStringLiteral("trigger-param:") + trigger.api + QLatin1Char('.') + key);
+            }
+            for (const QString &cause : causes) {
+                if (!cause.startsWith(QLatin1String("svar-missing:")) && !reasons.contains(cause)) {
+                    reasons.append(cause);
+                }
+            }
+        } else if (spec.gate.isSupported() && !causes.isEmpty()) {
+            const QString reason =
+                QStringLiteral("trigger-param:") + trigger.api + QLatin1Char('.') +
+                (spec.gate.hasSVarCheck ? QStringLiteral("CheckSVar") : QStringLiteral("PresentCompare"));
+            if (!reasons.contains(reason)) {
+                reasons.append(reason);
+            }
         }
     }
     // Modes the server can't run yet are left at their own `trigger:<Mode>` gate; the chain is judged only for the

@@ -29,7 +29,9 @@ struct LinkCondition
     bool onRemembered = false; ///< ConditionDefined$ Remembered: count the remembered cards, not the battlefield
     ValidSelector selector;
     ConditionCompare compare;
-    QStringList reasons; ///< why it can't be evaluated (`param:<api>.ConditionPresent` ...)
+    /// Why it can't be evaluated, named by the value that is missing: `valid:<part>`, `defined:<form>`,
+    /// `compare:<text>`, or `param:<api>.<key>` for the key's own shape.
+    QStringList reasons;
 
     [[nodiscard]] bool isSupported() const
     {
@@ -53,21 +55,30 @@ struct LinkCondition
         }
         out.present = true;
         if (hasDefined) {
-            if (link.param(QStringLiteral("ConditionDefined")).trimmed() == QLatin1String("Remembered")) {
+            const QString form = link.param(QStringLiteral("ConditionDefined")).trimmed();
+            if (form == QLatin1String("Remembered")) {
                 out.onRemembered = true;
             } else {
-                out.reasons.append(prefix + QStringLiteral("ConditionDefined"));
+                // BLOCKER-ATTRIBUTION: name the form itself, not the API that asked for it.
+                out.reasons.append(QStringLiteral("defined:") + form);
             }
         }
         out.selector = ValidSelector::parse(link.param(QStringLiteral("ConditionPresent")).trimmed());
         if (!out.selector.isSupported()) {
-            out.reasons.append(prefix + QStringLiteral("ConditionPresent"));
+            if (out.selector.unsupported.isEmpty()) {
+                out.reasons.append(prefix + QStringLiteral("ConditionPresent"));
+            } else {
+                for (const QString &part : out.selector.unsupported) {
+                    out.reasons.append(QStringLiteral("valid:") + part);
+                }
+            }
         }
         if (hasCompare) {
             static const QRegularExpression form(QStringLiteral("^(GE|GT|LE|LT|EQ|NE)(\\d+)$"));
-            const QRegularExpressionMatch match = form.match(link.param(QStringLiteral("ConditionCompare")).trimmed());
+            const QString text = link.param(QStringLiteral("ConditionCompare")).trimmed();
+            const QRegularExpressionMatch match = form.match(text);
             if (!match.hasMatch()) {
-                out.reasons.append(prefix + QStringLiteral("ConditionCompare"));
+                out.reasons.append(QStringLiteral("compare:") + text);
             } else {
                 const QString op = match.captured(1);
                 out.compare.op = op == QLatin1String("GE")   ? ConditionCompare::GE
