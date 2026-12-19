@@ -186,6 +186,10 @@ void ensureStaticIndex(BoardEvalCache &cache)
                     ref.hasStaticGrantor = true;
                     cache.anyStaticGrantor = true;
                 }
+                if (ability.has(QStringLiteral("AddReplacementEffect")) ||
+                    ability.has(QStringLiteral("AddReplacementEffects"))) {
+                    cache.anyReplacementGrantor = true;
+                }
                 if (ability.api == QLatin1String("CantTarget")) {
                     ref.hasCantTarget = true;
                 }
@@ -243,6 +247,10 @@ void ensureStaticIndex(BoardEvalCache &cache)
                         if (ability.has(QStringLiteral("AddStaticAbility")) &&
                             !ability.has(QStringLiteral("Station"))) {
                             cache.anyStaticGrantor = true;
+                        }
+                        if (ability.has(QStringLiteral("AddReplacementEffect")) ||
+                            ability.has(QStringLiteral("AddReplacementEffects"))) {
+                            cache.anyReplacementGrantor = true;
                         }
                         if (ability.has(QStringLiteral("AddTrigger"))) {
                             cache.anyTriggerGrant = true;

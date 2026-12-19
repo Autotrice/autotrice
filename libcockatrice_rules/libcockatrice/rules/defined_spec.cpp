@@ -66,6 +66,8 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         spec.kind = Imprinted;
     } else if (v == QLatin1String("DiscardedCards")) {
         spec.kind = DiscardedCards;
+    } else if (v == QLatin1String("OriginalHost")) {
+        spec.kind = OriginalHost;
     } else if (v.startsWith(QLatin1String("Valid "))) {
         const QString rest = v.mid(6).trimmed();
         // Combined forms (`A & B`) and zone-scoped forms are not read.

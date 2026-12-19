@@ -573,6 +573,10 @@ private:
     // An ability token (Command_ActivateAbility): the index of the `A:` line on the source face, or -1. It
     // shares offeredTriggerSource with a trigger offer, and a token is one or the other.
     int offeredAbility = -1;
+    /// R6a: the card that granted this ability token (a Continuous `AddAbility$`), read by `Defined$ OriginalHost`
+    /// and an `OriginalHost` cost part. Null for a printed ability. Z: none (an ability token only exists on a
+    /// stack); R: no; U: yes (kept with the token, like offeredTriggerSource).
+    QPointer<Server_ArrowTarget> originalHost;
     /// The per-card rules state (see CardRulesState): everything the rules engine tracks on a card beyond its
     /// board attributes.
     CardRulesState rules;
@@ -1530,6 +1534,15 @@ public:
     Server_Card *getOfferedTriggerSource() const
     {
         return static_cast<Server_Card *>(offeredTriggerSource.data());
+    }
+    /// R6a: the grantor of this ability token, or nullptr (a printed ability, or one activated from an Effect).
+    Server_Card *getOriginalHost() const
+    {
+        return static_cast<Server_Card *>(originalHost.data());
+    }
+    void setOriginalHost(Server_Card *host)
+    {
+        originalHost = host;
     }
     const TriggerEventRecord &getOfferedEvent() const
     {

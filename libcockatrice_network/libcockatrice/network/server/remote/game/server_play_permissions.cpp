@@ -289,6 +289,8 @@ void addStaticPermissions(Server_Game *game,
         return;
     }
     PlayPermissionBook &book = game->getPlayBook();
+    // R6a: MayPlay statics other permanents grant (`AddStaticAbility$`), read for each receiver as its own.
+    const StaticGrants playGrants(game, library, false, false, true);
     // A static grants to the controller of its host (the player whose battlefield it is on, else the owner), unless
     // `MayPlayPlayer$` names someone else: then the hosts of every player are read.
     for (Server_Player *host : players) {
@@ -311,7 +313,7 @@ void addStaticPermissions(Server_Game *game,
                     continue;
                 }
                 const rules::CardFace *printed = printedFaceOf(library, source);
-                if (!printed || printed->statics.isEmpty()) {
+                if (!printed) {
                     continue;
                 }
                 const rules::CardFace *face = faceOf(library, source);
@@ -327,33 +329,36 @@ void addStaticPermissions(Server_Game *game,
                     }
                     return *board;
                 };
-                for (int si = 0; si < face->statics.size(); ++si) {
-                    const rules::ScriptAbility &ability = face->statics[si];
+                // R6a: @p svarFace holds the line's SVars (the host's own face, or the grantor's for a granted line);
+                // @p grantSvar names the granted line, empty for a printed one.
+                auto handleStatic = [&](const rules::CardFace &svarFace, const rules::ScriptAbility &ability, int si,
+                                        const QString &grantSvar) {
                     if (ability.api != QLatin1String("Continuous") ||
                         (!ability.has(QStringLiteral("MayPlay")) && !ability.has(QStringLiteral("AddKeyword")))) {
-                        continue;
+                        return;
                     }
                     if (host != forPlayer && !ability.has(QStringLiteral("MayPlayPlayer"))) {
-                        continue; // another player's static is no business of this one's unless it names a player
+                        return; // another player's static is no business of this one's unless it names a player
                     }
                     rules::PlayPermissionStatic spec = rules::PlayPermissionStatic::parse(ability);
                     if (!spec.isSupported() || !hostZoneMatches(spec.effectZone, hostZoneName) ||
                         (host != forPlayer && spec.who == rules::PlayPermissionStatic::Who::You)) {
-                        continue;
+                        return;
                     }
                     if (spec.affected.usesX()) {
                         // VALID-TAIL: `cmcLEX` reads SVar X from the host's own script (Maralen, Fae Ascendant).
-                        const rules::CountExpr expr = rules::CountExpr::parseAmount(QStringLiteral("X"), face->svars);
+                        const rules::CountExpr expr =
+                            rules::CountExpr::parseAmount(QStringLiteral("X"), svarFace.svars);
                         const std::optional<int> x = expr.isSupported() ? expr.evaluate(ensureBoard()) : std::nullopt;
                         if (!x) {
-                            continue; // X can't be worked out from the board right now: nothing to offer
+                            return; // X can't be worked out from the board right now: nothing to offer
                         }
                         spec.affected.bindX(*x);
                     }
                     if (spec.condition.conditional && spec.condition.evaluate(spec.condition.measure(
-                                                          ensureBoard(), face->svars)) != rules::Match::Yes) {
+                                                          ensureBoard(), svarFace.svars)) != rules::Match::Yes) {
                         // A gated permission lists nothing while the gate fails, and nothing while it can't be told.
-                        continue;
+                        return;
                     }
                     // LIVE-LIMIT: `MayPlayLimit$ N` shares one group id across every card this static matches, stable
                     // for the rest of the turn (see PlayPermissionBook::liveLimitGroup); once its N plays are spent,
@@ -361,15 +366,17 @@ void addStaticPermissions(Server_Game *game,
                     int group = 0;
                     if (spec.limit > 0) {
                         const QString key =
-                            QStringLiteral("%1/%2/%3/%4")
-                                .arg(host->getPlayerId())
-                                .arg(source->getId())
-                                .arg(si)
+                            (grantSvar.isEmpty()
+                                 ? QStringLiteral("%1/%2/%3/%4").arg(host->getPlayerId()).arg(source->getId()).arg(si)
+                                 : QStringLiteral("%1/%2/g:%3/%4")
+                                       .arg(host->getPlayerId())
+                                       .arg(source->getId())
+                                       .arg(grantSvar))
                                 .arg(spec.who == rules::PlayPermissionStatic::Who::You ? -1 : forPlayerId);
                         group = book.liveLimitGroup(key, spec.limit);
                         if (book.liveLimitSpent(group)) {
                             book.setLiveLimitGrants(group, {});
-                            continue;
+                            return;
                         }
                     }
                     QList<PlayPermission> freshForGroup;
@@ -377,6 +384,21 @@ void addStaticPermissions(Server_Game *game,
                                       freshForGroup, forPlayerId);
                     if (group > 0) {
                         book.setLiveLimitGrants(group, freshForGroup);
+                    }
+                };
+                // R6a: liveStaticsOf adds a Station line's grants while its threshold holds (Exploration Broodship);
+                // a Station permanent is on the battlefield, so the other zones keep the plain printed list.
+                const bool onTable = hostZoneName == ZoneNames::TABLE;
+                const QList<rules::ScriptAbility> live = onTable ? liveStaticsOf(source, *face) : face->statics;
+                for (int si = 0; si < live.size(); ++si) {
+                    handleStatic(*face, live[si], si, {});
+                }
+                // R6a: AddStaticAbility$ MayPlay lines other permanents grant this one.
+                if (onTable && !playGrants.empty()) {
+                    for (const GrantedStatic &granted : playGrants.of(source)) {
+                        if (!granted.uncertain && granted.face) {
+                            handleStatic(*granted.face, granted.ability, -1, granted.svar);
+                        }
                     }
                 }
             }

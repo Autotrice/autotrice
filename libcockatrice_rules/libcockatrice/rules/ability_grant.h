@@ -26,6 +26,7 @@ struct AbilityGrant
     QStringList abilities;   ///< SVar names from AddAbility$ (split on " & ")
     QStringList triggers;    ///< SVar names from AddTrigger$
     QStringList statics;     ///< SVar names from AddStaticAbility$
+    QStringList replacements; ///< SVar names from AddReplacementEffect$
     QStringList addSvars;    ///< names from AddSVar$; fine when each is an SVar of the grantor face
     QStringList unsupported; ///< stable reasons
     /// GRANTED-ABILITIES S2: the grant adds only `AB$ Mana` lines the mana path can run for the affected permanent
@@ -58,6 +59,16 @@ struct AbilityGrant
     /// the battlefield. The combat readers see it as the receiver's own static ("Self" is the receiver). Never set
     /// together with otherStatics or costStatics: the keyword, P/T and cost readers do not see these lines.
     bool combatStatics = false;
+    /// R6a: every AddStaticAbility$ line is a `MayPlay$` permission static on a line without `Station$`, from the
+    /// battlefield or command zone. The play-permission reader sees it as the receiver's own static ("Self", "You" and
+    /// "Equipped" are the receiver's).
+    bool playStatics = false;
+    /// R6a: every AddStaticAbility$ line is a `Panharmonicon` static on a line without `Station$`, from the battlefield.
+    /// The trigger-offer reader counts it as the receiver's own static.
+    bool panharmoniconStatics = false;
+    /// R6a: every AddReplacementEffect$ line names an `Event$ ...` replacement the server applies, on a line without
+    /// `Station$`, from the battlefield. The replacement readers see it as the receiver's own replacement.
+    bool replacementStatics = false;
     /// CONT-GRANTS-2: the server runs every part of the grant: each AddAbility$ line is a mana or activated line its
     /// reader runs, each AddTrigger$ line passes, AddStaticAbility$ only as stationStatics or otherStatics (mixed
     /// grants included). AddSVar$ is fine beside them: the granted lines are always read from the grantor face, where
@@ -66,7 +77,8 @@ struct AbilityGrant
 
     [[nodiscard]] bool supported() const
     {
-        return present && unsupported.isEmpty() && !(abilities.isEmpty() && triggers.isEmpty() && statics.isEmpty());
+        return present && unsupported.isEmpty() &&
+               !(abilities.isEmpty() && triggers.isEmpty() && statics.isEmpty() && replacements.isEmpty());
     }
 
     static AbilityGrant parse(const ScriptAbility &ability, const CardFace &grantorFace);
