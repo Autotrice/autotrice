@@ -140,15 +140,18 @@ protected:
         ASSERT_EQ(send(h, joinRoom), Response::RespOk);
     }
 
-    int createLobby()
+    int createLobby(bool commander = false)
     {
         CommandContainer cont;
         cont.set_room_id(1);
         Command_CreateGame cmd;
-        cmd.set_description("Fracture prerelease");
+        cmd.set_description(commander ? "Fracture sealed commander" : "Fracture prerelease");
         cmd.set_max_players(2);        // ignored: a lobby has no cap
-        cmd.set_commander_rules(true); // ignored: matches are 20-life 1v1
+        cmd.set_commander_rules(true); // ignored: an event lobby is not a Commander game itself
         cmd.set_prerelease_event(true);
+        if (commander) {
+            cmd.set_sealed_commander(true);
+        }
         cont.add_room_command()->MutableExtension(Command_CreateGame::ext)->CopyFrom(cmd);
         EXPECT_EQ(send(*players[0], cont), Response::RespOk);
         return room->getGames().lastKey();
@@ -342,6 +345,92 @@ TEST_F(PrereleaseEventTest, FivePlayersPlayThreeRoundsWithStubbedResults)
         total += static_cast<int>(line.match_points());
     }
     EXPECT_EQ(total, 27);
+}
+
+TEST_F(PrereleaseEventTest, SealedCommanderPlaysOneFortyLifeCommanderGamePerPod)
+{
+    const int lobby = createLobby(true);
+    Server_Game *lobbyGame = room->getGames().value(lobby);
+    ASSERT_NE(lobbyGame, nullptr);
+    EXPECT_TRUE(lobbyGame->isSealedCommander());
+    EXPECT_FALSE(lobbyGame->getCommanderRules()); // the lobby itself is not a Commander game
+    for (size_t i = 1; i < players.size(); ++i) {
+        ASSERT_EQ(join(*players[i], lobby), Response::RespOk);
+    }
+
+    ASSERT_EQ(nextRound(*players[0], lobby), Response::RespOk);
+    const QSharedPointer<Server_PrereleaseEvent> event = room->getPrereleaseEvent(lobby);
+    ASSERT_TRUE(event);
+    ASSERT_TRUE(event->isCommanderSealed());
+    const Event_PrereleasePairings &round1 = players[1]->pairings.first();
+    ASSERT_EQ(round1.tables_size(), 2);
+    for (const auto &table : round1.tables()) {
+        ASSERT_GE(table.players_size(), 2);
+        EXPECT_TRUE(table.player_a().empty());
+        QStringList pod;
+        for (const std::string &name : table.players()) {
+            pod << QString::fromStdString(name);
+        }
+        Server_Game *match = room->getGames().value(table.game_id());
+        ASSERT_NE(match, nullptr);
+        EXPECT_EQ(match->getMaxPlayers(), pod.size());
+        EXPECT_EQ(match->getStartingLifeTotal(), 40);
+        EXPECT_TRUE(match->getCommanderRules());
+        EXPECT_TRUE(match->isSealedCommander());
+        EXPECT_EQ(match->getPrereleaseEventId(), lobby);
+        ASSERT_TRUE(event->reportPodResult({pod, {pod.first()}, false}));
+    }
+    // Every pod reported: the round is closed and the host pairs the next one.
+    ASSERT_EQ(nextRound(*players[0], lobby), Response::RespOk);
+    EXPECT_EQ(players[2]->pairings.last().round(), 2u);
+}
+
+TEST_F(PrereleaseEventTest, TheHostRecordsAPodWinnerOrADraw)
+{
+    const int lobby = createLobby(true);
+    for (size_t i = 1; i < players.size(); ++i) {
+        ASSERT_EQ(join(*players[i], lobby), Response::RespOk);
+    }
+    ASSERT_EQ(nextRound(*players[0], lobby), Response::RespOk);
+    const QSharedPointer<Server_PrereleaseEvent> event = room->getPrereleaseEvent(lobby);
+    ASSERT_TRUE(event);
+    const Event_PrereleasePairings &round1 = players[1]->pairings.first();
+    ASSERT_EQ(round1.tables_size(), 2);
+
+    const auto setResult = [this, lobby](int table, const QStringList &winners, bool draw) {
+        CommandContainer cont;
+        cont.set_room_id(1);
+        Command_PrereleaseSetResult cmd;
+        cmd.set_event_id(lobby);
+        cmd.set_round(1);
+        cmd.set_table(table);
+        cmd.set_agreed_draw(draw);
+        for (const QString &winner : winners) {
+            cmd.add_winners(winner.toStdString());
+        }
+        cont.add_room_command()->MutableExtension(Command_PrereleaseSetResult::ext)->CopyFrom(cmd);
+        return send(*players[0], cont);
+    };
+
+    QStringList pod1;
+    for (const std::string &name : round1.tables(0).players()) {
+        pod1 << QString::fromStdString(name);
+    }
+    EXPECT_EQ(setResult(1, {pod1.at(1)}, false), Response::RespOk);
+    EXPECT_EQ(setResult(2, {}, true), Response::RespOk);
+    int winnerPoints = -1;
+    for (const swiss::Standing &s : event->standings()) {
+        if (s.name == pod1.at(1)) {
+            winnerPoints = s.matchPoints;
+        }
+        if (s.name == pod1.at(0)) {
+            EXPECT_EQ(s.matchPoints, 0);
+        }
+    }
+    EXPECT_EQ(winnerPoints, 3);
+    // A name that isn't at the table is refused, and so is more than one winner (a pod has one winner, or a draw).
+    EXPECT_EQ(setResult(1, {"outsider"}, false), Response::RespContextError);
+    EXPECT_EQ(setResult(1, {pod1.at(0), pod1.at(1)}, false), Response::RespContextError);
 }
 
 TEST_F(PrereleaseEventTest, LeavingTheLobbyDropsAPlayerFromLaterRounds)

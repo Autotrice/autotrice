@@ -10,6 +10,8 @@ message ServerInfo_PrereleaseTable {
     optional string player_b = 3;
     // the match game, -1 for a bye
     optional sint32 game_id = 4 [default = -1];
+    // sealed Commander pods: every seated player of the table, in seat order (player_a/b are unset there)
+    repeated string players = 5;
 }
 
 // One player's line in the standings. Percentages run from 0 to 1, with the MTR 1/3 floor.

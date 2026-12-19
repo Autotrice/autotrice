@@ -590,12 +590,12 @@ QList<ServerInfo_Game> Server_Room::getGamesOfUser(const QString &userName) cons
     return result;
 }
 
-void Server_Room::addPrereleaseEvent(int lobbyGameId, const QString &hostName)
+void Server_Room::addPrereleaseEvent(int lobbyGameId, const QString &hostName, bool commanderSealed)
 {
     {
         QMutexLocker prereleaseLocker(&prereleaseLock);
-        prereleaseEvents.insert(lobbyGameId,
-                                QSharedPointer<Server_PrereleaseEvent>::create(this, lobbyGameId, hostName));
+        prereleaseEvents.insert(
+            lobbyGameId, QSharedPointer<Server_PrereleaseEvent>::create(this, lobbyGameId, hostName, commanderSealed));
     }
     getServer()->getPrereleasePools().registerEvent(lobbyGameId, hostName);
 }
