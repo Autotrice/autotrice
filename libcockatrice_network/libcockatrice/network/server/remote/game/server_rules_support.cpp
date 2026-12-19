@@ -1910,6 +1910,20 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
     facts.youControl = youControl;
     facts.isSource = isSource;
     facts.sourceAttachedTo = sourceAttachedTo;
+    // greatestPower: the controller lookups of the ControlledBy forms, and of the board they compare against.
+    if (const Server_CardZone *zone = card->getZone()) {
+        if (auto *zonePlayer = qobject_cast<Server_Player *>(zone->getPlayer())) {
+            facts.controllerId = zonePlayer->getPlayerId();
+        }
+    }
+    facts.sourceControllerId = -1;
+    if (source) {
+        if (const Server_CardZone *sourceZone = source->getZone()) {
+            if (auto *sourcePlayer = qobject_cast<Server_Player *>(sourceZone->getPlayer())) {
+                facts.sourceControllerId = sourcePlayer->getPlayerId();
+            }
+        }
+    }
     // E3: only a recorded pair is read; a pair made by hand is invisible, so the selectors answer Unknown, not No.
     if (const Server_Card *partner = card->getPairedWith() ? livePartnerOf(library, card) : nullptr) {
         facts.paired = true;
@@ -1993,6 +2007,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             cachedBase.sourceChosenName.clear();
             cachedBase.sourceChosenModeKnown = false;
             cachedBase.sourceChosenMode.clear();
+            cachedBase.sourceControllerId = -1;
             cachedBase.pairedWithSource = false;
             cachedBase.chosenCardKnown = false;
             cachedBase.isChosenCard = false;
@@ -2326,6 +2341,41 @@ Server_Card *livePartnerOf(const rules::CardScriptLibrary &library, const Server
     return bothCreatures ? partner : nullptr;
 }
 
+namespace
+{
+/// While a board is being read for greatestPower, the facts built for its cards must not read one again.
+thread_local bool fillingPowerExtremes = false;
+
+/// greatestPower: attaches the creature powers of the board, read once through the active BoardEvalCache. Without a
+/// board read (no BoardEvalScope, or inside a trigger whose objects change the facts) nothing is attached and the
+/// comparison stays Unknown instead of guessing.
+void attachPowerExtremes(const rules::CardScriptLibrary &library, rules::CardFacts &facts, const Server_Card *card)
+{
+    if (fillingPowerExtremes) {
+        return;
+    }
+    Server_Game *game =
+        card && card->getZone() && card->getZone()->getPlayer() ? card->getZone()->getPlayer()->getGame() : nullptr;
+    if (!game || !activeEvalCache(game, library) || TriggeredObjectsScope::current()) {
+        return;
+    }
+    struct Reset
+    {
+        ~Reset()
+        {
+            fillingPowerExtremes = false;
+        }
+    } reset;
+    fillingPowerExtremes = true;
+    // One neutral board per BoardEvalScope: the per-controller powers don't depend on who is asking, and the
+    // BoardView cache keeps every later call O(1).
+    const QList<Server_Player *> players = livePlayers(game);
+    const std::shared_ptr<const rules::BoardView> board =
+        buildBoardShared(players, library, nullptr, nullptr, anyTypeChangingStatic(players, library), false);
+    facts.powerExtremes = board->powerExtremes;
+}
+} // namespace
+
 rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
                          const Server_Card *card,
                          bool youControl,
@@ -2335,7 +2385,10 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
                          bool needKeywords)
 {
     // buildFacts overlays the resolving trigger's objects (TriggeredCard and kin) on every facts it returns.
-    return buildFacts(library, card, youControl, isSource, sourceAttachedTo, source, true, nullptr, needKeywords);
+    rules::CardFacts facts =
+        buildFacts(library, card, youControl, isSource, sourceAttachedTo, source, true, nullptr, needKeywords);
+    attachPowerExtremes(library, facts, card);
+    return facts;
 }
 
 namespace
@@ -2625,6 +2678,51 @@ imprintedFacts(const rules::CardScriptLibrary &library, const Server_Card *sourc
     return imprinted;
 }
 
+/// greatestPower: the board's creature powers, from the facts already built for its battlefield. A card whose types
+/// or power can't be read might be a greater creature, so its controller's set (and every set) becomes unknown.
+void fillBoardPowerExtremes(rules::BoardView &board)
+{
+    rules::PowerExtremes extremes;
+    extremes.allKnown = true;
+    std::optional<int> allMax;
+    for (qsizetype i = 0; i < board.battlefield.size(); ++i) {
+        const rules::CardFacts &card = board.battlefield.at(i);
+        const int controller = board.battlefieldControllers.value(i, -1);
+        if (card.typesKnown && !card.types.contains(QStringLiteral("Creature"))) {
+            continue; // Forge compares creatures only
+        }
+        if (!card.typesKnown || !card.powerKnown) {
+            extremes.allKnown = false;
+            if (controller >= 0) {
+                extremes.unknownControllers.insert(controller);
+            }
+            continue;
+        }
+        allMax = allMax ? qMax(*allMax, card.power) : card.power;
+        if (controller < 0) {
+            continue;
+        }
+        const auto it = extremes.maxByController.find(controller);
+        if (it == extremes.maxByController.end()) {
+            extremes.maxByController.insert(controller, card.power);
+        } else {
+            it.value() = qMax(it.value(), card.power);
+        }
+    }
+    extremes.allMax = allMax.value_or(0);
+    board.powerExtremes = extremes;
+    const auto apply = [&extremes](QList<rules::CardFacts> &cards) {
+        for (rules::CardFacts &card : cards) {
+            card.powerExtremes = extremes;
+        }
+    };
+    apply(board.battlefield);
+    apply(board.yourGraveyard);
+    apply(board.oppGraveyards);
+    apply(board.yourExile);
+    apply(board.oppExiles);
+}
+
 /// What counts can see from @p source's side of the table. Face-down permanents carry no types.
 std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Player *> &players,
                                                          const rules::CardScriptLibrary &library,
@@ -2733,6 +2831,7 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
         }
     }
     fillPlayerNumbers(board, players, controller);
+    fillBoardPowerExtremes(board);
     if (canCache) {
         cache->boardViews.insert(cacheKey, boardPtr);
     }

@@ -960,6 +960,11 @@ ValidSelector ValidSelector::parse(const QString &text,
                                         "YourTeamCtrl",
                                         "OppCtrl",
                                         "YouDontCtrl",
+                                        "greatestPower",
+                                        "greatestPowerControlledByYou",
+                                        "greatestPowerControlledByTargeted",
+                                        "greatestPowerControlledByRemembered",
+                                        "greatestPowerControlledByCardController",
                                         "Other",
                                         "Self",
                                         "tapped",
@@ -1188,6 +1193,76 @@ QStringList ValidSelector::keywordsRead() const
 
 static Match matchProp(const QString &prop, const CardFacts &card, const std::optional<int> &boundX);
 
+/// greatestPower[ControlledBy<Who>]: the card's power is the greatest of the compared set. The set is the board's
+/// creatures (Forge filters CREATURES); a ControlledBy qualifier keeps those of the named players and, like Forge,
+/// requires the card itself to be one of them. Ties all match: only a strictly greater power fails.
+Match greatestPowerProp(const QString &prop, const CardFacts &card)
+{
+    static const QString prefix = QStringLiteral("greatestPower");
+    static const QString by = QStringLiteral("ControlledBy");
+    const QString qualifier = prop.mid(prefix.size());
+    if (!qualifier.isEmpty() && !qualifier.startsWith(by)) {
+        return Match::Unknown; // not a form this reader knows
+    }
+    if (!card.powerKnown) {
+        return Match::Unknown;
+    }
+    if (qualifier.isEmpty()) {
+        if (card.power < card.powerExtremes.allMax) {
+            return Match::No; // a greater creature was read, whatever else is unknown
+        }
+        return card.powerExtremes.allKnown ? Match::Yes : Match::Unknown;
+    }
+    if ((card.typesKnown && !card.types.contains(QStringLiteral("Creature"))) || card.offBattlefield ||
+        card.onStackZone) {
+        return Match::No; // the compared set holds creatures on the battlefield
+    }
+    const QString who = qualifier.mid(by.size());
+    int controller = card.controllerId;
+    if (who == QLatin1String("You")) {
+        const int you =
+            card.sourceControllerId >= 0 ? card.sourceControllerId : (card.youControl ? card.controllerId : -1);
+        if (you < 0 || controller != you) {
+            return Match::No;
+        }
+        controller = you;
+    } else if (who == QLatin1String("CardController")) {
+        if (controller < 0 || card.sourceControllerId < 0) {
+            return Match::Unknown;
+        }
+        if (controller != card.sourceControllerId) {
+            return Match::No;
+        }
+    } else if (who == QLatin1String("Targeted")) {
+        if (!card.targetPlayerKnown) {
+            return Match::Unknown;
+        }
+        if (!card.controlledByTarget) {
+            return Match::No;
+        }
+    } else if (who == QLatin1String("Remembered")) {
+        if (!card.rememberedPlayerKnown) {
+            return Match::Unknown;
+        }
+        if (!card.controlledByRememberedPlayer) {
+            return Match::No;
+        }
+    } else {
+        return Match::Unknown;
+    }
+    if (controller < 0) {
+        return Match::Unknown;
+    }
+    const auto it = card.powerExtremes.maxByController.constFind(controller);
+    if (it != card.powerExtremes.maxByController.cend() && card.power < it.value()) {
+        return Match::No; // a greater creature of that controller was read
+    }
+    if (it == card.powerExtremes.maxByController.cend() || card.powerExtremes.unknownControllers.contains(controller)) {
+        return Match::Unknown;
+    }
+    return Match::Yes;
+}
+
 Match ValidSelector::matchTerm(const Term &term, const CardFacts &card, const std::optional<int> &boundX)
 {
     // CR 114.5: an emblem is neither a card nor a permanent, so card/permanent/type bases only match cards,
@@ -1233,7 +1308,9 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
         bool enteredNegated = false;
         QString chosenMode;
         // Games here have no teams: your team is you (Forge's `YourTeamCtrl`).
-        if (prop == QLatin1String("YouCtrl") || prop == QLatin1String("YourTeamCtrl")) {
+        if (prop.startsWith(QLatin1String("greatestPower"))) {
+            m = greatestPowerProp(prop, card);
+        } else if (prop == QLatin1String("YouCtrl") || prop == QLatin1String("YourTeamCtrl")) {
             m = card.youControl ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("ControlledBy TriggeredDefendingPlayer")) {
             // Controlled by the player (or planeswalker controller) the trigger's attacker is attacking.
