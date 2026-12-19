@@ -1,6 +1,7 @@
 #include "server_abilities.h"
 
 #include "server_card.h"
+#include "server_card_effects.h"
 #include "server_cardzone.h"
 #include "server_cast_restrictions.h"
 #include "server_combat.h"
@@ -460,6 +461,17 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
     const AbilityRefusal refusal = checkAbility(face, abilityIndex);
     if (!refusal.reason.isEmpty()) {
         return refused(result, refusal.reason, refusal.unsupported);
+    }
+    // M5c: an Animate's `RemoveThisAbility$ True` hides the ability that made it while its buff stands.
+    {
+        const Server_Player *holder =
+            source->getZone() ? qobject_cast<Server_Player *>(source->getZone()->getPlayer()) : nullptr;
+        for (const EndOfTurnBuff &buff : player->getGame()->getEotBuffs()) {
+            if (buff.removedAbilityIndex == abilityIndex && holder && buff.targetPlayerId == holder->getPlayerId() &&
+                buff.targetCardId == source->getId()) {
+                return refused(result, QStringLiteral("%1 no longer has this ability").arg(source->getName()), false);
+            }
+        }
     }
     rules::ScriptAbility ability;
     rules::AttachSpec::activatedAbility(face, abilityIndex, ability);

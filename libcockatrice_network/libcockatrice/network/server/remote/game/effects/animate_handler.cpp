@@ -338,14 +338,18 @@ public:
         EndOfTurnBuff buff;
         buff.sourceName = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
         buff.addKeywords = spec.keywords;
+        buff.enchantKeywords = spec.enchantKeywords;
         buff.removeKeywords = spec.removeKeywords;
         buff.removeAllAbilities = spec.removeAllAbilities;
+        buff.revertCost = spec.revertCost;
         buff.addTypes = spec.types + spec.subTypes;
         if (spec.duration == rules::AnimateSpec::Permanent) {
             buff.duration = serverrules::Duration::permanent();
         }
         buff.removeCardTypes = spec.removeCardTypes;
         buff.removeSubTypes = spec.removeSubTypes;
+        // M5c: RemoveEnchantmentTypes$ drops the enchantment subtypes; the animation's added ones come after it.
+        buff.removeSubTypes = buff.removeSubTypes || spec.removeEnchantmentTypes;
         buff.removeCreatureTypes = spec.removeCreatureTypes;
         buff.removeLandTypes = spec.removeLandTypes;
         buff.allCreatureTypes = spec.addAllCreatureTypes;
@@ -431,6 +435,17 @@ public:
                 return {}; // already over: nothing is animated
             }
         }
+        if (spec.removeThisAbility) {
+            // M5c: the activated ability that made this animation stops being usable while it stands. Only an
+            // activated ability has an index to hide; a trigger has none.
+            const int index = ctx.spell ? ctx.spell->getOfferedAbility() : -1;
+            if (!ctx.sourcePermanent || !ctx.spell || index < 0) {
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                  QStringLiteral("remove-this-ability:no-index"), QStringLiteral("resolve"));
+                return QStringLiteral("the ability that made this animation can't be named; apply it by hand");
+            }
+            buff.removedAbilityIndex = index;
+        }
         if (!spec.triggers.isEmpty() || !spec.abilities.isEmpty() || !spec.statics.isEmpty()) {
             // The triggers and abilities are SVars of the face that granted them; the offer is a token of that card.
             if (!ctx.spell || ctx.spell->getFaceDown() || !ctx.spell->getActiveFace().isEmpty()) {
@@ -504,6 +519,18 @@ public:
             return {};
         }
         QList<EndOfTurnBuff> buffs;
+        if (ctx.remembered && ctx.library) {
+            // M5c: a later link of this chain (the Licid's Attach) judges the animated card before the buff exists.
+            for (const auto &entry : chosen) {
+                QStringList types = serverrules::factsOf(*ctx.library, entry.second, entry.first == ctx.caster).types;
+                rules::applyTypeChange(types, buff.removeCardTypes, buff.removeSubTypes, buff.removeCreatureTypes,
+                                       buff.addTypes, buff.removeLandTypes);
+                ctx.remembered->plannedTypes.insert(entry.second, types);
+                if (!buff.enchantKeywords.isEmpty()) {
+                    ctx.remembered->plannedEnchant.insert(entry.second, buff.enchantKeywords);
+                }
+            }
+        }
         for (const auto &entry : chosen) {
             EndOfTurnBuff one = buff;
             one.targetPlayerId = entry.first->getPlayerId();
