@@ -123,6 +123,12 @@ const char *kScripts[][2] = {
                   "S:Mode$ ManaBurn | Description$ Losing unspent mana causes life loss.\n"},
     {"keep_opp_bad", "Name:Test Keep Opponent\nManaCost:2 R\nTypes:Artifact\n"
                      "S:Mode$ UnspentMana | ValidPlayer$ Opponent | Description$ Opponents don't lose unspent mana.\n"},
+    {"lose_colorless", "Name:Test Lose Colorless\nManaCost:3\nTypes:Artifact\n"
+                       "R:Event$ LoseMana | ValidPlayer$ You | ActiveZones$ Battlefield | ReplaceWith$ ToC\n"
+                       "SVar:ToC:DB$ ReplaceMana | ReplaceType$ Colorless\n"},
+    {"lose_black", "Name:Test Lose Black\nManaCost:2\nTypes:Artifact\n"
+                   "R:Event$ LoseMana | ValidPlayer$ You | ActiveZones$ Battlefield | ReplaceWith$ ToB\n"
+                   "SVar:ToB:DB$ ReplaceMana | ReplaceType$ B\n"},
 };
 
 std::string makeDeck()
@@ -132,9 +138,9 @@ std::string makeDeck()
         deck.addCard("Forest", "main");
         deck.addCard("Mountain", "main");
     }
-    for (const char *name :
-         {"Test Ritual", "Test Lasting", "Test Lasting", "Test Bolt", "Test Creature Land", "Test Keep You",
-          "Test Keep Red", "Test Keep All", "Test Keep Green All", "Test Keep Conditional", "Test Keep Opponent"}) {
+    for (const char *name : {"Test Ritual", "Test Lasting", "Test Lasting", "Test Bolt", "Test Creature Land",
+                             "Test Keep You", "Test Keep Red", "Test Keep All", "Test Keep Green All",
+                             "Test Keep Conditional", "Test Keep Opponent", "Test Lose Colorless", "Test Lose Black"}) {
         deck.addCard(name, "main");
     }
     for (const char *name : {"Test Burn", "Test Burn Bad"}) {
@@ -632,6 +638,76 @@ TEST_F(EmptyManaPoolsStepTest, ManaBurnWithExtraParamStaysManual)
     game->setActivePhase(4);
     EXPECT_EQ(pool(players[1], "g"), 2) << "unreadable ManaBurn leaves the pool alone";
     EXPECT_EQ(players[1]->getLifeTotal(), before);
+}
+
+TEST_F(EmptyManaPoolsStepTest, LoseManaReplacementConvertsUnspentManaToColorless)
+{
+    startGame();
+    game->setActivePhase(3);
+    ASSERT_NE(put(players[0], "Test Lose Colorless"), nullptr);
+    ASSERT_EQ(incCounter(players[0], "r", 2), Response::RespOk);
+    ASSERT_EQ(incCounter(players[0], "g", 1), Response::RespOk);
+    ASSERT_EQ(incCounter(players[1], "u", 2), Response::RespOk);
+
+    game->setActivePhase(4);
+    EXPECT_EQ(pool(players[0], "x"), 3);
+    EXPECT_EQ(totalPool(players[0]), 3);
+    EXPECT_EQ(pool(players[0], "r"), 0);
+    EXPECT_EQ(totalPool(players[1]), 0) << "ValidPlayer$ You covers only the converter's controller";
+}
+
+TEST_F(EmptyManaPoolsStepTest, LoseManaReplacementConvertsUnspentManaToBlack)
+{
+    startGame();
+    game->setActivePhase(3);
+    ASSERT_NE(put(players[0], "Test Lose Black"), nullptr);
+    ASSERT_EQ(incCounter(players[0], "g", 2), Response::RespOk);
+
+    game->setActivePhase(4);
+    EXPECT_EQ(pool(players[0], "b"), 2);
+    EXPECT_EQ(pool(players[0], "g"), 0);
+}
+
+TEST_F(EmptyManaPoolsStepTest, LoseManaConversionMovesRestrictedManaAndUndoesExactly)
+{
+    startGame();
+    game->setActivePhase(3);
+    ASSERT_NE(put(players[0], "Test Lose Colorless"), nullptr);
+    Server_Card *forest = put(players[0], "Forest");
+    Server_Card *restricted = put(players[0], "Test Creature Land");
+    ASSERT_EQ(tap(players[0], forest), Response::RespOk);
+    ASSERT_EQ(tap(players[0], restricted), Response::RespOk);
+    const int g = rules::ManaPool::indexOf(QLatin1Char('G'));
+    const int c = rules::ManaPool::indexOf(QLatin1Char('C'));
+    ASSERT_EQ(pool(players[0], "g"), 2);
+    ASSERT_EQ(players[0]->restrictedMana().total(g), 1);
+
+    game->setActivePhase(4);
+    EXPECT_EQ(pool(players[0], "g"), 0);
+    EXPECT_EQ(pool(players[0], "x"), 2);
+    EXPECT_EQ(players[0]->restrictedMana().total(g), 0);
+    EXPECT_EQ(players[0]->restrictedMana().total(c), 1) << "the converted lot stays restricted";
+
+    GameEventStorage undoEmpty;
+    ASSERT_EQ(undoMana(players[0], undoEmpty), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "g"), 2);
+    EXPECT_EQ(pool(players[0], "x"), 0);
+    EXPECT_EQ(players[0]->restrictedMana().total(g), 1);
+    EXPECT_EQ(players[0]->restrictedMana().total(c), 0);
+}
+
+TEST_F(EmptyManaPoolsStepTest, LoseManaConversionCausesNoManaBurn)
+{
+    startGame();
+    game->setActivePhase(3);
+    ASSERT_NE(put(players[0], "Test Burn"), nullptr);
+    ASSERT_NE(put(players[0], "Test Lose Colorless"), nullptr);
+    const int before = players[0]->getLifeTotal();
+    ASSERT_EQ(incCounter(players[0], "g", 2), Response::RespOk);
+
+    game->setActivePhase(4);
+    EXPECT_EQ(pool(players[0], "x"), 2);
+    EXPECT_EQ(players[0]->getLifeTotal(), before) << "converted mana is not lost, so it does not burn";
 }
 
 } // namespace

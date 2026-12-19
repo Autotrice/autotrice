@@ -16,6 +16,7 @@
 #include "server_protocolhandler.h"
 #include "server_room.h"
 
+#include <QDateTime>
 #include <QSet>
 #include <QString>
 #include <gtest/gtest.h>
@@ -140,7 +141,7 @@ protected:
         ASSERT_EQ(send(h, joinRoom), Response::RespOk);
     }
 
-    int createLobby(bool commander = false, int rounds = 0, int podSize = 0)
+    int createLobby(bool commander = false, int rounds = 0, int podSize = 0, int roundMinutes = 0)
     {
         CommandContainer cont;
         cont.set_room_id(1);
@@ -157,6 +158,9 @@ protected:
         }
         if (podSize > 0) {
             cmd.set_event_pod_size(podSize);
+        }
+        if (roundMinutes > 0) {
+            cmd.set_event_round_minutes(roundMinutes);
         }
         cont.add_room_command()->MutableExtension(Command_CreateGame::ext)->CopyFrom(cmd);
         EXPECT_EQ(send(*players[0], cont), Response::RespOk);
@@ -455,6 +459,17 @@ TEST_F(PrereleaseEventTest, TheHostChoosesRoundsAndPodSize)
     for (const auto &table : round1.tables()) {
         EXPECT_LE(table.players_size(), 3);
     }
+}
+
+TEST_F(PrereleaseEventTest, ThePairingsCarryTheRoundClock)
+{
+    const int lobby = createLobby(false, 0, 0, 30); // 30-minute rounds
+    ASSERT_EQ(join(*players[1], lobby), Response::RespOk);
+    ASSERT_EQ(nextRound(*players[0], lobby), Response::RespOk);
+    const Event_PrereleasePairings &round1 = players[1]->pairings.first();
+    const qint64 now = QDateTime::currentSecsSinceEpoch();
+    EXPECT_GE(round1.round_end_time(), now + 29 * 60);
+    EXPECT_LE(round1.round_end_time(), now + 31 * 60);
 }
 
 TEST_F(PrereleaseEventTest, LeavingTheLobbyDropsAPlayerFromLaterRounds)

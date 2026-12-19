@@ -109,6 +109,8 @@ message Command_CreateGame {
     optional uint32 event_rounds = 21;
     // sealed Commander: players per pod (2-4, default 4)
     optional uint32 event_pod_size = 22;
+    // minutes per round of the event clock (1-600, default 50; shown to the players, not enforced)
+    optional uint32 event_round_minutes = 23;
 }
 
 // Host only: start the draft of a draft event game. Every seated player's client then collates its packs from
