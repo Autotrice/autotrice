@@ -292,6 +292,27 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             }
             return {};
         }
+        case Kind::DiscardedCards: {
+            // COST-PAID-LKI: the cards an activated ability's discard cost paid, recorded as objects on the ability
+            // token. Only the same object is read (CR 400.7): a card that moved again since is not it.
+            if (!ctx.spell) {
+                return QStringLiteral("this effect reads a discarded card of another resolve; resolve it by hand");
+            }
+            const QList<RememberedObject> &objects = ctx.spell->getPaidDiscardedObjects();
+            if (objects.isEmpty()) {
+                return QStringLiteral("no card was discarded to pay for this; resolve it by hand");
+            }
+            for (const RememberedObject &object : objects) {
+                Server_Card *card = sameObject(object);
+                if (!card) {
+                    return QStringLiteral("the discarded card has moved since it was paid; resolve it by hand");
+                }
+                if (const QString reason = add(card); !reason.isEmpty()) {
+                    return reason;
+                }
+            }
+            return {};
+        }
         case Kind::ChosenCard:
         case Kind::Imprinted: {
             // CHOSEN-STATE: the cards chosen earlier in this resolve, else the ones kept on the source permanent.

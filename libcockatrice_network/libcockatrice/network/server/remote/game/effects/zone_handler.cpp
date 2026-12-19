@@ -1639,6 +1639,7 @@ public:
             destination == QLatin1String(ZoneNames::DECK) &&
             (origin == QLatin1String(ZoneNames::HAND) || origin == QLatin1String(ZoneNames::GRAVE));
         const bool shuffleAfter = spec.shuffle && origin != QLatin1String(ZoneNames::DECK) && !shufflePick;
+        // DiscardedCards is not in the refused list below: planCards shuffles it in (it reads the paid discard).
         if (shuffleAfter && (stackLink || destination != QLatin1String(ZoneNames::DECK) ||
                              (origin != QLatin1String(ZoneNames::TABLE) && origin != QLatin1String(ZoneNames::GRAVE)) ||
                              (!ctx.targeted && (spec.defined.isEmpty() || spec.defined == QLatin1String("Remembered") ||
@@ -3508,6 +3509,19 @@ private:
             if (defenderPlayerId >= 0) {
                 out.effects.append(std::make_shared<EnterAttackingDefenderEffect>(ctx.game, attackerCard, attackerCtrl,
                                                                                   defenderPlayerId));
+            }
+        }
+        // CHANGEZONE-V4: `Shuffle$ True` into a library shuffles each owner's library after the moves, as the move path
+        // for arrows does; an undo then refuses (the old order is not kept).
+        if (spec.shuffle && destination == QLatin1String(ZoneNames::DECK)) {
+            QList<Server_Player *> shuffled;
+            for (Server_Card *card : cards) {
+                Server_CardZone *zone = card->getZone();
+                auto *owner = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+                if (owner && !shuffled.contains(owner)) {
+                    shuffled.append(owner);
+                    out.effects.append(effecthandlers::makeShuffleEffect(owner));
+                }
             }
         }
         return {};

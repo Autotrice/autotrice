@@ -1168,7 +1168,7 @@ TargetKeywordVerdict targetKeywordVerdict(const rules::CardScriptLibrary &librar
                 reason = QStringLiteral("%1 has Hexproof and can't be targeted by an opponent").arg(card->getName());
                 return TargetKeywordVerdict::Blocked;
             }
-            const rules::ValidSelector selector = rules::ValidSelector::parse(quality);
+            const rules::ValidSelector selector = rules::keywordQualitySelector(quality);
             rules::Match match = rules::Match::Unknown;
             if (selector.isSupported() && targeting) {
                 match = selector.matches(serverrules::factsOf(library, targeting, false));
@@ -1229,7 +1229,7 @@ TargetKeywordVerdict targetKeywordVerdict(const rules::CardScriptLibrary &librar
                     unknown = true;
                     break;
                 }
-                const rules::ValidSelector selector = rules::ValidSelector::parse(quality);
+                const rules::ValidSelector selector = rules::keywordQualitySelector(quality);
                 if (!selector.isSupported() || !targeting ||
                     selector.matches(serverrules::factsOf(library, targeting, false)) != rules::Match::No) {
                     unknown = true;

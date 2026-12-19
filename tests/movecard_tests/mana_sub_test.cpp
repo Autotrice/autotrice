@@ -406,7 +406,9 @@ Server_CardZone *zoneOf(Server_Player *player, const char *name)
 
 TEST(ManaSubParseTest, RidersTheResolverRunsAreSupportedAndTheRestKeepRefusing)
 {
-    const auto one = [](const char *text) { return rules::manaAbilities(rules::CardScript::parse(text).faces[0]).value(0); };
+    const auto one = [](const char *text) {
+        return rules::manaAbilities(rules::CardScript::parse(text).faces[0]).value(0);
+    };
     for (const char *name : {"Test Gainer", "Test Drawer", "Test Leech", "Test Chain", "Test Cryptex", "Test Bauble",
                              "Test Burn", "Test Roller", "Test Camp", "Test Delayer"}) {
         for (const auto &[path, text] : kScripts) {

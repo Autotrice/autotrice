@@ -5,6 +5,7 @@
 
 #include "game/game_config.h"
 #include "game/server_arrow.h"
+#include "game/server_cant_target.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
@@ -53,11 +54,11 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/script_support.h>
-#include "game/server_cant_target.h"
 #include <libcockatrice/rules/unless_spec.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -134,6 +135,7 @@ const char *kScripts[][2] = {
                    "A:SP$ Pump | Defined$ You | KW$ Hexproof:Card.Black:black\n"},
     {"quake", "Name:Test Quake\nManaCost:2 R\nTypes:Sorcery\n"
               "A:SP$ DamageAll | ValidPlayers$ Player | NumDmg$ 2\n"},
+    {"blackbolt", "Name:Test Black Bolt\nManaCost:B\nTypes:Instant\nA:SP$ Tap | ValidTgts$ Creature\n"},
 };
 
 /// The Forge cardsfolder: FORGE_CARDSFOLDER is the folder itself, or the Forge checkout root.
@@ -149,7 +151,8 @@ QString cardsFolder()
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Shock", "Shock", "Test Hex Cloak", "Test Shroud Cloak", "Test Long Hex", "Test Group Hex", "Test All Hex", "Test Quality Hex", "Test Bear", "Test Quake"}) {
+    for (const char *name : {"Shock", "Shock", "Test Hex Cloak", "Test Shroud Cloak", "Test Long Hex", "Test Group Hex",
+                             "Test All Hex", "Test Quality Hex", "Test Black Bolt", "Test Bear", "Test Quake"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -376,10 +379,10 @@ protected:
     }
 };
 
-
 TEST_F(PlayerHexproofEffectTest, SupportCheckReadsOnlyHexproofAndShroud)
 {
-    for (const char *name : {"Test Hex Cloak", "Test Shroud Cloak", "Test Long Hex", "Test Group Hex", "Test All Hex"}) {
+    for (const char *name : {"Test Hex Cloak", "Test Shroud Cloak", "Test Long Hex", "Test Group Hex", "Test All Hex",
+                             "Test Quality Hex"}) {
         const auto lookup = server.library.find(QString::fromLatin1(name));
         ASSERT_TRUE(lookup) << name;
         const rules::FaceSupport support = rules::checkSupport(lookup.script->faces[lookup.face]);
@@ -388,13 +391,6 @@ TEST_F(PlayerHexproofEffectTest, SupportCheckReadsOnlyHexproofAndShroud)
             EXPECT_TRUE(a.reasons.isEmpty()) << name << ": " << a.reasons.join(", ").toStdString();
         }
     }
-    const auto quality = server.library.find(QStringLiteral("Test Quality Hex"));
-    ASSERT_TRUE(quality);
-    bool manual = false;
-    for (const rules::AbilitySupport &a : rules::checkSupport(quality.script->faces[quality.face]).abilities) {
-        manual = manual || !a.reasons.isEmpty();
-    }
-    EXPECT_TRUE(manual) << "a quality hexproof on a player stays manual";
     auto parse = [](const char *text) { return rules::ScriptAbility::parse(QString::fromLatin1(text)); };
     EXPECT_TRUE(rules::isPlayerKeywordPump(parse("DB$ Pump | Defined$ You | KW$ Hexproof")));
     EXPECT_TRUE(rules::isPlayerKeywordPump(parse("DB$ Pump | Defined$ Player | KW$ Hexproof & Shroud")));
@@ -547,13 +543,20 @@ TEST_F(PlayerHexproofEffectTest, PlayersGainHexproofGivesEveryLivingPlayerOne)
     EXPECT_TRUE(serverrules::cantTargetPlayerRefusal(game, server.library, players[1], shock, players[1]).isEmpty());
 }
 
-TEST_F(PlayerHexproofEffectTest, QualityHexproofAndAutomationOffAutomateNothing)
+TEST_F(PlayerHexproofEffectTest, QualityHexproofStopsOnlyThatQuality)
 {
     startGame();
     Server_Card *quality = place(players[0], "Test Quality Hex", ZoneNames::STACK);
     ASSERT_NE(quality, nullptr);
-    resolveCmd(players[0], quality);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    ASSERT_EQ(resolveCmd(players[0], quality), Response::RespOk);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->getEotBuffs()[0].addKeywords, (QStringList{"Hexproof:Card.Black:black"}));
+    Server_Card *black = place(players[1], "Test Black Bolt", ZoneNames::STACK);
+    ASSERT_NE(black, nullptr);
+    EXPECT_FALSE(serverrules::cantTargetPlayerRefusal(game, server.library, players[1], black, players[0]).isEmpty());
+    Server_Card *red = place(players[1], "Shock", ZoneNames::STACK);
+    ASSERT_NE(red, nullptr);
+    EXPECT_TRUE(serverrules::cantTargetPlayerRefusal(game, server.library, players[1], red, players[0]).isEmpty());
 }
 
 TEST_F(PlayerHexproofEffectTest, AutomationOffAutomatesNothing)

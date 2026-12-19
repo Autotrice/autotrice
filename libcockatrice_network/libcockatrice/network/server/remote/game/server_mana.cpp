@@ -446,6 +446,34 @@ QString reflectedOptions(const rules::ManaAbility &ability,
 {
     known = true;
     QString letters;
+    const QList<QPair<QString, QChar>> names = {
+        {"White", 'W'}, {"Blue", 'U'}, {"Black", 'B'}, {"Red", 'R'}, {"Green", 'G'}};
+    const auto addColors = [&](const rules::CardFacts &facts) {
+        if (!facts.colorsKnown) {
+            known = false;
+            return;
+        }
+        for (const auto &c : names) {
+            if (facts.colors.contains(c.first)) {
+                letters.append(c.second);
+            }
+        }
+    };
+    if (ability.reflectImprinted) {
+        // MANA-REFLECT-IMPRINT: the colours of the card imprinted on the source (Chrome Mox), not of the board.
+        for (const Server_Card *imprinted : self ? self->getImprintedCards() : QList<Server_Card *>()) {
+            if (imprinted && !imprinted->getFaceDown()) {
+                addColors(serverrules::factsOf(library, imprinted, true, false));
+            }
+        }
+        QString ordered;
+        for (const QChar c : QStringLiteral("WUBRGC")) {
+            if (letters.contains(c) && (c != QLatin1Char('C') || ability.reflectType)) {
+                ordered.append(c);
+            }
+        }
+        return ordered;
+    }
     for (Server_Player *other : serverrules::livePlayers(game)) {
         const Server_CardZone *table = other->getZones().value(ZoneNames::TABLE, nullptr);
         if (!table) {
@@ -466,18 +494,7 @@ QString reflectedOptions(const rules::ManaAbility &ability,
             }
             if (ability.reflectIs) {
                 // MANA-QW `ReflectProperty$ Is`: the permanent's own colours.
-                const rules::CardFacts facts = serverrules::factsOf(library, card, other == player, false);
-                if (!facts.colorsKnown) {
-                    known = false;
-                    continue;
-                }
-                const QList<QPair<QString, QChar>> names = {
-                    {"White", 'W'}, {"Blue", 'U'}, {"Black", 'B'}, {"Red", 'R'}, {"Green", 'G'}};
-                for (const auto &c : names) {
-                    if (facts.colors.contains(c.first)) {
-                        letters.append(c.second);
-                    }
-                }
+                addColors(serverrules::factsOf(library, card, other == player, false));
                 continue;
             }
             if (game->getAutomateCardEffects() && abilityLossOf(game, library, card).kind == AbilityLossKind::Unknown) {

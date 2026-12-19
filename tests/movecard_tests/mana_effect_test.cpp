@@ -253,12 +253,12 @@ TEST_F(ManaEffectTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Mana | Produced$ Combo B R")), QStringList{});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Mana | Produced$ Combo B Bogus")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Mana | Produced$ W U | Amount$ 2")).isEmpty());
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Mana | Produced$ Any | PersistentMana$ True")),
-              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Mana | Produced$ Any | PersistentMana$ True")), QStringList{});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Mana | Produced$ R | PersistentMana$ Maybe")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Mana | Produced$ R | Bogus$ 1")).isEmpty());
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Mana | Produced$ Any | Amount$ 2 | RestrictValid$ Spell.cmcGE4")),
-              QStringList{});
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse("DB$ Mana | Produced$ Any | Amount$ 2 | RestrictValid$ Spell.cmcGE4")),
+        QStringList{});
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("Mana")), nullptr);
 }
 
@@ -477,7 +477,8 @@ TEST_F(ManaEffectTest, UnrestrictedManaPostsNoRestrictionNotice)
     for (const GameEventStorageItem *item : ges.getGameEventList()) {
         const GameEvent &event = item->getGameEvent();
         if (event.HasExtension(Event_GameLogNotice::ext)) {
-            EXPECT_NE(event.GetExtension(Event_GameLogNotice::ext).notice_type(), Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+            EXPECT_NE(event.GetExtension(Event_GameLogNotice::ext).notice_type(),
+                      Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
         }
     }
 }

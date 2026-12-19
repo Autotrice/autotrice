@@ -317,6 +317,34 @@ bool isGainLifeThenTail(const QString &svarName, const QMap<QString, QString> &s
 }
 } // namespace
 
+ValidSelector counterShieldSelector(const ScriptAbility &line)
+{
+    if (line.kind != QLatin1String("Event") || line.api != QLatin1String("Counter") ||
+        line.param(QStringLiteral("Layer")).trimmed() != QLatin1String("CantHappen") ||
+        line.has(QStringLiteral("ValidCard")) || line.has(QStringLiteral("ActiveZones")) ||
+        !line.has(QStringLiteral("ValidSA"))) {
+        return {};
+    }
+    for (const auto &param : line.params) {
+        if (param.first != QLatin1String("ValidSA") && param.first != QLatin1String("Layer") &&
+            !param.first.endsWith(QLatin1String("Description"))) {
+            return {}; // an event detail the server doesn't read
+        }
+    }
+    QStringList spells;
+    for (const QString &part : line.param(QStringLiteral("ValidSA")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString text = part.trimmed();
+        if (text != QLatin1String("Spell") && !text.startsWith(QLatin1String("Spell."))) {
+            return {}; // an ability, not a spell
+        }
+        spells.append(QStringLiteral("Card") + text.mid(5));
+    }
+    if (spells.isEmpty()) {
+        return {};
+    }
+    return ValidSelector::parse(spells.join(QLatin1Char(',')));
+}
+
 EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap<QString, QString> &svars)
 {
     EffectReplacementLine out;
@@ -401,6 +429,16 @@ bool isDelayedTriggerLine(const QString &svarValue)
 {
     return isDelayedLine(ScriptAbility::parse(svarValue));
 }
+
+namespace
+{
+/// The `RememberObjects$` forms of a delayed trigger that carry a player, not a card.
+const QSet<QString> &delayedPlayerForms()
+{
+    static const QSet<QString> forms = {"RememberedController"};
+    return forms;
+}
+} // namespace
 
 bool effectTriggerRemembers(const QString &svarValue)
 {
@@ -724,6 +762,9 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
                                                              {"TriggeredAttackerLKICopy", TriggeredObject::Attacker},
                                                              {"TriggeredBlockerLKICopy", TriggeredObject::Blocker},
                                                              {"TriggeredTargetLKICopy", TriggeredObject::Target}};
+    // A delayed trigger may also carry a player instead of cards (`: RememberedController`, the controller of the
+    // cards an earlier link remembered): the Execute chain reads it as `Remembered` for a player effect.
+    const QSet<QString> &playerForms = delayedPlayerForms();
     spec.triggeredObject = triggered.value(spec.rememberObjects, TriggeredObject::None);
     if (spec.triggeredObject != TriggeredObject::None) {
         if (mode != QLatin1String("Phase")) {
@@ -732,7 +773,8 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
         r.append(unsafeRememberedReaders(link, svars));
     }
     if (link.has(QStringLiteral("RememberObjects")) && !forms.contains(spec.rememberObjects) &&
-        !filtered.contains(spec.rememberObjects) && spec.triggeredObject == TriggeredObject::None) {
+        !filtered.contains(spec.rememberObjects) && !playerForms.contains(spec.rememberObjects) &&
+        spec.triggeredObject == TriggeredObject::None) {
         r << QStringLiteral("delayed:RememberObjects.") + spec.rememberObjects;
     }
     if (link.has(QStringLiteral("ConditionDefined")) || link.has(QStringLiteral("ConditionPresent"))) {
@@ -772,7 +814,8 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
         }());
         r.append(checkEffectTriggerLine(scratch, trigger,
                                         link.has(QStringLiteral("RememberObjects")) || spec.rememberNumber));
-        // F3-10: a delayed trigger carries cards or a number, never a player.
+        // F3-10: a delayed trigger carries cards, a number or (RememberedController) a player; its own
+        // `ValidPlayer$ Remembered` filter is still not read.
         if (TriggerSpec::parse(trigger).player == TriggerSpec::PlayerFilter::Remembered) {
             r << QStringLiteral("delayed:Phase.ValidPlayer");
         }
@@ -1255,6 +1298,12 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             }
             const EffectReplacementLine read = effectReplacementLine(svars.value(name), svars);
             const ScriptAbility &line = read.line;
+            if (!counterShieldSelector(line).source.isEmpty()) {
+                // "Spells you control can't be countered": the server keeps the line; a Counter aimed at a shielded
+                // spell is refused rather than run (the shield itself is not applied yet).
+                spec.replacements.append(name);
+                continue;
+            }
             // A prevention line's `ValidSource$` / `ValidTarget$`, or a Moved line's `ValidCard$`, reads the
             // remembered cards; anything else naming `Remembered` keeps the line manual.
             const bool readsRemembered = read.sourceRemembered || read.targetRemembered || read.cardRemembered;

@@ -2710,6 +2710,14 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     }
                 }
             }
+            // FX-S4-PLAYER: the players a delayed trigger or Effect carried (a countered spell's controller).
+            if (entry->remembersPlayer) {
+                for (int id : entry->rememberedPlayers) {
+                    if (!delayedPlayers.contains(id)) {
+                        delayedPlayers.append(id);
+                    }
+                }
+            }
             if (const QStringList why = rules::checkEffectTriggerLine(
                     face, triggerLine, rules::effectTriggerRemembers(face.svars.value(triggerSvar)));
                 !why.isEmpty()) {
@@ -2721,6 +2729,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             }
             firstLink = rules::ScriptAbility::parse(face.svars.value(execute));
             triggerScope = rules::triggerScopeFor(triggerLine);
+            // A delayed trigger that carries a player: the chain reads it as `Remembered` (Draw).
+            triggerScope.hasRememberedPlayer = !delayedPlayers.isEmpty();
         } else if (rules::isSagaOffer(index)) {
             // A Saga's lore counter or chapter: its link comes from the K:Chapter line, not from a T: line.
             if (const QString why = rules::sagaOfferLink(face, index, &firstLink); !why.isEmpty()) {
@@ -4823,8 +4833,12 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     legalTotal += int(picked.size());
                     linkTargets[range.index] = picked;
                 }
-                if (legalTotal == 0) {
-                    fizzled = true;
+                // CR 608.2b: it fizzles only when a target it was required to have is gone; an optional target
+                // (`TargetMin$ 0`) with nothing legal is simply not taken.
+                for (const LinkRange &range : ranges) {
+                    if (legalTotal == 0 && range.min > 0) {
+                        fizzled = true;
+                    }
                 }
             } else {
                 std::sort(arrows.begin(), arrows.end(),
@@ -4937,12 +4951,13 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     legalTotal += int(found.size());
                     linkTargets[ranges.at(i).index] = found;
                 }
-                // A spell whose amounts worked out to no targets at all has nothing to fizzle on.
-                bool anyTargetsWanted = false;
+                // A spell whose amounts worked out to no targets at all has nothing to fizzle on; an optional target
+                // (`TargetMin$ 0`) with nothing legal is simply not taken (CR 608.2b).
+                bool anyTargetsNeeded = false;
                 for (const LinkRange &range : ranges) {
-                    anyTargetsWanted = anyTargetsWanted || range.max > 0;
+                    anyTargetsNeeded = anyTargetsNeeded || range.min > 0;
                 }
-                if (legalTotal == 0 && anyTargetsWanted) {
+                if (legalTotal == 0 && anyTargetsNeeded) {
                     fizzled = true;
                 }
             }
@@ -7336,6 +7351,13 @@ QString runResolveSegment(SegmentContext &seg,
                     step.controller = ctr.controller;
                     steps.append(step);
                     ++supportedEffects;
+                }
+                // RememberTargets$ True: the countered spell is the chain's remembered card (a later DelayedTrigger
+                // reads its controller or the card itself as `Remembered`).
+                if (link.param(QStringLiteral("RememberTargets")).trimmed() == QLatin1String("True") &&
+                    !remembered.cards.contains(ctr.card)) {
+                    remembered.cards.append(ctr.card);
+                    remembered.produced = true;
                 }
             }
         } else if (api == QLatin1String("DealDamage") || api == QLatin1String("DamageAll")) {

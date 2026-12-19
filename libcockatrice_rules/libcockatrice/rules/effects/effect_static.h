@@ -2,6 +2,7 @@
 #define COCKATRICE_RULES_EFFECTS_EFFECT_STATIC_H
 
 #include "../card_script.h"
+#include "../valid_selector.h"
 
 #include <QMap>
 #include <QString>
@@ -156,6 +157,12 @@ struct EffectReplacementLine
 };
 /// @p svars lets the line's `ReplaceWith$` body be read (RX1); without it only the plain `Prevent$ True` form is.
 EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap<QString, QString> &svars = {});
+
+/// `Event$ Counter | ValidSA$ Spell[.<props>] | Layer$ CantHappen` held by an Effect (no `ValidCard$`, no
+/// `ActiveZones$`): "spells you control can't be countered this turn". Returns the selector of the shielded spells,
+/// judged with the Effect's controller as "you"; a selector whose source is empty when the line is not that shape. The
+/// server can't apply the prevention yet, so a Counter aimed at a shielded spell is refused rather than run.
+ValidSelector counterShieldSelector(const ScriptAbility &line);
 
 struct ZoneKeywordGrant;
 

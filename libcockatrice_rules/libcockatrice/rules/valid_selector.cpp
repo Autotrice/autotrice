@@ -798,6 +798,17 @@ Match colorPropMatch(const QString &prop, const CardFacts &card)
 
 } // namespace
 
+ValidSelector keywordQualitySelector(const QString &quality)
+{
+    const QString q = quality.trimmed();
+    static const QSet<QString> colors = {"White", "Blue", "Black", "Red", "Green"};
+    const bool colorWord = colors.contains(q) || q == QLatin1String("Colorless") || q == QLatin1String("MonoColor") ||
+                           q == QLatin1String("MultiColor") ||
+                           (q.startsWith(QLatin1String("non")) && colors.contains(q.mid(3)));
+    // A bare colour is a card property; without the `Card` base it would be read as a (nonexistent) card type.
+    return ValidSelector::parse(colorWord ? QStringLiteral("Card.") + q : q);
+}
+
 bool keywordsHaveDevoid(const QStringList &keywords)
 {
     for (const QString &k : keywords) {

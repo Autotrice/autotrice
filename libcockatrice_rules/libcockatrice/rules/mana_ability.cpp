@@ -152,13 +152,17 @@ void parseReflected(const ScriptAbility &ability, ManaAbility &out)
         out.unsupported << QStringLiteral("reflect-kind:%1").arg(colorOrType);
     }
     const QString valid = ability.param(QStringLiteral("Valid")).trimmed();
-    if (valid.startsWith(QLatin1String("Defined")) || valid.isEmpty()) {
+    if (valid == QLatin1String("Defined.Imprinted") && out.reflectIs) {
+        // MANA-REFLECT-IMPRINT: the card imprinted on this permanent (Chrome Mox), read by the server at tap time.
+        out.reflectImprinted = true;
+    } else if (valid.startsWith(QLatin1String("Defined")) || valid.isEmpty()) {
         out.unsupported << QStringLiteral("reflect-valid:%1").arg(valid);
         return;
-    }
-    out.reflectValid = ValidSelector::parse(valid);
-    for (const QString &part : out.reflectValid.unsupported) {
-        out.unsupported << QStringLiteral("valid:") + part;
+    } else {
+        out.reflectValid = ValidSelector::parse(valid);
+        for (const QString &part : out.reflectValid.unsupported) {
+            out.unsupported << QStringLiteral("valid:") + part;
+        }
     }
     for (const QString &key : {QStringLiteral("SubAbility"), QStringLiteral("RestrictValid")}) {
         if (ability.has(key)) {
