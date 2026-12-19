@@ -887,9 +887,11 @@ bool plainReturnAttacks(const rules::ScriptAbility &link,
         (!targeted && spec.defined != QLatin1String("Self"))) {
         return false;
     }
-    for (const char *key : {"RememberChanged", "RememberTargets", "RememberLKI", "ForgetOtherRemembered", "Imprint",
-                            "GainControl", "DefinedPlayer", "TargetsWithDefinedController", "WithCountersType",
-                            "WithCountersAmount", "StaticEffect", "FaceDown", "Transformed", "AttachedTo"}) {
+    // Q6b: remembering the card (`RememberChanged$`, Olivia, Crimson Bride) and counters put on as it enters
+    // (Phoenix Chick) are planned before the attack, so they ride along.
+    for (const char *key :
+         {"RememberTargets", "RememberLKI", "ForgetOtherRemembered", "Imprint", "GainControl", "DefinedPlayer",
+          "TargetsWithDefinedController", "StaticEffect", "FaceDown", "Transformed", "AttachedTo"}) {
         if (link.has(QLatin1String(key))) {
             return false;
         }
@@ -1676,10 +1678,16 @@ public:
             (!spec.attachedTo.isEmpty() || !spec.attachedToPlayer.isEmpty())) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
-        // `AtRandom$ True` is read only by the untargeted hand or graveyard pick (planChosen).
-        if (spec.atRandom &&
-            (ctx.targeted || !spec.defined.isEmpty() || graveOrExile || !spec.chooser.isEmpty() ||
-             (origin != QLatin1String(ZoneNames::HAND) && origin != QLatin1String(ZoneNames::GRAVE)))) {
+        // Q6b: a pool bounded by the cards a Defined$ value names (or the source's exiled-with cards) can be picked at
+        // random too; planChosen reads it.
+        const bool boundedRandom =
+            !spec.chooseFromDefined.isEmpty() ||
+            (origin == QLatin1String(ZoneNames::EXILE) &&
+             link.param(QStringLiteral("ChangeType")).contains(QLatin1String("ExiledWithSource")));
+        // `AtRandom$ True` is otherwise read only by the untargeted hand or graveyard pick (planChosen).
+        if (spec.atRandom && (ctx.targeted || !spec.defined.isEmpty() || graveOrExile || !spec.chooser.isEmpty() ||
+                              (!boundedRandom && origin != QLatin1String(ZoneNames::HAND) &&
+                               origin != QLatin1String(ZoneNames::GRAVE)))) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
         // W13-CHOOSER: only the picks read Chooser$; a library search only when the searcher is the chooser.
@@ -1759,8 +1767,13 @@ public:
         const bool triggeredGrave =
             !ctx.targeted && origin == QLatin1String(ZoneNames::GRAVE) &&
             (definedKind == rules::DefinedSpec::Triggered || definedKind == rules::DefinedSpec::TriggeredNew);
-        const bool transformedGrave =
-            triggeredGrave && spec.transformed && destination == QLatin1String(ZoneNames::TABLE) && !spec.faceDown;
+        // Q6b: the card returns transformed from a graveyard: the trigger's card, or the card itself
+        // (`Defined$ Self`, a saga or a creature whose dies-trigger returns it: Skin Invasion, Journey to Eternity),
+        // with counters and a control change as any other return.
+        const bool selfGrave =
+            !ctx.targeted && spec.defined == QLatin1String("Self") && origin == QLatin1String(ZoneNames::GRAVE);
+        const bool transformedGrave = (triggeredGrave || selfGrave) && spec.transformed &&
+                                      destination == QLatin1String(ZoneNames::TABLE) && !spec.faceDown;
         // ZONE-COUNTERS (triggered return): "when this dies, return it with a counter on it", with or without
         // Transformed$ (Luminous Broodmoth, Kastral's finality counter, Ojer Axonil).
         const bool triggeredGraveCounters = triggeredGrave && destination == QLatin1String(ZoneNames::TABLE);
@@ -1887,7 +1900,7 @@ public:
                                  origin == QLatin1String(ZoneNames::DECK);
             if ((!sourceOk && !spellOk) || !ctx.remembered ||
                 (!spec.defined.isEmpty() && spec.defined != QLatin1String("Targeted") &&
-                 spec.defined != QLatin1String("Self") && !spellOk) ||
+                 spec.defined != QLatin1String("Self") && spec.defined != QLatin1String("Remembered") && !spellOk) ||
                 (!ctx.targeted && spec.defined.isEmpty() && origin != QLatin1String(ZoneNames::HAND))) {
                 return QStringLiteral("this imprints on a permanent the server can't follow; resolve it by hand");
             }
@@ -2869,6 +2882,22 @@ private:
     {
         const QString manual = QStringLiteral("this ChangeZone is not resolved by the server yet");
         const bool fromHand = origin == QLatin1String(ZoneNames::HAND);
+        // Q6b: `ChooseFromDefined$` bounds the pick to the cards a Defined$ value names (`TriggeredCards`,
+        // `Remembered`, `ExiledWithSource`...). They may still be in another zone while the chain is planned (an
+        // earlier link of this resolve moves them), so they are looked for anywhere.
+        const bool chooseBounded = !spec.chooseFromDefined.isEmpty();
+        QList<Server_Card *> choosePool;
+        if (chooseBounded) {
+            QList<EffectTarget> named;
+            if (const QString reason = definedresolver::resolveCardsAnywhere(
+                    rules::DefinedSpec::parse(spec.chooseFromDefined), ctx, named);
+                !reason.isEmpty()) {
+                return reason;
+            }
+            for (const EffectTarget &each : named) {
+                choosePool.append(each.card);
+            }
+        }
         // P3d1: "put a card an opponent owns from exile into its owner's graveyard": the caster picks among the other
         // players' exile, and each card goes to its owner's graveyard.
         const QStringList oppAlternatives = spec.changeType.split(QLatin1Char(','));
@@ -2933,13 +2962,17 @@ private:
         const QStringList alternatives = each.isEmpty() ? valid.split(QLatin1Char(',')) : each;
         // J4d: "put a creature card exiled with this onto the battlefield under your control": the cards the source's
         // exiled-with records name, in any player's exile (a card exiled from an opponent's zone stays there).
+        // Q6b: the pool is bounded by the cards a Defined$ value names, so a pick among them may carry a control
+        // change or a random selection like any other pick of known cards.
+        const bool boundedPool = chooseBounded || (origin == QLatin1String(ZoneNames::EXILE) &&
+                                                   valid.contains(QLatin1String("ExiledWithSource")));
         const bool exiledWithPick =
             origin == QLatin1String(ZoneNames::EXILE) && spec.origins.size() == 1 && spec.gainControl &&
             !link.has(QStringLiteral("DefinedPlayer")) && !link.has(QStringLiteral("ValidTgts")) && !spec.atRandom &&
             destination == QLatin1String(ZoneNames::TABLE) && valid.contains(QLatin1String("ExiledWithSource"));
         const bool anyGrave =
-            !fromHand && !exiledWithPick && spec.gainControl && !link.has(QStringLiteral("DefinedPlayer")) &&
-            !link.has(QStringLiteral("ValidTgts")) &&
+            !fromHand && !exiledWithPick && !boundedPool && spec.gainControl &&
+            !link.has(QStringLiteral("DefinedPlayer")) && !link.has(QStringLiteral("ValidTgts")) &&
             !std::all_of(alternatives.cbegin(), alternatives.cend(), [](const QString &each) {
                 return each.contains(QLatin1String("YouOwn")) || each.contains(QLatin1String("YouCtrl"));
             });
@@ -2969,9 +3002,9 @@ private:
         const bool commandOnly = origin == QLatin1String(ZoneNames::COMMAND);
         const bool exileOnly = (origin == QLatin1String(ZoneNames::EXILE) || commandOnly) && !graveOrExile;
         if (exileOnly &&
-            (anyGrave || (spec.gainControl && !exiledWithPick) || spec.atRandom || spec.reorder || spec.shuffle ||
-             spec.imprint || !spec.withCountersType.isEmpty() || destination == QLatin1String(ZoneNames::EXILE) ||
-             destination == QLatin1String(ZoneNames::DECK))) {
+            (anyGrave || (spec.gainControl && !exiledWithPick && !boundedPool) || (spec.atRandom && !boundedPool) ||
+             spec.reorder || spec.shuffle || spec.imprint || !spec.withCountersType.isEmpty() ||
+             destination == QLatin1String(ZoneNames::EXILE) || destination == QLatin1String(ZoneNames::DECK))) {
             return manual;
         }
         QList<QList<Server_Card *>> matching(selectors.size()); // per type of EACH; one list otherwise
@@ -2987,7 +3020,7 @@ private:
                     owners.append(p);
                 }
             }
-        } else if (anyGrave || exiledWithPick) {
+        } else if (anyGrave || exiledWithPick || !choosePool.isEmpty()) {
             for (Server_Player *p : ctx.players) {
                 if (p != caster) {
                     owners.append(p);
@@ -2996,7 +3029,20 @@ private:
         }
         for (Server_Player *p : owners) {
             Server_CardZone *zone = p->getZones().value(origin);
-            QList<Server_Card *> cards = zone ? zone->getCards() : QList<Server_Card *>();
+            // Q6b: a pick bounded by `ChooseFromDefined$` takes its cards from that list, wherever they are now (an
+            // earlier link of this resolve may still move them into the origin zone).
+            QList<Server_Card *> cards;
+            if (chooseBounded) {
+                for (Server_Card *card : choosePool) {
+                    Server_CardZone *at = card->getZone();
+                    auto *holder = at ? qobject_cast<Server_Player *>(at->getPlayer()) : nullptr;
+                    if (holder == p) {
+                        cards.append(card);
+                    }
+                }
+            } else {
+                cards = zone ? zone->getCards() : QList<Server_Card *>();
+            }
             if (commandOnly) {
                 // The command zone also holds emblems, the ring and dungeons; only commanders are cards to move.
                 cards.erase(std::remove_if(cards.begin(), cards.end(),
@@ -3034,6 +3080,12 @@ private:
                         return QStringLiteral("can't tell where %1 will be; resolve it by hand").arg(nameOf(card));
                     }
                 }
+            }
+            // Q6b: only the cards the Defined$ value named stay in the pick (none when it named none).
+            if (chooseBounded) {
+                cards.erase(std::remove_if(cards.begin(), cards.end(),
+                                           [&](Server_Card *card) { return !choosePool.contains(card); }),
+                            cards.end());
             }
             // B1: a pick that is not among the remembered cards reads the whole exile. A face-down card there is
             // known only to its controller, so the filter can't be read from it.
@@ -3137,8 +3189,10 @@ private:
                                 link.param(QStringLiteral("Optional")).trimmed().isEmpty();
         const int most = qMin(wanted, int(candidates.size()));
         QList<Server_Card *> chosen;
-        // `AtRandom$ True`: the server picks `most` of the candidates itself; nobody is asked.
-        if (spec.atRandom && (!ctx.spell || !rng || spec.reorder || graveOrExile || anyGrave || !holders.isEmpty())) {
+        // `AtRandom$ True`: the server picks `most` of the candidates itself; nobody is asked. Q6b: a pool bounded by
+        // cards the effect knows (ExiledWithSource, ChooseFromDefined) may hold another player's cards.
+        if (spec.atRandom &&
+            (!ctx.spell || !rng || spec.reorder || graveOrExile || anyGrave || (!holders.isEmpty() && !boundedPool))) {
             return manual;
         }
         const bool forced = !spec.atRandom && mustChoose && candidates.size() <= wanted;
@@ -3380,10 +3434,6 @@ private:
             if (spec.rememberChanged && ctx.remembered) {
                 ctx.remembered->cards.append(card);
             }
-            if (exileOnly && ctx.remembered &&
-                link.param(QStringLiteral("ForgetChanged")).trimmed() == QLatin1String("True")) {
-                ctx.remembered->cards.removeAll(card);
-            }
             if (moved) {
                 moved->append(card);
             }
@@ -3413,6 +3463,14 @@ private:
             Server_Player *owner = fromHand ? caster : holderOf(card);
             if (spec.shuffle && destination == QLatin1String(ZoneNames::DECK) && owner && !toShuffle.contains(owner)) {
                 toShuffle.append(owner);
+            }
+        }
+        // Q6b: `ForgetChanged$ True` drops the moved cards from the remembered set ("return that card to your hand.
+        // Forget it"), after any `RememberChanged$` of the same link has put them there.
+        if (spec.forgetChanged && ctx.remembered) {
+            for (const Server_Card *card : chosen) {
+                ctx.remembered->cards.removeAll(const_cast<Server_Card *>(card));
+                ctx.remembered->imprinted.removeAll(const_cast<Server_Card *>(card));
             }
         }
         bool enterPending = false;
@@ -3459,7 +3517,8 @@ private:
         const QString manual = QStringLiteral("this ChangeZone is not resolved by the server yet");
         // CHANGEZONE-V5: with DefinedPlayer$ the named player picks among the permanents they control.
         Server_Player *chooser = who ? who : ctx.caster;
-        if (!spec.hidden || !chooser || spec.transformed || spec.tapped || spec.rememberChanged ||
+        // Q6b: `RememberChanged$ True` keeps the picked permanents for the later links of the resolve.
+        if (!spec.hidden || !chooser || spec.transformed || spec.tapped ||
             (destination != QLatin1String(ZoneNames::HAND) && destination != QLatin1String(ZoneNames::GRAVE) &&
              destination != QLatin1String(ZoneNames::EXILE) && destination != QLatin1String(ZoneNames::DECK))) {
             return manual;
@@ -3570,6 +3629,15 @@ private:
                 return QStringLiteral("more cards were chosen than the effect allows");
             }
         }
+        forgetOthers(spec, ctx);
+        if (spec.rememberChanged && ctx.remembered) {
+            for (Server_Card *card : chosen) {
+                if (!ctx.remembered->cards.contains(card)) {
+                    ctx.remembered->cards.append(card);
+                }
+            }
+            ctx.remembered->produced = true;
+        }
         for (Server_Card *card : chosen) {
             Server_Player *controller =
                 card->getZone() ? qobject_cast<Server_Player *>(card->getZone()->getPlayer()) : nullptr;
@@ -3668,7 +3736,23 @@ private:
             }
             ctx.remembered->produced = true;
         }
-        return planCards(spec, ctx, cards, origin, destination, x, out);
+        const QString reason = planCards(spec, ctx, cards, origin, destination, x, out);
+        if (!reason.isEmpty()) {
+            return reason;
+        }
+        // Q6b: `ForgetChanged$ True` drops the moved cards from the remembered set ("return that card to your hand.
+        // Forget it"), and `Imprint$ True` keeps them on the source permanent for `Defined$ Imprinted` later.
+        if (spec.forgetChanged && ctx.remembered) {
+            for (const Server_Card *card : cards) {
+                ctx.remembered->cards.removeAll(const_cast<Server_Card *>(card));
+                ctx.remembered->imprinted.removeAll(const_cast<Server_Card *>(card));
+            }
+        }
+        if (spec.imprint && ctx.sourcePermanent && ctx.sourcePermanent->getZone() &&
+            ctx.sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+            imprint(ctx, ctx.sourcePermanent, cards, out);
+        }
+        return {};
     }
 
     /// Moves @p cards (remembered, or named by Defined$ Imprinted / ChosenCard) out of the graveyard or exile.
@@ -3683,8 +3767,11 @@ private:
         const bool anyOrigin = originArg.isEmpty();
         const bool fromOk = anyOrigin || originArg == QLatin1String(ZoneNames::GRAVE) ||
                             originArg == QLatin1String(ZoneNames::EXILE) || originArg == QLatin1String(ZoneNames::HAND);
+        // Q6b: a remembered card returns transformed from exile (a Saga's final chapter) or from a graveyard (a
+        // double-faced card that died transformed back: Biolume Egg, Golden Guardian).
         if (spec.transformed &&
-            (originArg != QLatin1String(ZoneNames::EXILE) || destination != QLatin1String(ZoneNames::TABLE))) {
+            ((originArg != QLatin1String(ZoneNames::EXILE) && originArg != QLatin1String(ZoneNames::GRAVE)) ||
+             destination != QLatin1String(ZoneNames::TABLE))) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
         if (!fromOk || destination.isEmpty() || (!anyOrigin && destination == originArg) ||

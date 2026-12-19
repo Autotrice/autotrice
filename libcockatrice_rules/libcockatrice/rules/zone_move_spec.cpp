@@ -220,6 +220,10 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             }
         } else if (key == QLatin1String("RememberChanged")) {
             isTrue(key, value, spec.rememberChanged);
+        } else if (key == QLatin1String("ForgetChanged") && !spec.all) {
+            isTrue(key, value, spec.forgetChanged); // the moved cards are dropped from the remembered set
+        } else if (key == QLatin1String("ChooseFromDefined") && !spec.all && !value.isEmpty()) {
+            spec.chooseFromDefined = value; // the cards to pick among, named by a Defined$ value
         } else if (key == QLatin1String("ForgetOtherRemembered") && !spec.all) {
             isTrue(key, value, spec.forgetOtherRemembered);
         } else if (key == QLatin1String("ForgetOtherTargets") && !spec.all) {

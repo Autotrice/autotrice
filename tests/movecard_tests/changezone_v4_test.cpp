@@ -8,6 +8,7 @@
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_combat.h"
 #include "game/server_counter.h"
 #include "game/server_effect_statics.h"
 #include "game/server_game.h"
@@ -20,11 +21,15 @@
 #include <QFile>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -33,6 +38,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -90,6 +96,63 @@ public:
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"rock", "Name:Test Rock\nManaCost:1\nTypes:Artifact\n"},
+    // Q6b: a double-faced card, for a return that enters with its back face up.
+    {"egg", "Name:Test Egg\nManaCost:1 G\nTypes:Creature Egg\nPT:0/2\nAlternateMode:DoubleFaced\nOracle:x\n"
+            "\nALTERNATE\n\n"
+            "Name:Test Hatcher\nTypes:Creature Beast\nPT:3/3\nOracle:y\n"},
+    // Q6b: a battlefield pick remembers what it moved for the next link.
+    {"rememberpick", "Name:Test Remember Pick\nManaCost:1 G\nTypes:Sorcery\n"
+                     "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ChangeType$ Creature.YouCtrl | "
+                     "Hidden$ True | Mandatory$ True | RememberChanged$ True | SubAbility$ DBReturn\n"
+                     "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield | "
+                     "Tapped$ True\n"},
+    // Q6b: the top card of the library is exiled face down and remembered for the next link.
+    {"topremember", "Name:Test Top Remember\nManaCost:B\nTypes:Sorcery\n"
+                    "A:SP$ ChangeZone | Defined$ TopOfLibrary | Origin$ Library | Destination$ Exile | "
+                    "ExileFaceDown$ True | RememberChanged$ True | SubAbility$ DBToHand\n"
+                    "SVar:DBToHand:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Hand\n"},
+    // Q6b: a remembered double-faced card returns from a graveyard transformed, with a counter, under the
+    // caster's control (a stolen return).
+    {"transformreturn", "Name:Test Transform Return\nManaCost:B\nTypes:Sorcery\n"
+                        "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Graveyard | ValidTgts$ Creature | "
+                        "RememberTargets$ True | SubAbility$ DBReturn\n"
+                        "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Graveyard | "
+                        "Destination$ Battlefield | Transformed$ True | GainControl$ True | WithCountersType$ P1P1 | "
+                        "WithCountersAmount$ 1\n"},
+    // Q6b: a remembered card returns to the hand and is forgotten, so the link after it finds nothing.
+    {"forgetreturn",
+     "Name:Test Forget Return\nManaCost:B\nTypes:Sorcery\n"
+     "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ChangeType$ Creature | Hidden$ True | "
+     "Mandatory$ True | RememberChanged$ True | SubAbility$ DBToHand\n"
+     "SVar:DBToHand:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Hand | "
+     "ForgetChanged$ True | SubAbility$ DBReturn\n"
+     "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Hand | "
+     "Destination$ Battlefield\n"},
+    // Q6b: a remembered card is picked by ChooseFromDefined$ instead of by the whole exile.
+    {"chooseremembered", "Name:Test Choose Remembered\nManaCost:B\nTypes:Sorcery\n"
+                         "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ChangeType$ Creature | "
+                         "Hidden$ True | Mandatory$ True | RememberChanged$ True | SubAbility$ DBChoose\n"
+                         "SVar:DBChoose:DB$ ChangeZone | ChooseFromDefined$ Remembered | Origin$ Exile | "
+                         "Destination$ Hand | Hidden$ True | Mandatory$ True\n"},
+    // Q6b: ChooseFromDefined$ with AtRandom$ picks one of the remembered cards at random.
+    {"randomremembered",
+     "Name:Test Random Remembered\nManaCost:B\nTypes:Sorcery\n"
+     "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ChangeType$ Creature | "
+     "Hidden$ True | Mandatory$ True | ChangeNum$ 2 | RememberChanged$ True | SubAbility$ DBRandom\n"
+     "SVar:DBRandom:DB$ ChangeZone | ChooseFromDefined$ Remembered | Origin$ Exile | "
+     "Destination$ Hand | Hidden$ True | AtRandom$ True\n"},
+    // Q6b: an activated ability imprints a remembered card on its source, then a link reads Defined$ Imprinted.
+    {"imprinter", "Name:Test Imprinter\nManaCost:2\nTypes:Artifact\n"
+                  "A:AB$ ChangeZone | Cost$ T | Origin$ Graveyard | Destination$ Exile | ChangeType$ Creature | "
+                  "Hidden$ True | Mandatory$ True | RememberChanged$ True | SubAbility$ DBImprint\n"
+                  "SVar:DBImprint:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Graveyard | "
+                  "Imprint$ True | SubAbility$ DBToHand\n"
+                  "SVar:DBToHand:DB$ ChangeZone | Defined$ Imprinted | Origin$ Graveyard | Destination$ Hand\n"},
+    // Q6b: a creature returns from a graveyard tapped and attacking, with a counter and remembered.
+    {"graveattacker", "Name:Test Grave Attacker\nManaCost:2 B\nTypes:Sorcery\n"
+                      "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature.YouOwn | "
+                      "Tapped$ True | Attacking$ True | WithCountersType$ P1P1 | WithCountersAmount$ 1 | "
+                      "RememberChanged$ True\n"},
 };
 
 /// The real script, read from the Forge cardsfolder (skipped when FORGE_CARDSFOLDER is not set).
@@ -104,7 +167,10 @@ QString realScript(const QString &relative)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Helping Hand", "Deglamer", "Test Bear", "Test Rock"}) {
+    for (const char *name :
+         {"Helping Hand", "Deglamer", "Test Bear", "Test Rock", "Test Egg", "Test Remember Pick", "Test Top Remember",
+          "Test Transform Return", "Test Forget Return", "Test Choose Remembered", "Test Random Remembered",
+          "Test Imprinter", "Test Grave Attacker"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -158,13 +224,13 @@ protected:
         rng = nullptr;
     }
 
-    void startGame()
+    void startGame(int playerCount = 3)
     {
         GameConfig config{.creatorInfo = users[0],
                           .gameId = 1,
                           .description = QString(),
                           .password = QString(),
-                          .maxPlayers = 3,
+                          .maxPlayers = playerCount,
                           .gameTypes = QList<int>(),
                           .onlyBuddies = false,
                           .onlyRegistered = false,
@@ -179,11 +245,11 @@ protected:
                           .automateCardEffects = true};
         game = new Server_Game(config, &room);
         ResponseContainer rc(0);
-        for (auto *ui : uis) {
-            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        for (int i = 0; i < playerCount; ++i) {
+            game->addPlayer(uis[i], rc, GameRoleInfo{}, false);
         }
         const auto all = game->getPlayers();
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < playerCount; ++i) {
             players[i] = qobject_cast<Server_Player *>(all.value(i));
             ASSERT_NE(players[i], nullptr);
             Command_DeckSelect cmd;
@@ -222,6 +288,30 @@ protected:
         ResponseContainer rc(0);
         GameEventStorage ges;
         return player->cmdResolveCard(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode resolveWith(Server_Player *player, Server_Card *card, GameEventStorage &ges)
+    {
+        Command_ResolveCard cmd;
+        cmd.set_card_id(card->getId());
+        ResponseContainer rc(0);
+        return player->cmdResolveCard(cmd, rc, ges);
+    }
+
+    /// The reason of the refusal (or partial-resolve notice) in @p ges, for a failed expectation's message.
+    static QString refusalOf(const GameEventStorage &ges)
+    {
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_GameLogNotice::ext)) {
+                const Event_GameLogNotice &notice = event.GetExtension(Event_GameLogNotice::ext);
+                if (notice.notice_type() == Event_GameLogNotice::RESOLVE_REFUSED ||
+                    notice.notice_type() == Event_GameLogNotice::CARD_PARTIALLY_RESOLVED) {
+                    return QString::fromStdString(notice.reason());
+                }
+            }
+        }
+        return {};
     }
 
     static Response::ResponseCode undoResolve(Server_Player *player)
@@ -282,6 +372,73 @@ protected:
         }
         return nullptr;
     }
+
+    static Server_Card *findIn(Server_Player *player, const char *zoneName, const QString &name)
+    {
+        for (Server_Card *card : player->getZones().value(zoneName)->getCards()) {
+            if (card->getName() == name) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+
+    static bool inZone(Server_Player *player, const char *zoneName, const QString &name)
+    {
+        return findIn(player, zoneName, name) != nullptr;
+    }
+
+    /// Every counter on @p card added up (one +1/+1 counter is 1).
+    static int counterTotal(const Server_Card *card)
+    {
+        int total = 0;
+        for (int amount : card->getCounters()) {
+            total += amount;
+        }
+        return total;
+    }
+
+    /// Activates ability @p index of @p card and resolves the token it puts on the stack; @p ges keeps what was logged.
+    Response::ResponseCode
+    activateAndResolve(Server_Player *player, Server_Card *card, int index, GameEventStorage &ges)
+    {
+        Command_ActivateAbility cmd;
+        cmd.set_card_id(card->getId());
+        cmd.set_ability_index(index);
+        ResponseContainer rc(0);
+        const Response::ResponseCode code = player->cmdActivateAbility(cmd, rc, ges);
+        if (code != Response::RespOk) {
+            return code;
+        }
+        return resolveWith(player, player->getZones().value(ZoneNames::STACK)->getCards().last(), ges);
+    }
+
+    Response::ResponseCode combatStep(Server_Player *player, Command_ConfirmCombat::Step step)
+    {
+        Command_ConfirmCombat cmd;
+        cmd.set_step(step);
+        cmd.set_force(true);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdConfirmCombat(cmd, rc, ges);
+    }
+
+    /// Makes combat active: @p bear (already on the battlefield) is declared against @p defenderId and confirmed.
+    void makeCombatActive(Server_Player *attacker, Server_Card *bear, int defenderId)
+    {
+        ASSERT_NE(bear, nullptr);
+        game->setActivePhase(5); // DECLARE_ATTACKERS
+        Command_DeclareAttacker decl;
+        decl.set_card_id(bear->getId());
+        decl.set_defender_player_id(defenderId);
+        decl.set_defender_card_id(-1);
+        decl.set_force(true);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(attacker->cmdDeclareAttacker(decl, rc, ges), Response::RespOk);
+        ASSERT_EQ(combatStep(attacker, Command_ConfirmCombat::ATTACKERS), Response::RespOk);
+        ASSERT_TRUE(game->getCombat().isActive());
+    }
 };
 
 } // namespace
@@ -314,6 +471,42 @@ TEST_F(ChangeZoneV4Test, SupportCheck)
                      .isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Hand | Destination$ Library | "
                                                        "Defined$ Self | Shuffle$ True"))
+                     .isEmpty());
+    // Q6b: remembering what a pick or the named top card moved.
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | "
+                                                    "ChangeType$ Creature.YouCtrl | Hidden$ True | "
+                                                    "RememberChanged$ True")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ TopOfLibrary | Origin$ Library | "
+                                                    "Destination$ Exile | ExileFaceDown$ True | "
+                                                    "RememberChanged$ True")),
+              QStringList{});
+    // Q6b: a remembered card returns transformed from a graveyard, with counters.
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "DB$ ChangeZone | Defined$ Remembered | Origin$ Graveyard | Destination$ Battlefield | "
+                  "Transformed$ True | WithCountersType$ P1P1 | WithCountersAmount$ 1")),
+              QStringList{});
+    // Q6b: a graveyard return enters attacking with a counter and is remembered; the counter-bearing attacking form
+    // of the card itself is read too.
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature.YouOwn | "
+                  "Tapped$ True | Attacking$ True | WithCountersType$ P1P1 | WithCountersAmount$ 1 | "
+                  "RememberChanged$ True")),
+              QStringList{});
+    // Q6b: forgetting a remembered card as it returns, and picking among a Defined$ list.
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Hand | ForgetChanged$ True")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | ChooseFromDefined$ Remembered | Origin$ Exile | "
+                                                    "Destination$ Hand | Hidden$ True")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | ChooseFromDefined$ TriggeredCards | "
+                                                    "Origin$ Graveyard | Destination$ Battlefield | Hidden$ True | "
+                                                    "Mandatory$ True")),
+              QStringList{});
+    // Still manual: a ChooseFromDefined$ value the server can't read.
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | ChooseFromDefined$ TopThirdOfLibrary | "
+                                                       "Origin$ Library | Destination$ Hand | Hidden$ True"))
                      .isEmpty());
 }
 
@@ -372,4 +565,164 @@ TEST_F(ChangeZoneV4Test, DeglamerShufflesTheOwnersLibraryAndCannotBeUndone)
     EXPECT_GT(testRng.calls, draws) << "the owner's library was shuffled";
     EXPECT_EQ(undoResolve(players[0]), Response::RespContextError) << "a shuffle can't be undone";
     EXPECT_EQ(library->getCards().size(), before + 1) << "a refused undo changes nothing";
+}
+
+// Q6b: RememberChanged / ForgetChanged / Imprint / AtRandom / Transformed / Attacking / ChooseFromDefined, the server
+// side: what a link remembers feeds the next one, a random pick is kept on the spell, and a transformed return enters
+// with its back face, its counters and under the caster's control.
+
+TEST_F(ChangeZoneV4Test, RememberChangedBattlefieldPickFeedsTheNextLink)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(p, QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    Server_Card *bear = findIn(p, ZoneNames::TABLE, QStringLiteral("Test Bear"));
+    ASSERT_NE(bear, nullptr);
+    Server_Card *spell = put(p, QStringLiteral("Test Remember Pick"), ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(resolve(p, spell), Response::RespOk);
+    EXPECT_EQ(bear->getZone() ? bear->getZone()->getName() : QString(), QString(ZoneNames::TABLE))
+        << "the remembered card was returned by the next link";
+    EXPECT_TRUE(bear->getTapped()) << "the return link taps it";
+}
+
+TEST_F(ChangeZoneV4Test, RememberChangedTopOfLibraryExileFeedsTheNextLink)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(p, QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    Server_Card *bear = findIn(p, ZoneNames::TABLE, QStringLiteral("Test Bear"));
+    ASSERT_NE(bear, nullptr);
+    CardToMove top;
+    top.set_card_id(bear->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(
+        p->moveCard(ges, p->getZones().value(ZoneNames::TABLE), {&top}, p->getZones().value(ZoneNames::DECK), 0, 0),
+        Response::RespOk);
+    Server_Card *spell = put(p, QStringLiteral("Test Top Remember"), ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage resolved;
+    ASSERT_EQ(resolveWith(p, spell, resolved), Response::RespOk) << refusalOf(resolved).toStdString();
+    ASSERT_NE(bear->getZone(), nullptr);
+    EXPECT_EQ(bear->getZone()->getName(), QString(ZoneNames::HAND))
+        << "the remembered top card, exiled face down, was returned to the hand";
+}
+
+TEST_F(ChangeZoneV4Test, RememberedDoubleFacedCardReturnsTransformedWithACounterUnderYourControl)
+{
+    startGame();
+    Server_Player *caster = players[0];
+    Server_Player *owner = players[1];
+    put(owner, QStringLiteral("Test Egg"), ZoneNames::TABLE);
+    Server_Card *egg = findIn(owner, ZoneNames::TABLE, QStringLiteral("Test Egg"));
+    ASSERT_NE(egg, nullptr);
+    Server_Card *spell = put(caster, QStringLiteral("Test Transform Return"), ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(arrow(caster, spell, egg), Response::RespOk);
+    ASSERT_EQ(resolve(caster, spell), Response::RespOk);
+    ASSERT_NE(egg->getZone(), nullptr);
+    EXPECT_EQ(egg->getZone()->getName(), QString(ZoneNames::TABLE));
+    EXPECT_EQ(qobject_cast<Server_Player *>(egg->getZone()->getPlayer()), caster)
+        << "GainControl$ True: the returned card enters under the caster's control";
+    EXPECT_EQ(egg->getActiveFace(), QStringLiteral("Test Hatcher")) << "Transformed$ True: the back face is up";
+    EXPECT_EQ(counterTotal(egg), 1) << "WithCountersType$ P1P1";
+    ASSERT_EQ(undoResolve(caster), Response::RespOk);
+    EXPECT_EQ(qobject_cast<Server_Player *>(egg->getZone()->getPlayer()), owner) << "undo returns it to its owner";
+    EXPECT_TRUE(egg->getActiveFace().isEmpty()) << "undo puts the front face back";
+    EXPECT_EQ(counterTotal(egg), 0);
+}
+
+TEST_F(ChangeZoneV4Test, ForgetChangedDropsTheReturnedCardFromTheRememberedSet)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(p, QStringLiteral("Test Bear"), ZoneNames::GRAVE);
+    Server_Card *bear = findIn(p, ZoneNames::GRAVE, QStringLiteral("Test Bear"));
+    ASSERT_NE(bear, nullptr);
+    Server_Card *spell = put(p, QStringLiteral("Test Forget Return"), ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(resolve(p, spell), Response::RespOk);
+    ASSERT_NE(bear->getZone(), nullptr);
+    EXPECT_EQ(bear->getZone()->getName(), QString(ZoneNames::HAND)) << "the remembered card returned to the hand";
+}
+
+TEST_F(ChangeZoneV4Test, ChooseFromDefinedPicksAmongRememberedCards)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(p, QStringLiteral("Test Bear"), ZoneNames::GRAVE);
+    Server_Card *bear = findIn(p, ZoneNames::GRAVE, QStringLiteral("Test Bear"));
+    ASSERT_NE(bear, nullptr);
+    Server_Card *spell = put(p, QStringLiteral("Test Choose Remembered"), ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage resolved;
+    ASSERT_EQ(resolveWith(p, spell, resolved), Response::RespOk) << refusalOf(resolved).toStdString();
+    ASSERT_NE(bear->getZone(), nullptr);
+    EXPECT_EQ(bear->getZone()->getName(), QString(ZoneNames::HAND));
+}
+
+TEST_F(ChangeZoneV4Test, ChooseFromDefinedAtRandomPicksOneAndUndoRestoresIt)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(p, QStringLiteral("Test Bear"), ZoneNames::GRAVE);
+    put(p, QStringLiteral("Test Bear"), ZoneNames::GRAVE);
+    QList<Server_Card *> bears;
+    for (Server_Card *card : p->getZones().value(ZoneNames::GRAVE)->getCards()) {
+        if (card->getName() == QLatin1String("Test Bear")) {
+            bears.append(card);
+        }
+    }
+    ASSERT_EQ(bears.size(), 2);
+    Server_Card *spell = put(p, QStringLiteral("Test Random Remembered"), ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage resolved;
+    ASSERT_EQ(resolveWith(p, spell, resolved), Response::RespOk) << refusalOf(resolved).toStdString();
+    int inHand = 0;
+    for (Server_Card *bear : bears) {
+        inHand += bear->getZone() && bear->getZone()->getName() == QLatin1String(ZoneNames::HAND) ? 1 : 0;
+    }
+    EXPECT_EQ(inHand, 1) << "AtRandom$ picked exactly one of the remembered cards";
+    ASSERT_EQ(undoResolve(p), Response::RespOk);
+    for (Server_Card *bear : bears) {
+        ASSERT_NE(bear->getZone(), nullptr);
+        EXPECT_EQ(bear->getZone()->getName(), QString(ZoneNames::GRAVE)) << "undo puts both back";
+    }
+}
+
+TEST_F(ChangeZoneV4Test, ImprintOnARememberedMoveKeepsTheCardForDefinedImprinted)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(p, QStringLiteral("Test Imprinter"), ZoneNames::TABLE);
+    Server_Card *imprinter = findIn(p, ZoneNames::TABLE, QStringLiteral("Test Imprinter"));
+    ASSERT_NE(imprinter, nullptr);
+    put(p, QStringLiteral("Test Bear"), ZoneNames::GRAVE);
+    Server_Card *bear = findIn(p, ZoneNames::GRAVE, QStringLiteral("Test Bear"));
+    ASSERT_NE(bear, nullptr);
+    GameEventStorage activated;
+    ASSERT_EQ(activateAndResolve(p, imprinter, 0, activated), Response::RespOk) << refusalOf(activated).toStdString();
+    ASSERT_NE(bear->getZone(), nullptr);
+    EXPECT_EQ(bear->getZone()->getName(), QString(ZoneNames::HAND))
+        << "Defined$ Imprinted found the card Imprint$ True kept on the source";
+}
+
+TEST_F(ChangeZoneV4Test, GraveyardReturnEntersAttackingWithACounter)
+{
+    startGame(2);
+    Server_Player *p = players[0];
+    put(p, QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    Server_Card *attacker = findIn(p, ZoneNames::TABLE, QStringLiteral("Test Bear"));
+    ASSERT_NE(attacker, nullptr);
+    makeCombatActive(p, attacker, players[1]->getPlayerId());
+    put(p, QStringLiteral("Test Bear"), ZoneNames::GRAVE);
+    Server_Card *victim = findIn(p, ZoneNames::GRAVE, QStringLiteral("Test Bear"));
+    ASSERT_NE(victim, nullptr);
+    ASSERT_EQ(castAt(p, QStringLiteral("Test Grave Attacker"), victim), Response::RespOk);
+    ASSERT_NE(victim->getZone(), nullptr);
+    EXPECT_EQ(victim->getZone()->getName(), QString(ZoneNames::TABLE)) << "returned to the battlefield";
+    EXPECT_TRUE(victim->getTapped());
+    EXPECT_TRUE(victim->getAttacking());
+    EXPECT_EQ(counterTotal(victim), 1);
+    EXPECT_NE(game->getCombat().findAttack(0, victim->getId()), nullptr) << "it joined the combat";
 }
