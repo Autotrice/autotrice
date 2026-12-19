@@ -86,8 +86,8 @@ bool parseEventPhases(const QString &text, QList<int> &out)
 void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     static const QSet<QString> known = {
-        "Destination", "ValidCard",         "Origin", "Execute",   "OptionalDecider",     "TriggerZones",
-        "Static",      "TriggerController", "Phase",  "ManaSpent", "ExcludedDestinations"};
+        "Destination", "ValidCard",         "Origin", "Execute",   "OptionalDecider",      "TriggerZones",
+        "Static",      "TriggerController", "Phase",  "ManaSpent", "ExcludedDestinations", "NotThisAbility"};
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary")) {
@@ -168,6 +168,15 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
             spec.staticCleanup = true;
         } else {
             spec.unsupported.append(QStringLiteral("trigger-param:ChangesZone.Static"));
+        }
+    }
+    // NotThisAbility$ True: the card did not change zone because of this trigger's own ability (Kodama of the East
+    // Tree). The offer loop drops the event when the resolve that produced it is this watcher's own trigger.
+    if (trigger.has(QStringLiteral("NotThisAbility"))) {
+        if (trigger.param(QStringLiteral("NotThisAbility")).trimmed() == QLatin1String("True")) {
+            spec.notThisAbility = true;
+        } else {
+            spec.unsupported.append(QStringLiteral("trigger-param:ChangesZone.NotThisAbility"));
         }
     }
     spec.selfOnly = valid == QLatin1String("Card.Self");

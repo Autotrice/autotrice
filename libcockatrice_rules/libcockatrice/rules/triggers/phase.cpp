@@ -138,6 +138,9 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
         spec.player = TriggerSpec::PlayerFilter::EnchantedController;
     } else if (who == QLatin1String("Player.IsRemembered")) {
         spec.player = TriggerSpec::PlayerFilter::Remembered; // only an Effect's own trigger knows the player
+    } else if (who == QLatin1String("Player.controlsCard.IsRemembered")) {
+        // Only an Effect's own trigger knows its remembered cards.
+        spec.player = TriggerSpec::PlayerFilter::ControlsRememberedCard;
     } else {
         spec.unsupported.append(QStringLiteral("trigger-param:Phase.ValidPlayer"));
         ready = false;
@@ -218,6 +221,8 @@ bool phaseMatches(const TriggerSpec &spec, const TriggerContext &context)
             return context.turnPlayerControlsEnchanted;
         case TriggerSpec::PlayerFilter::Remembered:
             return context.turnPlayerIsRemembered;
+        case TriggerSpec::PlayerFilter::ControlsRememberedCard:
+            return context.turnPlayerControlsRemembered;
     }
     return false;
 }

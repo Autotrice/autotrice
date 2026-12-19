@@ -132,11 +132,9 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
     auto add = [&](Server_Card *card) -> QString {
         Server_CardZone *zone = card ? card->getZone() : nullptr;
         auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
-        if (!card || !zone || !holder || (!anywhere && zone->getName() != zoneName)) {
-            return QStringLiteral("%1 is not in the %2; resolve it by hand")
-                .arg(card ? nameOf(card) : spec.form, where);
-        }
-        if (zone->getName() == QLatin1String(ZoneNames::TABLE) && ctx.remembered &&
+        // A card an earlier link of this resolve plans to put onto the battlefield is still in its old zone while
+        // the chain is planned; the remembering says where it will be, so the zone it is in now does not matter.
+        if (card && zone && holder && zoneName == QLatin1String(ZoneNames::TABLE) && ctx.remembered &&
             ctx.remembered->enteringBattlefield.contains(card)) {
             Server_Player *enterer = ctx.remembered->enteringBattlefield.value(card);
             if (!enterer) {
@@ -148,6 +146,10 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             }
             out.append({nullptr, card, enterer});
             return {};
+        }
+        if (!card || !zone || !holder || (!anywhere && zone->getName() != zoneName)) {
+            return QStringLiteral("%1 is not in the %2; resolve it by hand")
+                .arg(card ? nameOf(card) : spec.form, where);
         }
         if (ctx.isLeaving && ctx.isLeaving(card)) {
             return QStringLiteral("%1 would leave the %2 before this effect; resolve it by hand")
