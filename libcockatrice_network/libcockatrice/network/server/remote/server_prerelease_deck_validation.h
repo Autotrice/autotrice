@@ -19,10 +19,11 @@
  * - every card other than a basic land, in main and sideboard together, is in the pool, no more copies than opened;
  * - basic lands are unlimited, but only from the event's sets (the sets the pool was opened from), any printing,
  *   or a basic the pool itself holds (an adopted deck's set-less basics).
- * In a sealed Commander event the same checks apply with Commander limits instead: exactly 100 cards in the main
- * deck, the commander among them flagged (isCommander), one copy of every non-basic, and the commander itself from
- * the pool. The commander's legendary-creature restriction and colour identity are the client's checks: the server
- * has no card data to compute them from, so it only refuses a basic land as commander.
+ * In a Commander event the same checks apply with the DeckRules limits instead: the deck size (exactly 100, or at
+ * least 60 for Commander Limited), 1 to maxCommanders cards flagged (isCommander), one copy of every non-basic when
+ * singleton is on, and the commander itself from the pool. The commander's legendary-creature restriction, the
+ * Limited Partner pairing and colour identity are the client's checks: the server has no card data to compute them
+ * from, so it only refuses a basic land as commander.
  * A player with no pool yet whose deck was built outside the event (webatrice#290) has that deck, main deck and
  * sideboard, submitted as their pool when it passes the checks above against itself: it is locked for later rounds
  * like any submitted pool, and only the host can clear it.
@@ -34,12 +35,16 @@ public:
     static constexpr int kMinMainDeck = 40;
     static constexpr int kCommanderDeckSize = 100;
 
-    /** Limits a pool-built deck is checked against. A Commander draft uses 60 cards and allows duplicates. */
+    /** Limits a pool-built deck is checked against: the Commander limited rule set. */
     struct DeckRules
     {
         bool commander = false;
         bool singleton = true;
         int deckSize = kCommanderDeckSize;
+        /** deckSize is a minimum, not an exact count (Commander Limited is 60+). */
+        bool atLeast = false;
+        /** Commanders allowed: 1, or 2 with the Limited Partner Variant (the pairing itself is client-side). */
+        int maxCommanders = 1;
     };
 
     explicit Server_PrereleaseDeckValidation(int eventId, bool commander = false)
