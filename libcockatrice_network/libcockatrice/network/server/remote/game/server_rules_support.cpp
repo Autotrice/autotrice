@@ -2049,6 +2049,21 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             }
         }
     }
+    // OWNED-BY: a card outside the battlefield and the stack sits in its owner's zone, so the owner is that zone's
+    // player. The battlefield's owner is not tracked (a control change moves the card between battlefields) and a
+    // spell on the stack is in its caster's zone: both stay unknown unless a caller resolves the owner.
+    if (const Server_CardZone *zone = card->getZone(); zone && zone->getPlayer()) {
+        const QString &zoneName = zone->getName();
+        if (zoneName != QLatin1String(ZoneNames::TABLE) && zoneName != QLatin1String(ZoneNames::STACK)) {
+            facts.ownerId = zone->getPlayer()->getPlayerId();
+            // youOwn is only certain when the caller named the resolving player (source controller) or the card is
+            // theirs; otherwise leave the question open rather than guess.
+            if (youControl || facts.sourceControllerId >= 0) {
+                facts.ownerKnown = true;
+                facts.youOwn = youControl || facts.sourceControllerId == facts.ownerId;
+            }
+        }
+    }
     // E3: only a recorded pair is read; a pair made by hand is invisible, so the selectors answer Unknown, not No.
     if (const Server_Card *partner = card->getPairedWith() ? livePartnerOf(library, card) : nullptr) {
         facts.paired = true;
@@ -2133,6 +2148,9 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             cachedBase.sourceChosenModeKnown = false;
             cachedBase.sourceChosenMode.clear();
             cachedBase.sourceControllerId = -1;
+            // ownerKnown/youOwn were judged against that source: the zone's owner id stays, the comparison does not.
+            cachedBase.ownerKnown = false;
+            cachedBase.youOwn = false;
             cachedBase.pairedWithSource = false;
             cachedBase.chosenCardKnown = false;
             cachedBase.isChosenCard = false;
