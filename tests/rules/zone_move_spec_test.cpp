@@ -215,7 +215,10 @@ TEST(ZoneMoveSupport, EachTargetedPlayerSearchShapesStayManual)
                 zoneReasons("DefinedPlayer$ Targeted | ValidTgts$ Player | Origin$ Library | Destination$ Hand | "
                             "ChangeType$ Card | Chooser$ Opponent")
                     .contains(kDefinedPlayer));
-    EXPECT_TRUE(zoneReasons("DefinedPlayer$ Targeted | ValidTgts$ Player | Origin$ Library | Destination$ Hand | "
+    EXPECT_FALSE(zoneReasons("DefinedPlayer$ Targeted | ValidTgts$ Player | Origin$ Library | Destination$ Hand | "
+                             "ChangeType$ Card | Imprint$ True")
+                     .isEmpty());
+    EXPECT_TRUE(zoneReasons("DefinedPlayer$ Opponent | ValidTgts$ Player | Origin$ Library | Destination$ Hand | "
                             "ChangeType$ Card | Imprint$ True")
                     .contains(kDefinedPlayer));
     EXPECT_TRUE(zoneReasons("DefinedPlayer$ Targeted | ValidTgts$ Player | Origin$ Library | Destination$ Stack | "
