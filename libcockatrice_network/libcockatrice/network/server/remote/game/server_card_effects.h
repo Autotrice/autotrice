@@ -292,6 +292,20 @@ struct ResolveDetachedAttachment
     int parentCardId = -1;
 };
 
+/// An arrow the caster drew from a spell, kept so undo can draw it again when the spell comes back to the stack.
+struct ResolveArrowSnapshot
+{
+    int id = -1;
+    int startPlayerId = -1; ///< whose arrow it is (the player who drew it); -1: the player the record is about
+    int targetPlayerId = -1;
+    QString targetZone; ///< empty: the arrow points at a player
+    int targetCardId = -1;
+    color arrowColor;
+    int phaseCreated = 0;
+    int phaseDeleted = 0;
+    int drawnLegality = 0; ///< Server_Arrow::DrawnLegality, as an int (FIZZLE-SINGLE-TARGET)
+};
+
 /// One reversible step performed during CardEffectResolver::resolve().
 struct ResolveUndoStep
 {
@@ -340,25 +354,15 @@ struct ResolveUndoStep
     ResolveSnapshotCard countered;
     int counteredStackIndex = 0;
     int counteredGlobalIndex = -1;
+    /// CounterSpell: the targeting arrows the countered card had on the stack, drawn again by undo (the move
+    /// deleted them).
+    QList<ResolveArrowSnapshot> counteredArrows;
     /// Handler: the family of the EffectHandler that recorded the step, and anything it needs beyond the
     /// fields above.
     QString handler;
     QVariantMap data;
     std::shared_ptr<CombatState>
         combatBefore; ///< Handler "Regenerate": the combat as it was before the creature left it
-};
-
-/// An arrow the caster drew from a spell, kept so undo can draw it again when the spell comes back to the stack.
-struct ResolveArrowSnapshot
-{
-    int id = -1;
-    int targetPlayerId = -1;
-    QString targetZone; ///< empty: the arrow points at a player
-    int targetCardId = -1;
-    color arrowColor;
-    int phaseCreated = 0;
-    int phaseDeleted = 0;
-    int drawnLegality = 0; ///< Server_Arrow::DrawnLegality, as an int (FIZZLE-SINGLE-TARGET)
 };
 
 /// Where a permanent sat on a battlefield. Cards that stay on the battlefield slide to fill the gap a leaving card
@@ -522,6 +526,10 @@ Server_Arrow::DrawnLegality arrowLegalityAtDraw(Server_Game *game,
                                                 Server_AbstractPlayer *startPlayer,
                                                 Server_Card *startCard,
                                                 Server_ArrowTarget *target);
+
+/// The arrows starting at @p card, as undo snapshots (a move of the card deletes them). Appends to @p out; an arrow
+/// whose target can't be told is left out.
+void snapshotArrowsOf(Server_Game *game, const Server_Card *card, QList<ResolveArrowSnapshot> &out);
 
 namespace undoslots
 {
