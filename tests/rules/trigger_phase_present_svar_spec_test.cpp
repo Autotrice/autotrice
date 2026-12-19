@@ -179,10 +179,27 @@ TEST(PhasePresentSpec, SharedGateFormsParseOnEveryMode)
     }
 }
 
+TEST(PhasePresentSpec, GreatestPowerGateParsesAndEvaluates)
+{
+    const TriggerSpec spec =
+        parsePhase(QStringLiteral("IsPresent$ Creature.YouCtrl+greatestPower | PresentCompare$ GE1"));
+    EXPECT_TRUE(spec.unsupported.isEmpty()) << reasons(spec);
+    using rules::Match;
+    const rules::ValidSelector greatest = rules::ValidSelector::parse(QStringLiteral("Creature.greatestPower"));
+    rules::CardFacts card = creature(4, 4);
+    card.typesKnown = true;
+    card.types = {"Creature"};
+    EXPECT_EQ(greatest.matches(card), Match::Unknown); // no board read was filled
+    card.powerExtremes.allKnown = true;
+    card.powerExtremes.allMax = 4;
+    EXPECT_EQ(greatest.matches(card), Match::Yes);
+    card.power = 3;
+    EXPECT_EQ(greatest.matches(card), Match::No);
+}
+
 TEST(PhasePresentSpec, FormsNeedingNewDataStayRefused)
 {
-    for (const char *gate : {"IsPresent$ Card.Self+!IsSolved", "IsPresent$ Card.Self+startedTheTurnUntapped",
-                             "IsPresent$ Creature.YouCtrl+greatestPower"}) {
+    for (const char *gate : {"IsPresent$ Card.Self+!IsSolved", "IsPresent$ Card.Self+startedTheTurnUntapped"}) {
         const TriggerSpec spec = parsePhase(QString::fromLatin1(gate));
         EXPECT_FALSE(spec.unsupported.isEmpty()) << gate;
     }

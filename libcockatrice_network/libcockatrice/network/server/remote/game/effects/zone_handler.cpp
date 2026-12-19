@@ -2663,8 +2663,8 @@ private:
         const QString valid = spec.changeType.isEmpty() ? QStringLiteral("Card") : spec.changeType;
         const QStringList each = rules::eachChangeTypes(valid);
         if (!each.isEmpty() &&
-            (fromHand || origin == QLatin1String(ZoneNames::COMMAND) || caster != ctx.caster || spec.gainControl || spec.atRandom ||
-             spec.reorder || spec.attacking || wanted != 1 || link.has(QStringLiteral("Mandatory")))) {
+            (fromHand || origin == QLatin1String(ZoneNames::COMMAND) || caster != ctx.caster || spec.gainControl ||
+             spec.atRandom || spec.reorder || spec.attacking || wanted != 1 || link.has(QStringLiteral("Mandatory")))) {
             return manual;
         }
         QList<rules::ValidSelector> selectors;
@@ -2814,6 +2814,9 @@ private:
         for (Server_Card *card : pool) {
             const bool yours = holderOf(card) == caster;
             rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, yours, false);
+            // `ChangeType$ ...ControlledByTargeted`: the holder is the link's player target.
+            facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
+            facts.controlledByTarget = ctx.targetPlayer != nullptr && holderOf(card) == ctx.targetPlayer;
             facts.exiledWithSourceKnown = readsExiledWithSource;
             facts.exiledWithSource = exiledWithSource.contains(card);
             facts.offBattlefield = originOf(card) != QLatin1String(ZoneNames::TABLE); // `Permanent`: no instants

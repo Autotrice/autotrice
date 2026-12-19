@@ -33,6 +33,9 @@ struct PlayerStats
 struct BoardView
 {
     QList<CardFacts> battlefield; ///< every permanent; face-down ones carry no types
+    /// greatestPower: the creature powers of `battlefield`, shared by every card in the lists (so a selector
+    /// compared against the board answers from any of them).
+    PowerExtremes powerExtremes;
     QList<CardFacts> yourGraveyard;
     QList<CardFacts> oppGraveyards; ///< every opponent's graveyard together
     /// Cards in exile (`Count$ValidExile`); only meaningful when exileKnown, which the server sets once it lists them.
@@ -324,8 +327,8 @@ public:
     [[nodiscard]] bool usesTriggeredAttacker() const;
     /// The expression reads the spell that set a SpellCast trigger off (`TriggeredSpellAbility$CardManaCostLKI`).
     [[nodiscard]] bool usesTriggeredSpell() const;
-    /// Everything it reads of the triggering card or spell is `TriggeredSpellAbility$CardManaCost[LKI]`, which names the
-    /// card an ability came from as well as a spell (the Saga of a final chapter trigger).
+    /// Everything it reads of the triggering card or spell is `TriggeredSpellAbility$CardManaCost[LKI]`, which names
+    /// the card an ability came from as well as a spell (the Saga of a final chapter trigger).
     [[nodiscard]] bool readsOnlyTriggeredAbilityCost() const;
     /// The expression reads the attacked player of an attack trigger (`TriggeredDefendingPlayer$CardsInHand`).
     [[nodiscard]] bool usesTriggeredDefendingPlayer() const;
