@@ -157,9 +157,10 @@ const char *kScripts[][2] = {
     {"taxer", "Name:Test Taxer\nManaCost:2\nTypes:Artifact\n"
               "S:Mode$ RaiseCost | Activator$ Player | Type$ Spell | Amount$ X | Relative$ True\n"
               "SVar:X:Count$ThisTurnCast_Card.YouCtrl\n"},
-    {"radix", "Name:Test Radix\nManaCost:2\nTypes:Artifact\n"
-              "S:Mode$ ReduceCost | ValidCard$ Artifact | Activator$ Player | Type$ Spell | Amount$ X | Relative$ True\n"
-              "SVar:X:Count$Valid Artifact.YouCtrl\n"},
+    {"radix",
+     "Name:Test Radix\nManaCost:2\nTypes:Artifact\n"
+     "S:Mode$ ReduceCost | ValidCard$ Artifact | Activator$ Player | Type$ Spell | Amount$ X | Relative$ True\n"
+     "SVar:X:Count$Valid Artifact.YouCtrl\n"},
 };
 
 std::string makeDeck(bool withBanner)

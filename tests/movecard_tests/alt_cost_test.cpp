@@ -155,11 +155,12 @@ const char *kRealScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Bear", "Test Deluge", "Test Life", "Test Night", "Test Odd", "Test Kick", "Test Blue Card", "Test Sac",
-          "Test Return", "Test Reveal Alt", "Force of Vigor", "Fierce Guardianship", "Deadly Rollick",
-          "Force of Negation", "Invigorate", "Refreshing Rain", "Massacre", "Test Stack Alt", "Test Shoal",
-          "Test Blue Two", "Test Grave Alt"}) {
+    for (const char *name : {"Test Bear",      "Test Deluge",       "Test Life",      "Test Night",
+                             "Test Odd",       "Test Kick",         "Test Blue Card", "Test Sac",
+                             "Test Return",    "Test Reveal Alt",   "Force of Vigor", "Fierce Guardianship",
+                             "Deadly Rollick", "Force of Negation", "Invigorate",     "Refreshing Rain",
+                             "Massacre",       "Test Stack Alt",    "Test Shoal",     "Test Blue Two",
+                             "Test Grave Alt"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
@@ -1003,7 +1004,8 @@ TEST_F(AltCostTest, CardSupportAdvertisesTheAlternativeCosts)
     ASSERT_TRUE(serverrules::describeCardSupport(&server.library, QStringLiteral("Test Shoal"), QString(), shoal));
     ASSERT_EQ(shoal.alt_costs_size(), 1);
     EXPECT_TRUE(shoal.alt_costs(0).automated()) << shoal.alt_costs(0).reason();
-    ASSERT_TRUE(serverrules::describeCardSupport(&server.library, QStringLiteral("Test Stack Alt"), QString(), stackAlt));
+    ASSERT_TRUE(
+        serverrules::describeCardSupport(&server.library, QStringLiteral("Test Stack Alt"), QString(), stackAlt));
     ASSERT_EQ(stackAlt.alt_costs_size(), 1);
     EXPECT_TRUE(stackAlt.alt_costs(0).automated()) << stackAlt.alt_costs(0).reason();
 
