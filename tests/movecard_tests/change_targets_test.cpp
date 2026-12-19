@@ -17,44 +17,44 @@
 #include "server_test_helpers.h"
 
 #include <QList>
-#include <algorithm>
-#include <iostream>
 #include <QString>
+#include <algorithm>
 #include <gtest/gtest.h>
+#include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
-#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
-#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
-#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
-#include <libcockatrice/utility/game_role_info.h>
-#include <libcockatrice/utility/zone_names.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
-#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/rules/change_targets.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
 
 // RNG_Abstract *rng is provided by movecard_rng.cpp (every movecard test links it); SetUp points it at LowestRng.
 
@@ -122,8 +122,9 @@ const char *kScripts[][2] = {
                 "A:SP$ ChangeTargets | TargetType$ Spell.singleTarget | ValidTgts$ Card | TgtPrompt$ x\n"},
     {"redirect", "Name:Test Redirect\nManaCost:U U\nTypes:Instant\n"
                  "A:SP$ ChangeTargets | TargetType$ Spell | Optional$ True | ValidTgts$ Card\n"},
-    {"magnet", "Name:Test Magnet\nManaCost:U U\nTypes:Instant\n"
-               "A:SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | DefinedMagnet$ Self | ChangeSingleTarget$ True\n"},
+    {"magnet",
+     "Name:Test Magnet\nManaCost:U U\nTypes:Instant\n"
+     "A:SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | DefinedMagnet$ Self | ChangeSingleTarget$ True\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"pest", "Name:Test Pest\nManaCost:X X G\nTypes:Sorcery\n"
              "A:SP$ Destroy | TargetMin$ 0 | TargetMax$ X | ValidTgts$ Artifact,Enchantment | TgtPrompt$ x\n"
@@ -133,12 +134,14 @@ const char *kScripts[][2] = {
              "A:SP$ ChangeTargets | TargetType$ Spell,Activated,Triggered | Optional$ True | ValidTgts$ Card,Emblem\n"},
     {"pinger", "Name:Test Pinger\nManaCost:1 R\nTypes:Creature Human\nPT:1/1\n"
                "A:AB$ DealDamage | Cost$ T | ValidTgts$ Any | NumDmg$ 1\n"},
-    {"flametongue", "Name:Test Flametongue\nManaCost:3 R\nTypes:Creature Kavu\nPT:4/2\n"
-                    "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDmg\n"
-                    "SVar:TrigDmg:DB$ DealDamage | ValidTgts$ Any | NumDmg$ 2\n"},
-    {"rebound", "Name:Test Rebound\nManaCost:U U\nTypes:Instant\n"
-                "A:SP$ ChangeTargets | TargetType$ Spell.numTargets EQ1 | TargetValidTargeting$ Player | ValidTgts$ Card | "
-                "TargetRestriction$ Player\n"},
+    {"flametongue",
+     "Name:Test Flametongue\nManaCost:3 R\nTypes:Creature Kavu\nPT:4/2\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDmg\n"
+     "SVar:TrigDmg:DB$ DealDamage | ValidTgts$ Any | NumDmg$ 2\n"},
+    {"rebound",
+     "Name:Test Rebound\nManaCost:U U\nTypes:Instant\n"
+     "A:SP$ ChangeTargets | TargetType$ Spell.numTargets EQ1 | TargetValidTargeting$ Player | ValidTgts$ Card | "
+     "TargetRestriction$ Player\n"},
     {"bounce", "Name:Test Bounce\nManaCost:U\nTypes:Instant\n"
                "A:SP$ TargetOnly | ValidTgts$ Card | TgtZone$ Stack | SubAbility$ DBChange\n"
                "SVar:DBChange:DB$ ChangeTargets | Defined$ Targeted | TargetType$ Spell\n"},
@@ -431,17 +434,17 @@ TEST(ChangeTargetsSpecTest, ParsesTheSupportedShapesAndRefusesTheRest)
         rules::ScriptAbility::parse("DB$ ChangeTargets | Defined$ Targeted | Optional$ True"), spec));
     EXPECT_TRUE(spec.isSupported()) << spec.unsupported.join(",").toStdString();
     EXPECT_EQ(spec.defined, QStringLiteral("Targeted"));
-    ASSERT_TRUE(
-        ChangeTargetsSpec::parse(rules::ScriptAbility::parse("DB$ ChangeTargets | Defined$ Remembered"), spec));
+    ASSERT_TRUE(ChangeTargetsSpec::parse(rules::ScriptAbility::parse("DB$ ChangeTargets | Defined$ Remembered"), spec));
     EXPECT_TRUE(spec.isSupported()) << spec.unsupported.join(",").toStdString();
     EXPECT_EQ(spec.defined, QStringLiteral("Remembered"));
-    for (const char *text : {"SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | DefinedMagnet$ Self",
-                             "DB$ ChangeTargets | Defined$ TriggeredSpellAbility | RandomTarget$ True",
-                             "DB$ ChangeTargets | Defined$ SourceFirstSpell | Optional$ True",
-                             "SP$ ChangeTargets | TargetType$ Spell.numTargets EQ2 | ValidTgts$ Card",
-                             "SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | TargetValidTargeting$ Creature.cmcLEX",
-                             "SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | TargetRestriction$ Creature.cmcLEX",
-                             "SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ 2"}) {
+    for (const char *text :
+         {"SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | DefinedMagnet$ Self",
+          "DB$ ChangeTargets | Defined$ TriggeredSpellAbility | RandomTarget$ True",
+          "DB$ ChangeTargets | Defined$ SourceFirstSpell | Optional$ True",
+          "SP$ ChangeTargets | TargetType$ Spell.numTargets EQ2 | ValidTgts$ Card",
+          "SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | TargetValidTargeting$ Creature.cmcLEX",
+          "SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | TargetRestriction$ Creature.cmcLEX",
+          "SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ 2"}) {
         ASSERT_TRUE(ChangeTargetsSpec::parse(rules::ScriptAbility::parse(text), spec));
         EXPECT_FALSE(spec.isSupported()) << text;
     }
