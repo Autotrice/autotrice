@@ -2585,10 +2585,11 @@ void Server_Game::reinstateEndStepDuty(const EndStepDuty &duty)
     rules->endStepDuties.append(duty);
 }
 
-void Server_Game::removeEndStepDuty(int playerId, int cardId)
+void Server_Game::removeEndStepDuty(int playerId, int cardId, const QString &source)
 {
     for (int i = rules->endStepDuties.size() - 1; i >= 0; --i) {
-        if (rules->endStepDuties[i].playerId == playerId && rules->endStepDuties[i].cardId == cardId) {
+        const EndStepDuty &duty = rules->endStepDuties[i];
+        if (duty.playerId == playerId && duty.cardId == cardId && (source.isEmpty() || duty.source == source)) {
             rules->endStepDuties.removeAt(i);
         }
     }

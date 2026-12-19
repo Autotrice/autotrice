@@ -730,7 +730,8 @@ public:
     /// EndStepDuty::source of the exile that comes with Unearth (CR 702.84a), and the reason of its notice.
     static constexpr char UNEARTH_DUTY[] = "unearth";
     void addEndStepDuty(EndStepDuty duty);
-    void removeEndStepDuty(int playerId, int cardId);
+    /// Removes the duties of @p playerId on card @p cardId; with @p source set, only the ones it made.
+    void removeEndStepDuty(int playerId, int cardId, const QString &source = QString());
     /// Undo of a duty that ran: puts @p duty back exactly as it was (not re-timed by the phase it is put back in).
     void reinstateEndStepDuty(const EndStepDuty &duty);
     /// The duties due at @p moment (an end step: not ones made during it), removed from the list. A duty of a player
