@@ -9,16 +9,17 @@
 
 /**
  * A deck may be used in a Draft Commander lobby only when it is built from the player's drafted pool (the same
- * Server_PrereleasePools entry a prerelease event uses) and has at least 60 main-deck cards. Unlike the prerelease
- * check it never adopts the deck itself as the pool: the draft is the only source of cards, so a late joiner
- * cannot bring their own deck.
+ * Server_PrereleasePools entry a prerelease event uses). In Commander mode (the default) it also needs a
+ * designated commander and at least 60 main-deck cards; a regular draft only needs the pool-legal 40-card deck.
+ * Unlike the prerelease check it never adopts the deck itself as the pool: the draft is the only source of
+ * cards, so a late joiner cannot bring their own deck.
  */
 class Server_DraftDeckValidation : public Server_DeckValidationStrategy
 {
 public:
     static constexpr int kMinMainDeck = 60;
 
-    explicit Server_DraftDeckValidation(int eventId) : eventId(eventId)
+    explicit Server_DraftDeckValidation(int eventId, bool commander = true) : eventId(eventId), commander(commander)
     {
     }
 
@@ -27,6 +28,7 @@ public:
 
 private:
     int eventId;
+    bool commander;
 };
 
 #endif
