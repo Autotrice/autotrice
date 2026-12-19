@@ -683,17 +683,13 @@ Legality cardTargetLegality(const rules::CardScriptLibrary &library,
     return Legality::Legal;
 }
 
-/// The card's own script says it can't be countered: `K:CantBeCountered` or `R:Event$ Counter | ValidCard$ Card.Self`
-/// (Abrupt Decay), or a battlefield permanent's `R:Event$ Counter | ValidSA$ Spell... | ActiveZones$ Battlefield`
-/// covers it (Rhythm of the Wild). Effect-granted forms (Cavern of Souls) are not seen.
+/// The card's own script says it can't be countered, unconditionally: `K:CantBeCountered` or `R:Event$ Counter |
+/// ValidCard$ Card.Self` (Abrupt Decay). A conditional line, a permanent's grant (Rhythm of the Wild) and an Effect's
+/// are judged when the counter resolves (counterShieldMatch), not when the target is picked (CR 101.2).
 bool cantBeCountered(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
-    if (const auto *owner =
-            card->getZone() ? dynamic_cast<const Server_Player *>(card->getZone()->getPlayer()) : nullptr;
-        owner && owner->getGame() &&
-        effectsupport::grantedUncounterableBy(library, livePlayers(owner->getGame()), card)) {
-        return true;
-    }
+    // A permanent's "spells you control can't be countered" grant is not a targeting restriction: the counterspell
+    // may target the spell and simply does nothing (counterShieldMatch judges it when it resolves).
     const rules::CardFace *face = card->getFaceDown() ? nullptr : serverrules::printedFaceOf(library, card);
     if (!face) {
         return false;
@@ -704,8 +700,11 @@ bool cantBeCountered(const rules::CardScriptLibrary &library, const Server_Card 
         }
     }
     for (const rules::ScriptAbility &r : face->replacements) {
+        // A conditional line ("if X is 5 or more") is judged when the counter resolves, not when the target is
+        // picked (CR 101.2): counterShieldMatch reads it there.
         if (r.api == QLatin1String("Counter") &&
-            r.param(QStringLiteral("ValidCard")).trimmed() == QLatin1String("Card.Self")) {
+            r.param(QStringLiteral("ValidCard")).trimmed() == QLatin1String("Card.Self") &&
+            !rules::cachedReplacementSpec(*face, r).counterGrant.condition.conditional) {
             return true;
         }
     }
@@ -5619,7 +5618,13 @@ QString runResolveSegment(SegmentContext &seg,
     // already are not asked again, and a competing prevention is refused (the order is the player's to choose).
     QList<int> retiredEffects;
     QString effectRefusal;
+    // The current DealDamage / DamageAll link says `NoPrevention$ True`: its damage is dealt in full (CR 615.12),
+    // whatever shields or prevention lines would stop it.
+    bool damageUnpreventable = false;
     auto preventedByEffect = [&](Server_Player *victim, Server_Card *victimCard, int amount) {
+        if (damageUnpreventable) {
+            return false;
+        }
         QString by;
         effectsupport::PreventingEffect once;
         once.spent = retiredEffects;
@@ -5666,7 +5671,7 @@ QString runResolveSegment(SegmentContext &seg,
                              (victimCard ? plannedPrevented.value(victimCard) : plannedPlayerPrevented.value(victim));
         const int result = effectsupport::replacedDamageAmount(
             game, library, effectDamageSource, effectDamageSourceController, victim, victimCard, amount, false,
-            &stopped, &by, &counters, &counterType, shield, &shieldUsed);
+            &stopped, &by, &counters, &counterType, shield, &shieldUsed, damageUnpreventable);
         if (shieldUsed > 0) {
             (victimCard ? plannedPrevented[victimCard] : plannedPlayerPrevented[victim]) += shieldUsed;
             Step prevent{Step::Prevent, {}, shieldUsed};
@@ -5742,11 +5747,12 @@ QString runResolveSegment(SegmentContext &seg,
         // F2-7: "prevent that damage and remove a +1/+1 counter". Each link is its own damage event.
         damagecounters::Outcome removal;
         if (amount > 0) {
-            removal = damagecounters::decide(game, library, battlefield, permanent,
-                                             {{effectDamageSource, effectDamageSourceController, amount}}, false,
-                                             game->preventShieldOf(battlefield->getPlayerId(), permanent->getId()) -
-                                                 plannedPrevented.value(permanent),
-                                             plannedCounterLoss.value(permanent), ask);
+            removal = damagecounters::decide(
+                game, library, battlefield, permanent,
+                {{effectDamageSource, effectDamageSourceController, amount, damageUnpreventable}}, false,
+                game->preventShieldOf(battlefield->getPlayerId(), permanent->getId()) -
+                    plannedPrevented.value(permanent),
+                plannedCounterLoss.value(permanent), ask);
             if (!removal.refusal.isEmpty()) {
                 return removal.refusal;
             }
@@ -5756,8 +5762,9 @@ QString runResolveSegment(SegmentContext &seg,
         }
         amount = replacedByPermanents(battlefield, permanent, amount, removal.applies && !removal.useShield);
         if (removal.applies) {
-            if (amount > 0 && !effectsupport::damageCantBePrevented(game, library, effectDamageSource,
-                                                                    effectDamageSourceController, false)) {
+            if (amount > 0 && !damageUnpreventable &&
+                !effectsupport::damageCantBePrevented(game, library, effectDamageSource, effectDamageSourceController,
+                                                      false)) {
                 effectPrevented.append({permanent, amount, permanent->getName()});
                 amount = 0;
             }
@@ -7435,9 +7442,23 @@ QString runResolveSegment(SegmentContext &seg,
                 if (!ctr.card) {
                     return QStringLiteral("this spell targets a spell, not a player");
                 }
-                if (const effectsupport::EventGateResult gate =
-                        effectsupport::eventGate(game, library, players, rules::ReplacementSpec::CounterEvent, ctr.card,
-                                                 {}, {}, false, false, nameOf(card), api, QStringLiteral("resolve"));
+                // A spell that can't be countered now is not countered: the counterspell still resolves and does
+                // nothing to it. Every shield condition is judged here, as the counter resolves (CR 101.2).
+                const rules::Match shield = effectsupport::counterShieldMatch(game, library, players, ctr.card, card);
+                if (shield == rules::Match::Yes) {
+                    ++supportedEffects;
+                    continue;
+                }
+                if (shield == rules::Match::Unknown) {
+                    const QString why = QStringLiteral("can't tell whether %1 can be countered; resolve it by hand")
+                                            .arg(nameOf(ctr.card));
+                    gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, api, why,
+                                      QStringLiteral("resolve"));
+                    return why;
+                }
+                if (const effectsupport::EventGateResult gate = effectsupport::eventGate(
+                        game, library, players, rules::ReplacementSpec::CounterEvent, ctr.card, {}, {}, false, false,
+                        nameOf(card), api, QStringLiteral("resolve"), card);
                     !gate.allowed()) {
                     return gate.reason;
                 }
@@ -7510,6 +7531,9 @@ QString runResolveSegment(SegmentContext &seg,
                 }
             }
         } else if (api == QLatin1String("DealDamage") || api == QLatin1String("DamageAll")) {
+            // NO-PREVENTION: `NoPrevention$ True` (the damage can't be prevented): shields and prevention lines do
+            // not reduce this link's damage (CR 615.12).
+            damageUnpreventable = link.param(QStringLiteral("NoPrevention")).trimmed() == QLatin1String("True");
             // DAMAGE-SOURCE: the permanent that set an Entered trigger off deals the damage instead of the ability's
             // source. It is read live, so it must still be on a battlefield (a source that left would need last-known
             // information the server doesn't keep, so that stays manual).

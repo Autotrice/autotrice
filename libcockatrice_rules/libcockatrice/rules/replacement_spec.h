@@ -96,13 +96,15 @@ struct ReplacementSpec
         /// Scrivener, Bard style). Each draw is replaced individually (CR 121.6).
         DrawAmountLine,
         /// `Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell | Layer$ CantHappen` (\"This spell can't be
-        /// countered\"). Casting it is automated; the server's event gate refuses any automated Counter aimed at
-        /// the spell, so it is never countered (resolve by hand).
+        /// countered\"). Casting it is automated; an automated Counter aimed at it is skipped (the counterspell
+        /// resolves and does nothing). A `CheckSVar$`/`IsPresent$` condition is judged when the counter resolves
+        /// (CR 101.2), never when the target is picked.
         SelfCantBeCountered,
-        /// `Event$ Counter | ValidSA$ Spell[.<props>][,...] [| ValidCard$ <selector>] | Layer$ CantHappen |
-        /// ActiveZones$ Battlefield` on a permanent (Rhythm of the Wild, Chimil, Nezahal style: "spells you control
-        /// can't be countered"). The server's event gate refuses an automated Counter aimed at a spell the
-        /// `counterGrant` selectors match, judged from the permanent's controller ("You").
+        /// `Event$ Counter | ValidSA$ Spell[.<props>][,...] [| ValidCard$ <selector>] [| ValidCause$ <selector>]
+        /// [| CheckSVar$ ...] | Layer$ CantHappen [| ActiveZones$ Battlefield]` on a permanent or held by an Effect
+        /// (Rhythm of the Wild, Chimil, Autumn's Veil, Insist style: "spells you control can't be countered"). The
+        /// server skips an automated Counter aimed at a spell the `counterGrant` selectors match, judged from the
+        /// holder's controller ("You"); its condition and cause are judged as the counter resolves (CR 101.2).
         GrantedCantBeCountered,
         /// C3a: `Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ <selector> | DamageTarget$ Self |
         /// ReplaceWith$ <SVar: DB$ ReplaceEffect | VarName$ Affected | VarValue$ Self | VarType$ Card>` on a permanent
@@ -641,6 +643,13 @@ struct ReplacementSpec
         QList<ValidSelector> spells;
         ValidSelector validCard;
         bool hasValidCard = false;
+        /// `ValidCause$`: the countering spell (Autumn's Veil: "by blue or black spells"), judged when the counter
+        /// resolves. `Spell` is read as `Card`, like ValidSA$.
+        ValidSelector cause;
+        bool hasValidCause = false;
+        /// `CheckSVar$`/`SVarCompare$`, `IsPresent$`/...: the shield holds only while the condition does. It is
+        /// judged when the counter resolves (CR 101.2), never when the target is picked.
+        StaticCondition condition;
     } counterGrant;
 
     /// False when a Moved line names zones that this move (Forge zone names; empty = unspecified)

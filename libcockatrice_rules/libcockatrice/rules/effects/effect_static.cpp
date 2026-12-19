@@ -319,30 +319,13 @@ bool isGainLifeThenTail(const QString &svarName, const QMap<QString, QString> &s
 
 ValidSelector counterShieldSelector(const ScriptAbility &line)
 {
-    if (line.kind != QLatin1String("Event") || line.api != QLatin1String("Counter") ||
-        line.param(QStringLiteral("Layer")).trimmed() != QLatin1String("CantHappen") ||
-        line.has(QStringLiteral("ValidCard")) || line.has(QStringLiteral("ActiveZones")) ||
-        !line.has(QStringLiteral("ValidSA"))) {
+    const CardFace scratch;
+    const ReplacementSpec spec = ReplacementSpec::parse(scratch, line);
+    if (spec.kind != ReplacementSpec::GrantedCantBeCountered) {
         return {};
     }
-    for (const auto &param : line.params) {
-        if (param.first != QLatin1String("ValidSA") && param.first != QLatin1String("Layer") &&
-            !param.first.endsWith(QLatin1String("Description"))) {
-            return {}; // an event detail the server doesn't read
-        }
-    }
-    QStringList spells;
-    for (const QString &part : line.param(QStringLiteral("ValidSA")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-        const QString text = part.trimmed();
-        if (text != QLatin1String("Spell") && !text.startsWith(QLatin1String("Spell."))) {
-            return {}; // an ability, not a spell
-        }
-        spells.append(QStringLiteral("Card") + text.mid(5));
-    }
-    if (spells.isEmpty()) {
-        return {};
-    }
-    return ValidSelector::parse(spells.join(QLatin1Char(',')));
+    return spec.counterGrant.spells.isEmpty() ? ValidSelector::parse(QStringLiteral("Card"))
+                                              : spec.counterGrant.spells.first();
 }
 
 EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap<QString, QString> &svars)
@@ -1305,8 +1288,8 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             const EffectReplacementLine read = effectReplacementLine(svars.value(name), svars);
             const ScriptAbility &line = read.line;
             if (!counterShieldSelector(line).source.isEmpty()) {
-                // "Spells you control can't be countered": the server keeps the line; a Counter aimed at a shielded
-                // spell is refused rather than run (the shield itself is not applied yet).
+                // "Spells you control can't be countered": the server keeps the line and applies it when a Counter
+                // resolves (counterShieldMatch), judging its condition and ValidCause$ then.
                 spec.replacements.append(name);
                 continue;
             }

@@ -30,6 +30,9 @@ struct Hit
     const Server_Card *source = nullptr;
     int sourceControllerId = -1;
     int amount = 0;
+    /// The damage can't be prevented (CR 615.12), e.g. a DealDamage with `NoPrevention$ True`: the line prevents
+    /// nothing but its other effect still happens.
+    bool unpreventable = false;
 };
 
 struct Outcome

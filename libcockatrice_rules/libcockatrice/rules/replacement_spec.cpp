@@ -208,8 +208,10 @@ ReplacementSpec::EnterRedirect parseEnterRedirect(const CardFace &face, const Sc
 /// Self enters-tapped (unconditional, with or without literal counters, conditional on battlefield/opponents/life, or
 /// unless pay life) and self doesn't-untap. Every key must be understood (or ignored); other sub-abilities, reveal
 /// costs and other ReplaceWith bodies stay Unsupported.
-ReplacementSpec::Kind
-classifyApplied(const CardFace &face, const ScriptAbility &r, ReplacementSpec::EnterTapped &enterTapped)
+ReplacementSpec::Kind classifyApplied(const CardFace &face,
+                                      const ScriptAbility &r,
+                                      ReplacementSpec::EnterTapped &enterTapped,
+                                      ReplacementSpec::CounterGrant &counterGrant)
 {
     if (r.kind != QLatin1String("Event") ||
         r.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self")) {
@@ -225,10 +227,26 @@ classifyApplied(const CardFace &face, const ScriptAbility &r, ReplacementSpec::E
         return ReplacementSpec::Unsupported;
     }
     if (r.api == QLatin1String("Counter")) {
-        static const QSet<QString> keys = {"ValidCard", "ValidSA", "Layer"};
-        if (onlyKeys(r, keys) && r.param(QStringLiteral("ValidCard")).trimmed() == QLatin1String("Card.Self") &&
+        static const QSet<QString> keys = {"ValidCard", "ValidSA", "Layer", "ActiveZones"};
+        const bool gateKeys = [&r]() {
+            for (const auto &[key, value] : r.params) {
+                if (!StaticCondition::isGateKey(key) && key != QLatin1String("Secondary") && !keys.contains(key) &&
+                    !isIgnoredParam(key)) {
+                    return false;
+                }
+            }
+            return true;
+        }();
+        if (gateKeys && r.param(QStringLiteral("ValidCard")).trimmed() == QLatin1String("Card.Self") &&
             r.param(QStringLiteral("ValidSA")).trimmed() == QLatin1String("Spell") &&
-            r.param(QStringLiteral("Layer")).trimmed() == QLatin1String("CantHappen")) {
+            r.param(QStringLiteral("Layer")).trimmed() == QLatin1String("CantHappen") &&
+            (r.param(QStringLiteral("ActiveZones")).trimmed().isEmpty() ||
+             r.param(QStringLiteral("ActiveZones")).trimmed() == QLatin1String("Battlefield"))) {
+            StaticCondition condition = StaticCondition::parseParams(r);
+            if (condition.conditional && !condition.isSupported()) {
+                return ReplacementSpec::Unsupported;
+            }
+            counterGrant.condition = condition;
             return ReplacementSpec::SelfCantBeCountered;
         }
         return ReplacementSpec::Unsupported;
@@ -1980,17 +1998,42 @@ ReplacementSpec::ManaProduce parseManaProduce(const ScriptAbility &line)
     return out;
 }
 
-/// `Event$ Counter | ValidSA$ Spell[.<props>][,...] | Layer$ CantHappen | ActiveZones$ Battlefield` (optionally with a
-/// `ValidCard$` selector other than `Card.Self`). Anything else (ValidCause$, Secondary$, an ability kind in ValidSA$,
-/// conditions) is not read.
+/// `Event$ Counter | ValidSA$ Spell[.<props>][,...] | Layer$ CantHappen [| ActiveZones$ Battlefield]` (optionally with
+/// a `ValidCard$` selector other than `Card.Self`, a `ValidCause$` on the countering spell, and a condition judged when
+/// the counter resolves). Anything else (an ability kind in ValidSA$, a cause naming an ability) is not read.
 bool parseCounterGrant(const ScriptAbility &r, ReplacementSpec::CounterGrant &out)
 {
-    static const QSet<QString> keys = {"ValidCard", "ValidSA", "Layer", "ActiveZones"};
+    static const QSet<QString> keys = {"ValidCard", "ValidSA", "Layer", "ActiveZones", "ValidCause", "Secondary"};
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Counter") || !onlyKeys(r, keys) ||
         r.param(QStringLiteral("Layer")).trimmed() != QLatin1String("CantHappen") ||
-        r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield") ||
+        (!r.param(QStringLiteral("ActiveZones")).trimmed().isEmpty() &&
+         r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield")) ||
         !r.has(QStringLiteral("ValidSA"))) {
         return false;
+    }
+    out.condition = StaticCondition::parseParams(r);
+    if (out.condition.conditional && !out.condition.isSupported()) {
+        return false;
+    }
+    if (r.has(QStringLiteral("ValidCause"))) {
+        QStringList causes;
+        for (const QString &part : r.param(QStringLiteral("ValidCause")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            const QString text = part.trimmed();
+            if (text == QLatin1String("Spell")) {
+                causes.append(QStringLiteral("Card"));
+            } else if (text.startsWith(QLatin1String("Spell."))) {
+                causes.append(QStringLiteral("Card") + text.mid(5));
+            } else if (text == QLatin1String("Card") || text.startsWith(QLatin1String("Card."))) {
+                causes.append(text);
+            } else {
+                return false; // an ability, not a spell
+            }
+        }
+        out.cause = ValidSelector::parse(causes.join(QLatin1Char(',')));
+        out.hasValidCause = true;
+        if (!out.cause.isSupported()) {
+            return false;
+        }
     }
     if (r.has(QStringLiteral("ValidCard"))) {
         const QString card = r.param(QStringLiteral("ValidCard")).trimmed();
@@ -2084,7 +2127,7 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
     }
     spec.counterGrant = {};
 
-    spec.kind = classifyApplied(face, line, spec.enterTapped);
+    spec.kind = classifyApplied(face, line, spec.enterTapped, spec.counterGrant);
     if (spec.isApplied()) {
         return spec;
     }

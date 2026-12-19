@@ -1,5 +1,5 @@
-// R:Event$ Counter | ValidSA$ Spell... | Layer$ CantHappen | ActiveZones$ Battlefield on a permanent: spells it names
-// can't be countered. Scripts are made-up cards.
+// R:Event$ Counter ... on a permanent or a spell: counter shields, read with the condition and the countering spell
+// they name. Scripts are made-up cards.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
@@ -44,18 +44,89 @@ TEST(ReplacementCounterGrantedSpecTest, SelectorsAreKept)
     EXPECT_FALSE(spec.counterGrant.hasValidCard);
 }
 
+TEST(ReplacementCounterGrantedSpecTest, ValidCauseOnTheCounteringSpellIsKept)
+{
+    CardFace face;
+    const ReplacementSpec spec = parseReplacement(
+        "Event$ Counter | ValidSA$ Spell.YouCtrl | ValidCause$ Spell.Blue,Spell.Black | Layer$ CantHappen", face);
+    EXPECT_EQ(spec.kind, ReplacementSpec::GrantedCantBeCountered);
+    EXPECT_TRUE(spec.counterGrant.hasValidCause);
+    EXPECT_TRUE(spec.counterGrant.cause.isSupported());
+    EXPECT_FALSE(spec.counterGrant.condition.conditional);
+    EXPECT_FALSE(checkSupport(face).vetoedByReplacement);
+}
+
+TEST(ReplacementCounterGrantedSpecTest, SelfConditionIsReadAndJudgedLater)
+{
+    CardFace face;
+    face.svars.insert(QStringLiteral("X"), QStringLiteral("Count$xPaid"));
+    const ReplacementSpec spec =
+        parseReplacement("Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell | Layer$ CantHappen | CheckSVar$ X | "
+                         "SVarCompare$ GE5 | Secondary$ True",
+                         face);
+    EXPECT_EQ(spec.kind, ReplacementSpec::SelfCantBeCountered);
+    EXPECT_TRUE(spec.counterGrant.condition.conditional);
+    EXPECT_TRUE(spec.counterGrant.condition.isSupported());
+    EXPECT_EQ(spec.counterGrant.condition.svarName, QStringLiteral("X"));
+    EXPECT_FALSE(checkSupport(face).vetoedByReplacement);
+}
+
+TEST(ReplacementCounterGrantedSpecTest, SelfPresenceConditionIsRead)
+{
+    CardFace face;
+    const ReplacementSpec spec =
+        parseReplacement("Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell | Layer$ CantHappen | IsPresent$ "
+                         "Instant.YouOwn,Sorcery.YouOwn | PresentZone$ Graveyard | PresentCompare$ GE2",
+                         face);
+    EXPECT_EQ(spec.kind, ReplacementSpec::SelfCantBeCountered);
+    EXPECT_TRUE(spec.counterGrant.condition.hasPresence);
+    EXPECT_TRUE(spec.counterGrant.condition.isSupported());
+}
+
+TEST(ReplacementCounterGrantedSpecTest, SecondaryAndNoActiveZonesAreRead)
+{
+    CardFace face;
+    const ReplacementSpec spec = parseReplacement(
+        "Event$ Counter | ValidSA$ Spell.hasKeywordFlash+wasCastByYou | Layer$ CantHappen | Secondary$ True", face);
+    EXPECT_EQ(spec.kind, ReplacementSpec::GrantedCantBeCountered);
+    EXPECT_FALSE(spec.counterGrant.hasValidCard);
+    EXPECT_FALSE(checkSupport(face).vetoedByReplacement);
+}
+
+TEST(ReplacementCounterGrantedSpecTest, EffectHostedRememberedFormIsRead)
+{
+    // Insist / Overmaster style: the Effect remembers the spell it shields.
+    CardFace face;
+    const ReplacementSpec spec =
+        parseReplacement("Event$ Counter | ValidCard$ Card.IsRemembered | ValidSA$ Spell | Layer$ CantHappen", face);
+    EXPECT_EQ(spec.kind, ReplacementSpec::GrantedCantBeCountered);
+    EXPECT_TRUE(spec.counterGrant.hasValidCard);
+    EXPECT_TRUE(spec.counterGrant.validCard.isSupported());
+}
+
+TEST(ReplacementCounterGrantedSpecTest, SelfFormWithActiveZonesIsRead)
+{
+    CardFace face;
+    const ReplacementSpec spec = parseReplacement(
+        "Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell | Layer$ CantHappen | ActiveZones$ Battlefield", face);
+    EXPECT_EQ(spec.kind, ReplacementSpec::SelfCantBeCountered);
+}
+
 TEST(ReplacementCounterGrantedSpecTest, OutOfScopeFormsStayUnsupported)
 {
     for (const char *line :
-         {"Event$ Counter | ValidSA$ Spell.YouCtrl | ValidCause$ Card.Other | Layer$ CantHappen | ActiveZones$ "
-          "Battlefield",
-          "Event$ Counter | ValidSA$ Spell.YouCtrl | Secondary$ True | Layer$ CantHappen | ActiveZones$ Battlefield",
+         {// A cause that is an ability, not a spell.
+          "Event$ Counter | ValidSA$ Spell.YouCtrl | ValidCause$ SpellAbility.YouCtrl | Layer$ CantHappen | "
+          "ActiveZones$ Battlefield",
+          // An ability kind in ValidSA$.
           "Event$ Counter | ValidSA$ Spell,Activated | Layer$ CantHappen | ActiveZones$ Battlefield",
           "Event$ Counter | ValidSA$ Activated | Layer$ CantHappen | ActiveZones$ Battlefield",
-          "Event$ Counter | ValidSA$ Spell.YouCtrl | Layer$ CantHappen",
-          "Event$ Counter | ValidSA$ Spell.YouCtrl | Layer$ CantHappen | ActiveZones$ Graveyard",
+          // No Layer$ CantHappen.
           "Event$ Counter | ValidSA$ Spell.YouCtrl | ActiveZones$ Battlefield",
-          "Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell | Layer$ CantHappen | ActiveZones$ Battlefield"}) {
+          // A zone where the shield never is.
+          "Event$ Counter | ValidSA$ Spell.YouCtrl | Layer$ CantHappen | ActiveZones$ Graveyard",
+          // A body the server does not run.
+          "Event$ Counter | ValidSA$ Spell | ReplaceWith$ Nothing"}) {
         CardFace face;
         EXPECT_EQ(parseReplacement(line, face).kind, ReplacementSpec::Unsupported) << line;
     }
