@@ -35,7 +35,7 @@ public:
         BadPacks,
     };
 
-    /// A pod holds at most this many players.
+    /// A pod holds at most this many players; a draft event runs as many pods as its lobby needs.
     static constexpr int kMaxSeats = 8;
     /// Pack rounds in one draft (three packs is the usual draft).
     static constexpr int kMaxPacks = 6;

@@ -2,7 +2,8 @@
 // The caster, each player or each opponent (`Defined$`) reveals cards from the top of their own library until one
 // matches `Valid$`; that card goes to the hand, the battlefield (tapped with `Tapped$ True`) or exile, and the other
 // revealed cards go to the bottom of the library (in a random order when the script says so, otherwise in an order that
-// player picks), the graveyard or exile. A card that says "reveal" shows its cards to everyone, so these cards are
+// player picks), the graveyard or exile; `RevealedLibraryPosition$ 0` puts them on top instead, in that same order, the
+// first card being the topmost. A card that says "reveal" shows its cards to everyone, so these cards are
 // public. `ValidTgts$ Player|Opponent` digs a targeted player's library; `Shuffle$ True` shuffles it afterwards (no
 // undo). `GainControl$ True` puts the found card onto the caster's battlefield, whoever's library it came from; only
 // the battlefield can change controllers, so it needs `FoundDestination$ Battlefield`. `RememberFound$` /
@@ -121,10 +122,12 @@ QStringList checkDigUntil(const ScriptAbility &ability, bool playerChosen, const
     if (rest != QLatin1String("Library") && rest != QLatin1String("Graveyard") && rest != QLatin1String("Exile")) {
         reasons.append(QStringLiteral("dig:revealed-destination"));
     }
-    if (rest == QLatin1String("Library") &&
-        ability.param(QStringLiteral("RevealedLibraryPosition"), QStringLiteral("-1")).trimmed() !=
-            QLatin1String("-1")) {
-        reasons.append(QStringLiteral("dig:library-position")); // only the bottom
+    if (rest == QLatin1String("Library")) {
+        const QString position =
+            ability.param(QStringLiteral("RevealedLibraryPosition"), QStringLiteral("-1")).trimmed();
+        if (position != QLatin1String("-1") && position != QLatin1String("0")) {
+            reasons.append(QStringLiteral("dig:library-position")); // only the top and the bottom
+        }
     }
     for (const QString &key :
          {QStringLiteral("RevealRandomOrder"), QStringLiteral("RememberFound"), QStringLiteral("RememberRevealed"),

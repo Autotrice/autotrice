@@ -240,8 +240,9 @@ private:
     bool commanderRules;
     bool automateCardEffects;
     bool prereleaseEvent;        ///< this game is a prerelease event lobby
-    bool draftEvent;             ///< this game runs a Draft Commander draft before it starts
+    bool draftEvent;             ///< this game runs a draft before it starts (Draft Commander or a regular draft event)
     bool draftComplete = false;  ///< the draft is over; the game may start
+    QStringList draftSeats;      ///< once the draft starts, the seats it locked: no other player may join
     bool sealedCommander;        ///< the prerelease event is a sealed Commander event
     QString prereleaseCode;      ///< the event's resume code
     int prereleaseEventId = -1;  ///< for a prerelease match game: its event's lobby game id
@@ -730,7 +731,8 @@ public:
     /// EndStepDuty::source of the exile that comes with Unearth (CR 702.84a), and the reason of its notice.
     static constexpr char UNEARTH_DUTY[] = "unearth";
     void addEndStepDuty(EndStepDuty duty);
-    void removeEndStepDuty(int playerId, int cardId);
+    /// Removes the duties of @p playerId on card @p cardId; with @p source set, only the ones it made.
+    void removeEndStepDuty(int playerId, int cardId, const QString &source = QString());
     /// Undo of a duty that ran: puts @p duty back exactly as it was (not re-timed by the phase it is put back in).
     void reinstateEndStepDuty(const EndStepDuty &duty);
     /// The duties due at @p moment (an end step: not ones made during it), removed from the list. A duty of a player
@@ -1029,6 +1031,13 @@ public:
     {
         return draftComplete;
     }
+    /** The seats the running draft locked; empty before it starts. Caller holds gameMutex. */
+    QStringList getDraftSeats() const
+    {
+        return draftSeats;
+    }
+    /** Locks the draft's seats, so no one else may join as a player. Takes gameMutex. */
+    void setDraftSeats(const QStringList &seats);
     /** @brief The draft is over: the Draft Commander game may start. Takes gameMutex. */
     void setDraftComplete(bool complete);
     bool isSealedCommander() const
@@ -1056,6 +1065,13 @@ public:
     Response::ResponseCode acceptDraw(int playerId, GameEventStorage &ges);
     /** @brief Any other game action withdraws a pending draw offer. */
     void withdrawDrawOffer(GameEventStorage &ges);
+    /** @brief Closes a game the event ended (its round clock ran out): no more commands, the table is gone. */
+    void forceClose();
+    /** @brief Whether the game has been closed (it is deleted once the event loop runs). */
+    bool isGameClosed() const
+    {
+        return gameClosed;
+    }
 
     /** @brief Get the current game lifecycle strategy (non-owning). */
     Server_GameLifecycleStrategy *getLifecycleStrategy() const

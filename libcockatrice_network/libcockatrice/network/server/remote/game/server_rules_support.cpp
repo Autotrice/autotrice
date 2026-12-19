@@ -2049,6 +2049,21 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             }
         }
     }
+    // OWNED-BY: a card outside the battlefield and the stack sits in its owner's zone, so the owner is that zone's
+    // player. The battlefield's owner is not tracked (a control change moves the card between battlefields) and a
+    // spell on the stack is in its caster's zone: both stay unknown unless a caller resolves the owner.
+    if (const Server_CardZone *zone = card->getZone(); zone && zone->getPlayer()) {
+        const QString &zoneName = zone->getName();
+        if (zoneName != QLatin1String(ZoneNames::TABLE) && zoneName != QLatin1String(ZoneNames::STACK)) {
+            facts.ownerId = zone->getPlayer()->getPlayerId();
+            // youOwn is only certain when the caller named the resolving player (source controller) or the card is
+            // theirs; otherwise leave the question open rather than guess.
+            if (youControl || facts.sourceControllerId >= 0) {
+                facts.ownerKnown = true;
+                facts.youOwn = youControl || facts.sourceControllerId == facts.ownerId;
+            }
+        }
+    }
     // E3: only a recorded pair is read; a pair made by hand is invisible, so the selectors answer Unknown, not No.
     if (const Server_Card *partner = card->getPairedWith() ? livePartnerOf(library, card) : nullptr) {
         facts.paired = true;
@@ -2133,6 +2148,9 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             cachedBase.sourceChosenModeKnown = false;
             cachedBase.sourceChosenMode.clear();
             cachedBase.sourceControllerId = -1;
+            // ownerKnown/youOwn were judged against that source: the zone's owner id stays, the comparison does not.
+            cachedBase.ownerKnown = false;
+            cachedBase.youOwn = false;
             cachedBase.pairedWithSource = false;
             cachedBase.chosenCardKnown = false;
             cachedBase.isChosenCard = false;
@@ -2219,6 +2237,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         // The nested buildFacts calls of the fill below must not fill again (targeted <-> triggered would recurse
         // without end), so only the outermost call does.
         static thread_local bool fillingScopedRefs = false;
+        bool triggeredCardFilled = false;
         if (const RefCardsScope *refs = fillingScopedRefs ? nullptr : RefCardsScope::current()) {
             fillingScopedRefs = true;
             struct Reset
@@ -2237,7 +2256,94 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 fillCardSetRefs(refs->triggered ? QList<Server_Card *>{const_cast<Server_Card *>(refs->triggered)}
                                                 : QList<Server_Card *>{},
                                 facts.triggeredCardNames, facts.triggeredCardTypeRef, facts.triggeredCardColorRef);
+                triggeredCardFilled = true;
             }
+            // Q1b: the resolve's memory, as live lists the resolver keeps while it plans. The memory lists have no
+            // shares-<colour> reference, so their colours are filled into a scratch ref that nobody reads.
+            rules::CardFacts::ColorRef unusedColorRef;
+            if (refs->rememberedCards) {
+                fillCardSetRefs(*refs->rememberedCards, facts.rememberedRef.names, facts.rememberedRef.types,
+                                unusedColorRef);
+            }
+            if (refs->exiledCards) {
+                fillCardSetRefs(*refs->exiledCards, facts.exiledRef.names, facts.exiledRef.types, unusedColorRef);
+            }
+            const auto fillFactsSetRef = [](const QList<rules::CardFacts> &list, rules::CardFacts::CardSetRef &out) {
+                bool namesKnown = true;
+                out.types.known = true;
+                for (const rules::CardFacts &cf : list) {
+                    if (cf.nameKnown) {
+                        if (!out.names.names.contains(cf.name)) {
+                            out.names.names.append(cf.name);
+                        }
+                    } else if (!cf.nameless) {
+                        namesKnown = false;
+                    }
+                    out.types.known = out.types.known && cf.typesKnown;
+                    out.types.typesMutable = out.types.typesMutable || cf.typesMutable;
+                    out.types.changeling = out.types.changeling || cf.changeling;
+                    for (const QString &t : cf.types) {
+                        if (!out.types.types.contains(t)) {
+                            out.types.types.append(t);
+                        }
+                    }
+                }
+                out.names.known = namesKnown;
+            };
+            if (refs->sacrificedFacts) {
+                fillFactsSetRef(*refs->sacrificedFacts, facts.sacrificedRef);
+            }
+            if (refs->discardedFacts) {
+                fillFactsSetRef(*refs->discardedFacts, facts.discardedRef);
+            }
+        }
+        // Q1b: the offered trigger's objects, built once per resolve (the same for every judged card) so
+        // `shares...With TriggeredCards|TriggeredAttacker` and the card-type/name forms read them in a real trigger.
+        if (const TriggeredObjectsScope *objects = TriggeredObjectsScope::current()) {
+            auto &mutableObjects = const_cast<TriggeredObjectsScope &>(*objects);
+            if (!mutableObjects.refsBuilt) {
+                mutableObjects.refsBuilt = true;
+                const auto buildSetRef = [&](const QList<Server_Card *> &cards, rules::CardFacts::CardSetRef &out) {
+                    bool namesKnown = true;
+                    out.types.known = true;
+                    for (const Server_Card *c : cards) {
+                        if (!c || !exists(c)) {
+                            continue;
+                        }
+                        appendCardName(library, c, out.names, namesKnown);
+                        const rules::CardFacts cf = buildFacts(library, c, false, false, false, nullptr, false);
+                        out.types.known = out.types.known && cf.typesKnown;
+                        out.types.typesMutable = out.types.typesMutable || cf.typesMutable;
+                        out.types.changeling = out.types.changeling || cf.changeling;
+                        for (const QString &t : cf.types) {
+                            if (!out.types.types.contains(t)) {
+                                out.types.types.append(t);
+                            }
+                        }
+                    }
+                    out.names.known = namesKnown;
+                };
+                buildSetRef({const_cast<Server_Card *>(objects->triggeredCard)}, mutableObjects.triggeredCardRefCache);
+                buildSetRef({const_cast<Server_Card *>(objects->triggeredAttacker)},
+                            mutableObjects.triggeredAttackerRefCache);
+                QList<Server_Card *> triggerCards;
+                for (const Server_Card *c : objects->triggeredCards) {
+                    triggerCards.append(const_cast<Server_Card *>(c));
+                }
+                for (const Server_Card *c : {objects->triggeredCard, objects->triggeredAttacker,
+                                             objects->triggeredNewCard, objects->triggeredTarget}) {
+                    if (c && !triggerCards.contains(const_cast<Server_Card *>(c))) {
+                        triggerCards.append(const_cast<Server_Card *>(c));
+                    }
+                }
+                buildSetRef(triggerCards, mutableObjects.triggeredCardsRefCache);
+            }
+            if (!triggeredCardFilled) {
+                facts.triggeredCardNames = mutableObjects.triggeredCardRefCache.names;
+                facts.triggeredCardTypeRef = mutableObjects.triggeredCardRefCache.types;
+            }
+            facts.triggeredAttackerRef = mutableObjects.triggeredAttackerRefCache;
+            facts.triggeredCardsRef = mutableObjects.triggeredCardsRefCache;
         }
         BoardEvalCache *cache_unused = cache;
         Q_UNUSED(cache_unused);
@@ -2377,8 +2483,13 @@ thread_local const RefCardsScope *activeRefCards = nullptr;
 RefCardsScope::RefCardsScope(const Server_Card *targetedCard,
                              bool hasTargeted,
                              const Server_Card *triggeredCard,
-                             bool hasTriggered)
+                             bool hasTriggered,
+                             const QList<Server_Card *> *remembered,
+                             const QList<rules::CardFacts> *sacrificed,
+                             const QList<rules::CardFacts> *discarded,
+                             const QList<Server_Card *> *exiled)
     : targeted(targetedCard), triggered(triggeredCard), targetedSet(hasTargeted), triggeredSet(hasTriggered),
+      rememberedCards(remembered), sacrificedFacts(sacrificed), discardedFacts(discarded), exiledCards(exiled),
       previous(activeRefCards)
 {
     activeRefCards = this;
@@ -3008,6 +3119,9 @@ rules::Match phaseGateHolds(Server_Game *game,
     }
     if (source && source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
         board.sourceKey = qMakePair(quintptr(source), source->getZoneChanges());
+    }
+    if (source) {
+        board.sourceIdentity = reinterpret_cast<quintptr>(source); // Q1b: `CastSaSource` in cast-history counts
     }
     if (source && !source->getFaceDown()) {
         const rules::CardFacts own = factsOf(library, source, true, true);

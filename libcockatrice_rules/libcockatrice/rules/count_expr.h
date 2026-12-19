@@ -38,6 +38,9 @@ struct BoardView
     PowerExtremes powerExtremes;
     QList<CardFacts> yourGraveyard;
     QList<CardFacts> oppGraveyards; ///< every opponent's graveyard together
+    /// Cards on the stack, every player's stack objects together (`Count$ValidStack <selector>`); the resolving
+    /// spell itself is one of them.
+    QList<CardFacts> stackCards;
     /// Cards in exile (`Count$ValidExile`); only meaningful when exileKnown, which the server sets once it lists them.
     QList<CardFacts> yourExile;
     QList<CardFacts> oppExiles; ///< every opponent's exile together
@@ -231,6 +234,9 @@ struct BoardView
     /// The source permanent's identity and zone-change count while it is on a battlefield, for the history counts
     /// about it (`Count$TotalDamageDoneByThisTurn`, `Count$CountersAddedThisTurn ... Card.Self`); unset otherwise.
     std::optional<QPair<quintptr, int>> sourceKey;
+    /// The source card's identity (a permanent or a spell), for `CastSaSource` in `Count$ThisTurnCast_...`; unset when
+    /// the source isn't a card.
+    std::optional<quintptr> sourceIdentity;
     int viewerId = -1;
     QList<int> opponentIds;
     /// The highest life total among players still in the game, and how many share it (`PlayerCountPlayers$

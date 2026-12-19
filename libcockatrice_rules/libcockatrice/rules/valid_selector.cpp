@@ -4,6 +4,7 @@
 #include "cost.h"
 #include "count_expr.h"
 #include "gap_report.h"
+#include "player_spec.h"
 
 #include <QRegularExpression>
 #include <QSet>
@@ -363,12 +364,42 @@ bool parseSharesProp(const QString &prop, SharesKind &kind, QString &ref)
 {
     kind = SharesKind::None;
     ref.clear();
-    static const QSet<QString> nameRefs = {"Self",          "Enchanted",           "Equipped",  "YourGraveyard",
-                                           "Graveyard",     "Battlefield",         "NonToken",  "OtherYourBattlefield",
-                                           "Room.YouCtrl",  "ChosenCard",          "Imprinted", "Targeted",
-                                           "TriggeredCard", "TriggeredCardLKICopy"};
-    static const QSet<QString> typeRefs = {"Self",      "Enchanted", "Equipped",      "ChosenCard",
-                                           "Imprinted", "Targeted",  "TriggeredCard", "TriggeredCardLKICopy"};
+    static const QSet<QString> nameRefs = {"Self",
+                                           "Enchanted",
+                                           "Equipped",
+                                           "YourGraveyard",
+                                           "Graveyard",
+                                           "Battlefield",
+                                           "NonToken",
+                                           "OtherYourBattlefield",
+                                           "Room.YouCtrl",
+                                           "ChosenCard",
+                                           "Imprinted",
+                                           "Targeted",
+                                           "TriggeredCard",
+                                           "TriggeredCardLKICopy",
+                                           "TriggeredAttacker",
+                                           "TriggeredAttackerLKICopy",
+                                           "TriggeredCards",
+                                           "Remembered",
+                                           "Sacrificed",
+                                           "Exiled",
+                                           "Discarded"};
+    static const QSet<QString> typeRefs = {"Self",
+                                           "Enchanted",
+                                           "Equipped",
+                                           "ChosenCard",
+                                           "Imprinted",
+                                           "Targeted",
+                                           "TriggeredCard",
+                                           "TriggeredCardLKICopy",
+                                           "TriggeredAttacker",
+                                           "TriggeredAttackerLKICopy",
+                                           "TriggeredCards",
+                                           "Remembered",
+                                           "Sacrificed",
+                                           "Exiled",
+                                           "Discarded"};
     // `sameName` is the card having the same name as the source: the bare `sharesNameWith` (Self) test.
     if (prop == QLatin1String("sharesNameWith") || prop == QLatin1String("sameName")) {
         kind = SharesKind::SharesName;
@@ -407,6 +438,11 @@ bool parseSharesProp(const QString &prop, SharesKind &kind, QString &ref)
             return false;
         }
         kind = SharesKind::SharesCreatureType;
+        return true;
+    }
+    if (prop == QLatin1String("sharesCardTypeWith")) {
+        kind = SharesKind::SharesCardType;
+        ref = QStringLiteral("Self");
         return true;
     }
     if (prop.startsWith(QLatin1String("sharesCardTypeWith "))) {
@@ -548,6 +584,24 @@ const CardFacts::NameRef *nameRefFor(const CardFacts &card, const QString &ref)
     if (ref == QLatin1String("TriggeredCard") || ref == QLatin1String("TriggeredCardLKICopy")) {
         return &card.triggeredCardNames;
     }
+    if (ref == QLatin1String("TriggeredAttacker") || ref == QLatin1String("TriggeredAttackerLKICopy")) {
+        return &card.triggeredAttackerRef.names;
+    }
+    if (ref == QLatin1String("TriggeredCards")) {
+        return &card.triggeredCardsRef.names;
+    }
+    if (ref == QLatin1String("Remembered")) {
+        return &card.rememberedRef.names;
+    }
+    if (ref == QLatin1String("Sacrificed")) {
+        return &card.sacrificedRef.names;
+    }
+    if (ref == QLatin1String("Exiled")) {
+        return &card.exiledRef.names;
+    }
+    if (ref == QLatin1String("Discarded")) {
+        return &card.discardedRef.names;
+    }
     return nullptr;
 }
 
@@ -628,6 +682,24 @@ const CardFacts::CreatureTypeRef *typeRefFor(const CardFacts &card, const QStrin
     }
     if (ref == QLatin1String("TriggeredCard") || ref == QLatin1String("TriggeredCardLKICopy")) {
         return &card.triggeredCardTypeRef;
+    }
+    if (ref == QLatin1String("TriggeredAttacker") || ref == QLatin1String("TriggeredAttackerLKICopy")) {
+        return &card.triggeredAttackerRef.types;
+    }
+    if (ref == QLatin1String("TriggeredCards")) {
+        return &card.triggeredCardsRef.types;
+    }
+    if (ref == QLatin1String("Remembered")) {
+        return &card.rememberedRef.types;
+    }
+    if (ref == QLatin1String("Sacrificed")) {
+        return &card.sacrificedRef.types;
+    }
+    if (ref == QLatin1String("Exiled")) {
+        return &card.exiledRef.types;
+    }
+    if (ref == QLatin1String("Discarded")) {
+        return &card.discardedRef.types;
     }
     return nullptr;
 }
@@ -907,6 +979,24 @@ ValidSelector::PlayerTerm ValidSelector::parsePlayerTerm(const QString &text)
     return term;
 }
 
+/// OWNED-BY: `OwnedBy <player spec>` / `!OwnedBy <player spec>`: the card's owner is one of the players the spec
+/// names. @p who is the spec text and @p negated is true for the `!` form. Only the forms the facts can answer are
+/// accepted; anything else stays unsupported so the ability stays manual.
+bool parseOwnedByProp(const QString &prop, QString &who, bool &negated)
+{
+    static const QString name = QStringLiteral("OwnedBy");
+    QString rest = prop;
+    negated = rest.startsWith(QLatin1Char('!'));
+    if (negated) {
+        rest = rest.mid(1);
+    }
+    if (!rest.startsWith(name) || rest.size() <= name.size() || rest[name.size()] != QLatin1Char(' ')) {
+        return false;
+    }
+    who = rest.mid(name.size()).trimmed();
+    return !who.isEmpty() && PlayerSpec::parse(who).namesOwner();
+}
+
 bool ValidSelector::PlayerTerm::allows(bool isController) const
 {
     switch (base) {
@@ -1070,6 +1160,8 @@ ValidSelector ValidSelector::parse(const QString &text,
     static const QSet<QString> stateProps = {"wasDealtDamageThisTurn",
                                              "dealtDamageThisTurn",
                                              "firstTurnControlled",
+                                             "CastSaSource",
+                                             "CastSaSource$CardManaCost",
                                              "isDamaged",
                                              "!isDamaged",
                                              "IsRingbearer",
@@ -1110,6 +1202,14 @@ ValidSelector ValidSelector::parse(const QString &text,
         term.base = dot < 0 ? part : part.left(dot);
         if (dot >= 0) {
             term.props = part.mid(dot + 1).split(QLatin1Char('+'));
+        } else {
+            QString who;
+            bool negated = false;
+            if (parseOwnedByProp(part, who, negated)) {
+                // `OwnedBy <spec>` with no base reads as `Card.OwnedBy <spec>`: the property implies a card.
+                term.base = QStringLiteral("Card");
+                term.props = {part};
+            }
         }
         if (term.base != QLatin1String("Emblem") && !isTargetedBase(term.base) && !isAnyBase(term.base) &&
             !(allowSpellBase && isSpellBase(term.base)) && !isTypeWord(term.base)) {
@@ -1153,10 +1253,12 @@ ValidSelector ValidSelector::parse(const QString &text,
                 SharesKind sk = SharesKind::None;
                 QString sref;
                 QString mode;
+                QString ownedWho;
+                bool ownedNegated = false;
                 return props.contains(p) || parseChosenModeProp(p, mode) || stateProps.contains(p) ||
                        triggerObjectOf(p) != TriggerObject::None || !attachedToWord(p).isEmpty() || negType ||
-                       isColorProp(p) || typeProps().contains(p) || subtypeProps().contains(p) ||
-                       parseCounterProp(p, o, n, ck) || parsePowerVsToughness(p, o) ||
+                       parseOwnedByProp(p, ownedWho, ownedNegated) || isColorProp(p) || typeProps().contains(p) ||
+                       subtypeProps().contains(p) || parseCounterProp(p, o, n, ck) || parsePowerVsToughness(p, o) ||
                        parseNumeric(p, s, o, n, ix, xOk && allowX, allowY, allowNamedVar) ||
                        parseKeywordProp(p, k, f) || parseEnteredProp(p, ef, f) || parseNamedProp(p, named) ||
                        parseSharesProp(p, sk, sref);
@@ -1393,6 +1495,11 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
                                                     : Match::No;
         } else if (prop == QLatin1String("OppOwn")) {
             m = !card.ownerKnown ? Match::Unknown : card.youOwn ? Match::No : Match::Yes;
+        } else if (prop.startsWith(QLatin1String("OwnedBy ")) || prop.startsWith(QLatin1String("!OwnedBy "))) {
+            // OWNED-BY: the owner is one of the players the spec names; parse() accepted only the forms facts carry.
+            const bool negated = prop.startsWith(QLatin1Char('!'));
+            const Match owned = PlayerSpec::parse(prop.mid(negated ? 9 : 8).trimmed()).matchesOwner(card);
+            m = negated ? notType(owned) : owned;
         } else if (prop == QLatin1String("Other") || prop == QLatin1String("StrictlyOther")) {
             m = card.isSource ? Match::No : Match::Yes;
         } else if (prop == QLatin1String("inZoneStack")) {
@@ -1412,6 +1519,13 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
             m = !card.controlledSinceTurnKnown  ? Match::Unknown
                 : card.controlledSinceTurnStart ? Match::Yes
                                                 : Match::No;
+        } else if (prop == QLatin1String("CastSaSource") || prop == QLatin1String("CastSaSource$CardManaCost")) {
+            // Q1b: the card is the resolving source itself, or (the `$CardManaCost` form) costs what it costs. Only
+            // a caller that compared the card with the source can answer; elsewhere it is Unknown, never "every".
+            const bool byCost = prop.endsWith(QLatin1String("$CardManaCost"));
+            const bool known = byCost ? card.castSaSourceManaCostKnown : card.castSaSourceKnown;
+            const bool holds = byCost ? card.castSaSourceManaCost : card.castSaSource;
+            m = !known ? Match::Unknown : holds ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("attackedThisTurn") || prop == QLatin1String("!attackedThisTurn")) {
             m = !card.attackedKnown                                                      ? Match::Unknown
                 : (card.attackedThisTurn == (prop == QLatin1String("attackedThisTurn"))) ? Match::Yes

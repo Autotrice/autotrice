@@ -2604,6 +2604,22 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
                 return QStringLiteral("%1's loyalty changed since").arg(record.loyaltySourceName);
             }
         }
+    } else if (record.kind == ManaRecord::Unearth) {
+        // UNEARTH-UNDO: only while the unearthed permanent is still the same object on the activator's battlefield
+        // and the turn has not changed: only then are its Haste buff and its exile duty still the activation's.
+        Server_Card *permanent = table ? table->getCard(record.cardId) : nullptr;
+        if (!permanent || permanent->getName() != record.cardName) {
+            return QStringLiteral("%1 is no longer on the battlefield").arg(record.cardName);
+        }
+        if (!permanent->isUnearthed()) {
+            return QStringLiteral("%1 is no longer unearthed").arg(record.cardName);
+        }
+        if (permanent->getZoneChanges() != record.unearthZoneChanges) {
+            return QStringLiteral("%1 left the battlefield since").arg(record.cardName);
+        }
+        if (game->getTurnEpoch() != record.unearthTurnEpoch) {
+            return QStringLiteral("the turn changed since %1 was unearthed").arg(record.cardName);
+        }
     } else {
         // PoolEmptied: check that every drained mana counter still exists before restoring anything.
         for (auto it = record.counterDeltas.cbegin(); it != record.counterDeltas.cend(); ++it) {
@@ -2877,6 +2893,21 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
                 if (record.giftRecorded) {
                     spell->setGiftPromisedTo(-2);
                 }
+            }
+        }
+    }
+    if (record.kind == ManaRecord::Unearth) {
+        // UNEARTH-UNDO: the activation goes back as one unit. The flag is cleared first so the move to the graveyard
+        // is not replaced by the unearthed "exile it instead" rule; the buff and the duty go before the card moves.
+        if (Server_Card *permanent = table ? table->getCard(record.cardId) : nullptr) {
+            permanent->setUnearthed(false);
+            game->removeEotBuffs({record.unearthHaste});
+            game->removeEndStepDuty(player->getPlayerId(), record.cardId,
+                                    QString::fromLatin1(Server_Game::UNEARTH_DUTY));
+            if (Server_CardZone *grave = player->getZones().value(ZoneNames::GRAVE, nullptr)) {
+                CardToMove back;
+                back.set_card_id(record.cardId);
+                mutators::moveCard(player, ges, table, {&back}, grave, 0, 0);
             }
         }
     }

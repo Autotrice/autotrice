@@ -117,6 +117,10 @@ public:
     /** Restores a resumed event's rounds, results and clock from its saved state, and sends them to the lobby. */
     void restoreEngine(const QJsonObject &state);
 
+    /** The round clock ran out (or a test fires it): records a draw for the round's open tables and closes their
+     *  games. Late, or for an already finished round: nothing. */
+    void onRoundTimeUp(int round);
+
     // Server_MatchGameFactory
     Server_Game *createMatchGame(const GameConfig &config, int &outGameId) override;
     Server_AbstractUserInterface *getUserInterface(const QString &playerName) override;
@@ -147,6 +151,10 @@ private:
     void sendStandings() const;
     /** Writes the event's settings, pools and engine state to the store. Call under @c mutex. */
     void persist() const;
+    /** Fires onRoundTimeUp(@p round) after @p seconds. */
+    void scheduleRoundTimer(int round, int seconds);
+    /** Closes the match game @p gameId, if it is still open. */
+    void closeMatchGame(int gameId);
 };
 
 /**

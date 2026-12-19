@@ -63,22 +63,45 @@ QStringList parseValidZones(const QString &raw)
     return zones;
 }
 
-bool matchesValidSA(const QStringList &allowedSAs, const rules::CardFacts &facts, bool &unknown)
+/// The zones a card can be cast from by a Play effect (never the battlefield or the stack).
+QStringList castableZones()
+{
+    return {QString::fromLatin1(ZoneNames::HAND), QString::fromLatin1(ZoneNames::GRAVE),
+            QString::fromLatin1(ZoneNames::EXILE), QString::fromLatin1(ZoneNames::DECK),
+            QString::fromLatin1(ZoneNames::COMMAND)};
+}
+
+bool matchesValidSA(const QStringList &allowedSAs,
+                    const rules::CardFacts &baseFacts,
+                    const EffectPlanContext &ctx,
+                    bool &unknown)
 {
     unknown = false;
     if (allowedSAs.isEmpty()) {
         return true;
     }
-    if (!facts.typesKnown) {
+    if (!baseFacts.typesKnown) {
         unknown = true;
         return false;
     }
     for (const QString &sa : allowedSAs) {
         if (sa.contains(QLatin1Char('.'))) {
             // REMEMBERED-PLAY: `Spell.cmcLE4`, `Instant.cmcLEX`, `Spell.nonCreature+YouOwn` read as card selectors.
+            // Each alternative evaluates its own numeric test (X, Y, Z, ...) from the face's SVars.
             const QString selector = rules::playSASelector(sa);
-            const rules::Match m =
-                selector.isEmpty() ? rules::Match::Unknown : rules::ValidSelector::parse(selector, true).matches(facts);
+            const rules::ValidSelector sel = selector.isEmpty()
+                                                 ? rules::ValidSelector{}
+                                                 : rules::ValidSelector::parse(selector, true, true, false, true);
+            rules::CardFacts facts = baseFacts;
+            if (sel.isSupported() && sel.usesX()) {
+                int x = 0;
+                if (!effectsupport::evalAmount(sel.xVar, ctx, &x)) {
+                    unknown = true;
+                    return false;
+                }
+                facts.xValue = x;
+            }
+            const rules::Match m = sel.isSupported() ? sel.matches(facts) : rules::Match::Unknown;
             if (m == rules::Match::Yes) {
                 return true;
             }
@@ -89,10 +112,10 @@ bool matchesValidSA(const QStringList &allowedSAs, const rules::CardFacts &facts
             continue;
         }
         if (sa == QLatin1String("Spell")) {
-            if (!facts.types.contains(QStringLiteral("Land"))) {
+            if (!baseFacts.types.contains(QStringLiteral("Land"))) {
                 return true;
             }
-        } else if (facts.types.contains(sa)) {
+        } else if (baseFacts.types.contains(sa)) {
             return true;
         }
     }
@@ -319,7 +342,8 @@ public:
             }
         }
         // PLAY-SELF: `Defined$ Self` casts the source card itself (an exile ability or trigger), wherever it sits.
-        const bool playSelf = link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Self");
+        const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+        const bool playSelf = defined == QLatin1String("Self");
         // REMEMBERED-PLAY: a Valid$ without IsRemembered picks from the caster's own ValidZone$ (Baral's Expertise:
         // "cast a spell with mana value 4 or less from your hand"); it reads no remembering.
         // PLAY-IMPRINTED: `Valid$ ...IsImprinted` with no Defined$ picks from the cards imprinted on the source or by
@@ -330,24 +354,32 @@ public:
         const bool zonePool = !playSelf && !imprintedPool && link.has(QStringLiteral("Valid")) &&
                               link.has(QStringLiteral("ValidZone")) &&
                               !namesTerm(link.param(QStringLiteral("Valid")), QStringLiteral("IsRemembered"));
+        // COPY-FROM-NAME: the card to copy is the one with the name chosen earlier (NameCard); it is not remembered.
+        const bool copyFromChosenName =
+            link.param(QStringLiteral("CopyFromChosenName")).trimmed() == QLatin1String("True");
         // PLAY-EXILE: `Defined$ ChosenCard` / `Imprinted` / `ExiledWith` name cards kept by an earlier link or resolve.
-        const QString defined = link.param(QStringLiteral("Defined")).trimmed();
         const bool chosenCard = defined == QLatin1String("ChosenCard");
-        // PLAY-REMEMBERED-EXILED-WITH: only the remembered cards still exiled with the source (Spell Queller).
+        // PLAY-REMEMBERED-EXILED-WITH: the remembered cards still exiled with the source (Spell Queller). With
+        // nothing remembered the source's exiled-with records are read instead.
         const bool rememberedExiledWith = defined == QLatin1String("Remembered.ExiledWithSource");
         const bool stored = chosenCard || imprintedPool || defined == QLatin1String("Imprinted") ||
                             defined == QLatin1String("ExiledWith");
+        // PLAY-LINKS: forms the shared Defined resolver reads from the context or the board, not from a remembering.
+        const bool contextDefined = defined == QLatin1String("TopOfLibrary") ||
+                                    defined == QLatin1String("TriggeredCard") ||
+                                    defined == QLatin1String("Enchanted") || defined == QLatin1String("Equipped") ||
+                                    defined == QLatin1String("Targeted");
         // NOTED-PLAY: no remembering in this resolve, so `RememberedLKI` is the card noted on the source permanent.
         if (defined == QLatin1String("RememberedLKI") && (!ctx.remembered || !ctx.remembered->produced)) {
             return planNoted(link, ctx, out);
         }
-        if (!playSelf && !zonePool && !stored && !targetedPlay && (!ctx.remembered || !ctx.remembered->produced)) {
+        if (!playSelf && !zonePool && !stored && !targetedPlay && !copyFromChosenName && !contextDefined &&
+            !rememberedExiledWith && (!ctx.remembered || !ctx.remembered->produced)) {
             return QStringLiteral("this Play effect reads a remembered card from another resolve; resolve it by hand");
         }
         const bool copyCard = link.param(QStringLiteral("CopyCard")).trimmed() == QLatin1String("True");
-        // PLAY-PAY: without WithoutManaCost$ True the caster pays the cost by hand; a copy is always free.
-        const bool payCost =
-            !copyCard && link.param(QStringLiteral("WithoutManaCost")).trimmed() != QLatin1String("True");
+        // PLAY-PAY: without WithoutManaCost$ True the caster pays the cost (mana or `PlayCost$`) by hand.
+        const bool payCost = link.param(QStringLiteral("WithoutManaCost")).trimmed() != QLatin1String("True");
         // PLAY-CONTROLLER: `Controller$` names the player who casts it (and decides whether to): one player, found
         // from the chain's chosen player, the offered trigger, the remembered cards' owner/controller, or an earlier
         // target. The pool, copy and targeted forms are cast by that player too.
@@ -368,7 +400,8 @@ public:
         const bool otherController = player != ctx.caster;
         const bool hasValid = link.has(QStringLiteral("Valid"));
         const rules::ValidSelector validSel =
-            hasValid ? rules::ValidSelector::parse(link.param(QStringLiteral("Valid")), true) : rules::ValidSelector{};
+            hasValid ? rules::ValidSelector::parse(link.param(QStringLiteral("Valid")), true, true, false, true)
+                     : rules::ValidSelector{};
         if (hasValid && !validSel.isSupported()) {
             return QStringLiteral("this Play selector is not automated; resolve it by hand");
         }
@@ -382,6 +415,9 @@ public:
         QStringList allowedZones = link.has(QStringLiteral("ValidZone"))
                                        ? parseValidZones(link.param(QStringLiteral("ValidZone")))
                                        : QStringList{};
+        if (copyFromChosenName) {
+            return planChosenName(ctx, out, player, allowedSAs);
+        }
 
         struct Candidate
         {
@@ -391,13 +427,26 @@ public:
         };
         QList<Candidate> candidates;
         QList<Server_Card *> sources;
-        std::optional<int> xValue;
         bool exiledWithPool = false;
-        if (playSelf) {
-            if (!ctx.sourcePermanent) {
+        // PLAY-SELF without a Defined$: nothing else names a card, so the source casts itself (Thunderblade Charge,
+        // Syrix) unless an earlier link of this chain remembered something.
+        const bool bareSelf = defined.isEmpty() && !link.has(QStringLiteral("Valid")) &&
+                              !link.has(QStringLiteral("ValidZone")) && !link.has(QStringLiteral("ValidTgts")) &&
+                              !link.has(QStringLiteral("TgtZone")) && !link.has(QStringLiteral("CopyCard")) &&
+                              !copyFromChosenName && !(ctx.remembered && ctx.remembered->produced);
+        if (playSelf || bareSelf) {
+            // The source may sit in a graveyard, exile or the command zone (a trigger's card is not a permanent).
+            Server_Card *self = ctx.sourcePermanent;
+            if (!self && ctx.spell && ctx.spell->isOfferedTrigger()) {
+                self = ctx.spell->getOfferedTriggerSource();
+            }
+            if (!self) {
                 return QStringLiteral("the card to cast is no longer there; resolve it by hand");
             }
-            sources.append(ctx.sourcePermanent);
+            sources.append(self);
+            if (allowedZones.isEmpty()) {
+                allowedZones = castableZones();
+            }
         } else if (stored) {
             QList<EffectTarget> named;
             const bool thisResolve = chosenCard && ctx.remembered && ctx.remembered->chosenProduced;
@@ -430,10 +479,6 @@ public:
                 }
             }
         } else if (rememberedExiledWith) {
-            if (!ctx.remembered || !ctx.remembered->produced) {
-                return QStringLiteral(
-                    "this Play effect reads a remembered card from another resolve; resolve it by hand");
-            }
             QList<EffectTarget> named;
             if (const QString reason =
                     definedresolver::resolveCards(rules::DefinedSpec::parse(QStringLiteral("ExiledWith")), ctx,
@@ -441,20 +486,44 @@ public:
                 !reason.isEmpty()) {
                 return reason;
             }
-            QSet<const Server_Card *> exiledWith;
+            QList<Server_Card *> exiledWith;
             for (const EffectTarget &each : named) {
-                if (each.card) {
-                    exiledWith.insert(each.card);
+                if (each.card && !exiledWith.contains(each.card)) {
+                    exiledWith.append(each.card);
                 }
             }
-            for (Server_Card *card : ctx.remembered->cards) {
-                if (card && exiledWith.contains(card) && card->getZone() &&
-                    card->getZone()->getName() == QLatin1String(ZoneNames::EXILE)) {
+            // With nothing remembered this resolve, the source's exiled-with records stand in: the memory an
+            // earlier resolve stored on the permanent is the same set.
+            for (Server_Card *card : exiledWith) {
+                if (ctx.remembered && ctx.remembered->produced && !ctx.remembered->cards.contains(card)) {
+                    continue;
+                }
+                if (card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::EXILE)) {
                     sources.append(card);
                 }
             }
             if (allowedZones.isEmpty()) {
                 allowedZones = {QString::fromLatin1(ZoneNames::EXILE)};
+            }
+        } else if (contextDefined) {
+            // PLAY-LINKS: the shared Defined resolver reads the trigger's card, the source's attachments, an earlier
+            // target or the top of the caster's library. The cards it names are cast from wherever they are.
+            QList<EffectTarget> named;
+            const QString reason =
+                defined == QLatin1String("TopOfLibrary")
+                    ? definedresolver::resolveCards(rules::DefinedSpec::parse(defined), ctx,
+                                                    QString::fromLatin1(ZoneNames::DECK), named)
+                    : definedresolver::resolveCardsAnywhere(rules::DefinedSpec::parse(defined), ctx, named);
+            if (!reason.isEmpty()) {
+                return reason;
+            }
+            for (const EffectTarget &each : named) {
+                if (each.card) {
+                    sources.append(each.card);
+                }
+            }
+            if (allowedZones.isEmpty()) {
+                allowedZones = castableZones();
             }
         } else if (targetedPlay) {
             allowedZones = targetZonesFor(link);
@@ -507,13 +576,7 @@ public:
             }
         } else {
             sources = ctx.remembered->cards;
-        }
-        if (validSel.usesX() || link.param(QStringLiteral("ValidSA")).contains(QLatin1String("X"))) {
-            int x = 0;
-            if (!effectsupport::evalAmount(QStringLiteral("X"), ctx, &x)) {
-                return QStringLiteral("can't work out X for this Play effect; resolve it by hand");
-            }
-            xValue = x;
+            allowedZones = castableZones();
         }
         // E3: `sharesCardTypeWith Targeted` in a pool reads the card an earlier link targeted.
         const Server_Card *refTargeted = ctx.targetCard ? ctx.targetCard : ctx.parentTargetCard;
@@ -578,7 +641,14 @@ public:
             facts.youOwn = mine;
             facts.rememberedKnown = true;
             facts.isRemembered = targetedPlay ? true : (ctx.remembered && ctx.remembered->cards.contains(card));
-            facts.xValue = xValue;
+            if (validSel.usesX()) {
+                int x = 0;
+                if (!effectsupport::evalAmount(validSel.xVar, ctx, &x)) {
+                    return QStringLiteral("can't work out %1 for this Play effect; resolve it by hand")
+                        .arg(validSel.xVar);
+                }
+                facts.xValue = x;
+            }
             fillPlayerFacts(facts, owner);
             if (imprintedPool) {
                 facts.imprintedKnown = true;
@@ -606,7 +676,7 @@ public:
                 }
             }
             bool saUnknown = false;
-            if (!matchesValidSA(allowedSAs, facts, saUnknown)) {
+            if (!matchesValidSA(allowedSAs, facts, ctx, saUnknown)) {
                 if (saUnknown) {
                     return QStringLiteral("can't tell whether %1 can be cast; resolve it by hand").arg(nameOf(card));
                 }
@@ -776,6 +846,53 @@ public:
             ++*ctx.tokensPlanned;
         }
         out.effects.append(std::make_shared<PlayCopyEffect>(ctx.caster, noted.first(), noted.last()));
+        return {};
+    }
+
+    /// COPY-FROM-NAME: makes a copy of the card with the name chosen earlier in this resolve (or stored on the
+    /// source permanent) on @p caster's stack. The caster pays for it by hand unless the script makes it free.
+    static QString
+    planChosenName(const EffectPlanContext &ctx, EffectPlan &out, Server_Player *caster, const QStringList &allowedSAs)
+    {
+        QString name;
+        if (ctx.remembered && ctx.remembered->plannedChosenName) {
+            name = *ctx.remembered->plannedChosenName;
+        } else if (ctx.sourcePermanent) {
+            name = ctx.sourcePermanent->getChosenName();
+        }
+        if (name.isEmpty() || !ctx.library) {
+            return QStringLiteral("no card name was chosen; resolve it by hand");
+        }
+        const rules::CardScriptLibrary::Lookup found = ctx.library->find(name);
+        if (!found) {
+            return {}; // no card by that name in this pool: nothing to copy
+        }
+        const int faceIndex = found.face >= 0 && found.face < found.script->faces.size() ? found.face : 0;
+        rules::CardFacts facts;
+        facts.typesKnown = true;
+        facts.types = rules::parseTypeLine(found.script->faces[faceIndex].types);
+        facts.ownerKnown = true;
+        facts.youOwn = true;
+        facts.onStackZone = true;
+        facts.offBattlefield = true;
+        facts.sourceChosenKnown = true;
+        facts.sourceChosenName = name;
+        bool unknown = false;
+        if (!matchesValidSA(allowedSAs, facts, ctx, unknown)) {
+            if (unknown) {
+                return QStringLiteral("can't tell whether %1 can be cast; resolve it by hand").arg(name);
+            }
+            return {};
+        }
+        if (ctx.tokensPlanned) {
+            if (*ctx.tokensPlanned >= effectsupport::MAX_TOKENS_PER_RESOLVE) {
+                return QStringLiteral("this action would create more than %1 copies, which exceeds the %1-token cap "
+                                      "and must be resolved manually")
+                    .arg(effectsupport::MAX_TOKENS_PER_RESOLVE);
+            }
+            ++*ctx.tokensPlanned;
+        }
+        out.effects.append(std::make_shared<PlayCopyEffect>(caster, name, QString()));
         return {};
     }
 

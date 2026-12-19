@@ -6,7 +6,8 @@
 // `EachToItself$ True` each damager itself. `NumDmg$` is a number, `Count$CardPower` / `Count$CardToughness` (each
 // damager's own) or an amount the server works out. A recipient may also be a player: `ValidTgts$ Player` /
 // `Opponent`, or `Defined$ You` / `Opponent` / `TargetedPlayer`. `ToEachOther$ True` (or `Targeted`) with two targeted
-// creatures has each deal its damage to the other. Planeswalker and battle recipients and the other forms stay manual.
+// creatures has each deal its damage to the other. A planeswalker or battle recipient takes loyalty or defense
+// counter loss instead of marked damage (CR 120.3c, 120.3h). The other forms stay manual.
 
 #include "../count_expr.h"
 #include "../defined_spec.h"

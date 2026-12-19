@@ -822,6 +822,8 @@ cockatrice_add_test(
   LIBS
   libcockatrice_network_server_remote
   libcockatrice_rng
+  DEFINITIONS
+  COCKATRICE_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
   LABELS
   server
 )

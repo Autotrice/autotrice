@@ -28,7 +28,8 @@ TEST(ValidSharesPairedSpecTest, ChosenCardAndImprintedRefsAreSupported)
 
 TEST(ValidSharesPairedSpecTest, UnreadableRefsStayRefused)
 {
-    EXPECT_FALSE(ValidSelector::parse("Creature.sharesNameWith Remembered").isSupported());
+    // Q1b: shares-with resolves memory references (`Remembered`) at resolution, so it parses.
+    EXPECT_TRUE(ValidSelector::parse("Creature.sharesNameWith Remembered").isSupported());
     EXPECT_FALSE(ValidSelector::parse("Card.ChosenMode").isSupported());
 }
 

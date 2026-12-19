@@ -1185,10 +1185,14 @@ Response::ResponseCode Server_Player::cmdSetSideboardPlan(const Command_SetSideb
         sideboardPlan.append(move);
         mainAfterPlan += (move.target_zone() == DECK_ZONE_MAIN) - (move.start_zone() == DECK_ZONE_MAIN);
     }
-    // Sideboarding keeps a prerelease or draft deck inside its pool, but not necessarily at 40 cards.
+    // Sideboarding keeps a prerelease or draft deck inside its pool, but not necessarily at its full size.
+    int minMainDeck = Server_PrereleaseDeckValidation::kMinMainDeck;
+    if (const auto *draft = dynamic_cast<Server_DraftDeckValidation *>(game->getDeckValidationStrategy())) {
+        minMainDeck = draft->minMainDeck();
+    }
     const bool poolDeck = dynamic_cast<Server_PrereleaseDeckValidation *>(game->getDeckValidationStrategy()) ||
                           dynamic_cast<Server_DraftDeckValidation *>(game->getDeckValidationStrategy());
-    if (poolDeck && mainAfterPlan < Server_PrereleaseDeckValidation::kMinMainDeck) {
+    if (poolDeck && mainAfterPlan < minMainDeck) {
         return Response::RespContextError;
     }
     deck->setCurrentSideboardPlan(sideboardPlan);
@@ -2775,6 +2779,7 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
     }
 
     QStringList issues;
+    bool paidNow = false;
     if (cmd.pay_cost()) {
         CostPayRequest request;
         request.hasCost = true;
@@ -2797,6 +2802,7 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
             return Response::RespContextError;
         }
         recordManaAction(paid.record);
+        paidNow = true;
         issues << paid.issues;
     } else {
         issues << QStringLiteral("cost not checked or paid; pay it by hand or send pay_cost");
@@ -2821,6 +2827,20 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
     haste.sourceName = cardName;
     haste.addKeywords = {QStringLiteral("Haste")};
     game->addEotBuffs({haste});
+    // UNEARTH-UNDO: the activation is one undoable unit. Its record is the payment's (or an empty one when the cost
+    // was not paid here), completed with what the undo has to take back besides the mana.
+    ManaRecord undo = paidNow ? manaHistory.last() : ManaRecord();
+    undo.kind = ManaRecord::Unearth;
+    undo.cardId = card->getId();
+    undo.cardName = cardName;
+    undo.unearthTurnEpoch = game->getTurnEpoch();
+    undo.unearthZoneChanges = card->getZoneChanges();
+    undo.unearthHaste = game->getEotBuffs().last(); // the stamped buff, as the undo must remove it
+    if (paidNow) {
+        manaHistory.last() = undo;
+    } else {
+        recordManaAction(undo);
+    }
     game->recomputeStatics(ges);
 
     event.set_card_id(card->getId());

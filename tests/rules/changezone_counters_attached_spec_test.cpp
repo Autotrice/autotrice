@@ -65,6 +65,8 @@ TEST(ChangezoneCountersAttachedSpecTest, LibrarySearchOtherAttachedShapesStayMan
     const char *search = "Origin$ Library | Destination$ Battlefield | ChangeType$ Aura.YouOwn | ChangeNum$ 1 | ";
     EXPECT_FALSE(supported(QByteArray(search).append("AttachedTo$ ChosenCard").constData()));
     EXPECT_FALSE(supported(QByteArray(search).append("AttachedTo$ Self | Tapped$ True").constData()));
+    // AttachedToPlayer$ Targeted on a library search is supported since B5 (#1425).
+    EXPECT_TRUE(supported(QByteArray(search).append("AttachedToPlayer$ Targeted").constData()));
     // B5 reads AttachedToPlayer$ Targeted; another host is manual.
     EXPECT_FALSE(supported(QByteArray(search).append("AttachedToPlayer$ You").constData()));
     EXPECT_FALSE(

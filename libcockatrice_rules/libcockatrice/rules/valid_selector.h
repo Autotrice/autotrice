@@ -35,9 +35,23 @@ struct CardFacts
     QStringList types; ///< every word of the type line: "Legendary", "Creature", "Elf", ...
     bool tapped = false;
     bool youControl = false; ///< controlled by the player resolving the effect
-    bool ownerKnown =
-        false; ///< youOwn is meaningful (graveyard and hand cards; on the battlefield the owner is not tracked)
-    bool youOwn = false;   ///< owned by the player resolving the effect
+    /// ownerId (and youOwn) are meaningful. Filled for the zones that belong to their owner (hand, graveyard,
+    /// library, exile, command) and wherever a caller resolves the owner of a battlefield card.
+    bool ownerKnown = false;
+    bool youOwn = false; ///< owned by the player resolving the effect: the shortcut for `ownerId == you`
+    int ownerId = -1;    ///< the owner's player id, -1 when not known
+    /// OWNED-BY: the player ids an `OwnedBy <player spec>` property can name, filled by the caller that resolves
+    /// the selector. -1 means that player is not known there, so the property answers Unknown, never No.
+    struct OwnedByIds
+    {
+        int chosen = -1;            ///< the player an earlier ChoosePlayer picked
+        int targeted = -1;          ///< the effect's targeted player
+        int parentTarget = -1;      ///< the player an earlier link targeted
+        int triggered = -1;         ///< the offered trigger's event player
+        int triggeredTarget = -1;   ///< the player a DamageDone trigger's damage went to
+        int triggeredDefender = -1; ///< the player an attacker is attacking
+    };
+    OwnedByIds ownedBy;
     bool isSource = false; ///< the card whose effect is resolving
     /// The card is counted from a zone that is not the battlefield (graveyard, hand): `Permanent` then means a card
     /// with a permanent type, not any card (an instant in a graveyard is not a permanent card).
@@ -264,6 +278,13 @@ struct CardFacts
     /// summoning sick). controlledSinceTurnKnown is false where the server does not read that flag.
     bool controlledSinceTurnKnown = false;
     bool controlledSinceTurnStart = false;
+    /// Q1b: `CastSaSource` / `CastSaSource$CardManaCost`: the card is the source of the resolving spell or ability
+    /// (the plain form), or its mana cost is the source's (the `$CardManaCost` form). Each Known flag is set only where
+    /// the caller could compare the card with the source; else the property is unanswerable.
+    bool castSaSourceKnown = false;
+    bool castSaSource = false;
+    bool castSaSourceManaCostKnown = false;
+    bool castSaSourceManaCost = false;
     /// ATTACKED-THIS-TURN: `attackedThisTurn`: the card was declared as an attacker this turn (read from
     /// TurnHistory::attackedPlayersBySource). attackedKnown is false where the history is not read.
     bool attackedKnown = false;
@@ -370,6 +391,20 @@ struct CardFacts
     NameRef triggeredCardNames;
     CreatureTypeRef targetedTypeRef;
     CreatureTypeRef triggeredCardTypeRef;
+    /// Q1b: one reference set for the shares-<Attr> properties (`sharesCardTypeWith Remembered`, ...): the names
+    /// and types of the cards the reference holds. Both stay unknown when the resolve did not supply it, so the
+    /// property answers Unknown rather than matching everything.
+    struct CardSetRef
+    {
+        NameRef names;
+        CreatureTypeRef types;
+    };
+    CardSetRef rememberedRef;        ///< `Remembered` (cards an earlier link of this resolve remembered)
+    CardSetRef sacrificedRef;        ///< `Sacrificed` (cards the ability's own cost sacrificed)
+    CardSetRef exiledRef;            ///< `Exiled` (cards an earlier link of this resolve exiled)
+    CardSetRef discardedRef;         ///< `Discarded` (cards the ability's own cost discarded)
+    CardSetRef triggeredCardsRef;    ///< `TriggeredCards` (every object of the offered trigger)
+    CardSetRef triggeredAttackerRef; ///< `TriggeredAttacker` / `TriggeredAttackerLKICopy`
     /// `SharesColorWith` references: bare / `Self`, `Enchanted` / `Equipped`, `ChosenCard`, `Imprinted`, `Targeted`
     /// and `TriggeredCard` / `TriggeredCardLKICopy`.
     ColorRef sourceColorRef;
