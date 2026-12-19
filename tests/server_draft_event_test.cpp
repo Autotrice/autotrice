@@ -4,6 +4,7 @@
  */
 
 #include "game/server_abstract_participant.h"
+#include "game/server_abstract_player.h"
 #include "game/server_game.h"
 #include "libcockatrice/protocol/pb/event_draft.pb.h"
 #include "libcockatrice/protocol/pb/game_event_container.pb.h"
@@ -16,11 +17,15 @@
 #include "server_draft_event.h"
 #include "server_prerelease_pools.h"
 #include "server_protocolhandler.h"
+#include "server_response_containers.h"
 #include "server_room.h"
 
+#include <QCoreApplication>
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/protocol/pb/commands.pb.h>
+#include <libcockatrice/protocol/pb/command_leave_game.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/room_commands.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/protocol/pb/session_commands.pb.h>
@@ -204,7 +209,13 @@ protected:
         return gameId;
     }
 
-    Response::ResponseCode start(EventHandler &h, int gameId, const char *set = "fra", int packs = 1)
+    Response::ResponseCode start(EventHandler &h,
+                                 int gameId,
+                                 const char *set = "fra",
+                                 int packs = 1,
+                                 int pickSeconds = 90,
+                                 const QList<PrereleasePoolCard> &cube = {},
+                                 int packSize = 15)
     {
         CommandContainer cont;
         cont.set_room_id(1);
@@ -212,6 +223,11 @@ protected:
         cmd.set_game_id(gameId);
         cmd.set_set_code(set);
         cmd.set_packs(packs);
+        cmd.set_pick_seconds(pickSeconds);
+        cmd.set_pack_size(packSize);
+        for (const PrereleasePoolCard &card : cube) {
+            *cmd.add_cube() = card;
+        }
         cont.add_room_command()->MutableExtension(Command_DraftStart::ext)->CopyFrom(cmd);
         return send(h, cont);
     }
@@ -332,4 +348,57 @@ TEST_F(DraftEventTest, ASeatedGameAdvertisesItselfAndNeedsTwoPlayers)
     EXPECT_EQ(start(*players[0], gameId), Response::RespContextError); // only the host is seated
 }
 
+TEST_F(DraftEventTest, TheClockAndACustomCubeAreAnnounced)
+{
+    const int gameId = seatedGame(2);
+    ASSERT_EQ(start(*players[0], gameId, "", 1, 60, {poolCard("Cube A"), poolCard("Cube B")}, 2), Response::RespOk);
+    ASSERT_EQ(players[0]->started.size(), 1);
+    EXPECT_EQ(players[0]->started.first().pick_seconds(), 60);
+    EXPECT_EQ(players[0]->started.first().cube_size(), 2);
+    EXPECT_EQ(players[0]->started.first().pack_size(), 2);
+
+    // A cube draft's packs are exactly pack_size cards.
+    EXPECT_EQ(submit(*players[0], gameId, {pack({"c1"})}), Response::RespContextError);
+    EXPECT_EQ(submit(*players[0], gameId, {pack({"c1", "c2"})}), Response::RespOk);
+    EXPECT_EQ(submit(*players[1], gameId, {pack({"c3", "c4"})}), Response::RespOk);
+    ASSERT_FALSE(players[0]->states.isEmpty());
+    EXPECT_LE(players[0]->states.last().seconds_left(), 60);
+}
+
+TEST_F(DraftEventTest, APlayerWhoLeavesIsAutoPicked)
+{
+    const int gameId = seatedGame(2);
+    ASSERT_EQ(start(*players[0], gameId), Response::RespOk);
+    ASSERT_EQ(submit(*players[0], gameId, {pack({"h1", "h2"})}), Response::RespOk);
+    ASSERT_EQ(submit(*players[1], gameId, {pack({"p1", "p2"})}), Response::RespOk);
+    ASSERT_EQ(pick(*players[0], gameId, 0), Response::RespOk);
+    EXPECT_EQ(players[0]->states.last().pick_number(), 1); // p2 has not picked yet
+    EXPECT_TRUE(players[0]->states.last().picked());
+
+    Server_Game *game = room->getGames().value(gameId);
+    ASSERT_TRUE(game);
+    Server_AbstractPlayer *p2 = nullptr;
+    for (Server_AbstractPlayer *player : game->getPlayers()) {
+        if (QString::fromStdString(player->getUserInfo()->name()) == "p2") {
+            p2 = player;
+        }
+    }
+    ASSERT_TRUE(p2);
+    GameCommand leave;
+    leave.MutableExtension(Command_LeaveGame::ext);
+    ResponseContainer rc(1);
+    GameEventStorage ges;
+    ASSERT_EQ(p2->processGameCommand(leave, rc, ges), Response::RespOk);
+    QCoreApplication::processEvents(); // the queued playerLeft picks for the absent seat
+
+    EXPECT_EQ(players[0]->states.last().pick_number(), 2);
+}
+
 } // namespace
+
+int main(int argc, char **argv)
+{
+    QCoreApplication application(argc, argv);
+    ::testing::InitGoogleTest(&argc, argv);
+    return RUN_ALL_TESTS();
+}

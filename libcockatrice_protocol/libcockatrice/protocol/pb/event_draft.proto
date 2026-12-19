@@ -15,6 +15,11 @@ message Event_DraftStarted {
     optional uint32 packs = 2;
     // passing order
     repeated string seat = 3;
+    // the custom cube, empty when the packs come from set_code
+    repeated PrereleasePoolCard cube = 4;
+    optional uint32 pack_size = 5;
+    // seconds to pick, shown by the clients (not enforced yet)
+    optional uint32 pick_seconds = 6;
 }
 
 // Sent privately to one player: their pack, or that they wait, or their finished pool.
@@ -34,4 +39,6 @@ message Event_DraftState {
     // the draft is over; pool holds everything this player drafted
     optional bool complete = 6;
     repeated PrereleasePoolCard pool = 7;
+    // seconds left in this pick, when the clock is shown
+    optional uint32 seconds_left = 8;
 }

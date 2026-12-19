@@ -1361,9 +1361,11 @@ Server_ProtocolHandler::cmdDraftStart(const Command_DraftStart &cmd, Server_Room
     auto *re = new Response_Draft;
     re->set_game_id(cmd.game_id());
     const QSharedPointer<Server_DraftEvent> event = room->getDraftEvent(cmd.game_id());
+    const QList<PrereleasePoolCard> cube(cmd.cube().begin(), cmd.cube().end());
     const Response_Draft::Status status =
         event ? event->start(QString::fromStdString(userInfo->name()), QString::fromStdString(cmd.set_code()),
-                             static_cast<int>(cmd.packs()), *re)
+                             static_cast<int>(cmd.packs()), static_cast<int>(cmd.pick_seconds()), cube,
+                             static_cast<int>(cmd.pack_size()), *re)
               : Response_Draft::NO_SUCH_EVENT;
     return answerDraft(rc, re, status);
 }

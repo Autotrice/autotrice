@@ -117,6 +117,11 @@ message Command_DraftStart {
     optional string set_code = 2;
     // packs per player
     optional uint32 packs = 3 [default = 3];
+    // seconds to pick, shown by the clients (not enforced yet)
+    optional uint32 pick_seconds = 4 [default = 90];
+    // when non-empty, a custom cube instead of a set: each client shuffles it into packs of pack_size
+    repeated PrereleasePoolCard cube = 5;
+    optional uint32 pack_size = 6 [default = 15];
 }
 
 // One submitted pack: one entry per card, count 1.
