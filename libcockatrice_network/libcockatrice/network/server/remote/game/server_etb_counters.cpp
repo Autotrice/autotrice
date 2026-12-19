@@ -4,9 +4,11 @@
 
 #include "effect_support.h"
 #include "server_card.h"
+#include "server_card_effects.h"
 #include "server_cardzone.h"
 #include "server_eval_cache.h"
 #include "server_game.h"
+#include "server_mutators.h"
 #include "server_player.h"
 #include "server_prepared.h"
 #include "server_rules_support.h"
@@ -297,4 +299,38 @@ void applyEtbCounters(Server_Game *game,
         }
     }
     card->setEtbCountersApplied(true);
+}
+
+void applyBackupCounters(Server_Game *game,
+                         const rules::CardScriptLibrary &library,
+                         Server_Player *controller,
+                         Server_Card *source,
+                         Server_Card *target,
+                         int count,
+                         GameEventStorage &ges,
+                         ResolveRecord &record)
+{
+    Server_CardZone *table = target ? target->getZone() : nullptr;
+    auto *targetController = table ? qobject_cast<Server_Player *>(table->getPlayer()) : nullptr;
+    if (!controller || !target || !targetController || table->getName() != QLatin1String(ZoneNames::TABLE) ||
+        !table->getCards().contains(target) || count <= 0) {
+        return;
+    }
+    // The counters are put as the creature enters, so the permanents entering with it do not change how many land
+    // (CR 614.12), except the target's own lines.
+    const QString type = QStringLiteral("+1/+1");
+    const int amount =
+        effectsupport::replacedCounterCount(library, serverrules::livePlayers(game), target, targetController, type,
+                                            count, controller, enteringWith(game, source));
+    if (amount <= 0) {
+        return;
+    }
+    ResolveUndoStep step;
+    step.kind = ResolveUndoStep::CardCounter;
+    step.playerId = targetController->getPlayerId();
+    const int before = target->getCounter(target->counterIdForType(type));
+    if (mutators::setCardCounterByType(ges, targetController->getPlayerId(), table, target, type, before + amount,
+                                       &step)) {
+        record.steps.append(step);
+    }
 }

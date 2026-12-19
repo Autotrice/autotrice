@@ -69,6 +69,33 @@ struct EtbDevour
 };
 
 /**
+ * A card's own `K:Backup:N:<SVar>` keyword (CR 702.165): an enters trigger that puts N +1/+1 counters on target
+ * creature and, when that is another creature, has it gain the abilities the SVar holds until end of turn. The SVar
+ * must be one `DB$ Animate` line the server can run on that creature (keywords, granted triggers, activated
+ * abilities and statics: rules::AnimateSpec); backupGrantProblems lists what keeps it from being granted.
+ * Anything the keyword itself can't read (`Backup:X`, a missing SVar name, extra parts) is listed in `unsupported`
+ * as a `keyword:Backup.*` reason and stays manual.
+ */
+struct EtbBackup
+{
+    int count = 0; ///< N, the +1/+1 counters
+    QString svar;  ///< the SVar holding the granted abilities line
+    QStringList unsupported;
+
+    bool isValid() const
+    {
+        return unsupported.isEmpty() && count > 0 && !svar.isEmpty();
+    }
+
+    /// Parses one `K:` value; an invalid result without reasons for any other keyword.
+    static EtbBackup parse(const QString &keyword);
+};
+
+/// The problems with the line @p svar grants (a `DB$ Animate` the server runs on the Backup target for the rest of
+/// the turn): empty when it can be granted. Each reason is `keyword:Backup.*`, as checkSupport reports them.
+QStringList backupGrantProblems(const QString &svar, const QMap<QString, QString> &svars);
+
+/**
  * A permanent's "other creatures enter with an extra counter" replacement:
  * `K:ETBReplacement:Other:<SVar>:Mandatory:Battlefield:<ValidSelector>` where the SVar is
  * `DB$ PutCounter | ETB$ True | Defined$ ReplacedCard | CounterType$ <T> | CounterNum$ <n>`. The selector is judged
