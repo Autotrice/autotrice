@@ -545,6 +545,25 @@ bool handOrGravePlayerPick(const ScriptAbility &ability)
            !ability.has(QStringLiteral("Defined"));
 }
 
+/// Q2b: `Origin$ Hand,Graveyard | Library,Graveyard | Hand,Library`, untargeted and of the caster's own zones: one pick
+/// across both zones (the hidden one shown only to the chooser). `DefinedPlayer$` / `Chooser$` name whose zones they
+/// are and are read by their own paths; `Defined$` leaves the pick to the defined-card paths.
+bool ownTwoZonePick(const ScriptAbility &ability)
+{
+    if (ability.has(QStringLiteral("ValidTgts")) || ability.has(QStringLiteral("Defined")) ||
+        ability.has(QStringLiteral("DefinedPlayer")) || ability.has(QStringLiteral("Chooser"))) {
+        return false;
+    }
+    QStringList zones = ability.param(QStringLiteral("Origin")).split(QLatin1Char(','));
+    for (QString &zone : zones) {
+        zone = zone.trimmed();
+    }
+    zones.sort();
+    return zones == QStringList{QStringLiteral("Graveyard"), QStringLiteral("Hand")} ||
+           zones == QStringList{QStringLiteral("Graveyard"), QStringLiteral("Library")} ||
+           zones == QStringList{QStringLiteral("Hand"), QStringLiteral("Library")};
+}
+
 /// Whether `Origin$` names exactly @p zones, in any order.
 bool originIs(const ScriptAbility &ability, QStringList zones)
 {
@@ -760,6 +779,85 @@ QStringList checkChangeZoneFromGraveyardOrExile(const ScriptAbility &ability,
     }
     if (ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Exile")) {
         reasons.append(QStringLiteral("zone:ChangeZone.Destination.Exile"));
+    }
+    return reasons;
+}
+
+/// Q2b: `AttachedTo$ Self | ParentTarget` on the caster's own two-zone pick onto the battlefield ("put an Aura or
+/// Equipment card from your hand or graveyard onto the battlefield attached to NICKNAME"): the one card picked enters
+/// attached to the source or to the parent link's target. Another host, several cards or another entering state stays
+/// manual. Like handPickAttachedToReasons, but the pick spans two zones.
+QStringList twoZonePickAttachedToReasons(const ScriptAbility &ability)
+{
+    if (!ability.has(QStringLiteral("AttachedTo"))) {
+        return {};
+    }
+    const QString host = ability.param(QStringLiteral("AttachedTo")).trimmed();
+    bool ok = (host == QLatin1String("Self") || host == QLatin1String("ParentTarget")) &&
+              ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Battlefield") &&
+              ability.param(QStringLiteral("ChangeNum"), QStringLiteral("1")).trimmed() == QLatin1String("1");
+    for (const char *key : {"DefinedPlayer", "Chooser", "Reorder", "Attacking", "Imprint", "Shuffle", "AtRandom",
+                            "RememberChanged", "ForgetOtherRemembered"}) {
+        ok = ok && !ability.has(QLatin1String(key));
+    }
+    return ok ? QStringList() : QStringList{QStringLiteral("param:ChangeZone.AttachedTo")};
+}
+
+/// Q2b: the caster picks from two of their own zones, untargeted (`Origin$ Hand,Graveyard | Library,Graveyard |
+/// Hand,Library`): one pick across both, the hidden zone's cards shown only to the chooser. It goes to the battlefield
+/// (`Tapped$`), the hand, exile or the library (top or bottom). `Hidden$ True` repeats what a pick does (private); a
+/// library pick reads `ChangeNum$`, `ChangeType$`, `Mandatory$`/`Optional$`, `AttachedTo$` (to the battlefield),
+/// counters, `RememberChanged$` and a shuffle into the library, as the single-zone picks do.
+QStringList
+checkChangeZoneOwnTwoZonePick(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
+{
+    static const QSet<QString> allowed = {"Origin",           "Destination",
+                                          "LibraryPosition",  "ChangeNum",
+                                          "ChangeType",       "ChangeTypeDesc",
+                                          "Mandatory",        "Tapped",
+                                          "Hidden",           "RememberChanged",
+                                          "SelectPrompt",     "Imprint",
+                                          "Reorder",          "Shuffle",
+                                          "AttachedTo",       "Optional",
+                                          "NoReveal",         "ForgetOtherRemembered",
+                                          "WithCountersType", "WithCountersAmount"};
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
+    reasons.append(checkChangeNum(ability, svars));
+    reasons.append(checkChangeType(ability, svars));
+    reasons.append(tappedReasons(ability));
+    reasons.append(attackingReasons(ability));
+    reasons.append(forgetOtherReasons(ability));
+    reasons.append(shuffleReasons(ability, true));
+    reasons.append(reorderReasons(ability));
+    reasons.append(twoZonePickAttachedToReasons(ability));
+    // A pick is private: Hidden$ False would name the card to the table.
+    if (ability.has(QStringLiteral("Hidden")) &&
+        ability.param(QStringLiteral("Hidden")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:ChangeZone.Hidden"));
+    }
+    // The pick shows nothing to the others, so NoReveal$ only repeats it; it can't say so beside Reveal$ True.
+    if (ability.has(QStringLiteral("NoReveal")) &&
+        (ability.param(QStringLiteral("NoReveal")).trimmed() != QLatin1String("True") ||
+         ability.param(QStringLiteral("Reveal")).trimmed() == QLatin1String("True"))) {
+        reasons.append(QStringLiteral("param:ChangeZone.NoReveal"));
+    }
+    if (ability.has(QStringLiteral("Optional")) &&
+        ability.param(QStringLiteral("Optional")).trimmed() != QLatin1String("True") &&
+        ability.param(QStringLiteral("Optional")).trimmed() != QLatin1String("You")) {
+        reasons.append(QStringLiteral("param:ChangeZone.Optional"));
+    }
+    // The counters go onto a battlefield entry, from either zone (the pick reads both).
+    reasons.append(counterShapeReasons(ability, {QStringLiteral("Hand,Graveyard"), QStringLiteral("Graveyard,Hand")},
+                                       QStringLiteral("Battlefield"), svars));
+    const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
+    const bool toLibrary = destination == QLatin1String("Library");
+    static const QSet<QString> destinations = {"Hand", "Battlefield", "Library", "Exile"};
+    if (!destinations.contains(destination)) {
+        reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
+    }
+    // A card put into the library lands on the top or bottom; several cards picked need an order or a shuffle.
+    if (ability.has(QStringLiteral("LibraryPosition")) && !toLibrary) {
+        reasons.append(QStringLiteral("param:ChangeZone.LibraryPosition"));
     }
     return reasons;
 }
@@ -1215,6 +1313,54 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
         if (!fromGraveyard.contains(destination)) {
             reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
         }
+    } else if (origin == QLatin1String("Library")) {
+        // Q2b: a named card in the library moves out: `Defined$ ChosenCard | Imprinted` (the top card is ZO1 and the
+        // remembered cards RAMP-SEARCH, each read before this). It goes to the hand, a graveyard, exile or the
+        // battlefield. Hidden$ and NoReveal$ only change who is shown the card; the condition gate and the "may"
+        // question are read by the resolver.
+        const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
+        if (defined != QLatin1String("ChosenCard") && defined != QLatin1String("Imprinted")) {
+            reasons.append(QStringLiteral("zone:ChangeZone.Origin.Library"));
+        }
+        reasons.removeAll(QStringLiteral("defined:ChangeZone.ChosenCard"));
+        reasons.removeAll(QStringLiteral("defined:ChangeZone.Imprinted"));
+        static const QSet<QString> fromLibrary = {"Hand", "Graveyard", "Exile", "Battlefield"};
+        if (!fromLibrary.contains(destination)) {
+            reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
+        }
+        const LinkCondition condition = LinkCondition::parse(ability);
+        reasons.append(condition.reasons);
+        if (condition.reasons.isEmpty()) {
+            for (const char *key : {"ConditionDefined", "ConditionPresent", "ConditionCompare", "ConditionCheckSVar",
+                                    "ConditionSVarCompare"}) {
+                reasons.removeAll(QStringLiteral("param:ChangeZone.") + QLatin1String(key));
+            }
+        }
+        // A parameter the branch reads: its "not allowed" reason goes when the value is one it reads.
+        auto read = [&](const char *key, bool ok) {
+            const QString reason = QStringLiteral("param:ChangeZone.") + QLatin1String(key);
+            if (ok) {
+                reasons.removeAll(reason);
+            } else {
+                reasons.append(reason);
+            }
+        };
+        const QString optional = ability.param(QStringLiteral("Optional")).trimmed();
+        read("Optional", !ability.has(QStringLiteral("Optional")) || optional == QLatin1String("True") ||
+                             optional == QLatin1String("You"));
+        const QString hidden = ability.param(QStringLiteral("Hidden")).trimmed();
+        read("Hidden", !ability.has(QStringLiteral("Hidden")) || hidden == QLatin1String("True") ||
+                           hidden == QLatin1String("False"));
+        read("NoReveal", !ability.has(QStringLiteral("NoReveal")) ||
+                             (ability.param(QStringLiteral("NoReveal")).trimmed() == QLatin1String("True") &&
+                              ability.param(QStringLiteral("Reveal")).trimmed() != QLatin1String("True")));
+        const QString reveal = ability.param(QStringLiteral("Reveal")).trimmed();
+        read("Reveal", !ability.has(QStringLiteral("Reveal")) || reveal == QLatin1String("True") ||
+                           reveal == QLatin1String("False"));
+        read("ForgetChanged", !ability.has(QStringLiteral("ForgetChanged")) ||
+                                  ability.param(QStringLiteral("ForgetChanged")).trimmed() == QLatin1String("True"));
+        reasons.append(tappedReasons(ability));
+        reasons.append(shuffleReasons(ability));
     } else {
         reasons.append(QStringLiteral("zone:ChangeZone.Origin.") + origin);
     }
@@ -1426,6 +1572,10 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
     if (!ability.has(QStringLiteral("ValidTgts")) && !ability.has(QStringLiteral("Defined")) &&
         (zones == QLatin1String("Graveyard,Exile") || zones == QLatin1String("Exile,Graveyard"))) {
         return checkChangeZoneFromGraveyardOrExile(ability, playerChosen, svars);
+    }
+    // Q2b: one untargeted pick across two of the caster's own zones (hand, graveyard, library).
+    if (ownTwoZonePick(ability)) {
+        return checkChangeZoneOwnTwoZonePick(ability, playerChosen, svars);
     }
     // Q2a: "search target player's graveyard, hand, and library": the caster picks named cards across the three zones
     // of the targeted player, to exile (the server reads the same shape in planChosen).
