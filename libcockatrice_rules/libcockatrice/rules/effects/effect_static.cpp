@@ -21,6 +21,7 @@
 #include "../keyword_grant.h"
 #include "../land_play_static.h"
 #include "../life_static.h"
+#include "../lose_abilities.h"
 #include "../mana_ability.h"
 #include "../mana_convert_spec.h"
 #include "../play_permission_static.h"
@@ -1749,6 +1750,29 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 }
                 anyReason = true;
             }
+        }
+        // LOSE-ABILITIES: `RemoveAllAbilities$ True` is read from an Effect's statics too (server_lost_abilities).
+        const LoseAbilitiesStatic loseAbilities = LoseAbilitiesStatic::parse(ability, svars);
+        if (loseAbilities.present) {
+            if (loseAbilities.supported()) {
+                usable = true;
+            } else {
+                spec.reasons.append(QStringLiteral("static:lose-abilities"));
+                for (const QString &why : loseAbilities.unsupported) {
+                    spec.reasons.append(QStringLiteral("static:lose-abilities:") + why);
+                }
+                anyReason = true;
+            }
+        }
+        // A Continuous line with only descriptive keys asks for nothing: there is no effect to run.
+        if (!usable && !anyReason && ability.api == QLatin1String("Continuous")) {
+            usable = std::all_of(ability.params.cbegin(), ability.params.cend(), [](const auto &param) {
+                const QString &key = param.first;
+                return key == QLatin1String("Mode") || key == QLatin1String("Description") ||
+                       key == QLatin1String("Secondary") || key == QLatin1String("Affected") ||
+                       key == QLatin1String("AffectedDefined") || key == QLatin1String("AffectedZone") ||
+                       key == QLatin1String("EffectZone") || StaticCondition::isGateKey(key) || isIgnoredParam(key);
+            });
         }
         if (!usable && !anyReason) {
             spec.reasons.append(QStringLiteral("static:mode.") + ability.api);

@@ -3141,19 +3141,19 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             gateContext.svars = &expandedSvars;
             gateContext.sourcePermanent = sourcePermanent;
             gateContext.players = players;
-            rules::ConditionCompare cmp; // Forge default: GE 1
             int left = 0;
-            int right = 0;
-            if ((link.has(QStringLiteral("ConditionSVarCompare")) &&
-                 !rules::ConditionCompare::parse(link.param(QStringLiteral("ConditionSVarCompare")), cmp)) ||
-                !effectsupport::amountOf(link, QStringLiteral("ConditionCheckSVar"), gateContext, &left) ||
-                (right = cmp.value,
-                 !cmp.operandSVar.isEmpty() && !effectsupport::evalAmount(cmp.operandSVar, gateContext, &right))) {
+            if (!effectsupport::amountOf(link, QStringLiteral("ConditionCheckSVar"), gateContext, &left)) {
                 halted = true;
                 prompts.refusal = QStringLiteral("this effect's condition can't be counted; resolve it by hand");
                 return;
             }
-            if (!cmp.test(left, right)) {
+            const std::optional<bool> holds = guardedeffect::svarGateResult(link, left, gateContext);
+            if (!holds) {
+                halted = true;
+                prompts.refusal = QStringLiteral("this effect's condition can't be counted; resolve it by hand");
+                return;
+            }
+            if (!*holds) {
                 // The failed link does nothing, but the spell still counts as automated; its SubAbility$ goes on.
                 rules::ScriptAbility nothing = rules::ScriptAbility::parse(QStringLiteral("DB$ Nothing"));
                 if (link.has(QStringLiteral("SubAbility"))) {
@@ -3418,7 +3418,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
                 rules::ScriptAbility marker = link;
                 for (const char *key : {"ValidTgts", "TargetMin", "TargetMax", "TgtPrompt", "ConditionCheckSVar",
-                                        "ConditionSVarCompare"}) {
+                                        "ConditionSVarCompare", "OrOtherConditionSVarCompare"}) {
                     marker.params.removeIf([&](const auto &pair) { return pair.first == QLatin1String(key); });
                 }
                 marker.params.append({QStringLiteral("__RepeatPass"), QStringLiteral("1")});
@@ -4096,7 +4096,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             // also ask in their handlers: after the card was revealed, and only if it can be cast or moved.
             const bool askedByHandler =
                 (link.api == QLatin1String("Play") &&
-                 (link.has(QStringLiteral("ConditionCheckSVar")) || link.has(QStringLiteral("ForgetPlayed")) ||
+                 (link.has(QStringLiteral("ConditionCheckSVar")) ||
+                  link.has(QStringLiteral("OrOtherConditionSVarCompare")) || link.has(QStringLiteral("ForgetPlayed")) ||
                   link.has(QStringLiteral("RememberPlayed")) ||
                   // PLAY-CONTROLLER: the player who casts it is the one asked, in PlayHandler::plan.
                   (link.has(QStringLiteral("Controller")) &&
@@ -6658,6 +6659,7 @@ QString runResolveSegment(SegmentContext &seg,
             const QString definedParam = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
             const bool targetedLink = link.has(QStringLiteral("ValidTgts"));
             const bool hasGate = link.has(QStringLiteral("ConditionCheckSVar")) ||
+                                 link.has(QStringLiteral("OrOtherConditionSVarCompare")) ||
                                  rules::LinkGate::parse(linkGates.at(linkIndex)).present;
             bool shouldPause = false;
             if (api == QLatin1String("Scry") || api == QLatin1String("Surveil")) {
@@ -6859,21 +6861,16 @@ QString runResolveSegment(SegmentContext &seg,
             armGuard = guardedeffect::armReader(gate, tagIt->trueArm);
         }
         if (link.has(QStringLiteral("ConditionCheckSVar"))) {
-            rules::ConditionCompare cmp; // Forge default: GE 1
-            if (link.has(QStringLiteral("ConditionSVarCompare")) &&
-                !rules::ConditionCompare::parse(link.param(QStringLiteral("ConditionSVarCompare")), cmp)) {
-                return QStringLiteral("this effect has a condition the server can't read; resolve it by hand");
-            }
             int left = 0;
             if (!guardedeffect::conditionAmount(link, handlerContext, &left)) {
                 return QStringLiteral("this effect's condition can't be counted; resolve it by hand");
             }
-            int right = cmp.value;
-            if (!cmp.operandSVar.isEmpty() && !effectsupport::evalAmount(cmp.operandSVar, handlerContext, &right)) {
-                return QStringLiteral("this effect's condition can't be counted; resolve it by hand");
+            const std::optional<bool> holds = guardedeffect::svarGateResult(link, left, handlerContext);
+            if (!holds) {
+                return QStringLiteral("this effect has a condition the server can't read; resolve it by hand");
             }
             if (steps.isEmpty() && !armGuard) {
-                if (!cmp.test(left, right)) {
+                if (!*holds) {
                     ++supportedEffects;
                     continue;
                 }
@@ -6881,8 +6878,8 @@ QString runResolveSegment(SegmentContext &seg,
                                     guardedeffect::earlierLinkWrites(supportedLinks, linkIndex) &&
                                     guardedeffect::laterLinksAgree(supportedLinks, linkIndex, &face.svars))) {
                 guardCheckSvar = true; // readable now; measured again when the step runs
-                expectedToFail = !cmp.test(left, right);
-            } else if (!cmp.test(left, right)) {
+                expectedToFail = !*holds;
+            } else if (!*holds) {
                 ++supportedEffects;
                 continue;
             }

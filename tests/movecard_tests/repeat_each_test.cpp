@@ -506,10 +506,27 @@ TEST_F(RepeatEachTest, UndoPutsEverythingBack)
     EXPECT_EQ(players[1]->getLifeTotal(), 40);
 }
 
+TEST_F(RepeatEachTest, RememberDiscardedRunsForEachPlayer)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(players[0], "Forest", ZoneNames::HAND);
+    put(players[1], "Forest", ZoneNames::HAND);
+    CAST(spell, "Test Remember", p);
+    const int hand0 = handSize(players[0]);
+    const int hand1 = handSize(players[1]);
+    ASSERT_GT(hand0, 0);
+    ASSERT_GT(hand1, 0);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+    EXPECT_EQ(handSize(players[0]), 0) << "each iteration discards its own player's hand";
+    EXPECT_EQ(handSize(players[1]), 0);
+}
+
 TEST_F(RepeatEachTest, UnsupportedShapesStayManual)
 {
     startGame();
-    for (const char *name : {"Test Late", "Test Cards", "Test Remember", "Test Bare"}) {
+    for (const char *name : {"Test Late", "Test Cards", "Test Bare"}) {
         Server_Card *spell = put(players[0], name, ZoneNames::STACK);
         ASSERT_NE(spell, nullptr);
         GameEventStorage ges;
