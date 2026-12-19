@@ -1053,12 +1053,13 @@ Legality readTarget(const rules::CardScriptLibrary &library,
     }
     Server_Player *controller = nullptr;
     const rules::CounterKinds counterKinds = rules::CounterKinds::parse(link.param(QStringLiteral("TargetType")));
-    const Legality legality =
-        link.api == QLatin1String("Counter")
-            ? stackTargetLegality(library, caster, spec, valid, card, spell, controller, reasonOut, xValue,
-                                  &counterKinds)
-            : cardTargetLegality(library, caster, spec, valid, card, controller, reasonOut, source, otherZones, spell,
-                                 xValue, link.api == QLatin1String("CopySpellAbility"));
+    const Legality legality = link.api == QLatin1String("Counter")
+                                  ? stackTargetLegality(library, caster, spec, valid, card, spell, controller,
+                                                        reasonOut, xValue, &counterKinds)
+                                  : cardTargetLegality(library, caster, spec, valid, card, controller, reasonOut,
+                                                       source, otherZones, spell, xValue,
+                                                       link.api == QLatin1String("CopySpellAbility") ||
+                                                           link.api == QLatin1String("ChangeTargets"));
     if (legality != Legality::Legal) {
         return legality;
     }
