@@ -2,7 +2,8 @@
 //
 // "Each of these creatures deals damage to that creature" (a one-sided fight, many damagers). The damagers are
 // DefinedDamagers$ or ValidCards$; the recipients are the link's target, Defined$ cards, or with EachToItself$ each
-// damager itself. Damage is marked at once (like Fight) and undone through the ordinary Damage step. Damagers with
+// damager itself. A planeswalker or battle recipient loses loyalty or defense counters instead of taking marked
+// damage. Damage is marked at once (like Fight) and undone through the ordinary Damage step. Damagers with
 // Lifelink, Infect, Wither or Deathtouch, damage replacement and prevention all send the link back to the player.
 
 #include "../defined_resolver.h"
@@ -17,6 +18,7 @@
 #include "../server_rules_support.h"
 #include "damage_counter_removal.h"
 
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
@@ -38,10 +40,15 @@ struct Hit
     Server_Player *player = nullptr;     ///< a player recipient (card and controller are null)
     const Server_Card *source = nullptr; ///< the damager, for the damage replacement lines
     int sourceControllerId = -1;
+    /// The recipient is a planeswalker or battle: the damage takes loyalty or defense counters off instead of
+    /// marking damage (CR 120.3c, 120.3h).
+    bool asCounter = false;
+    int counterId = 0;
+    QString counterType;
     /// PHANTOM: the recipient's "prevent that damage and remove a +1/+1 counter instead" line replaced this event.
     bool removesCounters = false;
     int countersRemoved = 0;
-    QString counterType;
+    QString counterTypeRemoved;
     bool unpreventable = false; ///< the damage can't be prevented (CR 615.12): the line removes its counter anyway
 };
 
@@ -59,14 +66,14 @@ public:
                 if (hit.countersRemoved > 0 && hit.card && hit.controller) {
                     Server_CardZone *table = hit.controller->getZones().value(ZoneNames::TABLE);
                     if (table && table->getCard(hit.card->getId()) == hit.card) {
-                        const int counterId = hit.card->counterIdForType(hit.counterType);
+                        const int counterId = hit.card->counterIdForType(hit.counterTypeRemoved);
                         const int before = hit.card->getCounter(counterId);
                         ResolveUndoStep step;
                         step.kind = ResolveUndoStep::CardCounter;
                         step.playerId = hit.controller->getPlayerId();
                         if (before > 0 &&
                             mutators::setCardCounter(ges, hit.controller->getPlayerId(), table, hit.card, counterId,
-                                                     hit.counterType, before - hit.countersRemoved, &step)) {
+                                                     hit.counterTypeRemoved, before - hit.countersRemoved, &step)) {
                             undoSteps.append(step);
                         }
                     }
@@ -74,6 +81,32 @@ public:
                 if (!hit.unpreventable) {
                     continue; // what was left of the damage was prevented
                 }
+            }
+            if (hit.asCounter) {
+                // CR 120.3c, 120.3h: damage to a planeswalker takes loyalty counters off, to a battle defense
+                // counters: the same counter step (and undo) DealDamage plans for them.
+                if (hit.damage > 0 && hit.card && hit.controller) {
+                    Server_CardZone *table = hit.controller->getZones().value(ZoneNames::TABLE);
+                    if (table && table->getCard(hit.card->getId()) == hit.card) {
+                        const int before = hit.card->getCounter(hit.counterId);
+                        ResolveUndoStep step;
+                        step.kind = ResolveUndoStep::CardCounter;
+                        step.playerId = hit.controller->getPlayerId();
+                        if (before > 0 &&
+                            mutators::setCardCounter(ges, hit.controller->getPlayerId(), table, hit.card, hit.counterId,
+                                                     hit.counterType, qMax(0, before - hit.damage), &step)) {
+                            undoSteps.append(step);
+                        }
+                        if (before > 0 && hit.card->getCounter(hit.counterId) == 0) {
+                            Event_GameLogNotice notice;
+                            notice.set_notice_type(Event_GameLogNotice::LOYALTY_ZERO);
+                            notice.set_card_id(hit.card->getId());
+                            notice.set_card_name(nameOf(hit.card).toStdString());
+                            ges.enqueueGameEvent(notice, hit.controller->getPlayerId());
+                        }
+                    }
+                }
+                continue;
             }
             if (hit.player) {
                 const int lifeBefore = hit.player->getLifeTotal();
@@ -110,6 +143,27 @@ private:
 bool onBattlefield(const Server_Card *card)
 {
     return card && card->getZone() && card->getZone()->getName() == ZoneNames::TABLE;
+}
+
+bool hasType(const rules::CardFace *face, const QString &type)
+{
+    return face && face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(type);
+}
+
+/// The one counter a planeswalker or battle carries, or false when it has none or several kinds: the same reading
+/// DealDamage does before it takes loyalty or defense counters off.
+bool loyaltyCounterOf(const rules::CardScriptLibrary &library, const Server_Card *card, int &counterId)
+{
+    const rules::CardFace *face = card->getFaceDown() ? nullptr : serverrules::printedFaceOf(library, card);
+    if (!face || hasType(face, QStringLiteral("Creature")) ||
+        !(hasType(face, QStringLiteral("Planeswalker")) || hasType(face, QStringLiteral("Battle")))) {
+        return false;
+    }
+    if (card->getCounters().size() != 1) {
+        return false;
+    }
+    counterId = card->getCounters().cbegin().key();
+    return true;
 }
 
 class EachDamageHandler : public EffectHandler
@@ -293,7 +347,19 @@ public:
                 }
                 const rules::CardFacts recipientFacts =
                     serverrules::factsOf(*ctx.library, recipient.card, recipient.controller == ctx.caster);
-                if (!recipientFacts.typesKnown || !recipientFacts.types.contains(QStringLiteral("Creature"))) {
+                if (!recipientFacts.typesKnown) {
+                    return refuse(QStringLiteral("can't tell what %1 is; do it by hand").arg(nameOf(recipient.card)));
+                }
+                const bool creature = recipientFacts.types.contains(QStringLiteral("Creature"));
+                int counterId = 0;
+                const bool counterRecipient = !creature && loyaltyCounterOf(*ctx.library, recipient.card, counterId);
+                if (!creature && !counterRecipient) {
+                    if (recipientFacts.types.contains(QStringLiteral("Planeswalker")) ||
+                        recipientFacts.types.contains(QStringLiteral("Battle"))) {
+                        return refuse(
+                            QStringLiteral("%1 needs exactly one kind of counter to take damage; do it by hand")
+                                .arg(nameOf(recipient.card)));
+                    }
                     return QStringLiteral("%1 is not a creature; do it by hand").arg(nameOf(recipient.card));
                 }
                 if (ctx.game->preventShieldOf(recipient.controller->getPlayerId(), recipient.card->getId()) > 0) {
@@ -314,6 +380,12 @@ public:
                 hit.sourceControllerId = damager.controller->getPlayerId();
                 hit.unpreventable = effectsupport::damageCantBePrevented(ctx.game, *ctx.library, damager.card,
                                                                          damager.controller->getPlayerId(), false);
+                if (counterRecipient) {
+                    // CR 120.3c, 120.3h: a planeswalker loses loyalty counters, a battle defense counters.
+                    hit.asCounter = true;
+                    hit.counterId = counterId;
+                    hit.counterType = recipient.card->getCounterType(counterId);
+                }
                 hits.append(hit);
             }
             for (Server_Player *victim : playerRecipients) {
@@ -386,11 +458,11 @@ public:
             }
             hits[event.first()].removesCounters = true;
             hits[event.first()].countersRemoved = outcome.removed;
-            hits[event.first()].counterType = outcome.counterType;
+            hits[event.first()].counterTypeRemoved = outcome.counterType;
         }
         for (const Hit &hit : hits) {
-            if (!hit.card) {
-                continue;
+            if (!hit.card || hit.asCounter) {
+                continue; // a planeswalker or battle takes counter loss, not marked damage
             }
             ctx.markDamaged(hit.card, hit.damage);
         }

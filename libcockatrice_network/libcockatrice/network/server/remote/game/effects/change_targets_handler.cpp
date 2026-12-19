@@ -1,15 +1,20 @@
 // ChangeTargets (CHANGE-TARGETS): the resolve side. The support side is libcockatrice/rules/effects/change_targets.cpp.
 //
-// Changes the one target of a spell on a stack: the one targeted (an arrow from the resolving card to a card on any stack;
-// TargetType$ says which kinds, YouCtrl whose) or the one a SpellCast trigger is about (Defined$ TriggeredSpellAbility).
-// The link's controller picks the new target (a pick prompt; "you may" is the resolver's own yes / no first) from what the spell
-// could legally target (the same query a client's target highlight uses, CardEffectResolver::validTargets, run for the
-// spell's controller). The spell's arrow is deleted and drawn again to the new target, by the same player and in the same
-// colour. Undo draws the old arrow back. Generic: no card name is looked at.
+// Changes the targets of spells on the stack, one arrow at a time: the spell named by the link's own target (an arrow
+// from the resolving card to a card on any stack; TargetType$ says which kinds, YouCtrl whose) or by `Defined$`
+// TriggeredSpellAbility (the spell a SpellCast trigger is about), Targeted (what an earlier link of the chain targeted)
+// or Remembered (what an earlier link of this resolve remembered, while it is still on the stack). The link's
+// controller picks the new target of every arrow (a pick prompt per arrow; "you may" is the resolver's own yes / no
+// first) from what the spell could legally target (the same query a client's target highlight uses,
+// CardEffectResolver::validTargets, run for the spell's controller). Each arrow is deleted and drawn again to its new
+// target, by the same player and in the same colour, and each records its own undo step, so undo restores every arrow.
 //
-// Stays manual: a spell with several targets (or none, for the mandatory kinds), an activated or triggered ability on the
-// stack (its own targeted link isn't what the spell query lists), a face-down spell, and the random / magnet / chooser /
-// unless-cost variants (the support check refuses their parameters).
+// A face-down spell is changed from its public arrows alone: its face is never read (not its name, TargetType or
+// restrictions). The arrow says what kind of thing it points at, and the new target is another public object of that
+// kind (players for a player arrow, battlefield / stack cards for a card arrow). Generic: no card name is looked at.
+//
+// Stays manual: the random / magnet / chooser / unless-cost variants (the support check refuses their parameters), a
+// `TargetType$ ...IsTargeting...` filter, and a spell whose legal targets the server cannot work out.
 
 #include "../effect_handler.h"
 #include "../effect_support.h"
@@ -20,6 +25,8 @@
 #include "../server_player.h"
 #include "../server_rules_support.h"
 
+#include <QVariantMap>
+#include <algorithm>
 #include <libcockatrice/protocol/pb/event_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
@@ -29,8 +36,6 @@
 #include <libcockatrice/rules/change_targets.h>
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/utility/zone_names.h>
-
-#include <QVariantMap>
 
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
@@ -90,7 +95,11 @@ Server_ArrowTarget *targetOf(Server_Game *game, const TargetRef &ref)
 }
 
 /// Draws an arrow from @p start on its controller's stack to @p target, owned by @p owner. Returns its id.
-int drawArrow(Server_Game *game, Server_Player *owner, Server_Card *start, Server_ArrowTarget *target, const color &arrowColor,
+int drawArrow(Server_Game *game,
+              Server_Player *owner,
+              Server_Card *start,
+              Server_ArrowTarget *target,
+              const color &arrowColor,
               GameEventStorage &ges)
 {
     auto *made = new Server_Arrow(game->generateArrowId(), start, target, arrowColor, game->getActivePhase(),
@@ -152,6 +161,64 @@ QString keyOf(const TargetRef &ref)
     return ref.cardId < 0 ? QStringLiteral("p%1").arg(ref.playerId)
                           : QStringLiteral("c%1:%2:%3").arg(ref.playerId).arg(ref.zone).arg(ref.cardId);
 }
+
+/// The public objects of the same kind as @p current: every live player for a player arrow, every card of the same
+/// public zone (battlefield or stack) for a card arrow. Used for a face-down spell, whose own restrictions are hidden.
+QList<TargetRef> publicPeers(Server_Game *game, const TargetRef &current)
+{
+    QList<TargetRef> out;
+    if (current.cardId < 0) {
+        for (Server_Player *player : serverrules::livePlayers(game)) {
+            out.append({player->getPlayerId(), QString(), -1});
+        }
+        return out;
+    }
+    if (current.zone != QLatin1String(ZoneNames::TABLE) && current.zone != QLatin1String(ZoneNames::STACK)) {
+        return out; // a hidden zone's contents are not public, so they can't be offered
+    }
+    Server_Player *holder = findLivePlayer(game, current.playerId);
+    Server_CardZone *zone = holder ? holder->getZones().value(current.zone) : nullptr;
+    for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
+        out.append({current.playerId, current.zone, card->getId()});
+    }
+    return out;
+}
+
+/// Whether @p candidate passes the link's `TargetRestriction$` (@p current is the arrow's old target, the source of an
+/// `Other` property). No/Unknown drops it: a restriction must be certain, and a card selector the server can't judge
+/// on this candidate keeps it out rather than guessing.
+bool restrictionAllows(const rules::ChangeTargetsSpec &spec,
+                       const EffectPlanContext &ctx,
+                       const TargetRef &candidate,
+                       const TargetRef &current)
+{
+    if (!spec.hasRestriction()) {
+        return true;
+    }
+    const bool isYou = candidate.playerId == ctx.caster->getPlayerId();
+    if (candidate.cardId < 0) {
+        return rules::ChangeTargetsSpec::playerAdmitted(spec.restrictPlayers, isYou);
+    }
+    if (!spec.restrictsCards) {
+        return false;
+    }
+    Server_Card *card = qobject_cast<Server_Card *>(targetOf(ctx.game, candidate));
+    if (!card || !ctx.library) {
+        return false;
+    }
+    const bool isSource =
+        candidate.playerId == current.playerId && candidate.zone == current.zone && candidate.cardId == current.cardId;
+    const rules::Match match = spec.restrict.matches(serverrules::factsOf(*ctx.library, card, isYou, isSource));
+    return match == rules::Match::Yes;
+}
+
+/// One arrow to change: the arrow from @p spell, drawn by @p owner.
+struct ArrowChange
+{
+    Server_Card *spell = nullptr;
+    Server_Arrow *arrow = nullptr;
+    Server_Player *owner = nullptr;
+};
 
 class ChangeTargetsEffect : public PlannedEffect
 {
@@ -226,145 +293,200 @@ public:
         if (!rules::ChangeTargetsSpec::parse(link, spec) || !spec.isSupported()) {
             return QStringLiteral("this change of targets is made by hand");
         }
-        Server_Card *spell = nullptr;
+        // The stack objects the link names.
+        QList<Server_Card *> spells;
+        auto addSpell = [&spells](Server_Card *card) {
+            if (card && card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::STACK) &&
+                !spells.contains(card)) {
+                spells.append(card);
+            }
+        };
         if (!spec.validTgts.isEmpty()) {
             if (!ctx.targeted || !ctx.targetCard || ctx.targetZone != QLatin1String(ZoneNames::STACK)) {
                 return QStringLiteral("draw an arrow from this to the spell on the stack, then resolve");
             }
-            spell = ctx.targetCard;
-        } else {
-            spell = ctx.triggeredSpell;
-            if (!spell || !spell->getZone() || spell->getZone()->getName() != QLatin1String(ZoneNames::STACK)) {
+            addSpell(ctx.targetCard);
+        } else if (spec.defined == QLatin1String("TriggeredSpellAbility")) {
+            if (!ctx.triggeredSpell || !ctx.triggeredSpell->getZone() ||
+                ctx.triggeredSpell->getZone()->getName() != QLatin1String(ZoneNames::STACK)) {
                 return QStringLiteral("the spell is no longer on the stack; change its target by hand");
             }
+            addSpell(ctx.triggeredSpell);
+        } else if (spec.defined == QLatin1String("Targeted")) {
+            // What an earlier link of this chain targeted (this link has no target of its own: the support check
+            // refuses Defined$ together with ValidTgts$).
+            for (const EffectTarget &each : ctx.targeted ? ctx.targets : ctx.parentTargets) {
+                addSpell(each.card);
+            }
+        } else if (spec.defined == QLatin1String("Remembered")) {
+            if (!ctx.remembered) {
+                return QStringLiteral("no memory to change a target from; change it by hand");
+            }
+            if (!ctx.remembered->produced) {
+                return QStringLiteral("this effect reads cards remembered by another resolve, which the server does "
+                                      "not keep; change the target by hand");
+            }
+            if (!ctx.remembered->pendingTokenGroups.isEmpty()) {
+                return QStringLiteral("this effect acts on tokens made earlier in this resolve, which the server does "
+                                      "not do for this effect yet; change the target by hand");
+            }
+            for (Server_Card *each : ctx.remembered->cards) {
+                addSpell(each);
+            }
+        } else {
+            return QStringLiteral("this change of targets is made by hand");
         }
-        auto *controller = spell->getZone() ? qobject_cast<Server_Player *>(spell->getZone()->getPlayer()) : nullptr;
-        if (!controller) {
-            return QStringLiteral("the spell has no controller; change its target by hand");
+        if (spells.isEmpty()) {
+            return {}; // nothing named (it has left the stack): nothing to change
         }
-        if (!spec.validTgts.isEmpty() && !spec.allowsKind(stackKindOf(spell), controller == ctx.caster)) {
-            return QStringLiteral("%1 is not a legal target (%2)")
-                .arg(nameOf(spell), spec.targetType.isEmpty() ? QStringLiteral("Spell") : spec.targetType);
-        }
-        if (spell == ctx.spell) {
-            return QStringLiteral("%1 can't change its own target").arg(nameOf(spell));
-        }
-        if (spell->getFaceDown()) {
-            return QStringLiteral("a face-down spell's target is changed by hand");
-        }
-        // The spell's arrows, by whoever drew them.
-        Server_Arrow *arrow = nullptr;
-        Server_Player *owner = nullptr;
-        int arrows = 0;
-        for (auto *player : ctx.game->getPlayers()) {
-            for (Server_Arrow *candidate : player->getArrows()) {
-                if (candidate->getStartCard() == spell) {
-                    ++arrows;
-                    arrow = candidate;
-                    owner = qobject_cast<Server_Player *>(player);
+
+        for (Server_Card *spell : spells) {
+            if (spell == ctx.spell) {
+                return QStringLiteral("%1 can't change its own target").arg(nameOf(spell));
+            }
+            auto *controller =
+                spell->getZone() ? qobject_cast<Server_Player *>(spell->getZone()->getPlayer()) : nullptr;
+            if (!controller) {
+                return QStringLiteral("the spell has no controller; change its target by hand");
+            }
+            if (!spec.validTgts.isEmpty() && !spec.allowsKind(stackKindOf(spell), controller == ctx.caster)) {
+                return QStringLiteral("%1 is not a legal target (%2)")
+                    .arg(nameOf(spell), spec.targetType.isEmpty() ? QStringLiteral("Spell") : spec.targetType);
+            }
+            // The spell's arrows, by whoever drew them, in the order they were drawn.
+            QList<ArrowChange> arrows;
+            for (auto *player : ctx.game->getPlayers()) {
+                for (Server_Arrow *candidate : player->getArrows()) {
+                    if (candidate->getStartCard() == spell) {
+                        arrows.append({spell, candidate, qobject_cast<Server_Player *>(player)});
+                    }
+                }
+            }
+            std::sort(arrows.begin(), arrows.end(),
+                      [](const ArrowChange &a, const ArrowChange &b) { return a.arrow->getId() < b.arrow->getId(); });
+            if (arrows.isEmpty()) {
+                if (spec.singleTarget || spec.hasTargeting()) {
+                    return QStringLiteral("%1 has no target to change").arg(nameOf(spell));
+                }
+                continue; // nothing to choose new targets for
+            }
+            if (spec.singleTarget && arrows.size() > 1) {
+                return QStringLiteral("%1 has several targets; choose new ones by hand").arg(nameOf(spell));
+            }
+
+            // What a new target may be. A face-down spell's own restrictions are hidden, so only its public arrows
+            // are read and the pick stays among public objects (see publicPeers).
+            const bool faceDown = spell->getFaceDown();
+            QList<TargetRef> legal;
+            if (!faceDown) {
+                if (!ctx.library) {
+                    return QStringLiteral("no card scripts; change the target by hand");
+                }
+                Response_ValidTargets asked;
+                CardEffectResolver(ctx.game, controller, *ctx.library).validTargets(spell, asked);
+                if (asked.status() != Response_ValidTargets::OK) {
+                    return QStringLiteral("the spell's legal targets are not known (%1); change its target by hand")
+                        .arg(QString::fromStdString(asked.reason()));
+                }
+                for (const int id : asked.legal_player_ids()) {
+                    legal.append({id, QString(), -1});
+                }
+                for (const auto &card : asked.legal_cards()) {
+                    // A battlefield card's ref carries no zone name: it is the table.
+                    const QString zone =
+                        card.zone().empty() ? QString(ZoneNames::TABLE) : QString::fromStdString(card.zone());
+                    legal.append({card.player_id(), zone, card.card_id()});
+                }
+            }
+
+            QSet<QString> taken; // the targets already spoken for: the arrows' current ones, then the new picks
+            for (const ArrowChange &each : arrows) {
+                taken.insert(keyOf(refOf(each.arrow->getTargetItem())));
+            }
+            for (const ArrowChange &each : arrows) {
+                const TargetRef current = refOf(each.arrow->getTargetItem());
+                if (spec.hasTargeting()) {
+                    // TargetValidTargeting$: the spell's target must be one the filter names.
+                    bool matches = false;
+                    if (current.cardId < 0) {
+                        matches = rules::ChangeTargetsSpec::playerAdmitted(
+                            spec.targetingPlayers, current.playerId == ctx.caster->getPlayerId());
+                    } else if (auto *targetCard = qobject_cast<Server_Card *>(targetOf(ctx.game, current))) {
+                        const bool youControl = current.playerId == ctx.caster->getPlayerId();
+                        const rules::Match m =
+                            spec.targeting.matches(serverrules::factsOf(*ctx.library, targetCard, youControl));
+                        if (m == rules::Match::Unknown) {
+                            return QStringLiteral(
+                                       "whether %1 is a valid target is not known; change the target by hand")
+                                .arg(nameOf(spell));
+                        }
+                        matches = m == rules::Match::Yes;
+                    }
+                    if (!matches) {
+                        return QStringLiteral("%1 doesn't target %2").arg(nameOf(spell), spec.targetingText);
+                    }
+                }
+                QList<TargetRef> candidates;
+                for (const TargetRef &candidate : faceDown ? publicPeers(ctx.game, current) : legal) {
+                    if (taken.contains(keyOf(candidate)) || candidate.playerId < 0 ||
+                        labelOf(ctx.game, candidate).isEmpty()) {
+                        continue;
+                    }
+                    if (candidate.cardId >= 0 && candidate.cardId == spell->getId() &&
+                        candidate.playerId == controller->getPlayerId()) {
+                        continue;
+                    }
+                    if (!restrictionAllows(spec, ctx, candidate, current)) {
+                        continue;
+                    }
+                    candidates.append(candidate);
+                }
+                if (candidates.isEmpty()) {
+                    continue; // no other legal target for this arrow: it stays
+                }
+                bool anyCard = false;
+                bool anyPlayer = false;
+                for (const TargetRef &c : candidates) {
+                    (c.cardId < 0 ? anyPlayer : anyCard) = true;
+                }
+                PromptSpec prompt;
+                prompt.kind = anyCard && anyPlayer ? PromptSpec::PickMode
+                              : anyCard            ? PromptSpec::PickCards
+                                                   : PromptSpec::PickPlayer;
+                prompt.min = 1; // "you may" (Optional$) was already asked by the resolver as a yes / no
+                prompt.max = 1;
+                prompt.text =
+                    QStringLiteral("Choose a new target for %1 (%2)").arg(nameOf(spell), labelOf(ctx.game, current));
+                for (const TargetRef &c : candidates) {
+                    PromptOption o;
+                    o.key = keyOf(c);
+                    o.label = labelOf(ctx.game, c);
+                    o.playerId = c.playerId;
+                    if (c.cardId >= 0) {
+                        o.zoneName = c.zone;
+                        o.cardId = c.cardId;
+                    }
+                    prompt.options.append(o);
+                }
+                QStringList keys;
+                if (!ctx.ask || !ctx.ask(prompt, keys)) {
+                    return {};
+                }
+                if (keys.isEmpty()) {
+                    continue;
+                }
+                for (const TargetRef &c : candidates) {
+                    if (keyOf(c) == keys.first()) {
+                        out.effects.append(std::make_shared<ChangeTargetsEffect>(ctx.game, spell, each.arrow->getId(),
+                                                                                 each.owner->getPlayerId(), c));
+                        taken.remove(keyOf(current));
+                        taken.insert(keyOf(c));
+                        break;
+                    }
                 }
             }
         }
-        if (arrows == 0) {
-            if (spec.singleTarget || spec.hasTargeting()) {
-                return QStringLiteral("%1 has no target to change").arg(nameOf(spell));
-            }
-            return {}; // nothing to choose new targets for
-        }
-        if (arrows > 1 || !owner) {
-            return QStringLiteral("%1 has several targets; choose new ones by hand").arg(nameOf(spell));
-        }
-        const TargetRef current = refOf(arrow->getTargetItem());
-
-        if (!ctx.library) {
-            return QStringLiteral("no card scripts; change the target by hand");
-        }
-        if (spec.hasTargeting()) {
-            // TargetValidTargeting$: the spell's target must be one the filter names.
-            bool matches = false;
-            if (current.cardId < 0) {
-                matches = rules::ChangeTargetsSpec::playerAdmitted(spec.targetingPlayers,
-                                                                   current.playerId == ctx.caster->getPlayerId());
-            } else if (auto *targetCard = qobject_cast<Server_Card *>(targetOf(ctx.game, current))) {
-                const bool youControl = current.playerId == ctx.caster->getPlayerId();
-                const rules::Match m = spec.targeting.matches(serverrules::factsOf(*ctx.library, targetCard, youControl));
-                if (m == rules::Match::Unknown) {
-                    return QStringLiteral("whether %1 is a valid target is not known; change the target by hand")
-                        .arg(nameOf(spell));
-                }
-                matches = m == rules::Match::Yes;
-            }
-            if (!matches) {
-                return QStringLiteral("%1 doesn't target %2").arg(nameOf(spell), spec.targetingText);
-            }
-        }
-        Response_ValidTargets legal;
-        CardEffectResolver(ctx.game, controller, *ctx.library).validTargets(spell, legal);
-        if (legal.status() != Response_ValidTargets::OK) {
-            return QStringLiteral("the spell's legal targets are not known (%1); change its target by hand")
-                .arg(QString::fromStdString(legal.reason()));
-        }
-        QList<TargetRef> candidates;
-        for (const int id : legal.legal_player_ids()) {
-            candidates.append({id, QString(), -1});
-        }
-        for (const auto &card : legal.legal_cards()) {
-            candidates.append({card.player_id(), QString::fromStdString(card.zone()), card.card_id()});
-        }
-        for (int i = candidates.size() - 1; i >= 0; --i) {
-            // TargetRestriction$ of player words: the new target must be such a player.
-            if (!spec.restrictPlayers.isEmpty() &&
-                (candidates[i].cardId >= 0 || !rules::ChangeTargetsSpec::playerAdmitted(
-                                                  spec.restrictPlayers, candidates[i].playerId == ctx.caster->getPlayerId()))) {
-                candidates.removeAt(i);
-                continue;
-            }
-            if (candidates[i] == current || candidates[i].playerId < 0 || labelOf(ctx.game, candidates[i]).isEmpty() ||
-                (candidates[i].cardId >= 0 && candidates[i].cardId == spell->getId() &&
-                 candidates[i].playerId == controller->getPlayerId())) {
-                candidates.removeAt(i);
-            }
-        }
-        if (candidates.isEmpty()) {
-            return {}; // no other legal target: the target stays
-        }
-
-        bool anyCard = false;
-        bool anyPlayer = false;
-        for (const TargetRef &c : candidates) {
-            (c.cardId < 0 ? anyPlayer : anyCard) = true;
-        }
-        PromptSpec prompt;
-        prompt.kind = anyCard && anyPlayer ? PromptSpec::PickMode : anyCard ? PromptSpec::PickCards : PromptSpec::PickPlayer;
-        prompt.min = 1; // "you may" (Optional$) was already asked by the resolver as a yes / no
-        prompt.max = 1;
-        prompt.text = QStringLiteral("Choose a new target for %1 (%2)").arg(nameOf(spell), labelOf(ctx.game, current));
-        for (const TargetRef &c : candidates) {
-            PromptOption o;
-            o.key = keyOf(c);
-            o.label = labelOf(ctx.game, c);
-            o.playerId = c.playerId;
-            if (c.cardId >= 0) {
-                o.zoneName = c.zone;
-                o.cardId = c.cardId;
-            }
-            prompt.options.append(o);
-        }
-        QStringList keys;
-        if (!ctx.ask || !ctx.ask(prompt, keys)) {
-            return {};
-        }
-        if (keys.isEmpty()) {
-            return {};
-        }
-        for (const TargetRef &c : candidates) {
-            if (keyOf(c) == keys.first()) {
-                out.effects.append(
-                    std::make_shared<ChangeTargetsEffect>(ctx.game, spell, arrow->getId(), owner->getPlayerId(), c));
-                return {};
-            }
-        }
-        return QStringLiteral("the chosen target is not offered; change the target by hand");
+        return {};
     }
 
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
@@ -395,7 +517,8 @@ public:
         color arrowColor;
         arrowColor.ParseFromString(step.data.value("color").toByteArray().toStdString());
         eraseArrow(owner, step.data.value("made").toInt(), ges);
-        drawArrow(game, owner, spell, targetOf(game, TargetRef::fromMap(step.data.value("from").toMap())), arrowColor, ges);
+        drawArrow(game, owner, spell, targetOf(game, TargetRef::fromMap(step.data.value("from").toMap())), arrowColor,
+                  ges);
     }
 };
 

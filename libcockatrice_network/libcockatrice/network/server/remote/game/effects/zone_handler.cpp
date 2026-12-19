@@ -101,6 +101,21 @@ QString zoneNameFor(rules::ZoneMoveSpec::Zone zone)
     }
 }
 
+/// OWNED-BY: fills the player ids an `OwnedBy <spec>` word can name from this resolve's context (the same players
+/// `Defined$` reads). An id the resolve does not have stays -1: the property answers Unknown, never No.
+void fillOwnedByIds(rules::CardFacts &facts, const EffectPlanContext &ctx)
+{
+    facts.ownedBy.chosen = ctx.chosenPlayer ? ctx.chosenPlayer->getPlayerId() : -1;
+    facts.ownedBy.targeted = ctx.targetPlayer ? ctx.targetPlayer->getPlayerId() : -1;
+    facts.ownedBy.parentTarget = ctx.parentTargetController ? ctx.parentTargetController->getPlayerId() : -1;
+    if (ctx.spell && ctx.spell->isOfferedTrigger()) {
+        const TriggerEventRecord &event = ctx.spell->getOfferedEvent();
+        facts.ownedBy.triggered = event.player;
+        facts.ownedBy.triggeredTarget = event.damagedPlayer;
+        facts.ownedBy.triggeredDefender = event.defendingPlayer;
+    }
+}
+
 /// W13-COUNTERS-EXPR: how many counters the move gives: the integer, or `WithCountersAmount$ X` / `Count$...` worked
 /// out now. False when it can't be worked out (the move then stays manual).
 bool counterAmountOf(const rules::ZoneMoveSpec &spec, const EffectPlanContext &ctx, int &amount)
@@ -1438,8 +1453,10 @@ public:
                     if (zoneName != QLatin1String(ZoneNames::TABLE)) {
                         facts.offBattlefield = true; // `Permanent` must not match an instant or sorcery
                         facts.ownerKnown = true;     // a graveyard is its owner's
+                        facts.ownerId = player->getPlayerId();
                         facts.youOwn = player == ctx.caster;
                     }
+                    fillOwnedByIds(facts, ctx);
                     facts.xValue = xValue;
                     const rules::Match m =
                         (zoneName == QLatin1String(ZoneNames::STACK) ? stackSpec : spec).cards.matches(facts);
@@ -2986,6 +3003,7 @@ private:
             facts.offBattlefield = true; // a spell on the stack is not a permanent
             facts.ownerKnown = true;
             facts.youOwn = holder == ctx.caster;
+            fillOwnedByIds(facts, ctx);
             if (!stackSpec.isSupported() || stackSpec.cards.matches(facts) != rules::Match::Yes) {
                 return QStringLiteral("%1 is not a legal target (%2); resolve it by hand")
                     .arg(nameOf(card), link.param(QStringLiteral("ValidTgts")).trimmed());
@@ -3323,7 +3341,9 @@ private:
             facts.exiledWithSource = exiledWithSource.contains(card);
             facts.offBattlefield = originOf(card) != QLatin1String(ZoneNames::TABLE); // `Permanent`: no instants
             facts.ownerKnown = true; // a hand or graveyard holds its owner's cards
+            facts.ownerId = holderOf(card)->getPlayerId();
             facts.youOwn = yours;
+            fillOwnedByIds(facts, ctx);
             facts.rememberedKnown = ctx.remembered && ctx.remembered->produced;
             facts.isRemembered = ctx.remembered && ctx.remembered->cards.contains(card);
             effectsupport::applySpellChosenType(facts, ctx.remembered); // N2: `Card.NamedCard` from a spell's name
@@ -3770,6 +3790,7 @@ private:
                 rules::CardFacts facts = serverrules::factsOf(
                     *ctx.library, card, p == chooser, ctx.sourcePermanent && card == ctx.sourcePermanent,
                     ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card);
+                fillOwnedByIds(facts, ctx);
                 facts.xValue = selectorX;
                 effectsupport::applySpellChosenType(facts, ctx.remembered);
                 const rules::Match m = selector.matches(facts);

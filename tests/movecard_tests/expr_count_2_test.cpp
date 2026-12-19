@@ -16,25 +16,31 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
+#include <QProcessEnvironment>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
-#include <QFile>
-#include <QProcessEnvironment>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp when this test is grouped, and by the linked server library when
+// it is built standalone; this file only points it at the fixture's RNG.
 
 namespace
 {
@@ -77,7 +83,6 @@ public:
     }
 };
 
-
 class ScriptedServer : public FakeServer
 {
 public:
@@ -89,24 +94,55 @@ public:
 };
 // Real Forge lines (Abzan Monument's ETB search trigger left out: it plays no part here).
 const char *kScripts[][2] = {
-    {"abzan", "Name:Abzan Monument\nManaCost:2\nTypes:Artifact\n"
-              "A:AB$ Token | Cost$ 1 W B G T Sac<1/CARDNAME> | TokenPower$ X | TokenToughness$ X | TokenScript$ w_x_x_spirit | "
-              "TokenOwner$ You | SorcerySpeed$ True | SpellDescription$ Create an X/X white Spirit creature token, where X is the "
-              "greatest toughness among creatures you control. Activate only as a sorcery.\n"
-              "SVar:X:Count$Valid Creature.YouCtrl$GreatestCardToughness\n"},
+    {"abzan",
+     "Name:Abzan Monument\nManaCost:2\nTypes:Artifact\n"
+     "A:AB$ Token | Cost$ 1 W B G T Sac<1/CARDNAME> | TokenPower$ X | TokenToughness$ X | TokenScript$ w_x_x_spirit | "
+     "TokenOwner$ You | SorcerySpeed$ True | SpellDescription$ Create an X/X white Spirit creature token, where X is "
+     "the "
+     "greatest toughness among creatures you control. Activate only as a sorcery.\n"
+     "SVar:X:Count$Valid Creature.YouCtrl$GreatestCardToughness\n"},
     {"bulk", "Name:Bulk Up\nManaCost:1 R\nTypes:Instant\n"
              "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ Double | StackDescription$ REP target creature_{c:Targeted} | "
              "SpellDescription$ Double target creature's power until end of turn.\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"wall", "Name:Test Wall\nManaCost:2 W\nTypes:Creature Wall\nPT:0/5\n"},
     {"golem", "Name:Test Golem\nManaCost:4\nTypes:Creature Golem\nPT:3/4\n"},
+    // P7a: every amount below is a count expression over the board, worked out when the link resolves.
+    {"searchx", "Name:Test Search X\nManaCost:1 G\nTypes:Sorcery\n"
+                "A:SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature | ChangeNum$ X\n"
+                "SVar:X:Count$Valid Creature.YouCtrl\n"},
+    {"digx", "Name:Test Dig X\nManaCost:1 U\nTypes:Sorcery\n"
+             "A:SP$ Dig | DigNum$ X | ChangeNum$ 1 | NoReveal$ True | DestinationZone$ Exile | "
+             "RestRandomOrder$ True\nSVar:X:Count$Valid Creature.YouCtrl\n"},
+    {"surveilx", "Name:Test Surveil X\nManaCost:B\nTypes:Sorcery\n"
+                 "A:SP$ Surveil | Amount$ X\nSVar:X:Count$Valid Creature.YouCtrl\n"},
+    {"damagex", "Name:Test Damage X\nManaCost:R\nTypes:Instant\n"
+                "A:SP$ DealDamage | Defined$ Player.Opponent | NumDmg$ X\nSVar:X:Count$Valid Creature.YouCtrl\n"},
+    {"damagestack", "Name:Test Damage Stack\nManaCost:R\nTypes:Instant\n"
+                    "A:SP$ DealDamage | Defined$ Player.Opponent | NumDmg$ X\nSVar:X:Count$ValidStack Card\n"},
+    {"incubatex", "Name:Test Incubate X\nManaCost:2 U\nTypes:Sorcery\n"
+                  "A:SP$ Incubate | Amount$ X\nSVar:X:Count$Valid Creature.YouCtrl\n"},
+    {"storecalc", "Name:Test Store Calc\nManaCost:1\nTypes:Sorcery\n"
+                  "A:SP$ StoreSVar | SVar$ Y | Type$ Calculate | Expression$ X/Times.2 | SubAbility$ DBInc\n"
+                  "SVar:X:Count$Valid Creature.YouCtrl\nSVar:Y:Number$0\nSVar:Z:Number$0\n"
+                  "SVar:DBInc:DB$ StoreSVar | SVar$ Z | Type$ CountSVar | Expression$ Y/Plus.1 | SubAbility$ DBGain\n"
+                  "SVar:DBGain:DB$ GainLife | LifeAmount$ Z\n"},
+    {"island", "Name:Island\nManaCost:\nTypes:Basic Land Island\n"},
+    {"targetmax", "Name:Test Target Max\nManaCost:1\nTypes:Sorcery\n"
+                  "A:SP$ Pump | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ X | NumAtt$ +1\n"
+                  "SVar:X:Count$Valid Creature.YouCtrl\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Abzan Monument", "Bulk Up", "Test Bear", "Test Wall", "Test Golem"}) {
+    for (const char *name :
+         {"Abzan Monument", "Bulk Up", "Test Wall", "Test Golem", "Test Search X", "Test Dig X", "Test Surveil X",
+          "Test Damage X", "Test Damage Stack", "Test Incubate X", "Test Store Calc", "Test Target Max"}) {
         deck.addCard(name, "main");
+    }
+    for (int i = 0; i < 6; ++i) {
+        deck.addCard("Test Bear", "main");
     }
     for (int i = 0; i < 10; ++i) {
         deck.addCard("Island", "main");
@@ -128,7 +164,10 @@ protected:
     void SetUp() override
     {
         rng = &testRng;
-        server.library.addTokenScript("w_x_x_spirit", "Name:Spirit Token\nManaCost:no cost\nTypes:Creature Spirit\nPT:*/*\nColors:white\n");
+        server.library.addTokenScript(
+            "w_x_x_spirit", "Name:Spirit Token\nManaCost:no cost\nTypes:Creature Spirit\nPT:*/*\nColors:white\n");
+        server.library.addTokenScript("incubator_c_0_0_a_phyrexian",
+                                      "Name:Incubator Token\nManaCost:no cost\nTypes:Artifact Incubator\nOracle:\n");
         for (const auto &script : kScripts) {
             server.library.addScript(script[0], script[1]);
         }
@@ -206,13 +245,18 @@ protected:
         return nullptr;
     }
 
-    static Response::ResponseCode resolve(Server_Player *player, Server_Card *card)
+    static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
     {
         Command_ResolveCard cmd;
         cmd.set_card_id(card->getId());
         ResponseContainer rc(0);
-        GameEventStorage ges;
         return player->cmdResolveCard(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode resolve(Server_Player *player, Server_Card *card)
+    {
+        GameEventStorage ges;
+        return resolve(player, card, ges);
     }
 
     static Response::ResponseCode undoResolve(Server_Player *player)
@@ -263,6 +307,72 @@ protected:
             }
         }
         return out;
+    }
+
+    static QList<Server_Card *> tokens(Server_Player *player)
+    {
+        QList<Server_Card *> out;
+        for (Server_Card *card : player->getZones().value(ZoneNames::TABLE)->getCards()) {
+            if (!card->getTokenScript().isEmpty()) {
+                out.append(card);
+            }
+        }
+        return out;
+    }
+
+    static int lifeOf(const Server_Player *player)
+    {
+        const Server_Counter *life = player->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr);
+        return life ? life->getCount() : 0;
+    }
+
+    static int plus(Server_Card *card)
+    {
+        return card->getCounter(card->counterIdForType(QStringLiteral("+1/+1")));
+    }
+
+    unsigned pendingId() const
+    {
+        return game->getPendingResolve() ? game->getPendingResolve()->promptId : 0;
+    }
+
+    static Response::ResponseCode
+    answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
+    {
+        Command_PromptResponse cmd;
+        cmd.set_prompt_id(promptId);
+        for (unsigned option : options) {
+            cmd.add_option(option);
+        }
+        ResponseContainer rc(0);
+        return player->cmdPromptResponse(cmd, rc, ges);
+    }
+
+    /// The first prompt question a command sent.
+    static Event_PromptRequest requestOf(const GameEventStorage &ges)
+    {
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_PromptRequest::ext)) {
+                return event.GetExtension(Event_PromptRequest::ext);
+            }
+        }
+        return {};
+    }
+
+    /// The notices a command sent, for a failure message.
+    static QString noticesOf(const GameEventStorage &ges)
+    {
+        QStringList out;
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_GameLogNotice::ext)) {
+                const Event_GameLogNotice &notice = event.GetExtension(Event_GameLogNotice::ext);
+                out.append(QStringLiteral("%1: %2").arg(QString::fromStdString(notice.card_name()),
+                                                        QString::fromStdString(notice.reason())));
+            }
+        }
+        return out.join(QLatin1Char('\n'));
     }
 
     int powerBonusOn(const Server_Card *card) const
@@ -352,4 +462,134 @@ TEST_F(ExprCount2Test, AutomationOffLeavesBothManual)
     EXPECT_EQ(powerBonusOn(golem), 0);
     monument({});
     EXPECT_TRUE(spirits(players[0]).isEmpty());
+}
+
+// P7a: the seven amount sites all read the shared expression evaluator when the link resolves, not a literal.
+TEST_F(ExprCount2Test, ChangeZoneChangeNumIsACountExpression)
+{
+    startGame();
+    put(players[0], QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    put(players[0], QStringLiteral("Test Wall"), ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], QStringLiteral("Test Search X"), ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    Server_CardZone *hand = players[0]->getZones().value(ZoneNames::HAND);
+    const int before = hand->getCards().size();
+    GameEventStorage ges;
+    const Response::ResponseCode code = resolve(players[0], spell, ges);
+    ASSERT_EQ(code, Response::RespOk) << noticesOf(ges).toStdString();
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    const Event_PromptRequest full = requestOf(ges);
+    EXPECT_EQ(full.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
+    EXPECT_EQ(full.prompt().max(), 2u); // one per creature on the board
+    GameEventStorage picked;
+    ASSERT_EQ(answer(players[0], pendingId(), {0}, picked), Response::RespOk);
+    EXPECT_EQ(hand->getCards().size(), before + 1);
+}
+
+TEST_F(ExprCount2Test, DigNumIsACountExpression)
+{
+    startGame();
+    put(players[0], QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    put(players[0], QStringLiteral("Test Wall"), ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], QStringLiteral("Test Dig X"), ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    const Response::ResponseCode code = resolve(players[0], spell, ges);
+    ASSERT_EQ(code, Response::RespOk) << noticesOf(ges).toStdString();
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    const PendingResolve *prompt = game->getPendingResolve();
+    EXPECT_EQ(prompt->spec.kind, PromptSpec::PickCards);
+    EXPECT_EQ(prompt->spec.max, 1); // takes one of the two cards it dug
+    EXPECT_EQ(prompt->spec.options.size(), 2);
+}
+
+TEST_F(ExprCount2Test, SurveilAmountIsACountExpression)
+{
+    startGame();
+    put(players[0], QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    put(players[0], QStringLiteral("Test Wall"), ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], QStringLiteral("Test Surveil X"), ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    const Response::ResponseCode code = resolve(players[0], spell, ges);
+    ASSERT_EQ(code, Response::RespOk) << noticesOf(ges).toStdString();
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    const PendingResolve *prompt = game->getPendingResolve();
+    EXPECT_EQ(prompt->spec.kind, PromptSpec::PickCards);
+    EXPECT_EQ(prompt->spec.max, 2); // surveils two cards
+    EXPECT_EQ(prompt->spec.options.size(), 2);
+}
+
+TEST_F(ExprCount2Test, DealDamageNumDmgIsACountExpressionAndUndoes)
+{
+    startGame();
+    put(players[0], QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    put(players[0], QStringLiteral("Test Wall"), ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], QStringLiteral("Test Damage X"), ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    EXPECT_EQ(lifeOf(players[1]), 38); // two creatures: 2 damage
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(lifeOf(players[1]), 40);
+}
+
+TEST_F(ExprCount2Test, IncubateAmountIsACountExpressionAndUndoes)
+{
+    startGame();
+    put(players[0], QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    put(players[0], QStringLiteral("Test Wall"), ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], QStringLiteral("Test Incubate X"), ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    const QList<Server_Card *> made = tokens(players[0]);
+    ASSERT_EQ(made.size(), 1);
+    EXPECT_EQ(made[0]->getTokenScript(), QStringLiteral("incubator_c_0_0_a_phyrexian"));
+    EXPECT_EQ(plus(made[0]), 2);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(tokens(players[0]).isEmpty());
+}
+
+TEST_F(ExprCount2Test, StoreSVarCalculateFeedsTheNextLinkAndUndoes)
+{
+    startGame();
+    put(players[0], QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], QStringLiteral("Test Store Calc"), ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    const Response::ResponseCode code = resolve(players[0], spell, ges);
+    ASSERT_EQ(code, Response::RespOk) << noticesOf(ges).toStdString();
+    EXPECT_EQ(lifeOf(players[0]), 43); // X = 1 creature, Y = X * 2, Z = Y + 1, gained as life
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(lifeOf(players[0]), 40);
+}
+
+TEST_F(ExprCount2Test, TargetMaxIsACountExpression)
+{
+    startGame();
+    Server_Card *bear = put(players[0], QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    Server_Card *wall = put(players[0], QStringLiteral("Test Wall"), ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], QStringLiteral("Test Target Max"), ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, wall), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    EXPECT_EQ(powerBonusOn(bear), 1);
+    EXPECT_EQ(powerBonusOn(wall), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(powerBonusOn(bear), 0);
+    EXPECT_EQ(powerBonusOn(wall), 0);
+}
+
+// Count$ValidStack counts the stack objects (the resolving spell included), which a TargetMax$ X reads.
+TEST_F(ExprCount2Test, DealDamageNumDmgCountsTheStack)
+{
+    startGame();
+    Server_Card *spell = put(players[0], QStringLiteral("Test Damage Stack"), ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    put(players[0], QStringLiteral("Test Bear"), ZoneNames::STACK);
+    put(players[0], QStringLiteral("Test Wall"), ZoneNames::STACK);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    EXPECT_EQ(lifeOf(players[1]), 37); // the damage spell and two other stack objects
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(lifeOf(players[1]), 40);
 }

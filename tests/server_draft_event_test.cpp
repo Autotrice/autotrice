@@ -16,6 +16,7 @@
 #include "server_draft.h"
 #include "server_draft_deck_validation.h"
 #include "server_draft_event.h"
+#include "server_prerelease_event.h"
 #include "server_prerelease_pools.h"
 #include "server_protocolhandler.h"
 #include "server_response_containers.h"
@@ -133,10 +134,11 @@ protected:
     Server_Room *room = nullptr;
     int nextCmdId = 1;
     std::vector<std::unique_ptr<EventHandler>> players; // players[0] is the host
+    QHash<QString, EventHandler *> byName;
 
     void SetUp() override
     {
-        const QStringList names{"host", "p2", "p3"};
+        const QStringList names{"host", "p2", "p3", "p4", "p5", "p6", "p7", "p8", "p9", "p10"};
         for (int i = 0; i < names.size(); ++i) {
             ServerInfo_User user;
             user.set_name(names.at(i).toStdString());
@@ -149,6 +151,7 @@ protected:
         server.insertRoom(room);
         for (int i = 0; i < names.size(); ++i) {
             players.push_back(std::make_unique<EventHandler>(&server, &db));
+            byName.insert(names.at(i), players.back().get());
             login(*players.back(), names.at(i));
         }
     }
@@ -211,12 +214,13 @@ protected:
         return send(h, cont);
     }
 
-    Response::ResponseCode join(EventHandler &h, int gameId)
+    Response::ResponseCode join(EventHandler &h, int gameId, bool spectator = false)
     {
         CommandContainer cont;
         cont.set_room_id(1);
         Command_JoinGame cmd;
         cmd.set_game_id(gameId);
+        cmd.set_spectator(spectator);
         cont.add_room_command()->MutableExtension(Command_JoinGame::ext)->CopyFrom(cmd);
         return send(h, cont);
     }
@@ -278,6 +282,41 @@ protected:
         }
         cont.add_room_command()->MutableExtension(Command_DraftPick::ext)->CopyFrom(cmd);
         return send(h, cont);
+    }
+
+    /** The seats the draft was started with, in pod order. */
+    QStringList seatsOf(const EventHandler &h) const
+    {
+        QStringList out;
+        for (int i = 0; i < h.started.last().seat_size(); ++i) {
+            out.append(QString::fromStdString(h.started.last().seat(i)));
+        }
+        return out;
+    }
+
+    /**
+     * Takes @p name out of the lobby as a player, as a disconnect would. @p drain runs the queued playerLeft
+     * that picks for the absent seat; a test can keep it pending to act in the window before it runs.
+     */
+    void leaveGame(int gameId, const QString &name, bool drain = true)
+    {
+        Server_Game *game = room->getGames().value(gameId);
+        ASSERT_NE(game, nullptr);
+        Server_AbstractPlayer *player = nullptr;
+        for (Server_AbstractPlayer *candidate : game->getPlayers()) {
+            if (QString::fromStdString(candidate->getUserInfo()->name()) == name) {
+                player = candidate;
+            }
+        }
+        ASSERT_NE(player, nullptr);
+        GameCommand leave;
+        leave.MutableExtension(Command_LeaveGame::ext);
+        ResponseContainer rc(1);
+        GameEventStorage ges;
+        ASSERT_EQ(player->processGameCommand(leave, rc, ges), Response::RespOk);
+        if (drain) {
+            QCoreApplication::processEvents(); // the queued playerLeft picks for the absent seat
+        }
     }
 };
 
@@ -383,7 +422,7 @@ TEST_F(DraftEventTest, ARegularDraftEventIsAPrereleaseEventAndPairsOnlyAfterTheD
     EXPECT_TRUE(info.prerelease_event());
     EXPECT_FALSE(info.commander_rules());
     EXPECT_EQ(game->getStartingLifeTotal(), 20);
-    EXPECT_EQ(game->getMaxPlayers(), Server_Draft::kMaxSeats);
+    EXPECT_EQ(game->getMaxPlayers(), Server_PrereleaseEvent::kMaxPlayers); // several pods may draft
     EXPECT_TRUE(room->getDraftEvent(gameId));
     EXPECT_TRUE(room->getPrereleaseEvent(gameId));
 
@@ -399,7 +438,8 @@ TEST_F(DraftEventTest, ARegularDraftEventIsAPrereleaseEventAndPairsOnlyAfterTheD
         }
     }
     EXPECT_TRUE(room->getDraftEvent(gameId)->complete());
-    EXPECT_EQ(nextRound(*players[0], gameId), Response::RespOk);
+    QCoreApplication::processEvents(); // round 1 is paired as soon as the draft ends
+    EXPECT_EQ(nextRound(*players[0], gameId), Response::RespContextError); // the round is already open
 
     Server_Game *match = nullptr;
     for (Server_Game *other : room->getGames()) {
@@ -507,6 +547,167 @@ TEST_F(DraftEventTest, APlayerWhoLeavesIsAutoPicked)
     QCoreApplication::processEvents(); // the queued playerLeft picks for the absent seat
 
     EXPECT_EQ(players[0]->states.last().pick_number(), 2);
+}
+
+TEST_F(DraftEventTest, ARunningDraftLocksItsSeats)
+{
+    const int gameId = createDraftGame(true);
+    ASSERT_EQ(join(*players[1], gameId), Response::RespOk);
+    ASSERT_EQ(join(*players[2], gameId), Response::RespOk);
+    ASSERT_EQ(start(*players[0], gameId), Response::RespOk);
+
+    EXPECT_EQ(join(*players[3], gameId), Response::RespContextError); // not a drafter
+    EXPECT_EQ(join(*players[3], gameId, true), Response::RespOk);     // watching is fine
+
+    leaveGame(gameId, "p2");
+    EXPECT_EQ(join(*players[1], gameId), Response::RespOk); // a drafter may come back
+}
+
+TEST_F(DraftEventTest, MoreThanEightPlayersDraftInPods)
+{
+    auto sizes = [](const QList<QStringList> &pods) {
+        QList<int> out;
+        for (const QStringList &pod : pods) {
+            out.append(pod.size());
+        }
+        return out;
+    };
+    QStringList sixteen;
+    for (int i = 0; i < 16; ++i) {
+        sixteen << QStringLiteral("s%1").arg(i);
+    }
+    EXPECT_EQ(sizes(Server_DraftEvent::splitIntoPods(sixteen.mid(0, 10))), QList<int>({5, 5}));
+    EXPECT_EQ(sizes(Server_DraftEvent::splitIntoPods(sixteen.mid(0, 9))), QList<int>({5, 4}));
+    EXPECT_EQ(sizes(Server_DraftEvent::splitIntoPods(sixteen.mid(0, 8))), QList<int>({8}));
+    EXPECT_EQ(sizes(Server_DraftEvent::splitIntoPods(sixteen)), QList<int>({8, 8}));
+
+    const QStringList names{"host", "p2", "p3", "p4", "p5", "p6", "p7", "p8", "p9", "p10"};
+    QHash<QString, EventHandler *> byName;
+    for (int i = 0; i < names.size(); ++i) {
+        byName.insert(names.at(i), players[i].get());
+    }
+
+    const int gameId = createDraftGame(true);
+    for (int i = 1; i < names.size(); ++i) {
+        ASSERT_EQ(join(*players[i], gameId), Response::RespOk);
+    }
+    ASSERT_EQ(start(*players[0], gameId, "fra", 1), Response::RespOk);
+    for (const QString &name : names) {
+        ASSERT_EQ(submit(*byName.value(name), gameId, {pack({"a", "b"})}), Response::RespOk);
+    }
+    // Each pod picks on its own: two waves of one pick per seat.
+    for (const QStringList &pod : Server_DraftEvent::splitIntoPods(names)) {
+        for (int wave = 0; wave < 2; ++wave) {
+            for (const QString &name : pod) {
+                ASSERT_EQ(pick(*byName.value(name), gameId, 0), Response::RespOk);
+            }
+        }
+    }
+    EXPECT_TRUE(room->getDraftEvent(gameId)->complete());
+    for (const QString &name : names) {
+        QList<PrereleasePoolCard> pool;
+        ASSERT_EQ(server.getPrereleasePools().fetch(gameId, name, name, pool), Server_PrereleasePools::Status::Ok);
+        EXPECT_EQ(namesOf(pool), QStringList({"a", "b"}));
+    }
+
+    // The whole lobby, pods included, plays the event's Swiss rounds, paired without the host's click.
+    QCoreApplication::processEvents();
+    EXPECT_EQ(nextRound(*players[0], gameId), Response::RespContextError);
+    int matches = 0;
+    for (Server_Game *game : room->getGames()) {
+        if (game->getPrereleaseEventId() == gameId) {
+            ++matches;
+        }
+    }
+    EXPECT_EQ(matches, 5);
+}
+
+TEST_F(DraftEventTest, AnExpiredPickClockPicksForEveryone)
+{
+    const int gameId = seatedGame(3);
+    ASSERT_EQ(start(*players[0], gameId), Response::RespOk);
+    ASSERT_EQ(submit(*players[0], gameId, {pack({"h1", "h2"})}), Response::RespOk);
+    ASSERT_EQ(submit(*players[1], gameId, {pack({"p1", "p2"})}), Response::RespOk);
+    ASSERT_EQ(submit(*players[2], gameId, {pack({"q1", "q2"})}), Response::RespOk);
+    const auto event = room->getDraftEvent(gameId);
+    ASSERT_TRUE(event);
+    EXPECT_FALSE(event->complete());
+
+    event->expireWave(0); // wave 1: one card for each seat, then the packs pass
+    EXPECT_FALSE(event->complete());
+    event->expireWave(0); // wave 2: the last cards
+    EXPECT_TRUE(event->complete());
+    EXPECT_TRUE(players[0]->states.last().complete());
+}
+
+TEST_F(DraftEventTest, AnExpiredPickClockPicksOnlyItsOwnWave)
+{
+    const int gameId = seatedGame(3);
+    ASSERT_EQ(start(*players[0], gameId), Response::RespOk);
+    ASSERT_EQ(submit(*players[0], gameId, {pack({"h1", "h2"})}), Response::RespOk);
+    ASSERT_EQ(submit(*players[1], gameId, {pack({"p1", "p2"})}), Response::RespOk);
+    ASSERT_EQ(submit(*players[2], gameId, {pack({"q1", "q2"})}), Response::RespOk);
+    const auto event = room->getDraftEvent(gameId);
+    ASSERT_TRUE(event);
+
+    const QStringList seats = seatsOf(*players[0]);
+    ASSERT_EQ(seats.size(), 3);
+    const QString late = seats.first(); // the only seat that has not picked wave 1
+    for (const QString &name : seats) {
+        if (name != late) {
+            ASSERT_EQ(pick(*byName.value(name), gameId, 0), Response::RespOk);
+        }
+    }
+    event->expireWave(0); // the late seat ends wave 1; wave 2 has not started for anyone
+
+    for (const QString &name : seats) {
+        if (name == late) {
+            continue;
+        }
+        const Event_DraftState &state = byName.value(name)->states.last();
+        EXPECT_EQ(state.pick_number(), 2) << name.toStdString();
+        EXPECT_FALSE(state.picked()) << name.toStdString(); // the next wave's clock has not run out
+        EXPECT_EQ(state.pack_size(), 1) << name.toStdString();
+    }
+}
+
+TEST_F(DraftEventTest, APickThatAdvancesAnotherPodPushesItsState)
+{
+    const int gameId = createDraftGame(true);
+    for (int i = 1; i < 9; ++i) {
+        ASSERT_EQ(join(*players[i], gameId), Response::RespOk);
+    }
+    ASSERT_EQ(start(*players[0], gameId, "fra", 1, 90, {}, 3), Response::RespOk);
+    const QStringList seats = seatsOf(*players[0]);
+    for (const QString &name : seats) {
+        ASSERT_EQ(submit(*byName.value(name), gameId, {pack({"a", "b", "c"})}), Response::RespOk);
+    }
+    const QList<QStringList> pods = Server_DraftEvent::splitIntoPods(seats);
+    ASSERT_EQ(pods.size(), 2);
+    const QStringList pod = pods.at(1);
+    const QString absent = pod.first();
+    const QString trigger = pods.at(0).first();
+
+    // Every present seat of the pod picks wave 1, so only the absent seat is missing from it.
+    for (const QString &name : pod) {
+        if (name != absent) {
+            ASSERT_EQ(pick(*byName.value(name), gameId, 0), Response::RespOk);
+        }
+    }
+    // The leave is applied but its queued playerLeft has not run: the pick in the other pod auto-picks the
+    // absent seat and ends the wave, so this pod's players must still get the new wave's state.
+    leaveGame(gameId, absent, false);
+    ASSERT_EQ(pick(*byName.value(trigger), gameId, 0), Response::RespOk);
+
+    for (const QString &name : pod) {
+        if (name == absent) {
+            continue;
+        }
+        const Event_DraftState &state = byName.value(name)->states.last();
+        EXPECT_EQ(state.pick_number(), 2) << name.toStdString();
+        EXPECT_FALSE(state.picked()) << name.toStdString();
+    }
+    QCoreApplication::processEvents(); // the queued playerLeft still runs, harmlessly
 }
 
 } // namespace
