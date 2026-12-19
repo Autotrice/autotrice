@@ -37,15 +37,23 @@ public:
         return hostName;
     }
 
-    /** Host only: seats everyone in the lobby and starts the draft for @p setCode with @p packs per player. */
-    Response_Draft::Status start(const QString &requester, const QString &setCode, int packs, Response_Draft &re);
+    /** Host only: seats everyone in the lobby and starts the draft. A set, or a custom cube. */
+    Response_Draft::Status start(const QString &requester,
+                                 const QString &setCode,
+                                 int packs,
+                                 int pickSeconds,
+                                 const QList<PrereleasePoolCard> &cube,
+                                 int packSize,
+                                 Response_Draft &re);
     /** A seated player submits every pack it opened, once. */
     Response_Draft::Status
     submitPacks(const QString &requester, const QList<QList<PrereleasePoolCard>> &packs, Response_Draft &re);
     /** Takes card @p cardIndex of @p player's pack (the host may pick for another player, an absent one). */
     Response_Draft::Status pick(const QString &requester, const QString &player, int cardIndex, Response_Draft &re);
+    /** A seat's player left the lobby: resolve their pending picks so the draft can't stall. */
+    void playerLeft(const QString &name);
     /** The caller's view of the draft, for Command_DraftStatus. */
-    void status(const QString &requester, Response_Draft &re) const;
+    void status(const QString &requester, Response_Draft &re);
 
 private:
     /** The lobby's seated players in seat order, and its game; empty when the lobby is gone. */
@@ -56,8 +64,12 @@ private:
     void sendAllStates() const;
     /** Picks for seats whose player left the lobby, so a disconnect can't stall the draft. */
     void pickAbsentSeats();
+    /** After a pick wave changed: stores a finished draft's pools and pushes the new states. */
+    void afterChange(int beforeRound, int beforePick, const QString &player);
     void storePools();
     void fill(const QString &player, Response_Draft &re) const;
+    /** Seconds left in the current pick; the clock is shown, not enforced. */
+    int secondsLeft() const;
 
     Server_Room *room;
     const int gameId;
@@ -65,7 +77,11 @@ private:
     mutable QMutex mutex;
     std::unique_ptr<Server_Draft> draft;
     QString setCode;
+    QList<PrereleasePoolCard> cube;
     int packCount = 3;
+    int packSize = 15;
+    int pickSeconds = 90;
+    qint64 waveStartedMs = 0;
     bool started = false;
 };
 

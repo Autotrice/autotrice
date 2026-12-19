@@ -7,6 +7,7 @@
 #include "server_response_containers.h"
 #include "server_room.h"
 
+#include <QDateTime>
 #include <QMutexLocker>
 #include <QReadLocker>
 #include <libcockatrice/protocol/pb/event_draft.pb.h>
@@ -14,7 +15,7 @@
 namespace
 {
 /** The state fields shared by Event_DraftState and Response_Draft, from the draft as it is now. */
-template <class T> void fillState(const Server_Draft *draft, const QString &player, T &out)
+template <class T> void fillState(const Server_Draft *draft, const QString &player, int secondsLeft, T &out)
 {
     if (!draft) {
         out.set_waiting(true);
@@ -28,6 +29,7 @@ template <class T> void fillState(const Server_Draft *draft, const QString &play
     const bool picked = draft->hasPickedThisWave(player);
     out.set_picked(picked);
     out.set_waiting(!draft->complete() && (!draft->started() || picked));
+    out.set_seconds_left(secondsLeft);
     if (draft->complete()) {
         out.set_complete(true);
         for (const PrereleasePoolCard &card : draft->pool(player)) {
@@ -90,7 +92,7 @@ void Server_DraftEvent::sendState(const QString &player) const
         return; // left the lobby
     }
     Event_DraftState state;
-    fillState(draft.get(), player, state);
+    fillState(draft.get(), player, secondsLeft(), state);
     QReadLocker gamesLocker(&room->gamesLock);
     if (Server_Game *game = room->getGames().value(gameId)) {
         game->sendGameEventContainer(game->prepareGameEvent(state, playerId), GameEventStorageItem::SendToPrivate,
@@ -120,11 +122,17 @@ void Server_DraftEvent::fill(const QString &player, Response_Draft &re) const
     for (const QString &name : draft->seats()) {
         re.add_seat(name.toStdString());
     }
-    fillState(draft.get(), player, re);
+    re.set_pick_seconds(pickSeconds);
+    fillState(draft.get(), player, secondsLeft(), re);
 }
 
-Response_Draft::Status
-Server_DraftEvent::start(const QString &requester, const QString &rawSetCode, int packs, Response_Draft &re)
+Response_Draft::Status Server_DraftEvent::start(const QString &requester,
+                                                const QString &rawSetCode,
+                                                int packs,
+                                                int rawPickSeconds,
+                                                const QList<PrereleasePoolCard> &rawCube,
+                                                int rawPackSize,
+                                                Response_Draft &re)
 {
     QMutexLocker locker(&mutex);
     if (requester != hostName) {
@@ -134,24 +142,41 @@ Server_DraftEvent::start(const QString &requester, const QString &rawSetCode, in
         return Response_Draft::ALREADY_STARTED;
     }
     const QString wanted = rawSetCode.trimmed().toLower();
-    if (wanted.isEmpty() || wanted.size() > 8) {
-        return Response_Draft::BAD_SET;
+    packCount = qBound(1, packs, Server_Draft::kMaxPacks);
+    packSize = qBound(1, rawPackSize, Server_Draft::kMaxPackCards);
+    pickSeconds = qBound(0, rawPickSeconds, 3600);
+    cube.clear();
+    for (const PrereleasePoolCard &card : rawCube) {
+        if (card.name().empty() || cube.size() >= 2000) {
+            return Response_Draft::BAD_PACKS;
+        }
+        cube.append(card);
+    }
+    if (cube.isEmpty()) {
+        if (wanted.isEmpty() || wanted.size() > 8) {
+            return Response_Draft::BAD_SET;
+        }
+    } else if (cube.size() < packCount * packSize) {
+        // Each client makes its own packs from the whole cube, so it needs a full round's worth.
+        return Response_Draft::BAD_PACKS;
     }
     const QStringList seats = seatedPlayers();
-    if (seats.size() < 2) {
-        return Response_Draft::BAD_PLAYERS;
-    }
-    if (seats.size() > Server_Draft::kMaxSeats) {
+    if (seats.size() < 2 || seats.size() > Server_Draft::kMaxSeats) {
         return Response_Draft::BAD_PLAYERS;
     }
     setCode = wanted;
-    packCount = qBound(1, packs, Server_Draft::kMaxPacks);
     draft = std::make_unique<Server_Draft>(seats, packCount);
     started = true;
+    waveStartedMs = QDateTime::currentMSecsSinceEpoch();
 
     Event_DraftStarted event;
     event.set_set_code(setCode.toStdString());
     event.set_packs(packCount);
+    event.set_pack_size(packSize);
+    event.set_pick_seconds(pickSeconds);
+    for (const PrereleasePoolCard &card : cube) {
+        *event.add_cube() = card;
+    }
     for (const QString &name : seats) {
         event.add_seat(name.toStdString());
     }
@@ -175,8 +200,16 @@ Response_Draft::Status Server_DraftEvent::submitPacks(const QString &requester,
         return Response_Draft::WRONG_PHASE;
     }
     QString why;
+    if (!cube.isEmpty()) {
+        for (const QList<PrereleasePoolCard> &pack : packs) {
+            if (pack.size() != packSize) {
+                return Response_Draft::BAD_PACKS;
+            }
+        }
+    }
     const Server_Draft::Status status = draft->submitPacks(requester, packs, &why);
     if (status == Server_Draft::Status::Ok && draft->started()) {
+        waveStartedMs = QDateTime::currentMSecsSinceEpoch();
         sendAllStates();
     }
     fill(requester, re);
@@ -241,6 +274,13 @@ Server_DraftEvent::pick(const QString &requester, const QString &rawPlayer, int 
         }
     }
     pickAbsentSeats();
+    afterChange(beforeRound, beforePick, player);
+    fill(requester, re);
+    return Response_Draft::OK;
+}
+
+void Server_DraftEvent::afterChange(int beforeRound, int beforePick, const QString &player)
+{
     if (draft->complete()) {
         storePools();
         {
@@ -251,12 +291,32 @@ Server_DraftEvent::pick(const QString &requester, const QString &rawPlayer, int 
         }
         sendAllStates();
     } else if (draft->packRound() != beforeRound || draft->pickNumber() != beforePick) {
+        waveStartedMs = QDateTime::currentMSecsSinceEpoch();
         sendAllStates();
-    } else {
+    } else if (!player.isEmpty()) {
         sendState(player);
     }
-    fill(requester, re);
-    return Response_Draft::OK;
+}
+
+void Server_DraftEvent::playerLeft(const QString &name)
+{
+    QMutexLocker locker(&mutex);
+    if (!draft || !draft->started() || draft->complete() || !draft->seats().contains(name)) {
+        return;
+    }
+    const int beforeRound = draft->packRound();
+    const int beforePick = draft->pickNumber();
+    pickAbsentSeats();
+    afterChange(beforeRound, beforePick, {});
+}
+
+int Server_DraftEvent::secondsLeft() const
+{
+    if (pickSeconds <= 0 || waveStartedMs <= 0 || !draft || !draft->started() || draft->complete()) {
+        return 0;
+    }
+    const qint64 elapsed = (QDateTime::currentMSecsSinceEpoch() - waveStartedMs) / 1000;
+    return static_cast<int>(qMax<qint64>(0, pickSeconds - elapsed));
 }
 
 void Server_DraftEvent::storePools()
@@ -274,7 +334,7 @@ void Server_DraftEvent::storePools()
     }
 }
 
-void Server_DraftEvent::status(const QString &requester, Response_Draft &re) const
+void Server_DraftEvent::status(const QString &requester, Response_Draft &re)
 {
     QMutexLocker locker(&mutex);
     fill(requester, re);
