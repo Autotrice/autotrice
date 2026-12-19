@@ -195,6 +195,7 @@ bool Server_PrereleaseEvent::reportResult(const swiss::MatchResult &result)
     if (!event.report(result)) {
         return false;
     }
+    sendPairings();
     if (!event.roundOpen()) {
         sendStandings();
     }
@@ -207,6 +208,7 @@ bool Server_PrereleaseEvent::correctResult(const swiss::MatchResult &result)
     if (!event.correct(result)) {
         return false;
     }
+    sendPairings();
     sendStandings();
     return true;
 }
@@ -217,6 +219,7 @@ bool Server_PrereleaseEvent::reportPodResult(const swiss::PodResult &result)
     if (!podEvent.report(result)) {
         return false;
     }
+    sendPairings();
     if (!podEvent.roundOpen()) {
         sendStandings();
     }
@@ -229,6 +232,7 @@ bool Server_PrereleaseEvent::correctPodResult(const swiss::PodResult &result)
     if (!podEvent.correct(result)) {
         return false;
     }
+    sendPairings();
     sendStandings();
     return true;
 }
@@ -268,6 +272,7 @@ Response::ResponseCode Server_PrereleaseEvent::setResult(const QString &requeste
         if (!podEvent.report(result) && !podEvent.correct(result)) {
             return Response::RespContextError;
         }
+        sendPairings();
         sendStandings();
         return Response::RespOk;
     }
@@ -289,6 +294,7 @@ Response::ResponseCode Server_PrereleaseEvent::setResult(const QString &requeste
     if (!event.report(result) && !event.correct(result)) {
         return Response::RespContextError;
     }
+    sendPairings();
     sendStandings();
     return Response::RespOk;
 }
@@ -338,6 +344,7 @@ void Server_PrereleaseEvent::sendPairings() const
                 table->add_players(name.toStdString());
             }
             table->set_game_id(roundGameIds.at(round - 1).value(i, -1));
+            table->set_has_result(podEvent.hasResult(round, tables.at(i).players.first()));
         }
     } else {
         const QList<swiss::Pairing> &tables = event.pairings(round);
@@ -347,6 +354,7 @@ void Server_PrereleaseEvent::sendPairings() const
             table->set_player_a(tables.at(i).first.toStdString());
             table->set_player_b(tables.at(i).second.toStdString());
             table->set_game_id(roundGameIds.at(round - 1).value(i, -1));
+            table->set_has_result(event.hasResult(round, tables.at(i).first));
         }
     }
     {

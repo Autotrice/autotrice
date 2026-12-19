@@ -253,6 +253,7 @@ TEST_F(PrereleaseEventTest, EachTableGetsAMatchGameOnlyItsPlayersMaySitIn)
         paired << QString::fromStdString(table.player_b());
         Server_Game *match = room->getGames().value(table.game_id());
         ASSERT_NE(match, nullptr);
+        EXPECT_FALSE(table.has_result());
         QStringList expected{QString::fromStdString(table.player_a()), QString::fromStdString(table.player_b())};
         expected.sort();
         EXPECT_EQ(seatedIn(table.game_id()), expected); // both players are seated already
@@ -428,6 +429,7 @@ TEST_F(PrereleaseEventTest, TheHostRecordsAPodWinnerOrADraw)
         }
     }
     EXPECT_EQ(winnerPoints, 3);
+    EXPECT_TRUE(players[1]->pairings.last().tables(0).has_result()); // the result re-sends the pairings
     // A name that isn't at the table is refused, and so is more than one winner (a pod has one winner, or a draw).
     EXPECT_EQ(setResult(1, {"outsider"}, false), Response::RespContextError);
     EXPECT_EQ(setResult(1, {pod1.at(0), pod1.at(1)}, false), Response::RespContextError);

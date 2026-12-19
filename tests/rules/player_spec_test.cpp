@@ -12,6 +12,7 @@ TEST(PlayerSpecTest, ReadsEveryFormTheResolverKnows)
     EXPECT_EQ(PlayerSpec::parse("Opponent").kind, Kind::Opponents);
     EXPECT_EQ(PlayerSpec::parse("Player.Opponent").kind, Kind::Opponents);
     EXPECT_EQ(PlayerSpec::parse("ChosenPlayer").kind, Kind::ChosenPlayer);
+    EXPECT_EQ(PlayerSpec::parse("Player.Chosen").kind, Kind::ChosenPlayer);
     EXPECT_EQ(PlayerSpec::parse("TargetedController").kind, Kind::TargetedController);
     EXPECT_EQ(PlayerSpec::parse("TriggeredPlayer").kind, Kind::TriggeredPlayer);
     EXPECT_EQ(PlayerSpec::parse("TriggeredActivator").kind, Kind::TriggeredActivator);
@@ -22,6 +23,7 @@ TEST(PlayerSpecTest, ReadsEveryFormTheResolverKnows)
     EXPECT_EQ(PlayerSpec::parse("TriggeredTarget").kind, Kind::TriggeredTarget);
     EXPECT_EQ(PlayerSpec::parse("EnchantedPlayer").kind, Kind::EnchantedPlayer);
     EXPECT_EQ(PlayerSpec::parse("EnchantedController").kind, Kind::EnchantedController);
+    EXPECT_EQ(PlayerSpec::parse("Player.EnchantedController").kind, Kind::EnchantedController);
     EXPECT_EQ(PlayerSpec::parse("EnchantedOwner").kind, Kind::EnchantedOwner);
     EXPECT_EQ(PlayerSpec::parse("EquippedController").kind, Kind::EquippedController);
     EXPECT_EQ(PlayerSpec::parse("EquippedOwner").kind, Kind::EquippedOwner);

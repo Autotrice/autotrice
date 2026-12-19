@@ -94,6 +94,9 @@ public:
 
     bool havePlayed(const QString &a, const QString &b) const;
 
+    /** Whether @p player's pod in @p round has a recorded result (a bye counts). */
+    bool hasResult(int round, const QString &player) const;
+
     /** How many pods a round of @p count players makes, and their sizes (2..maxPodSize; a lone player is a bye). */
     static QList<int> podSizes(int count, int maxPodSize);
 
