@@ -35,7 +35,13 @@ struct Hit
     Server_Card *card = nullptr;
     Server_Player *controller = nullptr;
     int damage = 0;
-    Server_Player *player = nullptr; ///< a player recipient (card and controller are null)
+    Server_Player *player = nullptr;     ///< a player recipient (card and controller are null)
+    const Server_Card *source = nullptr; ///< the damager, for the damage replacement lines
+    int sourceControllerId = -1;
+    /// PHANTOM: the recipient's "prevent that damage and remove a +1/+1 counter instead" line replaced this event.
+    bool removesCounters = false;
+    int countersRemoved = 0;
+    QString counterType;
 };
 
 class EachDamageEffect : public PlannedEffect
@@ -48,6 +54,24 @@ public:
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         for (const Hit &hit : hits) {
+            if (hit.removesCounters) {
+                if (hit.countersRemoved > 0 && hit.card && hit.controller) {
+                    Server_CardZone *table = hit.controller->getZones().value(ZoneNames::TABLE);
+                    if (table && table->getCard(hit.card->getId()) == hit.card) {
+                        const int counterId = hit.card->counterIdForType(hit.counterType);
+                        const int before = hit.card->getCounter(counterId);
+                        ResolveUndoStep step;
+                        step.kind = ResolveUndoStep::CardCounter;
+                        step.playerId = hit.controller->getPlayerId();
+                        if (before > 0 &&
+                            mutators::setCardCounter(ges, hit.controller->getPlayerId(), table, hit.card, counterId,
+                                                     hit.counterType, before - hit.countersRemoved, &step)) {
+                            undoSteps.append(step);
+                        }
+                    }
+                }
+                continue;
+            }
             if (hit.player) {
                 const int lifeBefore = hit.player->getLifeTotal();
                 mutators::changeLife(hit.player, ges, -hit.damage);
@@ -272,17 +296,14 @@ public:
                     return QStringLiteral("%1 has a damage prevention shield; do it by hand")
                         .arg(nameOf(recipient.card));
                 }
-                if (damagecounters::lineActive(*ctx.library, recipient.card)) {
-                    return QStringLiteral("%1 loses counters instead of taking damage; do it by hand")
-                        .arg(nameOf(recipient.card));
-                }
                 QString byEffect;
                 if (effectsupport::effectPreventsDamage(ctx.game, *ctx.library, damager.card,
                                                         damager.controller->getPlayerId(), recipient.controller,
                                                         recipient.card, amount, false, &byEffect)) {
                     return QStringLiteral("%1 changes how damage is dealt; do it by hand").arg(byEffect);
                 }
-                hits.append({recipient.card, recipient.controller, amount});
+                hits.append({recipient.card, recipient.controller, amount, nullptr, damager.card,
+                             damager.controller->getPlayerId()});
             }
             for (Server_Player *victim : playerRecipients) {
                 if (!victim->hasLifeCounter()) {
@@ -311,6 +332,47 @@ public:
         if (const Server_Card *replacer = effectsupport::blockingReplacer(
                 *ctx.library, ctx.players, rules::ReplacementSpec::DamageEvent, nullptr, {}, {}, true)) {
             return QStringLiteral("%1 changes how damage is dealt; do it by hand").arg(nameOf(replacer));
+        }
+        // PHANTOM: "prevent that damage and remove a +1/+1 counter instead": one damage event per recipient, however
+        // many damagers it has (CR 510.2, 614.5), so the line is judged once for all of them.
+        QList<Server_Card *> eventOrder;
+        QHash<Server_Card *, QList<int>> eventHits;
+        for (int i = 0; i < hits.size(); ++i) {
+            Server_Card *each = hits.at(i).card;
+            if (!each) {
+                continue;
+            }
+            if (!eventHits.contains(each)) {
+                eventOrder.append(each);
+            }
+            eventHits[each].append(i);
+        }
+        for (Server_Card *each : eventOrder) {
+            if (!damagecounters::lineActive(*ctx.library, each)) {
+                continue;
+            }
+            const QList<int> event = eventHits.value(each);
+            QList<damagecounters::Hit> damagers;
+            for (int i : event) {
+                damagers.append({hits.at(i).source, hits.at(i).sourceControllerId, hits.at(i).damage, false});
+            }
+            const damagecounters::Outcome outcome = damagecounters::decide(
+                ctx.game, *ctx.library, hits.at(event.first()).controller, each, damagers, false, 0, 0, ctx.ask);
+            if (!outcome.refusal.isEmpty()) {
+                return refuse(outcome.refusal);
+            }
+            if (outcome.asking) {
+                return {};
+            }
+            if (!outcome.applies) {
+                continue;
+            }
+            for (int i : event) {
+                hits[i].damage = 0;
+            }
+            hits[event.first()].removesCounters = true;
+            hits[event.first()].countersRemoved = outcome.removed;
+            hits[event.first()].counterType = outcome.counterType;
         }
         for (const Hit &hit : hits) {
             if (!hit.card) {

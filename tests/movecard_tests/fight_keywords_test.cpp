@@ -98,13 +98,39 @@ const char *kScripts[][2] = {
     {"phyrex", "Name:Test Phyrex\nManaCost:1 B\nTypes:Creature Horror\nPT:1/3\nK:Infect\n"},
     {"banner", "Name:Test Banner\nManaCost:2\nTypes:Enchantment\n"
                "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Lifelink\n"},
+    {"spark",
+     "Name:Test Spark\nManaCost:1 R\nTypes:Sorcery\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 7 "
+     "| ExcessSVar$ Excess | SubAbility$ DBGain\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ Excess\n"},
+    {"spill", "Name:Test Spill\nManaCost:1 R\nTypes:Sorcery\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 7 "
+              "| ExcessDamage$ TargetedController\n"},
+    {"clash", "Name:Test Clash\nManaCost:1 G\nTypes:Sorcery\nA:SP$ Fight | ValidTgts$ Creature | TargetMin$ 2 "
+              "| TargetMax$ 2 | ExcessSVar$ Excess | ExcessSVarCondition$ Creature.targetedBy | SubAbility$ DBGain\n"
+              "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ Excess\n"},
+    {"phantom", "Name:Test Phantom\nManaCost:1 W\nTypes:Creature Spirit\nPT:0/0\nK:etbCounter:P1P1:3\n"
+                "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self+counters_GE1_P1P1 "
+                "| ReplaceWith$ DBRemoveCounters | PreventionEffect$ True | AlwaysReplace$ True | Description$ If "
+                "damage would be dealt to CARDNAME, prevent that damage. Remove a +1/+1 counter from it.\n"
+                "SVar:DBRemoveCounters:DB$ RemoveCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1\n"},
+    {"barrage", "Name:Test Barrage\nManaCost:1 R\nTypes:Sorcery\nA:SP$ EachDamage | ValidCards$ Creature.YouCtrl "
+                "| NumDmg$ 3 | ValidTgts$ Creature\n"},
+    {"trample", "Name:Test Trample\nManaCost:1 G\nTypes:Creature Beast\nPT:5/5\nK:Trample\n"},
+    {"stomp", "Name:Test Stomp\nManaCost:1 R\nTypes:Sorcery\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 7 "
+              "| ExcessDamage$ TargetedController | ExcessDamageCondition$ Card.withTrample\n"},
+    {"rampage", "Name:Test Rampage\nManaCost:1 G\nTypes:Sorcery\nA:SP$ TargetOnly | ValidTgts$ Creature.YouCtrl "
+                "| SubAbility$ DBDamage\nSVar:DBDamage:DB$ DealDamage | ValidTgts$ Creature.OppCtrl | NumDmg$ 7 "
+                "| DamageSource$ ParentTarget | ExcessDamage$ ThisTargetedController "
+                "| ExcessDamageCondition$ Card.withTrample\n"},
+    {"magnet", "Name:Test Magnet\nManaCost:1 R\nTypes:Sorcery\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 7 "
+               "| ExcessDamage$ TargetedController | RememberRedirectedExcess$ True | SubAbility$ DBGain\n"
+               "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ Count$RememberedNumber\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Duel", "Test Bear", "Test Golem", "Test Leech", "Test Snake", "Test Blight",
-                             "Test Phyrex", "Test Banner"}) {
+                             "Test Phyrex", "Test Banner", "Test Spark", "Test Spill", "Test Clash", "Test Phantom",
+                             "Test Barrage", "Test Trample", "Test Stomp", "Test Rampage", "Test Magnet"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -263,6 +289,11 @@ protected:
         return card->getCounter(card->counterIdForType(QStringLiteral("M1M1")));
     }
 
+    static int plusCounters(const Server_Card *card)
+    {
+        return card->getCounter(card->counterIdForType(QStringLiteral("P1P1")));
+    }
+
     static bool onTable(Server_Player *player, const Server_Card *card)
     {
         return zone(player, ZoneNames::TABLE)->getCards().contains(const_cast<Server_Card *>(card));
@@ -274,6 +305,16 @@ protected:
         Server_Card *spell = put(players[0], "Test Duel", ZoneNames::STACK);
         EXPECT_EQ(arrow(players[0], spell, a), Response::RespOk);
         EXPECT_EQ(arrow(players[0], spell, b), Response::RespOk);
+        return resolve(players[0], spell, ges);
+    }
+
+    /// Casts @p name (players[0]) at @p targets and resolves it.
+    Response::ResponseCode cast(const QString &name, const QList<Server_Card *> &targets, GameEventStorage &ges)
+    {
+        Server_Card *spell = put(players[0], name, ZoneNames::STACK);
+        for (Server_Card *target : targets) {
+            EXPECT_EQ(arrow(players[0], spell, target), Response::RespOk);
+        }
         return resolve(players[0], spell, ges);
     }
 };
@@ -373,6 +414,109 @@ TEST_F(FightKeywordsTest, LifelinkWithUnknownPowerStillRefusesAndChangesNothing)
     EXPECT_TRUE(refusalOf(ges).contains("power")) << refusalOf(ges).toStdString();
     EXPECT_EQ(life(players[1]), before);
     EXPECT_EQ(golem->getDamage(), 0);
+}
+
+TEST_F(FightKeywordsTest, ExcessDamageIsStoredForLaterLinks)
+{
+    startGame();
+    Server_Card *golem = put(players[2], "Test Golem");
+    const int before = life(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Spark", {golem}, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[0]), before + 3); // 7 damage to a 4/4: 3 excess
+    EXPECT_FALSE(onTable(players[2], golem));
+}
+
+TEST_F(FightKeywordsTest, ExcessDamageIsDealtToTheControllerInstead)
+{
+    startGame();
+    Server_Card *golem = put(players[2], "Test Golem");
+    const int before = life(players[2]);
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Spill", {golem}, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[2]), before - 3); // only the 3 past lethal went to the controller
+    EXPECT_FALSE(onTable(players[2], golem));
+}
+
+TEST_F(FightKeywordsTest, FightExcessIsStoredAndUndoTakesTheLifeBack)
+{
+    startGame();
+    Server_Card *golem = put(players[1], "Test Golem");
+    Server_Card *bear = put(players[2], "Test Bear");
+    const int before = life(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Clash", {golem, bear}, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[0]), before + 2); // 4 damage to a 2/2: 2 excess
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_EQ(life(players[0]), before);
+}
+
+TEST_F(FightKeywordsTest, FightIntoAFlameCounterCreatureRemovesACounterAndUndoRestoresIt)
+{
+    startGame();
+    Server_Card *golem = put(players[1], "Test Golem");
+    Server_Card *phantom = put(players[2], "Test Phantom");
+    phantom->setCounter(phantom->counterIdForType(QStringLiteral("P1P1")), 3);
+    ASSERT_EQ(plusCounters(phantom), 3);
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Clash", {golem, phantom}, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(phantom->getDamage(), 0);  // the damage was prevented
+    EXPECT_EQ(plusCounters(phantom), 2); // and one counter came off
+    EXPECT_TRUE(onTable(players[2], phantom));
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_EQ(plusCounters(phantom), 3);
+}
+
+TEST_F(FightKeywordsTest, EachDamageIntoAFlameCounterCreatureIsOneDamageEvent)
+{
+    startGame();
+    put(players[0], "Test Bear");
+    put(players[0], "Test Bear");
+    Server_Card *phantom = put(players[2], "Test Phantom");
+    phantom->setCounter(phantom->counterIdForType(QStringLiteral("P1P1")), 3);
+    ASSERT_EQ(plusCounters(phantom), 3);
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Barrage", {phantom}, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(phantom->getDamage(), 0);
+    EXPECT_EQ(plusCounters(phantom), 2); // two damagers, one event, one counter
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_EQ(plusCounters(phantom), 3);
+}
+
+TEST_F(FightKeywordsTest, ExcessRedirectNeedsItsCondition)
+{
+    startGame();
+    Server_Card *golem = put(players[2], "Test Golem");
+    const int before = life(players[2]);
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Stomp", {golem}, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[2]), before); // the spell's source has no Trample
+}
+
+TEST_F(FightKeywordsTest, ExcessRedirectReadsTheSourceOfTheDamage)
+{
+    startGame();
+    Server_Card *beast = put(players[0], "Test Trample");
+    Server_Card *golem = put(players[2], "Test Golem");
+    const int before = life(players[2]);
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Rampage", {beast, golem}, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[2]), before - 3); // the 5/5 source has Trample: 3 past lethal
+}
+
+TEST_F(FightKeywordsTest, RedirectedExcessIsRememberedAsANumber)
+{
+    startGame();
+    Server_Card *golem = put(players[2], "Test Golem");
+    const int mine = life(players[0]);
+    const int theirs = life(players[2]);
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Magnet", {golem}, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[2]), theirs - 3);
+    EXPECT_EQ(life(players[0]), mine + 3); // Count$RememberedNumber read the redirected excess
 }
 
 } // namespace

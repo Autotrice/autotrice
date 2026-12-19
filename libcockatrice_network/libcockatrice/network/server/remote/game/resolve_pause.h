@@ -9,6 +9,7 @@
 
 #include <QHash>
 #include <QList>
+#include <QMap>
 #include <QPair>
 #include <QPointer>
 #include <QString>
@@ -66,6 +67,7 @@ struct SavedRemembered
     QHash<int, QList<SavedCardRef>> tokenGroups;
     std::optional<bool> chosenRight;
     std::optional<int> chosenNumber;
+    QMap<QString, QString> svars; ///< EXCESS-DAMAGE: computed SVars (ExcessSVar$) the later links read
 };
 
 struct SavedDamagedCard

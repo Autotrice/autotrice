@@ -73,9 +73,13 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"ChangeZone", {"ValidTgts", "Origin", "Destination", "LibraryPosition", "TargetMin", "TargetMax"}},
         // Damage prevention is not modelled, so "can't be prevented" changes nothing.
         // DividedAsYouChoose: the caster divides the damage among the targets through a DIVIDE prompt.
+        // EXCESS-DAMAGE: ExcessSVar$ stores the damage beyond lethal in an SVar later links read,
+        // ExcessSVarCondition$ gates that store, ExcessDamage$ sends the excess to a player instead, and
+        // RememberRedirectedExcess$ remembers it as a number.
         {"DealDamage",
          {"ValidTgts", "Defined", "NumDmg", "NoPrevention", "TargetMin", "TargetMax", "DividedAsYouChoose",
-          "DamageSource", "DamageMap", "ReplaceDyingDefined", "RememberDamaged"}},
+          "DamageSource", "DamageMap", "ReplaceDyingDefined", "RememberDamaged", "ExcessSVar", "ExcessSVarCondition",
+          "ExcessDamage", "ExcessDamageCondition", "RememberRedirectedExcess"}},
         {"DamageAll",
          {"ValidCards", "ValidPlayers", "ValidTgts", "NumDmg", "NoPrevention", "DamageSource", "DamageMap",
           "ReplaceDyingDefined", "RememberDamaged"}},
@@ -646,20 +650,20 @@ static bool armGuardableForm(const ScriptAbility &link)
 /// earlier link may have changed what it counts: the count is one the planner can re-read (no remembered, chosen or
 /// targeted cards, which an earlier link may have moved), every link of both arms is a guardable built-in form, and
 /// nothing after the Branch (along its SubAbility$) changes anything. Mirrors the server's guardedBranch.
-static bool branchGuardable(const CardFace &face, const ScriptAbility &branch)
+static bool branchGuardable(const CardFace &face, const ScriptAbility &branch, const QMap<QString, QString> &svars)
 {
     const QString name = branch.param(QStringLiteral("BranchConditionSVar")).trimmed();
     static const QRegularExpression chainState(
         QStringLiteral("[Rr]emembered|[Ii]mprinted|[Cc]hosen|[Tt]argeted|[Pp]arent"));
-    if (chainState.match(face.svars.value(name, name)).hasMatch()) {
+    if (chainState.match(svars.value(name, name)).hasMatch()) {
         return false;
     }
-    const BranchPlan plan = BranchPlan::parse(branch, face.svars);
+    const BranchPlan plan = BranchPlan::parse(branch, svars);
     if (!plan.reasons.isEmpty() || plan.links.isEmpty()) {
         return false;
     }
     for (const ScriptAbility &link : plan.links) {
-        if (!builtInGuardable(link, face.svars) && !armGuardableForm(link)) {
+        if (!builtInGuardable(link, svars) && !armGuardableForm(link)) {
             return false;
         }
     }
@@ -1527,6 +1531,36 @@ void checkParams(const ScriptAbility &ability,
             }
             continue;
         }
+        if (key == QLatin1String("ExcessSVar") && allowed.contains(key)) {
+            // EXCESS-DAMAGE: the name the excess damage is stored under for the links after this one.
+            if (value.trimmed().isEmpty()) {
+                reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
+            }
+            continue;
+        }
+        if ((key == QLatin1String("ExcessSVarCondition") || key == QLatin1String("ExcessDamageCondition")) &&
+            allowed.contains(key)) {
+            // A Valid$ selector on the damaged permanent (or, for the redirect, on the damage source).
+            if (!ValidSelector::parse(value).isSupported()) {
+                reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
+            }
+            continue;
+        }
+        if (key == QLatin1String("ExcessDamage") && allowed.contains(key)) {
+            // Where the excess goes instead: the damaged permanent's controller.
+            const QString who = value.trimmed();
+            if (who != QLatin1String("TargetedController") && who != QLatin1String("ThisTargetedController")) {
+                reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
+            }
+            continue;
+        }
+        if (key == QLatin1String("RememberRedirectedExcess") && allowed.contains(key)) {
+            // The redirected excess is remembered as a number (`Count$RememberedNumber`).
+            if (value.trimmed() != QLatin1String("True")) {
+                reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
+            }
+            continue;
+        }
         if (key == QLatin1String("TgtZone") && targetZonesSupported(ability)) {
             continue; // L6c: the shared TgtZone$ reader (target_spec.cpp); the server reads the same zones
         }
@@ -1753,9 +1787,9 @@ struct ChainFlow
     bool remembersPlayers =
         false;              ///< an earlier Discard remembers the players who discarded (RememberDiscardingPlayers$)
     bool choseCard = false; ///< an earlier ChooseCard chose a card (`ChosenCard` names it)
-    bool rememberedDraw = false;   ///< an earlier Draw remembers the cards it drew (RememberDrawn$)
-    bool insideSpellCast = false;  ///< the chain is the Execute$ of a Mode$ SpellCast trigger
-    bool sacRecorded = false;      ///< an activated ability whose cost records the card it sacrifices (Sacrificed)
+    bool rememberedDraw = false;       ///< an earlier Draw remembers the cards it drew (RememberDrawn$)
+    bool insideSpellCast = false;      ///< the chain is the Execute$ of a Mode$ SpellCast trigger
+    bool sacRecorded = false;          ///< an activated ability whose cost records the card it sacrifices (Sacrificed)
     bool rememberedSacrificed = false; ///< an earlier link remembers the cards it sacrificed (RememberSacrificed)
     bool discardRecorded = false;      ///< an activated ability whose cost records the card it discards (Discarded)
     bool hasRememberedCmc = false; ///< an ImmediateTrigger carried TriggeredCardLKICopy's mana value into this chain
@@ -1774,6 +1808,9 @@ struct ChainFlow
     /// DR2g: an earlier `RememberDamaged$ True` link can damage a player. The Remembered list holds permanents only,
     /// so its size (`Remembered$Amount`) would miss them.
     bool rememberedMayMissPlayers = false;
+    /// EXCESS-DAMAGE: SVars an earlier link computes and stores (ExcessSVar$), so later links may read them as
+    /// amounts. The value is a placeholder; only its presence matters at check time.
+    QMap<QString, QString> producedSvars;
 };
 
 /// DR2g: whether a DealDamage / DamageAll link can damage a player (its list of damaged permanents then omits them).
@@ -1963,7 +2000,12 @@ void checkChain(const CardFace &face,
         reasons.append(QStringLiteral("unparsed"));
         return;
     }
-    reasons.append(checkAbilityLink(ability, playerChosen, &face.svars, triggerScope, targeted > 0));
+    // EXCESS-DAMAGE: the SVars earlier links of this chain store (ExcessSVar$) are readable by this one.
+    QMap<QString, QString> chainSvars = face.svars;
+    for (auto it = flow.producedSvars.cbegin(); it != flow.producedSvars.cend(); ++it) {
+        chainSvars.insert(it.key(), it.value());
+    }
+    reasons.append(checkAbilityLink(ability, playerChosen, &chainSvars, triggerScope, targeted > 0));
     if (ability.api == QLatin1String("Draw") && ability.has(QStringLiteral("RememberDrawn")) &&
         (!flow.earlier.isEmpty() || !drawRememberChainSupported(face, ability))) {
         reasons.append(QStringLiteral("param:Draw.RememberDrawn"));
@@ -2034,7 +2076,7 @@ void checkChain(const CardFace &face,
     if (ability.api == QLatin1String("SetState") && ability.has(QStringLiteral("ConditionCheckSVar")) &&
         !flow.earlier.isEmpty()) {
         const QString name = ability.param(QStringLiteral("ConditionCheckSVar")).trimmed();
-        const QString count = face.svars.value(name, name).trimmed();
+        const QString count = chainSvars.value(name).trimmed();
         // F1-3: the resolver reads it again when the step runs, except a Remembered count (the guard is handed the
         // cards as planned).
         const bool reread = guardedWhenReached(face, ability) && !count.contains(QLatin1String("Remembered"));
@@ -2047,7 +2089,7 @@ void checkChain(const CardFace &face,
     // links have run. After one it stands only for counts that link can't change; Remembered counts, a computed
     // amount read after an earlier link, and Optional$ (asked before the condition is known) stay manual.
     if (hasRegisteredCondition(ability)) {
-        const auto textOf = [&](const QString &name) { return face.svars.value(name, name).trimmed(); };
+        const auto textOf = [&](const QString &name) { return chainSvars.value(name, name).trimmed(); };
         const QString count = textOf(ability.param(QStringLiteral("ConditionCheckSVar")).trimmed());
         ConditionCompare cmp;
         QString operand;
@@ -2126,8 +2168,8 @@ void checkChain(const CardFace &face,
     // change what it counts stays manual.
     // F1-5: unless both arms can be guarded and the condition measured when the first of them is reached.
     if (ability.api == QLatin1String("Branch") && !flow.earlier.isEmpty() &&
-        linkfacts::conflicts(linkfacts::branchReads(ability, face.svars), flow.writes) &&
-        !branchGuardable(face, ability)) {
+        linkfacts::conflicts(linkfacts::branchReads(ability, chainSvars), flow.writes) &&
+        !branchGuardable(face, ability, chainSvars)) {
         reasons.append(QStringLiteral("branch:after-") + flow.earlier);
     }
     if (flow.earlier.isEmpty() && ability.api != QLatin1String("TargetOnly") &&
@@ -2136,6 +2178,10 @@ void checkChain(const CardFace &face,
         flow.earlier = ability.api.toLower();
     }
     flow.writes.add(ability);
+    // EXCESS-DAMAGE: the links after this one can read the SVar it stores the excess damage under.
+    if (ability.has(QStringLiteral("ExcessSVar"))) {
+        flow.producedSvars.insert(ability.param(QStringLiteral("ExcessSVar")).trimmed(), QStringLiteral("Number$0"));
+    }
     if (!linkfacts::Writes::isNeutral(ability.api) && ability.api != QLatin1String("Pump") &&
         ability.api != QLatin1String("PutCounter")) {
         flow.targetMoved = true;
@@ -2549,10 +2595,9 @@ void checkChain(const CardFace &face,
         // ChangeZone keeps its own Remembered handling (checkChangeZoneRemembered, refusing at resolve time).
         // F3-5: a chain of another ability remembered it onto this permanent: the resolver reads the stored cards.
         // `Valid <selector>` reads the same set through `IsRemembered`.
-        const bool readsRemembered =
-            defined.needsRemembered() ||
-            (defined.kind == DefinedSpec::ValidCards &&
-             ability.param(QStringLiteral("Defined")).contains(QLatin1String("IsRemembered")));
+        const bool readsRemembered = defined.needsRemembered() ||
+                                     (defined.kind == DefinedSpec::ValidCards &&
+                                      ability.param(QStringLiteral("Defined")).contains(QLatin1String("IsRemembered")));
         if (readsRemembered && !flow.remembers && ability.api != QLatin1String("ChangeZone") &&
             !readsStoredMemory(face)) {
             reasons.append(QStringLiteral("defined:%1.Remembered-without-producer").arg(ability.api));
