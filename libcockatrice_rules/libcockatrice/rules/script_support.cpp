@@ -4489,6 +4489,18 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             entry.recognised = true;
             const EtbDevour devour = EtbDevour::parse(line);
             prefixed(devour.unsupported);
+        } else if (entry.family == QLatin1String("Backup")) {
+            // BACKUP: applied as the creature enters (server_enter_copy.cpp asks for the target,
+            // server_etb_counters.cpp puts the counters, the Animate handler grants the SVar's abilities). The keyword
+            // line has no target of its own: the SVar must be an Animate the server runs on the chosen creature.
+            entry.recognised = true;
+            const EtbBackup backup = EtbBackup::parse(line);
+            prefixed(backup.unsupported);
+            if (backup.unsupported.isEmpty() && !backup.isValid()) {
+                entry.reasons.append(QStringLiteral("keyword:Backup.shape"));
+            } else if (backup.isValid()) {
+                prefixed(backupGrantProblems(backup.svar, face.svars));
+            }
         } else if (const ProtectionSpec protection = ProtectionSpec::parse(line); protection.present) {
             // KW-PROTECTION: `Protection from <colour|everything|each color>` and `Protection:<ValidCard>[:<text>]`.
             entry.family = QStringLiteral("Protection");
@@ -4853,6 +4865,10 @@ bool FaceSupport::hasAutomatedEtb(const CardFace &face) const
     }
     for (const QString &k : face.keywords) {
         if (EtbCounter::parse(k, face.svars).isValid()) {
+            return true;
+        }
+        const EtbBackup backup = EtbBackup::parse(k);
+        if (backup.isValid() && backupGrantProblems(backup.svar, face.svars).isEmpty()) {
             return true;
         }
     }

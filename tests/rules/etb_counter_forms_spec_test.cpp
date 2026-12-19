@@ -97,3 +97,61 @@ TEST(EtbCounterFormsSpecTest, CountFormsPinned)
     // A counter-type given as a selector alias is not a plain type word and stays refused.
     EXPECT_FALSE(parse("etbCounter:EACH Creature.Other:1:no Condition:t").isValid());
 }
+
+TEST(EtbCounterFormsSpecTest, BackupReadsCountAndSVar)
+{
+    const EtbBackup backup = EtbBackup::parse("Backup:2:BackupAbility");
+    EXPECT_TRUE(backup.isValid()) << backup.unsupported.join(",").toStdString();
+    EXPECT_EQ(backup.count, 2);
+    EXPECT_EQ(backup.svar, QStringLiteral("BackupAbility"));
+    EXPECT_FALSE(EtbBackup::parse("Flying").isValid());
+}
+
+TEST(EtbCounterFormsSpecTest, BackupUnreadableShapesAreRefused)
+{
+    EXPECT_EQ(EtbBackup::parse("Backup:X:BackupAbility").unsupported, QStringList{"keyword:Backup.count"});
+    EXPECT_EQ(EtbBackup::parse("Backup:0:BackupAbility").unsupported, QStringList{"keyword:Backup.count"});
+    EXPECT_EQ(EtbBackup::parse("Backup:1").unsupported, QStringList{"keyword:Backup.svar"});
+    EXPECT_EQ(EtbBackup::parse("Backup:1:BackupAbility:extra").unsupported, QStringList{"keyword:Backup.variant"});
+}
+
+TEST(EtbCounterFormsSpecTest, BackupGrantMustBeARunnableAnimate)
+{
+    const QMap<QString, QString> keywords{{"BackupAbilities", "DB$ Animate | Keywords$ Flying"}};
+    EXPECT_TRUE(backupGrantProblems("BackupAbilities", keywords).isEmpty());
+    EXPECT_EQ(backupGrantProblems("Missing", keywords), QStringList{"keyword:Backup.svar"});
+    EXPECT_EQ(backupGrantProblems("BackupAbilities", {{"BackupAbilities", "DB$ Pump | KW$ Flying"}}),
+              QStringList{"keyword:Backup.grant"});
+    // Animate refuses what it can't grant: sVars, a duration of its own, a target of its own.
+    EXPECT_FALSE(backupGrantProblems("B", {{"B", "DB$ Animate | Triggers$ T | sVars$ AE"}}).isEmpty());
+    EXPECT_FALSE(backupGrantProblems("B", {{"B", "DB$ Animate | Keywords$ Flying | Duration$ Permanent"}}).isEmpty());
+    EXPECT_FALSE(backupGrantProblems("B", {{"B", "DB$ Animate | ValidTgts$ Creature | Keywords$ Flying"}}).isEmpty());
+}
+
+TEST(EtbCounterFormsSpecTest, BackupKeywordLineIsReported)
+{
+    const CardFace face = CardScript::parse(QStringLiteral("Name:Test\nManaCost:2\nTypes:Creature Bear\nPT:2/2\n"
+                                                           "K:Backup:1:BackupAbilities\n"
+                                                           "SVar:BackupAbilities:DB$ Animate | Keywords$ Flying\n"))
+                              .faces[0];
+    const FaceSupport s = checkSupport(face);
+    ASSERT_EQ(s.keywordLines.size(), 1);
+    EXPECT_TRUE(s.keywordLines[0].recognised);
+    EXPECT_TRUE(s.keywordLines[0].parsed) << s.keywordLines[0].reasons.join(",").toStdString();
+    EXPECT_TRUE(s.hasAutomatedEtb(face));
+}
+
+TEST(EtbCounterFormsSpecTest, BackupWithAnUnsupportedGrantIsReportedNotParsed)
+{
+    const CardFace face = CardScript::parse(QStringLiteral("Name:Test\nManaCost:2\nTypes:Creature Bear\nPT:2/2\n"
+                                                           "K:Backup:1:BackupAbilities\n"
+                                                           "SVar:BackupAbilities:DB$ Pump | KW$ Flying\n"))
+                              .faces[0];
+    const FaceSupport s = checkSupport(face);
+    ASSERT_EQ(s.keywordLines.size(), 1);
+    EXPECT_TRUE(s.keywordLines[0].recognised);
+    EXPECT_FALSE(s.keywordLines[0].parsed);
+    EXPECT_TRUE(s.keywordLines[0].reasons.contains(QStringLiteral("keyword:Backup.grant")))
+        << s.keywordLines[0].reasons.join(",").toStdString();
+    EXPECT_FALSE(s.hasAutomatedEtb(face));
+}
