@@ -180,7 +180,13 @@ bool isActivationOnlyParam(const ScriptAbility &line, const QString &key)
 void flagUnknownParams(const ScriptAbility &line, const QStringList &known, ControlSpec &s)
 {
     for (const auto &p : line.params) {
-        if (!known.contains(p.first) && !isBenignParam(p.first) && !isActivationOnlyParam(line, p.first)) {
+        // The resolver's generic gate runs these on a link; script_support judges their count. A static has no gate.
+        const bool genericGate =
+            line.kind != QLatin1String("Mode") &&
+            (p.first == QLatin1String("ConditionCheckSVar") || p.first == QLatin1String("ConditionSVarCompare") ||
+             p.first == QLatin1String("OrOtherConditionSVarCompare"));
+        if (!known.contains(p.first) && !isBenignParam(p.first) && !isActivationOnlyParam(line, p.first) &&
+            !genericGate) {
             addReason(s, QStringLiteral("param:") + p.first);
         }
     }
