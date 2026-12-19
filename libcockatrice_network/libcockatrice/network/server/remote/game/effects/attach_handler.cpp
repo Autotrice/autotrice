@@ -1157,7 +1157,7 @@ public:
                 return QStringLiteral("a face-down permanent is attached by hand");
             }
             if (const QString reason = attachRefusal(ctx.game, *ctx.library, card, host, hostYours, nullptr,
-                                                    plannedTypesOf(ctx, card), plannedEnchantOf(ctx, card));
+                                                     plannedTypesOf(ctx, card), plannedEnchantOf(ctx, card));
                 !reason.isEmpty()) {
                 return reason;
             }

@@ -571,8 +571,8 @@ TEST_F(PumpParamsTest, PumpZoneAllBuffsCardsInEveryZone)
     // Every card in every zone has one perpetual buff (the resolving spell included).
     int cards = 0;
     for (Server_Player *p : players) {
-        for (const char *zone : {ZoneNames::TABLE, ZoneNames::HAND, ZoneNames::GRAVE, ZoneNames::EXILE,
-                                 ZoneNames::DECK, ZoneNames::STACK, ZoneNames::COMMAND}) {
+        for (const char *zone : {ZoneNames::TABLE, ZoneNames::HAND, ZoneNames::GRAVE, ZoneNames::EXILE, ZoneNames::DECK,
+                                 ZoneNames::STACK, ZoneNames::COMMAND}) {
             const Server_CardZone *z = p->getZones().value(zone);
             cards += z ? int(z->getCards().size()) : 0;
         }
@@ -616,9 +616,9 @@ TEST_F(PumpParamsTest, UntilHostLeavesPlayOrEotEndsWhenTheHostLeaves)
 TEST(PumpParamsSpec, NumDefDoubleAddsItsOwnToughness)
 {
     using rules::ScriptAbility;
-    EXPECT_TRUE(rules::checkAbilityLink(ScriptAbility::parse("SP$ Pump | ValidTgts$ Creature | NumDef$ Double"), false,
-                                        nullptr)
-                    .isEmpty());
+    EXPECT_TRUE(
+        rules::checkAbilityLink(ScriptAbility::parse("SP$ Pump | ValidTgts$ Creature | NumDef$ Double"), false, nullptr)
+            .isEmpty());
     EXPECT_TRUE(rules::checkAbilityLink(ScriptAbility::parse("SP$ PumpAll | ValidCards$ Creature | NumAtt$ Double"),
                                         false, nullptr)
                     .isEmpty());

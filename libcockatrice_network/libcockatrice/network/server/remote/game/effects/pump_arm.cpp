@@ -227,9 +227,8 @@ QString planPumpArm(PlanArmContext &arm,
                               !arm.remembered.enteringBattlefield.contains(subject);
         // M5c: a card on the stack is followed like a perpetual one (it becomes a permanent), but the buff still
         // lapses at end of turn unless the duration says otherwise.
-        const bool onStack =
-            offTable && zone->getName() == QLatin1String(ZoneNames::STACK) &&
-            proto.duration.kind == serverrules::Duration::Kind::EndOfTurn;
+        const bool onStack = offTable && zone->getName() == QLatin1String(ZoneNames::STACK) &&
+                             proto.duration.kind == serverrules::Duration::Kind::EndOfTurn;
         const bool follows = perpetual || onStack;
         offBattlefieldSubject = offTable && !follows;
         proto.targetCardId = offTable && follows ? EndOfTurnBuff::kOffBattlefield : subject->getId();
@@ -389,10 +388,9 @@ QString planPumpArm(PlanArmContext &arm,
         for (const QString &zoneName : pumpZones) {
             QList<EffectTarget> found;
             // The resolving spell is its own card on the stack, which no named zone holds while it resolves.
-            const QString reason =
-                zoneName == QLatin1String(ZoneNames::STACK)
-                    ? definedresolver::resolveCardsAnywhere(definedSpec, handlerContext, found)
-                    : definedresolver::resolveCards(definedSpec, handlerContext, zoneName, found);
+            const QString reason = zoneName == QLatin1String(ZoneNames::STACK)
+                                       ? definedresolver::resolveCardsAnywhere(definedSpec, handlerContext, found)
+                                       : definedresolver::resolveCards(definedSpec, handlerContext, zoneName, found);
             if (!reason.isEmpty()) {
                 failure = reason;
                 continue;
