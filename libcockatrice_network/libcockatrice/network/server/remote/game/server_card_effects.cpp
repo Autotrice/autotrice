@@ -2278,6 +2278,7 @@ struct SegmentContext
     bool playerWasChosen = false;
     bool choiceResolvedToNoOp = false;
     bool fizzled = false;
+    bool wardCountered = false; ///< the spell was countered because a Ward cost was not paid
     bool conditionLapsed = false;
     int supportedEffects = 0;
     bool handChangedByOther = false;
@@ -4706,6 +4707,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     QHash<int, QList<Target>> linkTargets; // supportedLinks index -> that link's legal targets
     QStringList droppedTargets;            // why arrows were dropped as illegal
     bool fizzled = conditionLapsed;        // every arrow was illegal, or the trigger's condition is no longer true
+    bool promptPickedTargets = false;      // the targets were answered in a PICK_CARDS prompt, not drawn as arrows
+    bool wardCountered = false;            // Ward was unpaid: the spell is countered, not fizzled
     if (!targetedIdx.isEmpty() && !conditionLapsed) {
         if (wardOffer) {
             // Ward counters the spell that targeted the permanent; no arrow says so.
@@ -4944,6 +4947,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     }
                     legalTotal += int(picked.size());
                     linkTargets[range.index] = picked;
+                    promptPickedTargets = promptPickedTargets || !picked.isEmpty();
                 }
                 // CR 608.2b: it fizzles only when a target it was required to have is gone; an optional target
                 // (`TargetMin$ 0`) with nothing legal is simply not taken.
@@ -5260,6 +5264,106 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         marker += int(spliced.size()) - 1; // the spliced links aren't markers
     }
 
+    // WARD-PICK: a target answered in a prompt (a Charm mode, an offered trigger, an Aura with no arrow) becomes a
+    // target just like one an arrow names, so each Ward on a permanent an opponent controls asks the spell's controller
+    // to pay now. There is no stack to put the Ward trigger on while this spell resolves, so the payment is asked
+    // inline; declined, the spell is countered and nothing else of it happens. An empty payment plan is not a refusal:
+    // they pay by hand, as for the Ward offer. Only mana costs are paid here: the payer's picks and moves (PayLife,
+    // Discard, Sac) stay a gap, as for a Ward the offer can't pay.
+    if (!fizzled && !wardOffer && promptPickedTargets) {
+        for (const int index : std::as_const(targetedIdx)) {
+            for (const Target &picked : linkTargets.value(index)) {
+                Server_Card *subject = picked.card;
+                Server_CardZone *subjectZone = subject ? subject->getZone() : nullptr;
+                Server_Player *owner = subjectZone ? qobject_cast<Server_Player *>(subjectZone->getPlayer()) : nullptr;
+                if (!subject || !subjectZone || !owner || subjectZone->getName() != QLatin1String(ZoneNames::TABLE) ||
+                    owner == caster || owner->getConceded() || subject->isOfferedTrigger() ||
+                    cantBeCountered(library, card)) {
+                    continue;
+                }
+                for (const QString &keyword : combatKeywordsOf(library, subject)) {
+                    QString cost;
+                    if (!rules::wardCostOf(keyword, cost)) {
+                        continue;
+                    }
+                    const rules::UnlessSpec wardSpec = rules::UnlessSpec::parse(
+                        rules::ScriptAbility::parse(QStringLiteral("DB$ GainLife | UnlessCost$ %1").arg(cost)));
+                    if (!wardSpec.isSupported() || !wardSpec.manaOnly()) {
+                        gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(subject),
+                                          QStringLiteral("K:Ward"), QStringLiteral("Ward"),
+                                          QStringLiteral("Ward cost %1").arg(cost), QStringLiteral("resolve"));
+                        continue; // not paid inline; the spell resolves as before (logged)
+                    }
+                    EffectPlanContext wardContext;
+                    wardContext.game = game;
+                    wardContext.caster = caster;
+                    wardContext.library = &library;
+                    wardContext.spell = card;
+                    wardContext.svars = &expandedSvars;
+                    wardContext.readLibraryCards = &prompts.readLibraryCards;
+                    wardContext.sourcePermanent = sourcePermanent;
+                    wardContext.players = players;
+                    wardContext.targetCard = subject;
+                    wardContext.targetController = owner;
+                    rules::Cost owedCost;
+                    QString costText;
+                    bool owedFree = false;
+                    if (!unlessOwed(wardSpec, cost, wardContext, owedCost, costText, owedFree)) {
+                        return QStringLiteral("can't work out what Ward %1 costs; resolve it by hand").arg(cost);
+                    }
+                    bool paid = false;
+                    if (owedFree) {
+                        paid = true;
+                    } else {
+                        // Ask first, as the Ward offer does: an empty plan only means the server can't choose the
+                        // payment (a short pool with untapped lands, a colour or hybrid choice, mana conversion),
+                        // and then the payer pays by hand. CR 118.3 is for them to judge, not for the pool to.
+                        PromptSpec spec;
+                        spec.kind = PromptSpec::UnlessPay;
+                        spec.responderId = caster->getPlayerId();
+                        spec.text = QStringLiteral("Pay %1, or %2 is countered (Ward of %3)?")
+                                        .arg(costText, nameOf(card), nameOf(subject));
+                        spec.options = {{QStringLiteral("pay"), QStringLiteral("Pay %1").arg(costText)},
+                                        {QStringLiteral("decline"), QStringLiteral("Don't pay")}};
+                        QStringList keys;
+                        if (!ask(spec, keys)) {
+                            return prompts.refusal; // empty when cursor->needed holds the question to ask
+                        }
+                        paid = keys.first() == QLatin1String("pay");
+                    }
+                    if (paid && !owedFree) {
+                        // The pool is read after the answer: they may have paid or tapped mana meanwhile.
+                        const rules::ManaPool poolNow = unlessPoolLeft.contains(caster->getPlayerId())
+                                                            ? unlessPoolLeft.value(caster->getPlayerId())
+                                                            : CostPayer::poolOf(caster);
+                        const rules::ManaPool spend = unlessPayment(owedCost, poolNow, unlessConv(caster, library));
+                        if (!spend.isEmpty()) {
+                            if (!unlessPoolLeft.contains(caster->getPlayerId())) {
+                                unlessPoolLeft.insert(caster->getPlayerId(), poolNow);
+                            }
+                            rules::ManaPool &pool = unlessPoolLeft[caster->getPlayerId()];
+                            for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
+                                pool.at(i) -= spend.at(i);
+                            }
+                            unlessPayments.append({caster, spend});
+                        }
+                    }
+                    if (!paid) {
+                        fizzled = true;
+                        wardCountered = true;
+                        break;
+                    }
+                }
+                if (fizzled) {
+                    break;
+                }
+            }
+            if (fizzled) {
+                break;
+            }
+        }
+    }
+
     // COUNTER-UNLESS: "counter target spell unless its controller pays" (and any targeted link with UnlessPayer$
     // TargetedController): the controller of the link's own target answers an UNLESS_PAY prompt now that the targets
     // are read. Paying drops the link (UnlessSwitched$: declining does); the rest of the spell still happens. A payer
@@ -5447,6 +5551,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     seg.playerWasChosen = playerWasChosen;
     seg.choiceResolvedToNoOp = choiceResolvedToNoOp;
     seg.fizzled = fizzled;
+    seg.wardCountered = wardCountered;
     seg.conditionLapsed = conditionLapsed;
     seg.remembered.cards = delayedCards;
     seg.remembered.produced = delayedRemembers;
@@ -9577,7 +9682,15 @@ QString runResolveSegment(SegmentContext &seg,
         notice.set_reason(flag.reason.toStdString());
         notices.append(notice);
     }
-    if (fizzled || !droppedTargets.isEmpty()) {
+    if (seg.wardCountered) {
+        // The Ward cost was not paid: the spell is countered, which is not a fizzle (the targets were legal).
+        Event_GameLogNotice counteredNotice;
+        counteredNotice.set_notice_type(Event_GameLogNotice::SPELL_COUNTERED);
+        counteredNotice.set_card_id(card->getId());
+        counteredNotice.set_card_name(nameOf(card).toStdString());
+        counteredNotice.set_reason("Ward");
+        notices.append(counteredNotice);
+    } else if (fizzled || !droppedTargets.isEmpty()) {
         Event_GameLogNotice dropNotice;
         dropNotice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
         dropNotice.set_card_name(nameOf(card).toStdString());
