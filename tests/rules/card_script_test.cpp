@@ -7,6 +7,7 @@
 #include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/etb_counter.h>
 #include <libcockatrice/rules/hand_size_static.h>
 #include <libcockatrice/rules/mana_ability.h>
@@ -2601,4 +2602,132 @@ TEST(CardScriptParse, LandTypeRemovalAloneRunsWithoutAddedTypes)
     const AbilityGrant grant = AbilityGrant::parse(face.statics[0], face);
     EXPECT_TRUE(grant.supported()) << grant.unsupported.join(',').toStdString();
     EXPECT_TRUE(grant.manaOnly) << grant.manaAbilities.size() << "/" << grant.abilities.size();
+}
+
+// The long tail of Pillar 05: counts that only needed a form the parser didn't read yet.
+TEST(CountExprTail, AdamantAcceptsColorlessAndAnyMinimum)
+{
+    BoardView board;
+    board.manaSpent = QList<int>{0, 0, 0, 0, 0, 3}; // WUBRGC: three colourless
+    const CountExpr colorless = CountExpr::parseAmount("Count$Adamant.Colorless.1.0", {});
+    ASSERT_TRUE(colorless.isSupported()) << colorless.unsupported.join(',').toStdString();
+    EXPECT_EQ(colorless.evaluate(board), 1);
+    board.manaSpent = QList<int>{0, 0, 0, 2, 0, 0};
+    EXPECT_EQ(colorless.evaluate(board), 0);
+
+    // Adamant_<N> is "at least N mana of the colour", outside `CastSA>` too.
+    board.manaSpent = QList<int>{0, 0, 0, 6, 0, 0};
+    const CountExpr sevenRed = CountExpr::parseAmount("Count$Adamant_7.Red.1.0", {});
+    ASSERT_TRUE(sevenRed.isSupported()) << sevenRed.unsupported.join(',').toStdString();
+    EXPECT_EQ(sevenRed.evaluate(board), 0);
+    board.manaSpent = QList<int>{0, 0, 0, 7, 0, 0};
+    EXPECT_EQ(sevenRed.evaluate(board), 1);
+    board.manaSpent.reset(); // a manual cast records nothing
+    EXPECT_EQ(sevenRed.evaluate(board), std::nullopt);
+}
+
+TEST(CountExprTail, CompareTakesAnSvarOnTheRight)
+{
+    const QMap<QString, QString> svars{
+        {"Opp", "PlayerCountOpponents$HighestCardsInHand"},
+        {"Me", "Count$CardsInYourHand"},
+        {"MePlus", "SVar$Me/Plus.4"},
+    };
+    const CountExpr expr = CountExpr::parseAmount("Count$Compare Opp GEMePlus.3.2", svars);
+    ASSERT_TRUE(expr.isSupported()) << expr.unsupported.join(',').toStdString();
+    BoardView board;
+    board.yourHandSize = 2; // Count$CardsInYourHand
+    PlayerStats you;
+    you.you = true;
+    you.hand = 2;
+    PlayerStats opp;
+    opp.hand = 6;
+    board.playerStats = {you, opp};
+    EXPECT_EQ(expr.evaluate(board), 3) << "an opponent has at least four more cards than you";
+    board.playerStats[1].hand = 5;
+    EXPECT_EQ(expr.evaluate(board), 2);
+    board.playerStats.clear(); // no public numbers: unknown, never a guess
+    EXPECT_EQ(expr.evaluate(board), std::nullopt);
+}
+
+TEST(CountExprTail, GraveyardAndExileAreCountedTogether)
+{
+    BoardView board;
+    board.exileKnown = true;
+    CardFacts instant;
+    instant.typesKnown = true;
+    instant.types = {"Instant"};
+    instant.ownerKnown = true;
+    instant.youOwn = true;
+    board.yourGraveyard.append(instant);
+    board.yourExile.append(instant);
+    CardFacts opponentSorcery = instant;
+    opponentSorcery.types = {"Sorcery"};
+    opponentSorcery.youOwn = false;
+    board.oppExiles.append(opponentSorcery);
+    for (const char *text :
+         {"Count$ValidGraveyard,Exile Instant.YouOwn", "Count$ValidExile,Graveyard Instant.YouOwn"}) {
+        const CountExpr expr = CountExpr::parseAmount(text, {});
+        ASSERT_TRUE(expr.isSupported()) << text << ": " << expr.unsupported.join(',').toStdString();
+        EXPECT_EQ(expr.evaluate(board), 2) << text;
+    }
+    board.exileKnown = false; // the server didn't list exile: a count would be a guess
+    EXPECT_EQ(CountExpr::parseAmount("Count$ValidGraveyard,Exile Instant.YouOwn", {}).evaluate(board), std::nullopt);
+}
+
+TEST(CountExprTail, StartingPlayerAndNightPickTheirResult)
+{
+    BoardView board;
+    const CountExpr starting = CountExpr::parseAmount("Count$StartingPlayer.2.0", {});
+    ASSERT_TRUE(starting.isSupported()) << starting.unsupported.join(',').toStdString();
+    EXPECT_EQ(starting.evaluate(board), std::nullopt) << "the game hasn't said who started";
+    board.startingPlayer = true;
+    EXPECT_EQ(starting.evaluate(board), 2);
+    board.startingPlayer = false;
+    EXPECT_EQ(starting.evaluate(board), 0);
+
+    const CountExpr night = CountExpr::parseAmount("Count$Night.2.0", {});
+    ASSERT_TRUE(night.isSupported()) << night.unsupported.join(',').toStdString();
+    EXPECT_EQ(night.evaluate(board), std::nullopt);
+    board.isNight = true;
+    EXPECT_EQ(night.evaluate(board), 2);
+    board.isNight = false;
+    EXPECT_EQ(night.evaluate(board), 0);
+}
+
+TEST(CountExprTail, OppGreatestLifeAndOwnMainPhase)
+{
+    BoardView board;
+    const CountExpr oppGreatest = CountExpr::parseAmount("Count$OppGreatestLifeTotal", {});
+    ASSERT_TRUE(oppGreatest.isSupported()) << oppGreatest.unsupported.join(',').toStdString();
+    PlayerStats you;
+    you.you = true;
+    you.life = 3;
+    PlayerStats opp1;
+    opp1.life = 7;
+    PlayerStats opp2;
+    opp2.life = 5;
+    board.playerStats = {you, opp1, opp2};
+    EXPECT_EQ(oppGreatest.evaluate(board), 7) << "only the opponents are read";
+    board.playerStats[1].life.reset(); // one unknown number makes the greatest unknown
+    EXPECT_EQ(oppGreatest.evaluate(board), std::nullopt);
+
+    const CountExpr mainPhase = CountExpr::parseAmount("Count$InOwnMainPhase.0.1", {});
+    ASSERT_TRUE(mainPhase.isSupported()) << mainPhase.unsupported.join(',').toStdString();
+    EXPECT_EQ(mainPhase.evaluate(board), std::nullopt);
+    board.inOwnMainPhase = true;
+    EXPECT_EQ(mainPhase.evaluate(board), 0);
+    board.inOwnMainPhase = false;
+    EXPECT_EQ(mainPhase.evaluate(board), 1);
+}
+
+TEST(CountExprTail, YourTurnsReadsTheTurnCount)
+{
+    BoardView board;
+    const CountExpr turns = CountExpr::parseAmount("Count$YourTurns", {});
+    ASSERT_TRUE(turns.isSupported()) << turns.unsupported.join(',').toStdString();
+    EXPECT_EQ(turns.evaluate(board), std::nullopt);
+    board.yourTurns = 6;
+    EXPECT_EQ(turns.evaluate(board), 6);
+    EXPECT_EQ(CountExpr::parseAmount("Count$YourTurns/Twice", {}).evaluate(board), 12);
 }

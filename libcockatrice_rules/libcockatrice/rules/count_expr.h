@@ -59,6 +59,15 @@ struct BoardView
     /// The life total each player started the game with (`Count$YourStartingLife`); unset when the server did not fill
     /// it.
     std::optional<int> startingLife;
+    /// Whether the caster took the first turn (`Count$StartingPlayer.A.B`); unset until the first turn has begun.
+    std::optional<bool> startingPlayer;
+    /// The turns the caster has taken, the current one included (`Count$YourTurns`); unset when the server didn't fill
+    /// it.
+    std::optional<int> yourTurns;
+    /// Whether it is night (CR 730, `Count$Night.A.B`); unset when day/night isn't tracked here.
+    std::optional<bool> isNight;
+    /// Whether it is the caster's own main phase (`Count$InOwnMainPhase.A.B`); unset without a running game.
+    std::optional<bool> inOwnMainPhase;
     /// The X paid for the spell or ability being resolved (`Count$xPaid`); unset when the server didn't charge it
     /// (a manual cast), so the amount stays manual.
     std::optional<int> xPaid;
@@ -276,12 +285,15 @@ struct BoardView
 
 /**
  * A Forge count expression, the subset the server evaluates: `Count$Valid Creature.YouCtrl`,
- * `Count$ValidGraveyard Card.YouOwn`, `Count$ValidBattlefield,Graveyard <sel>`, `Count$ValidHand` (sizes
+ * `Count$ValidGraveyard Card.YouOwn`, `Count$ValidBattlefield,Graveyard <sel>`, `Count$ValidGraveyard,Exile <sel>`,
+ * `Count$ValidHand` (sizes
  * only), `Count$CardPower`, `Count$CardToughness`, `Count$YourLifeTotal`, `Count$xPaid`, `Count$Converge`,
  * `Count$CastTotalManaSpent`, `Count$Compare <SVar> GE1.5.3` (if the SVar compares true to the first number, the first
- * result, else the second; EQ NE GE GT LE LT), `Count$NumInAllHands`, `Count$Domain`, `Targeted$CardPower`, `Number$3`
- * and `SVar$Name`, `Count$YourCounters<Kind>`, `Count$Monarch.A.B`, `Count$Blessing.A.B`, `Count$ValidLibrary
- * Card.YouOwn`,
+ * result, else the second; EQ NE GE GT LE LT; the right side may be another SVar), `Count$NumInAllHands`,
+ * `Count$Domain`, `Targeted$CardPower`, `Number$3`
+ * and `SVar$Name`, `Count$YourCounters<Kind>`, `Count$Monarch.A.B`, `Count$Blessing.A.B`, `Count$StartingPlayer.A.B`,
+ * `Count$YourTurns`, `Count$Night.A.B`, `Count$InOwnMainPhase.A.B`, `Count$OppGreatestLifeTotal`,
+ * `Count$ValidLibrary Card.YouOwn`,
  * `PlayerCount{Players,Opponents}${Highest,Lowest}{LifeTotal,CardsInHand,CardsInGraveyard,CardsInLibrary,Counters.<Kind>}`,
  * `PlayerCount{Players,Opponents,RegisteredOpponents}$HasPropertyLostLifeThisTurn`,
  * `PlayerCount{Players,Opponents,RegisteredOpponents}$HasPropertywasDealt{,Combat,NonCombat}DamageThisTurn`,
