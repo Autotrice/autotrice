@@ -70,9 +70,9 @@ bool readAsLiveStatic(const ScriptAbility &line)
 
 bool isGrantedCombatMode(const QString &mode)
 {
-    static const QSet<QString> modes = {"MustAttack",    "CantBlockBy",       "CantBlock",
-                                        "CantAttack",    "CantAttackUnless",  "CantBlockUnless",
-                                        "MinMaxBlocker", "CanAttackDefender", "AssignCombatDamageAsUnblocked",
+    static const QSet<QString> modes = {"MustAttack", "CantBlockBy", "CantBlock", "CantAttack", "CantAttackUnless",
+                                        "CantBlockUnless", "MinMaxBlocker", "CanAttackDefender",
+                                        "AssignCombatDamageAsUnblocked",
                                         // R6a: a granted AttackRestrict (Tomik: "no more than one creature can
                                         // attack this planeswalker") is read by the combat restriction holders.
                                         "AttackRestrict"};
@@ -94,9 +94,9 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
 
     static const QSet<QString> allowed = {
         "Affected", "AffectedDefined", "AddAbility", "AddTrigger", "AddStaticAbility", "AddReplacementEffect",
-        "AddReplacementEffects", "AddSVar", "AddKeyword",
-        "AddPower", "AddToughness", "AddType", "AffectedZone", "EffectZone", "CheckSVar", "SVarCompare", "IsPresent",
-        "PresentCompare", "PresentZone", "Condition", "Station", "SetPower", "SetToughness", "SetColor",
+        "AddReplacementEffects", "AddSVar", "AddKeyword", "AddPower", "AddToughness", "AddType", "AffectedZone",
+        "EffectZone", "CheckSVar", "SVarCompare", "IsPresent", "PresentCompare", "PresentZone", "Condition", "Station",
+        "SetPower", "SetToughness", "SetColor",
         // STATIC-CONDITIONS: the rest of the gate StaticCondition reads (whose zone, a second count, a second
         // presence).
         "PresentPlayer", "PresentDefined", "CheckSecondSVar", "SecondSVarCompare", "IsPresent2", "PresentCompare2",
@@ -171,15 +171,14 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
     // GRANT-STATIC: no Station$, and only a zone the server walks (a static granted from another zone is not
     // walked). The command zone is walked for vanguard, plane and commander statics.
     const QString grantorZone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
-    const bool grantorWalked =
-        grantorZone == QLatin1String("Battlefield") || grantorZone == QLatin1String("Command");
+    const bool grantorWalked = grantorZone == QLatin1String("Battlefield") || grantorZone == QLatin1String("Command");
     result.otherStatics = !result.statics.isEmpty() && !hasStation && grantorWalked;
     result.costStatics = result.otherStatics;
     result.combatStatics = result.otherStatics;
     // R6a: the categories with their own server reader. Each line has to be one of them; a mixed grant stays manual.
     result.playStatics = !result.statics.isEmpty() && !hasStation && grantorWalked;
-    result.panharmoniconStatics = !result.statics.isEmpty() && !hasStation &&
-                                  grantorZone == QLatin1String("Battlefield");
+    result.panharmoniconStatics =
+        !result.statics.isEmpty() && !hasStation && grantorZone == QLatin1String("Battlefield");
     for (const QString &name : result.statics) {
         // J2c: a `Secondary$ True` marker on the granted line only says its text is printed elsewhere.
         const ScriptAbility line = grantedAbilityLine(grantorFace, name);
@@ -191,8 +190,7 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
                               PlayPermissionStatic::parse(line).isSupported();
         result.playStatics = result.playStatics && playLine;
         result.panharmoniconStatics =
-            result.panharmoniconStatics && line.isValid() &&
-            PanharmoniconStatic::parse(line).isSupported();
+            result.panharmoniconStatics && line.isValid() && PanharmoniconStatic::parse(line).isSupported();
         if (!line.isValid()) {
             result.unsupported.append(QStringLiteral("static-param:Continuous.AddStaticAbility"));
         } else if (grantsMore(line)) {

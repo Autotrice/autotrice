@@ -4065,8 +4065,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     // Sacrificed from the battlefield, or discarded from the hand it was activated from. R6a: an
                     // `OriginalHost` part is paid with the card that granted the ability, not the receiver.
                     const bool discard = pick.kind == rules::AltCostPick::Discard;
-                    Server_Card *source = pick.originalHost ? spell->getOriginalHost()
-                                                            : spell->getOfferedTriggerSource();
+                    Server_Card *source =
+                        pick.originalHost ? spell->getOriginalHost() : spell->getOfferedTriggerSource();
                     Server_CardZone *home =
                         player->getZones().value(discard ? ZoneNames::HAND : ZoneNames::TABLE, nullptr);
                     if (!source || !home || home->getCard(source->getId()) != source) {

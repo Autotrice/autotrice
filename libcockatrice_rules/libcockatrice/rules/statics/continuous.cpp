@@ -408,10 +408,10 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
                 }
                 genericAddType = !named;
             }
-        } else if (abilityGrantRuns && (key == QLatin1String("AddAbility") || key == QLatin1String("AddTrigger") ||
-                                        key == QLatin1String("AddStaticAbility") || key == QLatin1String("AddSVar") ||
-                                        key == QLatin1String("AddReplacementEffect") ||
-                                        key == QLatin1String("AddReplacementEffects"))) {
+        } else if (abilityGrantRuns &&
+                   (key == QLatin1String("AddAbility") || key == QLatin1String("AddTrigger") ||
+                    key == QLatin1String("AddStaticAbility") || key == QLatin1String("AddSVar") ||
+                    key == QLatin1String("AddReplacementEffect") || key == QLatin1String("AddReplacementEffects"))) {
             continue; // AbilityGrant has checked these
         } else if (key == QLatin1String("AddAbility")) {
             // The server does not run abilities a static grants: name the granted ability's kind.

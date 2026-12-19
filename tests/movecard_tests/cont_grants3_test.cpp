@@ -30,8 +30,8 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/card_script_library.h>
-#include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -138,8 +138,8 @@ std::string makeDeck()
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name : {"Forest", "Test Bolt", "Test Relic", "Test Sac Relic", "Test Yard Mentor",
-                             "Test Station", "Test Ward Totem"}) {
+    for (const char *name : {"Forest", "Test Bolt", "Test Relic", "Test Sac Relic", "Test Yard Mentor", "Test Station",
+                             "Test Ward Totem"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -542,8 +542,11 @@ int lifeOf(const Server_Player *player)
 class ContGrants3R6aTest : public ContGrants3Test
 {
 protected:
-    Response::ResponseCode activate(Server_Player *player, Server_Card *card, const std::string &key,
-                                    bool payCost, Server_Card **token = nullptr)
+    Response::ResponseCode activate(Server_Player *player,
+                                    Server_Card *card,
+                                    const std::string &key,
+                                    bool payCost,
+                                    Server_Card **token = nullptr)
     {
         Command_ActivateAbility cmd;
         cmd.set_card_id(card->getId());

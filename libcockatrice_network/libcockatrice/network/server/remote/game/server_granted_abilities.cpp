@@ -156,12 +156,12 @@ StaticGrants::StaticGrants(Server_Game *_game,
                 continue; // cheap test first; a Station line is the source's own (liveStaticsOf)
             }
             rules::AbilityGrant grant = rules::AbilityGrant::parse(line, *face);
-            const bool keep = replacementLines ? grant.replacementStatics
-                              : playLines        ? grant.playStatics
+            const bool keep = replacementLines     ? grant.replacementStatics
+                              : playLines          ? grant.playStatics
                               : panharmoniconLines ? grant.panharmoniconStatics
-                              : combatLines      ? grant.combatStatics
-                              : costLines        ? grant.costStatics
-                                                 : grant.otherStatics;
+                              : combatLines        ? grant.combatStatics
+                              : costLines          ? grant.costStatics
+                                                   : grant.otherStatics;
             if (keep) {
                 const bool uncertain = abilityLossOf(game, library, source).kind == AbilityLossKind::Unknown;
                 grantors.append({player, source, face, &line, std::move(grant), uncertain});
@@ -254,8 +254,8 @@ QList<GrantedStatic> StaticGrants::of(const Server_Card *receiver) const
             result.append({rules::grantedAbilityLine(*grantor.face, name), grantor.face, name, uncertain, stamp});
         }
         for (const QString &name : grantor.grant.replacements) {
-            result.append({rules::ScriptAbility::parse(grantor.face->svars.value(name)), grantor.face, name, uncertain,
-                           stamp});
+            result.append(
+                {rules::ScriptAbility::parse(grantor.face->svars.value(name)), grantor.face, name, uncertain, stamp});
         }
     }
     return result;

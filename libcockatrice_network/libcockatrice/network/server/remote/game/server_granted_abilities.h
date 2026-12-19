@@ -53,7 +53,7 @@ struct GrantedStatic
 {
     rules::ScriptAbility ability;
     const rules::CardFace *face = nullptr; ///< the grantor's face
-    QString svar;                         ///< the AddStaticAbility$ name on the grantor's face
+    QString svar;                          ///< the AddStaticAbility$ name on the grantor's face
     bool uncertain = false;                ///< the grantor's gate or selector can't be decided for this receiver
     quint64 timestamp = 0;                 ///< CR 613.7a: max(receiver, grantor)
 };

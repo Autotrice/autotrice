@@ -63,8 +63,8 @@ struct AbilityGrant
     /// battlefield or command zone. The play-permission reader sees it as the receiver's own static ("Self", "You" and
     /// "Equipped" are the receiver's).
     bool playStatics = false;
-    /// R6a: every AddStaticAbility$ line is a `Panharmonicon` static on a line without `Station$`, from the battlefield.
-    /// The trigger-offer reader counts it as the receiver's own static.
+    /// R6a: every AddStaticAbility$ line is a `Panharmonicon` static on a line without `Station$`, from the
+    /// battlefield. The trigger-offer reader counts it as the receiver's own static.
     bool panharmoniconStatics = false;
     /// R6a: every AddReplacementEffect$ line names an `Event$ ...` replacement the server applies, on a line without
     /// `Station$`, from the battlefield. The replacement readers see it as the receiver's own replacement.
