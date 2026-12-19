@@ -103,6 +103,10 @@ message Command_CreateGame {
     // a sealed Commander event: a prerelease event whose players build Commander decks from their sealed pool and
     // play one 40-life Commander game per pod of up to four, with commander rules on.
     optional bool sealed_commander = 20;
+    // rounds the event plays (1-10, default 3)
+    optional uint32 event_rounds = 21;
+    // sealed Commander: players per pod (2-4, default 4)
+    optional uint32 event_pod_size = 22;
 }
 
 // Host only: start the draft of a draft event game. Every seated player's client then collates its packs from
