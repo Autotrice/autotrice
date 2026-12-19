@@ -20,11 +20,19 @@ namespace rules
 struct ProtectionSpec
 {
     bool present = false;
-    bool everything = false;  ///< protection from everything
-    bool eachColor = false;   ///< protection from each color: any coloured source
-    bool unreadable = false;  ///< a Protection line parse() can't read (allIn only): matches() answers Unknown
-    ValidSelector selector;   ///< the quality, for colour and ValidCard forms
-    QString quality;          ///< the quality as written
+    bool everything = false; ///< protection from everything
+    bool eachColor = false;  ///< protection from each color: any coloured source
+    bool unreadable = false; ///< a Protection line parse() can't read (allIn only): matches() answers Unknown
+    ValidSelector selector;  ///< the quality, for colour and ValidCard forms
+    QString quality;         ///< the quality as written
+    /// Trailing exceptions (`Protection:<quality>:<text>:<exception>[,<exception>]`): a source one of these
+    /// matches is not stopped ("this effect doesn't remove ..."). Only the quality's protection is affected.
+    QList<ValidSelector> exceptions;
+    /// An exception names the card that grants the protection (`Card.CardUID_HostCardUID`). Only a check that knows
+    /// the source is that card (`CardFacts::isSource`) can exempt it; targeting keeps the protection.
+    bool hostException = false;
+    /// An exception parse() can't read: a source the protection would stop answers Unknown (players resolve it).
+    bool exceptionUnreadable = false;
 
     static ProtectionSpec parse(const QString &keyword);
 

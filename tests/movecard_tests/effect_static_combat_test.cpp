@@ -26,12 +26,16 @@
 #include <QProcessEnvironment>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_play_state.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_playerproperties.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -117,6 +121,22 @@ const char *kScripts[][2] = {
                "SVar:Fog:Mode$ CantAttack | ValidCard$ Creature.OppCtrl | UnlessDefender$ controlsForest\n"
                "SVar:Quiet:Mode$ CantAttack | ValidCard$ Creature.OppCtrl | IsPresent$ Creature.YouCtrl | "
                "PresentCompare$ GE3\n"},
+    // R5a: Effect-hosted `AffectedZone$ Stack` grants and an untap hold.
+    {"cascader", "Name:Test Cascader\nManaCost:1\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ GrantCascade | "
+                 "Duration$ EOT\nSVar:GrantCascade:Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ Stack | "
+                 "AddKeyword$ Cascade\n"},
+    {"affinity", "Name:Test Affinity\nManaCost:1\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ GrantAffinity | "
+                 "Duration$ EOT\nSVar:GrantAffinity:Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ Stack | "
+                 "AddKeyword$ Affinity:Artifact\n"},
+    {"stormer", "Name:Test Stormer\nManaCost:1\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ GrantStorm | "
+                "Duration$ EOT\nSVar:GrantStorm:Mode$ Continuous | Affected$ Instant.YouCtrl,Sorcery.YouCtrl | "
+                "AffectedZone$ Stack | AddKeyword$ Storm\n"},
+    {"tapper", "Name:Test Tapper\nManaCost:1\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Opponent | RememberObjects$ "
+               "Targeted | StaticAbilities$ Hold | Duration$ UntilYourNextTurn\n"
+               "SVar:Hold:Mode$ Continuous | AffectedZone$ Battlefield | Affected$ Creature.RememberedPlayerCtrl | "
+               "AddHiddenKeyword$ This card doesn't untap during your next untap step.\n"},
+    {"gizmo", "Name:Test Gizmo\nManaCost:0\nTypes:Artifact\n"},
+    {"cantrip", "Name:Test Cantrip\nManaCost:2\nTypes:Instant\nA:SP$ GainLife | LifeAmount$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -124,8 +144,10 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Taunt", "Test Brace", "Test Rally", "Test Sled", "Test Wall", "Test Wall", "Test Bear", "Test Bear",
-          "Test Bear", "Test Bear", "Test Bear", "Test Bear", "Test Fogger", "Forest"}) {
+         {"Test Taunt",  "Test Brace", "Test Rally",    "Test Sled",     "Test Wall",    "Test Wall",
+          "Test Bear",   "Test Bear",  "Test Bear",     "Test Bear",     "Test Bear",    "Test Bear",
+          "Test Fogger", "Forest",     "Test Cascader", "Test Affinity", "Test Stormer", "Test Tapper",
+          "Test Gizmo",  "Test Gizmo", "Test Cantrip",  "Test Cantrip",  "Test Cantrip"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -251,6 +273,62 @@ protected:
         cmd.set_card_id(card->getId());
         ResponseContainer rc(0);
         return player->cmdResolveCard(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode undoResolve(Server_Player *player)
+    {
+        Command_UndoResolve cmd;
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdUndoResolve(cmd, rc, ges);
+    }
+
+    /// Pays @p spell's cost with no mana sources; true when the payment completed (the cost was reduced to nothing).
+    static bool payFree(Server_Player *player, Server_Card *spell)
+    {
+        Command_PayCost cmd;
+        cmd.set_card_id(spell->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        const Response::ResponseCode code = player->cmdPayCost(cmd, rc, ges);
+        auto *response = dynamic_cast<Response_PayCost *>(rc.getResponseExtension());
+        return code == Response::RespOk && response && response->paid();
+    }
+
+    /// A client's move of @p card from @p from to @p to, its events sent: cast triggers come from those events.
+    Response::ResponseCode moveCardCmd(Server_Player *player, Server_Card *card, const char *from, const char *to)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(player->getPlayerId());
+        cmd->set_start_zone(from);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        cmd->set_target_player_id(player->getPlayerId());
+        cmd->set_target_zone(to);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        const Response::ResponseCode response = player->processGameCommand(command, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    }
+
+    /// A real cast of @p name from hand: the spell goes to the stack and its cast triggers are offered.
+    Server_Card *castSpell(Server_Player *player, const QString &name)
+    {
+        Server_Card *card = nullptr;
+        for (Server_Card *candidate : player->getZones().value(ZoneNames::HAND)->getCards()) {
+            if (candidate->getName() == name) {
+                card = candidate;
+            }
+        }
+        if (!card) {
+            ADD_FAILURE() << "no " << name.toStdString() << " in hand";
+            return nullptr;
+        }
+        EXPECT_EQ(moveCardCmd(player, card, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+        return card;
     }
 };
 
@@ -403,4 +481,147 @@ TEST_F(EffectStaticCombatTest, BothStaticsOfAnEndOfCombatEffectLapseWithTheComba
         ASSERT_EQ(players[0]->moveCard(back, grave, {&move}, players[0]->getZones().value(ZoneNames::DECK), 0, 0),
                   Response::RespOk);
     }
+}
+
+// R5a: Effect-hosted `AffectedZone$ Stack` grants and the untap hold of `AddHiddenKeyword$ This card doesn't untap`.
+
+TEST_F(EffectStaticCombatTest, EffectHostedStackAndUntapHoldSupportCheck)
+{
+    using rules::EffectStaticSpec;
+    using rules::ScriptAbility;
+    const QMap<QString, QString> svars{
+        {"Cascade", "Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ Stack | AddKeyword$ Cascade"},
+        {"Storm", "Mode$ Continuous | Affected$ Instant.YouCtrl,Sorcery.YouCtrl | AffectedZone$ Stack | "
+                  "AddKeyword$ Storm"},
+        {"Affinity", "Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ Stack | AddKeyword$ Affinity:Artifact"},
+        {"Bogus", "Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ Stack | AddKeyword$ Cascade | Bogus$ 1"},
+        {"Hold", "Mode$ Continuous | AffectedZone$ Battlefield | Affected$ Creature.RememberedPlayerCtrl | "
+                 "AddHiddenKeyword$ This card doesn't untap during your next untap step."},
+        {"Odd", "Mode$ Continuous | Affected$ Creature.YouCtrl | AddHiddenKeyword$ This card is purple."},
+    };
+    auto parse = [&](const QString &text) { return EffectStaticSpec::parse(ScriptAbility::parse(text), svars); };
+    for (const char *name : {"Cascade", "Storm", "Affinity"}) {
+        const EffectStaticSpec spec = parse(QStringLiteral("SP$ Effect | StaticAbilities$ ") + name);
+        EXPECT_TRUE(spec.supported()) << name << ": " << spec.reasons.join(',').toStdString();
+    }
+    EXPECT_FALSE(parse("SP$ Effect | StaticAbilities$ Bogus").supported());
+    const EffectStaticSpec hold =
+        parse("SP$ Effect | ValidTgts$ Opponent | RememberObjects$ Targeted | StaticAbilities$ Hold");
+    EXPECT_TRUE(hold.supported()) << hold.reasons.join(',').toStdString();
+    // The static reads a remembered player the link never made.
+    EXPECT_FALSE(parse("SP$ Effect | StaticAbilities$ Hold").supported());
+    // A hidden keyword with no reader is not an untap hold.
+    EXPECT_FALSE(parse("SP$ Effect | StaticAbilities$ Odd").supported());
+    // `DontUntap$ True` is the same hold under its Forge parameter name.
+    const QMap<QString, QString> alias{{"Alias", "Mode$ Continuous | Affected$ Creature.YouCtrl | DontUntap$ True"}};
+    EXPECT_TRUE(
+        EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Alias"), alias).supported());
+    // A printed static reads the same hidden keyword (Stunning Strike's shape).
+    rules::CardFace printed;
+    printed.statics.append(
+        ScriptAbility::parse("Mode$ Continuous | Affected$ Creature.nonLegendary+EnchantedBy | "
+                             "AddHiddenKeyword$ This card doesn't untap during your next untap step."));
+    const rules::FaceSupport printedSupport = rules::checkSupport(printed);
+    EXPECT_TRUE(printedSupport.vetoReasons.isEmpty()) << printedSupport.vetoReasons.join(',').toStdString();
+}
+
+TEST_F(EffectStaticCombatTest, EffectHostedStackCascadeCoversSpellsOnlyAndExpires)
+{
+    startGame();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Cascader", ZoneNames::STACK), ges), Response::RespOk);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    Server_Card *spell = put(players[0], "Test Cantrip", ZoneNames::STACK);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    EXPECT_TRUE(grantedStackKeywordsOf(game, server.library, spell).keywords.contains("Cascade"));
+    EXPECT_FALSE(grantedKeywordsOf(game, server.library, bear).keywords.contains("Cascade"))
+        << "a stack grant does not reach the battlefield";
+    // The turn ends: the effect is gone and so is the grant.
+    game->setActivePlayer(1);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+    EXPECT_FALSE(grantedStackKeywordsOf(game, server.library, spell).keywords.contains("Cascade"));
+}
+
+TEST_F(EffectStaticCombatTest, UndoTakesBackAnEffectHostedStackGrant)
+{
+    startGame();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Cascader", ZoneNames::STACK), ges), Response::RespOk);
+    Server_Card *spell = put(players[0], "Test Cantrip", ZoneNames::STACK);
+    EXPECT_TRUE(grantedStackKeywordsOf(game, server.library, spell).keywords.contains("Cascade"));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+    EXPECT_FALSE(grantedStackKeywordsOf(game, server.library, spell).keywords.contains("Cascade"));
+}
+
+TEST_F(EffectStaticCombatTest, EffectHostedStackAffinityReducesTheCastCost)
+{
+    startGame();
+    put(players[0], "Test Gizmo", ZoneNames::TABLE);
+    put(players[0], "Test Gizmo", ZoneNames::TABLE);
+    Server_Card *unpriced = put(players[0], "Test Cantrip", ZoneNames::STACK);
+    EXPECT_FALSE(payFree(players[0], unpriced)) << "{2} with no mana and no grant";
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Affinity", ZoneNames::STACK), ges), Response::RespOk);
+    Server_Card *priced = put(players[0], "Test Cantrip", ZoneNames::STACK);
+    EXPECT_TRUE(payFree(players[0], priced)) << "affinity for two artifacts pays the {2}";
+}
+
+TEST_F(EffectStaticCombatTest, EffectHostedStackStormIsCarriedForThePlayerToApply)
+{
+    startGame();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Stormer", ZoneNames::STACK), ges), Response::RespOk);
+    Server_Card *spell = put(players[0], "Test Cantrip", ZoneNames::STACK);
+    EXPECT_TRUE(grantedStackKeywordsOf(game, server.library, spell).keywords.contains("Storm"));
+}
+
+TEST_F(EffectStaticCombatTest, EffectHostedStackCascadeOffersTheCastTrigger)
+{
+    startGame();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Cascader", ZoneNames::STACK), ges), Response::RespOk);
+    put(players[0], "Test Cantrip", ZoneNames::HAND);
+    ASSERT_NE(castSpell(players[0], "Test Cantrip"), nullptr);
+    int offers = 0;
+    for (const Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+        offers +=
+            card->isOfferedTrigger() && card->getName() == QLatin1String("Test Cascader") ? card->getOfferCount() : 0;
+    }
+    EXPECT_EQ(offers, 1) << "the effect's cascade is offered once for the cast spell";
+}
+
+TEST_F(EffectStaticCombatTest, EffectHostedUntapHoldKeepsTheRememberedPlayersCreatureTapped)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    GameEventStorage tap;
+    ASSERT_EQ(players[0]->setCardAttrHelper(tap, 0, ZoneNames::TABLE, mine->getId(), AttrTapped, "1"),
+              Response::RespOk);
+    ASSERT_EQ(players[1]->setCardAttrHelper(tap, 1, ZoneNames::TABLE, theirs->getId(), AttrTapped, "1"),
+              Response::RespOk);
+    Server_Card *tapper = put(players[0], "Test Tapper", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], tapper, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], tapper, ges), Response::RespOk);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    // The opponent's untap step: their creature is held, the effect controller's is not.
+    game->setActivePlayer(1);
+    EXPECT_TRUE(theirs->getDoesntUntap());
+    EXPECT_FALSE(mine->getDoesntUntap());
+    GameEventStorage untap;
+    players[1]->setCardAttrHelper(untap, 1, ZoneNames::TABLE, -1, AttrTapped, "0");
+    EXPECT_TRUE(theirs->getTapped()) << "held through the untap step";
+    // The step is over: the hold is released and a later untap-all untaps it.
+    game->setActivePhase(1);
+    EXPECT_FALSE(theirs->getDoesntUntap());
+    GameEventStorage later;
+    players[1]->setCardAttrHelper(later, 1, ZoneNames::TABLE, -1, AttrTapped, "0");
+    EXPECT_FALSE(theirs->getTapped());
+    // Back to the effect controller's turn: UntilYourNextTurn ends it, so the next opponent untap step holds nothing.
+    game->setActivePlayer(0);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+    game->setActivePlayer(1);
+    EXPECT_FALSE(theirs->getDoesntUntap());
 }

@@ -1,6 +1,7 @@
 #include "server_abilities.h"
 
 #include "server_card.h"
+#include "server_card_effects.h"
 #include "server_cardzone.h"
 #include "server_cast_restrictions.h"
 #include "server_combat.h"
@@ -38,21 +39,48 @@ QString annotationFor(const rules::ScriptAbility &ability, const QString &name)
     return text.left(MAX_TEXT_LENGTH);
 }
 
+/// The Forge name of a server zone, or an empty string when it has none.
+QString forgeZoneName(const QString &zoneName)
+{
+    if (zoneName == QLatin1String(ZoneNames::TABLE)) {
+        return QStringLiteral("Battlefield");
+    }
+    if (zoneName == QLatin1String(ZoneNames::HAND)) {
+        return QStringLiteral("Hand");
+    }
+    if (zoneName == QLatin1String(ZoneNames::GRAVE)) {
+        return QStringLiteral("Graveyard");
+    }
+    if (zoneName == QLatin1String(ZoneNames::EXILE)) {
+        return QStringLiteral("Exile");
+    }
+    if (zoneName == QLatin1String(ZoneNames::DECK)) {
+        return QStringLiteral("Library");
+    }
+    if (zoneName == QLatin1String(ZoneNames::STACK)) {
+        return QStringLiteral("Stack");
+    }
+    if (zoneName == QLatin1String(ZoneNames::COMMAND)) {
+        return QStringLiteral("Command");
+    }
+    return {};
+}
+
 /// Whether an ability that says ActivationZone$ (a comma list of Forge zone names; Battlefield when absent) can be
-/// activated while its card is in @p zoneName.
+/// activated while its card is in @p zoneName. Every zone the server has is named, so a card is only refused where the
+/// script does not allow it; the names are compared without case, as Forge writes them loosely.
 bool activationZoneAllows(const rules::ScriptAbility &ability, const QString &zoneName)
 {
     const QString value = ability.param(QStringLiteral("ActivationZone")).trimmed();
     if (value.isEmpty()) {
         return zoneName == QLatin1String(ZoneNames::TABLE);
     }
+    const QString here = forgeZoneName(zoneName);
+    if (here.isEmpty()) {
+        return false;
+    }
     for (const QString &part : value.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-        const QString forge = part.trimmed();
-        if ((forge == QLatin1String("Battlefield") && zoneName == QLatin1String(ZoneNames::TABLE)) ||
-            (forge == QLatin1String("Hand") && zoneName == QLatin1String(ZoneNames::HAND)) ||
-            (forge == QLatin1String("Graveyard") && zoneName == QLatin1String(ZoneNames::GRAVE)) ||
-            (forge == QLatin1String("Exile") && zoneName == QLatin1String(ZoneNames::EXILE)) ||
-            (forge == QLatin1String("Command") && zoneName == QLatin1String(ZoneNames::COMMAND))) {
+        if (part.trimmed().compare(here, Qt::CaseInsensitive) == 0) {
             return true;
         }
     }
@@ -434,6 +462,17 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
     if (!refusal.reason.isEmpty()) {
         return refused(result, refusal.reason, refusal.unsupported);
     }
+    // M5c: an Animate's `RemoveThisAbility$ True` hides the ability that made it while its buff stands.
+    {
+        const Server_Player *holder =
+            source->getZone() ? qobject_cast<Server_Player *>(source->getZone()->getPlayer()) : nullptr;
+        for (const EndOfTurnBuff &buff : player->getGame()->getEotBuffs()) {
+            if (buff.removedAbilityIndex == abilityIndex && holder && buff.targetPlayerId == holder->getPlayerId() &&
+                buff.targetCardId == source->getId()) {
+                return refused(result, QStringLiteral("%1 no longer has this ability").arg(source->getName()), false);
+            }
+        }
+    }
     rules::ScriptAbility ability;
     rules::AttachSpec::activatedAbility(face, abilityIndex, ability);
     const rules::ActivationRestriction restriction = rules::ActivationRestriction::parse(ability);
@@ -623,6 +662,49 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
     return result;
 }
 
+QString grantedAbilityRefusal(Server_Game *game,
+                              const rules::CardScriptLibrary &library,
+                              int activatorId,
+                              const Server_Card *source,
+                              const GrantedActivatedAbility &granted)
+{
+    if (const QString forbidden = serverrules::activationRefusal(game, library, activatorId, source, &granted.line);
+        !forbidden.isEmpty()) {
+        return forbidden;
+    }
+    const rules::ActivationRestriction restriction = rules::ActivationRestriction::parse(granted.line);
+    if (restriction.exhaust && source->isExhausted(granted.key)) {
+        return QStringLiteral("%1 already used that exhaust ability").arg(source->getName());
+    }
+    if (restriction.blessing && !game->hasCitysBlessing(activatorId)) {
+        return QStringLiteral("%1 can only be activated if you have the city's blessing").arg(source->getName());
+    }
+    const int epoch = game->getTurnEpoch();
+    if (restriction.limit > 0 &&
+        source->getActivationCount(grantedAbilityLimitKey(grantedAbilityToken(*granted.face, granted.svar)), epoch) >=
+            restriction.limit) {
+        // D2: ActivationLimit$ on a granted ability, counted per receiving permanent; play by hand still works.
+        return QStringLiteral("%1 can only activate this ability %2 time(s) each turn")
+            .arg(source->getName())
+            .arg(restriction.limit);
+    }
+    // R2c1: a planeswalker given a loyalty ability counts it against its one-per-turn limit like a printed one, and
+    // may not pay more loyalty than it has (CR 606.6).
+    if (granted.line.param(QStringLiteral("Planeswalker"))
+            .trimmed()
+            .compare(QLatin1String("True"), Qt::CaseInsensitive) == 0) {
+        if (source->getLoyaltyActCount(epoch) >= serverrules::loyaltyActivationLimit(game, library, source)) {
+            return QStringLiteral("%1 already used a loyalty ability this turn").arg(source->getName());
+        }
+        const std::optional<int> delta = rules::Cost::parse(granted.line.param(QStringLiteral("Cost"))).loyaltyDelta();
+        if (delta && *delta < 0 &&
+            source->getCounters().value(source->counterIdForType(QStringLiteral("loyalty")), 0) + *delta < 0) {
+            return QStringLiteral("%1 does not have enough loyalty counters").arg(source->getName());
+        }
+    }
+    return {};
+}
+
 AbilityActivation activateGrantedAbility(Server_Player *player,
                                          const rules::CardScriptLibrary &library,
                                          Server_Card *source,
@@ -660,61 +742,29 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
     if (!found) {
         return refused(result, QStringLiteral("%1 does not have that ability right now").arg(source->getName()), false);
     }
-    if (const QString forbidden =
-            serverrules::activationRefusal(game, library, player->getPlayerId(), source, &granted.line);
-        !forbidden.isEmpty()) {
-        return refused(result, forbidden, false);
+    if (const QString refusal = grantedAbilityRefusal(game, library, player->getPlayerId(), source, granted);
+        !refusal.isEmpty()) {
+        return refused(result, refusal, false);
     }
     const rules::ActivationRestriction restriction = rules::ActivationRestriction::parse(granted.line);
-    if (restriction.exhaust && source->isExhausted(key)) {
-        return refused(result, QStringLiteral("%1 already used that exhaust ability").arg(source->getName()), false);
-    }
-    if (restriction.blessing && !game->hasCitysBlessing(player->getPlayerId())) {
-        return refused(
-            result, QStringLiteral("%1 can only be activated if you have the city's blessing").arg(source->getName()),
-            false);
-    }
     const QString grantToken = grantedAbilityToken(*granted.face, granted.svar);
     const int limitKey = grantedAbilityLimitKey(grantToken);
     const int epoch = game->getTurnEpoch();
-    if (restriction.limit > 0 && source->getActivationCount(limitKey, epoch) >= restriction.limit) {
-        // D2: ActivationLimit$ on a granted ability, counted per receiving permanent; play by hand still works.
-        return refused(result,
-                       QStringLiteral("%1 can only activate this ability %2 time(s) each turn")
-                           .arg(source->getName())
-                           .arg(restriction.limit),
-                       false);
-    }
-    // R2c1: a planeswalker given a loyalty ability counts it against its one-per-turn limit like a printed one, and
-    // may not pay more loyalty than it has (CR 606.6). The server pays the loyalty cost itself (nothing to choose).
+    // R2c1: a planeswalker's loyalty cost has nothing to choose, so the server pays it (CR 606.4).
     const bool loyaltyAbility = granted.line.param(QStringLiteral("Planeswalker"))
                                     .trimmed()
                                     .compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
-    bool loyaltyOnly = false;
-    if (loyaltyAbility) {
-        if (source->getLoyaltyActCount(epoch) >= serverrules::loyaltyActivationLimit(game, library, source)) {
-            return refused(result, QStringLiteral("%1 already used a loyalty ability this turn").arg(source->getName()),
-                           false);
-        }
-        const rules::Cost loyaltyCost = rules::Cost::parse(granted.line.param(QStringLiteral("Cost")));
-        loyaltyOnly = loyaltyCost.loyaltyDelta().has_value();
-        if (loyaltyOnly && *loyaltyCost.loyaltyDelta() < 0 &&
-            source->getCounters().value(source->counterIdForType(QStringLiteral("loyalty")), 0) +
-                    *loyaltyCost.loyaltyDelta() <
-                0) {
-            return refused(result, QStringLiteral("%1 does not have enough loyalty counters").arg(source->getName()),
-                           false);
-        }
-    }
+    const bool loyaltyOnly =
+        loyaltyAbility && rules::Cost::parse(granted.line.param(QStringLiteral("Cost"))).loyaltyDelta().has_value();
     Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr);
     if (!stack) {
         return refused(result, QStringLiteral("there is no stack to put the ability on"), true);
     }
     evalScope.reset();
-    Server_Card *token =
-        player->createTokenCard(stack, {source->getName(), source->getProviderId()}, stack->getCards().size(), 0,
-                                annotationFor(granted.line, source->getName()), true, ges, false, QString(), QString(),
-                                AbilityTokenMark{source, rules::kGrantedAbilityOffer, -1});
+    Server_Card *token = player->createTokenCard(
+        stack, {source->getName(), source->getProviderId()}, stack->getCards().size(), 0,
+        annotationFor(granted.line, source->getName()), true, ges, false, QString(), QString(),
+        AbilityTokenMark{source, rules::kGrantedAbilityOffer, -1, const_cast<Server_Card *>(granted.grantor)});
     token->setActiveFace(source->getActiveFace());
     token->setOfferedTriggerSvar(grantToken);
     result.token = token;

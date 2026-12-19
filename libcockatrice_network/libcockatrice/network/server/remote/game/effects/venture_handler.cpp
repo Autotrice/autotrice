@@ -28,6 +28,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/flow_spec.h>
+#include <libcockatrice/rules/trigger_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <utility>
 
@@ -151,6 +152,16 @@ void emitCompletedDungeons(Server_Player *player, GameEventStorage &ges)
     ges.enqueueGameEvent(event, player->getPlayerId());
 }
 
+/// A dungeon completion is a player event: the DungeonCompleted triggers watching for it are offered with the
+/// command's other events, once per completion. Noted after the dungeon left and the completed list got the name,
+/// so they see the new state.
+void noteDungeonCompleted(Server_Game *game, Server_Player *player)
+{
+    if (game && player) {
+        game->notePlayerEvent(rules::TriggerSpec::Event::DungeonCompleted, player->getPlayerId());
+    }
+}
+
 void sendAnnotation(GameEventStorage &ges, int playerId, Server_CardZone *zone, Server_Card *card, const QString &text)
 {
     // setCardAttrHelper refuses annotations outside the table and the stack, so the event is sent by hand.
@@ -195,6 +206,7 @@ public:
             effectsupport::moveCards(ges, caster, command, {done}, grave, 0);
             caster->addCompletedDungeon(done->getName());
             emitCompletedDungeons(caster, ges);
+            noteDungeonCompleted(caster->getGame(), caster);
         }
 
         const int roomIndex = int(spec.rooms.indexOf(room)) + 1;
@@ -425,9 +437,6 @@ public:
             return QStringLiteral("the caster is unavailable");
         }
         if (link.api == QLatin1String("TakeInitiative")) {
-            if (!ctx.game || !ctx.game->getCommanderRules()) {
-                return QStringLiteral("TakeInitiative needs Commander rules, which this game does not use");
-            }
             QList<Server_Player *> holders;
             if (defined == QLatin1String("Targeted") || (link.has(QStringLiteral("ValidTgts")) && defined.isEmpty())) {
                 if (!ctx.targetPlayer) {
@@ -461,6 +470,11 @@ public:
                 }
             }
             if (hasUndercity || hasActiveDungeon) {
+                // Dungeons are tokens in the command zone (CR 309.7), which only Commander games have. Without
+                // one the designation is still taken; the dungeon itself stays for the player.
+                if (!holder->getZones().value(ZoneNames::COMMAND)) {
+                    return {};
+                }
                 return planVentureFor(holder, ctx, /*undercity=*/true, out);
             }
             return {};
@@ -557,7 +571,7 @@ Server_Card *offerInitiativeTrigger(Server_Game *game,
                                     const QString &annotation,
                                     bool requireUndercity)
 {
-    if (!game || !game->getAutomateCardEffects() || !game->getCommanderRules() || !player || player->getConceded()) {
+    if (!game || !game->getAutomateCardEffects() || !player || player->getConceded()) {
         return nullptr;
     }
     Server_CardZone *stack = player->getZones().value(ZoneNames::STACK);
@@ -614,8 +628,7 @@ Server_Card *offerInitiativeCombatSteal(Server_Game *game, Server_Player *attack
 
 Server_Card *offerMonarchCombatSteal(Server_Game *game, Server_Player *attacker, GameEventStorage &ges)
 {
-    if (!game || !game->getAutomateCardEffects() || !game->getCommanderRules() || !attacker ||
-        attacker->getConceded()) {
+    if (!game || !game->getAutomateCardEffects() || !attacker || attacker->getConceded()) {
         return nullptr;
     }
     Server_CardZone *stack = attacker->getZones().value(ZoneNames::STACK);
@@ -716,6 +729,7 @@ void completeDungeonIfDone(Server_Game *game,
     effectsupport::moveCards(ges, caster, command, {dungeon}, grave, 0);
     caster->addCompletedDungeon(spec.name);
     emitCompletedDungeons(caster, ges);
+    noteDungeonCompleted(game, caster);
     undoSteps.append(step);
 }
 

@@ -5,10 +5,12 @@
  *  @ingroup Tests
  */
 #include "game/game_config.h"
+#include "game/remembered_object.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
+#include "game/server_effect_statics.h"
 #include "game/server_game.h"
 #include "game/server_mana.h"
 #include "game/server_player.h"
@@ -131,15 +133,37 @@ const char *kScripts[][2] = {
                "R:Event$ Counter | ValidCard$ Card.nonCreature+YouCtrl | ValidSA$ Spell | Layer$ CantHappen | "
                "ActiveZones$ Battlefield\n"},
     {"cause", "Name:Test Cause\nManaCost:3\nTypes:Artifact\n"
-              "R:Event$ Counter | ValidSA$ Spell.YouCtrl | ValidCause$ Card.Other | Layer$ CantHappen | "
+              "R:Event$ Counter | ValidSA$ Spell.YouCtrl | ValidCause$ SpellAbility.YouCtrl | Layer$ CantHappen | "
               "ActiveZones$ Battlefield\n"},
+    {"conditional", "Name:Test Conditional\nManaCost:2\nTypes:Creature Beast\nPT:3/3\n"
+                    "R:Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell | Layer$ CantHappen | CheckSVar$ X | "
+                    "SVarCompare$ GE5 | Secondary$ True\n"
+                    "SVar:X:Count$xPaid\n"},
+    {"veil", "Name:Test Veil\nManaCost:1 G\nTypes:Enchantment\n"
+             "R:Event$ Counter | ValidSA$ Spell.YouCtrl | ValidCause$ Spell.Blue,Spell.Black | Layer$ CantHappen | "
+             "ActiveZones$ Battlefield\n"},
+    {"red_counter", "Name:Test Red Counter\nManaCost:R R\nTypes:Instant\n"
+                    "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card\n"},
+    {"determined", "Name:Test Determined\nManaCost:G\nTypes:Instant\n"
+                   "A:SP$ Effect | ReplacementEffects$ CantBeCountered | Duration$ EOT\n"
+                   "SVar:CantBeCountered:Event$ Counter | ValidSA$ Spell.YouCtrl | Layer$ CantHappen\n"},
+    {"nightbonder", "Name:Test Nightbonder\nManaCost:1 U\nTypes:Creature Human Wizard\nPT:1/1\n"
+                    "R:Event$ Counter | ValidSA$ Spell.hasKeywordFlash+wasCastByYou | Layer$ CantHappen | "
+                    "ActiveZones$ Battlefield | Secondary$ True\n"},
+    {"quickling", "Name:Test Quickling\nManaCost:1 U\nTypes:Creature Faerie\nPT:1/1\nK:Flash\n"},
+    {"insist", "Name:Test Insist\nManaCost:G\nTypes:Instant\n"
+               "A:SP$ TargetOnly | ValidTgts$ Spell | RememberObjects$ Targeted | SubAbility$ DBEffect\n"
+               "SVar:DBEffect:DB$ Effect | ReplacementEffects$ AntiMagic | Duration$ EOT\n"
+               "SVar:AntiMagic:Event$ Counter | ValidCard$ Card.IsRemembered | ValidSA$ Spell | Layer$ CantHappen\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Insight", "Test Ruin", "Test Rhythm", "Test Chimil", "Test Cause"}) {
+    for (const char *name :
+         {"Test Bear", "Test Insight", "Test Ruin", "Test Rhythm", "Test Chimil", "Test Cause", "Test Conditional",
+          "Test Veil", "Test Red Counter", "Test Determined", "Test Nightbonder", "Test Quickling", "Test Insist"}) {
         for (int copy = 0; copy < 3; ++copy) {
             deck.addCard(name, "main");
         }
@@ -476,6 +500,108 @@ TEST_F(ReplacementCounterGrantedTest, AnUnreadFormStillRefusesAndChangesNothing)
     resolveCmd(players[0], ruin);
     EXPECT_TRUE(onStack(players[1], bear));
     EXPECT_TRUE(onStack(players[0], ruin)) << "refused: nothing moved";
+}
+
+TEST_F(ReplacementCounterGrantedTest, ConditionalSelfShieldIsJudgedWhenTheCounterResolves)
+{
+    startGame();
+    Server_Card *shielded = place(players[1], "Test Conditional", ZoneNames::STACK);
+    ASSERT_NE(shielded, nullptr);
+    shielded->setXPaid(5);
+    Server_Card *ruin = place(players[0], "Test Ruin", ZoneNames::STACK);
+    ASSERT_EQ(arrowCmd(players[0], ruin, players[1], shielded), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], ruin), Response::RespOk);
+    EXPECT_TRUE(onStack(players[1], shielded)) << "X is 5: it can't be countered";
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1) << "the counterspell still resolves";
+
+    Server_Card *low = place(players[1], "Test Conditional", ZoneNames::STACK);
+    ASSERT_NE(low, nullptr);
+    low->setXPaid(1);
+    Server_Card *ruin2 = place(players[0], "Test Ruin", ZoneNames::STACK);
+    ASSERT_EQ(arrowCmd(players[0], ruin2, players[1], low), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], ruin2), Response::RespOk);
+    EXPECT_FALSE(onStack(players[1], low)) << "X is 1: countered";
+}
+
+TEST_F(ReplacementCounterGrantedTest, CauseSelectorOnlyShieldsAgainstTheNamedSpells)
+{
+    startGame();
+    place(players[1], "Test Veil", ZoneNames::TABLE);
+    Server_Card *bear = place(players[1], "Test Bear", ZoneNames::STACK);
+    Server_Card *ruin = place(players[0], "Test Ruin", ZoneNames::STACK); // blue
+    ASSERT_EQ(arrowCmd(players[0], ruin, players[1], bear), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], ruin), Response::RespOk);
+    EXPECT_TRUE(onStack(players[1], bear)) << "countered by a blue spell: shielded";
+
+    Server_Card *red = place(players[0], "Test Red Counter", ZoneNames::STACK);
+    ASSERT_EQ(arrowCmd(players[0], red, players[1], bear), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], red), Response::RespOk);
+    EXPECT_FALSE(onStack(players[1], bear)) << "a red spell is not named";
+}
+
+TEST_F(ReplacementCounterGrantedTest, EffectHostedShieldApplies)
+{
+    startGame();
+    Server_Card *determined = place(players[1], "Test Determined", ZoneNames::STACK);
+    ASSERT_NE(determined, nullptr);
+    ASSERT_EQ(resolveCmd(players[1], determined), Response::RespOk);
+    Server_Card *bear = place(players[1], "Test Bear", ZoneNames::STACK);
+    Server_Card *ruin = place(players[0], "Test Ruin", ZoneNames::STACK);
+    ASSERT_EQ(arrowCmd(players[0], ruin, players[1], bear), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], ruin), Response::RespOk);
+    EXPECT_TRUE(onStack(players[1], bear)) << "the Effect shields spells its controller controls";
+}
+
+TEST_F(ReplacementCounterGrantedTest, FlashAndCastByYouSelectorIsJudged)
+{
+    startGame();
+    place(players[1], "Test Nightbonder", ZoneNames::TABLE);
+    Server_Card *quick = place(players[1], "Test Quickling", ZoneNames::STACK);
+    ASSERT_NE(quick, nullptr);
+    quick->setCastInfo(ZoneNames::HAND, 0);
+    Server_Card *ruin = place(players[0], "Test Ruin", ZoneNames::STACK);
+    ASSERT_EQ(arrowCmd(players[0], ruin, players[1], quick), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], ruin), Response::RespOk);
+    EXPECT_TRUE(onStack(players[1], quick)) << "a flash spell cast by the shield's controller";
+
+    Server_Card *bear = place(players[1], "Test Bear", ZoneNames::STACK);
+    ASSERT_NE(bear, nullptr);
+    bear->setCastInfo(ZoneNames::HAND, 0);
+    Server_Card *ruin2 = place(players[0], "Test Ruin", ZoneNames::STACK);
+    ASSERT_EQ(arrowCmd(players[0], ruin2, players[1], bear), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], ruin2), Response::RespOk);
+    EXPECT_FALSE(onStack(players[1], bear)) << "no flash";
+}
+
+TEST_F(ReplacementCounterGrantedTest, RememberedSpellShieldApplies)
+{
+    // An Effect holding `Event$ Counter | ValidCard$ Card.IsRemembered` (Insist style) shields the spell it
+    // remembers, and only that one.
+    startGame();
+    Server_Card *bear = place(players[1], "Test Bear", ZoneNames::STACK);
+    Server_Card *host = place(players[1], "Test Insist", ZoneNames::GRAVE);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(host, nullptr);
+    EffectStatic effect;
+    effect.controllerId = players[1]->getPlayerId();
+    effect.sourcePlayerId = players[1]->getPlayerId();
+    effect.sourceCardId = host->getId();
+    effect.sourceCard = host;
+    effect.replacements = {QStringLiteral("AntiMagic")};
+    effect.remembered = {recordObject(bear)};
+    effect.remembers = true;
+    const int effectId = game->addEffectStatic(effect);
+    Server_Card *ruin = place(players[0], "Test Ruin", ZoneNames::STACK);
+    ASSERT_EQ(arrowCmd(players[0], ruin, players[1], bear), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], ruin), Response::RespOk);
+    EXPECT_TRUE(onStack(players[1], bear)) << "the Effect remembers it";
+
+    Server_Card *other = place(players[1], "Test Bear", ZoneNames::STACK);
+    Server_Card *ruin2 = place(players[0], "Test Ruin", ZoneNames::STACK);
+    ASSERT_EQ(arrowCmd(players[0], ruin2, players[1], other), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], ruin2), Response::RespOk);
+    EXPECT_FALSE(onStack(players[1], other)) << "not the remembered spell";
+    game->removeEffectStaticById(effectId);
 }
 
 TEST_F(ReplacementCounterGrantedTest, ShieldGoneAfterTheEnchantmentLeaves)

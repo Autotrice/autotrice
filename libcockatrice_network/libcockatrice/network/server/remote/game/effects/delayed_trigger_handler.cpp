@@ -7,6 +7,7 @@
 // `ThisTurn$`, or when its controller leaves. The cards `RememberObjects$` names travel on the entry and seed the
 // offer's Execute chain as `Remembered`. Generic over every card: nothing here looks at a card name.
 
+#include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
@@ -80,6 +81,15 @@ bool eventCard(const Server_Card &offer, rules::DelayedTriggerSpec::TriggeredObj
         case Object::NewCard:
             card = event.newCardPtr();
             return event.newCardZoneChanges >= 0;
+        case Object::Card:
+            // F3-8: `TriggeredCardLKICopy`, the card that set the outer trigger off. Still the same object: the
+            // event's own card. Already moved once (a dies or sacrifice trigger): the object it became, which is
+            // what a copy of its last known information names.
+            card = event.cardPtr();
+            if (!card) {
+                card = event.newCardPtr();
+            }
+            return event.cardZoneChanges >= 0 || event.newCardZoneChanges >= 0;
         case Object::Attacker:
             card = event.attackerPtr();
             return event.attackerZoneChanges >= 0;
@@ -138,6 +148,7 @@ public:
             return QStringLiteral("this delayed trigger needs the event of an offered trigger; do it by hand");
         }
         QList<Server_Card *> cards;
+        QList<int> rememberedPlayerIds;
         const QString filter =
             spec.rememberObjects.startsWith(QLatin1String("Targeted.")) ? spec.rememberObjects.mid(9) : QString();
         if (spec.rememberObjects == QLatin1String("Targeted") ||
@@ -184,6 +195,33 @@ public:
             // Moved since the event: another object (rule 400.7). The trigger is still made, with nothing to act on.
             if (card) {
                 cards.append(card);
+            }
+        } else if (spec.rememberObjects == QLatin1String("ImprintedLKI")) {
+            // F3-8: the cards imprinted on the link's source (by `Imprint$ True`, `ImprintTokens$` or
+            // `ImprintCards$`), carried so the trigger can return or sacrifice them later. An imprint made by an
+            // earlier link of this same resolve is not on the permanent yet: the resolve tracks it as it plans.
+            Server_Card *imprintSource = ctx.sourcePermanent ? ctx.sourcePermanent : source;
+            cards = imprintSource->getImprintedCards();
+            if (ctx.remembered) {
+                for (Server_Card *card : ctx.remembered->imprinted) {
+                    if (!cards.contains(card)) {
+                        cards.append(card);
+                    }
+                }
+            }
+        } else if (spec.rememberObjects == QLatin1String("RememberedController")) {
+            // The controller of the cards an earlier link of this resolve remembered, carried as a player (its Draw
+            // reads it as `Remembered`). Read now: the card may have left before the trigger fires.
+            QList<Server_Player *> named;
+            if (const QString reason =
+                    definedresolver::resolvePlayers(rules::PlayerSpec::parse(spec.rememberObjects), ctx, named);
+                !reason.isEmpty()) {
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                  QStringLiteral("resolve"));
+                return reason;
+            }
+            for (Server_Player *p : named) {
+                rememberedPlayerIds.append(p->getPlayerId());
             }
         } else if (!spec.rememberObjects.isEmpty()) { // Remembered, RememberedLKI
             if (!ctx.remembered || !ctx.remembered->produced) {
@@ -240,7 +278,12 @@ public:
         entry.delayed = true;
         entry.duration = spec.thisTurn ? serverrules::Duration() : serverrules::Duration::permanent();
         entry.armed = !spec.nextTurn;
-        entry.remembers = !spec.rememberObjects.isEmpty();
+        // A player carried by `RememberObjects$ RememberedController` is kept apart from the remembered cards.
+        entry.remembers = !spec.rememberObjects.isEmpty() && rememberedPlayerIds.isEmpty();
+        if (!rememberedPlayerIds.isEmpty()) {
+            entry.remembersPlayer = true;
+            entry.rememberedPlayers = rememberedPlayerIds;
+        }
         if (spec.rememberNumber) {
             // RememberNumber$ True: carry the number an earlier link of this resolve remembered (a countered spell's
             // mana value). Without one the trigger could only guess its amount, so it stays manual.

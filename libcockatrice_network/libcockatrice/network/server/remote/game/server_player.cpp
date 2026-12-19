@@ -19,6 +19,7 @@
 #include "libcockatrice/utility/playmat_params.h"
 #include "resolve_pause.h"
 #include "server_abilities.h"
+#include "server_cant_actions.h"
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"
@@ -773,6 +774,12 @@ const Server_Card *drawReplacerNear(Server_Game *game, const rules::CardScriptLi
 
 Response::ResponseCode Server_Player::drawCards(GameEventStorage &ges, int number, bool announceEmptyLibrary)
 {
+    // CANT-ACTION: `Mode$ CantDraw` replaces draws (a "skip that draw"): a player it covers draws none, or only up to
+    // its DrawLimit$ for the turn. The count comes from the turn history, so a limit is per turn and per player.
+    if (const int limit = serverrules::drawLimit(this); limit >= 0 && number > 0) {
+        const int drawn = game->getTurnHistory() ? game->getTurnHistory()->drawn.value(playerId, 0) : 0;
+        number = qBound(0, limit - drawn, number);
+    }
     Server_CardZone *deckZone = zones.value(ZoneNames::DECK);
     Server_CardZone *handZone = zones.value(ZoneNames::HAND);
     if (deckZone->getCards().size() < number) {
@@ -2582,9 +2589,9 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
     const int cycledId = card->getId();
     bool toMadness = false;
     if (exileZone && (!game->getPendingResolve() || game->getPendingResolve()->madness)) {
-        const effectsupport::MoveVerdict verdict =
-            effectsupport::moveVerdict(*library, serverrules::livePlayers(game), card, this, this,
-                                       QStringLiteral("Hand"), QStringLiteral("Graveyard"));
+        const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
+            *library, serverrules::livePlayers(game), card, this, this, QStringLiteral("Hand"),
+            QStringLiteral("Graveyard"), effectsupport::DiscardCause::Unknown, /*cycled=*/true);
         toMadness = !verdict.blocker && verdict.redirector == card && verdict.zone == QLatin1String(ZoneNames::EXILE);
     }
     CardToMove move;
@@ -3151,6 +3158,10 @@ Server_Player::cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &r
     const QString cardName = card->getFaceDown() ? QString() : card->getName();
     ManaTapper tapper(game, this, *library);
     tapper.setSacrificeChoice(cmd.sacrifice_card_id()); // MANA-SAC
+    if (cmd.has_spend()) {                              // cockatrice-commander#1164
+        const ServerInfo_ManaPool &p = cmd.spend();
+        tapper.setSpendChoice(rules::ManaPool{p.w(), p.u(), p.b(), p.r(), p.g(), p.c()});
+    }
     const ManaTapResult result = tapper.tap(card, cmd.ability_index(), choice, ges,
                                                                        QString::fromStdString(cmd.ability_key()));
 
@@ -3166,6 +3177,15 @@ Server_Player::cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &r
     }
     for (const int candidate : result.sacrificeCandidates) {
         re->add_sacrifice_candidates(candidate);
+    }
+    for (const rules::ManaPool &spend : result.spendOptions) {
+        ServerInfo_ManaPool *pb = re->add_spend_options();
+        pb->set_w(spend.at(0));
+        pb->set_u(spend.at(1));
+        pb->set_b(spend.at(2));
+        pb->set_r(spend.at(3));
+        pb->set_g(spend.at(4));
+        pb->set_c(spend.at(5));
     }
     for (const ManaChoiceOption &opt : result.detailedOptions) {
         Response_TapForMana::Option *pb = re->add_detailed_options();
@@ -3662,6 +3682,11 @@ Server_Player::answerMadness(const PendingResolve &pending, const QStringList &k
     if (spell) {
         spell->setMadness(Server_Card::MadnessCast);
     }
+    // SPELLCAST-ORIGINS: the move onto the stack is a cast from exile, so it sets off the same "whenever a spell is
+    // cast" triggers as a cast from hand. A prompt answer offers only zone batches (offeredByAutomation), so raise
+    // them here. They are ordinary offers on the stack: each one resolves or is declined on its own, and undoing its
+    // resolve brings it back, as for a cast from hand.
+    game->offerTriggers(ges);
     askNextMadness(ges); // MADNESS-MORE: the question is over; the next waiting card is asked
     return Response::RespOk;
 }
@@ -4002,13 +4027,13 @@ Server_Player::cmdDealCombatDamage(const Command_DealCombatDamage &cmd, Response
 void Server_Player::getPlayerProperties(ServerInfo_PlayerProperties &result)
 {
     Server_AbstractPlayer::getPlayerProperties(result);
-    if (game->getCommanderRules()) {
-        result.set_monarch(game->getDesignationHolder(Command_SetDesignation::MONARCH) == playerId);
-        result.set_initiative(game->getDesignationHolder(Command_SetDesignation::INITIATIVE) == playerId);
-        result.set_dungeons_completed_count(static_cast<unsigned int>(completedDungeons.size()));
-        for (const QString &name : completedDungeons) {
-            result.add_completed_dungeons(name.toStdString());
-        }
+    // Monarch, the initiative and completed dungeons are ordinary Magic state (CR 724, 725, 309.7), not
+    // Commander-only: a non-Commander game shows the right holder too.
+    result.set_monarch(game->getDesignationHolder(Command_SetDesignation::MONARCH) == playerId);
+    result.set_initiative(game->getDesignationHolder(Command_SetDesignation::INITIATIVE) == playerId);
+    result.set_dungeons_completed_count(static_cast<unsigned int>(completedDungeons.size()));
+    for (const QString &name : completedDungeons) {
+        result.add_completed_dungeons(name.toStdString());
     }
     if (game->getCommanderRules() || game->getAutomateCardEffects()) {
         result.set_citys_blessing(game->hasCitysBlessing(playerId));

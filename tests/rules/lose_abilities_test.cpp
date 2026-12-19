@@ -87,8 +87,13 @@ TEST(LoseAbilitiesTest, UnsupportedValuesZonesAndCombinationsStayManual)
     const QString badVal = QStringLiteral("Mode$ Continuous | Affected$ Creature | RemoveAllAbilities$ False");
     EXPECT_TRUE(reasonsFor(badVal).contains(QStringLiteral("static-param:Continuous.RemoveAllAbilities")));
 
-    const QString badZone =
+    // EffectZone$ is the host zone, not the affected zone: a graveyard-hosted removal still removes battlefield
+    // abilities. A zone the walk doesn't read stays manual.
+    const QString graveHost =
         QStringLiteral("Mode$ Continuous | Affected$ Creature | RemoveAllAbilities$ True | EffectZone$ Graveyard");
+    EXPECT_TRUE(reasonsFor(graveHost).isEmpty()) << reasonsFor(graveHost).join(',').toStdString();
+    const QString badZone =
+        QStringLiteral("Mode$ Continuous | Affected$ Creature | RemoveAllAbilities$ True | EffectZone$ Hand");
     EXPECT_FALSE(reasonsFor(badZone).isEmpty());
 
     const QString otherAffectedZone =

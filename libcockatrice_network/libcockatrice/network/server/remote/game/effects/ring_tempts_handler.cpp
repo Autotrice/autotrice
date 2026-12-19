@@ -7,14 +7,17 @@
 // previous bearer's is cleared (the flag is cleared by any zone change, so a bearer that left is no longer the bearer).
 // Then a RingTemptsPlayer event is noted for the player ("whenever the Ring tempts you", offered even with no creature)
 // and, when a bearer was chosen, a RingTempts event with the bearer as subject ("whenever you choose a creature as your
-// Ring-bearer"). What the levels do to the bearer (legendary, evasion, the loot / sacrifice / drain abilities) stays
-// manual: the annotation spells them out for the players.
+// Ring-bearer"). What the levels do to the bearer is derived from the Ring's level counter, never stored on it:
+// level 1 makes it legendary and unblockable by greater power (typeGrantsOf, the combat restrictions), levels 2-4 grant
+// it triggered abilities (the Ring's built-in face, read by the continuous AddTrigger walk). The annotation repeats
+// the text for the players.
 
 #include "../../server_response_containers.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_eval_cache.h"
 #include "../server_game.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
@@ -147,6 +150,9 @@ public:
             bearer->setRingBearer(true);
             caster->getGame()->noteCardEvent(rules::TriggerSpec::Event::RingTempts, bearer);
         }
+        // The bearer's derived level set (legendary, evasion, granted triggers) is cached per card: a new bearer reads
+        // it afresh.
+        serverrules::invalidateActiveEvalCache(caster->getGame());
         // CR 701.54: the Ring tempts the player whether or not they chose a Ring-bearer.
         caster->getGame()->notePlayerEvent(rules::TriggerSpec::Event::RingTemptsPlayer, playerId);
         undoSteps.append(step);

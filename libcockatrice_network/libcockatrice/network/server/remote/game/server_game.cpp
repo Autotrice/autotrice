@@ -63,6 +63,8 @@
 #include "server_cardzone.h"
 #include "server_combat.h"
 #include "server_control_statics.h"
+#include "server_draft_deck_validation.h"
+#include "server_draft_event.h"
 #include "server_enter_copy.h"
 #include "server_etb_counters.h"
 #include "server_gap_recorder.h"
@@ -91,6 +93,7 @@ bool changeController(Server_Game *game,
 
 #include <QDebug>
 #include <QElapsedTimer>
+#include <QMetaObject>
 #include <QMutexLocker>
 #include <QReadWriteLock>
 #include <QRegularExpression>
@@ -288,7 +291,8 @@ Server_Game::Server_Game(const GameConfig &config, Server_Room *_room)
       spectatorsCanTalk(config.spectatorsCanTalk), spectatorsSeeEverything(config.spectatorsSeeEverything),
       startingLifeTotal(config.startingLifeTotal), shareDecklistsOnLoad(config.shareDecklistsOnLoad),
       shufflePlayers(config.shufflePlayers), commanderRules(config.commanderRules),
-      automateCardEffects(config.automateCardEffects), prereleaseEvent(config.prereleaseEvent), inactivityCounter(0),
+      automateCardEffects(config.automateCardEffects), prereleaseEvent(config.prereleaseEvent),
+      draftEvent(config.draftEvent), sealedCommander(config.sealedCommander), inactivityCounter(0),
       startTimeOfThisGame(0), secondsElapsed(0), firstGameStarted(false), turnOrderReversed(false),
       startTime(QDateTime::currentDateTime()), pingClock(nullptr),
       deckValidationStrategy(new Server_DefaultDeckValidationStrategy),
@@ -298,7 +302,11 @@ Server_Game::Server_Game(const GameConfig &config, Server_Room *_room)
     registerTurnHooks();
     if (prereleaseEvent) {
         lifecycleStrategy.reset(new Server_PrereleaseLobbyLifecycle);
-        deckValidationStrategy.reset(new Server_PrereleaseDeckValidation(gameId));
+        deckValidationStrategy.reset(new Server_PrereleaseDeckValidation(gameId, sealedCommander));
+    }
+    if (draftEvent) {
+        // The drafted pool lives in the same store as a prerelease pool, but the deck must come from it.
+        deckValidationStrategy.reset(new Server_DraftDeckValidation(gameId));
     }
     currentReplay = new GameReplay;
     currentReplay->set_replay_id(room->getServer()->getDatabaseInterface()->getNextReplayId());
@@ -628,6 +636,53 @@ int Server_Game::getPlayerCount() const
     return participants.size() - getSpectatorCount();
 }
 
+QString Server_Game::participantAddress(const Server_AbstractParticipant *participant)
+{
+    if (participant == nullptr || participant->getUserInfo() == nullptr) {
+        return QString();
+    }
+    return QString::fromStdString(participant->getUserInfo()->address());
+}
+
+int Server_Game::getSharedAddressCount(const Server_AbstractParticipant *participant) const
+{
+    const QString address = participantAddress(participant);
+    if (address.isEmpty()) {
+        return 1;
+    }
+    int count = 0;
+    for (const Server_AbstractParticipant *other : participants) {
+        if (participantAddress(other) == address) {
+            ++count;
+        }
+    }
+    return qMax(1, count);
+}
+
+void Server_Game::sendSharedAddressCount(Server_AbstractParticipant *participant)
+{
+    // A hint for pacing third-party requests (Scryfall's per-address limit), not game state: it goes
+    // straight to the one participant instead of through the replay log.
+    Event_PlayerPropertiesChanged event;
+    event.mutable_player_properties()->set_player_id(participant->getPlayerId());
+    event.mutable_player_properties()->set_shared_address_count(getSharedAddressCount(participant));
+    GameEventContainer *cont = prepareGameEvent(event, participant->getPlayerId());
+    participant->sendGameEvent(*cont);
+    delete cont;
+}
+
+void Server_Game::sendSharedAddressCountUpdates(const QString &address, Server_AbstractParticipant *except)
+{
+    if (address.isEmpty()) {
+        return;
+    }
+    for (auto *participant : participants) {
+        if (participant != except && participantAddress(participant) == address) {
+            sendSharedAddressCount(participant);
+        }
+    }
+}
+
 int Server_Game::getCardsInGame() const
 {
     QMutexLocker locker(&gameMutex);
@@ -814,6 +869,11 @@ void Server_Game::doStartGameIfReady(bool forceStartGame)
     Server_DatabaseInterface *databaseInterface = room->getServer()->getDatabaseInterface();
     QMutexLocker locker(&gameMutex);
 
+    // A Draft Commander game waits for its draft: the host starts it once the last card is picked.
+    if (draftEvent && !draftComplete) {
+        return;
+    }
+
     if (getPlayerCount() < maxPlayers && !forceStartGame) {
         return;
     }
@@ -884,6 +944,9 @@ void Server_Game::doStartGameIfReady(bool forceStartGame)
 
     activePlayer = -1;
     turnNumber = 0;
+    dayTime = DayTime::Neither;
+    startingPlayerId = -1;
+    turnsTaken.clear();
     rolledFirstPlayer = -1;
     rules->extraTurnQueue.clear();
     rules->turnsToSkip.clear();
@@ -1180,7 +1243,7 @@ Response::ResponseCode Server_Game::checkJoin(ServerInfo_User *user,
             return Response::RespSpectatorsNotAllowed;
         }
     }
-    // A prerelease match seats only its two paired players; no override.
+    // A prerelease match seats only its paired players; no override.
     if (!roleInfo.isSpectator && !reservedPlayers.isEmpty() &&
         !reservedPlayers.contains(QString::fromStdString(user->name()))) {
         return Response::RespContextError;
@@ -1228,6 +1291,9 @@ void Server_Game::addPlayer(Server_AbstractUserInterface *userInterface,
 
     const QString playerName = QString::fromStdString(newParticipant->getUserInfo()->name());
     participants.insert(newParticipant->getPlayerId(), newParticipant);
+    // Everyone already behind this address now shares it with one more client; the newcomer's own
+    // count arrives with the joined event below.
+    sendSharedAddressCountUpdates(participantAddress(newParticipant), newParticipant);
     if (roleInfo.isSpectator) {
         allSpectatorsEver.insert(playerName);
     } else {
@@ -1656,6 +1722,7 @@ void Server_Game::noteTokenCreated(const Server_Card *card, const QString &zoneN
     move.to = zoneName;
     move.controllerId = playerId;
     move.ownerId = playerId;
+    move.card = reinterpret_cast<quintptr>(card);
     if (library && !card->getFaceDown()) {
         serverrules::BoardEvalScope evalScope(this, *library);
         move.facts = serverrules::factsOf(*library, card, true);
@@ -1688,6 +1755,9 @@ void Server_Game::recordTurnHistory(const TriggerEvent &event)
         case rules::TriggerSpec::Event::Discarded:
             ++editTurnHistory().discarded[event.controllerId];
             break;
+        case rules::TriggerSpec::Event::CommitCrime:
+            ++editTurnHistory().crimes[event.controllerId];
+            break;
         case rules::TriggerSpec::Event::SpellCast: {
             if (event.spellTargetEvent || event.spellPaidEvent) {
                 break; // a target chosen or a cost paid for a spell already counted when it was cast
@@ -1705,6 +1775,7 @@ void Server_Game::recordTurnHistory(const TriggerEvent &event)
             move.controllerId = event.controllerId;
             move.ownerId = event.ownerId;
             move.facts = event.facts; // typesKnown is false for a hidden or face-down card
+            move.card = reinterpret_cast<quintptr>(event.subject.data());
             editTurnHistory().addMove(move);
             break;
         }
@@ -1953,6 +2024,27 @@ void Server_Game::offerZoneBatches(GameEventStorage &ges, QList<QPair<int, int>>
     rules->manualTappedOnMove.clear();
     ::offerTriggers(this, events, ges, createdOut);
     rules->departedTriggerBuffs.clear();
+}
+
+QList<QPair<int, int>> Server_Game::offerCastTriggers(GameEventStorage &ges, int cardId)
+{
+    QList<TriggerEvent> casts;
+    for (int i = 0; i < pendingTriggerEvents.size();) {
+        const TriggerEvent &event = pendingTriggerEvents.at(i);
+        const auto *spell = qobject_cast<const Server_Card *>(event.subject.data());
+        if (event.kind == rules::TriggerSpec::Event::SpellCast && !event.spellPaidEvent && !event.spellTargetEvent &&
+            spell && spell->getId() == cardId) {
+            casts.append(event);
+            pendingTriggerEvents.removeAt(i);
+        } else {
+            ++i;
+        }
+    }
+    QList<QPair<int, int>> made;
+    if (!casts.isEmpty()) {
+        ::offerTriggers(this, casts, ges, &made);
+    }
+    return made;
 }
 
 void Server_Game::removeEotBuffs(const QList<EndOfTurnBuff> &buffs)
@@ -2619,9 +2711,11 @@ void Server_Game::offerStateTriggers(GameEventStorage &ges)
 
 void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Event_Leave::LeaveReason reason)
 {
+    const QString leavingName = QString::fromStdString(participant->getUserInfo()->name());
     pendingTriggerEvents.clear();
     room->getServer()->removePersistentPlayer(QString::fromStdString(participant->getUserInfo()->name()), room->getId(),
                                               gameId, participant->getPlayerId());
+    const QString leavingAddress = participantAddress(participant);
     participants.remove(participant->getPlayerId());
     if (!participant->isSpectator()) {
         // CR 800.4m: the seat stays in turn order for effects that wait for that player's turn.
@@ -2667,6 +2761,9 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
     ges.enqueueGameEvent(event, participant->getPlayerId());
     ges.sendToGame(this);
 
+    // The clients left behind that address get their share of the request budget back.
+    sendSharedAddressCountUpdates(leavingAddress);
+
     bool playerActive = activePlayer == participant->getPlayerId();
     bool playerHost = hostId == participant->getPlayerId();
     participant->prepareDestroy();
@@ -2707,6 +2804,18 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
     ServerInfo_Game gameInfo;
     getInfo(gameInfo);
     emit gameInfoChanged(gameInfo);
+
+    // A Draft Commander lobby: resolve the leaving player's pending pick once this command is done.
+    if (draftEvent) {
+        QMetaObject::invokeMethod(
+            room,
+            [room = room, id = gameId, leavingName] {
+                if (const QSharedPointer<Server_DraftEvent> event = room->getDraftEvent(id)) {
+                    event->playerLeft(leavingName);
+                }
+            },
+            Qt::QueuedConnection);
+    }
 }
 
 void Server_Game::removeArrowsRelatedToPlayer(GameEventStorage &ges, Server_AbstractPlayer *player)
@@ -3199,6 +3308,10 @@ void Server_Game::setActivePlayer(int _activePlayer)
     rules->pendingSkippedSeats.clear();
     activePlayer = _activePlayer;
     ++turnNumber;
+    if (startingPlayerId < 0) {
+        startingPlayerId = _activePlayer; // S2a2: Count$StartingPlayer reads the first turn's player
+    }
+    ++turnsTaken[_activePlayer]; // S2a2: Count$YourTurns
     if (!rules->startingExtraTurn) {
         rules->lastRegularTurnPlayer = _activePlayer;
     }
@@ -3335,6 +3448,71 @@ void Server_Game::holdUntapRestricted()
         }
         owner->setCardAttrHelper(ges, ownerId, ZoneNames::TABLE, cardId, AttrDoesntUntap, QStringLiteral("1"));
         rules->untapHolds.append({ownerId, cardId});
+    }
+    // UNTAP-HOLD: `AddHiddenKeyword$ This card doesn't untap during your next untap step.` (printed, or hosted by an
+    // Effect: Exhaustion, Imaginary Threats, Icebreaker Kraken) holds the active player's matching permanents for this
+    // untap step. The hold is released after the step like the replacement holds above, so it lasts exactly one step
+    // and expires with the Effect's own duration.
+    if (auto *active = qobject_cast<Server_Player *>(getPlayers().value(activePlayer, nullptr))) {
+        Server_CardZone *activeTable = active->getZones().value(ZoneNames::TABLE);
+        QList<Server_Card *> held;
+        if (activeTable) {
+            serverrules::BoardEvalScope evalScope(this, *library);
+            // Cheap pre-scan: without a single hold line on the board no permanent is walked.
+            bool anyHold = false;
+            const auto holds = [&anyHold](const rules::ScriptAbility &line, const QMap<QString, QString> &svars) {
+                anyHold = anyHold || rules::UntapHoldStatic::parse(line, svars).present;
+            };
+            for (const Server_Player *holderPlayer : serverrules::livePlayers(this)) {
+                const Server_CardZone *table = holderPlayer->getZones().value(ZoneNames::TABLE);
+                for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
+                    const rules::CardFace *printed = (holder->getFaceDown() || !serverrules::exists(holder))
+                                                         ? nullptr
+                                                         : serverrules::printedFaceOf(*library, holder);
+                    for (const rules::ScriptAbility &line :
+                         printed ? printed->statics : QList<rules::ScriptAbility>()) {
+                        holds(line, printed->svars);
+                    }
+                }
+            }
+            for (const serverrules::EffectStaticSource &effect : serverrules::effectStaticSources(this, *library)) {
+                if (effect.face) {
+                    holds(effect.ability, effect.face->svars);
+                }
+            }
+            if (anyHold) {
+                for (Server_Card *card : activeTable->getCards()) {
+                    if (!card->getTapped() || card->getFaceDown() || card->isOfferedTrigger() ||
+                        !serverrules::exists(card) || card->getDoesntUntap()) {
+                        continue;
+                    }
+                    ContinuousWalk walk(this, *library, card);
+                    bool hold = false;
+                    walk.forEach([&](const ContinuousStatic &line) {
+                        if (hold) {
+                            return;
+                        }
+                        const rules::UntapHoldStatic spec =
+                            rules::UntapHoldStatic::parse(*line.ability, line.face->svars);
+                        if (!spec.isSupported()) {
+                            return;
+                        }
+                        if (spec.condition.conditional && walk.gate(line, spec.condition) != rules::Match::Yes) {
+                            return;
+                        }
+                        hold = walk.affects(line, spec.affected) == rules::Match::Yes;
+                    });
+                    if (hold) {
+                        held.append(card);
+                    }
+                }
+            }
+        }
+        for (Server_Card *card : held) {
+            active->setCardAttrHelper(ges, activePlayer, ZoneNames::TABLE, card->getId(), AttrDoesntUntap,
+                                      QStringLiteral("1"));
+            rules->untapHolds.append({activePlayer, card->getId()});
+        }
     }
     // PLAYER-UNTAP-ADJUST: `AddKeyword$ UntapAdjust:<sel>:<n>` on a player. When more than <n> matching permanents
     // of the active player are tapped, all of them are held through the step; that player untaps the <n> they
@@ -3852,7 +4030,7 @@ void Server_Game::offerPhaseTriggers(int fromPhase, int toPhase, int turnPlayerI
     ::offerTriggers(this, events, ges);
     runStaticOffers(ges, false); // M1-2: phase offers are made outside any command's own resolve
     for (const TriggerEvent &event : events) {
-        if (event.phase == 1 && commanderRules && rules->initiativeId == turnPlayerId) {
+        if (event.phase == 1 && rules->initiativeId == turnPlayerId) {
             if (auto *holder = qobject_cast<Server_Player *>(getPlayers().value(turnPlayerId, nullptr));
                 holder && !holder->getConceded()) {
                 effecthandlers::offerInitiativeUpkeepVenture(this, holder, ges);
@@ -5004,6 +5182,10 @@ void Server_Game::getInfo(ServerInfo_Game &result) const
         result.set_automate_card_effects(automateCardEffects);
         if (prereleaseEvent) {
             result.set_prerelease_event(true);
+            result.set_sealed_commander(sealedCommander);
+        }
+        if (draftEvent) {
+            result.set_draft_event(true);
         }
         if (prereleaseEventId >= 0) {
             result.set_prerelease_event_id(prereleaseEventId);
@@ -5315,13 +5497,15 @@ Response::ResponseCode Server_Game::offerDraw(int playerId, GameEventStorage &ge
 {
     QMutexLocker locker(&gameMutex);
     auto *match = dynamic_cast<Server_PrereleaseMatchResult *>(matchResultStrategy.data());
-    if (!match || match->isDecided()) {
+    auto *pod = dynamic_cast<Server_CommanderPodMatchResult *>(matchResultStrategy.data());
+    if ((!match && !pod) || (match && match->isDecided()) || (pod && pod->isDecided())) {
         return Response::RespFunctionNotAllowed;
     }
     if (drawOfferedBy == playerId) {
         return Response::RespOk;
     }
     drawOfferedBy = playerId;
+    drawAcceptedBy.clear();
     Event_DrawOffer offer;
     offer.set_player_id(playerId);
     ges.enqueueGameEvent(offer, playerId);
@@ -5332,13 +5516,37 @@ Response::ResponseCode Server_Game::acceptDraw(int playerId, GameEventStorage &g
 {
     QMutexLocker locker(&gameMutex);
     auto *match = dynamic_cast<Server_PrereleaseMatchResult *>(matchResultStrategy.data());
-    if (!match || match->isDecided()) {
+    auto *pod = dynamic_cast<Server_CommanderPodMatchResult *>(matchResultStrategy.data());
+    if ((!match && !pod) || (match && match->isDecided()) || (pod && pod->isDecided())) {
         return Response::RespFunctionNotAllowed;
     }
     if (drawOfferedBy < 0 || drawOfferedBy == playerId) {
         return Response::RespContextError; // nothing to accept, or your own offer
     }
+    if (pod) {
+        // A pod draw needs every remaining player: each accepts once, and the last acceptance ends it.
+        if (drawAcceptedBy.contains(playerId)) {
+            return Response::RespContextError;
+        }
+        drawAcceptedBy.insert(playerId);
+        const auto seated = getPlayers();
+        for (auto it = seated.constBegin(); it != seated.constEnd(); ++it) {
+            if (it.key() != drawOfferedBy && !it.value()->getConceded() && !drawAcceptedBy.contains(it.key())) {
+                return Response::RespOk; // still waiting for someone
+            }
+        }
+        drawOfferedBy = -1;
+        drawAcceptedBy.clear();
+        Event_DrawOffer cleared;
+        ges.enqueueGameEvent(cleared, playerId);
+        pod->agreeDraw(this);
+        sendGameEventContainer(prepareGameEvent(Event_GameClosed(), -1));
+        gameClosed = true;
+        deleteLater();
+        return Response::RespOk;
+    }
     drawOfferedBy = -1;
+    drawAcceptedBy.clear();
     Event_DrawOffer cleared;
     ges.enqueueGameEvent(cleared, playerId);
     match->agreeDraw(this);
@@ -5357,15 +5565,23 @@ void Server_Game::withdrawDrawOffer(GameEventStorage &ges)
     }
     const int offeredBy = drawOfferedBy;
     drawOfferedBy = -1;
+    drawAcceptedBy.clear();
     Event_DrawOffer cleared;
     ges.enqueueGameEvent(cleared, offeredBy);
 }
 
-void Server_Game::setPrereleaseMatch(int eventId, const QStringList &players)
+void Server_Game::setPrereleaseMatch(int eventId, const QStringList &players, bool commanderSealed)
 {
     prereleaseEventId = eventId;
+    sealedCommander = commanderSealed;
     reservedPlayers = players;
-    deckValidationStrategy.reset(new Server_PrereleaseDeckValidation(eventId));
+    deckValidationStrategy.reset(new Server_PrereleaseDeckValidation(eventId, commanderSealed));
+}
+
+void Server_Game::setDraftComplete(bool complete)
+{
+    QMutexLocker locker(&gameMutex);
+    draftComplete = complete;
 }
 
 gaplog::GapRecorder &Server_Game::gapRecorder() const

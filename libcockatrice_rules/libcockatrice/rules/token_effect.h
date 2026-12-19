@@ -38,9 +38,14 @@ struct TokenEffect
         YourExile,
         YourSacrificeUpkeep
     } atEot = EndStep::None;
-    /// `RememberTokens$ True`: later links of the chain read the new tokens as `Defined$ Remembered`. Parsing accepts
-    /// it only when every later link that reads them is a `PutCounter` (or the `Cleanup` that forgets them).
+    /// `RememberTokens$ True` (or `RememberOriginalTokens$ True`: this server applies no token-substitution
+    /// replacement, so the original token is the token made): later links of the chain read the new tokens as
+    /// `Defined$ Remembered`. Parsing accepts it only when every later link that reads them is one the server can run
+    /// against the tokens once they exist (the resolve pauses and plans them on the real board).
     bool rememberTokens = false;
+    /// `ImprintTokens$ True`: the new tokens are imprinted on the source permanent, where later links read them as
+    /// `Defined$ Imprinted` (the resolve pauses and plans those on the real board).
+    bool imprintTokens = false;
     /// TOKEN-TAIL: a later link attaches the remembered token (Equipment/Aura to it, or it to this permanent).
     bool attachesRemembered = false;
     /// `TokenAttacking$`: the tokens enter attacking (rule 508.4) when made during combat.

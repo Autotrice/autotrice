@@ -8,8 +8,10 @@
 #include "game/server_arrow.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_combat.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_granted_abilities.h"
 #include "game/server_player.h"
 #include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
@@ -19,6 +21,7 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -33,6 +36,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -95,12 +99,19 @@ const char *kScripts[][2] = {
     {"combat", "Name:Test Combat\nManaCost:1 G\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | NumAtt$ 1 | NumDef$ "
                "1 | Duration$ UntilEndOfCombat\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"sprite", "Name:Test Sprite\nManaCost:1 U\nTypes:Creature Faerie\nPT:1/1\nK:Flying\n"},
+    // CONT-BECOMES: enchanted permanent becomes a colorless land with a mana ability and loses its other types and
+    // abilities.
+    {"moon", "Name:Test Moon Aura\nManaCost:2 U\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
+             "S:Mode$ Continuous | AffectedDefined$ Enchanted | SetColor$ Colorless | AddType$ Land | "
+             "RemoveCardTypes$ True | RemoveAllAbilities$ True | AddAbility$ ABMana\n"
+             "SVar:ABMana:AB$ Mana | Cost$ T | Produced$ C\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Grow", "Test Stay", "Test Rally", "Test Combat"}) {
+    for (const char *name : {"Test Grow", "Test Stay", "Test Rally", "Test Combat", "Test Sprite", "Test Moon Aura"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -258,6 +269,31 @@ protected:
         GameEventStorage ges;
         return player->cmdUndoResolve(cmd, rc, ges);
     }
+
+    /// Attaches @p aura to @p host and recomputes the statics, as a client would.
+    void attach(Server_Player *player, Server_Card *aura, Server_Card *host)
+    {
+        Command_AttachCard cmd;
+        cmd.set_start_zone(ZoneNames::TABLE);
+        cmd.set_card_id(aura->getId());
+        cmd.set_target_player_id(host->getZone()->getPlayer()->getPlayerId());
+        cmd.set_target_zone(ZoneNames::TABLE);
+        cmd.set_target_card_id(host->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(player->cmdAttachCard(cmd, rc, ges), Response::RespOk);
+        ges.sendToGame(game);
+        game->recomputeStatics(ges);
+    }
+
+    static void moveByHand(Server_Player *player, Server_Card *card, Server_Player *to, const char *zone)
+    {
+        CardToMove move;
+        move.set_card_id(card->getId());
+        GameEventStorage ges;
+        EXPECT_EQ(player->moveCard(ges, card->getZone(), {&move}, to->getZones().value(zone), 0, 0), Response::RespOk);
+        ges.sendToGame(player->getGame());
+    }
 };
 
 TEST_F(PumpDurationTest, SupportCheck)
@@ -268,9 +304,9 @@ TEST_F(PumpDurationTest, SupportCheck)
                              "SP$ Pump | ValidTgts$ Creature | NumAtt$ 1 | Duration$ UntilEndOfCombat"}) {
         EXPECT_TRUE(rules::checkAbilityLink(rules::ScriptAbility::parse(line), false, nullptr).isEmpty()) << line;
     }
-    EXPECT_FALSE(rules::checkAbilityLink(
-                     rules::ScriptAbility::parse("SP$ Pump | ValidTgts$ Creature | NumAtt$ 1 | Duration$ UntilNextEndStep"),
-                     false, nullptr)
+    EXPECT_FALSE(rules::checkAbilityLink(rules::ScriptAbility::parse(
+                                             "SP$ Pump | ValidTgts$ Creature | NumAtt$ 1 | Duration$ UntilNextEndStep"),
+                                         false, nullptr)
                      .isEmpty());
 }
 
@@ -326,6 +362,35 @@ TEST_F(PumpDurationTest, PumpAllUntilYourNextTurnAndUndo)
     EXPECT_EQ(game->getEotBuffs().size(), 2);
     game->setActivePlayer(0);
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(PumpDurationTest, MoonAuraBecomesALandWithAManaAbility)
+{
+    startGame();
+    Server_Card *sprite = put(players[0], "Test Sprite", ZoneNames::TABLE);
+    Server_Card *aura = put(players[0], "Test Moon Aura", ZoneNames::TABLE);
+    attach(players[0], aura, sprite);
+    const rules::CardFacts facts = serverrules::factsOf(server.library, sprite, true);
+    EXPECT_TRUE(facts.types.contains(QStringLiteral("Land"))) << facts.types.join(' ').toStdString();
+    EXPECT_FALSE(facts.types.contains(QStringLiteral("Creature"))) << facts.types.join(' ').toStdString();
+    EXPECT_TRUE(facts.colors.isEmpty()) << facts.colors.join(' ').toStdString();
+    EXPECT_EQ(grantedManaOf(game, server.library, sprite).lines.size(), 1);
+    EXPECT_FALSE(combatKeywordsOf(server.library, sprite).contains(QStringLiteral("Flying")));
+}
+
+TEST_F(PumpDurationTest, TheAuraLeavingGivesTheCreatureBackItsTypesAndKeyword)
+{
+    startGame();
+    Server_Card *sprite = put(players[0], "Test Sprite", ZoneNames::TABLE);
+    Server_Card *aura = put(players[0], "Test Moon Aura", ZoneNames::TABLE);
+    attach(players[0], aura, sprite);
+    ASSERT_TRUE(serverrules::factsOf(server.library, sprite, true).types.contains(QStringLiteral("Land")));
+    moveByHand(players[0], aura, players[0], ZoneNames::GRAVE);
+    const rules::CardFacts facts = serverrules::factsOf(server.library, sprite, true);
+    EXPECT_TRUE(facts.types.contains(QStringLiteral("Creature"))) << facts.types.join(' ').toStdString();
+    EXPECT_FALSE(facts.types.contains(QStringLiteral("Land"))) << facts.types.join(' ').toStdString();
+    EXPECT_TRUE(grantedManaOf(game, server.library, sprite).lines.isEmpty());
+    EXPECT_TRUE(combatKeywordsOf(server.library, sprite).contains(QStringLiteral("Flying")));
 }
 
 } // namespace

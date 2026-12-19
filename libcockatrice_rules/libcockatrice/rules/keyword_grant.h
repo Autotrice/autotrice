@@ -2,6 +2,7 @@
 #define COCKATRICE_RULES_KEYWORD_GRANT_H
 
 #include "card_script.h"
+#include "pt_static.h"
 #include "static_condition.h"
 #include "valid_selector.h"
 
@@ -25,11 +26,22 @@ namespace rules
 struct KeywordGrant
 {
     bool present = false; ///< a Continuous static with AddKeyword$
+    /// `AffectedZone$`: the zones the line applies in (Battlefield by default).
+    AffectedZones zones;
     ValidSelector affected;
     QStringList keywords; ///< each keyword as written, e.g. "First Strike"
     /// The `CheckSVar$` / `IsPresent$` gate; not conditional for a plain grant. Evaluate it with measure().
     StaticCondition condition;
-    QStringList unsupported; ///< stable reasons (`keyword:...`, `valid:...`, `param:...`, `affected:...`)
+    /// TOP-CARD-GATE: `TopCardOfLibraryIs$ <selector>`: the grant applies only while the top card of the controller's
+    /// library matches (Vampire Nocturnus). The server matches it against the live library on every call.
+    bool hasTopCard = false;
+    ValidSelector topCard;
+    /// SHARED-KEYWORDS: `SharedKeywordsZone$ <zones> | SharedRestrictions$ <selector>`: each AddKeyword$ is granted
+    /// only while some card in those zones matching the restriction has it (Cairn Wanderer, Soulflayer).
+    bool shared = false;
+    QStringList sharedZones;          ///< the zones named by SharedKeywordsZone$
+    ValidSelector sharedRestrictions; ///< SharedRestrictions$: which cards in those zones share their keywords
+    QStringList unsupported;          ///< stable reasons (`keyword:...`, `valid:...`, `param:...`, `affected:...`)
 
     [[nodiscard]] bool supported() const
     {
@@ -40,26 +52,35 @@ struct KeywordGrant
     /// @p battlefieldStatic: the line is a permanent's own `S:` line, so the parameterised keywords the server reads
     /// live from the board (isGrantableParamKeyword) are accepted. Animate's `Keywords$` and an Effect's statics keep
     /// the plain-keyword rule.
-    static KeywordGrant
-    parse(const ScriptAbility &ability, const QMap<QString, QString> &svars = {}, bool battlefieldStatic = false);
+    /// @p anyZone: read the line even when its `AffectedZone$` names no battlefield (the server's cross-zone reader).
+    static KeywordGrant parse(const ScriptAbility &ability,
+                              const QMap<QString, QString> &svars = {},
+                              bool battlefieldStatic = false,
+                              bool anyZone = false);
 };
 
 /**
  * What one `S:Mode$ Continuous | Affected$ <selector> | RemoveKeyword$ A & B` line takes away: the affected battlefield
  * permanents lose the named plain keywords while the static applies (Archetype of Aggression / Courage). The server
- * reads it in combatKeywordsOf. Gates, selectors that test keywords (the walk would loop), parameterised keywords and
- * any other parameter than the affected set, the zone and descriptive text leave the line unsupported.
+ * reads it in combatKeywordsOf.
+ *
+ * CANT-HAVE-KEYWORD: `CantHaveKeyword$ A & B` is the stronger half of the same line ("lose trample and can't have or
+ * gain trample"): the affected permanents lose the keyword and no grant can give it back while the line applies. The
+ * keywords are kept apart (`cantHave`) because the keyword walk applies them after every grant, so a later AddKeyword$
+ * loses to them whatever its timestamp. Gates, selectors that test keywords (the walk would loop), parameterised
+ * keywords and any other parameter than the affected set, the zone and descriptive text leave the line unsupported.
  */
 struct KeywordRemoval
 {
-    bool present = false; ///< a Continuous static with RemoveKeyword$
+    bool present = false; ///< a Continuous static with RemoveKeyword$ or CantHaveKeyword$
     ValidSelector affected;
-    QStringList keywords;    ///< each keyword as written, e.g. "First Strike"
+    QStringList keywords;    ///< each RemoveKeyword$ keyword as written, e.g. "First Strike"
+    QStringList cantHave;    ///< each CantHaveKeyword$ keyword as written
     QStringList unsupported; ///< stable reasons (`keyword:...`, `valid:...`, `param:...`, `affected:...`)
 
     [[nodiscard]] bool supported() const
     {
-        return present && unsupported.isEmpty() && !keywords.isEmpty();
+        return present && unsupported.isEmpty() && (!keywords.isEmpty() || !cantHave.isEmpty());
     }
     static KeywordRemoval parse(const ScriptAbility &ability);
 };
@@ -101,11 +122,11 @@ struct KeywordRemoval
  */
 struct ZoneKeywordGrant
 {
-    bool present = false;    ///< a Continuous static with AddKeyword$ and AffectedZone$ Hand, Stack or Graveyard
-    bool stack = false;      ///< AffectedZone$ Stack (spells on the stack); false for Hand
-    bool graveyard = false;  ///< AffectedZone$ Graveyard (cards in a graveyard): the hand reader skips these
-    ValidSelector affected;  ///< the cards in hand it names (`YouOwn`: their owner is the source's controller)
-    QStringList keywords;    ///< each keyword as written, e.g. "Cycling:2 W"
+    bool present = false;   ///< a Continuous static with AddKeyword$ and AffectedZone$ Hand, Stack or Graveyard
+    bool stack = false;     ///< AffectedZone$ Stack (spells on the stack); false for Hand
+    bool graveyard = false; ///< AffectedZone$ Graveyard (cards in a graveyard): the hand reader skips these
+    ValidSelector affected; ///< the cards in hand it names (`YouOwn`: their owner is the source's controller)
+    QStringList keywords;   ///< each keyword as written, e.g. "Cycling:2 W"
     /// STACK-GATE: the `CheckSVar$` / `Condition$` / `IsPresent$` gate of a stack grant; not conditional for a plain
     /// one.
     StaticCondition condition;
@@ -132,7 +153,7 @@ QString continuousAffectedSelector(const ScriptAbility &ability, QStringList &un
 bool effectZoneNames(const ScriptAbility &ability, const QString &zoneWord);
 
 /// Whether every zone `EffectZone$` names is one the server reads keyword and ability grant hosts from:
-/// Battlefield, Graveyard, Exile.
+/// Battlefield, Graveyard, Exile, Command.
 bool effectZonesWalked(const ScriptAbility &ability);
 
 /**

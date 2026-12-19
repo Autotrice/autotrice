@@ -20,6 +20,7 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/branch_spec.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/link_facts.h>
 #include <libcockatrice/rules/static_condition.h>
@@ -76,7 +77,7 @@ inline bool canGuardBuiltIn(const rules::ScriptAbility &link,
                             bool rememberedGate = false)
 {
     static const QSet<QString> apis = {"Draw",  "GainLife", "LoseLife", "Mill",    "PutCounter", "RemoveCounter",
-                                       "Token", "Pump",     "PumpAll",  "Destroy", "ChangeZone"};
+                                       "Token", "Pump",     "PumpAll",  "Destroy", "ChangeZone", "Sacrifice"};
     static const QSet<QString> asking = {"Optional",      "OptionalDecider", "UnlessCost",      "Choices", "Remember",
                                          "RememberDrawn", "RememberTokens",  "RememberChanged", "Upto"};
     if (!apis.contains(link.api)) {
@@ -104,6 +105,24 @@ inline bool canGuardBuiltIn(const rules::ScriptAbility &link,
     if (link.api == QLatin1String("PutCounter") || link.api == QLatin1String("RemoveCounter")) {
         const QString kind = link.param(QStringLiteral("CounterType")).trimmed();
         return !kind.isEmpty() && kind != QLatin1String("Any");
+    }
+    if (link.api == QLatin1String("Sacrifice")) {
+        // P6a: "sacrifice this" asks nobody (the parser's unpromptedPick says the same), so the guard can re-read its
+        // gate when the step is reached.
+        for (const auto &pair : rules::LinkGate::without(link).params) {
+            const QString value = pair.second.trimmed();
+            if (pair.first == QLatin1String("SubAbility") || pair.first.endsWith(QLatin1String("Description")) ||
+                pair.first == QLatin1String("AILogic")) {
+                continue;
+            }
+            if ((pair.first == QLatin1String("SacValid") &&
+                 (value == QLatin1String("Self") || value == QLatin1String("Card.Self"))) ||
+                (pair.first == QLatin1String("Amount") && value == QLatin1String("1"))) {
+                continue;
+            }
+            return false;
+        }
+        return true;
     }
     return true;
 }
@@ -355,6 +374,21 @@ inline bool readsPowerOrToughness(const QString &text, const QMap<QString, QStri
            all.contains(QLatin1String("Toughness"), Qt::CaseInsensitive);
 }
 
+/// The count a `ConditionCheckSVar$` gate names. Cost-paid facts the BoardView does not carry are read from the
+/// resolving spell's record: a `Count$AltCost.A.B` condition is answered from `altCostPaid` (CS3).
+inline bool conditionAmount(const rules::ScriptAbility &link, const EffectPlanContext &ctx, int *out)
+{
+    const QString name = link.param(QStringLiteral("ConditionCheckSVar")).trimmed();
+    const QString body = ctx.svars ? ctx.svars->value(name).trimmed() : QString();
+    if (ctx.spell && ctx.spell->getAltCostPaid() >= 0) {
+        if (const std::optional<QString> chosen =
+                rules::CountExpr::altCostResult(body, ctx.spell->getAltCostPaid() > 0)) {
+            return effectsupport::evalAmount(*chosen, ctx, out);
+        }
+    }
+    return effectsupport::amountOf(link, QStringLiteral("ConditionCheckSVar"), ctx, out);
+}
+
 /// A reader for `ConditionCheckSVar$` / `ConditionSVarCompare$` of @p link (the same two reads the resolver makes at
 /// planning, against the live board).
 inline Reader checkSvarReader(const rules::ScriptAbility &link, const EffectPlanContext &planning)
@@ -377,7 +411,7 @@ inline Reader checkSvarReader(const rules::ScriptAbility &link, const EffectPlan
         fresh.svars = svars.get();
         fresh.players = serverrules::livePlayers(planning.game);
         int left = 0;
-        if (!effectsupport::amountOf(link, QStringLiteral("ConditionCheckSVar"), fresh, &left)) {
+        if (!conditionAmount(link, fresh, &left)) {
             return Verdict::Unreadable;
         }
         int right = cmp.value;

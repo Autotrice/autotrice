@@ -1,14 +1,29 @@
 #ifndef COCKATRICE_RULES_VALID_SELECTOR_H
 #define COCKATRICE_RULES_VALID_SELECTOR_H
 
+#include <QHash>
 #include <QList>
 #include <QMap>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <optional>
 
 namespace rules
 {
+
+/**
+ * greatestPower: the greatest power among the compared cards of one board read, per controller. The compared set
+ * is the battlefield creatures (Forge's `greatestPower` pool); `allKnown` is false when one of them might have a
+ * greater power the server can't read (an unknown type line or power), which makes every comparison Unknown.
+ */
+struct PowerExtremes
+{
+    bool allKnown = false;
+    int allMax = 0;
+    QHash<int, int> maxByController; ///< controller id -> greatest power among their creatures
+    QSet<int> unknownControllers;    ///< controller id -> one of their creatures' power is unreadable
+};
 
 /**
  * What a selector needs to know about one card. The server fills it from Server_Card and the
@@ -138,6 +153,10 @@ struct CardFacts
     /// Q1c: `inZoneHand`, `inZoneGraveyard`, `inZoneExile`: the zone the card is in (`hand`, `grave`, `rfg`, ...);
     /// empty (unknown) where the caller did not read it.
     QString zoneName;
+    /// `TopLibrary` / `TopGraveyardCreature`: the card is the top card of its zone (first in a library and in a
+    /// graveyard, which is how the server keeps their order). topOfZoneKnown is false in other zones.
+    bool topOfZoneKnown = false;
+    bool isTopOfZone = false;
     /// `attackingYou`: the card attacks the resolving player or a planeswalker/battle that player controls.
     bool attackingYouKnown = false;
     bool attackingYou = false;
@@ -212,6 +231,10 @@ struct CardFacts
     /// dealt damage" record; marked damage clears at cleanup and on a zone change, which is when Forge forgets it too).
     bool dealtDamageKnown = false;
     bool dealtDamage = false;
+    /// `dealtDamageThisTurn` (damage the card DEALT this turn, not received): read from the turn history's per-object
+    /// damage record. dealtDamageByKnown is false where the history is not kept or was truncated.
+    bool dealtDamageByKnown = false;
+    bool dealtDamageByThisTurn = false;
     /// `equipped`: an Equipment is attached to the card. equippedKnown is false when an attached card's types are
     /// unknown.
     bool equippedKnown = false;
@@ -255,6 +278,40 @@ struct CardFacts
     bool drawnThisTurn = false;
     bool enteredThisTurn = false;
     QString enteredFromZone;
+    /// `suspended`: the card is a suspended card: face up in exile with a time counter on it (how the server keeps
+    /// suspend; a card that left exile is no longer suspended). Known from the card's zone and counters.
+    bool suspendedKnown = false;
+    bool suspended = false;
+    /// `AdventureCard`: the card has an Adventure half (`AlternateMode: Adventure` in its script). adventureCardKnown
+    /// is false when no script could be read (a token, a face-down card).
+    bool adventureCardKnown = false;
+    bool adventureCard = false;
+    /// `ThisTurnEnteredYourHand`: the card entered the resolving player's hand this turn. Known only while it is in
+    /// that hand: the turn history records moves by card and owner, not by the hand they went to.
+    bool enteredYourHandKnown = false;
+    bool enteredYourHand = false;
+    /// `CrewedThisTurn`: the Vehicle was crewed this turn (a turn-epoch record on the card, cleared when it leaves the
+    /// battlefield). crewedThisTurnKnown is false where the card's game is not read.
+    bool crewedThisTurnKnown = false;
+    bool crewedThisTurn = false;
+    /// `SaddledThisTurn`: the Mount/Vehicle was saddled this turn (the same kind of turn-epoch record as crew).
+    bool saddledThisTurnKnown = false;
+    bool saddledThisTurn = false;
+    /// `IsSuspected`: the permanent is suspected (CR 701.58, a designation the server keeps on the card).
+    bool suspectedKnown = false;
+    bool isSuspected = false;
+    /// `foretold`: the card was foretold (CR 702.143): exiled face down with the foretold record, cast later from
+    /// exile. foretoldKnown is false for a face-down card of another player, whose exile state the resolving player
+    /// can't see.
+    bool foretoldKnown = false;
+    bool foretold = false;
+    /// `prepared` / `IsPrepared`: the permanent is prepared (a designation the server keeps on the card).
+    bool preparedKnown = false;
+    bool prepared = false;
+    /// `ActivePlayerCtrl`: controlled by the player whose turn it is. activePlayerKnown is false where the game is not
+    /// read; the fact is only answered for battlefield permanents, whose controller the zone knows.
+    bool activePlayerKnown = false;
+    bool controlledByActivePlayer = false;
     /// CARDFACTS-NAME-MANACOST: the card's name (`Count$Valid ...$DifferentCardNames`) and printed mana cost as written
     /// (`2 W U/B`, empty for a token or land; `Count$Devotion`). Each Known flag is false where the server can't say
     /// (a face-down card's name, a card without a script), which makes the count unanswerable.
@@ -284,6 +341,13 @@ struct CardFacts
         bool changeling = false;
         QStringList types;
     };
+    /// Reference card's colours for `SharesColorWith <ref>` (full names, WUBRG order). `known` is true when every
+    /// object of the reference set has known colours; an empty list is a colourless reference.
+    struct ColorRef
+    {
+        bool known = false;
+        QStringList colors;
+    };
     NameRef sourceNameRef;               ///< bare / `Self`
     NameRef attachedHostNameRef;         ///< `Enchanted` / `Equipped`
     NameRef yourGraveyardNames;          ///< `YourGraveyard`
@@ -306,6 +370,38 @@ struct CardFacts
     NameRef triggeredCardNames;
     CreatureTypeRef targetedTypeRef;
     CreatureTypeRef triggeredCardTypeRef;
+    /// `SharesColorWith` references: bare / `Self`, `Enchanted` / `Equipped`, `ChosenCard`, `Imprinted`, `Targeted`
+    /// and `TriggeredCard` / `TriggeredCardLKICopy`.
+    ColorRef sourceColorRef;
+    ColorRef attachedHostColorRef;
+    ColorRef chosenCardColorRef;
+    ColorRef imprintedColorRef;
+    ColorRef targetedColorRef;
+    ColorRef triggeredCardColorRef;
+    /// `TriggeredCards`: the card is one of the batch cards of the ChangesZoneAll trigger being resolved. `known` is
+    /// true only while such a trigger resolves; outside one the property is unanswerable, never "every card".
+    bool triggeredCardsKnown = false;
+    bool isTriggeredCardsMember = false;
+    /// Q1b: `TriggeredCard` / `TriggeredAttacker` / `TriggeredNewCard` / `TriggeredTarget` as selector properties: the
+    /// card is that object of the offered trigger being resolved. known is true only while that trigger's event
+    /// supplied the object (a damage trigger that hit a player supplies no target card: it is known and matches no
+    /// card); outside a trigger's resolve it is false, so the property is unanswerable rather than "every card".
+    struct TriggerObjectRef
+    {
+        bool known = false;
+        bool isObject = false;
+    };
+    TriggerObjectRef triggeredCardObject;     ///< `TriggeredCard`: the event's card
+    TriggerObjectRef triggeredAttackerObject; ///< `TriggeredAttacker`: the attack or block trigger's attacker
+    TriggerObjectRef triggeredNewCardObject;  ///< `TriggeredNewCard`: the event's card in the zone it moved to
+    TriggerObjectRef triggeredTargetObject;   ///< `TriggeredTarget`: the permanent the event was aimed at
+    /// greatestPower: the board's creature powers, filled by the server from one shared board read. Empty (allKnown
+    /// false) where no board was read, so the comparison is Unknown rather than "everything".
+    PowerExtremes powerExtremes;
+    /// The player controlling this card, and the controller of the selector's source; -1 when not read. The
+    /// `greatestPowerControlledBy*` forms look their compared set up by these ids.
+    int controllerId = -1;
+    int sourceControllerId = -1;
 };
 
 /// CHOSEN-STATE: a face's colours as full names in WUBRG order, from its `Colors:` line (`red`, `white,blue`) when it
@@ -328,8 +424,9 @@ enum class Match
  * Forge's `Valid...` card expressions, the subset the server understands: comma-separated
  * alternatives of `Base[.prop+prop...]`, e.g. `Creature`, `Artifact,Enchantment`,
  * `Permanent.nonLand+OppCtrl`. Numeric tests (powerGE3, toughnessLE2, cmcGE4), withFlying style keyword tests,
- * attacking, blocking, nonToken and IsCommander / IsNotCommander are understood. Anything else (colors, X) makes the
- * selector unsupported, and the ability stays manual.
+ * attacking, blocking, nonToken and IsCommander / IsNotCommander are understood, as is the board-relative
+ * greatestPower (with the `ControlledBy` qualifiers). Anything else (colors, X) makes the selector unsupported, and
+ * the ability stays manual.
  */
 class ValidSelector
 {
@@ -367,6 +464,34 @@ public:
         Opponent,
     };
     static PlayerWord parsePlayerWord(const QString &text);
+
+    /// A player word with the properties Forge writes after a dot or a plus: the base word (with `Player.Opponent` /
+    /// `Player.Other` read as opponents) and `withMoreLandsThanYou`. A word with a property this does not know is
+    /// unsupported, so a caller never silently ignores it.
+    struct PlayerTerm
+    {
+        enum class Base
+        {
+            None,
+            You,
+            Player,
+            Opponent,
+        };
+        Base base = Base::None;
+        /// `withMoreLandsThanYou`: the player controls more lands than the source's controller.
+        bool moreLandsThanYou = false;
+
+        [[nodiscard]] bool isSupported() const
+        {
+            return base != Base::None;
+        }
+        /// Whether the base word allows a player who is (@p isController) the source's controller.
+        [[nodiscard]] bool allows(bool isController) const;
+        /// The more-lands property against @p hasMoreLands (unset: the board can't be read). Yes without the property;
+        /// Unknown never satisfies a restriction (a "can't" needs to be certain).
+        [[nodiscard]] Match moreLands(std::optional<bool> hasMoreLands) const;
+    };
+    static PlayerTerm parsePlayerTerm(const QString &text);
 
     [[nodiscard]] bool isSupported() const
     {
@@ -418,6 +543,10 @@ private:
 
     static Match matchTerm(const Term &term, const CardFacts &card, const std::optional<int> &boundX);
 };
+
+/// The selector a keyword's quality word names (`Hexproof:Black`, `Hexproof:Instant`): a bare colour word (or its
+/// `non`/`Colorless`/`MonoColor` kin) is the card's colour property (`Card.Black`), anything else is read as written.
+ValidSelector keywordQualitySelector(const QString &quality);
 
 } // namespace rules
 

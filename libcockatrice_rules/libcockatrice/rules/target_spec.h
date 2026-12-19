@@ -15,8 +15,8 @@ namespace rules
  * A `ValidTgts$` expression split into the players and the cards it allows, e.g. `Any`,
  * `Player`, `Opponent`, `Creature,Player`, `Creature.OppCtrl`. `Any` is any player plus a
  * creature, planeswalker or battle. Player terms other than `Player`, `Opponent`,
- * `Player.Opponent`, `Player.Other` and `Player.Opponent+Active` are unsupported, as is anything the card selector
- * can't evaluate.
+ * `Player.Opponent`, `Player.Other`, `Player.Opponent+Active`, `Player.withMoreLandsThanYou` and
+ * `Opponent.withMoreLandsThanYou` are unsupported, as is anything the card selector can't evaluate.
  */
 struct TargetSpec
 {
@@ -29,6 +29,10 @@ struct TargetSpec
     Players players = None;
     /// `Player.Opponent+Active`: the targeted player must also be the one whose turn it is.
     bool activeOnly = false;
+    /// `Player.withMoreLandsThanYou` / `Opponent.withMoreLandsThanYou`: the targeted player must control more lands
+    /// than the source's controller (serverrules::controlsMoreLandsThanYou). A plain player term in the same list
+    /// lifts it, as it does for activeOnly.
+    bool moreLandsThanYou = false;
     bool hasCards = false;
     ValidSelector cards;
     /// The terms that allow cards, as written (`Any` included).
@@ -98,6 +102,21 @@ struct CounterKinds
  * (script_support.cpp).
  */
 QStringList targetCountReasons(const ScriptAbility &ability, const QMap<QString, QString> &svars);
+
+/**
+ * How many targets a link takes: `TargetMax$` (default 1) and `TargetMin$` (Forge's default: 0 when the link may take
+ * several targets, else 1). A bound written as an amount (`X`, `Count$Valid Creature`) is not an integer: it keeps its
+ * default and its key is listed in @ref amounts, so the caller can work it out from the board (the valid-target
+ * answer) or judge whether it can (targetCountReasons).
+ */
+struct TargetCountBounds
+{
+    int min = 1;
+    int max = 1;
+    QStringList amounts; ///< "TargetMin" / "TargetMax" when written as an amount
+};
+
+TargetCountBounds targetCountBounds(const ScriptAbility &ability);
 
 /// True when the link may take more than one target.
 bool mayTakeSeveralTargets(const ScriptAbility &ability);

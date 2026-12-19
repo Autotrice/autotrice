@@ -588,6 +588,18 @@ cockatrice_add_test(
 )
 cockatrice_add_test(
   NAME
+  server_shared_address_test
+  SOURCES
+  server_shared_address_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+cockatrice_add_test(
+  NAME
   server_forced_password_change_test
   SOURCES
   server_forced_password_change_test.cpp
@@ -742,6 +754,40 @@ cockatrice_add_test(
   LIBS
   libcockatrice_network_server_remote
   libcockatrice_rng
+  LABELS
+  server
+)
+cockatrice_add_test(
+  NAME
+  server_draft_test
+  SOURCES
+  server_draft_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  LABELS
+  server
+)
+cockatrice_add_test(
+  NAME
+  server_swiss_pods_test
+  SOURCES
+  server_swiss_pods_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  LABELS
+  server
+)
+cockatrice_add_test(
+  NAME
+  server_draft_event_test
+  SOURCES
+  server_draft_event_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
   LABELS
   server
 )

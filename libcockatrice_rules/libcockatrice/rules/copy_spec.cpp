@@ -80,14 +80,14 @@ struct Parser
     {
         static const QSet<QString> common = {"Defined", "ValidTgts", "TargetMin", "TargetMax", "Optional"};
         static const QSet<QString> permanent = {
-            "NumCopies",        "TokenTapped",     "TokenAttacking", "PumpKeywords",  "AddTypes",
-            "SetPower",         "SetToughness",    "PumpDuration",   "Populate",      "AddKeywords",
-            "NonLegendary",     "AtEOT",           "Controller",     "DefinedName",   "SetColor",
-            "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes", "RememberTokens"};
-        static const QSet<QString> clone = {"Choices",        "CloneTarget",      "Duration",        "AddTypes",
-                                            "SetPower",       "SetToughness",     "AddKeywords",     "NonLegendary",
-                                            "SetColor",       "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes",
-                                            "IntoPlayTapped", "ChoiceZone",       "NewName",         "TargetUnique"};
+            "NumCopies",      "TokenTapped",  "TokenAttacking", "PumpKeywords",     "AddTypes",        "SetPower",
+            "SetToughness",   "PumpDuration", "Populate",       "AddKeywords",      "NonLegendary",    "AtEOT",
+            "Controller",     "DefinedName",  "SetColor",       "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes",
+            "RememberTokens", "TgtZone",      "NewName",        "Choices"};
+        static const QSet<QString> clone = {
+            "Choices",        "CloneTarget",  "Duration", "AddTypes",         "SetPower",        "SetToughness",
+            "AddKeywords",    "NonLegendary", "SetColor", "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes",
+            "IntoPlayTapped", "ChoiceZone",   "NewName",  "TargetUnique",     "TgtZone"};
         static const QSet<QString> spell = {"Amount", "MayChooseTarget", "TargetType"};
         if (common.contains(key)) {
             return true;
@@ -341,12 +341,19 @@ struct Parser
             refuse(QStringLiteral("param:%1.Controller").arg(api));
             return;
         }
-        bool ok = who == QLatin1String("You") || who == QLatin1String("Opponent");
+        bool ok =
+            who == QLatin1String("You") || who == QLatin1String("Opponent") || who == QLatin1String("ParentTarget");
         if (who == QLatin1String("TriggeredCardController")) {
             ok = spec.defined.startsWith(QLatin1String("TriggeredCard")); // so the trigger is known to have a card
         } else if (spec.targetsController()) {
             ok = (spec.validTgts == QLatin1String("Player") || spec.validTgts == QLatin1String("Opponent")) &&
                  (!spec.defined.isEmpty() || !spec.definedName.isEmpty()) && spec.defined != QLatin1String("Targeted");
+        } else if (!ok) {
+            // Named players the copy handler resolves: the targeted card's controller, the controller of a card an
+            // earlier link remembered, the player a ChoosePlayer picked, and the parent link's target's controller.
+            static const QSet<QString> named = {"TargetedController", "RememberedController", "ChosenPlayer",
+                                                "ParentTarget"};
+            ok = named.contains(who);
         }
         if (!ok || spec.populate) {
             refuse(QStringLiteral("param:%1.Controller").arg(api));
@@ -416,6 +423,9 @@ struct Parser
             } else if (value != QLatin1String("Battlefield")) {
                 refuse(QStringLiteral("value:%1.ChoiceZone").arg(api));
             }
+        } else if (key == QLatin1String("TgtZone")) {
+            // Read from the line by the shared rules::TargetZones reader (target_spec.cpp), like ChangeZone and the
+            // counter families: the zones a target is chosen in. copy_permanent.cpp judges the values it can act on.
         } else if (key == QLatin1String("IntoPlayTapped")) {
             boolFlag(key, value, spec.intoPlayTapped);
         } else if (key == QLatin1String("TokenTapped")) {

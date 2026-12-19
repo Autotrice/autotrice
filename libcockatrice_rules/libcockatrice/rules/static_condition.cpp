@@ -1,4 +1,5 @@
 #include "static_condition.h"
+
 #include "gap_report.h"
 
 #include <QSet>
@@ -39,29 +40,39 @@ bool parseCompare(const QString &text, ConditionCompare &out)
         out.operandSVar.clear();
         return true;
     }
-    // An SVar name operand: a letter first, then letters, digits or underscores.
-    if (!rest.at(0).isLetter()) {
+    // The operand may be an SVar name (`GTY`) or an inline expression Forge evaluates when the condition is
+    // checked (`GECount$OppGreatestLifeTotal`, `GE Count$Valid Creature.YouCtrl`). What it means is judged with the
+    // face's SVars: unmeasurable() reports the ones the evaluator cannot read.
+    if (rest.isEmpty() || !rest.at(0).isLetter()) {
         return false;
-    }
-    for (const QChar c : rest) {
-        if (!c.isLetterOrNumber() && c != QLatin1Char('_')) {
-            return false;
-        }
     }
     out.operandSVar = rest;
     return true;
 }
 
+/// Whether a comma-separated `PresentZone$` list names @p zone.
+bool zoneListContains(const QString &zones, const QString &zone)
+{
+    for (const QString &raw : zones.split(QLatin1Char(','))) {
+        if (raw.trimmed() == zone) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Parameters that gate a static in ways this type doesn't express.
 bool isOtherConditionKey(const QString &key)
 {
-    static const QStringList keys = {"CheckThirdSVar", "ThirdSVarCompare",   "IsPresent3",          "PresentCompare3",
-                                     "PresentZone3",   "ConditionDefined",   "ConditionPresent",    "ConditionCompare",
-                                     "ConditionZone",  "ConditionCheckSVar", "ConditionSVarCompare"};
+    static const QStringList keys = {"IsPresent3",       "PresentCompare3",    "PresentZone3",
+                                     "ConditionDefined", "ConditionPresent",   "ConditionCompare",
+                                     "ConditionZone",    "ConditionCheckSVar", "ConditionSVarCompare"};
     return keys.contains(key);
 }
 
-bool holds(const ConditionCompare &cmp, const std::optional<int> &left, const std::optional<int> &operand,
+bool holds(const ConditionCompare &cmp,
+           const std::optional<int> &left,
+           const std::optional<int> &operand,
            Match &result)
 {
     if (!left) {
@@ -80,8 +91,82 @@ bool holds(const ConditionCompare &cmp, const std::optional<int> &left, const st
     return true;
 }
 
+/// R6b: @p name followed through plain SVar names to the expression a condition reads, without a `Count$` prefix.
+QString conditionCountForm(const QString &name, const QMap<QString, QString> &svars)
+{
+    QString text = name.trimmed();
+    for (int depth = 0; depth < 8 && !text.contains(QLatin1Char('$')) && svars.contains(text); ++depth) {
+        text = svars.value(text).trimmed();
+    }
+    return text.startsWith(QLatin1String("Count$")) ? text.mid(6) : text;
+}
+
+/// R6b: the counts a few Forge conditions read that have no CountExpr node yet (another slice owns that file):
+/// the greatest opponent life total, max speed and the fewest permanents one opponent controls.
+bool localConditionCount(const QString &form)
+{
+    return form == QLatin1String("OppGreatestLifeTotal") || form.startsWith(QLatin1String("MaxSpeed.")) ||
+           form.startsWith(QLatin1String("PlayerCountOpponents$LowestValid "));
+}
+
 std::optional<int> evalSVar(const QString &name, const BoardView &board, const QMap<QString, QString> &svars)
 {
+    // R6b: the counts above are read here, where a condition is evaluated. Everything else is the shared
+    // evaluator's, including ordinary SVar names.
+    const QString form = conditionCountForm(name, svars);
+    if (form == QLatin1String("OppGreatestLifeTotal")) {
+        if (board.playerStats.isEmpty()) {
+            return std::nullopt;
+        }
+        std::optional<int> best;
+        for (const PlayerStats &player : board.playerStats) {
+            if (player.you) {
+                continue;
+            }
+            if (!player.life) {
+                return std::nullopt; // one unknown life total makes the comparison unknown
+            }
+            best = best ? qMax(*best, *player.life) : *player.life;
+        }
+        return best.value_or(0);
+    }
+    if (form.startsWith(QLatin1String("MaxSpeed."))) {
+        // `Count$MaxSpeed.<at max speed>.<below it>` (CR 702.178): speed 4 is max.
+        const QStringList amounts = form.mid(9).split(QLatin1Char('.'));
+        bool okFast = false;
+        bool okSlow = false;
+        const int fast = amounts.value(0).toInt(&okFast);
+        const int slow = amounts.value(1).toInt(&okSlow);
+        if (!okFast || !okSlow || !board.yourSpeed) {
+            return std::nullopt;
+        }
+        // 4 duplicates Server_Player::MAX_SPEED (the rules library cannot see it); keep the two in step.
+        return *board.yourSpeed >= 4 ? fast : slow;
+    }
+    static const QString lowest = QStringLiteral("PlayerCountOpponents$LowestValid ");
+    if (form.startsWith(lowest)) {
+        // The fewest matching permanents any one opponent controls, "you" being that opponent.
+        const ValidSelector selector = ValidSelector::parse(form.mid(lowest.size()).trimmed());
+        if (!selector.isSupported() || board.allOpponentIds.isEmpty() ||
+            board.battlefieldControllers.size() != board.battlefield.size()) {
+            return std::nullopt;
+        }
+        std::optional<int> best;
+        for (int opponent : board.allOpponentIds) {
+            int count = 0;
+            for (int i = 0; i < board.battlefield.size(); ++i) {
+                CardFacts card = board.battlefield[i];
+                card.youControl = board.battlefieldControllers[i] == opponent;
+                const Match m = selector.matches(card);
+                if (m == Match::Unknown) {
+                    return std::nullopt;
+                }
+                count += m == Match::Yes ? 1 : 0;
+            }
+            best = best ? qMin(*best, count) : count;
+        }
+        return best;
+    }
     return CountExpr::parseAmount(name, svars).evaluate(board);
 }
 
@@ -115,8 +200,8 @@ std::optional<bool> measureNamed(const QString &name, const BoardView &board)
         return known ? std::optional<bool>(false) : std::nullopt;
     }
     if (name == QLatin1String("Delirium")) {
-        static const QStringList cardTypes = {"Artifact", "Battle",  "Creature", "Enchantment", "Instant",
-                                              "Kindred",  "Land",    "Planeswalker", "Sorcery"};
+        static const QStringList cardTypes = {"Artifact", "Battle", "Creature",     "Enchantment", "Instant",
+                                              "Kindred",  "Land",   "Planeswalker", "Sorcery"};
         QSet<QString> seen;
         for (const CardFacts &card : board.yourGraveyard) {
             if (!card.typesKnown) {
@@ -169,12 +254,12 @@ void parsePresenceScope(const ScriptAbility &ability, StaticCondition &result)
     }
     if (ability.has(QStringLiteral("PresentDefined"))) {
         result.presentSelfOnly = ability.param(QStringLiteral("PresentDefined")).trimmed() == QLatin1String("Self") &&
-                                 result.presentZone != QLatin1String("Hand");
+                                 !zoneListContains(result.presentZone, QStringLiteral("Hand"));
         if (!result.presentSelfOnly) {
             result.reasons.append(QStringLiteral("param:PresentDefined"));
         }
     }
-    if (result.presentZone == QLatin1String("Hand")) {
+    if (zoneListContains(result.presentZone, QStringLiteral("Hand"))) {
         const QString selector = ability.param(QStringLiteral("IsPresent")).trimmed();
         if (selector == QLatin1String("Card.YouOwn") || selector == QLatin1String("Card.YouCtrl")) {
             if (result.presentPlayer == QLatin1String("Opponent")) {
@@ -245,10 +330,10 @@ bool ConditionCompare::test(int left, int right) const
 
 bool StaticCondition::isGateKey(const QString &key)
 {
-    static const QSet<QString> keys = {"Condition",         "CheckSVar",      "SVarCompare",    "CheckSecondSVar",
-                                       "SecondSVarCompare", "IsPresent",      "PresentCompare", "PresentZone",
-                                       "PresentPlayer",     "PresentDefined", "IsPresent2",     "PresentCompare2",
-                                       "PresentZone2",      "PresentPlayer2"};
+    static const QSet<QString> keys = {"Condition",         "CheckSVar",       "SVarCompare",      "CheckSecondSVar",
+                                       "SecondSVarCompare", "CheckThirdSVar",  "ThirdSVarCompare", "IsPresent",
+                                       "PresentCompare",    "PresentZone",     "PresentPlayer",    "PresentDefined",
+                                       "IsPresent2",        "PresentCompare2", "PresentZone2",     "PresentPlayer2"};
     return keys.contains(key);
 }
 
@@ -300,8 +385,8 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
         }
     }
     if (ability.kind == QLatin1String("AB")) {
-        // ACTIVATION-WORD: an activated ability's `PlayerTurn$ True`, `OpponentTurn$ True` and `Activation$ <word>` name
-        // the same conditions as `Condition$`. Only `AB$` lines read them (the server judges the gate when the
+        // ACTIVATION-WORD: an activated ability's `PlayerTurn$ True`, `OpponentTurn$ True` and `Activation$ <word>`
+        // name the same conditions as `Condition$`. Only `AB$` lines read them (the server judges the gate when the
         // ability is activated); a spell, trigger or static carrying them keeps them unread. One named condition fits
         // a line, so a second, different one makes the gate unsupported.
         const auto name = [&](const QString &key, const QString &condition) {
@@ -383,6 +468,25 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
         result.reasons.append(QStringLiteral("param:SecondSVarCompare"));
     }
 
+    // CheckThirdSVar$ / ThirdSVarCompare$: a third count expression, ANDed with the others.
+    if (ability.has(QStringLiteral("CheckThirdSVar"))) {
+        result.conditional = true;
+        result.hasThirdSVarCheck = true;
+        result.thirdSvarName = ability.param(QStringLiteral("CheckThirdSVar")).trimmed();
+        if (result.thirdSvarName.isEmpty()) {
+            result.reasons.append(QStringLiteral("param:CheckThirdSVar"));
+        }
+        if (ability.has(QStringLiteral("ThirdSVarCompare"))) {
+            const QString text = ability.param(QStringLiteral("ThirdSVarCompare"));
+            if (!parseCompare(text, result.thirdSvarCompare)) {
+                result.reasons.append(QStringLiteral("compare:") + text.trimmed());
+            }
+        }
+    } else if (ability.has(QStringLiteral("ThirdSVarCompare"))) {
+        result.conditional = true;
+        result.reasons.append(QStringLiteral("param:ThirdSVarCompare"));
+    }
+
     if (ability.has(QStringLiteral("IsPresent"))) {
         result.conditional = true;
         result.hasPresence = true;
@@ -391,7 +495,8 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
         if (selector == QLatin1String("Card.StrictlySelf")) {
             selector = QStringLiteral("Card.Self");
         }
-        result.presentSelector = ValidSelector::parse(selector);
+        result.presentSelector = ValidSelector::parse(selector, /*allowX=*/false, /*allowY=*/false,
+                                                      /*allowCombatRefs=*/true);
         for (const QString &part : result.presentSelector.unsupported) {
             result.reasons.append(QStringLiteral("selector:") + part);
         }
@@ -402,12 +507,21 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
             }
         }
         if (ability.has(QStringLiteral("PresentZone"))) {
-            const QString zone = ability.param(QStringLiteral("PresentZone")).trimmed();
-            if (zone == QLatin1String("Battlefield") || zone == QLatin1String("Graveyard") ||
-                zone == QLatin1String("Hand")) {
-                result.presentZone = zone;
-            } else {
-                result.reasons.append(QStringLiteral("zone:") + zone);
+            // A zone list: "as long as you control a Desert or there is one in your graveyard" is
+            // `PresentZone$ Battlefield,Graveyard`. Every listed zone must be one the board can see.
+            static const QSet<QString> known = {QStringLiteral("Battlefield"), QStringLiteral("Graveyard"),
+                                                QStringLiteral("Hand"), QStringLiteral("Exile")};
+            QStringList zones;
+            for (const QString &raw : ability.param(QStringLiteral("PresentZone")).split(QLatin1Char(','))) {
+                const QString zone = raw.trimmed();
+                if (!known.contains(zone)) {
+                    result.reasons.append(QStringLiteral("zone:") + zone);
+                } else if (!zones.contains(zone)) {
+                    zones.append(zone);
+                }
+            }
+            if (!zones.isEmpty()) {
+                result.presentZone = zones.join(QLatin1Char(','));
             }
         }
         parsePresenceScope(ability, result);
@@ -428,6 +542,9 @@ QStringList StaticCondition::unmeasurable(const QMap<QString, QString> &svars, b
 {
     QStringList missing;
     const auto check = [&](const QString &name) {
+        if (localConditionCount(conditionCountForm(name, svars))) {
+            return; // measured from the board by measure()
+        }
         const CountExpr expr = CountExpr::parseAmount(name, svars);
         if (!expr.isSupported()) {
             missing.append(expr.unsupported.isEmpty() ? QStringList{QStringLiteral("count:?")} : expr.unsupported);
@@ -449,6 +566,12 @@ QStringList StaticCondition::unmeasurable(const QMap<QString, QString> &svars, b
         check(secondSvarName);
         if (!secondSvarCompare.operandSVar.isEmpty()) {
             check(secondSvarCompare.operandSVar);
+        }
+    }
+    if (hasThirdSVarCheck && !thirdSvarName.isEmpty()) {
+        check(thirdSvarName);
+        if (!thirdSvarCompare.operandSVar.isEmpty()) {
+            check(thirdSvarCompare.operandSVar);
         }
     }
     if (hasPresence && !presentCompare.operandSVar.isEmpty()) {
@@ -478,6 +601,12 @@ StaticConditionCounts StaticCondition::measure(const BoardView &board, const QMa
             counts.secondSvarOperand = evalSVar(secondSvarCompare.operandSVar, board, svars);
         }
     }
+    if (hasThirdSVarCheck) {
+        counts.thirdSvar = evalSVar(thirdSvarName, board, svars);
+        if (!thirdSvarCompare.operandSVar.isEmpty()) {
+            counts.thirdSvarOperand = evalSVar(thirdSvarCompare.operandSVar, board, svars);
+        }
+    }
     if (hasPresence) {
         int total = 0;
         bool known = true;
@@ -502,24 +631,51 @@ StaticConditionCounts StaticCondition::measure(const BoardView &board, const QMa
                     }
                 }
             }
-        } else if (presentZone == QLatin1String("Hand")) {
-            total += yours ? board.yourHandSize : 0;
-            for (const int size : board.oppHandSizes) {
-                total += theirs ? size : 0;
+            if (board.exileKnown) {
+                for (const QList<CardFacts> *cards : {&board.yourExile, &board.oppExiles}) {
+                    for (const CardFacts &card : *cards) {
+                        if (card.isSource) {
+                            scan({card});
+                        }
+                    }
+                }
             }
-        } else if (presentZone == QLatin1String("Graveyard")) {
-            if (yours) {
-                scan(board.yourGraveyard);
-            }
-            if (theirs) {
-                scan(board.oppGraveyards);
-            }
-        } else if (presentPlayer.isEmpty()) {
-            scan(board.battlefield);
         } else {
-            for (const CardFacts &card : board.battlefield) {
-                if (card.youControl == yours) {
-                    scan({card});
+            // PresentZone$ may list several zones (a Desert on the battlefield or in the graveyard); every
+            // matching card in any of them counts.
+            for (const QString &raw : presentZone.split(QLatin1Char(','))) {
+                const QString zone = raw.trimmed();
+                if (zone == QLatin1String("Hand")) {
+                    total += yours ? board.yourHandSize : 0;
+                    for (const int size : board.oppHandSizes) {
+                        total += theirs ? size : 0;
+                    }
+                } else if (zone == QLatin1String("Graveyard")) {
+                    if (yours) {
+                        scan(board.yourGraveyard);
+                    }
+                    if (theirs) {
+                        scan(board.oppGraveyards);
+                    }
+                } else if (zone == QLatin1String("Exile")) {
+                    if (!board.exileKnown) {
+                        known = false; // the server did not list the exile
+                    } else {
+                        if (yours) {
+                            scan(board.yourExile);
+                        }
+                        if (theirs) {
+                            scan(board.oppExiles);
+                        }
+                    }
+                } else if (presentPlayer.isEmpty()) {
+                    scan(board.battlefield);
+                } else {
+                    for (const CardFacts &card : board.battlefield) {
+                        if (card.youControl == yours) {
+                            scan({card});
+                        }
+                    }
                 }
             }
         }
@@ -539,12 +695,18 @@ StaticConditionCounts StaticCondition::measure(const BoardView &board, const QMa
 Match StaticCondition::evaluate(const StaticConditionCounts &counts) const
 {
     if (!isSupported()) {
-        { reportGap(QStringLiteral("static:unknown"), QString()); return Match::Unknown; } // GAP-LOG-2
+        {
+            reportGap(QStringLiteral("static:unknown"), QString());
+            return Match::Unknown;
+        } // GAP-LOG-2
     }
     Match result = Match::Yes;
     if (!named.isEmpty()) {
         if (!counts.named) {
-            { reportGap(QStringLiteral("static:unknown"), QString()); return Match::Unknown; } // GAP-LOG-2
+            {
+                reportGap(QStringLiteral("static:unknown"), QString());
+                return Match::Unknown;
+            } // GAP-LOG-2
         }
         if (!*counts.named) {
             return Match::No;
@@ -553,7 +715,10 @@ Match StaticCondition::evaluate(const StaticConditionCounts &counts) const
     if (hasSVarCheck) {
         Match m;
         if (!holds(svarCompare, counts.svar, counts.svarOperand, m)) {
-            { reportGap(QStringLiteral("static:unknown"), QString()); return Match::Unknown; } // GAP-LOG-2
+            {
+                reportGap(QStringLiteral("static:unknown"), QString());
+                return Match::Unknown;
+            } // GAP-LOG-2
         }
         if (m == Match::No) {
             return Match::No;
@@ -562,7 +727,22 @@ Match StaticCondition::evaluate(const StaticConditionCounts &counts) const
     if (hasSecondSVarCheck) {
         Match m;
         if (!holds(secondSvarCompare, counts.secondSvar, counts.secondSvarOperand, m)) {
-            { reportGap(QStringLiteral("static:unknown"), QString()); return Match::Unknown; } // GAP-LOG-2
+            {
+                reportGap(QStringLiteral("static:unknown"), QString());
+                return Match::Unknown;
+            } // GAP-LOG-2
+        }
+        if (m == Match::No) {
+            return Match::No;
+        }
+    }
+    if (hasThirdSVarCheck) {
+        Match m;
+        if (!holds(thirdSvarCompare, counts.thirdSvar, counts.thirdSvarOperand, m)) {
+            {
+                reportGap(QStringLiteral("static:unknown"), QString());
+                return Match::Unknown;
+            } // GAP-LOG-2
         }
         if (m == Match::No) {
             return Match::No;
@@ -571,7 +751,10 @@ Match StaticCondition::evaluate(const StaticConditionCounts &counts) const
     if (hasPresence) {
         Match m;
         if (!holds(presentCompare, counts.present, counts.presentOperand, m)) {
-            { reportGap(QStringLiteral("static:unknown"), QString()); return Match::Unknown; } // GAP-LOG-2
+            {
+                reportGap(QStringLiteral("static:unknown"), QString());
+                return Match::Unknown;
+            } // GAP-LOG-2
         }
         if (m == Match::No) {
             return Match::No;

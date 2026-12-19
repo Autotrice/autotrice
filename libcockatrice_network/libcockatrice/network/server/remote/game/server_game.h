@@ -187,6 +187,16 @@ class Server_Game : public QObject
 {
     Q_OBJECT
     friend struct SimGameAccess; // tests/sim/sim_runner reads the reconnect snapshot
+public:
+    /// S2a2: the game's day/night state (CR 730). Only a `DayTime$ Neither` enter line changes it so far; it is kept
+    /// for the game and taken back with the resolve that set it.
+    enum class DayTime
+    {
+        Neither,
+        Day,
+        Night,
+    };
+
 private:
     struct RulesState;
     std::unique_ptr<RulesState> rules;
@@ -213,6 +223,10 @@ private:
     QList<int> gameTypes;
     int activePlayer, activePhase;
     int turnNumber = 0; ///< turns the current game has had, the current one included (0 before the first)
+    /// S2a2: day or night (CR 730), set by a `DayTime$ Neither` enter line; neither before the first such card.
+    DayTime dayTime = DayTime::Neither;
+    int startingPlayerId = -1;  ///< S2a2: who took the first turn (Forge `Count$StartingPlayer`)
+    QHash<int, int> turnsTaken; ///< S2a2: turns each player has taken (Forge `Count$YourTurns`)
     /// Winner of the start-of-game d20 roll-off; the first nextTurn() starts with them, then it is cleared.
     int rolledFirstPlayer = -1;
     bool onlyBuddies, onlyRegistered;
@@ -226,9 +240,13 @@ private:
     bool commanderRules;
     bool automateCardEffects;
     bool prereleaseEvent;        ///< this game is a prerelease event lobby
+    bool draftEvent;             ///< this game runs a Draft Commander draft before it starts
+    bool draftComplete = false;  ///< the draft is over; the game may start
+    bool sealedCommander;        ///< the prerelease event is a sealed Commander event
     int prereleaseEventId = -1;  ///< for a prerelease match game: its event's lobby game id
     QStringList reservedPlayers; ///< when set, only these users may sit as players
     int drawOfferedBy = -1;      ///< a prerelease match: the player with a pending draw offer
+    QSet<int> drawAcceptedBy;    ///< a Commander pod: players who accepted the pending draw offer
     /// Events of the command being processed that may trigger cards; offerTriggers() turns them into trigger
     /// offers once the command is finished. Kept on Server_Game for friend class EnterBatch.
     QList<TriggerEvent> pendingTriggerEvents;
@@ -310,6 +328,12 @@ private:
                             bool omniscient) const;
     Event_GameStateChanged
     createGameStateChangedEvent(Server_AbstractParticipant *recipient, bool omniscient, bool withUserInfo) const;
+    /// The connection address a participant's entry was joined with, or an empty string.
+    static QString participantAddress(const Server_AbstractParticipant *participant);
+    /// Tells @p participant, privately, how many participants share its address.
+    void sendSharedAddressCount(Server_AbstractParticipant *participant);
+    /// Tells everyone behind @p address except @p except their new shared-address count.
+    void sendSharedAddressCountUpdates(const QString &address, Server_AbstractParticipant *except = nullptr);
     QList<Server_AbstractParticipant *> getParticipantsInSeatOrder() const;
     void reseatPlayers(const QList<Server_AbstractParticipant *> &orderedParticipants, bool randomized);
     void storeGameInformation();
@@ -343,6 +367,9 @@ public:
         return gameStarted;
     }
     int getPlayerCount() const;
+    /// How many participants in this game share @p participant's connection address, itself included.
+    /// An unset address never groups (returns 1). Read on the game thread.
+    int getSharedAddressCount(const Server_AbstractParticipant *participant) const;
     /// Total cards across all players' zones. Takes gameMutex itself.
     int getCardsInGame() const;
     int getSpectatorCount() const;
@@ -652,6 +679,11 @@ public:
     /// created token entering) and forgets every other event. Appends created (playerId, cardId) offers to
     /// @p createdOut when provided.
     void offerZoneBatches(GameEventStorage &ges, QList<QPair<int, int>> *createdOut = nullptr);
+    /// Offers only the pending SpellCast triggers of @p cardId's cast, leaving the other events for the command, and
+    /// returns the offers made. A free cast inside a resolve notes them like any other cast, but the prompt answer
+    /// that completes the resolve offers only the automated-command events; the effect that made the cast raises
+    /// them with this and keeps the offers for its undo.
+    QList<QPair<int, int>> offerCastTriggers(GameEventStorage &ges, int cardId);
     bool isTurnOrderReversed() const
     {
         return turnOrderReversed;
@@ -804,6 +836,24 @@ public:
     {
         return turnNumber;
     }
+    /// S2a2: who took the first turn (Forge `Count$StartingPlayer`), -1 before the first turn.
+    int getStartingPlayer() const
+    {
+        return startingPlayerId;
+    }
+    /// S2a2: how many turns @p playerId has taken (Forge `Count$YourTurns`), extra turns included.
+    int getTurnsTaken(int playerId) const
+    {
+        return turnsTaken.value(playerId);
+    }
+    DayTime getDayTime() const
+    {
+        return dayTime;
+    }
+    void setDayTime(DayTime value)
+    {
+        dayTime = value;
+    }
     /// D5 DURATION-SWEEP: ends every timed effect that is over at @p moment: until-end-of-turn buffs, effect statics
     /// and delayed triggers, and (after a TurnStart sweep) control gained for a turn. Each group that ends is announced
     /// in one notice and sent before the next ends, so @p ges comes back empty. TurnEnd and TurnStart are swept from
@@ -953,12 +1003,26 @@ public:
     {
         return prereleaseEvent;
     }
+    bool isDraftEvent() const
+    {
+        return draftEvent;
+    }
+    bool isDraftComplete() const
+    {
+        return draftComplete;
+    }
+    /** @brief The draft is over: the Draft Commander game may start. Takes gameMutex. */
+    void setDraftComplete(bool complete);
+    bool isSealedCommander() const
+    {
+        return sealedCommander;
+    }
     int getPrereleaseEventId() const
     {
         return prereleaseEventId;
     }
     /** @brief Marks this game as a match of prerelease event @p eventId that only @p players may sit in. */
-    void setPrereleaseMatch(int eventId, const QStringList &players);
+    void setPrereleaseMatch(int eventId, const QStringList &players, bool commanderSealed = false);
 
     /** @brief The match result strategy (non-owning). */
     Server_MatchResultStrategy *getMatchResultStrategy() const

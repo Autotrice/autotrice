@@ -372,7 +372,9 @@ TEST_F(DelayedTriggerTest, SupportCheck)
     EXPECT_TRUE(parse("Carry").supported());
     EXPECT_TRUE(parse("Odd").reasons.contains("delayed:ChangesZone.ValidCard")) << "it carries no card to watch";
     EXPECT_TRUE(parse("Odd").reasons.contains("delayed:ChangesZone.Origin"));
-    EXPECT_TRUE(parse("Triggered").reasons.contains("delayed:RememberObjects.TriggeredCardLKICopy"));
+    const DelayedTriggerSpec triggered = parse("Triggered");
+    EXPECT_TRUE(triggered.supported()) << triggered.reasons.join(",").toStdString();
+    EXPECT_EQ(triggered.triggeredObject, DelayedTriggerSpec::TriggeredObject::Card);
     EXPECT_FALSE(parse("Clean").supported());
     EXPECT_TRUE(parse("Param").reasons.contains("param:DelayedTrigger.Bogus"));
     // A link that is not an SVar (an A: line) names its reason.

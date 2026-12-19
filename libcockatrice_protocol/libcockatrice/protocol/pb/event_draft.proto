@@ -1,0 +1,44 @@
+syntax = "proto2";
+import "game_event.proto";
+import "command_prerelease_pool.proto";
+
+// Draft Commander events: the seated players of a draft game lobby draft first, then build Commander decks
+// from their pools and start the game as one Commander pod. The packs are collated by the clients (as a
+// prerelease kit is) and submitted to the server, which only deals, picks and passes them.
+
+// Broadcast in the lobby when the host starts the draft.
+message Event_DraftStarted {
+    extend GameEvent {
+        optional Event_DraftStarted ext = 2055;
+    }
+    optional string set_code = 1;
+    optional uint32 packs = 2;
+    // passing order
+    repeated string seat = 3;
+    // the custom cube, empty when the packs come from set_code
+    repeated PrereleasePoolCard cube = 4;
+    optional uint32 pack_size = 5;
+    // seconds to pick, shown by the clients (not enforced yet)
+    optional uint32 pick_seconds = 6;
+}
+
+// Sent privately to one player: their pack, or that they wait, or their finished pool.
+message Event_DraftState {
+    extend GameEvent {
+        optional Event_DraftState ext = 2056;
+    }
+    // 1-based pack round and pick in the round; 0 before the first pack is dealt
+    optional uint32 pack_round = 1;
+    optional uint32 pick_number = 2;
+    // the pack in front of this player
+    repeated PrereleasePoolCard pack = 3;
+    // this player already picked in the current wave and waits for the others
+    optional bool picked = 4;
+    // no pack to pick right now (packs still being submitted, or between waves)
+    optional bool waiting = 5;
+    // the draft is over; pool holds everything this player drafted
+    optional bool complete = 6;
+    repeated PrereleasePoolCard pool = 7;
+    // seconds left in this pick, when the clock is shown
+    optional uint32 seconds_left = 8;
+}

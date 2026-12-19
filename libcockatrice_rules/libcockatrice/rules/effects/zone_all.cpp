@@ -5,6 +5,7 @@
 #include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../player_spec.h"
+#include "../repeat_each.h"
 #include "../target_spec.h"
 #include "../valid_selector.h"
 #include "../zone_move_spec.h"
@@ -107,8 +108,9 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
     if (ability.has(QStringLiteral("Defined"))) {
         const QString who = ability.param(QStringLiteral("Defined")).trimmed();
         const PlayerSpec spec = PlayerSpec::parse(who);
-        const bool namedPlayer =
-            who == QLatin1String("You") || who == QLatin1String("Opponent") || who == QLatin1String("Player");
+        // Q8a: a RepeatEach iteration's player is a resolved player form, like You/Opponent/Player.
+        const bool namedPlayer = who == QLatin1String("You") || who == QLatin1String("Opponent") ||
+                                 who == QLatin1String("Player") || isRememberedPlayer(who);
         const bool chainPlayer = who == QLatin1String("Targeted") || who == QLatin1String("TargetedPlayer") ||
                                  who == QLatin1String("TargetedController") || who == QLatin1String("ParentTarget") ||
                                  spec.usesTriggered();
@@ -181,13 +183,11 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
                          (!ability.has(QStringLiteral("TargetMin")) || !ability.has(QStringLiteral("TargetMax")) ||
                           minTargets <= maxTargets);
     }
-    if (!ability.has(QStringLiteral("ChangeType"))) {
-        reasons.append(QStringLiteral("valid:ChangeZoneAll.nothing-valid"));
-    } else {
-        const bool xReadable = selectorXReadable(svars);
-        for (const QString &alt : spec.changeType.split(QLatin1Char(','))) {
-            checkChangeTypeAlternative(alt.trimmed(), playerTargeted, xReadable, reasons);
-        }
+    // A missing ChangeType$ is every card, as the resolver reads it (zone_all_handler.cpp).
+    const bool xReadable = selectorXReadable(svars);
+    for (const QString &alt :
+         (spec.changeType.isEmpty() ? QStringLiteral("Card") : spec.changeType).split(QLatin1Char(','))) {
+        checkChangeTypeAlternative(alt.trimmed(), playerTargeted, xReadable, reasons);
     }
     // UseAllOriginZones$ True: every listed origin zone is moved, not one chosen. Hand + graveyard (+ battlefield)
     // shuffled into the library is resolved.
@@ -298,7 +298,7 @@ QStringList checkSacrificeAll(const ScriptAbility &ability, bool playerChosen)
         // no earlier link produces them); each goes to its owner's graveyard from its controller's battlefield.
         const bool readable = spec.kind == DefinedSpec::Self || spec.kind == DefinedSpec::Enchanted ||
                               spec.kind == DefinedSpec::Equipped || spec.kind == DefinedSpec::Remembered ||
-                              spec.kind == DefinedSpec::Targeted;
+                              spec.kind == DefinedSpec::Targeted || spec.kind == DefinedSpec::ChosenCard;
         if (!readable) {
             // checkLinkParams may already have named it as defined:SacrificeAll.<form>.
             const QString reason = QStringLiteral("defined:SacrificeAll.") + spec.form;

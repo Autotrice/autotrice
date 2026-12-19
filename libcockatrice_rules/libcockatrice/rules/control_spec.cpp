@@ -2,6 +2,8 @@
 
 #include "defined_spec.h"
 
+#include <QSet>
+
 namespace rules
 {
 
@@ -161,11 +163,24 @@ void readKeywords(const ScriptAbility &line, ControlSpec &s)
     }
 }
 
+/// Keys of an activated ability that describe when or by whom it may be activated, not what it does: the activation
+/// gate reads them (ActivationRestriction / StaticCondition) where the ability is activated. A chain link has none.
+bool isActivationOnlyParam(const ScriptAbility &line, const QString &key)
+{
+    if (line.kind != QLatin1String("AB")) {
+        return false;
+    }
+    static const QSet<QString> keys = {QStringLiteral("ActivationPhases"), QStringLiteral("ActivationFirstCombat"),
+                                       QStringLiteral("ActivationZone"),   QStringLiteral("PlayerTurn"),
+                                       QStringLiteral("OpponentTurn"),     QStringLiteral("Activator")};
+    return keys.contains(key);
+}
+
 /// Reasons for every param the spec does not know. `known` are the keys this API reads.
 void flagUnknownParams(const ScriptAbility &line, const QStringList &known, ControlSpec &s)
 {
     for (const auto &p : line.params) {
-        if (!known.contains(p.first) && !isBenignParam(p.first)) {
+        if (!known.contains(p.first) && !isBenignParam(p.first) && !isActivationOnlyParam(line, p.first)) {
             addReason(s, QStringLiteral("param:") + p.first);
         }
     }

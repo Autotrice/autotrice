@@ -16,22 +16,28 @@ namespace rules
  * card effects share (Pump, Destroy, ChangeZone); the server side reads the same spec in
  * game/defined_resolver.h.
  *
- *  - `Self`: the effect's own permanent (an activated ability's or trigger's source).
- *  - `Targeted`, `ParentTarget`: the one target of the chain's targeted link.
+ *  - `Self`, `EffectSource`: the effect's own permanent (an activated ability's or trigger's source).
+ *  - `Targeted`, `ThisTargetedCard`: the one target of the chain's targeted link.
+ *  - `ParentTarget`: the one target of the targeted link just before this one (`parent`).
  *  - `Enchanted`, `Equipped`: the permanent the source is attached to.
- *  - `Remembered`: the cards an earlier link of the same resolve remembered.
+ *  - `Remembered`, `RememberedCard`, `Remembered.<selector>`: the cards an earlier link of the same resolve
+ *    remembered (the selector filters them).
+ *  - `Sacrificed`: the cards an activated ability's cost sacrificed, or an earlier `RememberSacrificed$` link.
  *  - `Valid <selector>`: every battlefield permanent matching the selector (only where the caller allows it).
  *  - `ValidGraveyard <selector>`: every card in a graveyard matching the selector (ChangeZone from a graveyard only).
  *
  *  - `TriggeredCard`, `TriggeredCardLKICopy`, `TriggeredNewCard`, `TriggeredNewCardLKICopy` (TRIG-CTX-b: for an
  * entering permanent the card in its new zone is the card itself): the permanent whose entering set the trigger off,
  * while it is still on the battlefield (DEFINED-MORE).
+ *  - `TriggeredCards`: the batch of a `ChangesZoneAll` trigger.
  *  - `A & B`: every card the parts name, in order, without duplicates (DEFINED-MORE). A part may be a player
  *    (`You`, `Player`, `Opponent`) for Pump only: it names no cards, and the server tracks no keyword on a player.
  *
  *  - `ChosenCard`: the cards a `ChooseCard` link of the same resolve chose, else the ones the source permanent keeps
  *    from an earlier resolve (CHOSEN-STATE).
  *  - `Imprinted`: the cards imprinted on the source permanent (`Imprint$ True` moves, `ImprintChosen$`; CHOSEN-STATE).
+ *  - `DiscardedCards`: the cards an activated ability's discard cost paid, as the objects they became
+ *    (COST-PAID-LKI). Only ChangeZone reads it.
  *
  * Anything else (`ImprintedController`, `You`...) is unsupported, and the reason names the form, so the ability
  * stays manual.
@@ -74,15 +80,30 @@ struct DefinedSpec
         TopOfLibrary,
         /// `ValidGraveyard <selector>`: every card in any player's graveyard matching the selector when the link
         /// resolves. Only `ChangeZone | Origin$ Graveyard` reads it (reasons() refuses it for every other API).
-        ValidGraveyard
+        ValidGraveyard,
+        /// COST-PAID-LKI: `DiscardedCards`: the cards the activated ability's discard cost paid, as the objects they
+        /// became. Only ChangeZone reads it (reasons() refuses it for every other API).
+        DiscardedCards,
+        /// R6a: `OriginalHost`: the card the ability was originally printed on. For a granted ability that is the
+        /// grantor (the static's source); for a printed one it is the ability's own source.
+        OriginalHost,
+        /// COST-PAID-LKI: `Sacrificed`: the cards an activated ability's cost sacrificed, or the cards an earlier
+        /// `RememberSacrificed$` link of this resolve remembered, as the objects they became.
+        Sacrificed,
+        /// COPY-BATCH: `TriggeredCards`: the matching cards of a `ChangesZoneAll` trigger's batch.
+        TriggeredCards
     };
 
     Kind kind = Unsupported;
     QString form;               ///< the value as written
-    ValidSelector selector;     ///< for ValidCards and ValidGraveyard
+    ValidSelector selector;     ///< for ValidCards, ValidGraveyard and a filtered Remembered
     QStringList selectorErrors; ///< what ValidSelector could not read, for ValidCards
     QList<DefinedSpec> parts;   ///< for Combined: the supported parts, in order
     PlayerSpec player;          ///< for PlayerPart
+    /// `ParentTarget`: the target of the targeted link just before this one, not this link's own target.
+    bool parent = false;
+    /// `EffectSource`: the effect's source object, even when it has left the battlefield.
+    bool effectSource = false;
 
     /// A Combined value that names players as well as cards (`You & Valid Permanent.YouCtrl`).
     [[nodiscard]] bool hasPlayerPart() const
@@ -101,12 +122,17 @@ struct DefinedSpec
     [[nodiscard]] bool isSupported() const
     {
         return kind != Unsupported && kind != TriggeredSource && kind != TopOfLibrary &&
-               ((kind != ValidCards && kind != ValidGraveyard) || selectorErrors.isEmpty());
+               ((kind != ValidCards && kind != ValidGraveyard && kind != Remembered) || selectorErrors.isEmpty());
     }
     /// Reads the chain's one target, so an earlier link must have drawn an arrow.
     [[nodiscard]] bool needsTarget() const
     {
         return kind == Targeted || anyPart(&DefinedSpec::needsTarget);
+    }
+    /// Reads the target of the link just before this one (`ParentTarget`).
+    [[nodiscard]] bool usesParentTarget() const
+    {
+        return parent || anyPart(&DefinedSpec::usesParentTarget);
     }
     /// Reads cards an earlier link of the same resolve remembered.
     [[nodiscard]] bool needsRemembered() const
@@ -137,6 +163,16 @@ struct DefinedSpec
     [[nodiscard]] bool usesTriggeredTargetCard() const
     {
         return kind == TriggeredTarget || anyPart(&DefinedSpec::usesTriggeredTargetCard);
+    }
+    /// Reads a ChangesZoneAll trigger's batch (`TriggeredCards`).
+    [[nodiscard]] bool usesTriggeredCards() const
+    {
+        return kind == TriggeredCards || anyPart(&DefinedSpec::usesTriggeredCards);
+    }
+    /// Reads the cards an activated ability's cost sacrificed or an earlier link remembered as sacrificed.
+    [[nodiscard]] bool usesSacrificed() const
+    {
+        return kind == Sacrificed || anyPart(&DefinedSpec::usesSacrificed);
     }
     /// The refusal reasons for @p api: empty when supported, else `defined:<api>.<form>` or the selector's `valid:`
     /// parts.

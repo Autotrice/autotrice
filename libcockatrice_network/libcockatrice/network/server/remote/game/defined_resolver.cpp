@@ -90,22 +90,53 @@ std::optional<Server_Card::DepartedView> departedMemoryOf(const EffectPlanContex
     }
     return left->departedMemoryAt(record.newCardZoneChanges - 1);
 }
+
+/// The cards "remembered" means for the link being planned. F3-5: an earlier link of this resolve wins; with none, the
+/// permanent's stored cards stand in. A card that moved since is no longer among them (it is a new object). Nullopt
+/// when only another resolve knows them.
+std::optional<QList<Server_Card *>> rememberedCardsOf(const EffectPlanContext &ctx)
+{
+    if (ctx.remembered && ctx.remembered->produced) {
+        return ctx.remembered->cards;
+    }
+    if (ctx.spell && ctx.spell->isOfferedTrigger() &&
+        ctx.spell->getOfferedTrigger() == rules::kImmediateTriggerOffer && ctx.spell->isRememberedKnown()) {
+        return ctx.spell->getRememberedCards(); // the cards a reflexive trigger carries (RememberObjects$)
+    }
+    if (const Server_Card *holder = memoryHolder(ctx)) {
+        return holder->getRememberedCards();
+    }
+    if (const auto departed = departedMemoryOf(ctx); departed && departed->known) {
+        return departed->cards; // F3-6: what it remembered as it left the battlefield
+    }
+    return std::nullopt;
+}
 } // namespace
 
-QString resolveCards(const rules::DefinedSpec &spec,
-                     const EffectPlanContext &ctx,
-                     const QString &zoneName,
-                     QList<EffectTarget> &out)
+namespace
 {
-    const QString where = zoneName == QLatin1String(ZoneNames::TABLE)     ? QStringLiteral("battlefield")
+QString resolveCardsIn(const rules::DefinedSpec &spec,
+                       const EffectPlanContext &ctx,
+                       const QString &zoneName,
+                       bool anywhere,
+                       QList<EffectTarget> &out)
+{
+    const QString where = anywhere                                        ? QStringLiteral("game")
+                          : zoneName == QLatin1String(ZoneNames::TABLE)   ? QStringLiteral("battlefield")
                           : zoneName == QLatin1String(ZoneNames::EXILE)   ? QStringLiteral("exile")
                           : zoneName == QLatin1String(ZoneNames::HAND)    ? QStringLiteral("hand")
                           : zoneName == QLatin1String(ZoneNames::DECK)    ? QStringLiteral("library")
                           : zoneName == QLatin1String(ZoneNames::COMMAND) ? QStringLiteral("command zone")
                                                                           : QStringLiteral("graveyard");
-    // One named card: it must be in the zone the link works on, and not already leaving it.
+    // One named card: it must be in the zone the link works on (any zone for a reveal), and not already leaving it.
     auto add = [&](Server_Card *card) -> QString {
-        if (card && zoneName == QLatin1String(ZoneNames::TABLE) && ctx.remembered &&
+        Server_CardZone *zone = card ? card->getZone() : nullptr;
+        auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+        if (!card || !zone || !holder || (!anywhere && zone->getName() != zoneName)) {
+            return QStringLiteral("%1 is not in the %2; resolve it by hand")
+                .arg(card ? nameOf(card) : spec.form, where);
+        }
+        if (zone->getName() == QLatin1String(ZoneNames::TABLE) && ctx.remembered &&
             ctx.remembered->enteringBattlefield.contains(card)) {
             Server_Player *enterer = ctx.remembered->enteringBattlefield.value(card);
             if (!enterer) {
@@ -118,12 +149,6 @@ QString resolveCards(const rules::DefinedSpec &spec,
             out.append({nullptr, card, enterer});
             return {};
         }
-        Server_CardZone *zone = card ? card->getZone() : nullptr;
-        auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
-        if (!card || !zone || !holder || zone->getName() != zoneName) {
-            return QStringLiteral("%1 is not on the %2; resolve it by hand")
-                .arg(card ? nameOf(card) : spec.form, where);
-        }
         if (ctx.isLeaving && ctx.isLeaving(card)) {
             return QStringLiteral("%1 would leave the %2 before this effect; resolve it by hand")
                 .arg(nameOf(card), where);
@@ -134,13 +159,43 @@ QString resolveCards(const rules::DefinedSpec &spec,
     using Kind = rules::DefinedSpec::Kind;
     switch (spec.kind) {
         case Kind::Self:
-            if (!ctx.sourcePermanent) {
-                return QStringLiteral("this effect needs its own card (Defined$ Self); resolve it by hand");
+            if (ctx.sourcePermanent) {
+                return add(ctx.sourcePermanent);
             }
-            return add(ctx.sourcePermanent);
+            if (spec.effectSource && ctx.spell && ctx.spell->isOfferedTrigger()) {
+                // EffectSource also names a source that has left the battlefield (the offer still records it).
+                if (Server_Card *source = ctx.spell->getOfferedTriggerSource()) {
+                    return add(source);
+                }
+            }
+            if (anywhere && ctx.spell && !ctx.spell->isOfferedTrigger()) {
+                return add(ctx.spell); // the spell itself, on the stack
+            }
+            return QStringLiteral("this effect needs its own card (Defined$ Self); resolve it by hand");
+        case Kind::OriginalHost: {
+            // R6a: the card the ability was printed on. A granted ability token keeps its grantor; a printed one's
+            // host is its own source (or the spell itself, for an ability activated off the battlefield).
+            Server_Card *host = ctx.spell ? ctx.spell->getOriginalHost() : nullptr;
+            if (!host) {
+                host = ctx.sourcePermanent;
+            }
+            if (!host && ctx.spell && !ctx.spell->isOfferedTrigger()) {
+                host = ctx.spell;
+            }
+            if (!host) {
+                return QStringLiteral("this effect needs the card that granted it (Defined$ OriginalHost), and it is "
+                                      "gone; resolve it by hand");
+            }
+            return add(host);
+        }
         case Kind::Targeted: {
-            QList<EffectTarget> named = ctx.targets;
-            if (named.isEmpty() && (ctx.targetCard || ctx.targetPlayer)) {
+            // ParentTarget is the targeted link just before this one (`ctx.parentTargets`), Targeted is the chain's
+            // target as the link's own context has it.
+            QList<EffectTarget> named = spec.parent ? ctx.parentTargets : ctx.targets;
+            if (named.isEmpty() && spec.parent && (ctx.parentTargetCard || ctx.parentTargetController)) {
+                named.append({nullptr, ctx.parentTargetCard, ctx.parentTargetController});
+            }
+            if (named.isEmpty() && !spec.parent && (ctx.targetCard || ctx.targetPlayer)) {
                 named.append({ctx.targetPlayer, ctx.targetCard, ctx.targetController});
             }
             if (named.isEmpty()) {
@@ -231,11 +286,27 @@ QString resolveCards(const rules::DefinedSpec &spec,
             }
             return add(named);
         }
+        case Kind::TriggeredCards: {
+            // COPY-BATCH: a ChangesZoneAll trigger's own matching cards, each still the object it was when the event
+            // fired (batchPtrs() drops the ones that moved since).
+            const QList<Server_Card *> cards =
+                ctx.spell ? ctx.spell->getOfferedEvent().batchPtrs() : QList<Server_Card *>();
+            if (cards.isEmpty()) {
+                return QStringLiteral(
+                    "this effect needs the cards of a batch trigger, and there are none; resolve it by hand");
+            }
+            for (Server_Card *card : cards) {
+                if (const QString reason = add(card); !reason.isEmpty()) {
+                    return reason;
+                }
+            }
+            return {};
+        }
         case Kind::Combined:
             // The union of the parts, in order, each card once. A part that can't be read refuses the whole value.
             for (const rules::DefinedSpec &part : spec.parts) {
                 QList<EffectTarget> found;
-                if (const QString reason = resolveCards(part, ctx, zoneName, found); !reason.isEmpty()) {
+                if (const QString reason = resolveCardsIn(part, ctx, zoneName, anywhere, found); !reason.isEmpty()) {
                     return reason;
                 }
                 for (const EffectTarget &each : found) {
@@ -255,35 +326,91 @@ QString resolveCards(const rules::DefinedSpec &spec,
                     "this effect acts on tokens made earlier in this resolve, which the server does not "
                     "do for this effect yet; resolve it by hand");
             }
-            // F3-5: an earlier link of this resolve wins; with none, the permanent's stored cards stand in. A card
-            // that moved since is no longer among them (it is a new object).
-            QList<Server_Card *> remembered;
-            if (ctx.remembered && ctx.remembered->produced) {
-                remembered = ctx.remembered->cards;
-            } else if (ctx.spell && ctx.spell->isOfferedTrigger() &&
-                       ctx.spell->getOfferedTrigger() == rules::kImmediateTriggerOffer &&
-                       ctx.spell->isRememberedKnown()) {
-                remembered =
-                    ctx.spell->getRememberedCards(); // the cards a reflexive trigger carries (RememberObjects$)
-            } else if (const Server_Card *holder = memoryHolder(ctx)) {
-                remembered = holder->getRememberedCards();
-            } else if (const auto departed = departedMemoryOf(ctx); departed && departed->known) {
-                remembered = departed->cards; // F3-6: what it remembered as it left the battlefield
-            } else {
+            const std::optional<QList<Server_Card *>> remembered = rememberedCardsOf(ctx);
+            if (!remembered) {
                 return QStringLiteral(
                     "this effect reads cards remembered by another resolve, which the server does not "
                     "keep; resolve it by hand");
             }
-            for (Server_Card *card : remembered) {
+            for (Server_Card *card : *remembered) {
                 if (zoneName == QLatin1String(ZoneNames::TABLE) &&
-                    !ctx.remembered->enteringBattlefield.contains(card) && leftSinceRemembered(ctx, card)) {
+                    !(ctx.remembered && ctx.remembered->enteringBattlefield.contains(card)) &&
+                    leftSinceRemembered(ctx, card)) {
                     continue; // the delayed trigger's card is another object now: nothing happens to it
+                }
+                if (!spec.selector.source.isEmpty() && ctx.library) {
+                    // A filtered remembering (`Remembered.Creature`): keep only what matches now.
+                    Server_CardZone *cardZone = card ? card->getZone() : nullptr;
+                    auto *cardHolder = cardZone ? qobject_cast<Server_Player *>(cardZone->getPlayer()) : nullptr;
+                    const rules::Match m = spec.selector.matches(
+                        serverrules::factsOf(*ctx.library, card, cardHolder == ctx.caster,
+                                             ctx.sourcePermanent && card == ctx.sourcePermanent,
+                                             ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card));
+                    if (m == rules::Match::Unknown) {
+                        return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
+                            .arg(nameOf(card), spec.form);
+                    }
+                    if (m == rules::Match::No) {
+                        continue;
+                    }
                 }
                 if (const QString reason = add(card); !reason.isEmpty()) {
                     return reason;
                 }
             }
             return {};
+        }
+        case Kind::DiscardedCards: {
+            // COST-PAID-LKI: the cards an activated ability's discard cost paid, recorded as objects on the ability
+            // token. Only the same object is read (CR 400.7): a card that moved again since is not it.
+            if (!ctx.spell) {
+                return QStringLiteral("this effect reads a discarded card of another resolve; resolve it by hand");
+            }
+            const QList<RememberedObject> &objects = ctx.spell->getPaidDiscardedObjects();
+            if (objects.isEmpty()) {
+                return QStringLiteral("no card was discarded to pay for this; resolve it by hand");
+            }
+            for (const RememberedObject &object : objects) {
+                Server_Card *card = sameObject(object);
+                if (!card) {
+                    return QStringLiteral("the discarded card has moved since it was paid; resolve it by hand");
+                }
+                if (const QString reason = add(card); !reason.isEmpty()) {
+                    return reason;
+                }
+            }
+            return {};
+        }
+        case Kind::Sacrificed: {
+            // COST-PAID-LKI: the cards an activated ability's cost sacrificed, recorded as objects on the ability
+            // token, or the cards an earlier RememberSacrificed$ link of this resolve remembered. Only the same
+            // object is read (CR 400.7): a card that moved again since is not it.
+            QList<RememberedObject> objects;
+            if (ctx.spell) {
+                objects = ctx.spell->getPaidSacrificedObjects();
+            }
+            if (!objects.isEmpty()) {
+                for (const RememberedObject &object : objects) {
+                    Server_Card *card = sameObject(object);
+                    if (!card) {
+                        return QStringLiteral("the sacrificed card has moved since it was paid; resolve it by hand");
+                    }
+                    if (const QString reason = add(card); !reason.isEmpty()) {
+                        return reason;
+                    }
+                }
+                return {};
+            }
+            if (ctx.remembered && ctx.remembered->produced) {
+                for (Server_Card *card : ctx.remembered->cards) {
+                    if (const QString reason = add(card); !reason.isEmpty()) {
+                        return reason;
+                    }
+                }
+                return {};
+            }
+            return QStringLiteral("this effect reads a card sacrificed earlier, and this resolve has none; "
+                                  "resolve it by hand");
         }
         case Kind::ChosenCard:
         case Kind::Imprinted: {
@@ -375,8 +502,15 @@ QString resolveCards(const rules::DefinedSpec &spec,
             return {};
         }
         case Kind::ValidCards: {
-            if (zoneName != QLatin1String(ZoneNames::TABLE) || !spec.isSupported() || !ctx.library) {
+            if ((!anywhere && zoneName != QLatin1String(ZoneNames::TABLE)) || !spec.isSupported() || !ctx.library) {
                 return QStringLiteral("Defined$ %1 is not resolved by the server yet").arg(spec.form);
+            }
+            // `IsRemembered` in the selector: the cards this resolve remembered. Tokens an earlier link is about to
+            // make are not on the board yet, so with any pending the answer stays unknown.
+            std::optional<QList<Server_Card *>> remembered;
+            if (spec.form.contains(QLatin1String("IsRemembered")) &&
+                !(ctx.remembered && !ctx.remembered->pendingTokenGroups.isEmpty())) {
+                remembered = rememberedCardsOf(ctx);
             }
             for (Server_Player *player : ctx.players) {
                 Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
@@ -384,10 +518,15 @@ QString resolveCards(const rules::DefinedSpec &spec,
                     if (!serverrules::exists(permanent)) {
                         continue;
                     }
-                    const rules::Match m = spec.selector.matches(
+                    rules::CardFacts facts =
                         serverrules::factsOf(*ctx.library, permanent, player == ctx.caster,
                                              ctx.sourcePermanent && permanent == ctx.sourcePermanent,
-                                             ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent));
+                                             ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent);
+                    if (remembered) {
+                        facts.rememberedKnown = true;
+                        facts.isRemembered = remembered->contains(permanent);
+                    }
+                    const rules::Match m = spec.selector.matches(facts);
                     if (m == rules::Match::Unknown) {
                         return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
                             .arg(nameOf(permanent), spec.form);
@@ -428,6 +567,20 @@ QString resolveCards(const rules::DefinedSpec &spec,
             break;
     }
     return QStringLiteral("Defined$ %1 is not resolved by the server yet").arg(spec.form);
+}
+} // namespace
+
+QString resolveCards(const rules::DefinedSpec &spec,
+                     const EffectPlanContext &ctx,
+                     const QString &zoneName,
+                     QList<EffectTarget> &out)
+{
+    return resolveCardsIn(spec, ctx, zoneName, false, out);
+}
+
+QString resolveCardsAnywhere(const rules::DefinedSpec &spec, const EffectPlanContext &ctx, QList<EffectTarget> &out)
+{
+    return resolveCardsIn(spec, ctx, QString(), true, out);
 }
 
 QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &ctx, QList<Server_Player *> &out)
@@ -646,6 +799,40 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
                 }
             }
             return {};
+        case Kind::OpponentOf: {
+            // The opponents of the player the inner form names: everyone else still in the game.
+            QList<Server_Player *> named;
+            const QString reason = resolvePlayers(rules::PlayerSpec::parse(spec.innerForm), ctx, named);
+            if (!reason.isEmpty()) {
+                return reason;
+            }
+            if (named.isEmpty()) {
+                return QStringLiteral("Defined$ %1 names no player to take opponents of; resolve it by hand")
+                    .arg(spec.form);
+            }
+            for (Server_Player *p : ctx.players) {
+                if (!named.contains(p)) {
+                    out.append(p);
+                }
+            }
+            return {};
+        }
+        case Kind::LostLifeThisTurn: {
+            // Players who lost life this turn, from the turn history (kept only while the game automates).
+            if (!ctx.game || !ctx.game->getAutomateCardEffects()) {
+                return QStringLiteral("Defined$ %1 needs this turn's history; resolve it by hand").arg(spec.form);
+            }
+            const auto history = ctx.game->getTurnHistory();
+            if (!history) {
+                return QStringLiteral("Defined$ %1 needs this turn's history; resolve it by hand").arg(spec.form);
+            }
+            for (Server_Player *p : ctx.players) {
+                if (history->lifeLost.value(p->getPlayerId()) > 0) {
+                    out.append(p);
+                }
+            }
+            return {};
+        }
         case Kind::HighestLife: {
             // D4: the players tied for the highest life total among everyone still in the game.
             int highest = 0;

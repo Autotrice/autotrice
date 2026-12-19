@@ -175,8 +175,7 @@ void ensureStaticIndex(BoardEvalCache &cache)
                 if (ability.has(QStringLiteral("RemoveKeyword"))) {
                     cache.anyRemoveKeyword = true;
                 }
-                if (ability.api == QLatin1String("Continuous") &&
-                    (ability.has(QStringLiteral("AddType")) || rules::TypeRemoval::isOn(ability))) {
+                if (ability.api == QLatin1String("Continuous") && rules::TypeGrant::isOn(ability)) {
                     ref.hasTypeGrant = true;
                 }
                 if (ability.api == QLatin1String("Continuous") &&
@@ -186,6 +185,10 @@ void ensureStaticIndex(BoardEvalCache &cache)
                 if (ability.has(QStringLiteral("AddStaticAbility")) && !ability.has(QStringLiteral("Station"))) {
                     ref.hasStaticGrantor = true;
                     cache.anyStaticGrantor = true;
+                }
+                if (ability.has(QStringLiteral("AddReplacementEffect")) ||
+                    ability.has(QStringLiteral("AddReplacementEffects"))) {
+                    cache.anyReplacementGrantor = true;
                 }
                 if (ability.api == QLatin1String("CantTarget")) {
                     ref.hasCantTarget = true;
@@ -211,7 +214,9 @@ void ensureStaticIndex(BoardEvalCache &cache)
     }
 
     const std::pair<const char *, QString> offBoard[] = {{ZoneNames::GRAVE, QStringLiteral("Graveyard")},
-                                                         {ZoneNames::EXILE, QStringLiteral("Exile")}};
+                                                         {ZoneNames::EXILE, QStringLiteral("Exile")},
+                                                         {ZoneNames::COMMAND, QStringLiteral("Command")},
+                                                         {ZoneNames::STACK, QStringLiteral("Stack")}};
     for (Server_Player *player : players) {
         for (const auto &[zoneName, zoneWord] : offBoard) {
             const Server_CardZone *zone = player->getZones().value(zoneName, nullptr);
@@ -242,6 +247,10 @@ void ensureStaticIndex(BoardEvalCache &cache)
                         if (ability.has(QStringLiteral("AddStaticAbility")) &&
                             !ability.has(QStringLiteral("Station"))) {
                             cache.anyStaticGrantor = true;
+                        }
+                        if (ability.has(QStringLiteral("AddReplacementEffect")) ||
+                            ability.has(QStringLiteral("AddReplacementEffects"))) {
+                            cache.anyReplacementGrantor = true;
                         }
                         if (ability.has(QStringLiteral("AddTrigger"))) {
                             cache.anyTriggerGrant = true;

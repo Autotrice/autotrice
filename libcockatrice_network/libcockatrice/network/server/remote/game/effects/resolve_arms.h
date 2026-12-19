@@ -70,6 +70,8 @@ struct Step
     /// LeaveBattlefield: the owner's zone the cards go to, and where in it (-1 is the bottom)
     QString destination = ZoneNames::GRAVE;
     int x = 0;
+    /// LeaveBattlefield: the cards are shuffled into `destination` after the move (undo then refuses)
+    bool shuffle = false;
     /// LeaveBattlefield: the cards are sacrificed (noted for Mode$ Sacrificed triggers and TurnHistory::sacrifices)
     bool sacrificed = false;
     /// LeaveBattlefield: the permanent whose exploit ability this sacrifice is (Mode$ Exploited); null otherwise
@@ -90,6 +92,9 @@ struct Step
     /// `tokenGroup`; a NamedCounter or Pump step with the same id (no card) puts its counters or template buff on each
     /// matching token (if `tokenScripts` is non-empty, only tokens whose script is in `tokenScripts`).
     int tokenGroup = -1;
+    /// IMPRINT-TOKENS: the tokens this CreateTokens step makes are imprinted on the resolving source permanent, where
+    /// a later link of the resolve reads them as `Defined$ Imprinted` (`ImprintTokens$ True`).
+    bool imprintOnSource = false;
     QSet<QString> tokenScripts = {};
     /// CreateTokens: TOKEN-ATTACKING: the tokens join the combat attacking this player (and planeswalker/battle, or -1)
     bool attackIn = false;
@@ -101,6 +106,8 @@ struct Step
     QList<std::pair<int, int>> noUntap = {};
     /// Handler: an effect planned by a registered EffectHandler
     std::shared_ptr<PlannedEffect> effect = {};
+    /// LeaveBattlefield: the follow-up links of a Moved replacement, run after the move with their own undo
+    QList<std::shared_ptr<PlannedEffect>> followUps = {};
     /// Damage, CardCounter (loyalty), Life: the step is damage dealt by a DealDamage / DamageAll link, so
     /// DamageDone triggers watch it
     bool dealsDamage = false;

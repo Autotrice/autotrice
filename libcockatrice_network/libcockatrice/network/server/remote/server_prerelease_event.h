@@ -9,6 +9,7 @@
 #include "game/server_match_game_factory.h"
 #include "game/server_match_result_strategy.h"
 #include "server_swiss.h"
+#include "server_swiss_pods.h"
 
 #include <QList>
 #include <QMutex>
@@ -36,8 +37,11 @@ public:
 /**
  * One prerelease event, owned by its room and keyed by the lobby game's id. The host pairs each round with
  * Command_PrereleaseNextRound: round 1 registers everyone seated in the lobby, later rounds drop players who left it.
- * Every non-bye table becomes a 2-player match game (20 life, no commander rules, card automation when the server has
- * card scripts) that only the two paired players may sit in. Pairings and standings go to the lobby as game events.
+ * Every non-bye table becomes a match game that only its paired players may sit in. Pairings and standings go to the
+ * lobby as game events.
+ *
+ * A normal event plays 1v1 best-of-3 matches at 20 life. A sealed Commander event instead builds Commander decks and
+ * plays one 40-life Commander game per pod of up to four (commander rules on).
  */
 class Server_PrereleaseEvent : public Server_MatchGameFactory, public QEnableSharedFromThis<Server_PrereleaseEvent>
 {
@@ -45,7 +49,12 @@ public:
     /// A lobby holds at most this many players.
     static constexpr int kMaxPlayers = 128;
 
-    Server_PrereleaseEvent(Server_Room *room, int lobbyGameId, const QString &hostName);
+    Server_PrereleaseEvent(Server_Room *room, int lobbyGameId, const QString &hostName, bool commanderSealed = false);
+
+    bool isCommanderSealed() const
+    {
+        return commanderSealed;
+    }
 
     int getLobbyGameId() const
     {
@@ -68,9 +77,19 @@ public:
     bool reportResult(const swiss::MatchResult &result);
     /** Replaces a recorded result of the current round and sends the standings again. */
     bool correctResult(const swiss::MatchResult &result);
+    /** Records a finished Commander pod of the current round (sealed Commander events). */
+    bool reportPodResult(const swiss::PodResult &result);
+    /** Replaces a recorded pod result of the current round. */
+    bool correctPodResult(const swiss::PodResult &result);
     /** Host command: records or corrects @p table (1-based) of the current @p round and sends the standings. */
-    Response::ResponseCode
-    setResult(const QString &requester, int round, int table, int winsA, int winsB, int draws, bool agreedDraw);
+    Response::ResponseCode setResult(const QString &requester,
+                                     int round,
+                                     int table,
+                                     int winsA,
+                                     int winsB,
+                                     int draws,
+                                     bool agreedDraw,
+                                     const QStringList &winners = {});
 
     /** The match game of @p table (1-based) in @p round, or -1. */
     int matchGameId(int round, int table) const;
@@ -92,7 +111,9 @@ private:
     Server_Room *room;
     const int lobbyGameId;
     const QString hostName;
+    const bool commanderSealed;
     swiss::Event event;
+    swiss::PodEvent podEvent;
     swiss::RandBelow randBelow;
     QList<QList<int>> roundGameIds; ///< per round, the match game id of each table (-1 for a bye)
     mutable QMutex mutex;
@@ -147,6 +168,31 @@ private:
 
     void sendScore(Server_Game *game) const;
     void deliver() const;
+};
+
+/**
+ * The result keeper of one Commander pod game in a sealed Commander event: a single game, so the last player
+ * standing (or a draw when nobody is) ends the pod and goes to the event through a queued call on the room.
+ */
+class Server_CommanderPodMatchResult : public Server_MatchResultStrategy
+{
+public:
+    Server_CommanderPodMatchResult(QWeakPointer<Server_PrereleaseEvent> event, const QStringList &players);
+
+    bool onGameFinished(Server_Game *game, int playing, Server_AbstractPlayer *lastPlayer) override;
+    /** Ends the pod as an agreed draw, all remaining players having accepted (game mutex held). */
+    void agreeDraw(Server_Game *game);
+    bool isDecided() const
+    {
+        return decided;
+    }
+
+private:
+    QWeakPointer<Server_PrereleaseEvent> event;
+    const QStringList players;
+    bool decided = false;
+
+    void deliver(const swiss::PodResult &result) const;
 };
 
 #endif

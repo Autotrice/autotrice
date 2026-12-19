@@ -4,6 +4,7 @@
 #include "../server_room.h"
 #include "dump_zone_range.h"
 #include "effect_support.h"
+#include "effects/replacement_body.h"
 #include "game/server_abstract_participant.h"
 #include "game/server_arrowtarget.h"
 #include "game/server_combat.h"
@@ -63,6 +64,7 @@
 #include <libcockatrice/protocol/pb/command_roll_die.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_shuffle.pb.h>
 #include <libcockatrice/protocol/pb/context_concede.pb.h>
 #include <libcockatrice/protocol/pb/context_move_card.pb.h>
 #include <libcockatrice/protocol/pb/context_ready_start.pb.h>
@@ -419,6 +421,39 @@ void emitNativeAttachIfAttached(GameEventStorage &ges, Server_Card *card, const 
             ges.enqueueGameEvent(makeAttachCardEvent(card, parent), targetzone->getPlayer()->getPlayerId());
         }
     }
+}
+
+/// Mode$ Attached: notes that @p attachment became attached to @p host, with both sides' facts as they are now.
+/// cmdAttachCard is the one path every attach takes (a manual attach, an Attach or Equip resolve, a card or token
+/// entering attached), so one note covers them all.
+void noteAttachedEvent(Server_Game *game, Server_Card *attachment, Server_Card *host)
+{
+    if (!game || !attachment || !host || !game->getAutomateCardEffects()) {
+        return;
+    }
+    TriggerEvent event;
+    event.kind = rules::TriggerSpec::Event::Attached;
+    event.subject = attachment;
+    event.subjectZoneChanges = attachment->getZoneChanges();
+    event.name = attachment->getName();
+    event.activeFace = attachment->getActiveFace();
+    event.providerId = attachment->getProviderId();
+    event.faceDown = attachment->getFaceDown();
+    Server_CardZone *attachmentZone = attachment->getZone();
+    Server_CardZone *hostZone = host->getZone();
+    event.controllerId =
+        attachmentZone && attachmentZone->getPlayer() ? attachmentZone->getPlayer()->getPlayerId() : -1;
+    event.attachedTo = host;
+    event.attachedToZoneChanges = host->getZoneChanges();
+    event.attachedToControllerId = hostZone && hostZone->getPlayer() ? hostZone->getPlayer()->getPlayerId() : -1;
+    event.turnPlayerId = game->getActivePlayer();
+    const rules::CardScriptLibrary *library =
+        game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+    if (library) {
+        event.facts = serverrules::factsOf(*library, attachment, true, true);
+        event.attachedToFacts = serverrules::factsOf(*library, host, false);
+    }
+    game->noteTriggerEvent(event);
 }
 
 /// Updates EndOfTurnBuffs pointing at @p fromPlayerId / @p oldCardId to @p toPlayerId / @p newCardId
@@ -1823,6 +1858,8 @@ Response::ResponseCode Server_AbstractPlayer::takeBackBorrowedCast(const QShared
         }
         serverrules::PlayPermission permission = grant.permission;
         permission.cardId = granted->getId();
+        permission.cardZoneChanges = granted->getZoneChanges();
+        game->getPlayBook().giveBackLimit(granted); // the cast is taken back: its limit slot too
         game->getPlayBook().add(permission);
     }
     for (EffectStatic entry : cast->effects) {
@@ -1963,6 +2000,78 @@ Server_AbstractPlayer::cmdMoveCard(const Command_MoveCard &cmd, ResponseContaine
                 }
                 self->askNextMadness(ges);
                 return result != Response::RespOk ? result : madnessResult;
+            }
+        }
+    }
+
+    // S2a1: a Moved replacement that sends the card to another zone applies to a move made by hand too (a card that
+    // would die shuffled into its library, a resolving spell exiled instead of the graveyard, and the like). Only an
+    // unambiguous redirect changes the move; a move the server can't judge goes ahead exactly as before.
+    if (game->getAutomateCardEffects() && startPlayer == this && targetPlayer == this) {
+        auto *self = qobject_cast<Server_Player *>(this);
+        const rules::CardScriptLibrary *library =
+            game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+        if (self && library) {
+            const QString from = effectsupport::forgeZone(startZone->getName());
+            const QString to = effectsupport::forgeZone(targetZone->getName());
+            QMap<QPair<QString, int>, QList<const CardToMove *>> redirects; // (zone, position) -> cards
+            QList<const CardToMove *> plainMoves;
+            bool shuffle = false;
+            QList<std::shared_ptr<PlannedEffect>> followUpEffects;
+            const effectsupport::MoveFollowUpPlanner planFollowUp = [&](const effectsupport::MoveFollowUp &body) {
+                return effecthandlers::planMoveBodyFollowUp(game, *library, serverrules::livePlayers(game), {}, body,
+                                                            self, self, followUpEffects);
+            };
+            for (const CardToMove *move : cardsToMove) {
+                const Server_Card *card = startZone->getCard(move->card_id());
+                effectsupport::MoveVerdict verdict;
+                if (card && !card->isOfferedTrigger() && !card->getFaceDown() && !from.isEmpty() && !to.isEmpty()) {
+                    verdict =
+                        effectsupport::moveVerdict(*library, serverrules::livePlayers(game), card, self, self, from, to,
+                                                   effectsupport::DiscardCause::Unknown, false, planFollowUp);
+                }
+                const bool redirected =
+                    verdict.redirector && !verdict.blocker && !verdict.madness && zones.value(verdict.zone) &&
+                    (verdict.zone != targetZone->getName() || verdict.zone == QLatin1String(ZoneNames::DECK));
+                if (redirected) {
+                    redirects[{verdict.zone,
+                               verdict.zone == QLatin1String(ZoneNames::DECK) ? verdict.libraryPosition : 0}]
+                        .append(move);
+                    shuffle = shuffle || verdict.shuffle;
+                } else {
+                    plainMoves.append(move);
+                }
+            }
+            if (!redirects.isEmpty()) {
+                Response::ResponseCode result = Response::RespOk;
+                if (!plainMoves.isEmpty()) {
+                    result = mutators::moveCard(this, ges, startZone, plainMoves, targetZone, cmd.x(), cmd.y(), true,
+                                                false, cmd.is_reversed());
+                }
+                for (auto it = redirects.cbegin(); it != redirects.cend(); ++it) {
+                    Server_CardZone *dest = zones.value(it.key().first);
+                    if (!dest) {
+                        continue;
+                    }
+                    const Response::ResponseCode moved =
+                        mutators::moveCard(this, ges, startZone, it.value(), dest, it.key().second, 0);
+                    if (result == Response::RespOk) {
+                        result = moved;
+                    }
+                }
+                if (shuffle) {
+                    Command_Shuffle shuffleCmd;
+                    shuffleCmd.set_zone_name(ZoneNames::DECK);
+                    ResponseContainer rc(0);
+                    self->cmdShuffle(shuffleCmd, rc, ges);
+                }
+                // A manual move has no undo of its own, so the follow-up links run and their undo steps are dropped.
+                for (const auto &effect : followUpEffects) {
+                    QList<ResolveUndoStep> scratch;
+                    effect->execute(ges, scratch);
+                    effect->finish();
+                }
+                return result;
             }
         }
     }
@@ -2130,6 +2239,9 @@ Server_AbstractPlayer::cmdAttachCard(const Command_AttachCard &cmd, ResponseCont
         const int oldX = card->getX();
         card->setCoords(-1, card->getY());
         startzone->updateCardCoordinates(card, oldX, card->getY());
+        if (becomingAttached) {
+            noteAttachedEvent(game, card, targetCard);
+        }
 
         if (targetzone->isColumnStacked(targetCard->getX(), targetCard->getY())) {
             auto *cardToMove = new CardToMove;
@@ -2192,6 +2304,7 @@ Server_Card *Server_AbstractPlayer::createTokenCard(Server_CardZone *zone,
     // Marked before the create event goes out, so clients see an ability and not a copy of its source.
     if (mark.abilityIndex >= 0) {
         card->setOfferedAbility(mark.abilityIndex, mark.source);
+        card->setOriginalHost(mark.originalHost); // R6a: `OriginalHost` of a granted ability
     } else if (mark.triggerIndex >= 0) {
         card->setOfferedTrigger(mark.triggerIndex, mark.source);
     }
@@ -3215,7 +3328,7 @@ void Server_AbstractPlayer::getInfo(ServerInfo_Player *info,
                                     bool omniscient,
                                     bool withUserInfo)
 {
-    getProperties(*info->mutable_properties(), withUserInfo);
+    Server_AbstractParticipant::getInfo(info, recipient, omniscient, withUserInfo);
 
     // Deck lists are only shared with other players when the game is in Open Decklists mode,
     // so a player joining an open lobby can see every deck that was loaded before they joined.

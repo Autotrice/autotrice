@@ -227,13 +227,18 @@ const Server_Card *blockingReplacer(const rules::CardScriptLibrary &library,
                                     const QString &origin = {},
                                     const QString &destination = {},
                                     bool appliesPrevention = false,
-                                    bool appliesDamageAmount = false);
+                                    bool appliesDamageAmount = false,
+                                    const Server_Card *cause = nullptr);
 
-/// A face-up battlefield permanent whose `GrantedCantBeCountered` line ("spells you control can't be countered")
-/// covers the spell @p spell on a stack; null when none does.
-const Server_Card *grantedUncounterableBy(const rules::CardScriptLibrary &library,
-                                          const QList<Server_Player *> &players,
-                                          const Server_Card *spell);
+/// Whether @p spell, being countered by @p cause (the counterspell; null when unknown), can't be countered now: a
+/// `SelfCantBeCountered` line on the spell itself, a `GrantedCantBeCountered` line on a face-up permanent, or one an
+/// Effect holds. Every condition and `ValidCause$` is judged here, as the counter resolves (CR 101.2). Yes when a
+/// line covers it, No when none does, Unknown when a line might but a part can't be read (the caller refuses).
+rules::Match counterShieldMatch(Server_Game *game,
+                                const rules::CardScriptLibrary &library,
+                                const QList<Server_Player *> &players,
+                                const Server_Card *spell,
+                                const Server_Card *cause);
 
 /// S1-I: outcome of checking whether an automated event can proceed against face-up permanents
 /// and active Effects carrying replacement lines.
@@ -261,7 +266,8 @@ EventGateResult eventGate(Server_Game *game,
                           bool appliesDamageAmount = false,
                           const QString &gapSource = {},
                           const QString &gapApi = {},
-                          const QString &gapSite = QStringLiteral("resolve"));
+                          const QString &gapSite = QStringLiteral("resolve"),
+                          const Server_Card *cause = nullptr);
 
 /// COUNTER-REPLACE: how many counters of @p counterType really land when @p count are put on @p target (a permanent
 /// @p targetController controls) by an effect the server automates, after every face-up battlefield line the layer
@@ -293,6 +299,15 @@ int replacedPlayerCounterCount(const rules::CardScriptLibrary &library,
                                int count,
                                const Server_Player *sourceController);
 
+/// S2a1: the links a Moved replacement's body runs after it sends the card elsewhere (its `SubAbility$` chain).
+struct MoveFollowUp
+{
+    const rules::CardFace *face = nullptr; ///< the replacing face, whose SVars name the links
+    QString svar;                          ///< the first link after the move (an SVar of @c face)
+    const Server_Card *source = nullptr;   ///< the permanent or effect card holding the line
+    const Server_Card *moved = nullptr;    ///< the card that moved; the links read it as `Remembered`
+};
+
 /// F2-5: one result of a move that several replacement lines can change in different ways.
 struct MoveChoice
 {
@@ -300,8 +315,10 @@ struct MoveChoice
         nullptr;             ///< the permanent whose line gives this result (the card itself for madness)
     QString zone;            ///< the owner's zone (`ZoneNames`) the card goes to
     int libraryPosition = 0; ///< for the library: 0 top, -1 bottom
+    bool shuffle = false;    ///< for the library: the card is shuffled in (no fixed position)
     bool madness = false;    ///< exiled by madness: its owner may cast it for the madness cost
     QString label;           ///< what the player sees ("Exile it")
+    MoveFollowUp followUp;   ///< the links that run after the move (empty otherwise)
 };
 
 /// Why a card moves from a hand to the graveyard: `Discard$ True | EffectOnly$ True` lines (Library of Leng) apply to
@@ -323,12 +340,25 @@ struct MoveVerdict
     const Server_Card *redirector = nullptr;
     QString zone;
     int libraryPosition = 0;
+    /// The redirect shuffles the card into its owner's library (Shuffle$ True); the caller shuffles after the move.
+    bool shuffle = false;
     /// The redirect is the card's madness (CR 702.35a).
     bool madness = false;
     /// F2-5: two or more different results (CR 616.1: the affected player picks). Then `blocker` is also set, so a
     /// caller that can't ask refuses as before; a planner that can ask calls askMoveChoice().
     QList<MoveChoice> choices;
+    /// S2a1: the links to run after the move (only when the applied redirect's body has a follow-up). A caller that
+    /// cannot run them gets a `blocker` instead.
+    MoveFollowUp followUp;
 };
+
+/// S2a1: plans the follow-up links of a Moved replacement body. Returns the refusal, or an empty string with the
+/// effects appended to the caller's list. A caller with no way to run them passes no planner, and such a line refuses.
+using MoveFollowUpPlanner = std::function<QString(const MoveFollowUp &)>;
+
+/// S2a1: plans a settled verdict's follow-up (if any) with @p planFollowUp and sets the blocker when it fails.
+/// A caller that asked with askMoveChoice() calls this afterwards; moveVerdict() does it for a single result.
+QString planMoveFollowUp(MoveVerdict &verdict, const MoveFollowUpPlanner &planFollowUp);
 
 /// F2-5: asks the player who orders the replacements (@p chooser: the controller of a permanent, the owner of a card
 /// elsewhere) which result @p verdict takes and settles it (no blocker, no choices left). @p hidden: the card is in a
@@ -345,9 +375,10 @@ bool askMoveChoice(MoveVerdict &verdict,
 bool exiledIfLeaves(const Server_Card *card, const Server_Player *controller);
 
 /// The verdict for an automated move of @p affected from @p origin to @p destination (Forge zone names), judged
-/// as seen from the live board per call. Apart from exiledIfLeaves() and unearthed permanents, only moves to the
-/// graveyard are redirected (self "would die" and global graveyard-to-exile lines); one applicable redirect applies,
-/// conditional, optional and two-replacer cases refuse through `blocker`. Manual moves never call this.
+/// as seen from the live board per call. Apart from exiledIfLeaves() and unearthed permanents, a move a Moved
+/// replacement sends elsewhere is redirected (self "would die" / "would leave" and global lines); one applicable
+/// redirect applies, conditional, optional and two-replacer cases refuse through `blocker`. Manual moves never call
+/// this. @p cycled: the move is a card discarded by a cycling ability (a `Cycling$ False` line skips it).
 MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                         const QList<Server_Player *> &players,
                         const Server_Card *affected,
@@ -355,7 +386,9 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                         const Server_Player *affectedOwner,
                         const QString &origin,
                         const QString &destination,
-                        DiscardCause cause = DiscardCause::Unknown);
+                        DiscardCause cause = DiscardCause::Unknown,
+                        bool cycled = false,
+                        const MoveFollowUpPlanner &planFollowUp = {});
 
 /// REPL-S4: damage of @p amount is about to be dealt to @p card on @p controller's battlefield. Uses up the card's
 /// prevention shields (PreventDamage) against it, records one undo step per shield touched in @p record, tells the
@@ -458,7 +491,8 @@ int replacedDamageAmount(Server_Game *game,
                          int *counters = nullptr,
                          QString *counterType = nullptr,
                          int shield = 0,
-                         int *shieldUsed = nullptr);
+                         int *shieldUsed = nullptr,
+                         bool forceUnpreventable = false);
 
 /// C3a: the permanent whose supported `DamageDone | DamageTarget$ Self` line (rules::ReplacementSpec::
 /// DamageRedirectLine) takes this damage instead of @p victim / @p victimCard ("all damage that would be dealt to you

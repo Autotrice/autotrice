@@ -157,10 +157,10 @@ TEST(ChangezoneChangenumExprSpecTest, TestLtbChooseOpponentPlainsSearch)
         "SVar:X:Count$Valid Land.ChosenCtrl/Minus.Y\n"
         "SVar:Y:Count$Valid Land.YouCtrl\n"
         "SVar:Z:SVar$X/Minus.1\n");
-    // Stays manual for reasons outside ChangeNum$ expressions: the opponent is chosen through ChoosePlayer with a
-    // withMoreLandsThanYou choice, and X reads that chosen player (Count$Valid Land.ChosenCtrl).
+    // Read end to end: the opponent is chosen through ChoosePlayer with a withMoreLandsThanYou choice, and X reads
+    // that chosen player (Count$Valid Land.ChosenCtrl).
     ASSERT_EQ(s.abilities.size(), 1);
-    EXPECT_FALSE(s.abilities[0].supported);
+    EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(",").toStdString();
 }
 
 TEST(ChangezoneChangenumExprSpecTest, TestCounterAndSameNameExile)

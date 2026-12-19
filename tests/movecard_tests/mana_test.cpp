@@ -126,11 +126,14 @@ const char *kScripts[][2] = {
                 "R:Event$ DamageDone | ReplaceWith$ DmgTwice | Description$ Double damage.\n"
                 "SVar:DmgTwice:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ X\n"},
     {"fount", "Name:Test Fount\nManaCost:2\nTypes:Artifact\nA:AB$ Mana | Cost$ 1 T | Produced$ C | Amount$ 2\n"},
+    {"dimirsignet", "Name:Test Dimir Signet\nManaCost:2\nTypes:Artifact\nA:AB$ Mana | Cost$ 1 T | Produced$ U B | "
+                    "SpellDescription$ Add {U}{B}.\n"},
     {"bauble", "Name:Test Bauble\nManaCost:1\nTypes:Artifact\nA:AB$ Mana | Cost$ Sac<1/CARDNAME> | Produced$ C\n"},
     {"mill", "Name:Test Mill\nManaCost:2\nTypes:Artifact\nA:AB$ Mana | Cost$ T tapXType<2/Creature> | Produced$ C\n"},
     {"altar",
      "Name:Test Altar\nManaCost:2\nTypes:Artifact\nA:AB$ Mana | Cost$ T Sac<1/CARDNAME> | Produced$ C | Amount$ 3\n"},
-    {"ashnod", "Name:Test Ashnod\nManaCost:2\nTypes:Artifact\nA:AB$ Mana | Cost$ Sac<1/Creature> | Produced$ C | Amount$ 2\n"},
+    {"ashnod",
+     "Name:Test Ashnod\nManaCost:2\nTypes:Artifact\nA:AB$ Mana | Cost$ Sac<1/Creature> | Produced$ C | Amount$ 2\n"},
     {"ptower", "Name:Test PTower\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ C\n"
                "A:AB$ Mana | Cost$ T Sac<1/Creature> | Produced$ B | Amount$ 2\n"},
     {"paltar", "Name:Test PAltar\nManaCost:3\nTypes:Artifact\nA:AB$ Mana | Cost$ Sac<1/Creature> | Produced$ Any\n"},
@@ -173,12 +176,13 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Tundra", "Test Tower", "Test Twins",  "Test Ring",     "Test Prism", "Test Dual",  "Test Elf",
-          "Test Cabal",  "Test Vault", "Test Pain",   "Test Drawland", "Test Verge", "Test Brass", "Test Furnace",
-          "Test Altar",  "Test Gate",  "Test Leader", "Test Moon",     "Test Urn",   "Test Fog",   "Test Reflector", "Test Blood", "Test Dune",
-          "Test Cradle", "Test Crypt", "Test Marsh",  "Test Scorch",   "Test Brand", "Test Fount", "Test Bauble",
-          "Test Mill",   "Test Heart", "Test Banner", "Test Ashnod", "Test PTower", "Test PAltar",
-          "Test Prospector"}) {
+         {"Test Tundra",       "Test Tower",   "Test Twins",     "Test Ring",  "Test Prism",    "Test Dual",
+          "Test Elf",          "Test Cabal",   "Test Vault",     "Test Pain",  "Test Drawland", "Test Verge",
+          "Test Brass",        "Test Furnace", "Test Altar",     "Test Gate",  "Test Leader",   "Test Moon",
+          "Test Urn",          "Test Fog",     "Test Reflector", "Test Blood", "Test Dune",     "Test Cradle",
+          "Test Crypt",        "Test Marsh",   "Test Scorch",    "Test Brand", "Test Fount",    "Test Dimir Signet",
+          "Test Dimir Signet", "Test Bauble",  "Test Mill",      "Test Heart", "Test Banner",   "Test Ashnod",
+          "Test PTower",       "Test PAltar",  "Test Prospector"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -332,13 +336,17 @@ protected:
                       GameEventStorage &ges,
                       int ability = 0,
                       const QStringList &choice = {},
-                      int sacrifice = -1)
+                      int sacrifice = -1,
+                      const ServerInfo_ManaPool *spend = nullptr)
     {
         Command_TapForMana cmd;
         cmd.set_card_id(card ? card->getId() : 12345);
         cmd.set_ability_index(ability);
         if (sacrifice >= 0) {
             cmd.set_sacrifice_card_id(sacrifice);
+        }
+        if (spend) {
+            *cmd.mutable_spend() = *spend;
         }
         for (const QString &c : choice) {
             cmd.add_choice(c.toStdString());
@@ -1536,4 +1544,66 @@ TEST_F(ManaTest, AMatchingSourceMaySacrificeItself)
     GameEventStorage undo;
     ASSERT_EQ(undoMana(players[0], undo), Response::RespOk);
     EXPECT_TRUE(inZone(players[0], ZoneNames::TABLE, "Test Prospector"));
+}
+
+// cockatrice-commander#1164: Dimir Signet ({1}, {T}: Add {U}{B}) with mana already floating.
+TEST_F(ManaTest, SignetPaysItsOneFromASingleFloatingMana)
+{
+    startGame();
+    Server_Card *forest = put(players[0], "Forest");
+    Server_Card *signet = put(players[0], "Test Dimir Signet");
+    GameEventStorage g1;
+    ASSERT_EQ(tap(players[0], forest, g1).code, Response::RespOk);
+    GameEventStorage g2;
+    const Tapped tapped = tap(players[0], signet, g2);
+    ASSERT_EQ(tapped.code, Response::RespOk);
+    EXPECT_FALSE(tapped.response.needs_choice());
+    EXPECT_TRUE(signet->getTapped());
+    EXPECT_EQ(pool(players[0], "g"), 0);
+    EXPECT_EQ(pool(players[0], "u"), 1);
+    EXPECT_EQ(pool(players[0], "b"), 1);
+}
+
+TEST_F(ManaTest, ASecondSignetAsksWhetherBlueOrBlackPaysItsOne)
+{
+    startGame();
+    Server_Card *forest = put(players[0], "Forest");
+    Server_Card *first = put(players[0], "Test Dimir Signet");
+    Server_Card *second = put(players[0], "Test Dimir Signet");
+    GameEventStorage g;
+    ASSERT_EQ(tap(players[0], forest, g).code, Response::RespOk);
+    ASSERT_EQ(tap(players[0], first, g).code, Response::RespOk); // {G} pays it: {U}{B} floating
+
+    // Blue or black can pay the second one's {1}, and the pool ends differently, so the player is asked.
+    GameEventStorage asked;
+    const Tapped question = tap(players[0], second, asked);
+    ASSERT_EQ(question.code, Response::RespOk) << question.response.reason();
+    ASSERT_TRUE(question.response.needs_choice());
+    ASSERT_EQ(question.response.spend_options_size(), 2);
+    EXPECT_EQ(question.response.spend_options(0).u() + question.response.spend_options(0).b(), 1);
+    EXPECT_EQ(question.response.spend_options(1).u() + question.response.spend_options(1).b(), 1);
+    EXPECT_FALSE(second->getTapped());
+    EXPECT_EQ(totalPool(players[0]), 2);
+
+    // A spend that doesn't pay it, or isn't in the pool, is refused and changes nothing.
+    ServerInfo_ManaPool green;
+    green.set_g(1);
+    GameEventStorage wrong;
+    EXPECT_NE(tap(players[0], second, wrong, 0, {}, -1, &green).code, Response::RespOk);
+    EXPECT_FALSE(second->getTapped());
+
+    // Paying with blue leaves {B} plus the new {U}{B}.
+    ServerInfo_ManaPool blue;
+    blue.set_u(1);
+    GameEventStorage paid;
+    ASSERT_EQ(tap(players[0], second, paid, 0, {}, -1, &blue).code, Response::RespOk);
+    EXPECT_TRUE(second->getTapped());
+    EXPECT_EQ(pool(players[0], "u"), 1);
+    EXPECT_EQ(pool(players[0], "b"), 2);
+
+    GameEventStorage undo;
+    EXPECT_EQ(undoMana(players[0], undo), Response::RespOk);
+    EXPECT_FALSE(second->getTapped());
+    EXPECT_EQ(pool(players[0], "u"), 1);
+    EXPECT_EQ(pool(players[0], "b"), 1);
 }

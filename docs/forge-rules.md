@@ -39,7 +39,7 @@ cardsfolder.
 |---|---|
 | Opt-in | A separate game flag, "Automate card effects", independent of Commander rules. It needs a `Command_CreateGame`/`ServerInfo_Game` field and a webatrice toggle. With no cardsfolder configured, creating a game with the flag is **refused**, never silently ignored. |
 | P/T | Server computes, players can override. Each card has a base (the script's P/T, or for cards with no script the P/T the client sent when it entered or was turned face up), the displayed P/T, and a sticky-override flag. Computed = base + additive static bonuses, which all commute in layer 7c. P/T counters are not counted yet (Cockatrice card counters have no names). A player's manual P/T edit sets the override, which recomputes never touch until the player clears it (empty P/T, or the base value). A card touched by anything non-additive (copy/clone, face-down 2/2, "base P/T becomes X", switch), or whose selector needs types the server doesn't know, is left as it is rather than show a wrong number. Statics are recomputed after every command. |
-| Resolving | An explicit resolve command and button. Moving a card by hand never runs an effect, with one exception: a card entering its mover's battlefield gets its own enter-state replacements (`R:` "enters tapped", "doesn't untap during your untap step") applied before any trigger is offered, announced by an `ENTERED_TAPPED` notice (only the tapped case). Triggers (e.g. ETB) are detected and **offered** to their controller; they never auto-run. An offer is a token on the controller's stack, announced by a `TRIGGER_OFFERED` notice (its `card_id` is the token) and an ordinary `Event_CreateToken`. The controller **resolves** it with `Command_ResolveCard` (the token is destroyed and `CARD_RESOLVED` is sent; a refusal keeps it with `RESOLVE_REFUSED`) and **declines** it by moving it anywhere (any move to another zone destroys it, even stack to battlefield). `Command_UndoResolve` brings a resolved offer back. Targets come from arrows drawn from the token. |
+| Resolving | An explicit resolve command and button. Moving a card by hand never runs an effect, with two exceptions: a card entering its mover's battlefield gets its own enter-state replacements (`R:` "enters tapped", "doesn't untap during your untap step") applied before any trigger is offered, announced by an `ENTERED_TAPPED` notice (only the tapped case), and a `Moved` replacement the move verdict can apply (a supported redirect that sends the card to another zone instead) is applied to the move. Triggers (e.g. ETB) are detected and **offered** to their controller; they never auto-run. An offer is a token on the controller's stack, announced by a `TRIGGER_OFFERED` notice (its `card_id` is the token) and an ordinary `Event_CreateToken`. The controller **resolves** it with `Command_ResolveCard` (the token is destroyed and `CARD_RESOLVED` is sent; a refusal keeps it with `RESOLVE_REFUSED`) and **declines** it by moving it anywhere (any move to another zone destroys it, even stack to battlefield). `Command_UndoResolve` brings a resolved offer back. Targets come from arrows drawn from the token. |
 | Coverage | Per ability chain, with domain-scoped face vetoes (`etbVetoed` / `abilitiesVetoed`). An ability is fully automated when everything its `SubAbility$`/`Execute$`/SVar chain uses is supported and `abilitiesVetoed` is false; independent ETB replacements (e.g. `SelfEntersTapped`) still run when `etbVetoed` is false, while `Command_QueryCardSupport` reports the face as `PARTIAL`. For spells, when a `SubAbility$` chain starts with a supported non-`Cleanup` prefix followed by unautomated links without targets (or has a spell-level static/replacement), `Command_ResolveCard` runs only the prefix up to the first unsupported link, records it for Undo Resolve, and emits `CARD_PARTIALLY_RESOLVED` with a warning listing what to finish by hand. Spells whose first link is unsupported or whose skipped tail takes targets are refused (`RESOLVE_REFUSED`). |
 | Hidden info | Anything that reads a hidden zone (library searches, `Dig`) is unsupported until it goes through the existing private-reveal paths (`cmdRevealCards`, zone visibility) and that is reviewed. `PeekAndReveal` is automated for the caster's own library only (private look through the prompt protocol, or a public reveal notice, optionally remembering the cards); other libraries, `RevealValid`, `RevealOptional` and `ImprintRevealed` stay manual. |
 | Undo | Each Resolve emits one batch of ordinary game events and can be undone as a unit ("undo last resolve"). |
@@ -354,8 +354,10 @@ face is read).
   `Proliferate` (`effects/proliferate.cpp`, `effects/proliferate_handler.cpp`, MASS-S3) asks the caster one PICK_CARDS
   prompt (min 0) listing every permanent with a counter and every player with a poison, energy, experience or rad
   counter (a player option has card id -1); each pick gets one more of each counter kind it already has. Life,
-  mana-pool and commander counters are never proliferated, `Amount$` (repeat) stays manual, and more than 150 options
-  refuses the link. One undo step; undo is refused if a raised counter has changed since.
+  mana-pool and commander counters are never proliferated, and more than 150 options refuses the link. `Amount$` repeats
+  the question. `RememberPut$ True` remembers the picked permanents that really get a counter, so a later link can name
+  them (`Valid Permanent.IsRemembered+YouCtrl`). One undo step; undo is refused if a raised counter has changed since.
+  `Phases | Defined$ ... | AnyNumber$ True` lets the caster pick which of the named permanents phase out (none to all).
   `ChangeZone` from the caster's own hand (`effects/zone.cpp`, `effects/zone_handler.cpp`, ZONE-S4) with no target puts
   one card to the battlefield (`Tapped$` honoured) or the top or bottom of the library. The card is picked by the caster
   among the hand cards matching `ChangeType$` through a `PICK_CARDS` prompt whose options go only to the caster; a
@@ -405,7 +407,7 @@ face is read).
 - Copies, face-down and layers beyond additive 7c P/T: cards touched by them stay manual.
 - Variable P/T counts that aren't supported (the card stays manual): `CardCounters`, `Devotion`, `Chroma`,
   `YourLifeTotal`, `Compare`, `ValidExile`, `ValidLibrary`, `xPaid`, `ChosenNumber`, `PlayerCount*`, anything
-  with a `$` after the selector, and `Remembered$`/`Imprinted$`/`Equipped$` amounts. Hand contents are hidden,
+  with a `$` after the selector, and `Remembered$`/`Equipped$` amounts. Hand contents are hidden,
   so only `Count$ValidHand Card.YouOwn`/`YouCtrl`/`OppOwn` (and `NumInAllHands`) work, not typed hand counts.
   Battlefield `YouOwn`/`OppOwn` is unknown (owners aren't tracked there). CDA cards the server can't work out
   (conditions, `AddType$`, other zones, `1+*` written in `PT:`, a base side that isn't a number) go manual and
@@ -486,10 +488,14 @@ Stack zones stay per player: a spell lives in its owner's stack zone and every e
 
 `effects/zone.cpp` and `effects/zone_handler.cpp` resolve one fixed pair: an untargeted self exile (`Origin$ Battlefield |
 Destination$ Exile | RememberChanged$ True`) whose `SubAbility$` is `Defined$ Remembered | Origin$ Exile | Destination$
-Battlefield | Transformed$ True` (with `GainControl$ True`). That is the last chapter of a double-faced Saga. The card returns
-through the ordinary move with the second face of its script up, as a new object (no lore counters), so the Saga sacrifice
-notice never fires for it. One undo unit. Stays manual: a self exile with any other next link, a card with no back face, a
-back face that needs counters or a host, a card the caster does not own, any other chapter shape.
+Battlefield | Transformed$ True` (with or without `GainControl$ True`). That is the last chapter of a double-faced Saga.
+The card returns through the ordinary move with the second face of its script up, as a new object (no lore counters), so
+the Saga sacrifice notice never fires for it. Without `GainControl$ True` it returns under its owner's control even when
+another player ran the chapter (a stolen Saga); with it, under the chapter's controller. `WithCountersType$` /
+`WithCountersAmount$` counters and `AttachedTo$` or `AttachedToPlayer$` hosts (`ParentTarget`,
+`TriggeredCardLKICopy`) are placed or attached as it enters. One undo unit, including the control it was under. Stays
+manual: a self exile with any other next link, a card with no back face, a host the server can't find, any other chapter
+shape.
 
 ## Dice and coins (DICE-AND-COINS)
 

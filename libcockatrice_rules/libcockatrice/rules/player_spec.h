@@ -1,6 +1,8 @@
 #ifndef RULES_PLAYER_SPEC_H
 #define RULES_PLAYER_SPEC_H
 
+#include "valid_selector.h"
+
 #include <QString>
 
 namespace rules
@@ -63,12 +65,23 @@ struct PlayerSpec
         /// D4: `Player.lifeEQX` read with SVar X = `PlayerCountPlayers$HighestLifeTotal`: every player tied for the
         /// highest life total. The parser can't see the SVar, so script_support accepts the form only for the APIs and
         /// X values the server resolves this way; anywhere else it stays refused.
-        HighestLife
+        HighestLife,
+        /// `Player.OpponentOf <player>`: every opponent of the player that form names (the resolver parses it).
+        OpponentOf,
+        /// `Player.LostLifeThisTurn`: the players who lost life this turn, read from the turn history.
+        LostLifeThisTurn,
+        /// `Player.withMoreLandsThanYou` / `Opponent.withMoreLandsThanYou` (also `Player.Opponent+...`): the players
+        /// who control more lands than the source's controller. `opponentsOnly` keeps it to the caster's opponents.
+        MoreLandsThanYou
     };
 
     Kind kind = Kind::Unsupported;
     QString form;          ///< the value as written, trimmed
     int rememberedId = -1; ///< RememberedPlayer: the iteration's player id
+    /// OpponentOf: the player form whose opponents are named (`Player.OpponentOf TriggeredCardController`).
+    QString innerForm;
+    /// MoreLandsThanYou: only the caster's opponents (`Opponent.withMoreLandsThanYou`), not every player.
+    bool opponentsOnly = false;
 
     static PlayerSpec parse(const QString &value);
     /// True for the Triggered* kinds, which read the offered trigger's event record.

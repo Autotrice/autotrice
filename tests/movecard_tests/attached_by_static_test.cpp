@@ -10,7 +10,10 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_keyword_statics.h"
+#include "game/server_lost_abilities.h"
 #include "game/server_player.h"
+#include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -19,42 +22,43 @@
 #include <QFile>
 #include <QList>
 #include <QProcessEnvironment>
-#include <iostream>
 #include <QString>
 #include <gtest/gtest.h>
+#include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
-#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
-#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
-#include <libcockatrice/rules/script_support.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -118,6 +122,16 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"vamp", "Name:Test Vampire\nManaCost:1 B\nTypes:Creature Vampire\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"attached_pump", "Name:Test Attached Pump\nManaCost:1 G\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
+                      "S:Mode$ Continuous | AffectedDefined$ AttachedBy Self | Affected$ Creature | AddPower$ 2 | "
+                      "AddToughness$ 2 | AddKeyword$ Flying\n"},
+    {"attached_set", "Name:Test Attached Set\nManaCost:2 U\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
+                     "S:Mode$ Continuous | AffectedDefined$ AttachedBy Self | SetPower$ 5 | SetToughness$ 5\n"},
+    {"attached_strip", "Name:Test Attached Strip\nManaCost:2 B\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
+                       "S:Mode$ Continuous | AffectedDefined$ AttachedBy Self | RemoveAllAbilities$ True\n"},
+    {"attached_type",
+     "Name:Test Attached Type\nManaCost:1 U\nTypes:Enchantment Aura\nK:Enchant:Permanent\n"
+     "S:Mode$ Continuous | AffectedDefined$ AttachedBy Self | Affected$ Permanent | AddType$ Zombie\n"},
 };
 
 /// Real Forge scripts (FORGE_CARDSFOLDER); the tests skip when it is unset.
@@ -134,6 +148,10 @@ std::string makeDeck()
     for (int i = 0; i < 3; ++i) {
         deck.addCard("Test Bear", "main");
         deck.addCard("Test Vampire", "main");
+        deck.addCard("Test Attached Pump", "main");
+        deck.addCard("Test Attached Set", "main");
+        deck.addCard("Test Attached Strip", "main");
+        deck.addCard("Test Attached Type", "main");
     }
     if (!realScript("b/bravado.txt").isEmpty()) {
         deck.addCard("Bravado", "main");
@@ -423,6 +441,64 @@ TEST_F(AttachedByStaticTest, BladeOnAVampireAddsTwo)
     GameEventStorage ges2;
     ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, ges2), Response::RespOk);
     EXPECT_EQ(counters(vampire), 0);
+}
+
+/// R5c: `AffectedDefined$ AttachedBy Self` is the card the source is attached to, in P/T, keyword and lose-ability
+/// readers alike. Made-up scripts, so this does not need the Forge checkout.
+TEST_F(AttachedByStaticTest, AttachedBySelfPumpsItsHostOnly)
+{
+    startGame();
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *other = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *aura = place(players[0], "Test Attached Pump", ZoneNames::TABLE);
+    ASSERT_TRUE(bear && other && aura);
+    ASSERT_EQ(attach(players[0], aura, bear), Response::RespOk);
+    recompute();
+    EXPECT_EQ(bear->getPT(), QString("4/4"));
+    EXPECT_EQ(other->getPT(), QString("2/2")) << "an unattached creature is not affected";
+    EXPECT_TRUE(grantedKeywordsOf(game, server.library, bear).keywords.contains("Flying"));
+    EXPECT_FALSE(grantedKeywordsOf(game, server.library, other).keywords.contains("Flying"));
+    ASSERT_EQ(moveCmd(players[0], aura, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    recompute();
+    EXPECT_EQ(bear->getPT(), QString("2/2")) << "the pump ends with the aura";
+}
+
+TEST_F(AttachedByStaticTest, AttachedBySelfSetsBasePtBeforeCounters)
+{
+    startGame();
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *aura = place(players[0], "Test Attached Set", ZoneNames::TABLE);
+    ASSERT_TRUE(bear && aura);
+    ASSERT_EQ(attach(players[0], aura, bear), Response::RespOk);
+    recompute();
+    EXPECT_EQ(bear->getPT(), QString("5/5"));
+    ASSERT_TRUE(bear->setCounterByType(QStringLiteral("+1/+1"), 1));
+    recompute();
+    EXPECT_EQ(bear->getPT(), QString("6/6")) << "the layer-7b set runs before the counter";
+}
+
+TEST_F(AttachedByStaticTest, AttachedBySelfRemovesTheHostsAbilities)
+{
+    startGame();
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *other = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *aura = place(players[0], "Test Attached Strip", ZoneNames::TABLE);
+    ASSERT_TRUE(bear && other && aura);
+    ASSERT_EQ(attach(players[0], aura, bear), Response::RespOk);
+    EXPECT_EQ(abilityLossOf(game, server.library, bear).kind, AbilityLossKind::Lost);
+    EXPECT_EQ(abilityLossOf(game, server.library, other).kind, AbilityLossKind::None);
+}
+
+TEST_F(AttachedByStaticTest, AttachedBySelfGrantsItsHostAType)
+{
+    startGame();
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *other = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *aura = place(players[0], "Test Attached Type", ZoneNames::TABLE);
+    ASSERT_TRUE(bear && other && aura);
+    ASSERT_EQ(attach(players[0], aura, bear), Response::RespOk);
+    EXPECT_TRUE(serverrules::grantedTypesOf(server.library, bear).contains("Zombie"));
+    EXPECT_FALSE(serverrules::grantedTypesOf(server.library, other).contains("Zombie"));
 }
 
 } // namespace

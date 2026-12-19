@@ -22,6 +22,8 @@ struct AbilityTokenMark
     Server_Card *source = nullptr;
     int abilityIndex = -1;
     int triggerIndex = -1;
+    /// R6a: the card that granted the ability, for a token made from a Continuous `AddAbility$` (`OriginalHost`).
+    Server_Card *originalHost = nullptr;
 };
 /// What createTokenCard makes a token from: the card ref plus, for a token made from a token script, the script (file
 /// name) and the face's type line. Both are set before the create event goes out; a face-down token gets neither.

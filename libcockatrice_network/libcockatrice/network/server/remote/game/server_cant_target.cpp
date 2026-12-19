@@ -90,7 +90,8 @@ QString firstRefusal(Server_Game *game,
                 continue;
             }
             if (spec.condition.conditional) {
-                rules::BoardView board = buildBoard(players, library, controller, card, anyTypeChangingStatic(players, library));
+                rules::BoardView board =
+                    buildBoard(players, library, controller, card, anyTypeChangingStatic(players, library));
                 board.yourTurn = game->getActivePlayer() == controller->getPlayerId();
                 if (spec.condition.evaluate(spec.condition.measure(board, face->svars)) != rules::Match::Yes) {
                     continue;
@@ -147,8 +148,8 @@ QString playerKeywordRefusal(Server_Game *game,
         }
         bool blocks = spec.shroud || (spec.hexproof && opponent);
         if (!blocks && source) {
-            const rules::CardFacts facts =
-                factsOf(library, source, caster->getPlayerId() == controller->getPlayerId(), source == card, false, card);
+            const rules::CardFacts facts = factsOf(library, source, caster->getPlayerId() == controller->getPlayerId(),
+                                                   source == card, false, card);
             for (const rules::ValidSelector &quality : spec.protections) {
                 blocks = blocks || quality.matches(facts) == rules::Match::Yes;
             }
@@ -160,7 +161,8 @@ QString playerKeywordRefusal(Server_Game *game,
             if (!spec.condition.isSupported() || !spec.condition.unmeasurable(face->svars).isEmpty()) {
                 return false;
             }
-            rules::BoardView board = buildBoard(players, library, controller, card, anyTypeChangingStatic(players, library));
+            rules::BoardView board =
+                buildBoard(players, library, controller, card, anyTypeChangingStatic(players, library));
             board.yourTurn = game->getActivePlayer() == controller->getPlayerId();
             if (spec.condition.evaluate(spec.condition.measure(board, face->svars)) != rules::Match::Yes) {
                 return false;
@@ -222,8 +224,24 @@ QString playerKeywordRefusal(Server_Game *game,
         if (buff.addKeywords.contains(QStringLiteral("Shroud"))) {
             return QStringLiteral("that player has shroud %1").arg(until);
         }
-        if (opponent && buff.addKeywords.contains(QStringLiteral("Hexproof"))) {
-            return QStringLiteral("that player has hexproof %1").arg(until);
+        if (opponent) {
+            for (const QString &keyword : buff.addKeywords) {
+                if (keyword == QLatin1String("Hexproof")) {
+                    return QStringLiteral("that player has hexproof %1").arg(until);
+                }
+                // Hexproof from a quality: the source must match it (black spells against Hexproof:Black).
+                if (!keyword.startsWith(QLatin1String("Hexproof:")) || !source) {
+                    continue;
+                }
+                const QString quality = keyword.mid(9).section(QLatin1Char(':'), 0, 0).trimmed();
+                const rules::ValidSelector selector = rules::keywordQualitySelector(quality);
+                if (!selector.isSupported()) {
+                    continue;
+                }
+                if (selector.matches(factsOf(library, source, false)) == rules::Match::Yes) {
+                    return QStringLiteral("that player has hexproof from %1 %2").arg(quality, until);
+                }
+            }
         }
     }
     return {};
@@ -249,8 +267,8 @@ QString cantTargetCardRefusal(Server_Game *game,
         if (p.spec.anyCard) {
             return true;
         }
-        const rules::CardFacts facts = factsOf(library, card, cardControllerId == p.controller->getPlayerId(), card == p.card,
-                                               p.card->getParentCard() == card, p.card);
+        const rules::CardFacts facts = factsOf(library, card, cardControllerId == p.controller->getPlayerId(),
+                                               card == p.card, p.card->getParentCard() == card, p.card);
         return p.spec.card.matches(facts) == rules::Match::Yes;
     });
     return by.isEmpty() ? QString() : QStringLiteral("%1 can't be targeted: %2 forbids it").arg(card->getName(), by);

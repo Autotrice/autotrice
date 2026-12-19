@@ -13,6 +13,7 @@
 #include "../valid_selector.h"
 
 #include <QSet>
+#include <algorithm>
 
 namespace rules
 {
@@ -95,6 +96,17 @@ bool laterLinkShuffles(const ScriptAbility &ability, const QMap<QString, QString
             return false;
         }
         if (link.api == QLatin1String("Shuffle")) {
+            return true;
+        }
+        // "Put it into your hand. Then shuffle.": the link that puts the remembered cards away shuffles when it says
+        // so, even with none left to move. A gated or optional link may be skipped, and its shuffle with it.
+        if (link.api == QLatin1String("ChangeZone") &&
+            link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered") &&
+            link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library") &&
+            link.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("True") &&
+            !link.has(QStringLiteral("Optional")) && !link.has(QStringLiteral("UnlessCost")) &&
+            std::none_of(link.params.cbegin(), link.params.cend(),
+                         [](const auto &pair) { return pair.first.startsWith(QLatin1String("Condition")); })) {
             return true;
         }
         if (link.api == QLatin1String("ChangeZone") && !link.has(QStringLiteral("ValidTgts")) &&
@@ -304,6 +316,14 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
         }
     }
     return reasons;
+}
+
+bool movesRememberedFromLibraryIf(const ScriptAbility &ability)
+{
+    return ability.api == QLatin1String("ChangeZone") && !ability.has(QStringLiteral("ValidTgts")) &&
+           ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered") &&
+           ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library") &&
+           (ability.has(QStringLiteral("ConditionPresent")) || ability.has(QStringLiteral("ConditionCheckSVar")));
 }
 
 /// RAMP-SEARCH: the cards an earlier link remembered move out of the caster's library (`Defined$ Remembered`, as in

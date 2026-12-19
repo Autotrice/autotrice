@@ -6,6 +6,7 @@
 #include "server_combat.h"
 #include "server_eval_cache.h"
 #include "server_game.h"
+#include "server_granted_abilities.h"
 #include "server_player.h"
 #include "server_response_containers.h"
 #include "server_rules_support.h"
@@ -282,6 +283,7 @@ QList<EffectReplacementSource> effectReplacementSources(Server_Game *game, const
         const rules::CardFace *face = printedFaceOf(library, card);
         EffectReplacementSource source{controller, card, face, {}, {}, {}, {}, {}};
         source.effectId = entry.id;
+        source.chosenNumber = entry.chosenNumber;
         for (const QString &name : entry.replacements) {
             const rules::EffectReplacementLine read =
                 face ? rules::effectReplacementLine(face->svars.value(name), face->svars)
@@ -313,6 +315,62 @@ QList<EffectReplacementSource> effectReplacementSources(Server_Game *game, const
         }
         if (face && source.lines.size() == entry.replacements.size()) {
             sources.append(source);
+        }
+    }
+    // R6a: replacement lines Continuous statics grant to other permanents (`AddReplacementEffect$`). The receiver is
+    // the card the line is read for; the grantor's face holds its SVars. Only applied kinds are kept (the rules
+    // report the rest as manual).
+    const bool mayGrant = [&]() {
+        if (BoardEvalCache *cache = activeEvalCache(game, library)) {
+            ensureStaticIndex(*cache);
+            return cache->anyReplacementGrantor;
+        }
+        for (const Server_Player *player : livePlayers(game)) {
+            const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+            for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+                const rules::CardFace *face = card->getFaceDown() ? nullptr : printedFaceOf(library, card);
+                for (const rules::ScriptAbility &line : face ? face->statics : QList<rules::ScriptAbility>()) {
+                    if (line.has(QStringLiteral("AddReplacementEffect")) ||
+                        line.has(QStringLiteral("AddReplacementEffects"))) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }();
+    if (mayGrant) {
+        const StaticGrants grants(game, library, false, false, false, false, true);
+        if (!grants.empty()) {
+            for (Server_Player *player : livePlayers(game)) {
+                const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+                for (const Server_Card *receiver : table ? table->getCards() : QList<Server_Card *>()) {
+                    if (receiver->getFaceDown() || receiver->isOfferedTrigger() || !exists(receiver)) {
+                        continue;
+                    }
+                    QList<rules::ScriptAbility> lines;
+                    const rules::CardFace *face = nullptr;
+                    for (const GrantedStatic &granted : grants.of(receiver)) {
+                        if (granted.uncertain || !granted.face || !granted.ability.isValid()) {
+                            continue;
+                        }
+                        lines.append(granted.ability);
+                        face = granted.face;
+                    }
+                    if (lines.isEmpty() || !face) {
+                        continue;
+                    }
+                    EffectReplacementSource source{player, receiver, face, {}, {}, {}, {}, {}};
+                    source.lines = lines;
+                    for (int i = 0; i < lines.size(); ++i) {
+                        source.needsRemembered.append({false, false});
+                        source.needsImprinted.append({false, false});
+                        source.retiresEffect.append(false);
+                        source.gainsLife.append(false);
+                    }
+                    sources.append(source);
+                }
+            }
         }
     }
     return sources;

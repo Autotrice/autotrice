@@ -1,0 +1,124 @@
+#ifndef COCKATRICE_RULES_CANT_ACTION_STATIC_H
+#define COCKATRICE_RULES_CANT_ACTION_STATIC_H
+
+#include "card_script.h"
+#include "static_condition.h"
+#include "valid_selector.h"
+
+#include <QStringList>
+
+namespace rules
+{
+
+/**
+ * CANT-ACTION: the non-combat `Mode$ Cant*` statics that stop an action instead of a target, a cast or an activation:
+ *   `Mode$ CantDraw | ValidPlayer$ You|Player|Opponent | DrawLimit$ N | EffectZone$ <zone>`
+ *   `Mode$ CantSacrifice | ValidCard$ <sel> | ValidCause$ Spell,Activated|... | ForCost$ True|False`
+ *   `Mode$ CantPutCounter | ValidCard$ <sel> | CounterType$ <forge names> | ValidPlayer$ <who>`
+ *   `Mode$ IgnoreLegendRule | ValidCard$ <sel> | IsPresent$ <sel> | PresentCompare$ <cmp>`
+ * Pure parse; the server reads the board each time the action would happen, so nothing is stored and the restriction
+ * ends when the static's source leaves. A param, zone, selector or condition it can't read is a reason and the static
+ * does nothing.
+ */
+
+/// `Mode$ CantDraw | ValidPlayer$ ... | DrawLimit$ N`: the named players draw at most N cards each turn (none without
+/// DrawLimit$).
+struct CantDrawStatic
+{
+    bool present = false;
+    ValidSelector::PlayerWord who =
+        ValidSelector::PlayerWord::Player; ///< ValidPlayer$, relative to the static's controller
+    /// DrawLimit$ N: how many cards a named player may draw each turn. 0 (no DrawLimit$) means none at all.
+    int drawLimit = 0;
+    /// `EffectZone$ Command`: only an Effect (which lives in the command zone) applies it; on a printed card it never
+    /// does. Any other zone is a reason.
+    bool commandZone = false;
+    StaticCondition condition;
+    QStringList reasons;
+
+    [[nodiscard]] bool isSupported() const
+    {
+        return present && reasons.isEmpty();
+    }
+    /// Whether the static names @p playerIsController's player.
+    [[nodiscard]] bool affects(bool playerIsController) const
+    {
+        using W = ValidSelector::PlayerWord;
+        return who == W::Player || (who == W::You && playerIsController) || (who == W::Opponent && !playerIsController);
+    }
+    static CantDrawStatic parse(const ScriptAbility &ability);
+};
+
+/// `Mode$ CantSacrifice | ValidCard$ ... | ValidCause$ ... | ForCost$ True|False`: the matching permanents can't be
+/// sacrificed.
+struct CantSacrificeStatic
+{
+    /// Which sacrifices the static stops.
+    enum class Cause
+    {
+        Any,     ///< every sacrifice
+        ForCost, ///< `ForCost$ True` or `ValidCause$ Spell,Activated`: a sacrifice paid as a cost
+        NotCost, ///< `ForCost$ False`: a sacrifice an effect makes
+    };
+
+    bool present = false;
+    ValidSelector card;   ///< ValidCard$: what can't be sacrificed
+    bool hasCard = false; ///< no ValidCard$ means any permanent
+    Cause cause = Cause::Any;
+    StaticCondition condition;
+    QStringList reasons;
+
+    [[nodiscard]] bool isSupported() const
+    {
+        return present && reasons.isEmpty();
+    }
+    static CantSacrificeStatic parse(const ScriptAbility &ability);
+};
+
+/// `Mode$ CantPutCounter | ValidCard$ ... | CounterType$ ... | ValidPlayer$ ...`: counters can't be put on the matching
+/// permanents (or, with ValidPlayer$, on the named players).
+struct CantPutCounterStatic
+{
+    bool present = false;
+    ValidSelector card; ///< ValidCard$: which permanents refuse counters
+    bool hasCard = false;
+    ValidSelector::PlayerWord who = ValidSelector::PlayerWord::None; ///< ValidPlayer$: player counters (poison, ...)
+    bool hasPlayer = false;
+    /// `CounterType$`: Forge counter names (P1P1, M1M1, POISON, ...), lower case; empty means every kind.
+    QStringList counterTypes;
+    StaticCondition condition;
+    QStringList reasons;
+
+    [[nodiscard]] bool isSupported() const
+    {
+        return present && reasons.isEmpty();
+    }
+    /// Whether a counter of @p counterType (any spelling the server uses) is stopped.
+    [[nodiscard]] bool stopsCounter(const QString &counterType) const;
+    static CantPutCounterStatic parse(const ScriptAbility &ability);
+};
+
+/// `Mode$ IgnoreLegendRule | ValidCard$ ... | IsPresent$ ... | PresentCompare$ ...`: the legend rule doesn't apply to
+/// the matching permanents (while the condition holds).
+struct IgnoreLegendRuleStatic
+{
+    bool present = false;
+    ValidSelector card; ///< ValidCard$: exempt permanents; absent means every permanent
+    bool hasCard = false;
+    StaticCondition condition;
+    QStringList reasons;
+
+    [[nodiscard]] bool isSupported() const
+    {
+        return present && reasons.isEmpty();
+    }
+    static IgnoreLegendRuleStatic parse(const ScriptAbility &ability);
+};
+
+/// Forge counter name -> the name the server stores counters under (lower case): `P1P1`/`M1M1` and their long forms
+/// become `+1/+1`/`-1/-1`, everything else is just case-folded. Matches Server_Card::normalizeCounterType.
+QString normalizedCounterName(const QString &forgeName);
+
+} // namespace rules
+
+#endif

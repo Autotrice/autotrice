@@ -2,6 +2,7 @@
 // manual. Lines are `S:` values as in Forge scripts; scripts are made-up (CR 601.2f).
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cost_modifier.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/effects/effect_static.h>
@@ -131,4 +132,86 @@ TEST(ReducecostFormsSpecTest, EffectHostedCostStaticsKeepTheSameReasons)
     EXPECT_EQ(effectReasons("Mode$ ReduceCost | ValidCard$ Card | Type$ Spell | Activator$ You | Amount$ X",
                             {{"X", "Count$ValidLibrary Dragon.YouOwn"}}),
               QStringList{"static:ReduceCost:amount:X"});
+}
+
+TEST(ReducecostFormsSpecTest, SpellTargetsAreReadOnTheStack)
+{
+    // `ValidTarget$Spell...` names a spell on the stack: its types are read like a card's, and the server
+    // additionally requires the target to be a spell (not a permanent with the same types).
+    for (const char *line :
+         {"Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1 | Color$ 1 U | "
+          "ValidTarget$Spell.Instant,Spell.Sorcery | EffectZone$ All",
+          "Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 2 | ValidTarget$Spell.Blue | EffectZone$ "
+          "All",
+          "Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 2 | ValidTarget$Spell.Creature | "
+          "EffectZone$ All",
+          "Mode$ RaiseCost | ValidTarget$Spell.Self | Activator$ Player | Type$ Spell | Amount$ 2 | EffectZone$ "
+          "Stack"}) {
+        EXPECT_TRUE(reasons(line).isEmpty()) << line;
+        const CostModifier m = mod(line);
+        EXPECT_TRUE(m.hasValidTarget) << line;
+        EXPECT_TRUE(m.validTargetSpellOnly) << line;
+        EXPECT_TRUE(m.validTarget.isSupported()) << line;
+    }
+    // A mixed list is not half-applied: the Spell alternative stays unreadable.
+    EXPECT_FALSE(
+        reasons(
+            "Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1 | ValidTarget$Spell.Instant,Creature")
+            .isEmpty());
+    // A player target is not a spell.
+    EXPECT_FALSE(
+        mod("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1 | ValidTarget$Player.EnchantedBy")
+            .validTargetSpellOnly);
+}
+
+TEST(ReducecostFormsSpecTest, PlayerCounterKindsAreRead)
+{
+    // Any player counter kind, not just the four named ones before: rad counters (Mariposa Military Base).
+    const CountExpr rad = CountExpr::parseAmount("Count$YourCountersRAD", {});
+    ASSERT_TRUE(rad.isSupported());
+    BoardView board;
+    PlayerStats you;
+    you.you = true;
+    you.counters = {{"rad", 2}};
+    board.playerStats = {you};
+    EXPECT_EQ(rad.evaluate(board), 2);
+
+    // The ability's own ReduceCost$ reads it too.
+    const CostModifier own = CostModifier::fromAbilityParam(
+        ScriptAbility::parse("AB$ Draw | Cost$ 5 T | NumCards$ 1 | ReduceCost$ X"), {{"X", "Count$YourCountersRAD"}});
+    EXPECT_TRUE(own.isSupported()) << own.reasons.join(",").toStdString();
+    EXPECT_TRUE(own.counted);
+    EXPECT_EQ(own.count.evaluate(board), 2);
+
+    // "for each counter among players and permanents" adds rad counters up with the rest, and life is not one.
+    const CountExpr all = CountExpr::parseAmount("PlayerCountPlayers$Counters.ALL", {});
+    ASSERT_TRUE(all.isSupported());
+    board.playerStats[0].counters = {{"life", 40}, {"poison", 1}, {"rad", 2}};
+    EXPECT_EQ(all.evaluate(board), 3);
+
+    // Life has its own count (Count$YourLifeTotal), not a counter one.
+    EXPECT_FALSE(CountExpr::parseAmount("Count$YourCountersLife", {}).isSupported());
+}
+
+TEST(ReducecostFormsSpecTest, LumberingMegaslothIsFullyRead)
+{
+    const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
+    if (folder.isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    CardScriptLibrary library;
+    ASSERT_GT(library.index(folder), 0);
+    const auto found = library.find(QStringLiteral("Lumbering Megasloth"));
+    ASSERT_TRUE(found);
+    const CardFace &face = found.script->faces[0];
+    int statics = 0;
+    for (const ScriptAbility &ab : face.statics) {
+        if (!CostModifier::isCostModifier(ab)) {
+            continue;
+        }
+        ++statics;
+        const QStringList why = CostModifier::staticReasons(ab, face.svars);
+        EXPECT_TRUE(why.isEmpty()) << why.join(",").toStdString();
+    }
+    EXPECT_GT(statics, 0);
 }

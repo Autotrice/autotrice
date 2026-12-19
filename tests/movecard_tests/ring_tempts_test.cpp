@@ -8,9 +8,13 @@
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_combat.h"
+#include "game/server_combat_restrictions.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_granted_abilities.h"
 #include "game/server_player.h"
+#include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -19,8 +23,12 @@
 #include <QCoreApplication>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -36,6 +44,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp.
 
 namespace
 {
@@ -92,6 +101,8 @@ const char *kScripts[][2] = {
     {"ring",
      "Name:Test Ring\nManaCost:1 W\nTypes:Sorcery\nA:SP$ RingTemptsYou | SpellDescription$ The Ring tempts you.\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"imp", "Name:Test Imp\nManaCost:1 B\nTypes:Creature Imp\nPT:1/1\n"},
+    {"ogre", "Name:Test Ogre\nManaCost:3 R\nTypes:Creature Ogre\nPT:3/3\n"},
     {"watcher", "Name:Test Watcher\nManaCost:1 W\nTypes:Enchantment\n"
                 "T:Mode$ RingTemptsYou | ValidCard$ Creature.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigLife | "
                 "TriggerDescription$ Whenever you choose a creature as your Ring-bearer, gain 1 life.\n"
@@ -110,8 +121,12 @@ std::string makeDeck()
     }
     deck.addCard("Test Watcher", "main");
     deck.addCard("Test Player Watcher", "main");
-    for (int i = 0; i < 28; ++i) {
+    for (int i = 0; i < 24; ++i) {
         deck.addCard("Test Bear", "main");
+    }
+    for (int i = 0; i < 4; ++i) {
+        deck.addCard("Test Imp", "main");
+        deck.addCard("Test Ogre", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -327,6 +342,109 @@ protected:
         ASSERT_TRUE(ask.has_prompt());
         ASSERT_EQ(answer(player, ask.prompt().prompt_id(), {option}, next), Response::RespOk);
     }
+
+    /// Casts a Test Ring and answers the Ring-bearer question with @p option when there is one.
+    void tempt(Server_Player *player, unsigned option = 0)
+    {
+        GameEventStorage ges;
+        ASSERT_EQ(castRing(player, ges), Response::RespOk);
+        if (requestOf(ges).has_prompt()) {
+            GameEventStorage chosen;
+            pick(player, ges, option, chosen);
+        }
+    }
+
+    /// Whether the rules see @p card as legendary (printed or granted).
+    bool isLegendary(const Server_Card *card)
+    {
+        return serverrules::factsOf(server.library, card, true).types.contains(QStringLiteral("Legendary"));
+    }
+
+    static constexpr int kDeclareAttackers = 5;
+    static constexpr int kDeclareBlockers = 6;
+    static constexpr int kCombatDamage = 7;
+
+    Response::ResponseCode declareAttacker(Server_Player *player, const Server_Card *card, int defender)
+    {
+        Command_DeclareAttacker cmd;
+        cmd.set_card_id(card->getId());
+        cmd.set_defender_player_id(defender);
+        cmd.set_defender_card_id(-1);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        const Response::ResponseCode response = player->cmdDeclareAttacker(cmd, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    }
+
+    Response::ResponseCode confirmAttackers(Server_Player *player)
+    {
+        Command_ConfirmCombat cmd;
+        cmd.set_step(Command_ConfirmCombat::ATTACKERS);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        const Response::ResponseCode response = player->cmdConfirmCombat(cmd, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    }
+
+    Response::ResponseCode
+    declareBlocker(Server_Player *player, const Server_Card *blocker, const Server_Card *attacker, int attackerPlayerId)
+    {
+        Command_DeclareBlocker cmd;
+        cmd.set_card_id(blocker->getId());
+        cmd.set_attacker_player_id(attackerPlayerId);
+        cmd.set_attacker_card_id(attacker->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        const Response::ResponseCode response = player->cmdDeclareBlocker(cmd, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    }
+
+    Response::ResponseCode confirmBlockers(Server_Player *player)
+    {
+        Command_ConfirmCombat cmd;
+        cmd.set_step(Command_ConfirmCombat::BLOCKERS);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        const Response::ResponseCode response = player->cmdConfirmCombat(cmd, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    }
+
+    Response::ResponseCode dealCombatDamage(Server_Player *player)
+    {
+        Command_DealCombatDamage cmd;
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        const Response::ResponseCode response = player->cmdDealCombatDamage(cmd, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    }
+
+    /// Resolves every offered trigger on @p player's stack, answering each prompt with its first option.
+    void drainOffers(Server_Player *player)
+    {
+        for (int guard = 0; guard < 8; ++guard) {
+            Server_Card *offer = topOfStack(player);
+            if (!offer || !offer->isOfferedTrigger()) {
+                return;
+            }
+            GameEventStorage ges;
+            ASSERT_EQ(resolve(player, offer, ges), Response::RespOk);
+            for (int answers = 0; answers < 4 && requestOf(ges).has_prompt(); ++answers) {
+                GameEventStorage next;
+                pick(player, ges, 0, next);
+                ges = next;
+            }
+        }
+    }
+
+    static int zoneSize(Server_Player *player, const char *zone)
+    {
+        return int(player->getZones().value(zone)->getCards().size());
+    }
 };
 
 TEST_F(RingTemptsTest, SupportCheck)
@@ -523,6 +641,166 @@ TEST_F(RingTemptsTest, NoCommandZoneIsRefused)
     GameEventStorage ges;
     EXPECT_NE(castRing(a, ges), Response::RespOk);
     EXPECT_EQ(topOfStack(a)->getName(), QStringLiteral("Test Ring"));
+}
+
+TEST_F(RingTemptsTest, LevelOneMakesTheBearerLegendaryAndEvasive)
+{
+    startGame();
+    Server_Player *a = players[0];
+    Server_Player *b = players[1];
+    Server_Card *bear = put(a, "Test Bear", ZoneNames::TABLE);
+    Server_Card *other = put(a, "Test Imp", ZoneNames::TABLE);
+    Server_Card *ogre = put(b, "Test Ogre", ZoneNames::TABLE);
+    Server_Card *small = put(b, "Test Imp", ZoneNames::TABLE);
+    tempt(a, 0); // the first creature is the bear
+    ASSERT_EQ(levelOf(a), 1);
+    EXPECT_TRUE(bear->isRingBearer());
+    EXPECT_TRUE(isLegendary(bear));
+    EXPECT_FALSE(isLegendary(other));
+    EXPECT_FALSE(isLegendary(ogre));
+
+    CombatAttack attack;
+    attack.attackerPlayerId = a->getPlayerId();
+    attack.attackerCardId = bear->getId();
+    attack.defenderPlayerId = b->getPlayerId();
+    EXPECT_EQ(blockVerdict(game, server.library, attack, bear, ogre).kind, BlockVerdict::Illegal);
+    EXPECT_EQ(blockVerdict(game, server.library, attack, bear, small).kind, BlockVerdict::Legal);
+    // A creature that is not the Ring-bearer has no such restriction.
+    CombatAttack plain;
+    plain.attackerPlayerId = a->getPlayerId();
+    plain.attackerCardId = other->getId();
+    plain.defenderPlayerId = b->getPlayerId();
+    EXPECT_EQ(blockVerdict(game, server.library, plain, other, ogre).kind, BlockVerdict::Legal);
+}
+
+TEST_F(RingTemptsTest, LevelTwoGrantsTheAttackLoot)
+{
+    startGame();
+    Server_Player *a = players[0];
+    Server_Card *bear = put(a, "Test Bear", ZoneNames::TABLE);
+    tempt(a);
+    tempt(a);
+    ASSERT_EQ(levelOf(a), 2);
+    Server_Card *other = put(a, "Test Imp", ZoneNames::TABLE);
+    EXPECT_TRUE(grantedTriggersOf(game, server.library, other).lines.isEmpty());
+    EXPECT_EQ(grantedTriggersOf(game, server.library, bear).lines.size(), 1);
+
+    game->setActivePhase(kDeclareAttackers);
+    ASSERT_EQ(declareAttacker(a, bear, players[1]->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(confirmAttackers(a), Response::RespOk);
+    Server_Card *offer = topOfStack(a);
+    ASSERT_NE(offer, nullptr);
+    ASSERT_TRUE(offer->isOfferedTrigger());
+    EXPECT_EQ(offer->getName(), QStringLiteral("The Ring"));
+
+    const int libraryBefore = zoneSize(a, ZoneNames::DECK);
+    const int graveBefore = zoneSize(a, ZoneNames::GRAVE);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(a, offer, ges), Response::RespOk);
+    for (int i = 0; i < 4 && requestOf(ges).has_prompt(); ++i) {
+        GameEventStorage next;
+        pick(a, ges, 0, next);
+        ges = next;
+    }
+    // Draw one (the library shrinks), then discard one (the graveyard grows).
+    EXPECT_EQ(zoneSize(a, ZoneNames::DECK), libraryBefore - 1);
+    EXPECT_EQ(zoneSize(a, ZoneNames::GRAVE), graveBefore + 1);
+    // The granted trigger's resolve is one undo unit: both the draw and the discard come back.
+    ASSERT_EQ(undoResolve(a), Response::RespOk);
+    EXPECT_EQ(zoneSize(a, ZoneNames::DECK), libraryBefore);
+    EXPECT_EQ(zoneSize(a, ZoneNames::GRAVE), graveBefore);
+}
+
+TEST_F(RingTemptsTest, LevelThreeGrantsTheBlockSacrifice)
+{
+    startGame();
+    Server_Player *a = players[0];
+    Server_Player *b = players[1];
+    Server_Card *bear = put(a, "Test Bear", ZoneNames::TABLE);
+    Server_Card *imp = put(b, "Test Imp", ZoneNames::TABLE);
+    tempt(a);
+    tempt(a);
+    tempt(a);
+    ASSERT_EQ(levelOf(a), 3);
+    game->setActivePhase(kDeclareAttackers);
+    ASSERT_EQ(declareAttacker(a, bear, b->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(confirmAttackers(a), Response::RespOk);
+    drainOffers(a); // level 2's attack trigger
+    EXPECT_EQ(grantedTriggersOf(game, server.library, bear).lines.size(), 2);
+    game->setActivePhase(kDeclareBlockers);
+    ASSERT_EQ(declareBlocker(b, imp, bear, a->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(confirmBlockers(b), Response::RespOk);
+    Server_Card *blockOffer = topOfStack(a);
+    ASSERT_NE(blockOffer, nullptr);
+    ASSERT_TRUE(blockOffer->isOfferedTrigger());
+    GameEventStorage blockGes;
+    ASSERT_EQ(resolve(a, blockOffer, blockGes), Response::RespOk);
+    EXPECT_EQ(imp->getZone()->getName(), ZoneNames::GRAVE);
+    EXPECT_EQ(bear->getZone()->getName(), ZoneNames::TABLE);
+}
+
+TEST_F(RingTemptsTest, LevelFourGrantsTheCombatDamageDrain)
+{
+    startGame();
+    Server_Player *a = players[0];
+    Server_Player *b = players[1];
+    Server_Player *c = players[2];
+    Server_Card *bear = put(a, "Test Bear", ZoneNames::TABLE);
+    for (int i = 0; i < 4; ++i) {
+        tempt(a);
+    }
+    ASSERT_EQ(levelOf(a), 4);
+    game->setActivePhase(kDeclareAttackers);
+    ASSERT_EQ(declareAttacker(a, bear, b->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(confirmAttackers(a), Response::RespOk);
+    drainOffers(a); // level 2's attack trigger
+    game->setActivePhase(kDeclareBlockers);
+    ASSERT_EQ(confirmBlockers(b), Response::RespOk);
+    game->setActivePhase(kCombatDamage);
+    ASSERT_EQ(dealCombatDamage(a), Response::RespOk);
+    Server_Card *offer = topOfStack(a);
+    ASSERT_NE(offer, nullptr);
+    ASSERT_TRUE(offer->isOfferedTrigger());
+    const int bLife = b->getLifeTotal();
+    const int cLife = c->getLifeTotal();
+    const int aLife = a->getLifeTotal();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(a, offer, ges), Response::RespOk);
+    EXPECT_EQ(b->getLifeTotal(), bLife - 3);
+    EXPECT_EQ(c->getLifeTotal(), cLife - 3);
+    EXPECT_EQ(a->getLifeTotal(), aLife);
+}
+
+TEST_F(RingTemptsTest, ABearerChangeMovesTheLevelSet)
+{
+    startGame();
+    Server_Player *a = players[0];
+    Server_Card *first = put(a, "Test Bear", ZoneNames::TABLE);
+    Server_Card *second = put(a, "Test Imp", ZoneNames::TABLE);
+    tempt(a, 0); // the bear
+    ASSERT_TRUE(first->isRingBearer());
+    tempt(a, 1); // the imp is the second option
+    EXPECT_FALSE(first->isRingBearer());
+    ASSERT_TRUE(second->isRingBearer());
+    EXPECT_FALSE(isLegendary(first));
+    EXPECT_TRUE(isLegendary(second));
+    EXPECT_TRUE(grantedTriggersOf(game, server.library, first).lines.isEmpty());
+    EXPECT_EQ(grantedTriggersOf(game, server.library, second).lines.size(), 1);
+}
+
+TEST_F(RingTemptsTest, UndoRemovesTheLevelSet)
+{
+    startGame();
+    Server_Player *a = players[0];
+    Server_Card *bear = put(a, "Test Bear", ZoneNames::TABLE);
+    tempt(a);
+    ASSERT_TRUE(bear->isRingBearer());
+    ASSERT_TRUE(isLegendary(bear));
+    ASSERT_EQ(undoResolve(a), Response::RespOk);
+    EXPECT_EQ(ringOf(a), nullptr);
+    EXPECT_FALSE(bear->isRingBearer());
+    EXPECT_FALSE(isLegendary(bear));
+    EXPECT_TRUE(grantedTriggersOf(game, server.library, bear).lines.isEmpty());
 }
 
 } // namespace

@@ -116,6 +116,14 @@ struct EndOfTurnBuff
     /// `Animate | RemoveAllAbilities$ True`: the permanent has no abilities while the buff stands (abilityLossOf reads
     /// it like a `RemoveAllAbilities$` static stamped with `timestamp`).
     bool removeAllAbilities = false;
+    /// M5c: an Animate's `RemoveThisAbility$ True`: the activated ability at this index of the source's face is not
+    /// usable while the buff stands (-1: none). Undo removes the buff, so the ability comes back.
+    int removedAbilityIndex = -1;
+    /// M5c: an Animate's `RevertCost$`: what may be paid to end the animation early. Kept for the UI/summary; the
+    /// payment is made by hand.
+    QString revertCost;
+    /// M5c: an Animate's `Keywords$ Enchant:<selector>`: the enchant restriction the animated Aura attaches by.
+    QStringList enchantKeywords;
     /// API-SMALL-1: Goad. The player who goaded the permanent (-1: not a goad). It must attack each combat if able and
     /// attack a player other than this one if able; the buff lapses when that player's next turn begins
     /// (`duration` ends with that player's turn).
@@ -255,7 +263,9 @@ struct EndOfTurnBuff
                grantProviderId == o.grantProviderId && removeCardTypes == o.removeCardTypes &&
                removeSubTypes == o.removeSubTypes && removeCreatureTypes == o.removeCreatureTypes &&
                removeLandTypes == o.removeLandTypes && allCreatureTypes == o.allCreatureTypes &&
-               changesColors == o.changesColors && overwriteColors == o.overwriteColors && colors == o.colors;
+               removedAbilityIndex == o.removedAbilityIndex && revertCost == o.revertCost &&
+               enchantKeywords == o.enchantKeywords && changesColors == o.changesColors &&
+               overwriteColors == o.overwriteColors && colors == o.colors;
     }
 };
 
@@ -292,6 +302,7 @@ struct ResolveUndoStep
         CounterSpell, ///< a spell countered off the stack (countered, counteredStackIndex, counteredGlobalIndex)
         Counter,      ///< a player counter, commander damage and poison included (playerId, counterId, delta)
         MillExile,    ///< Mill whose cards a graveyard redirect sent to playerId's exile (milledCardIds)
+        DayTime,      ///< day/night changed as a permanent entered (dayTimeBefore)
     } kind = Draw;
     int playerId = -1;
     int lifeDelta = 0;
@@ -302,8 +313,9 @@ struct ResolveUndoStep
     /// battlefield.
     QString counterZone;
     bool noLifeMirror = false; ///< Counter: a commander damage counter changed without the life mirror (infect)
-    int delta = 0; ///< Damage: damage added; CardCounter: change in the counter (negative when it was lowered);
-                   ///< Counter: change of playerId's counter
+    int delta = 0;         ///< Damage: damage added; CardCounter: change in the counter (negative when it was lowered);
+                           ///< Counter: change of playerId's counter
+    int dayTimeBefore = 0; ///< DayTime: Server_Game::DayTime before the resolve, as an int
     QList<int> drawnCardIds;
     QList<int> milledCardIds;  ///< Mill, MillExile: ids where they went, in the order they were milled (top first)
     bool tappedBefore = false; ///< Tap: its state before the resolve (it changed to the opposite)

@@ -28,7 +28,8 @@ struct ConditionCompare
     };
     Op op = GE;
     int value = 1;       ///< the literal operand (Forge's default is GE1)
-    QString operandSVar; ///< non-empty when the operand is an SVar name (`GTY`); the caller supplies its value
+    QString operandSVar; ///< non-empty when the operand is an SVar name or a count expression (`GTY`,
+                         ///< `Count$OppGreatestLifeTotal`); the caller supplies its value
 
     [[nodiscard]] bool test(int left, int right) const;
     static bool parse(const QString &text, ConditionCompare &out);
@@ -37,14 +38,16 @@ struct ConditionCompare
 /// What the caller measured for one condition. Anything left empty makes that part Unknown.
 struct StaticConditionCounts
 {
-    std::optional<int> svar;            ///< the value of the CheckSVar$ expression
-    std::optional<int> svarOperand;     ///< the SVar named by SVarCompare$, when it names one
+    std::optional<int> svar;              ///< the value of the CheckSVar$ expression
+    std::optional<int> svarOperand;       ///< the SVar named by SVarCompare$, when it names one
     std::optional<int> secondSvar;        ///< the value of the CheckSecondSVar$ expression
     std::optional<int> secondSvarOperand; ///< the SVar named by SecondSVarCompare$, when it names one
-    std::optional<int> present;         ///< how many objects match the IsPresent$ selector in presentZone
-    std::optional<int> presentOperand;  ///< the SVar named by PresentCompare$, when it names one
-    std::optional<Match> secondPresence; ///< whether the IsPresent2$ condition holds
-    std::optional<bool> named;          ///< whether the `Condition$ <name>` holds, when it can be told
+    std::optional<int> thirdSvar;         ///< the value of the CheckThirdSVar$ expression
+    std::optional<int> thirdSvarOperand;  ///< the SVar named by ThirdSVarCompare$, when it names one
+    std::optional<int> present;           ///< how many objects match the IsPresent$ selector in presentZone
+    std::optional<int> presentOperand;    ///< the SVar named by PresentCompare$, when it names one
+    std::optional<Match> secondPresence;  ///< whether the IsPresent2$ condition holds
+    std::optional<bool> named;            ///< whether the `Condition$ <name>` holds, when it can be told
 };
 
 /**
@@ -54,7 +57,7 @@ struct StaticConditionCounts
  * `PresentDefined$ Self` looks at the source only). When both are present, both must hold. Pure: the parser only
  * records what to measure; the caller measures it and passes the numbers to evaluate().
  *
- * Anything else that gates a static (any other `Condition$`, `IsPresent3$`, `CheckThirdSVar$`,
+ * Anything else that gates a static (any other `Condition$`, `IsPresent3$`,
  * an unparseable compare, an unsupported selector or zone) makes the condition unsupported: evaluate()
  * answers Unknown and the reasons name the parameters for the coverage report.
  */
@@ -67,9 +70,12 @@ struct StaticCondition
     bool hasSecondSVarCheck = false; ///< CheckSecondSVar$: a second expression, ANDed with the first
     QString secondSvarName;
     ConditionCompare secondSvarCompare;
+    bool hasThirdSVarCheck = false; ///< CheckThirdSVar$: a third expression, ANDed with the others
+    QString thirdSvarName;
+    ConditionCompare thirdSvarCompare;
     bool hasPresence = false;
     ValidSelector presentSelector;
-    QString presentZone = QStringLiteral("Battlefield"); ///< Battlefield, Graveyard or Hand
+    QString presentZone = QStringLiteral("Battlefield"); ///< a zone list: Battlefield, Graveyard, Hand or Exile
     QString presentPlayer;        ///< PresentPlayer$ You or Opponent; empty counts every player's
     bool presentSelfOnly = false; ///< PresentDefined$ Self
     std::shared_ptr<const StaticCondition> secondPresence; ///< IsPresent2$ and its companions
@@ -101,7 +107,8 @@ struct StaticCondition
     static StaticCondition parseParams(const ScriptAbility &ability);
 
     /// Why the counts can't be measured from @p svars (`svar-missing:X`, `count:...`); empty when they can.
-    [[nodiscard]] QStringList unmeasurable(const QMap<QString, QString> &svars, bool triggeredPlayerKnown = false) const;
+    [[nodiscard]] QStringList unmeasurable(const QMap<QString, QString> &svars,
+                                           bool triggeredPlayerKnown = false) const;
 
     /// Measures what evaluate() needs from @p board: the CheckSVar$ expression and the IsPresent$ count in
     /// PresentZone$ (counters included, through the SVar's `$CardCounters.TYPE`). A part that can't be known

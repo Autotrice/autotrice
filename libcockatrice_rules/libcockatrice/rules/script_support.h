@@ -92,6 +92,7 @@ struct TriggerScope
     bool hasTriggeredTarget = false;             ///< Defined$ TriggeredTarget: the player damaged
     bool hasTriggeredActivator = false;          ///< UnlessPayer$ TriggeredActivator: the player who cast the spell
     bool hasTriggeredSpell = false;              ///< TriggeredSpellAbility$CardManaCostLKI: the trigger is a SpellCast
+    bool hasTriggeredAbilityCard = false;        ///< TriggeredSpellAbility$CardManaCost: the Saga of a final chapter
     bool hasTriggeredCardFacts =
         false; ///< TriggeredCard$CardPower and kin: the event card's last-known facts (kept after it leaves)
     bool hasLifeAmount = false;    ///< TriggerCount$LifeAmount
@@ -106,6 +107,9 @@ struct TriggerScope
     bool hasGift = false; ///< the face has `K:Gift`: `Promised`, Count$PromisedGift and the gift gate are readable
     bool hasTriggeredCards =
         false; ///< Defined$ TriggeredCards: the ChangesZoneAll batch's cards that matched this trigger's ValidCards$
+    /// A delayed trigger carries a player (`RememberObjects$ RememberedController`): its chain reads it as
+    /// `Remembered` for a player effect (Draw).
+    bool hasRememberedPlayer = false;
     bool replacementBody = false; ///< C1-5: a `ReplaceWith$ <DB$>` body is being checked: Defined$ ReplacedPlayer names
                                   ///< the replaced player
 };

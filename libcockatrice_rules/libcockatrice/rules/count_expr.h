@@ -33,6 +33,9 @@ struct PlayerStats
 struct BoardView
 {
     QList<CardFacts> battlefield; ///< every permanent; face-down ones carry no types
+    /// greatestPower: the creature powers of `battlefield`, shared by every card in the lists (so a selector
+    /// compared against the board answers from any of them).
+    PowerExtremes powerExtremes;
     QList<CardFacts> yourGraveyard;
     QList<CardFacts> oppGraveyards; ///< every opponent's graveyard together
     /// Cards in exile (`Count$ValidExile`); only meaningful when exileKnown, which the server sets once it lists them.
@@ -124,6 +127,9 @@ struct BoardView
     /// The attackers an AttackersDeclared trigger matched (`TriggerObjectsAttackers$Amount`); unset outside those
     /// triggers.
     std::optional<int> triggerAttackerCount;
+    /// The attackers an AttackersDeclared trigger's declaration named, as the watcher's counts see them
+    /// (`TriggerObjectsAttackers$Valid <selector>`); unset outside those triggers.
+    std::optional<QList<CardFacts>> triggeredAttackers;
     /// The distinct players an AttackersDeclared trigger's controller attacked
     /// (`PlayerCountPropertyYou$OpponentsAttackedThisCombat`); unset outside those triggers.
     std::optional<int> triggerOpponentsAttackedCount;
@@ -144,10 +150,15 @@ struct BoardView
     /// Explicit remembered count (e.g. `MoveCounter | RememberPut$ True` remembering how many counters moved);
     /// overrides `remembered->size()` for `Remembered$Amount` when set.
     std::optional<int> rememberedAmount;
-    /// COST-PAID-LKI: the cards the ability's own cost sacrificed or discarded (`Sacrificed$CardPower`,
-    /// `Discarded$CardManaCost`), as they were when the cost was paid; unset when the server did not pay that cost.
+    /// The cards imprinted on the source permanent (`Count$ImprintedSize`, `Imprinted$CardManaCost`), as facts; unset
+    /// when the server didn't say, so the amount stays manual. An empty list means nothing is imprinted.
+    std::optional<QList<CardFacts>> imprinted;
+    /// COST-PAID-LKI: the cards the ability's own cost sacrificed, discarded or exiled from a graveyard
+    /// (`Sacrificed$CardPower`, `Discarded$CardManaCost`, `Exiled$CardManaCost`), as they were when the cost was
+    /// paid; unset when the server did not pay that cost.
     std::optional<QList<CardFacts>> paidSacrificed;
     std::optional<QList<CardFacts>> paidDiscarded;
+    std::optional<QList<CardFacts>> paidExiled;
     /// The effect's targeted card as facts (`Targeted$CardToughness`, `Targeted$CardManaCost`); unset when there is
     /// no card target.
     std::optional<CardFacts> targetedCard;
@@ -271,6 +282,9 @@ public:
     /// `Number$3`), or the name of an SVar holding one. A leading `-` negates it (`NumAtt$ -X`) and a leading `+`
     /// is ignored (`+X`). Plain integers are the caller's business.
     static CountExpr parseAmount(const QString &text, const QMap<QString, QString> &svars);
+    /// CS3: `Count$AltCost.A.B`'s chosen result, A when @p altCostPaid else B. Unset when @p text is not that count.
+    /// For callers that hold the alternative-cost fact outside a BoardView (the resolving spell's cost record).
+    static std::optional<QString> altCostResult(const QString &text, bool altCostPaid);
     /// The expression reads the targeted card (`Targeted$CardPower`), so it needs the effect to have a target.
     [[nodiscard]] bool usesTarget() const;
     /// True when the amount reads a target other than the controller of the targeted card
@@ -299,7 +313,8 @@ public:
     [[nodiscard]] bool usesTriggerScryNum() const;
     /// The expression reads the spells cast before a SpellCast trigger's spell (`TriggerCount$CurrentStormCount`).
     [[nodiscard]] bool usesTriggerStormCount() const;
-    /// The expression reads an AttackersDeclared trigger's matched attackers (`TriggerObjectsAttackers$Amount`).
+    /// The expression reads an AttackersDeclared trigger's matched attackers (`TriggerObjectsAttackers$Amount`) or
+    /// the declaration's attackers filtered by a selector (`TriggerObjectsAttackers$Valid <selector>`).
     [[nodiscard]] bool usesTriggerAttackerCount() const;
     /// The expression reads the distinct players an AttackersDeclared trigger's controller attacked
     /// (`PlayerCountPropertyYou$OpponentsAttackedThisCombat`).
@@ -312,6 +327,9 @@ public:
     [[nodiscard]] bool usesTriggeredAttacker() const;
     /// The expression reads the spell that set a SpellCast trigger off (`TriggeredSpellAbility$CardManaCostLKI`).
     [[nodiscard]] bool usesTriggeredSpell() const;
+    /// Everything it reads of the triggering card or spell is `TriggeredSpellAbility$CardManaCost[LKI]`, which names
+    /// the card an ability came from as well as a spell (the Saga of a final chapter trigger).
+    [[nodiscard]] bool readsOnlyTriggeredAbilityCost() const;
     /// The expression reads the attacked player of an attack trigger (`TriggeredDefendingPlayer$CardsInHand`).
     [[nodiscard]] bool usesTriggeredDefendingPlayer() const;
     /// The expression reads the player whose phase began (`TriggeredPlayer$CardsInHand`, `TriggeredPlayer$LifeTotal`,

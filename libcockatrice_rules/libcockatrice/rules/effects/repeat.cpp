@@ -85,10 +85,11 @@ bool splicedPassBlocker(const ScriptAbility &link)
 bool producerKnown(const ScriptAbility &link, QString &badKey)
 {
     static const QHash<QString, QStringList> producers = {
-        {"Dig", {"RememberChanged", "Imprint"}},
-        {"DigMultiple", {"RememberChanged", "Imprint"}},
+        {"Dig", {"RememberChanged", "Imprint", "ForgetOtherRemembered"}},
+        {"DigMultiple", {"RememberChanged", "Imprint", "ForgetOtherRemembered"}},
         {"Mill", {"RememberMilled"}},
-        {"ChangeZone", {"RememberChanged", "ForgetOtherRemembered"}},
+        {"ChangeZone", {"RememberChanged", "ForgetOtherRemembered", "RememberTargets", "RememberLKI"}},
+        {"ChangeZoneAll", {"RememberChanged"}},
         {"DigUntil", {"RememberFound", "ImprintFound"}},
         {"Cleanup", {"ClearRemembered", "ClearImprinted"}},
     };
@@ -115,6 +116,20 @@ linkfacts::Writes passWrites(const QList<ScriptAbility> &pass)
     return writes;
 }
 
+/// @p text without its literal math suffixes (`/HalfUp`, `/Plus.2`, ...): the count underneath is what decides which
+/// facts the value reads.
+QString withoutMathSuffix(const QString &text)
+{
+    static const QRegularExpression suffix(
+        QStringLiteral("/(?:Twice|Thrice|HalfUp|HalfDown|(?:Plus|Minus|Times|LimitMax|LimitMin|DivideEvenlyUp|"
+                       "DivideEvenlyDown)\\.\\d+)$"));
+    QString base = text.trimmed();
+    for (QRegularExpressionMatch m = suffix.match(base); m.hasMatch(); m = suffix.match(base)) {
+        base.chop(m.capturedLength());
+    }
+    return base;
+}
+
 /// Classifies one SVar operand or body. @p storeNames: SVar names a pass link writes with StoreSVar$.
 CheckShape
 classifyBody(const QString &body, const QSet<QString> &storeNames, const linkfacts::Writes &writes, QString &why)
@@ -122,6 +137,10 @@ classifyBody(const QString &body, const QSet<QString> &storeNames, const linkfac
     const QString text = body.trimmed();
     if (plainInt(text)) {
         return CheckShape::Value;
+    }
+    static const QRegularExpression literalNumber(QStringLiteral("^Number\\$-?\\d+$"));
+    if (literalNumber.match(text).hasMatch()) {
+        return CheckShape::Value; // Forge's wrapper for a literal, as a Count$ reads it
     }
     static const QRegularExpression chainSet(QStringLiteral("[Rr]emembered|[Ii]mprinted"));
     if (chainSet.match(text).hasMatch()) {
@@ -152,7 +171,8 @@ classifyBody(const QString &body, const QSet<QString> &storeNames, const linkfac
         return CheckShape::Set;
     }
     linkfacts::Reads reads;
-    if (!linkfacts::svarReads(text, reads)) {
+    // Q8a: a literal math suffix doesn't change what the count under it reads.
+    if (!linkfacts::svarReads(text, reads) && !linkfacts::svarReads(withoutMathSuffix(text), reads)) {
         why = QStringLiteral("unreadable");
         return CheckShape::Refused;
     }

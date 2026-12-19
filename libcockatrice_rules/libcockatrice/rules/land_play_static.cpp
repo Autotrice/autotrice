@@ -28,8 +28,8 @@ LandPlayStatic LandPlayStatic::parseForbid(const ScriptAbility &ability)
     }
     // No Player$ names every player ("Players can't play lands.").
     const QString who = ability.param(QStringLiteral("Player"), QStringLiteral("Player")).trimmed();
-    result.target = ValidSelector::parsePlayerWord(who);
-    if (result.target == ValidSelector::PlayerWord::None) {
+    result.target = ValidSelector::parsePlayerTerm(who);
+    if (!result.target.isSupported()) {
         result.reasons.append(QStringLiteral("valid:") + who);
     }
     return result;
@@ -72,8 +72,8 @@ LandPlayStatic LandPlayStatic::parse(const ScriptAbility &ability)
         result.reasons.append(QStringLiteral("zone:Continuous.EffectZone.") + zone);
     }
     const QString affected = ability.param(QStringLiteral("Affected")).trimmed();
-    result.target = ValidSelector::parsePlayerWord(affected);
-    if (result.target == ValidSelector::PlayerWord::None) {
+    result.target = ValidSelector::parsePlayerTerm(affected);
+    if (!result.target.isSupported()) {
         result.reasons.append(QStringLiteral("valid:") + affected);
     }
     return result;

@@ -1,6 +1,7 @@
 /** @file remove_types_static_test.cpp
- *  @brief Continuous statics that take types away: RemoveType$, RemoveCardTypes$, RemoveCreatureTypes$,
- *         RemoveArtifactTypes$ (CR 205.1a, layer 4). Which lines the server reads and which stay manual.
+ *  @brief Continuous statics that change types: RemoveType$, RemoveCardTypes$, RemoveCreatureTypes$,
+ *         RemoveArtifactTypes$ (CR 205.1a, layer 4) and the AddAllCreatureTypes$ grant (changeling).
+ *         Which lines the server reads and which stay manual.
  *  @ingroup Tests
  */
 
@@ -55,6 +56,25 @@ TEST(RemoveTypesStatic, ReadsEachRemoveKey)
                     .supported());
 }
 
+// CONT-GRANTS-4: `AddAllCreatureTypes$ True` is the Changeling grant: every creature type, on creatures alone.
+TEST(RemoveTypesStatic, ReadsAddAllCreatureTypes)
+{
+    const TypeGrant grant = grantOf("Mode$ Continuous | Affected$ Creature.YouCtrl | AddAllCreatureTypes$ True");
+    EXPECT_TRUE(grant.supported());
+    EXPECT_TRUE(grant.allCreatureTypes);
+    EXPECT_TRUE(grant.types.isEmpty());
+    // It is a type change on its own: no AddType$ or Remove key is needed.
+    EXPECT_TRUE(grantOf("Mode$ Continuous | AffectedDefined$ Self | AddAllCreatureTypes$ True").supported());
+    // It shares a line with a removal; both are read, so the removal can end the grant where it is later.
+    const TypeGrant both =
+        grantOf("Mode$ Continuous | Affected$ Creature | AddAllCreatureTypes$ True | RemoveCreatureTypes$ True");
+    EXPECT_TRUE(both.supported());
+    EXPECT_TRUE(both.allCreatureTypes);
+    EXPECT_TRUE(both.removal.creatureTypes);
+    // Only True is a grant the server can run.
+    EXPECT_FALSE(grantOf("Mode$ Continuous | Affected$ Creature | AddAllCreatureTypes$ Maybe").supported());
+}
+
 TEST(RemoveTypesStatic, WhatItCannotReadStaysManual)
 {
     EXPECT_FALSE(grantOf("Mode$ Continuous | Affected$ Creature | RemoveCreatureTypes$ Maybe").supported());
@@ -71,10 +91,13 @@ TEST(RemoveTypesStatic, WhatItCannotReadStaysManual)
     EXPECT_FALSE(grantOf("Mode$ Continuous | AffectedDefined$ Self | RemoveType$ Creature | IsPresent$ "
                          "Permanent.YouCtrl+YouDontOwn | PresentCompare$ LT3")
                      .supported());
-    // Another zone: nothing on the battlefield changes.
-    EXPECT_FALSE(grantOf("Mode$ Continuous | Affected$ Creature.YouCtrl | AffectedZone$ All | AddType$ ChosenType | "
-                         "RemoveCreatureTypes$ True")
-                     .present);
+    // Another zone: All includes the battlefield and the other zones, so the grant is read (the server matches the
+    // card's own zone).
+    const TypeGrant crossZone =
+        grantOf("Mode$ Continuous | Affected$ Creature.YouCtrl | AffectedZone$ All | AddType$ ChosenType | "
+                "RemoveCreatureTypes$ True");
+    EXPECT_TRUE(crossZone.supported());
+    EXPECT_TRUE(crossZone.zones.all);
 }
 
 TEST(RemoveTypesStatic, SupportCheckAcceptsTheReadableLines)
@@ -90,6 +113,12 @@ TEST(RemoveTypesStatic, SupportCheckAcceptsTheReadableLines)
              "RemoveCreatureTypes$ True | Secondary$ True",
              "S:Mode$ Continuous | Affected$ Land | RemoveType$ Snow",
              "S:Mode$ Continuous | Affected$ Card.token+Self | RemoveType$ Legendary",
+             "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAllCreatureTypes$ True",
+             // Each reader runs its part of a line that also grants P/T or a keyword.
+             "S:Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | AddPower$ 1 | AddToughness$ 1 | "
+             "AddAllCreatureTypes$ True",
+             "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddPower$ 2 | AddToughness$ 2 | "
+             "AddKeyword$ Reach | AddAllCreatureTypes$ True",
          }) {
         const auto result = supportOf(line);
         EXPECT_FALSE(result.vetoed) << line << ": " << why(result);
@@ -108,6 +137,12 @@ TEST(RemoveTypesStatic, UnsupportedCombinationsKeepACoverageReason)
     }
     EXPECT_TRUE(
         supportOf("S:Mode$ Continuous | Affected$ Creature | RemoveType$ Goblin").vetoReasons.contains("type:Goblin"));
+    EXPECT_TRUE(supportOf("S:Mode$ Continuous | Affected$ Creature | AddAllCreatureTypes$ Maybe")
+                    .vetoReasons.contains("static-param:Continuous.AddAllCreatureTypes"));
+    // Another zone: All is read (the server applies it in every zone it names), so nothing vetoes the line.
+    const auto offBoard =
+        supportOf("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AffectedZone$ All | AddAllCreatureTypes$ True");
+    EXPECT_FALSE(offBoard.vetoed) << why(offBoard);
 }
 
 // CR 613.6: an effect keeps the set of objects it started with through every layer. The server matches each layer
@@ -159,6 +194,15 @@ TEST(RemoveTypesStatic, RealCards)
                 << file << ": " << reason.toStdString();
         }
     }
-    EXPECT_TRUE(reasons("n/nim_deathmantle.txt").contains("static-param:Continuous.RemoveCreatureTypes"));
+    // Nim Deathmantle is read in full now (SetColor$ and the creature-type removal share the line), so no reason.
+    EXPECT_TRUE(reasons("n/nim_deathmantle.txt").isEmpty())
+        << reasons("n/nim_deathmantle.txt").join(", ").toStdString();
     EXPECT_TRUE(reasons("h/honest_work.txt").contains("static-param:Continuous.RemoveAllAbilities"));
+    // CONT-GRANTS-4: AddAllCreatureTypes$ is read, alone or beside P/T and a keyword.
+    for (const char *file :
+         {"a/amorphous_axe.txt", "a/arachnoform.txt", "r/runed_stalactite.txt", "s/stalactite_dagger.txt"}) {
+        for (const QString &reason : reasons(file)) {
+            EXPECT_FALSE(reason.contains("AddAllCreatureTypes")) << file << ": " << reason.toStdString();
+        }
+    }
 }

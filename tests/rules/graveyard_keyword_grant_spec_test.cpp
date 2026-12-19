@@ -55,8 +55,8 @@ TEST(GraveyardKeywordGrantSpecTest, CheckContinuousAcceptsTheSupportedGrants)
 
 TEST(GraveyardKeywordGrantSpecTest, OtherKeywordsStayManualWithAReason)
 {
-    for (const char *keyword : {"Embalm:CardManaCost", "Ninjutsu:1 U", "Dredge:2", "Storm", "Rebound", "Delve", "Improvise",
-                                "Flashback:1 R", "Flashback"}) {
+    for (const char *keyword : {"Embalm:CardManaCost", "Ninjutsu:1 U", "Dredge:2", "Storm", "Rebound", "Delve",
+                                "Improvise", "Flashback:1 R", "Flashback"}) {
         const QString line = QStringLiteral("Mode$ Continuous | Affected$ Creature.YouOwn | AffectedZone$ Graveyard | "
                                             "AddKeyword$ ") +
                              QString::fromLatin1(keyword);
@@ -74,7 +74,12 @@ TEST(GraveyardKeywordGrantSpecTest, GatesAndOtherHostZonesStayManual)
         grant("Mode$ Continuous | Affected$ Creature.YouOwn | AffectedZone$ Graveyard | AddKeyword$ Unearth:2 | "
               "Condition$ PlayerTurn")
             .supported());
-    EXPECT_FALSE(grant("Mode$ Continuous | EffectZone$ Command | Affected$ Creature.YouOwn | AffectedZone$ Graveyard | "
+    // EffectZone$ is where the line is hosted: an emblem in the command zone may grant unearth from there.
+    EXPECT_TRUE(grant("Mode$ Continuous | EffectZone$ Command | Affected$ Creature.YouOwn | AffectedZone$ Graveyard | "
+                      "AddKeyword$ Unearth:CardManaCost")
+                    .supported());
+    // A host zone the walk does not read stays manual.
+    EXPECT_FALSE(grant("Mode$ Continuous | EffectZone$ Hand | Affected$ Creature.YouOwn | AffectedZone$ Graveyard | "
                        "AddKeyword$ Unearth:CardManaCost")
                      .supported());
     EXPECT_FALSE(reasonsFor("Mode$ Continuous | Affected$ Creature.YouOwn | AffectedZone$ Graveyard | "

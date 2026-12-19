@@ -190,15 +190,15 @@ TEST(AbilityGrant, SacrificeAndDiscardCostsRunOnTheActivatePath)
     EXPECT_TRUE(grantOf(discard).activatedOnly);
     EXPECT_TRUE(grantedCostPayable("2 Sac<1/Creature>"));
     EXPECT_TRUE(grantedCostPayable("T"));
-    // Not read: the grantor as the sacrifice, two picks, untap symbol, counters.
-    EXPECT_FALSE(grantedCostPayable("T Sac<1/OriginalHost/Blazing Torch>"));
+    // R6a: the grantor as the sacrifice is read (OriginalHost); two picks, untap symbol and counters are not.
+    EXPECT_TRUE(grantedCostPayable("T Sac<1/OriginalHost/Blazing Torch>"));
     EXPECT_FALSE(grantedCostPayable("Sac<1/CARDNAME> Discard<1/Card>"));
     EXPECT_FALSE(grantedCostPayable("3 Q"));
     EXPECT_FALSE(grantedCostPayable("1 AddCounter<1/M1M1>"));
     const CardFace torch = lord("S:Mode$ Continuous | Affected$ Creature.EquippedBy | AddAbility$ D\n"
                                 "SVar:D:AB$ Draw | Cost$ T Sac<1/OriginalHost/Torch> | NumCards$ 1\n");
-    EXPECT_FALSE(grantOf(torch).activatedOnly);
-    EXPECT_FALSE(checkStaticLine(torch, torch.statics.value(0)).isEmpty());
+    EXPECT_TRUE(grantOf(torch).activatedOnly);
+    EXPECT_TRUE(checkStaticLine(torch, torch.statics.value(0)).isEmpty());
 }
 
 TEST(AbilityGrant, HintSvarsAloneChangeNothing)
@@ -404,4 +404,41 @@ TEST(AbilityGrant, SecondaryMarkerOnAGrantedStaticIsIgnored)
     const CardFace odd = lord("S:Mode$ Continuous | AffectedDefined$ Self | AddStaticAbility$ In\n"
                               "SVar:In:Mode$ Continuous | Secondary$ True | AffectedDefined$ Self | Bogus$ 1\n");
     EXPECT_FALSE(grantOf(odd).runs);
+}
+
+// R6a: OriginalHost on a granted ability names the grantor, so the chain is read.
+TEST(AbilityGrant, OriginalHostIsReadForGrantedAbilities)
+{
+    const CardFace defined =
+        lord("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ P\n"
+             "SVar:P:AB$ PutCounter | Cost$ T | Defined$ OriginalHost | CounterType$ P1P1 | CounterNum$ 1\n");
+    EXPECT_TRUE(grantOf(defined).activatedOnly) << grantOf(defined).unsupported.join(",").toStdString();
+    EXPECT_TRUE(checkStaticLine(defined, defined.statics.value(0)).isEmpty());
+}
+
+// R6a: the grant categories with their own server reader, and a static no reader runs stays manual.
+TEST(AbilityGrant, PlayPanharmoniconAndReplacementGrants)
+{
+    const CardFace play = lord("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddStaticAbility$ P\n"
+                               "SVar:P:Mode$ Continuous | Affected$ Land.YouOwn | AffectedZone$ Graveyard | "
+                               "MayPlay$ True\n");
+    EXPECT_TRUE(grantOf(play).playStatics);
+    EXPECT_TRUE(grantOf(play).runs) << grantOf(play).unsupported.join(",").toStdString();
+    EXPECT_TRUE(checkStaticLine(play, play.statics.value(0)).isEmpty());
+
+    const CardFace pan =
+        lord("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddStaticAbility$ H\n"
+             "SVar:H:Mode$ Panharmonicon | ValidMode$ Attacks | ValidCard$ Permanent.YouCtrl | ValidCause$ Creature\n");
+    EXPECT_TRUE(grantOf(pan).panharmoniconStatics);
+    EXPECT_TRUE(checkStaticLine(pan, pan.statics.value(0)).isEmpty());
+
+    const CardFace repl = lord("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddReplacementEffect$ W\n"
+                               "SVar:W:Event$ DamageDone | ValidTarget$ You | Prevent$ True\n");
+    EXPECT_TRUE(grantOf(repl).replacementStatics);
+    EXPECT_TRUE(checkStaticLine(repl, repl.statics.value(0)).isEmpty());
+
+    const CardFace other = lord("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddStaticAbility$ T\n"
+                                "SVar:T:Mode$ Continuous | Affected$ Card.Self | AddType$ Artifact\n");
+    EXPECT_FALSE(grantOf(other).playStatics);
+    EXPECT_FALSE(grantOf(other).panharmoniconStatics);
 }

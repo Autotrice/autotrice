@@ -164,6 +164,14 @@ const char *kScripts[][2] = {
                 "TriggerZones$ Battlefield | ActivationLimit$ 1 | Execute$ TrigGain | TriggerDescription$ Final "
                 "chapter resolved.\n"
                 "SVar:TrigGain:DB$ GainLife | LifeAmount$ 5\n"},
+    {"drainer", "Name:Test Chapter Drainer\nManaCost:2\nTypes:Enchantment\n"
+                "T:Mode$ AbilityResolves | ValidSource$ Saga.YouCtrl | ValidSpellAbility$ Triggered.LastChapter | "
+                "TriggerZones$ Battlefield | Execute$ TrigDrain\n"
+                "SVar:TrigDrain:DB$ LoseLife | Defined$ Opponent | LifeAmount$ X | SubAbility$ DBGain\n"
+                "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ X\n"
+                "SVar:X:TriggeredSpellAbility$CardManaCost\n"},
+    {"three", "Name:Test Three Drop Saga\nManaCost:2 W\nTypes:Enchantment Saga\n"
+              "K:Chapter:1:DBOne\nSVar:DBOne:DB$ GainLife | LifeAmount$ 1\n"},
     {"twatcher", "Name:Test Chapter Trigger Watcher\nManaCost:2\nTypes:Enchantment\n"
                  "T:Mode$ AbilityTriggered | ValidMode$ CounterAdded | ValidSource$ Saga.YouCtrl | "
                  "ValidSpellAbility$ Triggered.LastChapter | TriggerZones$ Battlefield | Execute$ TrigGain\n"
@@ -233,7 +241,8 @@ std::string makeDeck(bool withBinding)
     for (const char *name :
          {"Test Saga", "Test Saga", "Test Saga B", "Test Saga C", "Test Short Saga", "Test Ahead Saga",
           "Test Bogus Saga", "Test Plain", "Test Turning Saga", "Test Exiling Saga", "Test Hollow Saga",
-          "Test Chapter Watcher", "Test Chapter Trigger Watcher", "Test Fetch", "Test Binding Saga", "Test Barbara"}) {
+          "Test Chapter Watcher", "Test Chapter Trigger Watcher", "Test Fetch", "Test Binding Saga", "Test Barbara", "Test Chapter Drainer",
+          "Test Three Drop Saga"}) {
         deck.addCard(name, "main");
     }
     if (withBinding) {
@@ -858,6 +867,57 @@ TEST_F(SagaChaptersTest, AFinalChapterThatResolvesOffersTheTriggersWaitingForIt)
     const int lifeBefore = players[0]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
     ASSERT_EQ(resolve(players[0], tokens[0]), Response::RespOk);
     EXPECT_EQ(players[0]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount(), lifeBefore + 5);
+}
+
+TEST_F(SagaChaptersTest, AFinalChapterTriggerReadsTheManaValueOfItsSaga)
+{
+    startGame();
+    const auto life = [this](int player) {
+        return players[player]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
+    };
+    ASSERT_TRUE(enter(players[0], "Test Chapter Drainer"));
+    Server_Card *saga = enter(players[0], "Test Three Drop Saga");
+    ASSERT_TRUE(saga);
+    ASSERT_EQ(resolve(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+
+    // The Saga is sacrificed before the trigger resolves: its mana value is the one it had.
+    CardToMove move;
+    move.set_card_id(saga->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move},
+                                   zone(players[0], ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
+    const int mine = life(0);
+    const int theirs = life(1);
+    ASSERT_EQ(resolve(players[0], offers(players[0])[0]), Response::RespOk);
+    EXPECT_EQ(life(0), mine + 3);
+    EXPECT_EQ(life(1), theirs - 3);
+
+    Command_UndoResolve undo;
+    GameEventStorage undoGes;
+    ResponseContainer undoRc(0);
+    ASSERT_EQ(players[0]->cmdUndoResolve(undo, undoRc, undoGes), Response::RespOk);
+    EXPECT_EQ(life(0), mine);
+    EXPECT_EQ(life(1), theirs);
+}
+
+TEST_F(SagaChaptersTest, TwoFinalChaptersEachDrainForTheirOwnSaga)
+{
+    startGame();
+    const auto life = [this] {
+        return players[1]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
+    };
+    ASSERT_TRUE(enter(players[0], "Test Chapter Drainer"));
+    const int before = life();
+    ASSERT_TRUE(enter(players[0], "Test Three Drop Saga"));
+    ASSERT_EQ(resolve(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], offers(players[0])[0]), Response::RespOk);
+    EXPECT_EQ(life(), before - 3);
+    ASSERT_TRUE(enter(players[0], "Test Short Saga"));
+    ASSERT_EQ(resolve(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], offers(players[0])[0]), Response::RespOk);
+    EXPECT_EQ(life(), before - 4);
 }
 
 TEST_F(SagaChaptersTest, AChapterBeforeTheLastOffersNoFinalChapterTrigger)

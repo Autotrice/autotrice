@@ -271,7 +271,7 @@ private:
         const Server_Card *source = serverrules::findCardInAnyZone(game, entry.sourcePlayerId, entry.sourceCardId);
         QList<int> groups; // one per limited static, shared by the cards it grants
         for (const MayPlayGrant &m : mayPlay) {
-            groups.append(m.spec.limit > 0 ? game->getPlayBook().newLimitGroup() : 0);
+            groups.append(m.spec.limit > 0 ? game->getPlayBook().newLimitGroup(m.spec.limit) : 0);
         }
         QList<const Server_Card *> held;
         for (const QList<RememberedObject> *list : {&entry.remembered, &entry.imprinted}) {
@@ -348,6 +348,7 @@ private:
                     g.sourceZoneChanges = m.whileControlled->getZoneChanges();
                 }
                 g.card = const_cast<Server_Card *>(card);
+                g.cardZoneChanges = card->getZoneChanges();
                 out.append(g);
             }
         }

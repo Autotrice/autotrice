@@ -68,7 +68,7 @@ struct PlayPermission
     PlayDuration duration = PlayDuration::WhileSource;
     int epoch = 0;                ///< Server_Game::getTurnHistoryEpoch() when granted (stored grants)
     bool started = false;         ///< UntilEndOfYourNextTurn: the permitted player's next turn has begun
-    int limitGroup = 0;           ///< MayPlayLimit$ 1: grants sharing a group allow one play between them; 0: unlimited
+    int limitGroup = 0;           ///< MayPlayLimit$ N: grants sharing a group allow N plays between them; 0: unlimited
     QPointer<QObject> card;       ///< the granted Server_Card, set with limitGroup to see where it went
     bool withoutManaCost = false; ///< MayPlayWithoutManaCost$ True: the play is free of its mana cost
     bool ignoreColor = false;     ///< MayPlayIgnoreColor$ True: mana is spent on it as though it were of any color
@@ -117,10 +117,12 @@ class PlayPermissionBook
 public:
     /// Adds a grant (the caller sets epoch from the game). Duplicates of the same player+card+source are replaced.
     void add(const PlayPermission &grant);
-    /// A fresh id for the grants of one limited permission.
-    int newLimitGroup()
+    /// A fresh id for the grants of one limited permission, which may be used @p limit times this turn.
+    int newLimitGroup(int limit = 1)
     {
-        return ++lastLimitGroup;
+        const int id = ++lastLimitGroup;
+        limitBudget.insert(id, qMax(1, limit));
+        return id;
     }
     /// Notes a cast keyword (dropping those of earlier turns) and returns its id, for the effect's undo.
     int addCastKeyword(CastKeyword grant)
@@ -156,11 +158,17 @@ public:
     /// Drops expired grants (duration elapsed, their card or source left) and, at the start of a new turn, resets
     /// every live limit group (see liveLimitGroup()). Call once per query, before reading or adding anything else.
     void pruneExpired(Server_Game *game);
-    /// LIVE-LIMIT: a stable group id for one permanent static's `MayPlayLimit$ 1` line, shared by every call this
-    /// turn that passes the same @p key (so the cards it offers share one group, and playing one hides the rest);
-    /// 0 once that group's one play has been spent this turn. @p key should name the host card and which static
-    /// line this is, so two statics never share a group. Call only after pruneExpired() has run this turn.
-    int liveLimitGroup(const QString &key);
+    /// LIVE-LIMIT: a stable group id for one permanent static's `MayPlayLimit$ N` line, shared by every call this
+    /// turn that passes the same @p key (so the cards it offers share one group, and N plays is the group's budget);
+    /// the id is the same even once the budget is spent, so the caller can clear the group's list. @p key should
+    /// name the host card and which static line this is, so two statics never share a group. Call only after
+    /// pruneExpired() has run this turn.
+    int liveLimitGroup(const QString &key, int limit);
+    /// LIVE-LIMIT: whether @p group has used up its N plays this turn (nothing more is offered for it).
+    [[nodiscard]] bool liveLimitSpent(int group) const;
+    /// LIVE-LIMIT: gives the slot of @p card back (a cast that was actually taken back), so it may be played again
+    /// this turn.
+    void giveBackLimit(const Server_Card *card);
     /// Replaces the grants of live limit @p group with @p fresh: the board as it is right now. A permanent
     /// static's permissions are never stored past the moment they are computed, so every call that still offers
     /// them replaces what the previous call put there.
@@ -204,7 +212,19 @@ private:
     int lastCastKeyword = 0;
     QHash<int, QByteArray> sent;    ///< last state broadcast per player; delivery dedupe only
     QHash<QString, int> liveGroups; ///< LIVE-LIMIT: key -> group id, for this turn only
-    QSet<int> spentLiveGroups;      ///< LIVE-LIMIT: group ids whose one play is already spent this turn
+    /// LIVE-LIMIT: how many plays each group allows this turn, and every card it has offered (spent or not, so a
+    /// cast taken back can give its slot back).
+    QHash<int, int> limitBudget;
+    struct LimitMember
+    {
+        QPointer<QObject> card;
+        QString zone;         ///< the zone it was offered from
+        int zoneChanges = -1; ///< the card's count when it was offered; a later visit is a played card
+        bool spent = false;
+    };
+    QHash<int, QList<LimitMember>> limitMembers;
+    [[nodiscard]] int spentInLimitGroup(int group) const;
+    [[nodiscard]] bool limitMemberSpent(int group, const Server_Card *card) const;
 };
 
 /// Lands a player may play with an "any number of lands" static in play (sent as -1 in max_land_plays).

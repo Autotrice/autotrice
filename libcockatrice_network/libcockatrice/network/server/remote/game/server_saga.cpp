@@ -229,6 +229,7 @@ void offerRaised(Server_Game *game,
         event.activeFace = entry.first->getActiveFace();
         event.providerId = entry.first->getProviderId();
         event.controllerId = entry.second;
+        event.facts = serverrules::factsOf(*library, entry.first, true); // TriggeredSpellAbility$CardManaCost
         events.append(event);
     }
     if (!events.isEmpty()) {
@@ -383,12 +384,16 @@ int sagaChaptersAwaitingSacrifice(const Server_Card *card, const rules::CardFace
     if (!spec.isSupported() || card->getCounter(loreCounterId()) < spec.chapterCount) {
         return 0;
     }
-    // A chapter ability of this Saga still on the stack keeps it on the battlefield.
-    const Server_CardZone *stack = controller ? controller->getZones().value(ZoneNames::STACK) : nullptr;
-    for (const Server_Card *token : stack ? stack->getCards() : QList<Server_Card *>()) {
-        if (token->isOfferedTrigger() && token->getOfferedTrigger() >= rules::kChapterOfferBase &&
-            token->getOfferedTriggerSource() == card) {
-            return 0;
+    // A chapter ability of this Saga still on the stack keeps it on the battlefield. The offer can wait on
+    // another player's stack: a Saga that changed controller after its chapter was offered still has it pending.
+    Server_Game *game = controller ? controller->getGame() : nullptr;
+    for (const Server_Player *player : game ? serverrules::livePlayers(game) : QList<Server_Player *>()) {
+        const Server_CardZone *stack = player ? player->getZones().value(ZoneNames::STACK) : nullptr;
+        for (const Server_Card *token : stack ? stack->getCards() : QList<Server_Card *>()) {
+            if (token->isOfferedTrigger() && token->getOfferedTrigger() >= rules::kChapterOfferBase &&
+                token->getOfferedTriggerSource() == card) {
+                return 0;
+            }
         }
     }
     return spec.chapterCount;

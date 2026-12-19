@@ -6,13 +6,15 @@
 #include <memory>
 
 class Response_CardSupport;
+class Server_Card;
+class Server_Game;
 
 namespace rules
 {
 class CardScriptLibrary;
 struct CardFace;
 struct CardScript;
-}
+} // namespace rules
 
 /**
  * What a client can learn about the server's rules automation without probing: the capability bitmask on
@@ -62,6 +64,13 @@ bool describeCardSupport(const rules::CardScriptLibrary *library,
                          const QString &faceName,
                          Response_CardSupport &out,
                          std::shared_ptr<const rules::CardScript> tokenScript = nullptr);
+
+/// Appends to @p out the non-mana activated abilities @p card has from statics on the battlefield right now
+/// (`AddAbility$`, `GainsAbilitiesOf$` and an Animate's `Abilities$`), each addressed by its `ability_key` and
+/// activated from the battlefield. @p activatorId is the player asking (the card's controller for a key to be
+/// usable). Each entry is judged like Command_ActivateAbility: `automated` when the key would put a token on the
+/// stack, else `reason` says why. Mana abilities are left to Command_TapForMana.
+void appendGrantedAbilities(Server_Game *game, int activatorId, const Server_Card *card, Response_CardSupport &out);
 
 } // namespace serverrules
 

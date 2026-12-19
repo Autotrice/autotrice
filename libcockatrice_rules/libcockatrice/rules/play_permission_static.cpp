@@ -156,21 +156,28 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
             const LookTopStatic look = LookTopStatic::parse(ability);
             if (!look.isSupported()) {
                 result.reasons.append(QStringLiteral("mayplay:look-at")); // the look part stays manual
-            } else if (look.show != LookTopStatic::Show::Reveal) {
-                // Seen only by its controller: playing from the top needs a public top card (server_play_permissions).
-                result.reasons.append(QStringLiteral("mayplay:look-at-private"));
+            } else if (look.show == LookTopStatic::Show::Reveal) {
+                result.mayLookPublic = true;
+            } else {
+                result.mayLookPrivate = true;
+                // Seen only by its controller: playing from the top needs a public top card, or the player's
+                // own library (server_play_permissions).
+                if (look.allLibraries) {
+                    result.reasons.append(QStringLiteral("mayplay:look-at-private"));
+                }
             }
         } else if (key == QLatin1String("ValidAfterStack")) {
             afterStack = ability.param(key).trimmed();
         } else if (key == QLatin1String("ValidSA")) {
             result.reasons.append(QStringLiteral("mayplay:valid-sa"));
         } else if (key == QLatin1String("MayPlayLimit")) {
-            // LIVE-LIMIT: a per-turn count of one play among whatever Affected$ matches: a remembered/exiled set an
+            // LIVE-LIMIT: a per-turn count of N plays among whatever Affected$ matches: a remembered/exiled set an
             // Effect is tracking, or (on a card's own static) every card the selector matches in the zone. Either
-            // way the server tracks the count itself, keyed by the host and this static line. Only "exactly one" is
-            // supported.
-            if (ability.param(key).trimmed() == QLatin1String("1")) {
-                result.limit = 1;
+            // way the server tracks the count itself, keyed by the host and this static line.
+            bool ok = false;
+            const int n = ability.param(key).trimmed().toInt(&ok);
+            if (ok && n > 0) {
+                result.limit = n;
             } else {
                 result.reasons.append(QStringLiteral("mayplay:limit"));
             }
@@ -337,17 +344,44 @@ LookTopStatic LookTopStatic::parse(const ScriptAbility &ability)
     }
 
     const QString zone = ability.param(QStringLiteral("AffectedZone")).trimmed();
-    if (zone != QLatin1String("Library")) {
-        result.reasons.append(QStringLiteral("maylookat:zone.") + (zone.isEmpty() ? QStringLiteral("none") : zone));
-    }
+    result.zone = zone.isEmpty() ? QStringLiteral("none") : zone;
     const QString effectZone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
     if (effectZone != QLatin1String("Battlefield")) {
         result.reasons.append(QStringLiteral("maylookat:effect-zone.") + effectZone);
     }
+    const QString selector = ability.param(QStringLiteral("Affected")).trimmed();
+
+    if (zone == QLatin1String("Exile")) {
+        // A private look at hidden exiled cards (a face-down card an effect remembered or exiled with itself). A
+        // shared look is not read: the server cannot turn face-down cards face up for everyone from a static. The
+        // look is only run where a MayPlay line needs it (the play-permission listing marks the card), so a look
+        // with nothing to play stays manual.
+        if (result.show != Show::Look) {
+            result.reasons.append(QStringLiteral("maylookat:exile-shared"));
+            return result;
+        }
+        if (!ability.has(QStringLiteral("MayPlay"))) {
+            result.reasons.append(QStringLiteral("maylookat:exile-alone"));
+            return result;
+        }
+        if (selector.isEmpty()) {
+            result.reasons.append(QStringLiteral("maylookat:selector"));
+            return result;
+        }
+        const ValidSelector affected = ValidSelector::parse(selector);
+        for (const QString &part : affected.unsupported) {
+            result.reasons.append(QStringLiteral("maylookat:selector.") + part);
+        }
+        return result;
+    }
+
+    if (zone != QLatin1String("Library")) {
+        result.reasons.append(QStringLiteral("maylookat:zone.") + result.zone);
+        return result;
+    }
 
     // The library properties show the whole top card, so the selector must name the top card and nothing narrower:
     // `Card.TopLibrary` plus at most one owner word, in either order.
-    const QString selector = ability.param(QStringLiteral("Affected")).trimmed();
     if (!selector.startsWith(QLatin1String("Card.")) || selector.contains(QLatin1Char(','))) {
         result.reasons.append(QStringLiteral("maylookat:selector"));
         return result;

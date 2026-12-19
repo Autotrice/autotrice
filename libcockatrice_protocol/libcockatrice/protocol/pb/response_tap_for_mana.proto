@@ -1,5 +1,6 @@
 syntax = "proto2";
 import "response.proto";
+import "serverinfo_mana_pool.proto";
 
 // Answer to Command_TapForMana when the server needs a choice or refuses without a notice-only path.
 message Response_TapForMana {
@@ -38,4 +39,7 @@ message Response_TapForMana {
     // MANA-SAC: with needs_choice, the ids of the permanents on the sender's battlefield the ability may sacrifice.
     // Send one back as Command_TapForMana.sacrifice_card_id (with the same ability_index / ability_key and choice).
     repeated sint32 sacrifice_candidates = 9;
+    // With needs_choice: the ways the pool can pay the ability's own mana cost, each a different spend (paying a
+    // Signet's {1} with {U} or with {B} leaves a different pool). Send one back as Command_TapForMana.spend.
+    repeated ServerInfo_ManaPool spend_options = 10;
 }

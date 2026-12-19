@@ -157,6 +157,8 @@ struct AltCostPick
         Tap ///< alternative costs only: `tapXType<N/valid>`: tap N matching untapped permanents the payer controls
     } kind = ExileFromHand;
     bool self = false;        ///< COST-PAID-LKI, ability costs only: `Sac<N/CARDNAME>`, the ability's own permanent
+    /// R6a: ability costs only: `Sac<N/OriginalHost/...>` names the grantor, not the receiving permanent.
+    bool originalHost = false;
     int count = 1;
     ValidSelector selector;   ///< the cards that may be picked (card kinds), without the colour words
     QStringList colors;       ///< colour words the card must have (`Blue`): all of them
