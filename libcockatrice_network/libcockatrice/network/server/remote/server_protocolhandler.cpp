@@ -1190,9 +1190,8 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
 
     QString description = nameFromStdString(cmd.description());
     const bool draftEvent = cmd.has_draft_event() && cmd.draft_event();
+    // A regular draft event also sends prerelease_event: its lobby pairs Swiss rounds like a prerelease event.
     const bool prereleaseEvent = cmd.has_prerelease_event() && cmd.prerelease_event();
-    // A Draft Commander game is a draft on its own; a regular draft event adds the prerelease event's Swiss rounds.
-    const bool commanderDraft = draftEvent && !prereleaseEvent;
     // A sealed Commander event is a prerelease event: its lobby is still no Commander game, its pods are.
     const bool sealedCommander = prereleaseEvent && !draftEvent && cmd.has_sealed_commander() && cmd.sealed_commander();
     const int eventRounds =
@@ -1203,7 +1202,7 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
         prereleaseEvent
             ? qBound(1, cmd.has_event_round_minutes() ? static_cast<int>(cmd.event_round_minutes()) : 50, 600)
             : 50;
-    bool commanderRules = commanderDraft || (!prereleaseEvent && cmd.has_commander_rules() && cmd.commander_rules());
+    bool commanderRules = !prereleaseEvent && cmd.has_commander_rules() && cmd.commander_rules();
     if (commanderRules && !hasClientFeature(COMMANDER_RULES_CLIENT_FEATURE)) {
         return refuseCommanderRulesClient(rc);
     }
@@ -1211,11 +1210,10 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
     if (automateCardEffects && !server->getCardScriptLibrary()) {
         return Response::RespFunctionNotAllowed; // never silently create a manual game instead
     }
-    int startingLifeTotal = commanderDraft
-                                ? 40
-                                : (prereleaseEvent ? 20
-                                                   : (cmd.has_starting_life_total() ? cmd.starting_life_total()
-                                                                                    : (commanderRules ? 40 : 20)));
+    // A draft event is not Commander by itself: Draft Commander sends Commander rules and 40 life, a regular
+    // draft does not (Dan 2026-12-19: group Commander draft with sealed, keep regular draft separate).
+    int startingLifeTotal =
+        prereleaseEvent ? 20 : (cmd.has_starting_life_total() ? cmd.starting_life_total() : (commanderRules ? 40 : 20));
     int maxPlayers = static_cast<int>(cmd.max_players());
     if (draftEvent) {
         maxPlayers = qBound(2, maxPlayers > 0 ? maxPlayers : Server_Draft::kMaxSeats, Server_Draft::kMaxSeats);

@@ -1,5 +1,5 @@
 /** @file server_draft_deck_validation.h
- *  @brief Checks a Draft Commander deck against the drafted pool.
+ *  @brief Checks a draft deck (regular or Commander) against the drafted pool.
  *  @ingroup Server
  */
 #ifndef SERVER_DRAFT_DECK_VALIDATION_H

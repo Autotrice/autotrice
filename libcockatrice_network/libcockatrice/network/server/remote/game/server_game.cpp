@@ -312,7 +312,9 @@ Server_Game::Server_Game(const GameConfig &config, Server_Room *_room)
         deckValidationStrategy.reset(new Server_PrereleaseDeckValidation(gameId, sealedCommander));
     }
     if (draftEvent) {
-        // The drafted pool lives in the same store as a prerelease pool, but the deck must come from it.
+        // The drafted pool lives in the same store as a prerelease pool, but the deck must come from it. A
+        // Commander draft (grouped with sealed Commander) also needs a commander and 60 cards; a regular draft
+        // only needs a pool-legal 40-card deck.
         deckValidationStrategy.reset(new Server_DraftDeckValidation(gameId, commanderRules));
     }
     currentReplay = new GameReplay;
