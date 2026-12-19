@@ -6973,6 +6973,13 @@ QString runResolveSegment(SegmentContext &seg,
             }
             const QList<Server_Player *> milling = targeted ? targetedMillers : definedPlayers(defined);
             const bool rememberMilled = link.param(QStringLiteral("RememberMilled")).trimmed() == QLatin1String("True");
+            // CHOSEN-STATE: Imprint$ True keeps the milled cards on the source permanent, where a later link reads
+            // them as Defined$ Imprinted. Only a permanent on the battlefield can hold them.
+            const bool imprint = link.param(QStringLiteral("Imprint")).trimmed() == QLatin1String("True");
+            if (imprint && (!sourcePermanent || !sourcePermanent->getZone() ||
+                            sourcePermanent->getZone()->getName() != QLatin1String(ZoneNames::TABLE))) {
+                return QStringLiteral("the source of the imprint is not on the battlefield; resolve it by hand");
+            }
             if (rememberMilled && !handChangedBy.isEmpty()) {
                 return QStringLiteral("remembering the milled cards depends on what %1 did first "
                                       "(prompt:after-%1); resolve it by hand")
@@ -6987,6 +6994,7 @@ QString runResolveSegment(SegmentContext &seg,
                     (next.param(QStringLiteral("Origin")).contains(QLatin1String("Graveyard")) &&
                      next.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile"));
             }
+            QList<Server_Card *> imprintCards; // CHOSEN-STATE: the milled cards Imprint$ True keeps on the source
             for (Server_Player *p : milling) {
                 // The cards a Mill takes are the library's top ones as the plan sees it; one Mill link after another
                 // continues below the cards the earlier ones take.
@@ -7013,6 +7021,11 @@ QString runResolveSegment(SegmentContext &seg,
                         handChangedByOther = true;
                         handChangedBy = QStringLiteral("mill");
                     }
+                    // CR 701.17c: a milled card is still found in a public zone, not in a hand or library.
+                    const bool countsAsMilled = !verdict.redirector || toExile;
+                    if (imprint && countsAsMilled) {
+                        imprintCards.append(top);
+                    }
                     if (!rememberMilled) {
                         continue;
                     }
@@ -7021,8 +7034,7 @@ QString runResolveSegment(SegmentContext &seg,
                         return QStringLiteral("%1 changes where cards go; resolve it by hand")
                             .arg(nameOf(verdict.redirector));
                     }
-                    // CR 701.17c: a milled card is still found in a public zone, not in a hand or library.
-                    if (!verdict.redirector || toExile) {
+                    if (countsAsMilled) {
                         remembered.cards.append(top);
                     }
                 }
@@ -7031,7 +7043,16 @@ QString runResolveSegment(SegmentContext &seg,
             if (rememberMilled) {
                 remembered.produced = true;
             }
+            if (imprint && !imprintCards.isEmpty()) {
+                // The later links of this plan read the cards now; the source keeps them once the plan runs.
+                remembered.imprinted.append(imprintCards);
+            }
             steps.append({Step::Mill, milling, amount});
+            if (imprint && !imprintCards.isEmpty()) {
+                Step imprintStep{Step::Handler, {}, 0};
+                imprintStep.effect = effecthandlers::makeImprintEffect(sourcePermanent, imprintCards, true);
+                steps.append(imprintStep);
+            }
             ++supportedEffects;
         } else if (api == QLatin1String("BecomeMonarch") || api == QLatin1String("TakeInitiative")) {
             QList<Server_Player *> holders;
