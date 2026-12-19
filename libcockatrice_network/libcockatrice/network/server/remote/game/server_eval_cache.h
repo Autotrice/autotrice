@@ -120,6 +120,8 @@ struct BoardEvalCache
     bool anyRemoveAllAbilities = false;
     bool anyRemoveKeyword = false;
     bool anyStaticGrantor = false;
+    /// R6a: some permanent's static has `AddReplacementEffect$`: granted replacement lines exist to read.
+    bool anyReplacementGrantor = false;
     bool anyColorEffectOrBuff = false;
     bool anyTriggerGrant = false;
     bool anyGainedAbilities = false;

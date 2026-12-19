@@ -2304,6 +2304,7 @@ Server_Card *Server_AbstractPlayer::createTokenCard(Server_CardZone *zone,
     // Marked before the create event goes out, so clients see an ability and not a copy of its source.
     if (mark.abilityIndex >= 0) {
         card->setOfferedAbility(mark.abilityIndex, mark.source);
+        card->setOriginalHost(mark.originalHost); // R6a: `OriginalHost` of a granted ability
     } else if (mark.triggerIndex >= 0) {
         card->setOfferedTrigger(mark.triggerIndex, mark.source);
     }

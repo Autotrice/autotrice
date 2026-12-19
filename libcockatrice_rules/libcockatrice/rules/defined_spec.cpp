@@ -80,6 +80,8 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         spec.kind = Imprinted;
     } else if (v == QLatin1String("DiscardedCards")) {
         spec.kind = DiscardedCards;
+    } else if (v == QLatin1String("OriginalHost")) {
+        spec.kind = OriginalHost;
     } else if (v == QLatin1String("Sacrificed")) {
         spec.kind = Sacrificed;
     } else if (v.startsWith(QLatin1String("Valid "))) {
