@@ -93,6 +93,13 @@ const char *kScripts[][2] = {
               "Battlefield | ChangeType$ EACH Forest & Plains | Tapped$ True\n"},
     {"armory", "Name:Test Armory\nManaCost:2\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ Hand | "
                "ChangeType$ EACH Forest & Plains\n"},
+    {"dredge", "Name:Test Dredge\nManaCost:2\nTypes:Sorcery\n"
+               "A:SP$ Mill | NumCards$ 3 | Defined$ You | RememberMilled$ True | SubAbility$ DBPick\n"
+               "SVar:DBPick:DB$ ChangeZone | Hidden$ True | Origin$ Graveyard,Exile | Destination$ Battlefield | "
+               "ChangeType$ EACH Creature.YouOwn+IsRemembered & Land.YouOwn+IsRemembered | Optional$ True | "
+               "SubAbility$ DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"regrow", "Name:Test Regrow\nManaCost:2\nTypes:Sorcery\nA:SP$ ChangeZone | Hidden$ True | Origin$ Graveyard | "
+               "Destination$ Hand | ChangeType$ EACH Forest.YouOwn & Plains.YouOwn\n"},
     {"forest", "Name:Test Forest\nManaCost:no cost\nTypes:Land Forest\n"},
     {"savannah", "Name:Test Savannah\nManaCost:no cost\nTypes:Land Forest Plains\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
@@ -101,7 +108,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Verge", "Test Armory", "Test Forest", "Test Savannah", "Test Savannah"}) {
+    for (const char *name : {"Test Verge", "Test Armory", "Test Dredge", "Test Regrow", "Test Forest", "Test Savannah", "Test Savannah"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -225,6 +232,36 @@ protected:
         return nullptr;
     }
 
+    /// Puts the last card called @p name in the library on top of it, or into @p zone.
+    static Server_Card *place(Server_Player *player, const QString &name, const char *zone)
+    {
+        Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+        Server_CardZone *exile = player->getZones().value(ZoneNames::EXILE);
+        const QList<Server_Card *> cards = deck->getCards();
+        for (int i = static_cast<int>(cards.size()) - 1; i >= 0; --i) {
+            if (cards[i]->getName() == name) {
+                CardToMove out;
+                out.set_card_id(i); // the library addresses cards by position
+                GameEventStorage ges;
+                EXPECT_EQ(player->moveCard(ges, deck, {&out}, exile, 0, 0), Response::RespOk);
+                CardToMove in;
+                in.set_card_id(cards[i]->getId());
+                EXPECT_EQ(player->moveCard(ges, exile, {&in}, player->getZones().value(zone), 0, 0), Response::RespOk);
+                return cards[i];
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    static Response::ResponseCode undoResolve(Server_Player *player)
+    {
+        Command_UndoResolve cmd;
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdUndoResolve(cmd, rc, ges);
+    }
+
     static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
     {
         Command_ResolveCard cmd;
@@ -273,7 +310,16 @@ TEST_F(SearchEachTest, SupportCheck)
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | "
                                                        "ChangeType$ EACH Forest & "))
                      .isEmpty());
-    // Only a library search reads EACH.
+    // A graveyard pick reads it too, as up to one card per type; a hand pick does not.
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Hidden$ True | Origin$ Graveyard | Destination$ "
+                                                    "Hand | ChangeType$ EACH Creature.YouOwn & Land.YouOwn")),
+              QStringList{});
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Hidden$ True | Origin$ Graveyard | Destination$ "
+                                                       "Hand | ChangeType$ EACH Creature & Land | ChangeNum$ 2"))
+                     .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Hidden$ True | Origin$ Graveyard,Exile | "
+                                                       "Destination$ Hand | ChangeType$ EACH Creature & Land"))
+                     .isEmpty()); // across both zones only the remembered cards
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | "
                                                        "ChangeType$ EACH Creature & Land"))
                      .isEmpty());
@@ -322,6 +368,77 @@ TEST_F(SearchEachTest, MayFailToFindOneTypeAndHandIsRevealed)
     const auto notices = noticesOf(done, Event_GameLogNotice::LIBRARY_SEARCHED);
     ASSERT_EQ(notices.size(), 1);
     EXPECT_NE(notices[0].reason().find("Test Savannah"), std::string::npos);
+}
+
+TEST_F(SearchEachTest, MilledCardsAreOfferedOnePerTypeAndUndo)
+{
+    startGame();
+    place(players[0], "Test Savannah", ZoneNames::GRAVE); // there before: not milled this way, never offered
+    Server_Card *spell = cast(players[0], "Test Dredge");
+    place(players[0], "Test Armory", ZoneNames::DECK);
+    place(players[0], "Test Forest", ZoneNames::DECK);
+    place(players[0], "Test Bear", ZoneNames::DECK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    // The cards are the first question: taking none of a type is how "you may" is declined.
+    const Event_PromptRequest creature = requestOf(ges);
+    ASSERT_EQ(creature.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
+    EXPECT_EQ(creature.prompt().min(), 0u);
+    EXPECT_EQ(creature.prompt().max(), 1u);
+    ASSERT_EQ(creature.prompt().options_size(), 1);
+    GameEventStorage second;
+    ASSERT_EQ(answer(players[0], creature.prompt().prompt_id(), {0}, second), Response::RespOk);
+    const Event_PromptRequest land = requestOf(second);
+    ASSERT_EQ(land.prompt().options_size(), 1);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], land.prompt().prompt_id(), {0}, done), Response::RespOk);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Forest"), 1);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Armory"), 1);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Savannah"), 1);
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Bear"), 0);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Forest"), 0);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Armory"), 0);
+}
+
+TEST_F(SearchEachTest, AMissingTypeIsNotAskedAboutAndDecliningTakesNothing)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Dredge");
+    place(players[0], "Test Bear", ZoneNames::DECK);
+    place(players[0], "Test Armory", ZoneNames::DECK);
+    place(players[0], "Test Verge", ZoneNames::DECK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], requestOf(ges).prompt().prompt_id(), {}, done), Response::RespOk);
+    EXPECT_EQ(pendingId(), 0u); // no land was milled
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Bear"), 0);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
+}
+
+TEST_F(SearchEachTest, AGraveyardCardOfBothTypesCountsOnce)
+{
+    startGame();
+    Server_Card *both = place(players[0], "Test Savannah", ZoneNames::GRAVE);
+    place(players[0], "Test Savannah", ZoneNames::GRAVE);
+    Server_Card *spell = cast(players[0], "Test Regrow");
+    const int hand = countNamed(players[0], ZoneNames::HAND, "Test Savannah");
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest forest = requestOf(ges);
+    ASSERT_EQ(forest.prompt().options_size(), 2);
+    const unsigned pick = forest.prompt().options(0).card_id() == both->getId() ? 0 : 1;
+    GameEventStorage second;
+    ASSERT_EQ(answer(players[0], forest.prompt().prompt_id(), {pick}, second), Response::RespOk);
+    const Event_PromptRequest plains = requestOf(second);
+    ASSERT_EQ(plains.prompt().options_size(), 1);
+    EXPECT_NE(plains.prompt().options(0).card_id(), both->getId());
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], plains.prompt().prompt_id(), {0}, done), Response::RespOk);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::HAND, "Test Savannah"), hand + 2);
 }
 
 } // namespace
