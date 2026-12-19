@@ -16,6 +16,8 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
+#include <QProcessEnvironment>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
@@ -34,11 +36,8 @@
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
-#include <QFile>
-#include <QProcessEnvironment>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 // RNG_Abstract *rng is provided by movecard_rng.cpp when this test is grouped, and by the linked server library when
 // it is built standalone; this file only points it at the fixture's RNG.
@@ -96,11 +95,13 @@ public:
 };
 // Real Forge lines (Abzan Monument's ETB search trigger left out: it plays no part here).
 const char *kScripts[][2] = {
-    {"abzan", "Name:Abzan Monument\nManaCost:2\nTypes:Artifact\n"
-              "A:AB$ Token | Cost$ 1 W B G T Sac<1/CARDNAME> | TokenPower$ X | TokenToughness$ X | TokenScript$ w_x_x_spirit | "
-              "TokenOwner$ You | SorcerySpeed$ True | SpellDescription$ Create an X/X white Spirit creature token, where X is the "
-              "greatest toughness among creatures you control. Activate only as a sorcery.\n"
-              "SVar:X:Count$Valid Creature.YouCtrl$GreatestCardToughness\n"},
+    {"abzan",
+     "Name:Abzan Monument\nManaCost:2\nTypes:Artifact\n"
+     "A:AB$ Token | Cost$ 1 W B G T Sac<1/CARDNAME> | TokenPower$ X | TokenToughness$ X | TokenScript$ w_x_x_spirit | "
+     "TokenOwner$ You | SorcerySpeed$ True | SpellDescription$ Create an X/X white Spirit creature token, where X is "
+     "the "
+     "greatest toughness among creatures you control. Activate only as a sorcery.\n"
+     "SVar:X:Count$Valid Creature.YouCtrl$GreatestCardToughness\n"},
     {"bulk", "Name:Bulk Up\nManaCost:1 R\nTypes:Instant\n"
              "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ Double | StackDescription$ REP target creature_{c:Targeted} | "
              "SpellDescription$ Double target creature's power until end of turn.\n"},
@@ -119,7 +120,7 @@ const char *kScripts[][2] = {
     {"damagex", "Name:Test Damage X\nManaCost:R\nTypes:Instant\n"
                 "A:SP$ DealDamage | Defined$ Player.Opponent | NumDmg$ X\nSVar:X:Count$Valid Creature.YouCtrl\n"},
     {"incubatex", "Name:Test Incubate X\nManaCost:2 U\nTypes:Sorcery\n"
-                 "A:SP$ Incubate | Amount$ X\nSVar:X:Count$Valid Creature.YouCtrl\n"},
+                  "A:SP$ Incubate | Amount$ X\nSVar:X:Count$Valid Creature.YouCtrl\n"},
     {"storecalc", "Name:Test Store Calc\nManaCost:1\nTypes:Sorcery\n"
                   "A:SP$ StoreSVar | SVar$ Y | Type$ Calculate | Expression$ X/Times.2 | SubAbility$ DBInc\n"
                   "SVar:X:Count$Valid Creature.YouCtrl\nSVar:Y:Number$0\nSVar:Z:Number$0\n"
@@ -134,9 +135,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Abzan Monument", "Bulk Up", "Test Wall", "Test Golem", "Test Search X",
-                             "Test Dig X", "Test Surveil X", "Test Damage X", "Test Incubate X",
-                             "Test Store Calc", "Test Target Max"}) {
+    for (const char *name :
+         {"Abzan Monument", "Bulk Up", "Test Wall", "Test Golem", "Test Search X", "Test Dig X", "Test Surveil X",
+          "Test Damage X", "Test Incubate X", "Test Store Calc", "Test Target Max"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -333,10 +334,8 @@ protected:
         return game->getPendingResolve() ? game->getPendingResolve()->promptId : 0;
     }
 
-    static Response::ResponseCode answer(Server_Player *player,
-                                         unsigned promptId,
-                                         std::initializer_list<unsigned> options,
-                                         GameEventStorage &ges)
+    static Response::ResponseCode
+    answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
@@ -367,9 +366,8 @@ protected:
             const GameEvent &event = item->getGameEvent();
             if (event.HasExtension(Event_GameLogNotice::ext)) {
                 const Event_GameLogNotice &notice = event.GetExtension(Event_GameLogNotice::ext);
-                out.append(QStringLiteral("%1: %2")
-                               .arg(QString::fromStdString(notice.card_name()),
-                                    QString::fromStdString(notice.reason())));
+                out.append(QStringLiteral("%1: %2").arg(QString::fromStdString(notice.card_name()),
+                                                        QString::fromStdString(notice.reason())));
             }
         }
         return out.join(QLatin1Char('\n'));
