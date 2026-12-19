@@ -97,6 +97,15 @@ const char *kScripts[][2] = {
      "Name:Test Fancy\nManaCost:1 U\nTypes:Instant\nA:SP$ CopyPermanent | ValidTgts$ Creature | PumpKeywords$ Haste\n"},
     {"mirror", "Name:Test Mirror\nManaCost:1 U\nTypes:Instant\nA:SP$ CopyPermanent | ValidTgts$ Creature | "
                "NonLegendary$ True | AddTypes$ Artifact | AddKeywords$ Haste | SetPower$ 7 | SetToughness$ 6\n"},
+    {"half", "Name:Test Half\nManaCost:1 U\nTypes:Instant\nA:SP$ CopyPermanent | ValidTgts$ Creature | SetPower$ 5\n"},
+    {"host", "Name:Test Host\nManaCost:1 U\nTypes:Instant\nA:SP$ CopyPermanent | ValidTgts$ Creature | "
+             "Controller$ TargetedController\n"},
+    {"chosen", "Name:Test Chosen\nManaCost:1 U\nTypes:Instant\n"
+               "A:SP$ CopyPermanent | Defined$ Valid Creature.ChosenType | TokenTapped$ True\n"},
+    {"tutor", "Name:Test Tutor\nManaCost:1 U\nTypes:Sorcery\n"
+              "A:SP$ CopyPermanent | Choices$ Creature | TokenTapped$ True\n"},
+    {"alias", "Name:Test Alias\nManaCost:1 U\nTypes:Instant\n"
+              "A:SP$ CopyPermanent | ValidTgts$ Creature | NewName$ Test Impostor\n"},
     {"legion", "Name:Test Legion\nManaCost:2 U\nTypes:Sorcery\n"
                "A:SP$ CopyPermanent | Defined$ Valid Creature.YouCtrl+nonLegendary | TokenTapped$ True\n"},
     {"king", "Name:Test King\nManaCost:2 W\nTypes:Legendary Creature Human\nPT:3/3\n"},
@@ -108,7 +117,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Duplicate", "Test Duplicate", "Test Legion", "Test Fancy", "Test Shell", "Test Mirror", "Test King"}) {
+         {"Test Duplicate", "Test Duplicate", "Test Legion", "Test Fancy", "Test Shell", "Test Mirror", "Test King",
+          "Test Half", "Test Host", "Test Chosen", "Test Tutor", "Test Alias"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -280,7 +290,19 @@ TEST_F(CopyTest, SupportCheck)
     EXPECT_TRUE(reasons("SP$ CopyPermanent | ValidTgts$ Creature | AddTypes$ Artifact | NonLegendary$ True").isEmpty());
     EXPECT_TRUE(reasons("SP$ CopyPermanent | ValidTgts$ Creature | AddKeywords$ Haste | SetPower$ 1 | SetToughness$ 1")
                     .isEmpty());
-    EXPECT_FALSE(reasons("SP$ CopyPermanent | ValidTgts$ Creature | SetPower$ 1").isEmpty());
+    // SetPower$ and SetToughness$ are separate exceptions: one side alone replaces that side.
+    EXPECT_TRUE(reasons("SP$ CopyPermanent | ValidTgts$ Creature | SetPower$ 1").isEmpty());
+    EXPECT_TRUE(reasons("SP$ CopyPermanent | ValidTgts$ Creature | SetToughness$ 1").isEmpty());
+    // Controller$ names the player who creates the tokens: the target's controller, the parent link's target's, ...
+    EXPECT_TRUE(reasons("SP$ CopyPermanent | ValidTgts$ Creature | Controller$ TargetedController").isEmpty());
+    EXPECT_TRUE(reasons("SP$ CopyPermanent | ValidTgts$ Creature | Controller$ ParentTarget").isEmpty());
+    EXPECT_FALSE(reasons("SP$ CopyPermanent | ValidTgts$ Creature | Controller$ Bogus").isEmpty());
+    // Choices$: one matching permanent is picked and copied; a target or a Controller$ alongside it stays manual.
+    EXPECT_TRUE(reasons("SP$ CopyPermanent | Choices$ Creature").isEmpty());
+    EXPECT_FALSE(reasons("SP$ CopyPermanent | Choices$ Creature | ValidTgts$ Creature").isEmpty());
+    EXPECT_FALSE(reasons("SP$ CopyPermanent | Choices$ Creature | Controller$ Opponent").isEmpty());
+    // A Valid selector that reads an earlier ChooseType's choice is read at resolve (the check can't see the chain).
+    EXPECT_TRUE(reasons("SP$ CopyPermanent | Defined$ Valid Creature.ChosenType").isEmpty());
     EXPECT_FALSE(reasons("SP$ CopyPermanent | Populate$ True | AddKeywords$ Haste").isEmpty());
     EXPECT_FALSE(reasons("SP$ CopyPermanent | ValidTgts$ Creature | PumpKeywords$ Haste").isEmpty());
     EXPECT_FALSE(reasons("SP$ CopyPermanent | ValidTgts$ Creature | NumCopies$ X").isEmpty());
@@ -401,6 +423,128 @@ TEST_F(CopyTest, TokenCopyAppliesItsExceptionsAndIsNotCheckedByTheLegendRule)
     }
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(table->getCards().size(), 1);
+}
+
+// COPY-EXCEPTIONS: SetPower$ alone replaces only the power; the toughness stays the copied one.
+TEST_F(CopyTest, OneSidedSetPowerKeepsTheCopiedToughness)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Half", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    Server_CardZone *table = players[0]->getZones().value(ZoneNames::TABLE);
+    ASSERT_EQ(table->getCards().size(), 2);
+    const Server_Card *token = table->getCards().last();
+    EXPECT_EQ(token->getCopyOf(), QString("Test Bear"));
+    EXPECT_EQ(token->getPT(), QString("5/2"));
+    EXPECT_TRUE(token->getCopyMods().setsPower);
+    EXPECT_FALSE(token->getCopyMods().setsToughness);
+    const rules::CardFacts facts = serverrules::factsOf(server.library, token, true);
+    EXPECT_EQ(facts.power, 5);
+    EXPECT_EQ(facts.toughness, 2);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(table->getCards().size(), 1);
+}
+
+// COPY-CONTROLLER: Controller$ TargetedController gives the token to the targeted permanent's controller, not the
+// caster.
+TEST_F(CopyTest, ControllerTargetedControllerCreatesTheTokenForTheTargetsController)
+{
+    startGame();
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Host", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, theirs), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(players[0]->getZones().value(ZoneNames::TABLE)->getCards().isEmpty());
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 2);
+}
+
+// CHOOSE-TYPE-SPELLS: a CopyPermanent's Defined$ Valid selector reads the type an earlier ChooseType link chose.
+TEST_F(CopyTest, DefinedValidReadsTheChosenTypeOfAnEarlierChoose)
+{
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    put(players[0], "Test King", ZoneNames::TABLE);
+    const EffectHandler *handler = EffectHandlerRegistry::instance().find("CopyPermanent");
+    ASSERT_NE(handler, nullptr);
+    RememberedCards remembered;
+    remembered.spellChosenType = QStringLiteral("Bear");
+    EffectPlanContext ctx;
+    ctx.game = game;
+    ctx.caster = players[0];
+    ctx.library = &server.library;
+    ctx.players = {players[0], players[1]};
+    ctx.remembered = &remembered;
+    EffectPlan plan;
+    ASSERT_EQ(handler
+                  ->plan(rules::ScriptAbility::parse(
+                             "SP$ CopyPermanent | Defined$ Valid Creature.ChosenType | TokenTapped$ True"),
+                         ctx, plan)
+                  .toStdString(),
+              std::string());
+    ASSERT_EQ(plan.effects.size(), 1); // the bear only, not the king
+    GameEventStorage ges;
+    QList<ResolveUndoStep> steps;
+    plan.effects.first()->execute(ges, steps);
+    Server_CardZone *table = players[0]->getZones().value(ZoneNames::TABLE);
+    ASSERT_EQ(table->getCards().size(), 3);
+    const Server_Card *token = table->getCards().last();
+    EXPECT_EQ(token->getName(), QString("Test Bear"));
+    EXPECT_TRUE(token->getTapped());
+}
+
+// Choices$ on a CopyPermanent: the caster picks one matching battlefield permanent, and it is copied.
+TEST_F(CopyTest, ChoicesCopiesThePickedMatchingPermanent)
+{
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    const EffectHandler *handler = EffectHandlerRegistry::instance().find("CopyPermanent");
+    ASSERT_NE(handler, nullptr);
+    EffectPlanContext ctx;
+    ctx.game = game;
+    ctx.caster = players[0];
+    ctx.library = &server.library;
+    ctx.players = {players[0], players[1]};
+    PromptSpec seen;
+    ctx.ask = [&](const PromptSpec &spec, QStringList &keys) {
+        seen = spec;
+        keys = {spec.options.value(0).key};
+        return true;
+    };
+    EffectPlan plan;
+    ASSERT_EQ(
+        handler
+            ->plan(rules::ScriptAbility::parse("SP$ CopyPermanent | Choices$ Creature | TokenTapped$ True"), ctx, plan)
+            .toStdString(),
+        std::string());
+    ASSERT_EQ(seen.options.size(), 2); // both bears are offered
+    ASSERT_EQ(plan.effects.size(), 1);
+    GameEventStorage ges;
+    QList<ResolveUndoStep> steps;
+    plan.effects.first()->execute(ges, steps);
+    Server_CardZone *table = players[0]->getZones().value(ZoneNames::TABLE);
+    ASSERT_EQ(table->getCards().size(), 2);
+    const Server_Card *token = table->getCards().last();
+    EXPECT_EQ(token->getName(), QString("Test Bear"));
+    EXPECT_TRUE(token->getTapped());
+}
+
+// NewName$ on a CopyPermanent: kept as a copy exception (the note says so) and part of the token's copy mods.
+TEST_F(CopyTest, NewNameIsKeptAsACopyException)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Alias", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    const Server_Card *token = players[0]->getZones().value(ZoneNames::TABLE)->getCards().last();
+    EXPECT_EQ(token->getCopyMods().newName, QString("Test Impostor"));
+    EXPECT_TRUE(token->getAnnotation().contains("named Test Impostor"));
 }
 
 TEST_F(CopyTest, ACopyOfACopyStaysManual)
@@ -724,6 +868,33 @@ TEST_F(CloneTargetTest, SelfIsTheSourceBecomingACopyOfTheTarget)
     const QList<ResolveUndoStep> steps = run(plan, ges);
     EXPECT_EQ(shell->getCopyOf(), QString("Test King"));
     EXPECT_TRUE(king->getCopyOf().isEmpty());
+    handler->undo(game, steps.first(), ges);
+    EXPECT_TRUE(shell->getCopyOf().isEmpty());
+}
+
+// CHOOSE-TYPE-SPELLS: a Clone's Choices$ selector reads the type an earlier ChooseType link chose.
+TEST_F(CloneTargetTest, ChoicesReadsTheChosenType)
+{
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    put(players[0], "Test King", ZoneNames::TABLE);
+    Server_Card *shell = put(players[0], "Test Shell", ZoneNames::TABLE);
+    begin(shell, nullptr);
+    RememberedCards remembered;
+    remembered.spellChosenType = QStringLiteral("Bear");
+    ctx.remembered = &remembered;
+    int offered = 0;
+    ctx.ask = [&](const PromptSpec &spec, QStringList &keys) {
+        offered = spec.options.size();
+        keys = {spec.options.value(0).key};
+        return true;
+    };
+    EffectPlan plan;
+    ASSERT_EQ(planOf("DB$ Clone | Choices$ Creature.ChosenType", plan).toStdString(), std::string());
+    EXPECT_EQ(offered, 1); // the bear only, not the king
+    GameEventStorage ges;
+    const QList<ResolveUndoStep> steps = run(plan, ges);
+    EXPECT_EQ(shell->getCopyOf(), QString("Test Bear"));
     handler->undo(game, steps.first(), ges);
     EXPECT_TRUE(shell->getCopyOf().isEmpty());
 }

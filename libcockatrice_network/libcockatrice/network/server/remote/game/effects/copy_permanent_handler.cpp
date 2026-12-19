@@ -156,6 +156,46 @@ bool pumpIsKeywords(const rules::CopySpec &spec)
            ((spec.atEot != rules::TokenEffect::EndStep::None && !spec.populate) || spec.pumpIsHasteUntilEot());
 }
 
+/// @p card's facts for a copy link, with the type, colour or name an earlier ChooseType / ChooseColor / NameCard link
+/// of this spell chose applied, so `ChosenType` / `ChosenColor` / `NamedCard` selectors in `Choices$` or `CloneTarget$`
+/// read it (CHOOSE-TYPE-SPELLS).
+rules::CardFacts copyFactsOf(const EffectPlanContext &ctx, Server_Card *card, bool youControl, Server_Card *source)
+{
+    rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, youControl, card == source);
+    effectsupport::applySpellChosenType(facts, ctx.remembered);
+    return facts;
+}
+
+/// Who creates the token(s): the `Controller$` player(s), or the caster. `ParentTarget` is the controller of the
+/// earlier link's target. Returns why the server can't tell, or an empty string.
+QString resolveCopyControllers(const rules::CopySpec &spec, const EffectPlanContext &ctx, QList<Server_Player *> &out)
+{
+    out = {ctx.caster};
+    if (spec.targetsController()) {
+        if (!ctx.targeted || !ctx.targetPlayer) {
+            return QStringLiteral("this effect needs a player as its target");
+        }
+        out = {ctx.targetPlayer};
+        return {};
+    }
+    if (spec.controller.isEmpty() || spec.controller == QLatin1String("You")) {
+        return {};
+    }
+    out.clear();
+    if (spec.controller == QLatin1String("ParentTarget")) {
+        for (const EffectTarget &parent : ctx.parentTargets) {
+            if (parent.controller && !out.contains(parent.controller)) {
+                out.append(parent.controller);
+            }
+        }
+        if (out.isEmpty()) {
+            return QStringLiteral("this effect needs a player whose permanent an earlier part targeted");
+        }
+        return {};
+    }
+    return definedresolver::resolvePlayers(rules::PlayerSpec::parse(spec.controller), ctx, out);
+}
+
 /// The copy exceptions @p spec asks for.
 CardRulesState::CopyMods modsOf(const rules::CopySpec &spec)
 {
@@ -199,10 +239,14 @@ void applyMods(rules::CardFacts &facts, const CardRulesState::CopyMods &mods)
         facts.colorsKnown = true;
         facts.colors = mods.colors;
     }
-    if (mods.setsPower && mods.setsToughness) {
-        facts.powerKnown = true;
-        facts.power = mods.power;
-        facts.toughness = mods.toughness;
+    // SetPower$ and SetToughness$ are separate exceptions: one side alone replaces that side only.
+    if ((mods.setsPower || mods.setsToughness) && facts.powerKnown) {
+        if (mods.setsPower) {
+            facts.power = mods.power;
+        }
+        if (mods.setsToughness) {
+            facts.toughness = mods.toughness;
+        }
     }
 }
 
@@ -852,13 +896,31 @@ QString planTriggeredCardsCopy(const rules::CopySpec &spec, const EffectPlanCont
 /// resolves (none matching is no copies, not a refusal).
 QString planValidCopy(const rules::CopySpec &spec, const EffectPlanContext &ctx, EffectPlan &out)
 {
+    QList<Server_Card *> cards;
+    if (spec.defined.contains(QLatin1String("Chosen")) || spec.defined.contains(QLatin1String("NamedCard"))) {
+        // CHOOSE-TYPE-SPELLS: the type, colour or name an earlier ChooseType / ChooseColor / NameCard link of this
+        // spell chose. The shared defined-card resolver builds its facts without it, so match here instead.
+        const rules::ValidSelector selector = rules::ValidSelector::parse(spec.defined.mid(6).trimmed());
+        if (!selector.isSupported()) {
+            return QStringLiteral("this %1 selector is not read; copy it by hand").arg(spec.defined);
+        }
+        for (Server_Player *player : ctx.players) {
+            const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+            for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+                const rules::CardFacts facts = copyFactsOf(ctx, card, player == ctx.caster, ctx.sourcePermanent);
+                if (selector.matches(facts) == rules::Match::Yes && !cards.contains(card)) {
+                    cards.append(card);
+                }
+            }
+        }
+        return planCopiesOfCards(spec, ctx, out, cards, false);
+    }
     QList<EffectTarget> named;
     if (const QString reason =
             definedresolver::resolveCards(rules::DefinedSpec::parse(spec.defined), ctx, ZoneNames::TABLE, named);
         !reason.isEmpty()) {
         return reason;
     }
-    QList<Server_Card *> cards;
     for (const EffectTarget &each : named) {
         if (each.card && !cards.contains(each.card)) {
             cards.append(each.card);
@@ -917,13 +979,15 @@ QString planCopiesOfCards(const rules::CopySpec &spec,
         int p = 0;
         int t = 0;
         const bool printedPt = face && rules::parsePT(face->pt, p, t);
-        if (mods.setsPower && !printedPt) {
+        if ((mods.setsPower || mods.setsToughness) && !printedPt) {
             return QStringLiteral("%1 has no printed power and toughness to replace; copy it by hand")
                 .arg(nameOf(card));
         }
-        const QString pt = mods.setsPower ? QStringLiteral("%1/%2").arg(mods.power).arg(mods.toughness)
-                           : printedPt    ? face->pt
-                                          : QString();
+        const QString pt = (mods.setsPower || mods.setsToughness) ? QStringLiteral("%1/%2")
+                                                                        .arg(mods.setsPower ? mods.power : p)
+                                                                        .arg(mods.setsToughness ? mods.toughness : t)
+                           : printedPt ? face->pt
+                                       : QString();
         const QString note =
             mods.isEmpty() ? QString() : annotationWithCopy(QString(), copyNoteText(card->getName(), mods));
         int numCopies = spec.numCopies;
@@ -953,6 +1017,63 @@ QString planCopiesOfCards(const rules::CopySpec &spec,
     return {};
 }
 
+/// `Choices$ <selector>` (CopyPermanent): the caster picks one matching battlefield permanent and one token copy of it
+/// is made for the caster. Nothing matching is a refusal (the effect has nothing to copy).
+QString planChoicesCopy(const rules::CopySpec &spec, const EffectPlanContext &ctx, EffectPlan &out)
+{
+    if (spec.attacking) {
+        return QStringLiteral("attacking token copies are made by hand");
+    }
+    QList<Server_Card *> candidates;
+    for (Server_Player *player : ctx.players) {
+        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+        for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+            const rules::CardFacts facts = copyFactsOf(ctx, card, player == ctx.caster, ctx.sourcePermanent);
+            const rules::Match match = spec.choicesSelector.matches(facts);
+            if (match == rules::Match::Unknown) {
+                return QStringLiteral("can't tell whether %1 matches; copy it by hand").arg(nameOf(card));
+            }
+            if (match == rules::Match::Yes && copyBlock(*ctx.library, card).isEmpty()) {
+                candidates.append(card);
+            }
+        }
+    }
+    if (candidates.isEmpty()) {
+        return QStringLiteral("there is nothing the server can copy; copy it by hand");
+    }
+    PromptSpec prompt;
+    prompt.kind = PromptSpec::PickCards;
+    prompt.min = spec.optional ? 0 : 1;
+    prompt.max = 1;
+    prompt.text = QStringLiteral("Choose a permanent to copy");
+    for (const Server_Card *card : candidates) {
+        PromptOption o;
+        o.key = QStringLiteral("c%1").arg(card->getId());
+        o.label = card->getName();
+        o.playerId = card->getZone()->getPlayer()->getPlayerId();
+        o.zoneName = ZoneNames::TABLE;
+        o.cardId = card->getId();
+        prompt.options.append(o);
+    }
+    QStringList keys;
+    if (!ctx.ask(prompt, keys)) {
+        return {};
+    }
+    if (keys.isEmpty()) {
+        return {}; // "you may": declined
+    }
+    Server_Card *copied = nullptr;
+    for (Server_Card *card : candidates) {
+        if (keys.first() == QStringLiteral("c%1").arg(card->getId())) {
+            copied = card;
+        }
+    }
+    if (!copied) {
+        return QStringLiteral("the chosen permanent can no longer be copied; copy it by hand");
+    }
+    return planCopiesOfCards(spec, ctx, out, {copied}, false);
+}
+
 /// `CloneTarget$ Targeted` (Clone): who becomes a copy of what, on top of the `Duration$` forms the
 /// CloneEffect already applies. Every permanent is checked before any changes, so a refusal changes nothing.
 QString planCloneTarget(const rules::CopySpec &spec, const EffectPlanContext &ctx, EffectPlan &out)
@@ -970,8 +1091,7 @@ QString planCloneTarget(const rules::CopySpec &spec, const EffectPlanContext &ct
     for (Server_Player *player : ctx.players) {
         const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
         for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
-            const rules::CardFacts facts =
-                serverrules::factsOf(*ctx.library, card, player == ctx.caster, card == ctx.sourcePermanent);
+            const rules::CardFacts facts = copyFactsOf(ctx, card, player == ctx.caster, ctx.sourcePermanent);
             if (card != becomer && spec.choicesSelector.matches(facts) == rules::Match::Yes &&
                 copyBlock(*ctx.library, card).isEmpty()) {
                 candidates.append(card);
@@ -1064,8 +1184,7 @@ QString planCloneOfTarget(const rules::CopySpec &spec, const EffectPlanContext &
                 if (card == copied) {
                     continue;
                 }
-                const rules::CardFacts facts =
-                    serverrules::factsOf(*ctx.library, card, player == ctx.caster, card == ctx.sourcePermanent);
+                const rules::CardFacts facts = copyFactsOf(ctx, card, player == ctx.caster, ctx.sourcePermanent);
                 const rules::Match match = spec.cloneTargetSelector.matches(facts);
                 if (match == rules::Match::Unknown) {
                     return QStringLiteral("can't tell whether %1 becomes a copy; copy by hand").arg(nameOf(card));
@@ -1105,19 +1224,9 @@ QString planNamedCopy(const rules::CopySpec &spec, const EffectPlanContext &ctx,
     if (!face || face->name.isEmpty() || !face->copyFaceFrom.isEmpty() || face->types.isEmpty()) {
         return QStringLiteral("the server has no script for %1; create the token by hand").arg(spec.definedName);
     }
-    QList<Server_Player *> controllers{ctx.caster};
-    if (spec.targetsController()) {
-        if (!ctx.targeted || !ctx.targetPlayer) {
-            return QStringLiteral("this effect needs a player as its target");
-        }
-        controllers = {ctx.targetPlayer};
-    } else if (!spec.controller.isEmpty() && spec.controller != QLatin1String("You")) {
-        controllers.clear();
-        if (const QString reason =
-                definedresolver::resolvePlayers(rules::PlayerSpec::parse(spec.controller), ctx, controllers);
-            !reason.isEmpty()) {
-            return reason;
-        }
+    QList<Server_Player *> controllers;
+    if (const QString reason = resolveCopyControllers(spec, ctx, controllers); !reason.isEmpty()) {
+        return reason;
     }
     rules::CardFacts facts;
     facts.typesKnown = true;
@@ -1255,8 +1364,7 @@ public:
               spec.defined == QLatin1String("TriggeredCards") || spec.defined == QLatin1String("Remembered") ||
               spec.defined.startsWith(QLatin1String("Valid ")) || spec.targetsController() ||
               (!spec.controller.isEmpty() && spec.controller != QLatin1String("You")))) ||
-            (spec.api == rules::CopySpec::Api::CopyPermanent &&
-             (spec.setsPower != spec.setsToughness || (spec.populate && !modsOf(spec).isEmpty())))) {
+            (spec.api == rules::CopySpec::Api::CopyPermanent && (spec.populate && !modsOf(spec).isEmpty()))) {
             return QStringLiteral("this %1 is done by hand").arg(link.api);
         }
         if (!spec.grantedSelfSvar.isEmpty()) {
@@ -1362,6 +1470,10 @@ public:
         if (spec.populate) {
             return planPopulate(spec, ctx, out);
         }
+        if (spec.api == rules::CopySpec::Api::CopyPermanent && !spec.choices.isEmpty() && spec.validTgts.isEmpty() &&
+            spec.defined.isEmpty()) {
+            return planChoicesCopy(spec, ctx, out);
+        }
         if (spec.api == rules::CopySpec::Api::CopyPermanent && spec.defined == QLatin1String("TriggeredCards")) {
             return planTriggeredCardsCopy(spec, ctx, out);
         }
@@ -1439,19 +1551,9 @@ public:
                 }
             }
             // COPY-CONTROLLER: who creates the tokens, so who owns and controls them (CR 111.2).
-            QList<Server_Player *> controllers{ctx.caster};
-            if (spec.targetsController()) {
-                if (!ctx.targeted || !ctx.targetPlayer) {
-                    return QStringLiteral("this effect needs a player as its target");
-                }
-                controllers = {ctx.targetPlayer};
-            } else if (!spec.controller.isEmpty() && spec.controller != QLatin1String("You")) {
-                controllers.clear();
-                if (const QString reason =
-                        definedresolver::resolvePlayers(rules::PlayerSpec::parse(spec.controller), ctx, controllers);
-                    !reason.isEmpty()) {
-                    return reason;
-                }
+            QList<Server_Player *> controllers;
+            if (const QString reason = resolveCopyControllers(spec, ctx, controllers); !reason.isEmpty()) {
+                return reason;
             }
             rules::CardFacts copiedFacts =
                 lastKnown ? *ctx.spell->getOfferedEvent().cardLki : serverrules::factsOf(*ctx.library, copied, true);
@@ -1462,13 +1564,16 @@ public:
             int t = 0;
             const bool printedPt = face && rules::parsePT(face->pt, p, t);
             // CR 707.9d: a set P/T also drops a defining ability; without a printed number to replace, copy by hand.
-            if (mods.setsPower && !printedPt) {
+            if ((mods.setsPower || mods.setsToughness) && !printedPt) {
                 return QStringLiteral("%1 has no printed power and toughness to replace; copy it by hand")
                     .arg(nameOf(copied));
             }
-            const QString pt = mods.setsPower ? QStringLiteral("%1/%2").arg(mods.power).arg(mods.toughness)
-                               : printedPt    ? face->pt
-                                              : QString();
+            const QString pt = (mods.setsPower || mods.setsToughness)
+                                   ? QStringLiteral("%1/%2")
+                                         .arg(mods.setsPower ? mods.power : p)
+                                         .arg(mods.setsToughness ? mods.toughness : t)
+                               : printedPt ? face->pt
+                                           : QString();
             const QString note =
                 mods.isEmpty() ? QString() : annotationWithCopy(QString(), copyNoteText(copied->getName(), mods));
             int attackPlayer = -1;
@@ -1550,8 +1655,7 @@ public:
             for (Server_Player *player : ctx.players) {
                 const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
                 for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
-                    const rules::CardFacts facts =
-                        serverrules::factsOf(*ctx.library, card, player == ctx.caster, card == source);
+                    const rules::CardFacts facts = copyFactsOf(ctx, card, player == ctx.caster, source);
                     if (spec.choicesSelector.matches(facts) == rules::Match::Yes &&
                         copyBlock(*ctx.library, card).isEmpty()) {
                         candidates.append(card);

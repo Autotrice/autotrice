@@ -1,6 +1,6 @@
 /** @file copy_spell_test.cpp
- *  @brief COPY-SPELL: CopySpellAbility on the server. A targeted spell copy with the original's targets, undo, refusals,
- *         a cast trigger copying the spell it is about, and an ability copying a triggered ability. Made-up cards.
+ *  @brief COPY-SPELL: CopySpellAbility on the server. A targeted spell copy with the original's targets, undo,
+ * refusals, a cast trigger copying the spell it is about, and an ability copying a triggered ability. Made-up cards.
  *  @ingroup Tests
  */
 
@@ -17,42 +17,43 @@
 #include "server_test_helpers.h"
 
 #include <QList>
-#include <iostream>
 #include <QString>
 #include <gtest/gtest.h>
+#include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
-#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
-#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
-#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
-#include <libcockatrice/rules/script_support.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -91,11 +92,16 @@ public:
     {
         for (const GameEvent &event : container.event_list()) {
             if (event.HasExtension(Event_GameLogNotice::ext)) {
-                notices.append(event.GetExtension(Event_GameLogNotice::ext).notice_type());
+                const Event_GameLogNotice &notice = event.GetExtension(Event_GameLogNotice::ext);
+                notices.append(notice.notice_type());
+                if (notice.notice_type() == Event_GameLogNotice::RESOLVE_REFUSED) {
+                    refusals.append(QString::fromStdString(notice.reason()));
+                }
             }
         }
     }
     QList<int> notices;
+    QStringList refusals;
     void sendProtocolItem(const RoomEvent &) override
     {
     }
@@ -116,16 +122,21 @@ const char *kScripts[][2] = {
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\n"},
     {"twin", "Name:Test Twin\nManaCost:U U\nTypes:Instant\n"
              "A:SP$ CopySpellAbility | ValidTgts$ Instant,Sorcery | TargetType$ Spell | MayChooseTarget$ True\n"},
-    {"twin_ctrl", "Name:Test Twin Ctrl\nManaCost:U U\nTypes:Instant\n"
-                  "A:SP$ CopySpellAbility | ValidTgts$ Instant,Sorcery | TargetType$ Spell | Controller$ NextOpponentToYourLeft\n"},
-    {"echo", "Name:Test Echo\nManaCost:2 U\nTypes:Enchantment\n"
-             "T:Mode$ SpellCast | ValidCard$ Instant,Sorcery | ValidActivatingPlayer$ You | TriggerZones$ Battlefield | "
-             "Execute$ TrigCopy\n"
-             "SVar:TrigCopy:DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | MayChooseTarget$ True\n"},
-    {"gainer", "Name:Test Gainer\nManaCost:1 W\nTypes:Enchantment\n"
-               "T:Mode$ SpellCast | ValidCard$ Instant,Sorcery | ValidActivatingPlayer$ You | TriggerZones$ Battlefield | "
-               "Execute$ TrigLife\n"
-               "SVar:TrigLife:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"twin_ctrl",
+     "Name:Test Twin Ctrl\nManaCost:U U\nTypes:Instant\n"
+     "A:SP$ CopySpellAbility | ValidTgts$ Instant,Sorcery | TargetType$ Spell | Controller$ NextOpponentToYourLeft\n"},
+    {"mimic", "Name:Test Mimic\nManaCost:U U\nTypes:Instant\n"
+              "A:SP$ CopySpellAbility | ValidTgts$ Card | TargetType$ Spell | MayChooseTarget$ True\n"},
+    {"echo",
+     "Name:Test Echo\nManaCost:2 U\nTypes:Enchantment\n"
+     "T:Mode$ SpellCast | ValidCard$ Instant,Sorcery | ValidActivatingPlayer$ You | TriggerZones$ Battlefield | "
+     "Execute$ TrigCopy\n"
+     "SVar:TrigCopy:DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | MayChooseTarget$ True\n"},
+    {"gainer",
+     "Name:Test Gainer\nManaCost:1 W\nTypes:Enchantment\n"
+     "T:Mode$ SpellCast | ValidCard$ Instant,Sorcery | ValidActivatingPlayer$ You | TriggerZones$ Battlefield | "
+     "Execute$ TrigLife\n"
+     "SVar:TrigLife:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
     {"resonator", "Name:Test Resonator\nManaCost:2\nTypes:Artifact\n"
                   "A:AB$ CopySpellAbility | Cost$ 2 T | TargetType$ Triggered.YouCtrl | ValidTgts$ Card,Emblem | "
                   "MayChooseTarget$ True\n"},
@@ -135,8 +146,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bolt", "Test Twin", "Test Twin Ctrl", "Test Echo", "Test Gainer", "Test Resonator",
-                             "Test Bear"}) {
+    for (const char *name : {"Test Bolt", "Test Twin", "Test Twin Ctrl", "Test Mimic", "Test Echo", "Test Gainer",
+                             "Test Resonator", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -290,8 +301,8 @@ protected:
     }
 
     /// A client's Command_MoveCard of @p cards in one command, from @p from to the same player's @p to.
-    Response::ResponseCode moveCmd(Server_Player *player, const QList<Server_Card *> &cards, const char *from,
-                                   const char *to)
+    Response::ResponseCode
+    moveCmd(Server_Player *player, const QList<Server_Card *> &cards, const char *from, const char *to)
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_MoveCard::ext);
@@ -378,6 +389,12 @@ protected:
     static int life(Server_Player *player)
     {
         return player->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
+    }
+
+    /// The server's refusals sent to the first player, for a failing assertion's message.
+    QString refusalText() const
+    {
+        return uis[0] ? uis[0]->refusals.join(QStringLiteral("; ")) : QString();
     }
 
     static QList<Server_Arrow *> arrowsFrom(Server_Player *player, const Server_Card *card)
@@ -490,7 +507,7 @@ TEST_F(CopySpellTest, AbilityCopiesATriggeredAbility)
     }
     ASSERT_NE(ability, nullptr);
     ASSERT_EQ(arrowTo(players[0], ability, players[0], trigger), Response::RespOk);
-    ASSERT_EQ(resolveCmd(players[0], ability), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], ability), Response::RespOk) << refusalText().toStdString();
     ASSERT_EQ(offers(players[0]).size(), 2) << "the copied trigger is on the stack";
 
     const int before = life(players[0]);
@@ -498,6 +515,55 @@ TEST_F(CopySpellTest, AbilityCopiesATriggeredAbility)
         ASSERT_EQ(resolveCmd(players[0], offer), Response::RespOk);
     }
     EXPECT_EQ(life(players[0]), before + 2);
+}
+
+// COPY-SPELL: a copy of a permanent spell becomes a token permanent on resolve, and undo puts the copy back.
+TEST_F(CopySpellTest, CopyOfAPermanentSpellBecomesATokenPermanentAndUndoRestoresIt)
+{
+    startGame();
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::HAND);
+    Server_Card *twin = place(players[0], "Test Mimic", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], {bear}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {twin}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], twin, players[0], bear), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], twin), Response::RespOk) << refusalText().toStdString();
+    const QList<Server_Card *> copies = copiesOn(players[0]);
+    ASSERT_EQ(copies.size(), 1);
+    Server_Card *copy = copies.first();
+    EXPECT_EQ(copy->getCopyOf(), QString("Test Bear")) << "the copy keeps what it copies for its resolve";
+
+    ASSERT_EQ(resolveCmd(players[0], copy), Response::RespOk);
+    EXPECT_TRUE(copiesOn(players[0]).isEmpty());
+    Server_CardZone *table = zone(players[0], ZoneNames::TABLE);
+    ASSERT_EQ(table->getCards().size(), 1);
+    Server_Card *token = table->getCards().first();
+    EXPECT_EQ(token->getName(), QString("Test Bear"));
+    EXPECT_EQ(token->getPT(), QString("2/2"));
+    EXPECT_EQ(token->getCopyOf(), QString("Test Bear"));
+
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_TRUE(table->getCards().isEmpty()) << "undo takes the token off the battlefield";
+    EXPECT_EQ(copiesOn(players[0]).size(), 1) << "and puts the copy spell back";
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(bear)) << "the original is untouched";
+}
+
+// COPY-SPELL: the copy keeps the choices made for the original: X and the chosen modes (707.10).
+TEST_F(CopySpellTest, ACopyKeepsTheOriginalsXAndChosenModes)
+{
+    startGame();
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::HAND);
+    Server_Card *twin = place(players[0], "Test Mimic", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], {bear}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    bear->setXPaid(3);
+    bear->setCastModes({QStringLiteral("ModeA")});
+    ASSERT_EQ(moveCmd(players[0], {twin}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], twin, players[0], bear), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], twin), Response::RespOk) << refusalText().toStdString();
+    const QList<Server_Card *> copies = copiesOn(players[0]);
+    ASSERT_EQ(copies.size(), 1);
+    EXPECT_EQ(copies.first()->getXPaid(), 3);
+    EXPECT_TRUE(copies.first()->getCastModesChosen());
+    EXPECT_EQ(copies.first()->getCastModes(), QStringList{"ModeA"});
 }
 
 } // namespace
