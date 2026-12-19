@@ -299,7 +299,7 @@ private:
     /// MANA-SAC: the permanents on the player's battlefield @p ability's sacrifice cost may take (never @p source).
     QList<Server_Card *> sacrificeCandidates(const rules::ManaAbility &ability, const Server_Card *source) const;
 
-    /// MANA-TAPX: the untapped permanents on the player's battlefield @p ability's `tapXType<1/Valid>` cost may tap
+    /// MANA-TAPX: the untapped permanents on the player's battlefield @p ability's `tapXType<N/Valid>` cost may tap
     /// (never @p source when the cost also has `T`). Summoning sickness does not matter (CR 302.6).
     QList<Server_Card *> tapCandidates(const rules::ManaAbility &ability, const Server_Card *source) const;
 

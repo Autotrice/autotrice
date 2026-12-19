@@ -2009,6 +2009,48 @@ ReplacementSpec::ManaProduce parseManaProduce(const ScriptAbility &line)
     return out;
 }
 
+/// The ManaPool index (0..5 = WUBRGC) of a `ReplaceType$` value: a colour letter or a colour name, -1 otherwise.
+int manaTypeIndex(const QString &text)
+{
+    const QString value = text.trimmed().toLower();
+    static const QHash<QString, int> indices = {
+        {QStringLiteral("w"), 0},     {QStringLiteral("white"), 0}, {QStringLiteral("u"), 1},
+        {QStringLiteral("blue"), 1},  {QStringLiteral("b"), 2},     {QStringLiteral("black"), 2},
+        {QStringLiteral("r"), 3},     {QStringLiteral("red"), 3},   {QStringLiteral("g"), 4},
+        {QStringLiteral("green"), 4}, {QStringLiteral("c"), 5},     {QStringLiteral("colorless"), 5},
+    };
+    return indices.value(value, -1);
+}
+
+/// LOSEMANA-CONVERT: a `LoseMana` line whose body is `DB$ ReplaceMana | ReplaceType$ <colour>` (see
+/// ReplacementSpec::LoseManaConvert). `ValidPlayer$` must be absent, `Player` or `You`.
+bool parseLoseManaConvert(const CardFace &face, const ScriptAbility &r, ReplacementSpec::LoseManaConvert &out)
+{
+    static const QSet<QString> lineKeys = {"Event", "ActiveZones", "ValidPlayer", "ReplaceWith", "Secondary"};
+    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("LoseMana") || !onlyKeys(r, lineKeys)) {
+        return false;
+    }
+    const QString validPlayer = r.param(QStringLiteral("ValidPlayer")).trimmed();
+    if (!validPlayer.isEmpty() && validPlayer != QLatin1String("You") && validPlayer != QLatin1String("Player")) {
+        return false;
+    }
+    const QString svar = r.param(QStringLiteral("ReplaceWith")).trimmed();
+    const ScriptAbility body = ScriptAbility::parse(face.svars.value(svar));
+    static const QSet<QString> bodyKeys = {"ReplaceType"};
+    if (svar.isEmpty() || !body.isValid() || body.kind != QLatin1String("DB") ||
+        body.api != QLatin1String("ReplaceMana") || !onlyKeys(body, bodyKeys)) {
+        return false;
+    }
+    const int type = manaTypeIndex(body.param(QStringLiteral("ReplaceType")));
+    if (type < 0) {
+        return false;
+    }
+    out.present = true;
+    out.type = type;
+    out.anyPlayer = validPlayer.isEmpty() || validPlayer == QLatin1String("Player");
+    return true;
+}
+
 /// `Event$ Counter | ValidSA$ Spell[.<props>][,...] | Layer$ CantHappen [| ActiveZones$ Battlefield]` (optionally with
 /// a `ValidCard$` selector other than `Card.Self`, a `ValidCause$` on the countering spell, and a condition judged when
 /// the counter resolves). Anything else (an ability kind in ValidSA$, a cause naming an ability) is not read.
@@ -2152,6 +2194,11 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
 
     if (parseEnterDayTime(face, line, spec.enterDayTime)) {
         spec.kind = EnterDayTimeLine;
+        return spec;
+    }
+
+    if (parseLoseManaConvert(face, line, spec.loseManaConvert)) {
+        spec.kind = LoseManaConvertLine;
         return spec;
     }
 
