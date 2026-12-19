@@ -16,7 +16,9 @@
 #include "server_protocolhandler.h"
 #include "server_room.h"
 
+#include <QCoreApplication>
 #include <QDateTime>
+#include <QEvent>
 #include <QSet>
 #include <QString>
 #include <gtest/gtest.h>
@@ -519,6 +521,63 @@ TEST_F(PrereleaseEventTest, AnEventResumesByCodeWithItsPoolsAndStandings)
     // A different code is a different event.
     const int third = createLobby(false, 0, 0, 0, "OTHER1");
     EXPECT_EQ(server.getPrereleasePools().fetch(third, "p2", "p2", pool), Server_PrereleasePools::Status::NoPool);
+}
+
+TEST_F(PrereleaseEventTest, TheClockEndsAnOpenRoundAsADraw)
+{
+    const int lobby = createLobby(true, 0, 0, 1); // one-minute rounds
+    for (size_t i = 1; i < players.size(); ++i) {
+        ASSERT_EQ(join(*players[i], lobby), Response::RespOk);
+    }
+    ASSERT_EQ(nextRound(*players[0], lobby), Response::RespOk);
+    const QSharedPointer<Server_PrereleaseEvent> event = room->getPrereleaseEvent(lobby);
+    ASSERT_TRUE(event);
+    QList<int> tableGames;
+    for (const auto &table : players[1]->pairings.last().tables()) {
+        if (table.players_size() > 1) {
+            tableGames << table.game_id();
+        }
+    }
+    ASSERT_FALSE(tableGames.isEmpty());
+    QList<Server_Game *> podGames;
+    for (const int id : tableGames) {
+        podGames << room->getGames().value(id);
+    }
+
+    event->onRoundTimeUp(1);
+    QCoreApplication::processEvents();
+    for (const auto &table : players[1]->pairings.last().tables()) {
+        if (table.players_size() > 1) {
+            EXPECT_TRUE(table.has_result());
+        }
+    }
+    for (Server_Game *game : podGames) {
+        EXPECT_TRUE(game && game->isGameClosed()) << "the pod's game is closed";
+    }
+    for (const auto &s : event->standings()) {
+        EXPECT_EQ(s.matchPoints, swiss::kDrawPoints);
+    }
+    EXPECT_EQ(nextRound(*players[0], lobby), Response::RespOk); // the round is over
+}
+
+TEST_F(PrereleaseEventTest, TheClockEndsAnOpen1v1RoundAsADraw)
+{
+    const int lobby = createLobby(false, 0, 0, 1);
+    ASSERT_EQ(join(*players[1], lobby), Response::RespOk);
+    ASSERT_EQ(nextRound(*players[0], lobby), Response::RespOk);
+    const QSharedPointer<Server_PrereleaseEvent> event = room->getPrereleaseEvent(lobby);
+    ASSERT_TRUE(event);
+    const int game = players[1]->pairings.last().tables(0).game_id();
+    ASSERT_GE(game, 0);
+    Server_Game *tableGame = room->getGames().value(game);
+
+    event->onRoundTimeUp(1);
+    QCoreApplication::processEvents();
+    EXPECT_TRUE(tableGame && tableGame->isGameClosed());
+    EXPECT_TRUE(players[1]->pairings.last().tables(0).has_result());
+    for (const auto &s : event->standings()) {
+        EXPECT_EQ(s.matchPoints, swiss::kDrawPoints);
+    }
 }
 
 TEST_F(PrereleaseEventTest, LeavingTheLobbyDropsAPlayerFromLaterRounds)

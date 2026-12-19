@@ -1774,6 +1774,9 @@ void Server_Game::recordTurnHistory(const TriggerEvent &event)
             rules::TurnCast cast;
             cast.casterId = event.controllerId;
             cast.spell = event.spell;
+            // Q1b: the cast card's identity, so `CastSaSource` can tell it from the resolving source in this turn's
+            // cast history (the card keeps its identity across the stack).
+            cast.card = reinterpret_cast<quintptr>(event.subject.data());
             editTurnHistory().addCast(cast);
             break;
         }
@@ -5727,6 +5730,18 @@ void Server_Game::withdrawDrawOffer(GameEventStorage &ges)
     drawAcceptedBy.clear();
     Event_DrawOffer cleared;
     ges.enqueueGameEvent(cleared, offeredBy);
+}
+
+void Server_Game::forceClose()
+{
+    QMutexLocker locker(&gameMutex);
+    if (gameClosed) {
+        return;
+    }
+    sendGameEventContainer(prepareGameEvent(Event_GameClosed(), -1));
+    gameClosed = true;
+    gameStarted = false;
+    deleteLater();
 }
 
 void Server_Game::setPrereleaseMatch(int eventId, const QStringList &players, bool commanderSealed, bool draftEvent)
