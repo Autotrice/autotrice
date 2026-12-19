@@ -537,6 +537,17 @@ protected:
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     }
 
+    Response::ResponseCode command(const QString &who, const GameCommand &cmd)
+    {
+        ResponseContainer rc(1);
+        GameEventStorage ges;
+        const Response::ResponseCode code = seat(who)->processGameCommand(cmd, rc, ges);
+        if (matchGame()) {
+            ges.sendToGame(matchGame());
+        }
+        return code;
+    }
+
     int pointsOf(const QString &name) const
     {
         for (const auto &s : event->standings()) {
@@ -572,6 +583,29 @@ TEST_F(CommanderPodResultsTest, TheLastPlayerStandingWinsThePodAndTheEventScores
     EXPECT_EQ(pointsOf(other), swiss::kWinPoints);
     EXPECT_EQ(pointsOf(winner), 0);
     EXPECT_EQ(event->startNextRound("host"), Response::RespOk); // the round is complete
+}
+
+TEST_F(CommanderPodResultsTest, APodDrawNeedsEveryRemainingPlayer)
+{
+    startGame();
+    GameCommand offer;
+    offer.MutableExtension(Command_OfferDraw::ext);
+    GameCommand accept;
+    accept.MutableExtension(Command_AcceptDraw::ext);
+    ASSERT_EQ(command(pod.at(0), offer), Response::RespOk);
+    EXPECT_EQ(command(pod.at(0), accept), Response::RespContextError); // your own offer
+    ASSERT_EQ(command(pod.at(1), accept), Response::RespOk);
+    EXPECT_EQ(command(pod.at(1), accept), Response::RespContextError); // accepted once
+    ASSERT_NE(matchGame(), nullptr) << "two of four accepted: still playing";
+    ASSERT_EQ(command(pod.at(2), accept), Response::RespOk);
+    ASSERT_NE(matchGame(), nullptr) << "three of four accepted: still playing";
+    ASSERT_EQ(command(pod.at(3), accept), Response::RespOk);
+    QCoreApplication::processEvents();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    EXPECT_EQ(matchGame(), nullptr);
+    for (const QString &name : pod) {
+        EXPECT_EQ(pointsOf(name), swiss::kDrawPoints);
+    }
 }
 
 TEST_F(CommanderPodResultsTest, APodGameWithNobodyStandingIsADraw)
