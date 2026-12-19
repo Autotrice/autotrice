@@ -274,7 +274,9 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             continue; // PlayerUntapAdjust has read these
         }
         // AG1: `Secondary$ True` on the outer line is a text marker; AddSVar$ is an AI hint that never refuses a line.
-        if ((key == QLatin1String("Secondary") && value.trimmed() == QLatin1String("True")) ||
+        // R6b: `LockInText$ True` is the same kind of marker for a modal line's text.
+        if (((key == QLatin1String("Secondary") || key == QLatin1String("LockInText")) &&
+             value.trimmed() == QLatin1String("True")) ||
             key == QLatin1String("AddSVar")) {
             continue;
         }
