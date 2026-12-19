@@ -53,8 +53,8 @@ def main():
     parser.add_argument("--source", default=os.path.join(os.environ.get("TEMP", "/tmp"), "opencode", "mtgjson"),
                         help="directory holding the MTGJSON CSV exports")
     parser.add_argument("--out", required=True, help="output directory for <SET>.json files")
-    parser.add_argument("--set-types", default="expansion,core",
-                        help="comma separated Scryfall/MTGJSON set types to generate (default: the limited modes' set list)")
+    parser.add_argument("--set-types", default="expansion,core,masters,draft_innovation",
+                        help="comma separated MTGJSON set types to generate (default: the sets people draft)")
     args = parser.parse_args()
 
     def path(name):
@@ -85,7 +85,7 @@ def main():
             identities[row["uuid"]] = row["scryfallId"]
 
     cards = {}
-    for row in read_rows(path("cards"), ("uuid", "name", "setCode", "number", "side")):
+    for row in read_rows(path("cards"), ("uuid", "name", "setCode", "number", "side", "types", "supertypes")):
         uuid = row["uuid"]
         if uuid in needed_uuids and uuid not in cards:
             cards[uuid] = row
@@ -155,6 +155,39 @@ def main():
             ]
             if variant_out:
                 boosters[booster_name] = {"variants": variant_out, "sheets": sheet_out}
+        # Commander draft/sealed: the real 20-card Commander draft booster where the set has one
+        # (Commander Legends, Commander Masters, ...), else a synthetic 20-card pack from the set's
+        # own sheets with a guaranteed legendary creature.
+        limited = boosters.get("play") or boosters.get("draft")
+        if limited:
+            base = max(limited["variants"], key=lambda v: v["weight"])
+            if sum(base["picks"].values()) >= 18:
+                boosters["commander"] = limited
+            else:
+                legend_cards = sorted(
+                    (uuid for uuid, card in cards.items()
+                     if card["setCode"] == set_code
+                     and "Legendary" in (card["supertypes"] or "")
+                     and "Creature" in (card["types"] or "")),
+                    key=lambda uuid: (cards[uuid]["number"], cards[uuid]["name"]))
+                picks = dict(base["picks"])
+                extra = 19 - sum(picks.values())
+                plain = sorted((name for name in picks if not limited["sheets"][name]["foil"]),
+                               key=lambda name: -picks[name])
+                if plain and extra > 0:
+                    if len(plain) > 1:
+                        picks[plain[1]] += 1
+                        extra -= 1
+                    picks[plain[0]] += extra
+                commander_sheets = dict(limited["sheets"])
+                if legend_cards:
+                    commander_sheets["legend"] = {
+                        "foil": False,
+                        "cards": [[card_ref(uuid), 1] for uuid in legend_cards],
+                    }
+                    picks["legend"] = 1
+                boosters["commander"] = {"variants": [{"weight": 1, "picks": picks}],
+                                         "sheets": commander_sheets}
         if not boosters:
             continue
         document = {

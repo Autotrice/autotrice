@@ -32,7 +32,8 @@ const char *TEST_SET = R"({
   {"name": "Forest", "set": "TST", "number": "20", "providerId": "id-20"},
   {"name": "Foil A", "set": "TST", "number": "30", "providerId": "id-30"},
   {"name": "Foil B", "set": "TST", "number": "31", "providerId": "id-31"},
-  {"name": "Promo Dragon", "set": "PTST", "number": "1", "providerId": "id-p1"}
+  {"name": "Promo Dragon", "set": "PTST", "number": "1", "providerId": "id-p1"},
+  {"name": "Legend Guy", "set": "TST", "number": "40", "providerId": "id-40"}
  ],
  "boosters": {
   "play": {
@@ -53,6 +54,15 @@ const char *TEST_SET = R"({
    ],
    "sheets": {
     "promo": {"foil": true, "cards": [[8, 1]]}
+   }
+  },
+  "commander": {
+   "variants": [
+    {"weight": 1, "picks": {"legend": 1, "common": 1}}
+   ],
+   "sheets": {
+    "common": {"foil": false, "cards": [[0, 1], [1, 1]]},
+    "legend": {"foil": false, "cards": [[9, 1]]}
    }
   }
  }
@@ -205,6 +215,21 @@ TEST_F(PackCollationTest, FoilSheetsMarkTheirCardsFoil)
         }
     }
     EXPECT_TRUE(sawFoil);
+}
+
+TEST_F(PackCollationTest, CommanderPacksUseTheCommanderBooster)
+{
+    QString message;
+    const QList<QList<PrereleasePoolCard>> packs = collation.openCommanderPacks(QStringLiteral("TST"), 2, 5, &message);
+    EXPECT_TRUE(message.isEmpty()) << message.toStdString();
+    ASSERT_EQ(packs.size(), 2);
+    for (const QList<PrereleasePoolCard> &pack : packs) {
+        ASSERT_EQ(pack.size(), 2);
+        EXPECT_TRUE(describeAll(pack).contains(QStringLiteral("Legend Guy|TST|40|plain")));
+    }
+
+    EXPECT_TRUE(collation.openCommanderPacks(QStringLiteral("DRF"), 1, 5, &message).isEmpty());
+    EXPECT_FALSE(message.isEmpty());
 }
 
 TEST_F(PackCollationTest, UnknownSetIsAnError)

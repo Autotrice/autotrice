@@ -39,6 +39,14 @@ public:
     openPacks(const QString &setCode, int count, quint64 seed, QString *error = nullptr) const;
 
     /**
+     * @p count Commander packs for @p setCode: its real 20-card Commander draft booster when the
+     * product was designed for Commander drafting, else the synthetic 20-card pack with a
+     * guaranteed legendary creature. Empty with @p error set when the set has no Commander recipe.
+     */
+    QList<QList<PrereleasePoolCard>>
+    openCommanderPacks(const QString &setCode, int count, quint64 seed, QString *error = nullptr) const;
+
+    /**
      * A prerelease kit: @p packs packs plus the set's prerelease extras (promo and friends) when its
      * recipe has them. Empty with @p error set when the set or its limited booster is unknown.
      */
@@ -46,6 +54,9 @@ public:
     openKit(const QString &setCode, quint64 seed, int packs = 6, QString *error = nullptr) const;
 
 private:
+    QList<QList<PrereleasePoolCard>>
+    openFromBooster(const QString &setCode, const QString &boosterName, int count, quint64 seed) const;
+
     const Server_PackRecipes &recipes;
 };
 
