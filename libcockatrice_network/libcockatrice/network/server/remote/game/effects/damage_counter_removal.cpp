@@ -105,8 +105,8 @@ Outcome decide(Server_Game *game,
     auto lost = [&](int damage) { return damage <= 0 ? 0 : qMin(held, line->thatMany ? damage : line->count); };
     out.removed = lost(preventable + unpreventable);
     const int lostWithShield = lost(afterShield + unpreventable);
-    if (lostWithShield >= out.removed) {
-        return out; // the shield would be spent for nothing
+    if (shield <= 0 || lostWithShield >= out.removed) {
+        return out; // nothing to spend the shield on (or it would be spent for nothing): remove the counters
     }
 
     const QString name = effecthandlers::nameOf(card);

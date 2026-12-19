@@ -102,6 +102,9 @@ struct RememberedCards
     /// E7: the card name a NameCard link of this resolve is about to store on its source permanent. The permanent only
     /// takes it when the plan is applied, so the later links read it from here while they are planned (`NamedCard`).
     std::optional<QString> plannedChosenName;
+    /// EXCESS-DAMAGE: SVars an earlier link of this resolve computed and stored (DealDamage/Fight `ExcessSVar$`).
+    /// Later links read them as amounts (`DigNum$ Excess`, `ConditionCheckSVar$ Excess`); kept across a pause.
+    QMap<QString, QString> svars;
     /// Planning-time only: cards an earlier link of this resolve plans to put onto a player's battlefield (e.g., Dig
     /// DestinationZone$ Battlefield) so later links (Pump Defined$ Remembered) find them on the battlefield.
     QHash<const Server_Card *, Server_Player *> enteringBattlefield;
@@ -190,6 +193,8 @@ struct EffectPlanContext
     std::function<void(const Server_Card *)> markLeaving;       ///< records that this link does so
     std::function<bool(const Server_Card *)> isDamaged;         ///< a card an earlier link damages
     std::function<void(Server_Card *, int amount)> markDamaged; ///< records damage this link deals
+    /// EXCESS-DAMAGE: records an SVar this link computes (`ExcessSVar$`) so the links after it can read it.
+    std::function<void(const QString &name, const QString &value)> setSVar;
     /// Asks the caster (or a named responder) a question, with the same stateless re-plan as the resolver's own
     /// choices (plan-prompt-protocol.md): returns true with the chosen option keys when the question was
     /// answered earlier. When it returns false plan() must stop and return an empty string; the resolver then

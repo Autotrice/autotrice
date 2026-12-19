@@ -2930,6 +2930,16 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     int rollsPlanned =
         0; // DICE-AND-COINS: rolls made so far in this plan (their results are kept on the spell by number)
     QMap<QString, QString> expandedSvars = face.svars;
+    // EXCESS-DAMAGE: SVars an earlier link of this chain stores (ExcessSVar$), which the links after it read. The value
+    // is a placeholder here, as on the support side: only its presence matters while the chain is expanded.
+    QMap<QString, QString> producedSvars;
+    const auto svarsWithProduced = [&]() {
+        QMap<QString, QString> all = face.svars;
+        for (auto it = producedSvars.cbegin(); it != producedSvars.cend(); ++it) {
+            all.insert(it.key(), it.value());
+        }
+        return all;
+    };
     bool charmModeChosen = false; // a Charm answer spliced its mode chain in (its targets can't have had arrows yet)
     // F1-5: a Branch whose condition an earlier link may change is planned in both arms and measured once, when the
     // first of its steps is reached. Each chain link of an arm is tagged with its gate and arm.
@@ -3057,8 +3067,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         QStringList keys;
         bool stopChain = false; // G9a: a trigger's own cost was declined: the SubAbility links don't run either
         bool deferSubs = false; // S3a2: UnlessResolveSubs$ decided once the targeted payer answers
+        const QMap<QString, QString> linkSvars = svarsWithProduced();
         const QStringList linkCheck =
-            rules::checkAbilityLink(link, playerWasChosen, &face.svars, triggerScope, expandedHasTarget);
+            rules::checkAbilityLink(link, playerWasChosen, &linkSvars, triggerScope, expandedHasTarget);
         if (!linkCheck.isEmpty()) {
             stoppedExpand = true;
             chain.append(link);
@@ -3372,12 +3383,12 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             }
             // LINK-FACTS-FIX: a count of types is only as good as the board's types; when a static ability may change
             // them, any earlier effect disturbs it (the same rule as the guarded effects, link_condition_gate.cpp).
-            rules::linkfacts::Reads branchReads = rules::linkfacts::branchReads(link, face.svars);
+            rules::linkfacts::Reads branchReads = rules::linkfacts::branchReads(link, linkSvars);
             if (branchReads.facts.types && earlierWrites.any && serverrules::anyTypeChangingStatic(players, library)) {
                 branchReads.facts = rules::linkfacts::Facts::everything();
             }
             const bool disturbed = rules::linkfacts::conflicts(branchReads, earlierWrites);
-            const rules::BranchPlan branch = rules::BranchPlan::parse(link, face.svars);
+            const rules::BranchPlan branch = rules::BranchPlan::parse(link, linkSvars);
             // F1-5: an arm planned now but measured later: only when the count can be read again when the step runs,
             // every link of both arms is a plain built-in form a guard can wrap, and every link after the Branch is
             // neutral (so a skipped arm leaves nothing built on it).
@@ -3394,9 +3405,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     QStringLiteral("[Rr]emembered|[Ii]mprinted|[Cc]hosen|[Tt]argeted|[Pp]arent"));
                 const QString checkName = link.param(QStringLiteral("BranchConditionSVar")).trimmed();
                 guardedBranch = branch.reasons.isEmpty() && !branch.links.isEmpty() &&
-                                !chainState.match(face.svars.value(checkName, checkName)).hasMatch();
+                                !chainState.match(linkSvars.value(checkName, checkName)).hasMatch();
                 for (const rules::ScriptAbility &sideLink : branch.links) {
-                    guardedBranch = guardedBranch && guardedeffect::canGuardArm(sideLink, &face.svars);
+                    guardedBranch = guardedBranch && guardedeffect::canGuardArm(sideLink, &linkSvars);
                 }
                 QString nextName = link.param(QStringLiteral("SubAbility")).trimmed();
                 for (int hops = 0; hops < 16 && guardedBranch && !nextName.isEmpty(); ++hops) {
@@ -4466,6 +4477,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             }
             if (run) {
                 chain.append(toRun);
+                // EXCESS-DAMAGE: the links after this one read the SVar it stores its excess damage in.
+                if (toRun.has(QStringLiteral("ExcessSVar"))) {
+                    producedSvars.insert(toRun.param(QStringLiteral("ExcessSVar")).trimmed(),
+                                         QStringLiteral("Number$0"));
+                }
                 if (toRun.has(QStringLiteral("ValidTgts"))) {
                     expandedHasTarget = true;
                 }
@@ -4600,9 +4616,12 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     bool stoppedAtUnsupported = false;
     bool skippedHasTarget = false;
     const QString spellDisplayName = nameOf(card);
+    // EXCESS-DAMAGE: an earlier link stores excess damage in an SVar (ExcessSVar$), which later links read. The
+    // partition judges each link with the SVars the links before it produce, as the support side does.
+    QMap<QString, QString> chainSvars = face.svars;
     for (const rules::ScriptAbility &link : chain) {
         const QStringList linkReasons =
-            rules::checkAbilityLink(link, playerWasChosen, &face.svars, triggerScope, !targetedIdx.isEmpty());
+            rules::checkAbilityLink(link, playerWasChosen, &chainSvars, triggerScope, !targetedIdx.isEmpty());
         if (stoppedAtUnsupported) {
             skippedHasTarget = skippedHasTarget || link.has(QStringLiteral("ValidTgts"));
             if (link.api != QLatin1String("Cleanup") && link.api != QLatin1String("DamageResolve") &&
@@ -4629,6 +4648,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         skippedTargetedBefore.append(false);
         linkGates.append(link);
         supportedLinks.append(rules::LinkGate::without(link));
+        if (link.has(QStringLiteral("ExcessSVar"))) {
+            chainSvars.insert(link.param(QStringLiteral("ExcessSVar")).trimmed(), QStringLiteral("Number$0"));
+        }
     }
     if (stoppedAtUnsupported && skippedHasTarget && !supportedLinks.isEmpty()) {
         return QStringLiteral("an unautomated part of this spell takes targets (%1); resolve it by hand")
@@ -5735,6 +5757,17 @@ QString runResolveSegment(SegmentContext &seg,
         return true;
     };
     QList<Server_Card *> damagedByLink; // DR2g: the permanents the current DealDamage / DamageAll link really damages
+    // EXCESS-DAMAGE: the current DealDamage / DamageAll link's excess settings (CR 120.4a). `excessSVar` stores the
+    // damage beyond lethal for later links, `excessDamageTo` sends it to the damaged permanent's controller instead,
+    // and the totals are written once the link's targets are dealt with.
+    QString excessSVar;
+    QString excessSVarCondition;
+    QString excessDamageTo;
+    QString excessDamageCondition;
+    bool rememberRedirectedExcess = false;
+    int excessStored = 0;
+    int excessRedirected = 0;
+    std::function<QString(Server_Player *, int)> dealExcessToPlayer;
     auto damageCardDirect = [&](Server_Card *permanent, Server_Player *battlefield, int amount) {
         if (leaving.contains(permanent)) {
             return QStringLiteral("%1 would be damaged after leaving the battlefield; resolve it by hand")
@@ -5784,6 +5817,69 @@ QString runResolveSegment(SegmentContext &seg,
             }
         }
         // REPL-S4: prevention shields on the permanent were used above, ordered with the other lines.
+        // EXCESS-DAMAGE: damage past what would be lethal (CR 120.4a: the toughness left, or the one loyalty/defense
+        // counter) is stored for later links, or dealt to the permanent's controller instead.
+        if (amount > 0 && (!excessSVar.isEmpty() || !excessDamageTo.isEmpty())) {
+            int capacity = 0;
+            bool known = false;
+            if (isCreature(library, permanent)) {
+                const rules::CardFacts facts =
+                    factsOf(library, permanent, battlefield == caster, sourcePermanent && permanent == sourcePermanent);
+                if (!facts.powerKnown) {
+                    return QStringLiteral("the toughness of %1 is not known; resolve it by hand")
+                        .arg(nameOf(permanent));
+                }
+                capacity = qMax(0, facts.toughness - permanent->getDamage() - plannedDamage.value(permanent));
+                known = true;
+            } else if (int counterId = 0; loyaltyCounterOf(library, permanent, counterId)) {
+                capacity = qMax(0, permanent->getCounter(counterId));
+                known = true;
+            }
+            const int excess = known ? qMax(0, amount - capacity) : 0;
+            if (!excessSVar.isEmpty()) {
+                bool stores = excessSVarCondition.isEmpty();
+                if (!stores) {
+                    rules::CardFacts facts = factsOf(library, permanent, battlefield == caster,
+                                                     sourcePermanent && permanent == sourcePermanent);
+                    facts.isTargetedCard = true;
+                    facts.targetedCardKnown = true;
+                    const rules::Match m = rules::ValidSelector::parse(excessSVarCondition).matches(facts);
+                    if (m == rules::Match::Unknown) {
+                        return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
+                            .arg(nameOf(permanent), excessSVarCondition);
+                    }
+                    stores = m == rules::Match::Yes;
+                }
+                if (stores) {
+                    excessStored += excess;
+                }
+            }
+            if (!excessDamageTo.isEmpty() && excess > 0) {
+                bool redirects = excessDamageCondition.isEmpty();
+                if (!redirects && effectDamageSource) {
+                    rules::CardFacts facts = serverrules::factsOf(
+                        library, effectDamageSource, effectDamageSourceController == caster->getPlayerId(), false);
+                    facts.isTargetedCard = true;
+                    facts.targetedCardKnown = true;
+                    const rules::Match m = rules::ValidSelector::parse(excessDamageCondition).matches(facts);
+                    if (m == rules::Match::Unknown) {
+                        return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
+                            .arg(nameOf(effectDamageSource), excessDamageCondition);
+                    }
+                    redirects = m == rules::Match::Yes;
+                }
+                if (redirects) {
+                    amount -= excess;
+                    excessRedirected += excess;
+                    if (dealExcessToPlayer) {
+                        const QString reason = dealExcessToPlayer(battlefield, excess);
+                        if (!reason.isEmpty()) {
+                            return reason;
+                        }
+                    }
+                }
+            }
+        }
         int counterId = 0;
         if (isCreature(library, permanent)) {
             if (amount > 0) {
@@ -5966,10 +6062,20 @@ QString runResolveSegment(SegmentContext &seg,
         return planned;
     };
     RememberedCards remembered = seg.remembered; // planning-time / segment-local; serialized by ID across pauses
+    // EXCESS-DAMAGE: SVars an earlier link or segment stored (ExcessSVar$) stay readable for this segment's links.
+    QMap<QString, QString> liveSvars = face.svars;
+    for (auto it = remembered.svars.cbegin(); it != remembered.svars.cend(); ++it) {
+        liveSvars.insert(it.key(), it.value());
+    }
     // IMPRINT-TOKENS: an earlier Token link of this segment imprints its tokens on the source, so a later link that
     // reads `Imprinted` is planned after a pause, once they exist.
     bool tokenImprintPending = false;
     handlerContext.remembered = &remembered;
+    handlerContext.svars = &liveSvars;
+    handlerContext.setSVar = [&](const QString &name, const QString &value) {
+        liveSvars.insert(name, value);
+        remembered.svars.insert(name, value);
+    };
     rememberedForPlayers = &remembered;
     handlerContext.chosenPlayer = chosenPlayer;
     handlerContext.targetedController = targetedController;
@@ -7620,11 +7726,21 @@ QString runResolveSegment(SegmentContext &seg,
                 return refusal;
             }
             damagedByLink.clear();
+            // EXCESS-DAMAGE: this link's own excess settings (each link starts clean).
+            excessSVar = link.param(QStringLiteral("ExcessSVar")).trimmed();
+            excessSVarCondition = link.param(QStringLiteral("ExcessSVarCondition")).trimmed();
+            excessDamageTo = link.param(QStringLiteral("ExcessDamage")).trimmed();
+            excessDamageCondition = link.param(QStringLiteral("ExcessDamageCondition")).trimmed();
+            rememberRedirectedExcess =
+                link.param(QStringLiteral("RememberRedirectedExcess")).trimmed() == QLatin1String("True");
+            excessStored = 0;
+            excessRedirected = 0;
+            dealExcessToPlayer = nullptr;
             int amount = 0;
             if (!effectsupport::amountOf(link, QStringLiteral("NumDmg"), handlerContext, &amount)) {
                 return QStringLiteral("this spell has no damage amount the server can read");
             }
-            auto damagePlayers = [&](const QList<Server_Player *> &affected) {
+            auto damagePlayers = [&](const QList<Server_Player *> &affected, int hurtAmount) {
                 for (const Server_Player *p : affected) {
                     if (!p->hasLifeCounter()) {
                         return QStringLiteral("%1 has no life counter")
@@ -7637,7 +7753,7 @@ QString runResolveSegment(SegmentContext &seg,
                         // S2b: the permanent-held redirect body replaces this damage (the gate was skipped for it).
                         effecthandlers::DamageRedirectBodyPlan body = effecthandlers::planDamageRedirectBody(
                             game, library, players, handlerContext, effectDamageSource, effectDamageSourceController, p,
-                            amount);
+                            hurtAmount);
                         if (!body.refusal.isEmpty()) {
                             return body.refusal;
                         }
@@ -7647,7 +7763,7 @@ QString runResolveSegment(SegmentContext &seg,
                                 step.effect = effect;
                                 steps.append(step);
                             }
-                            if (const int rest = amount - body.redirected; rest > 0) {
+                            if (const int rest = hurtAmount - body.redirected; rest > 0) {
                                 Step hurt{Step::Life, {p}, -rest};
                                 hurt.dealsDamage = true;
                                 steps.append(hurt);
@@ -7659,30 +7775,30 @@ QString runResolveSegment(SegmentContext &seg,
                     }
                     const effectsupport::DamageRedirect redirect =
                         effectsupport::damageRedirect(game, library, effectDamageSource, effectDamageSourceController,
-                                                      p, nullptr, amount, false, retiredEffects);
+                                                      p, nullptr, hurtAmount, false, retiredEffects);
                     if (!redirect.refusal.isEmpty()) {
                         return redirect.refusal;
                     }
                     if (redirect.applies()) {
-                        const QString reason = dealRedirected(redirect, amount);
+                        const QString reason = dealRedirected(redirect, hurtAmount);
                         if (!reason.isEmpty()) {
                             return reason;
                         }
                         continue;
                     }
                     // FX-PREVENT: a resolved Effect that prevents all of this damage.
-                    if (preventedByEffect(p, nullptr, amount)) {
+                    if (preventedByEffect(p, nullptr, hurtAmount)) {
                         if (!effectRefusal.isEmpty()) {
                             return effectRefusal;
                         }
                         continue;
                     }
-                    const int replaced = replacedByPermanents(p, nullptr, amount);
+                    const int replaced = replacedByPermanents(p, nullptr, hurtAmount);
                     if (replaced <= 0) {
                         continue;
                     }
                     const int rest = replaced; // the player's shield was used with the other lines
-                    if (rest == amount) {
+                    if (rest == hurtAmount) {
                         hurtNow.append(p);
                     } else if (rest > 0) {
                         Step hurt{Step::Life, {p}, -rest};
@@ -7693,10 +7809,13 @@ QString runResolveSegment(SegmentContext &seg,
                 if (hurtNow.isEmpty()) {
                     return QString();
                 }
-                Step hurt{Step::Life, hurtNow, -amount};
+                Step hurt{Step::Life, hurtNow, -hurtAmount};
                 hurt.dealsDamage = true;
                 steps.append(hurt);
                 return QString();
+            };
+            dealExcessToPlayer = [&](Server_Player *victim, int hurtAmount) {
+                return damagePlayers({victim}, hurtAmount);
             };
             QString reason;
             if (api == QLatin1String("DamageAll")) {
@@ -7747,7 +7866,8 @@ QString runResolveSegment(SegmentContext &seg,
                     }
                 }
                 if (link.has(QStringLiteral("ValidPlayers"))) {
-                    reason = damagePlayers(definedPlayers(link.param(QStringLiteral("ValidPlayers")).trimmed()));
+                    reason =
+                        damagePlayers(definedPlayers(link.param(QStringLiteral("ValidPlayers")).trimmed()), amount);
                 }
             } else if (targeted && link.has(QStringLiteral("DividedAsYouChoose"))) {
                 // Divided damage: the caster splits the total among the targets (at least 1 each) through a DIVIDE
@@ -7830,7 +7950,7 @@ QString runResolveSegment(SegmentContext &seg,
                     }
                 }
                 if (!hurtPlayers.isEmpty()) {
-                    reason = damagePlayers(hurtPlayers);
+                    reason = damagePlayers(hurtPlayers, amount);
                 }
             } else if (Target hit; resolvearms::triggeredTargetPermanent(armContext, defined, hit)) {
                 if (hit.card) {
@@ -7852,11 +7972,20 @@ QString runResolveSegment(SegmentContext &seg,
                         }
                     }
                 } else {
-                    reason = damagePlayers(definedPlayers(defined));
+                    reason = damagePlayers(definedPlayers(defined), amount);
                 }
             }
             if (!reason.isEmpty()) {
                 return halted ? prompts.refusal : reason;
+            }
+            // EXCESS-DAMAGE: the link's totals are readable by the links after it (even 0: a Branch on the SVar
+            // takes its false arm), and RememberRedirectedExcess$ remembers the redirected part as a number.
+            if (!excessSVar.isEmpty()) {
+                handlerContext.setSVar(excessSVar, QStringLiteral("Number$%1").arg(excessStored));
+            }
+            if (rememberRedirectedExcess) {
+                remembered.amount = excessRedirected;
+                remembered.produced = true;
             }
             if (const QString dying = resolvearms::planDyingExile(armContext, link); !dying.isEmpty()) {
                 return dying;
@@ -9465,6 +9594,7 @@ QString runResolveSegment(SegmentContext &seg,
         resume->remembered.pendingTokenGroups = remembered.pendingTokenGroups;
         resume->remembered.chosenRight = remembered.chosenRight;
         resume->remembered.chosenNumber = remembered.chosenNumber;
+        resume->remembered.svars = remembered.svars;
         for (const PreCardSnap &pre : preRememberedCards) {
             const auto ref = resolveMovedSnap(game, pre, newSteps, stepRemaps);
             if (ref.cardId >= 0) {
@@ -9666,6 +9796,7 @@ QString resumeSegment(Server_Game *game,
     seg.remembered.pendingTokenGroups = st.remembered.pendingTokenGroups;
     seg.remembered.chosenRight = st.remembered.chosenRight;
     seg.remembered.chosenNumber = st.remembered.chosenNumber;
+    seg.remembered.svars = st.remembered.svars;
     for (const SavedCardRef &ref : st.remembered.cards) {
         if (Server_Card *c = findCardByRef(game, ref)) {
             seg.remembered.cards.append(c);
