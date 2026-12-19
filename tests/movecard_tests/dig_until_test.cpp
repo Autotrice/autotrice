@@ -434,7 +434,9 @@ TEST_F(DigUntilTest, SupportCheck)
                     .contains(QStringLiteral("dig:amount")));
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ DigUntil | Valid$ Card.Land | FoundDestination$ PlanarDeck"))
                     .contains(QStringLiteral("dig:found-destination")));
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ DigUntil | Valid$ Card.Land | RevealedLibraryPosition$ 0"))
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ DigUntil | Valid$ Card.Land | RevealedLibraryPosition$ 0")),
+              QStringList{});
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ DigUntil | Valid$ Card.Land | RevealedLibraryPosition$ 2"))
                     .contains(QStringLiteral("dig:library-position")));
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("DB$ DigUntil | Valid$ Card.Land | GainControl$ True")).isEmpty());

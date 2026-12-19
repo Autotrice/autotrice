@@ -109,6 +109,25 @@ const char *kScripts[][2] = {
     {"gravereturn", "Name:Test Grave Returner\nManaCost:G\nTypes:Creature Bear\nPT:1/1\n"
                     "A:AB$ ChangeZone | Cost$ 0 | Origin$ Graveyard | Destination$ Hand | "
                     "Defined$ ValidGraveyard Creature.YouOwn\n"},
+    // OWNED-BY: a ValidGraveyard picker reads the card's owner against the players the resolve names.
+    {"ownreturn", "Name:Test Own Returner\nManaCost:G\nTypes:Creature Bear\nPT:1/1\n"
+                  "A:AB$ ChangeZone | Cost$ 0 | Origin$ Graveyard | Destination$ Hand | "
+                  "Defined$ ValidGraveyard Creature.OwnedBy You\n"},
+    {"oppreturn", "Name:Test Opp Returner\nManaCost:G\nTypes:Creature Bear\nPT:1/1\n"
+                  "A:AB$ ChangeZone | Cost$ 0 | Origin$ Graveyard | Destination$ Hand | "
+                  "Defined$ ValidGraveyard Creature.OwnedBy Player.Opponent\n"},
+    {"notownreturn", "Name:Test Not Own Returner\nManaCost:G\nTypes:Creature Bear\nPT:1/1\n"
+                     "A:AB$ ChangeZone | Cost$ 0 | Origin$ Graveyard | Destination$ Hand | "
+                     "Defined$ ValidGraveyard Creature.!OwnedBy You\n"},
+    {"chosenreturn", "Name:Test Chosen Own Returner\nManaCost:G\nTypes:Creature Bear\nPT:1/1\n"
+                     "A:AB$ ChoosePlayer | Defined$ You | Choices$ Player.Opponent | SubAbility$ DBRet\n"
+                     "SVar:DBRet:DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | "
+                     "Defined$ ValidGraveyard Creature.OwnedBy Player.Chosen\n"},
+    {"ownwatch", "Name:Test Own Watcher\nManaCost:1 G\nTypes:Creature Human\nPT:1/1\n"
+                 "A:AB$ DealDamage | Cost$ 0 | ValidTgts$ Player | NumDmg$ 1\n"
+                 "T:Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | Execute$ DBRet\n"
+                 "SVar:DBRet:DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | "
+                 "Defined$ ValidGraveyard Creature.OwnedBy TriggeredPlayer\n"},
     // Q7a: a negated selector across zones.
     {"colorreturn", "Name:Test Color Returner\nManaCost:G\nTypes:Creature Bear\nPT:1/1\n"
                     "A:AB$ ChangeZone | Cost$ 0 | Origin$ Graveyard | Destination$ Hand | "
@@ -229,25 +248,48 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Self Pumper",       "Test Lord",
-                             "Test Pump Aura",         "Test Self Bouncer",
-                             "Test Self Grave",        "Test Grave Returner",
-                             "Test Self Destroyer",    "Test Implicit Bouncer",
-                             "Test Chainer",           "Test Rememberer",
-                             "Test Trigger Pumper",    "Test Fight Watcher",
-                             "Test Steal Watcher",     "Test Turn Watcher",
-                             "Test Villager",          "Test Player Drawer",
-                             "Test Parent Drawer",     "Test Parent Bolt",
-                             "Test Parent Drainer",    "Test Card Parent Drainer",
-                             "Test Upto Drawer",       "Test Upto Opp Drawer",
-                             "Test Targeted Miller",   "Test Targeted Poisoner",
-                             "Test Targeted Loser",    "Test Targeted Investigator",
-                             "Test Targeted Seeker",   "Test Targeted Shuffler",
-                             "Test Targeted Skipper",  "Test Controller Miller",
-                             "Test Card Investigator", "Test Card Miller",
-                             "Test Color Returner",    "Test White Bear",
-                             "Test Opp Drawer",        "Test Lost Drawer",
-                             "Test Life Loser"}) {
+    for (const char *name : {"Test Self Pumper",
+                             "Test Lord",
+                             "Test Pump Aura",
+                             "Test Self Bouncer",
+                             "Test Self Grave",
+                             "Test Grave Returner",
+                             "Test Self Destroyer",
+                             "Test Implicit Bouncer",
+                             "Test Chainer",
+                             "Test Rememberer",
+                             "Test Trigger Pumper",
+                             "Test Fight Watcher",
+                             "Test Steal Watcher",
+                             "Test Turn Watcher",
+                             "Test Villager",
+                             "Test Player Drawer",
+                             "Test Parent Drawer",
+                             "Test Parent Bolt",
+                             "Test Parent Drainer",
+                             "Test Card Parent Drainer",
+                             "Test Upto Drawer",
+                             "Test Upto Opp Drawer",
+                             "Test Targeted Miller",
+                             "Test Targeted Poisoner",
+                             "Test Targeted Loser",
+                             "Test Targeted Investigator",
+                             "Test Targeted Seeker",
+                             "Test Targeted Shuffler",
+                             "Test Targeted Skipper",
+                             "Test Controller Miller",
+                             "Test Card Investigator",
+                             "Test Card Miller",
+                             "Test Color Returner",
+                             "Test White Bear",
+                             "Test Opp Drawer",
+                             "Test Lost Drawer",
+                             "Test Life Loser",
+                             "Test Own Returner",
+                             "Test Opp Returner",
+                             "Test Not Own Returner",
+                             "Test Chosen Own Returner",
+                             "Test Own Watcher"}) {
         deck.addCard(name, "main");
     }
     for (const char *name : {"Test Rock", "Test This Pumper", "Test Parent Pumper", "Test Effect Source Pumper",
@@ -784,6 +826,92 @@ TEST_F(DefinedResolverTest, ValidGraveyardNegatedColorReturnsOnlyTheNonWhiteCard
     EXPECT_FALSE(inZone(players[0], ZoneNames::HAND, "Test Bear"));
 }
 
+// OWNED-BY: the graveyard picker reads the card's owner. `OwnedBy You` takes only the caster's card, and undo puts it
+// back.
+TEST_F(DefinedResolverTest, ValidGraveyardOwnedByYouTakesOnlyYourCardAndUndoPutsItBack)
+{
+    startGame();
+    Server_Card *returner = put(players[0], "Test Own Returner", ZoneNames::TABLE);
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(move(players[0], mine, ZoneNames::GRAVE), nullptr);
+    ASSERT_NE(move(players[1], theirs, ZoneNames::GRAVE), nullptr);
+    Server_Card *token = activate(players[0], returner, 0);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(inZone(players[0], ZoneNames::HAND, "Test Bear"));
+    EXPECT_TRUE(inZone(players[1], ZoneNames::GRAVE, "Test Bear"));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(inZone(players[0], ZoneNames::GRAVE, "Test Bear"));
+    EXPECT_FALSE(inZone(players[0], ZoneNames::HAND, "Test Bear"));
+}
+
+// OWNED-BY: `OwnedBy Player.Opponent` takes only the other players' cards.
+TEST_F(DefinedResolverTest, ValidGraveyardOwnedByOpponentTakesTheOtherPlayersCard)
+{
+    startGame();
+    Server_Card *returner = put(players[0], "Test Opp Returner", ZoneNames::TABLE);
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(move(players[0], mine, ZoneNames::GRAVE), nullptr);
+    ASSERT_NE(move(players[1], theirs, ZoneNames::GRAVE), nullptr);
+    Server_Card *token = activate(players[0], returner, 0);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(inZone(players[1], ZoneNames::HAND, "Test Bear"));
+    EXPECT_TRUE(inZone(players[0], ZoneNames::GRAVE, "Test Bear"));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(inZone(players[1], ZoneNames::GRAVE, "Test Bear"));
+}
+
+// OWNED-BY: the negated form takes every card whose owner is not the caster, and an unknown owner would stay
+// Unknown (a refusal), never a silent no-match.
+TEST_F(DefinedResolverTest, ValidGraveyardNegatedOwnedByTakesTheOtherPlayersCard)
+{
+    startGame();
+    Server_Card *returner = put(players[0], "Test Not Own Returner", ZoneNames::TABLE);
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(move(players[0], mine, ZoneNames::GRAVE), nullptr);
+    ASSERT_NE(move(players[1], theirs, ZoneNames::GRAVE), nullptr);
+    Server_Card *token = activate(players[0], returner, 0);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(inZone(players[1], ZoneNames::HAND, "Test Bear"));
+    EXPECT_TRUE(inZone(players[0], ZoneNames::GRAVE, "Test Bear"));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(inZone(players[1], ZoneNames::GRAVE, "Test Bear"));
+}
+
+// OWNED-BY: `OwnedBy Player.Chosen` reads the player an earlier ChoosePlayer picked.
+TEST_F(DefinedResolverTest, ValidGraveyardOwnedByChosenPlayerReadsTheChoiceAndUndoPutsItBack)
+{
+    startGame();
+    Server_Card *returner = put(players[0], "Test Chosen Own Returner", ZoneNames::TABLE);
+    Server_Card *one = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *two = put(players[2], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(move(players[1], one, ZoneNames::GRAVE), nullptr);
+    ASSERT_NE(move(players[2], two, ZoneNames::GRAVE), nullptr);
+    Server_Card *token = activate(players[0], returner, 0);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    const auto &prompt = game->getPendingResolve()->spec;
+    int pick = -1;
+    for (int i = 0; i < prompt.options.size(); ++i) {
+        if (prompt.options[i].playerId == players[1]->getPlayerId()) {
+            pick = i;
+        }
+    }
+    ASSERT_GE(pick, 0);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {unsigned(pick)}, done), Response::RespOk);
+    EXPECT_TRUE(inZone(players[1], ZoneNames::HAND, "Test Bear"));
+    EXPECT_TRUE(inZone(players[2], ZoneNames::GRAVE, "Test Bear"));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(inZone(players[1], ZoneNames::GRAVE, "Test Bear"));
+}
+
 TEST_F(DefinedResolverTest, SelfDestroyDestroysTheSource)
 {
     startGame();
@@ -1107,6 +1235,28 @@ static QList<Server_Card *> offersOf(Server_Player *player)
         }
     }
     return result;
+}
+
+// OWNED-BY: `OwnedBy TriggeredPlayer` reads the offered trigger's event player.
+TEST_F(DefinedResolverTest, ValidGraveyardOwnedByTriggeredPlayerReadsTheTrigger)
+{
+    startGame();
+    Server_Card *watcher = put(players[0], "Test Own Watcher", ZoneNames::TABLE);
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(move(players[0], mine, ZoneNames::GRAVE), nullptr);
+    ASSERT_NE(move(players[1], theirs, ZoneNames::GRAVE), nullptr);
+    Server_Card *damage = activate(players[0], watcher, 0);
+    ASSERT_EQ(arrowAtPlayer(players[0], damage, players[1]), Response::RespOk);
+    {
+        GameEventStorage hit;
+        ASSERT_EQ(resolve(players[0], damage, hit), Response::RespOk) << refusalOf(hit).toStdString();
+    }
+    ASSERT_EQ(offersOf(players[0]).size(), 1);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offersOf(players[0]).first(), ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(inZone(players[0], ZoneNames::HAND, "Test Bear"));
+    EXPECT_TRUE(inZone(players[1], ZoneNames::GRAVE, "Test Bear"));
 }
 
 TEST_F(DefinedResolverTest, FightReadsSelfAndTheTriggeringPermanentAndUndoRestoresBoth)

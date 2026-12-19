@@ -1053,12 +1053,13 @@ Legality readTarget(const rules::CardScriptLibrary &library,
     }
     Server_Player *controller = nullptr;
     const rules::CounterKinds counterKinds = rules::CounterKinds::parse(link.param(QStringLiteral("TargetType")));
-    const Legality legality =
-        link.api == QLatin1String("Counter")
-            ? stackTargetLegality(library, caster, spec, valid, card, spell, controller, reasonOut, xValue,
-                                  &counterKinds)
-            : cardTargetLegality(library, caster, spec, valid, card, controller, reasonOut, source, otherZones, spell,
-                                 xValue, link.api == QLatin1String("CopySpellAbility"));
+    const Legality legality = link.api == QLatin1String("Counter")
+                                  ? stackTargetLegality(library, caster, spec, valid, card, spell, controller,
+                                                        reasonOut, xValue, &counterKinds)
+                                  : cardTargetLegality(library, caster, spec, valid, card, controller, reasonOut,
+                                                       source, otherZones, spell, xValue,
+                                                       link.api == QLatin1String("CopySpellAbility") ||
+                                                           link.api == QLatin1String("ChangeTargets"));
     if (legality != Legality::Legal) {
         return legality;
     }
@@ -1619,8 +1620,8 @@ void resolvearms::runLeaveStep(Server_Game *game,
         if (step.redirector) {
             notices.append(redirectNotice(step.redirector, step.destination, undoStep.leftBattlefield));
         }
-        // Shuffled into a library: the old order is gone, so undo refuses (the Shuffle handler says why) instead of
-        // pulling the wrong card back.
+        // Shuffled into a library: the Shuffle handler keeps the order from before the shuffle, so undo can restore it
+        // and then pull the cards back out.
         if (step.shuffle && step.destination == QLatin1String(ZoneNames::DECK)) {
             QList<Server_Player *> shuffled;
             for (auto it = step.cards.cbegin(); it != step.cards.cend(); ++it) {
@@ -1629,6 +1630,11 @@ void resolvearms::runLeaveStep(Server_Game *game,
                 }
             }
             for (Server_Player *owner : shuffled) {
+                Server_CardZone *ownerDeck = owner->getZones().value(ZoneNames::DECK);
+                QVariantList order;
+                for (const Server_Card *card : ownerDeck ? ownerDeck->getCards() : QList<Server_Card *>()) {
+                    order.append(card->getId());
+                }
                 Command_Shuffle shuffle;
                 shuffle.set_zone_name(ZoneNames::DECK);
                 ResponseContainer rc(0);
@@ -1637,6 +1643,7 @@ void resolvearms::runLeaveStep(Server_Game *game,
                 shuffleStep.kind = ResolveUndoStep::Handler;
                 shuffleStep.handler = QStringLiteral("Shuffle");
                 shuffleStep.playerId = owner->getPlayerId();
+                shuffleStep.data.insert(QStringLiteral("order"), order);
                 undoSteps.append(shuffleStep);
             }
         }
@@ -1902,6 +1909,39 @@ Server_Arrow::DrawnLegality arrowLegalityAtDraw(Server_Game *game,
         return Drawn::Unknown;
     }
     return anyLegal ? Drawn::Legal : allIllegal ? Drawn::Illegal : Drawn::Unknown;
+}
+
+void snapshotArrowsOf(Server_Game *game, const Server_Card *card, QList<ResolveArrowSnapshot> &out)
+{
+    if (!game || !card) {
+        return;
+    }
+    for (Server_AbstractPlayer *player : game->getPlayers()) {
+        for (const Server_Arrow *arrow : player->getArrows()) {
+            if (arrow->getStartCard() != card) {
+                continue;
+            }
+            ResolveArrowSnapshot snap;
+            snap.id = arrow->getId();
+            snap.startPlayerId = player->getPlayerId();
+            snap.arrowColor = arrow->getColor();
+            snap.phaseCreated = arrow->getPhaseCreated();
+            snap.phaseDeleted = arrow->getPhaseDeleted();
+            snap.drawnLegality = int(arrow->getDrawnLegality());
+            if (const auto *targetCard = qobject_cast<const Server_Card *>(arrow->getTargetItem())) {
+                if (targetCard->getZone() && targetCard->getZone()->getPlayer()) {
+                    snap.targetPlayerId = targetCard->getZone()->getPlayer()->getPlayerId();
+                    snap.targetZone = targetCard->getZone()->getName();
+                    snap.targetCardId = targetCard->getId();
+                }
+            } else if (const auto *targetPlayer = qobject_cast<const Server_Player *>(arrow->getTargetItem())) {
+                snap.targetPlayerId = targetPlayer->getPlayerId();
+            }
+            if (snap.targetPlayerId >= 0) {
+                out.append(snap);
+            }
+        }
+    }
 }
 
 namespace
@@ -2231,6 +2271,7 @@ struct SegmentContext
     int startLinkIndex = 0;
     QList<Target> latestTargets;
     QList<Target> parentTargets;
+    QList<Target> chainTargets; ///< every target the chain chose so far, for `Defined$ Targeted`
     Server_Player *targetedController = nullptr;
     Server_Player *targetedOwner = nullptr;
     Server_Player *chosenPlayer = nullptr;
@@ -4947,6 +4988,17 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     QList<Server_Arrow *> rest = arrows;
                     int minAfter = sumMin;
                     int maxAfter = sumMax;
+                    // TGT-ORDER: a pooled arrow belongs to the link that can legally take it: the caster may draw
+                    // the arrows in any order, so a purely positional split would drop a legal target (Decimate:
+                    // "target artifact, target creature, target enchantment, and target land"). The counts are
+                    // unchanged; only which arrow goes to which link changes when the positional one is illegal.
+                    const auto arrowFits = [&](const rules::ScriptAbility &link, const Server_Arrow *arrow,
+                                               const QStringList &otherZones) {
+                        Target probe;
+                        QString reason;
+                        return readTarget(library, caster, card, sourcePermanent, link, arrow, probe, otherZones,
+                                          reason, allowX, targetX) == Legality::Legal;
+                    };
                     for (int i = 0; i < ranges.size(); ++i) {
                         const LinkRange &range = ranges.at(i);
                         minAfter -= range.min;
@@ -4958,9 +5010,33 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         const int lo = qMax(range.min, int(rest.size()) - maxAfter);
                         const int hi = qMin(range.max, int(rest.size()) - minAfter);
                         if (allFixed || (lo == hi && lo == int(rest.size()))) {
-                            // Unambiguous: each link takes the next arrows in the order they were declared.
-                            assigned[i] = rest.mid(0, hi);
-                            rest = rest.mid(hi);
+                            // Unambiguous count: the link takes `hi` arrows, the first ones that fit it, keeping
+                            // the drawn order; arrows that fit no other link fill any slots left.
+                            QList<Server_Arrow *> fits;
+                            for (Server_Arrow *arrow : std::as_const(rest)) {
+                                if (fits.size() < hi &&
+                                    arrowFits(supportedLinks.at(range.index), arrow, range.otherZones)) {
+                                    fits.append(arrow);
+                                }
+                            }
+                            for (Server_Arrow *arrow : std::as_const(rest)) {
+                                if (fits.size() >= hi) {
+                                    break;
+                                }
+                                if (!fits.contains(arrow)) {
+                                    fits.append(arrow);
+                                }
+                            }
+                            QList<Server_Arrow *> took;
+                            for (Server_Arrow *arrow : std::as_const(rest)) {
+                                if (fits.contains(arrow)) {
+                                    took.append(arrow);
+                                }
+                            }
+                            for (Server_Arrow *arrow : std::as_const(took)) {
+                                rest.removeOne(arrow);
+                                assigned[i].append(arrow);
+                            }
                             continue;
                         }
                         PromptSpec spec;
@@ -5508,7 +5584,8 @@ QString runResolveSegment(SegmentContext &seg,
     };
 
     QList<Step> steps;
-    QSet<const Server_Card *> leaving; // a card can only leave the battlefield once
+    QSet<const Server_Card *> leaving;             // a card can only leave the battlefield once
+    QHash<const Server_Card *, QString> leavingTo; // and where the first planned move sends it
     const auto leaveRunner = std::make_shared<std::function<void(const Step &)>>(); // set before the steps run
     QMap<Server_Card *, int> plannedDamage;
     QMap<Server_Card *, int> plannedPrevented;         // REPL-S4: damage the shields already stop in this plan
@@ -5553,6 +5630,7 @@ QString runResolveSegment(SegmentContext &seg,
         }
         if (reason.isEmpty()) {
             leaving.insert(permanent);
+            leavingTo.insert(permanent, verdict.redirector ? verdict.zone : step.destination);
             if (verdict.redirector) {
                 // An automated move to a graveyard that a replacement sends elsewhere: its own step per
                 // destination, so the notice and the undo name where the cards actually went.
@@ -5999,7 +6077,11 @@ QString runResolveSegment(SegmentContext &seg,
         handlerContext.targets.append({each.player, each.card, each.controller});
     }
     handlerContext.isLeaving = [&leaving](const Server_Card *c) { return leaving.contains(c); };
-    handlerContext.markLeaving = [&leaving](const Server_Card *c) { leaving.insert(c); };
+    handlerContext.leavingDestination = [&leavingTo](const Server_Card *c) { return leavingTo.value(c); };
+    handlerContext.markLeaving = [&leaving, &leavingTo](const Server_Card *c, const QString &destination) {
+        leaving.insert(c);
+        leavingTo.insert(c, destination);
+    };
     handlerContext.isDamaged = [&plannedDamage](const Server_Card *c) {
         return plannedDamage.contains(const_cast<Server_Card *>(c));
     };
@@ -6148,6 +6230,9 @@ QString runResolveSegment(SegmentContext &seg,
     // TARGET-DAMAGE-SOURCE: the targets of the latest targeted link, and of the one before it.
     QList<Target> latestTargets = seg.latestTargets;
     QList<Target> parentTargets = seg.parentTargets;
+    // DEFINED-TARGETED: every target the chain chose so far, in link order (Forge getAllTargetChoices). It never
+    // shrinks: a targeted link that ends up with no legal target leaves the earlier ones readable.
+    QList<Target> chainTargets = seg.chainTargets;
     // F1-5: a built-in link planned as if it will run, whose condition is read when its steps are reached: the steps it
     // appended from `from` on get the guard (and the amount read late) once the link is planned.
     struct PendingGuard
@@ -6568,11 +6653,24 @@ QString runResolveSegment(SegmentContext &seg,
             handlerContext.targets.clear();
             for (const Target &each : allTargets) {
                 handlerContext.targets.append({each.player, each.card, each.controller});
+                // DEFINED-TARGETED: a spell's target choices add up across its links (Forge getAllTargetChoices);
+                // one object counts once.
+                bool seen = false;
+                for (const Target &have : std::as_const(chainTargets)) {
+                    seen = seen || (each.card ? have.card == each.card : (each.player && have.player == each.player));
+                }
+                if (!seen) {
+                    chainTargets.append(each);
+                }
             }
             if (allTargets.isEmpty()) {
                 choiceResolvedToNoOp = true; // an amount that worked out to no targets: a resolution that does nothing
                 continue;
             }
+        }
+        handlerContext.chainTargets.clear();
+        for (const Target &each : std::as_const(chainTargets)) {
+            handlerContext.chainTargets.append({each.player, each.card, each.controller});
         }
         // TARGET-DAMAGE-SOURCE: the parent's one card target, for ParentTargeted$CardPower; none when the parent took
         // another number of targets or a player.
@@ -6771,6 +6869,7 @@ QString runResolveSegment(SegmentContext &seg,
                         .arg(nameOf(verdict.blocker ? verdict.blocker : verdict.redirector));
                 }
                 leaving.insert(sourcePermanent);
+                leavingTo.insert(sourcePermanent, ZoneNames::GRAVE);
             }
             int pickAmount = 0;
             if (randomLink) {
@@ -8805,26 +8904,7 @@ QString runResolveSegment(SegmentContext &seg,
         record.spellSnapshot = snapshotCard(card, caster->getPlayerId(), caster->getPlayerId(), ZoneNames::GRAVE, 0);
         record.tableSlots = undoslots::capture(game);
         record.spellVanishedTargets = card->getVanishedTargets();
-        for (const Server_Arrow *arrow : arrowsFrom(caster, card)) {
-            ResolveArrowSnapshot arrowSnap;
-            arrowSnap.id = arrow->getId();
-            arrowSnap.arrowColor = arrow->getColor();
-            arrowSnap.phaseCreated = arrow->getPhaseCreated();
-            arrowSnap.phaseDeleted = arrow->getPhaseDeleted();
-            arrowSnap.drawnLegality = int(arrow->getDrawnLegality());
-            if (const auto *targetCard = qobject_cast<const Server_Card *>(arrow->getTargetItem())) {
-                if (targetCard->getZone() && targetCard->getZone()->getPlayer()) {
-                    arrowSnap.targetPlayerId = targetCard->getZone()->getPlayer()->getPlayerId();
-                    arrowSnap.targetZone = targetCard->getZone()->getName();
-                    arrowSnap.targetCardId = targetCard->getId();
-                }
-            } else if (const auto *targetPlayer = qobject_cast<const Server_Player *>(arrow->getTargetItem())) {
-                arrowSnap.targetPlayerId = targetPlayer->getPlayerId();
-            }
-            if (arrowSnap.targetPlayerId >= 0) {
-                record.spellArrows.append(arrowSnap);
-            }
-        }
+        snapshotArrowsOf(game, card, record.spellArrows);
         if (spellVerdict.redirector || flashbackExile || adventureExile || buybackToHand || spellToExile) {
             record.spellZone = spellVerdict.zone;
         }
@@ -9239,8 +9319,13 @@ QString runResolveSegment(SegmentContext &seg,
                         record.steps.append(undoStep);
                     }
                     if (shuffleLibrary) {
-                        // The old library order is gone: the Shuffle handler's undo refuses, which keeps the mill
-                        // undo from pulling the wrong card back.
+                        // The Shuffle handler keeps the order from before the shuffle, so the mill undo can put the
+                        // milled cards back on top of it afterwards.
+                        Server_CardZone *millDeck = p->getZones().value(ZoneNames::DECK);
+                        QVariantList order;
+                        for (const Server_Card *card : millDeck ? millDeck->getCards() : QList<Server_Card *>()) {
+                            order.append(card->getId());
+                        }
                         Command_Shuffle shuffleCmd;
                         shuffleCmd.set_zone_name(ZoneNames::DECK);
                         ResponseContainer shuffleRc(0);
@@ -9249,6 +9334,7 @@ QString runResolveSegment(SegmentContext &seg,
                         shuffleStep.kind = ResolveUndoStep::Handler;
                         shuffleStep.handler = QStringLiteral("Shuffle");
                         shuffleStep.playerId = p->getPlayerId();
+                        shuffleStep.data.insert(QStringLiteral("order"), order);
                         record.steps.append(shuffleStep);
                     }
                     for (auto it = redirected.cbegin(); it != redirected.cend(); ++it) {
@@ -9444,6 +9530,8 @@ QString runResolveSegment(SegmentContext &seg,
                     snapshotCard(countered, holder->getPlayerId(), owner->getPlayerId(), step.destination, step.x);
                 undoStep.counteredStackIndex = qMax(0, int(holderStack->getCards().indexOf(countered)));
                 undoStep.counteredGlobalIndex = game->globalStackIndexOf(holder->getPlayerId(), countered->getId());
+                // The move deletes the arrows at the countered spell's targets; undo draws them again.
+                snapshotArrowsOf(game, countered, undoStep.counteredArrows);
                 Event_GameLogNotice notice;
                 notice.set_notice_type(Event_GameLogNotice::SPELL_COUNTERED);
                 notice.set_card_id(countered->getId());
@@ -9592,6 +9680,10 @@ QString runResolveSegment(SegmentContext &seg,
         resume->parentTargets.clear();
         for (const Target &each : parentTargets) {
             resume->parentTargets.append(saveTargetValue(game, each));
+        }
+        resume->chainTargets.clear();
+        for (const Target &each : std::as_const(chainTargets)) {
+            resume->chainTargets.append(saveTargetValue(game, each));
         }
         resume->targetedControllerId = targetedController ? targetedController->getPlayerId() : -1;
         resume->targetedOwnerId = targetedOwner ? targetedOwner->getPlayerId() : -1;
@@ -9759,6 +9851,7 @@ QString resumeSegment(Server_Game *game,
     }
     QList<Target> restoredLatest = restoreTargetList(st.latestTargets);
     QList<Target> restoredParent = restoreTargetList(st.parentTargets);
+    QList<Target> restoredChain = restoreTargetList(st.chainTargets);
 
     SegmentContext seg{game,
                        caster,
@@ -9799,6 +9892,7 @@ QString resumeSegment(Server_Game *game,
     seg.startLinkIndex = st.nextLinkIndex;
     seg.latestTargets = std::move(restoredLatest);
     seg.parentTargets = std::move(restoredParent);
+    seg.chainTargets = std::move(restoredChain);
     seg.targetedController = findLivePlayer(game, st.targetedControllerId);
     seg.targetedOwner = findLivePlayer(game, st.targetedOwnerId);
     seg.chosenPlayer = findLivePlayer(game, st.chosenPlayerId);
@@ -10823,7 +10917,28 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 break;
             }
             case ResolveUndoStep::LeaveBattlefield: {
-                const QString problem = creaturedamage::checkLeaveStep(game, step);
+                ResolveUndoStep checked = step;
+                // A later shuffle step restores its library's order first, so cards shuffled into that library are
+                // back at the position the move left them before this step's undo reads it.
+                QSet<int> restoredLibraries;
+                for (int later = stepIndex + 1; later < int(record.steps.size()); ++later) {
+                    const ResolveUndoStep &laterStep = record.steps.at(later);
+                    if (laterStep.kind == ResolveUndoStep::Handler && laterStep.handler == QLatin1String("Shuffle") &&
+                        laterStep.data.contains(QStringLiteral("order"))) {
+                        restoredLibraries.insert(laterStep.playerId);
+                    }
+                }
+                if (!restoredLibraries.isEmpty()) {
+                    QList<ResolveSnapshotCard> kept;
+                    for (const ResolveSnapshotCard &snap : checked.leftBattlefield) {
+                        if (snap.destinationZone != QLatin1String(ZoneNames::DECK) ||
+                            !restoredLibraries.contains(snap.ownerId)) {
+                            kept.append(snap);
+                        }
+                    }
+                    checked.leftBattlefield = kept;
+                }
+                const QString problem = creaturedamage::checkLeaveStep(game, checked);
                 if (!problem.isEmpty()) {
                     return problem;
                 }
@@ -10891,6 +11006,14 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
     }
 
     QHash<CardIdKey, int> restoredIds; // old id -> id the card has after the later move that took it was undone
+    /// A countered spell's arrow to draw again once every step is undone (its target may move later in the undo).
+    struct RestoredArrow
+    {
+        Server_Card *spell;
+        int drawerId;
+        ResolveArrowSnapshot snap;
+    };
+    QList<RestoredArrow> restoredArrows;
     for (int i = record.steps.size() - 1; i >= 0; --i) {
         ResolveUndoStep step = record.steps.at(i);
         remapRestoredIds(step, restoredIds);
@@ -10961,6 +11084,11 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                     game->setStackSlot(holder->getPlayerId(), restored->getId(), step.counteredGlobalIndex);
                     if (restored->getId() != snap.cardId) {
                         leftIds.insert({snap.playerId, snap.cardId}, restored->getId()); // arrows follow it
+                    }
+                    for (const ResolveArrowSnapshot &arrowSnap : step.counteredArrows) {
+                        restoredArrows.append(
+                            {restored, arrowSnap.startPlayerId >= 0 ? arrowSnap.startPlayerId : holder->getPlayerId(),
+                             arrowSnap});
                     }
                 }
                 break;
@@ -11182,43 +11310,52 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
 
     // The spell is back on the stack with the targets it had: draw its arrows again (this only restores them, so
     // nothing is noted as a new target).
+    auto redrawArrow = [&](Server_Card *spell, Server_Player *drawer, const ResolveArrowSnapshot &arrowSnap) {
+        if (!spell || !drawer || !spell->getZone() || spell->getZone()->getName() != QLatin1String(ZoneNames::STACK)) {
+            return;
+        }
+        Server_Player *targetPlayer = findLivePlayer(game, arrowSnap.targetPlayerId);
+        if (!targetPlayer) {
+            return;
+        }
+        Server_ArrowTarget *targetItem = targetPlayer;
+        int targetCardId = arrowSnap.targetCardId;
+        if (!arrowSnap.targetZone.isEmpty()) {
+            if (arrowSnap.targetZone == QLatin1String(ZoneNames::TABLE)) {
+                targetCardId = leftIds.value({arrowSnap.targetPlayerId, targetCardId}, targetCardId);
+            }
+            Server_CardZone *targetZone = targetPlayer->getZones().value(arrowSnap.targetZone);
+            targetItem = targetZone ? targetZone->getCard(targetCardId) : nullptr;
+        }
+        if (!targetItem) {
+            return; // the target is gone
+        }
+        const QList<Server_Arrow *> drawn = arrowsFrom(drawer, spell);
+        if (std::any_of(drawn.cbegin(), drawn.cend(),
+                        [targetItem](const Server_Arrow *arrow) { return arrow->getTargetItem() == targetItem; })) {
+            return; // F1-6: a spell that stayed on the stack still has this one
+        }
+        int arrowId = arrowSnap.id;
+        if (arrowId < 0 || drawer->getArrows().contains(arrowId)) {
+            arrowId = game->generateArrowId();
+        }
+        auto *arrow = new Server_Arrow(arrowId, spell, targetItem, arrowSnap.arrowColor, arrowSnap.phaseCreated,
+                                       arrowSnap.phaseDeleted);
+        arrow->setDrawnLegality(static_cast<Server_Arrow::DrawnLegality>(arrowSnap.drawnLegality));
+        drawer->addArrow(arrow);
+        Event_CreateArrow event;
+        ServerInfo_Arrow *arrowInfo = event.mutable_arrow_info();
+        arrow->getInfo(arrowInfo);
+        ges.enqueueGameEvent(event, drawer->getPlayerId());
+    };
     if (spellBack && spellBack->getZone() == casterStack) {
         spellBack->setVanishedTargets(record.spellVanishedTargets);
         for (const ResolveArrowSnapshot &arrowSnap : record.spellArrows) {
-            Server_Player *targetPlayer = findLivePlayer(game, arrowSnap.targetPlayerId);
-            if (!targetPlayer) {
-                continue;
-            }
-            Server_ArrowTarget *targetItem = targetPlayer;
-            int targetCardId = arrowSnap.targetCardId;
-            if (!arrowSnap.targetZone.isEmpty()) {
-                if (arrowSnap.targetZone == QLatin1String(ZoneNames::TABLE)) {
-                    targetCardId = leftIds.value({arrowSnap.targetPlayerId, targetCardId}, targetCardId);
-                }
-                Server_CardZone *targetZone = targetPlayer->getZones().value(arrowSnap.targetZone);
-                targetItem = targetZone ? targetZone->getCard(targetCardId) : nullptr;
-            }
-            if (!targetItem) {
-                continue; // the target is gone
-            }
-            const QList<Server_Arrow *> drawn = arrowsFrom(caster, spellBack);
-            if (std::any_of(drawn.cbegin(), drawn.cend(),
-                            [targetItem](const Server_Arrow *arrow) { return arrow->getTargetItem() == targetItem; })) {
-                continue; // F1-6: a spell that stayed on the stack still has this one
-            }
-            int arrowId = arrowSnap.id;
-            if (arrowId < 0 || caster->getArrows().contains(arrowId)) {
-                arrowId = game->generateArrowId();
-            }
-            auto *arrow = new Server_Arrow(arrowId, spellBack, targetItem, arrowSnap.arrowColor, arrowSnap.phaseCreated,
-                                           arrowSnap.phaseDeleted);
-            arrow->setDrawnLegality(static_cast<Server_Arrow::DrawnLegality>(arrowSnap.drawnLegality));
-            caster->addArrow(arrow);
-            Event_CreateArrow event;
-            ServerInfo_Arrow *arrowInfo = event.mutable_arrow_info();
-            arrow->getInfo(arrowInfo);
-            ges.enqueueGameEvent(event, caster->getPlayerId());
+            redrawArrow(spellBack, caster, arrowSnap);
         }
+    }
+    for (const RestoredArrow &each : restoredArrows) {
+        redrawArrow(each.spell, findLivePlayer(game, each.drawerId), each.snap);
     }
 
     return {};

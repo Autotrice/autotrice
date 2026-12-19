@@ -342,7 +342,8 @@ inline EffectPlanContext freshContext(const EffectPlanContext &planning)
     fresh.parentTargets = planning.parentTargets;
     fresh.remembered = planning.remembered;
     fresh.isLeaving = [](const Server_Card *) { return false; };
-    fresh.markLeaving = [](const Server_Card *) {};
+    fresh.leavingDestination = [](const Server_Card *) { return QString(); };
+    fresh.markLeaving = [](const Server_Card *, const QString &) {};
     fresh.isDamaged = [](const Server_Card *) { return false; };
     fresh.markDamaged = [](Server_Card *, int) {};
     fresh.ask = [](const PromptSpec &, QStringList &) { return false; };

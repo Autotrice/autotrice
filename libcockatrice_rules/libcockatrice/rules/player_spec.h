@@ -86,6 +86,11 @@ struct PlayerSpec
     static PlayerSpec parse(const QString &value);
     /// True for the Triggered* kinds, which read the offered trigger's event record.
     bool usesTriggered() const;
+    /// OWNED-BY: true for the forms matchesOwner answers; any other form stays unsupported in `OwnedBy <spec>`.
+    bool namesOwner() const;
+    /// OWNED-BY: whether the owner the facts name is one of the players this spec names, with the same meaning the
+    /// words have everywhere else. Unknown (never No) when the facts don't carry the owner or an id the spec reads.
+    Match matchesOwner(const CardFacts &facts) const;
 };
 
 } // namespace rules

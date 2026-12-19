@@ -231,7 +231,7 @@ bool takesDefinedCards(const QString &api)
            api == QLatin1String("PutCounter") || api == QLatin1String("SacrificeAll") ||
            api == QLatin1String("MultiplyCounter") || api == QLatin1String("RemoveCounter") ||
            api == QLatin1String("MoveCounter") || api == QLatin1String("Phases") || api == QLatin1String("Detain") ||
-           api == QLatin1String("Explore");
+           api == QLatin1String("Explore") || api == QLatin1String("Manifest");
 }
 
 /// `Valid <selector>` forms of Defined$ for the effects that act on any number of permanents.
@@ -2559,7 +2559,25 @@ void checkChain(const CardFace &face,
         ability.has(QStringLiteral("Valid")) && ability.has(QStringLiteral("ValidZone")) &&
         !namesPositiveTerm(ability.param(QStringLiteral("Valid")), QStringLiteral("IsRemembered"));
     // PLAY-SELF / PLAY-EXILE: these name the source card or cards kept on it, not a remembering of this chain.
-    static const QStringList playKept = {"Self", "ChosenCard", "Imprinted", "ExiledWith"};
+    // PLAY-LINKS: TopOfLibrary, the trigger's own card, the source's attachments and an earlier target are read from
+    // the context or the board too; Remembered.ExiledWithSource reads the source's exiled-with records when nothing was
+    // remembered. A form the handler can't read is refused there.
+    static const QStringList playKept = {"Self",
+                                         "ChosenCard",
+                                         "Imprinted",
+                                         "ExiledWith",
+                                         "TopOfLibrary",
+                                         "TriggeredCard",
+                                         "Enchanted",
+                                         "Equipped",
+                                         "Targeted",
+                                         "ExiledWithSource",
+                                         "Remembered.ExiledWithSource"};
+    // COPY-FROM-NAME: the card to copy is the one with the name chosen earlier; nothing names it in Defined$.
+    const bool playChosenName = ability.param(QStringLiteral("CopyFromChosenName")).trimmed() == QLatin1String("True");
+    // PLAY-SELF: a bare Play casts its source (or what an earlier link remembered).
+    const bool playBare = ability.param(QStringLiteral("Defined")).isEmpty() && !ability.has(QStringLiteral("Valid")) &&
+                          !ability.has(QStringLiteral("ValidZone")) && !ability.has(QStringLiteral("ValidTgts"));
     // NOTED-PLAY: a copy of the card an Animate of this face noted on the permanent (RememberObjects$).
     const bool playNoted = ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("RememberedLKI") &&
                            ability.param(QStringLiteral("CopyCard")).trimmed() == QLatin1String("True") &&
@@ -2577,7 +2595,7 @@ void checkChain(const CardFace &face,
                               !ability.has(QStringLiteral("ValidZone")) &&
                               ability.param(QStringLiteral("CopyCard")).trimmed() != QLatin1String("True");
     if (ability.api == QLatin1String("Play") && !flow.remembers && !playZonePool && !playNoted && !playTargeted &&
-        !playKept.contains(ability.param(QStringLiteral("Defined")).trimmed())) {
+        !playChosenName && !playBare && !playKept.contains(ability.param(QStringLiteral("Defined")).trimmed())) {
         reasons.append(QStringLiteral("param:Play.nothing-remembered"));
     }
     // PLAY-CONTROLLER: the caster Controller$ names must be in the chain: a trigger-named or targeted player from

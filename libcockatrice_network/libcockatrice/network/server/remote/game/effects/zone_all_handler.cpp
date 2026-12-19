@@ -766,7 +766,19 @@ public:
             cardOwner = fromBattlefield ? ownerOfCard(ctx.game, card, holder) : holder;
             if (cardOwner) {
                 facts.ownerKnown = true;
+                facts.ownerId = cardOwner->getPlayerId();
                 facts.youOwn = cardOwner == ctx.caster;
+            }
+            // OWNED-BY: the ids an `OwnedBy <spec>` word can name in this resolve; an id it does not have stays -1,
+            // which answers Unknown rather than No.
+            facts.ownedBy.chosen = ctx.chosenPlayer ? ctx.chosenPlayer->getPlayerId() : -1;
+            facts.ownedBy.targeted = ctx.targetPlayer ? ctx.targetPlayer->getPlayerId() : -1;
+            facts.ownedBy.parentTarget = ctx.parentTargetController ? ctx.parentTargetController->getPlayerId() : -1;
+            if (ctx.spell && ctx.spell->isOfferedTrigger()) {
+                const TriggerEventRecord &event = ctx.spell->getOfferedEvent();
+                facts.ownedBy.triggered = event.player;
+                facts.ownedBy.triggeredTarget = event.damagedPlayer;
+                facts.ownedBy.triggeredDefender = event.defendingPlayer;
             }
             facts.xValue = selectorX;
             facts.exiledWithSourceKnown = readsExiledWithSource;
@@ -871,6 +883,12 @@ public:
                     return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
                 }
                 if (fromBattlefield && ctx.isLeaving && ctx.isLeaving(card)) {
+                    // A card can match several modes of one spell (Farewell exiles creatures and enchantments, so an
+                    // enchantment creature matches both). It leaves once: a later mode with the same destination
+                    // plans nothing. A different destination is genuinely ambiguous, so that stays manual.
+                    if (ctx.leavingDestination && ctx.leavingDestination(card) == destination) {
+                        continue;
+                    }
                     return QStringLiteral("%1 would leave the battlefield twice; resolve it by hand").arg(nameOf(card));
                 }
                 Server_Player *owner = p;
@@ -885,7 +903,7 @@ public:
                     continue;
                 }
                 if (fromBattlefield && ctx.markLeaving) {
-                    ctx.markLeaving(card);
+                    ctx.markLeaving(card, destination);
                 }
                 moves.append({p, owner, card, card});
             }

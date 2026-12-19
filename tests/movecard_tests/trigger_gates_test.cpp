@@ -157,6 +157,11 @@ const char *kScripts[][2] = {
                "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
                "IsPresent$ Warrior.Other+YourTeamCtrl | Execute$ TrigDraw\n"
                "SVar:TrigDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"},
+    // P5c: CheckSVar$ on an AttackersDeclared trigger, read from the board when the attackers are confirmed.
+    {"wardrum", "Name:Test War Drum\nManaCost:1\nTypes:Artifact\n"
+                "T:Mode$ AttackersDeclared | AttackingPlayer$ You | CheckSVar$ X | SVarCompare$ GE2 | "
+                "Execute$ TrigDraw\n"
+                "SVar:TrigDraw:DB$ Draw | Defined$ You | NumCards$ 1\nSVar:X:Count$Valid Creature.YouCtrl\n"},
 };
 
 std::string makeDeck()
@@ -164,7 +169,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name :
          {"Test Wolfling", "Test Packhound", "Test Ghoul", "Test Sentry", "Test Sapling", "Test Squire", "Test Squire",
-          "Test Clockwork", "Test Clockwork", "Test Drummer", "Test Bolt", "Test Bolt"}) {
+          "Test Clockwork", "Test Clockwork", "Test Drummer", "Test Bolt", "Test Bolt", "Test War Drum"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 24; ++i) {
@@ -646,4 +651,47 @@ TEST_F(TriggerGatesTest, AttackedOrBlockedThisCombatGatesTheEndOfCombatOffer)
     EXPECT_EQ(offerCount(players[1], blocker), 1) << "it blocked this combat";
     EXPECT_EQ(offerCount(players[0], idle), 0) << "it did neither";
     EXPECT_EQ(offerCount(players[1], bystander), 0) << "it did neither";
+}
+
+// P5c: an AttackersDeclared trigger's CheckSVar$ is measured when the attackers are confirmed.
+TEST_F(TriggerGatesTest, AttackersDeclaredCheckSVarBelowTheGateOffersNothing)
+{
+    startGame();
+    Server_Card *drum = put(players[0], "Test War Drum");
+    Server_Card *attacker = put(players[0], "Test Clockwork");
+    ASSERT_NE(drum, nullptr);
+    ASSERT_NE(attacker, nullptr);
+    attacker->setSummoningSick(false);
+    ASSERT_EQ(phaseCmd(players[0], 5), Response::RespOk);
+    Command_DeclareAttacker cmd;
+    cmd.set_card_id(attacker->getId());
+    cmd.set_defender_player_id(players[1]->getPlayerId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdDeclareAttacker(cmd, rc, ges), Response::RespOk);
+    Command_ConfirmCombat confirm;
+    confirm.set_step(Command_ConfirmCombat::ATTACKERS);
+    ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
+    EXPECT_EQ(offerCount(players[0], drum), 0) << "one creature you control is below GE2";
+}
+
+TEST_F(TriggerGatesTest, AttackersDeclaredCheckSVarAtTheGateOffers)
+{
+    startGame();
+    Server_Card *drum = put(players[0], "Test War Drum");
+    Server_Card *attacker = put(players[0], "Test Clockwork");
+    Server_Card *bystander = put(players[0], "Test Clockwork");
+    ASSERT_NE(drum, nullptr);
+    ASSERT_NE(attacker, nullptr);
+    ASSERT_NE(bystander, nullptr);
+    attacker->setSummoningSick(false);
+    ASSERT_EQ(phaseCmd(players[0], 5), Response::RespOk);
+    Command_DeclareAttacker cmd;
+    cmd.set_card_id(attacker->getId());
+    cmd.set_defender_player_id(players[1]->getPlayerId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdDeclareAttacker(cmd, rc, ges), Response::RespOk);
+    Command_ConfirmCombat confirm;
+    confirm.set_step(Command_ConfirmCombat::ATTACKERS);
+    ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
+    EXPECT_EQ(offerCount(players[0], drum), 1) << "two creatures you control reach GE2";
 }

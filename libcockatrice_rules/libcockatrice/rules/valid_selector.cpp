@@ -4,6 +4,7 @@
 #include "cost.h"
 #include "count_expr.h"
 #include "gap_report.h"
+#include "player_spec.h"
 
 #include <QRegularExpression>
 #include <QSet>
@@ -978,6 +979,24 @@ ValidSelector::PlayerTerm ValidSelector::parsePlayerTerm(const QString &text)
     return term;
 }
 
+/// OWNED-BY: `OwnedBy <player spec>` / `!OwnedBy <player spec>`: the card's owner is one of the players the spec
+/// names. @p who is the spec text and @p negated is true for the `!` form. Only the forms the facts can answer are
+/// accepted; anything else stays unsupported so the ability stays manual.
+bool parseOwnedByProp(const QString &prop, QString &who, bool &negated)
+{
+    static const QString name = QStringLiteral("OwnedBy");
+    QString rest = prop;
+    negated = rest.startsWith(QLatin1Char('!'));
+    if (negated) {
+        rest = rest.mid(1);
+    }
+    if (!rest.startsWith(name) || rest.size() <= name.size() || rest[name.size()] != QLatin1Char(' ')) {
+        return false;
+    }
+    who = rest.mid(name.size()).trimmed();
+    return !who.isEmpty() && PlayerSpec::parse(who).namesOwner();
+}
+
 bool ValidSelector::PlayerTerm::allows(bool isController) const
 {
     switch (base) {
@@ -1183,6 +1202,14 @@ ValidSelector ValidSelector::parse(const QString &text,
         term.base = dot < 0 ? part : part.left(dot);
         if (dot >= 0) {
             term.props = part.mid(dot + 1).split(QLatin1Char('+'));
+        } else {
+            QString who;
+            bool negated = false;
+            if (parseOwnedByProp(part, who, negated)) {
+                // `OwnedBy <spec>` with no base reads as `Card.OwnedBy <spec>`: the property implies a card.
+                term.base = QStringLiteral("Card");
+                term.props = {part};
+            }
         }
         if (term.base != QLatin1String("Emblem") && !isTargetedBase(term.base) && !isAnyBase(term.base) &&
             !(allowSpellBase && isSpellBase(term.base)) && !isTypeWord(term.base)) {
@@ -1226,10 +1253,12 @@ ValidSelector ValidSelector::parse(const QString &text,
                 SharesKind sk = SharesKind::None;
                 QString sref;
                 QString mode;
+                QString ownedWho;
+                bool ownedNegated = false;
                 return props.contains(p) || parseChosenModeProp(p, mode) || stateProps.contains(p) ||
                        triggerObjectOf(p) != TriggerObject::None || !attachedToWord(p).isEmpty() || negType ||
-                       isColorProp(p) || typeProps().contains(p) || subtypeProps().contains(p) ||
-                       parseCounterProp(p, o, n, ck) || parsePowerVsToughness(p, o) ||
+                       parseOwnedByProp(p, ownedWho, ownedNegated) || isColorProp(p) || typeProps().contains(p) ||
+                       subtypeProps().contains(p) || parseCounterProp(p, o, n, ck) || parsePowerVsToughness(p, o) ||
                        parseNumeric(p, s, o, n, ix, xOk && allowX, allowY, allowNamedVar) ||
                        parseKeywordProp(p, k, f) || parseEnteredProp(p, ef, f) || parseNamedProp(p, named) ||
                        parseSharesProp(p, sk, sref);
@@ -1466,6 +1495,11 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
                                                     : Match::No;
         } else if (prop == QLatin1String("OppOwn")) {
             m = !card.ownerKnown ? Match::Unknown : card.youOwn ? Match::No : Match::Yes;
+        } else if (prop.startsWith(QLatin1String("OwnedBy ")) || prop.startsWith(QLatin1String("!OwnedBy "))) {
+            // OWNED-BY: the owner is one of the players the spec names; parse() accepted only the forms facts carry.
+            const bool negated = prop.startsWith(QLatin1Char('!'));
+            const Match owned = PlayerSpec::parse(prop.mid(negated ? 9 : 8).trimmed()).matchesOwner(card);
+            m = negated ? notType(owned) : owned;
         } else if (prop == QLatin1String("Other") || prop == QLatin1String("StrictlyOther")) {
             m = card.isSource ? Match::No : Match::Yes;
         } else if (prop == QLatin1String("inZoneStack")) {

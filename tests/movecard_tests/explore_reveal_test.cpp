@@ -26,6 +26,7 @@
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/event_reveal_cards.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -276,6 +277,17 @@ protected:
         }
         return nullptr;
     }
+
+    /// The Event_RevealCards item in @p ges, if the reveal sent one.
+    static const GameEventStorageItem *revealItemOf(const GameEventStorage &ges)
+    {
+        for (const auto *item : ges.getGameEventList()) {
+            if (item->getGameEvent().HasExtension(Event_RevealCards::ext)) {
+                return item;
+            }
+        }
+        return nullptr;
+    }
 };
 
 } // namespace
@@ -300,6 +312,31 @@ TEST_F(ExploreRevealTest, LandRevealGoesToOpponentsNotJustTheController)
     const Event_GameLogNotice &payload = notice->getGameEvent().GetExtension(Event_GameLogNotice::ext);
     EXPECT_EQ(payload.card_id(), topId) << "the notice names the revealed card by id, not -1";
     EXPECT_EQ(payload.card_name(), "Forest") << "the notice names the actual revealed card, not the explorer";
+}
+
+TEST_F(ExploreRevealTest, LandRevealSendsAPublicRevealCardsEvent)
+{
+    startGame();
+    Server_Card *explorer = put(players[0], "Test Explorer", ZoneNames::TABLE);
+    toTop(players[0], "Forest");
+    Server_Card *top = players[0]->getZones().value(ZoneNames::DECK)->getCards().first();
+    const int topId = top->getId();
+    Server_Card *offer = tapAndOffer(players[0], explorer);
+    ASSERT_NE(offer, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk);
+
+    const GameEventStorageItem *revealItem = revealItemOf(ges);
+    ASSERT_NE(revealItem, nullptr) << "Explore sends Event_RevealCards, not only the private LIBRARY_LOOKED notice";
+    EXPECT_TRUE(revealItem->getRecipients().testFlag(GameEventStorageItem::SendToOthers))
+        << "CR 701.44a: opponents see the revealed card";
+    const Event_RevealCards &reveal = revealItem->getGameEvent().GetExtension(Event_RevealCards::ext);
+    EXPECT_EQ(reveal.zone_name(), ZoneNames::DECK);
+    ASSERT_EQ(reveal.cards_size(), 1);
+    EXPECT_EQ(reveal.cards(0).id(), topId) << "the reveal names the actual card";
+    EXPECT_EQ(reveal.cards(0).name(), "Forest");
+    ASSERT_GT(reveal.card_id_size(), 0);
+    EXPECT_EQ(reveal.card_id(0), 0) << "the top of the library is addressed by position";
 }
 
 TEST_F(ExploreRevealTest, NonlandKeptOnTopIsRevealedToOpponentsWhenTheChoiceResolves)

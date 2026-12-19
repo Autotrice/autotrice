@@ -45,6 +45,7 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -97,6 +98,21 @@ QString zoneNameFor(rules::ZoneMoveSpec::Zone zone)
             return ZoneNames::COMMAND;
         default:
             return {};
+    }
+}
+
+/// OWNED-BY: fills the player ids an `OwnedBy <spec>` word can name from this resolve's context (the same players
+/// `Defined$` reads). An id the resolve does not have stays -1: the property answers Unknown, never No.
+void fillOwnedByIds(rules::CardFacts &facts, const EffectPlanContext &ctx)
+{
+    facts.ownedBy.chosen = ctx.chosenPlayer ? ctx.chosenPlayer->getPlayerId() : -1;
+    facts.ownedBy.targeted = ctx.targetPlayer ? ctx.targetPlayer->getPlayerId() : -1;
+    facts.ownedBy.parentTarget = ctx.parentTargetController ? ctx.parentTargetController->getPlayerId() : -1;
+    if (ctx.spell && ctx.spell->isOfferedTrigger()) {
+        const TriggerEventRecord &event = ctx.spell->getOfferedEvent();
+        facts.ownedBy.triggered = event.player;
+        facts.ownedBy.triggeredTarget = event.damagedPlayer;
+        facts.ownedBy.triggeredDefender = event.defendingPlayer;
     }
 }
 
@@ -1084,6 +1100,23 @@ bool stackTargetOk(const EffectPlanContext &ctx, const Server_Card *card, const 
     return card != resolving && !card->isOfferedTrigger() && !card->isOfferedAbility();
 }
 
+/// A spell cast from the graveyard with Flashback (or one a Play marked to be exiled instead of going to the
+/// graveyard) is exiled instead of going anywhere else when it leaves the stack (CR 702.34a). Its owner may still send
+/// it to the command zone instead (CR 903.9), so a command zone move is kept. Any other graveyard cast (Escape) moves
+/// on as the script says. Returns the destination to use.
+QString stackLeaveDestination(const EffectPlanContext &ctx, const Server_Card *card, const QString &destination)
+{
+    if (!card || card->getFaceDown() || destination == QLatin1String(ZoneNames::EXILE) ||
+        destination == QLatin1String(ZoneNames::COMMAND) ||
+        card->getCastFromZone() != QLatin1String(ZoneNames::GRAVE)) {
+        return destination;
+    }
+    const rules::CardFace *face = ctx.library ? serverrules::faceOf(*ctx.library, card) : nullptr;
+    const bool flashback = face && rules::AltCastSpec::firstSupported(*face, rules::AltCastSpec::Flashback).kind !=
+                                       rules::AltCastSpec::None;
+    return flashback || card->getExileInsteadOfGrave() ? QString(ZoneNames::EXILE) : destination;
+}
+
 /// I-009: a spell leaves the stack without resolving and without being countered (so "can't be countered" does not
 /// apply). Records the same undo step a counterspell does (CounterSpell), which puts it back in its stack slot with
 /// its full state; a token (a copy) is rebuilt.
@@ -1116,10 +1149,21 @@ public:
         undoStep.countered = snapshotCard(card, holder->getPlayerId(), holder->getPlayerId(), destination, x);
         undoStep.counteredStackIndex = qMax(0, int(stack->getCards().indexOf(card)));
         undoStep.counteredGlobalIndex = game->globalStackIndexOf(holder->getPlayerId(), card->getId());
-        const int movedId = card->getId();
+        // The move deletes the arrows at this spell's targets; undo draws them again.
+        snapshotArrowsOf(game, card, undoStep.counteredArrows);
         const QString name = nameOf(card);
-        moveCards(ges, holder, stack, {card}, to, x);
-        // A token or a card put into the library gets a new id; a card in a visible zone keeps its own.
+        if (card->getFaceDown()) {
+            // A face-down spell moves without revealing its face: a public destination (exile) keeps it face down.
+            CardToMove move;
+            move.set_card_id(card->getId());
+            move.set_face_down(true);
+            const bool toTable = destination == QLatin1String(ZoneNames::TABLE);
+            mutators::moveCard(holder, ges, stack, {&move}, to, x, toTable ? kAutoTableRow : 0);
+        } else {
+            moveCards(ges, holder, stack, {card}, to, x);
+        }
+        // A token or a card put into the library gets a new id; so does a face-down card moved between zones.
+        const int movedId = card->getId();
         if (!undoStep.countered.wasToken && destination != QLatin1String(ZoneNames::DECK)) {
             undoStep.countered.movedCardId = movedId;
         }
@@ -1409,8 +1453,10 @@ public:
                     if (zoneName != QLatin1String(ZoneNames::TABLE)) {
                         facts.offBattlefield = true; // `Permanent` must not match an instant or sorcery
                         facts.ownerKnown = true;     // a graveyard is its owner's
+                        facts.ownerId = player->getPlayerId();
                         facts.youOwn = player == ctx.caster;
                     }
+                    fillOwnedByIds(facts, ctx);
                     facts.xValue = xValue;
                     const rules::Match m =
                         (zoneName == QLatin1String(ZoneNames::STACK) ? stackSpec : spec).cards.matches(facts);
@@ -1477,7 +1523,7 @@ public:
         };
         QStringList unsupported = spec.unsupported;
         unsupported.removeAll(QStringLiteral("zone-param:Shuffle"));
-        const QString destination = zoneNameFor(spec.destination);
+        QString destination = zoneNameFor(spec.destination);
         const bool toLibrary = destination == QLatin1String(ZoneNames::DECK);
         if (!spell || !ctx.caster || !unsupported.isEmpty() || !spec.hasDestination ||
             (destination != QLatin1String(ZoneNames::HAND) && destination != QLatin1String(ZoneNames::EXILE) &&
@@ -1490,22 +1536,26 @@ public:
             return refuse(
                 QStringLiteral("%1 is not a spell card that can move itself; resolve it by hand").arg(nameOf(spell)));
         }
-        if (spell->getFaceDown() || spell->isBuybackPaid() ||
-            (!spell->getCastFromZone().isEmpty() && spell->getCastFromZone() != QLatin1String(ZoneNames::HAND))) {
+        // A graveyard cast is read (Flashback exiles instead, CR 702.34a); another zone's cast is not.
+        if (spell->isBuybackPaid() ||
+            (!spell->getCastFromZone().isEmpty() && spell->getCastFromZone() != QLatin1String(ZoneNames::HAND) &&
+             spell->getCastFromZone() != QLatin1String(ZoneNames::GRAVE))) {
             return refuse(QStringLiteral("%1 was cast in a way that changes where it goes; resolve it by hand")
                               .arg(nameOf(spell)));
         }
-        if (spell->isCommander() && destination != QLatin1String(ZoneNames::EXILE)) {
-            return refuse(QStringLiteral("%1 is a commander and may go to the command zone; resolve it by hand")
-                              .arg(nameOf(spell)));
-        }
+        // A commander that leaves the stack may go to the command zone: the move is made and the owner is offered it
+        // afterwards (Server_Player::notifyCommanderZoneChange), as for any other zone change.
+        const QString scriptDestination = destination;
+        destination = stackLeaveDestination(ctx, spell, destination);
         const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
             *ctx.library, ctx.players, spell, ctx.caster, ctx.caster, QStringLiteral("Stack"), forgeZone(destination));
         if (verdict.blocker || verdict.redirector) {
             return refuse(QStringLiteral("%1 changes where cards go; resolve it by hand")
                               .arg(nameOf(verdict.blocker ? verdict.blocker : verdict.redirector)));
         }
-        const int x = toLibrary && spec.hasLibraryPosition && spec.libraryPosition < 0 ? -1 : 0;
+        const int x =
+            destination == QLatin1String(ZoneNames::DECK) && spec.hasLibraryPosition && spec.libraryPosition < 0 ? -1
+                                                                                                                 : 0;
         int counterAmount = 0;
         if (!spec.withCountersType.isEmpty() && !counterAmountOf(spec, ctx, counterAmount)) {
             return refuse(QStringLiteral("the number of counters can't be worked out; do it by hand"));
@@ -1519,7 +1569,8 @@ public:
             }
             ctx.remembered->produced = true;
         }
-        if (spec.shuffle && toLibrary) {
+        // A spell exiled instead of moving to the library is not shuffled in.
+        if (spec.shuffle && toLibrary && destination == scriptDestination) {
             out.effects.append(effecthandlers::makeShuffleEffect(ctx.caster));
         }
         out.placesSpell = true;
@@ -1569,7 +1620,7 @@ public:
         if (!spec.withCountersType.isEmpty() && !counterAmountOf(spec, ctx, counterAmount)) {
             return QStringLiteral("the number of counters can't be worked out; do it by hand");
         }
-        const QString destination = zoneNameFor(spec.destination);
+        QString destination = zoneNameFor(spec.destination);
         const int x = spec.hasLibraryPosition && spec.libraryPosition < 0 ? -1 : 0;
         if (const QString reason = planFromStack(link, ctx, card, holder, destination, x, out, spec.withCountersType,
                                                  counterAmount, false);
@@ -2390,7 +2441,8 @@ public:
             }
             if (stackLink && each.card->getZone() &&
                 each.card->getZone()->getName() == QLatin1String(ZoneNames::STACK)) {
-                if (const QString reason = planFromStack(link, ctx, each.card, each.controller, destination, x, out,
+                QString eachDestination = destination; // a redirect is per card
+                if (const QString reason = planFromStack(link, ctx, each.card, each.controller, eachDestination, x, out,
                                                          spec.withCountersType, counterAmount);
                     !reason.isEmpty()) {
                     return reason;
@@ -2918,14 +2970,15 @@ private:
     }
 
     /// I-009: one spell on a stack, moved off it without resolving. Refused (by hand) for what the server can't judge:
-    /// an ability token, the resolving spell, a face-down spell, a flashback spell (it would be exiled instead), a
-    /// commander (it may go to the command zone instead), a replacement that changes where it goes, and a spell the
-    /// selector doesn't pick. "Can't be countered" does not apply: this is not a counter.
+    /// an ability token, the resolving spell, a replacement that changes where it goes, and a spell the selector
+    /// doesn't pick. A face-down spell moves without revealing its face; a commander leaves and its owner is offered
+    /// the command zone; a graveyard cast is exiled instead when it would be (see stackLeaveDestination). "Can't be
+    /// countered" does not apply: this is not a counter.
     static QString planFromStack(const rules::ScriptAbility &link,
                                  const EffectPlanContext &ctx,
                                  Server_Card *card,
                                  Server_Player *holder,
-                                 const QString &destination,
+                                 QString &destination,
                                  int x,
                                  EffectPlan &out,
                                  const QString &counterType = QString(),
@@ -2941,9 +2994,6 @@ private:
         if (!stackTargetOk(ctx, card, ctx.spell)) {
             return QStringLiteral("%1 is an ability, not a spell").arg(nameOf(card));
         }
-        if (card->getFaceDown()) {
-            return QStringLiteral("%1 is face down; resolve it by hand").arg(nameOf(card));
-        }
         if (checkTarget) {
             const QStringList zones = stackLinkZones(link);
             const rules::TargetSpec stackSpec = rules::TargetSpec::parse(
@@ -2953,19 +3003,16 @@ private:
             facts.offBattlefield = true; // a spell on the stack is not a permanent
             facts.ownerKnown = true;
             facts.youOwn = holder == ctx.caster;
+            fillOwnedByIds(facts, ctx);
             if (!stackSpec.isSupported() || stackSpec.cards.matches(facts) != rules::Match::Yes) {
                 return QStringLiteral("%1 is not a legal target (%2); resolve it by hand")
                     .arg(nameOf(card), link.param(QStringLiteral("ValidTgts")).trimmed());
             }
         }
-        if (card->getCastFromZone() == QLatin1String(ZoneNames::GRAVE)) {
-            return QStringLiteral("%1 was cast from the graveyard (it would be exiled); resolve it by hand")
-                .arg(nameOf(card));
-        }
-        if (card->isCommander() && destination != QLatin1String(ZoneNames::EXILE) &&
-            destination != QLatin1String(ZoneNames::COMMAND)) {
-            return QStringLiteral("%1 is a commander and may go to the command zone; resolve it by hand")
-                .arg(nameOf(card));
+        const QString scriptDestination = destination;
+        destination = stackLeaveDestination(ctx, card, destination);
+        if (destination != scriptDestination) {
+            x = 0;
         }
         const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
             *ctx.library, ctx.players, card, holder, holder, QStringLiteral("Stack"), forgeZone(destination));
@@ -3011,7 +3058,7 @@ private:
             return reason;
         }
         if (ctx.markLeaving) {
-            ctx.markLeaving(card);
+            ctx.markLeaving(card, destination);
         }
         out.effects.append(std::make_shared<LeaveBattlefieldEffect>(card, controller, owner, destination, x,
                                                                     counterType, counterAmount));
@@ -3294,7 +3341,9 @@ private:
             facts.exiledWithSource = exiledWithSource.contains(card);
             facts.offBattlefield = originOf(card) != QLatin1String(ZoneNames::TABLE); // `Permanent`: no instants
             facts.ownerKnown = true; // a hand or graveyard holds its owner's cards
+            facts.ownerId = holderOf(card)->getPlayerId();
             facts.youOwn = yours;
+            fillOwnedByIds(facts, ctx);
             facts.rememberedKnown = ctx.remembered && ctx.remembered->produced;
             facts.isRemembered = ctx.remembered && ctx.remembered->cards.contains(card);
             effectsupport::applySpellChosenType(facts, ctx.remembered); // N2: `Card.NamedCard` from a spell's name
@@ -3741,6 +3790,7 @@ private:
                 rules::CardFacts facts = serverrules::factsOf(
                     *ctx.library, card, p == chooser, ctx.sourcePermanent && card == ctx.sourcePermanent,
                     ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card);
+                fillOwnedByIds(facts, ctx);
                 facts.xValue = selectorX;
                 effectsupport::applySpellChosenType(facts, ctx.remembered);
                 const rules::Match m = selector.matches(facts);

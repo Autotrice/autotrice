@@ -41,7 +41,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
+// The global `RNG_Abstract *rng` comes from movecard_rng.cpp (this test is in the grouped suite).
 namespace
 {
 
@@ -94,12 +94,11 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"chain",
-     "Name:Test Reveal Chain\nManaCost:U\nTypes:Sorcery\n"
-     "A:SP$ PeekAndReveal | PeekAmount$ 1 | RevealValid$ Card | RememberRevealed$ True | SubAbility$ DBPlay\n"
-     "SVar:DBPlay:DB$ Play | Defined$ Remembered | ValidSA$ Spell | ForgetPlayed$ True | Optional$ True | "
-     "SubAbility$ DBCleanup\n"
-     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"chain", "Name:Test Reveal Chain\nManaCost:U\nTypes:Sorcery\n"
+              "A:SP$ PeekAndReveal | PeekAmount$ 1 | RevealValid$ Card | RememberRevealed$ True | SubAbility$ DBPlay\n"
+              "SVar:DBPlay:DB$ Play | Defined$ Remembered | ValidSA$ Spell | ForgetPlayed$ True | Optional$ True | "
+              "SubAbility$ DBCleanup\n"
+              "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"island", "Name:Island\nTypes:Basic Land Island\n"},
@@ -353,12 +352,13 @@ TEST(PlayPayCostSupport, WithoutManaCostIsOptionalExceptForCopies)
     EXPECT_TRUE(faceSupported(QString::fromLatin1(base) + "WithoutManaCost$ True\n"));
 }
 
-TEST(PlayPayCostSupport, CopyAndOddValuesStayRefused)
+TEST(PlayPayCostSupport, ACopyMayKeepItsCostAndOddValuesStayRefused)
 {
+    // A copy that keeps its cost is cast like any paid cast: the copy token goes to the stack and the caster pays.
     const rules::CardScript copy = rules::CardScript::parse(
         QStringLiteral("Name:T\nTypes:Sorcery\nA:SP$ Play | Defined$ Self | CopyCard$ True\n"));
     ASSERT_FALSE(copy.faces.isEmpty());
-    EXPECT_FALSE(rules::checkSupport(copy.faces.first()).abilities.first().supported);
+    EXPECT_TRUE(rules::checkSupport(copy.faces.first()).abilities.first().supported);
     const rules::CardScript odd = rules::CardScript::parse(
         QStringLiteral("Name:T\nTypes:Sorcery\nA:SP$ Play | Defined$ Self | WithoutManaCost$ Maybe\n"));
     ASSERT_FALSE(odd.faces.isEmpty());

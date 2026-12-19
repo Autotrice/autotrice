@@ -7,8 +7,8 @@
 // script reveals).
 //
 // Planning reads the library and changes nothing; the pick is stored as a card id and checked against the library when
-// the resolve is planned again. Undo is refused: the shuffle can't be taken back, and the pre-shuffle order is
-// hidden state that is not kept.
+// the resolve is planned again. Undo keeps the library order from before every shuffle, restores it, and then puts the
+// picked cards back where they were.
 
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
@@ -46,6 +46,33 @@ namespace
 
 const QString kFamily = QStringLiteral("ChangeZone");
 const QString kShuffleFamily = QStringLiteral("Shuffle");
+
+/// The Shuffle handler's undo data: the library order the shuffle replaced (the card ids, top first).
+const QString kOrderKey = QStringLiteral("order");
+
+/// The library's order now, kept by a shuffle's undo step so its handler can put it back.
+QVariantList libraryOrderOf(const Server_CardZone *deck)
+{
+    QVariantList order;
+    if (!deck) {
+        return order;
+    }
+    for (const Server_Card *card : deck->getCards()) {
+        order.append(card->getId());
+    }
+    return order;
+}
+
+/// The undo step of a shuffle of @p player's library: it keeps the order the shuffle is about to replace.
+ResolveUndoStep shuffleUndoStep(Server_Player *player, const Server_CardZone *deck)
+{
+    ResolveUndoStep step;
+    step.kind = ResolveUndoStep::Handler;
+    step.handler = kShuffleFamily;
+    step.playerId = player->getPlayerId();
+    step.data.insert(kOrderKey, libraryOrderOf(deck));
+    return step;
+}
 
 /// The most cards one search lists in its prompt (design approach, principle 8). A library is bounded, so this is
 /// above any real deck; a larger list is left to the players.
@@ -118,6 +145,7 @@ public:
             return;
         }
         auto shuffleLibrary = [&]() {
+            undoSteps.append(shuffleUndoStep(player, deck)); // keeps the order this shuffle replaces
             Command_Shuffle command;
             command.set_zone_name(ZoneNames::DECK);
             ResponseContainer shuffleRc(0);
@@ -126,6 +154,7 @@ public:
         if (mode == SearchMode::Position && shuffle) {
             shuffleLibrary(); // "shuffle and put the card on top": the shuffle comes first
         }
+        QList<ResolveUndoStep> moveSteps; // one per moved card: undo puts it back at its slot
         int foundCount = 0;
         int foundId = -1;
         QStringList foundNames;
@@ -141,6 +170,7 @@ public:
             }
             Server_Card *card = from->getCards().at(pos);
             const QString name = card->getName();
+            const QString origin = from->getName();
             if (mode != SearchMode::Remember) {
                 CardToMove move;
                 // hidden zones (library, sideboard) address cards by position, the others by id
@@ -154,6 +184,22 @@ public:
                     Response::RespOk) {
                     continue;
                 }
+                // A face-down or cross-player move gives the card a new id, read here after the move.
+                ResolveUndoStep moveStep;
+                moveStep.kind = ResolveUndoStep::Handler;
+                moveStep.handler = kFamily;
+                moveStep.playerId = player->getPlayerId();
+                moveStep.cardId = card->getId();
+                moveStep.data.insert(QStringLiteral("search"), true);
+                moveStep.data.insert(QStringLiteral("origin"), origin);
+                moveStep.data.insert(QStringLiteral("zone"), destination);
+                moveStep.data.insert(QStringLiteral("holder"), receiver->getPlayerId());
+                moveStep.data.insert(QStringLiteral("slot"), pos);
+                moveStep.data.insert(QStringLiteral("name"), name);
+                if (mode == SearchMode::Position && libraryX == -1) {
+                    moveStep.data.insert(QStringLiteral("bottom"), true); // it went to the bottom, not the top
+                }
+                moveSteps.append(moveStep);
             }
             ++foundCount;
             foundId = cardId;
@@ -194,17 +240,21 @@ public:
         }
         const bool found = foundCount > 0;
 
+        // Undo runs the steps backwards: a card moved before a shuffle is recorded before it (the order comes back
+        // first, then the card), while a shuffle before a move is already recorded first (the card comes back first).
+        int topDepth = 0; // cards put on top of a library are undone top first, so the last moved is checked first
+        for (int i = moveSteps.size() - 1; i >= 0; --i) {
+            if (moveSteps[i].data.value(QStringLiteral("zone")).toString() == QLatin1String(ZoneNames::DECK)) {
+                moveSteps[i].data.insert(QStringLiteral("depth"), topDepth++);
+            }
+        }
+        for (const ResolveUndoStep &moveStep : moveSteps) {
+            undoSteps.append(moveStep);
+        }
         // The shuffle comes last, so the library's order says nothing about where the card was.
         if (mode == SearchMode::Move && shuffle) {
             shuffleLibrary();
         }
-
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = player->getPlayerId();
-        step.data.insert(QStringLiteral("search"), true);
-        undoSteps.append(step);
 
         if (!found && !announceEmpty) {
             return; // a later link of a split search: the first link already announced the search
@@ -332,15 +382,13 @@ public:
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
+        if (Server_CardZone *deck = player->getZones().value(ZoneNames::DECK)) {
+            undoSteps.append(shuffleUndoStep(player, deck)); // keeps the order this shuffle replaces
+        }
         Command_Shuffle shuffle;
         shuffle.set_zone_name(ZoneNames::DECK);
         ResponseContainer rc(0);
         player->cmdShuffle(shuffle, rc, ges);
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kShuffleFamily;
-        step.playerId = player->getPlayerId();
-        undoSteps.append(step);
     }
 
 private:
@@ -1017,7 +1065,9 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
 
 QString effecthandlers::libraryUndoRefusal(const ResolveUndoStep &step)
 {
-    return step.data.contains(QStringLiteral("search"))
+    // A search records where each picked card came from and went, so its move steps undo it; a marker-only step
+    // (no move data) came from a search whose shuffle was not kept.
+    return step.data.contains(QStringLiteral("search")) && !step.data.contains(QStringLiteral("zone"))
                ? QStringLiteral("a library search can't be undone: the library was shuffled")
                : QString();
 }
@@ -1063,13 +1113,30 @@ public:
         return {};
     }
 
-    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
+    QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
     {
-        return QStringLiteral("a shuffle can't be undone: the old order is not kept");
+        if (!step.data.contains(kOrderKey)) {
+            return QStringLiteral("a shuffle can't be undone: the old order is not kept");
+        }
+        Server_Player *p = effecthandlers::findLivePlayer(game, step.playerId);
+        if (!p || !p->getZones().value(ZoneNames::DECK)) {
+            return QStringLiteral("the player whose library was shuffled is no longer in the game");
+        }
+        return {};
     }
 
-    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
+    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
     {
+        Server_Player *p = effecthandlers::findLivePlayer(game, step.playerId);
+        Server_CardZone *deck = p ? p->getZones().value(ZoneNames::DECK) : nullptr;
+        if (!deck) {
+            return;
+        }
+        QList<int> order;
+        for (const QVariant &id : step.data.value(kOrderKey).toList()) {
+            order.append(id.toInt());
+        }
+        deck->restoreCardOrder(order);
     }
 };
 
