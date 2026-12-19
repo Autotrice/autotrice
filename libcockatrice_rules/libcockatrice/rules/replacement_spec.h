@@ -278,11 +278,11 @@ struct ReplacementSpec
     } moveBody;
 
     /**
-     * COUNTER-REPLACE: a "that many plus one / twice that many / one fewer counters are put on it instead" line for
+     * COUNTER-REPLACE: a "that many plus one / twice / half / one fewer counters are put on it instead" line for
      * counters placed on permanents or players. ValidCard$ (and an optional ValidCounterType$) is read, plus
-     * REPLACE-QW-2's `ValidPlayer$ You` (counters you get), `ValidSource$ You` (counters you put) and `ValidObject$`
-     * (cards, and a bare `You` for yourself). Other players, other sources, effect-zone Command lines and other amounts
-     * stay Unsupported.
+     * REPLACE-QW-2's `ValidPlayer$ You` (counters you get), `ValidSource$ You`/`Opponent` (counters you or an opponent
+     * put) and `ValidObject$` (cards, a bare `You` for yourself, and `Player` for any player). Other players, other
+     * sources, effect-zone Command lines and other amounts stay Unsupported.
      */
     struct CounterAmount
     {
@@ -291,6 +291,8 @@ struct ReplacementSpec
             PlusOne,
             Twice,
             MinusOne,
+            HalfDown, ///< `ReplaceCount$CounterNum/HalfDown`: half, rounded down (Vorinclex, Halving Season)
+            HalfUp,   ///< `ReplaceCount$CounterNum/HalfUp`: half, rounded up
         };
         Mode mode = PlusOne;
         ValidSelector
@@ -298,12 +300,15 @@ struct ReplacementSpec
         bool cards = true; ///< the line applies to permanents (false for a `ValidPlayer$`-only line)
         bool playerYou =
             false; ///< the line applies to its controller as a player (`ValidPlayer$ You`, `ValidObject$ ...,You`)
-        bool sourceYou = false;  ///< `ValidSource$ You`: only counters the line's controller puts
+        bool playerAny = false; ///< the line applies to any player (`ValidObject$ ...,Player`)
+        bool sourceYou = false; ///< `ValidSource$ You`: only counters the line's controller puts
+        bool sourceOpponent =
+            false;               ///< `ValidSource$ Opponent`: only counters an opponent of the line's controller puts
         QString counterType;     ///< ValidCounterType$ verbatim (`P1P1`), empty = every kind
         bool effectOnly = false; ///< `EffectOnly$ True`: informational, every placement the server makes is an effect
 
-        /// The new count for @p count counters. PlusOne adds one, Twice doubles, MinusOne takes one away (never below
-        /// 0).
+        /// The new count for @p count counters. PlusOne adds one, Twice doubles, HalfDown/HalfUp halve it and MinusOne
+        /// takes one away (never below 0).
         [[nodiscard]] int apply(int count) const
         {
             switch (mode) {
@@ -311,6 +316,10 @@ struct ReplacementSpec
                     return count + 1;
                 case Twice:
                     return count * 2;
+                case HalfDown:
+                    return count / 2;
+                case HalfUp:
+                    return (count + 1) / 2;
                 case MinusOne:
                     return count > 0 ? count - 1 : 0;
             }
@@ -325,7 +334,14 @@ struct ReplacementSpec
      */
     struct TokenAmount
     {
-        int factor = 2;           ///< 2 (`Amount` omitted) or 3 (`Amount$ Thrice`)
+        enum Mode
+        {
+            Multiply, ///< `factor` times the count
+            HalfDown, ///< `Amount$ HalfDown`: half, rounded down (Halving Season)
+            HalfUp,   ///< `Amount$ HalfUp`: half, rounded up
+        };
+        Mode mode = Multiply;
+        int factor = 2;           ///< Multiply: 2 (`Amount` omitted) or 3 (`Amount$ Thrice`)
         ValidSelector validToken; ///< ValidToken$
         bool effectOnly =
             false; ///< `EffectOnly$ True`: informational, every token the server makes comes from an effect
@@ -334,6 +350,23 @@ struct ReplacementSpec
         /// script and the count does not change (factor 1). Empty for a multiplying line.
         QString addScript;
         int addAmount = 0; ///< `Amount$`; 0 when omitted: "that many" of the matching tokens (Chatterfang)
+        /// `Type$ ReplaceToken | TokenScript$ a,b` (Divine Visitation, Academy Manufactor): each matching token becomes
+        /// one of every script here. Empty for a line that only scales the count.
+        QStringList replaceScripts;
+
+        /// The new count of one matching token kind: Multiply scales it, HalfDown/HalfUp halve it.
+        [[nodiscard]] int apply(int count) const
+        {
+            switch (mode) {
+                case Multiply:
+                    return count * factor;
+                case HalfDown:
+                    return count / 2;
+                case HalfUp:
+                    return (count + 1) / 2;
+            }
+            return count;
+        }
     } tokenAmount;
 
     /**

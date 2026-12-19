@@ -1628,11 +1628,11 @@ CounterWish counterWish(const QString &normalizedType)
 
 /// Tries every order of @p lines (lines of one mode are interchangeable, so the search is over how many of each
 /// are left) and returns the count the owner of the counters likes best. With no clear wish, or more lines than the
-/// search covers, the fixed order is used: plus one, then doubling, then minus one.
+/// search covers, the fixed order is used: plus one, doubling, halving, minus one.
 int applyCounterLines(const QList<rules::ReplacementSpec::CounterAmount> &lines, int count, const QString &type)
 {
     using Mode = rules::ReplacementSpec::CounterAmount::Mode;
-    constexpr int kModes = 3;
+    constexpr int kModes = 5;
     constexpr int kMostLines = 12;
     QList<rules::ReplacementSpec::CounterAmount> byMode[kModes];
     for (const auto &line : lines) {
@@ -1643,8 +1643,12 @@ int applyCounterLines(const QList<rules::ReplacementSpec::CounterAmount> &lines,
         std::set<std::array<int, kModes + 1>> seen; // lines left of each mode, and the count so far
         int best = -1;
         QList<std::array<int, kModes + 1>> todo;
-        todo.append(
-            std::array<int, kModes + 1>{int(byMode[0].size()), int(byMode[1].size()), int(byMode[2].size()), count});
+        std::array<int, kModes + 1> start{};
+        for (int m = 0; m < kModes; ++m) {
+            start[m] = int(byMode[m].size());
+        }
+        start[kModes] = count;
+        todo.append(start);
         while (!todo.isEmpty()) {
             const std::array<int, kModes + 1> state = todo.takeLast();
             if (!seen.insert(state).second) {
@@ -1669,6 +1673,7 @@ int applyCounterLines(const QList<rules::ReplacementSpec::CounterAmount> &lines,
     }
     for (const Mode mode :
          {rules::ReplacementSpec::CounterAmount::PlusOne, rules::ReplacementSpec::CounterAmount::Twice,
+          rules::ReplacementSpec::CounterAmount::HalfDown, rules::ReplacementSpec::CounterAmount::HalfUp,
           rules::ReplacementSpec::CounterAmount::MinusOne}) {
         for (const auto &line : byMode[mode]) {
             if (count <= 0) {
@@ -1730,7 +1735,8 @@ int replacedCounterCount(const rules::CardScriptLibrary &library,
     forEachCounterLine(
         library, players,
         [&](const Server_Player *p, const Server_Card *holder, const rules::ReplacementSpec::CounterAmount &line) {
-            if (!line.cards || (line.sourceYou && sourceController != p)) {
+            if (!line.cards || (line.sourceYou && sourceController != p) ||
+                (line.sourceOpponent && (!sourceController || sourceController == p))) {
                 return;
             }
             if (holder != target && entering.contains(holder)) {
@@ -1769,7 +1775,8 @@ int replacedPlayerCounterCount(const rules::CardScriptLibrary &library,
     forEachCounterLine(
         library, players,
         [&](const Server_Player *p, const Server_Card *, const rules::ReplacementSpec::CounterAmount &line) {
-            if (!line.playerYou || p != target || (line.sourceYou && sourceController != p)) {
+            if ((!line.playerAny && (!line.playerYou || p != target)) || (line.sourceYou && sourceController != p) ||
+                (line.sourceOpponent && (!sourceController || sourceController == p))) {
                 return;
             }
             if (!line.counterType.isEmpty() && rules::playerCounterName(line.counterType) != counterName) {

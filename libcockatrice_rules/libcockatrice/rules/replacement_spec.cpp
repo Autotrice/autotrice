@@ -763,11 +763,18 @@ bool parseCounterAmount(const CardFace &face, const ScriptAbility &r, Replacemen
         subjects != 1) {
         return false;
     }
-    // REPLACE-QW-2: `ValidSource$ You` (Doc Samson, Lae'zel) is the only source filter read: the server passes who puts
-    // the counters. `ValidPlayer$ You` (Winding Constrictor) is the only player filter.
-    if (r.has(QStringLiteral("ValidSource")) &&
-        r.param(QStringLiteral("ValidSource")).trimmed() != QLatin1String("You")) {
-        return false;
+    // REPLACE-QW-2: `ValidSource$ You` (Doc Samson, Lae'zel) or `Opponent` (Vorinclex, Halving Season) is the only
+    // source filter read: the server passes who puts the counters. `ValidPlayer$ You` (Winding Constrictor) is the only
+    // player filter.
+    if (r.has(QStringLiteral("ValidSource"))) {
+        const QString source = r.param(QStringLiteral("ValidSource")).trimmed();
+        if (source == QLatin1String("You")) {
+            out.sourceYou = true;
+        } else if (source == QLatin1String("Opponent")) {
+            out.sourceOpponent = true;
+        } else {
+            return false;
+        }
     }
     if (r.has(QStringLiteral("ValidPlayer")) &&
         r.param(QStringLiteral("ValidPlayer")).trimmed() != QLatin1String("You")) {
@@ -782,11 +789,14 @@ bool parseCounterAmount(const CardFace &face, const ScriptAbility &r, Replacemen
         return false;
     }
     const ScriptAbility replace = ScriptAbility::parse(body);
-    static const QSet<QString> bodyKeys = {"ValidCounterType", "ChooseCounter", "Amount"};
+    static const QSet<QString> bodyKeys = {"ValidCounterType", "ChooseCounter", "Amount", "ValidSource"};
     if (!replace.isValid() || replace.kind != QLatin1String("DB") || replace.api != QLatin1String("ReplaceCounter") ||
         !onlyKeys(replace, bodyKeys) ||
         replace.param(QStringLiteral("ValidCounterType")).trimmed() !=
-            r.param(QStringLiteral("ValidCounterType")).trimmed()) {
+            r.param(QStringLiteral("ValidCounterType")).trimmed() ||
+        // A source filter the body repeats must be the line's (the line's is what the server reads).
+        (replace.has(QStringLiteral("ValidSource")) &&
+         replace.param(QStringLiteral("ValidSource")).trimmed() != r.param(QStringLiteral("ValidSource")).trimmed())) {
         return false;
     }
     QString amount = replace.param(QStringLiteral("Amount")).trimmed();
@@ -799,22 +809,28 @@ bool parseCounterAmount(const CardFace &face, const ScriptAbility &r, Replacemen
         out.mode = ReplacementSpec::CounterAmount::Twice;
     } else if (amount == QLatin1String("ReplaceCount$CounterNum/Minus.1")) {
         out.mode = ReplacementSpec::CounterAmount::MinusOne;
+    } else if (amount == QLatin1String("ReplaceCount$CounterNum/HalfDown")) {
+        out.mode = ReplacementSpec::CounterAmount::HalfDown;
+    } else if (amount == QLatin1String("ReplaceCount$CounterNum/HalfUp")) {
+        out.mode = ReplacementSpec::CounterAmount::HalfUp;
     } else {
         return false;
     }
     // The line sits on a battlefield permanent and the server only asks about permanents, so `inZoneBattlefield` is
     // always true here.
-    out.sourceYou = r.has(QStringLiteral("ValidSource"));
     out.playerYou = r.has(QStringLiteral("ValidPlayer"));
     out.cards = !out.playerYou;
     QString subject =
         r.param(QString::fromLatin1(r.has(QStringLiteral("ValidObject")) ? "ValidObject" : "ValidCard")).trimmed();
     if (r.has(QStringLiteral("ValidObject"))) {
-        // A bare `You` alternative is the line's controller as a player; the rest is a card selector.
+        // A bare `You` alternative is the line's controller as a player, `Player` any player; the rest is a card
+        // selector.
         QStringList cardParts;
         for (const QString &part : subject.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
             if (part.trimmed() == QLatin1String("You")) {
                 out.playerYou = true;
+            } else if (part.trimmed() == QLatin1String("Player")) {
+                out.playerAny = true;
             } else {
                 cardParts.append(part.trimmed());
             }
@@ -835,8 +851,9 @@ bool parseCounterAmount(const CardFace &face, const ScriptAbility &r, Replacemen
     return true;
 }
 
-/// DOUBLE-TOKEN: `Event$ CreateToken` lines whose ReplaceWith$ SVar is `DB$ ReplaceToken | Type$ Amount` (doubling, or
-/// `Amount$ Thrice`). Sets @p out and returns true only when every key on the line and the body is understood.
+/// DOUBLE-TOKEN: `Event$ CreateToken` lines whose ReplaceWith$ SVar is `DB$ ReplaceToken | Type$ Amount` (doubling,
+/// `Amount$ Thrice`, `Amount$ HalfDown/HalfUp`) or `Type$ ReplaceToken | TokenScript$ a,b` ("instead create one of
+/// each"). Sets @p out and returns true only when every key on the line and the body is understood.
 bool parseTokenAmount(const CardFace &face, const ScriptAbility &r, ReplacementSpec::TokenAmount &out)
 {
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("CreateToken")) {
@@ -867,8 +884,9 @@ bool parseTokenAmount(const CardFace &face, const ScriptAbility &r, ReplacementS
         !onlyKeys(replace, bodyKeys)) {
         return false;
     }
+    const QString type = replace.param(QStringLiteral("Type")).trimmed();
     const QString amount = replace.param(QStringLiteral("Amount")).trimmed();
-    if (replace.param(QStringLiteral("Type")).trimmed() == QLatin1String("AddToken")) {
+    if (type == QLatin1String("AddToken")) {
         // "those tokens plus an additional <token>": one extra batch per creation. Forge reads an omitted Amount$ as
         // "that many" (Chatterfang): addAmount 0.
         const QString script = replace.param(QStringLiteral("TokenScript")).trimmed();
@@ -880,13 +898,34 @@ bool parseTokenAmount(const CardFace &face, const ScriptAbility &r, ReplacementS
         out.factor = 1;
         out.addScript = script;
         out.addAmount = n;
-    } else if (replace.param(QStringLiteral("Type")).trimmed() != QLatin1String("Amount") ||
-               replace.has(QStringLiteral("TokenScript"))) {
+    } else if (type == QLatin1String("ReplaceToken")) {
+        // "instead create one of each": every matching token becomes one of these scripts (Divine Visitation, Academy
+        // Manufactor). A chosen script (Mirrormind Crown, Esix) needs the player's choice, so it stays manual.
+        if (!amount.isEmpty()) {
+            return false;
+        }
+        for (const QString &raw :
+             replace.param(QStringLiteral("TokenScript")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            const QString script = raw.trimmed();
+            if (script.isEmpty() || script == QLatin1String("Chosen")) {
+                return false;
+            }
+            out.replaceScripts.append(script);
+        }
+        if (out.replaceScripts.isEmpty()) {
+            return false;
+        }
+        out.factor = 1;
+    } else if (type != QLatin1String("Amount") || replace.has(QStringLiteral("TokenScript"))) {
         return false;
     } else if (amount.isEmpty() || amount == QLatin1String("Twice")) {
         out.factor = 2;
     } else if (amount == QLatin1String("Thrice")) {
         out.factor = 3;
+    } else if (amount == QLatin1String("HalfDown")) {
+        out.mode = ReplacementSpec::TokenAmount::HalfDown;
+    } else if (amount == QLatin1String("HalfUp")) {
+        out.mode = ReplacementSpec::TokenAmount::HalfUp;
     } else {
         return false;
     }
