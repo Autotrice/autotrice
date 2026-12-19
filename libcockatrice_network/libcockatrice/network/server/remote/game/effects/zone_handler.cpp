@@ -1487,10 +1487,24 @@ public:
         const bool graveOrExile = !ctx.targeted && spec.defined.isEmpty() && spec.origins.size() == 2 &&
                                   spec.origins.contains(rules::ZoneMoveSpec::Zone::Graveyard) &&
                                   spec.origins.contains(rules::ZoneMoveSpec::Zone::Exile);
+        // Q2b: one untargeted pick across two of the caster's own zones (hand, graveyard, library), no
+        // DefinedPlayer$ / Chooser$: the hidden zone's cards are shown only to the chooser (planChosen).
+        const bool ownTwoZone =
+            !ctx.targeted && spec.defined.isEmpty() && spec.origins.size() == 2 &&
+            !link.has(QStringLiteral("DefinedPlayer")) && !link.has(QStringLiteral("Chooser")) &&
+            std::all_of(spec.origins.cbegin(), spec.origins.cend(), [](rules::ZoneMoveSpec::Zone zone) {
+                return zone == rules::ZoneMoveSpec::Zone::Hand || zone == rules::ZoneMoveSpec::Zone::Graveyard ||
+                       zone == rules::ZoneMoveSpec::Zone::Library;
+            });
+        // The zone the pick's pool is read from first: the hand, then the library, then the graveyard.
+        const QString ownTwoZoneZone = spec.origins.contains(rules::ZoneMoveSpec::Zone::Hand) ? QString(ZoneNames::HAND)
+                                       : spec.origins.contains(rules::ZoneMoveSpec::Zone::Library)
+                                           ? QString(ZoneNames::DECK)
+                                           : QString(ZoneNames::GRAVE);
         // ZONE-S3: a pick from the caster's hand, graveyard or library reads ChangeNum$ as an X / Count$ amount itself.
         if (picking && spec.defined.isEmpty() &&
-            (spec.origins.size() == 1 || graveOrExile || handOrGrave || threeZone) &&
-            (graveOrExile || handOrGrave || threeZone || exilePick ||
+            (spec.origins.size() == 1 || graveOrExile || handOrGrave || threeZone || ownTwoZone) &&
+            (graveOrExile || handOrGrave || threeZone || ownTwoZone || exilePick ||
              spec.origins.first() == rules::ZoneMoveSpec::Zone::Hand ||
              spec.origins.first() == rules::ZoneMoveSpec::Zone::Graveyard ||
              spec.origins.first() == rules::ZoneMoveSpec::Zone::Battlefield ||
@@ -1503,12 +1517,13 @@ public:
             unsupported.removeAll(QStringLiteral("zone-param:TargetType")); // the support check allows `Spell` only
         }
         if (!unsupported.isEmpty() ||
-            (spec.origins.size() != 1 && !stackLink && !graveOrExile && !handOrGrave && !threeZone) ||
+            (spec.origins.size() != 1 && !stackLink && !graveOrExile && !handOrGrave && !threeZone && !ownTwoZone) ||
             !spec.hasDestination || (stackLink && (spec.gainControl || spec.transformed || spec.imprint))) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
         const QString origin = graveOrExile                 ? QString(ZoneNames::GRAVE)
                                : (handOrGrave || threeZone) ? QString(ZoneNames::HAND)
+                               : ownTwoZone                 ? ownTwoZoneZone
                                                             : zoneNameFor(spec.origins.first());
         const QString destination = zoneNameFor(spec.destination);
         // CHANGEZONE-V7: `LibraryPosition$ N` (N >= 1, "N cards down from the top") is carried out only for a targeted
@@ -1740,16 +1755,23 @@ public:
         // pick from the hand or a targeted / Defined$ move from the battlefield or graveyard does it, with the source
         // still on the battlefield.
         Server_Card *imprintOn = nullptr;
+        bool imprintOnSpell = false;
         if (spec.imprint) {
             Server_Card *source = ctx.sourcePermanent;
-            if (!source || !source->getZone() || source->getZone()->getName() != QLatin1String(ZoneNames::TABLE) ||
-                !ctx.remembered ||
+            const bool sourceOk =
+                source && source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+            // Q2b: a spell that chose a library card keeps it in this resolve's imprint memory only (no permanent).
+            const bool spellOk = !sourceOk && ctx.spell && !ctx.targeted &&
+                                 spec.defined == QLatin1String("ChosenCard") &&
+                                 origin == QLatin1String(ZoneNames::DECK);
+            if ((!sourceOk && !spellOk) || !ctx.remembered ||
                 (!spec.defined.isEmpty() && spec.defined != QLatin1String("Targeted") &&
-                 spec.defined != QLatin1String("Self")) ||
+                 spec.defined != QLatin1String("Self") && !spellOk) ||
                 (!ctx.targeted && spec.defined.isEmpty() && origin != QLatin1String(ZoneNames::HAND))) {
                 return QStringLiteral("this imprints on a permanent the server can't follow; resolve it by hand");
             }
-            imprintOn = source;
+            imprintOn = sourceOk ? source : nullptr;
+            imprintOnSpell = spellOk;
         }
         if (!ctx.targeted &&
             (spec.defined == QLatin1String("Imprinted") || spec.defined == QLatin1String("ChosenCard") ||
@@ -1808,8 +1830,12 @@ public:
         const bool useDefined = !ctx.targeted && !spec.defined.isEmpty();
         if (useDefined) {
             const bool exileSelf = spec.defined == QLatin1String("Self") && origin == QLatin1String(ZoneNames::EXILE);
+            // Q2b: a named card (ChosenCard or Imprinted) leaves the library.
+            const bool libraryDefined =
+                origin == QLatin1String(ZoneNames::DECK) &&
+                (spec.defined == QLatin1String("ChosenCard") || spec.defined == QLatin1String("Imprinted"));
             if (origin != QLatin1String(ZoneNames::TABLE) && origin != QLatin1String(ZoneNames::GRAVE) && !handSelf &&
-                !exileSelf) {
+                !exileSelf && !libraryDefined) {
                 return QStringLiteral("ChangeZone from %1 is not resolved by the server yet")
                     .arg(link.param(QStringLiteral("Origin")));
             }
@@ -1882,6 +1908,10 @@ public:
         }
         if (!useDefined && picking && !ctx.targeted && (origin == QLatin1String(ZoneNames::EXILE) || commandPick) &&
             spec.hidden && spec.chooser.isEmpty() && !link.has(QStringLiteral("DefinedPlayer"))) {
+            return planChosen(link, spec, ctx, origin, destination, libraryX(spec), out);
+        }
+        // Q2b: a two-zone own pick reads its pool in planChosen, whichever of the zones comes first.
+        if (!useDefined && picking && ownTwoZone) {
             return planChosen(link, spec, ctx, origin, destination, libraryX(spec), out);
         }
         if (!useDefined && (!ctx.targeted || playerPick) && origin == QLatin1String(ZoneNames::DECK)) {
@@ -2109,6 +2139,24 @@ public:
                         ctx.remembered->enteringBattlefield.insert(each.card, taker ? taker : each.controller);
                     }
                 }
+            } else if (origin == QLatin1String(ZoneNames::DECK)) {
+                // Q2b: a named card leaves the library. LeaveRememberedEffect addresses a hidden zone by position and
+                // records where the card came from, so undo puts it back at its slot.
+                out.effects.append(std::make_shared<LeaveRememberedEffect>(
+                    ctx.game, each.card, each.controller, origin, destination, x, spec.tapped, QString(), false,
+                    nullptr, spec.withCountersType, counterAmount));
+                if (destination == QLatin1String(ZoneNames::TABLE)) {
+                    enterItems.append(makePreMoveEnterItem(each.card, each.controller, QString(), false, spec.tapped,
+                                                           spec.withCountersType, counterAmount));
+                }
+                if (spec.rememberChanged && ctx.remembered && !ctx.remembered->cards.contains(each.card)) {
+                    ctx.remembered->cards.append(each.card);
+                    ctx.remembered->produced = true;
+                }
+                if (link.param(QStringLiteral("ForgetChanged")).trimmed() == QLatin1String("True") && ctx.remembered) {
+                    ctx.remembered->cards.removeAll(each.card);
+                    ctx.remembered->imprinted.removeAll(each.card);
+                }
             } else {
                 return QStringLiteral("ChangeZone from %1 is not resolved by the server yet")
                     .arg(link.param(QStringLiteral("Origin")));
@@ -2169,7 +2217,7 @@ public:
                 }
             }
         }
-        if (imprintOn) {
+        if (imprintOn || imprintOnSpell) {
             QList<Server_Card *> moved;
             for (const EffectTarget &each : targets) {
                 moved.append(each.card);
@@ -2270,7 +2318,9 @@ public:
     imprint(const EffectPlanContext &ctx, Server_Card *source, const QList<Server_Card *> &cards, EffectPlan &out)
     {
         ctx.remembered->imprinted.append(cards);
-        out.effects.append(effecthandlers::makeImprintEffect(source, cards));
+        if (source) { // a spell has no permanent to keep the cards on: this resolve's memory is enough
+            out.effects.append(effecthandlers::makeImprintEffect(source, cards));
+        }
     }
 
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
@@ -2671,10 +2721,13 @@ private:
             std::all_of(oppAlternatives.cbegin(), oppAlternatives.cend(), [](const QString &each) {
                 return each.contains(QLatin1String("OppOwn")) && !each.contains(QLatin1String("!OppOwn"));
             });
+        // A card of a graveyard or library may go to the hand even when the pick's first zone is the hand.
+        const bool spansNonHand = spec.origins.contains(rules::ZoneMoveSpec::Zone::Graveyard) ||
+                                  spec.origins.contains(rules::ZoneMoveSpec::Zone::Library);
         const bool destinationOk = oppExilePick || destination == QLatin1String(ZoneNames::TABLE) ||
                                    destination == QLatin1String(ZoneNames::DECK) ||
                                    destination == QLatin1String(ZoneNames::EXILE) ||
-                                   (!fromHand && destination == QLatin1String(ZoneNames::HAND));
+                                   (destination == QLatin1String(ZoneNames::HAND) && (!fromHand || spansNonHand));
         if (!destinationOk) {
             return manual;
         }
@@ -2737,17 +2790,22 @@ private:
             !fromHand && std::all_of(alternatives.cbegin(), alternatives.cend(), [](const QString &each) {
                 return each.contains(QLatin1String("IsRemembered")) && !each.contains(QLatin1String("!IsRemembered"));
             });
-        // M2-1: `Origin$ Hand,Graveyard`: one pick across the holder's hand and graveyard (planMove sends `origin`
-        // Hand).
-        const bool handOrGrave = fromHand && spec.origins.size() == 2 &&
-                                 spec.origins.contains(rules::ZoneMoveSpec::Zone::Hand) &&
-                                 spec.origins.contains(rules::ZoneMoveSpec::Zone::Graveyard);
-        // Q2a: `Origin$ Graveyard,Hand,Library`: the same pick widened to the holder's library (Memoricide).
-        const bool threeZone = fromHand && spec.origins.size() == 3 &&
-                               spec.origins.contains(rules::ZoneMoveSpec::Zone::Hand) &&
-                               spec.origins.contains(rules::ZoneMoveSpec::Zone::Graveyard) &&
-                               spec.origins.contains(rules::ZoneMoveSpec::Zone::Library);
-        const bool graveOrExile = spec.origins.size() == 2 && !handOrGrave;
+        // M2-1 / Q2a: a pick across the holder's hand, graveyard and library reads every zone in `extraZones`.
+        const bool graveOrExile = spec.origins.size() == 2 &&
+                                  spec.origins.contains(rules::ZoneMoveSpec::Zone::Graveyard) &&
+                                  spec.origins.contains(rules::ZoneMoveSpec::Zone::Exile);
+        // The other zone(s) of a multi-zone pick, in a fixed order: the hand's cards first, then the graveyard's, then
+        // the library's.
+        QStringList extraZones;
+        for (const auto &[each, name] : {std::pair{rules::ZoneMoveSpec::Zone::Graveyard, QString(ZoneNames::GRAVE)},
+                                         std::pair{rules::ZoneMoveSpec::Zone::Library, QString(ZoneNames::DECK)},
+                                         std::pair{rules::ZoneMoveSpec::Zone::Hand, QString(ZoneNames::HAND)}}) {
+            if (spec.origins.contains(each) && name != origin) {
+                extraZones.append(name);
+            }
+        }
+        // Q2b: a pick that spans the caster's library is private to the chooser (no reveal of the cards it names).
+        const bool ownLibraryPick = !ctx.targeted && spec.origins.contains(rules::ZoneMoveSpec::Zone::Library);
         if (graveOrExile && (!rememberedPick || destination == QLatin1String(ZoneNames::EXILE))) {
             return manual;
         }
@@ -2788,18 +2846,13 @@ private:
                                            [](const Server_Card *card) { return !card->isCommander(); }),
                             cards.end());
             }
-            if (handOrGrave) {
-                Server_CardZone *grave = p->getZones().value(ZoneNames::GRAVE);
-                for (Server_Card *card : grave ? grave->getCards() : QList<Server_Card *>()) {
-                    otherZone.insert(card, QString(ZoneNames::GRAVE));
-                    cards.append(card);
-                }
-            }
-            if (threeZone) {
-                Server_CardZone *library = p->getZones().value(ZoneNames::DECK);
-                for (Server_Card *card : library ? library->getCards() : QList<Server_Card *>()) {
-                    otherZone.insert(card, QString(ZoneNames::DECK));
-                    cards.append(card);
+            for (const QString &extraName : std::as_const(extraZones)) {
+                Server_CardZone *extra = p->getZones().value(extraName);
+                for (Server_Card *card : extra ? extra->getCards() : QList<Server_Card *>()) {
+                    if (!cards.contains(card)) {
+                        otherZone.insert(card, extraName);
+                        cards.append(card);
+                    }
                 }
             }
             Server_CardZone *exiled = graveOrExile ? p->getZones().value(ZoneNames::EXILE) : nullptr;
@@ -2941,11 +2994,22 @@ private:
             }
         }
         const bool own = decider == caster;
+        // A library addresses its cards by position, and those positions can equal the ids of cards in other zones:
+        // a pick that spans the library keys its options by zone too.
+        auto slotOf = [&](const Server_Card *card) {
+            const Server_CardZone *zone = card->getZone();
+            if (ownLibraryPick && zone && zone->getType() == ServerInfo_Zone::HiddenZone) {
+                return int(zone->getCards().indexOf(const_cast<Server_Card *>(card)));
+            }
+            return card->getId();
+        };
         auto keyOf = [&](const Server_Card *card) {
             // card ids are per player, so a card of another graveyard names its holder too
             const Server_Player *holder = holderOf(card);
-            return holder == caster ? QStringLiteral("c%1").arg(card->getId())
-                                    : QStringLiteral("p%1c%2").arg(holder->getPlayerId()).arg(card->getId());
+            const QString where = ownLibraryPick ? originOf(card) + QLatin1Char(':') : QString();
+            return holder == caster
+                       ? QStringLiteral("%1c%2").arg(where).arg(slotOf(card))
+                       : QStringLiteral("p%1%2c%3").arg(holder->getPlayerId()).arg(where).arg(slotOf(card));
         };
         auto optionFor = [&](const Server_Card *card) {
             PromptOption o;
@@ -2953,15 +3017,17 @@ private:
             o.label = card->getName();
             o.playerId = holderOf(card)->getPlayerId();
             o.zoneName = originOf(card);
-            o.cardId = card->getId();
+            o.cardId = slotOf(card);
             return o;
         };
         auto askAbout = [&](const PromptSpec &prompt, const QList<Server_Card *> &shown, QStringList &keys) {
-            // A card still in the library (about to be milled) is revealed by the question, as a drawn one is.
-            const bool revealsDrawn = std::any_of(shown.cbegin(), shown.cend(), [&](Server_Card *card) {
-                return drawn.contains(card) ||
-                       (card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::DECK));
-            });
+            // A card still in the library (about to be milled) is revealed by the question, as a drawn one is. A
+            // pick across the library is private to the chooser: nothing is revealed to the table.
+            const bool revealsDrawn =
+                !ownLibraryPick && std::any_of(shown.cbegin(), shown.cend(), [&](Server_Card *card) {
+                    return drawn.contains(card) ||
+                           (card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::DECK));
+                });
             return (revealsDrawn ? ctx.askRevealingDraw : ctx.ask)(prompt, keys);
         };
         if (forced) {
@@ -3004,13 +3070,32 @@ private:
                                      : wanted == 1   ? QStringLiteral("a card")
                                                      : QStringLiteral("up to %1 cards").arg(wanted);
                 const QString whose = own ? QStringLiteral("your") : QStringLiteral("that player's");
+                // One name for a pick across several of the caster's zones ("your hand or library").
+                QString zonesText;
+                if (spec.origins.size() >= 2 &&
+                    std::all_of(spec.origins.cbegin(), spec.origins.cend(), [](rules::ZoneMoveSpec::Zone zone) {
+                        return zone == rules::ZoneMoveSpec::Zone::Hand ||
+                               zone == rules::ZoneMoveSpec::Zone::Graveyard ||
+                               zone == rules::ZoneMoveSpec::Zone::Library;
+                    })) {
+                    QStringList zoneNames;
+                    for (const auto &[each, name] :
+                         {std::pair{rules::ZoneMoveSpec::Zone::Hand, QStringLiteral("hand")},
+                          std::pair{rules::ZoneMoveSpec::Zone::Graveyard, QStringLiteral("graveyard")},
+                          std::pair{rules::ZoneMoveSpec::Zone::Library, QStringLiteral("library")}}) {
+                        if (spec.origins.contains(each)) {
+                            zoneNames.append(name);
+                        }
+                    }
+                    zonesText = QStringLiteral(" ") + zoneNames.join(QStringLiteral(" or "));
+                }
                 const QString where = oppExilePick ? QStringLiteral("an opponent's exile")
                                       : anyGrave   ? QStringLiteral("a graveyard")
-                                                   : whose + (handOrGrave    ? QStringLiteral(" hand or graveyard")
-                                                              : fromHand     ? QStringLiteral(" hand")
-                                                              : graveOrExile ? QStringLiteral(" graveyard or exile")
-                                                              : commandOnly  ? QStringLiteral(" command zone")
-                                                                             : QStringLiteral(" graveyard"));
+                                                   : whose + (!zonesText.isEmpty() ? zonesText
+                                                              : fromHand           ? QStringLiteral(" hand")
+                                                              : graveOrExile       ? QStringLiteral(" graveyard or exile")
+                                                              : commandOnly        ? QStringLiteral(" command zone")
+                                                                                   : QStringLiteral(" graveyard"));
                 prompt.text =
                     destination == QLatin1String(ZoneNames::TABLE)
                         ? QStringLiteral("Choose %1 from %2 to put onto the battlefield").arg(what, where)

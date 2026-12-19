@@ -108,6 +108,7 @@ set(MOVECARD_STANDARD_TESTS
   changezone_diff_cmc_test
   changezone_duration_test
   changezone_exiled_with_test
+  changezone_from_library_defined_test
   changezone_none_noreveal_test
   changezone_stack_parent_test
   choices_namecard_test
