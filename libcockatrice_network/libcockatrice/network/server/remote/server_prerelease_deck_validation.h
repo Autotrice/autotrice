@@ -59,6 +59,12 @@ public:
     /** The rules of a Commander limited preset (ignoreColorIdentity is not a server check). */
     static DeckRules fromConfig(bool commander, const CommanderLimitedConfig &config);
 
+    /** The rules this event's decks are checked against. */
+    const DeckRules &getRules() const
+    {
+        return rules;
+    }
+
     Response::ResponseCode
     validate(Server_Game *game, Server_Player *player, DeckList *deck, ResponseContainer &rc) override;
 

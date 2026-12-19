@@ -12,6 +12,7 @@
 #include "libcockatrice/protocol/pb/serverinfo_game.pb.h"
 #include "libcockatrice/server/dev/servatrice_in_memory_database_interface.h"
 #include "server.h"
+#include "server_prerelease_deck_validation.h"
 #include "server_prerelease_event.h"
 #include "server_protocolhandler.h"
 #include "server_room.h"
@@ -147,8 +148,12 @@ protected:
         ASSERT_EQ(send(h, joinRoom), Response::RespOk);
     }
 
-    int
-    createLobby(bool commander = false, int rounds = 0, int podSize = 0, int roundMinutes = 0, const QString &code = {})
+    int createLobby(bool commander = false,
+                    int rounds = 0,
+                    int podSize = 0,
+                    int roundMinutes = 0,
+                    const QString &code = {},
+                    CommanderLimitedPreset preset = COMMANDER_LIMITED_CUSTOM)
     {
         CommandContainer cont;
         cont.set_room_id(1);
@@ -172,6 +177,7 @@ protected:
         if (!code.isEmpty()) {
             cmd.set_event_resume_code(code.toStdString());
         }
+        cmd.set_commander_preset(preset);
         cont.add_room_command()->MutableExtension(Command_CreateGame::ext)->CopyFrom(cmd);
         EXPECT_EQ(send(*players[0], cont), Response::RespOk);
         return room->getGames().lastKey();
@@ -521,6 +527,51 @@ TEST_F(PrereleaseEventTest, AnEventResumesByCodeWithItsPoolsAndStandings)
     // A different code is a different event.
     const int third = createLobby(false, 0, 0, 0, "OTHER1");
     EXPECT_EQ(server.getPrereleasePools().fetch(third, "p2", "p2", pool), Server_PrereleasePools::Status::NoPool);
+}
+
+TEST_F(PrereleaseEventTest, ResumingKeepsTheCommanderLimitedPreset)
+{
+    const auto rulesOf = [this](int gameId) {
+        Server_Game *game = room->getGames().value(gameId);
+        auto *validation =
+            game ? dynamic_cast<Server_PrereleaseDeckValidation *>(game->getDeckValidationStrategy()) : nullptr;
+        return validation ? validation->getRules() : Server_PrereleaseDeckValidation::DeckRules{};
+    };
+
+    // A Box League event: 60+ cards, duplicates allowed, partners allowed.
+    const int first = createLobby(true, 0, 0, 0, "BOX234", COMMANDER_BOX_LEAGUE);
+    const Server_PrereleaseDeckValidation::DeckRules boxRules = rulesOf(first);
+    EXPECT_EQ(boxRules.deckSize, 60);
+    EXPECT_TRUE(boxRules.atLeast);
+    EXPECT_FALSE(boxRules.singleton);
+    EXPECT_EQ(boxRules.maxCommanders, 2);
+
+    // The resume form sends the default preset, but the resumed lobby keeps the saved rules.
+    const int resumed = createLobby(true, 0, 0, 0, "BOX234", COMMANDER_LIMITED_CUSTOM);
+    const Server_PrereleaseDeckValidation::DeckRules resumedRules = rulesOf(resumed);
+    EXPECT_EQ(resumedRules.deckSize, 60);
+    EXPECT_TRUE(resumedRules.atLeast);
+    EXPECT_FALSE(resumedRules.singleton);
+    EXPECT_EQ(resumedRules.maxCommanders, 2);
+
+    // The match games of the resumed event get the same rules as its lobby.
+    for (size_t i = 1; i < players.size(); ++i) {
+        ASSERT_EQ(join(*players[i], resumed), Response::RespOk);
+    }
+    ASSERT_EQ(nextRound(*players[0], resumed), Response::RespOk);
+    int matches = 0;
+    for (const auto &table : players[1]->pairings.last().tables()) {
+        if (table.players_size() < 2) {
+            continue;
+        }
+        ++matches;
+        const Server_PrereleaseDeckValidation::DeckRules matchRules = rulesOf(table.game_id());
+        EXPECT_EQ(matchRules.deckSize, 60);
+        EXPECT_TRUE(matchRules.atLeast);
+        EXPECT_FALSE(matchRules.singleton);
+        EXPECT_EQ(matchRules.maxCommanders, 2);
+    }
+    EXPECT_GT(matches, 0);
 }
 
 TEST_F(PrereleaseEventTest, TheClockEndsAnOpenRoundAsADraw)

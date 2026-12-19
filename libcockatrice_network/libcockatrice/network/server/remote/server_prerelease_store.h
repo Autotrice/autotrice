@@ -5,6 +5,8 @@
 #ifndef SERVER_PRERELEASE_STORE_H
 #define SERVER_PRERELEASE_STORE_H
 
+#include "game/game_config.h"
+
 #include <QHash>
 #include <QJsonObject>
 #include <QList>
@@ -25,6 +27,8 @@ public:
         QString code;
         QString host;
         bool commanderSealed = false;
+        /** The Commander limited rules of a sealed Commander event, kept so a resume validates its decks the same. */
+        CommanderLimitedConfig commanderLimited;
         int rounds = 3;
         int podSize = 4;
         int roundMinutes = 50;

@@ -46,6 +46,28 @@ PrereleasePoolCard cardFromJson(const QJsonObject &o)
     return card;
 }
 
+QJsonObject commanderLimitedToJson(const CommanderLimitedConfig &config)
+{
+    QJsonObject o;
+    o.insert("deckSize", config.deckSize);
+    o.insert("singleton", config.singleton);
+    o.insert("deckSizeIsMinimum", config.deckSizeIsMinimum);
+    o.insert("maxCommanders", config.maxCommanders);
+    o.insert("ignoreColorIdentity", config.ignoreColorIdentity);
+    return o;
+}
+
+CommanderLimitedConfig commanderLimitedFromJson(const QJsonObject &o)
+{
+    CommanderLimitedConfig config;
+    config.deckSize = o.value("deckSize").toInt(config.deckSize);
+    config.singleton = o.value("singleton").toBool(config.singleton);
+    config.deckSizeIsMinimum = o.value("deckSizeIsMinimum").toBool(config.deckSizeIsMinimum);
+    config.maxCommanders = o.value("maxCommanders").toInt(config.maxCommanders);
+    config.ignoreColorIdentity = o.value("ignoreColorIdentity").toBool(config.ignoreColorIdentity);
+    return config;
+}
+
 QJsonObject poolsToJson(const QHash<QString, QList<PrereleasePoolCard>> &pools)
 {
     QJsonObject players;
@@ -115,6 +137,7 @@ void Server_PrereleaseStore::loadLocked() const
         event.code = it.key();
         event.host = o.value("host").toString();
         event.commanderSealed = o.value("commanderSealed").toBool();
+        event.commanderLimited = commanderLimitedFromJson(o.value("commanderLimited").toObject());
         event.rounds = o.value("rounds").toInt(3);
         event.podSize = o.value("podSize").toInt(4);
         event.roundMinutes = o.value("roundMinutes").toInt(50);
@@ -136,6 +159,7 @@ void Server_PrereleaseStore::writeLocked() const
         if (it->commanderSealed) {
             o.insert("commanderSealed", true);
         }
+        o.insert("commanderLimited", commanderLimitedToJson(it->commanderLimited));
         o.insert("rounds", it->rounds);
         o.insert("podSize", it->podSize);
         o.insert("roundMinutes", it->roundMinutes);

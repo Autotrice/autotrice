@@ -1193,12 +1193,12 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
     // A regular draft event also sends prerelease_event: its lobby pairs Swiss rounds like a prerelease event.
     const bool prereleaseEvent = cmd.has_prerelease_event() && cmd.prerelease_event();
     // A sealed Commander event is a prerelease event: its lobby is still no Commander game, its pods are.
-    const bool sealedCommander = prereleaseEvent && !draftEvent && cmd.has_sealed_commander() && cmd.sealed_commander();
-    const int eventRounds =
+    bool sealedCommander = prereleaseEvent && !draftEvent && cmd.has_sealed_commander() && cmd.sealed_commander();
+    int eventRounds =
         prereleaseEvent ? qBound(1, cmd.has_event_rounds() ? static_cast<int>(cmd.event_rounds()) : 3, 10) : 3;
-    const int eventPodSize =
+    int eventPodSize =
         sealedCommander ? qBound(2, cmd.has_event_pod_size() ? static_cast<int>(cmd.event_pod_size()) : 4, 4) : 2;
-    const int eventRoundMinutes =
+    int eventRoundMinutes =
         prereleaseEvent
             ? qBound(1, cmd.has_event_round_minutes() ? static_cast<int>(cmd.event_round_minutes()) : 50, 600)
             : 50;
@@ -1232,6 +1232,17 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
             case COMMANDER_LIMITED_CUSTOM:
             default:
                 break; // 100 cards, singleton
+        }
+    }
+    // A resumed event keeps the settings it was created with: the resume form may send another preset.
+    if (prereleaseEvent) {
+        const Server_PrereleaseStore::SavedEvent saved = server->getPrereleaseStore().get(eventCode);
+        if (!saved.code.isEmpty()) {
+            sealedCommander = saved.commanderSealed;
+            eventRounds = saved.rounds;
+            eventPodSize = saved.podSize;
+            eventRoundMinutes = saved.roundMinutes;
+            commanderLimited = saved.commanderLimited;
         }
     }
     bool commanderRules = !prereleaseEvent && cmd.has_commander_rules() && cmd.commander_rules();

@@ -621,6 +621,7 @@ void Server_Room::addPrereleaseEvent(int lobbyGameId,
     const bool resume = !saved.code.isEmpty();
     // A resumed event keeps the settings it was created with; a new one takes the lobby's.
     const bool useCommander = resume ? saved.commanderSealed : commanderSealed;
+    const CommanderLimitedConfig useCommanderLimited = resume ? saved.commanderLimited : commanderLimited;
     const int useRounds = resume ? saved.rounds : rounds;
     const int usePodSize = resume ? saved.podSize : podSize;
     const int useMinutes = resume ? saved.roundMinutes : roundMinutes;
@@ -628,7 +629,7 @@ void Server_Room::addPrereleaseEvent(int lobbyGameId,
         QMutexLocker prereleaseLocker(&prereleaseLock);
         prereleaseEvents.insert(lobbyGameId, QSharedPointer<Server_PrereleaseEvent>::create(
                                                  this, lobbyGameId, hostName, useCommander, useRounds, usePodSize,
-                                                 useMinutes, code, commanderLimited));
+                                                 useMinutes, code, useCommanderLimited));
     }
     if (resume) {
         getServer()->getPrereleasePools().restoreEvent(lobbyGameId, hostName, code, saved.pools);
@@ -639,6 +640,7 @@ void Server_Room::addPrereleaseEvent(int lobbyGameId,
     record.code = code;
     record.host = hostName;
     record.commanderSealed = useCommander;
+    record.commanderLimited = useCommanderLimited;
     record.rounds = useRounds;
     record.podSize = usePodSize;
     record.roundMinutes = useMinutes;

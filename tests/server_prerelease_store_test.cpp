@@ -57,6 +57,34 @@ TEST(PrereleaseStore, SavesAndReloadsEventsWithTheirPools)
     EXPECT_TRUE(event.pools.value("host").first().foil());
 }
 
+TEST(PrereleaseStore, SavesAndReloadsTheCommanderLimitedRules)
+{
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString path = dir.filePath("events.json");
+    {
+        Server_PrereleaseStore store(path);
+        Server_PrereleaseStore::SavedEvent event;
+        event.code = "BOX234";
+        event.host = "host";
+        event.commanderSealed = true;
+        event.commanderLimited.deckSize = 60;
+        event.commanderLimited.singleton = false;
+        event.commanderLimited.deckSizeIsMinimum = true;
+        event.commanderLimited.maxCommanders = 2;
+        event.commanderLimited.ignoreColorIdentity = true;
+        store.save(event);
+    }
+
+    Server_PrereleaseStore reloaded(path);
+    const Server_PrereleaseStore::SavedEvent event = reloaded.get("BOX234");
+    EXPECT_EQ(event.commanderLimited.deckSize, 60);
+    EXPECT_FALSE(event.commanderLimited.singleton);
+    EXPECT_TRUE(event.commanderLimited.deckSizeIsMinimum);
+    EXPECT_EQ(event.commanderLimited.maxCommanders, 2);
+    EXPECT_TRUE(event.commanderLimited.ignoreColorIdentity);
+}
+
 TEST(PrereleaseStore, KeepsTheSettingsWhenOnlyPoolsAreSaved)
 {
     QTemporaryDir dir;
