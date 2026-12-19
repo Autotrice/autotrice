@@ -531,6 +531,10 @@ bool AltCostPick::fromAbilityCostPart(const CostPart &part, AltCostPick &out, QS
         out.kind = ReturnToHand; // KW-NINJUTSU: `Return<1/Creature.attacking+unblocked>`
     } else if (part.kind == QLatin1String("ExileFromGrave")) {
         out.kind = ExileFromGrave; // P2b: `ExileFromGrave<1/Creature>`: the exiled card feeds `Exiled$Card*`
+    } else if (part.kind == QLatin1String("ExileFromHand")) {
+        out.kind = ExileFromHand;
+    } else if (part.kind == QLatin1String("tapXType")) {
+        out.kind = Tap; // `tapXType<N/Valid>`: tap N untapped permanents the payer controls
     } else {
         return false;
     }
