@@ -140,7 +140,15 @@ bool replacedTokenCount(const rules::CardScriptLibrary &library,
                             }
                             return false;
                         }
-                        *out *= spec.tokenAmount.factor;
+                        if (!spec.tokenAmount.replaceScripts.isEmpty()) {
+                            // The count alone can't say which token kinds result: the full plan does it.
+                            if (reason) {
+                                *reason = QStringLiteral("%1 changes the tokens themselves; create them by hand")
+                                              .arg(holder->getName());
+                            }
+                            return false;
+                        }
+                        *out = spec.tokenAmount.apply(*out);
                         break;
                     case rules::Match::Unknown:
                         if (reason) {
@@ -278,17 +286,40 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
                          .arg(line.holder->getName());
             return Applicability::Unknown;
         }
+        if (any) {
+            for (const QString &script : line.spec.tokenAmount.replaceScripts) {
+                if (!library.findToken(script)) {
+                    reason = QStringLiteral("%1 makes a token the server has no script for; create them by hand")
+                                 .arg(line.holder->getName());
+                    return Applicability::Unknown;
+                }
+            }
+        }
         return any ? Applicability::Yes : Applicability::No;
     };
     auto apply = [&](const TokenEvent &event, const TokenLine &line) {
         TokenEvent next = event;
         const auto &amount = line.spec.tokenAmount;
         qint64 matching = 0;
+        QMap<QString, int> replaced;
         for (auto it = next.counts.begin(); it != next.counts.end(); ++it) {
             if (it.value() > 0 && matchOf(line, it.key()) == rules::Match::Yes) {
                 matching += it.value();
-                if (amount.addScript.isEmpty()) {
-                    it.value() = clampCount(qint64(it.value()) * amount.factor);
+                if (!amount.replaceScripts.isEmpty()) {
+                    replaced.insert(it.key(), it.value());
+                } else if (amount.addScript.isEmpty()) {
+                    it.value() = clampCount(amount.apply(it.value()));
+                }
+            }
+        }
+        if (!amount.replaceScripts.isEmpty()) {
+            // "instead create one of each": the matching tokens are taken away, then each replacement script gets them.
+            for (auto it = replaced.begin(); it != replaced.end(); ++it) {
+                next.counts[it.key()] = 0;
+            }
+            for (auto it = replaced.begin(); it != replaced.end(); ++it) {
+                for (const QString &script : amount.replaceScripts) {
+                    next.counts[script] = clampCount(qint64(next.counts.value(script)) + it.value());
                 }
             }
         }
