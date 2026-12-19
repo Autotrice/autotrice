@@ -3446,10 +3446,19 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
         }
         // P2a: `ChangeNum$ X` with `X = TargetedPlayer$CardsInHand` (`CardsInLibrary`, `CardsInGraveyard`): "search
         // target player's hand and library for any number of cards". The pick is on the targeted player's own zone
-        // (`DefinedPlayer$ Targeted`), so the amount reads the player an earlier link targeted; the family refuses it
-        // because it can't see the chain. Other target-bound amounts stay refused.
-        if (ability.api == QLatin1String("ChangeZone") && svars && hasTarget &&
-            ability.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("Targeted") &&
+        // (`DefinedPlayer$ Targeted`) or targets the player itself, so the amount reads the player this link or an
+        // earlier link targeted; the family refuses it because it can't see the chain.
+        // Other target-bound amounts stay refused.
+        const QString definedPlayer = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
+        const TargetSpec ownTarget = ability.has(QStringLiteral("ValidTgts"))
+                                         ? TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")), true)
+                                         : TargetSpec{};
+        const bool targetsAPlayer =
+            ownTarget.isSupported() && ownTarget.players != TargetSpec::None && !ownTarget.hasCards;
+        const bool readsAPlayerTarget =
+            targetsAPlayer || (hasTarget && (definedPlayer == QLatin1String("Targeted") ||
+                                             definedPlayer == QLatin1String("TargetedPlayer")));
+        if (ability.api == QLatin1String("ChangeZone") && svars && readsAPlayerTarget &&
             registeredReasons.contains(QStringLiteral("expr:ChangeZone.ChangeNum"))) {
             const QString num = ability.param(QStringLiteral("ChangeNum")).trimmed();
             const QString body = svars->value(num, num);
