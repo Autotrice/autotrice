@@ -24,32 +24,31 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_query_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {
@@ -131,13 +130,23 @@ const char *kScripts[][2] = {
     {"adventure", "Name:Test Knight\nManaCost:2 W\nTypes:Creature Human Knight\nPT:2/2\n"
                   "AlternateMode:Adventure\n\nALTERNATE\n\nName:Test Errand\nManaCost:W\nTypes:Instant Adventure\n"
                   "A:SP$ GainLife | LifeAmount$ 5\n"},
+    // Both faces have a first trigger, with different effects: resolving the back face's offer must run the back
+    // face's line, not the front face's line at the same index (#1762).
+    {"twotriggers", "Name:Test Twin Front\nManaCost:1 R\nTypes:Creature Elemental\nPT:2/2\n"
+                    "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                    "Execute$ TrigFront | TriggerDescription$ When CARDNAME enters, gain 2 life.\n"
+                    "SVar:TrigFront:DB$ GainLife | LifeAmount$ 2\n"
+                    "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Twin Back\nTypes:Creature Elemental\nPT:3/3\n"
+                    "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                    "Execute$ TrigBack | TriggerDescription$ When CARDNAME enters, gain 5 life.\n"
+                    "SVar:TrigBack:DB$ GainLife | LifeAmount$ 5\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Fire // Test Ice", "Test Front", "Test Cub", "Test Villager", "Test Ember",
-                             "Test Knight", "Test Monk"}) {
+                             "Test Knight", "Test Monk", "Test Twin Front"}) {
         for (int copies = 0; copies < 4; ++copies) {
             deck.addCard(name, "main");
         }
@@ -252,7 +261,10 @@ protected:
 
     /// Moves @p card to @p to as @p face; nullptr leaves the field out, as an old client does. Returns the card
     /// as it is in @p to, and the events in @p gesOut when given.
-    Server_Card *move(Server_Card *card, const char *to, const char *face = nullptr, bool faceDown = false,
+    Server_Card *move(Server_Card *card,
+                      const char *to,
+                      const char *face = nullptr,
+                      bool faceDown = false,
                       GameEventStorage *gesOut = nullptr)
     {
         Server_CardZone *from = card->getZone();
@@ -281,7 +293,10 @@ protected:
     }
 
     /// The first card called @p name in hand or library, moved to @p to as @p face.
-    Server_Card *put(const QString &name, const char *to, const char *face = nullptr, bool faceDown = false,
+    Server_Card *put(const QString &name,
+                     const char *to,
+                     const char *face = nullptr,
+                     bool faceDown = false,
                      GameEventStorage *gesOut = nullptr)
     {
         for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
@@ -428,7 +443,7 @@ TEST_F(ActiveFaceTest, UnknownFaceNamesFallBackAndNeverCrash)
 {
     Server_Card *split = put("Test Fire // Test Ice", ZoneNames::STACK, "Not A Face");
     EXPECT_EQ(split->getActiveFace(), "Not A Face"); // kept for display
-    EXPECT_EQ(faceName(split), "<none>");              // but the rules ignore it
+    EXPECT_EQ(faceName(split), "<none>");            // but the rules ignore it
     GameEventStorage ges;
     EXPECT_EQ(resolve(split, ges), Response::RespContextError);
     EXPECT_EQ(resolve(split, ges, "Also Not"), Response::RespContextError);
@@ -681,4 +696,23 @@ TEST_F(ActiveFaceTest, OfferTextNamesTheBackFaceThatIsUp)
     EXPECT_TRUE(text.contains("When Test Rime enters")) << text.toStdString();
     EXPECT_FALSE(text.contains("Test Ember")) << text.toStdString();
     EXPECT_EQ(offered[0]->getName(), QString("Test Ember")) << "the token keeps the card's name for lookups";
+}
+
+TEST_F(ActiveFaceTest, OfferedTriggerResolvesTheLineOfTheFaceThatIsUp)
+{
+    // #1762: the offer is matched on the back face's trigger list, so resolving it must read that same face. The
+    // offer token keeps the front name, so the resolver needs the active face to find the back face's script.
+    Server_Card *twin = playFromHand("Test Twin Front", "Test Twin Back");
+    ASSERT_NE(twin, nullptr);
+    Server_Card *offer = nullptr;
+    for (Server_Card *card : zone(me(), ZoneNames::STACK)->getCards()) {
+        if (card->isOfferedTrigger()) {
+            offer = card;
+        }
+    }
+    ASSERT_NE(offer, nullptr);
+    EXPECT_EQ(offer->getName(), QString("Test Twin Front")) << "the token keeps the card's name for lookups";
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(offer, ges), Response::RespOk);
+    EXPECT_EQ(life(), 45); // the back face's 5, not the front face's trigger 0 (2 life)
 }

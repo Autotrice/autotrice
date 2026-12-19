@@ -381,7 +381,9 @@ public:
                 game->notePlayerEvent(rules::TriggerSpec::Event::Scry, player->getPlayerId(),
                                       int(result.looked.size())); // TriggerCount$ScryNum
             } else if (result.api == QLatin1String("Surveil")) {
-                game->notePlayerEvent(rules::TriggerSpec::Event::Surveil, player->getPlayerId());
+                // The cards looked at, for `Count$YouSurveilThisTurn`.
+                game->notePlayerEvent(rules::TriggerSpec::Event::Surveil, player->getPlayerId(),
+                                      int(result.looked.size()));
             }
         }
 

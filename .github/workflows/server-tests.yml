@@ -12,6 +12,9 @@ on:
   push:
     branches:
       - commander-rules
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
 
 concurrency:

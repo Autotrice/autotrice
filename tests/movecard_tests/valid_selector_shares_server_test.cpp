@@ -12,6 +12,7 @@
 #include "game/server_player.h"
 #include "game/server_prompt.h"
 #include "game/server_pt_statics.h"
+#include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -38,6 +39,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -660,6 +662,32 @@ TEST_F(ValidSelectorSharesServerTest, GreatestPowerControlledByYouIgnoresOpponen
     GameEventStorage res;
     ASSERT_EQ(resolve(players[0], hit, res), Response::RespOk);
     EXPECT_EQ(beast->getCounter(beast->counterIdForType(QStringLiteral("+1/+1"))), 1);
+}
+
+TEST_F(ValidSelectorSharesServerTest, IsSuspectedReadsTheDesignationAndHidesAFaceDownOpponentsCard)
+{
+    startGame();
+    Server_Card *suspected = put(players[0], QStringLiteral("Test Bear"));
+    Server_Card *plain = put(players[0], QStringLiteral("Test Bear"));
+    ASSERT_TRUE(suspected && plain);
+    suspected->setSuspected(true);
+
+    const auto match = [this](const char *selector, const Server_Card *card) {
+        const bool mine = card->getZone() && card->getZone()->getPlayer() == players[0];
+        return rules::ValidSelector::parse(QString::fromLatin1(selector))
+            .matches(serverrules::factsOf(server.library, card, mine));
+    };
+    EXPECT_EQ(match("Creature.IsSuspected", suspected), rules::Match::Yes);
+    EXPECT_EQ(match("Creature.IsSuspected", plain), rules::Match::No);
+    EXPECT_EQ(match("Creature.!IsSuspected", suspected), rules::Match::No);
+    EXPECT_EQ(match("Creature.!IsSuspected", plain), rules::Match::Yes);
+
+    // A face-down permanent of another player is hidden: its state is Unknown, never a firm No.
+    Server_Card *hidden = put(players[1], QStringLiteral("Test Bear"));
+    ASSERT_NE(hidden, nullptr);
+    hidden->setFaceDown(true);
+    EXPECT_EQ(match("Creature.IsSuspected", hidden), rules::Match::Unknown);
+    EXPECT_EQ(match("Creature.!IsSuspected", hidden), rules::Match::Unknown);
 }
 
 TEST_F(ValidSelectorSharesServerTest, AutomationOffDoesNotAutomate)

@@ -7,10 +7,12 @@
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
+#include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_trigger_offers.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -50,8 +52,11 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 // RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/trigger_mode.h>
+#include <libcockatrice/rules/trigger_spec.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -187,15 +192,53 @@ const char *kScripts[][2] = {
                "SVar:Combat:Mode$ Phase | Phase$ BeginCombat | ValidPlayer$ You | TriggerZones$ Command | "
                "Execute$ Heal\nSVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    // P5c: NotThisAbility$ -- the permanent this trigger returns must not set it off again.
+    {"phoenix", "Name:Test Phoenix\nManaCost:3 R\nTypes:Creature Phoenix\nPT:2/2\n"
+                "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Permanent.YouCtrl | "
+                "NotThisAbility$ True | TriggerZones$ Battlefield | Execute$ TrigLeave\n"
+                "SVar:TrigLeave:DB$ ChangeZone | Defined$ Self | Origin$ Battlefield | Destination$ Exile | "
+                "RememberChanged$ True | SubAbility$ DBReturn\n"
+                "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield\n"},
+    {"kodama", "Name:Test Kodama\nManaCost:2\nTypes:Artifact\n"
+               "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.Other+YouCtrl | "
+               "NotThisAbility$ True | TriggerZones$ Battlefield | Execute$ TrigReturn\n"
+               "SVar:TrigReturn:DB$ ChangeZone | Defined$ TriggeredCard | Origin$ Battlefield | Destination$ Exile | "
+               "RememberChanged$ True | SubAbility$ DBReturn\n"
+               "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield\n"},
+    {"handgate", "Name:Test Hand Gate\nManaCost:2\nTypes:Artifact\n"
+                 "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
+                 "IsPresent$ Card.ControlledBy TriggeredPlayer | PresentZone$ Hand | PresentCompare$ EQ0 | "
+                 "Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"exilegate", "Name:Test Exile Gate\nManaCost:2\nTypes:Artifact\n"
+                  "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Exile | "
+                  "IsPresent$ Card.Self+counters_GE1_DELAY | PresentZone$ Exile | Execute$ TrigLife\n"
+                  "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"gravegate", "Name:Test Grave Gate\nManaCost:2\nTypes:Artifact\n"
+                  "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
+                  "IsPresent$ Card.YouOwn | PresentZone$ Graveyard | PresentPlayer$ You | PresentCompare$ GE1 | "
+                  "Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"descent", "Name:Test Descent\nManaCost:2\nTypes:Artifact\n"
+                "T:Mode$ Phase | Phase$ End of Turn | ValidPlayer$ You.descended | TriggerZones$ Battlefield | "
+                "Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"czsvar", "Name:Test CZ Svar\nManaCost:2\nTypes:Artifact\n"
+               "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature | "
+               "CheckSVar$ X | SVarCompare$ GE2 | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+               "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\nSVar:X:Count$Valid Land.YouCtrl\n"},
+    {"solvedgate", "Name:Test Solved Gate\nManaCost:2\nTypes:Enchantment Case\n"
+                   "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
+                   "IsPresent$ Card.Self+!IsSolved | Execute$ TrigLife\n"
+                   "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bell",        "Test Bell",      "Test Clock",      "Test Watchman", "Test Herald",
-                             "Test Odd",         "Test Sweeper",   "Test Swarm Bell", "Test Gated",    "Test Landgate",
-                             "Test History",     "Test Bear",      "Test Morbid",     "Test Tax",      "Test Quest",
-                             "Test AnyLifeLost", "Test Leftgrave", "Test Anvil",      "Test Granter",  "Test Emblem"}) {
+    for (const char *name :
+         {"Test Bell",       "Test Bell",       "Test Clock",   "Test Watchman", "Test Herald",      "Test Odd",
+          "Test Sweeper",    "Test Swarm Bell", "Test Gated",   "Test Landgate", "Test History",     "Test Bear",
+          "Test Bear",       "Test Morbid",     "Test Tax",     "Test Quest",    "Test AnyLifeLost", "Test Leftgrave",
+          "Test Anvil",      "Test Granter",    "Test Emblem",  "Test Phoenix",  "Test Kodama",      "Test Hand Gate",
+          "Test Exile Gate", "Test Grave Gate", "Test Descent", "Test CZ Svar",  "Test Solved Gate"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -304,6 +347,51 @@ protected:
         }
         ADD_FAILURE() << "no " << name.toStdString();
         return nullptr;
+    }
+
+    /// Moves the first card called @p name from the library or hand to @p to (a zone name), outside any command.
+    static Server_Card *place(Server_Player *player, const QString &name, const char *to)
+    {
+        for (const char *from : {ZoneNames::DECK, ZoneNames::HAND}) {
+            const QList<Server_Card *> cards = zone(player, from)->getCards();
+            for (int index = 0; index < cards.size(); ++index) {
+                if (cards[index]->getName() != name || qstrcmp(from, to) == 0) {
+                    continue;
+                }
+                const QList<Server_Card *> before = zone(player, to)->getCards();
+                CardToMove move;
+                move.set_card_id(index); // hidden zones address a card by position
+                GameEventStorage ges;
+                EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0), Response::RespOk);
+                for (Server_Card *card : zone(player, to)->getCards()) {
+                    if (!before.contains(card)) {
+                        return card;
+                    }
+                }
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    /// A client's Command_MoveCard of @p cards in one command, from @p from to the same player's @p to. Only a move
+    /// inside a command offers the enters triggers it causes.
+    Response::ResponseCode
+    moveCmd(Server_Player *player, const QList<Server_Card *> &cards, const char *from, const char *to)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(player->getPlayerId());
+        cmd->set_start_zone(from);
+        for (const Server_Card *card : cards) {
+            cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        }
+        cmd->set_target_player_id(player->getPlayerId());
+        cmd->set_target_zone(to);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        GameEventStorage ges;
+        return player->processGameCommand(command, rc, ges);
     }
 
     Response::ResponseCode phase(Server_Player *player, int newPhase)
@@ -915,6 +1003,217 @@ TEST_F(PhaseTriggersTest, TriggeredPlayerIsTheTurnPlayerOfTheDrawStep)
     ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
     EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), handTurnPlayer + 1);
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handOwner);
+}
+
+// P5c: NotThisAbility$ -- only `True` is read; anything else keeps the trigger manual.
+TEST_F(PhaseTriggersTest, NotThisAbilityOnlyAcceptsTrue)
+{
+    const rules::TriggerSpec spec = rules::TriggerSpec::parse(rules::ScriptAbility::parse(
+        "Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+        "NotThisAbility$ True | Execute$ X"));
+    EXPECT_TRUE(spec.notThisAbility);
+    EXPECT_TRUE(spec.unsupported.isEmpty()) << spec.unsupported.join(", ").toStdString();
+    const rules::TriggerSpec bogus = rules::TriggerSpec::parse(rules::ScriptAbility::parse(
+        "Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+        "NotThisAbility$ Maybe | Execute$ X"));
+    EXPECT_FALSE(bogus.notThisAbility);
+    EXPECT_TRUE(bogus.unsupported.contains(QStringLiteral("trigger-param:ChangesZone.NotThisAbility")));
+}
+
+// A card moved to the battlefield by something else still sets a NotThisAbility$ trigger off.
+TEST_F(PhaseTriggersTest, NotThisAbilityKeepsEntriesFromOtherCauses)
+{
+    startGame();
+    Server_Card *phoenix = place(players[0], "Test Phoenix", ZoneNames::HAND);
+    ASSERT_NE(phoenix, nullptr);
+    ASSERT_EQ(moveCmd(players[0], {phoenix}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "a move the trigger did not make still sets it off";
+}
+
+// The permanent this trigger returned does not set it off again (Kodama of the East Tree).
+TEST_F(PhaseTriggersTest, NotThisAbilityDropsTheEntryItsOwnTriggerMade)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Kodama"), nullptr);
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::HAND);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_EQ(moveCmd(players[0], {bear}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    const QList<Server_Card *> tokens = offers(players[0]);
+    ASSERT_EQ(tokens.size(), 1) << "the bear entering sets the Kodama off";
+    Command_ResolveCard cmd;
+    cmd.set_card_id(tokens[0]->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "the bear its own trigger returned does not set it off again";
+}
+
+// ValidPlayer$ Player.controlsCard.IsRemembered: the turn player controls a card the Effect remembered.
+TEST_F(PhaseTriggersTest, ControlsRememberedCardIsAPhasePlayerFilter)
+{
+    const rules::TriggerSpec spec = rules::TriggerSpec::parse(rules::ScriptAbility::parse(
+        "Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player.controlsCard.IsRemembered | Execute$ X"));
+    EXPECT_TRUE(spec.unsupported.isEmpty()) << spec.unsupported.join(", ").toStdString();
+    const rules::TriggerEventRule *rule =
+        rules::TriggerModeRegistry::instance().ruleFor(rules::TriggerSpec::Event::Phase);
+    ASSERT_NE(rule, nullptr);
+    rules::TriggerContext context;
+    context.phase = 1;
+    EXPECT_FALSE(rule->matches(spec, context));
+    context.turnPlayerControlsRemembered = true;
+    EXPECT_TRUE(rule->matches(spec, context));
+}
+
+// The server's ChangesZone NotThisAbility$ decision: only the resolve of that watcher's own trigger, and only
+// for the card that resolve moved or made, is dropped.
+TEST_F(PhaseTriggersTest, ResolveCausedEventMatchesOnlyTheOwnTriggerAndCard)
+{
+    ResolveRecord record;
+    record.spellSnapshot.offeredTriggerSourceId = 5;
+    ResolveUndoStep step;
+    step.kind = ResolveUndoStep::Handler;
+    step.cardId = 9;
+    record.steps.append(step);
+    EXPECT_TRUE(serverrules::resolveCausedEvent(record, 5, 9));
+    EXPECT_FALSE(serverrules::resolveCausedEvent(record, 6, 9)) << "another source";
+    EXPECT_FALSE(serverrules::resolveCausedEvent(record, 5, 10)) << "another card";
+    ResolveRecord folded;
+    folded.members.push_back(record);
+    EXPECT_TRUE(serverrules::resolveCausedEvent(folded, 5, 9)) << "a folded member";
+
+    ResolveRecord token;
+    token.spellSnapshot.offeredTriggerSourceId = 5;
+    ResolveUndoStep made;
+    made.kind = ResolveUndoStep::CreateTokens;
+    made.createdTokenIds = {12};
+    token.steps.append(made);
+    EXPECT_TRUE(serverrules::resolveCausedEvent(token, 5, 12)) << "a token the resolve made";
+}
+
+TEST_F(PhaseTriggersTest, HandZonePresenceCountsTheTurnPlayersHand)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Hand Gate"), nullptr);
+    ASSERT_NE(place(players[0], "Forest", ZoneNames::HAND), nullptr);
+    ASSERT_EQ(phase(players[0], 1), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "a non-empty hand is not EQ0";
+}
+
+TEST_F(PhaseTriggersTest, EmptyHandOpensTheHandZoneGate)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Hand Gate"), nullptr);
+    while (!zone(players[0], ZoneNames::HAND)->getCards().isEmpty()) {
+        CardToMove move;
+        move.set_card_id(zone(players[0], ZoneNames::HAND)->getCards().first()->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::HAND), {&move},
+                                       zone(players[0], ZoneNames::GRAVE), 0, 0),
+                  Response::RespOk);
+    }
+    ASSERT_EQ(phase(players[0], 1), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
+TEST_F(PhaseTriggersTest, ExileZonePresenceReadsTheSelfCardWithCounters)
+{
+    startGame();
+    Server_Card *gate = place(players[0], "Test Exile Gate", ZoneNames::EXILE);
+    ASSERT_NE(gate, nullptr);
+    ASSERT_TRUE(gate->setCounterWithType(gate->counterIdForType(QStringLiteral("DELAY")), QStringLiteral("DELAY"), 1));
+    ASSERT_EQ(phase(players[0], 1), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
+TEST_F(PhaseTriggersTest, ExileZonePresenceWithoutTheCounterIsEmpty)
+{
+    startGame();
+    ASSERT_NE(place(players[0], "Test Exile Gate", ZoneNames::EXILE), nullptr);
+    ASSERT_EQ(phase(players[0], 1), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+TEST_F(PhaseTriggersTest, GraveyardPresenceCountsYourOwnCards)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Grave Gate"), nullptr);
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    CardToMove move;
+    move.set_card_id(bear->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE),
+                                   0, 0),
+              Response::RespOk);
+    ASSERT_EQ(phase(players[0], 1), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
+TEST_F(PhaseTriggersTest, DescendedGateStaysClosedWithoutAGraveyardCard)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Descent"), nullptr);
+    ASSERT_EQ(phase(players[0], 10), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "nothing went to a graveyard this turn";
+}
+
+TEST_F(PhaseTriggersTest, DescendedGateOpensAfterAPermanentWentToYourGraveyard)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Descent"), nullptr);
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    CardToMove move;
+    move.set_card_id(bear->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE),
+                                   0, 0),
+              Response::RespOk);
+    ASSERT_EQ(phase(players[0], 10), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
+TEST_F(PhaseTriggersTest, ChangesZoneCheckSVarGatesTheEntryOffer)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test CZ Svar"), nullptr);
+    ASSERT_NE(put(players[0], "Forest"), nullptr);
+    Server_Card *first = place(players[0], "Test Bear", ZoneNames::HAND);
+    ASSERT_NE(first, nullptr);
+    ASSERT_EQ(moveCmd(players[0], {first}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "one land is below GE2";
+    ASSERT_NE(put(players[0], "Forest"), nullptr);
+    Server_Card *second = place(players[0], "Test Bear", ZoneNames::HAND);
+    ASSERT_NE(second, nullptr);
+    ASSERT_EQ(moveCmd(players[0], {second}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
+TEST_F(PhaseTriggersTest, P5cSliceScriptsAreSupported)
+{
+    for (const char *name : {"Test Phoenix", "Test Kodama", "Test CZ Svar", "Test Hand Gate", "Test Exile Gate",
+                             "Test Grave Gate", "Test Descent"}) {
+        const auto found = server.library.find(name);
+        ASSERT_TRUE(found) << name;
+        const rules::FaceSupport support = rules::checkSupport(found.script->faces[found.face]);
+        for (const rules::AbilitySupport &a : support.abilities) {
+            EXPECT_TRUE(a.supported) << name << " " << a.source.toStdString() << ": "
+                                     << a.reasons.join(", ").toStdString();
+        }
+    }
+}
+
+TEST_F(PhaseTriggersTest, SolvedCaseSelectorStaysManual)
+{
+    const auto found = server.library.find("Test Solved Gate");
+    ASSERT_TRUE(found);
+    const rules::FaceSupport support = rules::checkSupport(found.script->faces[found.face]);
+    bool refused = false;
+    for (const rules::AbilitySupport &a : support.abilities) {
+        if (a.source == QLatin1String("T:0")) {
+            refused = !a.supported && !a.reasons.isEmpty();
+        }
+    }
+    EXPECT_TRUE(refused) << "the server tracks no solved state";
 }
 
 } // namespace

@@ -133,6 +133,7 @@ const char *kScripts[][2] = {
                   "A:SP$ TargetOnly | ValidTgts$ Card | TgtZone$ Exile | SubAbility$ DBDraw\n"
                   "SVar:DBDraw:DB$ Draw | NumCards$ 1\n"},
     {"insight", "Name:Test Insight\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 2\n"},
+    {"flasher", "Name:Test Flasher\nManaCost:1 R\nTypes:Instant\nK:Flashback:1 R\nA:SP$ Draw | NumCards$ 1\n"},
     {"decay", "Name:Test Decay\nManaCost:B G\nTypes:Instant\nK:CantBeCountered\nA:SP$ Draw | NumCards$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"waste", "Name:Test Waste\nTypes:Land\n"},
@@ -149,11 +150,12 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Reprieve",         "Sink into Stupor",   "Test Banish",        "Test Tuck",         "Test Topdeck",
-          "Test Second",      "Test Insight",       "Test Insight",       "Test Decay",        "Test Waste",
-          "Sink into Stupor", "Test Grave Counter", "Test Exile Counter", "Test Both Counter", "Test Remove Counter",
-          "Test Add Remove",  "Test Pick Spell",    "Test Pick Exile",    "Test Shifting",     "Test Reanimator"}) {
+    for (const char *name : {"Reprieve",           "Sink into Stupor",   "Test Banish",       "Test Tuck",
+                             "Test Topdeck",       "Test Second",        "Test Insight",      "Test Insight",
+                             "Test Flasher",       "Test Decay",         "Test Waste",        "Sink into Stupor",
+                             "Test Grave Counter", "Test Exile Counter", "Test Both Counter", "Test Remove Counter",
+                             "Test Add Remove",    "Test Pick Spell",    "Test Pick Exile",   "Test Shifting",
+                             "Test Reanimator"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 60; ++i) {
@@ -178,6 +180,13 @@ QList<Event_GameLogNotice> noticesOf(const GameEventStorage &ges, Event_GameLogN
 QString refusalOf(const GameEventStorage &ges)
 {
     const auto refused = noticesOf(ges, Event_GameLogNotice::RESOLVE_REFUSED);
+    return refused.isEmpty() ? QString() : QString::fromStdString(refused.first().reason());
+}
+
+/// The reason an undo was refused, from the notice it sent (empty when it was not refused).
+QString undoRefusalOf(const GameEventStorage &ges)
+{
+    const auto refused = noticesOf(ges, Event_GameLogNotice::UNDO_RESOLVE_FAILED);
     return refused.isEmpty() ? QString() : QString::fromStdString(refused.first().reason());
 }
 
@@ -308,6 +317,30 @@ protected:
         ResponseContainer rc(0);
         GameEventStorage ges;
         return player->cmdCreateArrow(cmd, rc, ges);
+    }
+
+    /// Moves the first card called @p name from @p from to @p to and returns it there (a cast from the graveyard
+    /// when from is the graveyard and to the stack).
+    static Server_Card *putFrom(Server_Player *player, const QString &name, const char *from, const char *to)
+    {
+        const QList<Server_Card *> cards = zone(player, from)->getCards();
+        for (int i = 0; i < cards.size(); ++i) {
+            if (cards[i]->getName() != name) {
+                continue;
+            }
+            const QList<Server_Card *> before = zone(player, to)->getCards();
+            CardToMove move;
+            move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
+            GameEventStorage ges;
+            EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0), Response::RespOk);
+            for (Server_Card *moved : zone(player, to)->getCards()) {
+                if (!before.contains(moved)) {
+                    return moved;
+                }
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString() << " in " << from;
+        return nullptr;
     }
 
     static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
@@ -468,6 +501,73 @@ TEST_F(TgtZoneStackTest, ExileRemembersAndUndoRestores)
     ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
     EXPECT_EQ(count(players[1], ZoneNames::EXILE), 0);
     EXPECT_EQ(count(players[1], ZoneNames::STACK, "Test Insight"), 1);
+}
+
+TEST_F(TgtZoneStackTest, ReprieveExilesAFlashbackSpellInsteadOfReturningIt)
+{
+    startGame();
+    put(players[1], "Test Flasher", ZoneNames::GRAVE);
+    Server_Card *victim = putFrom(players[1], "Test Flasher", ZoneNames::GRAVE, ZoneNames::STACK);
+    ASSERT_NE(victim, nullptr);
+    ASSERT_EQ(victim->getCastFromZone(), QString(ZoneNames::GRAVE));
+    Server_Card *reprieve = put(players[0], "Reprieve", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], reprieve, victim), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], reprieve, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Flasher"), 1) << "flashback exiles it instead";
+    EXPECT_EQ(count(players[1], ZoneNames::HAND, "Test Flasher"), 0);
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    Server_Card *back = nullptr;
+    for (Server_Card *card : zone(players[1], ZoneNames::STACK)->getCards()) {
+        if (card->getName() == "Test Flasher") {
+            back = card;
+        }
+    }
+    ASSERT_NE(back, nullptr);
+    EXPECT_EQ(back->getCastFromZone(), QString(ZoneNames::GRAVE)) << "LKI: it was cast from the graveyard";
+}
+
+TEST_F(TgtZoneStackTest, ReprieveReturnsAnEscapedSpellToHand)
+{
+    // Cast from the graveyard without Flashback (Escape): nothing exiles it.
+    startGame();
+    put(players[1], "Test Insight", ZoneNames::GRAVE);
+    Server_Card *victim = putFrom(players[1], "Test Insight", ZoneNames::GRAVE, ZoneNames::STACK);
+    ASSERT_NE(victim, nullptr);
+    ASSERT_EQ(victim->getCastFromZone(), QString(ZoneNames::GRAVE));
+    Server_Card *reprieve = put(players[0], "Reprieve", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], reprieve, victim), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], reprieve, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::HAND, "Test Insight"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Insight"), 0);
+}
+
+TEST_F(TgtZoneStackTest, BanishMovesAFaceDownSpellWithoutRevealingIt)
+{
+    startGame();
+    Server_Card *victim = put(players[1], "Test Insight", ZoneNames::STACK);
+    ASSERT_NE(victim, nullptr);
+    victim->setFaceDown(true);
+    Server_Card *banish = put(players[0], "Test Banish", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], banish, victim), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], banish, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    const QList<Server_Card *> exiled = zone(players[1], ZoneNames::EXILE)->getCards();
+    ASSERT_EQ(exiled.size(), 1);
+    EXPECT_TRUE(exiled.first()->getFaceDown()) << "it moves without revealing its face";
+    GameEventStorage undo;
+    const Response::ResponseCode undone = undoResolve(players[0], undo);
+    ASSERT_EQ(undone, Response::RespOk) << undoRefusalOf(undo).toStdString();
+    Server_Card *back = nullptr;
+    for (Server_Card *card : zone(players[1], ZoneNames::STACK)->getCards()) {
+        if (card->getName() == "Test Insight") {
+            back = card;
+        }
+    }
+    ASSERT_NE(back, nullptr);
+    EXPECT_TRUE(back->getFaceDown());
 }
 
 TEST_F(TgtZoneStackTest, LibraryTopAndBottomAndUndo)

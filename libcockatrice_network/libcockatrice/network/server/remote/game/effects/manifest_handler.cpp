@@ -150,6 +150,62 @@ private:
     QList<int> graveyard;
 };
 
+/// MANIFEST-DEFINED: manifests cards taken from the Remembered set. Each card leaves the zone it is in (usually exile
+/// or the library) and enters @p player's battlefield face down; undo puts each card back where it was, face down
+/// again if it was.
+class ManifestRememberedEffect : public PlannedEffect
+{
+public:
+    ManifestRememberedEffect(Server_Player *_player, QList<Server_Card *> _cards)
+        : player(_player), cards(std::move(_cards))
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+        if (!table) {
+            return;
+        }
+        for (Server_Card *card : cards) {
+            Server_CardZone *from = card ? card->getZone() : nullptr;
+            if (!from || from == table || !from->getPlayer()) {
+                continue; // moved since the plan, or already a permanent
+            }
+            const int ownerId = from->getPlayer()->getPlayerId();
+            const int slot = int(from->getCards().indexOf(card));
+            const bool faceDown = card->getFaceDown();
+            const int fromId = card->getId();
+            CardToMove move;
+            // A hidden zone addresses its cards by position, every other zone by id.
+            move.set_card_id(from->getType() == ServerInfo_Zone::HiddenZone ? slot : fromId);
+            move.set_face_down(true);
+            if (mutators::moveCard(player, ges, from, {&move}, table, 0, kAutoTableRow) != Response::RespOk) {
+                continue;
+            }
+            // A face-down move gives the card a new id in the zone it landed in.
+            if (!table->getCard(card->getId())) {
+                continue;
+            }
+            ResolveUndoStep step;
+            step.kind = ResolveUndoStep::Handler;
+            step.handler = kManifest;
+            step.playerId = ownerId;
+            step.cardId = card->getId();
+            step.data.insert(QStringLiteral("origin"), from->getName());
+            step.data.insert(QStringLiteral("fromId"), fromId);
+            step.data.insert(QStringLiteral("slot"), slot);
+            step.data.insert(QStringLiteral("faceDown"), faceDown);
+            step.data.insert(QStringLiteral("holder"), player->getPlayerId());
+            undoSteps.append(step);
+        }
+    }
+
+private:
+    Server_Player *player;
+    QList<Server_Card *> cards;
+};
+
 class IncubateEffect : public PlannedEffect
 {
 public:
@@ -177,10 +233,9 @@ public:
         tokenStep.createdTokenIds.append(token->getId());
         undoSteps.append(tokenStep);
         // COUNTER-WRITERS: the token enters with its counters, so the counter lines of the battlefield change them.
-        const int counters =
-            library ? effectsupport::replacedCounterCount(*library, players, token, caster, QStringLiteral("+1/+1"),
-                                                          amount, caster)
-                    : amount;
+        const int counters = library ? effectsupport::replacedCounterCount(*library, players, token, caster,
+                                                                           QStringLiteral("+1/+1"), amount, caster)
+                                     : amount;
         if (counters < 1) {
             return; // incubate 0: the Incubator token with no counters (CR 701.53a)
         }
@@ -267,6 +322,30 @@ public:
             return QStringLiteral("%1 can't remember its cards here yet").arg(link.api);
         }
         const bool dread = link.api == QLatin1String("ManifestDread");
+        // MANIFEST-DEFINED: `Defined$ Remembered` manifests the cards an earlier link remembered instead of the top
+        // of the library, `Amount$` limiting how many (all of them without it).
+        const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+        if (!defined.isEmpty()) {
+            if (defined != QLatin1String("Remembered")) {
+                return QStringLiteral("%1 can't manifest %2 yet").arg(link.api, defined);
+            }
+            if (dread || targetsPlayers) {
+                return QStringLiteral("%1 of a Remembered set is not resolved by the server yet").arg(link.api);
+            }
+            if (!ctx.remembered || !ctx.remembered->produced) {
+                return QStringLiteral("Manifest has no Remembered cards to read here");
+            }
+            if (manifesters.size() != 1) {
+                return QStringLiteral("Manifest of a Remembered set needs one player");
+            }
+            int limit = -1; // no Amount$: every remembered card
+            if (link.has(QStringLiteral("Amount")) &&
+                (!effectsupport::amountOf(link, QStringLiteral("Amount"), ctx, &limit, QStringLiteral("1")) ||
+                 limit < 0)) {
+                return QStringLiteral("Manifest with a computed amount is not resolved by the server yet");
+            }
+            return planRemembered(ctx, out, manifesters.first(), limit, remember);
+        }
         int amount = 1;
         if (!dread && (!effectsupport::amountOf(link, QStringLiteral("Amount"), ctx, &amount, QStringLiteral("1")) ||
                        amount < 0)) { // a computed 0 manifests nothing
@@ -284,6 +363,37 @@ public:
                 return why;
             }
         }
+        return {};
+    }
+
+    /// MANIFEST-DEFINED: plans the face-down entry of up to @p limit cards of the Remembered set (@p limit below 0:
+    /// all of them) under @p player's control.
+    QString
+    planRemembered(const EffectPlanContext &ctx, EffectPlan &out, Server_Player *player, int limit, bool remember) const
+    {
+        QList<Server_Card *> picked;
+        for (Server_Card *card : ctx.remembered->cards) {
+            if (limit >= 0 && picked.size() >= limit) {
+                break;
+            }
+            if (!card || !card->getZone() || card->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+                continue; // gone, or already a permanent: nothing to manifest
+            }
+            picked.append(card);
+        }
+        if (picked.isEmpty()) {
+            return {};
+        }
+        if (remember) {
+            // The cards keep their object across zones, so a later link finds them on the battlefield (face down).
+            for (Server_Card *card : picked) {
+                if (!ctx.remembered->cards.contains(card)) {
+                    ctx.remembered->cards.append(card);
+                }
+                ctx.remembered->enteringBattlefield.insert(card, player);
+            }
+        }
+        out.effects.append(std::make_shared<ManifestRememberedEffect>(player, picked));
         return {};
     }
 
@@ -356,6 +466,23 @@ public:
 
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
     {
+        if (step.data.contains(QStringLiteral("fromId"))) {
+            // MANIFEST-DEFINED: the card must still be face down on the manifester's battlefield.
+            Server_Player *owner = findLivePlayer(game, step.playerId);
+            Server_Player *holder = findLivePlayer(game, step.data.value(QStringLiteral("holder")).toInt());
+            Server_CardZone *to =
+                owner ? owner->getZones().value(step.data.value(QStringLiteral("origin")).toString()) : nullptr;
+            Server_CardZone *table = holder ? holder->getZones().value(ZoneNames::TABLE) : nullptr;
+            Server_Card *card = table ? table->getCard(step.cardId) : nullptr;
+            if (!owner || !to) {
+                return QStringLiteral("the player whose card was manifested is no longer in the game");
+            }
+            if (!card || !card->getFaceDown()) {
+                return QStringLiteral(
+                    "a card manifested from the Remembered set has left the battlefield or was turned face up");
+            }
+            return {};
+        }
         Server_Player *p = findLivePlayer(game, step.playerId);
         if (!p) {
             return QStringLiteral("the player who manifested is no longer in the game");
@@ -374,6 +501,10 @@ public:
 
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
     {
+        if (step.data.contains(QStringLiteral("fromId"))) {
+            undoRemembered(game, step, ges);
+            return;
+        }
         Server_Player *p = findLivePlayer(game, step.playerId);
         Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
         const QStringList placed = step.data.value(QStringLiteral("placed")).toStringList();
@@ -385,6 +516,45 @@ public:
             move.set_card_id(placed[i].mid(1).toInt());
             move.set_face_down(false);
             mutators::moveCard(p, ges, zone, {&move}, deck, 0, 0, false);
+        }
+    }
+
+    /// MANIFEST-DEFINED: puts a manifested card back into the zone it came from, at its slot, face down again if it
+    /// was.
+    static void undoRemembered(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges)
+    {
+        Server_Player *owner = findLivePlayer(game, step.playerId);
+        Server_Player *holder = findLivePlayer(game, step.data.value(QStringLiteral("holder")).toInt());
+        Server_CardZone *to =
+            owner ? owner->getZones().value(step.data.value(QStringLiteral("origin")).toString()) : nullptr;
+        Server_CardZone *table = holder ? holder->getZones().value(ZoneNames::TABLE) : nullptr;
+        Server_Card *card = table ? table->getCard(step.cardId) : nullptr;
+        if (!card || !to) {
+            return;
+        }
+        if (holder != owner) {
+            // The card entered under another player's control: go back to its owner's battlefield first (only the
+            // battlefield can change controllers), then to the zone it came from.
+            Server_CardZone *ownerTable = owner->getZones().value(ZoneNames::TABLE);
+            if (!ownerTable) {
+                return;
+            }
+            CardToMove hop;
+            hop.set_card_id(card->getId());
+            if (mutators::moveCard(holder, ges, table, {&hop}, ownerTable, 0, 0) != Response::RespOk) {
+                return;
+            }
+            table = ownerTable;
+        }
+        CardToMove back;
+        back.set_card_id(card->getId()); // a control change or a face-down move gives it a new id
+        back.set_face_down(step.data.value(QStringLiteral("faceDown")).toBool());
+        const int slot = qMin(step.data.value(QStringLiteral("slot")).toInt(), int(to->getCards().size()));
+        mutators::moveCard(owner, ges, table, {&back}, to, slot, 0, false);
+        // The move may have given the card another id; the earlier undo steps of this resolve still name the one it
+        // had in the origin zone (a stacked card keeps its stack order, so it is left alone there).
+        if (card->getZone() == to && to->getName() != QLatin1String(ZoneNames::STACK)) {
+            card->setId(step.data.value(QStringLiteral("fromId")).toInt());
         }
     }
 };

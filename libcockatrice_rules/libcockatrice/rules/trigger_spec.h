@@ -96,7 +96,9 @@ struct TriggerSpec
         EnchantedPlayer,     ///< Phase triggers: `Player.EnchantedBy`, the player the source enchants
         EnchantedOpponent,   ///< Phase triggers: `Opponent.EnchantedBy`, that player when an opponent of the controller
         EnchantedController, ///< Phase triggers: `Player.EnchantedController`, who controls the enchanted permanent
-        Remembered ///< Phase triggers of an Effect: `Player.IsRemembered`, a player the effect remembered (F3-10)
+        Remembered, ///< Phase triggers of an Effect: `Player.IsRemembered`, a player the effect remembered (F3-10)
+        ControlsRememberedCard ///< Phase triggers of an Effect: `Player.controlsCard.IsRemembered`, the turn player
+                               ///< controls a card the effect remembered
     };
 
     Event event = Event::None;
@@ -192,6 +194,9 @@ struct TriggerSpec
     TriggerSelfState selfState; ///< ChangesZone: `IsSaddled` / `wasCastByYou` lifted out of `ValidCard$`
     bool damagedBySource =
         false; ///< ChangesZone (dies): `DamagedBy` lifted out of `ValidCard$`; this turn's damage from the watcher
+    /// ChangesZone: `NotThisAbility$ True`, the card did not change zone because of this trigger's own ability
+    /// (Kodama of the East Tree: the permanent its effect put onto the battlefield does not set it off again).
+    bool notThisAbility = false;
     bool staticCleanup = false; ///< Any chain-checked mode: `Static$ True` bookkeeping (a Cleanup-only chain, checked
                                 ///< by checkTrigger); never offered
     bool staticRuns = false;    ///< M1-2: a `Static$ True` line of an event the server runs at the end of the command

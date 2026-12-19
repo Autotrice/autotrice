@@ -22,13 +22,16 @@ struct TriggerContext
     bool turnPlayerIsEnchanted = false;  ///< Phase events: the watcher enchants the turn player
     bool turnPlayerControlsEnchanted = false; ///< Phase events: the turn player controls what the watcher enchants
     bool turnPlayerIsRemembered = false;      ///< Phase events: the turn player is a player the effect remembered
-    CardFacts facts;                          ///< Entered / Dies / Attacks events: the card as the watcher sees it
+    /// Phase events: the turn player controls a card the effect remembered (`Player.controlsCard.IsRemembered`),
+    /// read only for an Effect's own trigger, which alone knows its remembered set.
+    bool turnPlayerControlsRemembered = false;
+    CardFacts facts;          ///< Entered / Dies / Attacks events: the card as the watcher sees it
     CardFacts attachedTarget; ///< Attached events: the permanent the source became attached to, as the watcher sees it
     SpellFacts spell;         ///< SpellCast events: the spell, with youControl set for the watcher
-    bool casterIsController = false;          ///< SpellCast events: the watcher's controller cast the spell
-    bool casterIsTurnPlayer = false;          ///< SpellCast events: the caster is the player whose turn it is
-    bool turnPlayerKnown = false;  ///< SpellCast events: whose turn it is is known (casterIsTurnPlayer is meaningful)
-    QList<SpellFacts> castHistory; ///< SpellCast events: spells the caster cast this turn up to this one
+    bool casterIsController = false; ///< SpellCast events: the watcher's controller cast the spell
+    bool casterIsTurnPlayer = false; ///< SpellCast events: the caster is the player whose turn it is
+    bool turnPlayerKnown = false;    ///< SpellCast events: whose turn it is is known (casterIsTurnPlayer is meaningful)
+    QList<SpellFacts> castHistory;   ///< SpellCast events: spells the caster cast this turn up to this one
     bool spellTargetEvent =
         false; ///< SpellCast events: a target of the spell was just chosen (TargetsValid$ triggers only)
     bool spellPaidEvent =
