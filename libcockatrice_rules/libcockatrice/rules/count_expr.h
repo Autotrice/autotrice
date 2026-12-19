@@ -38,6 +38,9 @@ struct BoardView
     PowerExtremes powerExtremes;
     QList<CardFacts> yourGraveyard;
     QList<CardFacts> oppGraveyards; ///< every opponent's graveyard together
+    /// Cards on the stack, every player's stack objects together (`Count$ValidStack <selector>`); the resolving
+    /// spell itself is one of them.
+    QList<CardFacts> stackCards;
     /// Cards in exile (`Count$ValidExile`); only meaningful when exileKnown, which the server sets once it lists them.
     QList<CardFacts> yourExile;
     QList<CardFacts> oppExiles; ///< every opponent's exile together

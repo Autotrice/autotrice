@@ -83,7 +83,6 @@ public:
     }
 };
 
-
 class ScriptedServer : public FakeServer
 {
 public:
@@ -119,6 +118,8 @@ const char *kScripts[][2] = {
                  "A:SP$ Surveil | Amount$ X\nSVar:X:Count$Valid Creature.YouCtrl\n"},
     {"damagex", "Name:Test Damage X\nManaCost:R\nTypes:Instant\n"
                 "A:SP$ DealDamage | Defined$ Player.Opponent | NumDmg$ X\nSVar:X:Count$Valid Creature.YouCtrl\n"},
+    {"damagestack", "Name:Test Damage Stack\nManaCost:R\nTypes:Instant\n"
+                    "A:SP$ DealDamage | Defined$ Player.Opponent | NumDmg$ X\nSVar:X:Count$ValidStack Card\n"},
     {"incubatex", "Name:Test Incubate X\nManaCost:2 U\nTypes:Sorcery\n"
                   "A:SP$ Incubate | Amount$ X\nSVar:X:Count$Valid Creature.YouCtrl\n"},
     {"storecalc", "Name:Test Store Calc\nManaCost:1\nTypes:Sorcery\n"
@@ -137,7 +138,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name :
          {"Abzan Monument", "Bulk Up", "Test Wall", "Test Golem", "Test Search X", "Test Dig X", "Test Surveil X",
-          "Test Damage X", "Test Incubate X", "Test Store Calc", "Test Target Max"}) {
+          "Test Damage X", "Test Damage Stack", "Test Incubate X", "Test Store Calc", "Test Target Max"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -163,7 +164,8 @@ protected:
     void SetUp() override
     {
         rng = &testRng;
-        server.library.addTokenScript("w_x_x_spirit", "Name:Spirit Token\nManaCost:no cost\nTypes:Creature Spirit\nPT:*/*\nColors:white\n");
+        server.library.addTokenScript(
+            "w_x_x_spirit", "Name:Spirit Token\nManaCost:no cost\nTypes:Creature Spirit\nPT:*/*\nColors:white\n");
         server.library.addTokenScript("incubator_c_0_0_a_phyrexian",
                                       "Name:Incubator Token\nManaCost:no cost\nTypes:Artifact Incubator\nOracle:\n");
         for (const auto &script : kScripts) {
@@ -576,4 +578,18 @@ TEST_F(ExprCount2Test, TargetMaxIsACountExpression)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(powerBonusOn(bear), 0);
     EXPECT_EQ(powerBonusOn(wall), 0);
+}
+
+// Count$ValidStack counts the stack objects (the resolving spell included), which a TargetMax$ X reads.
+TEST_F(ExprCount2Test, DealDamageNumDmgCountsTheStack)
+{
+    startGame();
+    Server_Card *spell = put(players[0], QStringLiteral("Test Damage Stack"), ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    put(players[0], QStringLiteral("Test Bear"), ZoneNames::STACK);
+    put(players[0], QStringLiteral("Test Wall"), ZoneNames::STACK);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    EXPECT_EQ(lifeOf(players[1]), 37); // the damage spell and two other stack objects
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(lifeOf(players[1]), 40);
 }
