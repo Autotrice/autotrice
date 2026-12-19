@@ -288,3 +288,110 @@ TEST(DamageRunchainSpecTest, DoublingBodyIsAlreadyADamageAmountLine)
     EXPECT_EQ(spec.kind, ReplacementSpec::DamageAmountLine);
     EXPECT_EQ(spec.damageAmount.mode, ReplacementSpec::DamageAmount::Double);
 }
+
+// S2b: DmgTwice is one body with many filters. The shapes below are the real cards' filters, split into what the
+// damage check reads and what it doesn't (the rest stays manual).
+namespace
+{
+ReplacementSpec twice(const QString &filters)
+{
+    return parseLine(QStringLiteral("Event$ DamageDone | ActiveZones$ Battlefield | ") + filters +
+                         QStringLiteral(" | ReplaceWith$ DmgTwice"),
+                     QStringLiteral("SVar:DmgTwice:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ X\n"
+                                    "SVar:X:ReplaceCount$DamageAmount/Twice"));
+}
+} // namespace
+
+TEST(DamageRunchainSpecTest, DoublingBodyReadsEveryBodyForm)
+{
+    // The amount is named directly, or through one or two SVars (The Sound of Drums, Goblin Goliath).
+    for (const QString &svars :
+         {QStringLiteral("SVar:DmgTwice:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ X\n"
+                         "SVar:X:ReplaceCount$DamageAmount/Twice"),
+          QStringLiteral("SVar:DmgTwice:DB$ ReplaceEffect | VarName$ DamageAmount | "
+                         "VarValue$ ReplaceCount$DamageAmount/Twice"),
+          QStringLiteral("SVar:DmgTwice:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ Y\n"
+                         "SVar:Y:ReplaceCount$DamageAmount/Twice")}) {
+        const ReplacementSpec spec = parseLine(
+            QStringLiteral("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ DmgTwice"),
+            svars);
+        EXPECT_EQ(spec.kind, ReplacementSpec::DamageAmountLine) << svars.toStdString();
+        EXPECT_EQ(spec.damageAmount.mode, ReplacementSpec::DamageAmount::Double) << svars.toStdString();
+    }
+}
+
+TEST(DamageRunchainSpecTest, DoublingBodyReadsTheFilterShapesTheServerEvaluates)
+{
+    for (const char *filters : {
+             "ValidSource$ Card,Emblem | ValidTarget$ Permanent,Player",         // Furnace of Rath
+             "ValidSource$ Creature.YouCtrl | ValidTarget$ Permanent,Player",    // Absorbing Man and Titania
+             "ValidSource$ Card.YouCtrl,Emblem.YouCtrl | ValidTarget$ Opponent", // Fiendish Duo
+             "ValidSource$ Card,Emblem | ValidTarget$ You",                      // Goldnight Castigator
+             "ValidSource$ Card,Emblem | ValidTarget$ Card.Self",                // Goldnight Castigator (itself)
+             "ValidSource$ Card.YouCtrl,Emblem.YouCtrl | ValidTarget$ Permanent.OppCtrl,Opponent | IsCombat$ False",
+             // Solphim, Mayhem Dominus
+             "ValidSource$ Card.YouCtrl,Emblem.YouCtrl | ValidTarget$ Permanent,Player | Hellbent$ True",
+             // Anthem of Rakdos
+             "ValidSource$ Creature.YouCtrl+counters_GE1_P1P1 | ValidTarget$ Permanent,Player", // Uncivil Unrest
+             "ValidSource$ Creature.EquippedBy",                                                // Mjölnir
+             "ValidSource$ Instant.YouCtrl,Sorcery.YouCtrl",                                    // Fire Servant
+         }) {
+        const ReplacementSpec spec = twice(QString::fromLatin1(filters));
+        EXPECT_EQ(spec.kind, ReplacementSpec::DamageAmountLine) << filters;
+        EXPECT_TRUE(spec.isApplied()) << filters;
+        EXPECT_EQ(spec.damageAmount.mode, ReplacementSpec::DamageAmount::Double) << filters;
+        EXPECT_TRUE(spec.damageAmount.filter.permanentSupported()) << filters;
+    }
+}
+
+TEST(DamageRunchainSpecTest, DoublingBodyStaysRefusedWhereTheServerCantReadTheFilter)
+{
+    // Curse of Bloodletting: the player the Aura enchants is no target form the damage check reads.
+    EXPECT_EQ(twice(QStringLiteral("ValidTarget$ Player.EnchantedBy")).kind, ReplacementSpec::Unsupported);
+    // Bitter Feud: a source controlled by a chosen or remembered player, and the other chosen player.
+    EXPECT_EQ(twice(QStringLiteral("ValidSource$ Card.RememberedPlayerCtrl,Emblem.RememberedPlayerCtrl | "
+                                   "ValidTarget$ Permanent.ChosenCtrl,Player.Chosen"))
+                  .kind,
+              ReplacementSpec::Unsupported);
+    EXPECT_EQ(twice(QStringLiteral("ValidSource$ Card.ChosenCtrl,Emblem.ChosenCtrl | "
+                                   "ValidTarget$ Permanent.RememberedPlayerCtrl,Player.IsRemembered"))
+                  .kind,
+              ReplacementSpec::Unsupported);
+    // Sawhorn Nemesis, The Countdown Is at One, Lightning, Army of One.
+    EXPECT_EQ(twice(QStringLiteral("ValidSource$ Card,Emblem | ValidTarget$ Permanent.ChosenCtrl,Player.Chosen")).kind,
+              ReplacementSpec::Unsupported);
+    EXPECT_EQ(twice(QStringLiteral("ValidTarget$ Player.IsRemembered")).kind, ReplacementSpec::Unsupported);
+    // Obosh, the Preypiercer: a CMC filter the card selector does not read yet.
+    EXPECT_EQ(twice(QStringLiteral("ValidSource$ Card.YouCtrl+cmcM21 | ValidTarget$ Permanent,Player")).kind,
+              ReplacementSpec::Unsupported);
+}
+
+TEST(DamageRunchainSpecTest, DoublingBodyHeldByAnEffectStaysRefused)
+{
+    // Approach My Molten Realm, Goblin Goliath, Mishra, Stronghold Furnace: the doubling is in the Command zone,
+    // where the damage check reads no amount line.
+    for (const char *filters :
+         {"ValidSource$ Card,Emblem | ValidTarget$ Permanent,Player",
+          "ValidSource$ Card.YouCtrl,Emblem.YouCtrl | ValidTarget$ Opponent", "ValidSource$ Creature.YouCtrl"}) {
+        const ReplacementSpec spec =
+            parseLine(QStringLiteral("Event$ DamageDone | ActiveZones$ Command | ") + QString::fromLatin1(filters) +
+                          QStringLiteral(" | ReplaceWith$ DmgTwice"),
+                      QStringLiteral("SVar:DmgTwice:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ X\n"
+                                     "SVar:X:ReplaceCount$DamageAmount/Twice"));
+        EXPECT_EQ(spec.kind, ReplacementSpec::Unsupported) << filters;
+    }
+}
+
+TEST(DamageRunchainSpecTest, DoublingBodyWithAFollowUpLinkStaysUnsupported)
+{
+    // Desperate Gambit / Impulsive Maneuvers: the doubling is followed by exiling the Effect.
+    const ReplacementSpec spec =
+        parseLine(QStringLiteral("Event$ DamageDone | ValidSource$ Card.IsRemembered,Emblem.IsRemembered | "
+                                 "ReplaceWith$ DmgTwice"),
+                  QStringLiteral("SVar:DmgTwice:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ WinX | "
+                                 "SubAbility$ ExileEffect\n"
+                                 "SVar:WinX:ReplaceCount$DamageAmount/Twice\n"
+                                 "SVar:ExileEffect:DB$ ChangeZone | Defined$ Self | Origin$ Command | "
+                                 "Destination$ Exile"));
+    EXPECT_EQ(spec.kind, ReplacementSpec::Unsupported);
+}

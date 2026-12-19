@@ -142,14 +142,20 @@ const char *kScripts[][2] = {
                 "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ DmgTwice\n"
                 "SVar:DmgTwice:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ X\n"
                 "SVar:X:ReplaceCount$DamageAmount/Twice\n"},
+    // S2b: the same body with `ValidTarget$ Permanent,Player` (Furnace of Rath): any victim is doubled.
+    {"doublerall", "Name:Test Doubler All\nManaCost:1 R\nTypes:Creature Goblin\nPT:1/1\n"
+                   "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidSource$ Card,Emblem | "
+                   "ValidTarget$ Permanent,Player | ReplaceWith$ DmgTwice\n"
+                   "SVar:DmgTwice:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ X\n"
+                   "SVar:X:ReplaceCount$DamageAmount/Twice\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Mind", "Test Soother", "Test Chain", "Test Bubble", "Test Lives", "Test Bolt", "Test Redirector",
-          "Test Mirror", "Test Backlash", "Test Splitter", "Test Sponge", "Test Doubler"}) {
+    for (const char *name : {"Test Mind", "Test Soother", "Test Chain", "Test Bubble", "Test Lives", "Test Bolt",
+                             "Test Bolt", "Test Redirector", "Test Mirror", "Test Backlash", "Test Splitter",
+                             "Test Sponge", "Test Doubler", "Test Doubler All"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 25; ++i) {
@@ -532,6 +538,28 @@ TEST_F(DamageRunchainTest, DoublingBodyDoublesTheDamageAndUndoes)
     EXPECT_EQ(lifeOf(players[1]), before - 6);
     GameEventStorage undone;
     ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(lifeOf(players[1]), before);
+}
+
+// S2b: `ValidTarget$ Permanent,Player` doubles damage to a permanent and to a player, and undo takes it back.
+TEST_F(DamageRunchainTest, DoublingFromAPermanentAppliesToAPermanentAndAPlayerAndUndoes)
+{
+    startGame();
+    put(players[1], "Test Doubler All");
+    Server_Card *sponge = put(players[0], "Test Sponge");
+    GameEventStorage ges;
+    ASSERT_EQ(bolt(players[0], sponge, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(sponge->getDamage(), 6);
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(sponge->getDamage(), 0);
+
+    const int before = lifeOf(players[1]);
+    GameEventStorage ges2;
+    ASSERT_EQ(bolt(players[0], players[1], ges2), Response::RespOk) << noticeText(ges2).toStdString();
+    EXPECT_EQ(lifeOf(players[1]), before - 6);
+    GameEventStorage undone2;
+    ASSERT_EQ(undoResolve(players[0], undone2), Response::RespOk);
     EXPECT_EQ(lifeOf(players[1]), before);
 }
 
