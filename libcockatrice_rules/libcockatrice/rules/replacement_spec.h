@@ -127,6 +127,10 @@ struct ReplacementSpec
         /// <SVar: DB$ DayTime | Value$ Day|Night>` (Brimstone Vandal, Firmament Sage, The Celestus style): as the card
         /// enters, it becomes day (or night) if it is neither. The server keeps the day/night state.
         EnterDayTimeLine,
+        /// LOSEMANA-CONVERT: `Event$ LoseMana | [ValidPlayer$ You |] ReplaceWith$ <SVar: DB$ ReplaceMana | ReplaceType$
+        /// <colour>>` (Horizon Stone, Kruphix, Omnath, Ozai): unspent mana that would be lost becomes that type
+        /// instead. The server applies it in emptyManaPools.
+        LoseManaConvertLine,
     };
 
     /// Events an automated resolve can cause, as a bit set (see events).
@@ -539,6 +543,15 @@ struct ReplacementSpec
         Value value = Day; ///< the `DB$ DayTime | Value$` of the body
     } enterDayTime;
 
+    /// LOSEMANA-CONVERT: a `LoseMana` line whose body turns the mana that would be lost into one type instead
+    /// (`DB$ ReplaceMana | ReplaceType$ <colour>`). Applied by emptyManaPools: the mana moves to that pool counter.
+    struct LoseManaConvert
+    {
+        bool present = false;
+        int type = -1;          ///< ManaPool index (0..5 = WUBRGC) the mana becomes; -1 when not read
+        bool anyPlayer = false; ///< no ValidPlayer$ (or Player): every player's pool, else only the holder's controller
+    } loseManaConvert;
+
     /// C1-9: a body that is itself `DB$ Draw | Defined$ <You / ReplacedPlayer / both> | NumCards$ <N or
     /// ReplaceCount$Number/Plus.N>`. The draw gate turns it into draws by other players instead of running a handler.
     struct DrawBody
@@ -671,7 +684,8 @@ struct ReplacementSpec
                kind == EntersUntappedLine || kind == RememberedEntersWithCounters || kind == LifeGainAmountLine ||
                kind == RollDiceAdvantageLine || kind == DamageCounterRemovalLine || kind == DrawAmountLine ||
                kind == SelfCantBeCountered || kind == GrantedCantBeCountered || kind == DamageRedirectLine ||
-               kind == DamageBodyLine || kind == MoveBodyLine || kind == EnterDayTimeLine;
+               kind == DamageBodyLine || kind == MoveBodyLine || kind == EnterDayTimeLine ||
+               kind == LoseManaConvertLine;
     }
     [[nodiscard]] QString reason() const
     {
