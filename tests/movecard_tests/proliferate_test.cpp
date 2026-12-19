@@ -34,7 +34,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
+// `RNG_Abstract *rng` is defined by the linked server library; the fixture points it at LowestRng and clears it.
 namespace
 {
 
@@ -97,6 +97,10 @@ const char *kScripts[][2] = {
              "A:SP$ Proliferate | SubAbility$ DBPhase | RememberPut$ True\n"
              "SVar:DBPhase:DB$ Phases | Defined$ Valid Permanent.IsRemembered+YouCtrl | AnyNumber$ True | "
              "SubAbility$ DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"fade2", "Name:Test Fade Twice\nManaCost:U\nTypes:Instant\n"
+              "A:SP$ Proliferate | Amount$ 2 | SubAbility$ DBPhase | RememberPut$ True\n"
+              "SVar:DBPhase:DB$ Phases | Defined$ Valid Permanent.IsRemembered+YouCtrl | AnyNumber$ True | "
+              "SubAbility$ DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
     {"rot", "Name:Test Rot Ward\nManaCost:2\nTypes:Artifact\n"
             "S:Mode$ CantPutCounter | AffectedZone$ Battlefield | ValidCard$ Permanent | CounterType$ CHARGE\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
@@ -108,6 +112,7 @@ std::string makeDeck()
     deck.addCard("Test Proliferate", "main");
     deck.addCard("Test Many", "main");
     deck.addCard("Test Fade", "main");
+    deck.addCard("Test Fade Twice", "main");
     deck.addCard("Test Rot Ward", "main");
     deck.addCard("Test Jace", "main");
     deck.addCard("Test Jace", "main");
@@ -456,6 +461,63 @@ TEST_F(ProliferateTest, PermanentsThatGotACounterMayPhaseOut)
     EXPECT_FALSE(leaves->getPhasedOut());
     EXPECT_EQ(leaves->getCounter(leaves->counterIdForType("+1/+1")), 1);
     EXPECT_EQ(theirs->getCounter(theirs->counterIdForType("+1/+1")), 1);
+}
+
+TEST_F(ProliferateTest, EveryRoundThatGaveACounterIsRemembered)
+{
+    startGame();
+    Server_Card *first = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *second = put(players[0], "Test Bear", ZoneNames::TABLE);
+    counters(first, "+1/+1", 1);
+    counters(second, "+1/+1", 1);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Fade Twice", ZoneNames::STACK), ges), Response::RespOk);
+    const Event_PromptRequest round1 = requestOf(ges);
+    ASSERT_EQ(round1.prompt().options_size(), 2);
+    GameEventStorage secondRound;
+    ASSERT_EQ(answer(players[0], round1.prompt().prompt_id(), {0}, secondRound), Response::RespOk);
+    const Event_PromptRequest round2 = requestOf(secondRound);
+    ASSERT_EQ(round2.prompt().options_size(), 2);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], round2.prompt().prompt_id(), {1}, done), Response::RespOk);
+    const Event_PromptRequest phase = requestOf(done);
+    ASSERT_EQ(phase.prompt().options_size(), 2); // one remembered per round
+    EXPECT_EQ(phase.prompt().options(0).card_id(), first->getId());
+    EXPECT_EQ(phase.prompt().options(1).card_id(), second->getId());
+    // The whole chain is planned before it runs, so the counters land once the last question is answered.
+    GameEventStorage finished;
+    ASSERT_EQ(answer(players[0], phase.prompt().prompt_id(), {}, finished), Response::RespOk);
+    EXPECT_EQ(first->getCounter(first->counterIdForType("+1/+1")), 2);
+    EXPECT_EQ(second->getCounter(second->counterIdForType("+1/+1")), 2);
+}
+
+TEST_F(ProliferateTest, UndoClearsTheRememberedSet)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    counters(mine, "+1/+1", 1);
+    Server_Card *fade = put(players[0], "Test Fade", ZoneNames::STACK);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], fade, ges), Response::RespOk);
+    GameEventStorage phased;
+    ASSERT_EQ(answer(players[0], requestOf(ges).prompt().prompt_id(), {0}, phased), Response::RespOk);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], requestOf(phased).prompt().prompt_id(), {0}, done), Response::RespOk);
+    EXPECT_TRUE(mine->getPhasedOut());
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_FALSE(mine->getPhasedOut());
+    EXPECT_EQ(mine->getCounter(mine->counterIdForType("+1/+1")), 1);
+
+    // Resolving the same card again with nothing picked finds no remembered permanent from the undone resolve.
+    GameEventStorage again;
+    ASSERT_EQ(resolve(players[0], fade, again), Response::RespOk);
+    GameEventStorage empty;
+    ASSERT_EQ(answer(players[0], requestOf(again).prompt().prompt_id(), {}, empty), Response::RespOk);
+    EXPECT_EQ(requestOf(empty).prompt().options_size(), 0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_FALSE(mine->getPhasedOut());
 }
 
 TEST_F(ProliferateTest, NothingProliferatedLeavesNothingToPhaseOut)
