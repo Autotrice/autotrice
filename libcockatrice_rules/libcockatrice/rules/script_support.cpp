@@ -4248,6 +4248,12 @@ ScriptAbility bindTempRememberedChooser(const ScriptAbility &branch, int playerI
 bool isIgnoredParam(const QString &key)
 {
     static const QSet<QString> ignored = {"TgtPrompt", "SacMessage", "PrecostDesc", "CostDesc", "IsCurse", "DeckHints",
+                                          // TEXT-ONLY: prompt and title text (what a chooser or target prompt shows,
+                                          // a reveal's heading, an announce line). The server speaks its own prompts,
+                                          // so the value changes no rule and never blocks an effect.
+                                          "ChoiceTitle", "AnnounceTitle", "PrimaryPrompt", "ShowCurrentCard",
+                                          "OptionQuestion", "OptionPrompt", "OrString", "RevealTitle", "SelectPrompt",
+                                          "RepeatOptionalMessage", "OptionalAbilityPrompt",
                                           // PW-LOYALTY: marks a loyalty ability; the loyalty cost and the once-per-turn
                                           // limit are enforced where the ability is activated and paid
                                           "Planeswalker", "Ultimate",
