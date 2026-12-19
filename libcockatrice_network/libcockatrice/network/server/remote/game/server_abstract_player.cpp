@@ -1858,6 +1858,8 @@ Response::ResponseCode Server_AbstractPlayer::takeBackBorrowedCast(const QShared
         }
         serverrules::PlayPermission permission = grant.permission;
         permission.cardId = granted->getId();
+        permission.cardZoneChanges = granted->getZoneChanges();
+        game->getPlayBook().giveBackLimit(granted); // the cast is taken back: its limit slot too
         game->getPlayBook().add(permission);
     }
     for (EffectStatic entry : cast->effects) {
