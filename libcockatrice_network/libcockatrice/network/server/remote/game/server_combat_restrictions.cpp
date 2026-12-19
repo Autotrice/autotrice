@@ -1364,6 +1364,41 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
         }
     }
 
+    // RING-TEMPTS: the Ring's level 1 evasion, read from the Ring emblem in the command zone (not a battlefield
+    // permanent): a Ring-bearer can't be blocked by creatures with greater power.
+    for (const CombatAttack &attack : attacks) {
+        const Server_Card *attacker = cardOf(game, attack.attackerPlayerId, attack.attackerCardId);
+        if (!attacker || !attacker->isRingBearer() || !attacker->getZone()) {
+            continue;
+        }
+        auto *controller = qobject_cast<Server_Player *>(attacker->getZone()->getPlayer());
+        if (!controller || serverrules::ringLevelOf(controller) < 1) {
+            continue;
+        }
+        const rules::CardFacts attackerFacts = serverrules::factsOf(library, attacker, true, false);
+        if (!attackerFacts.powerKnown) {
+            ctx.unsure = true;
+            continue;
+        }
+        for (const auto &[blockerPlayerId, blockerCardId] : attack.blockers) {
+            const Server_Card *blocker = cardOf(game, blockerPlayerId, blockerCardId);
+            if (!blocker) {
+                continue;
+            }
+            const rules::CardFacts blockerFacts = serverrules::factsOf(library, blocker, false, false);
+            if (!blockerFacts.powerKnown) {
+                ctx.unsure = true;
+                continue;
+            }
+            if (blockerFacts.power > attackerFacts.power) {
+                ctx.banBlock(blockerPlayerId, blockerCardId,
+                             QStringLiteral("%1 can't block %2: the Ring-bearer can't be blocked by creatures with "
+                                            "greater power")
+                                 .arg(nameOf(blocker), nameOf(attacker)));
+            }
+        }
+    }
+
     if (ctx.judge) {
         return ctx.issues;
     }

@@ -109,8 +109,23 @@ struct TypeGrantStep
 /// The grants that apply to @p card, in layer order: the order of the sources on the battlefield (the server keeps no
 /// timestamps, so players in seat order, then each table in entry order). The flat list grantedTypesOf reads. A line
 /// applies only in the zones its `AffectedZone$` names, so an `All` grant also changes a card in a graveyard, hand,
-/// library or on the stack.
+/// library or on the stack. RING-TEMPTS: a Ring-bearer is legendary while its Ring is level 1 or more.
 QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const Server_Card *card);
+
+/// RING-TEMPTS: the Ring emblem in @p player's command zone (a token named "The Ring" with no token script), or
+/// nullptr.
+Server_Card *ringEmblemOf(const Server_Player *player);
+
+/// RING-TEMPTS: the Ring level of @p player (0 with no Ring): the "level" counter of the Ring emblem, 1 to 4.
+int ringLevelOf(const Server_Player *player);
+
+/// RING-TEMPTS: the Ring emblem's built-in face: the level statics, the level triggers and their chains. The Ring is a
+/// token with no Forge script of its own, so this stands in for one where the Ring's face is read (chooseFace).
+const rules::CardFace &ringEmblemFace();
+
+/// RING-TEMPTS: the continuous lines the Ring grants its current Ring-bearer at @p level (empty below level 2), as
+/// `Mode$ Continuous | Affected$ Creature.IsRingbearer | AddTrigger$ ...` lines of ringEmblemFace() (stable pointers).
+QList<const rules::ScriptAbility *> ringGrantLines(int level);
 
 /// Layers @p steps over @p types in order: a removing step clears the land subtypes (also earlier grants') before
 /// adding its own, an additive one just adds. @p losesAbilities is set when a removing step sets a basic land type

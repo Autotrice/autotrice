@@ -108,6 +108,85 @@ QList<Server_Player *> livePlayers(Server_Game *game)
     return players;
 }
 
+namespace
+{
+// RING-TEMPTS: the Ring emblem is a token with no Forge script of its own, so its face is built in. Its statics are
+// the level 2-4 AddTrigger grants, read in this order; the SVars hold the level triggers and their chains, which the
+// server resolves by the Ring's name like a granted trigger of any other card.
+const char *const kRingScriptText =
+    "Name:The Ring\n"
+    "Types:Emblem\n"
+    "S:Mode$ Continuous | Affected$ Creature.IsRingbearer | AddTrigger$ RingBearerAttacks\n"
+    "SVar:RingBearerAttacks:Mode$ Attacks | ValidCard$ Card.Self | Execute$ RingLoot | TriggerDescription$ Whenever "
+    "your Ring-bearer attacks, draw a card, then discard a card.\n"
+    "SVar:RingLoot:DB$ Draw | Defined$ You | NumCards$ 1 | SubAbility$ RingDiscard\n"
+    "SVar:RingDiscard:DB$ Discard | Defined$ You | Mode$ TgtChoose | NumCards$ 1\n"
+    "S:Mode$ Continuous | Affected$ Creature.IsRingbearer | AddTrigger$ RingBearerBlocked\n"
+    "SVar:RingBearerBlocked:Mode$ AttackerBlockedByCreature | ValidCard$ Card.Self | Execute$ RingSacBlocker | "
+    "TriggerDescription$ Whenever your Ring-bearer becomes blocked by a creature, that creature's controller "
+    "sacrifices it.\n"
+    "SVar:RingSacBlocker:DB$ Sacrifice | Defined$ TriggeredBlocker | SacValid$ Card\n"
+    "S:Mode$ Continuous | Affected$ Creature.IsRingbearer | AddTrigger$ RingBearerDamage\n"
+    "SVar:RingBearerDamage:Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | CombatDamage$ True | "
+    "Execute$ RingDrain | TriggerDescription$ Whenever your Ring-bearer deals combat damage to a player, each "
+    "opponent loses 3 life.\n"
+    "SVar:RingDrain:DB$ LoseLife | Defined$ Opponent | LifeAmount$ 3\n";
+
+enum RingLine
+{
+    RingLineLevel2 = 0,
+    RingLineLevel3,
+    RingLineLevel4
+};
+
+/// The Ring emblem's built-in script, made once.
+const std::shared_ptr<const rules::CardScript> &ringEmblemScript()
+{
+    static const std::shared_ptr<const rules::CardScript> script =
+        std::make_shared<const rules::CardScript>(rules::CardScript::parse(QString::fromLatin1(kRingScriptText)));
+    return script;
+}
+} // namespace
+
+const rules::CardFace &ringEmblemFace()
+{
+    return ringEmblemScript()->faces[0];
+}
+
+QList<const rules::ScriptAbility *> ringGrantLines(int level)
+{
+    QList<const rules::ScriptAbility *> lines;
+    const rules::CardFace &face = ringEmblemFace();
+    if (level >= 2) {
+        lines.append(&face.statics[RingLineLevel2]);
+    }
+    if (level >= 3) {
+        lines.append(&face.statics[RingLineLevel3]);
+    }
+    if (level >= 4) {
+        lines.append(&face.statics[RingLineLevel4]);
+    }
+    return lines;
+}
+
+Server_Card *ringEmblemOf(const Server_Player *player)
+{
+    const Server_CardZone *command = player ? player->getZones().value(ZoneNames::COMMAND) : nullptr;
+    for (Server_Card *card : command ? command->getCards() : QList<Server_Card *>()) {
+        if (card && card->getName() == QLatin1String("The Ring") && card->getTokenScript().isEmpty()) {
+            return card;
+        }
+    }
+    return nullptr;
+}
+
+int ringLevelOf(const Server_Player *player)
+{
+    Server_Card *ring = ringEmblemOf(player);
+    const int id = ring ? ring->counterIdForType(QStringLiteral("level")) : -1;
+    return id >= 0 ? ring->getCounter(id) : 0;
+}
+
 FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card *card, const QString &faceName)
 {
     BoardEvalCache *cache = faceName.isEmpty() ? activeEvalCache(library, card) : nullptr;
@@ -130,6 +209,12 @@ FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card
         if (auto script = library.findToken(card->getTokenScript())) {
             return store({script, 0});
         }
+    }
+    // RING-TEMPTS: the Ring emblem's face is built in (it is a token with no Forge script); its level triggers resolve
+    // by this face, like a granted trigger's grantor.
+    if (card->getName() == QLatin1String("The Ring") && card->getTokenScript().isEmpty() &&
+        card->getCopyOf().isEmpty() && card->getManualTypes().isEmpty()) {
+        return store({ringEmblemScript(), 0});
     }
     const auto lookup = library.find(card->getName());
     if (!lookup) {
@@ -475,6 +560,16 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
     const bool onTable = zone->getName() == ZoneNames::TABLE;
     Server_Game *game = zone->getPlayer()->getGame();
     BoardEvalCache *cache = activeEvalCache(game, library);
+    // RING-TEMPTS: level 1 makes the Ring-bearer legendary, a layer 4 add read like a static's `AddType$`. It is
+    // appended after every walk (and after a cached result), so it never feeds the selectors of the grants themselves.
+    auto *ringHolder = qobject_cast<Server_Player *>(zone->getPlayer());
+    const bool ringLegendary = onTable && card->isRingBearer() && ringHolder && ringLevelOf(ringHolder) >= 1;
+    auto withRing = [ringLegendary](QList<TypeGrantStep> steps) {
+        if (ringLegendary) {
+            steps.append({QStringList{QStringLiteral("Legendary")}, false, {}, false});
+        }
+        return steps;
+    };
     // EFFECT-TYPES: the active effects whose static line changes types (an Effect's `AddType$`).
     QList<EffectStaticSource> effectTypeSources = effectStaticSources(game, library);
     effectTypeSources.removeIf([](const EffectStaticSource &e) { return !rules::changesTypes(e.ability); });
@@ -486,11 +581,11 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
     if (cache) {
         ensureStaticIndex(*cache);
         if (cache->typeGrantCards.isEmpty() && effectTypeSources.isEmpty()) {
-            return granted;
+            return withRing(granted);
         }
         if (typeCache) {
             if (const auto it = typeCache->constFind(card); it != typeCache->cend()) {
-                return *it;
+                return withRing(*it);
             }
         }
     }
@@ -606,7 +701,7 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
     if (typeCache) {
         typeCache->insert(card, granted);
     }
-    return granted;
+    return withRing(granted);
 }
 
 namespace

@@ -177,14 +177,39 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
     if (targeted && targetedAffected.isEmpty()) {
         targetedAffected.append(target.player);
     }
-    const QList<Server_Player *> affected = sacSelf          ? QList<Server_Player *>{caster}
-                                            : targeted       ? targetedAffected
-                                            : readsOwnTarget ? definedTargeted
-                                                             : definedPlayers(defined);
+    // A card-valued Defined$ (TriggeredBlocker): the exact permanents to sacrifice, not a player to pick one. Their
+    // controllers are the affected players and only those cards are candidates, so nothing is asked.
+    QSet<const Server_Card *> namedCards;
+    QList<Server_Player *> namedControllers;
+    if (!discard && !sacSelf && rules::DefinedSpec::parse(defined).kind == rules::DefinedSpec::Kind::TriggeredBlocker) {
+        QList<EffectTarget> resolved;
+        const QString why = definedresolver::resolveCards(rules::DefinedSpec::parse(defined), handlerContext,
+                                                          ZoneNames::TABLE, resolved);
+        if (!why.isEmpty()) {
+            return why;
+        }
+        for (const EffectTarget &each : resolved) {
+            if (!each.card) {
+                continue;
+            }
+            namedCards.insert(each.card);
+            if (each.controller && !namedControllers.contains(each.controller)) {
+                namedControllers.append(each.controller);
+            }
+        }
+    }
+    const QList<Server_Player *> affected = !namedControllers.isEmpty() ? namedControllers
+                                            : sacSelf                   ? QList<Server_Player *>{caster}
+                                            : targeted                  ? targetedAffected
+                                            : readsOwnTarget            ? definedTargeted
+                                                                        : definedPlayers(defined);
     for (Server_Player *p : affected) {
         Server_CardZone *zone = p->getZones().value(discard ? ZoneNames::HAND : ZoneNames::TABLE);
         QList<Server_Card *> candidates;
         QList<Server_Card *> pool = zone ? zone->getCards() : QList<Server_Card *>();
+        if (!namedCards.isEmpty()) {
+            pool.removeIf([&namedCards](const Server_Card *c) { return !namedCards.contains(c); });
+        }
         if (discard) {
             pool.append(plannedDrawn.value(p)); // PROMPT-AFTER: cards an earlier Draw link will have put here
         }
