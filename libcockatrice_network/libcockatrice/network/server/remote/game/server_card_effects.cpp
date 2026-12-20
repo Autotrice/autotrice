@@ -1817,7 +1817,8 @@ QString resolvePermanentSpellImpl(Server_Game *game,
     ResolveRecord record;
     record.casterPlayerId = caster->getPlayerId();
     record.spellCardId = card->getId();
-    record.spellName = card->getName();
+    // #2017: the history is published to every player; a face-down spell stays nameless (CR 708.5).
+    record.spellName = card->getFaceDown() ? QStringLiteral("a face-down spell") : card->getName();
     record.spellPlaced = true;
     record.originalStackIndex = qMax(0, int(stack->getCards().indexOf(card)));
     record.globalStackIndex = game->globalStackIndexOf(caster->getPlayerId(), card->getId());
@@ -9494,7 +9495,7 @@ QString runResolveSegment(SegmentContext &seg,
     if (!seg.isResume) {
         record.casterPlayerId = caster->getPlayerId();
         record.spellCardId = card->getId();
-        record.spellName = card->getFaceDown() ? QString() : card->getName();
+        record.spellName = card->getFaceDown() ? QStringLiteral("a face-down spell") : card->getName(); // #2017
         record.spellWasToken = card->getDestroyOnZoneChange();
         record.spellPlaced = spellPlaced;
         record.originalStackIndex = qMax(0, stack->getCards().indexOf(card));

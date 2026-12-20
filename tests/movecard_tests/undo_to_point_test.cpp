@@ -98,12 +98,13 @@ const char *kScripts[][2] = {
     {"gain2", "Name:Test Gain2\nManaCost:1 G\nTypes:Instant\nA:SP$ GainLife | LifeAmount$ 2\n"},
     {"gain4", "Name:Test Gain4\nManaCost:1 G\nTypes:Instant\nA:SP$ GainLife | LifeAmount$ 4\n"},
     {"meadow", "Name:Test Meadow\nTypes:Land\n"},
+    {"hidden", "Name:Test Hidden\nManaCost:2 G\nTypes:Creature Elf\nPT:3/3\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Gain1", "Test Gain2", "Test Gain4"}) {
+    for (const char *name : {"Test Gain1", "Test Gain2", "Test Gain4", "Test Hidden"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 8; ++i) {
@@ -424,6 +425,32 @@ TEST_F(UndoToPointTest, TheHistoryIsPublishedAndFollowsUndo)
     game->flushRulesState(cleared);
     ASSERT_TRUE(publishedIds(cleared).has_value());
     EXPECT_TRUE(publishedIds(cleared)->isEmpty());
+}
+
+// #2017: a face-down spell's history entry never names it (CR 708.5); the published label is nameless for everyone.
+TEST_F(UndoToPointTest, AFaceDownSpellIsNamelessInThePublishedHistory)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Hidden", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    spell->setFaceDown(true);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_FALSE(historyIds().isEmpty());
+
+    GameEventStorage flushGes;
+    game->flushRulesState(flushGes);
+    bool seen = false;
+    for (const auto *item : flushGes.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_ResolveHistoryChanged::ext)) {
+            for (const auto &entry : event.GetExtension(Event_ResolveHistoryChanged::ext).entries()) {
+                EXPECT_EQ(QString::fromStdString(entry.label()).indexOf("Test Hidden"), -1) << entry.label();
+                seen |= entry.label() == "a face-down spell";
+            }
+        }
+    }
+    EXPECT_TRUE(seen);
 }
 
 } // namespace
