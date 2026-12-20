@@ -143,6 +143,11 @@ struct ReplacementSpec
         /// IsDamage$ True | ReplaceWith$ ReduceLoss` where the body limits the loss to the player's life above a
         /// floor (Worship, Ali from Cairo, Elderscale Wurm, Angel of Grace). Applied by lifeReplace's loss path.
         LifeReducedLine,
+        /// T5B: `Event$ Moved | Destination$ Battlefield | ReplaceWith$ <SVar>` where the body is one of the
+        /// questions the enter prompt queue asks as the permanent enters (see @ref enterPrompt). The ETB readers
+        /// (EtbDevour::parseFace, EtbCopySpec::parse, EtbChooseSpec::parse) read @ref enterPrompt and the server
+        /// asks and applies it in EnterPromptQueue / EnterBatch.
+        EnterPromptLine,
     };
 
     /// Events an automated resolve can cause, as a bit set (see events).
@@ -619,6 +624,46 @@ struct ReplacementSpec
         bool shuffle = false;   ///< `Shuffle$ True` (Library)
     } enterRedirect;
 
+    /**
+     * T5B: an `Event$ Moved | Destination$ Battlefield | ReplaceWith$ <SVar>` line whose body asks something as the
+     * permanent enters. The kind is EnterPromptLine. The body is one of:
+     * - `Devour`: `DB$ Sacrifice | Defined$ You | SacValid$ <selector> | Optional$ True | RememberSacrificed$ True |
+     *   SubAbility$ <DB$ PutCounter | Defined$ Self | ETB$ True | CounterType$ P1P1 | CounterNum$ <Remembered>>`
+     *   (Devouring Hellion, Shimatsu the Bloodcloaked): the controller may sacrifice any number of matching
+     *   permanents and the card enters with @ref perSacrifice counters for each.
+     * - `Copy`: `DB$ Clone | Choices$ <selector>` with the enter-copy exceptions (Protean Raider): the card becomes a
+     *   copy of a chosen permanent. @ref optional and @ref checkSvar are read.
+     * - `Choice`: `DB$ GenericChoice | Choices$ <SVar,...>` where each SVar is a `DB$ Clone | Defined$ Self` with
+     *   P/T, keyword or type changes (Primal Clay, Aquamorph Entity, Primal Plasma, Corrupted Shapeshifter): the
+     *   controller picks one form.
+     * - `ChoosePlayer`: `DB$ ChoosePlayer | Choices$ Player.Opponent | SubAbility$ <DB$ ChangeZone | Destination$
+     *   Battlefield | Defined$ ReplacedCard | GainControl$ ChosenPlayer>` (Captive Audience, Xantcha): the permanent
+     *   enters under an opponent's control.
+     * The reasons are empty when the server can ask and apply it; otherwise they say what it can't read.
+     */
+    struct EnterPrompt
+    {
+        enum class Kind
+        {
+            None,
+            Devour,
+            Copy,
+            Choice,
+            ChoosePlayer,
+        };
+        Kind kind = Kind::None;
+        QString svar;        ///< the ReplaceWith$ name
+        QStringList reasons; ///< why the recognized shape can't be automated; empty when it can
+        /// Devour: what may be sacrificed and the counters each sacrificed permanent gives.
+        QString sacrificeSelector;
+        int perSacrifice = 0;
+        /// Copy: "you may" (Optional$ True) and the CountExpr gate (CheckSVar$) the line names.
+        bool optional = false;
+        QString checkSvar;
+        /// Choice: the SVars the chooser picks from.
+        QStringList choices;
+    } enterPrompt;
+
     /// `EnterDayTime`: a `DayTime$ Neither` enter line makes it day (or night) as the card enters.
     struct EnterDayTime
     {
@@ -862,7 +907,8 @@ struct ReplacementSpec
                kind == RollDiceAdvantageLine || kind == DamageCounterRemovalLine || kind == DrawAmountLine ||
                kind == SelfCantBeCountered || kind == GrantedCantBeCountered || kind == DamageRedirectLine ||
                kind == DamageBodyLine || kind == MoveBodyLine || kind == EnterDayTimeLine ||
-               kind == LoseManaConvertLine || kind == GameLossShieldLine || kind == LifeReducedLine;
+               kind == LoseManaConvertLine || kind == GameLossShieldLine || kind == LifeReducedLine ||
+               kind == EnterPromptLine;
     }
     [[nodiscard]] QString reason() const
     {

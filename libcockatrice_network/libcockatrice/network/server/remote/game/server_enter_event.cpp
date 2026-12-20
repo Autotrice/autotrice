@@ -3103,14 +3103,8 @@ std::optional<PendingResolve> EnterBatch::evaluateCopyOrChoiceOrDevour(Server_Ga
     // CR 616.1e: Devour sacrifices and counters.
     const QString devourKey = QStringLiteral("devour:%1").arg(prof);
     if (!plan.usedLines.contains(devourKey)) {
-        bool hasDevour = false;
-        for (const QString &kw : face->keywords) {
-            const rules::EtbDevour parsed = rules::EtbDevour::parse(kw);
-            if (!parsed.unsupported.isEmpty() || parsed.isValid()) {
-                hasDevour = true;
-                break;
-            }
-        }
+        const rules::EtbDevour parsed = rules::EtbDevour::parseFace(*face);
+        const bool hasDevour = !parsed.unsupported.isEmpty() || parsed.isValid();
         if (hasDevour && !etbVetoed) {
             if (lookahead.losesOwnEtbAbilities()) {
                 plan.usedLines.insert(devourKey);
@@ -3771,6 +3765,25 @@ bool EnterBatch::planPreMove(Server_Game *game,
                         plan.deferredNotices.append({spec.unsupported.join(QStringLiteral(", ")),
                                                      QStringLiteral("enters as a copy"), QStringLiteral("enter-copy")});
                         break;
+                    } else if (!spec.checkSvar.isEmpty() && [&] {
+                                   const rules::CountExpr gate =
+                                       rules::CountExpr::parse(face->svars.value(spec.checkSvar), face->svars);
+                                   const QList<Server_Player *> all = serverrules::livePlayers(game);
+                                   rules::BoardView board =
+                                       serverrules::buildBoard(all, library, controller, item.card, true);
+                                   board.yourTurn = game->getActivePlayer() == controller->getPlayerId();
+                                   board.commanderCasts = serverrules::commanderCastCount(controller);
+                                   board.turnHistory = serverrules::turnHistoryFor(game);
+                                   board.viewerId = controller->getPlayerId();
+                                   for (const Server_Player *other : all) {
+                                       if (other != controller) {
+                                           board.opponentIds.append(other->getPlayerId());
+                                       }
+                                   }
+                                   const std::optional<int> value = gate.evaluate(board);
+                                   return !value || *value <= 0;
+                               }()) {
+                        // T5B: the CountExpr the line's CheckSVar$ names does not hold: no question this time.
                     } else {
                         bool blocked = false;
                         const QList<Server_Card *> candidates =
@@ -3942,20 +3955,9 @@ bool EnterBatch::planPreMove(Server_Game *game,
             // CR 616.1e: Devour sacrifices and counters.
             const QString devourKey = QStringLiteral("devour:%1").arg(prof);
             if (!plan.usedLines.contains(devourKey)) {
-                rules::EtbDevour devour;
-                QString devourUnreadable;
-                bool devourSeveral = false;
-                for (const QString &kw : face->keywords) {
-                    const rules::EtbDevour parsed = rules::EtbDevour::parse(kw);
-                    if (!parsed.unsupported.isEmpty()) {
-                        devourUnreadable = parsed.unsupported.join(QStringLiteral(", "));
-                    } else if (parsed.isValid()) {
-                        devourSeveral = devourSeveral || devour.isValid();
-                        if (!devour.isValid()) {
-                            devour = parsed;
-                        }
-                    }
-                }
+                const rules::EtbDevour devour = rules::EtbDevour::parseFace(*face);
+                const QString devourUnreadable = devour.unsupported.join(QStringLiteral(", "));
+                const bool devourSeveral = devour.unsupported.contains(QStringLiteral("etbdevour:several"));
                 if ((devour.isValid() || !devourUnreadable.isEmpty()) && !etbVetoed) {
                     if (lookahead.losesOwnEtbAbilities()) {
                         plan.usedLines.insert(devourKey);
