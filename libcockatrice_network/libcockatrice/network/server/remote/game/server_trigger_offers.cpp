@@ -1691,6 +1691,21 @@ void offerTriggers(Server_Game *game,
                         if (seen != dealtOnceCandidate.constEnd()) {
                             for (int idx : *seen) {
                                 candidates[idx].amount += event.eventAmount;
+                                // Defined$ TriggeredTargets: every thing the source damaged, card or player, once
+                                // each (the one source is already named).
+                                if (event.damageToPlayer) {
+                                    if (!candidates[idx].extraObjects.eventTargetPlayers.contains(
+                                            event.damagedPlayerId)) {
+                                        candidates[idx].extraObjects.eventTargetPlayers.append(event.damagedPlayerId);
+                                    }
+                                } else {
+                                    auto *target = qobject_cast<Server_Card *>(event.damagedCard.data());
+                                    if (!candidates[idx].extraObjects.eventTargets.contains(target)) {
+                                        candidates[idx].extraObjects.eventTargets.append(target);
+                                        candidates[idx].extraObjects.eventTargetZoneChanges.append(
+                                            event.damagedZoneChanges);
+                                    }
+                                }
                             }
                             continue;
                         }

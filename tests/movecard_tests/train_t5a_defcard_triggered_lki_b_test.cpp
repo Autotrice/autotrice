@@ -164,16 +164,34 @@ const char *kScripts[][2] = {
                     "T:Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ You | IsSingleTarget$ True | "
                     "TargetsValid$ Creature.YouCtrl | Execute$ TrigPump | TriggerZones$ Battlefield\n"
                     "SVar:TrigPump:DB$ Pump | Defined$ TriggeredSpellAbilityTargets.Bear | KW$ Flying\n"},
+    // DamageDealtOnce: a counter on every creature the one source damaged (TriggeredTargets).
+    {"reaper", "Name:Test Reaper\nManaCost:2\nTypes:Artifact\n"
+               "T:Mode$ DamageDealtOnce | ValidSource$ Card | ValidTarget$ Creature | "
+               "Execute$ TrigCounter | TriggerZones$ Battlefield\n"
+               "SVar:TrigCounter:DB$ PutCounter | Defined$ TriggeredTargets | CounterType$ P1P1 | CounterNum$ 1\n"},
+    // DamageDealtOnce: a condition counting the merged damaged things (TriggeredTargets).
+    {"tally", "Name:Test Tally\nManaCost:2\nTypes:Artifact\n"
+              "T:Mode$ DamageDealtOnce | ValidSource$ Card | ValidTarget$ Creature | "
+              "Execute$ TrigLife | TriggerZones$ Battlefield\n"
+              "SVar:TrigLife:DB$ GainLife | Defined$ You | LifeAmount$ 2 | ConditionDefined$ TriggeredTargets | "
+              "ConditionPresent$ Creature | ConditionCompare$ GE2\n"},
+    // SpellCast: a condition on the triggering spell's targets (TriggeredSpellAbilityTargets).
+    {"sa_watch", "Name:Test SA Watch\nManaCost:2\nTypes:Artifact\n"
+                 "T:Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ You | Execute$ TrigLife | "
+                 "TriggerZones$ Battlefield\n"
+                 "SVar:TrigLife:DB$ GainLife | Defined$ You | LifeAmount$ 2 | "
+                 "ConditionDefined$ TriggeredSpellAbilityTargets | ConditionPresent$ Bear\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Captain", "Test Banner", "Test Thorn Wall", "Test Weaver", "Test Warden",
-                             "Test Caster", "Test Single Watcher", "Test One Target", "Test Two Targets",
-                             "Test Pyromancer", "Test Life Watch", "Test Bear Banner", "Test Target Watch",
-                             "Test Bear Weaver", "Test Brute", "Test Sweeper"}) {
+    for (const char *name :
+         {"Test Captain", "Test Banner", "Test Thorn Wall", "Test Weaver", "Test Warden", "Test Caster",
+          "Test Single Watcher", "Test One Target", "Test Two Targets", "Test Pyromancer", "Test Life Watch",
+          "Test Bear Banner", "Test Target Watch", "Test Bear Weaver", "Test Brute", "Test Sweeper", "Test Reaper",
+          "Test Tally", "Test SA Watch"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -641,6 +659,55 @@ TEST_F(T5DefcardTriggeredLkiBMoveTest, TriggeredSpellAbilityTargetsSelectorKeeps
     ASSERT_EQ(offers(players[0]).size(), 1);
     ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
     EXPECT_TRUE(serverrules::factsOf(server.library, bear, true).keywords.contains("Flying"));
+}
+
+// DamageDealtOnce: one source damaging two creatures names both (TriggeredTargets), not only the first.
+TEST_F(T5DefcardTriggeredLkiBMoveTest, DamageDealtOnceNamesEveryDamagedCreature)
+{
+    startGame();
+    place(players[0], "Test Reaper", ZoneNames::TABLE);
+    Server_Card *first = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *second = place(players[0], "Test Thorn Wall", ZoneNames::TABLE);
+    Server_Card *sweeper = place(players[0], "Test Sweeper", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], sweeper, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], sweeper), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1) << "one DamageDealtOnce offer for the source";
+    Server_Card *offer = offers(players[0]).first();
+    EXPECT_EQ(offer->getOfferedEvent().eventTargets.size(), 2) << "both creatures were damaged";
+    ASSERT_EQ(resolveCmd(players[0], offer), Response::RespOk);
+    EXPECT_EQ(counter(first), 1);
+    EXPECT_EQ(counter(second), 1) << "not only the first damaged object";
+}
+
+// DamageDealtOnce: a condition counting TriggeredTargets sees every damaged creature (GE2 holds).
+TEST_F(T5DefcardTriggeredLkiBMoveTest, DamageDealtOnceConditionCountsEveryTarget)
+{
+    startGame();
+    place(players[0], "Test Tally", ZoneNames::TABLE);
+    place(players[0], "Test Bear", ZoneNames::TABLE);
+    place(players[0], "Test Thorn Wall", ZoneNames::TABLE);
+    Server_Card *sweeper = place(players[0], "Test Sweeper", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], sweeper, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], sweeper), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    const int life = players[0]->getLifeTotal();
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), life + 2) << "two damaged creatures satisfy GE2";
+}
+
+// SpellCast: a condition on TriggeredSpellAbilityTargets reads the triggering spell's target.
+TEST_F(T5DefcardTriggeredLkiBMoveTest, SpellCastConditionReadsTheSpellTargets)
+{
+    startGame();
+    place(players[0], "Test SA Watch", ZoneNames::TABLE);
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *boon = place(players[0], "Test Twin Boon", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], boon, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(aim(players[0], boon, bear), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    const int life = players[0]->getLifeTotal();
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), life + 2) << "the Bear target satisfies the condition";
 }
 
 } // namespace
