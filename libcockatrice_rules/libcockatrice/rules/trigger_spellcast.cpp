@@ -313,6 +313,11 @@ Match TargetsFilter::matches(const SpellTargetFacts &target) const
 void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     spec.event = TriggerSpec::Event::SpellCast;
+    if (trigger.api == QLatin1String("SpellCastOrCopy")) {
+        // A copy is made, not cast (CR 707.10), but this mode listens for both: the SpellCopy event carries the
+        // copied spell's facts the same way a cast does.
+        spec.alsoEvent = TriggerSpec::Event::SpellCopy;
+    }
     static const QSet<QString> known = {"ValidCard",
                                         "ValidActivatingPlayer",
                                         "TriggerZones",
