@@ -43,13 +43,13 @@ Match snowOfSpellColors(const SpellFacts &spell)
     return result;
 }
 
-/// `ActivatorThisTurnCastEach$`: every comma alternative of ValidCard$ is counted on its own, and one of them must
-/// meet the compare. A count that may still grow keeps the trigger manual instead of guessing.
+/// `ActivatorThisTurnCastEach$`: every comma alternative of ValidCard$ is counted on its own, and one the cast spell
+/// itself matches must meet the compare. A count that may still grow keeps the trigger manual instead of guessing.
 bool eachCastCountMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
-    const int alternatives = spec.spellFilter.matchesEach(context.spell).size();
-    QList<int> counts(alternatives, 0);
-    QList<bool> unsure(alternatives, false);
+    const QList<Match> current = spec.spellFilter.matchesEach(context.spell);
+    QList<int> counts(current.size(), 0);
+    QList<bool> unsure(current.size(), false);
     for (const SpellFacts &past : context.castHistory) {
         const QList<Match> each = spec.spellFilter.matchesEach(past);
         for (int a = 0; a < counts.size() && a < each.size(); ++a) {
@@ -61,6 +61,10 @@ bool eachCastCountMatches(const TriggerSpec &spec, const TriggerContext &context
         }
     }
     for (int a = 0; a < counts.size(); ++a) {
+        // The cast spell must be of this alternative's kind: a second instant is not "the first sorcery".
+        if (current[a] != Match::Yes) {
+            continue;
+        }
         if (!unsure[a] && spec.castCountCompare.test(counts[a], spec.castCountCompare.value)) {
             return true;
         }

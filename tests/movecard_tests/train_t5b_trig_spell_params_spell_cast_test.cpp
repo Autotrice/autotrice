@@ -333,4 +333,6 @@ TEST_F(TrigSpellParamsServerTest, ActivatorThisTurnCastEachCountsAlternativesSep
     EXPECT_EQ(offers(), 1) << "the second instant is not a first of anything";
     cast("Test Rite");
     EXPECT_EQ(offers(), 2) << "the first sorcery";
+    cast("Test Bolt");
+    EXPECT_EQ(offers(), 2) << "a second instant is not the first sorcery either";
 }

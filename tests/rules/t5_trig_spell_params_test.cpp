@@ -153,7 +153,11 @@ TEST(TrigSpellParams, ActivatorThisTurnCastEachCountsAlternativesSeparately)
     ctx.castHistory = {bolt, bolt};
     EXPECT_FALSE(rule->matches(s, ctx)) << "the second instant is not the first";
     ctx.castHistory = {rite, bolt, bolt};
-    EXPECT_TRUE(rule->matches(s, ctx)) << "the sorcery count still holds";
+    EXPECT_FALSE(rule->matches(s, ctx)) << "the second instant is not a sorcery: its count does not apply";
+    ctx.spell = rite;
+    ctx.castHistory = {bolt, bolt, rite};
+    EXPECT_TRUE(rule->matches(s, ctx)) << "the first sorcery, after two instants";
+    ctx.spell = bolt;
     SpellFacts unreadable;
     ctx.castHistory = {unreadable, bolt};
     EXPECT_FALSE(rule->matches(s, ctx)) << "an earlier spell may have been an instant: stays manual";
