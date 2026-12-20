@@ -4131,10 +4131,9 @@ Server_Player::answerAltCostPay(const PendingResolve &pending, const QStringList
     notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
     notice.set_card_id(spell->getId());
     notice.set_card_name(result.cardName.toStdString());
-    notice.set_reason(
-        QStringLiteral("the alternative cost was not paid: %1")
-            .arg(result.outcome == CostPayResult::Refused ? result.reason : result.issues.join(QStringLiteral("; ")))
-            .toStdString());
+    const QString notPaid =
+        result.outcome == CostPayResult::Refused ? result.reason : result.issues.join(QStringLiteral("; "));
+    notice.set_reason(QStringLiteral("the alternative cost was not paid: %1").arg(notPaid).toStdString());
     ges.enqueueGameEvent(notice, playerId);
     return Response::RespContextError;
 }

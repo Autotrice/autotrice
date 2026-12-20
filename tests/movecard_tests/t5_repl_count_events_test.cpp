@@ -131,6 +131,10 @@ const char *kScripts[][2] = {
     {"archon", "Name:Test Archon\nManaCost:3 W\nTypes:Creature Angel\nPT:3/3\n"
                "R:Event$ LifeReduced | ValidPlayer$ You | IsDamage$ True | Monarch$ True | Layer$ CantHappen | "
                "ActiveZones$ Battlefield | Description$ x\n"},
+    // The same prevention, gated on its controller having a creature (#1976: the prevent branch reads the gate).
+    {"gatedGuard", "Name:Test Gated Guard\nManaCost:1 W\nTypes:Enchantment\n"
+                   "R:Event$ LifeReduced | ValidPlayer$ You | IsDamage$ True | Monarch$ True | IsPresent$ "
+                   "Creature.YouCtrl | Layer$ CantHappen | ActiveZones$ Battlefield | Description$ x\n"},
     // A mana ability paid with life (#1976: Bloodletter doubles the payment, and undo gives back what it cost).
     {"lifeWell", "Name:Test Life Well\nManaCost:2\nTypes:Artifact\nA:AB$ Mana | Cost$ PayLife<2> | Produced$ B\n"},
     {"gainThree", "Name:Test Gain Three\nManaCost:1 W\nTypes:Sorcery\nA:SP$ GainLife | Defined$ You | LifeAmount$ 3\n"},
@@ -149,7 +153,7 @@ std::string makeDeck()
     for (const char *name :
          {"Test Clue Maker", "Test Token Thief", "Test No Gain", "Test Phial", "Test Worship Creature",
           "Test Bloodletter", "Test Drain", "Test Archon", "Test Gain Three", "Test Bolt", "Test Life Well",
-          "Test Gated Letter", "Test Self Drain"}) {
+          "Test Gated Letter", "Test Gated Guard", "Test Self Drain"}) {
         for (int i = 0; i < 3; ++i) {
             deck.addCard(name, "main");
         }
@@ -354,6 +358,27 @@ TEST_F(T5ReplCountEventsTest, GainDoublesOnlyAtFiveOrLessAndUndoes)
     EXPECT_EQ(life(players[0]), 4);
 }
 
+TEST_F(T5ReplCountEventsTest, DamageIsADoubledLossToo)
+{
+    startGame();
+    table(players[0], "Test Bloodletter");
+    game->setActivePlayer(players[0]->getPlayerId());
+    GameEventStorage ges;
+    ASSERT_EQ(run(players[0], "Test Bolt", ges), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 30); // damage is life loss: 5 becomes 10 on the holder's turn
+}
+
+TEST_F(T5ReplCountEventsTest, PhialLeavesAnOpponentsGainAlone)
+{
+    startGame();
+    table(players[0], "Test Phial");
+    setLife(players[0], 4);
+    setLife(players[1], 4);
+    GameEventStorage ges;
+    ASSERT_EQ(run(players[1], "Test Gain Three", ges), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 7); // its You line is not about an opponent's gain, even with the gate true
+}
+
 TEST_F(T5ReplCountEventsTest, OpponentLossDoublesOnlyOnTheHoldersTurn)
 {
     startGame();
@@ -421,6 +446,28 @@ TEST_F(T5ReplCountEventsTest, MonarchPreventsDamageLoss)
     GameEventStorage monarch;
     ASSERT_EQ(run(players[0], "Test Bolt", monarch), Response::RespOk);
     EXPECT_EQ(life(players[1]), 10); // the monarch's Archon prevents the loss
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 10); // nothing was lost, so undo gives nothing back
+}
+
+TEST_F(T5ReplCountEventsTest, AGatedPreventAppliesOnlyWhileItsGateHolds)
+{
+    // #1976: the prevent branch reads the line's gate, as the floor does.
+    startGame();
+    table(players[1], "Test Gated Guard");
+    GameEventStorage setup;
+    game->setDesignationHolder(Command_SetDesignation::MONARCH, players[1]->getPlayerId(), setup);
+    setLife(players[1], 10);
+    GameEventStorage without;
+    ASSERT_EQ(run(players[0], "Test Bolt", without), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 5); // no creature: the gate is false, so the damage lands
+
+    table(players[1], "Test Bear");
+    setLife(players[1], 10);
+    GameEventStorage with;
+    ASSERT_EQ(run(players[0], "Test Bolt", with), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 10); // the creature holds the gate
 }
 
 TEST_F(T5ReplCountEventsTest, WorshipFloorNeedsAControlledCreature)
