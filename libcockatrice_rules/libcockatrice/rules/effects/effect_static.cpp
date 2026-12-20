@@ -15,6 +15,7 @@
 #include "../combat_restriction.h"
 #include "../cost_modifier.h"
 #include "../count_expr.h"
+#include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../goad_static.h"
 #include "../hand_size_static.h"
@@ -950,23 +951,10 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         }
     }
     const bool imprintsTargeted = spec.imprintObjects == QLatin1String("Targeted");
-    static const QSet<QString> rememberForms = {
-        "Targeted",      "Self",       "Remembered", "RememberedCard",          "TriggeredPlayer",
-        "TriggeredCard", "ChosenCard", "Imprinted",  "TriggeredAttackerLKICopy"};
     spec.remembersTriggered = spec.rememberObjects == QLatin1String("TriggeredCard");
     // Zones an `ExileOnMoved` / `ForgetOnMoved` watch may name: the card is watched where it sits, a spell on the
     // Stack included (an effect that forgets itself once the spell it remembered resolves).
     static const QSet<QString> moveZones = {"Battlefield", "Exile", "Graveyard", "Stack"};
-    // `RememberObjects$ Valid <selector>`: the permanents matching the selector when the effect resolves.
-    if (spec.rememberObjects.startsWith(QLatin1String("Valid "))) {
-        spec.rememberValid = spec.rememberObjects.mid(6).trimmed();
-        const ValidSelector selector = ValidSelector::parse(spec.rememberValid);
-        if (spec.rememberValid.isEmpty() || !selector.isSupported() || selector.usesDefender()) {
-            spec.reasons.append(QStringLiteral("param:Effect.RememberObjects.Valid"));
-        }
-    } else if (link.has(QStringLiteral("RememberObjects")) && !rememberForms.contains(spec.rememberObjects)) {
-        spec.reasons.append(QStringLiteral("param:Effect.RememberObjects.") + spec.rememberObjects);
-    }
     // FX-S4-PLAYER: `TriggeredPlayer` remembers the triggering event's player, not a card; ExileOnMoved/ForgetOnMoved
     // (a card leaving a zone) and a card target to carry forward (ValidTgts/Targeted) make no sense on it.
     // F3-10: `Targeted` on a link whose only target is a player remembers that player too ("that player's next
@@ -977,6 +965,23 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                                          rememberedTarget.players != TargetSpec::None && !rememberedTarget.hasCards &&
                                          rememberedTarget.unsupported.isEmpty();
     spec.remembersPlayer = spec.rememberObjects == QLatin1String("TriggeredPlayer") || remembersTargetedPlayer;
+    // `RememberObjects$ Valid <selector>`: the permanents matching the selector when the effect resolves.
+    if (spec.rememberObjects.startsWith(QLatin1String("Valid "))) {
+        spec.rememberValid = spec.rememberObjects.mid(6).trimmed();
+        const ValidSelector selector = ValidSelector::parse(spec.rememberValid);
+        if (spec.rememberValid.isEmpty() || !selector.isSupported() || selector.usesDefender()) {
+            spec.reasons.append(QStringLiteral("param:Effect.RememberObjects.Valid"));
+        }
+    } else if (link.has(QStringLiteral("RememberObjects")) && !spec.remembersPlayer) {
+        // FX-S4: a remembered object is a Defined subject, so the shared reader decides which forms exist (the
+        // server gathers them with the same reader). A form it can't name, or one whose zone or cost-paid record
+        // only another API resolves, stays manual with the form's own reason.
+        const DefinedSpec remembered = DefinedSpec::parse(spec.rememberObjects);
+        if (!remembered.isSupported() || remembered.hasPlayerPart() || remembered.kind == DefinedSpec::ValidGraveyard ||
+            remembered.kind == DefinedSpec::DiscardedCards) {
+            spec.reasons.append(QStringLiteral("param:Effect.RememberObjects.") + spec.rememberObjects);
+        }
+    }
     if (spec.remembersPlayer &&
         (link.has(QStringLiteral("ExileOnMoved")) || link.has(QStringLiteral("ForgetOnMoved")))) {
         spec.reasons.append(QStringLiteral("param:Effect.ExileOnMoved.remembers-player"));
