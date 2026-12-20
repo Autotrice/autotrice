@@ -1588,6 +1588,17 @@ void checkParams(const ScriptAbility &ability,
             }
             continue;
         }
+        if (key == QLatin1String("RememberTargets") && !allowed.contains(key)) {
+            // MEMORY-TARGETS: `RememberTargets$ True` keeps this link's targets in the resolve's Remembered set.
+            // The target list is known generically (every targeted link's arrows are read before it is planned),
+            // so any API may carry it: only the True flag on a link with its own ValidTgts$ is read. Another value,
+            // or a link with no target of its own, stays manual. A family that already lists the key keeps its own
+            // judgment (ChangeZone's move refuses anything but True, TargetOnly checks its own remembrances).
+            if (value.trimmed() != QLatin1String("True") || !ability.has(QStringLiteral("ValidTgts"))) {
+                reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
+            }
+            continue;
+        }
         if ((key == QLatin1String("RememberSacrificed") || key == QLatin1String("RememberDiscarded") ||
              key == QLatin1String("RememberDestroyed") || key == QLatin1String("RememberDiscardingPlayers")) &&
             allowed.contains(key) && value.trimmed() != QLatin1String("True")) {
