@@ -459,6 +459,15 @@ ScriptAbility effectTriggerLine(const QString &svarValue, bool oneOffOk)
         trigger.kind = QStringLiteral("Mode");
         trigger.api = line.param(QStringLiteral("Mode")).trimmed();
         for (const auto &pair : line.params) {
+            if (pair.first == QLatin1String("DelayedTriggerDefinedPlayer")) {
+                // ACTOR-PARAMS: the delayed trigger is defined for this player. A phase trigger reads the
+                // player from ValidPlayer$; `You` is the controller's own turn, the only form the server runs.
+                if (trigger.api == QLatin1String("Phase") && pair.second.trimmed() == QLatin1String("You") &&
+                    !trigger.has(QStringLiteral("ValidPlayer"))) {
+                    trigger.params.append({QStringLiteral("ValidPlayer"), QStringLiteral("You")});
+                }
+                continue;
+            }
             if (delayedOnlyKey(pair.first)) {
                 continue;
             }
@@ -679,11 +688,17 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
                                         // delayed trigger is offered (Card.IsTriggerRemembered and kin).
                                         "IsPresent", "PresentCompare", "PresentZone", "SubAbility",
                                         "TriggerDescription", "Origin", "Destination", "ValidCard", "RememberNumber",
-                                        "ConditionCompare", "Static"};
+                                        "ConditionCompare", "DelayedTriggerDefinedPlayer", "Static"};
     for (const auto &pair : link.params) {
         if (!isIgnoredParam(pair.first) && !known.contains(pair.first)) {
             r << QStringLiteral("param:DelayedTrigger.") + pair.first;
         }
+    }
+    // ACTOR-PARAMS: the trigger belongs to the player named here. `You` is the controller's own turn (the server
+    // registers delayed triggers for the link's controller); another player's turn is not read.
+    const QString definedPlayer = link.param(QStringLiteral("DelayedTriggerDefinedPlayer")).trimmed();
+    if (!definedPlayer.isEmpty() && definedPlayer != QLatin1String("You")) {
+        r << QStringLiteral("param:DelayedTrigger.DelayedTriggerDefinedPlayer");
     }
     const QString mode = link.param(QStringLiteral("Mode")).trimmed();
     if (mode.isEmpty()) {
@@ -722,6 +737,16 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
     };
     spec.thisTurn = isTrueParam("ThisTurn");
     spec.nextTurn = isTrueParam("NextTurn");
+    // DelayedTriggerDefinedPlayer$: whose phase the delayed trigger waits for. Only a Phase trigger has a player.
+    if (link.has(QStringLiteral("DelayedTriggerDefinedPlayer"))) {
+        const QString defined = link.param(QStringLiteral("DelayedTriggerDefinedPlayer")).trimmed();
+        if (mode == QLatin1String("Phase") &&
+            (defined == QLatin1String("You") || defined == QLatin1String("Targeted"))) {
+            spec.definedPlayer = defined;
+        } else {
+            r << QStringLiteral("param:DelayedTrigger.DelayedTriggerDefinedPlayer");
+        }
+    }
     spec.rememberNumber = isTrueParam("RememberNumber");
     if (link.has(QStringLiteral("RememberNumber")) && (!spec.rememberNumber || mode != QLatin1String("Phase"))) {
         r << QStringLiteral("param:DelayedTrigger.RememberNumber");
@@ -793,11 +818,15 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
             }
             return parts.join(QStringLiteral(" | "));
         }());
+        // A defined targeted player is carried by the entry like a remembered player, so the Phase filter reads it.
         r.append(checkEffectTriggerLine(scratch, trigger,
-                                        link.has(QStringLiteral("RememberObjects")) || spec.rememberNumber));
+                                        link.has(QStringLiteral("RememberObjects")) || spec.rememberNumber ||
+                                            spec.definedPlayer == QLatin1String("Targeted")));
         // F3-10: a delayed trigger carries cards, a number or (RememberedController) a player; its own
-        // `ValidPlayer$ Remembered` filter is still not read.
-        if (TriggerSpec::parse(trigger).player == TriggerSpec::PlayerFilter::Remembered) {
+        // `ValidPlayer$ Remembered` filter is still not read. DelayedTriggerDefinedPlayer$ Targeted is the exception:
+        // the handler carries the targeted player, which is exactly what the Remembered filter reads.
+        if (TriggerSpec::parse(trigger).player == TriggerSpec::PlayerFilter::Remembered &&
+            spec.definedPlayer != QLatin1String("Targeted")) {
             r << QStringLiteral("delayed:Phase.ValidPlayer");
         }
     }
@@ -1007,6 +1036,11 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             case Kind::TriggeredCardController:
             case Kind::TriggeredAttackerController:
                 // The offered trigger's player; the server refuses when the link is not run from an offered trigger.
+                ownerWordOk = plainLength && !hasTarget;
+                break;
+            case Kind::RememberedPlayer:
+                // A RepeatEach iteration's player (`RepeatEachPlayer[:id]`, rewritten from `Remembered`): the effect
+                // belongs to that player, one entry per iteration.
                 ownerWordOk = plainLength && !hasTarget;
                 break;
             default:

@@ -202,10 +202,9 @@ bool FlowSpec::parse(const CardFace &face, const ScriptAbility &line, FlowSpec &
             rejectParams(line,
                          {QStringLiteral("RepeatTypesFrom"), QStringLiteral("RepeatSpellAbilities"),
                           QStringLiteral("AmountFromVotes"), QStringLiteral("NextTurnForEachPlayer"),
-                          QStringLiteral("RepeatOptionalForEachPlayer"), QStringLiteral("RepeatOptionalMessage"),
-                          QStringLiteral("ChooseOrder"), QStringLiteral("RepeatTargeted"),
-                          QStringLiteral("UseImprinted"),
-                          QStringLiteral("ClearRememberedBeforeLoop"), QStringLiteral("XMax")},
+                          QStringLiteral("RepeatOptionalForEachPlayer"), QStringLiteral("ChooseOrder"),
+                          QStringLiteral("RepeatTargeted"), QStringLiteral("ClearRememberedBeforeLoop"),
+                          QStringLiteral("XMax")},
                          line.api, r);
             const QString first = p(line, "StartingWith");
             if (!first.isEmpty() && (out.repeatPlayers.isEmpty() ||
@@ -250,9 +249,14 @@ bool FlowSpec::parse(const CardFace &face, const ScriptAbility &line, FlowSpec &
             for (const QString &name : names) {
                 out.choices.append(resolveAbility(face, name, r));
             }
-            QStringList rejected = {QStringLiteral("AtRandom"), QStringLiteral("Guess"),
-                                    QStringLiteral("NumRandomChoices"), QStringLiteral("Pawprint"),
-                                    QStringLiteral("FallbackAbility")};
+            // RANDOM-PICKS: AtRandom$ True picks one choice per chooser with the server's RNG; a named logic
+            // (`AtRandom$ Urza`) and several random choices stay manual.
+            const QString atRandom = p(line, "AtRandom");
+            if (!atRandom.isEmpty() && atRandom != QLatin1String("True")) {
+                r << QStringLiteral("param:GenericChoice.AtRandom");
+            }
+            QStringList rejected = {QStringLiteral("Guess"), QStringLiteral("NumRandomChoices"),
+                                    QStringLiteral("Pawprint"), QStringLiteral("FallbackAbility")};
             // Secretly$ hides the choice from the other players. The server's prompt is private to the chooser, so
             // it changes nothing when the caster alone chooses; several players choosing secretly do not reveal
             // together, so they stay manual.

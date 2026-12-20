@@ -371,8 +371,15 @@ void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec)
         spec.activator = TriggerSpec::PlayerFilter::Any;
     } else if (who == QLatin1String("You")) {
         spec.activator = TriggerSpec::PlayerFilter::You;
-    } else if (who == QLatin1String("Opponent") || who == QLatin1String("Player.Opponent")) {
+    } else if (who == QLatin1String("Opponent") || who == QLatin1String("Player.Opponent") ||
+               who == QLatin1String("Player.Other")) {
         spec.activator = TriggerSpec::PlayerFilter::Opponent;
+    } else if (who == QLatin1String("Player.Active")) {
+        // The caster has the turn; read against the turn player when the offer is made.
+        spec.activatorActive = true;
+    } else if (who == QLatin1String("Player.EnchantedBy")) {
+        // The watcher is an Aura: the caster is the player it enchants.
+        spec.activatorEnchantedBy = true;
     } else {
         spec.unsupported.append(QStringLiteral("trigger-param:SpellCast.ValidActivatingPlayer"));
     }

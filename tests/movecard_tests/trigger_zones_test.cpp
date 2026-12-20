@@ -17,45 +17,45 @@
 #include "server_test_helpers.h"
 
 #include <QFile>
-#include <libcockatrice/rules/script_support.h>
 #include <QList>
 #include <QProcessEnvironment>
-#include <iostream>
 #include <QString>
 #include <gtest/gtest.h>
+#include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
-#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
-#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
-#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
-#include <libcockatrice/rules/script_support.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -125,6 +125,18 @@ const char *kScripts[][2] = {
                      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
                      "IsPresent$ Enchantment.YouCtrl | Execute$ TrigLife\n"
                      "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3\n"},
+    // P5f: ManaNotSpent$ is the inverse of ManaSpent$: the trigger waits when that colour was not spent.
+    {"mana_not_w", "Name:Test Mana Not W\nManaCost:W\nTypes:Creature Spirit\nPT:1/1\n"
+                   "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                   "ManaNotSpent$ W | Execute$ TrigLife\n"
+                   "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3\n"},
+    // P5f: FirstCardInDrawStep$ narrows a Drawn trigger to (or away from) the draw step's first card.
+    {"first_draw", "Name:Test First Draw\nManaCost:1\nTypes:Enchantment\n"
+                   "T:Mode$ Drawn | ValidPlayer$ You | FirstCardInDrawStep$ True | Execute$ TrigLife\n"
+                   "SVar:TrigLife:DB$ GainLife | LifeAmount$ 2\n"},
+    {"not_first_draw", "Name:Test Not First Draw\nManaCost:1\nTypes:Enchantment\n"
+                       "T:Mode$ Drawn | ValidPlayer$ You | FirstCardInDrawStep$ False | Execute$ TrigLife\n"
+                       "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
 };
 
 /// Real Forge scripts (FORGE_CARDSFOLDER), by file; the tests skip when it is unset.
@@ -140,7 +152,8 @@ QString realScript(const QString &file)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test No Recheck", "Test With Recheck"}) {
+    for (const char *name : {"Test Bear", "Test No Recheck", "Test With Recheck", "Test Mana Not W", "Test First Draw",
+                             "Test Not First Draw"}) {
         deck.addCard(name, "main");
     }
     for (const char *name : {"Veilborn Ghoul", "Rofellos", "Pacifism"}) {
@@ -282,8 +295,8 @@ protected:
         return send(player, command);
     }
 
-    Response::ResponseCode moveCmd(Server_Player *player, const QList<Server_Card *> &cards, const char *from,
-                                   const char *to)
+    Response::ResponseCode
+    moveCmd(Server_Player *player, const QList<Server_Card *> &cards, const char *from, const char *to)
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_MoveCard::ext);
@@ -304,6 +317,13 @@ protected:
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_ResolveCard::ext);
         cmd->set_card_id(card->getId());
+        return send(player, command);
+    }
+
+    Response::ResponseCode drawCmd(Server_Player *player, int number)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_DrawCards::ext)->set_number(number);
         return send(player, command);
     }
 
@@ -419,6 +439,63 @@ TEST_F(TriggerZonesTest, NoResolvingCheckSkipsTheResolveTimeRecheck)
     EXPECT_EQ(life(players[0]), before + 3) << "NoResolvingCheck: runs anyway";
     ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
     EXPECT_EQ(life(players[0]), before);
+}
+
+/// ManaNotSpent$ W: nothing was spent, so white was not.
+TEST_F(TriggerZonesTest, ManaNotSpentOffersWhenThatColourWasNotSpent)
+{
+    startGame();
+    Server_Card *spirit = place(players[0], "Test Mana Not W", ZoneNames::STACK);
+    ASSERT_NE(spirit, nullptr);
+    ASSERT_EQ(moveCmd(players[0], {spirit}, ZoneNames::STACK, ZoneNames::TABLE), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    const int before = life(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+    EXPECT_EQ(life(players[0]), before + 3);
+}
+
+TEST_F(TriggerZonesTest, ManaNotSpentStaysQuietWhenThatColourWasSpent)
+{
+    startGame();
+    Server_Card *spirit = place(players[0], "Test Mana Not W", ZoneNames::STACK);
+    ASSERT_NE(spirit, nullptr);
+    spirit->setManaSpent({1, 0, 0, 0, 0, 0}); // one white mana (WUBRGC order)
+    ASSERT_EQ(moveCmd(players[0], {spirit}, ZoneNames::STACK, ZoneNames::TABLE), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "white was spent";
+}
+
+TEST_F(TriggerZonesTest, FirstCardInDrawStepNarrowsDrawTriggers)
+{
+    startGame();
+    place(players[0], "Test First Draw", ZoneNames::TABLE);
+    place(players[0], "Test Not First Draw", ZoneNames::TABLE);
+    game->setActivePhase(2);
+    ASSERT_EQ(drawCmd(players[0], 2), Response::RespOk);
+    int first = 0;
+    int notFirst = 0;
+    for (const Server_Card *offer : offers(players[0])) {
+        first += offer->getName() == "Test First Draw" ? 1 : 0;
+        notFirst += offer->getName() == "Test Not First Draw" ? 1 : 0;
+    }
+    EXPECT_EQ(first, 1) << "the draw step's first card";
+    EXPECT_EQ(notFirst, 1) << "its second card";
+}
+
+TEST_F(TriggerZonesTest, FirstCardInDrawStepFalseAlsoMatchesDrawsOutsideTheStep)
+{
+    startGame();
+    place(players[0], "Test First Draw", ZoneNames::TABLE);
+    place(players[0], "Test Not First Draw", ZoneNames::TABLE);
+    game->setActivePhase(3); // main phase: no card here is "the first card in the draw step"
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    int first = 0;
+    int notFirst = 0;
+    for (const Server_Card *offer : offers(players[0])) {
+        first += offer->getName() == "Test First Draw" ? 1 : 0;
+        notFirst += offer->getName() == "Test Not First Draw" ? 1 : 0;
+    }
+    EXPECT_EQ(first, 0);
+    EXPECT_EQ(notFirst, 1);
 }
 
 } // namespace

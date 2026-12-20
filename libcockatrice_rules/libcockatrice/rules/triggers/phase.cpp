@@ -97,7 +97,8 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
                                              "Delirium",
                                              "LifeTotal",
                                              "LifeAmount",
-                                             "RememberNumber"}; // a delayed trigger's carried number
+                                             "RememberNumber",               // a delayed trigger's carried number
+                                             "DelayedTriggerDefinedPlayer"}; // whose phase a delayed trigger waits for
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary")) {
@@ -167,6 +168,20 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
         ready = false;
     }
     QString who = trigger.param(QStringLiteral("ValidPlayer")).trimmed();
+    // DelayedTriggerDefinedPlayer$: the delayed trigger waits for the phase of a named player - you, or the player
+    // the link targeted (carried by the Effect as a remembered player). It stands for ValidPlayer$.
+    if (trigger.has(QStringLiteral("DelayedTriggerDefinedPlayer"))) {
+        const QString defined = trigger.param(QStringLiteral("DelayedTriggerDefinedPlayer")).trimmed();
+        const bool hasWho = !who.isEmpty() && who != QLatin1String("Player") && who != QLatin1String("Player.Active");
+        if (defined == QLatin1String("You") && !hasWho) {
+            who = QStringLiteral("You");
+        } else if (defined == QLatin1String("Targeted") && !hasWho) {
+            who = QStringLiteral("Player.IsRemembered");
+        } else {
+            spec.unsupported.append(QStringLiteral("trigger-param:Phase.DelayedTriggerDefinedPlayer"));
+            ready = false;
+        }
+    }
     if (who == QLatin1String("You.descended")) {
         // "If you descended this turn" is "you" plus an intervening-if (CR 603.4) the shared gate judges as a count
         // of the permanent cards put into your graveyard this turn. The shared gate holds one condition, so a
@@ -211,9 +226,11 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
         spec.player = TriggerSpec::PlayerFilter::EnchantedOpponent;
     } else if (who == QLatin1String("Player.EnchantedController")) {
         spec.player = TriggerSpec::PlayerFilter::EnchantedController;
-    } else if (who == QLatin1String("Player.IsRemembered")) {
-        spec.player = TriggerSpec::PlayerFilter::Remembered; // only an Effect's own trigger knows the player
-    } else if (who == QLatin1String("Player.controlsCard.IsRemembered")) {
+    } else if (who == QLatin1String("Player.IsRemembered") || who == QLatin1String("Player.IsTriggerRemembered")) {
+        // Only an Effect's own trigger knows the player (a delayed trigger writes IsTriggerRemembered).
+        spec.player = TriggerSpec::PlayerFilter::Remembered;
+    } else if (who == QLatin1String("Player.controlsCard.IsRemembered") ||
+               who == QLatin1String("Player.controlsCard.IsTriggerRemembered")) {
         // Only an Effect's own trigger knows its remembered cards.
         spec.player = TriggerSpec::PlayerFilter::ControlsRememberedCard;
     } else {

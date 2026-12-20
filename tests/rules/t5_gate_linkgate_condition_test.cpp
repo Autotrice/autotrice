@@ -1,0 +1,163 @@
+// T5A-GATE-LINKGATE-CONDITION: the shared Condition* family on a chain link is the generic LinkGate's
+// (link_condition.h), so every API that can carry it is judged once. Lines are made-up Forge syntax.
+
+#include <gtest/gtest.h>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/link_condition.h>
+#include <libcockatrice/rules/script_support.h>
+
+using namespace rules;
+
+namespace
+{
+QStringList check(const char *text)
+{
+    return checkAbilityLink(ScriptAbility::parse(text));
+}
+
+LinkGate gate(const char *text)
+{
+    return LinkGate::parse(ScriptAbility::parse(text));
+}
+} // namespace
+
+TEST(LinkGateConditionTest, NamedConditionIsReadAsTheStaticGate)
+{
+    const LinkGate g = gate("DB$ GainLife | LifeAmount$ 2 | Condition$ Metalcraft");
+    EXPECT_TRUE(g.present);
+    EXPECT_EQ(g.named.named, QStringLiteral("Metalcraft"));
+    EXPECT_TRUE(g.isSupported());
+    EXPECT_TRUE(check("DB$ GainLife | LifeAmount$ 2 | Condition$ Metalcraft").isEmpty());
+    // The resolver owns the key: the effect is judged without it.
+    EXPECT_FALSE(LinkGate::without(ScriptAbility::parse("DB$ GainLife | LifeAmount$ 2 | Condition$ Metalcraft"))
+                     .has(QStringLiteral("Condition")));
+}
+
+TEST(LinkGateConditionTest, AnUnreadableNamedConditionKeepsItsOwnReason)
+{
+    const LinkGate g = gate("DB$ GainLife | LifeAmount$ 2 | Condition$ Bargain");
+    EXPECT_FALSE(g.isSupported());
+    EXPECT_TRUE(g.reasons.contains(QStringLiteral("param:GainLife.Condition")));
+    EXPECT_TRUE(g.reasons.contains(QStringLiteral("condition:Bargain")));
+}
+
+TEST(LinkGateConditionTest, KickedAndOptionalCostAreTheCastTimes)
+{
+    // alt_cast_spec reads them from how the spell was paid; the gate leaves them alone.
+    EXPECT_FALSE(gate("DB$ Draw | NumCards$ 1 | Condition$ Kicked").present);
+    EXPECT_FALSE(gate("DB$ Draw | NumCards$ 1 | Condition$ OptionalCost").present);
+    EXPECT_TRUE(LinkGate::without(ScriptAbility::parse("DB$ Draw | NumCards$ 1 | Condition$ Kicked"))
+                    .has(QStringLiteral("Condition")));
+}
+
+TEST(LinkGateConditionTest, ConditionPhasesHoldsInTheNamedPhases)
+{
+    const LinkGate g = gate("DB$ GainLife | LifeAmount$ 2 | ConditionPhases$ Main1,Main2");
+    EXPECT_TRUE(g.present);
+    EXPECT_EQ(g.phases, (QList<int>{3, 9}));
+    EXPECT_TRUE(g.isSupported());
+    // A range from beginning of combat through end of combat.
+    EXPECT_EQ(gate("DB$ GainLife | LifeAmount$ 2 | ConditionPhases$ BeginCombat->EndCombat").phases,
+              (QList<int>{4, 5, 6, 7, 8}));
+    EXPECT_TRUE(check("DB$ GainLife | LifeAmount$ 2 | ConditionPhases$ Main1,Bogus")
+                    .contains(QStringLiteral("param:GainLife.ConditionPhases")));
+}
+
+TEST(LinkGateConditionTest, ConditionNotPresentIsAZeroCount)
+{
+    const LinkGate g = gate("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | ConditionDefined$ Remembered | "
+                            "ConditionNotPresent$ Card");
+    EXPECT_TRUE(g.present);
+    EXPECT_EQ(g.compare.op, ConditionCompare::EQ);
+    EXPECT_EQ(g.compare.value, 0);
+    EXPECT_EQ(g.defined.kind, DefinedSpec::Remembered);
+    EXPECT_TRUE(g.isSupported());
+    // Its selector is judged like any other.
+    EXPECT_FALSE(
+        gate("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | ConditionNotPresent$ Creature.bogus").isSupported());
+}
+
+TEST(LinkGateConditionTest, ConditionPresent2AddsASecondCount)
+{
+    const LinkGate g = gate("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | ConditionPresent$ Artifact.YouCtrl | "
+                            "ConditionPresent2$ Enchantment.YouCtrl");
+    EXPECT_TRUE(g.hasSecondPresence);
+    EXPECT_TRUE(g.isSupported());
+    // Forge reads the second count only beside the first.
+    EXPECT_TRUE(check("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | ConditionPresent2$ Enchantment.YouCtrl")
+                    .contains(QStringLiteral("param:PutCounter.ConditionPresent2")));
+}
+
+TEST(LinkGateConditionTest, PlayerConditionReadsBothSides)
+{
+    const LinkGate g = gate("DB$ Tap | Defined$ Self | ConditionPlayerDefined$ TargetedController | "
+                            "ConditionPlayerContains$ Player.Chosen");
+    EXPECT_TRUE(g.present);
+    EXPECT_EQ(g.playerDefined, QStringLiteral("TargetedController"));
+    EXPECT_EQ(g.playerContains, QStringLiteral("Player.Chosen"));
+    EXPECT_TRUE(g.isSupported());
+    // A remembered player is not kept across links.
+    EXPECT_FALSE(gate("DB$ Tap | Defined$ Self | ConditionPlayerDefined$ Remembered | ConditionPlayerContains$ You")
+                     .isSupported());
+}
+
+TEST(LinkGateConditionTest, LifeConditionComparesTheNamedPlayersLife)
+{
+    const LinkGate g =
+        gate("DB$ ChangeZone | Origin$ Stack | Destination$ Hand | ConditionLifeTotal$ You | ConditionLifeAmount$ LTX");
+    EXPECT_TRUE(g.present);
+    EXPECT_EQ(g.lifeTotal, QStringLiteral("You"));
+    EXPECT_EQ(g.lifeAmount.op, ConditionCompare::LT);
+    EXPECT_EQ(g.lifeAmount.operandSVar, QStringLiteral("X"));
+    EXPECT_TRUE(g.isSupported());
+    EXPECT_TRUE(check("DB$ ChangeZone | Origin$ Stack | Destination$ Hand | ConditionLifeTotal$ You | "
+                      "ConditionLifeAmount$ XX1")
+                    .contains(QStringLiteral("param:ChangeZone.ConditionLifeAmount")));
+}
+
+TEST(LinkGateConditionTest, ManaNotSpentIsTheNegatedColourCheck)
+{
+    const LinkGate g = gate("DB$ Sacrifice | SacValid$ Self | ConditionManaNotSpent$ U");
+    EXPECT_TRUE(g.present);
+    EXPECT_EQ(g.manaNotNeeded, (QList<int>{0, 1, 0, 0, 0})); // W U B R G
+    EXPECT_TRUE(g.isSupported());
+    EXPECT_TRUE(check("DB$ Sacrifice | SacValid$ Self | ConditionManaNotSpent$ Q")
+                    .contains(QStringLiteral("param:Sacrifice.ConditionManaNotSpent")));
+}
+
+TEST(LinkGateConditionTest, NoDifferentColorsNamesTheCards)
+{
+    const LinkGate g = gate("DB$ Destroy | Defined$ Targeted | ConditionNoDifferentColors$ Targeted | "
+                            "ConditionDefined$ Targeted | ConditionPresent$ Card");
+    EXPECT_TRUE(g.present);
+    EXPECT_EQ(g.noDifferentColors.kind, DefinedSpec::Targeted);
+    EXPECT_TRUE(g.isSupported());
+    EXPECT_FALSE(gate("DB$ Destroy | Defined$ Targeted | ConditionNoDifferentColors$ Bogus").isSupported());
+}
+
+TEST(LinkGateConditionTest, TurnCombatAndZoneFamilies)
+{
+    EXPECT_TRUE(gate("DB$ AddPhase | ExtraPhase$ Combat | ConditionFirstCombat$ True").firstCombat);
+    EXPECT_TRUE(check("DB$ AddPhase | ExtraPhase$ Combat | ConditionFirstCombat$ True").isEmpty());
+    EXPECT_TRUE(gate("DB$ DealDamage | NumDmg$ 2 | ConditionOpponentTurn$ True").opponentTurn);
+    // ConditionZone beside ConditionDefined is the defined read, not a zone count (Forge ignores the zone).
+    const LinkGate zone = gate("DB$ Pump | Defined$ Self | ConditionDefined$ Targeted | ConditionPresent$ "
+                               "Spell.Creature | ConditionZone$ Stack");
+    EXPECT_TRUE(zone.isSupported());
+    EXPECT_TRUE(zone.zone.isEmpty());
+}
+
+TEST(LinkGateConditionTest, WithoutStripsTheWholeFamily)
+{
+    const ScriptAbility link = ScriptAbility::parse(
+        "DB$ GainLife | LifeAmount$ 2 | Condition$ Metalcraft | ConditionPhases$ Main1 | ConditionOpponentTurn$ True | "
+        "ConditionManaNotSpent$ U | ConditionLifeTotal$ You | ConditionLifeAmount$ LTX | "
+        "ConditionPlayerDefined$ You | ConditionPlayerContains$ You");
+    const ScriptAbility rest = LinkGate::without(link);
+    for (const QString &key : {QStringLiteral("Condition"), QStringLiteral("ConditionPhases"),
+                               QStringLiteral("ConditionOpponentTurn"), QStringLiteral("ConditionManaNotSpent"),
+                               QStringLiteral("ConditionLifeTotal"), QStringLiteral("ConditionLifeAmount"),
+                               QStringLiteral("ConditionPlayerDefined"), QStringLiteral("ConditionPlayerContains")}) {
+        EXPECT_FALSE(rest.has(key)) << key.toStdString();
+    }
+}

@@ -44,6 +44,38 @@ TEST(AttacksPlayerSpecTest, PlayerOtherAndOpponentAcceptOtherPlayers)
     }
 }
 
+TEST(AttacksPlayerSpecTest, PropertyFormsJudgeTheServerFacts)
+{
+    using Facts = AttackTargets::Facts;
+    const AttacksSpec monarch = specOf("ValidCard$ Card.Self | Attacked$ Player.isMonarch | Execute$ X");
+    EXPECT_TRUE(monarch.unsupported.isEmpty());
+    Facts facts;
+    facts.kind = AttackTargets::Kind::Player;
+    facts.isMonarch = true;
+    EXPECT_TRUE(monarch.attacked.accepts(facts));
+    facts.isMonarch = false;
+    EXPECT_FALSE(monarch.attacked.accepts(facts));
+
+    const AttacksSpec most = specOf("ValidCard$ Card.Self | Attacked$ Player.withMostLife | Execute$ X");
+    EXPECT_TRUE(most.unsupported.isEmpty());
+    facts.hasMostLife = true;
+    EXPECT_TRUE(most.attacked.accepts(facts));
+
+    // Combined props stay an AND inside one alternative: an opponent that is also the monarch.
+    const AttacksSpec combined = specOf("ValidCard$ Card.Self | Attacked$ Player.Opponent+isMonarch | Execute$ X");
+    EXPECT_TRUE(combined.unsupported.isEmpty());
+    facts.kind = AttackTargets::Kind::Player;
+    facts.isMonarch = true;
+    facts.controlledByYou = true;
+    EXPECT_FALSE(combined.attacked.accepts(facts)) << "you are not an opponent";
+    facts.controlledByYou = false;
+    EXPECT_TRUE(combined.attacked.accepts(facts));
+
+    // A property without a server reader keeps the trigger manual.
+    const AttacksSpec chosen = specOf("ValidCard$ Card.Self | Attacked$ Player.Chosen | Execute$ X");
+    EXPECT_EQ(chosen.unsupported, QStringList{"trigger-param:Attacks.Attacked"});
+}
+
 TEST(AttacksPlayerSpecTest, ListsCombineAndUnknownFormsStayUnsupported)
 {
     const AttacksSpec mixed = specOf("ValidCard$ Card.Self | Attacked$ Player.You,Battle | Execute$ X");
@@ -52,6 +84,6 @@ TEST(AttacksPlayerSpecTest, ListsCombineAndUnknownFormsStayUnsupported)
     EXPECT_TRUE(mixed.attacked.accepts(AttackTargets::Kind::Player, true));
     EXPECT_FALSE(mixed.attacked.accepts(AttackTargets::Kind::Player, false));
 
-    const AttacksSpec odd = specOf("ValidCard$ Card.Self | Attacked$ Player.withMostLife | Execute$ X");
+    const AttacksSpec odd = specOf("ValidCard$ Card.Self | Attacked$ Player.controlsLand_GE8 | Execute$ X");
     EXPECT_EQ(odd.unsupported, QStringList{"trigger-param:Attacks.Attacked"});
 }

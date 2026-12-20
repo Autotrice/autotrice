@@ -2274,6 +2274,9 @@ struct SegmentContext
     QStringList droppedTargets;
     QHash<int, BranchTag> branchTags;
     QHash<int, std::pair<int, int>> repeatPass;
+    /// RepeatEach group -> the cards its passes are on, in pass order. While a pass is planned, its card is the
+    /// remembered one (Forge's RepeatEachEffect adds the iteration subject before the pass and removes it after).
+    QHash<int, QList<Server_Card *>> repeatPassCards;
     QList<std::shared_ptr<guardedeffect::BranchGate>> branchGates;
     QList<std::pair<Server_Player *, rules::ManaPool>> unlessPayments;
     QStringList skippedWarnings;
@@ -2997,6 +3000,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     // first of its steps is reached. Each chain link of an arm is tagged with its gate and arm.
     QHash<int, BranchTag> branchTags;           // chain index -> the Branch gate it belongs to
     QHash<int, std::pair<int, int>> repeatPass; // chain index -> its RepeatEach and the pass: all passes are one part
+    QHash<int, QList<Server_Card *>> repeatPassCards; // RepeatEach group -> its pass subjects, in pass order
     int repeatGroups = 0;
     const auto tagPass = [&](int from, int to, int group, int pass) {
         for (int i = from; i < to; ++i) {
@@ -3319,6 +3323,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         }
                     }
                     tagPass(passFrom, int(chain.size()), repeatGroup, pass++);
+                    repeatPassCards[repeatGroup].append(entry.first);
                 }
             } else {
                 QList<Server_Player *> each;
@@ -3646,7 +3651,64 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             spec.min = qMin(least, spec.max);
             spec.budget = qMax(0, pawprintBudget);
             spec.charmMode = true;
-            if (!ask(spec, keys)) {
+            // RANDOM-PICKS: `Random$ True` picks the modes with the server's RNG; `Random$ Compare` does so only
+            // when `RandomCompareSVar$` compares true to `RandomCompare$` (LT1, EQ0, ...), and asks otherwise.
+            const QString randomParam = link.param(QStringLiteral("Random")).trimmed();
+            bool pickRandom = randomParam == QLatin1String("True");
+            const auto refuseRandom = [&](const QString &why) {
+                halted = true;
+                const QString reason =
+                    QStringLiteral("can't pick the modes at random (%1); resolve it by hand").arg(why);
+                gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api, reason,
+                                  QStringLiteral("resolve"));
+                prompts.refusal = reason;
+            };
+            if (randomParam == QLatin1String("Compare")) {
+                rules::ConditionCompare cmp;
+                int left = 0;
+                int right = 0;
+                if (!rules::ConditionCompare::parse(link.param(QStringLiteral("RandomCompare")), cmp) ||
+                    !effectsupport::evalAmount(link.param(QStringLiteral("RandomCompareSVar")), charmContext, &left)) {
+                    refuseRandom(QStringLiteral("the comparison can't be read"));
+                    return;
+                }
+                right = cmp.value;
+                if (!cmp.operandSVar.isEmpty() && !effectsupport::evalAmount(cmp.operandSVar, charmContext, &right)) {
+                    refuseRandom(QStringLiteral("the comparison's operand can't be read"));
+                    return;
+                }
+                pickRandom = cmp.test(left, right);
+            }
+            if (pickRandom) {
+                if (!rng) {
+                    refuseRandom(QStringLiteral("the server has no RNG"));
+                    return;
+                }
+                keys.clear();
+                QList<PromptOption> pool = spec.options;
+                int budgetLeft = spec.budget;
+                for (int pick = 0; pick < spec.max && !pool.isEmpty(); ++pick) {
+                    QList<int> candidates;
+                    for (int i = 0; i < pool.size(); ++i) {
+                        if (spec.budget <= 0 || pool[i].weight <= budgetLeft) {
+                            candidates.append(i);
+                        }
+                    }
+                    if (candidates.isEmpty()) {
+                        break;
+                    }
+                    const int chosen = candidates[int(rng->rand(0, int(candidates.size()) - 1))];
+                    keys.append(pool[chosen].key);
+                    budgetLeft -= pool[chosen].weight;
+                    if (!spec.repeatable) {
+                        pool.removeAt(chosen);
+                    }
+                }
+                if (keys.size() < spec.min) {
+                    refuseRandom(QStringLiteral("not enough modes fit the pawprint budget"));
+                    return;
+                }
+            } else if (!ask(spec, keys)) {
                 return;
             }
             if (keys.isEmpty()) {
@@ -3795,7 +3857,18 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
                 spec.min = 1;
                 spec.max = 1;
-                if (!ask(spec, keys)) {
+                if (link.param(QStringLiteral("AtRandom")).trimmed() == QLatin1String("True")) {
+                    // RANDOM-PICKS: the server picks one of the choices itself, for each chooser.
+                    if (!rng || spec.options.isEmpty()) {
+                        halted = true;
+                        const QString why = QStringLiteral("can't pick this choice at random; resolve it by hand");
+                        gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api, why,
+                                          QStringLiteral("resolve"));
+                        prompts.refusal = why;
+                        return;
+                    }
+                    keys = {spec.options[int(rng->rand(0, int(spec.options.size()) - 1))].key};
+                } else if (!ask(spec, keys)) {
                     return;
                 }
                 // Choosing a mode for the spell or ability is facing a dilemma (Mode$ FacesDilemma).
@@ -4084,10 +4157,23 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 prompts.refusal = QStringLiteral("there is no player to choose");
                 return;
             }
-            if (!ask(spec, keys)) {
-                return;
+            if (link.param(QStringLiteral("Random")).trimmed() == QLatin1String("True")) {
+                // RANDOM-PICKS: the server picks one of the choosable players itself, nobody is asked.
+                if (!rng) {
+                    halted = true;
+                    const QString why = QStringLiteral("can't pick a player at random; resolve it by hand");
+                    gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api, why,
+                                      QStringLiteral("resolve"));
+                    prompts.refusal = why;
+                    return;
+                }
+                chosenPlayer = choosable[int(rng->rand(0, int(choosable.size()) - 1))];
+            } else {
+                if (!ask(spec, keys)) {
+                    return;
+                }
+                chosenPlayer = findLivePlayer(game, keys.first().mid(1).toInt());
             }
-            chosenPlayer = findLivePlayer(game, keys.first().mid(1).toInt());
             playerWasChosen = true;
         } else {
             bool run = true;
@@ -5557,6 +5643,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                        std::move(droppedTargets),
                        std::move(branchTags),
                        std::move(repeatPass),
+                       std::move(repeatPassCards),
                        std::move(branchGates),
                        std::move(unlessPayments),
                        std::move(skippedWarnings)};
@@ -6507,7 +6594,65 @@ QString runResolveSegment(SegmentContext &seg,
             seg.skippedTargetedBefore.insert(marker + i, skippedBefore);
         }
     };
+    // REPEAT-REMEMBERED-SUBJECT: during a RepeatEach pass its subject is the remembered card (Forge's
+    // RepeatEachEffect adds the iteration's card before the pass and removes it after), so an inner link that reads
+    // `Remembered` (AttachedTo, Object, ...) finds the card the iteration is on.
+    struct PassSubjectFrame
+    {
+        RememberedCards &remembered;
+        Server_Card *subject = nullptr;
+        QList<Server_Card *> savedCards;
+        bool savedProduced = false;
+        bool added = false;
+        ~PassSubjectFrame()
+        {
+            release();
+        }
+        void release()
+        {
+            if (subject) {
+                if (added) {
+                    remembered.cards.removeAll(subject);
+                }
+                if (remembered.cards == savedCards) {
+                    remembered.produced = savedProduced; // the pass itself wrote nothing
+                }
+                savedCards.clear();
+            }
+            subject = nullptr;
+            added = false;
+        }
+        void bind(Server_Card *card)
+        {
+            if (!card) {
+                return;
+            }
+            subject = card;
+            savedCards = remembered.cards;
+            savedProduced = remembered.produced;
+            added = !remembered.cards.contains(card);
+            if (added) {
+                remembered.cards.append(card);
+            }
+            remembered.produced = true;
+        }
+    } passFrame{remembered};
+    int framedGroup = -1;
+    int framedPass = -1;
     for (int linkIndex = seg.startLinkIndex; linkIndex < supportedLinks.size(); ++linkIndex) {
+        {
+            const auto passNow = repeatPass.constFind(linkIndex);
+            const int groupNow = passNow == repeatPass.constEnd() ? -1 : passNow->first;
+            const int passNowIndex = passNow == repeatPass.constEnd() ? -1 : passNow->second;
+            if (groupNow != framedGroup || passNowIndex != framedPass) {
+                passFrame.release();
+                framedGroup = groupNow;
+                framedPass = passNowIndex;
+                if (groupNow >= 0) {
+                    passFrame.bind(seg.repeatPassCards.value(groupNow).value(passNowIndex, nullptr));
+                }
+            }
+        }
         if (supportedLinks.at(linkIndex).api == QLatin1String("Repeat")) {
             // RP1: the marker of a Repeat with a stop param. The first pass is planned ahead of it, so the planned
             // state is measured now: another pass (and the marker again) is spliced in, or the marker is dropped.
@@ -6596,6 +6741,7 @@ QString runResolveSegment(SegmentContext &seg,
             for (auto it = seg.repeatPass.cbegin(); it != seg.repeatPass.cend(); ++it) {
                 group = qMax(group, it.value().first + 1);
             }
+            seg.repeatPassCards[group] = remembered.cards; // each pass's subject, as the pass order
             spliceAt(linkIndex, spliced, &passOf, group);
             --linkIndex; // the loop's ++ lands on the first spliced link (or on what followed an empty marker)
             continue;
@@ -10110,6 +10256,7 @@ QString resumeSegment(Server_Game *game,
                        QStringList{},
                        QHash<int, BranchTag>{},
                        QHash<int, std::pair<int, int>>{},
+                       QHash<int, QList<Server_Card *>>{},
                        QList<std::shared_ptr<guardedeffect::BranchGate>>{},
                        QList<std::pair<Server_Player *, rules::ManaPool>>{},
                        QStringList{}};
