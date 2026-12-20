@@ -43,13 +43,24 @@ TEST(TrigCentralLimits, ResolvingCheckNamesTheGateToJudgeAgain)
         specOf("Mode$ Always | IsPresent$ Card.Self+Enchantment | ResolvingCheck$ IsPresent | Execute$ X");
     EXPECT_FALSE(first.noResolvingCheck);
     EXPECT_TRUE(first.unsupported.isEmpty()) << first.unsupported.join(QLatin1Char(',')).toStdString();
-    // The second gate expression is named the same way.
+    EXPECT_EQ(first.resolvingCheckKey, QStringLiteral("IsPresent"));
+    EXPECT_TRUE(first.resolvingGate.hasPresence);
+    EXPECT_FALSE(first.resolvingGate.secondPresence);
+    // The second gate expression is named the same way, and only it is kept for the resolver: its own compare,
+    // not the first expression's.
     const TriggerSpec second = specOf("Mode$ Always | IsPresent$ Card.Self | IsPresent2$ Creature.OppCtrl | "
-                                      "ResolvingCheck$ IsPresent2 | Execute$ X");
+                                      "PresentCompare2$ GE7 | ResolvingCheck$ IsPresent2 | Execute$ X");
     EXPECT_FALSE(second.noResolvingCheck);
     EXPECT_TRUE(second.unsupported.isEmpty()) << second.unsupported.join(QLatin1Char(',')).toStdString();
-    // The plain words: True checks again, False does not.
+    EXPECT_EQ(second.resolvingCheckKey, QStringLiteral("IsPresent2"));
+    EXPECT_TRUE(second.resolvingGate.hasPresence);
+    EXPECT_EQ(second.resolvingGate.presentCompare.value, 7) << "only the named expression is judged again";
+    // The plain words name no expression: True checks the whole gate again, False does not.
+    EXPECT_TRUE(
+        specOf("Mode$ Always | IsPresent$ Card.Self | ResolvingCheck$ True | Execute$ X").resolvingCheckKey.isEmpty());
     EXPECT_FALSE(specOf("Mode$ Always | IsPresent$ Card.Self | ResolvingCheck$ True | Execute$ X").noResolvingCheck);
+    EXPECT_TRUE(
+        specOf("Mode$ Always | IsPresent$ Card.Self | ResolvingCheck$ False | Execute$ X").resolvingCheckKey.isEmpty());
     EXPECT_TRUE(specOf("Mode$ Always | IsPresent$ Card.Self | ResolvingCheck$ False | Execute$ X").noResolvingCheck);
 }
 

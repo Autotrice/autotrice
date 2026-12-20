@@ -153,6 +153,13 @@ struct TriggerSpec
     /// `trigger-param:<Mode>.<Key>` reasons. Whether the face's SVars can be read is judged where they are known
     /// (checkSupport).
     StaticCondition gate;
+    /// Every mode: `ResolvingCheck$ <key>` named one gate expression to judge again as the trigger resolves (the
+    /// intervening "if"), rather than the whole gate. Empty when it named no single expression (`True` rechecks the
+    /// whole gate, `False` nothing).
+    QString resolvingCheckKey;
+    /// That one expression, taken from `gate`: the resolver judges only it. Conditional only when
+    /// resolvingCheckKey is set and the gate holds that expression.
+    StaticCondition resolvingGate;
     /// ChangesZone (Entered / Dies / ZoneChanged): `Phase$` as Cockatrice phase numbers, the phases the game may be in
     /// when the card moves (a comma list, an `A->B` range or one step; triggers/changes_zone.cpp). Empty: any phase.
     QList<int> eventPhases;

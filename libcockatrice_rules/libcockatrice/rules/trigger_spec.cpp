@@ -64,15 +64,18 @@ bool modeListsUnknown(const TriggerSpec &spec, const QString &key)
 void parseCentralLimits(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     // ResolvingCheck$ names the gate expression to judge again as the trigger resolves (`IsPresent`, `IsPresent2`,
-    // `CheckSVar`, ...), or True / False for every gate or none. The server re-checks the whole gate unless
-    // noResolvingCheck, so a named expression it holds is checked by leaving that flag clear; a word it doesn't
-    // hold (the mode never made it a gate) keeps the reason.
+    // `CheckSVar`, ...), or True / False for every gate or none. Only the named expression is judged again (Forge's
+    // intervening "if"), so its key is kept for the resolver; a word the trigger doesn't hold (the mode never made it
+    // a gate) keeps the reason. True leaves noResolvingCheck clear, so the whole gate is rechecked; False sets it.
     if (trigger.has(QStringLiteral("ResolvingCheck"))) {
         const QString value = trigger.param(QStringLiteral("ResolvingCheck")).trimmed();
-        const bool read = value == QLatin1String("True") || value == QLatin1String("False") ||
-                          (gateKeys().contains(value) && trigger.has(value));
+        const bool named = gateKeys().contains(value) && trigger.has(value);
+        const bool read = value == QLatin1String("True") || value == QLatin1String("False") || named;
         if (read) {
             spec.noResolvingCheck = value == QLatin1String("False");
+            if (named) {
+                spec.resolvingCheckKey = value;
+            }
             removeUnsupported(spec, {QStringLiteral("ResolvingCheck")});
         } else if (!modeListsUnknown(spec, QStringLiteral("ResolvingCheck"))) {
             spec.unsupported.append(QStringLiteral("trigger-param:") + spec.mode + QStringLiteral(".ResolvingCheck"));
@@ -318,6 +321,64 @@ void parseGate(const ScriptAbility &trigger, TriggerSpec &spec)
     spec.phaseReady = false;
 }
 
+/// The one expression @p key names inside @p gate, for `ResolvingCheck$ <key>`: Forge judges only that intervening
+/// "if" again as the trigger resolves, not the rest of the gate. False when the gate has no such expression.
+bool namedGatePart(const StaticCondition &gate, const QString &key, StaticCondition *part)
+{
+    StaticCondition named;
+    named.conditional = true;
+    if (key == QLatin1String("Condition")) {
+        if (gate.named.isEmpty()) {
+            return false;
+        }
+        named.named = gate.named;
+    } else if (key == QLatin1String("CheckSVar") || key == QLatin1String("SVarCompare")) {
+        if (!gate.hasSVarCheck) {
+            return false;
+        }
+        named.hasSVarCheck = true;
+        named.svarName = gate.svarName;
+        named.svarCompare = gate.svarCompare;
+    } else if (key == QLatin1String("CheckSecondSVar") || key == QLatin1String("SecondSVarCompare")) {
+        if (!gate.hasSecondSVarCheck) {
+            return false;
+        }
+        named.hasSecondSVarCheck = true;
+        named.secondSvarName = gate.secondSvarName;
+        named.secondSvarCompare = gate.secondSvarCompare;
+    } else if (key == QLatin1String("CheckThirdSVar") || key == QLatin1String("ThirdSVarCompare")) {
+        if (!gate.hasThirdSVarCheck) {
+            return false;
+        }
+        named.hasThirdSVarCheck = true;
+        named.thirdSvarName = gate.thirdSvarName;
+        named.thirdSvarCompare = gate.thirdSvarCompare;
+    } else if (key == QLatin1String("IsPresent") || key == QLatin1String("PresentCompare") ||
+               key == QLatin1String("PresentZone") || key == QLatin1String("PresentPlayer") ||
+               key == QLatin1String("PresentDefined")) {
+        if (!gate.hasPresence) {
+            return false;
+        }
+        named.hasPresence = true;
+        named.presentSelector = gate.presentSelector;
+        named.presentCompare = gate.presentCompare;
+        named.presentZone = gate.presentZone;
+        named.presentPlayer = gate.presentPlayer;
+        named.presentSelfOnly = gate.presentSelfOnly;
+    } else if (key == QLatin1String("IsPresent2") || key == QLatin1String("PresentCompare2") ||
+               key == QLatin1String("PresentZone2") || key == QLatin1String("PresentPlayer2")) {
+        if (!gate.secondPresence) {
+            return false;
+        }
+        named = *gate.secondPresence;
+        named.conditional = true;
+    } else {
+        return false;
+    }
+    *part = named;
+    return true;
+}
+
 } // namespace
 
 TriggerSpec TriggerSpec::parse(const ScriptAbility &trigger)
@@ -342,6 +403,15 @@ TriggerSpec TriggerSpec::parse(const ScriptAbility &trigger)
             removeUnsupported(spec, {QStringLiteral("FirstTime")});
         }
         parseGate(trigger, spec);
+        // ResolvingCheck$ named one expression: the resolver judges only that intervening "if" again. A name the
+        // parsed gate no longer holds (it was rewritten, e.g. a zone size read as a count) stays manual.
+        if (!spec.resolvingCheckKey.isEmpty() &&
+            !namedGatePart(spec.gate, spec.resolvingCheckKey, &spec.resolvingGate)) {
+            const QString reason = QStringLiteral("trigger-param:") + spec.mode + QStringLiteral(".ResolvingCheck");
+            if (!spec.unsupported.contains(reason)) {
+                spec.unsupported.append(reason);
+            }
+        }
         // `Static$ True` on any mode whose chain is checked: the trigger resolves without the stack. The server never
         // offers it; checkTrigger lets only a Cleanup-only chain through and keeps the reason otherwise.
         if (mode->checksChain && modeListsUnknown(spec, QStringLiteral("Static")) &&
