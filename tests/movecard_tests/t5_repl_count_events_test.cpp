@@ -21,6 +21,7 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
@@ -137,6 +138,8 @@ const char *kScripts[][2] = {
                    "Creature.YouCtrl | Layer$ CantHappen | ActiveZones$ Battlefield | Description$ x\n"},
     // A mana ability paid with life (#1976: Bloodletter doubles the payment, and undo gives back what it cost).
     {"lifeWell", "Name:Test Life Well\nManaCost:2\nTypes:Artifact\nA:AB$ Mana | Cost$ PayLife<2> | Produced$ B\n"},
+    {"lifeSpell", "Name:Test Life Spell\nManaCost:no cost\nTypes:Instant\n"
+                  "A:SP$ Draw | Cost$ PayLife<2> | NumCards$ 1\n"},
     {"gainThree", "Name:Test Gain Three\nManaCost:1 W\nTypes:Sorcery\nA:SP$ GainLife | Defined$ You | LifeAmount$ 3\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | Defined$ Player.Opponent | NumDmg$ 5\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
@@ -153,7 +156,7 @@ std::string makeDeck()
     for (const char *name :
          {"Test Clue Maker", "Test Token Thief", "Test No Gain", "Test Phial", "Test Worship Creature",
           "Test Bloodletter", "Test Drain", "Test Archon", "Test Gain Three", "Test Bolt", "Test Life Well",
-          "Test Gated Letter", "Test Gated Guard", "Test Self Drain"}) {
+          "Test Gated Letter", "Test Gated Guard", "Test Self Drain", "Test Life Spell"}) {
         for (int i = 0; i < 3; ++i) {
             deck.addCard(name, "main");
         }
@@ -428,6 +431,26 @@ TEST_F(T5ReplCountEventsTest, ADoubledLifePaymentIsUndoneInFull)
     EXPECT_EQ(life(players[1]), 38);
     GameEventStorage undone2;
     ASSERT_EQ(players[1]->cmdUndoMana(undo, rc, undone2), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 40);
+}
+
+TEST_F(T5ReplCountEventsTest, ADoubledLifeCostOnASpellIsUndoneInFull)
+{
+    // #1976: the pay step's life cost doubles on the Bloodletter holder's turn; undo gives back what it cost.
+    startGame();
+    table(players[0], "Test Bloodletter");
+    game->setActivePlayer(players[0]->getPlayerId());
+    Server_Card *spell = put(players[1], "Test Life Spell", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    Command_PayCost pay;
+    pay.set_card_id(spell->getId());
+    ResponseContainer rc(0);
+    GameEventStorage paid;
+    ASSERT_EQ(players[1]->cmdPayCost(pay, rc, paid), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 36);
+    Command_UndoMana undo;
+    GameEventStorage undone;
+    ASSERT_EQ(players[1]->cmdUndoMana(undo, rc, undone), Response::RespOk);
     EXPECT_EQ(life(players[1]), 40);
 }
 

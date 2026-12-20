@@ -1135,7 +1135,7 @@ void ManaTapper::applyKeepingLifeLost(ManaTapResult &checked, GameEventStorage &
     const int lifeBefore = player->getLifeTotal();
     apply(checked, ges);
     if (checked.record.lifePaid > 0) {
-        checked.record.lifePaid = lifeBefore - player->getLifeTotal();
+        checked.record.lifePaid = qMax(0, lifeBefore - player->getLifeTotal());
     }
 }
 
@@ -5491,7 +5491,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     if (record.lifePaid > 0) {
         // #1976: what the payments really cost (a replacement such as Bloodletter's doubling may change it), so undo
         // gives back exactly that.
-        record.lifePaid = lifeBefore - player->getLifeTotal();
+        record.lifePaid = qMax(0, lifeBefore - player->getLifeTotal());
     }
     for (auto it = record.counterDeltas.begin(); it != record.counterDeltas.end();) {
         it = it.value() == 0 ? record.counterDeltas.erase(it) : std::next(it);
