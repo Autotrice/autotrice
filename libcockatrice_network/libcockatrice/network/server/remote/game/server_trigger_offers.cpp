@@ -1305,9 +1305,8 @@ void offerTriggers(Server_Game *game,
                     // ValidSAonCard$ YouCtrl/OppCtrl: the activator controlled the card the ability is on. Read from
                     // where the card sits now; one that has left since (sacrificed as a cost) answers no.
                     const Server_Player *sourceController =
-                        subject && subject->getZone()
-                            ? qobject_cast<Server_Player *>(subject->getZone()->getPlayer())
-                            : nullptr;
+                        subject && subject->getZone() ? qobject_cast<Server_Player *>(subject->getZone()->getPlayer())
+                                                      : nullptr;
                     context.activatorIsSourceController =
                         sourceController && sourceController->getPlayerId() == subjectController;
                     if (event.spellTargetEvent) {
