@@ -323,6 +323,25 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
         // The resolver reads who lost life from the turn history.
         case PlayerSpec::Kind::LostLifeThisTurn:
             return true;
+        // `Player.lifeEQX` is "life equals X", which the resolver only reads as the highest life total (WinsGame's
+        // X). `Player.withMostLife` always means the highest.
+        case PlayerSpec::Kind::HighestLife:
+            return who == QLatin1String("Player.withMostLife") || who == QLatin1String("withMostLife");
+        // Context-only forms: the source, its owner and the turn/seat order are always known to the resolver.
+        case PlayerSpec::Kind::SourceController:
+        case PlayerSpec::Kind::CardOwner:
+        case PlayerSpec::Kind::ActivePlayer:
+        case PlayerSpec::Kind::NextPlayerToYourRight:
+        // Only the caster's own choice is modelled (the resolver reads the caster).
+        case PlayerSpec::Kind::ChoosingPlayer:
+            return true;
+        // The resolver scans the board for these; a player it can't judge refuses instead of guessing.
+        case PlayerSpec::Kind::IsCorrupted:
+        case PlayerSpec::Kind::AtMaxSpeed:
+        case PlayerSpec::Kind::NotAtMaxSpeed:
+        case PlayerSpec::Kind::ControlsCreature:
+        case PlayerSpec::Kind::ControlsPermanent:
+            return true;
         default:
             return false;
     }
@@ -1542,9 +1561,11 @@ void checkParams(const ScriptAbility &ability,
             continue;
         }
         if (key == QLatin1String("Defined") && allowed.contains(key) &&
-            value.trimmed() == QLatin1String("ChosenPlayer")) {
+            PlayerSpec::parse(value.trimmed()).kind == PlayerSpec::Kind::ChosenPlayer) {
+            // Every spelling of the chosen player (ChosenPlayer, Player.Chosen, .Chosen) needs an earlier ChoosePlayer
+            // in this chain: the server keeps no chosen player on the source.
             if (!playerChosen) {
-                reasons.append(QStringLiteral("defined:%1.ChosenPlayer").arg(ability.api));
+                reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, value.trimmed()));
             }
             continue;
         }

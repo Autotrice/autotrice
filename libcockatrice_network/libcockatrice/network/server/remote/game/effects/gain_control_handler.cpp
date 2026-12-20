@@ -103,6 +103,14 @@ Server_Player *newControllerOf(const rules::ControlSpec &spec, const EffectPlanC
         const Server_CardZone *zone = source ? source->getZone() : nullptr;
         chosen = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
     }
+    if (!chosen && !who.isEmpty()) {
+        // Any other single-player form the shared parser reads (SourceController, CardOwner, ActivePlayer,
+        // NextPlayerToYourRight, Player.withMostLife ...): the defined resolver names it. A form that names
+        // several players (a tie for the most life, a filter like Player.Opponent) is not one controller.
+        QList<Server_Player *> named;
+        definedresolver::resolvePlayers(rules::PlayerSpec::parse(who), ctx, named);
+        chosen = named.size() == 1 ? named.first() : nullptr;
+    }
     if (!chosen || chosen->getConceded()) {
         why = QStringLiteral("the player who takes control is not known here; change control by hand");
         return nullptr;
