@@ -769,6 +769,94 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
                 byId(offer->getOfferedEvent().blockerController);
             }
             return {};
+        case Kind::TriggeredTargetController: {
+            // The controller of the thing the trigger was aimed at: the damaged player, the controller of the damaged
+            // permanent (or the host an Aura became attached to). The record keeps the object as it was; a card that
+            // moved since is a new object (rule 400.7) and names nobody.
+            if (!offer) {
+                return {};
+            }
+            const TriggerEventRecord &event = offer->getOfferedEvent();
+            if (event.damagedPlayer >= 0) {
+                byId(event.damagedPlayer);
+                return {};
+            }
+            if (Server_Card *target = event.damagedCardPtr()) {
+                one(controllerOf(target));
+            }
+            return {};
+        }
+        case Kind::TriggeredCardOpponent:
+        case Kind::NonTriggeredCardController: {
+            // Every opponent of the triggering card's controller, or every player but that controller ("any other
+            // player"). A spell's controller is its caster, which the record may carry as the activator only.
+            if (!offer) {
+                return {};
+            }
+            int controller = offer->getOfferedEvent().cardController;
+            if (controller < 0) {
+                controller = offer->getOfferedEvent().activator;
+            }
+            if (controller < 0) {
+                return QStringLiteral("the controller of the card that set the trigger off is not known; resolve it "
+                                      "by hand");
+            }
+            Server_Player *except = effecthandlers::findLivePlayer(ctx.game, controller);
+            for (Server_Player *p : ctx.players) {
+                if (p != except) {
+                    one(p);
+                }
+            }
+            return {};
+        }
+        case Kind::NonTriggeredCardOwner: {
+            // Every player but the owner of the triggering card ("each other player").
+            if (!offer) {
+                return {};
+            }
+            const int ownerId = offer->getOfferedEvent().owner;
+            if (ownerId < 0) {
+                return QStringLiteral("the owner of the card that set the trigger off is not known; resolve it by "
+                                      "hand");
+            }
+            Server_Player *except = effecthandlers::findLivePlayer(ctx.game, ownerId);
+            for (Server_Player *p : ctx.players) {
+                if (p != except) {
+                    one(p);
+                }
+            }
+            return {};
+        }
+        case Kind::TriggeredAttackerOwner: {
+            // The owner of the attacking creature, as the attack trigger recorded it.
+            Server_Card *attacker = offer ? offer->getOfferedEvent().attackerPtr() : nullptr;
+            if (!attacker) {
+                return QStringLiteral("the attacking creature has moved since (or no longer exists); resolve it by "
+                                      "hand");
+            }
+            Server_Player *holder = controllerOf(attacker);
+            Server_Player *owner = nullptr;
+            if (holder) {
+                effectsupport::findOwner(ctx.game, attacker, holder, owner);
+            }
+            one(owner);
+            return {};
+        }
+        case Kind::Combined: {
+            // Every player the parts name, in order, once.
+            for (const rules::PlayerSpec &part : spec.parts) {
+                QList<Server_Player *> named;
+                if (const QString reason = resolvePlayers(part, ctx, named); !reason.isEmpty()) {
+                    return reason;
+                }
+                for (Server_Player *p : named) {
+                    if (!out.contains(p)) {
+                        out.append(p);
+                    }
+                }
+            }
+            return {};
+        }
         case Kind::TriggeredTarget:
             if (offer) {
                 byId(offer->getOfferedEvent().damagedPlayer);
