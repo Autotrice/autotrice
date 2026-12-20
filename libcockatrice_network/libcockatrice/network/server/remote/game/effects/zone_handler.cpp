@@ -2265,15 +2265,14 @@ public:
             imprintOn = sourceOk ? source : nullptr;
             imprintOnSpell = spellOk;
         }
+        const rules::DefinedSpec defined = rules::DefinedSpec::parse(spec.defined);
         if (!ctx.targeted &&
             (spec.defined == QLatin1String("Imprinted") || spec.defined == QLatin1String("ChosenCard") ||
-             spec.defined == QLatin1String("ExiledWith") ||
-             rules::DefinedSpec::parse(spec.defined).kind == rules::DefinedSpec::ValidGraveyard) &&
+             spec.defined == QLatin1String("ExiledWith") || defined.kind == rules::DefinedSpec::ValidGraveyard ||
+             defined.kind == rules::DefinedSpec::ValidZone) &&
             (origin == QLatin1String(ZoneNames::EXILE) || origin == QLatin1String(ZoneNames::GRAVE))) {
             QList<EffectTarget> named;
-            if (const QString reason =
-                    definedresolver::resolveCards(rules::DefinedSpec::parse(spec.defined), ctx, origin, named);
-                !reason.isEmpty()) {
+            if (const QString reason = definedresolver::resolveCards(defined, ctx, origin, named); !reason.isEmpty()) {
                 return reason;
             }
             QList<Server_Card *> cards;
@@ -2326,13 +2325,19 @@ public:
             const bool libraryDefined =
                 origin == QLatin1String(ZoneNames::DECK) &&
                 (spec.defined == QLatin1String("ChosenCard") || spec.defined == QLatin1String("Imprinted"));
+            // A zone-scoped `Valid<Zone>` form names the cards of that zone, so the move works from it.
+            const QString originWord = origin == QLatin1String(ZoneNames::HAND)    ? QStringLiteral("Hand")
+                                       : origin == QLatin1String(ZoneNames::EXILE) ? QStringLiteral("Exile")
+                                       : origin == QLatin1String(ZoneNames::DECK)  ? QStringLiteral("Library")
+                                                                                   : QString();
+            const bool zoneDefined =
+                defined.kind == rules::DefinedSpec::ValidZone && !originWord.isEmpty() && defined.zone == originWord;
             if (origin != QLatin1String(ZoneNames::TABLE) && origin != QLatin1String(ZoneNames::GRAVE) && !handSelf &&
-                !exileSelf && !libraryDefined && !definedAnywhere) {
+                !exileSelf && !libraryDefined && !definedAnywhere && !zoneDefined) {
                 return QStringLiteral("ChangeZone from %1 is not resolved by the server yet")
                     .arg(link.param(QStringLiteral("Origin")));
             }
-            const rules::DefinedSpec defined = rules::DefinedSpec::parse(spec.defined);
-            if (!defined.reasons(QStringLiteral("ChangeZone"), false).isEmpty()) {
+            if (!defined.reasons(QStringLiteral("ChangeZone"), true).isEmpty()) {
                 return QStringLiteral("Defined$ %1 is not resolved by the server yet").arg(spec.defined);
             }
             const TriggerEventRecord *event =
@@ -2650,8 +2655,9 @@ public:
                     !reason.isEmpty()) {
                     return reason;
                 }
-            } else if (handSelf) {
-                if (each.controller != ctx.caster) {
+            } else if (origin == QLatin1String(ZoneNames::HAND)) {
+                // `Defined$ Self` leaving the hand, or a `ValidHand <selector>` that names hand cards directly.
+                if (handSelf && each.controller != ctx.caster) {
                     return QStringLiteral(
                         "only the card's owner can move it out of their hand here; resolve it by hand");
                 }
@@ -3127,9 +3133,8 @@ private:
             }
         }
         if (spec.attacking) {
-            out.effects.append(std::make_shared<EnterAttackingEffect>(ctx.game, card, owner,
-                                                                      ctx.caster ? ctx.caster->getPlayerId() : -1,
-                                                                      ctx.spell->getId()));
+            out.effects.append(std::make_shared<EnterAttackingEffect>(
+                ctx.game, card, owner, ctx.caster ? ctx.caster->getPlayerId() : -1, ctx.spell->getId()));
         }
         return {};
     }

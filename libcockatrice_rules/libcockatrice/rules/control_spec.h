@@ -80,6 +80,12 @@ struct ControlSpec
     /// different players (`TargetsWithDifferentControllers$`); otherwise the exchange does nothing (CR 701.12b).
     bool sameCardType = false;
     bool differentControllers = false;
+    /// ExchangeControl's comparison with the parent target: `TargetsWithSharedCardType$ ParentTarget` (any shared
+    /// card type), `TargetsWithSharedTypes$ <list>` (only these types count) and `TargetsWithRelatedProperty$
+    /// LEPower|LECMC` (the target's power / mana value is at most the parent's). Empty when not written.
+    QString sharedCardType;
+    QStringList sharedTypes;
+    QString relatedProperty;
 
     /// GAINCONTROL-DIRECTION: `GainControlVariant | AllValid$ <selector> | ChangeController$
     /// NextPlayerInChosenDirection`: each player gains control of the matching permanents of the next player in the
@@ -91,6 +97,11 @@ struct ControlSpec
 
     bool untap = false;      ///< `Untap$ True`: untap the permanent when control changes
     QStringList addKeywords; ///< `AddKWs$ Haste & Flying`, one entry per keyword
+
+    /// `RememberControlled$` / `RememberExchanged$`: the permanents whose control changed are remembered for the
+    /// later links of the resolve (`Defined$ Remembered`).
+    bool rememberControlled = false;
+    bool rememberExchanged = false;
 
     /// Statics: `Affected$` selector and `AffectedDefined$` (`Enchanted`, `Equipped`, `Self`).
     QString affected;

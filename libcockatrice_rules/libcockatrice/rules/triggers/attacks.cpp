@@ -2,6 +2,7 @@
 // Mode$ AttackersDeclared (once per declaration) is triggers/attackers_declared.cpp.
 
 #include "../trigger_mode.h"
+#include "event_params.h"
 
 namespace rules
 {
@@ -16,6 +17,7 @@ void parseAttacks(const ScriptAbility &trigger, TriggerSpec &spec)
     spec.selfOnly = spec.attacks.selfOnly;
     spec.validCard = spec.attacks.attackers;
     spec.unsupported.append(spec.attacks.unsupported);
+    eventparams::readDesignation(trigger, spec);
 }
 
 /// What the attacked thing is, as AttackTargets names it.
@@ -32,15 +34,27 @@ AttackTargets::Facts attackedFacts(const TriggerContext &context)
     facts.hasMoreLifeThanYou = context.attackedHasMoreLifeThanYou;
     facts.enchantedByYou = context.attackedEnchantedByYou;
     facts.isEffectSource = context.attackedIsEffectSource;
+    facts.isPoisoned = context.attackedIsPoisoned;
+    facts.hasInitiative = context.attackedHasInitiative;
     return facts;
 }
 
-/// The attacker passes ValidCard$ (a clear yes only), `Alone$ True` and `Attacked$`. A battle is accepted only when the
+/// The attacker passes ValidCard$ (a clear yes only), `Alone$ True`, `Attacked$` and the declaration facts
+/// (`FirstAttack$`, `AttackDifferentPlayers$`, `DefendingPlayerPoisoned$`). A battle is accepted only when the
 /// trigger names no target or lists `Battle`.
 bool attackMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
     const AttacksSpec &attacks = spec.attacks;
     if (attacks.alone && !context.attackAlone) {
+        return false;
+    }
+    if (attacks.firstAttack && !context.firstAttack) {
+        return false;
+    }
+    if (attacks.attackDifferentPlayers && !context.attackDifferentPlayers) {
+        return false;
+    }
+    if (attacks.defendingPlayerPoisoned && !context.defendingPlayerPoisoned) {
         return false;
     }
     if (!attacks.attacked.any && !attacks.attacked.accepts(attackedFacts(context))) {

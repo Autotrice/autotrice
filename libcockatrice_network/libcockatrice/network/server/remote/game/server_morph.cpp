@@ -6,6 +6,9 @@
  * turn-face-up cost from the pool with CostPayer (the payment goes on the mana history, so Command_UndoMana refunds it
  * and turns the permanent face down again), then runs the ordinary flip, which fires TurnFaceUp triggers. Casting the
  * card face down for {3} is priced by CostPayer itself (a face-down spell of a card with Morph or Disguise).
+ *
+ * KW-CLOAK (CR 701.58): a face-down card put there by Cloak has no morph cost, but its controller may turn it face up
+ * for its mana cost if it is a creature card. The same Command_FlipCard pay_cost path prices that cost.
  */
 
 #include "../server.h"
@@ -60,6 +63,9 @@ Server_Player::cmdFlipCard(const Command_FlipCard &cmd, ResponseContainer &rc, G
     QString refusal;
     bool unsupported = false;
     rules::AltCastSpec spec;
+    // KW-CLOAK (CR 701.58): a cloaked card is turned face up for its mana cost, if it is a creature card.
+    rules::Cost cloakCost;
+    bool cloakTurnUp = false;
     const rules::CardFace *face = serverrules::printedFaceOf(*library, card);
     if (!face) {
         refusal = QStringLiteral("no card script for this card: turn it face up by hand");
@@ -69,12 +75,21 @@ Server_Player::cmdFlipCard(const Command_FlipCard &cmd, ResponseContainer &rc, G
             spec = rules::AltCastSpec::firstSupported(*face, rules::AltCastSpec::Disguise);
         }
         if (spec.kind == rules::AltCastSpec::None) {
-            for (const QString &line : face->keywords) {
-                const rules::AltCastSpec::Kind kind = rules::AltCastSpec::parse(line).kind;
-                unsupported |= kind == rules::AltCastSpec::Morph || kind == rules::AltCastSpec::Disguise;
+            if (card->isCloaked()) {
+                if (face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QStringLiteral("Creature"))) {
+                    cloakTurnUp = true;
+                    cloakCost = rules::Cost::parse(face->manaCost);
+                } else {
+                    refusal = QStringLiteral("a cloaked non-creature card can't be turned face up");
+                }
+            } else {
+                for (const QString &line : face->keywords) {
+                    const rules::AltCastSpec::Kind kind = rules::AltCastSpec::parse(line).kind;
+                    unsupported |= kind == rules::AltCastSpec::Morph || kind == rules::AltCastSpec::Disguise;
+                }
+                refusal = unsupported ? QStringLiteral("this turn-face-up cost is paid by hand")
+                                      : QStringLiteral("this card has no morph or disguise cost");
             }
-            refusal = unsupported ? QStringLiteral("this turn-face-up cost is paid by hand")
-                                  : QStringLiteral("this card has no morph or disguise cost");
         }
     }
     if (!refusal.isEmpty()) {
@@ -91,8 +106,13 @@ Server_Player::cmdFlipCard(const Command_FlipCard &cmd, ResponseContainer &rc, G
     CostPayRequest request;
     request.hasCost = true;
     request.purposeKind = rules::SpendPurpose::TurnFaceUp; // a special action (CR 116.2b)
-    request.turnUpKeyword = spec.kind == rules::AltCastSpec::Morph ? QStringLiteral("Morph") : QStringLiteral("Disguise");
-    request.cost = spec.cost;
+    request.turnUpKeyword = QStringLiteral("Disguise");
+    if (cloakTurnUp) {
+        request.turnUpKeyword = QStringLiteral("Cloak");
+    } else if (spec.kind == rules::AltCastSpec::Morph) {
+        request.turnUpKeyword = QStringLiteral("Morph");
+    }
+    request.cost = cloakTurnUp ? cloakCost : spec.cost;
     CostPayResult paid = CostPayer(game, this, library).pay(card, request, manaHistory, &ges);
     if (paid.outcome != CostPayResult::Paid) {
         QStringList why = paid.issues;

@@ -29,6 +29,7 @@
 #include <libcockatrice/utility/card_ref.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <limits>
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
@@ -334,6 +335,87 @@ TEST_F(CommanderPartyTest, PerPlayerBoardsMoveEachMarker)
     move.set_amount(1000);
     EXPECT_EQ(send(playerA, move), Response::RespOk);
     EXPECT_EQ(party.getPlayerPosition(0), int(party.getRuleset()->spaces.size()) - 1);
+}
+
+TEST_F(CommanderPartyTest, BoardWithoutAMarkerCannotMove)
+{
+    // A board with spaces but no marker (position: false) is a list of places: the token stays put.
+    startGame(QStringLiteral("otj"));
+    Server_CommanderParty &party = game->getCommanderParty();
+    ASSERT_FALSE(party.getRuleset()->positionEnabled);
+    ASSERT_FALSE(party.getRuleset()->spaces.isEmpty());
+
+    Command_CommanderParty move;
+    move.set_action(Command_CommanderParty::ADVANCE_POSITION);
+    move.set_amount(1);
+    EXPECT_EQ(send(playerA, move), Response::RespContextError);
+    EXPECT_EQ(party.getPosition(), party.getRuleset()->startIndex);
+
+    move.set_action(Command_CommanderParty::SET_POSITION);
+    move.set_amount(2);
+    EXPECT_EQ(send(playerA, move), Response::RespContextError);
+    EXPECT_EQ(party.getPosition(), party.getRuleset()->startIndex);
+}
+
+TEST_F(CommanderPartyTest, HugeCounterAmountsClampInsteadOfWrapping)
+{
+    startGame(QStringLiteral("otj"));
+    Server_CommanderParty &party = game->getCommanderParty();
+
+    Command_CommanderParty add;
+    add.set_action(Command_CommanderParty::SET_COUNTER);
+    add.set_counter_key("bank");
+    add.set_amount(999);
+    EXPECT_EQ(send(playerA, add), Response::RespOk);
+    EXPECT_EQ(party.getCounter(QStringLiteral("bank")), 999);
+
+    // Adding past the maximum clamps there; it must not wrap around to the minimum.
+    add.set_amount(std::numeric_limits<int>::max());
+    EXPECT_EQ(send(playerA, add), Response::RespContextError);
+    EXPECT_EQ(party.getCounter(QStringLiteral("bank")), 999);
+
+    add.set_amount(std::numeric_limits<int>::min());
+    EXPECT_EQ(send(playerA, add), Response::RespOk);
+    EXPECT_EQ(party.getCounter(QStringLiteral("bank")), 0);
+}
+
+TEST_F(CommanderPartyTest, HugeRingMovesWrapByTheTrueAmount)
+{
+    startGame(QStringLiteral("blb"));
+    Server_CommanderParty &party = game->getCommanderParty();
+    ASSERT_TRUE(party.getRuleset()->ring);
+    const int count = int(party.getRuleset()->spaces.size());
+    const int start = party.getRuleset()->startIndex;
+
+    Command_CommanderParty move;
+    move.set_action(Command_CommanderParty::ADVANCE_POSITION);
+    move.set_amount(1);
+    EXPECT_EQ(send(playerA, move), Response::RespOk);
+    ASSERT_EQ(party.getPosition(), (start + 1) % count);
+
+    // The sum must not overflow through int on its way to the modulo.
+    move.set_amount(std::numeric_limits<int>::max());
+    EXPECT_EQ(send(playerA, move), Response::RespOk);
+    EXPECT_EQ(party.getPosition(), int((qint64(start) + 1 + std::numeric_limits<int>::max()) % count));
+}
+
+TEST_F(CommanderPartyTest, HugeTrackMovesStopAtTheEnd)
+{
+    startGame(QStringLiteral("woe"));
+    Server_CommanderParty &party = game->getCommanderParty();
+    ASSERT_FALSE(party.getRuleset()->ring);
+    const int last = int(party.getRuleset()->spaces.size()) - 1;
+
+    Command_CommanderParty move;
+    move.set_action(Command_CommanderParty::ADVANCE_POSITION);
+    move.set_amount(1);
+    EXPECT_EQ(send(playerA, move), Response::RespOk);
+    ASSERT_EQ(party.getPosition(), 1);
+
+    // A huge move clamps at the last space; it must not wrap to the first.
+    move.set_amount(std::numeric_limits<int>::max());
+    EXPECT_EQ(send(playerA, move), Response::RespOk);
+    EXPECT_EQ(party.getPosition(), last);
 }
 
 TEST_F(CommanderPartyTest, NoPartyInAPlainCommanderGame)

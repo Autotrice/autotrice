@@ -182,6 +182,32 @@ struct CardFacts
     /// `attackingYou`: the card attacks the resolving player or a planeswalker/battle that player controls.
     bool attackingYouKnown = false;
     bool attackingYou = false;
+    /// COMBAT-REFS: what a caller read of the card's place in the current combat, for the combat-reference forms
+    /// (`attacking <player spec>`, `IsGoaded`, `enlisted`, `attackingAlone`, `blockingAlone`, `attackersBandedWith`,
+    /// `hadToAttackThisCombat`, `TriggeredAttackers`, `attackedYouThisTurn`). Each form answers Unknown unless its
+    /// Known flag is set: a caller that did not read the combat state never says "no".
+    struct CombatRefs
+    {
+        bool attackingDefenderKnown = false;
+        int attackingDefenderId = -1; ///< the player id the attacker is attacking (a planeswalker's controller)
+        bool attackingAloneKnown = false;
+        bool attackingAlone = false;
+        bool blockingAloneKnown = false;
+        bool blockingAlone = false;
+        bool goadedKnown = false;
+        bool goaded = false;
+        bool enlistedKnown = false;
+        bool enlistedThisCombat = false;
+        bool bandedWithSourceKnown = false;
+        bool bandedWithSource = false;
+        bool hadToAttackKnown = false;
+        bool hadToAttackThisCombat = false;
+        bool triggeredAttackersKnown = false;
+        bool isTriggeredAttacker = false;
+        bool attackedYouThisTurnKnown = false;
+        bool attackedYouThisTurn = false;
+    };
+    CombatRefs combat;
     bool tokenKnown = false; ///< isToken is meaningful
     bool isToken = false;
     bool isEmblem = false; ///< CR 114.5: an emblem rather than a card or permanent
@@ -341,6 +367,30 @@ struct CardFacts
     /// is false when no script could be read (a token, a face-down card).
     bool adventureCardKnown = false;
     bool adventureCard = false;
+    /// `Card.Adventure`: the showing face is an Adventure half (an Adventure spell, never a permanent). Known when a
+    /// face could be read; a face-down card or one with no script is unknown.
+    bool adventureSpellKnown = false;
+    bool adventureSpell = false;
+    /// `DoubleFaced`: the card is a double-faced card (its script has two faces with their own names: transform,
+    /// modal or flip cards). doubleFacedKnown is false when no script could be read (a token, a face-down card).
+    bool doubleFacedKnown = false;
+    bool doubleFaced = false;
+    /// `Transformed`: the permanent shows a face other than its front one (`Server_Card::getActiveFace`). Known only
+    /// for a card whose script was read; a card that left the battlefield has no active face, so it is not transformed.
+    bool transformedKnown = false;
+    bool transformed = false;
+    /// `NoAbilities`: the card's face has no abilities at all: no spell, activated, triggered, static or replacement
+    /// ability and no keyword. noAbilitiesKnown is false when no script could be read or a keyword grant could not
+    /// (keywordsIncomplete), which may have added one.
+    bool noAbilitiesKnown = false;
+    bool noAbilities = false;
+    /// `IsRenowned`: the creature is renowned (CR 702.111, a designation the server keeps on the card).
+    bool renownedKnown = false;
+    bool renowned = false;
+    /// `milledThisTurn`: the card moved from a library to a graveyard this turn and is still in that graveyard. Read
+    /// from the turn history; known is false where the history is not kept or was truncated.
+    bool milledThisTurnKnown = false;
+    bool milledThisTurn = false;
     /// `ThisTurnEnteredYourHand`: the card entered the resolving player's hand this turn. Known only while it is in
     /// that hand: the turn history records moves by card and owner, not by the hand they went to.
     bool enteredYourHandKnown = false;

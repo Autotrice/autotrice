@@ -110,6 +110,20 @@ struct TriggerScope
     bool hasGift = false; ///< the face has `K:Gift`: `Promised`, Count$PromisedGift and the gift gate are readable
     bool hasTriggeredCards =
         false; ///< Defined$ TriggeredCards: the ChangesZoneAll batch's cards that matched this trigger's ValidCards$
+    /// LKI-TRIGGERED plural spellings: the event keeps the whole list, not the one object, so each has its own flag.
+    bool hasTriggeredAttackers = false; ///< Defined$ TriggeredAttackers: every attacker of a declaration
+    bool hasTriggeredBlockers = false;  ///< Defined$ TriggeredBlockers: every blocker of a blocked attacker
+    bool hasTriggeredSources = false;   ///< Defined$ TriggeredSources: every source of a damage batch
+    bool hasTriggeredTargets = false;   ///< Defined$ TriggeredTargets: every thing a damage batch damaged
+    bool hasTriggeredSpellAbilityTargets =
+        false; ///< Defined$ TriggeredSpellAbilityTargets: the triggering spell's targets
+    /// LKI-TRIGGERED: whether `Defined$ TriggeredCard` is read from this event's record. The entry hands the
+    /// permanent itself over; a leave trigger names the card in its new zone (defined_resolver reads the record's
+    /// new card), which the event supplies with its last-known facts.
+    [[nodiscard]] bool readsTriggeredCard() const
+    {
+        return hasTriggeredCard || (hasTriggeredNewCard && hasTriggeredCardFacts);
+    }
     /// A delayed trigger carries a player (`RememberObjects$ RememberedController`): its chain reads it as
     /// `Remembered` for a player effect (Draw).
     bool hasRememberedPlayer = false;
@@ -209,6 +223,9 @@ struct ActivationRestriction
     bool oncePerGame = false;
     QSet<int> phases; ///< server phase numbers (1 = upkeep .. 10 = end step) it may be activated in; empty = any
     bool firstCombat = false;
+    /// `ActivationAfterBlockers$ True`: only during combat after blockers are declared, so only in a combat that has
+    /// attackers, from the declare blockers step to the end of combat (the server's phaseRefusal checks it).
+    bool afterBlockers = false;
     /// I6: who may activate it, from `Activator$`. Effects read "you" as the player who activated, so the form only
     /// decides permission; the cost and the effect are the activator's.
     enum class Activator

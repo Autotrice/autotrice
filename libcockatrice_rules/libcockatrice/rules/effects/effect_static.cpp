@@ -103,6 +103,7 @@ bool delayedOnlyKey(const QString &key)
                                        "ConditionDefined",
                                        "ConditionPresent",
                                        "ConditionCompare",
+                                       "ConditionZone",
                                        "Cost",
                                        "SubAbility",
                                        "SpellDescription",
@@ -423,19 +424,93 @@ bool isDelayedTriggerLine(const QString &svarValue)
 
 namespace
 {
-/// The `RememberObjects$` forms of a delayed trigger that carry a player, not a card.
-const QSet<QString> &delayedPlayerForms()
+using Delayed = DelayedTriggerSpec;
+
+/// DELAYED-PARTS: the card forms of `RememberObjects$` the delayed handler gathers (it joins every part into the one
+/// remembered set the trigger carries). `Targeted.<filter>` and `Valid <selector>` keep their filter text.
+bool isDelayedCardForm(const QString &form)
 {
-    static const QSet<QString> forms = {"RememberedController"};
-    return forms;
+    static const QSet<QString> forms = {"Targeted",
+                                        "ParentTarget",
+                                        "Self",
+                                        "Remembered",
+                                        "RememberedCard",
+                                        "RememberedLKI",
+                                        "Imprinted",
+                                        "ImprintedLKI",
+                                        "TriggeredCard",
+                                        "TriggeredCardLKICopy",
+                                        "TriggeredNewCard",
+                                        "TriggeredNewCardLKICopy",
+                                        "TriggeredAttacker",
+                                        "TriggeredAttackerLKICopy",
+                                        "TriggeredBlocker",
+                                        "TriggeredBlockerLKICopy",
+                                        "TriggeredTarget",
+                                        "TriggeredTargetLKICopy",
+                                        "SacrificedCards",
+                                        "ChosenCard"};
+    return forms.contains(form) || form.startsWith(QLatin1String("Targeted.")) ||
+           form.startsWith(QLatin1String("ParentTarget.")) || form.startsWith(QLatin1String("Valid "));
+}
+
+/// DELAYED-REFS: the trigger event's card a `RememberObjects$` form names.
+Delayed::TriggeredObject delayedEventForm(const QString &form)
+{
+    static const QMap<QString, Delayed::TriggeredObject> triggered = {
+        {"TriggeredNewCard", Delayed::TriggeredObject::NewCard},
+        {"TriggeredNewCardLKICopy", Delayed::TriggeredObject::NewCard},
+        {"TriggeredCard", Delayed::TriggeredObject::Card},
+        {"TriggeredCardLKICopy", Delayed::TriggeredObject::Card},
+        {"TriggeredAttacker", Delayed::TriggeredObject::Attacker},
+        {"TriggeredAttackerLKICopy", Delayed::TriggeredObject::Attacker},
+        {"TriggeredBlocker", Delayed::TriggeredObject::Blocker},
+        {"TriggeredBlockerLKICopy", Delayed::TriggeredObject::Blocker},
+        {"TriggeredTarget", Delayed::TriggeredObject::Target},
+        {"TriggeredTargetLKICopy", Delayed::TriggeredObject::Target}};
+    return triggered.value(form, Delayed::TriggeredObject::None);
+}
+
+/// DELAYED-PARTS: one `&` part of `RememberObjects$`: a card form first (a `Remembered` card is a card, though
+/// PlayerSpec would read it as a player), else a player form (PlayerSpec), else neither.
+Delayed::RememberPart delayedPart(const QString &raw)
+{
+    Delayed::RememberPart part;
+    part.form = raw.trimmed();
+    if (part.form == QLatin1String("ThisTargetedCard")) {
+        part.form = QStringLiteral("Targeted");
+    }
+    if (isDelayedCardForm(part.form)) {
+        part.card = true;
+        part.event = delayedEventForm(part.form);
+        return part;
+    }
+    if (PlayerSpec::parse(part.form).kind != PlayerSpec::Kind::Unsupported) {
+        part.player = true;
+    }
+    return part;
 }
 } // namespace
+
+bool DelayedTriggerSpec::remembersCards() const
+{
+    return std::any_of(rememberParts.cbegin(), rememberParts.cend(),
+                       [](const RememberPart &part) { return part.card; });
+}
+
+bool DelayedTriggerSpec::remembersPlayers() const
+{
+    return std::any_of(rememberParts.cbegin(), rememberParts.cend(),
+                       [](const RememberPart &part) { return part.player; });
+}
 
 bool effectTriggerRemembers(const QString &svarValue)
 {
     const ScriptAbility line = ScriptAbility::parse(svarValue);
     if (isDelayedLine(line)) {
-        return line.has(QStringLiteral("RememberObjects")) || line.has(QStringLiteral("RememberNumber"));
+        // The cards it carries, the number it carries, or the targeted player it carries (Phase.ValidPlayer).
+        return line.has(QStringLiteral("RememberObjects")) || line.has(QStringLiteral("RememberNumber")) ||
+               line.param(QStringLiteral("DelayedTriggerDefinedPlayer")).trimmed() == QLatin1String("Targeted");
     }
     if (!marksRememberedSubject(line.api)) {
         return false;
@@ -464,13 +539,32 @@ ScriptAbility effectTriggerLine(const QString &svarValue, bool oneOffOk)
         trigger.api = line.param(QStringLiteral("Mode")).trimmed();
         for (const auto &pair : line.params) {
             if (pair.first == QLatin1String("DelayedTriggerDefinedPlayer")) {
-                // ACTOR-PARAMS: the delayed trigger is defined for this player. A phase trigger reads the
-                // player from ValidPlayer$; `You` is the controller's own turn, the only form the server runs.
-                if (trigger.api == QLatin1String("Phase") && pair.second.trimmed() == QLatin1String("You") &&
-                    !trigger.has(QStringLiteral("ValidPlayer"))) {
-                    trigger.params.append({QStringLiteral("ValidPlayer"), QStringLiteral("You")});
+                // ACTOR-PARAMS: the delayed trigger is defined for this player. A phase trigger reads the player
+                // from ValidPlayer$: `You` is the controller's own turn, `Targeted` the player the link targeted
+                // (carried on the entry as a remembered player).
+                const QString defined = pair.second.trimmed();
+                if (trigger.api == QLatin1String("Phase") && !trigger.has(QStringLiteral("ValidPlayer"))) {
+                    if (defined == QLatin1String("You")) {
+                        trigger.params.append({QStringLiteral("ValidPlayer"), QStringLiteral("You")});
+                    } else if (defined == QLatin1String("Targeted")) {
+                        trigger.params.append(
+                            {QStringLiteral("ValidPlayer"), QStringLiteral("Player.IsTriggerRemembered")});
+                    }
                 }
                 continue;
+            }
+            // A bare `ConditionPresent$` (no `ConditionDefined$`, no `ConditionCompare$`) is the trigger's
+            // intervening-if, not a test of the carried cards: it becomes the gate's `IsPresent$` and is judged when
+            // the trigger is offered.
+            if (!line.has(QStringLiteral("ConditionDefined")) && !line.has(QStringLiteral("ConditionCompare"))) {
+                if (pair.first == QLatin1String("ConditionPresent")) {
+                    trigger.params.append({QStringLiteral("IsPresent"), pair.second});
+                    continue;
+                }
+                if (pair.first == QLatin1String("ConditionZone")) {
+                    trigger.params.append({QStringLiteral("PresentZone"), pair.second});
+                    continue;
+                }
             }
             if (delayedOnlyKey(pair.first)) {
                 continue;
@@ -614,23 +708,28 @@ ScriptAbility effectEndsTriggerLine(const QString &svarValue)
     return line;
 }
 
+/// The parameters of a DelayedTrigger link that belong to the ability, not to the trigger it makes: its target,
+/// cost, activation and text. The trigger line is judged without them.
+const QSet<QString> &delayedTriggerAbilityKeys()
+{
+    static const QSet<QString> keys = {
+        "Cost",           "ValidTgts",       "TgtPrompt",           "TargetMin",        "TargetMax",
+        "SubAbility",     "ActivationLimit", "SorcerySpeed",        "Exhaust",          "PowerUp",
+        "Activation",     "Boast",           "GameActivationLimit", "ActivationPhases", "ActivationFirstCombat",
+        "ActivationZone", "PlayerTurn",      "OpponentTurn",        "Planeswalker",     "Ultimate",
+        "PrecostDesc",    "CostDesc",        "SpellDescription",    "StackDescription", "TgtZone"};
+    return keys;
+}
+
 QString delayedAbilityLineText(const ScriptAbility &link)
 {
     if ((link.kind != QLatin1String("AB") && link.kind != QLatin1String("SP")) ||
         link.api != QLatin1String("DelayedTrigger")) {
         return {};
     }
-    // What the ability itself uses; the rest is the trigger's own. Anything not listed stays and is judged as the
-    // trigger's, so an unknown key keeps the line manual.
-    static const QSet<QString> abilityOnly = {
-        "Cost",           "ValidTgts",       "TgtPrompt",           "TargetMin",        "TargetMax",
-        "SubAbility",     "ActivationLimit", "SorcerySpeed",        "Exhaust",          "PowerUp",
-        "Activation",     "Boast",           "GameActivationLimit", "ActivationPhases", "ActivationFirstCombat",
-        "ActivationZone", "PlayerTurn",      "OpponentTurn",        "Planeswalker",     "Ultimate",
-        "PrecostDesc",    "CostDesc",        "SpellDescription",    "StackDescription"};
     QStringList parts{QStringLiteral("DB$ DelayedTrigger")};
     for (const auto &pair : link.params) {
-        if (!abilityOnly.contains(pair.first)) {
+        if (!delayedTriggerAbilityKeys().contains(pair.first)) {
             parts << pair.first + QStringLiteral("$ ") + pair.second.trimmed();
         }
     }
@@ -643,7 +742,14 @@ namespace
 /// not check it is still the object that was remembered (rule 400.7). Each gives a reason.
 QStringList unsafeRememberedReaders(const ScriptAbility &link, const QMap<QString, QString> &svars)
 {
-    static const QSet<QString> checked = {"Destroy", "ChangeZone", "GainControl", "Phases", "DealDamage", "Cleanup"};
+    // The offer seeds the chain only with the objects the entry still holds (server_card_effects), and these handlers
+    // read that set through the shared Defined reader, or only test it: Destroy, ChangeZone, GainControl, Phases,
+    // DealDamage and Cleanup; Pump, PutCounter and SacrificeAll (Defined$ via definedresolver), CopyPermanent (one copy
+    // of each, last-known values for a card that moved), Token (a ConditionDefined$ test), and a nested DelayedTrigger
+    // (its RememberObjects$ is read by this same spec).
+    static const QSet<QString> checked = {"Destroy",      "ChangeZone",    "GainControl", "Phases",
+                                          "DealDamage",   "Cleanup",       "Pump",        "PutCounter",
+                                          "SacrificeAll", "CopyPermanent", "Token",       "DelayedTrigger"};
     QStringList reasons;
     QSet<QString> seen;
     QString name = link.param(QStringLiteral("Execute")).trimmed();
@@ -692,18 +798,43 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
                                         // delayed trigger is offered (Card.IsTriggerRemembered and kin).
                                         "IsPresent", "PresentCompare", "PresentZone", "SubAbility",
                                         "TriggerDescription", "Origin", "Destination", "ValidCard", "RememberNumber",
-                                        "ConditionCompare", "DelayedTriggerDefinedPlayer", "Static"};
+                                        "ConditionCompare", "ConditionZone", "DelayedTriggerDefinedPlayer", "Static",
+                                        // Read by the trigger the delayed line creates (TriggerSpec): the spell or
+                                        // ability shape, the original controller of a changed permanent, the
+                                        // attackers, the damage, and the zones the trigger watches.
+                                        "ValidSA", "ValidOriginalController", "AttackingPlayer", "CombatDamage",
+                                        "ValidSource", "ValidTarget", "TriggerZones", "UpcomingTurn"};
+    // T5A-VALIDTGTS-CARRIED: the link's own target is read by the trigger it sets up. RememberObjects$ carries it
+    // as `Targeted` (the handler gathers it like any other remembered subject), or DelayedTriggerDefinedPlayer$
+    // names it. Only then are ValidTgts$ and its count the ability's, judged here, and left out of the trigger line.
+    bool carriesTarget =
+        link.param(QStringLiteral("DelayedTriggerDefinedPlayer")).trimmed() == QLatin1String("Targeted");
+    for (const QString &raw :
+         link.param(QStringLiteral("RememberObjects")).split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
+        const QString form = raw.trimmed();
+        carriesTarget = carriesTarget || form.startsWith(QLatin1String("Targeted")) ||
+                        form.startsWith(QLatin1String("ParentTarget"));
+    }
     for (const auto &pair : link.params) {
-        if (!isIgnoredParam(pair.first) && !known.contains(pair.first)) {
+        const bool targetKey = pair.first == QLatin1String("ValidTgts") || pair.first == QLatin1String("TgtPrompt") ||
+                               pair.first == QLatin1String("TargetMin") || pair.first == QLatin1String("TargetMax");
+        if (!isIgnoredParam(pair.first) && !known.contains(pair.first) && !(carriesTarget && targetKey)) {
             r << QStringLiteral("param:DelayedTrigger.") + pair.first;
         }
     }
-    // ACTOR-PARAMS: the trigger belongs to the player named here. `You` is the controller's own turn (the server
-    // registers delayed triggers for the link's controller); another player's turn is not read.
-    const QString definedPlayer = link.param(QStringLiteral("DelayedTriggerDefinedPlayer")).trimmed();
-    if (!definedPlayer.isEmpty() && definedPlayer != QLatin1String("You")) {
-        r << QStringLiteral("param:DelayedTrigger.DelayedTriggerDefinedPlayer");
+    if (link.has(QStringLiteral("ValidTgts")) && carriesTarget) {
+        for (const QString &part : TargetSpec::parse(link.param(QStringLiteral("ValidTgts"))).unsupported) {
+            r << QStringLiteral("valid:") + part;
+        }
+        const QString minText = link.param(QStringLiteral("TargetMin")).trimmed();
+        const QString maxText = link.param(QStringLiteral("TargetMax")).trimmed();
+        // One arrow: the trigger's execute reads the one remembered target.
+        if ((!minText.isEmpty() && minText != QLatin1String("0") && minText != QLatin1String("1")) ||
+            (!maxText.isEmpty() && maxText != QLatin1String("1"))) {
+            r << QStringLiteral("targets:many");
+        }
     }
+    // ACTOR-PARAMS: DelayedTriggerDefinedPlayer$ is read below (You, or Targeted for the player the link targeted).
     const QString mode = link.param(QStringLiteral("Mode")).trimmed();
     if (mode.isEmpty()) {
         r << QStringLiteral("param:DelayedTrigger.Mode:missing");
@@ -725,17 +856,17 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
         if (!origins.contains(link.param(QStringLiteral("Origin")).trimmed())) {
             r << QStringLiteral("delayed:ChangesZone.Origin");
         }
-    } else if (mode != QLatin1String("Phase") && mode != QLatin1String("SpellCast")) {
-        r << QStringLiteral("delayed:mode.") + mode;
     }
+    // Any other Mode$ is judged as the trigger it makes: TriggerModeRegistry reads the mode and its parameters,
+    // and a mode the server does not run keeps its own `trigger:<Mode>` reason. The delayed line adds none of its own.
     // DELAYED-SPELL-CAST: "when you next cast an instant or sorcery spell this turn": the spell filter and the Execute
-    // chain are judged by checkTriggerLine like any SpellCast trigger. `ValidActivatingPlayer$` means nothing
-    // elsewhere.
-    if (link.has(QStringLiteral("ValidActivatingPlayer")) && mode != QLatin1String("SpellCast")) {
+    // chain are judged by checkTriggerLine like any SpellCast trigger. `ValidActivatingPlayer$` is the caster of such
+    // a spell or ability (SpellCast, SpellAbilityCast, AbilityCast); elsewhere it means nothing.
+    static const QSet<QString> castModes = {"SpellCast", "SpellAbilityCast", "AbilityCast"};
+    if (link.has(QStringLiteral("ValidActivatingPlayer")) && !castModes.contains(mode)) {
         r << QStringLiteral("param:DelayedTrigger.ValidActivatingPlayer");
     }
-    const bool runsTrigger =
-        mode == QLatin1String("Phase") || mode == QLatin1String("ChangesZone") || mode == QLatin1String("SpellCast");
+    const bool runsTrigger = !mode.isEmpty();
     auto isTrueParam = [&](const char *key) {
         return link.param(QString::fromLatin1(key)).trimmed() == QLatin1String("True");
     };
@@ -759,54 +890,73 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
         r << QStringLiteral("delayed:ThisTurn-with-NextTurn");
     }
     spec.rememberObjects = link.param(QStringLiteral("RememberObjects")).trimmed();
-    // F3-8: `ImprintedLKI` carries the cards imprinted on the link's source, like `Self` carries the source itself.
-    static const QSet<QString> forms = {"Targeted",      "ParentTarget", "Remembered",
-                                        "RememberedLKI", "ImprintedLKI", "Self"};
-    // `Targeted.<filter>`: only the targets that match the type or controller filter are carried.
-    static const QSet<QString> filtered = {"Targeted.Artifact", "Targeted.Creature",   "Targeted.Enchantment",
-                                           "Targeted.Land",     "Targeted.Permanent",  "Targeted.Planeswalker",
-                                           "Targeted.YouCtrl",  "Targeted.YouDontCtrl"};
-    // DELAYED-REFS: a card of the event that set the outer trigger off, read from the offer's record.
-    static const QMap<QString, TriggeredObject> triggered = {{"TriggeredNewCardLKICopy", TriggeredObject::NewCard},
-                                                             {"TriggeredCardLKICopy", TriggeredObject::Card},
-                                                             {"TriggeredAttackerLKICopy", TriggeredObject::Attacker},
-                                                             {"TriggeredBlockerLKICopy", TriggeredObject::Blocker},
-                                                             {"TriggeredTargetLKICopy", TriggeredObject::Target}};
-    // A delayed trigger may also carry a player instead of cards (`: RememberedController`, the controller of the
-    // cards an earlier link remembered): the Execute chain reads it as `Remembered` for a player effect.
-    const QSet<QString> &playerForms = delayedPlayerForms();
-    spec.triggeredObject = triggered.value(spec.rememberObjects, TriggeredObject::None);
-    if (spec.triggeredObject != TriggeredObject::None) {
-        if (mode != QLatin1String("Phase")) {
-            r << QStringLiteral("delayed:RememberObjects.%1.%2").arg(spec.rememberObjects, mode);
+    // DELAYED-PARTS: RememberObjects$ is a `&` list of subjects (cards, players, or both). Each part is gathered by
+    // the handler into the one remembered set the trigger carries; a part neither side reads keeps the line manual.
+    bool anyEventPart = false;
+    bool unreadPart = false;
+    for (const QString &raw : spec.rememberObjects.split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
+        const RememberPart part = delayedPart(raw);
+        if (part.form.isEmpty()) {
+            continue;
         }
+        spec.rememberParts.append(part);
+        if (part.event != TriggeredObject::None) {
+            anyEventPart = true;
+            // DELAYED-REFS: the event card is carried by a Phase trigger; another mode would read it at the wrong
+            // moment (the delayed trigger's own event is not the outer one).
+            if (mode != QLatin1String("Phase")) {
+                r << QStringLiteral("delayed:RememberObjects.%1.%2").arg(part.form, mode);
+            }
+            if (spec.triggeredObject == TriggeredObject::None) {
+                spec.triggeredObject = part.event;
+            }
+        } else if (!part.card && !part.player) {
+            unreadPart = true;
+        } else if (part.card && (part.form.startsWith(QLatin1String("Targeted.")) ||
+                                 part.form.startsWith(QLatin1String("ParentTarget.")))) {
+            // The filter is judged by the handler at resolve; an unreadable one would only be refused there.
+            const QString filter = part.form.mid(part.form.indexOf(QLatin1Char('.')) + 1).trimmed();
+            const QString selector =
+                filter.startsWith(QLatin1String("You")) ? QStringLiteral("Card.") + filter : filter;
+            if (filter.isEmpty() || !ValidSelector::parse(selector).isSupported()) {
+                unreadPart = true;
+            }
+        } else if (part.form.startsWith(QLatin1String("Valid ")) &&
+                   !ValidSelector::parse(part.form.mid(6)).isSupported()) {
+            unreadPart = true;
+        }
+    }
+    if (anyEventPart) {
         r.append(unsafeRememberedReaders(link, svars));
     }
-    if (link.has(QStringLiteral("RememberObjects")) && !forms.contains(spec.rememberObjects) &&
-        !filtered.contains(spec.rememberObjects) && !playerForms.contains(spec.rememberObjects) &&
-        spec.triggeredObject == TriggeredObject::None) {
+    if (unreadPart) {
         r << QStringLiteral("delayed:RememberObjects.") + spec.rememberObjects;
     }
-    if (link.has(QStringLiteral("ConditionDefined")) || link.has(QStringLiteral("ConditionPresent"))) {
-        const QString defined = link.param(QStringLiteral("ConditionDefined")).trimmed();
-        const QString present = link.param(QStringLiteral("ConditionPresent")).trimmed();
-        const QString compare = link.param(QStringLiteral("ConditionCompare")).trimmed();
+    const QString conditionDefined = link.param(QStringLiteral("ConditionDefined")).trimmed();
+    if (!conditionDefined.isEmpty() ||
+        (link.has(QStringLiteral("ConditionPresent")) && link.has(QStringLiteral("ConditionCompare")))) {
         // DELAYED-CONDITION: "if that creature is still a Vehicle / creature": the carried cards must match the
         // selector when the link resolves, at least one of them (`ConditionCompare$ GE1`, the default).
+        const QString present = link.param(QStringLiteral("ConditionPresent")).trimmed();
+        const QString compare = link.param(QStringLiteral("ConditionCompare")).trimmed();
+        const QString zone = link.param(QStringLiteral("ConditionZone")).trimmed();
         const ValidSelector selector = ValidSelector::parse(present);
         const bool compareOk = compare.isEmpty() || compare == QLatin1String("GE1");
-        // `RememberedLKI` carried beside `ConditionDefined$ Remembered` is the same set, read when the link resolves;
-        // with no `RememberObjects$` the condition reads the chain's own remembered cards and the trigger carries none.
-        const bool chainOnly = defined == QLatin1String("Remembered") && spec.rememberObjects.isEmpty();
+        // `ConditionDefined$ Remembered` reads the one remembered set `RememberObjects$` fills (whatever form it
+        // names); with no `RememberObjects$` it reads the chain's own remembered cards.
+        const bool chainOnly = conditionDefined == QLatin1String("Remembered") && spec.rememberObjects.isEmpty();
         const bool sameSet =
-            defined == spec.rememberObjects ||
-            (defined == QLatin1String("Remembered") && spec.rememberObjects == QLatin1String("RememberedLKI"));
-        if (present.isEmpty() || !(sameSet || chainOnly) || !compareOk || link.has(QStringLiteral("ConditionZone")) ||
+            conditionDefined == spec.rememberObjects ||
+            (conditionDefined == QLatin1String("Remembered") && link.has(QStringLiteral("RememberObjects")));
+        static const QSet<QString> zones = {"Battlefield", "Graveyard", "Exile", "Hand", "Stack", "Library"};
+        const bool zoneOk = zone.isEmpty() || zones.contains(zone);
+        if (present.isEmpty() || !(sameSet || chainOnly) || !compareOk || !zoneOk ||
             (present != QLatin1String("Card") && !selector.isSupported())) {
             r << QStringLiteral("delayed:Condition");
         } else if (present != QLatin1String("Card")) {
             spec.conditionSelector = present;
         }
+        spec.conditionZone = zone;
         spec.conditionOnChain = chainOnly;
         spec.onlyIfRemembered = true;
     }
@@ -818,6 +968,9 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
         const ScriptAbility trigger = effectTriggerLine(QStringLiteral("DB$ DelayedTrigger | ") + [&] {
             QStringList parts;
             for (const auto &pair : link.params) {
+                if (delayedTriggerAbilityKeys().contains(pair.first)) {
+                    continue; // the ability's own target/cost/text, not the trigger's
+                }
                 parts << pair.first + QStringLiteral("$ ") + pair.second;
             }
             return parts.join(QStringLiteral(" | "));
@@ -826,11 +979,17 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
         r.append(checkEffectTriggerLine(scratch, trigger,
                                         link.has(QStringLiteral("RememberObjects")) || spec.rememberNumber ||
                                             spec.definedPlayer == QLatin1String("Targeted")));
-        // F3-10: a delayed trigger carries cards, a number or (RememberedController) a player; its own
-        // `ValidPlayer$ Remembered` filter is still not read. DelayedTriggerDefinedPlayer$ Targeted is the exception:
-        // the handler carries the targeted player, which is exactly what the Remembered filter reads.
-        if (TriggerSpec::parse(trigger).player == TriggerSpec::PlayerFilter::Remembered &&
-            spec.definedPlayer != QLatin1String("Targeted")) {
+        // F3-10: a delayed trigger's `ValidPlayer$ Remembered` filter reads the players it carries: a player part of
+        // `RememberObjects$` (ChosenPlayer, TargetedOwner, ...), a `Targeted` part (the target may be a player, as the
+        // handler reads it), or DelayedTriggerDefinedPlayer$ Targeted. Without one the filter has nothing to read.
+        const bool carriesTarget =
+            std::any_of(spec.rememberParts.cbegin(), spec.rememberParts.cend(), [](const RememberPart &part) {
+                return part.form == QLatin1String("Targeted") || part.form.startsWith(QLatin1String("Targeted.")) ||
+                       part.form == QLatin1String("ParentTarget") ||
+                       part.form.startsWith(QLatin1String("ParentTarget."));
+            });
+        if (TriggerSpec::parse(trigger).player == TriggerSpec::PlayerFilter::Remembered && !spec.remembersPlayers() &&
+            !carriesTarget && spec.definedPlayer != QLatin1String("Targeted")) {
             r << QStringLiteral("delayed:Phase.ValidPlayer");
         }
     }
@@ -877,10 +1036,10 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             spec.forgetOnCast = selectorText;
         }
     }
-    // `TgtZone$ Graveyard`: the remembered target is a card in a graveyard (EffectStaticHandler::targetZonesFor).
+    // `TgtZone$`: the remembered target is a card in another zone; the shared routing list says which zones this
+    // API's target pick reads (EffectStaticHandler::targetZonesFor is the resolve side).
     if (link.has(QStringLiteral("TgtZone")) &&
-        (link.param(QStringLiteral("TgtZone")).trimmed() != QLatin1String("Graveyard") ||
-         !link.has(QStringLiteral("ValidTgts")))) {
+        (!link.has(QStringLiteral("ValidTgts")) || !targetZonesSupported(link))) {
         spec.reasons.append(QStringLiteral("param:Effect.TgtZone"));
     }
     // DEFINED-TARGETED: the effect's source is implicit (`Self`), and `Targeted` is already the set

@@ -18,7 +18,9 @@ bool AttackTargets::accepts(const Facts &facts) const
         if (alt.kind != facts.kind) {
             continue;
         }
-        if (alt.who != Alternative::Who::Any && (alt.who == Alternative::Who::You) != facts.controlledByYou) {
+        if ((alt.who == Alternative::Who::You && !facts.controlledByYou) ||
+            (alt.who == Alternative::Who::Opponent && facts.controlledByYou) ||
+            (alt.who == Alternative::Who::EnchantedBy && !facts.enchantedByYou)) {
             continue;
         }
         bool propsHold = true;
@@ -27,6 +29,8 @@ bool AttackTargets::accepts(const Facts &facts) const
                                       : prop == QLatin1String("withMostLife")       ? facts.hasMostLife
                                       : prop == QLatin1String("hasMoreLifeThanYou") ? facts.hasMoreLifeThanYou
                                       : prop == QLatin1String("EnchantedBy")        ? facts.enchantedByYou
+                                      : prop == QLatin1String("IsPoisoned")         ? facts.isPoisoned
+                                      : prop == QLatin1String("hasInitiative")      ? facts.hasInitiative
                                                                                     : false);
         }
         if (propsHold) {
@@ -45,7 +49,8 @@ bool parseAlternative(const QString &term, AttackTargets::Alternative &out)
 {
     using Kind = AttackTargets::Kind;
     using Who = AttackTargets::Alternative::Who;
-    static const QSet<QString> knownProps = {"isMonarch", "withMostLife", "hasMoreLifeThanYou", "EnchantedBy"};
+    static const QSet<QString> knownProps = {"isMonarch",   "withMostLife", "hasMoreLifeThanYou",
+                                             "EnchantedBy", "IsPoisoned",   "hasInitiative"};
     QStringList words = term.split(QLatin1Char('+'));
     const QString base = words.takeFirst().trimmed();
     out.props = words;
@@ -93,6 +98,8 @@ bool parseAlternative(const QString &term, AttackTargets::Alternative &out)
                 out.who = Who::You;
             } else if (word == QLatin1String("OppCtrl")) {
                 out.who = Who::Opponent;
+            } else if (word == QLatin1String("EnchantedPlayerCtrl")) {
+                out.who = Who::EnchantedBy;
             } else {
                 return false;
             }
@@ -158,10 +165,13 @@ AttacksSpec AttacksSpec::parse(const ScriptAbility &trigger)
     const QString targetKey = spec.declaredBatch ? QStringLiteral("AttackedTarget") : QStringLiteral("Attacked");
 
     static const QSet<QString> common = {"Execute", "OptionalDecider", "TriggerZones", "Alone"};
+    // Mode$ Attacks only: what the declaration looked like (the batch modes have no single attacker to judge).
+    static const QSet<QString> attackOnly = {"FirstAttack", "AttackDifferentPlayers", "DefendingPlayerPoisoned"};
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary") || key == QLatin1String("Mode") ||
             common.contains(key) || key == validKey || key == targetKey ||
+            (!spec.declaredBatch && attackOnly.contains(key)) ||
             (spec.declaredBatch &&
              (key == QLatin1String("AttackingPlayer") || key == QLatin1String("ValidAttackersAmount")))) {
             continue;
@@ -198,8 +208,11 @@ AttacksSpec AttacksSpec::parse(const ScriptAbility &trigger)
             spec.attackingPlayer = Who::Any;
         } else if (who == QLatin1String("You")) {
             spec.attackingPlayer = Who::You;
-        } else if (who == QLatin1String("Opponent") || who == QLatin1String("Player.Opponent")) {
+        } else if (who == QLatin1String("Opponent") || who == QLatin1String("Player.Opponent") ||
+                   who == QLatin1String("Player.Other")) {
             spec.attackingPlayer = Who::Opponent;
+        } else if (who == QLatin1String("Player.EnchantedBy")) {
+            spec.attackingPlayer = Who::EnchantedBy;
         } else {
             spec.unsupported.append(prefix + QStringLiteral("AttackingPlayer"));
         }
@@ -221,6 +234,23 @@ AttacksSpec AttacksSpec::parse(const ScriptAbility &trigger)
         } else {
             spec.unsupported.append(prefix + QStringLiteral("Alone"));
         }
+    }
+    if (!spec.declaredBatch) {
+        // Only a literal True/False is answered; any other value (or none) stays manual.
+        auto readFlag = [&](const QString &key, bool &out) {
+            if (!trigger.has(key)) {
+                return;
+            }
+            const QString value = trigger.param(key).trimmed();
+            if (value == QLatin1String("True")) {
+                out = true;
+            } else if (value != QLatin1String("False")) {
+                spec.unsupported.append(prefix + key);
+            }
+        };
+        readFlag(QStringLiteral("FirstAttack"), spec.firstAttack);
+        readFlag(QStringLiteral("AttackDifferentPlayers"), spec.attackDifferentPlayers);
+        readFlag(QStringLiteral("DefendingPlayerPoisoned"), spec.defendingPlayerPoisoned);
     }
     if (trigger.has(QStringLiteral("OptionalDecider"))) {
         if (trigger.param(QStringLiteral("OptionalDecider")).trimmed() == QLatin1String("You")) {

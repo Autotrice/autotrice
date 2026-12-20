@@ -104,6 +104,12 @@ const char *kScripts[][2] = {
      "reveal it, put it into your hand, then shuffle.\n"},
     {"anytutor", "Name:Test Any Tutor\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ "
                  "Hand | ChangeType$ Card | ChangeNum$ 1\n"},
+    // #1916: "search your library for a card" can't fail to find (701.19b); Forge marks it Mandatory.
+    {"musttutor", "Name:Test Must Tutor\nManaCost:1 B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | "
+                  "Destination$ Hand | ChangeType$ Card | ChangeNum$ 1 | Mandatory$ True\n"},
+    // A search naming a quality may still fail to find, Mandatory or not.
+    {"mustland", "Name:Test Must Land\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | "
+                 "Destination$ Hand | ChangeType$ Land.Basic | ChangeNum$ 1 | Mandatory$ True\n"},
     {"none", "Name:Test Nothing\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ Hand | "
              "ChangeType$ Planeswalker\n"},
     {"two", "Name:Test Two\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ Hand | "
@@ -210,6 +216,8 @@ std::string makeDeck(int unscripted = 0, bool split = false, bool includeWalker 
                              "Test Quiet Tutor",
                              "Test Trinket Tutor",
                              "Test Any Tutor",
+                             "Test Must Tutor",
+                             "Test Must Land",
                              "Test Nothing",
                              "Test Two",
                              "Test Mill Tutor",
@@ -1330,6 +1338,31 @@ TEST_F(LibrarySearchTest, UnrestrictedTutorStaysPrivate)
     const auto notices = noticesOf(done, Event_GameLogNotice::LIBRARY_SEARCHED);
     ASSERT_EQ(notices.size(), 1);
     EXPECT_EQ(notices[0].card_id(), -1);
+}
+
+// #1916: a Mandatory unqualified tutor must find a card; one naming a quality may still find nothing.
+TEST_F(LibrarySearchTest, AMandatoryTutorForAnyCardMustFindOne)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Must Tutor");
+    const int librarySize = library(players[0]).size();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest request = requestOf(ges);
+    EXPECT_EQ(request.prompt().min(), 1u);
+    EXPECT_EQ(request.prompt().max(), 1u);
+    EXPECT_EQ(request.prompt().options_size(), librarySize);
+    // Picking nothing is refused; the prompt stays open.
+    GameEventStorage none;
+    EXPECT_NE(answer(players[0], request.prompt().prompt_id(), {}, none), Response::RespOk);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], request.prompt().prompt_id(), {0}, done), Response::RespOk);
+    EXPECT_EQ(library(players[0]).size(), librarySize - 1);
+
+    Server_Card *land = cast(players[0], "Test Must Land");
+    GameEventStorage landGes;
+    ASSERT_EQ(resolve(players[0], land, landGes), Response::RespOk);
+    EXPECT_EQ(requestOf(landGes).prompt().min(), 0u); // a quality: failing to find stays allowed
 }
 
 // Z6 tail: `Optional$` on the untargeted picks the server asks about (planChosen / planPickFromBattlefield /

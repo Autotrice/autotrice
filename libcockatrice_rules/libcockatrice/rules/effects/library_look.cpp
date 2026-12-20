@@ -112,6 +112,10 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
                                           "ForceRevealToController",
                                           "ForceRevealToChoser",
                                           "Imprint",
+                                          "RememberRevealed",
+                                          "RememberMovedToZone",
+                                          "NoLooking",
+                                          "RevealOptional",
                                           "Choser"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     // Choser$ names who makes the pick from the looked-at library (Forge's spelling):
@@ -218,6 +222,21 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
             reasons.append(QStringLiteral("param:Dig.") + key);
         }
     }
+    // RememberRevealed$ remembers the cards this Dig shows: only the full reveal (Reveal$ True) is kept, since
+    // otherwise which cards were shown depends on the pick.
+    if (ability.has(QStringLiteral("RememberRevealed")) &&
+        (ability.param(QStringLiteral("RememberRevealed")).trimmed() != QLatin1String("True") ||
+         ability.param(QStringLiteral("Reveal")).trimmed() != QLatin1String("True"))) {
+        reasons.append(QStringLiteral("param:Dig.RememberRevealed"));
+    }
+    // RememberMovedToZone$ N remembers the cards put in the Nth destination (1: DestinationZone$, 2:
+    // DestinationZone2$).
+    if (ability.has(QStringLiteral("RememberMovedToZone"))) {
+        const QString movedTo = ability.param(QStringLiteral("RememberMovedToZone")).trimmed();
+        if (movedTo != QLatin1String("1") && movedTo != QLatin1String("2")) {
+            reasons.append(QStringLiteral("param:Dig.RememberMovedToZone"));
+        }
+    }
     // DIG-PARAMS: Tapped$ puts the picked cards onto the battlefield tapped; ExileFaceDown$ exiles face down (picked or
     // rest, whichever goes to exile). WithMayLook$ is checked below.
     const QString destination2 = ability.param(QStringLiteral("DestinationZone2"), QStringLiteral("Library")).trimmed();
@@ -226,8 +245,9 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
             reasons.append(QStringLiteral("param:Dig.") + key);
         }
     };
-    // CHOSEN-STATE: only `Imprint$ True`, and only on a non-spell ability (a spell has no permanent to imprint onto)
-    flag(QStringLiteral("Imprint"), ability.kind != QLatin1String("SP"));
+    // CHOSEN-STATE: `Imprint$ True` keeps the picked cards on the source permanent, or in the resolve's memory when
+    // the source is a spell (no permanent to keep them on).
+    flag(QStringLiteral("Imprint"), true);
     flag(QStringLiteral("Tapped"), destination == QLatin1String("Battlefield"));
     flag(QStringLiteral("Attacking"), destination == QLatin1String("Battlefield"));
     const bool toExile = destination == QLatin1String("Exile") || destination2 == QLatin1String("Exile");
@@ -245,6 +265,10 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
     for (const QString &key : {QStringLiteral("ForceRevealToController"), QStringLiteral("ForceRevealToChoser")}) {
         flag(key, true);
     }
+    // T5A-REVEAL-VISIBILITY: NoLooking$ True says the digger already knows the cards and is not shown them again;
+    // RevealOptional$ True makes the reveal a choice. The Dig prompt is private to the digger either way.
+    flag(QStringLiteral("NoLooking"), true);
+    flag(QStringLiteral("RevealOptional"), true);
     if (ability.has(QStringLiteral("WithCounters")) || ability.has(QStringLiteral("WithCountersAmount"))) {
         const QString counterType = ability.param(QStringLiteral("WithCounters")).trimmed();
         bool counterOk = true;

@@ -130,6 +130,22 @@ struct TriggerEventRecord
     /// event fired. Parallel to batchZoneChanges. Z: n/a (on the offer token); R: no; U: yes (whole record).
     QList<QPointer<Server_ArrowTarget>> batch;
     QList<int> batchZoneChanges;
+    /// LKI-TRIGGERED: every object of the event, in order, for the plural Defined$ forms. Each list keeps the objects
+    /// with their zone count then, so a moved one is a new object (rule 400.7) like the singular fields.
+    /// TriggeredAttackers: the attackers of an attack declaration. Z: n/a (on the offer token); R: no; U: yes.
+    QList<QPointer<Server_ArrowTarget>> eventAttackers;
+    QList<int> eventAttackerZoneChanges;
+    /// TriggeredBlockers: the blockers of a blocked attacker.
+    QList<QPointer<Server_ArrowTarget>> eventBlockers;
+    QList<int> eventBlockerZoneChanges;
+    /// TriggeredSources: the damage sources of a damage batch.
+    QList<QPointer<Server_ArrowTarget>> eventSources;
+    QList<int> eventSourceZoneChanges;
+    /// TriggeredTargets: the cards a damage batch damaged (a card effect reads these)...
+    QList<QPointer<Server_ArrowTarget>> eventTargets;
+    QList<int> eventTargetZoneChanges;
+    /// ... and the players it damaged, in order (a player effect reads these).
+    QList<int> eventTargetPlayers;
 
     [[nodiscard]] Server_Card *cardPtr() const;
     [[nodiscard]] Server_Card *spellPtr() const;
@@ -143,6 +159,15 @@ struct TriggerEventRecord
     /// batch, each still the same permanent it was when the event fired (unmoved since); fewer entries than batch
     /// means one of them left or changed zone and the whole Defined$ TriggeredCards effect stays manual.
     [[nodiscard]] QList<Server_Card *> batchPtrs() const;
+    /// eventAttackers / eventBlockers / eventSources / eventTargets, each still the same object it was when the event
+    /// fired (unmoved since). Empty when one of them moved.
+    [[nodiscard]] QList<Server_Card *> eventAttackerPtrs() const;
+    [[nodiscard]] QList<Server_Card *> eventBlockerPtrs() const;
+    [[nodiscard]] QList<Server_Card *> eventSourcePtrs() const;
+    [[nodiscard]] QList<Server_Card *> eventTargetPtrs() const;
+    /// The objects of @p objects that are still the same object (each one's zone count unchanged), or empty.
+    [[nodiscard]] static QList<Server_Card *> sameObjects(const QList<QPointer<Server_ArrowTarget>> &objects,
+                                                          const QList<int> &zoneChanges);
 };
 
 /// Per-card rules state: everything the rules engine tracks on a Server_Card beyond its board attributes (tapped,
@@ -323,6 +348,12 @@ struct CardRulesState
     /// its foretell cost on a later turn. Z: cleared on any zone change except exile -> stack (the spell stays foretold
     /// while it is cast); R: no (server-only; the face-down card is all a client sees); U: yes (whole-struct snapshot).
     int foretoldEpoch = -1;
+    /// KW-CLOAK (CR 701.58), server-only: this card was put onto the battlefield face down by `DB$ Cloak`, so it is a
+    /// 2/2 creature and its controller may turn it face up for its mana cost if it is a creature card. Its ward {2}
+    /// is read where a face-down permanent's keywords are (the cloak ward is still manual there). Read only while the
+    /// card is face down; a turn-face-up leaves it set so undoing that flip brings the state back. Z: any reset (a new
+    /// object is not cloaked); R: no (the face-down card is all a client sees); U: yes (whole-struct snapshot).
+    bool cloaked = false;
     /// KW-SUSPEND, server-only: the id of the player who cast this card with suspend (CR 702.62e: the creature has
     /// haste while that player controls it), -1 otherwise. Set by the suspend Play once the card is on the stack. Z:
     /// cleared on any zone change except stack -> battlefield; R: no (server-only; grantedKeywordsOf recomputes haste
@@ -873,6 +904,16 @@ public:
     int getForetoldEpoch() const
     {
         return rules.foretoldEpoch;
+    }
+    /// KW-CLOAK: this face-down permanent was cloaked (CR 701.58); it has ward {2} while face down and may be turned
+    /// face up for its mana cost if it is a creature card.
+    bool isCloaked() const
+    {
+        return rules.cloaked;
+    }
+    void setCloaked(bool value)
+    {
+        rules.cloaked = value;
     }
     int getSuspendCastBy() const
     {
@@ -1835,6 +1876,41 @@ inline QList<Server_Card *> TriggerEventRecord::batchPtrs() const
         result.append(seen);
     }
     return result;
+}
+
+inline QList<Server_Card *> TriggerEventRecord::sameObjects(const QList<QPointer<Server_ArrowTarget>> &objects,
+                                                            const QList<int> &zoneChanges)
+{
+    QList<Server_Card *> result;
+    for (int i = 0; i < objects.size(); ++i) {
+        auto *seen = static_cast<Server_Card *>(objects[i].data());
+        const int changes = i < zoneChanges.size() ? zoneChanges[i] : -1;
+        if (!seen || changes < 0 || seen->getZoneChanges() != changes) {
+            return {};
+        }
+        result.append(seen);
+    }
+    return result;
+}
+
+inline QList<Server_Card *> TriggerEventRecord::eventAttackerPtrs() const
+{
+    return sameObjects(eventAttackers, eventAttackerZoneChanges);
+}
+
+inline QList<Server_Card *> TriggerEventRecord::eventBlockerPtrs() const
+{
+    return sameObjects(eventBlockers, eventBlockerZoneChanges);
+}
+
+inline QList<Server_Card *> TriggerEventRecord::eventSourcePtrs() const
+{
+    return sameObjects(eventSources, eventSourceZoneChanges);
+}
+
+inline QList<Server_Card *> TriggerEventRecord::eventTargetPtrs() const
+{
+    return sameObjects(eventTargets, eventTargetZoneChanges);
 }
 
 namespace rules

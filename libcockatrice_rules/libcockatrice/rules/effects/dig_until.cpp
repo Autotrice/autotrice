@@ -8,8 +8,9 @@
 // undo). `GainControl$ True` puts the found card onto the caster's battlefield, whoever's library it came from; only
 // the battlefield can change controllers, so it needs `FoundDestination$ Battlefield`. `RememberFound$` /
 // `RememberRevealed$` feed `Defined$ Remembered`. `Amount$ N` (a literal) digs until N cards match. `ImprintFound$` /
-// `ImprintRevealed$` keep those cards on the source permanent (not from a spell); `NoMoveRevealed$ True` leaves the
-// revealed cards where they are (the found card too without a `FoundDestination$`); `OptionalFoundMove$ True` asks the
+// `ImprintRevealed$` keep those cards on the source permanent (or in the resolve's memory when it is a spell);
+// `NoMoveRevealed$ True` leaves the revealed cards where they are (the found card too without a `FoundDestination$`);
+// `OptionalFoundMove$ True` asks the
 // caster whether the found card moves (a declined one goes with the rest); `ForgetOtherRemembered$ True` clears the
 // remembered cards first. Trigger-named players and the other destinations stay manual and report `param:` / `dig:`
 // reasons.
@@ -135,15 +136,6 @@ QStringList checkDigUntil(const ScriptAbility &ability, bool playerChosen, const
           QStringLiteral("ForgetOtherRemembered"), QStringLiteral("OptionalFoundMove")}) {
         if (ability.has(key) && ability.param(key).trimmed() != QLatin1String("True")) {
             reasons.append(QStringLiteral("param:DigUntil.") + key);
-        }
-    }
-    // Imprinting keeps the cards on the source permanent; a spell (`SP$`) has none once it resolves, so it stays
-    // manual.
-    if (ability.kind == QLatin1String("SP")) {
-        for (const QString &key : {QStringLiteral("ImprintFound"), QStringLiteral("ImprintRevealed")}) {
-            if (ability.param(key).trimmed() == QLatin1String("True")) {
-                reasons.append(QStringLiteral("param:DigUntil.") + key);
-            }
         }
     }
     return reasons;

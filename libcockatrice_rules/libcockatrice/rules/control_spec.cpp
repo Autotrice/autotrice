@@ -5,6 +5,7 @@
 #include "script_support.h"
 
 #include <QSet>
+#include <utility>
 
 namespace rules
 {
@@ -55,6 +56,7 @@ bool isCardRef(const QString &v)
         QStringLiteral("TriggeredCard"),
         QStringLiteral("TriggeredCardLKICopy"),
         QStringLiteral("TriggeredTarget"),
+        QStringLiteral("TriggeredTargetLKICopy"),
     };
     return refs.contains(v);
 }
@@ -190,7 +192,7 @@ parseGainControl(const ScriptAbility &line, bool allowX, ControlSpec::Api api = 
                       {QStringLiteral("ValidTgts"), QStringLiteral("Defined"), QStringLiteral("NewController"),
                        QStringLiteral("LoseControl"), QStringLiteral("Untap"), QStringLiteral("AddKWs"),
                        QStringLiteral("TargetMin"), QStringLiteral("TargetMax"), QStringLiteral("TargetingPlayer"),
-                       QStringLiteral("TargetingPlayerControls"),
+                       QStringLiteral("TargetingPlayerControls"), QStringLiteral("RememberControlled"),
                        // The arrow reader takes one target per player (readLinkTargets).
                        QStringLiteral("TargetsForEachPlayer")},
                       s);
@@ -203,6 +205,7 @@ parseGainControl(const ScriptAbility &line, bool allowX, ControlSpec::Api api = 
     s.defined = line.param(QStringLiteral("Defined")).trimmed();
     readLoseControl(line, s);
     s.untap = isTrue(line, "Untap");
+    s.rememberControlled = isTrue(line, "RememberControlled");
     readKeywords(line, s);
 
     if (line.has(QStringLiteral("NewController"))) {
@@ -252,7 +255,8 @@ ControlSpec parseGainControlMassTake(const ScriptAbility &line)
     s.kind = line.kind;
     flagUnknownParams(line,
                       {QStringLiteral("AllValid"), QStringLiteral("NewController"), QStringLiteral("LoseControl"),
-                       QStringLiteral("Untap"), QStringLiteral("AddKWs"), QStringLiteral("ValidTgts")},
+                       QStringLiteral("Untap"), QStringLiteral("AddKWs"), QStringLiteral("ValidTgts"),
+                       QStringLiteral("RememberControlled")},
                       s);
     s.allValid = line.param(QStringLiteral("AllValid")).trimmed();
     s.allSelector = ValidSelector::parse(s.allValid);
@@ -282,6 +286,7 @@ ControlSpec parseGainControlMassTake(const ScriptAbility &line)
         addReason(s, QStringLiteral("loseControl:") + lose);
     }
     s.untap = isTrue(line, "Untap");
+    s.rememberControlled = isTrue(line, "RememberControlled");
     readKeywords(line, s);
     if (!s.addKeywords.isEmpty() && s.duration != ControlSpec::Duration::UntilEndOfTurn) {
         addReason(s, QStringLiteral("param:GainControl.AddKWs")); // keywords only apply until end of turn
@@ -314,15 +319,47 @@ ControlSpec parseExchangeControl(const ScriptAbility &line)
     flagUnknownParams(line,
                       {QStringLiteral("ValidTgts"), QStringLiteral("Defined"), QStringLiteral("TargetMin"),
                        QStringLiteral("TargetMax"), QStringLiteral("TargetUnique"),
-                       QStringLiteral("TargetsWithSameCardType"), QStringLiteral("TargetsWithDifferentControllers")},
+                       QStringLiteral("TargetsWithSameCardType"), QStringLiteral("TargetsWithDifferentControllers"),
+                       QStringLiteral("TargetsWithSharedCardType"), QStringLiteral("TargetsWithSharedTypes"),
+                       QStringLiteral("TargetsWithRelatedProperty"), QStringLiteral("RememberExchanged")},
                       s);
     s.sameCardType = isTrue(line, "TargetsWithSameCardType");
     s.differentControllers = isTrue(line, "TargetsWithDifferentControllers");
+    s.rememberExchanged = isTrue(line, "RememberExchanged");
     readValidTgts(line, s);
     readTargetCounts(line, s);
     s.defined = line.param(QStringLiteral("Defined")).trimmed();
     if (!s.defined.isEmpty() && !isCardRef(s.defined)) {
         addReason(s, QStringLiteral("defined:") + s.defined);
+    }
+    // The dotless shared-type keys compare this link's target with the parent target, so they are read only
+    // beside `Defined$ ParentTarget` and only in the forms the exchange implements.
+    s.sharedCardType = line.param(QStringLiteral("TargetsWithSharedCardType")).trimmed();
+    if (!s.sharedCardType.isEmpty() &&
+        (s.sharedCardType != QLatin1String("ParentTarget") || s.defined != QLatin1String("ParentTarget"))) {
+        addReason(s, QStringLiteral("param:ExchangeControl.TargetsWithSharedCardType"));
+    }
+    for (const QString &raw :
+         line.param(QStringLiteral("TargetsWithSharedTypes")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        s.sharedTypes.append(raw.trimmed());
+    }
+    static const QSet<QString> typeWords = {QStringLiteral("Artifact"), QStringLiteral("Battle"),
+                                            QStringLiteral("Creature"), QStringLiteral("Enchantment"),
+                                            QStringLiteral("Instant"),  QStringLiteral("Kindred"),
+                                            QStringLiteral("Land"),     QStringLiteral("Planeswalker"),
+                                            QStringLiteral("Sorcery"),  QStringLiteral("Tribal")};
+    bool readableTypes = !s.sharedTypes.isEmpty();
+    for (const QString &type : std::as_const(s.sharedTypes)) {
+        readableTypes = readableTypes && typeWords.contains(type);
+    }
+    if (!s.sharedTypes.isEmpty() && (!readableTypes || s.sharedCardType != QLatin1String("ParentTarget"))) {
+        addReason(s, QStringLiteral("param:ExchangeControl.TargetsWithSharedTypes"));
+    }
+    s.relatedProperty = line.param(QStringLiteral("TargetsWithRelatedProperty")).trimmed();
+    if (!s.relatedProperty.isEmpty() &&
+        ((s.relatedProperty != QLatin1String("LEPower") && s.relatedProperty != QLatin1String("LECMC")) ||
+         s.defined != QLatin1String("ParentTarget"))) {
+        addReason(s, QStringLiteral("param:ExchangeControl.TargetsWithRelatedProperty"));
     }
     if (s.targetsPlayer) {
         addReason(s, QStringLiteral("shape:playerTarget"));

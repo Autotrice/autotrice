@@ -272,6 +272,9 @@ public:
     ManaTapResult checkConvoke(Server_Card *card, QChar letter, const QString &preferred = QString()) const;
     /// Taps the card and adds the mana of a Done result from check().
     void apply(const ManaTapResult &checked, GameEventStorage &ges) const;
+    /// apply(), then record the life the payment really cost (#1976: a replacement such as Bloodletter's doubling
+    /// may change it), so undo gives back exactly what was lost.
+    void applyKeepingLifeLost(ManaTapResult &checked, GameEventStorage &ges) const;
     /// Like apply(), and records what a sacrifice cost moved and what a `SubAbility$` rider did in @p record (for
     /// undo).
     void applyRecording(ManaTapResult &checked, GameEventStorage &ges) const;

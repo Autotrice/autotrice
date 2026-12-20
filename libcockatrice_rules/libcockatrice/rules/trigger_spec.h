@@ -153,6 +153,13 @@ struct TriggerSpec
     /// `trigger-param:<Mode>.<Key>` reasons. Whether the face's SVars can be read is judged where they are known
     /// (checkSupport).
     StaticCondition gate;
+    /// Every mode: `ResolvingCheck$ <key>` named one gate expression to judge again as the trigger resolves (the
+    /// intervening "if"), rather than the whole gate. Empty when it named no single expression (`True` rechecks the
+    /// whole gate, `False` nothing).
+    QString resolvingCheckKey;
+    /// That one expression, taken from `gate`: the resolver judges only it. Conditional only when
+    /// resolvingCheckKey is set and the gate holds that expression.
+    StaticCondition resolvingGate;
     /// ChangesZone (Entered / Dies / ZoneChanged): `Phase$` as Cockatrice phase numbers, the phases the game may be in
     /// when the card moves (a comma list, an `A->B` range or one step; triggers/changes_zone.cpp). Empty: any phase.
     QList<int> eventPhases;
@@ -254,10 +261,11 @@ struct TriggerSpec
     QString produced; ///< TapsForMana: `Produced$` mana letters (WUBRGC) the tap must have added; empty for any
     /// TapsForMana: `Produced$ Chosen` / `ChosenColor`: the tap must have added the colour the trigger's source chose.
     bool producedChosen = false;
-    TargetsFilter targetsValid; ///< SpellCast triggers: `TargetsValid$`, judged against each target as it is chosen
+    /// SpellCast / AbilityActivated triggers: `TargetsValid$`, judged against each target as it is chosen.
+    TargetsFilter targetsValid;
     bool hasTargetsValid = false;
-    /// SpellCast triggers: `IsSingleTarget$ True` (with TargetsValid$): offered only when the spell can have no other
-    /// target.
+    /// SpellCast / AbilityActivated triggers: `IsSingleTarget$ True`: offered only when the spell or ability has
+    /// exactly one target and can have no other (with TargetsValid$ or on its own, as Forge reads it).
     bool singleTarget = false;
     QString
         activationKind; ///< AbilityActivated: `ValidSA$ Activated.<kind>` ("Loyalty", "Boast", "PowerUp"); empty: any
@@ -268,6 +276,10 @@ struct TriggerSpec
     int activationTapCost = 0; ///< AbilityActivated: 1 `hasTapCost`, -1 `!hasTapCost`, 0 either
     /// AbilityActivated: further kinds the ability must have ("Exhaust", "SacrificedToPay", "CountersRemovedToPay2").
     QStringList activationAlsoKinds;
+    /// AbilityActivated: `ValidSAonCard$ Activated.YouCtrl/OppCtrl`, judged against the card the ability is on: 1 when
+    /// the activator controls that card, -1 when it does not, 0 when the trigger names none. Forge matches `You` there
+    /// against the card's controller, not the watcher's.
+    int activationSourceController = 0;
     SpellFilter spellFilter; ///< SpellCast triggers: `ValidCard$`, judged against the spell (colours included)
     /// SpellCast triggers: `ValidSA$ Spell` / `Spell.<props>`, the props judged against the spell like `ValidCard$`.
     SpellFilter spellAbilityFilter;
@@ -313,7 +325,14 @@ struct TriggerSpec
     /// SpellCast triggers: `ActivatorThisTurnCast$` (`EQ2`, `EQ1`, `GT1`, ...), tested against how many spells
     /// matching `spellFilter` the activator has cast this turn (including the spell being cast).
     bool hasCastCount = false;
+    /// `ActivatorThisTurnCastEach$`: each comma alternative of `ValidCard$` is counted on its own and the compare
+    /// must hold for one of them (Alania: "the first instant, the first sorcery or the first Otter").
+    bool castCountEach = false;
     ConditionCompare castCountCompare;
+    /// SpellCast triggers: `NoColoredMana$ True`, judged once the cost is paid (SpellFacts::coloredManaSpent).
+    bool noColoredMana = false;
+    /// SpellCast triggers: `SnowSpentForCardsColor$ True`, snow mana of one of the spell's colours was spent.
+    bool snowSpentForCardsColor = false;
     bool optional = false;        ///< SpellCast triggers: `OptionalDecider$ You`
     QString execute;              ///< SpellCast triggers: the `Execute$` SVar name
     ScriptAbility executeAbility; ///< SpellCast triggers: that SVar parsed, set by parseSpellCastTrigger

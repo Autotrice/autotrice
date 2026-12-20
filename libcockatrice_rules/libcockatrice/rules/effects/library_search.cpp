@@ -11,6 +11,7 @@
 #include "../effect_registry.h"
 #include "../link_condition.h"
 #include "../valid_selector.h"
+#include "../zone_move_spec.h"
 
 #include <QSet>
 #include <algorithm>
@@ -199,7 +200,8 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
                                        "NoReveal",         "AttachedTo",
                                        "AttachedToPlayer", "ExileFaceDown",
                                        "GainControl",      "ForgetChanged",
-                                       "Imprint",          "Optional"};
+                                       "Imprint",          "Optional",
+                                       "AlreadyRevealed"};
     // ORIGIN-ALT: "search your library and/or graveyard". `Optional$` is covered by picking nothing.
     const bool alternatives = ability.has(QStringLiteral("OriginAlternative"));
     QSet<QString> allowed = base;
@@ -273,15 +275,13 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
         reasons.append(QStringLiteral("param:ChangeZone.ForgetOtherRemembered"));
     }
     // B1: `NoReveal$ True` keeps the found cards private (no implicit "reveal them"); it can't say so beside Reveal$
-    // True.
-    if (ability.has(QStringLiteral("NoReveal")) &&
-        (ability.param(QStringLiteral("NoReveal")).trimmed() != QLatin1String("True") ||
-         ability.param(QStringLiteral("Reveal")).trimmed() == QLatin1String("True"))) {
-        reasons.append(QStringLiteral("param:ChangeZone.NoReveal"));
-    }
-    if (ability.has(QStringLiteral("NoLooking")) &&
-        ability.param(QStringLiteral("NoLooking")).trimmed() != QLatin1String("True")) {
-        reasons.append(QStringLiteral("param:ChangeZone.NoLooking"));
+    // True. T5A-REVEAL-VISIBILITY: NoReveal / AlreadyRevealed / NoLooking are read the same way for every move.
+    reasons.append(checkVisibilityParams(ability));
+    // A search picks privately: Hidden$ False would name the found card to the table, and planLibrarySearch never
+    // reads Hidden.
+    if (ability.has(QStringLiteral("Hidden")) &&
+        ability.param(QStringLiteral("Hidden")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:ChangeZone.Hidden"));
     }
     reasons.append(checkChangeNum(ability, svars));
     reasons.append(attachedToSearchReasons(ability, alternatives));
@@ -291,10 +291,6 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
         if (val != QLatin1String("True") && val != QLatin1String("False")) {
             reasons.append(QStringLiteral("param:ChangeZone.ShuffleNonMandatory"));
         }
-    }
-    if (ability.has(QStringLiteral("Hidden")) &&
-        ability.param(QStringLiteral("Hidden")).trimmed() != QLatin1String("True")) {
-        reasons.append(QStringLiteral("param:ChangeZone.Hidden"));
     }
     // DIFFERENT-NAMES: "cards with different names" is one pick; EACH (one pick per type) stays manual.
     if (ability.has(QStringLiteral("DifferentNames"))) {
@@ -346,7 +342,7 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
     if (ability.has(QStringLiteral("LibraryPosition")) && remember) {
         reasons.append(QStringLiteral("param:ChangeZone.LibraryPosition")); // one or the other
     }
-    for (const QString &key : {QStringLiteral("Tapped"), QStringLiteral("Reveal"), QStringLiteral("Shuffle")}) {
+    for (const QString &key : {QStringLiteral("Tapped"), QStringLiteral("Shuffle")}) {
         if (!ability.has(key)) {
             continue;
         }

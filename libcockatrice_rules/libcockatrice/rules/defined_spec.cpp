@@ -1,7 +1,5 @@
 #include "defined_spec.h"
 
-#include <algorithm>
-
 namespace rules
 {
 
@@ -19,6 +17,64 @@ void parseFilter(DefinedSpec &spec, const QString &value)
         spec.selector = ValidSelector::parse(rest);
         spec.selectorErrors = spec.selector.unsupported;
     }
+}
+
+/// LKI-TRIGGERED: the kind a `Triggered<...>` form names, with or without the `LKICopy` spelling and a `.selector`
+/// filter. @p lkiCopy says the LKICopy spelling was used (the live card while it is there, its LKI otherwise).
+/// @p plural says the form was written in the plural (`TriggeredAttackers`): it names every such object of the event.
+DefinedSpec::Kind triggeredKind(const QString &value, bool &lkiCopy, bool &plural)
+{
+    static const QList<QPair<QString, DefinedSpec::Kind>> bases = {
+        {QStringLiteral("TriggeredCard"), DefinedSpec::Triggered},
+        {QStringLiteral("TriggeredNewCard"), DefinedSpec::TriggeredNew},
+        {QStringLiteral("TriggeredAttacker"), DefinedSpec::TriggeredAttacker},
+        {QStringLiteral("TriggeredBlocker"), DefinedSpec::TriggeredBlocker},
+        {QStringLiteral("TriggeredTarget"), DefinedSpec::TriggeredTarget},
+        {QStringLiteral("TriggeredSource"), DefinedSpec::TriggeredSource},
+        {QStringLiteral("TriggeredSpellAbilityTargets"), DefinedSpec::TriggeredSpellAbilityTargets},
+    };
+    lkiCopy = false;
+    plural = false;
+    const QString head = value.section(QLatin1Char('.'), 0, 0);
+    for (const auto &[base, kind] : bases) {
+        if (head == base) {
+            return kind;
+        }
+        if (head == base + QLatin1String("LKICopy")) {
+            lkiCopy = true;
+            return kind;
+        }
+        // The plural spelling names the same record objects: every one of them, not the one.
+        if (head == base + QLatin1Char('s')) {
+            plural = true;
+            return kind;
+        }
+        if (head == base + QLatin1String("sLKICopy")) {
+            plural = true;
+            lkiCopy = true;
+            return kind;
+        }
+    }
+    return DefinedSpec::Unsupported;
+}
+
+/// Parses a zone-scoped `Valid<Zone> <selector>` form into @p spec: every card of that zone matching the selector.
+/// @p prefix is the form's lead-in with its trailing space (`ValidExile `). False (leaving @p spec alone) when
+/// nothing follows the prefix.
+bool parseZoneForm(DefinedSpec &spec, const QString &value, const QString &prefix, const QString &zone)
+{
+    if (!value.startsWith(prefix)) {
+        return false;
+    }
+    const QString rest = value.mid(prefix.size()).trimmed();
+    if (rest.isEmpty() || rest.contains(QLatin1Char('&'))) {
+        return false;
+    }
+    spec.kind = DefinedSpec::ValidZone;
+    spec.zone = zone;
+    spec.selector = ValidSelector::parse(rest);
+    spec.selectorErrors = spec.selector.unsupported;
+    return true;
 }
 } // namespace
 
@@ -42,7 +98,7 @@ DefinedSpec DefinedSpec::parse(const QString &value)
                     part.player = who;
                 }
             }
-            if (!part.isSupported() || part.kind == Combined || part.kind == ValidGraveyard) {
+            if (!part.isSupported() || part.kind == Combined) {
                 return spec;
             }
             parts.append(part);
@@ -51,9 +107,18 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         spec.parts = parts;
         return spec;
     }
-    if (v == QLatin1String("Self") || v == QLatin1String("EffectSource")) {
+    // Zone-scoped Valid forms (`ValidExile <sel>`): the cards of that zone, not the battlefield.
+    if (parseZoneForm(spec, v, QStringLiteral("ValidExile "), QStringLiteral("Exile")) ||
+        parseZoneForm(spec, v, QStringLiteral("ValidHand "), QStringLiteral("Hand")) ||
+        parseZoneForm(spec, v, QStringLiteral("ValidLibrary "), QStringLiteral("Library"))) {
+        return spec;
+    }
+    if (v == QLatin1String("Self") || v == QLatin1String("EffectSource") || v == QLatin1String("CorrectedSelf") ||
+        v == QLatin1String("Effect.Self")) {
+        // CorrectedSelf is the source with its controller corrected to the effect's controller; the server reads
+        // the source itself. Effect.Self names the source even after it left the battlefield.
         spec.kind = Self;
-        spec.effectSource = v == QLatin1String("EffectSource");
+        spec.effectSource = v == QLatin1String("EffectSource") || v == QLatin1String("Effect.Self");
     } else if (v == QLatin1String("Targeted") || v == QLatin1String("ThisTargetedCard") ||
                v == QLatin1String("TargetedCard") || v.startsWith(QLatin1String("Targeted.")) ||
                v.startsWith(QLatin1String("ThisTargetedCard.")) || v.startsWith(QLatin1String("TargetedCard."))) {
@@ -68,7 +133,18 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         spec.kind = Enchanted;
     } else if (v == QLatin1String("Equipped")) {
         spec.kind = Equipped;
-    } else if (v == QLatin1String("Remembered") || v == QLatin1String("RememberedCard")) {
+    } else if (v == QLatin1String("AttachedTo") || v.startsWith(QLatin1String("AttachedTo "))) {
+        // The host the source is attached to; a trailing selector (`AttachedTo Targeted.Aura`) filters the host.
+        spec.kind = AttachedTo;
+        const QString rest = v.mid(10).trimmed(); // past "AttachedTo"
+        if (!rest.isEmpty()) {
+            spec.selector = ValidSelector::parse(rest);
+            spec.selectorErrors = spec.selector.unsupported;
+        }
+    } else if (v == QLatin1String("Remembered") || v == QLatin1String("RememberedCard") ||
+               v == QLatin1String("RememberedLKI") || v == QLatin1String("DelayTriggerRemembered") ||
+               v == QLatin1String("DelayTriggerRememberedLKI")) {
+        // The same remembered set; the LKI spellings keep a remembered object readable after its card left.
         spec.kind = Remembered;
     } else if (v.startsWith(QLatin1String("Remembered."))) {
         // A filtered remembering (`Remembered.Creature`): every remembered card matching the selector.
@@ -78,20 +154,14 @@ DefinedSpec DefinedSpec::parse(const QString &value)
             spec.selector = ValidSelector::parse(rest);
             spec.selectorErrors = spec.selector.unsupported;
         }
-    } else if (v == QLatin1String("TriggeredCard") || v == QLatin1String("TriggeredCardLKICopy")) {
-        spec.kind = Triggered;
     } else if (v == QLatin1String("TriggeredCards")) {
         spec.kind = TriggeredCards;
-    } else if (v == QLatin1String("TriggeredNewCard") || v == QLatin1String("TriggeredNewCardLKICopy")) {
-        spec.kind = TriggeredNew;
-    } else if (v == QLatin1String("TriggeredAttacker") || v == QLatin1String("TriggeredAttackerLKICopy")) {
-        spec.kind = TriggeredAttacker;
-    } else if (v == QLatin1String("TriggeredBlocker") || v == QLatin1String("TriggeredBlockerLKICopy")) {
-        spec.kind = TriggeredBlocker;
-    } else if (v == QLatin1String("TriggeredTarget") || v == QLatin1String("TriggeredTargetLKICopy")) {
-        spec.kind = TriggeredTarget;
-    } else if (v == QLatin1String("TriggeredSource") || v == QLatin1String("TriggeredSourceLKICopy")) {
-        spec.kind = TriggeredSource;
+    } else if (const Kind triggered = triggeredKind(v, spec.lkiCopy, spec.plural); triggered != Unsupported) {
+        // TriggeredCard / TriggeredNewCard / TriggeredAttacker / TriggeredBlocker / TriggeredTarget / TriggeredSource /
+        // TriggeredSpellAbilityTargets, each with or without the LKICopy spelling, a plural spelling and a trailing
+        // `.selector` filter.
+        spec.kind = triggered;
+        parseFilter(spec, v);
     } else if (v == QLatin1String("TriggeredSpellAbility")) {
         spec.kind = StackObject;
         spec.stackRef = StackRef::TriggeredSpellAbility;
@@ -113,24 +183,26 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         }
     } else if (v == QLatin1String("ChosenCard")) {
         spec.kind = ChosenCard;
-    } else if (v == QLatin1String("ExiledWith")) {
+    } else if (v == QLatin1String("ExiledWith") || v == QLatin1String("ExiledWithSource")) {
+        // ExiledWithSource is the same record: the cards the source exiled that are still in exile.
         spec.kind = ExiledWith;
     } else if (v == QLatin1String("TopOfLibrary")) {
         spec.kind = TopOfLibrary;
     } else if (v == QLatin1String("Imprinted")) {
         spec.kind = Imprinted;
-    } else if (v == QLatin1String("DiscardedCards")) {
+    } else if (v == QLatin1String("DiscardedCards") || v == QLatin1String("Discarded")) {
         spec.kind = DiscardedCards;
     } else if (v == QLatin1String("OriginalHost")) {
         spec.kind = OriginalHost;
-    } else if (v == QLatin1String("Sacrificed")) {
+    } else if (v == QLatin1String("Sacrificed") || v == QLatin1String("SacrificedCards")) {
         spec.kind = Sacrificed;
     } else if (v.startsWith(QLatin1String("Valid "))) {
         const QString rest = v.mid(6).trimmed();
-        // Combined forms (`A & B`) and zone-scoped forms are not read.
+        // Combined forms (`A & B`) are read as a union of parts by the branch above; a selector's own `&` is not.
         if (!rest.isEmpty() && !rest.contains(QLatin1Char('&'))) {
             spec.kind = ValidCards;
-            spec.selector = ValidSelector::parse(rest);
+            // The cards judged are battlefield permanents, where combat references (`blockedBySource`) apply.
+            spec.selector = ValidSelector::parse(rest, false, false, true);
             spec.selectorErrors = spec.selector.unsupported;
         }
     } else if (v.startsWith(QLatin1String("ValidGraveyard "))) {
@@ -164,6 +236,28 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
     if (hasPlayerPart() && api != QLatin1String("Pump")) {
         return {QStringLiteral("defined:%1.%2").arg(api, form)}; // only Pump reads the player parts
     }
+    if (kind == Combined) {
+        // A union of parts: each part must be one the API reads. A refusal keeps the whole value's name (it is one
+        // Defined$ form), while a selector's own `valid:` parts are reported as they are.
+        QStringList out;
+        for (const DefinedSpec &part : parts) {
+            if (part.kind == PlayerPart) {
+                continue; // a player among the parts names no card (hasPlayerPart judged the API)
+            }
+            if (part.kind == ExiledWith) {
+                // EXILED-WITH: only the exact `ExiledWith` form has a planned move out of exile; a part of a union
+                // names no single origin the server can plan from, so the whole value stays manual.
+                return {QStringLiteral("defined:%1.%2").arg(api, form)};
+            }
+            for (const QString &reason : part.reasons(api, allowValid)) {
+                if (reason.startsWith(QLatin1String("defined:"))) {
+                    return {QStringLiteral("defined:%1.%2").arg(api, form)};
+                }
+                out.append(reason);
+            }
+        }
+        return out;
+    }
     if (kind == ValidCards && allowValid) {
         QStringList out;
         for (const QString &part : selectorErrors) {
@@ -179,8 +273,19 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
         }
         return out;
     }
-    if (kind == Targeted && !selectorErrors.isEmpty()) {
-        // A filtered target list (`Targeted.Creature`): the selector must be fully understood.
+    if ((kind == Targeted || kind == AttachedTo) && !selectorErrors.isEmpty()) {
+        // A filtered target list (`Targeted.Creature`) or attachment host (`AttachedTo Targeted.Aura`): the
+        // selector must be fully understood.
+        QStringList out;
+        for (const QString &part : selectorErrors) {
+            out.append(QStringLiteral("valid:") + part);
+        }
+        return out;
+    }
+    if ((kind == Triggered || kind == TriggeredNew || kind == TriggeredAttacker || kind == TriggeredBlocker ||
+         kind == TriggeredTarget || kind == TriggeredSource) &&
+        !selectorErrors.isEmpty()) {
+        // A filtered trigger subject (`TriggeredCardLKICopy.Spider`): the selector must be fully understood.
         QStringList out;
         for (const QString &part : selectorErrors) {
             out.append(QStringLiteral("valid:") + part);
@@ -197,31 +302,30 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
         }
         return out;
     }
+    if (kind == ValidZone) {
+        // A card in exile, hand or library is read by the effect that moves it: ChangeZone out of that zone. Play
+        // pools cards with its own `Valid$` / `ValidZone$`, not with `Defined$`.
+        if (api != QLatin1String("ChangeZone")) {
+            return {QStringLiteral("defined:%1.%2").arg(api, form)};
+        }
+        QStringList out;
+        for (const QString &part : selectorErrors) {
+            out.append(QStringLiteral("valid:") + part);
+        }
+        return out;
+    }
     if (kind == DiscardedCards && api != QLatin1String("ChangeZone")) {
         return {QStringLiteral("defined:%1.%2").arg(api, form)}; // the discarded card is read by ChangeZone only
     }
-    if (kind == Combined && !allowValid) {
-        for (const DefinedSpec &part : parts) {
-            if (part.kind == ValidCards) {
-                return {QStringLiteral("defined:%1.%2").arg(api, form)};
-            }
-        }
-    }
-    const bool exiledWithPart =
-        std::any_of(parts.cbegin(), parts.cend(), [](const DefinedSpec &part) { return part.kind == ExiledWith; });
-    if (exiledWithPart || (kind == ExiledWith && api != QLatin1String("ChangeZone"))) {
+    if (kind == ExiledWith && api != QLatin1String("ChangeZone")) {
         return {QStringLiteral("defined:%1.%2").arg(api, form)}; // EXILED-WITH: only ChangeZone reads the record
     }
-    // The blocker is read only by Destroy, Pump, PutCounter, Phases, DealDamage and Sacrifice (the server's resolvers
-    // for those name it).
-    if (usesTriggeredBlocker() && api != QLatin1String("Destroy") && api != QLatin1String("Pump") &&
-        api != QLatin1String("PutCounter") && api != QLatin1String("Phases") && api != QLatin1String("DealDamage") &&
-        api != QLatin1String("Sacrifice")) {
-        return {QStringLiteral("defined:%1.%2").arg(api, form)};
-    }
-    // TriggeredSource is accepted only by script_support's scoped PutCounter branch, never here.
+    // LKI-TRIGGERED: every Triggered* form reads the offer's record, which keeps the object (or its last-known
+    // information), so no API's own live-object reader is required and there is no per-API allow list: the trigger
+    // scope in script_support gates each form on the event that fills its record field, and a handler that can't act on
+    // the object refuses at resolve.
     // TopOfLibrary is read by Play (the top card of the caster's library is cast).
-    if (kind == Unsupported || kind == ValidCards || kind == PlayerPart || kind == TriggeredSource ||
+    if (kind == Unsupported || kind == ValidCards || kind == PlayerPart ||
         (kind == TopOfLibrary && api != QLatin1String("Play"))) {
         return {QStringLiteral("defined:%1.%2").arg(api, form)};
     }

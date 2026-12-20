@@ -135,6 +135,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     pendingCrewCount = 0;
     suspected = false;
     prepared = false;
+    cloaked = false; // KW-CLOAK: a new object is not cloaked; a turn-face-up keeps it so undo restores the ward
     unlockedDoors.clear();
     timestamp = 0;
     defaultControllerId = -1;

@@ -322,7 +322,8 @@ public:
                link.has(QStringLiteral("Bolster")) || link.has(QStringLiteral("Choices")) ||
                link.has(QStringLiteral("CounterTypes")) || link.has(QStringLiteral("EachFromSource")) ||
                link.has(QStringLiteral("RememberCards")) || link.has(QStringLiteral("RememberPut")) ||
-               link.has(QStringLiteral("UpTo")) || link.has(QStringLiteral("MaxFromEffect")) ||
+               link.has(QStringLiteral("RememberAmount")) || link.has(QStringLiteral("UpTo")) ||
+               link.has(QStringLiteral("MaxFromEffect")) ||
                link.param(QStringLiteral("CounterType")).contains(QLatin1Char(','));
     }
 
@@ -382,6 +383,21 @@ public:
             }
         }
         QList<int> amounts;
+        const auto rememberTotal = [&](const QList<int> &counts) {
+            if (link.param(QStringLiteral("RememberAmount")).trimmed() != QLatin1String("True") || !ctx.remembered) {
+                return;
+            }
+            ctx.remembered->produced = true;
+            int total = 0;
+            for (int n : counts) {
+                total += n;
+            }
+            if (total > 0) {
+                ctx.remembered->amount = ctx.remembered->amount.value_or(0) + total;
+            } else if (!ctx.remembered->amount) {
+                ctx.remembered->amount = 0;
+            }
+        };
         if (link.param(QStringLiteral("Subtract")).trimmed() == QLatin1String("True")) {
             // G9b: paying `PayEnergy<N>`: the counters come off (never below zero), no replacement line applies.
             for (const Server_Player *p : who) {
@@ -396,6 +412,7 @@ public:
                 }
                 amounts.append(-count);
             }
+            rememberTotal(amounts);
             out.effects.append(std::make_shared<PlayerCounterEffect>(who, kind, amounts));
             return {};
         }
@@ -405,6 +422,7 @@ public:
                                                                                    count, ctx.caster)
                                        : count);
         }
+        rememberTotal(amounts);
         out.effects.append(std::make_shared<PlayerCounterEffect>(who, kind, amounts));
         return {};
     }
@@ -631,11 +649,22 @@ public:
             return QStringLiteral("this effect has no counter amount the server can read");
         }
         // A producer that puts nothing still produces an (empty) remembered list for a later Defined$ Remembered.
-        const auto markProduced = [&]() {
+        // RememberAmount remembers the number of counters that really landed (Forge's counter table total); a link
+        // that resolved with none leaves the earlier number, or a known 0 when there is none.
+        const bool rememberAmount = link.param(QStringLiteral("RememberAmount")).trimmed() == QLatin1String("True");
+        const auto markProduced = [&](int amountPut = 0) {
             const bool wantsRemember = link.param(QStringLiteral("RememberCards")).trimmed() == QLatin1String("True") ||
                                        link.param(QStringLiteral("RememberPut")).trimmed() == QLatin1String("True");
             if (wantsRemember && ctx.remembered) {
                 ctx.remembered->produced = true;
+            }
+            if (rememberAmount && ctx.remembered) {
+                ctx.remembered->produced = true;
+                if (amountPut > 0) {
+                    ctx.remembered->amount = ctx.remembered->amount.value_or(0) + amountPut;
+                } else if (!ctx.remembered->amount) {
+                    ctx.remembered->amount = 0;
+                }
             }
         };
         const bool upToLink = link.has(QStringLiteral("UpTo")) && !bolster;
@@ -919,9 +948,7 @@ public:
         const bool rememberAll = link.param(QStringLiteral("RememberCards")).trimmed() == QLatin1String("True");
         const bool rememberPut = link.param(QStringLiteral("RememberPut")).trimmed() == QLatin1String("True");
         if (subjects.isEmpty() || placed.isEmpty()) {
-            if ((rememberAll || rememberPut) && ctx.remembered) {
-                ctx.remembered->produced = true; // it remembers nothing, but it is the producer
-            }
+            markProduced(); // it remembers nothing, but it is the producer
             return {};
         }
         for (const Subject &subject : subjects) {
@@ -938,6 +965,7 @@ public:
                 return QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer));
             }
         }
+        int totalAdded = 0; // counters that really land, for RememberAmount
         for (auto it = placed.cbegin(); it != placed.cend(); ++it) {
             for (int i = 0; i < subjects.size(); ++i) {
                 Subject &subject = subjects[i];
@@ -948,6 +976,7 @@ public:
                     ctx.library ? effectsupport::replacedCounterCount(*ctx.library, ctx.players, subject.card,
                                                                       subject.controller, it.key(), base, ctx.caster)
                                 : base;
+                totalAdded += subject.count;
             }
             out.effects.append(std::make_shared<CounterDefinedEffect>(subjects, it.key(), adapt, monstrosity, count));
             // RememberCards$ remembers every subject; RememberPut$ those this kind of counter lands on (a counter
@@ -960,9 +989,7 @@ public:
                 }
             }
         }
-        if (ctx.remembered && (rememberAll || rememberPut)) {
-            ctx.remembered->produced = true;
-        }
+        markProduced(totalAdded);
         return {};
     }
 

@@ -41,6 +41,11 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability, const QMap<QString, QStri
         if (shared.contains(key) || (spec.isCoin ? coin : dice).contains(key)) {
             continue;
         }
+        // PER-API routing: a coin's target (read by its win/lose branches) is picked in the zones the shared reader
+        // routes for FlipCoin; anything else stays manual.
+        if (spec.isCoin && key == QLatin1String("TgtZone") && targetZonesSupported(ability)) {
+            continue;
+        }
         // Everything else (Flipper, ValidTgts, Remember*, ...) is manual.
         veto(key);
     }

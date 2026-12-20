@@ -4,6 +4,7 @@
 #include "effects/seek_make_card.h"
 #include "script_support.h"
 #include "static_condition.h"
+#include "target_spec.h"
 
 #include <QRegularExpression>
 #include <QSet>
@@ -22,13 +23,24 @@ namespace
 QStringList checkStoreSvar(const ScriptAbility &ability, bool, const QMap<QString, QString> *svars)
 {
     QStringList reasons;
+    // T5A-VALIDTGTS-CARRIED: a `Type$ Targeted` store reads the link's target (the resolve handler refuses one
+    // that is not chosen), so ValidTgts$ and its count are the link's own and judged by the shared target reader.
+    const QString type = ability.param(QStringLiteral("Type")).trimmed();
+    const bool targetedStore = type == QLatin1String("Targeted") && ability.has(QStringLiteral("ValidTgts"));
     static const QSet<QString> allowed = {"SVar", "Type", "Expression", "SubAbility", "Cost", "ActivationZone"};
     for (const auto &pair : ability.params) {
         if (pair.first == QLatin1String("ConditionCheckSVar") || pair.first == QLatin1String("ConditionSVarCompare")) {
             continue; // judged below; the resolver's generic gate runs it when the link is planned
         }
-        if (!allowed.contains(pair.first) && !isIgnoredParam(pair.first)) {
+        const bool targetKey = pair.first == QLatin1String("ValidTgts") || pair.first == QLatin1String("TgtPrompt") ||
+                               pair.first == QLatin1String("TargetMin") || pair.first == QLatin1String("TargetMax");
+        if (!allowed.contains(pair.first) && !isIgnoredParam(pair.first) && !(targetedStore && targetKey)) {
             reasons.append(QStringLiteral("param:StoreSVar.%1").arg(pair.first));
+        }
+    }
+    if (targetedStore) {
+        for (const QString &part : TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).unsupported) {
+            reasons.append(QStringLiteral("valid:") + part);
         }
     }
     // ConditionCheckSVar$ / ConditionSVarCompare$: the store happens only when the amount tests true. The compare
@@ -64,7 +76,6 @@ QStringList checkStoreSvar(const ScriptAbility &ability, bool, const QMap<QStrin
         }
     }
     const QString name = ability.param(QStringLiteral("SVar")).trimmed();
-    const QString type = ability.param(QStringLiteral("Type")).trimmed();
     const QString expr = ability.param(QStringLiteral("Expression")).trimmed();
     static const QRegularExpression nameRe(QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*$"));
     static const QRegularExpression opRe(QStringLiteral("^([A-Za-z_][A-Za-z0-9_]*)/(Plus|Minus|Times)\\.(\\d+)$"));

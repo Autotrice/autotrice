@@ -62,6 +62,9 @@ struct PlayerSpec
         TriggeredDefendingPlayer,    ///< the player (or planeswalker controller) an attacker is attacking
         TriggeredAttackerController, ///< the controller of the attacking creature
         TriggeredTarget,             ///< the player a DamageDone trigger's damage went to
+        /// `TriggeredTargets`: every player a DamageAll / DamageDoneOnce trigger's damage went to (the plural record
+        /// list), e.g. Dig's "each of those opponents".
+        TriggeredTargets,
         /// `TriggeredSourceController`: the controller of the object that dealt a DamageDone trigger's damage, or of
         /// the spell or ability a BecomesTarget trigger is about, as recorded when it happened (last known, CR 608.2h)
         TriggeredSourceController,
