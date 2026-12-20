@@ -801,15 +801,15 @@ private:
 class EnterAttackingEffect : public PlannedEffect
 {
 public:
-    EnterAttackingEffect(Server_Game *_game, Server_Card *_card, Server_Player *_owner, int _tokenId)
-        : game(_game), card(_card), owner(_owner), tokenId(_tokenId)
+    EnterAttackingEffect(Server_Game *_game, Server_Card *_card, Server_Player *_owner, int _payerId, int _tokenId)
+        : game(_game), card(_card), owner(_owner), payerId(_payerId), tokenId(_tokenId)
     {
     }
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> & /*undoSteps*/) override
     {
-        const auto pending = game->getCombat().getNinjutsuDefenders().value(tokenId, {-1, -1});
-        game->getCombat().clearNinjutsuDefender(tokenId);
+        const auto pending = game->getCombat().getNinjutsuDefenders().value({payerId, tokenId}, {-1, -1});
+        game->getCombat().clearNinjutsuDefender(payerId, tokenId);
         if (pending.first < 0 || !card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
             return;
         }
@@ -820,6 +820,7 @@ private:
     Server_Game *game;
     Server_Card *card;
     Server_Player *owner;
+    int payerId;
     int tokenId;
 };
 
@@ -3126,7 +3127,9 @@ private:
             }
         }
         if (spec.attacking) {
-            out.effects.append(std::make_shared<EnterAttackingEffect>(ctx.game, card, owner, ctx.spell->getId()));
+            out.effects.append(std::make_shared<EnterAttackingEffect>(ctx.game, card, owner,
+                                                                      ctx.caster ? ctx.caster->getPlayerId() : -1,
+                                                                      ctx.spell->getId()));
         }
         return {};
     }

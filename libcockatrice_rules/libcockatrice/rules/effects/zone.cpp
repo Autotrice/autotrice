@@ -369,7 +369,11 @@ QStringList definedPlayerReasons(const ScriptAbility &ability)
     const PlayerSpec spec = PlayerSpec::parse(who);
     // CHANGEZONE-V6: a Triggered* form; checkChain keeps them to the chains that have one.
     // L1a: `RepeatEachPlayer:<id>` is how an unless cost names the one player who paid it (UnlessSpec::paymentLinks).
-    const bool chained = spec.usesTriggered() || attachedPlayerForm(who) || isRememberedPlayer(who);
+    // R3b2: `RememberedOwner` / `RememberedController` is the owner (controller) of the cards an earlier link
+    // remembered; checkChain keeps them to chains that remember something.
+    const bool chained = spec.usesTriggered() || attachedPlayerForm(who) || isRememberedPlayer(who) ||
+                         spec.kind == PlayerSpec::Kind::RememberedOwner ||
+                         spec.kind == PlayerSpec::Kind::RememberedController;
     const bool keepsPick = who == QLatin1String("Targeted") || who == QLatin1String("TargetedOwner") ||
                            spec.kind == PlayerSpec::Kind::TriggeredTarget;
     const bool remembersPick =
@@ -1410,6 +1414,7 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
                                           "Destination",
                                           "LibraryPosition",
                                           "Defined",
+                                          "DefinedPlayer",
                                           "Mandatory", // a defined card has nothing to decline
                                           "Tapped",
                                           "RememberChanged",
@@ -1429,6 +1434,13 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
                                           "StaticEffectSVarCompare",
                                           "AttachedTo"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    // A card named by `Defined$` is moved by the effect's controller: `DefinedPlayer$ You` restates that and is
+    // read by nothing on the resolve path. Any other player would mean someone else's zone or pick, which the
+    // server does not read here.
+    if (ability.has(QStringLiteral("DefinedPlayer")) &&
+        ability.param(QStringLiteral("DefinedPlayer")).trimmed() != QLatin1String("You")) {
+        reasons.append(QStringLiteral("param:ChangeZone.DefinedPlayer"));
+    }
     reasons.append(staticEffectReasons(ability, svars)); // CHANGEZONE-STATIC
     reasons.append(imprintReasons(ability));
     reasons.append(shuffleReasons(ability)); // CHANGEZONE-V4
@@ -1930,6 +1942,7 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
                                           "TargetMin",
                                           "TargetMax",
                                           "ChangeNum",
+                                          "Defined",
                                           "RememberChanged",
                                           "Imprint",
                                           "TgtZone",

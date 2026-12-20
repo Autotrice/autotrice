@@ -2751,7 +2751,7 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
             attack.defenderCardId = record.ninjaDefenderCard;
             attack.enteredAttacking = record.ninjaEnteredAttacking;
             game->getCombat().setAttack(attack);
-            game->getCombat().clearNinjutsuDefender(record.cardId);
+            game->getCombat().clearNinjutsuDefender(player->getPlayerId(), record.cardId);
             combat::sendChanged(game, ges);
         }
         if (record.turnHistoryBefore) {
@@ -3695,6 +3695,42 @@ QList<Server_Card *> altPickCards(Server_Game *game,
     return result;
 }
 
+/// KW-SNEAK: the unblocked attackers @p player controls, the cards a Sneak cost may return to hand. Empty outside a
+/// combat whose blocks are confirmed (before that, `unblocked` isn't settled).
+QList<Server_Card *> sneakAttackers(Server_Game *game, Server_Player *player)
+{
+    QList<Server_Card *> result;
+    Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
+    const CombatState &combatState = game->getCombat();
+    if (!table || !combatState.getBlockersConfirmed()) {
+        return result;
+    }
+    for (const CombatAttack &attack : combatState.getAttacks()) {
+        if (attack.attackerPlayerId != player->getPlayerId() || attack.blocked || !attack.blockers.isEmpty()) {
+            continue;
+        }
+        if (Server_Card *card = table->getCard(attack.attackerCardId); card && serverrules::exists(card)) {
+            result.append(card);
+        }
+    }
+    return result;
+}
+
+/// Whether @p face is a permanent card (anything but an instant or sorcery), as the resolver decides it.
+bool isPermanentSpellFace(const rules::CardFace &face)
+{
+    const QStringList types = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    if (types.contains(QLatin1String("Instant")) || types.contains(QLatin1String("Sorcery"))) {
+        return false;
+    }
+    for (const char *type : {"Creature", "Artifact", "Enchantment", "Planeswalker", "Battle", "Land"}) {
+        if (types.contains(QLatin1String(type))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /// BEHOLD-EXILE: what can be beheld and exiled: matching cards in the payer's hand (never the spell itself) and
 /// matching permanents the payer controls that can be exiled. `inHand` gets the ids of the hand ones.
 QList<Server_Card *> beholdCards(Server_Game *game,
@@ -3863,7 +3899,8 @@ void applyAltPicks(Server_Game *game,
                 record.ninjaDefenderPlayer = attack->defenderPlayerId;
                 record.ninjaDefenderCard = attack->defenderCardId;
                 record.ninjaEnteredAttacking = attack->enteredAttacking;
-                game->getCombat().setNinjutsuDefender(abilityTokenId, attack->defenderPlayerId, attack->defenderCardId);
+                game->getCombat().setNinjutsuDefender(player->getPlayerId(), abilityTokenId, attack->defenderPlayerId,
+                                                      attack->defenderCardId);
             }
         }
         ResolveUndoStep step;
@@ -4055,6 +4092,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     std::optional<rules::AltCostPick> escapePick; ///< Escape: the graveyard cards the payer exiles with it
     int harmonizeTapId = -1;     ///< KW-HARMONIZE: the creature tapped to reduce the cost (its power is in the plan)
     bool harmonizeAsked = false; ///< KW-HARMONIZE: the tap-a-creature question was set up for the cost prompt
+    bool sneakChosen = false;    ///< KW-SNEAK: the alternative cost paid is Sneak's (its pick returns an attacker)
     const rules::CardFace *spellFace = nullptr;
     rules::ScriptAbility spellAbility;
     CostChanges changes;
@@ -4300,12 +4338,22 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 continue;
             }
             rules::Match holds = rules::Match::Yes;
+            QString whyNot;
             if (alt.prowl) {
                 // KW-PROWL (CR 702.76): needs a player dealt combat damage this turn by a creature sharing a type.
                 holds = rules::prowlHolds(*game->getTurnHistory(), serverrules::factsOf(*library, spell, true));
             } else if (alt.mayhem) {
                 // KW-MAYHEM: cast from a graveyard only if the card was discarded this turn.
                 holds = game->getTurnHistory()->wasDiscarded(quintptr(spell)) ? rules::Match::Yes : rules::Match::No;
+            } else if (alt.sneak) {
+                // KW-SNEAK: only during the declare blockers step, and only by returning an unblocked attacker.
+                if (game->getActivePhase() != combat::DECLARE_BLOCKERS_PHASE) {
+                    holds = rules::Match::No;
+                    whyNot = QStringLiteral("sneak: cast it only during the declare blockers step");
+                } else if (sneakAttackers(game, player).isEmpty()) {
+                    holds = rules::Match::No;
+                    whyNot = QStringLiteral("sneak: return an unblocked attacker you control");
+                }
             } else if (alt.condition.conditional) {
                 const QList<Server_Player *> players = serverrules::livePlayers(game);
                 const rules::BoardView board = serverrules::buildBoard(
@@ -4316,18 +4364,26 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 chosen = &alt;
                 break;
             }
-            unavailable << (holds == rules::Match::No
-                                ? (alt.prowl ? QStringLiteral("prowl: no creature sharing a type dealt combat damage "
-                                                              "to a player this turn")
-                                   : alt.mayhem ? QStringLiteral("mayhem: this card wasn't discarded this turn")
-                                                : QStringLiteral("alt-cost: its condition isn't met"))
-                                : QStringLiteral("alt-cost: its condition can't be checked; pay by hand"));
+            if (!whyNot.isEmpty()) {
+                gaplog::recordGap(game, QStringLiteral("refused:sneak"), spell->getName(), {}, {}, whyNot,
+                                  QStringLiteral("mana"));
+                unavailable << whyNot;
+            } else {
+                unavailable << (holds == rules::Match::No
+                                    ? (alt.prowl
+                                           ? QStringLiteral("prowl: no creature sharing a type dealt combat damage "
+                                                            "to a player this turn")
+                                       : alt.mayhem ? QStringLiteral("mayhem: this card wasn't discarded this turn")
+                                                    : QStringLiteral("alt-cost: its condition isn't met"))
+                                    : QStringLiteral("alt-cost: its condition can't be checked; pay by hand"));
+            }
         }
         if (!chosen) {
             return refusedPayment(result, unavailable.join(QStringLiteral("; ")));
         }
         cost = chosen->cost;
         result.altCharged = true;
+        sneakChosen = chosen->sneak;
         result.evokeCharged = chosen->evoke;
         result.overloadCharged = chosen->overload;
         {
@@ -4406,6 +4462,23 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     resolveCardPick(player, pick, candidates, request, result.cardName, altChosen, altNeeded);
                 if (!pickProblem.isEmpty()) {
                     return refusedPayment(result, pickProblem);
+                }
+                if (chosen->sneak && !altNeeded.needed && !altChosen.isEmpty() && spellFace &&
+                    isPermanentSpellFace(*spellFace)) {
+                    // KW-SNEAK: the permanent enters tapped and attacking, so the defender of the returned attacker
+                    // must still be there for that enter state.
+                    const CombatAttack *attack = game->getCombat().findAttack(player->getPlayerId(), altChosen.first());
+                    bool defenderLive = false;
+                    for (Server_Player *other : serverrules::livePlayers(game)) {
+                        defenderLive = defenderLive || (attack && other->getPlayerId() == attack->defenderPlayerId);
+                    }
+                    if (!attack || !defenderLive) {
+                        gaplog::recordGap(game, QStringLiteral("refused:sneak"), spell->getName(), {}, {},
+                                          QStringLiteral("the returned attacker's defender is gone"),
+                                          QStringLiteral("mana"));
+                        return refusedPayment(result, QStringLiteral("sneak: the attacker's defender is gone, so the "
+                                                                     "permanent can't enter attacking: pay by hand"));
+                    }
                 }
                 if (pick.kind == rules::AltCostPick::Tap) {
                     tappedForCost = QSet<int>(altChosen.cbegin(), altChosen.cend());
@@ -5469,7 +5542,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         QList<rules::CardFacts> paidFacts;
         QList<RememberedObject> paidObjects;
         applyAltPicks(game, player, *library, *altPickSpec, altChosen, *ges, record, result.issues,
-                      abilityPicked ? &paidFacts : nullptr, abilityPicked ? spell->getId() : -1, false,
+                      abilityPicked ? &paidFacts : nullptr, (abilityPicked || sneakChosen) ? spell->getId() : -1, false,
                       abilityPicked ? &paidObjects : nullptr);
         if (abilityPicked && altPickSpec->kind == rules::AltCostPick::ReturnToHand) {
             record.paidRecorded = false; // nothing was paid with cards LKI-wise; the return is undone by altLeft

@@ -134,8 +134,10 @@ TEST_F(EffectCheckContextTest, DefinedChainTargetFollowsTheSharedTable)
     EXPECT_TRUE(reasons.isEmpty()) << joined(reasons).toStdString();
 }
 
-TEST_F(EffectCheckContextTest, DefinedChainTargetStaysRefusedForAFamilyTheTableDoesNotName)
+TEST_F(EffectCheckContextTest, DefinedChainTargetSettlesForEveryRegisteredFamily)
 {
+    // The server's playerDefinedApis table says which handlers rewrite ParentTarget, not which
+    // family may read a chain target: resolvePlayers answers the target forms for any family.
     EffectCheck check;
     check.check = [](const ScriptAbility &ability, bool) {
         return ability.param(QStringLiteral("Defined")) == QLatin1String("Targeted")
@@ -144,7 +146,7 @@ TEST_F(EffectCheckContextTest, DefinedChainTargetStaysRefusedForAFamilyTheTableD
     };
     registerFamily("TestWhisper", check);
     const QStringList reasons = checkAbilityLink(link("DB$ TestWhisper | Defined$ Targeted"), false, nullptr, {}, true);
-    EXPECT_TRUE(reasons.contains(QStringLiteral("defined:TestWhisper.Targeted"))) << joined(reasons).toStdString();
+    EXPECT_TRUE(reasons.isEmpty()) << joined(reasons).toStdString();
 }
 
 TEST_F(EffectCheckContextTest, GateRunsForEveryRegisteredFamily)

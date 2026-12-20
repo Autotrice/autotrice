@@ -26,8 +26,11 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
@@ -106,6 +109,7 @@ const char *kScripts[][2] = {
                "Creature | NumAtt$ -X | NumDef$ -X | SpellDescription$ All creatures get -X/-X until end of turn.\n"
                "SVar:X:Count$xPaid\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"scout", "Name:Test Scout\nManaCost:1 G\nTypes:Creature Scout\nPT:1/1\n"},
     {"life", "Name:Test Life\nManaCost:2 G\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ "
              "All | Cost$ PayLife<3> | IsPresent$ Forest.YouCtrl\nA:SP$ Draw | NumCards$ 1\n"},
     {"night", "Name:Test Night\nManaCost:2 U\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | "
@@ -134,6 +138,9 @@ const char *kScripts[][2] = {
                  "EffectZone$ All | Cost$ 1 W ExileFromGrave<1/Creature> | Description$ x\nA:SP$ Draw | NumCards$ 1\n"},
     // KW-HARMONIZE: cast from the graveyard for the Harmonize cost, exiling the spell when it leaves the stack.
     {"harmonize", "Name:Test Harmonize\nManaCost:5 G\nTypes:Sorcery\nK:Harmonize:3 G\nA:SP$ Draw | NumCards$ 1\n"},
+    // KW-SNEAK: an alternative cost usable during declare blockers by returning an unblocked attacker.
+    {"sneak", "Name:Test Sneak\nManaCost:3 U\nTypes:Creature Human Ninja\nPT:2/2\nK:Sneak:1 U\n"},
+    {"sneaksorc", "Name:Test Sneak Spell\nManaCost:2 U\nTypes:Sorcery\nK:Sneak:U\nA:SP$ Draw | NumCards$ 1\n"},
     {"reprieve", "Name:Test Reprieve\nManaCost:1 W\nTypes:Instant\nA:SP$ ChangeZone | ValidTgts$ Card.inZoneStack | "
                  "TgtZone$ Stack | Origin$ Stack | Destination$ Hand\n"},
 };
@@ -159,12 +166,13 @@ const char *kRealScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear",      "Test Deluge",       "Test Life",      "Test Night",
-                             "Test Odd",       "Test Kick",         "Test Blue Card", "Test Sac",
-                             "Test Return",    "Test Reveal Alt",   "Force of Vigor", "Fierce Guardianship",
-                             "Deadly Rollick", "Force of Negation", "Invigorate",     "Refreshing Rain",
-                             "Massacre",       "Test Stack Alt",    "Test Shoal",     "Test Blue Two",
-                             "Test Grave Alt", "Test Harmonize",    "Test Reprieve"}) {
+    for (const char *name : {"Test Bear",        "Test Deluge",       "Test Life",      "Test Night",
+                             "Test Odd",         "Test Kick",         "Test Blue Card", "Test Sac",
+                             "Test Return",      "Test Reveal Alt",   "Force of Vigor", "Fierce Guardianship",
+                             "Deadly Rollick",   "Force of Negation", "Invigorate",     "Refreshing Rain",
+                             "Massacre",         "Test Stack Alt",    "Test Shoal",     "Test Blue Two",
+                             "Test Grave Alt",   "Test Harmonize",    "Test Reprieve",  "Test Sneak",
+                             "Test Sneak Spell", "Test Scout"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
@@ -315,6 +323,27 @@ protected:
         return nullptr;
     }
 
+    /// Moves the card with id @p id from @p player's hand or library to @p to and returns it.
+    static Server_Card *putById(Server_Player *player, int id, const char *to = ZoneNames::TABLE)
+    {
+        for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
+            const QList<Server_Card *> cards = zone(player, from)->getCards();
+            for (int i = 0; i < cards.size(); ++i) {
+                if (cards[i]->getId() != id) {
+                    continue;
+                }
+                CardToMove move;
+                // A hidden zone (the library) names the position; every other zone the card id.
+                move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : id);
+                GameEventStorage ges;
+                EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0),
+                          Response::RespOk);
+                return zone(player, to)->getCard(id);
+            }
+        }
+        return nullptr;
+    }
+
     static void move(Server_Player *player, Server_Card *card, const char *from, const char *to)
     {
         CardToMove cardToMove;
@@ -429,6 +458,17 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
+    /// Resolves @p card through the game-command pipeline (what a client's command takes), so the enters
+    /// processing that follows a resolve runs.
+    static Response::ResponseCode resolveCommand(Server_Player *player, Server_Card *card, GameEventStorage &ges)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_ResolveCard::ext);
+        cmd->set_card_id(card ? card->getId() : 12345);
+        ResponseContainer rc(0);
+        return player->processGameCommand(command, rc, ges);
+    }
+
     static Response::ResponseCode undoResolve(Server_Player *player, GameEventStorage &ges)
     {
         Command_UndoResolve cmd;
@@ -463,9 +503,83 @@ protected:
         EXPECT_EQ(player->cmdPromptResponse(cmd, rc, ges), Response::RespOk);
     }
 
+    /// The first game-log notice's type and reason a command left in @p ges ("type: reason").
+    static QString refusalNotice(const GameEventStorage &ges)
+    {
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_GameLogNotice::ext)) {
+                const Event_GameLogNotice &notice = event.GetExtension(Event_GameLogNotice::ext);
+                return QStringLiteral("%1: %2").arg(notice.notice_type()).arg(QString::fromStdString(notice.reason()));
+            }
+        }
+        return {};
+    }
+
     static int handSize(Server_Player *player)
     {
         return zone(player, ZoneNames::HAND)->getCards().size();
+    }
+
+    static Response::ResponseCode
+    confirm(Server_Player *player, Command_ConfirmCombat::Step step, GameEventStorage &ges)
+    {
+        Command_ConfirmCombat cmd;
+        cmd.set_step(step);
+        cmd.set_force(true);
+        ResponseContainer rc(0);
+        return player->cmdConfirmCombat(cmd, rc, ges);
+    }
+
+    /// Player 0 declares @p attacker against player 1 (it is the declare attackers step).
+    void declareAttacker(Server_Card *attacker)
+    {
+        Command_DeclareAttacker decl;
+        decl.set_card_id(attacker->getId());
+        decl.set_defender_player_id(1);
+        decl.set_defender_card_id(-1);
+        decl.set_force(true);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdDeclareAttacker(decl, rc, ges), Response::RespOk);
+    }
+
+    /// The attackers are confirmed and the game is in the declare blockers step.
+    void confirmAttackers()
+    {
+        GameEventStorage ges;
+        ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::ATTACKERS, ges), Response::RespOk);
+        game->setActivePhase(6);
+    }
+
+    void declareBlocker(Server_Card *blocker, Server_Card *attacker)
+    {
+        Command_DeclareBlocker block;
+        block.set_card_id(blocker->getId());
+        block.set_attacker_player_id(0);
+        block.set_attacker_card_id(attacker->getId());
+        block.set_force(true);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[1]->cmdDeclareBlocker(block, rc, ges), Response::RespOk);
+    }
+
+    void confirmBlockers()
+    {
+        GameEventStorage ges;
+        ASSERT_EQ(confirm(players[1], Command_ConfirmCombat::BLOCKERS, ges), Response::RespOk);
+    }
+
+    /// Player 0 attacks player 1 with @p attacker; @p blocker (player 1's) blocks it when given; blocks confirmed.
+    void attack(Server_Card *attacker, Server_Card *blocker = nullptr)
+    {
+        game->setActivePhase(5);
+        declareAttacker(attacker);
+        confirmAttackers();
+        if (blocker) {
+            declareBlocker(blocker, attacker);
+        }
+        confirmBlockers();
     }
 };
 
@@ -1234,6 +1348,213 @@ TEST_F(AltCostTest, HarmonizeWithNoCreatureToTapPaysTheCostAsIs)
     EXPECT_EQ(game->getPendingResolve(), nullptr) << "nothing to ask";
     ASSERT_TRUE(paid.response.paid()) << paid.response.DebugString();
     EXPECT_EQ(pool(p, "g"), 0) << "{3 G} is four mana";
+}
+
+// KW-SNEAK: an alternative cost usable only during the declare blockers step, returning an unblocked attacker.
+
+TEST_F(AltCostTest, SneakIsRefusedOutsideTheDeclareBlockersStep)
+{
+    startGame(); // first main phase
+    Server_Player *p = players[0];
+    CAST(spell, "Test Sneak", p);
+    GameEventStorage ges;
+    Paid paid = pay(p, spell, ges, Pay{.alt = true});
+    EXPECT_FALSE(paid.response.paid());
+    EXPECT_TRUE(paid.hasIssueContaining("declare blockers"))
+        << paid.response.DebugString() << " notice: " << refusalNotice(ges).toStdString();
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+}
+
+TEST_F(AltCostTest, SneakIsRefusedWithoutAnUnblockedAttacker)
+{
+    startGame();
+    Server_Player *p = players[0];
+    game->setActivePhase(6); // declare blockers, but nothing is attacking
+    CAST(spell, "Test Sneak", p);
+    GameEventStorage ges;
+    Paid paid = pay(p, spell, ges, Pay{.alt = true});
+    EXPECT_FALSE(paid.response.paid());
+    EXPECT_TRUE(paid.hasIssueContaining("unblocked attacker")) << paid.response.DebugString();
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+}
+
+TEST_F(AltCostTest, SneakReturnsTheAttackerAndThePermanentEntersTappedAttacking)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *bear = put(p, "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    attack(bear);
+    CAST(spell, "Test Sneak", p);
+    const int spellId = spell->getId();
+    setPool(p, "u", 1);
+    setPool(p, "g", 1);
+    GameEventStorage ges;
+    Paid asked = pay(p, spell, ges, Pay{.alt = true});
+    ASSERT_FALSE(asked.response.paid());
+    const PendingResolve *prompt = game->getPendingResolve();
+    ASSERT_NE(prompt, nullptr) << "the attacker to return is asked for; notice: " << refusalNotice(ges).toStdString();
+    ASSERT_EQ(prompt->spec.options.size(), 1);
+    EXPECT_EQ(prompt->spec.options.first().cardId, bear->getId());
+    answer(p, 0);
+    EXPECT_EQ(pool(p, "u"), 0);
+    EXPECT_EQ(pool(p, "g"), 0);
+    EXPECT_NE(zone(p, ZoneNames::HAND)->getCard(bear->getId()), nullptr) << "the attacker went back to hand";
+    EXPECT_EQ(game->getCombat().findAttack(0, bear->getId()), nullptr);
+    GameEventStorage resolveGes;
+    ASSERT_EQ(resolveCommand(p, spell, resolveGes), Response::RespOk);
+    Server_Card *entered = zone(p, ZoneNames::TABLE)->getCard(spellId);
+    ASSERT_NE(entered, nullptr) << "the creature spell resolved onto the battlefield";
+    EXPECT_EQ(entered->getName(), QString("Test Sneak"));
+    EXPECT_TRUE(entered->getTapped()) << "Sneak enters tapped";
+    EXPECT_TRUE(entered->getAttacking());
+    const CombatAttack *entry = game->getCombat().findAttack(0, entered->getId());
+    ASSERT_NE(entry, nullptr) << "it entered attacking";
+    EXPECT_EQ(entry->defenderPlayerId, 1);
+    EXPECT_TRUE(entry->enteredAttacking) << "put onto the battlefield attacking, so no attack triggers";
+    EXPECT_TRUE(game->getCombat().getNinjutsuDefenders().isEmpty()) << "the pending defender was used";
+}
+
+TEST_F(AltCostTest, UndoingTheSneakPaymentPutsTheAttackerBackAttacking)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *bear = put(p, "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    attack(bear);
+    CAST(spell, "Test Sneak", p);
+    setPool(p, "u", 1);
+    setPool(p, "g", 1);
+    GameEventStorage ges;
+    pay(p, spell, ges, Pay{.alt = true});
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answer(p, 0);
+    ASSERT_NE(zone(p, ZoneNames::HAND)->getCard(bear->getId()), nullptr);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoMana(p, undoGes), Response::RespOk);
+    ASSERT_EQ(zone(p, ZoneNames::TABLE)->getCards().size(), 1);
+    Server_Card *restored = zone(p, ZoneNames::TABLE)->getCards().first();
+    EXPECT_EQ(restored->getName(), QString("Test Bear"));
+    const CombatAttack *entry = game->getCombat().findAttack(0, restored->getId());
+    ASSERT_NE(entry, nullptr) << "undo puts the attacker back in combat";
+    EXPECT_EQ(entry->defenderPlayerId, 1);
+    EXPECT_TRUE(game->getCombat().getNinjutsuDefenders().isEmpty());
+    EXPECT_EQ(pool(p, "u"), 1) << "the mana came back too";
+}
+
+TEST_F(AltCostTest, SneakOnASorceryReturnsTheAttackerWithoutEntering)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *bear = put(p, "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    attack(bear);
+    CAST(spell, "Test Sneak Spell", p);
+    setPool(p, "u", 1);
+    GameEventStorage ges;
+    pay(p, spell, ges, Pay{.alt = true});
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answer(p, 0);
+    EXPECT_NE(zone(p, ZoneNames::HAND)->getCard(bear->getId()), nullptr);
+    EXPECT_EQ(pool(p, "u"), 0);
+    GameEventStorage resolveGes;
+    ASSERT_EQ(resolve(p, spell, resolveGes), Response::RespOk);
+    EXPECT_EQ(zone(p, ZoneNames::GRAVE)->getCards().size(), 1) << "a sorcery just resolves";
+    EXPECT_TRUE(game->getCombat().getAttacks().isEmpty());
+}
+
+TEST_F(AltCostTest, TheSneakPickListsOnlyUnblockedAttackers)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *blocked = put(p, "Test Bear");
+    Server_Card *open = put(p, "Test Scout");
+    Server_Card *blocker = put(players[1], "Test Bear");
+    ASSERT_NE(blocked, nullptr);
+    ASSERT_NE(open, nullptr);
+    ASSERT_NE(blocker, nullptr);
+    game->setActivePhase(5);
+    declareAttacker(blocked);
+    declareAttacker(open);
+    confirmAttackers();
+    declareBlocker(blocker, blocked);
+    confirmBlockers();
+    CAST(spell, "Test Sneak", p);
+    setPool(p, "u", 1);
+    setPool(p, "g", 1);
+    GameEventStorage ges;
+    Paid asked = pay(p, spell, ges, Pay{.alt = true});
+    ASSERT_FALSE(asked.response.paid());
+    const PendingResolve *prompt = game->getPendingResolve();
+    ASSERT_NE(prompt, nullptr);
+    ASSERT_EQ(prompt->spec.options.size(), 1) << "the blocked attacker can't pay";
+    EXPECT_EQ(prompt->spec.options.first().cardId, open->getId());
+}
+
+TEST_F(AltCostTest, SneakCardCastDuringDeclareBlockersForItsNormalCostIsRefusedByTiming)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *bear = put(p, "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    attack(bear); // declare blockers, with an unblocked attacker
+    CAST(spell, "Test Sneak", p);
+    setPool(p, "u", 1);
+    setPool(p, "x", 3); // its normal cost, {3}{U}
+    GameEventStorage ges;
+    Paid paid = pay(p, spell, ges); // no alt_cost: the printed keyword does not open the window
+    EXPECT_EQ(paid.code, Response::RespContextError);
+    EXPECT_TRUE(refusalNotice(ges).contains("sorcery speed")) << refusalNotice(ges).toStdString();
+}
+
+TEST_F(AltCostTest, SneakEnterUsesTheCastersPermanentNotAnOpponentsCardWithTheSameId)
+{
+    startGame();
+    game->setActivePlayer(1);
+    Server_Player *caster = players[1];
+    Server_Card *bear = put(caster, "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    game->setActivePhase(5);
+    {
+        Command_DeclareAttacker decl;
+        decl.set_card_id(bear->getId());
+        decl.set_defender_player_id(0);
+        decl.set_defender_card_id(-1);
+        decl.set_force(true);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(caster->cmdDeclareAttacker(decl, rc, ges), Response::RespOk);
+    }
+    {
+        GameEventStorage ges;
+        ASSERT_EQ(confirm(caster, Command_ConfirmCombat::ATTACKERS, ges), Response::RespOk);
+    }
+    game->setActivePhase(6);
+    {
+        GameEventStorage ges;
+        ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::BLOCKERS, ges), Response::RespOk);
+    }
+    CAST(spell, "Test Sneak", caster);
+    const int spellId = spell->getId();
+    // Card ids are only unique per player: the opponent has a permanent with the spell's id.
+    Server_Card *decoy = putById(players[0], spellId);
+    ASSERT_NE(decoy, nullptr) << "the opponent has a card with the same id";
+    setPool(caster, "u", 1);
+    setPool(caster, "g", 1);
+    GameEventStorage ges;
+    Paid asked = pay(caster, spell, ges, Pay{.alt = true});
+    ASSERT_FALSE(asked.response.paid());
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answer(caster, 0);
+    GameEventStorage resolveGes;
+    ASSERT_EQ(resolveCommand(caster, spell, resolveGes), Response::RespOk);
+    EXPECT_FALSE(decoy->getTapped()) << "the opponent's permanent is not the entering one";
+    EXPECT_FALSE(decoy->getAttacking());
+    Server_Card *entered = zone(caster, ZoneNames::TABLE)->getCard(spellId);
+    ASSERT_NE(entered, nullptr) << "the creature spell resolved onto the battlefield";
+    EXPECT_TRUE(entered->getTapped()) << "Sneak enters tapped";
+    EXPECT_TRUE(entered->getAttacking());
+    EXPECT_TRUE(game->getCombat().getNinjutsuDefenders().isEmpty()) << "the pending defender was used";
 }
 
 } // namespace
