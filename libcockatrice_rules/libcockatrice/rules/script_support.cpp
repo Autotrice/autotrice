@@ -4337,8 +4337,10 @@ void dropUnreadActivationReasons(const ScriptAbility &ability, QStringList &reas
             continue;
         }
         if (spell && (key == QLatin1String("PlayerTurn") || key == QLatin1String("OpponentTurn") ||
-                      key == QLatin1String("Activation") || key == QLatin1String("GameActivationLimit"))) {
-            continue; // the cast gate does not read these yet: kept manual
+                      key == QLatin1String("Activation") || key == QLatin1String("GameActivationLimit") ||
+                      key == QLatin1String("ActivationZone") || key == QLatin1String("Activator") ||
+                      key == QLatin1String("ActivationLimit") || key == QLatin1String("SorcerySpeed"))) {
+            continue; // the cast gate does not read these: kept manual (no spell script uses the last four)
         }
         if (spell && (key == QLatin1String("ActivationPhases") || key == QLatin1String("ActivationFirstCombat"))) {
             if (!timing.phases.isEmpty() && (key == QLatin1String("ActivationPhases") ||
@@ -4348,17 +4350,13 @@ void dropUnreadActivationReasons(const ScriptAbility &ability, QStringList &reas
             continue;
         }
         if (spell && key == QLatin1String("ActivationAfterBlockers")) {
-            // "Only after blockers are declared": implied when every allowed phase is the declare blockers step
-            // or later, which the cast-time phase check already enforces.
-            const bool afterBlockers =
-                std::all_of(timing.phases.cbegin(), timing.phases.cend(), [](int phase) { return phase >= 6; });
-            if (!timing.phases.isEmpty() && afterBlockers &&
-                ability.param(key).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0) {
+            // "Only during combat after blockers are declared": the cast-time phase check reads it (phaseRefusal).
+            if (timing.afterBlockers) {
                 reasons.removeAt(i);
             }
-            continue; // otherwise kept manual: the cast step does not read it on its own
+            continue; // another value is kept manual
         }
-        if (key == QLatin1String("Boast") || key == QLatin1String("GameActivationLimit")) {
+        if (key == QLatin1String("GameActivationLimit")) {
             continue; // existing behavior for non-activated links
         }
         reasons.removeAt(i);
@@ -5265,6 +5263,7 @@ ActivationRestriction ActivationRestriction::parse(const ScriptAbility &ability)
         }
     }
     r.firstCombat = isTrue(QStringLiteral("ActivationFirstCombat"));
+    r.afterBlockers = isTrue(QStringLiteral("ActivationAfterBlockers"));
     printedOnly(QStringLiteral("ActivationFirstCombat"), r.firstCombat && !r.phases.isEmpty());
     return r;
 }
@@ -5892,13 +5891,8 @@ FaceSupport checkSupport(const CardFace &face)
                      speed.compare(QLatin1String("False"), Qt::CaseInsensitive) == 0)) {
                     readKeys.insert(QStringLiteral("SorcerySpeed"));
                 }
-                // ActivationAfterBlockers$ is implied by a phase list that starts at the declare blockers step.
-                const bool afterBlockers =
-                    !restriction.phases.isEmpty() && std::all_of(restriction.phases.cbegin(), restriction.phases.cend(),
-                                                                 [](int phase) { return phase >= 6; });
-                if (afterBlockers && a.param(QStringLiteral("ActivationAfterBlockers"))
-                                             .trimmed()
-                                             .compare(QLatin1String("True"), Qt::CaseInsensitive) == 0) {
+                // ActivationAfterBlockers$ True is checked when it activates (phaseRefusal).
+                if (restriction.afterBlockers) {
                     readKeys.insert(QStringLiteral("ActivationAfterBlockers"));
                 }
                 for (qsizetype i = entry.reasons.size(); i-- > 0;) {
