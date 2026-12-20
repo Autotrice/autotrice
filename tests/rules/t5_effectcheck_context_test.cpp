@@ -197,4 +197,39 @@ TEST_F(EffectCheckContextTest, TargetsWithDefinedControllerReadsTheTrigger)
     EXPECT_TRUE(reasons.isEmpty()) << joined(reasons).toStdString();
 }
 
+TEST_F(EffectCheckContextTest, ChangeZoneKeepsItsOwnTargetsWithDefinedControllerRefusal)
+{
+    // zone.cpp judges this key for ChangeZone itself; checkParams deliberately skips it there, so the shared
+    // gate must not re-run it and settle the reason (ParentTargetedController names no player).
+    const ScriptAbility move = link("DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ValidTgts$ Card | "
+                                    "TargetsWithDefinedController$ ParentTargetedController");
+    const QStringList refused = checkAbilityLink(move, false);
+    EXPECT_TRUE(refused.contains(QStringLiteral("param:ChangeZone.TargetsWithDefinedController")))
+        << joined(refused).toStdString();
+    // ParentTarget is the chain form zone.cpp leaves to checkChain, so the bare link stays supported.
+    EXPECT_TRUE(checkAbilityLink(link("DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ValidTgts$ Card | "
+                                      "TargetsWithDefinedController$ ParentTarget"),
+                                 false)
+                    .isEmpty());
+}
+
+TEST_F(EffectCheckContextTest, SeekPlayerReasonGoesOnlyForTheFormsTheHandlerResolves)
+{
+    // seek_handler resolves Defined$ Targeted / ParentTarget / TargetedController from the chain; any other form
+    // (Opponent, TriggeredPlayer) is refused at resolve, so its player reason stays.
+    const ScriptAbility opponent = link("DB$ Seek | Defined$ Opponent");
+    const QStringList refused = checkAbilityLink(opponent, false, nullptr, {}, true);
+    EXPECT_TRUE(refused.contains(QStringLiteral("seek:player"))) << joined(refused).toStdString();
+
+    const ScriptAbility triggered = link("DB$ Seek | Defined$ TriggeredPlayer");
+    TriggerScope scope;
+    scope.hasTriggeredPlayer = true;
+    const QStringList stillRefused = checkAbilityLink(triggered, false, nullptr, scope, true);
+    EXPECT_TRUE(stillRefused.contains(QStringLiteral("seek:player"))) << joined(stillRefused).toStdString();
+
+    const ScriptAbility targeted = link("DB$ Seek | Defined$ Targeted");
+    const QStringList reasons = checkAbilityLink(targeted, false, nullptr, {}, true);
+    EXPECT_TRUE(reasons.isEmpty()) << joined(reasons).toStdString();
+}
+
 } // namespace

@@ -1820,12 +1820,15 @@ static void settleRegisteredReasons(const ScriptAbility &ability,
             }
         } else if (kind == QLatin1String("param") &&
                    (what == QLatin1String("ConditionCheckSVar") || what == QLatin1String("ConditionSVarCompare") ||
-                    what == QLatin1String("TargetsWithDefinedController"))) {
+                    (what == QLatin1String("TargetsWithDefinedController") &&
+                     ability.api != QLatin1String("ChangeZone")))) {
             if ((ability.api == QLatin1String("Mana") || ability.api == QLatin1String("ChangeZone")) &&
                 ability.kind == QLatin1String("AB")) {
                 continue; // server_mana / activation read the gate, not the link resolver (hasRegisteredCondition)
             }
             // A generic gate: judge the parameter alone, with the whole context checkParams reads it in.
+            // ChangeZone keeps its family's own judgment (zone.cpp's targetsControllerReasons): checkParams
+            // deliberately leaves that key to it, so re-running it here would settle nothing and drop the reason.
             ScriptAbility gateOnly;
             gateOnly.api = ability.api;
             gateOnly.kind = ability.kind;
@@ -3803,9 +3806,14 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
             ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Targeted")) {
             registeredReasons.removeAll(QStringLiteral("defined:CopyPermanent.Targeted"));
         }
-        // SEEK-DEFINED: a Seek reads the earlier target's player's library (seek_handler), so its player reason goes.
+        // SEEK-DEFINED: a Seek reads the earlier target's player's library (seek_handler), so its player reason goes
+        // for the forms the handler resolves (Defined$ Targeted / ParentTarget / TargetedController).
         if (ability.api == QLatin1String("Seek") && hasTarget && !ability.has(QStringLiteral("ValidTgts"))) {
-            registeredReasons.removeAll(QStringLiteral("seek:player"));
+            const QString who = ability.param(QStringLiteral("Defined")).trimmed();
+            if (who == QLatin1String("Targeted") || who == QLatin1String("ParentTarget") ||
+                who == QLatin1String("TargetedController")) {
+                registeredReasons.removeAll(QStringLiteral("seek:player"));
+            }
         }
         if ((ability.api == QLatin1String("Manifest") || ability.api == QLatin1String("ManifestDread")) && hasTarget &&
             !ability.has(QStringLiteral("ValidTgts")) &&
