@@ -687,6 +687,7 @@ set(MOVECARD_STANDARD_TESTS
   train_j5a_valid_targeted_test
   train_q6a_changezone_targets_none_changetype_test
   train_t5a_choices_pick_params_test
+  train_t5a_defcard_memory_zone_forms_b_test
   train_t5a_defcard_stack_objects_test
   train_t5a_defcard_triggered_lki_a_test
   train_t5a_defplayer_remembered_test
