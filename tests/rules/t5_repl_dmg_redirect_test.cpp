@@ -45,7 +45,7 @@ TEST(DamageRedirectSpec, EffectRememberedDestinationIsPlanned)
     EXPECT_EQ(spec.damageBody.redirectTo, ReplacementSpec::DamageBody::Remembered);
     EXPECT_TRUE(spec.damageBody.filter.targetYou);
     const EffectStaticSpec effect = effectOf(svars, "DB$ Effect | ReplacementEffects$ DamageEvent | "
-                                                  "RememberObjects$ ChosenCard");
+                                                    "RememberObjects$ ChosenCard");
     EXPECT_TRUE(effect.supported()) << effect.reasons.join(",").toStdString();
     EXPECT_TRUE(effect.replacements.contains(QStringLiteral("DamageEvent")));
 }
@@ -96,8 +96,9 @@ TEST(DamageRedirectSpec, EffectSelfDestinationStaysManual)
 TEST(DamageRedirectSpec, ChosenSourceRedirectStaysManual)
 {
     const QMap<QString, QString> svars{
-        {"SelflessDamage", "Event$ DamageDone | ValidTarget$ You | ValidSource$ Card.ChosenCardStrict,Emblem.ChosenCard "
-                           "| ReplaceWith$ SelflessDmg | DamageTarget$ Remembered"},
+        {"SelflessDamage",
+         "Event$ DamageDone | ValidTarget$ You | ValidSource$ Card.ChosenCardStrict,Emblem.ChosenCard "
+         "| ReplaceWith$ SelflessDmg | DamageTarget$ Remembered"},
         {"SelflessDmg", "DB$ ReplaceEffect | VarName$ Affected | VarValue$ Remembered | VarType$ Card"},
         {"ExileEffect", kExileTail}};
     const EffectStaticSpec effect =
@@ -110,8 +111,8 @@ TEST(DamageRedirectSpec, PermanentEnchantedDestinationStaysManual)
 {
     const QMap<QString, QString> svars{
         {"DmgEnchanted", "DB$ ReplaceEffect | VarName$ Affected | VarValue$ Enchanted | VarType$ Card"}};
-    const ReplacementSpec spec = specOf(
-        svars, QStringLiteral("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ "
-                              "DmgEnchanted | DamageTarget$ Enchanted"));
+    const ReplacementSpec spec =
+        specOf(svars, QStringLiteral("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ "
+                                     "DmgEnchanted | DamageTarget$ Enchanted"));
     EXPECT_NE(spec.kind, ReplacementSpec::DamageBodyLine);
 }
