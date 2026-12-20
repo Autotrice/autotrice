@@ -626,8 +626,8 @@ set(MOVECARD_STANDARD_TESTS
   suspend_removed_test
   suspend_x_test
   swflash_test
-  t5_reblame_dotless_params_test
   t5_flow_condition_after_test
+  t5_reblame_dotless_params_test
   t5_sel_reblame_trigger_valid_test
   taken_card_enters_test
   tap_anynumber_explore_test
