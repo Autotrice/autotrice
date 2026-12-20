@@ -965,6 +965,7 @@ public:
                 const int rememberedId = spec.chooserId >= 0 ? spec.chooserId : spec.controllerId;
                 if (rememberedId >= 0) {
                     facts.rememberedPlayerKnown = true;
+                    facts.rememberedPlayerIds = {rememberedId};
                     facts.controlledByRememberedPlayer = player->getPlayerId() == rememberedId;
                 }
                 // `IsRemembered`: the cards this resolve remembered, wherever the candidate is (a battlefield
