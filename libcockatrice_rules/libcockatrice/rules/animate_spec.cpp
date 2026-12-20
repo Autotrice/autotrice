@@ -441,11 +441,15 @@ void applyTypeChange(QStringList &types,
                      bool removeSubTypes,
                      bool removeCreatureTypes,
                      const QStringList &add,
-                     bool removeLandTypes)
+                     bool removeLandTypes,
+                     const QStringList &remove)
 {
     static const QSet<QString> supertypes = {"Legendary", "Snow", "Basic", "World"};
     QStringList kept;
     for (const QString &type : types) {
+        if (remove.contains(type)) {
+            continue; // RemoveTypes$: exactly the named type goes
+        }
         const bool isWord = isCardTypeWord(type);
         const bool isSuper = supertypes.contains(type);
         if (isWord && !isSuper) { // a card type
@@ -464,7 +468,7 @@ void applyTypeChange(QStringList &types,
             kept.append(type);
         }
     }
-    if (removeCardTypes) {
+    if (removeCardTypes || !remove.isEmpty()) {
         // A creature type needs Creature or Kindred; a land type needs Land; and so on.
         QStringList sane;
         for (const QString &type : kept) {
@@ -718,18 +722,54 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                        attributedParamReason(ability.api, QStringLiteral("param:") + key)); // Hand, YourExile, ...
             }
         } else if (key == QLatin1String("RemoveKeywords")) {
-            // PUMP-TAIL: only the keywords the server reads through its combat keyword list can be taken away.
-            // Hexproof, Shroud and Indestructible are read through that list too (target legality, destroy).
-            static const QSet<QString> combatKeywords = {"Flying",        "Reach",    "Defender",  "First Strike",
-                                                         "Double Strike", "Trample",  "Shadow",    "Deathtouch",
-                                                         "Lifelink",      "Menace",   "Vigilance", "Haste",
-                                                         "Infect",        "Hexproof", "Shroud",    "Indestructible"};
             for (const QString &raw : value.split(QLatin1Char('&'))) {
                 const QString name = raw.trimmed();
-                if (combatKeywords.contains(name)) {
-                    spec.removeKeywords.append(name);
-                } else {
-                    refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:") + key));
+                if (name.isEmpty()) {
+                    continue;
+                }
+                // ANIM-SPEC-KEYS: the Aura's enchant restriction is not one of the walk's keywords; the server has no
+                // way to take one away yet, so name the keyword that stays manual.
+                AttachSpec::Enchant enchant;
+                if (AttachSpec::parseEnchant(name, enchant)) {
+                    refuse(spec, QStringLiteral("keyword:") + name);
+                    continue;
+                }
+                // Any keyword the walk carries can be taken away: the removal lists match it by name, and a bare
+                // `Protection` / `Ward` matches every parameterised form (keywordRemovalMatches).
+                spec.removeKeywords.append(name);
+            }
+        } else if (key == QLatin1String("HiddenKeywords")) {
+            // ANIM-SPEC-KEYS: hidden keyword text ("CARDNAME can't attack or block.") is a keyword the permanent
+            // gains, only not shown. Normalise it like a Pump's `HIDDEN ...` line so the keyword walk reads it.
+            for (const QString &raw : value.split(QLatin1Char('&'))) {
+                const QString text = raw.trimmed();
+                if (text.isEmpty()) {
+                    continue;
+                }
+                QStringList why;
+                const QStringList names = pumpKeywords(QStringLiteral("HIDDEN ") + text, &why);
+                if (!why.isEmpty() || names.isEmpty()) {
+                    refuse(spec, QStringLiteral("keyword:HIDDEN ") + text);
+                    continue;
+                }
+                for (const QString &name : names) {
+                    if (!spec.keywords.contains(name)) {
+                        spec.keywords.append(name);
+                    }
+                }
+            }
+        } else if (key == QLatin1String("RemoveTypes")) {
+            // ANIM-SPEC-KEYS: named types go (layer 4), the counterpart of Types$.
+            for (const QString &raw : value.split(QRegularExpression(QStringLiteral("[&,]")))) {
+                const QString name = raw.trimmed();
+                if (name.isEmpty()) {
+                    continue;
+                }
+                if (!typeRegex.match(name).hasMatch() || name.startsWith(QLatin1String("Chosen")) ||
+                    name.startsWith(QLatin1String("Imprint")) || name.startsWith(QLatin1String("Remembered"))) {
+                    refuse(spec, QStringLiteral("types:") + name);
+                } else if (!spec.removeTypes.contains(name)) {
+                    spec.removeTypes.append(name);
                 }
             }
         } else {
