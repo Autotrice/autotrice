@@ -19,8 +19,12 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QEvent>
+#include <QSemaphore>
 #include <QSet>
 #include <QString>
+#include <QTemporaryDir>
+#include <QThread>
+#include <functional>
 #include <gtest/gtest.h>
 #include <libcockatrice/protocol/pb/command_prerelease_pool.pb.h>
 #include <libcockatrice/protocol/pb/commands.pb.h>
@@ -68,10 +72,23 @@ public:
     QList<Event_PrereleasePairings> pairings;
     QList<Event_PrereleaseStandings> standings;
     QList<bool> tradingWindows;
+    /// When set, the next game event container releases @c parked and then waits on this semaphore: it lets a test
+    /// park a host command inside the event's critical section.
+    QSemaphore *parkUntilReleased = nullptr;
+    QSemaphore *parked = nullptr;
 
 protected:
     void transmitProtocolItem(const ServerMessage &item) override
     {
+        if (item.message_type() == ServerMessage::GAME_EVENT_CONTAINER) {
+            if (QSemaphore *release = parkUntilReleased) {
+                parkUntilReleased = nullptr;
+                if (parked) {
+                    parked->release();
+                }
+                release->acquire();
+            }
+        }
         if (item.message_type() == ServerMessage::RESPONSE) {
             lastResponseCode = item.response().response_code();
         } else if (item.message_type() == ServerMessage::GAME_EVENT_CONTAINER) {
@@ -224,6 +241,55 @@ protected:
         }
         names.sort();
         return names;
+    }
+
+    /// Parks a host command inside the event's mutex (the lobby's game event is sent while it is held), then checks
+    /// that @p otherCall waits for the same mutex instead of reading hostName before it.
+    void expectHostCheckUnderTheLock(const QSharedPointer<Server_PrereleaseEvent> &event,
+                                     const std::function<Response::ResponseCode()> &otherCall)
+    {
+        QSemaphore parked;
+        QSemaphore release;
+        players[0]->parkUntilReleased = &release;
+        players[0]->parked = &parked;
+
+        Response::ResponseCode hostCode = Response::RespNothing;
+        QThread *host =
+            QThread::create([&event, &hostCode] { hostCode = event->setTradingWindow(QStringLiteral("host"), true); });
+        host->start();
+        const bool hostParked = parked.tryAcquire(1, 5000);
+        EXPECT_TRUE(hostParked) << "the host command never reached the lobby";
+        if (!hostParked) {
+            release.release();
+            host->wait();
+            delete host;
+            players[0]->parkUntilReleased = nullptr;
+            players[0]->parked = nullptr;
+            return;
+        }
+
+        QSemaphore done;
+        Response::ResponseCode otherCode = Response::RespNothing;
+        QThread *other = QThread::create([&otherCall, &otherCode, &done] {
+            otherCode = otherCall();
+            done.release();
+        });
+        other->start();
+        const bool finishedWhileLocked = done.tryAcquire(1, 200);
+        EXPECT_FALSE(finishedWhileLocked) << "the host check read hostName without the event mutex";
+
+        release.release();
+        if (!finishedWhileLocked) {
+            done.acquire();
+        }
+        host->wait();
+        other->wait();
+        delete host;
+        delete other;
+        players[0]->parked = nullptr;
+
+        EXPECT_EQ(hostCode, Response::RespOk);
+        EXPECT_EQ(otherCode, Response::RespFunctionNotAllowed);
     }
 };
 
@@ -674,6 +740,45 @@ TEST_F(PrereleaseEventTest, LeavingTheLobbyDropsAPlayerFromLaterRounds)
         }
     }
     EXPECT_TRUE(sawDrop);
+}
+
+// The lobby's host transfer rewrites hostName under the event's mutex, so every host command must check the host
+// under that mutex too: an unlocked read could race a QString assignment (use-after-free of its buffer).
+
+TEST_F(PrereleaseEventTest, PairingChecksTheHostUnderTheLock)
+{
+    const int lobby = createLobby();
+    ASSERT_EQ(join(*players[1], lobby), Response::RespOk); // a round could be paired if the host check passed
+    const QSharedPointer<Server_PrereleaseEvent> event = room->getPrereleaseEvent(lobby);
+    ASSERT_TRUE(event);
+    expectHostCheckUnderTheLock(event, [&] { return event->startNextRound(QStringLiteral("outsider")); });
+}
+
+TEST_F(PrereleaseEventTest, RecordingAResultChecksTheHostUnderTheLock)
+{
+    const int lobby = createLobby();
+    ASSERT_EQ(join(*players[1], lobby), Response::RespOk);
+    const QSharedPointer<Server_PrereleaseEvent> event = room->getPrereleaseEvent(lobby);
+    ASSERT_TRUE(event);
+    ASSERT_EQ(event->startNextRound(QStringLiteral("host")), Response::RespOk);
+    int table = 0;
+    for (const auto &tableInfo : players[1]->pairings.last().tables()) {
+        if (!tableInfo.player_b().empty()) {
+            table = static_cast<int>(tableInfo.table());
+            break;
+        }
+    }
+    ASSERT_GT(table, 0); // a valid round and table: only the host check may refuse the outsider
+    expectHostCheckUnderTheLock(event,
+                                [&] { return event->setResult(QStringLiteral("outsider"), 1, table, 0, 2, 0, false); });
+}
+
+TEST_F(PrereleaseEventTest, TradingWindowChecksTheHostUnderTheLock)
+{
+    const int lobby = createLobby();
+    const QSharedPointer<Server_PrereleaseEvent> event = room->getPrereleaseEvent(lobby);
+    ASSERT_TRUE(event);
+    expectHostCheckUnderTheLock(event, [&] { return event->setTradingWindow(QStringLiteral("outsider"), true); });
 }
 
 } // namespace

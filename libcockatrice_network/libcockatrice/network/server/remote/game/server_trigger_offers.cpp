@@ -1841,23 +1841,47 @@ void offerTriggers(Server_Game *game,
                         }
                         opponentsAttacked = defenders.size();
                     }
+                    // Once/All variants share their base mode's event but ask for one offer per command instead of one
+                    // per event (spec.batchScope). The event rule's own once (PerSubject for an attacker blocked by
+                    // several creatures) still applies to the base mode.
+                    using Once = rules::TriggerEventRule::Once;
+                    Once onceMode = rule->once;
+                    if (spec.batchScope != rules::TriggerSpec::BatchScope::None && onceMode != Once::PerTokenBatch &&
+                        onceMode != Once::PerDefender) {
+                        onceMode = Once::PerWatcher;
+                    }
                     QString onceKey;
-                    if (rule->once != rules::TriggerEventRule::Once::Never) {
+                    if (onceMode != Once::Never || spec.batchScope == rules::TriggerSpec::BatchScope::Player) {
                         onceKey = QStringLiteral("once/%1/%2/%3/%4")
                                       .arg(int(event.kind))
                                       .arg(w)
                                       .arg(i)
-                                      .arg(rule->once == rules::TriggerEventRule::Once::PerSubject
-                                               ? quintptr(event.subject.data())
-                                               : quintptr(0));
-                        if (rule->once == rules::TriggerEventRule::Once::PerDefender) {
+                                      .arg(onceMode == Once::PerSubject ? quintptr(event.subject.data()) : quintptr(0));
+                        if (onceMode == Once::PerDefender) {
                             // One offer per attacking player and attacked player or planeswalker.
                             onceKey.append(QStringLiteral("/%1/%2/%3")
                                                .arg(event.controllerId)
                                                .arg(event.defenderPlayerId)
                                                .arg(event.defenderCardId));
-                        } else if (rule->once == rules::TriggerEventRule::Once::PerTokenBatch) {
+                        } else if (onceMode == Once::PerTokenBatch) {
                             onceKey.append(QStringLiteral("/%1/%2").arg(event.tokenBatch).arg(event.controllerId));
+                        }
+                        if (spec.batchScope == rules::TriggerSpec::BatchScope::Player) {
+                            // One offer per player the batched events happened to (the player who milled, ...): the
+                            // controller of the first card this trigger matches, else the event's own player.
+                            int scopePlayer = event.controllerId;
+                            if (rule->subjectIsBatch) {
+                                for (int b = 0; b < context.batch.size() && b < event.batch.size(); ++b) {
+                                    if (spec.validCard.matches(context.batch[b]) == rules::Match::Yes) {
+                                        scopePlayer = event.batch[b].controllerId;
+                                        break;
+                                    }
+                                }
+                                if (scopePlayer < 0 && !event.batch.isEmpty()) {
+                                    scopePlayer = event.batch.first().controllerId;
+                                }
+                            }
+                            onceKey.append(QStringLiteral("/player%1").arg(scopePlayer));
                         }
                         if (offeredOnce.contains(onceKey)) {
                             // A further event of the same trigger (another creature blocking the attacker) joins the
@@ -1870,6 +1894,20 @@ void offerTriggers(Server_Game *game,
                                     offer.extraObjects.eventBlockers.append(blocker);
                                     offer.extraObjects.eventBlockerZoneChanges.append(
                                         blocker ? blocker->getZoneChanges() : -1);
+                                }
+                                // "that many": CounterAddedAll / LifeLostAll / MilledAll read TriggerCount$Amount,
+                                // the sum of the merged events' amounts (a batch counts its matching cards).
+                                if (event.eventAmount > 0) {
+                                    if (offer.amount < 0) {
+                                        offer.amount = qMax(0, events[offer.event].eventAmount);
+                                    }
+                                    offer.amount += event.eventAmount;
+                                } else if (rule->subjectIsBatch) {
+                                    int matched = 0;
+                                    for (const rules::CardFacts &facts : context.batch) {
+                                        matched += spec.validCard.matches(facts) == rules::Match::Yes ? 1 : 0;
+                                    }
+                                    offer.amount += matched;
                                 }
                             }
                             continue;

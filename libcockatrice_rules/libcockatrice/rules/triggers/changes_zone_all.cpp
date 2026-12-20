@@ -3,6 +3,9 @@
 // effect's move, one state-based action), so the server hands over one event per batch with every card in it.
 // Origin$ and Destination$ are comma lists of zones ("Any" or nothing is every zone). Limits such as
 // ActivationLimit$ and ResolvedLimit$ and ValidCause$ are not judged and keep the trigger manual.
+// Mode$ Milled / MilledOnce / MilledAll: cards put from a library into a graveyard. Milled is offered per card (the
+// ZoneChanged event), MilledOnce once per player who milled and MilledAll once in the command
+// (TriggerSpec::BatchScope). ValidPlayer$ names the milled player, ValidCard$ judges each milled card.
 
 #include "../trigger_mode.h"
 #include "event_params.h"
@@ -17,14 +20,40 @@ void parseChangesZoneAll(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     spec.event = TriggerSpec::Event::ChangesZoneAll;
     eventparams::checkParams(trigger, spec, QStringLiteral("ChangesZoneAll"),
-                             {"ValidCards", "Origin", "Destination", "Execute", "TriggerZones", "OptionalDecider", "PlayerTurn",
-                              "OpponentTurn"});
+                             {"ValidCards", "Origin", "Destination", "Execute", "TriggerZones", "OptionalDecider",
+                              "PlayerTurn", "OpponentTurn"});
     eventparams::parseTurnFilter(trigger, spec, QStringLiteral("ChangesZoneAll"));
     eventparams::parseZones(trigger.param(QStringLiteral("Origin")), QStringLiteral("Origin"), spec.originZones, spec);
     eventparams::parseZones(trigger.param(QStringLiteral("Destination")), QStringLiteral("Destination"),
                             spec.destinationZones, spec);
-    spec.validCard = eventparams::cardSelector(trigger.param(QStringLiteral("ValidCards")), spec,
-                                               QStringLiteral("ValidCards"));
+    spec.validCard =
+        eventparams::cardSelector(trigger.param(QStringLiteral("ValidCards")), spec, QStringLiteral("ValidCards"));
+}
+
+/// `Milled` (one card at a time, the ZoneChanged event), `MilledOnce` (once per player) and `MilledAll` (once).
+void parseMilled(const ScriptAbility &trigger, TriggerSpec &spec, bool batch, bool once)
+{
+    const QString mode = once    ? QStringLiteral("MilledOnce")
+                         : batch ? QStringLiteral("MilledAll")
+                                 : QStringLiteral("Milled");
+    spec.event = batch ? TriggerSpec::Event::ChangesZoneAll : TriggerSpec::Event::ZoneChanged;
+    if (once) {
+        spec.batchScope = TriggerSpec::BatchScope::Player;
+    } else if (batch) {
+        spec.batchScope = TriggerSpec::BatchScope::Watcher;
+    }
+    eventparams::checkParams(
+        trigger, spec, mode,
+        {"ValidPlayer", "ValidCard", "Execute", "TriggerZones", "OptionalDecider", "PlayerTurn", "OpponentTurn"});
+    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player)) {
+        spec.unsupported.append(QStringLiteral("trigger-param:") + mode + QStringLiteral(".ValidPlayer"));
+    }
+    eventparams::parseTurnFilter(trigger, spec, mode);
+    spec.originZones = {QStringLiteral("deck")};
+    spec.destinationZones = {QStringLiteral("grave")};
+    const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
+    spec.validCard =
+        eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec, QStringLiteral("ValidCard"));
 }
 
 /// Fires when the batch went the way the trigger names and at least one of its cards is a clear match.
@@ -39,6 +68,11 @@ bool batchMatches(const TriggerSpec &spec, const TriggerContext &context)
         return false;
     }
     for (const CardFacts &facts : context.batch) {
+        // ValidPlayer$ (MilledOnce / MilledAll): the player the cards came from.
+        if (spec.player != TriggerSpec::PlayerFilter::Any &&
+            (spec.player == TriggerSpec::PlayerFilter::You) != facts.youControl) {
+            continue;
+        }
         if (spec.validCard.matches(facts) == Match::Yes) {
             return true;
         }
@@ -52,8 +86,19 @@ void registerChangesZoneAllTrigger(TriggerModeRegistry &registry)
 {
     TriggerMode mode;
     mode.name = QStringLiteral("ChangesZoneAll");
-    mode.apis = {QStringLiteral("ChangesZoneAll")};
-    mode.parse = parseChangesZoneAll;
+    mode.apis = {QStringLiteral("ChangesZoneAll"), QStringLiteral("Milled"), QStringLiteral("MilledOnce"),
+                 QStringLiteral("MilledAll")};
+    mode.parse = [](const ScriptAbility &trigger, TriggerSpec &spec) {
+        if (trigger.api == QLatin1String("Milled")) {
+            parseMilled(trigger, spec, false, false);
+        } else if (trigger.api == QLatin1String("MilledOnce")) {
+            parseMilled(trigger, spec, true, true);
+        } else if (trigger.api == QLatin1String("MilledAll")) {
+            parseMilled(trigger, spec, true, false);
+        } else {
+            parseChangesZoneAll(trigger, spec);
+        }
+    };
     mode.checksChain = true;
     TriggerEventRule rule;
     rule.event = TriggerSpec::Event::ChangesZoneAll;

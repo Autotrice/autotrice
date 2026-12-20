@@ -637,6 +637,7 @@ set(MOVECARD_STANDARD_TESTS
   t5_repeat_until_loop_test
   t5_repl_count_events_test
   t5_repl_dmg_body_a_test
+  t5_repl_etb_prompts_test
   t5_repl_draw_bodies_test
   t5_repl_mana_test
   t5_sel_reblame_trigger_valid_test
@@ -687,6 +688,7 @@ set(MOVECARD_STANDARD_TESTS
   token_pump_test
   token_row_test
   token_unread_test
+  train_t5b_trig_modes_batch_test
   train_j5a_valid_targeted_test
   train_q6a_changezone_targets_none_changetype_test
   train_t5a_choices_pick_params_test
