@@ -325,6 +325,11 @@ TriggerSpec TriggerSpec::parse(const ScriptAbility &trigger)
                 case TriggerSpec::Event::CounterAddedOnce:
                 case TriggerSpec::Event::CounterRemoved:
                 case TriggerSpec::Event::CounterRemovedOnce:
+                // Notes made while a command runs, offered when it ends: a drawn card and an attachment. The chain
+                // check decides whether the line runs. A state trigger stays manual: its condition is checked again
+                // after the run, so a chain that leaves it true would run once per pass.
+                case TriggerSpec::Event::Drawn:
+                case TriggerSpec::Event::Attached:
                     spec.staticRuns = true;
                     break;
                 default:
