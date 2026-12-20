@@ -1374,6 +1374,13 @@ void offerTriggers(Server_Game *game,
                         watcher.card && defenderId >= 0 && watcher.card->getEnchantedPlayerId() == defenderId;
                     context.attackedIsEffectSource =
                         watcher.card && event.defenderCardId >= 0 && watcher.card->getId() == event.defenderCardId;
+                    context.attackerControllerIsEnchantedPlayer =
+                        watcher.card && watcher.card->getEnchantedPlayerId() == event.controllerId;
+                    const Server_Counter *poison =
+                        defender ? defender->getCounters().value(defender->getPoisonCounterId(), nullptr) : nullptr;
+                    context.attackedIsPoisoned = poison && poison->getCount() > 0;
+                    context.attackedHasInitiative =
+                        defenderId >= 0 && game->getDesignationHolder(Command_SetDesignation::INITIATIVE) == defenderId;
                     // ValidAttackersAmount$: the declaration's attackers (OneTarget: those at this target) as this
                     // watcher sees them.
                     context.declared.clear();
@@ -1414,9 +1421,7 @@ void offerTriggers(Server_Game *game,
                             }
                         }
                         // DefendingPlayerPoisoned$: the attacked player (or the attacked permanent's controller) is.
-                        const Server_Counter *poison =
-                            defender ? defender->getCounters().value(defender->getPoisonCounterId(), nullptr) : nullptr;
-                        context.defendingPlayerPoisoned = poison && poison->getCount() > 0;
+                        context.defendingPlayerPoisoned = context.attackedIsPoisoned;
                     }
                 }
                 if (rule->subjectHasBlocker) {
