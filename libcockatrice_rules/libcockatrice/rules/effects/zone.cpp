@@ -1483,7 +1483,8 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
     reasons.append(shuffleReasons(ability)); // CHANGEZONE-V4
     const QString origin = ability.param(QStringLiteral("Origin"), QStringLiteral("(none)")).trimmed();
     const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
-    const DefinedSpec::Kind kind = DefinedSpec::parse(ability.param(QStringLiteral("Defined"))).kind;
+    const DefinedSpec definedSpec = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
+    const DefinedSpec::Kind kind = definedSpec.kind;
     // DEFINED-ANYWHERE: a move that names its card with `Defined$ TriggeredNewCardLKICopy` and gives no `Origin$`
     // ("when enchanted creature dies, return that card to the battlefield under your control": Kaya's Ghostform,
     // Necrogen Communion). The card is wherever the trigger left it (a graveyard, or exile), and the server finds it
@@ -1491,7 +1492,7 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
     const bool originFromDefined = !ability.has(QStringLiteral("Origin")) && kind == DefinedSpec::TriggeredNew;
     // P4b: `Defined$ ValidGraveyard <selector>` moves every matching graveyard card (the server's planCards path).
     // The plain move reads Tapped, GainControl, Attacking and WithCounters; the rest stays manual.
-    if (DefinedSpec::parse(ability.param(QStringLiteral("Defined"))).kind == DefinedSpec::ValidGraveyard) {
+    if (definedSpec.kind == DefinedSpec::ValidGraveyard) {
         if (origin != QLatin1String("Graveyard")) {
             reasons.append(QStringLiteral("zone:ChangeZone.Origin.") + origin);
         }
@@ -1518,10 +1519,19 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
         if (!fromExile.contains(destination)) {
             reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
         }
+    } else if (origin == QLatin1String("Exile") && definedSpec.kind == DefinedSpec::ValidZone &&
+               definedSpec.zone == QLatin1String("Exile")) {
+        // ZONE-SCOPED: `ValidExile <selector>` names the exiled cards itself.
+        if (!fromExile.contains(destination)) {
+            reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
+        }
     } else if (origin == QLatin1String("Hand")) {
         // ZONE-COUNTERS / KW-NINJUTSU: `Defined$ Self` leaves the hand (exile/graveyard with counters, or battlefield).
+        // A `ValidHand <selector>` names hand cards directly, so it reads the same origins.
         static const QSet<QString> fromHand = {"Exile", "Graveyard", "Battlefield"};
-        if (!self) {
+        const bool zoneScopedHand =
+            definedSpec.kind == DefinedSpec::ValidZone && definedSpec.zone == QLatin1String("Hand");
+        if (!self && !zoneScopedHand) {
             reasons.append(QStringLiteral("zone:ChangeZone.Origin.Hand"));
         } else if (!fromHand.contains(destination)) {
             reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
@@ -1545,7 +1555,9 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
         // battlefield. Hidden$ and NoReveal$ only change who is shown the card; the condition gate and the "may"
         // question are read by the resolver.
         const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
-        if (defined != QLatin1String("ChosenCard") && defined != QLatin1String("Imprinted")) {
+        const bool zoneScopedLibrary =
+            definedSpec.kind == DefinedSpec::ValidZone && definedSpec.zone == QLatin1String("Library");
+        if (defined != QLatin1String("ChosenCard") && defined != QLatin1String("Imprinted") && !zoneScopedLibrary) {
             reasons.append(QStringLiteral("zone:ChangeZone.Origin.Library"));
         }
         reasons.removeAll(QStringLiteral("defined:ChangeZone.ChosenCard"));
