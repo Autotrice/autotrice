@@ -36,11 +36,12 @@ struct TriggerContext
     /// Explores events: the card the exploring creature revealed (ValidExplored$), and whether one was revealed.
     CardFacts explored;
     bool exploredKnown = false;
-    SpellFacts spell;                ///< SpellCast events: the spell, with youControl set for the watcher
-    bool casterIsController = false; ///< SpellCast events: the watcher's controller cast the spell
-    bool casterIsTurnPlayer = false; ///< SpellCast events: the caster is the player whose turn it is
-    bool turnPlayerKnown = false;    ///< SpellCast events: whose turn it is is known (casterIsTurnPlayer is meaningful)
-    QList<SpellFacts> castHistory;   ///< SpellCast events: spells the caster cast this turn up to this one
+    SpellFacts spell;                     ///< SpellCast events: the spell, with youControl set for the watcher
+    bool casterIsController = false;      ///< SpellCast events: the watcher's controller cast the spell
+    bool casterIsTurnPlayer = false;      ///< SpellCast events: the caster is the player whose turn it is
+    bool casterIsEnchantedPlayer = false; ///< SpellCast events: the caster is the player the watcher (an Aura) enchants
+    bool turnPlayerKnown = false;  ///< SpellCast events: whose turn it is is known (casterIsTurnPlayer is meaningful)
+    QList<SpellFacts> castHistory; ///< SpellCast events: spells the caster cast this turn up to this one
     bool spellTargetEvent =
         false; ///< SpellCast events: a target of the spell was just chosen (TargetsValid$ triggers only)
     bool spellPaidEvent =
@@ -49,8 +50,11 @@ struct TriggerContext
     bool spellOnlyTarget = false;         ///< SpellCast target events: the spell has this target and can have no other
     QList<SpellTargetFacts> priorTargets; ///< SpellCast target events: the spell's earlier targets
     bool subjectIsController =
-        false;                ///< Drawn / LifeGained events: the player it happened to is the watcher's controller
-    int drawNumber = -1;      ///< Drawn events: this card is the Nth its drawer drew this turn; -1 unknown
+        false;           ///< Drawn / LifeGained events: the player it happened to is the watcher's controller
+    int drawNumber = -1; ///< Drawn events: this card is the Nth its drawer drew this turn; -1 unknown
+    /// Drawn events: 1 for the first card its drawer drew in the current draw step, 0 for another card of that step,
+    /// -1 outside a draw step (or unknown).
+    int firstCardInDrawStep = -1;
     int priorLifeGained = -1; ///< LifeGained events: life the player gained earlier this turn (FirstTime$); -1 unknown
     bool sourceKnown = false; ///< BecomesTarget events: the targeting spell or ability's controller is known
     bool sourceIsController = false; ///< BecomesTarget events: the watcher's controller controls that source
@@ -64,8 +68,13 @@ struct TriggerContext
     // Attacks events: what the attacker attacked, as the watcher's controller sees it.
     bool attackedKnown = false;          ///< the attacked player or planeswalker is known (a battle is not)
     bool attackedIsPlaneswalker = false; ///< a planeswalker, otherwise a player
-    bool attackedYours = false; ///< the attacked player is the watcher's controller, or controls the planeswalker
-    bool attackAlone = false;   ///< the attacker is the only creature declared
+    bool attackedYours = false;       ///< the attacked player is the watcher's controller, or controls the planeswalker
+    bool attackedIsMonarch = false;   ///< the attacked player holds the monarch designation
+    bool attackedHasMostLife = false; ///< no other player has more life than the attacked player
+    bool attackedHasMoreLifeThanYou = false; ///< the attacked player has more life than the watcher's controller
+    bool attackedEnchantedByYou = false;     ///< the watcher (an Aura) enchants the attacked player
+    bool attackedIsEffectSource = false;     ///< the attacked permanent is the watcher itself (`Card.EffectSource`)
+    bool attackAlone = false;                ///< the attacker is the only creature declared
     /// AttackersDeclared / AttackersDeclaredOneTarget: every attacker of the same declaration (OneTarget: of the same
     /// attacked target), as the watcher sees them. ValidAttackersAmount$ counts the ones passing ValidAttackers$.
     QList<CardFacts> declared;

@@ -153,6 +153,17 @@ const char *kScripts[][2] = {
      "SVar:Delay:DB$ DelayedTrigger | Mode$ ChangesZone | ValidCard$ Card.Self | Origin$ Graveyard | Destination$ "
      "Any | Execute$ Kill | RememberObjects$ Targeted | ThisTurn$ True\n"
      "SVar:Kill:DB$ Destroy | Defined$ DelayTriggerRememberedLKI\n"},
+    // P5f: DelayedTriggerDefinedPlayer$ makes the Phase trigger wait for a named player's phase.
+    {"defined delay", "Name:Test Defined Delay\nManaCost:1 W\nTypes:Sorcery\n"
+                      "A:SP$ GainLife | LifeAmount$ 1 | SubAbility$ Delay\n"
+                      "SVar:Delay:DB$ DelayedTrigger | DelayedTriggerDefinedPlayer$ You | Mode$ Phase | Phase$ End of "
+                      "Turn | Execute$ Heal\n"
+                      "SVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
+    {"target delay", "Name:Test Target Delay\nManaCost:1 U\nTypes:Sorcery\n"
+                     "A:SP$ GainLife | LifeAmount$ 1 | ValidTgts$ Player | SubAbility$ Delay\n"
+                     "SVar:Delay:DB$ DelayedTrigger | DelayedTriggerDefinedPlayer$ Targeted | Mode$ Phase | Phase$ "
+                     "Upkeep | Execute$ Heal\n"
+                     "SVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
     {"bounce then heal",
      "Name:Bounce Then Heal\nManaCost:1 U\nTypes:Sorcery\n"
      "A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Hand | RememberChanged$ True | "
@@ -167,9 +178,10 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Tide", "Test Tide", "Test Lull", "Test Later", "Test Doom", "Test Odd",
-                             "A Good Day to Die", "A Good Day to Die", "Searing Blood", "Desperate Measures",
-                             "Desperate Measures", "Grave Mark", "Bounce Then Heal", "Test Leash"}) {
+    for (const char *name :
+         {"Test Tide", "Test Tide", "Test Lull", "Test Later", "Test Doom", "Test Odd", "A Good Day to Die",
+          "A Good Day to Die", "Searing Blood", "Desperate Measures", "Desperate Measures", "Grave Mark",
+          "Bounce Then Heal", "Test Leash", "Test Defined Delay", "Test Target Delay"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -360,6 +372,12 @@ TEST_F(DelayedTriggerTest, SupportCheck)
          "DB$ DelayedTrigger | Mode$ Phase | Phase$ Upkeep | RememberObjects$ TriggeredCardLKICopy | Execute$ Kill"},
         {"Clean", "DB$ DelayedTrigger | Mode$ Phase | Phase$ Cleanup | Execute$ Heal"},
         {"Param", "DB$ DelayedTrigger | Mode$ Phase | Phase$ Upkeep | Bogus$ X | Execute$ Heal"},
+        {"Defined",
+         "DB$ DelayedTrigger | DelayedTriggerDefinedPlayer$ You | Mode$ Phase | Phase$ Upkeep | Execute$ Heal"},
+        {"DefinedTargeted",
+         "DB$ DelayedTrigger | DelayedTriggerDefinedPlayer$ Targeted | Mode$ Phase | Phase$ Upkeep | Execute$ Heal"},
+        {"BadDefined",
+         "DB$ DelayedTrigger | DelayedTriggerDefinedPlayer$ Bogus | Mode$ Phase | Phase$ Upkeep | Execute$ Heal"},
         {"Heal", "DB$ GainLife | Defined$ You | LifeAmount$ 2"},
         {"Kill", "DB$ Destroy | Defined$ Remembered"},
     };
@@ -377,6 +395,13 @@ TEST_F(DelayedTriggerTest, SupportCheck)
     EXPECT_EQ(triggered.triggeredObject, DelayedTriggerSpec::TriggeredObject::Card);
     EXPECT_FALSE(parse("Clean").supported());
     EXPECT_TRUE(parse("Param").reasons.contains("param:DelayedTrigger.Bogus"));
+    const DelayedTriggerSpec defined = parse("Defined");
+    EXPECT_TRUE(defined.supported()) << defined.reasons.join(",").toStdString();
+    EXPECT_EQ(defined.definedPlayer, QString("You"));
+    const DelayedTriggerSpec definedTargeted = parse("DefinedTargeted");
+    EXPECT_TRUE(definedTargeted.supported()) << definedTargeted.reasons.join(",").toStdString();
+    EXPECT_EQ(definedTargeted.definedPlayer, QString("Targeted"));
+    EXPECT_TRUE(parse("BadDefined").reasons.contains("param:DelayedTrigger.DelayedTriggerDefinedPlayer"));
     // A link that is not an SVar (an A: line) names its reason.
     EXPECT_TRUE(DelayedTriggerSpec::parse(
                     ScriptAbility::parse("SP$ DelayedTrigger | Mode$ Phase | Phase$ Upkeep | Execute$ Heal"), svars)
@@ -725,4 +750,39 @@ TEST_F(DelayedTriggerTest, TheSourceLeavingTheBattlefieldSetsOffTheCarryingTrigg
     ASSERT_EQ(host->getZone()->getName(), QString(ZoneNames::GRAVE));
     moveTo(game, players[0], host, ZoneNames::EXILE);
     ASSERT_EQ(offersOn(players[0]), 1) << "the source left the zone it was watched in";
+}
+
+// P5f: DelayedTriggerDefinedPlayer$ You keeps the delayed Phase trigger to your own end step.
+TEST_F(DelayedTriggerTest, DefinedPlayerYouWaitsForYourOwnEndStep)
+{
+    startGame();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Defined Delay", ZoneNames::STACK), ges), Response::RespOk)
+        << refusalOf(ges).toStdString();
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    game->setActivePlayer(1);
+    game->setActivePhase(10);
+    EXPECT_EQ(offersOn(players[0]), 0) << "the opponent's end step is not yours";
+    game->setActivePlayer(0);
+    game->setActivePhase(10);
+    EXPECT_EQ(offersOn(players[0]), 1);
+}
+
+// P5f: DelayedTriggerDefinedPlayer$ Targeted waits for the phase of the player the link targeted.
+TEST_F(DelayedTriggerTest, DefinedPlayerTargetedWaitsForThatPlayersPhase)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Target Delay", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    ASSERT_TRUE(game->getEffectStatics().first().remembersPlayer) << "the targeted player is carried";
+    EXPECT_EQ(game->getEffectStatics().first().rememberedPlayers, QList<int>{players[1]->getPlayerId()});
+    game->setActivePlayer(0);
+    game->setActivePhase(1);
+    EXPECT_EQ(offersOn(players[0]), 0) << "it waits for the targeted player's upkeep";
+    game->setActivePlayer(1);
+    game->setActivePhase(1);
+    EXPECT_EQ(offersOn(players[0]), 1) << "the delayed trigger belongs to the caster";
 }

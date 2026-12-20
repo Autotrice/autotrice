@@ -1100,6 +1100,8 @@ void offerTriggers(Server_Game *game,
                 context.casterIsController = event.controllerId == watcher.controller->getPlayerId();
                 context.turnPlayerKnown = event.turnPlayerId >= 0;
                 context.casterIsTurnPlayer = event.turnPlayerId >= 0 && event.controllerId == event.turnPlayerId;
+                context.casterIsEnchantedPlayer = watcher.card && event.controllerId >= 0 &&
+                                                  watcher.card->getEnchantedPlayerId() == event.controllerId;
                 context.spell.card.youControl = context.casterIsController;
                 // `Card.ChosenType` / `.ChosenColor`: the chosen state is the trigger source's, read from the
                 // permanent that watches the cast (Reflections of Littjara). No source card: unanswerable.
@@ -1177,6 +1179,8 @@ void offerTriggers(Server_Game *game,
                 // A player drew or gained life: no card is named, only whose it happened to.
                 context.subjectIsController = event.controllerId == watcher.controller->getPlayerId();
                 context.drawNumber = event.kind == rules::TriggerSpec::Event::Drawn ? event.eventAmount : -1;
+                context.firstCardInDrawStep =
+                    event.kind == rules::TriggerSpec::Event::Drawn ? event.firstCardInDrawStep : -1;
                 context.priorLifeGained =
                     event.kind == rules::TriggerSpec::Event::LifeGained ? event.priorThisTurn : -1;
                 const bool rollEvent = event.kind == rules::TriggerSpec::Event::RolledDie ||
@@ -1335,6 +1339,29 @@ void offerTriggers(Server_Game *game,
                     context.attackedIsPlaneswalker = event.defenderIsPlaneswalker;
                     context.attackedYours = event.defenderPlayerId == watcherId;
                     context.attackAlone = event.attackAlone;
+                    // Attacked$ property forms: the facts of the attacked player the server knows now.
+                    const int defenderId = event.defenderPlayerId;
+                    auto *defender = qobject_cast<Server_Player *>(game->getPlayers().value(defenderId, nullptr));
+                    context.attackedIsMonarch =
+                        defenderId >= 0 && game->getDesignationHolder(Command_SetDesignation::MONARCH) == defenderId;
+                    context.attackedHasMoreLifeThanYou =
+                        defender && defender->getLifeTotal() > watcher.controller->getLifeTotal();
+                    context.attackedHasMostLife = false;
+                    if (defender) {
+                        bool most = true;
+                        for (Server_AbstractPlayer *abstract : game->getPlayers()) {
+                            auto *other = qobject_cast<Server_Player *>(abstract);
+                            if (!other || other == defender || other->getConceded()) {
+                                continue;
+                            }
+                            most = most && other->getLifeTotal() <= defender->getLifeTotal();
+                        }
+                        context.attackedHasMostLife = most;
+                    }
+                    context.attackedEnchantedByYou =
+                        watcher.card && defenderId >= 0 && watcher.card->getEnchantedPlayerId() == defenderId;
+                    context.attackedIsEffectSource =
+                        watcher.card && event.defenderCardId >= 0 && watcher.card->getId() == event.defenderCardId;
                     // ValidAttackersAmount$: the declaration's attackers (OneTarget: those at this target) as this
                     // watcher sees them.
                     context.declared.clear();
@@ -1396,9 +1423,13 @@ void offerTriggers(Server_Game *game,
                 }
                 // ChangesZone `Phase$`: the card moved while the game is in one of those phases. A phase cannot end
                 // with this trigger waiting on the stack (CR 500.2), so the intervening-if of "if it's your main
-                // phase" (CR 603.4) holds again when it resolves and needs no second check.
+                // phase" (CR 603.4) holds again when it resolves and needs no second check. A Phase event announces
+                // the phase itself, including the phases a jump passes through (offerPhaseTriggers), so it is judged
+                // by that phase: the game has already moved on to the end of the jump.
+                const int judgedPhase =
+                    event.kind == rules::TriggerSpec::Event::Phase ? event.phase : game->getActivePhase();
                 if (spec.matches(event.kind) && !spec.eventPhases.isEmpty() &&
-                    !spec.eventPhases.contains(game->getActivePhase())) {
+                    !spec.eventPhases.contains(judgedPhase)) {
                     continue;
                 }
                 if (spec.matches(event.kind) && rule->matches(spec, context) &&

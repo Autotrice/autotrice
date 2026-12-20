@@ -55,6 +55,41 @@ bool isRememberedForm(const QString &value)
     return v == QLatin1String("Player.IsRemembered") || v == QLatin1String("Remembered");
 }
 
+/// A `Remembered` word naming the iteration object as a player: the player itself over players, the iteration
+/// card's controller over cards (as `RememberedController` already does for Defined/UnlessPayer/TokenOwner).
+bool isRememberedPlayerForm(const QString &value)
+{
+    const QString v = value.trimmed();
+    return isRememberedForm(v) || v == QLatin1String("RememberedController") || v == QLatin1String("RememberedPlayer");
+}
+
+/// A `Remembered` word naming the iteration card itself. The resolver frames each pass with that card in the
+/// remembered set while it plans the pass's links, so the handler's ordinary remembered read finds it.
+bool isRememberedCardForm(const QString &value)
+{
+    const QString v = value.trimmed();
+    return v == QLatin1String("Remembered") || v == QLatin1String("RememberedCard") ||
+           v.startsWith(QLatin1String("Remembered."));
+}
+
+/// Inner keys whose value is a player the iteration supplies: the iteration's player over players, or the iteration
+/// card's controller over cards. Each handler reads them through PlayerSpec (or the shared player resolver).
+bool namesIterationPlayer(const QString &key)
+{
+    static const QSet<QString> keys = {"UnlessPayer",  "TokenOwner",   "Chooser", "EffectOwner",
+                                       "Controller",   "Tapper",       "Placer",  "AlternativeDecider",
+                                       "ValidPlayers", "DefinedPlayer"};
+    return keys.contains(key);
+}
+
+/// Inner keys whose value is a card set the iteration supplies (the iteration card is the remembered one).
+bool namesIterationCard(const QString &key)
+{
+    static const QSet<QString> keys = {"AttachedTo", "Object",      "CloneTarget",    "ConditionDefined",
+                                       "ValidCard",  "CardChoices", "TokenAttacking", "TokenBlocking"};
+    return keys.contains(key);
+}
+
 bool parseAmount(const QString &text, RepeatEachPlan::Amount &out)
 {
     static const QRegularExpression shape(QStringLiteral(
@@ -326,12 +361,16 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         return plan;
     }
     static const QSet<QString> allowed = {
-        "RepeatPlayers", "RepeatSubAbility", "SubAbility",   "DamageMap",   "ChangeZoneTable",
-        "Cost",          "RepeatCards",      "DefinedCards", "Zone",        "ChooseOrder",
-        "Planeswalker",  "Ultimate",         "StartingWith", "UseImprinted"};
+        "RepeatPlayers", "RepeatSubAbility", "SubAbility", "DamageMap", "ChangeZoneTable", "Cost", "RepeatCards",
+        "DefinedCards", "Zone", "ChooseOrder", "Planeswalker", "Ultimate", "StartingWith", "UseImprinted",
+        // Forge's RepeatEachEffect reads neither: IsCurse is a marker on the card, PrecostDesc the cost's display text.
+        "IsCurse", "PrecostDesc"};
     for (const auto &[key, value] : link.params) {
         if (key.endsWith(QLatin1String("Description")) || key.startsWith(QLatin1String("AI"))) {
             continue;
+        }
+        if (key == QLatin1String("RepeatOptionalMessage")) {
+            continue; // the text of the per-player question; the question itself is RepeatOptionalForEachPlayer
         }
         if (!allowed.contains(key)) {
             r << QStringLiteral("param:RepeatEach.%1").arg(key);
@@ -357,7 +396,9 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         } else if (zone == QLatin1String("Hand")) {
             plan.zone = QStringLiteral("hand");
         } else if (zone == QLatin1String("Exile")) {
-            plan.zone = QStringLiteral("exile");
+            plan.zone = QStringLiteral("rfg"); // ZoneNames::EXILE
+        } else if (zone == QLatin1String("Library")) {
+            plan.zone = QStringLiteral("deck"); // ZoneNames::DECK
         } else {
             r << QStringLiteral("param:RepeatEach.Zone:%1").arg(zone);
         }
@@ -451,6 +492,10 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
             if (key == QLatin1String("SubAbility")) {
                 continue; // the chain is flattened here
             }
+            if (isIgnoredParam(key)) {
+                params.append({key, value}); // prompt/title text: the resolver never reads it
+                continue;
+            }
             if (overCards) {
                 // The remembered thing is a card: only its controller and "it deals the damage" are read.
                 // L1a: `UnlessPayer$ RememberedController` is the same player: the card's controller pays.
@@ -461,6 +506,11 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                      (sub.api == QLatin1String("Token") && key == QLatin1String("TokenOwner") && plan.useImprinted)) &&
                     controllerForm) {
                     value = QString::fromLatin1(kRememberedController);
+                } else if (namesIterationPlayer(key) && isRememberedPlayerForm(trimmed)) {
+                    // The iteration card's controller stands in for the remembered player (as Defined above).
+                    value = QString::fromLatin1(kRememberedController);
+                } else if (namesIterationCard(key) && isRememberedCardForm(trimmed)) {
+                    // The iteration card is the remembered card; the resolver frames the pass with it.
                 } else if (sub.api == QLatin1String("DealDamage") && key == QLatin1String("DamageSource") &&
                            (trimmed == QLatin1String("Remembered") ||
                             (plan.useImprinted && trimmed == QLatin1String("Imprinted")))) {
@@ -518,7 +568,8 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
             } else if ((key == QLatin1String("Defined") || key == QLatin1String("UnlessPayer") ||
                         (sub.api == QLatin1String("Token") && key == QLatin1String("TokenOwner")) ||
                         (sub.api == QLatin1String("ChangeZone") &&
-                         (key == QLatin1String("DefinedPlayer") || key == QLatin1String("Chooser")))) &&
+                         (key == QLatin1String("DefinedPlayer") || key == QLatin1String("Chooser"))) ||
+                        namesIterationPlayer(key)) &&
                        isRememberedForm(value)) {
                 // J4c: a ChangeZone's `DefinedPlayer$ Remembered` / `Chooser$ Player.IsRemembered` is the iteration's
                 // player too: that player's zone, picked by them
@@ -673,7 +724,7 @@ QList<ScriptAbility> RepeatEachPlan::instantiateCard(int controllerId,
     for (ScriptAbility &sub : out) {
         for (auto &pair : sub.params) {
             if ((pair.first == QLatin1String("Defined") || pair.first == QLatin1String("UnlessPayer") ||
-                 pair.first == QLatin1String("TokenOwner")) &&
+                 pair.first == QLatin1String("TokenOwner") || namesIterationPlayer(pair.first)) &&
                 pair.second == QLatin1String(kRememberedController)) {
                 pair.second = controllerId >= 0
                                   ? QStringLiteral("%1:%2").arg(QLatin1String(kRememberedPlayer)).arg(controllerId)
@@ -703,7 +754,8 @@ QList<ScriptAbility> RepeatEachPlan::instantiate(int playerId, const std::functi
             for (auto &pair : sub.params) {
                 if ((pair.first == QLatin1String("Defined") || pair.first == QLatin1String("ChoiceController") ||
                      pair.first == QLatin1String("TokenOwner") || pair.first == QLatin1String("DefinedPlayer") ||
-                     pair.first == QLatin1String("Chooser") || pair.first == QLatin1String("UnlessPayer")) &&
+                     pair.first == QLatin1String("Chooser") || pair.first == QLatin1String("UnlessPayer") ||
+                     namesIterationPlayer(pair.first)) &&
                     pair.second == QLatin1String(kRememberedPlayer)) {
                     pair.second = QStringLiteral("%1:%2").arg(QLatin1String(kRememberedPlayer)).arg(playerId);
                 } else if (pair.first == QLatin1String("TokenAttacking") &&

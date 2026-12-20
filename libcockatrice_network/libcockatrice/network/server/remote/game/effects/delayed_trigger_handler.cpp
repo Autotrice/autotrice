@@ -269,6 +269,27 @@ public:
             return {}; // "if the card is still there": nothing to carry, nothing is registered
         }
 
+        // DELAYED-DEFINED-PLAYER: `DelayedTriggerDefinedPlayer$ Targeted` waits for the targeted player's phase. The
+        // player is carried on the entry like a remembered one so the Phase filter can judge it.
+        if (spec.definedPlayer == QLatin1String("Targeted")) {
+            Server_Player *defined = ctx.targetPlayer;
+            if (!defined) {
+                for (const EffectTarget &target : ctx.targets) {
+                    if (!defined && target.player) {
+                        defined = target.player;
+                    }
+                }
+            }
+            if (!defined) {
+                const QString reason = QStringLiteral(
+                    "this delayed trigger waits for a targeted player, and there is none; do it by hand");
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                  QStringLiteral("resolve"));
+                return reason;
+            }
+            rememberedPlayerIds.append(defined->getPlayerId());
+        }
+
         EffectStatic entry;
         entry.controllerId = ctx.caster->getPlayerId();
         entry.sourcePlayerId = source->getZone()->getPlayer()->getPlayerId();
@@ -278,8 +299,9 @@ public:
         entry.delayed = true;
         entry.duration = spec.thisTurn ? serverrules::Duration() : serverrules::Duration::permanent();
         entry.armed = !spec.nextTurn;
-        // A player carried by `RememberObjects$ RememberedController` is kept apart from the remembered cards.
-        entry.remembers = !spec.rememberObjects.isEmpty() && rememberedPlayerIds.isEmpty();
+        // A player carried by `RememberObjects$ RememberedController` (or a defined targeted player) is kept apart
+        // from the remembered cards: a link may carry both.
+        entry.remembers = !cards.isEmpty() || (!spec.rememberObjects.isEmpty() && rememberedPlayerIds.isEmpty());
         if (!rememberedPlayerIds.isEmpty()) {
             entry.remembersPlayer = true;
             entry.rememberedPlayers = rememberedPlayerIds;

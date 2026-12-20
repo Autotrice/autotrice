@@ -9,22 +9,113 @@
 namespace rules
 {
 
-bool AttackTargets::accepts(Kind kind, bool controlledByYou) const
+bool AttackTargets::accepts(const Facts &facts) const
 {
     if (any) {
         return true;
     }
-    if (kind == Kind::Battle) {
-        return battle;
+    for (const Alternative &alt : alternatives) {
+        if (alt.kind != facts.kind) {
+            continue;
+        }
+        if (alt.who != Alternative::Who::Any && (alt.who == Alternative::Who::You) != facts.controlledByYou) {
+            continue;
+        }
+        bool propsHold = true;
+        for (const QString &prop : alt.props) {
+            propsHold = propsHold && (prop == QLatin1String("isMonarch")            ? facts.isMonarch
+                                      : prop == QLatin1String("withMostLife")       ? facts.hasMostLife
+                                      : prop == QLatin1String("hasMoreLifeThanYou") ? facts.hasMoreLifeThanYou
+                                      : prop == QLatin1String("EnchantedBy")        ? facts.enchantedByYou
+                                                                                    : false);
+        }
+        if (propsHold) {
+            return true;
+        }
     }
-    if (kind == Kind::Player) {
-        return player || (you && controlledByYou) || (opponent && !controlledByYou);
-    }
-    return planeswalker || (pwYouCtrl && controlledByYou) || (pwOppCtrl && !controlledByYou);
+    return false;
 }
 
 namespace
 {
+
+/// One alternative of `Attacked$`: `You`, `Opponent`, a kind word (`Player`, `Planeswalker`, `Battle`,
+/// `Card.EffectSource`) with `.`/`+` properties. False when a property is not one the server can answer.
+bool parseAlternative(const QString &term, AttackTargets::Alternative &out)
+{
+    using Kind = AttackTargets::Kind;
+    using Who = AttackTargets::Alternative::Who;
+    static const QSet<QString> knownProps = {"isMonarch", "withMostLife", "hasMoreLifeThanYou", "EnchantedBy"};
+    QStringList words = term.split(QLatin1Char('+'));
+    const QString base = words.takeFirst().trimmed();
+    out.props = words;
+    for (const QString &prop : out.props) {
+        if (!knownProps.contains(prop)) {
+            return false; // a property the server can't answer: stay manual
+        }
+    }
+    const int dot = base.indexOf(QLatin1Char('.'));
+    const QString head = dot < 0 ? base : base.left(dot);
+    QStringList rest;
+    if (dot >= 0) {
+        rest = base.mid(dot + 1).split(QLatin1Char('.'));
+    }
+    if (base == QLatin1String("You")) {
+        out.kind = Kind::Player;
+        out.who = Who::You;
+        return true;
+    }
+    if (base == QLatin1String("Opponent")) {
+        out.kind = Kind::Player;
+        out.who = Who::Opponent;
+        return true;
+    }
+    if (head == QLatin1String("Player")) {
+        out.kind = Kind::Player;
+        for (const QString &word : rest) {
+            if (word == QLatin1String("You")) {
+                out.who = Who::You;
+            } else if (word == QLatin1String("Opponent") || word == QLatin1String("Other")) {
+                out.who = Who::Opponent;
+            } else if (word != QLatin1String("Active")) {
+                if (!knownProps.contains(word)) {
+                    return false;
+                }
+                out.props.append(word);
+            }
+        }
+        return true;
+    }
+    if (head == QLatin1String("Planeswalker")) {
+        out.kind = Kind::Planeswalker;
+        for (const QString &word : rest) {
+            if (word == QLatin1String("YouCtrl")) {
+                out.who = Who::You;
+            } else if (word == QLatin1String("OppCtrl")) {
+                out.who = Who::Opponent;
+            } else {
+                return false;
+            }
+        }
+        return true;
+    }
+    if (head == QLatin1String("Battle")) {
+        out.kind = Kind::Battle;
+        for (const QString &word : rest) {
+            if (word == QLatin1String("ProtectedBy You")) {
+                out.who = Who::You;
+            } else {
+                return false;
+            }
+        }
+        return true;
+    }
+    if (head == QLatin1String("Card") && rest == QStringList{QStringLiteral("EffectSource")}) {
+        out.kind = Kind::EffectSource;
+        return true;
+    }
+    return false;
+}
 
 /// False when an alternative is not one of the shapes AttackTargets can answer.
 bool parseTargets(const QString &text, AttackTargets &out)
@@ -35,25 +126,11 @@ bool parseTargets(const QString &text, AttackTargets &out)
     }
     out.any = false;
     for (const QString &raw : text.split(QLatin1Char(','))) {
-        const QString term = raw.trimmed();
-        if (term == QLatin1String("You") || term == QLatin1String("Player.You")) {
-            out.you = true;
-        } else if (term == QLatin1String("Opponent") || term == QLatin1String("Player.Opponent") ||
-                   term == QLatin1String("Player.Other")) {
-            out.opponent = true;
-        } else if (term == QLatin1String("Player")) {
-            out.player = true;
-        } else if (term == QLatin1String("Planeswalker")) {
-            out.planeswalker = true;
-        } else if (term == QLatin1String("Planeswalker.YouCtrl")) {
-            out.pwYouCtrl = true;
-        } else if (term == QLatin1String("Planeswalker.OppCtrl")) {
-            out.pwOppCtrl = true;
-        } else if (term == QLatin1String("Battle")) {
-            out.battle = true;
-        } else {
+        AttackTargets::Alternative alt;
+        if (!parseAlternative(raw.trimmed(), alt)) {
             return false;
         }
+        out.alternatives.append(alt);
     }
     return true;
 }

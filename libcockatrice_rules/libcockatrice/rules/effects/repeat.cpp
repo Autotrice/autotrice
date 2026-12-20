@@ -130,24 +130,197 @@ QString withoutMathSuffix(const QString &text)
     return base;
 }
 
-/// Classifies one SVar operand or body. @p storeNames: SVar names a pass link writes with StoreSVar$.
-CheckShape
-classifyBody(const QString &body, const QSet<QString> &storeNames, const linkfacts::Writes &writes, QString &why)
+/// The zone a `Valid<Zone>` count reads: `Count$Valid` counts the battlefield, `Count$ValidExile` exile, and so on.
+/// Empty when the suffix names no zone.
+QString countedZone(const QString &validSuffix)
+{
+    static const QSet<QString> zones = {"Exile", "Hand", "Graveyard", "Library", "Command", "Stack"};
+    if (validSuffix.isEmpty() || validSuffix == QLatin1String("Battlefield")) {
+        return QStringLiteral("Battlefield");
+    }
+    return zones.contains(validSuffix) ? validSuffix : QString();
+}
+
+/// The single zone a move link sends cards to (DestinationZone$ / Destination$), or empty when it names none or a
+/// list of different zones.
+QString moveDestination(const ScriptAbility &link)
+{
+    for (const char *key : {"DestinationZone", "Destination"}) {
+        const QStringList zones = link.param(QString::fromLatin1(key)).split(QLatin1Char(','), Qt::SkipEmptyParts);
+        QString one;
+        for (const QString &zone : zones) {
+            const QString trimmed = zone.trimmed();
+            if (trimmed.isEmpty()) {
+                continue;
+            }
+            if (!one.isEmpty() && one != trimmed) {
+                return QString();
+            }
+            one = trimmed;
+        }
+        if (!one.isEmpty()) {
+            return one;
+        }
+    }
+    return QString();
+}
+
+/// Where a planned set goes after @p zone: a disagreement is "?" (it can match no count zone).
+QString mergeZone(const QString &known, const QString &zone)
+{
+    if (zone.isEmpty()) {
+        return known;
+    }
+    if (known.isEmpty()) {
+        return zone;
+    }
+    return known == zone ? known : QStringLiteral("?");
+}
+
+/// Where the pass leaves its planned Remembered and Imprinted sets, as far as its links say: the destination of the
+/// links that move them (kept through links that only add to them), starting over after a Cleanup clears them. Empty
+/// when no link says where they go, "?" when the links disagree. The resolver keeps the same model (repeat_expand.cpp).
+QPair<QString, QString> plannedSetZones(const QList<ScriptAbility> &pass)
+{
+    QString remembered;
+    QString imprinted;
+    bool clearedRemembered = false;
+    bool clearedImprinted = false;
+    static const QStringList rememberKeys = {
+        QStringLiteral("RememberChanged"),    QStringLiteral("RememberMilled"),    QStringLiteral("RememberFound"),
+        QStringLiteral("RememberTargets"),    QStringLiteral("RememberLKI"),       QStringLiteral("Remember"),
+        QStringLiteral("RememberSacrificed"), QStringLiteral("RememberDiscarded"), QStringLiteral("RememberDestroyed")};
+    for (const ScriptAbility &link : pass) {
+        if (link.api == QLatin1String("Cleanup")) {
+            for (const auto &[key, zone] : {std::pair{QStringLiteral("ClearRemembered"), &remembered},
+                                            std::pair{QStringLiteral("ClearImprinted"), &imprinted}}) {
+                if (link.param(key).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0) {
+                    zone->clear();
+                    (zone == &remembered ? clearedRemembered : clearedImprinted) = true;
+                }
+            }
+            continue;
+        }
+        const QString to = moveDestination(link);
+        if (link.has(QStringLiteral("ImprintCards"))) {
+            // imprints the cards earlier links remembered, where those were put
+            imprinted = mergeZone(imprinted, remembered);
+        }
+        bool remembers = false;
+        for (const QString &key : rememberKeys) {
+            remembers = remembers || link.has(key);
+        }
+        if (remembers) {
+            remembered = mergeZone(remembered, to);
+        }
+        if (link.has(QStringLiteral("Imprint")) || link.has(QStringLiteral("ImprintFound"))) {
+            imprinted = mergeZone(imprinted, to);
+        }
+    }
+    // only a set the pass cleared is the pass's own: the cards already there before it are not modelled
+    return {clearedRemembered ? remembered : QStringLiteral("?"), clearedImprinted ? imprinted : QStringLiteral("?")};
+}
+
+/// What a check body is read against: the face's SVars, what the pass writes, and where it puts the planned sets.
+struct CheckRead
+{
+    const QMap<QString, QString> &svars;
+    const QSet<QString> &storeNames;
+    const linkfacts::Writes &writes;
+    QString rememberedZone; ///< the zone the pass leaves the planned Remembered set in (empty: not known)
+    QString imprintedZone;  ///< likewise for the Imprinted set
+};
+
+CheckShape classifyBody(const QString &body, const CheckRead &read, QString &why, QSet<QString> &seen, int depth);
+
+/// `SVar$A/Op.B` (Forge's wrapper for an expression over SVars, as CountExpr reads it): the shape is the strictest of
+/// the terms. A term that can't be read makes the whole expression unreadable; a planned set makes it a set.
+CheckShape classifySVarExpr(const QString &text, const CheckRead &read, QString &why, QSet<QString> &seen, int depth)
+{
+    if (depth > 4) {
+        why = QStringLiteral("unreadable");
+        return CheckShape::Refused;
+    }
+    // Each term is an SVar name (its body is classified) or something an op adds up, such as `2` or
+    // `Minus.Remembered$Amount` (classified as written).
+    CheckShape shape = CheckShape::Value;
+    const auto merge = [&](CheckShape term) {
+        if (term == CheckShape::Set) {
+            shape = CheckShape::Set;
+        } else if (term == CheckShape::Live && shape == CheckShape::Value) {
+            shape = CheckShape::Live;
+        }
+    };
+    const QStringList terms = text.mid(int(QStringLiteral("SVar$").size())).split(QLatin1Char('/'));
+    for (qsizetype i = 0; i < terms.size(); ++i) {
+        // `Op.Arg`: Arg is the second part of every term after the first (an op with no arg adds nothing)
+        const QString term = i == 0 ? terms.at(i).trimmed() : terms.at(i).section(QLatin1Char('.'), 1).trimmed();
+        if (term.isEmpty() || plainInt(term)) {
+            continue;
+        }
+        QString termWhy;
+        const bool isSVar = read.svars.contains(term);
+        if (isSVar) {
+            if (seen.contains(term)) {
+                why = QStringLiteral("unreadable"); // a cycle
+                return CheckShape::Refused;
+            }
+            seen.insert(term);
+        }
+        const CheckShape result = classifyBody(isSVar ? read.svars.value(term) : term, read, termWhy, seen, depth + 1);
+        if (isSVar) {
+            seen.remove(term);
+        }
+        if (result == CheckShape::Refused) {
+            why = termWhy;
+            return CheckShape::Refused;
+        }
+        merge(result);
+    }
+    return shape;
+}
+
+/// Classifies one SVar operand or body. @p read.storeNames: SVar names a pass link writes with StoreSVar$.
+CheckShape classifyBody(const QString &body, const CheckRead &read, QString &why, QSet<QString> &seen, int depth)
 {
     const QString text = body.trimmed();
     if (plainInt(text)) {
         return CheckShape::Value;
     }
-    static const QRegularExpression literalNumber(QStringLiteral("^Number\\$-?\\d+$"));
+    static const QRegularExpression literalNumber(QStringLiteral("^Number\\$\\s*-?\\d+$"));
     if (literalNumber.match(text).hasMatch()) {
         return CheckShape::Value; // Forge's wrapper for a literal, as a Count$ reads it
     }
+    // An inline op prefix (`Minus.Remembered$Amount`) reads whatever its argument reads.
+    static const QRegularExpression opPrefix(QStringLiteral(
+        "^(Plus|Minus|Times|DivideEvenlyUp|DivideEvenlyDown|LimitMin|LimitMax|HalfUp|HalfDown)\\.(.+)$"));
+    if (const QRegularExpressionMatch op = opPrefix.match(text); op.hasMatch()) {
+        return classifyBody(op.captured(2), read, why, seen, depth);
+    }
+    if (text.startsWith(QLatin1String("SVar$"))) {
+        return classifySVarExpr(text, read, why, seen, depth);
+    }
     static const QRegularExpression chainSet(QStringLiteral("[Rr]emembered|[Ii]mprinted"));
     if (chainSet.match(text).hasMatch()) {
-        static const QRegularExpression zoneSet(QStringLiteral("^Count\\$Valid\\w* .*Is(Remembered|Imprinted)"));
-        if (zoneSet.match(text).hasMatch()) {
-            why = QStringLiteral("zone-set"); // counted in a zone the cards haven't reached while the pass is planned
-            return CheckShape::Refused;
+        static const QRegularExpression zoneSet(QStringLiteral("^Count\\$Valid(\\w*) .*Is(Remembered|Imprinted)"));
+        if (const QRegularExpressionMatch zone = zoneSet.match(text); zone.hasMatch()) {
+            const QString counted = countedZone(zone.captured(1));
+            const QString planned =
+                zone.captured(2) == QLatin1String("Imprinted") ? read.imprintedZone : read.rememberedZone;
+            if (counted.isEmpty() || planned.isEmpty() || planned != counted) {
+                // counted in a zone the cards haven't reached while the pass is planned
+                why = QStringLiteral("zone-set");
+                return CheckShape::Refused;
+            }
+            // the planned set reaches that zone: read it as the planned set, filtered by the rest of the selector
+            QString filter = text;
+            filter.remove(QRegularExpression(QStringLiteral("\\.?Is(?:Remembered|Imprinted)")));
+            const QString selector = filter.mid(filter.indexOf(QLatin1Char(' ')) + 1).trimmed();
+            if (!ValidSelector::parse(selector).isSupported()) {
+                why = QStringLiteral("zone-set");
+                return CheckShape::Refused;
+            }
+            return CheckShape::Set;
         }
         if (text.contains(QLatin1Char('/')) && !text.contains(QStringLiteral("/Plus.")) &&
             !text.contains(QStringLiteral("/Minus."))) {
@@ -157,7 +330,8 @@ classifyBody(const QString &body, const QSet<QString> &storeNames, const linkfac
         // only the enumerated forms read the planned set; any other mention (a selector that compares against
         // Remembered, a different Count$ shape) is not modelled
         static const QRegularExpression setForm(
-            QStringLiteral("^Remembered\\$(Valid\\s+[^\\s]*|Amount|DifferentCardNames)(/(Plus|Minus)\\.\\d+)?$"));
+            QStringLiteral("^(Remembered\\$(Valid\\s+[^\\s]*|Amount|DifferentCardNames)|Count\\$RememberedSize)"
+                           "(/(Plus|Minus)\\.\\d+)?$"));
         QString selector = text;
         if (selector.startsWith(QLatin1String("Remembered$Valid"))) {
             selector = selector.mid(int(QStringLiteral("Remembered$Valid").size()));
@@ -176,7 +350,7 @@ classifyBody(const QString &body, const QSet<QString> &storeNames, const linkfac
         why = QStringLiteral("unreadable");
         return CheckShape::Refused;
     }
-    if (linkfacts::conflicts(reads, writes)) {
+    if (linkfacts::conflicts(reads, read.writes)) {
         why = QStringLiteral("after-pass");
         return CheckShape::Refused;
     }
@@ -206,6 +380,8 @@ bool checkStop(const ScriptAbility &repeat,
         }
     }
     const linkfacts::Writes writes = passWrites(pass);
+    const QPair<QString, QString> setZones = plannedSetZones(pass);
+    const CheckRead read{svars, storeNames, writes, setZones.first, setZones.second};
     auto refuse = [&](const QString &shape) { reasons << QStringLiteral("repeat:check:") + shape; };
     for (const ScriptAbility &link : pass) {
         if (splicedPassBlocker(link)) {
@@ -218,6 +394,7 @@ bool checkStop(const ScriptAbility &repeat,
         refuse(QStringLiteral("both")); // the SVar check and a RepeatDefined$/RepeatPresent$ check are not combined
     } else if (!svarKey.isEmpty()) {
         QString why;
+        QSet<QString> seen{svarKey};
         CheckShape shape = CheckShape::Value;
         if (storeNames.contains(svarKey) && !svars.contains(svarKey)) {
             shape = CheckShape::Value;
@@ -225,7 +402,7 @@ bool checkStop(const ScriptAbility &repeat,
             shape = CheckShape::Refused;
             why = QStringLiteral("missing");
         } else {
-            shape = classifyBody(svars.value(svarKey), storeNames, writes, why);
+            shape = classifyBody(svars.value(svarKey), read, why, seen, 0);
         }
         if (shape == CheckShape::Refused) {
             refuse(why);
@@ -258,11 +435,16 @@ bool checkStop(const ScriptAbility &repeat,
     if (!ConditionCompare::parse(compare, parsed)) {
         refuse(QStringLiteral("compare"));
     } else if (!parsed.operandSVar.isEmpty()) {
+        // the operand is an SVar name or an inline expression; both are read at the marker, so only a shape that
+        // can't be read there is refused
         QString why;
-        const CheckShape shape = classifyBody(svars.value(parsed.operandSVar), storeNames, writes, why);
-        if (shape == CheckShape::Refused || shape == CheckShape::Set) {
+        QSet<QString> seen;
+        const QString body = svars.contains(parsed.operandSVar) ? svars.value(parsed.operandSVar) : parsed.operandSVar;
+        const CheckShape shape = classifyBody(body, read, why, seen, 0);
+        if (shape == CheckShape::Refused) {
             refuse(QStringLiteral("operand"));
         }
+        setCheck = setCheck || shape == CheckShape::Set;
     }
     if (setCheck) {
         // the counted cards must be visible: a card the pass leaves face down in the library or hand can't be filtered
