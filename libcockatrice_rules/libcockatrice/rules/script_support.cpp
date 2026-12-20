@@ -316,6 +316,17 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
                    (scope.hasTriggeredSpell && scope.hasTriggeredActivator); // a spell's controller cast it
         case PlayerSpec::Kind::TriggeredCardOwner:
             return scope.hasTriggeredCardOwner;
+        case PlayerSpec::Kind::TriggeredCardOpponent:
+        case PlayerSpec::Kind::NonTriggeredCardController:
+            // The card's controller is recorded; a spell's controller is also its caster.
+            return scope.hasTriggeredCardController || (scope.hasTriggeredSpell && scope.hasTriggeredActivator);
+        case PlayerSpec::Kind::NonTriggeredCardOwner:
+            return scope.hasTriggeredCardOwner;
+        case PlayerSpec::Kind::TriggeredTargetController:
+            // The trigger aimed at a player (damagedPlayer) or at a card (damagedCard, also the host of Attached).
+            return scope.hasTriggeredTarget || scope.hasTriggeredTargetCard;
+        case PlayerSpec::Kind::TriggeredAttackerOwner:
+            return scope.hasTriggeredAttacker;
         case PlayerSpec::Kind::TriggeredDefendingPlayer:
             return scope.hasTriggeredDefendingPlayer;
         case PlayerSpec::Kind::TriggeredAttackerController:
@@ -327,6 +338,16 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
             return scope.hasTriggeredTarget;
         case PlayerSpec::Kind::TriggeredSourceController:
             return scope.hasTriggeredSourceController;
+        // `A & B`: every part must be one the trigger supplies.
+        case PlayerSpec::Kind::Combined: {
+            const PlayerSpec combined = PlayerSpec::parse(who);
+            for (const PlayerSpec &part : combined.parts) {
+                if (!definedPlayerSupported(part.form, scope)) {
+                    return false;
+                }
+            }
+            return true;
+        }
         // ENCHANTED-PLAYER: like DefinedSpec's Enchanted/Equipped (card form), these don't depend on the trigger
         // scope; the resolver names nobody when the source isn't actually attached (definedresolver::resolvePlayers).
         case PlayerSpec::Kind::EnchantedPlayer:
@@ -600,6 +621,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredSpell = true;
             scope.hasTriggeredSourceSA = true;
             scope.hasTriggeredActivator = true;
+            scope.hasTriggeredCardController = true; // a spell's controller is the player who cast it
             scope.hasStormCount = true;
             break;
         case TriggerSpec::Event::ChapterResolved:
@@ -633,6 +655,8 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         case TriggerSpec::Event::AttackersDeclared:
             scope.hasAttackerCount = true;
             scope.hasOpponentsAttackedCount = true;
+            // The event is about one attacker, so its controller is the player who attacked.
+            scope.hasTriggeredAttackerController = true;
             break;
         case TriggerSpec::Event::AttackersDeclaredOneTarget:
             scope.hasAttackerCount = true;
@@ -1560,6 +1584,17 @@ void checkParams(const ScriptAbility &ability,
         if (sharedTargetKey) {
             // T5-TARGET-KEYS: judged once for every API by the shared target reader (see the helper).
             if (!sharedTargetKeyOk) {
+                reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
+            }
+            continue;
+        }
+        if (key == QLatin1String("RememberTargets") && !allowed.contains(key)) {
+            // MEMORY-TARGETS: `RememberTargets$ True` keeps this link's targets in the resolve's Remembered set.
+            // The target list is known generically (every targeted link's arrows are read before it is planned),
+            // so any API may carry it: only the True flag on a link with its own ValidTgts$ is read. Another value,
+            // or a link with no target of its own, stays manual. A family that already lists the key keeps its own
+            // judgment (ChangeZone's move refuses anything but True, TargetOnly checks its own remembrances).
+            if (value.trimmed() != QLatin1String("True") || !ability.has(QStringLiteral("ValidTgts"))) {
                 reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
             }
             continue;

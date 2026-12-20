@@ -37,10 +37,24 @@ struct PlayerSpec
         /// remembered (one player each; several remembered cards must agree).
         RememberedOwner,
         RememberedController,
-        TriggeredPlayer,             ///< the offered trigger's event player
-        TriggeredActivator,          ///< the player who cast the spell or activated the ability
-        TriggeredCardController,     ///< the controller of the triggering card
-        TriggeredCardOwner,          ///< the owner of the triggering card
+        TriggeredPlayer,         ///< the offered trigger's event player
+        TriggeredActivator,      ///< the player who cast the spell or activated the ability
+        TriggeredCardController, ///< the controller of the triggering card
+        TriggeredCardOwner,      ///< the owner of the triggering card
+        /// `TriggeredCardOpponent`: every opponent of the triggering card's controller ("each of that player's
+        /// opponents"). Several players, like Opponents.
+        TriggeredCardOpponent,
+        /// `NonTriggeredCardController`: every player but the controller of the triggering card ("any other
+        /// player"). Several players.
+        NonTriggeredCardController,
+        /// `NonTriggeredCardOwner`: every player but the owner of the triggering card ("each other player").
+        /// Several players.
+        NonTriggeredCardOwner,
+        /// `TriggeredAttackerOwner`: the owner of the attacking creature (the record's attacker).
+        TriggeredAttackerOwner,
+        /// `TriggeredTargetController`: the controller of the thing the trigger's effect was aimed at - the damaged
+        /// player, the controller of the damaged permanent, or the host an Aura became attached to.
+        TriggeredTargetController,
         TriggeredDefendingPlayer,    ///< the player (or planeswalker controller) an attacker is attacking
         TriggeredAttackerController, ///< the controller of the attacking creature
         TriggeredTarget,             ///< the player a DamageDone trigger's damage went to
@@ -92,7 +106,10 @@ struct PlayerSpec
         /// `Player.controlsCreature.<selector>`: the players controlling a creature matching `selector`.
         ControlsCreature,
         /// `Player.controlsPermanent.<selector>`: the players controlling a permanent matching `selector`.
-        ControlsPermanent
+        ControlsPermanent,
+        /// `A & B`: every player the parts name, in order, once. Parsed only when each part is `You` or a
+        /// Triggered* form, so a chain-target combination (`Targeted & You`) keeps its own slice.
+        Combined
     };
 
     Kind kind = Kind::Unsupported;
@@ -107,6 +124,8 @@ struct PlayerSpec
     Kind base = Kind::Each;
     /// ControlsCreature / ControlsPermanent: the permanent the player must control.
     ValidSelector selector;
+    /// Combined: the parts, in the order written.
+    QList<PlayerSpec> parts;
 
     static PlayerSpec parse(const QString &value);
     /// True for the Triggered* kinds, which read the offered trigger's event record.
