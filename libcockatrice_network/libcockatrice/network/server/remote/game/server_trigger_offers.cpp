@@ -1909,7 +1909,8 @@ void offerTriggers(Server_Game *game,
                             if (spec.validCard.matches(context.declared[d]) != rules::Match::Yes) {
                                 continue;
                             }
-                            auto *card = qobject_cast<Server_Card *>(declaredEntries.value(d)->card.data());
+                            const TriggerEvent::DeclaredAttacker *entry = declaredEntries.value(d);
+                            auto *card = entry ? qobject_cast<Server_Card *>(entry->card.data()) : nullptr;
                             candidates.last().extraObjects.eventAttackers.append(card);
                             candidates.last().extraObjects.eventAttackerZoneChanges.append(card ? card->getZoneChanges()
                                                                                                 : -1);
@@ -1969,26 +1970,16 @@ void offerTriggers(Server_Game *game,
                                     case Cause::Attacker:
                                         if (isDeclared && !event.declared.isEmpty()) {
                                             causeOk = st.validCause.source.isEmpty();
-                                            for (const auto &other : event.declared) {
-                                                if (other.controllerId != event.controllerId ||
-                                                    (event.kind ==
-                                                         rules::TriggerSpec::Event::AttackersDeclaredOneTarget &&
-                                                     (other.defenderPlayerId != event.defenderPlayerId ||
-                                                      other.defenderCardId != event.defenderCardId))) {
+                                            // The attackers this trigger saw (its AttackedTarget$ included, #1995).
+                                            for (int d = 0; d < context.declared.size() && !causeOk; ++d) {
+                                                const TriggerEvent::DeclaredAttacker *other = declaredEntries.value(d);
+                                                if (!other ||
+                                                    !rules::declaredAttackerCounts(spec.attacks, context, d) ||
+                                                    spec.validCard.matches(context.declared[d]) != rules::Match::Yes) {
                                                     continue;
                                                 }
-                                                rules::CardFacts seen = other.facts;
-                                                seen.youControl =
-                                                    other.controllerId == watcher.controller->getPlayerId();
-                                                seen.isSource =
-                                                    watcher.card && watcher.card.data() == other.card.data();
-                                                seen.attacking = true;
-                                                if (spec.validCard.matches(seen) == rules::Match::Yes &&
-                                                    causeMatchesStatic(doubler, other.facts, other.controllerId,
-                                                                       other.card.data(), true)) {
-                                                    causeOk = true;
-                                                    break;
-                                                }
+                                                causeOk = causeMatchesStatic(doubler, other->facts, other->controllerId,
+                                                                             other->card.data(), true);
                                             }
                                         } else {
                                             causeOk = causeMatchesStatic(doubler, subjectFacts, subjectController,

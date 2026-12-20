@@ -103,6 +103,10 @@ const char *kScripts[][2] = {
     {"strategist", "Name:Test Strategist\nManaCost:1 U\nTypes:Creature Human\nPT:1/1\n"
                    "T:Mode$ AttackersDeclared | AttackedTarget$ You | TriggerZones$ Battlefield | Execute$ TrigCurse\n"
                    "SVar:TrigCurse:DB$ Pump | Defined$ TriggeredAttackers | NumAtt$ -1 | IsCurse$ True\n"},
+    // Isshin-style doubler: an attack trigger of a permanent its controller controls triggers an additional time.
+    {"isshin", "Name:Test Isshin\nManaCost:2 R W\nTypes:Legendary Creature Human\nPT:3/4\n"
+               "S:Mode$ Panharmonicon | ValidMode$ Attacks,AttackersDeclared,AttackersDeclaredOneTarget | "
+               "ValidCard$ Permanent.YouCtrl | ValidCause$ Creature | Description$ Attack triggers trigger again.\n"},
     // DamageDoneOnce: a counter on each creature that dealt combat damage (TriggeredSources).
     {"banner", "Name:Test Banner\nManaCost:2\nTypes:Artifact\n"
                "T:Mode$ DamageDoneOnce | ValidSource$ Creature.YouCtrl | ValidTarget$ Player | CombatDamage$ True | "
@@ -474,6 +478,26 @@ TEST_F(T5DefcardTriggeredLkiBMoveTest, AttackedTargetYouNamesOnlyTheCreaturesAtt
     ASSERT_EQ(resolveCmd(players[1], offers(players[1]).first()), Response::RespOk);
     EXPECT_EQ(serverrules::factsOf(server.library, goblin, true).power, 2) << "attacks the Strategist's controller";
     EXPECT_EQ(serverrules::factsOf(server.library, bear, true).power, 2) << "attacks someone else";
+}
+
+// #1995: the doubler's extra trigger names the same attackers as the first one.
+TEST_F(T5DefcardTriggeredLkiBMoveTest, ADoubledAttackedTargetTriggerNamesTheSameAttackers)
+{
+    startGame();
+    place(players[1], "Test Strategist", ZoneNames::TABLE);
+    place(players[1], "Test Isshin", ZoneNames::TABLE);
+    Server_Card *goblin = place(players[0], "Test Attacker", ZoneNames::TABLE);
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    game->setActivePhase(kDeclareAttackers);
+    ASSERT_EQ(declare(players[0], goblin, players[1]->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(declare(players[0], bear, players[2]->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
+    ASSERT_EQ(offers(players[1]).size(), 2);
+    ASSERT_EQ(resolveCmd(players[1], offers(players[1]).first()), Response::RespOk);
+    ASSERT_EQ(offers(players[1]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[1], offers(players[1]).first()), Response::RespOk);
+    EXPECT_EQ(serverrules::factsOf(server.library, goblin, true).power, 1) << "-1/-0 twice";
+    EXPECT_EQ(serverrules::factsOf(server.library, bear, true).power, 2);
 }
 
 // Attacking only another player sets nothing off.
