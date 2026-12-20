@@ -1683,6 +1683,7 @@ struct BorrowedCast
     int landPlaysBefore = 0;     ///< the player's land plays this turn before a land play
     QList<StackRef> stackBefore; ///< a land play: the stack before it (its trigger offers must be gone again)
     int resolvesBefore = 0;      ///< a land play: Server_Game::getResolvesRecorded() before it (nothing resolved since)
+    int manaActionsBefore = 0;   ///< a land play: getManaActionsRecorded() before it (no mana made since)
     /// The stored permissions for the card and those sharing a limit with them, each with its card and that card's
     /// zone-change count.
     struct Grant
@@ -1745,6 +1746,7 @@ Response::ResponseCode Server_AbstractPlayer::playBorrowedCard(const Command_Mov
     cast->castsBefore = int(game->getTurnHistory()->casts.size());
     cast->stackBefore = game->getStackOrder();
     cast->resolvesBefore = game->getResolvesRecorded();
+    cast->manaActionsBefore = getManaActionsRecorded();
 
     const QList<serverrules::PlayPermission> grants = game->getPlayBook().all();
     const auto isForCard = [&](const serverrules::PlayPermission &p) {
@@ -1844,12 +1846,14 @@ Response::ResponseCode Server_AbstractPlayer::takeBackBorrowedCast(const QShared
         }
     }
     // A land play is taken back only while nothing came of it: it is the player's latest land play (so the count stays
-    // exact), it is untapped (no mana from it) with no counters or attachments, nothing has resolved since, and the
-    // stack is as it was (the triggers it offered are declined). Otherwise it stays manual.
+    // exact), it is untapped with no counters or attachments, no mana was made and nothing has resolved since (an
+    // untap by hand does not hide the mana), and the stack is as it was (the triggers it offered are declined).
+    // Otherwise it stays manual.
     if (cast->land &&
         (history->landPlays.value(playerId, 0) != cast->landPlaysBefore + 1 || card->getTapped() ||
          !card->getCounters().isEmpty() || !card->getAttachedCards().isEmpty() ||
-         game->getResolvesRecorded() != cast->resolvesBefore || game->getStackOrder() != cast->stackBefore)) {
+         game->getResolvesRecorded() != cast->resolvesBefore || getManaActionsRecorded() != cast->manaActionsBefore ||
+         game->getStackOrder() != cast->stackBefore)) {
         return Response::RespContextError;
     }
     auto *payer = qobject_cast<Server_Player *>(this);

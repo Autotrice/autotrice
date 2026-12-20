@@ -28,6 +28,7 @@
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_stack_changed.pb.h>
@@ -799,14 +800,25 @@ TEST_F(CastOthersCardsTest, ALandThatSomethingCameOfIsNotTakenBack)
     Server_Card *land = place(b, "Forest", ZoneNames::EXILE);
     grant(a, land);
     ASSERT_EQ(move(a, b, ZoneNames::EXILE, land, a, ZoneNames::TABLE), Response::RespOk);
-    land->setTapped(true); // tapped for mana: taking it back would keep the mana
+    land->setTapped(true); // tapped: taking it back could keep its mana
     expectRefused(a, moveCommand(a, ZoneNames::TABLE, {land}, b, ZoneNames::EXILE));
     EXPECT_EQ(land->getZone(), zone(a, ZoneNames::TABLE));
     EXPECT_EQ(game->getTurnHistory()->landPlays.value(a->getPlayerId(), 0), 1);
+    EXPECT_FALSE(permitted(a).contains(land->getId())) << "a refusal gives nothing back";
     land->setTapped(false);
     ASSERT_TRUE(land->setCounterByType("charge", 1));
     expectRefused(a, moveCommand(a, ZoneNames::TABLE, {land}, b, ZoneNames::EXILE));
     ASSERT_TRUE(land->setCounterByType("charge", 0));
+
+    // Mana made from it, then untapped by hand: the mana stays, so the play is not taken back.
+    GameCommand tap;
+    auto *tapFor = tap.MutableExtension(Command_TapForMana::ext);
+    tapFor->set_card_id(land->getId());
+    tapFor->set_ability_index(0);
+    ASSERT_EQ(send(a, tap), Response::RespOk) << uis[0]->reasons.toStdString();
+    land->setTapped(false);
+    expectRefused(a, moveCommand(a, ZoneNames::TABLE, {land}, b, ZoneNames::EXILE));
+    EXPECT_EQ(land->getZone(), zone(a, ZoneNames::TABLE));
 
     // A land from an earlier turn is not taken back: that turn's land play and triggers are gone with it.
     GameCommand next;
