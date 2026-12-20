@@ -319,11 +319,42 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
     }
 }
 
+/// Whether the trigger's event carries the object a `Triggered<Object>$` / `TriggerObjects<...>$` count reads.
+static bool triggerScopeHasObject(const TriggerScope &scope, const QString &object)
+{
+    if (object == QLatin1String("TriggeredBlocker")) {
+        return scope.hasTriggeredBlocker;
+    }
+    if (object == QLatin1String("TriggeredSource")) {
+        return scope.hasTriggeredSource;
+    }
+    if (object == QLatin1String("TriggeredActivator")) {
+        return scope.hasTriggeredActivator;
+    }
+    if (object == QLatin1String("TriggeredCardController")) {
+        return scope.hasTriggeredCardController ||
+               (scope.hasTriggeredSpell && scope.hasTriggeredActivator); // a spell's controller cast it
+    }
+    if (object == QLatin1String("TriggerObjectsCards")) {
+        return scope.hasTriggeredCards;
+    }
+    if (object == QLatin1String("TriggeredObject")) {
+        return scope.hasTriggeredCard || scope.hasTriggeredCardFacts; // the event card it reads
+    }
+    // The stack is always listed, so a count of the spells on it needs nothing from the event.
+    return object == QLatin1String("TriggerObjectsCurrentCastSpells");
+}
+
 /// TRIG-CTX-b: every trigger value the expression reads is one the trigger's event fills.
 static bool triggerValuesAvailable(const CountExpr &expr, const TriggerScope &scope)
 {
     // A final chapter trigger names no card or spell, only the Saga its ability came from.
     const bool abilityCost = scope.hasTriggeredAbilityCard && expr.readsOnlyTriggeredAbilityCost();
+    for (const QString &object : expr.usesTriggeredObjects()) {
+        if (!triggerScopeHasObject(scope, object)) {
+            return false;
+        }
+    }
     return (!expr.usesTriggerLifeAmount() || scope.hasLifeAmount) &&
            (!expr.usesTriggerDamageAmount() || scope.hasDamageAmount) &&
            (!expr.usesTriggerStormCount() || scope.hasStormCount) &&
