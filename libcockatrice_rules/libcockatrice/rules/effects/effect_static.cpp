@@ -1036,10 +1036,10 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             spec.forgetOnCast = selectorText;
         }
     }
-    // `TgtZone$ Graveyard`: the remembered target is a card in a graveyard (EffectStaticHandler::targetZonesFor).
+    // `TgtZone$`: the remembered target is a card in another zone; the shared routing list says which zones this
+    // API's target pick reads (EffectStaticHandler::targetZonesFor is the resolve side).
     if (link.has(QStringLiteral("TgtZone")) &&
-        (link.param(QStringLiteral("TgtZone")).trimmed() != QLatin1String("Graveyard") ||
-         !link.has(QStringLiteral("ValidTgts")))) {
+        (!link.has(QStringLiteral("ValidTgts")) || !targetZonesSupported(link))) {
         spec.reasons.append(QStringLiteral("param:Effect.TgtZone"));
     }
     // DEFINED-TARGETED: the effect's source is implicit (`Self`), and `Targeted` is already the set
