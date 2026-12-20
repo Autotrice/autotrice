@@ -958,6 +958,79 @@ void parseDiscover(const ScriptAbility &trigger, TriggerSpec &spec)
     parsePlayerSubject(trigger, spec, QStringLiteral("Discover"));
 }
 
+/// Mode$ Countered: a spell or ability was countered. ValidCause$ judges the countering spell or ability (whose
+/// controller it is), ValidSA$ the countered object and ValidCard$ the countered card.
+void parseCountered(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::Countered;
+    eventparams::checkParams(trigger, spec, QStringLiteral("Countered"),
+                             {"ValidCard", "ValidSA", "ValidCause", "Execute", "TriggerZones", "OptionalDecider"});
+    const QString cause = trigger.param(QStringLiteral("ValidCause")).trimmed();
+    if (!cause.isEmpty()) {
+        const QString base = cause.section(QLatin1Char('.'), 0, 0);
+        const QString who = cause.section(QLatin1Char('.'), 1);
+        if (base != QLatin1String("SpellAbility") ||
+            (who != QLatin1String("YouCtrl") && who != QLatin1String("OppCtrl") && !who.isEmpty())) {
+            spec.unsupported.append(QStringLiteral("trigger-param:Countered.ValidCause"));
+        } else {
+            spec.validCauseSpellAbility = true;
+            spec.validCausePlayer = who == QLatin1String("YouCtrl")   ? TriggerSpec::PlayerFilter::You
+                                    : who == QLatin1String("OppCtrl") ? TriggerSpec::PlayerFilter::Opponent
+                                                                      : TriggerSpec::PlayerFilter::Any;
+        }
+    }
+    const QString sa = trigger.param(QStringLiteral("ValidSA")).trimmed();
+    if (!sa.isEmpty()) {
+        // `Spell` and `Spell.<props>` are the card the spell is (as SpellCast reads them); a card type stands alone.
+        QStringList cardParts;
+        bool ok = true;
+        for (const QString &raw : sa.split(QLatin1Char(','))) {
+            const QString part = raw.trimmed();
+            if (part == QLatin1String("Spell")) {
+                cardParts.append(QStringLiteral("Card"));
+            } else if (part.startsWith(QLatin1String("Spell.")) && part.size() > 6) {
+                cardParts.append(QStringLiteral("Card") + part.mid(5));
+            } else if (part.startsWith(QLatin1String("Instant")) || part.startsWith(QLatin1String("Sorcery"))) {
+                cardParts.append(part);
+            } else {
+                ok = false;
+            }
+        }
+        if (ok) {
+            spec.hasSpellAbilityFilter = true;
+            spec.spellAbilityFilter = SpellFilter::parse(cardParts.join(QLatin1Char(',')));
+            for (const QString &reason : spec.spellAbilityFilter.unsupported) {
+                spec.unsupported.append(QStringLiteral("trigger-valid:ValidSA.") + reason);
+            }
+        }
+        if (!ok) {
+            spec.unsupported.append(QStringLiteral("trigger-param:Countered.ValidSA"));
+        }
+    }
+    const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
+    spec.validCard = ValidSelector::parse(valid.isEmpty() ? QStringLiteral("Card") : valid);
+    if (!spec.validCard.isSupported()) {
+        eventparams::appendSelectorReasons(spec.validCard, spec.unsupported);
+    }
+}
+
+bool counteredMatches(const TriggerSpec &spec, const TriggerContext &context)
+{
+    if (spec.validCauseSpellAbility) {
+        if (!context.sourceKnown) {
+            return false;
+        }
+        if (spec.validCausePlayer != TriggerSpec::PlayerFilter::Any &&
+            (spec.validCausePlayer == TriggerSpec::PlayerFilter::You) != context.sourceIsController) {
+            return false;
+        }
+    }
+    if (spec.hasSpellAbilityFilter && spec.spellAbilityFilter.matches(context.spell) != Match::Yes) {
+        return false;
+    }
+    return spec.validCard.matches(context.spell.card) == Match::Yes;
+}
+
 /// Fight, Investigated, Connives, Discover: the handler notes the event, the mode reads its parameters. A fight is
 /// about each creature that fought (FightOnce: one offer per watcher).
 void registerHandlerEventTriggers(TriggerModeRegistry &registry)
@@ -1001,6 +1074,19 @@ void registerHandlerEventTriggers(TriggerModeRegistry &registry)
     };
     addPlayerMode(QStringLiteral("Investigated"), TriggerSpec::Event::Investigated, parseInvestigated);
     addPlayerMode(QStringLiteral("Discover"), TriggerSpec::Event::Discover, parseDiscover);
+
+    TriggerMode countered;
+    countered.name = QStringLiteral("Countered");
+    countered.apis = {QStringLiteral("Countered")};
+    countered.parse = parseCountered;
+    countered.checksChain = true;
+    TriggerEventRule counteredRule;
+    counteredRule.event = TriggerSpec::Event::Countered;
+    counteredRule.matches = counteredMatches;
+    counteredRule.subjectIsSpell = true;
+    counteredRule.defaultText = QStringLiteral("Whenever a spell or ability is countered.");
+    countered.events.append(counteredRule);
+    registry.add(countered);
 }
 
 } // namespace

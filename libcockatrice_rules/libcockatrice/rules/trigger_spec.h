@@ -109,6 +109,7 @@ struct TriggerSpec
         Investigated,      ///< a player investigated (fixed_tokens_handler.cpp)
         Connives,          ///< a creature connived (connive_handler.cpp)
         Discover,          ///< a player discovered (discover_handler.cpp)
+        Countered,         ///< a spell or ability was countered (server_card_effects.cpp Step::Counter)
         State,             ///< a state trigger's condition may hold (CR 603.8; triggers/always.cpp)
     };
     enum class PlayerFilter

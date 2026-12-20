@@ -3416,6 +3416,47 @@ TEST(ScriptSupport, HandlerEventModesReadTheirEvents)
     EXPECT_EQ(flippedRule->once, TriggerEventRule::Once::Never); // FlippedCoin itself is per flip
 }
 
+// T5b handler events: Countered judges the countering cause, the countered object (ValidSA$) and card (ValidCard$).
+TEST(ScriptSupport, CounteredModeReadsCauseAndCounteredSpell)
+{
+    const QString line = "Mode$ Countered | ValidCause$ SpellAbility.YouCtrl | ValidSA$ Spell | "
+                         "TriggerZones$ Battlefield | Execute$ TrigDraw";
+    const TriggerSpec spec = TriggerSpec::parse(ScriptAbility::parse(line));
+    EXPECT_TRUE(spec.supported()) << spec.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(spec.matches(TriggerSpec::Event::Countered));
+    EXPECT_TRUE(spec.validCauseSpellAbility);
+    EXPECT_EQ(spec.validCausePlayer, TriggerSpec::PlayerFilter::You);
+    const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Countered);
+    ASSERT_NE(rule, nullptr);
+    TriggerContext context;
+    context.spell.card.typesKnown = true;
+    context.spell.card.types = {"Creature"};
+    context.spell.card.onStackZone = true; // the countered thing is a spell
+    context.sourceKnown = true;
+    context.sourceIsController = true;
+    EXPECT_TRUE(rule->matches(spec, context));
+    context.sourceIsController = false;
+    EXPECT_FALSE(rule->matches(spec, context)); // ValidCause$ SpellAbility.YouCtrl
+    context.sourceIsController = true;
+    context.sourceKnown = false;
+    EXPECT_FALSE(rule->matches(spec, context)); // an unknown countering player never matches
+    // ValidCard$ judges the countered card: Card.wasCastByYou reads the caster's facts.
+    const TriggerSpec cast = TriggerSpec::parse(
+        ScriptAbility::parse("Mode$ Countered | ValidCard$ Card.wasCastByYou | ValidSA$ Spell | Execute$ TrigDraw"));
+    EXPECT_TRUE(cast.supported()) << cast.unsupported.join(", ").toStdString();
+    context.sourceKnown = true;
+    context.spell.card.youControl = true;
+    context.spell.card.castFromKnown = true;
+    EXPECT_TRUE(rule->matches(cast, context));
+    context.spell.card.youControl = false;
+    EXPECT_FALSE(rule->matches(cast, context));
+    // Only the two SpellAbility cause forms are read.
+    EXPECT_EQ(TriggerSpec::parse(ScriptAbility::parse("Mode$ Countered | ValidCause$ Card.YouCtrl | "
+                                                      "Execute$ TrigDraw"))
+                  .unsupported,
+              QStringList{"trigger-param:Countered.ValidCause"});
+}
+
 // T5b handler events: Unattached judges the attachment (subject) and the permanent it left (ValidObject$).
 TEST(ScriptSupport, UnattachedModeReadsAttachmentAndObject)
 {

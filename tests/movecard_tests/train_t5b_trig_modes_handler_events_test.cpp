@@ -121,6 +121,15 @@ const char *kScripts[][2] = {
                    "T:Mode$ Investigated | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigLife\n"
                    "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
 
+    // Countered: a counterspell resolves against a spell; the watcher names the countering cause.
+    {"counterspell", "Name:Test Counterspell\nManaCost:1 U\nTypes:Instant\n"
+                     "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | Cost$ 0\n"},
+    {"plainspell", "Name:Test Plain Spell\nManaCost:0\nTypes:Sorcery\n"
+                   "A:SP$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"counterwatch", "Name:Test Counter Watch\nManaCost:2\nTypes:Artifact\n"
+                     "T:Mode$ Countered | ValidCause$ SpellAbility.YouCtrl | ValidSA$ Spell | "
+                     "TriggerZones$ Battlefield | Execute$ TrigLife\n"
+                     "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -128,7 +137,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Host", "Test Brawler", "Test Leaver", "Test Phaser", "Test Sticker", "Test Fighty",
-                             "Test Inquisitor"}) {
+                             "Test Inquisitor", "Test Counterspell", "Test Plain Spell", "Test Counter Watch"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -395,6 +404,27 @@ TEST_F(TriggerModesHandlerEventsTest, FightOffersForTheFightingCreature)
     activateAndResolve(players[0], fighty, 0, bear);
     EXPECT_EQ(fighty->getDamage(), 2) << "the bear fought back";
     EXPECT_EQ(bear->getZone()->getName(), ZoneNames::GRAVE);
+    EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
+TEST_F(TriggerModesHandlerEventsTest, CounteredOffersForTheCounteringPlayer)
+{
+    startGame();
+    place(players[0], "Test Counter Watch", ZoneNames::TABLE);
+    Server_Card *spell = place(players[0], "Test Plain Spell", ZoneNames::STACK);
+    Server_Card *counter = place(players[0], "Test Counterspell", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_NE(counter, nullptr);
+    GameCommand arrow;
+    auto *create = arrow.MutableExtension(Command_CreateArrow::ext);
+    create->set_start_player_id(players[0]->getPlayerId());
+    create->set_start_zone(ZoneNames::STACK);
+    create->set_start_card_id(counter->getId());
+    create->set_target_player_id(players[0]->getPlayerId());
+    create->set_target_zone(ZoneNames::STACK);
+    create->set_target_card_id(spell->getId());
+    ASSERT_EQ(send(players[0], arrow), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], counter), Response::RespOk);
     EXPECT_EQ(offers(players[0]).size(), 1);
 }
 

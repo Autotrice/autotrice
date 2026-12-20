@@ -8012,13 +8012,13 @@ QString runResolveSegment(SegmentContext &seg,
                     // TriggeredSourceSA is the event's source spell ability, which may be an ability (BecomesTarget,
                     // AbilityActivated): the trigger's own ValidSource$ limits it, so a counter on it may counter
                     // either.
-                    const rules::CounterKinds counterKinds = rules::CounterKinds::parse(
-                        defined == QLatin1String("TriggeredSpellAbility") ? QStringLiteral("Spell")
-                                                                          : QStringLiteral("Spell,Activated,Triggered"));
-                    const Legality namedLegality =
-                        stackTargetLegality(library, caster, rules::TargetSpec::parse(QStringLiteral("Card")),
-                                            QStringLiteral("Card"), named, card, namedController, why, std::nullopt,
-                                            &counterKinds);
+                    const rules::CounterKinds counterKinds =
+                        rules::CounterKinds::parse(defined == QLatin1String("TriggeredSpellAbility")
+                                                       ? QStringLiteral("Spell")
+                                                       : QStringLiteral("Spell,Activated,Triggered"));
+                    const Legality namedLegality = stackTargetLegality(
+                        library, caster, rules::TargetSpec::parse(QStringLiteral("Card")), QStringLiteral("Card"),
+                        named, card, namedController, why, std::nullopt, &counterKinds);
                     if (namedLegality == Legality::Unknown) {
                         gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, api, why,
                                           QStringLiteral("resolve"));
@@ -9884,6 +9884,24 @@ QString runResolveSegment(SegmentContext &seg,
                 Server_CardZone *destZone = owner->getZones().value(step.destination);
                 if (!holderStack || !destZone) {
                     break;
+                }
+                // Mode$ Countered: the spell or ability is countered. Noted while it is still on the stack, so its
+                // facts and caster are the ones the trigger judges; the countering player is the resolving caster.
+                if (game->getAutomateCardEffects()) {
+                    TriggerEvent counteredEvent;
+                    counteredEvent.kind = rules::TriggerSpec::Event::Countered;
+                    counteredEvent.subject = countered;
+                    counteredEvent.subjectZoneChanges = countered->getZoneChanges();
+                    counteredEvent.name = nameOf(countered);
+                    counteredEvent.activeFace = countered->getActiveFace();
+                    counteredEvent.providerId = countered->getProviderId();
+                    counteredEvent.faceDown = countered->getFaceDown();
+                    counteredEvent.controllerId = step.controller->getPlayerId();
+                    counteredEvent.sourceControllerId = caster->getPlayerId();
+                    counteredEvent.turnPlayerId = game->getActivePlayer();
+                    counteredEvent.spell = serverrules::spellFactsOf(library, countered, true);
+                    counteredEvent.facts = counteredEvent.spell.card;
+                    game->noteTriggerEvent(counteredEvent);
                 }
                 ResolveUndoStep undoStep;
                 undoStep.kind = ResolveUndoStep::CounterSpell;
