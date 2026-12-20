@@ -239,21 +239,27 @@ bool leavesGraveyardAlone(const RepeatEachPlan::Amount &amount, const ScriptAbil
     return sub.api == QLatin1String("Token") && amount.stat.startsWith(QLatin1String("TargetedPlayer$ValidGraveyard "));
 }
 
+/// The turn-history facts a count reads: a LoseLife changes the life lost, a Draw the cards drawn.
+linkfacts::Facts historyFacts(const RepeatEachPlan::Amount &amount)
+{
+    linkfacts::Facts facts;
+    if (amount.stat.startsWith(QLatin1String("TargetedPlayer$LifeLostThisTurn"))) {
+        facts.bits |= linkfacts::Life;
+    } else if (amount.stat.startsWith(QLatin1String("TargetedPlayer$CardsDrawn"))) {
+        facts.bits |= linkfacts::Hand | linkfacts::Library;
+    }
+    return facts;
+}
+
 linkfacts::Reads countReads(const RepeatEachPlan::Amount &amount, bool earlierLinks = false)
 {
     linkfacts::Reads reads;
     reads.facts = linkfacts::selectorFacts(countedSelector(amount));
     reads.facts.bits |=
         amount.stat.startsWith(QLatin1String("Count$")) ? linkfacts::Members | linkfacts::Control : linkfacts::Other;
-    // The turn history changes with life and draws: an earlier LoseLife or Draw disturbs these counts. (The
-    // iteration's own links don't: each iteration changes only its own player's history, read before it ran.)
-    if (!earlierLinks) {
-        return reads;
-    }
-    if (amount.stat.startsWith(QLatin1String("TargetedPlayer$LifeLostThisTurn"))) {
-        reads.facts.bits |= linkfacts::Life;
-    } else if (amount.stat.startsWith(QLatin1String("TargetedPlayer$CardsDrawn"))) {
-        reads.facts.bits |= linkfacts::Hand | linkfacts::Library;
+    // The turn history changes with life and draws: a LoseLife or Draw before the count disturbs it.
+    if (earlierLinks) {
+        reads.facts.add(historyFacts(amount));
     }
     return reads;
 }
@@ -714,14 +720,26 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
             continue;
         }
         linkfacts::Writes iteration;
-        for (const ScriptAbility &sub : plan.chain) {
+        linkfacts::Writes beforeAmount;
+        for (int i = 0; i < plan.chain.size(); ++i) {
+            const ScriptAbility &sub = plan.chain.at(i);
             // `DamageMap$ True` deals all the damage at once, after the last iteration.
             if ((!damageTogether || sub.api != QLatin1String("DealDamage")) && !leavesGraveyardAlone(amount, sub)) {
                 iteration.add(sub);
+                if (i < amount.link) {
+                    beforeAmount.add(sub);
+                }
             }
         }
         const QString where = QStringLiteral("repeat:%1.%2").arg(plan.chain[amount.link].api, amount.key);
         if (linkfacts::conflicts(countReads(amount), iteration)) {
+            r << where + QStringLiteral(".after-iteration");
+        }
+        // A turn-history count is read before the pass runs, so a link before it in this iteration that changes
+        // the counted history makes it stale as well (countReads leaves those facts out of the check above).
+        linkfacts::Reads history;
+        history.facts = historyFacts(amount);
+        if (linkfacts::conflicts(history, beforeAmount)) {
             r << where + QStringLiteral(".after-iteration");
         }
         if (plan.countsDisturbedBy(linksBefore(link, svars))) {

@@ -78,6 +78,51 @@ TEST(RepeatEachAmounts, APlayerStatOnALaterLinkStaysManual)
     EXPECT_TRUE(plan.reasons.contains(QStringLiteral("repeat:LoseLife.LifeAmount.after-effect")));
 }
 
+TEST(RepeatEachAmounts, ACardsDrawnCountAfterADrawStaysManual)
+{
+    // X is read before the pass, so the second Draw would use the pre-draw total instead of the first Draw's.
+    QMap<QString, QString> svars{{"DBA", "DB$ Draw | Defined$ Player.IsRemembered | NumCards$ 1 | SubAbility$ DBB"},
+                                 {"DBB", "DB$ Draw | Defined$ Player.IsRemembered | NumCards$ X"},
+                                 {"X", "PlayerCountRemembered$CardsDrawn"}};
+    const rules::RepeatEachPlan plan = rules::RepeatEachPlan::parse(rules::ScriptAbility::parse(kRepeat), svars);
+    EXPECT_FALSE(plan.isSupported());
+    EXPECT_TRUE(plan.reasons.contains(QStringLiteral("repeat:Draw.NumCards.after-iteration")))
+        << plan.reasons.join(",").toStdString();
+}
+
+TEST(RepeatEachAmounts, ALifeLostCountAfterALoseLifeStaysManual)
+{
+    QMap<QString, QString> svars{
+        {"DBA", "DB$ LoseLife | Defined$ Player.IsRemembered | LifeAmount$ 3 | SubAbility$ DBB"},
+        {"DBB", "DB$ LoseLife | Defined$ Player.IsRemembered | LifeAmount$ X"},
+        {"X", "PlayerCountRemembered$LifeLostThisTurn"}};
+    const rules::RepeatEachPlan plan = rules::RepeatEachPlan::parse(rules::ScriptAbility::parse(kRepeat), svars);
+    EXPECT_FALSE(plan.isSupported());
+    EXPECT_TRUE(plan.reasons.contains(QStringLiteral("repeat:LoseLife.LifeAmount.after-iteration")))
+        << plan.reasons.join(",").toStdString();
+}
+
+TEST(RepeatEachAmounts, ATurnHistoryCountMayFollowALinkThatLeavesItAlone)
+{
+    // GainLife writes life, which a CardsDrawn count doesn't read.
+    QMap<QString, QString> svars{
+        {"DBA", "DB$ GainLife | Defined$ Player.IsRemembered | LifeAmount$ 1 | SubAbility$ DBB"},
+        {"DBB", "DB$ Draw | Defined$ Player.IsRemembered | NumCards$ X"},
+        {"X", "PlayerCountRemembered$CardsDrawn"}};
+    const rules::RepeatEachPlan plan = rules::RepeatEachPlan::parse(rules::ScriptAbility::parse(kRepeat), svars);
+    EXPECT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
+}
+
+TEST(RepeatEachAmounts, ATurnHistoryCountOnTheLeadingLinkIgnoresLaterLinks)
+{
+    // X is read before the pass, which is what the leading link sees; the later Draw can't make it stale.
+    QMap<QString, QString> svars{{"DBA", "DB$ Draw | Defined$ Player.IsRemembered | NumCards$ X | SubAbility$ DBB"},
+                                 {"DBB", "DB$ Draw | Defined$ Player.IsRemembered | NumCards$ 1"},
+                                 {"X", "PlayerCountRemembered$CardsDrawn"}};
+    const rules::RepeatEachPlan plan = rules::RepeatEachPlan::parse(rules::ScriptAbility::parse(kRepeat), svars);
+    EXPECT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
+}
+
 TEST(RepeatEachAmounts, AnUnreadableExpressionIsStillRefused)
 {
     QMap<QString, QString> svars{{"DBA", "DB$ Draw | Defined$ Player.IsRemembered | NumCards$ X"},
