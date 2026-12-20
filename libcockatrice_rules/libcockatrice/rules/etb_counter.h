@@ -8,6 +8,8 @@
 namespace rules
 {
 
+struct CardFace;
+
 /**
  * A card's own `K:etbCounter:TYPE:COUNT[:CONDITION:DESCRIPTION]` keyword: it enters the battlefield with COUNT
  * counters of TYPE (a replacement effect, applied by the server as the card enters). COUNT is an integer or an
@@ -26,8 +28,8 @@ struct EtbCounter
     QString checkSvar; ///< the SVar a `CheckSVar$` condition reads; empty for an unconditional keyword
     QString compareOp = QStringLiteral("GE"); ///< EQ NE GE GT LE LT
     int compareValue = 1;
-    /// `ValidCard$ Card.Self+<props>`: the entering card's own cast-history props, `!` negating. Understood: `wasCastByYou`,
-    /// `wasCastFromYourHandByYou`, `escaped`. The server judges them from where the card was cast from.
+    /// `ValidCard$ Card.Self+<props>`: the entering card's own cast-history props, `!` negating. Understood:
+    /// `wasCastByYou`, `wasCastFromYourHandByYou`, `escaped`. The server judges them from where the card was cast from.
     QStringList selfProps;
     /// K-TAIL: `Adamant$ <White|Blue|Black|Red|Green|Any>`: at least three mana of that colour (Any: of one colour) was
     /// spent to cast it. The `WUBRG` letter, `*` for Any; empty when there is no such condition.
@@ -66,6 +68,12 @@ struct EtbDevour
 
     /// Parses one `K:` value; an invalid result without reasons for any other keyword.
     static EtbDevour parse(const QString &keyword);
+
+    /// The face's Devour question from its `K:Devour` keyword or from an
+    /// `R:Event$ Moved | Destination$ Battlefield | ValidCard$ Card.Self | ReplaceWith$ <SVar>` line whose body
+    /// sacrifices any number of permanents and enters with counters for each (ReplacementSpec::enterPrompt). A second
+    /// question is listed as unreadable.
+    static EtbDevour parseFace(const CardFace &face);
 };
 
 /**
