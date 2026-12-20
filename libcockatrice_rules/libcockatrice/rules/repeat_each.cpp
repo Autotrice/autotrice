@@ -361,12 +361,16 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         return plan;
     }
     static const QSet<QString> allowed = {
-        "RepeatPlayers", "RepeatSubAbility", "SubAbility",   "DamageMap",   "ChangeZoneTable",
-        "Cost",          "RepeatCards",      "DefinedCards", "Zone",        "ChooseOrder",
-        "Planeswalker",  "Ultimate",         "StartingWith", "UseImprinted"};
+        "RepeatPlayers", "RepeatSubAbility", "SubAbility", "DamageMap", "ChangeZoneTable", "Cost", "RepeatCards",
+        "DefinedCards", "Zone", "ChooseOrder", "Planeswalker", "Ultimate", "StartingWith", "UseImprinted",
+        // Forge's RepeatEachEffect reads neither: IsCurse is a marker on the card, PrecostDesc the cost's display text.
+        "IsCurse", "PrecostDesc"};
     for (const auto &[key, value] : link.params) {
         if (key.endsWith(QLatin1String("Description")) || key.startsWith(QLatin1String("AI"))) {
             continue;
+        }
+        if (key == QLatin1String("RepeatOptionalMessage")) {
+            continue; // the text of the per-player question; the question itself is RepeatOptionalForEachPlayer
         }
         if (!allowed.contains(key)) {
             r << QStringLiteral("param:RepeatEach.%1").arg(key);
@@ -392,7 +396,9 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         } else if (zone == QLatin1String("Hand")) {
             plan.zone = QStringLiteral("hand");
         } else if (zone == QLatin1String("Exile")) {
-            plan.zone = QStringLiteral("exile");
+            plan.zone = QStringLiteral("rfg"); // ZoneNames::EXILE
+        } else if (zone == QLatin1String("Library")) {
+            plan.zone = QStringLiteral("deck"); // ZoneNames::DECK
         } else {
             r << QStringLiteral("param:RepeatEach.Zone:%1").arg(zone);
         }
