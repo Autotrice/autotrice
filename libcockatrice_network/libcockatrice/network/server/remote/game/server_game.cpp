@@ -2623,6 +2623,7 @@ EndStepDuty::What EndStepDuty::what() const
         case EndStep::Exile:
         case EndStep::ExileCombat:
         case EndStep::YourExile:
+        case EndStep::YourExileUpkeep:
             return What::Exile;
         case EndStep::Destroy:
             return What::Destroy;
@@ -2642,6 +2643,7 @@ EndStepDuty::When EndStepDuty::when() const
         case EndStep::YourExile:
             return When::YourEndStep;
         case EndStep::YourSacrificeUpkeep:
+        case EndStep::YourExileUpkeep:
             return When::YourUpkeep;
         default:
             return When::EndStep;

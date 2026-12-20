@@ -150,6 +150,25 @@ struct LinkGate
                link.has(QStringLiteral("ConditionCompare")) || link.has(QStringLiteral("ConditionZone"));
     }
 
+    /// Forge's own presence keys (`IsPresent$` with `PresentCompare$` / `PresentZone$` / `PresentDefined$`), the
+    /// spelling a DelayedTrigger, a trigger mode and an effect all share.
+    static bool hasForgePresenceKeys(const ScriptAbility &link)
+    {
+        return link.has(QStringLiteral("IsPresent")) || link.has(QStringLiteral("PresentCompare")) ||
+               link.has(QStringLiteral("PresentZone")) || link.has(QStringLiteral("PresentDefined"));
+    }
+
+    /// Whether the generic link gate owns the Forge presence keys of @p link. Only a non-activated link:
+    /// an activated ability's presence keys are its activation condition (the activation command reads them
+    /// through StaticCondition), a DelayedTrigger hands them to the trigger line it registers, and an
+    /// ImmediateTrigger reads its own condition.
+    static bool ownsForgePresence(const ScriptAbility &link)
+    {
+        // A link carrying both spellings keeps both for its own parser: one count can't stand for two gates.
+        return link.kind != QLatin1String("AB") && link.api != QLatin1String("DelayedTrigger") &&
+               link.api != QLatin1String("ImmediateTrigger") && hasForgePresenceKeys(link) && !hasPresenceKeys(link);
+    }
+
     static bool hasBlessingCondition(const ScriptAbility &link)
     {
         return link.param(QStringLiteral("Condition")).trimmed() == QLatin1String("Blessing");
@@ -167,7 +186,8 @@ struct LinkGate
 
     static bool hasKeys(const ScriptAbility &link)
     {
-        return hasPresenceKeys(link) || hasBlessingCondition(link) || hasTurnKey(link) || hasManaSpentKey(link);
+        return hasPresenceKeys(link) || ownsForgePresence(link) || hasBlessingCondition(link) || hasTurnKey(link) ||
+               hasManaSpentKey(link);
     }
 
     /// The colours `ConditionManaSpent$` names, as counts in WUBRG order; an empty list when a word isn't a colour.
@@ -225,32 +245,118 @@ struct LinkGate
     static LinkGate parse(const ScriptAbility &link)
     {
         LinkGate out;
-        if (!hasKeys(link) || readsItself(link)) {
+        const bool forge = ownsForgePresence(link);
+        const bool readConditions = !readsItself(link);
+        if (!forge && (!hasKeys(link) || !readConditions)) {
             return out;
         }
         out.present = true;
-        out.blessing = hasBlessingCondition(link);
+        const QString prefix = QStringLiteral("param:%1.").arg(link.api);
+        if (readConditions) {
+            out.blessing = hasBlessingCondition(link);
+            if (hasTurnKey(link)) {
+                const QString turn = link.param(QStringLiteral("ConditionPlayerTurn")).trimmed();
+                out.turn = turn == QLatin1String("True") || turn == QLatin1String("False");
+                out.turnWanted = turn == QLatin1String("True");
+                if (!out.turn) {
+                    out.reasons.append(prefix + QStringLiteral("ConditionPlayerTurn"));
+                }
+            }
+            if (hasManaSpentKey(link)) {
+                out.manaNeeded = parseManaSpent(link.param(QStringLiteral("ConditionManaSpent")));
+                if (out.manaNeeded.isEmpty()) {
+                    out.reasons.append(prefix + QStringLiteral("ConditionManaSpent"));
+                }
+            }
+        }
+        static const QRegularExpression changing(
+            QStringLiteral("counters_|[Pp]ower|[Tt]oughness|[Tt]apped|[Aa]ttacking|[Bb]locking|[Dd]amaged|"
+                           "[Aa]ttached|[Ee]nchanted|[Ee]quipped|inZone|[Ss]ick"));
+        static const QRegularExpression control(QStringLiteral("Ctrl|[Cc]ontroll"));
+        if (forge) {
+            // Forge's own presence keys on a non-activated link: the resolver measures them like a
+            // ConditionPresent$ gate (IsPresent$ is the selector, PresentCompare$ the count, PresentZone$ the
+            // zone list and PresentDefined$ the objects).
+            if (!link.has(QStringLiteral("IsPresent"))) {
+                for (const QString &key : {QStringLiteral("PresentCompare"), QStringLiteral("PresentZone"),
+                                           QStringLiteral("PresentDefined")}) {
+                    if (link.has(key)) {
+                        out.reasons.append(prefix + key);
+                    }
+                }
+                out.onBattlefield = false;
+                return out;
+            }
+            out.hasPresence = true;
+            const QString present = link.param(QStringLiteral("IsPresent")).trimmed();
+            out.selector = ValidSelector::parse(present, true, false, false, false, true);
+            for (const QString &part : out.selector.unsupported) {
+                out.reasons.append(QStringLiteral("valid:") + part);
+            }
+            if (!out.selector.isSupported() && out.selector.unsupported.isEmpty()) {
+                out.reasons.append(prefix + QStringLiteral("IsPresent"));
+            }
+            out.stateDependent = changing.match(present).hasMatch();
+            out.controlDependent = control.match(present).hasMatch();
+            out.reads.facts = linkfacts::selectorFacts(present);
+            if (link.has(QStringLiteral("PresentDefined"))) {
+                out.onBattlefield = false;
+                const QString form = link.param(QStringLiteral("PresentDefined")).trimmed();
+                out.parentTarget = form == QLatin1String("ParentTarget");
+                out.lki = form == QLatin1String("RememberedLKI");
+                out.defined = DefinedSpec::parse(out.lki ? QStringLiteral("Remembered") : form);
+                if (out.lki && !lkiSelectorReadable(present)) {
+                    out.reasons.append(QStringLiteral("defined:") + form);
+                }
+                using Kind = DefinedSpec::Kind;
+                static const QList<Kind> readable = {Kind::Self,       Kind::Targeted,   Kind::Enchanted,
+                                                     Kind::Equipped,   Kind::Remembered, Kind::Triggered,
+                                                     Kind::ChosenCard, Kind::Imprinted};
+                if (!out.parentTarget && (!out.defined.isSupported() || !readable.contains(out.defined.kind))) {
+                    out.reasons.append(QStringLiteral("defined:") + form);
+                }
+                out.reads.onTargeted =
+                    !out.parentTarget && out.defined.kind == Kind::Targeted && !link.has(QStringLiteral("ValidTgts"));
+                if (link.has(QStringLiteral("PresentZone")) &&
+                    link.param(QStringLiteral("PresentZone")).contains(QLatin1String("Hand"))) {
+                    out.reasons.append(QStringLiteral("zone:Hand"));
+                }
+            } else if (link.has(QStringLiteral("PresentZone"))) {
+                // A zone list ("a Desert on the battlefield or in your graveyard"): every listed zone counts.
+                static const QSet<QString> knownZones = {QStringLiteral("Battlefield"), QStringLiteral("Graveyard"),
+                                                         QStringLiteral("Hand"),        QStringLiteral("Exile"),
+                                                         QStringLiteral("Library"),     QStringLiteral("Stack")};
+                QStringList zones;
+                for (const QString &raw : link.param(QStringLiteral("PresentZone")).split(QLatin1Char(','))) {
+                    const QString zone = raw.trimmed();
+                    if (!knownZones.contains(zone)) {
+                        out.reasons.append(QStringLiteral("zone:") + zone);
+                    } else if (!zones.contains(zone)) {
+                        zones.append(zone);
+                    }
+                }
+                out.zone = zones.join(QLatin1Char(','));
+                out.reads.facts.bits &= ~static_cast<quint32>(linkfacts::Members);
+                for (const QString &zone : zones) {
+                    out.reads.facts.bits |= zone == QLatin1String("Battlefield") ? linkfacts::Members
+                                            : zone == QLatin1String("Hand")      ? linkfacts::Hand
+                                            : zone == QLatin1String("Library")   ? linkfacts::Library
+                                                                                 : linkfacts::Other;
+                }
+            } else {
+                out.reads.facts.bits |= linkfacts::Members; // counts the permanents on the battlefield
+            }
+            if (link.has(QStringLiteral("PresentCompare")) &&
+                !ConditionCompare::parse(link.param(QStringLiteral("PresentCompare")), out.compare)) {
+                out.reasons.append(QStringLiteral("compare:") + link.param(QStringLiteral("PresentCompare")).trimmed());
+            }
+            return out;
+        }
         out.hasPresence = hasPresenceKeys(link);
-        const QString turnPrefix = QStringLiteral("param:%1.").arg(link.api);
-        if (hasTurnKey(link)) {
-            const QString turn = link.param(QStringLiteral("ConditionPlayerTurn")).trimmed();
-            out.turn = turn == QLatin1String("True") || turn == QLatin1String("False");
-            out.turnWanted = turn == QLatin1String("True");
-            if (!out.turn) {
-                out.reasons.append(turnPrefix + QStringLiteral("ConditionPlayerTurn"));
-            }
-        }
-        if (hasManaSpentKey(link)) {
-            out.manaNeeded = parseManaSpent(link.param(QStringLiteral("ConditionManaSpent")));
-            if (out.manaNeeded.isEmpty()) {
-                out.reasons.append(turnPrefix + QStringLiteral("ConditionManaSpent"));
-            }
-        }
         if (!out.hasPresence) {
             out.onBattlefield = false;
             return out;
         }
-        const QString prefix = QStringLiteral("param:%1.").arg(link.api);
         if (!link.has(QStringLiteral("ConditionPresent"))) {
             // H8: Forge only tests the defined cards against ConditionPresent$; `ConditionDefined$ Targeted` alone
             // ("untap it") names what the link acts on and gates nothing.
@@ -272,10 +378,6 @@ struct LinkGate
         if (!out.selector.isSupported() && out.selector.unsupported.isEmpty()) {
             out.reasons.append(prefix + QStringLiteral("ConditionPresent"));
         }
-        static const QRegularExpression changing(
-            QStringLiteral("counters_|[Pp]ower|[Tt]oughness|[Tt]apped|[Aa]ttacking|[Bb]locking|[Dd]amaged|"
-                           "[Aa]ttached|[Ee]nchanted|[Ee]quipped|inZone|[Ss]ick"));
-        static const QRegularExpression control(QStringLiteral("Ctrl|[Cc]ontroll"));
         out.stateDependent = changing.match(present).hasMatch();
         out.controlDependent = control.match(present).hasMatch();
         if (link.has(QStringLiteral("ConditionDefined"))) {
@@ -343,15 +445,22 @@ struct LinkGate
     /// link has no gate the generic reader owns.
     static ScriptAbility without(const ScriptAbility &link)
     {
-        if (!hasKeys(link) || readsItself(link)) {
+        const bool forge = ownsForgePresence(link);
+        const bool readConditions = !readsItself(link);
+        if ((!forge && !readConditions) || !hasKeys(link)) {
             return link;
         }
         ScriptAbility out = link;
-        out.params.removeIf([](const QPair<QString, QString> &p) {
-            return p.first == QLatin1String("ConditionPresent") || p.first == QLatin1String("ConditionDefined") ||
-                   p.first == QLatin1String("ConditionCompare") || p.first == QLatin1String("ConditionZone") ||
-                   p.first == QLatin1String("ConditionPlayerTurn") || p.first == QLatin1String("ConditionManaSpent") ||
-                   (p.first == QLatin1String("Condition") && p.second.trimmed() == QLatin1String("Blessing"));
+        out.params.removeIf([&](const QPair<QString, QString> &p) {
+            if (forge && (p.first == QLatin1String("IsPresent") || p.first == QLatin1String("PresentCompare") ||
+                          p.first == QLatin1String("PresentZone") || p.first == QLatin1String("PresentDefined"))) {
+                return true;
+            }
+            return readConditions &&
+                   (p.first == QLatin1String("ConditionPresent") || p.first == QLatin1String("ConditionDefined") ||
+                    p.first == QLatin1String("ConditionCompare") || p.first == QLatin1String("ConditionZone") ||
+                    p.first == QLatin1String("ConditionPlayerTurn") || p.first == QLatin1String("ConditionManaSpent") ||
+                    (p.first == QLatin1String("Condition") && p.second.trimmed() == QLatin1String("Blessing")));
         });
         return out;
     }

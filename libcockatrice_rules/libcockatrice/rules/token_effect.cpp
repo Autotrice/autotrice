@@ -102,6 +102,39 @@ bool readsTokensAfterPause(const ScriptAbility &link)
 
 } // namespace
 
+TokenEffect::EndStep TokenEffect::endStepFromName(const QString &name)
+{
+    const QString v = name.trimmed();
+    if (v == QLatin1String("Exile")) {
+        return EndStep::Exile;
+    }
+    if (v == QLatin1String("Sacrifice") || v == QLatin1String("SacrificeCtrl")) {
+        return EndStep::Sacrifice;
+    }
+    if (v == QLatin1String("Destroy")) {
+        return EndStep::Destroy;
+    }
+    if (v == QLatin1String("ExileCombat")) {
+        return EndStep::ExileCombat;
+    }
+    if (v == QLatin1String("SacrificeCombat")) {
+        return EndStep::SacrificeCombat;
+    }
+    if (v == QLatin1String("YourSacrifice")) {
+        return EndStep::YourSacrifice;
+    }
+    if (v == QLatin1String("YourExile")) {
+        return EndStep::YourExile;
+    }
+    if (v == QLatin1String("YourSacrificeUpkeep")) {
+        return EndStep::YourSacrificeUpkeep;
+    }
+    if (v == QLatin1String("YourExileUpkeep")) {
+        return EndStep::YourExileUpkeep;
+    }
+    return EndStep::None; // Hand, Library, ...: no end-step duty runs them
+}
+
 bool tokenSharesParam(const QString &key)
 {
     // The generic reader's keys: checkParams handles them for every API, so the Token reader must not refuse them
