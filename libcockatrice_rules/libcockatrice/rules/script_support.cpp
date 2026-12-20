@@ -240,8 +240,9 @@ bool takesDefinedCards(const QString &api)
            api == QLatin1String("SetState") || api == QLatin1String("Tap") || api == QLatin1String("Untap") ||
            api == QLatin1String("PutCounter") || api == QLatin1String("SacrificeAll") ||
            api == QLatin1String("MultiplyCounter") || api == QLatin1String("RemoveCounter") ||
-           api == QLatin1String("MoveCounter") || api == QLatin1String("Phases") || api == QLatin1String("Detain") ||
-           api == QLatin1String("Explore") || api == QLatin1String("Manifest");
+           api == QLatin1String("AddOrRemoveCounter") || api == QLatin1String("MoveCounter") ||
+           api == QLatin1String("Phases") || api == QLatin1String("Detain") || api == QLatin1String("Explore") ||
+           api == QLatin1String("Manifest") || api == QLatin1String("Effect");
 }
 
 /// `Defined$` forms that name exactly this link's own targets: `Targeted` / `ThisTargetedCard` / `TargetedCard` with
@@ -1297,6 +1298,9 @@ void checkParams(const ScriptAbility &ability,
         }
         if (ability.api == QLatin1String("Cleanup")) {
             continue; // every Cleanup parameter clears state the server does not keep
+        }
+        if (ability.api == QLatin1String("Nothing") && key == QLatin1String("Defined")) {
+            continue; // an explicit no-op link: the card it names is never acted on
         }
         if (key == QLatin1String("XMin") || key == QLatin1String("XMax")) {
             // X-BOUNDS: a bound on the X a cost asks the player to announce. X is read from the payment

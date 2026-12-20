@@ -19,9 +19,8 @@ TEST(NothingApi, NothingBeforeBranchAndConditionGateIsSupportedAndSideParamsReje
 {
     CardFace chainFace;
     chainFace.abilities.append(ScriptAbility::parse("SP$ Nothing | SubAbility$ DBCheck"));
-    chainFace.svars.insert("DBCheck",
-                           "DB$ Branch | BranchConditionSVar$ X | BranchConditionSVarCompare$ GE1 | "
-                           "TrueSubAbility$ DBGain | FalseSubAbility$ DBLose");
+    chainFace.svars.insert("DBCheck", "DB$ Branch | BranchConditionSVar$ X | BranchConditionSVarCompare$ GE1 | "
+                                      "TrueSubAbility$ DBGain | FalseSubAbility$ DBLose");
     chainFace.svars.insert("X", "Count$Valid Creature.YouCtrl");
     chainFace.svars.insert("DBGain", "DB$ GainLife | LifeAmount$ 3");
     chainFace.svars.insert("DBLose", "DB$ LoseLife | Defined$ You | LifeAmount$ 1");
@@ -36,8 +35,10 @@ TEST(NothingApi, NothingBeforeBranchAndConditionGateIsSupportedAndSideParamsReje
     ASSERT_EQ(gs.abilities.size(), 1);
     EXPECT_TRUE(gs.abilities[0].supported) << gs.abilities[0].reasons.join(", ").toStdString();
 
-    for (const char *bad : {"DB$ Nothing | Defined$ You", "DB$ Nothing | RememberObjects$ Card.Self",
-                            "DB$ Nothing | MysteryParam$ 1"}) {
+    // The card a no-op names is never acted on, so Defined$ is read as harmless; an unknown parameter still
+    // stays manual.
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ Nothing | Defined$ You")).isEmpty());
+    for (const char *bad : {"DB$ Nothing | RememberObjects$ Card.Self", "DB$ Nothing | MysteryParam$ 1"}) {
         EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(bad)).isEmpty()) << bad;
     }
 }

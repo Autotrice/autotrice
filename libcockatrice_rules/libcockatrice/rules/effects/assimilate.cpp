@@ -3,10 +3,13 @@
 // "Assimilate target creature card from a graveyard" = put it onto the battlefield under the caster's control with a
 // +1/+1 counter; it is a Borg artifact creature and loses its other creature types. That is a graveyard-to-battlefield
 // `ChangeZone | GainControl$ True | WithCountersType$ P1P1 | StaticEffect$ <permanent animation>`, so the link is
-// rewritten to that and checked (and, on the server, resolved) as one. Only the targeted graveyard form is supported:
-// `TgtZone$ Graveyard | ValidTgts$ <creature selector>` with a plain target count. `Defined$` forms (a chosen or
-// remembered card), a battlefield target, and `TargetsForEachPlayer$` stay manual.
+// rewritten to that and checked (and, on the server, resolved) as one. The targeted graveyard form
+// (`TgtZone$ Graveyard | ValidTgts$ <creature selector>` with a plain target count) and the `Defined$` forms the
+// ChangeZone rewrite applies its animation and counter to (the card itself or a triggered card) are supported; a
+// battlefield target, a chosen or remembered card, both a target and Defined$, and `TargetsForEachPlayer$` stay
+// manual.
 
+#include "../defined_spec.h"
 #include "../effect_registry.h"
 
 namespace rules
@@ -54,16 +57,30 @@ QStringList checkAssimilate(const ScriptAbility &ability, bool playerChosen, con
     QStringList reasons;
     // What the rewrite supplies itself must not also be written on the link.
     for (const char *key : {"Origin", "Destination", "GainControl", "WithCountersType", "WithCountersAmount",
-                            "StaticEffect", "Defined", "RememberTargets", "TargetsForEachPlayer"}) {
+                            "StaticEffect", "RememberTargets", "TargetsForEachPlayer"}) {
         if (ability.has(QString::fromLatin1(key))) {
             reasons.append(QStringLiteral("param:Assimilate.%1").arg(QString::fromLatin1(key)));
         }
     }
-    if (!ability.has(QStringLiteral("ValidTgts"))) {
-        reasons.append(QStringLiteral("targets:Assimilate"));
-    }
-    if (ability.param(QStringLiteral("TgtZone")).trimmed() != QLatin1String("Graveyard")) {
-        reasons.append(QStringLiteral("param:Assimilate.TgtZone"));
+    const bool defined = ability.has(QStringLiteral("Defined"));
+    if (defined) {
+        // The defined card form names its card instead of an arrow. The rewritten ChangeZone
+        // applies the Borg animation and the +1/+1 counter only to the card itself or to a
+        // triggered card (Defined$ Self / TriggeredCard / TriggeredNewCard...); a chosen or
+        // remembered card, a target or an attached permanent is moved without them.
+        const DefinedSpec spec = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
+        if (ability.has(QStringLiteral("ValidTgts")) || !spec.isSupported() ||
+            (spec.kind != DefinedSpec::Self && spec.kind != DefinedSpec::Triggered &&
+             spec.kind != DefinedSpec::TriggeredNew)) {
+            reasons.append(QStringLiteral("param:Assimilate.Defined"));
+        }
+    } else {
+        if (!ability.has(QStringLiteral("ValidTgts"))) {
+            reasons.append(QStringLiteral("targets:Assimilate"));
+        }
+        if (ability.param(QStringLiteral("TgtZone")).trimmed() != QLatin1String("Graveyard")) {
+            reasons.append(QStringLiteral("param:Assimilate.TgtZone"));
+        }
     }
     if (!reasons.isEmpty()) {
         return reasons;
