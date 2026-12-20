@@ -132,10 +132,10 @@ TEST(TriggerAttacks, UnsupportedShapesNameTheirReason)
               QStringList{"trigger-param:AttackersDeclared.ValidAttackersAmount"});
     EXPECT_TRUE(reasons("Mode$ AttackersDeclared | ValidAttackers$ Creature | ValidAttackersAmount$ GE3 | Execute$ X")
                     .isEmpty());
-    EXPECT_EQ(reasons("Mode$ AttackersDeclared | AttackingPlayer$ Player.EnchantedBy | Execute$ X"),
+    EXPECT_EQ(reasons("Mode$ AttackersDeclared | AttackingPlayer$ Creature.YouCtrl | Execute$ X"),
               QStringList{"trigger-param:AttackersDeclared.AttackingPlayer"});
-    EXPECT_EQ(reasons("Mode$ AttackersDeclared | AttackedTarget$ Player.hasInitiative | Execute$ X"),
-              QStringList{"trigger-param:AttackersDeclared.AttackedTarget"});
+    EXPECT_EQ(reasons("Mode$ AttackersDeclaredOneTarget | AttackedTarget$ Opponent.lifeGTX | Execute$ X"),
+              QStringList{"trigger-param:AttackersDeclaredOneTarget.AttackedTarget"});
 }
 
 TEST(TriggerAttacks, BattleTargetIsAcceptedOnlyWhenListed)
