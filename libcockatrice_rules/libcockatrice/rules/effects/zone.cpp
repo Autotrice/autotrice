@@ -1163,7 +1163,7 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability,
                                           "Transformed",           "GainControl", "WithCountersType",
                                           "WithCountersAmount",    "Attacking",   "RememberChanged",
                                           "ForgetChanged",         "Imprint",     "AttachedTo",
-                                          "AttachedToPlayer"};
+                                          "AttachedToPlayer",      "Shuffle"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     if (ability.has(QStringLiteral("RememberChanged")) &&
         ability.param(QStringLiteral("RememberChanged")).trimmed() != QLatin1String("True")) {
@@ -1206,6 +1206,15 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability,
     }
     if (!destinations.contains(destination) || destination == origin) {
         reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
+    }
+    // CHANGEZONE-V4: `Shuffle$ True` on the named cards going into a library: the move shuffles each owner's library
+    // after the cards are put there (zone_handler's planCards reads it for a hand, graveyard or exile origin). It has
+    // nothing to shuffle for another destination, and `Shuffle$ False` changes nothing.
+    if (ability.has(QStringLiteral("Shuffle")) &&
+        (ability.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("True")
+             ? destination != QLatin1String("Library")
+             : ability.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("False"))) {
+        reasons.append(QStringLiteral("param:ChangeZone.Shuffle"));
     }
     const QString tapped = ability.param(QStringLiteral("Tapped"), QStringLiteral("False")).trimmed();
     if ((tapped != QLatin1String("True") && tapped != QLatin1String("False")) ||
