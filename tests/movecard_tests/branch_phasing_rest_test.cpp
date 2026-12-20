@@ -627,10 +627,12 @@ TEST(BranchPhasingRestSupport, TheAttackerConditionIsReadOnlyWhereTheAttackerIsT
                           "SVar:Gain:DB$ GainLife | LifeAmount$ 1\nSVar:X:TriggeredAttacker$Valid Card.Legendary\n";
     const QString head = "Name:T\nManaCost:G\nTypes:Creature Wolf\nPT:2/2\nT:Mode$ ";
     EXPECT_TRUE(supportOf(head + "Attacks" + chain).abilities.value(0).supported);
-    const rules::FaceSupport blocks = supportOf(head + "Blocks" + chain); // the triggering card is the blocker
+    // A Blocks trigger's card is the blocker, so the condition is not rewritten onto it; TriggeredAttacker is the
+    // creature blocked, which the offer record holds, so the plain form is read as it is.
+    const rules::FaceSupport blocks = supportOf(head + "Blocks" + chain);
     ASSERT_FALSE(blocks.abilities.isEmpty());
-    EXPECT_FALSE(blocks.abilities[0].supported);
-    EXPECT_TRUE(blocks.abilities[0].reasons.contains("param:Branch.BranchConditionSVar"));
+    EXPECT_TRUE(blocks.abilities[0].supported);
+    EXPECT_FALSE(blocks.abilities[0].reasons.contains("param:Branch.BranchConditionSVar"));
 }
 
 TEST_F(BranchPhasingRestTest, BranchTargetIsSharedByBothSides)
