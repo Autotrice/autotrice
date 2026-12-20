@@ -142,7 +142,7 @@ struct Parser
         const bool ok = spec.api == CopySpec::Api::CopySpellAbility
                             ? (spell.contains(value) || stack.contains(value) || validStackForm)
                         : spec.api == CopySpec::Api::Clone ? (clone.contains(value) || shared)
-                                                          : (permanent.contains(value) || shared);
+                                                           : (permanent.contains(value) || shared);
         if (!ok) {
             refuse(QStringLiteral("defined:%1.%2").arg(api, value));
         }
