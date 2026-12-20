@@ -419,8 +419,11 @@ QString castRestriction(Server_Game *game,
     return reason;
 }
 
-QString
-castTimingRefusal(Server_Game *game, const rules::CardScriptLibrary &library, int casterId, const Server_Card *spell)
+QString castTimingRefusal(Server_Game *game,
+                          const rules::CardScriptLibrary &library,
+                          int casterId,
+                          const Server_Card *spell,
+                          bool payingAltCost)
 {
     if (!game->getAutomateCardEffects() || spell->getFaceDown()) {
         return {};
@@ -437,9 +440,9 @@ castTimingRefusal(Server_Game *game, const rules::CardScriptLibrary &library, in
     if (types.contains(QLatin1String("Instant"))) {
         return {};
     }
-    // KW-SNEAK: a Sneak spell may be cast during the declare blockers step; whether it pays the Sneak cost (and
-    // returns an attacker) is checked when the cost is paid.
-    if (game->getActivePhase() == combat::DECLARE_BLOCKERS_PHASE) {
+    // KW-SNEAK: the declare blockers window belongs to the Sneak alternative cost, not to a Sneak card cast for its
+    // normal mana cost; whether the cost returns an attacker is checked when it is paid.
+    if (payingAltCost && game->getActivePhase() == combat::DECLARE_BLOCKERS_PHASE) {
         for (const QString &keyword : face->keywords) {
             if (rules::AltCastSpec::parse(keyword).kind == rules::AltCastSpec::Sneak) {
                 return {};

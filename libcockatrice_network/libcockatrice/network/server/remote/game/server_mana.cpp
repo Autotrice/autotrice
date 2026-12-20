@@ -2751,7 +2751,7 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
             attack.defenderCardId = record.ninjaDefenderCard;
             attack.enteredAttacking = record.ninjaEnteredAttacking;
             game->getCombat().setAttack(attack);
-            game->getCombat().clearNinjutsuDefender(record.cardId);
+            game->getCombat().clearNinjutsuDefender(player->getPlayerId(), record.cardId);
             combat::sendChanged(game, ges);
         }
         if (record.turnHistoryBefore) {
@@ -3899,7 +3899,8 @@ void applyAltPicks(Server_Game *game,
                 record.ninjaDefenderPlayer = attack->defenderPlayerId;
                 record.ninjaDefenderCard = attack->defenderCardId;
                 record.ninjaEnteredAttacking = attack->enteredAttacking;
-                game->getCombat().setNinjutsuDefender(abilityTokenId, attack->defenderPlayerId, attack->defenderCardId);
+                game->getCombat().setNinjutsuDefender(player->getPlayerId(), abilityTokenId, attack->defenderPlayerId,
+                                                      attack->defenderCardId);
             }
         }
         ResolveUndoStep step;

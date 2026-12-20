@@ -756,32 +756,24 @@ std::optional<PendingResolve> evaluateEtbBackupPrompt(Server_Game *game,
 }
 
 /// KW-SNEAK: a permanent cast for its Sneak cost enters tapped and attacking the defender of the attacker
-/// returned to pay for it (rule 508.4). The payment recorded the defender under the spell's id in the same map
-/// ninjutsu uses; the entry is dropped once the permanent has entered.
+/// returned to pay for it (rule 508.4). The payment recorded the payer and defender under the spell's id in the same
+/// map ninjutsu uses; the entry is dropped once the permanent has entered. Card ids are only unique per player, so
+/// the payer is part of the key and the lookup stays on the payer's battlefield.
 static void applySneakEnter(Server_Game *game, GameEventStorage &ges)
 {
     CombatState &combatState = game->getCombat();
     if (combatState.getNinjutsuDefenders().isEmpty()) {
         return;
     }
-    const QMap<int, QPair<int, int>> pending = combatState.getNinjutsuDefenders();
+    const QMap<QPair<int, int>, QPair<int, int>> pending = combatState.getNinjutsuDefenders();
     for (auto it = pending.cbegin(); it != pending.cend(); ++it) {
-        Server_Player *owner = nullptr;
-        Server_Card *card = nullptr;
-        for (Server_AbstractPlayer *participant : game->getPlayers()) {
-            auto *real = qobject_cast<Server_Player *>(participant);
-            Server_CardZone *table = real ? real->getZones().value(ZoneNames::TABLE, nullptr) : nullptr;
-            Server_Card *found = table ? table->getCard(it.key()) : nullptr;
-            if (found) {
-                owner = real;
-                card = found;
-                break;
-            }
-        }
-        if (!card || !owner) {
+        auto *owner = qobject_cast<Server_Player *>(game->getPlayers().value(it.key().first, nullptr));
+        Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE, nullptr) : nullptr;
+        Server_Card *card = table ? table->getCard(it.key().second) : nullptr;
+        if (!card) {
             continue; // still on the stack (or gone): not a permanent that entered
         }
-        combatState.clearNinjutsuDefender(it.key());
+        combatState.clearNinjutsuDefender(it.key().first, it.key().second);
         if (it.value().first < 0) {
             continue;
         }

@@ -323,6 +323,27 @@ protected:
         return nullptr;
     }
 
+    /// Moves the card with id @p id from @p player's hand or library to @p to and returns it.
+    static Server_Card *putById(Server_Player *player, int id, const char *to = ZoneNames::TABLE)
+    {
+        for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
+            const QList<Server_Card *> cards = zone(player, from)->getCards();
+            for (int i = 0; i < cards.size(); ++i) {
+                if (cards[i]->getId() != id) {
+                    continue;
+                }
+                CardToMove move;
+                // A hidden zone (the library) names the position; every other zone the card id.
+                move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : id);
+                GameEventStorage ges;
+                EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0),
+                          Response::RespOk);
+                return zone(player, to)->getCard(id);
+            }
+        }
+        return nullptr;
+    }
+
     static void move(Server_Player *player, Server_Card *card, const char *from, const char *to)
     {
         CardToMove cardToMove;
@@ -1468,6 +1489,72 @@ TEST_F(AltCostTest, TheSneakPickListsOnlyUnblockedAttackers)
     ASSERT_NE(prompt, nullptr);
     ASSERT_EQ(prompt->spec.options.size(), 1) << "the blocked attacker can't pay";
     EXPECT_EQ(prompt->spec.options.first().cardId, open->getId());
+}
+
+TEST_F(AltCostTest, SneakCardCastDuringDeclareBlockersForItsNormalCostIsRefusedByTiming)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *bear = put(p, "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    attack(bear); // declare blockers, with an unblocked attacker
+    CAST(spell, "Test Sneak", p);
+    setPool(p, "u", 1);
+    setPool(p, "x", 3); // its normal cost, {3}{U}
+    GameEventStorage ges;
+    Paid paid = pay(p, spell, ges); // no alt_cost: the printed keyword does not open the window
+    EXPECT_EQ(paid.code, Response::RespContextError);
+    EXPECT_TRUE(refusalNotice(ges).contains("sorcery speed")) << refusalNotice(ges).toStdString();
+}
+
+TEST_F(AltCostTest, SneakEnterUsesTheCastersPermanentNotAnOpponentsCardWithTheSameId)
+{
+    startGame();
+    game->setActivePlayer(1);
+    Server_Player *caster = players[1];
+    Server_Card *bear = put(caster, "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    game->setActivePhase(5);
+    {
+        Command_DeclareAttacker decl;
+        decl.set_card_id(bear->getId());
+        decl.set_defender_player_id(0);
+        decl.set_defender_card_id(-1);
+        decl.set_force(true);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(caster->cmdDeclareAttacker(decl, rc, ges), Response::RespOk);
+    }
+    {
+        GameEventStorage ges;
+        ASSERT_EQ(confirm(caster, Command_ConfirmCombat::ATTACKERS, ges), Response::RespOk);
+    }
+    game->setActivePhase(6);
+    {
+        GameEventStorage ges;
+        ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::BLOCKERS, ges), Response::RespOk);
+    }
+    CAST(spell, "Test Sneak", caster);
+    const int spellId = spell->getId();
+    // Card ids are only unique per player: the opponent has a permanent with the spell's id.
+    Server_Card *decoy = putById(players[0], spellId);
+    ASSERT_NE(decoy, nullptr) << "the opponent has a card with the same id";
+    setPool(caster, "u", 1);
+    setPool(caster, "g", 1);
+    GameEventStorage ges;
+    Paid asked = pay(caster, spell, ges, Pay{.alt = true});
+    ASSERT_FALSE(asked.response.paid());
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answer(caster, 0);
+    GameEventStorage resolveGes;
+    ASSERT_EQ(resolveCommand(caster, spell, resolveGes), Response::RespOk);
+    EXPECT_FALSE(decoy->getTapped()) << "the opponent's permanent is not the entering one";
+    EXPECT_FALSE(decoy->getAttacking());
+    Server_Card *entered = zone(caster, ZoneNames::TABLE)->getCard(spellId);
+    ASSERT_NE(entered, nullptr) << "the creature spell resolved onto the battlefield";
+    EXPECT_TRUE(entered->getTapped()) << "Sneak enters tapped";
+    EXPECT_TRUE(entered->getAttacking());
+    EXPECT_TRUE(game->getCombat().getNinjutsuDefenders().isEmpty()) << "the pending defender was used";
 }
 
 } // namespace
