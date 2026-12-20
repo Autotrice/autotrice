@@ -425,10 +425,11 @@ AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, co
     out.valid = true;
     out.evoke = line.param(QStringLiteral("Evoke")).trimmed() == QLatin1String("True");
     out.overload = line.param(QStringLiteral("Overload")).trimmed() == QLatin1String("True");
+    out.awaken = line.param(QStringLiteral("Awaken")).trimmed() == QLatin1String("True");
     static const QStringList known = {
         "Mode",        "ValidSA",         "ValidCard",         "ValidPlayer", "Cost",      "EffectZone",
         "Description", "IsPresent",       "PresentCompare",    "PresentZone", "Condition", "CheckSVar",
-        "SVarCompare", "CheckSecondSVar", "SecondSVarCompare", "Evoke",       "Overload",  "StackDescription"};
+        "SVarCompare", "CheckSecondSVar", "SecondSVarCompare", "Evoke",       "Overload",  "Awaken",      "StackDescription"};
     for (const auto &pair : line.params) {
         if (pair.first == QLatin1String("Announce")) {
             continue; // read below: a hint for X, which the cost itself must fill

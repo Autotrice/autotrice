@@ -252,11 +252,11 @@ protected:
         ASSERT_TRUE(c->setCount(value) || c->getCount() == value);
     }
 
-    static bool pay(Server_Player *player, const Server_Card *spell, int kicks)
+    static bool pay(Server_Player *player, const Server_Card *spell, bool awaken)
     {
         Command_PayCost cmd;
         cmd.set_card_id(spell->getId());
-        cmd.set_kicks(kicks);
+        cmd.set_alt_cost(awaken);
         ResponseContainer rc(0);
         GameEventStorage ges;
         if (player->cmdPayCost(cmd, rc, ges) != Response::RespOk) {
@@ -303,9 +303,8 @@ TEST_F(AwakenkwTest, AwakenedSpellPutsCountersOnTheLandAndAnimatesIt)
     game->setActivePhase(3);
     Server_Card *land = put(p, "Test Meadow");
     Server_Card *spell = put(p, "Test Awaken", ZoneNames::STACK);
-    setPool(p, "u", 1);
     setPool(p, "g", 1);
-    ASSERT_TRUE(pay(p, spell, 1));
+    ASSERT_TRUE(pay(p, spell, true));
     ASSERT_EQ(arrow(p, spell, land), Response::RespOk);
     const int before = handSize(p);
     GameEventStorage ges;
@@ -323,6 +322,19 @@ TEST_F(AwakenkwTest, AwakenedSpellPutsCountersOnTheLandAndAnimatesIt)
     EXPECT_EQ(plusCounters(land), 2);
 }
 
+TEST_F(AwakenkwTest, AwakenCostReplacesTheManaCost)
+{
+    startGame();
+    Server_Player *p = players[0];
+    game->setActivePhase(3);
+    Server_Card *spell = put(p, "Test Awaken", ZoneNames::STACK);
+    setPool(p, "u", 1);
+    setPool(p, "g", 1);
+    ASSERT_TRUE(pay(p, spell, true));
+    EXPECT_EQ(poolCounter(p, "u")->getCount(), 1) << "awaken {1} is paid instead of {U}, not on top of it";
+    EXPECT_EQ(poolCounter(p, "g")->getCount(), 0);
+}
+
 TEST_F(AwakenkwTest, UndoResolveTakesTheAwakeningBack)
 {
     startGame();
@@ -330,9 +342,8 @@ TEST_F(AwakenkwTest, UndoResolveTakesTheAwakeningBack)
     game->setActivePhase(3);
     Server_Card *land = put(p, "Test Meadow");
     Server_Card *spell = put(p, "Test Awaken", ZoneNames::STACK);
-    setPool(p, "u", 1);
     setPool(p, "g", 1);
-    ASSERT_TRUE(pay(p, spell, 1));
+    ASSERT_TRUE(pay(p, spell, true));
     ASSERT_EQ(arrow(p, spell, land), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
@@ -353,7 +364,7 @@ TEST_F(AwakenkwTest, NotAwakenedLeavesTheLandAlone)
     Server_Card *land = put(p, "Test Meadow");
     Server_Card *spell = put(p, "Test Awaken", ZoneNames::STACK);
     setPool(p, "u", 1);
-    ASSERT_TRUE(pay(p, spell, 0));
+    ASSERT_TRUE(pay(p, spell, false));
     const int before = handSize(p);
     GameEventStorage ges;
     ASSERT_EQ(resolve(p, spell, ges), Response::RespOk) << noticeText(ges).toStdString();
@@ -369,9 +380,8 @@ TEST_F(AwakenkwTest, AwakenedWithoutALandTargetChangesNothing)
     Server_Player *p = players[0];
     game->setActivePhase(3);
     Server_Card *spell = put(p, "Test Awaken", ZoneNames::STACK);
-    setPool(p, "u", 1);
     setPool(p, "g", 1);
-    ASSERT_TRUE(pay(p, spell, 1));
+    ASSERT_TRUE(pay(p, spell, true));
     const int before = handSize(p);
     GameEventStorage ges;
     (void)resolve(p, spell, ges);

@@ -191,6 +191,8 @@ struct AlternativeCostStatic
     bool evoke = false;
     /// `Overload$ True`: made by CardScript::parse from `K:Overload:<cost>`; paying it marks the spell overloaded
     bool overload = false;
+    /// `Awaken$ True`: made by CardScript::parse from `K:Awaken:<N>:<cost>`; paying it counts as the awakened (kicked) cast
+    bool awaken = false;
     /// `K:Prowl:<cost>` (CR 702.76): made by forSpell, not a script line. Usable only when a player was dealt combat
     /// damage this turn by a creature sharing a creature type with the spell (see prowlHolds).
     bool prowl = false;
