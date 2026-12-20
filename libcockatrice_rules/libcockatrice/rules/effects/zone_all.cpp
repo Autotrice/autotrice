@@ -28,9 +28,9 @@ bool selectorXReadable(const QMap<QString, QString> *svars)
 /// links that read no library card may follow.
 bool shuffleChainSafe(const ScriptAbility &ability, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> safe = {"Draw",       "GainLife",      "LoseLife",   "Fog",        "Cleanup",
-                                       "Nothing",    "SetLife",       "Untap",      "Tap",        "Effect",
-                                       "PutCounter", "RemoveCounter", "DealDamage", "Bookkeeping"};
+    static const QSet<QString> safe = {"Draw",       "GainLife",      "LoseLife",   "Fog",         "Cleanup",
+                                       "Nothing",    "SetLife",       "Untap",      "Tap",         "Effect",
+                                       "PutCounter", "RemoveCounter", "DealDamage", "Bookkeeping", "EndTurn"};
     QString next = ability.param(QStringLiteral("SubAbility")).trimmed();
     for (int depth = 0; !next.isEmpty(); ++depth) {
         if (!svars || !svars->contains(next) || depth >= 8) {
@@ -99,7 +99,8 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
     static const QSet<QString> allowed = {
         "ChangeType", "Origin",          "Destination",     "GainControl", "ValidTgts",
         "Shuffle",    "RememberChanged", "LibraryPosition", "RandomOrder", "UseAllOriginZones",
-        "Tapped",     "Defined",         "TargetMin",       "TargetMax",   "Duration"};
+        "Tapped",     "Defined",         "TargetMin",       "TargetMax",   "Duration",
+        "AtEOT"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     // Defined$ You / Opponent / Player: whose zone is acted on (the caster's, each opponent's, every player's).
     // Q2a: the player an earlier link targeted (Targeted / TargetedController / ParentTarget) and the trigger's
@@ -109,8 +110,8 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
         const QString who = ability.param(QStringLiteral("Defined")).trimmed();
         const PlayerSpec spec = PlayerSpec::parse(who);
         // Q8a: a RepeatEach iteration's player is a resolved player form, like You/Opponent/Player.
-        const bool namedPlayer = who == QLatin1String("You") || who == QLatin1String("Opponent") ||
-                                 who == QLatin1String("Player") || isRememberedPlayer(who);
+        const bool namedPlayer = who == QLatin1String("You") || spec.kind == PlayerSpec::Kind::Each ||
+                                 spec.kind == PlayerSpec::Kind::Opponents || isRememberedPlayer(who);
         const bool chainPlayer = who == QLatin1String("Targeted") || who == QLatin1String("TargetedPlayer") ||
                                  who == QLatin1String("TargetedController") || who == QLatin1String("ParentTarget") ||
                                  spec.usesTriggered();
@@ -146,6 +147,11 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
             ability.has(QStringLiteral("GainControl"))) {
             reasons.append(QStringLiteral("param:ChangeZoneAll.Duration"));
         }
+    }
+    // AtEOT$: only a move onto the battlefield leaves permanents for the end step to clean up.
+    if (ability.has(QStringLiteral("AtEOT")) &&
+        (!spec.hasDestination || spec.destination != ZoneMoveSpec::Zone::Battlefield)) {
+        reasons.append(QStringLiteral("param:ChangeZoneAll.AtEOT"));
     }
     // Tapped$ True: the cards enter the battlefield tapped, from a graveyard, exile or hand.
     if (ability.has(QStringLiteral("Tapped")) &&

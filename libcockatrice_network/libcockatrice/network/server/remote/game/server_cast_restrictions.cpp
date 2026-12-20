@@ -3,6 +3,7 @@
 #include "server_abilities.h"
 #include "server_card.h"
 #include "server_cardzone.h"
+#include "server_combat.h"
 #include "server_effect_statics.h"
 #include "server_eval_cache.h"
 #include "server_game.h"
@@ -13,10 +14,12 @@
 #include "server_rules_support.h"
 
 #include <functional>
+#include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cast_restriction.h>
 #include <libcockatrice/rules/cost.h>
+#include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/turn_history.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -417,8 +420,11 @@ QString castRestriction(Server_Game *game,
     return reason;
 }
 
-QString
-castTimingRefusal(Server_Game *game, const rules::CardScriptLibrary &library, int casterId, const Server_Card *spell)
+QString castTimingRefusal(Server_Game *game,
+                          const rules::CardScriptLibrary &library,
+                          int casterId,
+                          const Server_Card *spell,
+                          bool payingAltCost)
 {
     if (!game->getAutomateCardEffects() || spell->getFaceDown()) {
         return {};
@@ -431,9 +437,42 @@ castTimingRefusal(Server_Game *game, const rules::CardScriptLibrary &library, in
     if (const QString why = spellPhaseRefusal(game, *face, spell->getName()); !why.isEmpty()) {
         return why;
     }
+    // CAST-SVAR: "Cast this spell only if ..." (CheckSVar$ / SVarCompare$ on the SP line) is measured when the spell
+    // is cast, like an activated ability's activation gate (server_abilities). A gate the board can't judge now
+    // (Unknown) lets the cast through: the players resolve it by hand.
+    for (const rules::ScriptAbility &line : face->abilities) {
+        if (line.kind != QLatin1String("SP")) {
+            continue;
+        }
+        const rules::StaticCondition gate = rules::StaticCondition::parseParams(line);
+        if (!gate.conditional || !gate.isSupported()) {
+            continue;
+        }
+        Server_Player *caster =
+            spell->getZone() ? qobject_cast<Server_Player *>(spell->getZone()->getPlayer()) : nullptr;
+        if (!caster) {
+            break;
+        }
+        const QList<Server_Player *> players = serverrules::livePlayers(game);
+        const rules::BoardView board = serverrules::buildBoard(players, library, caster, spell,
+                                                               serverrules::anyTypeChangingStatic(players, library));
+        if (gate.evaluate(gate.measure(board, face->svars)) == rules::Match::No) {
+            return QStringLiteral("%1 can't be cast now (its condition is not met)").arg(spell->getName());
+        }
+        break;
+    }
     const QStringList types = face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
     if (types.contains(QLatin1String("Instant"))) {
         return {};
+    }
+    // KW-SNEAK: the declare blockers window belongs to the Sneak alternative cost, not to a Sneak card cast for its
+    // normal mana cost; whether the cost returns an attacker is checked when it is paid.
+    if (payingAltCost && game->getActivePhase() == combat::DECLARE_BLOCKERS_PHASE) {
+        for (const QString &keyword : face->keywords) {
+            if (rules::AltCastSpec::parse(keyword).kind == rules::AltCastSpec::Sneak) {
+                return {};
+            }
+        }
     }
     constexpr int mainPhase1 = 3;
     constexpr int mainPhase2 = 9;

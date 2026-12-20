@@ -113,7 +113,9 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
     const bool definedHand = definedMode && definedCards.startsWith(QLatin1String("ValidHand "));
     // Random: the server picks (never the client). RevealYouChoose/LookYouChoose/YouChoose: the effect's
     // controller picks from the affected player's hand instead of that player.
-    const bool randomPick = discardMode == QLatin1String("Random");
+    // Discard's Mode$ Random, or a Sacrifice's `Random$ True`: the cards are drawn from the candidates on the server.
+    const bool randomPick = discardMode == QLatin1String("Random") ||
+                            (!discard && link.param(QStringLiteral("Random")).trimmed() == QLatin1String("True"));
     const bool casterChooses = discardMode == QLatin1String("RevealYouChoose") ||
                                discardMode == QLatin1String("LookYouChoose") ||
                                discardMode == QLatin1String("YouChoose");
@@ -517,6 +519,7 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
             if (!chosen.isEmpty()) {
                 Step step{Step::Discard, {p}, 0};
                 step.discarded = chosen;
+                step.causeControllerId = caster->getPlayerId(); // ValidCause$: this link's spell or ability
                 // F2-5: a card two replacement lines move differently (madness against exile, exile against hand):
                 // its owner picks the result now, before anything changes (the card is hidden: only the owner asks).
                 for (Server_Card *c : chosen) {
@@ -695,7 +698,7 @@ void executeDiscardStep(Server_Game *game, const Step &step, GameEventStorage &g
         if (!deckZone->getCards().isEmpty()) {
             // Still discarded (CR 701.9c): the discard triggers see it.
             topNames.append(deckZone->getCards().first()->getName());
-            game->noteDiscard(deckZone->getCards().first(), p->getPlayerId());
+            game->noteDiscard(deckZone->getCards().first(), p->getPlayerId(), step.causeControllerId);
         }
     }
     if (!topNames.isEmpty()) {
@@ -706,7 +709,7 @@ void executeDiscardStep(Server_Game *game, const Step &step, GameEventStorage &g
         if (exiledInstead.contains(step.discarded.at(k)) && exileZone->getCard(id)) {
             // Exiled instead, but still discarded (CR 701.9c): the discard triggers see it, as for madness.
             undoStep.discardedCardIds.append(id);
-            game->noteDiscard(exileZone->getCard(id), p->getPlayerId());
+            game->noteDiscard(exileZone->getCard(id), p->getPlayerId(), step.causeControllerId);
             continue;
         }
         Server_Card *gone = grave->getCard(id);
@@ -717,7 +720,7 @@ void executeDiscardStep(Server_Game *game, const Step &step, GameEventStorage &g
         }
         if (gone) {
             undoStep.discardedCardIds.append(id);
-            game->noteDiscard(gone, p->getPlayerId());
+            game->noteDiscard(gone, p->getPlayerId(), step.causeControllerId);
         }
     }
     if (!madnessCards.isEmpty()) {

@@ -3,6 +3,7 @@
 #include "effect_support.h"
 #include "server_card.h"
 #include "server_cardzone.h"
+#include "server_counter.h"
 #include "server_effect_statics.h"
 #include "server_game.h"
 #include "server_gap_recorder.h"
@@ -115,6 +116,20 @@ std::optional<QList<Server_Card *>> rememberedCardsOf(const EffectPlanContext &c
 
 namespace
 {
+/// Filters @p card through the selector of a filtered Defined$ form (`Remembered.Creature`, `Targeted.Artifact`),
+/// judged against the board as it is planned. Yes when the form has no filter (or the facts are not built).
+rules::Match filterMatch(const rules::DefinedSpec &spec, const EffectPlanContext &ctx, Server_Card *card)
+{
+    if (spec.selector.source.isEmpty() || !ctx.library) {
+        return rules::Match::Yes;
+    }
+    Server_CardZone *cardZone = card ? card->getZone() : nullptr;
+    auto *cardHolder = cardZone ? qobject_cast<Server_Player *>(cardZone->getPlayer()) : nullptr;
+    return spec.selector.matches(serverrules::factsOf(
+        *ctx.library, card, cardHolder == ctx.caster, ctx.sourcePermanent && card == ctx.sourcePermanent,
+        ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card));
+}
+
 QString resolveCardsIn(const rules::DefinedSpec &spec,
                        const EffectPlanContext &ctx,
                        const QString &zoneName,
@@ -210,6 +225,15 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             for (const EffectTarget &each : named) {
                 if (!each.card) {
                     return QStringLiteral("this spell targets a player, not a card");
+                }
+                // A filtered target list (`Targeted.Creature`): keep only the target cards matching it.
+                const rules::Match m = filterMatch(spec, ctx, each.card);
+                if (m == rules::Match::Unknown) {
+                    return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
+                        .arg(nameOf(each.card), spec.form);
+                }
+                if (m == rules::Match::No) {
+                    continue;
                 }
                 if (const QString reason = add(each.card); !reason.isEmpty()) {
                     return reason;
@@ -345,12 +369,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 }
                 if (!spec.selector.source.isEmpty() && ctx.library) {
                     // A filtered remembering (`Remembered.Creature`): keep only what matches now.
-                    Server_CardZone *cardZone = card ? card->getZone() : nullptr;
-                    auto *cardHolder = cardZone ? qobject_cast<Server_Player *>(cardZone->getPlayer()) : nullptr;
-                    const rules::Match m = spec.selector.matches(
-                        serverrules::factsOf(*ctx.library, card, cardHolder == ctx.caster,
-                                             ctx.sourcePermanent && card == ctx.sourcePermanent,
-                                             ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card));
+                    const rules::Match m = filterMatch(spec, ctx, card);
                     if (m == rules::Match::Unknown) {
                         return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
                             .arg(nameOf(card), spec.form);
@@ -850,6 +869,98 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
             for (Server_Player *p : ctx.players) {
                 if (history->lifeLost.value(p->getPlayerId()) > 0) {
                     out.append(p);
+                }
+            }
+            return {};
+        }
+        case Kind::SourceController: {
+            // The source's controller: a permanent on the battlefield, else the caster of the spell or ability.
+            Server_Player *sourceController = controllerOf(ctx.sourcePermanent);
+            one(sourceController ? sourceController : ctx.caster);
+            return {};
+        }
+        case Kind::CardOwner: {
+            // The owner of the source card (the permanent that triggered, or the spell on the stack).
+            Server_Card *source = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
+            Server_Player *holder = controllerOf(source);
+            one(holder ? effectsupport::cardOwner(ctx.game, source, holder) : ctx.caster);
+            return {};
+        }
+        case Kind::ActivePlayer:
+            if (ctx.game) {
+                byId(ctx.game->getActivePlayer());
+            }
+            return {};
+        case Kind::NextPlayerToYourRight: {
+            // Seats are player id order (the turn order walks them), so the player to the caster's right is the seat
+            // before it. One player only: the caster must be seated.
+            QList<Server_Player *> seats;
+            for (Server_Player *p : ctx.players) {
+                if (p && !p->getConceded()) {
+                    seats.append(p);
+                }
+            }
+            std::sort(seats.begin(), seats.end(), [](const Server_Player *a, const Server_Player *b) {
+                return a->getPlayerId() < b->getPlayerId();
+            });
+            const int at = seats.indexOf(ctx.caster);
+            if (at >= 0 && seats.size() > 1) {
+                one(seats[(at + int(seats.size()) - 1) % seats.size()]);
+            }
+            return {};
+        }
+        case Kind::ChoosingPlayer:
+            // The player making the choice. Only the caster's own choice is modelled: a Chooser$ naming another
+            // player keeps the whole line manual (Charm.Chooser is not read), so nothing else reaches here.
+            one(ctx.caster);
+            return {};
+        case Kind::IsCorrupted:
+        case Kind::AtMaxSpeed:
+        case Kind::NotAtMaxSpeed:
+        case Kind::ControlsCreature:
+        case Kind::ControlsPermanent: {
+            if (!ctx.game) {
+                return QStringLiteral("Defined$ %1 needs the board; resolve it by hand").arg(spec.form);
+            }
+            for (Server_Player *p : ctx.players) {
+                if (!p || p->getConceded()) {
+                    continue;
+                }
+                const bool you = p == ctx.caster;
+                if ((spec.base == Kind::You && !you) || (spec.base == Kind::Opponents && you)) {
+                    continue;
+                }
+                bool matches = true;
+                if (spec.kind == Kind::IsCorrupted) {
+                    const Server_Counter *poison = p->getCounters().value(p->getPoisonCounterId(), nullptr);
+                    matches = poison && poison->getCount() >= 3; // corrupted is three or more poison counters
+                } else if (spec.kind == Kind::AtMaxSpeed || spec.kind == Kind::NotAtMaxSpeed) {
+                    matches = p->hasMaxSpeed() == (spec.kind == Kind::AtMaxSpeed);
+                } else {
+                    matches = false;
+                    if (!ctx.library) {
+                        return QStringLiteral("Defined$ %1 needs the card scripts; resolve it by hand").arg(spec.form);
+                    }
+                    for (Server_Card *card : serverrules::permanentsOf(p)) {
+                        const rules::CardFacts facts = serverrules::factsOf(
+                            *ctx.library, card, true, card == ctx.sourcePermanent, false, ctx.sourcePermanent);
+                        if (spec.kind == Kind::ControlsCreature && !facts.types.contains(QLatin1String("Creature"))) {
+                            continue;
+                        }
+                        const rules::Match match = spec.selector.matches(facts);
+                        if (match == rules::Match::Yes) {
+                            matches = true;
+                            break;
+                        }
+                        if (match == rules::Match::Unknown) {
+                            return QStringLiteral("can't tell whether %1 controls a matching permanent; resolve "
+                                                  "it by hand")
+                                .arg(p->getPlayerName());
+                        }
+                    }
+                }
+                if (matches) {
+                    one(p);
                 }
             }
             return {};

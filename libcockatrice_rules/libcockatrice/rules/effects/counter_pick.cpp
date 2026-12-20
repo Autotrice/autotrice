@@ -97,8 +97,8 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
     if (ability.api == QLatin1String("AddOrRemoveCounter")) {
         // The player chooses to put counters on or take them off one permanent: a fixed kind, or (no CounterType$ /
         // Any) one of the kinds already there. One targeted permanent (ValidTgts$).
-        static const QSet<QString> addOrRemoveAllowed = {"CounterType", "CounterNum", "ValidTgts", "TargetMin",
-                                                         "TargetMax"};
+        static const QSet<QString> addOrRemoveAllowed = {"CounterType", "CounterNum", "ValidTgts",
+                                                         "TargetMin",   "TargetMax",  "Defined"};
         QStringList out = checkLinkParams(ability, addOrRemoveAllowed, playerChosen, svars);
         const QString type = ability.param(QStringLiteral("CounterType")).trimmed();
         if (type == QLatin1String("All") || type == QLatin1String("EachNotOn") ||
@@ -116,8 +116,9 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
             if (TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
                 out.append(QStringLiteral("valid:Player"));
             }
-        } else {
-            // Defined$ Self is still refused by the shared Defined$ check (it reads cards only for the built-in table).
+        } else if (!ability.has(QStringLiteral("Defined"))) {
+            // Defined$ names the one permanent (Self is still the effect's own); the shared Defined$ check
+            // judges the form.
             out.append(QStringLiteral("targets:AddOrRemoveCounter"));
         }
         return out;

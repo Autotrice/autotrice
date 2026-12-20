@@ -231,6 +231,17 @@ const char *kScripts[][2] = {
     {"parentpump", "Name:Test Parent Pumper\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
                    "A:AB$ Pump | Cost$ 0 | ValidTgts$ Creature | NumAtt$ 1 | SubAbility$ DB\n"
                    "SVar:DB:DB$ Pump | Defined$ ParentTarget | NumAtt$ 2\n"},
+    // T5a target interplay: a filtered target list keeps only the matching target cards. The pump has no target of
+    // its own, so it reads the earlier link's target through Defined$.
+    {"filterpump", "Name:Test Filter Pumper\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+                   "A:AB$ TargetOnly | Cost$ 0 | ValidTgts$ Creature | SubAbility$ DB\n"
+                   "SVar:DB:DB$ Pump | Defined$ Targeted.Creature | NumAtt$ 2\n"},
+    {"rockfilterpump", "Name:Test Rock Filter Pumper\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+                       "A:AB$ TargetOnly | Cost$ 0 | ValidTgts$ Creature | SubAbility$ DB\n"
+                       "SVar:DB:DB$ Pump | Defined$ Targeted.Artifact | NumAtt$ 2\n"},
+    {"parentfilterpump", "Name:Test Parent Filter Pumper\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+                         "A:AB$ TargetOnly | Cost$ 0 | ValidTgts$ Creature | SubAbility$ DB\n"
+                         "SVar:DB:DB$ Pump | Defined$ ParentTarget.Creature | NumAtt$ 2\n"},
     {"effectsourcepump", "Name:Test Effect Source Pumper\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
                          "A:AB$ Pump | Cost$ 0 | Defined$ EffectSource | NumAtt$ 1\n"},
     {"chosenbolt", "Name:Test Chosen Bolt\nManaCost:1 R\nTypes:Sorcery\n"
@@ -292,8 +303,9 @@ std::string makeDeck()
                              "Test Own Watcher"}) {
         deck.addCard(name, "main");
     }
-    for (const char *name : {"Test Rock", "Test This Pumper", "Test Parent Pumper", "Test Effect Source Pumper",
-                             "Test Chosen Bolt", "Test Chosen Sacrificer"}) {
+    for (const char *name :
+         {"Test Rock", "Test This Pumper", "Test Parent Pumper", "Test Effect Source Pumper", "Test Chosen Bolt",
+          "Test Chosen Sacrificer", "Test Filter Pumper", "Test Rock Filter Pumper", "Test Parent Filter Pumper"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -1753,6 +1765,35 @@ TEST_F(DefinedResolverTest, ParentTargetPumpsTheEarlierTarget)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(bear->getPT(), "5/2");
+}
+
+// T5a target interplay: `Targeted.<selector>` / `ParentTarget.<selector>` keep only the matching target cards.
+TEST_F(DefinedResolverTest, FilteredTargetsKeepOnlyTheMatchingCards)
+{
+    startGame();
+    Server_Card *pumper = put(players[0], "Test Filter Pumper", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *token = activate(players[0], pumper, 0);
+    ASSERT_EQ(arrow(players[0], token, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(bear->getPT(), "4/2");
+
+    Server_Card *rockPumper = put(players[0], "Test Rock Filter Pumper", ZoneNames::TABLE);
+    Server_Card *other = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *rockToken = activate(players[0], rockPumper, 0);
+    ASSERT_EQ(arrow(players[0], rockToken, other), Response::RespOk);
+    GameEventStorage filtered;
+    ASSERT_EQ(resolve(players[0], rockToken, filtered), Response::RespOk) << refusalOf(filtered).toStdString();
+    EXPECT_EQ(other->getPT(), "2/2") << "the artifact filter drops the bear";
+
+    Server_Card *parentPumper = put(players[0], "Test Parent Filter Pumper", ZoneNames::TABLE);
+    Server_Card *third = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *parentToken = activate(players[0], parentPumper, 0);
+    ASSERT_EQ(arrow(players[0], parentToken, third), Response::RespOk);
+    GameEventStorage parent;
+    ASSERT_EQ(resolve(players[0], parentToken, parent), Response::RespOk) << refusalOf(parent).toStdString();
+    EXPECT_EQ(third->getPT(), "4/2") << "the filtered ParentTarget keeps the matching parent target";
 }
 
 TEST_F(DefinedResolverTest, DealDamageReadsTheChosenCardAndUndoRestores)

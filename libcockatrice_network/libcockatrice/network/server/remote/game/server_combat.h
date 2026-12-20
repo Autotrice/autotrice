@@ -77,10 +77,11 @@ private:
     QList<CombatIssue> issues_;
     QList<QPair<int, int>> attackOffers_;
     QList<QPair<int, int>> blockOffers_;
-    /// KW-NINJUTSU: ability token id (on the activator's stack) -> (defender player id, defender card id) of the
-    /// attacker returned to pay for it; the card put onto the battlefield attacks the same defender. Per combat, so it
-    /// clears with it.
-    QMap<int, QPair<int, int>> ninjutsuDefenders_;
+    /// KW-NINJUTSU / KW-SNEAK: (payer player id, card id) (an ability token on the activator's stack, or a spell cast
+    /// for its Sneak cost) -> (defender player id, defender card id) of the attacker returned to pay for it; the card
+    /// put onto the battlefield attacks the same defender. Card ids are only unique per player, so the payer is part of
+    /// the key. Per combat, so it clears with it.
+    QMap<QPair<int, int>, QPair<int, int>> ninjutsuDefenders_;
 
 public:
     /// The trigger tokens (player id, card id) confirming the attackers offered; unconfirming removes them.
@@ -139,17 +140,17 @@ public:
     {
         return tappedByDeclare_;
     }
-    const QMap<int, QPair<int, int>> &getNinjutsuDefenders() const
+    const QMap<QPair<int, int>, QPair<int, int>> &getNinjutsuDefenders() const
     {
         return ninjutsuDefenders_;
     }
-    void setNinjutsuDefender(int tokenId, int defenderPlayerId, int defenderCardId)
+    void setNinjutsuDefender(int payerId, int tokenId, int defenderPlayerId, int defenderCardId)
     {
-        ninjutsuDefenders_.insert(tokenId, {defenderPlayerId, defenderCardId});
+        ninjutsuDefenders_.insert({payerId, tokenId}, {defenderPlayerId, defenderCardId});
     }
-    void clearNinjutsuDefender(int tokenId)
+    void clearNinjutsuDefender(int payerId, int tokenId)
     {
-        ninjutsuDefenders_.remove(tokenId);
+        ninjutsuDefenders_.remove({payerId, tokenId});
     }
     const CombatAttack *findAttack(int attackerPlayerId, int attackerCardId) const;
     /// Adds the attack, or retargets the one by the same attacker.

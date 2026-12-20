@@ -1,5 +1,6 @@
 #include "effect_support.h"
 
+#include "defined_resolver.h"
 #include "effects/link_condition_gate.h"
 #include "effects/replacement_order.h"
 #include "server_cant_actions.h"
@@ -29,6 +30,7 @@
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/cant_prevent_static.h>
@@ -488,6 +490,11 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary,
         board.giftPromised =
             ctx.spell->getGiftPromisedTo() >= 0; // recorded by CostPayer; a manual cast leaves it unknown
     }
+    if (ctx.spell && ctx.spell->getZone() && ctx.spell->getZone()->getName() == QLatin1String(ZoneNames::STACK)) {
+        // Count$Madness: the state lasts while the card is on the stack, so an off-stack permanent stays unknown
+        // instead of reading a wrong "no".
+        board.madnessCast = ctx.spell->getMadness() == Server_Card::MadnessCast;
+    }
     if (ctx.spell) {
         // COST-PAID-LKI: what the ability's cost sacrificed, discarded or exiled from a graveyard, recorded by
         // CostPayer; unset for a manual payment.
@@ -656,6 +663,29 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary,
             }
         }
     }
+    // The player sets a `PlayerCountDefinedTriggered...$` operand names: the attacked player, the triggering card's
+    // owner, the controller of the damage source, and every player but the trigger's target.
+    if (ctx.spell && ctx.spell->isOfferedTrigger()) {
+        const TriggerEventRecord &event = ctx.spell->getOfferedEvent();
+        if (event.defendingPlayer >= 0) {
+            board.triggeredAttackedTargetId = event.defendingPlayer;
+        }
+        if (event.owner >= 0) {
+            board.triggeredCardOwnerId = event.owner;
+        }
+        if (event.damageSourceController >= 0) {
+            board.triggeredSourceControllerId = event.damageSourceController;
+        }
+        if (event.damagedPlayer >= 0) {
+            QList<int> others;
+            for (const Server_Player *p : ctx.players) {
+                if (p->getPlayerId() != event.damagedPlayer) {
+                    others.append(p->getPlayerId());
+                }
+            }
+            board.nonTriggeredTargetIds = others;
+        }
+    }
     if (ctx.caster) {
         if (const Server_Counter *life = ctx.caster->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
             board.yourLife = life->getCount();
@@ -704,6 +734,22 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary,
         board.targetedControllerHand = sizeOf(ZoneNames::HAND);
         board.targetedControllerLibrary = sizeOf(ZoneNames::DECK);
         board.targetedControllerGraveyard = sizeOf(ZoneNames::GRAVE);
+        for (const Server_Counter *counter : ctx.targetedController->getCounters()) {
+            board.targetedControllerCounters.insert(counter->getName().toLower(), counter->getCount());
+        }
+        if (const Server_CardZone *grave = ctx.targetedController->getZones().value(ZoneNames::GRAVE)) {
+            QList<rules::CardFacts> cards;
+            for (const Server_Card *card : grave->getCards()) {
+                rules::CardFacts facts = serverrules::factsOf(library, card, ctx.targetedController == ctx.caster);
+                facts.ownerKnown = true; // a graveyard belongs to its owner
+                facts.youOwn = ctx.targetedController == ctx.caster;
+                cards.append(facts);
+            }
+            board.targetedControllerGraveyardCards = cards;
+        }
+        if (ctx.targetedController->getGame() && ctx.targetedController->getGame()->getAutomateCardEffects()) {
+            board.targetedControllerSpeed = ctx.targetedController->getSpeed();
+        }
     }
     if (ctx.spell && ctx.spell->isOfferedTrigger()) {
         const TriggerEventRecord &event = ctx.spell->getOfferedEvent();
@@ -764,6 +810,19 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary,
     if (ctx.remembered && ctx.remembered->chosenNumber) {
         board.chosenNumber = ctx.remembered->chosenNumber;
     }
+    // The players "Remembered" names, for `PlayerCountRemembered$<prop>`: the ones an earlier Discard of this
+    // resolve remembered, else the ones the source permanent stored.
+    if (ctx.remembered && ctx.remembered->playersProduced) {
+        QList<int> ids;
+        for (const Server_Player *player : ctx.remembered->players) {
+            if (player) {
+                ids.append(player->getPlayerId());
+            }
+        }
+        board.rememberedPlayerIds = ids;
+    } else if (source && source->isRememberedKnown()) {
+        board.rememberedPlayerIds = source->getRememberedPlayers();
+    }
     if (ctx.remembered && ctx.remembered->highestDiscarded >= 0) {
         board.highestDiscarded = ctx.remembered->highestDiscarded;
     }
@@ -782,6 +841,38 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary,
         board.remembered = list;
         board.rememberedAmount = ctx.remembered->amount;
     }
+    // ChosenCard$...: the cards Defined$ ChosenCard names, resolved by the same reader (a ChooseCard link's picks,
+    // else the ones the source permanent keeps). An empty list is a real zero; a refusal leaves it unknown.
+    {
+        QList<EffectTarget> chosen;
+        if (definedresolver::resolveCardsAnywhere(rules::DefinedSpec::parse(QStringLiteral("ChosenCard")), ctx, chosen)
+                .isEmpty()) {
+            QList<rules::CardFacts> list;
+            for (const EffectTarget &target : chosen) {
+                if (!target.card) {
+                    continue;
+                }
+                const bool mine = target.card->getZone() && target.card->getZone()->getPlayer() == ctx.caster;
+                rules::CardFacts facts = serverrules::factsOf(library, target.card, mine);
+                if (target.card->getFaceDown()) {
+                    facts.typesKnown = false;
+                    facts.powerKnown = false;
+                    facts.cmcKnown = false;
+                }
+                list.append(facts);
+            }
+            board.chosenCards = list;
+        }
+    }
+    // Revealed$...: the cards an earlier link revealed and remembered (RememberRevealed$).
+    if (ctx.remembered && ctx.remembered->produced && ctx.remembered->revealed) {
+        QList<rules::CardFacts> list;
+        for (const Server_Card *card : ctx.remembered->cards) {
+            const bool mine = card->getZone() && card->getZone()->getPlayer() == ctx.caster;
+            list.append(serverrules::factsOf(library, card, mine));
+        }
+        board.revealedCards = list;
+    }
     if (ctx.targetCard) {
         rules::CardFacts target = serverrules::factsOf(library, ctx.targetCard, ctx.targetController == ctx.caster);
         // A guarded step that runs after an earlier link moved the target reads what it last was on the battlefield.
@@ -797,6 +888,12 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary,
         board.targetedCard = target;
         if (target.powerKnown) {
             board.targetPower = target.power + (ctx.plannedPowerDelta ? ctx.plannedPowerDelta(ctx.targetCard) : 0);
+        }
+        // Targeted$TotalDamageReceivedThisTurn: the turn history's per-object damage record, keyed like the attack
+        // record. A truncated history may have lost entries, so it answers nothing then.
+        if (board.turnHistory && !board.turnHistory->damageTruncated) {
+            board.targetedDamageReceivedThisTurn = board.turnHistory->damageReceived.value(
+                qMakePair(reinterpret_cast<quintptr>(ctx.targetCard), ctx.targetCard->getZoneChanges()));
         }
     }
     if (ctx.parentTargetCard) {
@@ -828,6 +925,11 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary,
                 ctx.game->getActivePlayer() == ctx.caster->getPlayerId() && (phase == 3 || phase == 9);
         }
         board.isNight = ctx.game->getDayTime() == Server_Game::DayTime::Night;
+    }
+    if (rng) {
+        // Count$Random.A.B: the game's RNG rolls the range when the amount is read. Tests and tools without one
+        // leave the callback unset, so the amount stays manual instead of guessing.
+        board.randomBetween = [](int min, int max) { return static_cast<int>(rng->rand(min, max)); };
     }
     return board;
 }

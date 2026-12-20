@@ -3823,11 +3823,13 @@ bool Servatrice_DatabaseInterface::setServerIcon(int serverId,
 
     QSqlQuery *query = prepareQuery(
         "insert into {prefix}_server_icon (id_server, icon_png, icon_url, icon_hash, updated_at, updated_by) "
-        "values (:id_server, :icon_png, :icon_url, :icon_hash, NOW(), :updated_by) "
+        "values (:id_server, :icon_png, coalesce(:icon_url, ''), :icon_hash, NOW(), coalesce(:updated_by, '')) "
         "on duplicate key update icon_png = values(icon_png), icon_url = values(icon_url), "
         "icon_hash = values(icon_hash), updated_at = values(updated_at), updated_by = values(updated_by)");
     query->bindValue(":id_server", serverId);
     query->bindValue(":icon_png", png.isEmpty() ? QVariant() : QVariant(png));
+    // Qt binds a null QString as SQL NULL, and an uploaded icon has no URL: icon_url is NOT NULL, so without the
+    // coalesce every upload failed with "Column 'icon_url' cannot be null" (Autotrice/autotrice-web#397).
     query->bindValue(":icon_url", url);
     query->bindValue(":icon_hash", hash);
     query->bindValue(":updated_by", adminName.left(35));

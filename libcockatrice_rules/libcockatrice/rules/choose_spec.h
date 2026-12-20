@@ -146,8 +146,8 @@ struct ChooseDirectionSpec
  * W19-14: `ChooseNumber`: the player who controls the source picks one whole number from `Min$` (default 0) to `Max$`.
  * The number lasts for the rest of the resolve, where a later link reads it as `Count$ChosenNumber` (the SVar `X`).
  * Both bounds are integers or (J3) expressions read when the choice is made, and the range is short enough to list in a
- * prompt; `Random$`, `ChooseAnyNumber$`, `ExcludeNumbers$`, another player choosing and a number that no later link
- * reads leave @ref reasons filled.
+ * prompt; `ChooseAnyNumber$`, `ExcludeNumbers$`, another player choosing and a number that no later link reads leave
+ * @ref reasons filled. `Random$ True` (RANDOM-PICKS) is read: the server draws the number itself instead of asking.
  */
 struct ChooseNumberSpec
 {
@@ -160,6 +160,8 @@ struct ChooseNumberSpec
     QString maxExpr;
     /// Q3b2: no `Min$` / `Max$` (any non-negative number, up to kMaxFree): asked as a free number, not a list.
     bool unbounded = false;
+    /// RANDOM-PICKS: `Random$ True`; the server picks the number with its RNG, nobody is asked.
+    bool random = false;
     static constexpr int kMaxFree = 1000000; ///< highest number a free-number prompt accepts
     QStringList
         reasons; ///< why the choice can't be automated (`choosenumber:<why>` or `param:<key>`); empty when it can

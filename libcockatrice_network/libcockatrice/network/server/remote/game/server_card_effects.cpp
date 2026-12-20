@@ -3646,7 +3646,64 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             spec.min = qMin(least, spec.max);
             spec.budget = qMax(0, pawprintBudget);
             spec.charmMode = true;
-            if (!ask(spec, keys)) {
+            // RANDOM-PICKS: `Random$ True` picks the modes with the server's RNG; `Random$ Compare` does so only
+            // when `RandomCompareSVar$` compares true to `RandomCompare$` (LT1, EQ0, ...), and asks otherwise.
+            const QString randomParam = link.param(QStringLiteral("Random")).trimmed();
+            bool pickRandom = randomParam == QLatin1String("True");
+            const auto refuseRandom = [&](const QString &why) {
+                halted = true;
+                const QString reason =
+                    QStringLiteral("can't pick the modes at random (%1); resolve it by hand").arg(why);
+                gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api, reason,
+                                  QStringLiteral("resolve"));
+                prompts.refusal = reason;
+            };
+            if (randomParam == QLatin1String("Compare")) {
+                rules::ConditionCompare cmp;
+                int left = 0;
+                int right = 0;
+                if (!rules::ConditionCompare::parse(link.param(QStringLiteral("RandomCompare")), cmp) ||
+                    !effectsupport::evalAmount(link.param(QStringLiteral("RandomCompareSVar")), charmContext, &left)) {
+                    refuseRandom(QStringLiteral("the comparison can't be read"));
+                    return;
+                }
+                right = cmp.value;
+                if (!cmp.operandSVar.isEmpty() && !effectsupport::evalAmount(cmp.operandSVar, charmContext, &right)) {
+                    refuseRandom(QStringLiteral("the comparison's operand can't be read"));
+                    return;
+                }
+                pickRandom = cmp.test(left, right);
+            }
+            if (pickRandom) {
+                if (!rng) {
+                    refuseRandom(QStringLiteral("the server has no RNG"));
+                    return;
+                }
+                keys.clear();
+                QList<PromptOption> pool = spec.options;
+                int budgetLeft = spec.budget;
+                for (int pick = 0; pick < spec.max && !pool.isEmpty(); ++pick) {
+                    QList<int> candidates;
+                    for (int i = 0; i < pool.size(); ++i) {
+                        if (spec.budget <= 0 || pool[i].weight <= budgetLeft) {
+                            candidates.append(i);
+                        }
+                    }
+                    if (candidates.isEmpty()) {
+                        break;
+                    }
+                    const int chosen = candidates[int(rng->rand(0, int(candidates.size()) - 1))];
+                    keys.append(pool[chosen].key);
+                    budgetLeft -= pool[chosen].weight;
+                    if (!spec.repeatable) {
+                        pool.removeAt(chosen);
+                    }
+                }
+                if (keys.size() < spec.min) {
+                    refuseRandom(QStringLiteral("not enough modes fit the pawprint budget"));
+                    return;
+                }
+            } else if (!ask(spec, keys)) {
                 return;
             }
             if (keys.isEmpty()) {
@@ -3795,9 +3852,22 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
                 spec.min = 1;
                 spec.max = 1;
-                if (!ask(spec, keys)) {
+                if (link.param(QStringLiteral("AtRandom")).trimmed() == QLatin1String("True")) {
+                    // RANDOM-PICKS: the server picks one of the choices itself, for each chooser.
+                    if (!rng || spec.options.isEmpty()) {
+                        halted = true;
+                        const QString why = QStringLiteral("can't pick this choice at random; resolve it by hand");
+                        gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api, why,
+                                          QStringLiteral("resolve"));
+                        prompts.refusal = why;
+                        return;
+                    }
+                    keys = {spec.options[int(rng->rand(0, int(spec.options.size()) - 1))].key};
+                } else if (!ask(spec, keys)) {
                     return;
                 }
+                // Choosing a mode for the spell or ability is facing a dilemma (Mode$ FacesDilemma).
+                game->notePlayerEvent(rules::TriggerSpec::Event::FacesDilemma, chooser->getPlayerId());
                 charmModeChosen = true;
                 if (link.param(QStringLiteral("SetChosenMode")).compare(QLatin1String("True"), Qt::CaseInsensitive) ==
                     0) {
@@ -4082,10 +4152,23 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 prompts.refusal = QStringLiteral("there is no player to choose");
                 return;
             }
-            if (!ask(spec, keys)) {
-                return;
+            if (link.param(QStringLiteral("Random")).trimmed() == QLatin1String("True")) {
+                // RANDOM-PICKS: the server picks one of the choosable players itself, nobody is asked.
+                if (!rng) {
+                    halted = true;
+                    const QString why = QStringLiteral("can't pick a player at random; resolve it by hand");
+                    gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api, why,
+                                      QStringLiteral("resolve"));
+                    prompts.refusal = why;
+                    return;
+                }
+                chosenPlayer = choosable[int(rng->rand(0, int(choosable.size()) - 1))];
+            } else {
+                if (!ask(spec, keys)) {
+                    return;
+                }
+                chosenPlayer = findLivePlayer(game, keys.first().mid(1).toInt());
             }
-            chosenPlayer = findLivePlayer(game, keys.first().mid(1).toInt());
             playerWasChosen = true;
         } else {
             bool run = true;

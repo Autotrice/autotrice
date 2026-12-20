@@ -38,10 +38,10 @@ struct ControlSpec
     /// How long the change lasts, derived from `LoseControl$`.
     enum class Duration
     {
-        Indefinite,     ///< no LoseControl: lasts until something else changes control
-        UntilEndOfTurn, ///< LoseControl contains EOT
-        WhileSource,    ///< ends with the source leaving, losing control, untapping, or its static check failing
-        NextTurn,       ///< ControlPlayer: the target player's next turn
+        Indefinite,           ///< no LoseControl: lasts until something else changes control
+        UntilEndOfTurn,       ///< LoseControl contains EOT
+        WhileSource,          ///< ends with the source leaving, losing control, untapping, or its static check failing
+        NextTurn,             ///< ControlPlayer: the target player's next turn
         UntilYourNextTurnEnd, ///< `LoseControl$ UntilTheEndOfYourNextTurn`: until the end of the caster's next turn
     };
 
@@ -68,12 +68,12 @@ struct ControlSpec
 
     /// `LoseControl$` values as written, in order.
     QStringList loseControl;
-    bool endOfTurn = false;          ///< `EOT`
-    bool leavesPlay = false;         ///< `LeavesPlay`: the source leaves the battlefield
+    bool endOfTurn = false;            ///< `EOT`
+    bool leavesPlay = false;           ///< `LeavesPlay`: the source leaves the battlefield
     bool loseControlCondition = false; ///< `LoseControl`: the source's controller changes
-    bool untilNextTurnEnd = false;   ///< `UntilTheEndOfYourNextTurn`
-    bool untapCondition = false;     ///< `Untap`: the source untaps
-    bool staticCommandCheck = false; ///< `StaticCommandCheck`: the static's condition stops holding
+    bool untilNextTurnEnd = false;     ///< `UntilTheEndOfYourNextTurn`
+    bool untapCondition = false;       ///< `Untap`: the source untaps
+    bool staticCommandCheck = false;   ///< `StaticCommandCheck`: the static's condition stops holding
     Duration duration = Duration::Indefinite;
 
     /// ExchangeControl: the two permanents must share a card type (`TargetsWithSameCardType$`) or be controlled by
@@ -89,8 +89,8 @@ struct ControlSpec
     ValidSelector allSelector;
     bool toOwner = false;
 
-    bool untap = false;         ///< `Untap$ True`: untap the permanent when control changes
-    QStringList addKeywords;    ///< `AddKWs$ Haste & Flying`, one entry per keyword
+    bool untap = false;      ///< `Untap$ True`: untap the permanent when control changes
+    QStringList addKeywords; ///< `AddKWs$ Haste & Flying`, one entry per keyword
 
     /// Statics: `Affected$` selector and `AffectedDefined$` (`Enchanted`, `Equipped`, `Self`).
     QString affected;
@@ -112,6 +112,12 @@ struct ControlSpec
     /// Every control line of a face: `A:` abilities, `S:` statics and ability SVars (sub-abilities).
     static QList<ControlSpec> parseFace(const CardFace &face);
 };
+
+/// Whether @p value names exactly one player a control-changing line can hand a permanent to: `NewController$`,
+/// `Controller$` or a static's `GainControl$`. The parser (control_spec.cpp) and the GainControl family's own
+/// check (effects/gain_control.cpp) both read this one table, so a form is never supported on one side only. A form
+/// naming several players (`Player.Opponent`, a tie for the most life) is not here: one card goes to one player.
+bool isSinglePlayerRef(const QString &value);
 
 } // namespace rules
 

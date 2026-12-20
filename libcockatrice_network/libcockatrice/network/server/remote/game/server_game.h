@@ -272,6 +272,8 @@ private:
     /// Offers the Phase triggers of every phase from @p fromPhase (exclusive) to @p toPhase (inclusive) not offered
     /// yet this turn; going backward only reaches @p toPhase itself. Sends its own events, like the end-step hooks.
     void offerPhaseTriggers(int fromPhase, int toPhase, int turnPlayerId);
+    /// Offers the TurnBegin triggers of the turn that just began (Mode$ TurnBegin), statics included.
+    void offerTurnBeginTriggers();
     /// Sends a PHASE_STOP notice for every stopped phase from @p fromPhase (exclusive) to @p toPhase (inclusive) not
     /// sent yet this turn (backward reaches only @p toPhase), to each stopper and the active player. Nothing waits.
     void notifyPhaseStops(int fromPhase, int toPhase);
@@ -652,7 +654,8 @@ public:
                        int amount = -1);
     /// Remembers that @p card, a Server_Card now in @p playerId's graveyard, was discarded from that player's hand by
     /// an effect or cycling. Nothing when automation is off. A card moved from hand to graveyard by hand is not noted.
-    void noteDiscard(QObject *card, int playerId);
+    /// @p causeControllerId controls the spell or ability that made the discard, when known (ValidCause$).
+    void noteDiscard(QObject *card, int playerId, int causeControllerId = -1);
     /// Remembers that @p card, a Server_Card still on @p controllerId's battlefield, is about to be sacrificed by an
     /// effect or a mana ability's cost. Call before the move, while it is still what it was. Nothing when automation is
     /// off.
@@ -665,6 +668,10 @@ public:
     void noteTargetedPlayer(int playerId, int sourceControllerId, QObject *sourceCard);
     /// Remembers an event that happened to a player (drew a card, gained or lost life). Nothing when automation is off.
     void notePlayerEvent(rules::TriggerSpec::Event kind, int playerId, int amount = -1);
+    /// Notes a permanent changing controller (Mode$ ChangesController); @p originalControllerId controlled it before.
+    void noteControllerChanged(QObject *card, int originalControllerId);
+    /// Notes day becoming night or night becoming day (Mode$ DayTimeChanges).
+    void noteDayTimeChanged(DayTime before, DayTime after, int controllerId);
     /// CR 700.14: records @p amount mana spent by @p playerId to cast a spell this turn and notes ManaExpend.
     void noteManaSpentToCastSpell(int playerId, int amount);
     void clearEntered()

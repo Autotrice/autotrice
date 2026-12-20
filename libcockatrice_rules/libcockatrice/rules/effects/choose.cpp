@@ -1024,6 +1024,14 @@ ChooseNumberSpec ChooseNumberSpec::parse(const ScriptAbility &link, const QMap<Q
     if (defined != QLatin1String("You")) {
         spec.reasons.append(QStringLiteral("choosenumber:defined"));
     }
+    // RANDOM-PICKS: the server draws the number from the range; only True is read.
+    if (link.has(QStringLiteral("Random"))) {
+        if (link.param(QStringLiteral("Random")).trimmed() == QLatin1String("True")) {
+            spec.random = true;
+        } else {
+            spec.reasons.append(QStringLiteral("param:ChooseNumber.Random"));
+        }
+    }
     // J3: a bound that is not an integer is an expression the server reads when the choice is made.
     const auto computed = [&](const QString &text) {
         if (!svars || text.isEmpty()) {
@@ -1078,7 +1086,7 @@ namespace
 
 QStringList checkChooseNumber(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> keys = {"Defined", "Min", "Max", "ListTitle"};
+    static const QSet<QString> keys = {"Defined", "Min", "Max", "ListTitle", "Random"};
     QSet<QString> allowed = keys;
     if (!ability.has(QStringLiteral("Min")) && !ability.has(QStringLiteral("Max"))) {
         allowed.insert(QStringLiteral("ChooseAnyNumber"));

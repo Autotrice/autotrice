@@ -36,7 +36,7 @@ struct TriggerContext
     /// Explores events: the card the exploring creature revealed (ValidExplored$), and whether one was revealed.
     CardFacts explored;
     bool exploredKnown = false;
-    SpellFacts spell;         ///< SpellCast events: the spell, with youControl set for the watcher
+    SpellFacts spell;                ///< SpellCast events: the spell, with youControl set for the watcher
     bool casterIsController = false; ///< SpellCast events: the watcher's controller cast the spell
     bool casterIsTurnPlayer = false; ///< SpellCast events: the caster is the player whose turn it is
     bool turnPlayerKnown = false;    ///< SpellCast events: whose turn it is is known (casterIsTurnPlayer is meaningful)
@@ -92,6 +92,11 @@ struct TriggerContext
     bool firstTokenBatch = false; ///< TokenCreatedOnce: true for the creating player's first token batch this turn
     int expendBefore = 0;         ///< ManaExpend: mana spent casting spells this turn before paying this cost
     int expendAfter = 0;          ///< ManaExpend: mana spent casting spells this turn after paying this cost
+    bool firstCombat = false;     ///< Phase events: this is the turn's first combat phase (FirstCombat$)
+    bool originalControllerKnown = false; ///< ChangesController events: the controller before the change is known
+    bool originalControllerIsYou = false; ///< ChangesController events: that controller is the watcher's controller
+    int dayTime = 0;                      ///< DayTimeChanges events: the new state (1 day, 2 night)
+    bool dayTimeKnown = false;            ///< DayTimeChanges events: dayTime is meaningful
 };
 
 /// How one server event kind is matched against a parsed TriggerSpec of that kind, and how the server gathers the
