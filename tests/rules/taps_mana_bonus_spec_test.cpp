@@ -62,5 +62,5 @@ TEST(TapsManaBonusSpecTest, OtherChoicesAndAmountsStayUnsupported)
 TEST(TapsManaBonusSpecTest, SubAbilityStaysUnsupported)
 {
     const ManaBonus b = bonusOf(QStringLiteral("Any"), QStringLiteral(" | SubAbility$ Other"));
-    EXPECT_TRUE(b.unsupported.contains(QStringLiteral("param:SubAbility")));
+    EXPECT_TRUE(b.unsupported.contains(QStringLiteral("param:Mana.SubAbility")));
 }

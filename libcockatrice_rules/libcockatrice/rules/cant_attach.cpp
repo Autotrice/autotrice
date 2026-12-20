@@ -1,5 +1,7 @@
 #include "cant_attach.h"
 
+#include "script_support.h"
+
 #include <QSet>
 
 namespace rules
@@ -19,7 +21,7 @@ CantAttachStatic CantAttachStatic::parse(const ScriptAbility &ability)
     for (const auto &[key, value] : ability.params) {
         Q_UNUSED(value);
         if (!plain.contains(key) && !conditionKeys.contains(key) && key != QLatin1String("ValidCardToTarget")) {
-            out.reasons.append(QStringLiteral("param:") + key);
+            out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
         }
     }
     const QString effectZone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
@@ -42,7 +44,7 @@ CantAttachStatic CantAttachStatic::parse(const ScriptAbility &ability)
     read(QStringLiteral("ValidCardToTarget"), out.cardToTarget, out.hasCardToTarget, QStringLiteral("card_to_target:"));
     if (out.hasCardToTarget) {
         // Forge judges it only while an Aura is being cast at the permanent; the server doesn't tell that apart.
-        out.reasons.append(QStringLiteral("param:ValidCardToTarget"));
+        out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:ValidCardToTarget")));
     }
 
     out.condition = StaticCondition::parseParams(ability);

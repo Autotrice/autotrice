@@ -1092,7 +1092,7 @@ TEST(ManaAbilityTest, PainAndConditionalManaAbilitiesParse)
                               "SVar:DBDraw:DB$ Sacrifice | SacValid$ Self\n");
     ASSERT_EQ(badSub.size(), 1);
     EXPECT_FALSE(badSub[0].isSupported());
-    EXPECT_TRUE(badSub[0].unsupported.contains(QStringLiteral("param:SubAbility")));
+    EXPECT_TRUE(badSub[0].unsupported.contains(QStringLiteral("param:Mana.SubAbility")));
 
     const auto badDmgTarget = parse("Name:P\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ R | SubAbility$ DBPing\n"
                                     "SVar:DBPing:DB$ DealDamage | NumDmg$ 1 | ValidTgts$ Player\n");

@@ -37,7 +37,7 @@ CantTargetStatic CantTargetStatic::parse(const ScriptAbility &ability)
     for (const auto &[key, value] : ability.params) {
         Q_UNUSED(value);
         if (!plain.contains(key) && !conditionKeys.contains(key)) {
-            out.reasons.append(QStringLiteral("param:") + key);
+            out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
         }
     }
     const QString effectZone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
@@ -114,7 +114,7 @@ CantTargetStatic CantTargetStatic::parse(const ScriptAbility &ability)
         out.hasActivator = true;
         out.activator = playerWord(ability.param(QStringLiteral("Activator")));
         if (out.activator == ValidSelector::PlayerWord::None) {
-            out.reasons.append(QStringLiteral("param:Activator"));
+            out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:Activator")));
             out.activator = ValidSelector::PlayerWord::Player;
         }
     }
@@ -145,7 +145,7 @@ PlayerKeywordStatic PlayerKeywordStatic::parse(const ScriptAbility &ability)
     for (const auto &[key, value] : ability.params) {
         Q_UNUSED(value);
         if (!plain.contains(key) && !StaticCondition::isGateKey(key) && !isIgnoredParam(key)) {
-            out.reasons.append(QStringLiteral("param:") + key);
+            out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
         }
     }
     const QString zone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
@@ -207,7 +207,7 @@ PlayerUntapAdjust PlayerUntapAdjust::parse(const ScriptAbility &ability)
     for (const auto &[key, value] : ability.params) {
         Q_UNUSED(value);
         if (!plain.contains(key) && !StaticCondition::isGateKey(key) && !isIgnoredParam(key)) {
-            out.reasons.append(QStringLiteral("param:") + key);
+            out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
         }
     }
     if (ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed() !=

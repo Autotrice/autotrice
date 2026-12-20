@@ -114,13 +114,14 @@ TEST(TokenAmountSpecTest, TokenSizeReadingItsOwnTargetStaysRefused)
         reasonsOf("Token | ValidTgts$ Player | TokenOwner$ TargetedPlayer | TokenScript$ a | TokenPower$ Z | "
                   "TokenToughness$ Z",
                   "SVar:Z:TargetedPlayer$CardsInHand");
-    EXPECT_TRUE(reasons.contains(QStringLiteral("token-param:TokenPower")));
-    EXPECT_TRUE(reasons.contains(QStringLiteral("token-param:TokenToughness")));
+    EXPECT_TRUE(reasons.contains(QStringLiteral("token-param:Token.TokenPower")));
+    EXPECT_TRUE(reasons.contains(QStringLiteral("token-param:Token.TokenToughness")));
 }
 
 TEST(TokenAmountSpecTest, TokenSizeReadingATargetWithNoneStaysRefused)
 {
     const char *tail = "SVar:dX:Targeted$CardPower\nSVar:dY:Targeted$CardToughness";
     EXPECT_EQ(reasonsOf("Token | TokenScript$ b_x_x_spirit | TokenPower$ dX | TokenToughness$ dY", tail),
-              (QStringList{QStringLiteral("token-param:TokenPower"), QStringLiteral("token-param:TokenToughness")}));
+              (QStringList{QStringLiteral("token-param:Token.TokenPower"),
+                           QStringLiteral("token-param:Token.TokenToughness")}));
 }
