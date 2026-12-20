@@ -258,6 +258,8 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary,
     const bool typesMutable = serverrules::anyTypeChangingStatic(ctx.players, library);
     const Server_Card *source = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
     rules::BoardView board;
+    // Every player's public numbers (and who lost), so the player-count properties can name a set's players.
+    serverrules::fillPlayerNumbers(board, ctx.players, ctx.caster);
     if (ctx.game && ctx.caster) {
         board.yourTurn = ctx.game->getActivePlayer() == ctx.caster->getPlayerId();
         board.commanderCasts = serverrules::commanderCastCount(ctx.caster);
@@ -656,6 +658,29 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary,
             }
         }
     }
+    // The player sets a `PlayerCountDefinedTriggered...$` operand names: the attacked player, the triggering card's
+    // owner, the controller of the damage source, and every player but the trigger's target.
+    if (ctx.spell && ctx.spell->isOfferedTrigger()) {
+        const TriggerEventRecord &event = ctx.spell->getOfferedEvent();
+        if (event.defendingPlayer >= 0) {
+            board.triggeredAttackedTargetId = event.defendingPlayer;
+        }
+        if (event.owner >= 0) {
+            board.triggeredCardOwnerId = event.owner;
+        }
+        if (event.damageSourceController >= 0) {
+            board.triggeredSourceControllerId = event.damageSourceController;
+        }
+        if (event.damagedPlayer >= 0) {
+            QList<int> others;
+            for (const Server_Player *p : ctx.players) {
+                if (p->getPlayerId() != event.damagedPlayer) {
+                    others.append(p->getPlayerId());
+                }
+            }
+            board.nonTriggeredTargetIds = others;
+        }
+    }
     if (ctx.caster) {
         if (const Server_Counter *life = ctx.caster->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
             board.yourLife = life->getCount();
@@ -716,6 +741,19 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary,
     }
     if (ctx.remembered && ctx.remembered->chosenNumber) {
         board.chosenNumber = ctx.remembered->chosenNumber;
+    }
+    // The players "Remembered" names, for `PlayerCountRemembered$<prop>`: the ones an earlier Discard of this
+    // resolve remembered, else the ones the source permanent stored.
+    if (ctx.remembered && ctx.remembered->playersProduced) {
+        QList<int> ids;
+        for (const Server_Player *player : ctx.remembered->players) {
+            if (player) {
+                ids.append(player->getPlayerId());
+            }
+        }
+        board.rememberedPlayerIds = ids;
+    } else if (source && source->isRememberedKnown()) {
+        board.rememberedPlayerIds = source->getRememberedPlayers();
     }
     if (ctx.remembered && ctx.remembered->highestDiscarded >= 0) {
         board.highestDiscarded = ctx.remembered->highestDiscarded;

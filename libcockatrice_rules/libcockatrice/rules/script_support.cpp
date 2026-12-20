@@ -320,7 +320,15 @@ static bool triggerValuesAvailable(const CountExpr &expr, const TriggerScope &sc
 {
     // A final chapter trigger names no card or spell, only the Saga its ability came from.
     const bool abilityCost = scope.hasTriggeredAbilityCard && expr.readsOnlyTriggeredAbilityCost();
-    return (!expr.usesTriggerLifeAmount() || scope.hasLifeAmount) &&
+    bool playerCounts = true;
+    for (const QString &value : expr.usesTriggeredPlayerCounts()) {
+        playerCounts = playerCounts &&
+                       ((value == QLatin1String("TriggeredDefendingPlayer") && scope.hasTriggeredDefendingPlayer) ||
+                        (value == QLatin1String("TriggeredCardOwner") && scope.hasTriggeredCardOwner) ||
+                        (value == QLatin1String("TriggeredSourceController") && scope.hasTriggeredSourceController) ||
+                        (value == QLatin1String("DefinedNonTriggeredTarget") && scope.hasTriggeredTarget));
+    }
+    return playerCounts && (!expr.usesTriggerLifeAmount() || scope.hasLifeAmount) &&
            (!expr.usesTriggerDamageAmount() || scope.hasDamageAmount) &&
            (!expr.usesTriggerStormCount() || scope.hasStormCount) &&
            (!expr.usesPlainTriggerAmount() || scope.hasTriggerAmount) &&
