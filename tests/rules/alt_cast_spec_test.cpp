@@ -173,6 +173,22 @@ TEST(AltCastSpec, MayhemIsAnAltCastKeyword)
     EXPECT_FALSE(parse("Mayhem:CardManaCost").isSupported()) << "the card's own cost is not a mana cost";
 }
 
+TEST(AltCastSpec, HarmonizeIsAnAltCastKeyword)
+{
+    const AltCastSpec s = parse("Harmonize:5 R R");
+    EXPECT_EQ(s.kind, AltCastSpec::Harmonize);
+    EXPECT_TRUE(s.isSupported());
+    EXPECT_EQ(s.cost.mana.manaValue(), 7);
+    EXPECT_FALSE(parse("Harmonize").isSupported()) << "no cost";
+    EXPECT_TRUE(parse("Harmonize").reasons.contains("field:cost"));
+    const AltCastSpec nonMana = parse("Harmonize:Sac<1/Creature>");
+    EXPECT_EQ(nonMana.kind, AltCastSpec::Harmonize);
+    EXPECT_FALSE(nonMana.isSupported()) << "a non-mana cost stays manual";
+    EXPECT_TRUE(nonMana.reasons.contains("harmonize:cost:Sac"));
+    EXPECT_TRUE(parse("Harmonize:1 G:ReduceCost$ X").reasons.contains("field:extra"));
+    EXPECT_TRUE(parse("Harmonize:X G G").isSupported()) << "X is a mana cost";
+}
+
 TEST(AltCastSpec, MultikickerAndBuyback)
 {
     EXPECT_EQ(parse("Multikicker:1 W").kind, AltCastSpec::Multikicker);

@@ -73,6 +73,8 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
         spec.kind = Prowl; // KW-PROWL
     } else if (name == QLatin1String("Mayhem")) {
         spec.kind = Mayhem; // KW-MAYHEM
+    } else if (name == QLatin1String("Harmonize")) {
+        spec.kind = Harmonize; // KW-HARMONIZE
     } else {
         return spec;
     }
@@ -117,6 +119,11 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
     // KW-MAYHEM: only a mana cost; the condition (discarded this turn) is read from the turn's history.
     if (spec.kind == Mayhem && !spec.cost.parts.isEmpty()) {
         spec.reasons.append(QStringLiteral("mayhem:cost:") + spec.cost.parts.first().kind);
+    }
+
+    // KW-HARMONIZE: only a mana cost; the tap-a-creature reduction is handled by the server when it pays.
+    if (spec.kind == Harmonize && !spec.cost.parts.isEmpty()) {
+        spec.reasons.append(QStringLiteral("harmonize:cost:") + spec.cost.parts.first().kind);
     }
 
     if (spec.kind == Escape) {
@@ -492,6 +499,9 @@ QList<AlternativeCostStatic> AlternativeCostStatic::forSpell(const CardFace &fac
             alt.effectZone = QStringLiteral("Hand");
         } else if (spec.kind == AltCastSpec::Mayhem) {
             alt.mayhem = true;
+            alt.effectZone = QStringLiteral("Graveyard");
+        } else if (spec.kind == AltCastSpec::Harmonize) {
+            alt.harmonize = true;
             alt.effectZone = QStringLiteral("Graveyard");
         } else {
             continue;
