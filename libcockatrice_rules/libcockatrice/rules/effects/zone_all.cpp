@@ -110,8 +110,8 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
         const QString who = ability.param(QStringLiteral("Defined")).trimmed();
         const PlayerSpec spec = PlayerSpec::parse(who);
         // Q8a: a RepeatEach iteration's player is a resolved player form, like You/Opponent/Player.
-        const bool namedPlayer = who == QLatin1String("You") || who == QLatin1String("Opponent") ||
-                                 who == QLatin1String("Player") || isRememberedPlayer(who);
+        const bool namedPlayer = who == QLatin1String("You") || spec.kind == PlayerSpec::Kind::Each ||
+                                 spec.kind == PlayerSpec::Kind::Opponents || isRememberedPlayer(who);
         const bool chainPlayer = who == QLatin1String("Targeted") || who == QLatin1String("TargetedPlayer") ||
                                  who == QLatin1String("TargetedController") || who == QLatin1String("ParentTarget") ||
                                  spec.usesTriggered();

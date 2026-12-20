@@ -1,6 +1,7 @@
 #include "control_spec.h"
 
 #include "defined_spec.h"
+#include "player_spec.h"
 #include "script_support.h"
 
 #include <QSet>
@@ -39,21 +40,7 @@ bool isBenignParam(const QString &key)
 /// References to a player the server can resolve from the effect's context.
 bool isPlayerRef(const QString &v)
 {
-    static const QStringList refs = {
-        QStringLiteral("You"),
-        QStringLiteral("TargetedPlayer"),
-        QStringLiteral("TargetedController"),
-        QStringLiteral("ParentTarget"),
-        QStringLiteral("Targeted"),
-        QStringLiteral("TriggeredPlayer"),
-        QStringLiteral("TriggeredAttackingPlayer"),
-        QStringLiteral("TriggeredSourceController"),
-        QStringLiteral("TriggeredTarget"),
-        QStringLiteral("TriggeredActivator"),
-        QStringLiteral("ChosenPlayer"),
-        QStringLiteral("Player.Chosen"),
-    };
-    return refs.contains(v);
+    return isSinglePlayerRef(v);
 }
 
 /// `Defined$` values naming a card the server can resolve.
@@ -416,6 +403,46 @@ ControlSpec parseStatic(const ScriptAbility &line)
     return s;
 }
 } // namespace
+
+bool isSinglePlayerRef(const QString &value)
+{
+    static const QStringList refs = {
+        QStringLiteral("You"),
+        QStringLiteral("TargetedPlayer"),
+        QStringLiteral("TargetedController"),
+        QStringLiteral("ParentTarget"),
+        QStringLiteral("Targeted"),
+        QStringLiteral("TriggeredPlayer"),
+        QStringLiteral("TriggeredAttackingPlayer"),
+        QStringLiteral("TriggeredSourceController"),
+        QStringLiteral("TriggeredTarget"),
+        QStringLiteral("TriggeredActivator"),
+        QStringLiteral("ChosenPlayer"),
+        QStringLiteral("Player.Chosen"),
+    };
+    if (refs.contains(value)) {
+        return true;
+    }
+    // The forms PlayerSpec reads that name one player (a filter naming several, like `Player.Opponent`, is not one
+    // controller: gain_control_handler refuses it).
+    switch (PlayerSpec::parse(value).kind) {
+        case PlayerSpec::Kind::ChosenPlayer:
+        case PlayerSpec::Kind::HighestLife: // a tie names several: the handler refuses it at resolve
+        case PlayerSpec::Kind::SourceController:
+        case PlayerSpec::Kind::CardOwner:
+        case PlayerSpec::Kind::ActivePlayer:
+        case PlayerSpec::Kind::NextPlayerToYourRight:
+        case PlayerSpec::Kind::ChoosingPlayer:
+        case PlayerSpec::Kind::EnchantedPlayer:
+        case PlayerSpec::Kind::EnchantedController:
+        case PlayerSpec::Kind::EnchantedOwner:
+        case PlayerSpec::Kind::EquippedController:
+        case PlayerSpec::Kind::EquippedOwner:
+            return true;
+        default:
+            return false;
+    }
+}
 
 ControlSpec ControlSpec::parse(const ScriptAbility &line, bool allowX)
 {

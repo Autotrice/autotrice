@@ -23,7 +23,9 @@ QStringList check(const char *text)
 TEST(PlayerTargetFormsTest, PlayerEnchantedByIsTheEnchantedPlayer)
 {
     EXPECT_EQ(PlayerSpec::parse("Player.EnchantedBy").kind, PlayerSpec::Kind::EnchantedPlayer);
-    EXPECT_EQ(PlayerSpec::parse("Player.controlsPermanent.EnchantedBy").kind, PlayerSpec::Kind::Unsupported);
+    // t5a-defplayer-selector-forms: Player.<property> reads the property after the base, so this is the players
+    // controlling a permanent enchanted by the source.
+    EXPECT_EQ(PlayerSpec::parse("Player.controlsPermanent.EnchantedBy").kind, PlayerSpec::Kind::ControlsPermanent);
     EXPECT_EQ(check("DB$ Mill | Defined$ Player.EnchantedBy | NumCards$ 2"), QStringList{});
 }
 
