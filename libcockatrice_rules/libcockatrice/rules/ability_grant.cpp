@@ -207,8 +207,16 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
             result.unsupported.append(QStringLiteral("static-param:Continuous.AddStaticAbility"));
         } else if (grantsMore(line)) {
             result.unsupported.append(QStringLiteral("grant:nested"));
-        } else if (!checkStaticLine(grantorFace, line).isEmpty()) {
-            result.unsupported.append(QStringLiteral("static-param:Continuous.AddStaticAbility"));
+        } else {
+            const QStringList inner = checkStaticLine(grantorFace, line);
+            if (!inner.isEmpty()) {
+                result.unsupported.append(QStringLiteral("static-param:Continuous.AddStaticAbility"));
+                // AG1 for statics: the granted line's own reasons, so coverage names the real blocker (its reader's
+                // family) instead of only the grant.
+                for (const QString &why : inner) {
+                    result.unsupported.append(QStringLiteral("granted:") + why);
+                }
+            }
         }
         result.stationStatics = result.stationStatics && line.isValid() && (readAsLiveStatic(line) || playLine);
         // Land plays are read from the source's own live statics only, so a granted one would be ignored.
@@ -221,10 +229,15 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
     result.replacementStatics = !result.replacements.isEmpty() && !hasStation && grantorWalked;
     for (const QString &name : result.replacements) {
         const ScriptAbility line = ScriptAbility::parse(grantorFace.svars.value(name));
-        const bool applied = line.isValid() && ReplacementSpec::parse(grantorFace, line).isApplied();
+        const ReplacementSpec spec = ReplacementSpec::parse(grantorFace, line);
+        const bool applied = line.isValid() && spec.isApplied();
         result.replacementStatics = result.replacementStatics && applied;
         if (!applied) {
             result.unsupported.append(QStringLiteral("static-param:Continuous.AddReplacementEffect"));
+            // AG1 for replacements: the replacement reader's own label, so coverage names its family.
+            if (line.isValid()) {
+                result.unsupported.append(QStringLiteral("granted:") + spec.reason());
+            }
         }
     }
     // AG1: AddSVar$ never refuses on its own. A name the grantor face lacks, or one whose value is no ability or

@@ -46,9 +46,11 @@ struct PlayPermissionStatic
     Who who = Who::You;
     bool withFlash =
         false;    ///< `MayPlayWithFlash$ True`: the spell may be cast at instant speed through this permission
-    QString zone; ///< AffectedZone$: Graveyard, Exile or Library
+    QString zone; ///< AffectedZone$: Graveyard, Exile or Library; a `Graveyard,Exile` list is read from both zones
     QString
         effectZone; ///< where the host must be for the static to apply: Battlefield (default), Graveyard, Exile, All
+    /// Whether AffectedZone$ names @p zoneWord (one Forge zone word, e.g. `Graveyard`); a list names each of its words.
+    [[nodiscard]] bool coversZone(const QString &zoneWord) const;
     bool topOnly = false;
     ValidSelector affected;
     StaticCondition condition; ///< CheckSVar$ / IsPresent$ / Condition$ on the host; judged by the server on every call
