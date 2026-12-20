@@ -1484,10 +1484,23 @@ void checkParams(const ScriptAbility &ability,
             reasons.append(QStringLiteral("param:%1.Optional").arg(ability.api));
             continue;
         }
+        // MANDATORY: `Mandatory$ True` is the default (no "may" question; only Optional$ asks one). It can't sit
+        // beside Optional$, where Forge would drop the question the resolver still asks. False would ask and is
+        // not read.
+        if (key == QLatin1String("Mandatory")) {
+            if (value.trimmed() != QLatin1String("True") || ability.has(QStringLiteral("Optional"))) {
+                reasons.append(QStringLiteral("param:%1.Mandatory").arg(ability.api));
+            }
+            continue;
+        }
         // S4c2: a Draw that names True (each drawer) or Opponent (the drawing opponent) asks each drawer its own
-        // "may draw"; the resolver refuses an Opponent draw that would draw for the caster.
-        const bool drawDecider = ability.api == QLatin1String("Draw") && (value.trimmed() == QLatin1String("True") ||
-                                                                          value.trimmed() == QLatin1String("Opponent"));
+        // "may draw"; the resolver refuses an Opponent draw that would draw for the caster. A decider that names the
+        // same player as Defined$ is the drawer too.
+        const bool drawDecider =
+            ability.api == QLatin1String("Draw") &&
+            (value.trimmed() == QLatin1String("True") || value.trimmed() == QLatin1String("Opponent") ||
+             (!ability.param(QStringLiteral("Defined")).trimmed().isEmpty() &&
+              value.trimmed() == ability.param(QStringLiteral("Defined")).trimmed()));
         if (key == QLatin1String("OptionalDecider") && value.trimmed() != QLatin1String("You") && !drawDecider) {
             reasons.append(QStringLiteral("param:%1.OptionalDecider").arg(ability.api));
             continue;
@@ -4885,6 +4898,9 @@ bool isIgnoredParam(const QString &key)
                                           "ChoiceTitle", "AnnounceTitle", "PrimaryPrompt", "ShowCurrentCard",
                                           "OptionQuestion", "OptionPrompt", "OrString", "RevealTitle", "SelectPrompt",
                                           "RepeatOptionalMessage", "OptionalAbilityPrompt",
+                                          // An Optional$ Dig's "may" is its pick, which can take none: asking it
+                                          // before the look only changes when the question appears, not the answer.
+                                          "PromptToSkipOptionalAbility",
                                           // PW-LOYALTY: marks a loyalty ability; the loyalty cost and the once-per-turn
                                           // limit are enforced where the ability is activated and paid
                                           "Planeswalker", "Ultimate",
