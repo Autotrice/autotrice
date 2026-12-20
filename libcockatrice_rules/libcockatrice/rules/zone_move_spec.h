@@ -89,6 +89,9 @@ struct ZoneMoveSpec
         false; ///< `Imprint$ True` (ChangeZone only): the moved cards are imprinted on the source (CHOSEN-STATE).
     bool untilHostLeaves = false; ///< `Duration$ UntilHostLeavesPlay` (ChangeZone, ChangeZoneAll): exiled until the
                                   ///< source leaves the battlefield.
+    /// `AtEOT$` (ChangeZoneAll): the end-step action left on each moved permanent (a rules::TokenEffect::EndStep the
+    /// duty runner knows). None when absent or unread.
+    TokenEffect::EndStep atEot = TokenEffect::EndStep::None;
     /// CHANGEZONE-V6 `TargetsWithDefinedController$` (ChangeZone only): the named player(s) must control (own, for a
     /// card outside the battlefield) every target; a PlayerSpec form or `ParentTarget`. Empty when not given.
     QString targetsController;
