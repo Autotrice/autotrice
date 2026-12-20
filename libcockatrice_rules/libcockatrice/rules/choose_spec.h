@@ -66,7 +66,8 @@ bool readOnlyByAnimate(const ScriptAbility &link, const QMap<QString, QString> &
  * limited to that player's battlefield or graveyard, optionally to those with the greatest power or mana value.
  * `Defined$ Player` (or `Opponent`, `ChosenPlayer`) makes every player it names choose in turn, each answering their
  * own prompt; the chosen cards of all of them are what later links read. `ValidTgts$` naming only players makes the
- * targeted player the chooser (@ref targetedChooser); a card target stays manual.
+ * targeted player the chooser (@ref targetedChooser); a lone card target with nothing else to narrow it is itself the
+ * choice (taken without asking). `DefinedCards$ Remembered` chooses among the cards this resolve remembered.
  */
 struct ChooseCardSpec
 {

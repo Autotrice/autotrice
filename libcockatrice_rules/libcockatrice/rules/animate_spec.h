@@ -81,6 +81,9 @@ struct AnimateSpec
     bool removeSubTypes = false;      ///< `RemoveSubTypes$ True`: every subtype goes
     bool removeCreatureTypes = false; ///< `RemoveCreatureTypes$ True`: the creature subtypes go
     bool removeLandTypes = false;     ///< `RemoveLandTypes$ True`: the land subtypes go
+    /// `RemoveTypes$ A,B`: the named card types, supertypes or subtypes go (layer 4) before `types` are added. Applied
+    /// by applyTypeChange, so the server reads it through the buff like the all-or-nothing removals above.
+    QStringList removeTypes;
     bool addAllCreatureTypes = false; ///< `AddAllCreatureTypes$ True`: the permanent is every creature type
     /// `Types$ ChosenType`: the type the source permanent chose (ChooseType, Server_Card::chosenType) is added. The
     /// server reads it when the Animate resolves, after the Choose link has stored it.
@@ -92,8 +95,9 @@ struct AnimateSpec
     bool overwriteColors = false;
     QStringList keywords; ///< plain keywords as written, via KeywordGrant
     /// `RemoveKeywords$ A & B`: keywords the permanent loses for the duration (EndOfTurnBuff::removeKeywords, the list
-    /// Debuff uses): the combat keywords plus Hexproof, Shroud and Indestructible, all read through combatKeywordsOf.
-    /// Other keywords stay manual.
+    /// Debuff uses). Any keyword the keyword walk can carry is kept, including a bare `Protection` / `Ward` (the
+    /// server matches those against every parameterised form). `Enchant:<selector>` is the Aura's enchant restriction,
+    /// which lives apart from the keyword list: it is refused until the server can take one away.
     QStringList removeKeywords;
     /// `RemoveAllAbilities$ True`: the permanent loses all abilities for the duration
     /// (EndOfTurnBuff::removeAllAbilities, read by abilityLossOf like a `RemoveAllAbilities$` static). Not combined
@@ -145,8 +149,8 @@ struct AnimateSpec
     /// True when the line changes the permanent's card types or subtypes (layer 4).
     [[nodiscard]] bool changesTypes() const
     {
-        return removeCardTypes || removeSubTypes || removeCreatureTypes || removeLandTypes || chosenType ||
-               !types.isEmpty() || !subTypes.isEmpty();
+        return removeCardTypes || removeSubTypes || removeCreatureTypes || removeLandTypes || !removeTypes.isEmpty() ||
+               chosenType || !types.isEmpty() || !subTypes.isEmpty();
     }
 
     /// True when `Power$`/`Toughness$` reads a target (`Targeted$CardManaCost`) the line can't be sure to have: it
@@ -175,15 +179,17 @@ QString subtypeOwner(const QString &subtype);
 /// True for a card type or supertype word (Creature, Land, Legendary, ...).
 bool isCardTypeWord(const QString &word);
 
-/// Applies one type-changing step (layer 4) to a flat list of types, supertypes and subtypes: `removeCardTypes` drops
-/// every card type (supertypes stay), `removeSubTypes` every subtype, `removeCreatureTypes` the creature subtypes; then
-/// @p add is added; then a subtype whose card type is no longer present goes (CR 205.1b) unless @p add named it.
+/// Applies one type-changing step (layer 4) to a flat list of types, supertypes and subtypes: @p remove named types go,
+/// `removeCardTypes` drops every card type (supertypes stay), `removeSubTypes` every subtype, `removeCreatureTypes` the
+/// creature subtypes; then @p add is added; then a subtype whose card type is no longer present goes (CR 205.1b)
+/// unless @p add named it.
 void applyTypeChange(QStringList &types,
                      bool removeCardTypes,
                      bool removeSubTypes,
                      bool removeCreatureTypes,
                      const QStringList &add,
-                     bool removeLandTypes = false);
+                     bool removeLandTypes = false,
+                     const QStringList &remove = {});
 
 } // namespace rules
 

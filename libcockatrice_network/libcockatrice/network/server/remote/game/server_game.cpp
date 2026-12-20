@@ -300,10 +300,9 @@ Server_Game::Server_Game(const GameConfig &config, Server_Room *_room)
       shufflePlayers(config.shufflePlayers), commanderRules(config.commanderRules),
       automateCardEffects(config.automateCardEffects), prereleaseEvent(config.prereleaseEvent),
       draftEvent(config.draftEvent), sealedCommander(config.sealedCommander), prereleaseCode(config.prereleaseCode),
-      commanderPartyRuleset(config.commanderPartyRuleset),
-      inactivityCounter(0), startTimeOfThisGame(0), secondsElapsed(0), firstGameStarted(false),
-      turnOrderReversed(false), startTime(QDateTime::currentDateTime()), pingClock(nullptr),
-      deckValidationStrategy(new Server_DefaultDeckValidationStrategy),
+      commanderPartyRuleset(config.commanderPartyRuleset), inactivityCounter(0), startTimeOfThisGame(0),
+      secondsElapsed(0), firstGameStarted(false), turnOrderReversed(false), startTime(QDateTime::currentDateTime()),
+      pingClock(nullptr), deckValidationStrategy(new Server_DefaultDeckValidationStrategy),
       lifecycleStrategy(new Server_DefaultLifecycleStrategy), matchResultStrategy(new Server_NullMatchResultStrategy),
       gameMutex()
 {
@@ -2348,11 +2347,17 @@ QString Server_Game::eotSummaryOf(int playerId, int cardId) const
     const QStringList types = eotTypesOf(playerId, cardId);
     bool removesCardTypes = false;
     bool removesSubTypes = false;
+    QStringList removedTypes;
     for (const EndOfTurnBuff &buff : getEotBuffs()) {
         if (buff.targetPlayerId == playerId && buff.targetCardId == cardId) {
             removesCardTypes = removesCardTypes || buff.removeCardTypes;
             removesSubTypes =
                 removesSubTypes || buff.removeSubTypes || buff.removeCreatureTypes || buff.removeLandTypes;
+            for (const QString &type : buff.removeTypes) {
+                if (!removedTypes.contains(type)) {
+                    removedTypes.append(type);
+                }
+            }
         }
     }
     if (eotAllCreatureTypesOf(playerId, cardId)) {
@@ -2362,6 +2367,9 @@ QString Server_Game::eotSummaryOf(int playerId, int cardId) const
         parts.append(QStringLiteral("loses its card types"));
     } else if (removesSubTypes) {
         parts.append(QStringLiteral("loses its subtypes"));
+    }
+    if (!removedTypes.isEmpty()) {
+        parts.append(QStringLiteral("loses ") + removedTypes.join(QLatin1Char(' ')));
     }
     if (!types.isEmpty()) {
         parts.append((removesCardTypes ? QStringLiteral("becomes ") : QStringLiteral("is also ")) +
@@ -2393,11 +2401,11 @@ bool Server_Game::eotApplyTypes(int playerId, int cardId, QStringList &types) co
             continue;
         }
         if (!buff.removeCardTypes && !buff.removeSubTypes && !buff.removeCreatureTypes && !buff.removeLandTypes &&
-            buff.addTypes.isEmpty()) {
+            buff.removeTypes.isEmpty() && buff.addTypes.isEmpty()) {
             continue;
         }
         rules::applyTypeChange(types, buff.removeCardTypes, buff.removeSubTypes, buff.removeCreatureTypes,
-                               buff.addTypes, buff.removeLandTypes);
+                               buff.addTypes, buff.removeLandTypes, buff.removeTypes);
         changed = true;
     }
     return changed;

@@ -956,12 +956,14 @@ public:
                     facts.rememberedPlayerKnown = true;
                     facts.controlledByRememberedPlayer = player->getPlayerId() == rememberedId;
                 }
+                // `IsRemembered`: the cards this resolve remembered, wherever the candidate is (a battlefield
+                // permanent can be remembered too).
+                facts.rememberedKnown = ctx.remembered->produced;
+                facts.isRemembered = ctx.remembered->cards.contains(card);
                 if (spec.exile || spec.graveyard || spec.hand || spec.library) {
                     facts.offBattlefield = true; // `Permanent` must not match an instant in hand
                     facts.ownerKnown = true;     // outside the battlefield the zone's player owns the card
                     facts.youOwn = player == ctx.caster;
-                    facts.rememberedKnown = ctx.remembered->produced;
-                    facts.isRemembered = ctx.remembered->cards.contains(card);
                 }
                 const rules::Match m = selector.matches(facts);
                 if (m == rules::Match::Unknown) {

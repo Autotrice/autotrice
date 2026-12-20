@@ -43,7 +43,7 @@ TEST(CountExprCardTrigger, AttackerAndHostProperties)
 
 TEST(CountExprCardTrigger, OtherPropertiesStayManual)
 {
-    EXPECT_FALSE(CountExpr::parseAmount("TriggeredAttacker$CardCounters.ALL", {}).isSupported());
+    EXPECT_TRUE(CountExpr::parseAmount("TriggeredAttacker$CardCounters.ALL", {}).isSupported());
     EXPECT_FALSE(CountExpr::parseAmount("Equipped$CardCounters.ALL", {}).isSupported());
 }
 

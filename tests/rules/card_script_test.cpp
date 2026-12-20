@@ -2736,6 +2736,208 @@ TEST(CountExprTail, YourTurnsReadsTheTurnCount)
     EXPECT_EQ(CountExpr::parseAmount("Count$YourTurns/Twice", {}).evaluate(board), 12);
 }
 
+namespace
+{
+CardFacts triggeredCard(int power, int toughness, int cmc, const QStringList &types = {})
+{
+    CardFacts card;
+    card.powerKnown = true;
+    card.power = power;
+    card.toughness = toughness;
+    card.cmcKnown = true;
+    card.cmc = cmc;
+    card.typesKnown = true;
+    card.types = types;
+    return card;
+}
+} // namespace
+
+// T5A-COUNT-TRIGGERED: the card objects a trigger carries (blocker, damage source, last-known card, spell) read
+// the same card properties.
+TEST(CountExprTriggeredOperands, BlockerAndSourceReadTheirEventCard)
+{
+    const CountExpr blockerPower = CountExpr::parseAmount("TriggeredBlocker$CardPower", {});
+    const CountExpr sourceToughness = CountExpr::parseAmount("TriggeredSource$CardToughness", {});
+    ASSERT_TRUE(blockerPower.isSupported()) << blockerPower.unsupported.join(',').toStdString();
+    ASSERT_TRUE(sourceToughness.isSupported()) << sourceToughness.unsupported.join(',').toStdString();
+    EXPECT_TRUE(blockerPower.usesTriggeredObjects().contains("TriggeredBlocker"));
+    BoardView board;
+    EXPECT_EQ(blockerPower.evaluate(board), std::nullopt);
+    board.triggeredBlocker = triggeredCard(3, 2, 1);
+    EXPECT_EQ(blockerPower.evaluate(board), 3);
+    board.triggeredSource = triggeredCard(1, 4, 2);
+    EXPECT_EQ(sourceToughness.evaluate(board), 4);
+}
+
+TEST(CountExprTriggeredOperands, BlockerCountNeedsABlockTrigger)
+{
+    CardFace block;
+    block.triggers.append(ScriptAbility::parse("Mode$ AttackerBlockedByCreature | ValidCard$ Creature | "
+                                               "TriggerZones$ Battlefield | Execute$ TrigPump"));
+    block.svars.insert("TrigPump", "DB$ Pump | Defined$ TriggeredBlockerLKICopy | NumAtt$ X");
+    block.svars.insert("X", "TriggeredBlocker$CardPower");
+    EXPECT_TRUE(checkSupport(block).abilities[0].supported)
+        << checkSupport(block).abilities[0].reasons.join(',').toStdString();
+
+    CardFace etb;
+    etb.triggers.append(ScriptAbility::parse("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | "
+                                             "ValidCard$ Creature.YouCtrl | TriggerZones$ Battlefield | "
+                                             "Execute$ TrigPump"));
+    etb.svars.insert("TrigPump", "DB$ Pump | Defined$ Self | NumAtt$ X");
+    etb.svars.insert("X", "TriggeredBlocker$CardPower");
+    EXPECT_FALSE(checkSupport(etb).abilities[0].supported); // no blocker in an enters trigger
+}
+
+TEST(CountExprTriggeredOperands, LastKnownAndSpellObjectsShareTheEventCard)
+{
+    BoardView board;
+    board.triggeredCard = triggeredCard(4, 5, 6);
+    const CountExpr lkiCmc = CountExpr::parseAmount("TriggeredCardLKI$CardManaCost", {});
+    const CountExpr spellPower = CountExpr::parseAmount("TriggeredSpellAbility$CardPower", {});
+    const CountExpr objectColors = CountExpr::parseAmount("TriggeredObject$CardNumColors", {});
+    ASSERT_TRUE(lkiCmc.isSupported()) << lkiCmc.unsupported.join(',').toStdString();
+    ASSERT_TRUE(spellPower.isSupported()) << spellPower.unsupported.join(',').toStdString();
+    ASSERT_TRUE(objectColors.isSupported()) << objectColors.unsupported.join(',').toStdString();
+    EXPECT_TRUE(spellPower.usesTriggeredSpell());
+    EXPECT_TRUE(objectColors.usesTriggeredObjects().contains("TriggeredObject"));
+    EXPECT_EQ(lkiCmc.evaluate(board), 6);
+    EXPECT_EQ(spellPower.evaluate(board), 4);
+    board.triggeredCard->colorsKnown = true;
+    board.triggeredCard->colors = QStringList{"R"};
+    EXPECT_EQ(objectColors.evaluate(board), 1); // the event card
+    board.targetedCard = triggeredCard(4, 5, 6);
+    board.triggeredCard.reset();
+    EXPECT_EQ(objectColors.evaluate(board), std::nullopt); // never the targeted card
+}
+
+TEST(CountExprTriggeredOperands, TriggeredObjectNeedsAnEventCard)
+{
+    CardFace counter;
+    counter.triggers.append(ScriptAbility::parse("Mode$ CounterPlayerAddedAll | ValidObject$ Creature | "
+                                                 "ValidSource$ You | TriggerZones$ Battlefield | Execute$ TrigPump"));
+    counter.svars.insert("TrigPump", "DB$ Pump | Defined$ Self | NumAtt$ X");
+    counter.svars.insert("X", "TriggeredObject$Valid Creature");
+    EXPECT_TRUE(checkSupport(counter).abilities[0].supported)
+        << checkSupport(counter).abilities[0].reasons.join(',').toStdString();
+
+    CardFace phase;
+    phase.triggers.append(ScriptAbility::parse("Mode$ Phase | Phase$ Upkeep | Execute$ TrigPump"));
+    phase.svars.insert("TrigPump", "DB$ Pump | Defined$ Self | NumAtt$ X");
+    phase.svars.insert("X", "TriggeredObject$Valid Creature");
+    EXPECT_FALSE(checkSupport(phase).abilities[0].supported); // a phase event carries no card
+}
+
+TEST(CountExprTriggeredOperands, BatchCardsReadTypesAndGreatestManaCost)
+{
+    const CountExpr types = CountExpr::parseAmount("TriggerObjectsCards$CardTypes", {});
+    const CountExpr greatest = CountExpr::parseAmount("TriggerObjectsCards$GreatestCardManaCost", {});
+    ASSERT_TRUE(types.isSupported() && greatest.isSupported());
+    EXPECT_TRUE(types.usesTriggeredObjects().contains("TriggerObjectsCards"));
+    BoardView board;
+    EXPECT_EQ(types.evaluate(board), std::nullopt);
+    board.triggeredObjectsCards =
+        QList<CardFacts>{triggeredCard(1, 1, 2, {"Creature"}), triggeredCard(1, 1, 5, {"Artifact"})};
+    EXPECT_EQ(types.evaluate(board), 2);
+    EXPECT_EQ(greatest.evaluate(board), 5);
+}
+
+TEST(CountExprTriggeredOperands, CurrentCastSpellsCountTheStack)
+{
+    const CountExpr instants = CountExpr::parseAmount("TriggerObjectsCurrentCastSpells$Valid Sorcery,Instant", {});
+    ASSERT_TRUE(instants.isSupported()) << instants.unsupported.join(',').toStdString();
+    BoardView board;
+    EXPECT_EQ(instants.evaluate(board), 0); // an empty stack is a real zero
+    board.stackCards = QList<CardFacts>{triggeredCard(1, 1, 1, {"Instant"}), triggeredCard(2, 2, 2, {"Creature"})};
+    EXPECT_EQ(instants.evaluate(board), 1);
+}
+
+TEST(CountExprTriggeredOperands, AttackerCountersAndSelector)
+{
+    const CountExpr counters = CountExpr::parseAmount("TriggeredAttacker$CardCounters.ALL", {});
+    const CountExpr small = CountExpr::parseAmount("TriggeredAttacker$Valid Card.powerLE2", {});
+    ASSERT_TRUE(counters.isSupported() && small.isSupported());
+    BoardView board;
+    EXPECT_EQ(counters.evaluate(board), std::nullopt);
+    CardFacts attacker = triggeredCard(2, 2, 3);
+    attacker.countersKnown = true;
+    attacker.counters.insert("P1P1", 2);
+    board.triggeredAttacker = attacker;
+    EXPECT_EQ(counters.evaluate(board), 2);
+    EXPECT_EQ(small.evaluate(board), 1);
+}
+
+TEST(CountExprTriggeredOperands, TriggerRememberedLastKnownManaCost)
+{
+    const CountExpr cmc = CountExpr::parseAmount("TriggerRemembered$CardManaCostLKI", {});
+    ASSERT_TRUE(cmc.isSupported()) << cmc.unsupported.join(',').toStdString();
+    BoardView board;
+    EXPECT_EQ(cmc.evaluate(board), std::nullopt);
+    board.triggerRememberedCards = QList<CardFacts>{triggeredCard(1, 1, 3), triggeredCard(1, 1, 4)};
+    EXPECT_EQ(cmc.evaluate(board), 7);
+}
+
+TEST(CountExprTriggeredOperands, ManaCostDevotionReadsTheTriggeringCard)
+{
+    const CountExpr red = CountExpr::parseAmount("TriggeredManaCostDevotion.Red", {});
+    ASSERT_TRUE(red.isSupported()) << red.unsupported.join(',').toStdString();
+    BoardView board;
+    EXPECT_EQ(red.evaluate(board), std::nullopt);
+    CardFacts card = triggeredCard(1, 1, 3);
+    card.manaCostKnown = true;
+    card.manaCost = "1 R R";
+    board.triggeredCard = card;
+    EXPECT_EQ(red.evaluate(board), 2);
+}
+
+TEST(CountExprTriggeredOperands, PlayerObjectsReadTheirPublicNumbers)
+{
+    BoardView board;
+    board.viewerId = 1;
+    BoardView::TriggeredPlayerView defender;
+    defender.id = 2;
+    defender.life = 17;
+    defender.library = 20;
+    defender.counters.insert("poison", 3);
+    board.triggeredDefender = defender;
+    BoardView::TriggeredPlayerView target;
+    target.id = 3;
+    target.counters.insert("poison", 2);
+    board.triggeredTargetPlayer = target;
+    BoardView::TriggeredPlayerView activator;
+    activator.id = 1;
+    activator.hand = 4;
+    board.triggeredActivator = activator;
+
+    const CountExpr life = CountExpr::parseAmount("TriggeredDefendingPlayer$LifeTotal", {});
+    const CountExpr library = CountExpr::parseAmount("TriggeredDefendingPlayer$CardsInLibrary", {});
+    const CountExpr poison = CountExpr::parseAmount("TriggeredTarget$Counters.Poison", {});
+    const CountExpr hand = CountExpr::parseAmount("TriggeredActivator$CardsInHand", {});
+    ASSERT_TRUE(life.isSupported() && library.isSupported() && poison.isSupported() && hand.isSupported());
+    EXPECT_EQ(life.evaluate(board), 17);
+    EXPECT_EQ(library.evaluate(board), 20);
+    EXPECT_EQ(poison.evaluate(board), 2);
+    EXPECT_EQ(hand.evaluate(board), 4);
+    board.triggeredDefender->counters.insert("poison", 1);
+    EXPECT_EQ(CountExpr::parseAmount("TriggeredDefendingPlayer$Counters.Poison", {}).evaluate(board), 1);
+}
+
+TEST(CountExprTriggeredOperands, ControllerSelectorIsJudgedFromThatPlayersSide)
+{
+    BoardView board;
+    board.viewerId = 1;
+    BoardView::TriggeredPlayerView controller;
+    controller.id = 2;
+    board.triggeredCardController = controller;
+    board.battlefieldControllers = QList<int>{2, 2, 1};
+    board.battlefield = QList<CardFacts>{triggeredCard(1, 1, 1, {"Creature"}), triggeredCard(1, 1, 1, {"Land"}),
+                                         triggeredCard(1, 1, 1, {"Creature"})};
+    const CountExpr creatures = CountExpr::parseAmount("TriggeredCardController$ValidBattlefield Creature.YouCtrl", {});
+    ASSERT_TRUE(creatures.isSupported()) << creatures.unsupported.join(',').toStdString();
+    EXPECT_EQ(creatures.evaluate(board), 1);
+    board.triggeredCardController.reset();
+    EXPECT_EQ(creatures.evaluate(board), std::nullopt);
+}
+
 // T5A-EXPR-BUILTIN-AMOUNTS: the built-in APIs whose amounts the server reads through effectsupport::amountOf. A
 // supported count is accepted; one the server can't read is attributed to the count or selector it really names,
 // not to the API that happened to ask for it.
