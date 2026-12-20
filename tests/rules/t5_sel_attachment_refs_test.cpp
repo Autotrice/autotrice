@@ -202,6 +202,29 @@ TEST(T5SelAttachmentRefs, CanEnchantSourceAndKin)
     EXPECT_EQ(test("Aura.CanEnchantSource", cardOf({"Enchantment", "Aura"})), Match::Unknown);
 }
 
+TEST(T5SelAttachmentRefs, UnsupportedEnchantRestrictionStaysUnknown)
+{
+    // A restriction that parses but cannot be read (a counter check) is never a firm No: the host may still be
+    // one this Aura can legally enchant, so the source-relative selectors must stay open.
+    CardFacts aura = cardOf({"Enchantment", "Aura"});
+    aura.keywordsKnown = true;
+    aura.keywords = {"Enchant:Creature.withCounterP1P1"};
+    CardFacts host = cardOf({"Creature"});
+    host.youControl = true;
+    aura.sourceFacts = shared(host);
+    EXPECT_EQ(test("Aura.CanEnchantSource", aura), Match::Unknown);
+
+    CardFacts creature = cardOf({"Creature"});
+    creature.sourceFacts = shared(aura);
+    EXPECT_EQ(test("Creature.CanBeEnchantedBy", creature), Match::Unknown);
+
+    std::shared_ptr<CardFacts> sourceHost = std::make_shared<CardFacts>(cardOf({"Creature"}));
+    std::shared_ptr<CardFacts> source = std::make_shared<CardFacts>(cardOf({"Artifact", "Equipment"}));
+    source->attachedToFacts = sourceHost;
+    aura.sourceFacts = source;
+    EXPECT_EQ(test("Aura.CanEnchantEquippedBy", aura), Match::Unknown);
+}
+
 TEST(T5SelAttachmentRefs, EquipKeywordCountsAsCanEnchant)
 {
     CardFacts equipment = cardOf({"Artifact", "Equipment"});

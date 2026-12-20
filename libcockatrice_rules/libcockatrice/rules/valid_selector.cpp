@@ -327,14 +327,25 @@ Match matchEquippedByEnchanted(const CardFacts &card)
 /// The attach restriction of @p attacher (an Aura's Enchant or an Equipment's Equip keyword) against @p host.
 Match canAttach(const CardFacts &attacher, const CardFacts &host)
 {
+    bool unreadableEnchant = false;
     for (const QString &keyword : attacher.keywords) {
         if (!keyword.startsWith(QLatin1String("Enchant:"))) {
             continue;
         }
         AttachSpec::Enchant enchant;
-        if (AttachSpec::parseEnchant(keyword, enchant) && enchant.isSupported()) {
-            return enchant.matchesCard(host);
+        if (!AttachSpec::parseEnchant(keyword, enchant)) {
+            continue;
         }
+        if (!enchant.isSupported()) {
+            // An Enchant restriction that parses but is not read keeps the question open: the host may still be
+            // one the Aura can legally enchant, so it must never fall through to a firm No.
+            unreadableEnchant = true;
+            continue;
+        }
+        return enchant.matchesCard(host);
+    }
+    if (unreadableEnchant) {
+        return Match::Unknown;
     }
     for (const QString &keyword : attacher.keywords) {
         if (!keyword.startsWith(QLatin1String("Equip:"))) {
