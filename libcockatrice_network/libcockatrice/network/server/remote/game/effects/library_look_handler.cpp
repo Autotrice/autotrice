@@ -468,6 +468,34 @@ int maxAssignment(const QList<QList<bool>> &fits, int kindCount)
     return matched;
 }
 
+/// Choser$ on a Dig: who picks from @p owner's library (Forge's spelling). The audit accepts the same forms
+/// (library_look.cpp): You, the targeted player, an opponent (asked which when several), the player Defined$ already
+/// names, or one player the game can name (a chosen player). Empty keeps the old rule: a targeted Dig's caster picks
+/// unless Choser$ Targeted asks the target.
+QString digChooser(const rules::ScriptAbility &link,
+                   const EffectPlanContext &ctx,
+                   Server_Player *owner,
+                   Server_Player *&out,
+                   bool &pending)
+{
+    pending = false;
+    const QString who = link.param(QStringLiteral("Choser")).trimmed();
+    if (who.isEmpty()) {
+        out = ctx.targeted ? ctx.caster : owner;
+        return {};
+    }
+    if ((who == QLatin1String("Targeted") || who == QLatin1String("TargetedPlayer")) && !ctx.targeted) {
+        return QStringLiteral("Choser$ Targeted needs a player target; resolve it by hand");
+    }
+    if (who == link.param(QStringLiteral("Defined")).trimmed()) {
+        out = owner; // the player whose library is looked at makes the pick
+        return {};
+    }
+    rules::ScriptAbility asChooser = link;
+    asChooser.params.append({QStringLiteral("Chooser"), who});
+    return effecthandlers::chooserOrAsk(asChooser, ctx, owner, out, pending);
+}
+
 /// Mirrors zone_handler.cpp chooseAttackDefender: picks who a creature entering via Attacking$ attacks (CR 508.4).
 /// Stays -1 with no reason when owner is not the active player (CR 506.3b). Sets pending when unanswered.
 QString chooseAttackDefender(const EffectPlanContext &ctx, Server_Player *owner, int &defenderPlayerId, bool &pending)
@@ -704,10 +732,21 @@ public:
             if (!deck) {
                 return QStringLiteral("%1's library is unavailable").arg(p->getPlayerName());
             }
-            // Choser$ Targeted: the targeted player picks from their own library.
-            const bool targetChooses = ctx.targeted && link.param(QStringLiteral("Choser")).trimmed() == QLatin1String("Targeted");
-            Server_Player *chooser = (ctx.targeted && !targetChooses) ? ctx.caster : p;
-            if (chooser != p &&
+            // Choser$: who makes the pick from this library. The audit reads the same forms (library_look.cpp).
+            Server_Player *chooser = nullptr;
+            bool chooserPending = false;
+            if (const QString reason = digChooser(link, ctx, p, chooser, chooserPending); !reason.isEmpty()) {
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, api, reason,
+                                  QStringLiteral("resolve"));
+                return reason;
+            }
+            if (chooserPending) {
+                return {};
+            }
+            // A targeted Dig whose caster picks for the target may not put the target's cards into a hand or onto
+            // the battlefield; a Choser$ naming a third player is the script's own intent, and the cards still go to
+            // p's zones.
+            if (ctx.targeted && p != ctx.caster && chooser == ctx.caster &&
                 (pickedZone == QLatin1String(ZoneNames::HAND) || pickedZone == QLatin1String(ZoneNames::TABLE) ||
                  restZone == QLatin1String(ZoneNames::HAND))) {
                 return QStringLiteral("Dig puts another player's cards where the server doesn't; resolve it by hand");
