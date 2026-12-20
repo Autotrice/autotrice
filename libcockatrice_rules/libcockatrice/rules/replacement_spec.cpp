@@ -1360,7 +1360,9 @@ parsePrevention(const ScriptAbility &r, bool amountForm = false, bool allowGate 
     if (!zones.isEmpty() && zones != QLatin1String("Command")) {
         reasons.append(QStringLiteral("prevent:ActiveZones"));
     }
-    if (!zones.isEmpty() && zones != QLatin1String("Battlefield")) {
+    // A Command-zone holder is an Effect, an emblem, a vanguard or a plane: not a battlefield permanent, but still a
+    // real holder of the line.
+    if (!zones.isEmpty() && zones != QLatin1String("Battlefield") && zones != QLatin1String("Command")) {
         perm.append(QStringLiteral("prevent:ActiveZones"));
     }
     const QString isCombat = r.param(QStringLiteral("IsCombat")).trimmed();
@@ -1899,12 +1901,29 @@ static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, Repl
         return false;
     }
     // `IsPresent$` / `CheckSVar$` ("as long as CARDNAME is untapped"): measured from the holder's side by the server.
-    const StaticCondition gate = StaticCondition::parseParams(r);
+    // `Delirium$ True` is the same named condition `Condition$ Delirium` writes as a flag.
+    StaticCondition gate = StaticCondition::parseParams(r);
+    if (r.has(QStringLiteral("Delirium"))) {
+        if (r.param(QStringLiteral("Delirium")).trimmed() != QLatin1String("True") || gate.conditional) {
+            return false;
+        }
+        gate.conditional = true;
+        gate.named = QStringLiteral("Delirium");
+    }
     if (gate.conditional) {
         if (!gate.isSupported() || !gate.unmeasurable(face.svars).isEmpty()) {
             return false;
         }
         out.filter.condition = gate;
+        for (const auto &[key, value] : r.params) {
+            if (StaticCondition::isGateKey(key) || key == QLatin1String("Delirium")) {
+                out.filter.permanentReasons.removeAll(QStringLiteral("prevent:") + key);
+            }
+        }
+    }
+    if (!out.filter.amountOp.isEmpty()) {
+        // `DamageAmount$ <op><n>` bounds the damage: the server checks it for every line it applies.
+        out.filter.permanentReasons.removeAll(QStringLiteral("prevent:DamageAmount"));
     }
     const QString body = face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed());
     if (body.isEmpty()) {
@@ -1930,9 +1949,6 @@ static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, Repl
         r.param(QStringLiteral("AlwaysReplace")).trimmed() == QLatin1String("True")) {
         out.filter.permanentReasons.removeAll(QStringLiteral("prevent:AlwaysReplace"));
     }
-    if (!out.filter.permanentSupported()) {
-        return false;
-    }
     if (replace.api == QLatin1String("ReplaceEffect")) {
         static const QSet<QString> keys = {"VarName", "VarValue"};
         if (prevention || !onlyKeys(replace, keys) ||
@@ -1940,7 +1956,9 @@ static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, Repl
             return false;
         }
         QString value = replace.param(QStringLiteral("VarValue")).trimmed();
-        if (!value.startsWith(QLatin1String("ReplaceCount$"))) {
+        // The value may name another SVar (`VarValue$ Y` with `Y:ReplaceCount$DamageAmount/Twice`).
+        for (int depth = 0;
+             depth < 4 && !value.startsWith(QLatin1String("ReplaceCount$")) && face.svars.contains(value); ++depth) {
             value = face.svars.value(value).trimmed();
         }
         if (raises) {
@@ -1955,6 +1973,10 @@ static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, Repl
             out.mode = ReplacementSpec::DamageAmount::Triple;
             return true;
         }
+        if (value == QLatin1String("ReplaceCount$DamageAmount/HalfDown")) {
+            out.mode = ReplacementSpec::DamageAmount::HalfDown;
+            return true;
+        }
         static const QRegularExpression minus(QStringLiteral("^ReplaceCount\\$DamageAmount/Minus\\.([1-9]\\d*)$"));
         const QRegularExpressionMatch taken = minus.match(value);
         if (taken.hasMatch()) {
@@ -1962,14 +1984,46 @@ static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, Repl
             out.amount = taken.captured(1).toInt();
             return true;
         }
-        static const QRegularExpression plus(QStringLiteral("^ReplaceCount\\$DamageAmount/Plus\\.([1-9]\\d*)$"));
+        static const QRegularExpression plus(QStringLiteral("^ReplaceCount\\$DamageAmount/Plus\\.(.+)$"));
         const QRegularExpressionMatch added = plus.match(value);
-        if (!added.hasMatch()) {
-            return false;
+        if (added.hasMatch()) {
+            out.mode = ReplacementSpec::DamageAmount::Plus;
+            const QString tail = added.captured(1);
+            bool numeric = false;
+            const int n = tail.toInt(&numeric);
+            if (numeric) {
+                if (n < 1) {
+                    return false;
+                }
+                out.amount = n;
+                return true;
+            }
+            // Plus.<SVar>: a count (power, counters, the chosen number) worked out when the damage is dealt.
+            static const QString plusPrefix = QStringLiteral("ReplaceCount$DamageAmount/Plus.");
+            QString expr = tail;
+            for (int depth = 0; depth < 4; ++depth) {
+                if (face.svars.contains(expr)) {
+                    expr = face.svars.value(expr).trimmed();
+                } else if (expr.startsWith(plusPrefix)) {
+                    expr = expr.mid(plusPrefix.size());
+                } else {
+                    break;
+                }
+            }
+            if (!CountExpr::parseAmount(expr, face.svars).isSupported()) {
+                return false;
+            }
+            out.amountVar = expr;
+            return true;
         }
-        out.mode = ReplacementSpec::DamageAmount::Plus;
-        out.amount = added.captured(1).toInt();
-        return true;
+        bool literal = false;
+        const int fixed = value.toInt(&literal);
+        if (literal && fixed > 0) {
+            out.mode = ReplacementSpec::DamageAmount::SetTo;
+            out.amount = fixed;
+            return true;
+        }
+        return false;
     }
     if (replace.api == QLatin1String("PutCounter")) {
         // "If damage would be dealt to CARDNAME, (prevent it and) put that many +1/+1 (-1/-1) counters on it instead."
@@ -3027,8 +3081,13 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
     }
 
     if (parseDamageAmount(face, line, spec.damageAmount)) {
-        spec.kind = DamageAmountLine;
-        return spec;
+        spec.damageAmount.present = true;
+        // The permanent's own line is applied only when its filters read against that permanent; an Effect's line may
+        // still hold one the permanent path cannot read (effect_static reads `damageAmount`).
+        if (spec.damageAmount.filter.permanentSupported()) {
+            spec.kind = DamageAmountLine;
+            return spec;
+        }
     }
 
     if (parseDamageBody(face, line, spec.damageBody)) {
