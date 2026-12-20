@@ -23,6 +23,8 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -116,12 +118,21 @@ const char *kScripts[][2] = {
                     "R:Event$ LifeReduced | ValidPlayer$ Opponent | PlayerTurn$ True | ReplaceWith$ LoseTwice | "
                     "ActiveZones$ Battlefield | Description$ x\n"
                     "SVar:LoseTwice:DB$ ReplaceEffect | VarName$ Amount | VarValue$ ReplaceCount$Amount/Twice\n"},
+    // A made-up doubler gated on its controller having a creature (#1976: the gate is now read).
+    {"gatedLetter", "Name:Test Gated Letter\nManaCost:2 B\nTypes:Enchantment\n"
+                    "R:Event$ LifeReduced | ValidPlayer$ Opponent | PlayerTurn$ True | IsPresent$ Creature.YouCtrl | "
+                    "ReplaceWith$ "
+                    "LoseTwice | ActiveZones$ Battlefield | Description$ x\n"
+                    "SVar:LoseTwice:DB$ ReplaceEffect | VarName$ Amount | VarValue$ ReplaceCount$Amount/Twice\n"},
+    {"selfDrain", "Name:Test Self Drain\nManaCost:B\nTypes:Sorcery\nA:SP$ LoseLife | Defined$ You | LifeAmount$ 3\n"},
     {"drain",
      "Name:Test Drain\nManaCost:B\nTypes:Sorcery\nA:SP$ LoseLife | Defined$ Player.Opponent | LifeAmount$ 5\n"},
     // Archon of Coronation: while its controller is the monarch, damage doesn't cause them to lose life.
     {"archon", "Name:Test Archon\nManaCost:3 W\nTypes:Creature Angel\nPT:3/3\n"
                "R:Event$ LifeReduced | ValidPlayer$ You | IsDamage$ True | Monarch$ True | Layer$ CantHappen | "
                "ActiveZones$ Battlefield | Description$ x\n"},
+    // A mana ability paid with life (#1976: Bloodletter doubles the payment, and undo gives back what it cost).
+    {"lifeWell", "Name:Test Life Well\nManaCost:2\nTypes:Artifact\nA:AB$ Mana | Cost$ PayLife<2> | Produced$ B\n"},
     {"gainThree", "Name:Test Gain Three\nManaCost:1 W\nTypes:Sorcery\nA:SP$ GainLife | Defined$ You | LifeAmount$ 3\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | Defined$ Player.Opponent | NumDmg$ 5\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
@@ -137,7 +148,8 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name :
          {"Test Clue Maker", "Test Token Thief", "Test No Gain", "Test Phial", "Test Worship Creature",
-          "Test Bloodletter", "Test Drain", "Test Archon", "Test Gain Three", "Test Bolt"}) {
+          "Test Bloodletter", "Test Drain", "Test Archon", "Test Gain Three", "Test Bolt", "Test Life Well",
+          "Test Gated Letter", "Test Self Drain"}) {
         for (int i = 0; i < 3; ++i) {
             deck.addCard(name, "main");
         }
@@ -357,6 +369,43 @@ TEST_F(T5ReplCountEventsTest, OpponentLossDoublesOnlyOnTheHoldersTurn)
     EXPECT_EQ(life(players[1]), 25); // not the holder's turn: no doubling
 }
 
+TEST_F(T5ReplCountEventsTest, ADoubledLifePaymentIsUndoneInFull)
+{
+    // #1976: an opponent pays 2 life on the Bloodletter holder's turn and loses 4; undo gives back all 4.
+    startGame();
+    table(players[0], "Test Bloodletter");
+    table(players[1], "Test Life Well");
+    game->setActivePlayer(players[0]->getPlayerId());
+    Server_Card *well = nullptr;
+    for (Server_Card *card : zone(players[1], ZoneNames::TABLE)->getCards()) {
+        if (card->getName() == QLatin1String("Test Life Well")) {
+            well = card;
+        }
+    }
+    ASSERT_NE(well, nullptr);
+    GameCommand command;
+    auto *tap = command.MutableExtension(Command_TapForMana::ext);
+    tap->set_card_id(well->getId());
+    tap->set_ability_index(0);
+    ResponseContainer rc(0);
+    GameEventStorage paid;
+    ASSERT_EQ(players[1]->processGameCommand(command, rc, paid), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 36);
+    Command_UndoMana undo;
+    GameEventStorage undone;
+    ASSERT_EQ(players[1]->cmdUndoMana(undo, rc, undone), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 40);
+
+    // Off the holder's turn the payment is 2, and undo gives back 2.
+    game->setActivePlayer(players[1]->getPlayerId());
+    GameEventStorage paid2;
+    ASSERT_EQ(players[1]->processGameCommand(command, rc, paid2), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 38);
+    GameEventStorage undone2;
+    ASSERT_EQ(players[1]->cmdUndoMana(undo, rc, undone2), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 40);
+}
+
 TEST_F(T5ReplCountEventsTest, MonarchPreventsDamageLoss)
 {
     startGame();
@@ -388,6 +437,57 @@ TEST_F(T5ReplCountEventsTest, WorshipFloorNeedsAControlledCreature)
     GameEventStorage with;
     ASSERT_EQ(run(players[0], "Test Bolt", with), Response::RespOk);
     EXPECT_EQ(life(players[1]), 1); // the creature holds the floor
+}
+
+TEST_F(T5ReplCountEventsTest, BloodletterLeavesItsHoldersOwnLossAlone)
+{
+    startGame();
+    table(players[0], "Test Bloodletter");
+    game->setActivePlayer(players[0]->getPlayerId());
+    GameEventStorage ges;
+    ASSERT_EQ(run(players[0], "Test Self Drain", ges), Response::RespOk);
+    EXPECT_EQ(life(players[0]), 37); // only opponents' losses double
+}
+
+TEST_F(T5ReplCountEventsTest, ArchonLeavesLossThatIsNotDamage)
+{
+    startGame();
+    table(players[1], "Test Archon");
+    GameEventStorage setup;
+    game->setDesignationHolder(Command_SetDesignation::MONARCH, players[1]->getPlayerId(), setup);
+    GameEventStorage ges;
+    ASSERT_EQ(run(players[0], "Test Drain", ges), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 35); // "damage doesn't cause you to lose life": a plain loss still happens
+}
+
+TEST_F(T5ReplCountEventsTest, AGatedDoublerAppliesOnlyWhileItsGateHolds)
+{
+    // #1976: the prevent and doubling branches read the line's gate, as the floor does.
+    startGame();
+    table(players[0], "Test Gated Letter");
+    game->setActivePlayer(players[0]->getPlayerId());
+    GameEventStorage without;
+    ASSERT_EQ(run(players[0], "Test Drain", without), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 35); // no creature: no doubling
+
+    table(players[0], "Test Bear");
+    GameEventStorage with;
+    ASSERT_EQ(run(players[0], "Test Drain", with), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 25); // 35 - 5 * 2
+}
+
+TEST_F(T5ReplCountEventsTest, DoublingComesBeforeTheFloor)
+{
+    // CR 616.1: the losing player orders the replacements; doubling first, then Worship's floor, keeps them at 1.
+    startGame();
+    table(players[0], "Test Bloodletter");
+    table(players[1], "Test Worship Creature");
+    table(players[1], "Test Bear");
+    game->setActivePlayer(players[0]->getPlayerId());
+    setLife(players[1], 6);
+    GameEventStorage ges;
+    ASSERT_EQ(run(players[0], "Test Bolt", ges), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 1);
 }
 
 } // namespace

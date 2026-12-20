@@ -1027,7 +1027,7 @@ void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) c
         }
     }
     if (!checked.record.sacrificed) {
-        apply(checked, ges);
+        applyKeepingLifeLost(checked, ges);
         payMillCost(game, player, library, checked, ges);
         runRider(checked, ges);
         return;
@@ -1040,7 +1040,7 @@ void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) c
     Server_Card *card = table ? table->getCard(sacrificedId) : nullptr;
     Server_Player *owner = nullptr;
     if (!card || !effectsupport::findOwner(game, card, player, owner).isEmpty()) {
-        apply(checked, ges);
+        applyKeepingLifeLost(checked, ges);
         checked.record.sacrificed = false;
         runRider(checked, ges);
         return;
@@ -1071,7 +1071,7 @@ void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) c
     if (!leavesElsewhere) {
         game->noteSacrificed(card, player->getPlayerId());
     }
-    apply(checked, ges);
+    applyKeepingLifeLost(checked, ges);
     runRider(checked, ges); // while the permanent is still there: the rider's token names it as its source
     if (!leavesElsewhere) {
         game->noteSacrificed(player->getPlayerId(), owner->getPlayerId(), sacFacts);
@@ -1128,6 +1128,15 @@ void ManaTapper::runRider(ManaTapResult &checked, GameEventStorage &ges) const
         checked.riderNote = warning;
     }
     record.riderRecord = resolved;
+}
+
+void ManaTapper::applyKeepingLifeLost(ManaTapResult &checked, GameEventStorage &ges) const
+{
+    const int lifeBefore = player->getLifeTotal();
+    apply(checked, ges);
+    if (checked.record.lifePaid > 0) {
+        checked.record.lifePaid = lifeBefore - player->getLifeTotal();
+    }
 }
 
 void ManaTapper::apply(const ManaTapResult &checked, GameEventStorage &ges) const
@@ -5438,6 +5447,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     record.cardZoneChanges = spell->getZoneChanges();
     record.cardName = result.cardName;
     record.lifePaid = result.spend.life;
+    const int lifeBefore = player->getLifeTotal();
     for (const ManaTapResult &tap : taps) {
         ManaTapper(game, player, *library).apply(tap, *ges);
         record.tappedIds << tap.record.cardId;
@@ -5477,6 +5487,11 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     }
     if (result.spend.life > 0) {
         mutators::changeLife(player, *ges, -result.spend.life);
+    }
+    if (record.lifePaid > 0) {
+        // #1976: what the payments really cost (a replacement such as Bloodletter's doubling may change it), so undo
+        // gives back exactly that.
+        record.lifePaid = lifeBefore - player->getLifeTotal();
     }
     for (auto it = record.counterDeltas.begin(); it != record.counterDeltas.end();) {
         it = it.value() == 0 ? record.counterDeltas.erase(it) : std::next(it);
