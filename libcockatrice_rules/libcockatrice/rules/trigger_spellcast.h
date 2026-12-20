@@ -30,6 +30,9 @@ struct SpellFacts
     bool paidKnown = false;
     int manaSpent = 0;   ///< total mana spent to cast it (the `ManaSpent <op><N>` prop)
     int timesKicked = 0; ///< times the kicker was paid (the `Kicked` prop)
+    /// The per-colour spent mana was recorded (only the paid event has it), so @c coloredManaSpent is an answer.
+    bool manaTypesKnown = false;
+    int coloredManaSpent = 0; ///< mana of the five colours spent on it (`NoColoredMana$`)
     /// M1-4: whether the permission of the watcher being judged is one the spell was cast through
     /// (`Card.CastSa Spell.MayPlaySource`, `ValidSA$ Spell.MayPlaySource`). Set per watcher by the server.
     bool sourceKnown = false;
@@ -56,6 +59,8 @@ public:
         return unsupported.isEmpty();
     }
     [[nodiscard]] Match matches(const SpellFacts &spell) const;
+    /// Each comma alternative judged on its own, in order (`ActivatorThisTurnCastEach$` counts them separately).
+    [[nodiscard]] QList<Match> matchesEach(const SpellFacts &spell) const;
     /// Some alternative asks for a spell cast through the watcher's own permission (`MayPlaySource`).
     [[nodiscard]] bool usesSource() const;
 

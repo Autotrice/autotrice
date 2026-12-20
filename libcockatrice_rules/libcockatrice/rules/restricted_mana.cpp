@@ -719,10 +719,16 @@ void RestrictedMana::removeProvenance(const QList<ProvenanceLot> &lots)
 
 namespace
 {
-void widen(SpentProvenance &out, const QList<ProvenanceLot> &lots, int used, int pool, int unknown)
+void widen(SpentProvenance &out, const QList<ProvenanceLot> &lots, int used, int pool, int unknown, int type)
 {
     // `used` of the pool's `pool` mana of one type are spent, none of them from the exact part. `unknown` of them are
     // of an unknown origin and `lots` hold the rest (some of it may be spent).
+    int snowWith = 0;
+    for (const ProvenanceLot &lot : lots) {
+        snowWith += (lot.facts & ManaOrigin::bitOf(ManaOrigin::SnowIndex)) ? lot.count : 0;
+    }
+    out.snowLow[type] += qMax(0, used - (pool - snowWith));
+    out.snowHigh[type] += qMin(used, snowWith + unknown);
     for (int f = 0; f < ManaOrigin::FactCount; ++f) {
         int with = 0;
         for (const ProvenanceLot &lot : lots) {
@@ -788,6 +794,10 @@ QList<ProvenanceLot> RestrictedMana::takeProvenance(const ManaPool &spend,
                     out.high[f] += cut;
                 }
             }
+            if (t.facts & ManaOrigin::bitOf(ManaOrigin::SnowIndex)) {
+                out.snowLow[i] += cut;
+                out.snowHigh[i] += cut;
+            }
             SpentProvenance::Source *entry = nullptr;
             for (SpentProvenance::Source &have : out.sources) {
                 if (have.id == t.sourceId && have.zoneChanges == t.sourceZoneChanges) {
@@ -822,7 +832,7 @@ QList<ProvenanceLot> RestrictedMana::takeProvenance(const ManaPool &spend,
                 before.append(lot);
             }
         }
-        widen(out, before, need, qMax(pool, listed), unknown);
+        widen(out, before, need, qMax(pool, listed), unknown, i);
         // The ledger shrinks in a fixed order: unknown-origin mana first, then the oldest lots.
         int fromLots = qMax(0, need - unknown);
         for (int j = 0; j < origins.size() && fromLots > 0; ++j) {
@@ -854,6 +864,17 @@ Match SpentProvenance::atLeastFrom(int fact, int atLeast) const
         return Match::Yes;
     }
     return high[fact] < atLeast ? Match::No : Match::Unknown;
+}
+
+Match SpentProvenance::atLeastSnowOf(int type, int atLeast) const
+{
+    if (!known || type < 0 || type >= 6) {
+        return Match::Unknown;
+    }
+    if (snowLow[type] >= atLeast) {
+        return Match::Yes;
+    }
+    return snowHigh[type] < atLeast ? Match::No : Match::Unknown;
 }
 
 Match SpentProvenance::atLeastFromSource(int id, int zoneChanges, int atLeast) const

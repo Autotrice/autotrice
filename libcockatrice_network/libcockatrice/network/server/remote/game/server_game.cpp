@@ -1550,8 +1550,14 @@ void Server_Game::noteSpellCostPaid(Server_Card *spell)
     event.turnPlayerId = getActivePlayer();
     event.spell = serverrules::spellFactsOf(*library, spell, true);
     event.spell.paidKnown = true;
-    for (const int amount : spell->getManaSpent()) {
-        event.spell.manaSpent += amount;
+    // The per-type list is WUBRGC: the first five are the colours (`NoColoredMana$`). Empty: a manual cast.
+    const QList<int> spentTypes = spell->getManaSpent();
+    event.spell.manaTypesKnown = !spentTypes.isEmpty();
+    for (int i = 0; i < spentTypes.size(); ++i) {
+        event.spell.manaSpent += spentTypes[i];
+        if (i < 5) {
+            event.spell.coloredManaSpent += spentTypes[i];
+        }
     }
     event.spell.timesKicked = std::max(0, spell->getTimesKicked());
     event.spell.spentFrom = spell->getSpentFrom(); // CS8: ManaFromTreasure and kin
