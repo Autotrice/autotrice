@@ -459,6 +459,15 @@ ScriptAbility effectTriggerLine(const QString &svarValue, bool oneOffOk)
         trigger.kind = QStringLiteral("Mode");
         trigger.api = line.param(QStringLiteral("Mode")).trimmed();
         for (const auto &pair : line.params) {
+            if (pair.first == QLatin1String("DelayedTriggerDefinedPlayer")) {
+                // ACTOR-PARAMS: the delayed trigger is defined for this player. A phase trigger reads the
+                // player from ValidPlayer$; `You` is the controller's own turn, the only form the server runs.
+                if (trigger.api == QLatin1String("Phase") && pair.second.trimmed() == QLatin1String("You") &&
+                    !trigger.has(QStringLiteral("ValidPlayer"))) {
+                    trigger.params.append({QStringLiteral("ValidPlayer"), QStringLiteral("You")});
+                }
+                continue;
+            }
             if (delayedOnlyKey(pair.first)) {
                 continue;
             }
@@ -690,11 +699,18 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
                                         "ValidCard",
                                         "RememberNumber",
                                         "ConditionCompare",
+                                        "DelayedTriggerDefinedPlayer",
                                         "Static"};
     for (const auto &pair : link.params) {
         if (!isIgnoredParam(pair.first) && !known.contains(pair.first)) {
             r << QStringLiteral("param:DelayedTrigger.") + pair.first;
         }
+    }
+    // ACTOR-PARAMS: the trigger belongs to the player named here. `You` is the controller's own turn (the server
+    // registers delayed triggers for the link's controller); another player's turn is not read.
+    const QString definedPlayer = link.param(QStringLiteral("DelayedTriggerDefinedPlayer")).trimmed();
+    if (!definedPlayer.isEmpty() && definedPlayer != QLatin1String("You")) {
+        r << QStringLiteral("param:DelayedTrigger.DelayedTriggerDefinedPlayer");
     }
     const QString mode = link.param(QStringLiteral("Mode")).trimmed();
     if (mode.isEmpty()) {

@@ -1963,7 +1963,10 @@ TEST(ScriptSupport, CounterEffectsAcceptIntegerCountsAndRefuseThePlayerAndExpres
         reasons("SP$ RemoveCounter | ValidTgts$ Creature | CounterType$ All").contains("counter:RemoveCounter.type"));
     EXPECT_TRUE(reasons("SP$ PutCounter | CounterType$ P1P1").isEmpty())
         << "no Defined$ and no arrow: Forge defaults to Self";
-    EXPECT_TRUE(reasons("SP$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | Placer$ You")
+    // ACTOR-PARAMS: the placer is the server's counter actor only when it is the controller.
+    EXPECT_TRUE(reasons("SP$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | Placer$ You").isEmpty());
+    EXPECT_TRUE(reasons("SP$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | Placer$ Controller").isEmpty());
+    EXPECT_TRUE(reasons("SP$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | Placer$ TriggeredPlayer")
                     .contains("param:PutCounter.Placer"));
 }
 
