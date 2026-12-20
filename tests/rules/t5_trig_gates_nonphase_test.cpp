@@ -311,10 +311,10 @@ TEST(TrigGatesNonPhase, WhatThisGateCannotJudgeStaysManual)
         specOf(QStringLiteral("Mode$ Phase | Phase$ Upkeep | APlayerHasMostCardsInHand$ True | Execute$ X")),
         QStringLiteral("APlayerHasMostCardsInHand")));
     // A presence count over a defined set other than Self (ConditionDefined$) is not read yet.
-    const TriggerSpec defined = specOf(QStringLiteral("Mode$ Phase | Phase$ Upkeep | ConditionPresent$ Card | "
-                                                      "ConditionZone$ Exile | ConditionDefined$ Remembered | Execute$ X"));
-    EXPECT_TRUE(hasModeReason(defined, QStringLiteral("ConditionZone")))
-        << defined.unsupported.join(",").toStdString();
+    const TriggerSpec defined =
+        specOf(QStringLiteral("Mode$ Phase | Phase$ Upkeep | ConditionPresent$ Card | "
+                              "ConditionZone$ Exile | ConditionDefined$ Remembered | Execute$ X"));
+    EXPECT_TRUE(hasModeReason(defined, QStringLiteral("ConditionZone"))) << defined.unsupported.join(",").toStdString();
 }
 
 TEST(TrigGatesNonPhase, PhaseNamedConditionsRideTheGate)
