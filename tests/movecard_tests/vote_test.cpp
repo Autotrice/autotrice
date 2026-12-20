@@ -386,18 +386,24 @@ TEST_F(VoteTest, ATieWithoutATieAbilityRunsEveryTiedChoiceInOrder)
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
 }
 
-TEST_F(VoteTest, UnsupportedShapesStayManualWithoutPrompting)
+TEST_F(VoteTest, SecretVotesAreNotShownToLaterVotersAndStillCount)
 {
     startGame();
-    // "Test Count" (StoreVoteNum) and "Test Opp" (Defined$ Opponent) are supported now; see vote_counts_test.cpp.
-    for (const char *name : {"Test Secret"}) {
-        CAST(spell, name, players[0]);
-        GameEventStorage ges;
-        resolve(players[0], spell, ges);
-        EXPECT_FALSE(requestOf(ges).has_prompt()) << name << " must not prompt";
-        EXPECT_EQ(game->getPendingResolve(), nullptr) << name;
-        EXPECT_EQ(players[0]->getLifeTotal(), 40) << name;
-    }
+    CAST(spell, "Test Secret", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    GameEventStorage a1, a2;
+    ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {1}, a1), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    const Event_PromptRequest second = requestOf(a1);
+    ASSERT_TRUE(second.has_prompt());
+    EXPECT_EQ(QString::fromStdString(second.prompt().text()).indexOf("votes so far"), -1) << "secret voting";
+    ASSERT_EQ(answer(players[1], game->getPendingResolve()->promptId, {1}, a2), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 38);
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
 }
 
 TEST_F(VoteTest, AutomationOffAsksNothing)

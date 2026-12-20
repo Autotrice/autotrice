@@ -1,6 +1,7 @@
 #include "copy_spec.h"
 
 #include "defined_spec.h"
+#include "keyword_grant.h"
 #include "replacement_spec.h"
 #include "script_support.h"
 
@@ -532,11 +533,12 @@ struct Parser
                 }
             }
         } else if (key == QLatin1String("AddKeywords")) {
-            // A plain keyword word or two ("Haste", "First Strike"); one with a parameter or a quote is left alone.
+            // A plain keyword word or two ("Haste", "First Strike"), or one with a parameter the keyword machinery
+            // grants ("Toxic:1", "Ward:PayLife<2>"); anything else (a quote, a chosen parameter) is left alone.
             static const QRegularExpression word(QStringLiteral("^[A-Za-z]+( [A-Za-z]+)?$"));
             spec.addKeywords = splitAmp(value);
             for (const QString &k : spec.addKeywords) {
-                if (!word.match(k).hasMatch()) {
+                if (!word.match(k).hasMatch() && !isGrantableParamKeyword(k)) {
                     refuse(QStringLiteral("value:%1.AddKeywords").arg(api));
                     break;
                 }

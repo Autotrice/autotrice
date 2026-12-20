@@ -56,7 +56,8 @@ bool choosesAsItEnters(const rules::CardFace &face)
         const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(face, line);
         if (spec.kind == rules::ReplacementSpec::SelfEntersTapped &&
             (spec.enterTapped.mode == rules::ReplacementSpec::EnterTapped::UnlessPayLife ||
-             spec.enterTapped.mode == rules::ReplacementSpec::EnterTapped::UnlessReveal)) {
+             spec.enterTapped.mode == rules::ReplacementSpec::EnterTapped::UnlessReveal ||
+             spec.enterTapped.mode == rules::ReplacementSpec::EnterTapped::UnlessRevealOrControl)) {
             return true;
         }
     }

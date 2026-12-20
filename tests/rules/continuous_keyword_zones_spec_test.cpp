@@ -109,7 +109,7 @@ TEST(ContinuousKeywordZonesSpecTest, AffinityMixedWithAnUnreadKeywordStaysManual
     EXPECT_FALSE(vetoOf(stackLine("Affinity:Artifact & Ninjutsu:1")).isEmpty());
 }
 
-TEST(ContinuousKeywordZonesSpecTest, GraveyardStaysManual)
+TEST(ContinuousKeywordZonesSpecTest, GraveyardKeywordRefusalIsAttributedToTheKeyword)
 {
     CardFace face;
     QStringList reasons;
@@ -117,7 +117,9 @@ TEST(ContinuousKeywordZonesSpecTest, GraveyardStaysManual)
                              ScriptAbility::parse(QStringLiteral("Mode$ Continuous | Affected$ Card.YouOwn | "
                                                                  "AffectedZone$ Graveyard | AddKeyword$ Flashback")),
                              reasons);
-    EXPECT_TRUE(reasons.contains(QStringLiteral("zone:Continuous.AffectedZone.Graveyard")))
+    // The graveyard keyword reader owns the zone: its unread keyword is the reason, not a second zone tag.
+    EXPECT_TRUE(reasons.contains(QStringLiteral("zone-keyword:Flashback"))) << reasons.join(',').toStdString();
+    EXPECT_FALSE(reasons.contains(QStringLiteral("zone:Continuous.AffectedZone.Graveyard")))
         << reasons.join(',').toStdString();
 }
 

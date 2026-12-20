@@ -153,9 +153,9 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"ChoosePlayer", {"Defined", "Choices", "ChoiceTitle", "Secretly", "Random"}},
         // MINIGAMES: each player votes for one Choices$ SVar, starting with the caster; the most-voted one runs (ties
         // run VoteTiedAbility$, or each tied one). StoreVoteNum$ True lets each Choices$ branch read its own vote
-        // count as `VoteNum`. Defined$ names who votes (Player, Opponent, You). Secret, card and player votes stay
-        // manual.
-        {"Vote", {"Defined", "Choices", "VoteTiedAbility", "StoreVoteNum"}},
+        // count as `VoteNum`. Defined$ names who votes (Player, Opponent, You). Secretly$ True hides the votes so far.
+        // Card and player votes stay manual.
+        {"Vote", {"Defined", "Choices", "VoteTiedAbility", "StoreVoteNum", "Secretly"}},
         // MINIGAMES-2: Clash with one opponent (the winner's WinSubAbility$ or OtherwiseSubAbility$ runs); Defined$
         // names that opponent directly (e.g. `Defined$ TriggeredDefendingPlayer`) instead of the default ask; TwoPiles
         // separates the cards an earlier link remembered (`DefinedCards$ Remembered`) and runs ChosenPile$ /
@@ -1918,6 +1918,13 @@ void checkParams(const ScriptAbility &ability,
                 voters != PlayerSpec::Kind::You) {
                 reasons.append(QStringLiteral("defined:Vote.") + value.trimmed()); // who votes: every player, the
                                                                                    // opponents or you
+            }
+            continue;
+        }
+        if (ability.api == QLatin1String("Vote") && key == QLatin1String("Secretly")) {
+            // Secret votes: later voters aren't told the earlier votes (voteexpand::splice); the counts still decide.
+            if (value.trimmed() != QLatin1String("True")) {
+                reasons.append(QStringLiteral("param:Vote.Secretly"));
             }
             continue;
         }
