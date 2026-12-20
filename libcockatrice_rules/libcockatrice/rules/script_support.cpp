@@ -1286,13 +1286,28 @@ void checkParams(const ScriptAbility &ability,
             reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
             continue;
         }
-        if (ability.kind == QLatin1String("AB") &&
+        const bool svarGateKey = key == QLatin1String("CheckSVar") || key == QLatin1String("SVarCompare");
+        // KW-CLASS: an activation condition the server measures and enforces when the ability is activated.
+        const bool activationGate =
+            ability.kind == QLatin1String("AB") &&
             (key == QLatin1String("IsPresent") || key == QLatin1String("PresentCompare") ||
              key == QLatin1String("PresentZone") || key == QLatin1String("PlayerTurn") ||
-             key == QLatin1String("OpponentTurn") || key == QLatin1String("Condition") ||
-             (svars && (key == QLatin1String("CheckSVar") || key == QLatin1String("SVarCompare"))))) {
-            // KW-CLASS: an activation condition the server measures and enforces when the ability is activated.
-            const StaticCondition gate = StaticCondition::parseParams(ability);
+             key == QLatin1String("OpponentTurn") || key == QLatin1String("Condition") || (svars && svarGateKey));
+        // CAST-SVAR: a spell's CheckSVar$ / SVarCompare$ is a cast condition the server measures when the spell is
+        // cast (castTimingRefusal), like an activated ability's activation gate.
+        const bool castGate = ability.kind == QLatin1String("SP") && svars && svarGateKey;
+        if (activationGate || castGate) {
+            ScriptAbility gateOnly = ability;
+            if (castGate) {
+                // Only the SVar pair is the cast gate; the line's other condition keys are judged elsewhere.
+                gateOnly.params.clear();
+                for (const auto &pair : ability.params) {
+                    if (pair.first == QLatin1String("CheckSVar") || pair.first == QLatin1String("SVarCompare")) {
+                        gateOnly.params.append(pair);
+                    }
+                }
+            }
+            const StaticCondition gate = StaticCondition::parseParams(gateOnly);
             if (gate.conditional && gate.isSupported() && (!svars || gate.unmeasurable(*svars).isEmpty())) {
                 continue;
             }
@@ -2099,6 +2114,7 @@ static void settleRegisteredReasons(const ScriptAbility &ability,
             }
         } else if (kind == QLatin1String("param") &&
                    (what == QLatin1String("ConditionCheckSVar") || what == QLatin1String("ConditionSVarCompare") ||
+                    what == QLatin1String("CheckSVar") || what == QLatin1String("SVarCompare") ||
                     (what == QLatin1String("TargetsWithDefinedController") &&
                      ability.api != QLatin1String("ChangeZone")))) {
             if ((ability.api == QLatin1String("Mana") || ability.api == QLatin1String("ChangeZone")) &&
@@ -2111,12 +2127,23 @@ static void settleRegisteredReasons(const ScriptAbility &ability,
             ScriptAbility gateOnly;
             gateOnly.api = ability.api;
             gateOnly.kind = ability.kind;
-            QSet<QString> allowed = {what};
-            for (const auto &pair : ability.params) {
-                if (pair.first == what || (what == QLatin1String("TargetsWithDefinedController") &&
-                                           pair.first == QLatin1String("ValidTgts"))) {
-                    gateOnly.params.append(pair);
-                    allowed.insert(pair.first);
+            QSet<QString> allowed;
+            const bool svarPair = what == QLatin1String("CheckSVar") || what == QLatin1String("SVarCompare");
+            if (svarPair) {
+                // The SVar pair is read by checkParams's activation/cast gate, never by the allow set.
+                for (const auto &pair : ability.params) {
+                    if (pair.first == QLatin1String("CheckSVar") || pair.first == QLatin1String("SVarCompare")) {
+                        gateOnly.params.append(pair);
+                    }
+                }
+            } else {
+                allowed.insert(what);
+                for (const auto &pair : ability.params) {
+                    if (pair.first == what || (what == QLatin1String("TargetsWithDefinedController") &&
+                                               pair.first == QLatin1String("ValidTgts"))) {
+                        gateOnly.params.append(pair);
+                        allowed.insert(pair.first);
+                    }
                 }
             }
             QStringList gateReasons;
