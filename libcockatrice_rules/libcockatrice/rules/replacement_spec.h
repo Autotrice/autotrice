@@ -588,6 +588,8 @@ struct ReplacementSpec
         int loseLife = 0;
         bool notFirstInDrawStep = false; ///< `NotFirstCardInDrawStep$ True`
         bool hellbent = false;           ///< `Hellbent$ True`
+        /// t5b: `Prevent$ True`: the draw is skipped instead of drawn (numCards is then 0).
+        bool prevent = false;
     } drawAmount;
 
     /// C1-2: a `ReplaceWith$ <DB$ ...>` body on a Draw/DrawCards line that no other parser took. `kind` stays
