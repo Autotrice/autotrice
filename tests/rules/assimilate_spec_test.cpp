@@ -38,10 +38,13 @@ TEST(AssimilateSpecTest, ActivatedAbilityIsSupported)
     EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(',').toStdString();
 }
 
-TEST(AssimilateSpecTest, DefinedFormsStayManual)
+TEST(AssimilateSpecTest, DefinedCardFormsAreSupported)
 {
-    EXPECT_FALSE(supported("Assimilate | Defined$ ChosenCard"));
-    EXPECT_FALSE(supported("Assimilate | Defined$ Remembered"));
+    // The rewrite to ChangeZone keeps Defined$, so the defined-card path resolves it.
+    EXPECT_TRUE(supported("Assimilate | Defined$ ChosenCard"));
+    EXPECT_TRUE(supported("Assimilate | Defined$ Remembered"));
+    // A player is not a card to assimilate.
+    EXPECT_FALSE(supported("Assimilate | Defined$ You"));
 }
 
 TEST(AssimilateSpecTest, BattlefieldTargetStaysManual)

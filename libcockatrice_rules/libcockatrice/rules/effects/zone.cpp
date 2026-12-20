@@ -1915,6 +1915,7 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
                                           "TargetMin",
                                           "TargetMax",
                                           "ChangeNum",
+                                          "Defined",
                                           "RememberChanged",
                                           "Imprint",
                                           "TgtZone",

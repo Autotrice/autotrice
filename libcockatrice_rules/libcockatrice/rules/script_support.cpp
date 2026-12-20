@@ -240,8 +240,9 @@ bool takesDefinedCards(const QString &api)
            api == QLatin1String("SetState") || api == QLatin1String("Tap") || api == QLatin1String("Untap") ||
            api == QLatin1String("PutCounter") || api == QLatin1String("SacrificeAll") ||
            api == QLatin1String("MultiplyCounter") || api == QLatin1String("RemoveCounter") ||
-           api == QLatin1String("MoveCounter") || api == QLatin1String("Phases") || api == QLatin1String("Detain") ||
-           api == QLatin1String("Explore") || api == QLatin1String("Manifest");
+           api == QLatin1String("AddOrRemoveCounter") || api == QLatin1String("MoveCounter") ||
+           api == QLatin1String("Phases") || api == QLatin1String("Detain") || api == QLatin1String("Explore") ||
+           api == QLatin1String("Manifest") || api == QLatin1String("Effect");
 }
 
 /// `Valid <selector>` forms of Defined$ for the effects that act on any number of permanents.
@@ -1271,6 +1272,9 @@ void checkParams(const ScriptAbility &ability,
         if (ability.api == QLatin1String("Cleanup")) {
             continue; // every Cleanup parameter clears state the server does not keep
         }
+        if (ability.api == QLatin1String("Nothing") && key == QLatin1String("Defined")) {
+            continue; // an explicit no-op link: the card it names is never acted on
+        }
         if (key == QLatin1String("XMin") || key == QLatin1String("XMax")) {
             // X-BOUNDS: a bound on the X a cost asks the player to announce. X is read from the payment
             // (Count$xPaid), so a bound the server can count changes nothing the effect does; one it can't read
@@ -1487,9 +1491,14 @@ void checkParams(const ScriptAbility &ability,
         if (key == QLatin1String("Defined") && allowed.contains(key) && takesDefinedCards(ability.api) &&
             !triggeredCounterForm && !triggeredSourceForm) {
             // DEFINED-S1: the subject is a card the server finds from the form (defined_spec.h).
-            reasons.append(DefinedSpec::parse(value).reasons(ability.api, definedAllowsValid(ability.api)));
+            const DefinedSpec defined = DefinedSpec::parse(value);
+            reasons.append(defined.reasons(ability.api, definedAllowsValid(ability.api)));
+            // DEFINED-TARGETED: `Defined$ Targeted` on a link with its own arrow restates that arrow; the
+            // targeted path already acts on it. Another form (ParentTarget, TriggeredCard, ...) names a
+            // different object than the link's target, so the two stay manual together.
             if (ability.has(QStringLiteral("ValidTgts")) && ability.api != QLatin1String("Fight") &&
-                !(ability.api == QLatin1String("MoveCounter") && value.trimmed() == QLatin1String("Self"))) {
+                !(ability.api == QLatin1String("MoveCounter") && value.trimmed() == QLatin1String("Self")) &&
+                !(defined.kind == DefinedSpec::Targeted)) {
                 reasons.append(QStringLiteral("defined:%1.with-ValidTgts").arg(ability.api));
             }
             continue;
@@ -3119,8 +3128,10 @@ void checkChain(const CardFace &face,
     }
     if (takesDefinedCards(ability.api) && ability.has(QStringLiteral("Defined"))) {
         // DEFINED-S1: `Targeted` needs an earlier link with an arrow; `Remembered` an earlier link that remembers.
+        // DEFINED-TARGETED: a link with its own arrow already has the target `Targeted` names.
         const DefinedSpec defined = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
-        if (defined.needsTarget() && targeted == 0) {
+        const bool ownTarget = defined.kind == DefinedSpec::Targeted && ability.has(QStringLiteral("ValidTgts"));
+        if (defined.needsTarget() && targeted == 0 && !ownTarget) {
             reasons.append(QStringLiteral("defined:%1.%2-without-target").arg(ability.api, defined.form));
         }
         // ChangeZone keeps its own Remembered handling (checkChangeZoneRemembered, refusing at resolve time).

@@ -861,8 +861,14 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
          !link.has(QStringLiteral("ValidTgts")))) {
         spec.reasons.append(QStringLiteral("param:Effect.TgtZone"));
     }
-    if (link.has(QStringLiteral("Defined")) &&
-        link.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
+    // DEFINED-TARGETED: the effect's source is implicit (`Self`), and `Targeted` is already the set
+    // RememberObjects$ builds the effect around. Any other subject is not read.
+    const QString effectDefined = link.param(QStringLiteral("Defined")).trimmed();
+    const QString effectRemembers = link.param(QStringLiteral("RememberObjects")).trimmed();
+    if (link.has(QStringLiteral("Defined")) && effectDefined != QLatin1String("You") &&
+        effectDefined != QLatin1String("Self") &&
+        !(effectDefined == QLatin1String("Targeted") &&
+          (effectRemembers == QLatin1String("Targeted") || effectRemembers == QLatin1String("ThisTargetedCard")))) {
         spec.reasons.append(QStringLiteral("param:Effect.Defined"));
     }
 
