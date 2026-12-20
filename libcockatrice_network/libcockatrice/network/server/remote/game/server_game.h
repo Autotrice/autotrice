@@ -920,7 +920,12 @@ public:
     /// @p combatConfirmed after a confirm or unconfirm of the combat (only then does it move back a step).
     /// A player's stop on the draw step or end of combat keeps the game there. Before the first step change the
     /// command's events queued in @p ges are sent, so clients see them before the new step.
-    void autoPassSteps(GameEventStorage &ges, bool handDraw, bool combatConfirmed = false);
+    /// @p turnStart: a turn just began (pass turn); untap, upkeep and draw then run by themselves up to main 1, the
+    /// server drawing the turn's card, and stop only where something waits or a player has a stop. A held chain resumes
+    /// from where it stopped, and so does one begun by a manual step into a draw step that has not drawn yet.
+    void autoPassSteps(GameEventStorage &ges, bool handDraw, bool combatConfirmed = false, bool turnStart = false);
+    /// True once after a turn began, then false: the command that passed the turn runs the begin chain.
+    bool takeTurnStart();
     /// COMBAT-UNDO: the capture of the step hops autoPassSteps is making after a combat damage deal (null otherwise).
     CombatAdvance *activeCombatAdvance() const;
     /// Starts the capture before the first automatic hop out of the combat damage step, when the last resolve is the

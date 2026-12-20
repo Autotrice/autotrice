@@ -736,6 +736,7 @@ set(MOVECARD_STANDARD_TESTS
   triggered_mana_spent_test
   triggered_player_poison_test
   triggered_source_counter_test
+  turn_autoadvance_test
   turn_face_down_test
   turn_face_up_effect_test
   turned_face_up_test

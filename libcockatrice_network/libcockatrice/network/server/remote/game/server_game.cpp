@@ -274,6 +274,8 @@ struct Server_Game::RulesState
     int stopsNotifiedThisTurn = 0;
     int heldHopPhase = -1;
     int heldHopEpoch = -1;
+    int autoDrawTurn = -1;         ///< the turn number whose draw step the server already drew (or skipped) for
+    bool turnStartPending = false; ///< a turn began since the last command ended; NEXT_TURN runs the begin chain
     std::shared_ptr<CombatAdvance> combatAdvance;
     QList<std::pair<int, int>> untapHolds;
     QList<PendingExtraTurn> extraTurnQueue;
@@ -994,6 +996,7 @@ void Server_Game::doStartGameIfReady(bool forceStartGame)
     rules->resolveHistory.clear();
     combat::discard(this);
     nextTurn();
+    rules->turnStartPending = false; // the game's first turn is not passed to: mulligans come before it runs
     room->getServer()->observeGameStartDurationMs(startupTimer.nsecsElapsed() / 1000000);
 
     locker.unlock();
@@ -3688,6 +3691,12 @@ void Server_Game::setActivePlayer(int _activePlayer)
     if (!skipUntap) {
         untapForOtherPlayerStatics();
     }
+    rules->turnStartPending = true;
+}
+
+bool Server_Game::takeTurnStart()
+{
+    return std::exchange(rules->turnStartPending, false);
 }
 
 void Server_Game::phaseInActivePlayer()
@@ -4203,7 +4212,7 @@ void Server_Game::setActivePhase(int newPhase)
     rules->turnHooks.runPhaseBegan(*this, previousPhase, newPhase);
 }
 
-void Server_Game::autoPassSteps(GameEventStorage &ges, bool handDraw, bool combatConfirmed)
+void Server_Game::autoPassSteps(GameEventStorage &ges, bool handDraw, bool combatConfirmed, bool turnStart)
 {
     QMutexLocker locker(&gameMutex);
 
@@ -4245,9 +4254,12 @@ void Server_Game::autoPassSteps(GameEventStorage &ges, bool handDraw, bool comba
         rules->heldHopPhase = activePhase;
         rules->heldHopEpoch = rules->turnHistoryEpoch;
     };
-    rules->heldHopPhase = -1;
     constexpr int drawPhase = 2;
     constexpr int main1Phase = 3;
+    // A beginning-phase hop a trigger or prompt held back, whatever still waits (checked again below).
+    const bool resumedBeginning = rules->heldHopPhase >= 0 && rules->heldHopPhase == activePhase &&
+                                  rules->heldHopEpoch == rules->turnHistoryEpoch && activePhase <= drawPhase;
+    rules->heldHopPhase = -1;
     constexpr int combatDamagePhase = combat::DECLARE_BLOCKERS_PHASE + 1;
     constexpr int endOfCombatPhase = combat::LAST_PHASE;
     constexpr int main2Phase = 9;
@@ -4266,6 +4278,49 @@ void Server_Game::autoPassSteps(GameEventStorage &ges, bool handDraw, bool comba
         }
     }
 
+    // The server draws the turn's card when the draw step begins (a hand draw in the step is the player's own, extra).
+    // CR 103.8a: in a two-player game the player who goes first skips the first draw.
+    const auto drawDue = [this, drawPhase]() {
+        if (activePhase != drawPhase || rules->autoDrawTurn == turnNumber) {
+            return false;
+        }
+        const auto history = getTurnHistory();
+        return !history ||
+               history->drawn.value(activePlayer, 0) <= history->drawnAtDrawStepStart.value(activePlayer, 0);
+    };
+    const auto drawTurnCard = [this, &ges, &drawDue]() {
+        if (!drawDue()) {
+            return;
+        }
+        rules->autoDrawTurn = turnNumber;
+        auto *player = qobject_cast<Server_Player *>(getPlayers().value(activePlayer, nullptr));
+        if (!player || player->getConceded() || (turnNumber == 1 && getPlayers().size() == 2)) {
+            return;
+        }
+        const int before = player->getZones().value(ZoneNames::HAND)->getCards().size();
+        player->drawCards(ges, 1);
+        player->noteDrawEvents(player->getZones().value(ZoneNames::HAND)->getCards().size() - before, &ges);
+        offerTriggers(ges); // the draw's own triggers, as a hand draw offers them
+    };
+    // Untap, upkeep and draw run by themselves up to the first main phase. Each step entered is re-checked for what
+    // waits on a player (its phase hooks offer triggers) and for a stop; a wait is resumed by whatever clears it.
+    if (!handDraw && activePhase <= drawPhase && (turnStart || resumedBeginning || drawDue())) {
+        while (activePhase <= drawPhase) {
+            drawTurnCard();
+            if (stepsWaitOnPlayer()) {
+                hold();
+                return;
+            }
+            if (hasStop(activePhase)) {
+                return;
+            }
+            const int before = activePhase;
+            if (!advance(activePhase + 1) || activePhase == before) {
+                return;
+            }
+        }
+        return;
+    }
     if (stepsWaitOnPlayer()) {
         hold();
         return;
