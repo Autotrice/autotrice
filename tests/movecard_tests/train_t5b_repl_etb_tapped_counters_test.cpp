@@ -19,9 +19,9 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -260,9 +260,9 @@ protected:
             CardToMove cardMove;
             cardMove.set_card_id(i);
             GameEventStorage ges;
-            EXPECT_EQ(player->moveCard(ges, zone(player, ZoneNames::DECK), {&cardMove}, zone(player, ZoneNames::HAND), 0,
-                                       0),
-                      Response::RespOk);
+            EXPECT_EQ(
+                player->moveCard(ges, zone(player, ZoneNames::DECK), {&cardMove}, zone(player, ZoneNames::HAND), 0, 0),
+                Response::RespOk);
             return fromZone(player, ZoneNames::HAND, name);
         }
         ADD_FAILURE() << "no " << name.toStdString();
