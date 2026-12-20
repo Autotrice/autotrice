@@ -570,7 +570,7 @@ TEST_F(CastRestrictTest, AFaceDownSpellIsNamelessInTheRestrictionsReasonAndThePa
     EXPECT_EQ(p->cmdPayCost(pay, rc, ges), Response::RespContextError);
     ges.sendToGame(game);
     for (auto *ui : uis) {
-        ASSERT_EQ(castNotices(ui), 1);
+        ASSERT_EQ(castNotices(ui), 2) << "the cast advisory and the pay refusal";
         bool named = false;
         for (const QString &text : ui->noticeText) {
             EXPECT_FALSE(text.contains("Flash Walker")) << text.toStdString();
