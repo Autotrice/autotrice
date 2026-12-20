@@ -2715,7 +2715,10 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
             !CounterKinds::parse(targetType).isSupported()) {
             reasons.append(QStringLiteral("targets:Counter.TargetType.") + targetType);
         }
-        static const QSet<QString> counterDestinations = {"Graveyard", "Exile", "Hand", "Library"};
+        // TopOfLibrary / BottomOfLibrary are the library's top and bottom (the server places them there).
+        // Destination$ Battlefield needs the countered card to enter as a permanent, so it stays manual.
+        static const QSet<QString> counterDestinations = {"Graveyard", "Exile",        "Hand",
+                                                          "Library",   "TopOfLibrary", "BottomOfLibrary"};
         if (ability.has(QStringLiteral("Destination")) &&
             !counterDestinations.contains(ability.param(QStringLiteral("Destination")).trimmed())) {
             reasons.append(QStringLiteral("zone:Counter.Destination.") +
