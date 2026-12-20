@@ -20,7 +20,11 @@ TEST(PumpCantAttackOrBlockRules, TextExpandsIntoTwoKeywords)
     EXPECT_TRUE(checkAbilityLink(
                     ScriptAbility::parse("SP$ Pump | ValidTgts$ Creature | KW$ HIDDEN CARDNAME can't attack or block."))
                     .isEmpty());
-    EXPECT_FALSE(
+    // T5A-PUMP-KW-SIMPLE: the single restriction reads the same marker, with or without HIDDEN.
+    EXPECT_EQ(pumpKeywords(QStringLiteral("HIDDEN CARDNAME can't attack.")),
+              QStringList{QString::fromLatin1(kPumpCantAttack)});
+    EXPECT_EQ(pumpKeywords(QStringLiteral("CARDNAME can't block.")), QStringList{QString::fromLatin1(kPumpCantBlock)});
+    EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse("SP$ Pump | ValidTgts$ Creature | KW$ HIDDEN CARDNAME can't attack."))
             .isEmpty());
 }
