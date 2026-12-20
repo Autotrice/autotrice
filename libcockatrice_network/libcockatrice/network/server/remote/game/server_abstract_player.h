@@ -89,13 +89,13 @@ private:
                                             Server_CardZone *targetZone,
                                             GameEventStorage &ges);
     /// CAST-OTHERS: the play that @p cmd takes back (the same spell from this player's stack, or the same land from
-    /// their battlefield, to the very zone it was played from), from this turn or an earlier one, or null.
+    /// their battlefield, to the very zone it was played from), this turn, or null.
     QSharedPointer<BorrowedCast> borrowedCastTakenBackBy(const Command_MoveCard &cmd,
                                                          Server_CardZone *startZone,
                                                          const Server_CardZone *targetZone) const;
     /// CAST-OTHERS: returns the card, its payment, the permissions and the effects that remember it, as one unit; a
-    /// land play this turn gives the land play back too. A play from an earlier turn leaves this turn's history alone.
-    /// Refused, changing nothing, while a later payment, cast or land play has to be undone first.
+    /// land play gives the land play back too. Refused, changing nothing, while a later payment, cast or land play has
+    /// to be undone first, or once something came of a land play (tapped, changed, a trigger it offered taken up).
     Response::ResponseCode takeBackBorrowedCast(const QSharedPointer<BorrowedCast> &cast,
                                                 Server_CardZone *startZone,
                                                 Server_CardZone *targetZone,

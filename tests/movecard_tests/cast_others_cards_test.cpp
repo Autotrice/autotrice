@@ -311,10 +311,7 @@ protected:
         return move(caster, owner, ZoneNames::EXILE, card, caster, ZoneNames::STACK);
     }
 
-    serverrules::PlayPermission grant(const Server_Player *to,
-                                      Server_Card *card,
-                                      int group = 0,
-                                      serverrules::PlayDuration duration = serverrules::PlayDuration::ThisTurn)
+    serverrules::PlayPermission grant(const Server_Player *to, Server_Card *card, int group = 0)
     {
         serverrules::PlayPermission p;
         p.playerId = to->getPlayerId();
@@ -322,7 +319,7 @@ protected:
         p.zone = card->getZone()->getName();
         p.cardId = card->getId();
         p.sourcePlayerId = to->getPlayerId();
-        p.duration = duration;
+        p.duration = serverrules::PlayDuration::ThisTurn;
         p.epoch = game->getTurnHistoryEpoch();
         p.limitGroup = group;
         p.card = card;
@@ -796,50 +793,40 @@ TEST_F(CastOthersCardsTest, ALandPlayCanBeTakenBackOrIsRefusedWholly)
     EXPECT_EQ(game->getTurnHistory()->landPlays.value(a->getPlayerId(), 0), 2);
 }
 
-TEST_F(CastOthersCardsTest, ALandFromAnEarlierTurnGoesBackWithItsPermissionButNotThisTurnsCount)
+TEST_F(CastOthersCardsTest, ALandThatSomethingCameOfIsNotTakenBack)
 {
     startGame();
     Server_Card *land = place(b, "Forest", ZoneNames::EXILE);
-    Server_Card *brief = place(b, "Forest", ZoneNames::EXILE);
-    grant(a, land, 0, serverrules::PlayDuration::UntilEndOfYourNextTurn); // still running next turn
-    grant(a, brief);                                                      // this turn only
+    grant(a, land);
     ASSERT_EQ(move(a, b, ZoneNames::EXILE, land, a, ZoneNames::TABLE), Response::RespOk);
-    ASSERT_EQ(move(a, b, ZoneNames::EXILE, brief, a, ZoneNames::TABLE), Response::RespOk);
+    land->setTapped(true); // tapped for mana: taking it back would keep the mana
+    expectRefused(a, moveCommand(a, ZoneNames::TABLE, {land}, b, ZoneNames::EXILE));
+    EXPECT_EQ(land->getZone(), zone(a, ZoneNames::TABLE));
+    EXPECT_EQ(game->getTurnHistory()->landPlays.value(a->getPlayerId(), 0), 1);
+    land->setTapped(false);
+    ASSERT_TRUE(land->setCounterByType("charge", 1));
+    expectRefused(a, moveCommand(a, ZoneNames::TABLE, {land}, b, ZoneNames::EXILE));
+    ASSERT_TRUE(land->setCounterByType("charge", 0));
+
+    // A land from an earlier turn is not taken back: that turn's land play and triggers are gone with it.
     GameCommand next;
     next.MutableExtension(Command_NextTurn::ext);
     ASSERT_EQ(send(a, next), Response::RespOk);
-    Server_Card *own = place(a, "Forest", ZoneNames::HAND);
-    ASSERT_EQ(move(a, a, ZoneNames::HAND, own, a, ZoneNames::TABLE), Response::RespOk);
-    const int countNow = game->getTurnHistory()->landPlays.value(a->getPlayerId(), 0);
-    ASSERT_EQ(move(a, a, ZoneNames::TABLE, land, b, ZoneNames::EXILE), Response::RespOk);
-    EXPECT_EQ(land->getZone(), zone(b, ZoneNames::EXILE));
-    EXPECT_EQ(game->getTurnHistory()->landPlays.value(a->getPlayerId(), 0), countNow) << "this turn's plays stand";
-    EXPECT_TRUE(permitted(a).contains(land->getId()));
-    ASSERT_EQ(move(a, a, ZoneNames::TABLE, brief, b, ZoneNames::EXILE), Response::RespOk);
-    EXPECT_EQ(brief->getZone(), zone(b, ZoneNames::EXILE));
-    EXPECT_FALSE(permitted(a).contains(brief->getId())) << "a permission that has run out does not come back";
+    expectRefused(a, moveCommand(a, ZoneNames::TABLE, {land}, b, ZoneNames::EXILE));
+    EXPECT_EQ(land->getZone(), zone(a, ZoneNames::TABLE));
 }
 
-TEST_F(CastOthersCardsTest, ACastFromAnEarlierTurnGoesBackWithItsPermissionButNotThisTurnsHistory)
+TEST_F(CastOthersCardsTest, ACastFromAnEarlierTurnIsNotTakenBack)
 {
     startGame();
     Server_Card *study = place(b, "Test Study", ZoneNames::EXILE);
-    grant(a, study, 0, serverrules::PlayDuration::UntilEndOfYourNextTurn); // still running next turn
-    const int position = int(zone(b, ZoneNames::EXILE)->getCards().indexOf(study));
+    grant(a, study);
     ASSERT_EQ(cast(a, b, study), Response::RespOk);
     GameCommand next;
     next.MutableExtension(Command_NextTurn::ext);
     ASSERT_EQ(send(a, next), Response::RespOk);
     ASSERT_EQ(study->getZone(), zone(a, ZoneNames::STACK));
-    Server_Card *own = place(a, "Test Study", ZoneNames::HAND);
-    ASSERT_EQ(move(a, a, ZoneNames::HAND, own, a, ZoneNames::STACK), Response::RespOk);
-    ASSERT_EQ(game->getTurnHistory()->casts.size(), 1);
-
-    ASSERT_EQ(move(a, a, ZoneNames::STACK, study, b, ZoneNames::EXILE), Response::RespOk);
-    EXPECT_EQ(zone(b, ZoneNames::EXILE)->getCards().indexOf(study), position);
-    EXPECT_TRUE(permitted(a).contains(study->getId()));
-    ASSERT_EQ(game->getTurnHistory()->casts.size(), 1) << "this turn's cast stands";
-    EXPECT_EQ(game->getTurnHistory()->casts.first().casterId, a->getPlayerId());
+    expectRefused(a, moveCommand(a, ZoneNames::STACK, {study}, b, ZoneNames::EXILE));
 }
 
 TEST_F(CastOthersCardsTest, APaymentWithoutManaThatIsNoLongerTheLatestIsUndoneFirst)
@@ -858,23 +845,6 @@ TEST_F(CastOthersCardsTest, APaymentWithoutManaThatIsNoLongerTheLatestIsUndoneFi
     undo.MutableExtension(Command_UndoMana::ext);
     ASSERT_EQ(send(a, undo), Response::RespOk);
     ASSERT_EQ(move(a, a, ZoneNames::STACK, trinket, b, ZoneNames::EXILE), Response::RespOk);
-}
-
-TEST_F(CastOthersCardsTest, AnEarlierTurnsCastPaidWithManaThatIsNoLongerTheLatestPaymentIsRefused)
-{
-    startGame();
-    Server_Card *study = place(b, "Test Study", ZoneNames::EXILE);
-    grant(a, study);
-    ASSERT_EQ(cast(a, b, study), Response::RespOk);
-    counter(a, "u")->setCount(2);
-    ASSERT_EQ(pay(a, study), Response::RespOk);
-    GameCommand next;
-    next.MutableExtension(Command_NextTurn::ext);
-    ASSERT_EQ(send(a, next), Response::RespOk);
-    Server_Card *own = place(a, "Test Study", ZoneNames::STACK);
-    ASSERT_EQ(pay(a, own), Response::RespOk);
-    expectRefused(a, moveCommand(a, ZoneNames::STACK, {study}, b, ZoneNames::EXILE));
-    EXPECT_EQ(study->getZone(), zone(a, ZoneNames::STACK));
 }
 
 int main(int argc, char **argv)
