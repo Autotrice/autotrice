@@ -3736,10 +3736,10 @@ void Server_Game::setActivePlayer(int _activePlayer)
     if (!skipUntap) {
         phaseInActivePlayer();
         holdUntapRestricted();
-        untapActivePlayer();
     }
     setActivePhase(skipUntap ? UPKEEP_PHASE : 0);
     if (!skipUntap) {
+        untapActivePlayer();
         untapForOtherPlayerStatics();
     }
     rules->turnStartPending = true;
@@ -3768,7 +3768,8 @@ void Server_Game::phaseInActivePlayer()
 void Server_Game::untapActivePlayer()
 {
     // #2013: with automation on, the server untaps the active player's permanents in the untap step (CR 502.3), after
-    // phasing in and the untap holds, so upkeep triggers and their intervening-if checks see the untapped board. It is
+    // phasing in and the untap holds and while the holds still stand (they are released when the step ends), so upkeep
+    // triggers and their intervening-if checks see the untapped board. It is
     // the same untap-all a player sends: held and "doesn't untap" permanents stay tapped, and a one-shot mark is spent.
     // CapTurnStartSteps tells clients not to send their own untap-all after Command_NextTurn.
     if (!automateCardEffects || !gameStarted) {
@@ -3778,8 +3779,22 @@ void Server_Game::untapActivePlayer()
     if (!player || player->getConceded() || !player->getZones().value(ZoneNames::TABLE)) {
         return;
     }
+    // Each permanent this untaps "becomes untapped" (Mode$ Untaps), as with a player's own untap-all.
+    QList<Server_Card *> candidates;
+    for (Server_Card *card : player->getZones().value(ZoneNames::TABLE)->getCards()) {
+        if (card->getTapped() && !card->getFaceDown() && !card->isOfferedTrigger()) {
+            candidates.append(card);
+        }
+    }
     GameEventStorage ges;
-    player->setCardAttrHelper(ges, activePlayer, ZoneNames::TABLE, -1, AttrTapped, QStringLiteral("0"));
+    if (player->setCardAttrHelper(ges, activePlayer, ZoneNames::TABLE, -1, AttrTapped, QStringLiteral("0")) ==
+        Response::RespOk) {
+        for (Server_Card *card : candidates) {
+            if (!card->getTapped()) {
+                noteCardEvent(rules::TriggerSpec::Event::Untaps, card);
+            }
+        }
+    }
     ges.sendToGame(this);
 }
 

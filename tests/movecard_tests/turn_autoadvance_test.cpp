@@ -89,12 +89,16 @@ const char *kScripts[][2] = {
     {"keeper", "Name:Test Keeper\nManaCost:2\nTypes:Artifact\nT:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | "
                "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"thrasher", "Name:Test Thrasher\nManaCost:2 U\nTypes:Creature Horror\nPT:1/1\n"
+                 "T:Mode$ Untaps | ValidCard$ Permanent.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+                 "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     deck.addCard("Test Keeper", "main");
+    deck.addCard("Test Thrasher", "main");
     for (int i = 0; i < 30; ++i) {
         deck.addCard(i % 2 ? "Test Bear" : "Forest", "main");
     }
@@ -400,4 +404,18 @@ TEST_F(TurnAutoAdvance, TheCapabilityTellsClientsTheServerRunsTheTurnStart)
     const quint64 bit = serverrules::capabilityBit(serverrules::CapTurnStartSteps);
     EXPECT_TRUE(serverrules::rulesCapabilities(nullptr, true) & bit);
     EXPECT_FALSE(serverrules::rulesCapabilities(nullptr, false) & bit);
+}
+
+// #2013: each permanent the untap step untaps "becomes untapped", as with a player's own untap-all.
+TEST_F(TurnAutoAdvance, TheUntapStepSetsOffBecomesUntappedTriggers)
+{
+    startGame();
+    putOnTable(players[1], "Test Thrasher");
+    putOnTable(players[1], "Forest");
+    Server_Card *forest = onTable(players[1], "Forest");
+    ASSERT_NE(forest, nullptr);
+    forest->setTapped(true);
+    ASSERT_EQ(passTurn(players[0]), Response::RespOk);
+    EXPECT_FALSE(forest->getTapped());
+    EXPECT_NE(offeredTrigger(players[1]), nullptr) << "the Forest becoming untapped sets off the trigger";
 }
