@@ -3334,7 +3334,8 @@ private:
         const bool destinationOk = oppExilePick || destination == QLatin1String(ZoneNames::TABLE) ||
                                    destination == QLatin1String(ZoneNames::DECK) ||
                                    destination == QLatin1String(ZoneNames::EXILE) ||
-                                   (destination == QLatin1String(ZoneNames::HAND) && (!fromHand || spansNonHand));
+                                   (destination == QLatin1String(ZoneNames::HAND) && (!fromHand || spansNonHand)) ||
+                                   (destination == QLatin1String(ZoneNames::GRAVE) && fromHand);
         if (!destinationOk) {
             return manual;
         }

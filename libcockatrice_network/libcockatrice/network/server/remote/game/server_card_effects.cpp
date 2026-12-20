@@ -8264,9 +8264,19 @@ QString runResolveSegment(SegmentContext &seg,
                     !gate.allowed()) {
                     return gate.reason;
                 }
-                const QString destination = link.has(QStringLiteral("Destination"))
-                                                ? link.param(QStringLiteral("Destination")).trimmed()
-                                                : QStringLiteral("Graveyard");
+                QString destination = link.has(QStringLiteral("Destination"))
+                                          ? link.param(QStringLiteral("Destination")).trimmed()
+                                          : QStringLiteral("Graveyard");
+                int destinationX =
+                    link.param(QStringLiteral("LibraryPosition")).trimmed() == QLatin1String("-1") ? -1 : 0;
+                // TopOfLibrary / BottomOfLibrary name the library's top and bottom without a LibraryPosition$.
+                if (destination == QLatin1String("TopOfLibrary")) {
+                    destination = QStringLiteral("Library");
+                    destinationX = 0;
+                } else if (destination == QLatin1String("BottomOfLibrary")) {
+                    destination = QStringLiteral("Library");
+                    destinationX = -1;
+                }
                 Step step{Step::Counter, {}, 0};
                 if (link.param(QStringLiteral("RememberCounteredCMC")).trimmed() == QLatin1String("True")) {
                     // The countered spell's mana value, read while it is still on the stack, for
@@ -8295,7 +8305,7 @@ QString runResolveSegment(SegmentContext &seg,
                     if (step.destination.isEmpty()) {
                         return QStringLiteral("Counter to %1 is not resolved by the server yet").arg(destination);
                     }
-                    step.x = link.param(QStringLiteral("LibraryPosition")).trimmed() == QLatin1String("-1") ? -1 : 0;
+                    step.x = destinationX;
                     // CAST-OTHERS: a spell cast from another player's zone goes to its owner's zone.
                     Server_Player *owner = nullptr;
                     const QString reason = findOwner(game, ctr.card, ctr.controller, owner);
