@@ -4486,16 +4486,19 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
         return reasons;
     }
     // C1-5: inside a replacement body the replaced player is a player the planner names; judge the line as if it said
-    // You.
-    if (triggerScope.replacementBody &&
-        withUnless.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ReplacedPlayer")) {
-        ScriptAbility asYou = withUnless;
-        for (auto &param : asYou.params) {
-            if (param.first == QLatin1String("Defined")) {
-                param.second = QStringLiteral("You");
+    // You. t5b: the same for the draw's other Replaced* words (the target's player and the source's controller).
+    if (triggerScope.replacementBody) {
+        const QString defined = withUnless.param(QStringLiteral("Defined")).trimmed();
+        if (defined == QLatin1String("ReplacedPlayer") || defined == QLatin1String("ReplacedTarget") ||
+            defined == QLatin1String("ReplacedSourceController")) {
+            ScriptAbility asYou = withUnless;
+            for (auto &param : asYou.params) {
+                if (param.first == QLatin1String("Defined")) {
+                    param.second = QStringLiteral("You");
+                }
             }
+            return checkAbilityLinkInChain(asYou, playerChosen, faceSvars, triggerScope, hasTarget, loneParentTarget);
         }
-        return checkAbilityLinkInChain(asYou, playerChosen, faceSvars, triggerScope, hasTarget, loneParentTarget);
     }
     if (withUnless.kind == QLatin1String("AB") && withUnless.has(QStringLiteral("ReduceCost"))) {
         // REDUCE-COST: the cost is priced where the ability is paid (checkSupport judges the count); not an effect

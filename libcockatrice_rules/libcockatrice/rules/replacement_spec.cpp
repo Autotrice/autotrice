@@ -1603,6 +1603,36 @@ static bool parseDrawAmount(const CardFace &face, const ScriptAbility &r, Replac
     return true;
 }
 
+/// t5b: a permanent's `Event$ Draw | ... | Prevent$ True` line: that draw is skipped. Only the keys the draw gate
+/// reads; an optional skip (asked of the controller) and a condition it can't measure stay manual.
+static bool parseDrawPrevent(const ScriptAbility &r, ReplacementSpec::DrawAmount &out)
+{
+    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Draw") ||
+        r.param(QStringLiteral("Prevent")).trimmed() != QLatin1String("True") || r.has(QStringLiteral("ReplaceWith"))) {
+        return false;
+    }
+    static const QSet<QString> keys = {"Event",       "Prevent",        "ActiveZones", "ValidPlayer", "IsPresent",
+                                       "PresentZone", "PresentCompare", "Description", "Secondary"};
+    if (!onlyKeys(r, keys) || r.has(QStringLiteral("Optional"))) {
+        return false;
+    }
+    const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
+    if (!zones.isEmpty() && zones != QLatin1String("Battlefield") && zones != QLatin1String("Command")) {
+        return false;
+    }
+    if (r.has(QStringLiteral("IsPresent")) || r.has(QStringLiteral("PresentZone")) ||
+        r.has(QStringLiteral("PresentCompare"))) {
+        if (r.param(QStringLiteral("IsPresent")).trimmed() != QLatin1String("Card.YouOwn") ||
+            r.param(QStringLiteral("PresentZone")).trimmed() != QLatin1String("Library") ||
+            r.param(QStringLiteral("PresentCompare")).trimmed() != QLatin1String("EQ0")) {
+            return false;
+        }
+    }
+    out.prevent = true;
+    out.numCards = 0;
+    return true;
+}
+
 /// C3a: a permanent's `Event$ DamageDone | ValidTarget$ <selector> | DamageTarget$ Self | ReplaceWith$ <SVar>` line
 /// whose body is `DB$ ReplaceEffect | VarName$ Affected | VarValue$ Self | VarType$ Card`: the damage goes to the
 /// holder instead. A sub-ability, another `VarValue$` (an Effect's `Remembered` / `EffectSource` / `You`) or a
@@ -2082,6 +2112,68 @@ static bool damageChainOk(const CardFace &face, const ScriptAbility &first)
     ScriptAbility link = first;
     for (int count = 0; link.isValid(); ++count) {
         if (count >= 8 || !damageChainLinkOk(face, link)) {
+            return false;
+        }
+        const QString next = link.param(QStringLiteral("SubAbility")).trimmed();
+        if (next.isEmpty()) {
+            return true;
+        }
+        if (seen.contains(next)) {
+            return false;
+        }
+        seen.insert(next);
+        link = ScriptAbility::parse(face.svars.value(next));
+    }
+    return false;
+}
+
+/// t5b: APIs whose `Defined$` names a player (the rest name cards or objects).
+static bool isPlayerDefinedApi(const QString &api)
+{
+    static const QSet<QString> apis = {"Draw", "Mill", "GainLife", "Discard"};
+    return apis.contains(api);
+}
+
+/// t5b: the player words a Draw run-chain link can name. `Replaced*` are the draw's own players; the rest are the
+/// ones the replacement planner resolves from its context.
+static bool drawChainPlayerOk(const QString &who)
+{
+    if (who.isEmpty()) {
+        return true;
+    }
+    static const QSet<QString> forms = {"You",      "ReplacedPlayer",  "ReplacedTarget", "ReplacedSourceController",
+                                        "Opponent", "Player.Opponent", "Player"};
+    return forms.contains(who);
+}
+
+/// t5b: one link of a Draw run chain: an API the draw gate's body planner can run, with no target of its own, no
+/// unless-cost, no optional prompt, no condition the planner can't measure and a player word drawChainPlayerOk names.
+static bool drawChainLinkOk(const CardFace &face, const ScriptAbility &link, const TriggerScope &scope)
+{
+    if (!link.isValid() || link.kind != QLatin1String("DB") || link.has(QStringLiteral("ValidTgts")) ||
+        link.has(QStringLiteral("UnlessCost")) || link.has(QStringLiteral("Optional")) ||
+        link.has(QStringLiteral("ConditionDefined")) || link.has(QStringLiteral("RememberDrawn")) ||
+        !checkAbilityLink(link, false, &face.svars, scope).isEmpty()) {
+        return false;
+    }
+    static const QSet<QString> apis = {"WinsGame",   "Dig",        "DigUntil", "GenericChoice", "Draw",
+                                       "ChangeZone", "PutCounter", "Mill",     "Token",         "GainLife"};
+    if (!apis.contains(link.api)) {
+        return false;
+    }
+    static const QSet<QString> playerApis = {"Draw", "Mill", "GainLife"};
+    return !playerApis.contains(link.api) || drawChainPlayerOk(link.param(QStringLiteral("Defined")).trimmed());
+}
+
+/// t5b: every link of @p first (followed through `SubAbility$`) is one a Draw run chain can plan.
+static bool drawChainOk(const CardFace &face, const ScriptAbility &first)
+{
+    TriggerScope scope;
+    scope.replacementBody = true;
+    QSet<QString> seen;
+    ScriptAbility link = first;
+    for (int count = 0; link.isValid(); ++count) {
+        if (count >= 8 || !drawChainLinkOk(face, link, scope)) {
             return false;
         }
         const QString next = link.param(QStringLiteral("SubAbility")).trimmed();
@@ -2789,6 +2881,12 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
         return spec;
     }
 
+    // t5b: a bare `Prevent$ True` draw line skips that draw.
+    if (parseDrawPrevent(line, spec.drawAmount)) {
+        spec.kind = DrawAmountLine;
+        return spec;
+    }
+
     // CHOOSESOURCE-PREVENT: a source naming the ChooseSource pick is an Effect's shield, never a permanent's own line
     // (the selector would otherwise read a bare `ChosenCard` itself).
     if (const Prevention chosen = parsePreventionNextFromChosen(face, line); chosen.present) {
@@ -2953,22 +3051,30 @@ bool ReplacementSpec::bodySupported(const CardFace &face) const
     // C1-9: a body that draws is turned into draws by other players (no handler, no prompt, no second link). It reads
     // `Number$` only as the whole-instruction minimum and is never asked as a "may".
     if (runChain->body.api == QLatin1String("Draw")) {
-        return !runChain->optional && runChain->optionalDecider.isEmpty() && parseDrawBody(face, runChain->body) &&
-               (runChain->number.isEmpty() || runChain->number == QLatin1String("GE2"));
+        if (!runChain->optional && runChain->optionalDecider.isEmpty() && parseDrawBody(face, runChain->body) &&
+            (runChain->number.isEmpty() || runChain->number == QLatin1String("GE2"))) {
+            return true;
+        }
+        // t5b: a Draw link with more to it (a SubAbility, another Defined) runs link by link instead.
+        if (!(events & DrawEvent)) {
+            return false;
+        }
+        return drawChainOk(face, runChain->body);
     }
     // C1-5: WinsGame. The handler never ends the game: it offers each other player a concede.
     // C1-6: Dig, in the forms below (the library top is read at plan time, so the planner guards the order).
     // C1-8: DigUntil in the forms below, and a GenericChoice between supported branches (Abundance).
     static const QSet<QString> allowed = {"WinsGame", "Dig", "DigUntil", "GenericChoice"};
-    static const QSet<QString> digKeys = {"DigNum",           "ChangeNum",       "ChangeValid",      "Reveal",
-                                          "NoReveal",         "Defined",         "DestinationZone2", "LibraryPosition2",
-                                          "SpellDescription", "StackDescription"};
+    static const QSet<QString> digKeys = {"DigNum",           "ChangeNum",        "ChangeValid",     "Reveal",
+                                          "NoReveal",         "Defined",          "DestinationZone", "DestinationZone2",
+                                          "LibraryPosition2", "SpellDescription", "StackDescription"};
     static const QSet<QString> digUntilKeys = {"Valid",
                                                "ValidDescription",
                                                "FoundDestination",
                                                "Defined",
                                                "RevealedDestination",
                                                "RevealedLibraryPosition",
+                                               "RevealRandomOrder",
                                                "SpellDescription",
                                                "StackDescription"};
     static const QSet<QString> choiceKeys = {"Choices", "Defined", "ChoicePrompt", "SpellDescription",
@@ -2980,13 +3086,25 @@ bool ReplacementSpec::bodySupported(const CardFace &face) const
     }
     TriggerScope scope;
     scope.replacementBody = true;
+    // t5b: a Draw run chain may also run the links a draw body names (a draw, a zone move, counters, a mill, a
+    // token, life), each still judged by the shared link checks below.
+    static const QSet<QString> drawAllowed = {"WinsGame",   "Dig",        "DigUntil", "GenericChoice", "Draw",
+                                              "ChangeZone", "PutCounter", "Mill",     "Token",         "GainLife"};
+    const QSet<QString> &linkAllowed = (events & DrawEvent) ? drawAllowed : allowed;
     QSet<QString> seen;
     std::function<bool(const ScriptAbility &, bool)> linkOk = [&](const ScriptAbility &link, bool inChoice) {
         const QString who = link.param(QStringLiteral("Defined")).trimmed();
-        if (link.kind != QLatin1String("DB") || !allowed.contains(link.api) ||
+        bool whoOk = false;
+        if (!(events & DrawEvent)) {
+            whoOk = who.isEmpty() || who == QLatin1String("You") || who == QLatin1String("ReplacedPlayer");
+        } else if (isPlayerDefinedApi(link.api)) {
+            whoOk = drawChainPlayerOk(who);
+        } else {
+            whoOk = true; // a card word: checkAbilityLink judges it
+        }
+        if (link.kind != QLatin1String("DB") || !linkAllowed.contains(link.api) ||
             (inChoice && link.api == QLatin1String("GenericChoice")) || link.has(QStringLiteral("ValidTgts")) ||
-            (!who.isEmpty() && who != QLatin1String("You") && who != QLatin1String("ReplacedPlayer")) ||
-            !checkAbilityLink(link, false, &face.svars, scope).isEmpty()) {
+            !whoOk || !checkAbilityLink(link, false, &face.svars, scope).isEmpty()) {
             return false;
         }
         if (link.api == QLatin1String("Dig")) {
