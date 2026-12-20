@@ -38,6 +38,7 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <optional>
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
