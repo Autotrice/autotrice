@@ -57,12 +57,19 @@ QStringList checkRearrange(const ScriptAbility &ability, bool playerChosen, cons
 
 QStringList checkRevealHand(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"Defined",        "ValidTgts",      "Look",
-                                          "RememberRevealed", "IsCurse",       "Optional",
-                                          "RememberTargets", "RememberRevealedPlayer"};
+    static const QSet<QString> allowed = {"Defined",
+                                          "ValidTgts",
+                                          "Look",
+                                          "RememberRevealed",
+                                          "IsCurse",
+                                          "Optional",
+                                          "RememberTargets",
+                                          "RememberRevealedPlayer",
+                                          "ImprintRevealed"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     // A1: with neither ValidTgts$ nor Defined$ the player is Defined$ You, as the resolver reads it.
-    for (const char *key : {"Look", "RememberRevealed", "IsCurse", "Optional", "RememberTargets", "RememberRevealedPlayer"}) {
+    for (const char *key : {"Look", "RememberRevealed", "IsCurse", "Optional", "RememberTargets",
+                            "RememberRevealedPlayer", "ImprintRevealed"}) {
         const QString v = ability.param(QLatin1String(key)).trimmed();
         if (ability.has(QLatin1String(key)) && v != QLatin1String("True") && v != QLatin1String("False")) {
             reasons.append(QStringLiteral("param:RevealHand.%1").arg(QLatin1String(key)));
@@ -74,8 +81,7 @@ QStringList checkRevealHand(const ScriptAbility &ability, bool playerChosen)
             reasons.append(QStringLiteral("param:RevealHand.%1").arg(QLatin1String(key)));
         }
     }
-    // Forge's ImprintRevealed / RememberRevealedPlayer / RememberTargets / Optional / UnlessCost fall outside
-    // `allowed`.
+    // Forge's RememberRevealedPlayer / RememberTargets / Optional / UnlessCost fall outside `allowed`.
     reasons.removeDuplicates();
     return reasons;
 }

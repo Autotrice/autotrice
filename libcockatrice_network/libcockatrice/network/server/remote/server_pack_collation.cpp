@@ -18,10 +18,10 @@ public:
         return engine();
     }
 
-    /** A value in [0, bound); modulo bias is irrelevant at sheet sizes. */
-    int below(int bound)
+    /** A value in [0, bound). */
+    qint64 below(qint64 bound)
     {
-        return bound <= 1 ? 0 : static_cast<int>(next() % static_cast<quint64>(bound));
+        return bound <= 1 ? 0 : static_cast<qint64>(next() % static_cast<quint64>(bound));
     }
 
 private:
@@ -70,7 +70,7 @@ QList<PrereleasePoolCard> openPack(const PackSetRecipes &set, const PackBoosterR
         for (int i = 0; i < sheet.cards.size(); ++i) {
             remaining.append(i);
         }
-        int remainingWeight = sheet.totalWeight;
+        qint64 remainingWeight = sheet.totalWeight;
         for (int take = 0; take < picks.value(); ++take) {
             if (remaining.isEmpty()) {
                 // More picks than distinct cards: start over, allowing repeats.
@@ -79,7 +79,7 @@ QList<PrereleasePoolCard> openPack(const PackSetRecipes &set, const PackBoosterR
                 }
                 remainingWeight = sheet.totalWeight;
             }
-            int roll = rng.below(remainingWeight);
+            qint64 roll = rng.below(remainingWeight);
             int position = 0;
             while (position < remaining.size() - 1 && roll >= sheet.cards[remaining[position]].weight) {
                 roll -= sheet.cards[remaining[position]].weight;
