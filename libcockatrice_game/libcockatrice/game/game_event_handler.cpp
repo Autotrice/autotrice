@@ -154,8 +154,10 @@ void GameEventHandler::processGameEventContainer(const GameEventContainer &cont,
                     break;
             }
         } else {
-            if ((game->getGameState()->getClients().size() > 1) && (playerId != -1)) {
-                if (game->getGameState()->getClients().at(playerId) != client) {
+            const QList<AbstractClient *> &clients = game->getGameState()->getClients();
+            if ((clients.size() > 1) && (playerId != -1)) {
+                // A malformed player id must not index the client list out of bounds.
+                if (playerId < 0 || playerId >= clients.size() || clients.at(playerId) != client) {
                     continue;
                 }
             }

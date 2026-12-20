@@ -450,7 +450,10 @@ Response::ResponseCode Server_ProtocolHandler::processGameCommandContainer(const
             }
 
             if (maxCommandCountPerInterval > 0 && totalCount > maxCommandCountPerInterval) {
-                return Response::RespChatFlood;
+                // Stop here but still send what the commands already run produced: dropping
+                // them would leave the clients out of sync with the server.
+                finalResponseCode = Response::RespChatFlood;
+                break;
             }
         }
 
@@ -913,9 +916,12 @@ Response::ResponseCode Server_ProtocolHandler::cmdGetGamesOfUser(const Command_G
 
     // Do not show games to someone on the ignore list of that user, except for mods
     QString target_user = nameFromStdString(cmd.user_name());
-    Server_AbstractUserInterface *userInterface = server->findUser(target_user);
-    if (!userInterface) {
-        return Response::RespNameNotFound;
+    {
+        // findUser may only be called with clientsLock held.
+        QReadLocker locker(&server->clientsLock);
+        if (!server->findUser(target_user)) {
+            return Response::RespNameNotFound;
+        }
     }
     if (!(userInfo->user_level() & (ServerInfo_User::IsModerator | ServerInfo_User::IsAdmin)) &&
         databaseInterface->isInIgnoreList(target_user, QString::fromStdString(userInfo->name()))) {
@@ -987,6 +993,7 @@ Response::ResponseCode Server_ProtocolHandler::cmdListRooms(const Command_ListRo
     }
 
     Event_ListRooms event;
+    QReadLocker roomsLocker(&server->roomsLock);
     QMapIterator<int, Server_Room *> roomIterator(server->getRooms());
     while (roomIterator.hasNext()) {
         roomIterator.next().value()->getInfo(*event.add_room_list(), false, false, true, userInfo);
@@ -1201,7 +1208,12 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
     QList<int> gameTypes;
     int gameTypeCount = qMin(cmd.game_type_ids().size(), MAX_NAME_LENGTH);
     for (int i = 0; i < gameTypeCount; ++i) { // the client actually only sends one of these
-        gameTypes.append(cmd.game_type_ids(i));
+        // Stored as an int and later used to index the room's game-type list (replays).
+        const int gameTypeId = static_cast<int>(cmd.game_type_ids(i));
+        if (gameTypeId < 0 || gameTypeId >= room->getGameTypes().size()) {
+            return Response::RespInvalidCommand;
+        }
+        gameTypes.append(gameTypeId);
     }
 
     QString description = nameFromStdString(cmd.description());
@@ -1227,6 +1239,13 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
         if (!asked.isEmpty()) {
             // Resuming a code a live lobby still uses would fork one event record between two events.
             if (server->getPrereleasePools().codeInUse(asked)) {
+                return Response::RespContextError;
+            }
+            // The resume code is public (it is in the game list): only the saved host may
+            // reopen the event, since a resumed lobby can read every player's pool.
+            const Server_PrereleaseStore::SavedEvent saved = server->getPrereleaseStore().get(asked);
+            if (!saved.code.isEmpty() &&
+                QString::compare(saved.host, QString::fromStdString(userInfo->name()), Qt::CaseInsensitive) != 0) {
                 return Response::RespContextError;
             }
             eventCode = asked;
