@@ -706,6 +706,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t5b_trig_central_limits_test
   train_t5b_trig_combat_params_attackers_declared_test
   train_t5b_trig_combat_params_attacks_test
+  train_t5b_trig_combat_params_blocks_test
   train_t5b_trig_spell_params_spell_cast_test
   train_t5b_trig_static_chain_test
   trigger_attacker_dig_test

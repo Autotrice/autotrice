@@ -1463,6 +1463,15 @@ void offerTriggers(Server_Game *game,
                         context.blocker.isSource =
                             events[watcher.leaverEvent].subjectKey == quintptr(event.blockerCard.data());
                     }
+                    // ValidBlockerAmount$: every blocker of the attacker, as this watcher sees it.
+                    context.blockers.clear();
+                    for (const TriggerEvent::BlockerRecord &blocker : event.blockers) {
+                        rules::CardFacts seen = blocker.facts;
+                        seen.youControl = blocker.controllerId == watcher.controller->getPlayerId();
+                        seen.sourceAttachedTo = attachedToWatcher(blocker.facts);
+                        seen.isSource = watcher.card && watcher.card.data() == blocker.card.data();
+                        context.blockers.append(seen);
+                    }
                 }
             }
             // Crewed / BecomesCrewed: the Vehicle is the subject; Crewed also names the creature that crewed it,
