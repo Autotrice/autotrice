@@ -3,6 +3,7 @@
 #include "server_abilities.h"
 #include "server_card.h"
 #include "server_cardzone.h"
+#include "server_combat.h"
 #include "server_effect_statics.h"
 #include "server_eval_cache.h"
 #include "server_game.h"
@@ -13,6 +14,7 @@
 #include "server_rules_support.h"
 
 #include <functional>
+#include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cast_restriction.h>
@@ -417,8 +419,11 @@ QString castRestriction(Server_Game *game,
     return reason;
 }
 
-QString
-castTimingRefusal(Server_Game *game, const rules::CardScriptLibrary &library, int casterId, const Server_Card *spell)
+QString castTimingRefusal(Server_Game *game,
+                          const rules::CardScriptLibrary &library,
+                          int casterId,
+                          const Server_Card *spell,
+                          bool payingAltCost)
 {
     if (!game->getAutomateCardEffects() || spell->getFaceDown()) {
         return {};
@@ -434,6 +439,15 @@ castTimingRefusal(Server_Game *game, const rules::CardScriptLibrary &library, in
     const QStringList types = face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
     if (types.contains(QLatin1String("Instant"))) {
         return {};
+    }
+    // KW-SNEAK: the declare blockers window belongs to the Sneak alternative cost, not to a Sneak card cast for its
+    // normal mana cost; whether the cost returns an attacker is checked when it is paid.
+    if (payingAltCost && game->getActivePhase() == combat::DECLARE_BLOCKERS_PHASE) {
+        for (const QString &keyword : face->keywords) {
+            if (rules::AltCastSpec::parse(keyword).kind == rules::AltCastSpec::Sneak) {
+                return {};
+            }
+        }
     }
     constexpr int mainPhase1 = 3;
     constexpr int mainPhase2 = 9;

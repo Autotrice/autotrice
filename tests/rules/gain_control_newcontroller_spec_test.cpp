@@ -55,8 +55,12 @@ TEST(GainControlNewcontrollerSpecTest, TriggeredSourceControllerNeedsADamageSour
     EXPECT_FALSE(supportedSpell("GainControl | ValidTgts$ Creature | NewController$ TriggeredSourceController"));
 }
 
-TEST(GainControlNewcontrollerSpecTest, OtherFormsStayManual)
+TEST(GainControlNewcontrollerSpecTest, ContextPlayerFormsAreRead)
 {
-    EXPECT_FALSE(supportedTrigger(kPhase, "DB$ GainControl | Defined$ Self | NewController$ NextPlayerToYourRight"));
+    // The seat to your right and the player with the most life are named by the shared PlayerSpec table.
+    EXPECT_TRUE(supportedTrigger(kPhase, "DB$ GainControl | Defined$ Self | NewController$ NextPlayerToYourRight"));
+    EXPECT_TRUE(supportedTrigger(kPhase, "DB$ GainControl | Defined$ Self | NewController$ Player.withMostLife"));
     EXPECT_TRUE(supportedTrigger(kPhase, "DB$ GainControl | Defined$ Self | NewController$ You"));
+    // A property the table doesn't read stays manual.
+    EXPECT_FALSE(supportedTrigger(kPhase, "DB$ GainControl | Defined$ Self | NewController$ Player.!MaxSpeed"));
 }

@@ -3798,6 +3798,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 if (!ask(spec, keys)) {
                     return;
                 }
+                // Choosing a mode for the spell or ability is facing a dilemma (Mode$ FacesDilemma).
+                game->notePlayerEvent(rules::TriggerSpec::Event::FacesDilemma, chooser->getPlayerId());
                 charmModeChosen = true;
                 if (link.param(QStringLiteral("SetChosenMode")).compare(QLatin1String("True"), Qt::CaseInsensitive) ==
                     0) {

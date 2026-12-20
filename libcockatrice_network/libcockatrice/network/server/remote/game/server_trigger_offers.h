@@ -134,8 +134,10 @@ struct TriggerEvent
     QList<QPair<quintptr, int>> damagedBy; ///< DAMAGED-BY: who damaged the subject this turn, captured at event time
     int damageBatch = 0; ///< events of one simultaneous damage deal share it (DamageDoneOnce offers once per batch)
     int tokenBatch = 0;  ///< tokens created together share it (TokenCreatedOnce offers once per batch)
-    bool firstTokenBatch = false; ///< TokenCreatedOnce (OnlyFirst$): creator's first token batch this turn
-    int expendBefore = 0;         ///< ManaExpend: mana spent casting spells this turn before paying this cost
+    bool firstTokenBatch = false;  ///< TokenCreatedOnce (OnlyFirst$): creator's first token batch this turn
+    int expendBefore = 0;          ///< ManaExpend: mana spent casting spells this turn before paying this cost
+    bool firstCombat = false;      ///< Phase events: this is the turn's first combat phase (FirstCombat$)
+    int originalControllerId = -1; ///< ChangesController: who controlled the card before the change; -1 unknown
     // Crewed events: the subject is the Vehicle; this is the creature that crewed it (one event per crewer).
     QPointer<QObject> crewCard;   ///< the crewing Server_Card
     int crewControllerId = -1;    ///< who controlled it then
