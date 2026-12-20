@@ -40,19 +40,19 @@ QString reasonsOf(const QString &trigger, const QString &link = QStringLiteral("
 TEST(TrigPhasePlayerParams, CheckDefinedPlayerReadsTheTrackedDesignations)
 {
     // One shared reader: every mode that lists CheckDefinedPlayer as unknown reads the same designations.
-    EXPECT_EQ(specOf("Mode$ Always | CheckDefinedPlayer$ You.isMonarch | IsPresent$ Card.Self | Execute$ X")
-                  .designation,
-              TriggerSpec::DesignationCondition::YouAreMonarch);
+    EXPECT_EQ(
+        specOf("Mode$ Always | CheckDefinedPlayer$ You.isMonarch | IsPresent$ Card.Self | Execute$ X").designation,
+        TriggerSpec::DesignationCondition::YouAreMonarch);
     EXPECT_EQ(specOf("Mode$ Drawn | CheckDefinedPlayer$ Opponent.isMonarch | Execute$ X").designation,
               TriggerSpec::DesignationCondition::OpponentIsMonarch);
-    EXPECT_EQ(specOf("Mode$ Attacks | ValidCard$ Card.Self | CheckDefinedPlayer$ You.hasInitiative | Execute$ X")
-                  .designation,
-              TriggerSpec::DesignationCondition::YouHaveInitiative);
+    EXPECT_EQ(
+        specOf("Mode$ Attacks | ValidCard$ Card.Self | CheckDefinedPlayer$ You.hasInitiative | Execute$ X").designation,
+        TriggerSpec::DesignationCondition::YouHaveInitiative);
     // A designation is an intervening "if": the server judges it beside the gate.
     EXPECT_TRUE(specOf("Mode$ Drawn | CheckDefinedPlayer$ You.isMonarch | Execute$ X").gate.conditional);
 
-    EXPECT_TRUE(reasonsOf("Mode$ Always | CheckDefinedPlayer$ You.isMonarch | IsPresent$ Card.Self | Execute$ Trig")
-                    .isEmpty());
+    EXPECT_TRUE(
+        reasonsOf("Mode$ Always | CheckDefinedPlayer$ You.isMonarch | IsPresent$ Card.Self | Execute$ Trig").isEmpty());
     EXPECT_TRUE(reasonsOf("Mode$ Drawn | ValidCard$ Card.YouCtrl | CheckDefinedPlayer$ You.isMonarch | Execute$ Trig")
                     .isEmpty());
     EXPECT_TRUE(reasonsOf("Mode$ Attacks | ValidCard$ Card.Self | CheckDefinedPlayer$ You.hasInitiative | "
