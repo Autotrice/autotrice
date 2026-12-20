@@ -628,8 +628,8 @@ set(MOVECARD_STANDARD_TESTS
   suspend_x_test
   swflash_test
   t5_animate_spec_keys_test
-  t5_etb_modifiers_a_test
   t5_defplayer_selector_forms_test
+  t5_etb_modifiers_a_test
   t5_flow_condition_after_test
   t5_reblame_dotless_params_test
   t5_repeat_until_loop_test

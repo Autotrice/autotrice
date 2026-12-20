@@ -27,9 +27,9 @@
 // without direct includes; Server_Game itself stores these behind RulesState PIMPL / forward declarations.
 #include "server_card.h"
 #include "server_combat.h"
-#include "server_journal.h"
 #include "server_commander_party.h"
 #include "server_effect_statics.h"
+#include "server_journal.h"
 #include "server_play_permissions.h"
 #include "server_trigger_offers.h"
 
@@ -667,7 +667,9 @@ public:
     /// @p sourceControllerId controls (BecomesTarget with `ValidTarget$ You`). Nothing when automation is off.
     void noteTargetedPlayer(int playerId, int sourceControllerId, QObject *sourceCard);
     /// Remembers an event that happened to a player (drew a card, gained or lost life). Nothing when automation is off.
-    void notePlayerEvent(rules::TriggerSpec::Event kind, int playerId, int amount = -1);
+    /// @p firstCardInDrawStep: Drawn events, 1 for the first card the player drew in the draw step, 0 for another,
+    /// -1 when not a draw in the draw step.
+    void notePlayerEvent(rules::TriggerSpec::Event kind, int playerId, int amount = -1, int firstCardInDrawStep = -1);
     /// Notes a permanent changing controller (Mode$ ChangesController); @p originalControllerId controlled it before.
     void noteControllerChanged(QObject *card, int originalControllerId);
     /// Notes day becoming night or night becoming day (Mode$ DayTimeChanges).

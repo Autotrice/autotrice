@@ -1333,8 +1333,13 @@ void Server_Player::noteDrawEvents(int drawn, GameEventStorage *miracleGes)
     // per-player draw count the turn history keeps; the history is off (and the triggers too) with automation.
     const auto history = game->getTurnHistory();
     const int drawnThisTurn = history ? history->drawn.value(playerId, 0) : 0;
+    // FirstCardInDrawStep$: the ordinal within the draw step, from the count snapshotted as it began.
+    const bool inDrawStep = history && game->getActivePhase() == 2 && history->drawnAtDrawStepStart.contains(playerId);
+    const int stepStart = inDrawStep ? history->drawnAtDrawStepStart.value(playerId) : 0;
     for (int i = 0; i < drawn && i < 25; ++i) {
-        game->notePlayerEvent(rules::TriggerSpec::Event::Drawn, playerId, drawnThisTurn - drawn + i + 1);
+        const int ordinal = drawnThisTurn - drawn + i + 1;
+        const int firstInStep = inDrawStep ? (ordinal == stepStart + 1 ? 1 : 0) : -1;
+        game->notePlayerEvent(rules::TriggerSpec::Event::Drawn, playerId, ordinal, firstInStep);
     }
     // The cards drawn are one batch from the library to the hand; hidden, so only who drew is known.
     if (drawn > 0 && game->getAutomateCardEffects()) {

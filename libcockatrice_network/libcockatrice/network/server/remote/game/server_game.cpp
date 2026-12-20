@@ -1838,7 +1838,7 @@ void Server_Game::noteTargetedPlayer(int playerId, int sourceControllerId, QObje
     noteTriggerEvent(event);
 }
 
-void Server_Game::notePlayerEvent(rules::TriggerSpec::Event kind, int playerId, int amount)
+void Server_Game::notePlayerEvent(rules::TriggerSpec::Event kind, int playerId, int amount, int firstCardInDrawStep)
 {
     if (!automateCardEffects) {
         return;
@@ -1855,6 +1855,7 @@ void Server_Game::notePlayerEvent(rules::TriggerSpec::Event kind, int playerId, 
     event.kind = kind;
     event.controllerId = playerId;
     event.eventAmount = amount;
+    event.firstCardInDrawStep = firstCardInDrawStep;
     event.turnPlayerId = activePlayer;
     noteTriggerEvent(event);
 }
@@ -4012,6 +4013,19 @@ void Server_Game::setActivePhase(int newPhase)
         emptyManaPools(this);
     }
     activePhase = newPhase;
+    // The draw step's first card (`FirstCardInDrawStep$`): snapshot every player's draw count as it begins, so a draw
+    // made earlier in the turn (an upkeep draw) does not hide the step's own first card.
+    if (gameStarted && newPhase != previousPhase) {
+        if (newPhase == 2) {
+            auto &history = editTurnHistory();
+            history.drawnAtDrawStepStart.clear();
+            for (auto it = participants.constBegin(); it != participants.constEnd(); ++it) {
+                history.drawnAtDrawStepStart.insert(it.key(), history.drawn.value(it.key(), 0));
+            }
+        } else if (previousPhase == 2) {
+            editTurnHistory().drawnAtDrawStepStart.clear();
+        }
+    }
     // A combat begins at its beginning of combat step, or by a jump straight into the later combat steps.
     if (gameStarted && newPhase != previousPhase &&
         (newPhase == combat::FIRST_PHASE - 1 ||
