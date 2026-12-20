@@ -56,6 +56,16 @@
 namespace rules
 {
 
+/// CT-TARGET-FORMS: the chain-aware form of checkAbilityLink: @p loneParentTarget says the latest targeted link
+/// before this one took one target (ParentTarget names it). The public checkAbilityLink passes true, since a caller
+/// outside a chain walk knows no parent and a target of any count has always stood.
+static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
+                                           bool playerChosen,
+                                           const QMap<QString, QString> *faceSvars,
+                                           const TriggerScope &triggerScope,
+                                           bool hasTarget,
+                                           bool loneParentTarget);
+
 namespace
 {
 
@@ -326,6 +336,51 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
         default:
             return false;
     }
+}
+
+/// CT-TARGET-FORMS: the player-valued `Defined$` forms definedresolver::resolvePlayers reads from a target - this
+/// link's own or an earlier link's, which the resolve context keeps as the latest target: the player itself
+/// (`Targeted`, `TargetedPlayer`, `ThisTargetedPlayer`), its controller, the owner of its card, `TargetedAndYou` (the
+/// player and the caster) and `TargetedOrController`. A link's own ValidTgts$ supplies it too when it may name what
+/// the word reads (a player for the player words, a card for the owner); an earlier target is taken as it comes,
+/// since the resolver refuses a card where a player is named rather than acting on nobody.
+bool chainTargetPlayerSupported(const ScriptAbility &ability, const QString &who, bool hasTarget)
+{
+    const PlayerSpec::Kind kind = PlayerSpec::parse(who).kind;
+    if (kind != PlayerSpec::Kind::TargetedController && kind != PlayerSpec::Kind::TargetedOwner &&
+        kind != PlayerSpec::Kind::TargetedPlayer && kind != PlayerSpec::Kind::TargetedAndYou &&
+        kind != PlayerSpec::Kind::TargetedOrController) {
+        return false;
+    }
+    const bool ownTarget = ability.has(QStringLiteral("ValidTgts"));
+    if (hasTarget && !ownTarget) {
+        return true;
+    }
+    if (!ownTarget) {
+        return false;
+    }
+    const TargetSpec target = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+    switch (kind) {
+        case PlayerSpec::Kind::TargetedController:
+        case PlayerSpec::Kind::TargetedOrController:
+            return true; // whose zone the target is in: the player itself or a card's controller
+        case PlayerSpec::Kind::TargetedPlayer:
+        case PlayerSpec::Kind::TargetedAndYou:
+            return target.players != TargetSpec::None;
+        case PlayerSpec::Kind::TargetedOwner:
+            return target.hasCards;
+        default:
+            return false;
+    }
+}
+
+/// `ParentTarget`: the target of the latest targeted link before this one, read as a player. It is certain only
+/// when that link took one target, and never beside this link's own ValidTgts$ (that target is then the latest).
+/// @p loneParentTarget defaults to true for callers outside a chain walk: they know no parent, and ParentTarget
+/// has always stood for them when the chain carried a target at all.
+bool parentTargetPlayerSupported(const QString &who, bool hasTarget, bool ownTarget, bool loneParentTarget)
+{
+    return who == QLatin1String("ParentTarget") && hasTarget && !ownTarget && loneParentTarget;
 }
 
 /// Whether the trigger's event carries the object a `Triggered<Object>$` / `TriggerObjects<...>$` count reads.
@@ -1098,7 +1153,8 @@ void checkParams(const ScriptAbility &ability,
                  bool playerChosen,
                  const QMap<QString, QString> *svars = nullptr,
                  const TriggerScope &triggerScope = {},
-                 bool hasTarget = false)
+                 bool hasTarget = false,
+                 bool loneParentTarget = false)
 {
     if (ability.api == QLatin1String("Token")) {
         const TokenEffect token = TokenEffect::parse(ability, svars);
@@ -1168,8 +1224,9 @@ void checkParams(const ScriptAbility &ability,
     }
     const bool targetAvailable = hasTarget || ability.has(QStringLiteral("ValidTgts"));
     auto playerSupported = [&](const QString &who) {
-        return definedPlayerSupported(who, triggerScope) ||
-               (who == QLatin1String("TargetedController") && targetAvailable) ||
+        return definedPlayerSupported(who, triggerScope) || chainTargetPlayerSupported(ability, who, hasTarget) ||
+               parentTargetPlayerSupported(who, hasTarget, ability.has(QStringLiteral("ValidTgts")),
+                                           loneParentTarget) ||
 
                // DealDamage also takes the damaged permanent (deal_damage_arm.cpp), not only a damaged player.
                (who == QLatin1String("TriggeredTarget") && ability.api == QLatin1String("DealDamage") &&
@@ -1183,29 +1240,9 @@ void checkParams(const ScriptAbility &ability,
                // wants that producer).
                (who == QLatin1String("RememberedController") && ability.api == QLatin1String("GainLife") &&
                 !ability.has(QStringLiteral("ValidTgts"))) ||
-               (who == QLatin1String("TargetedAndYou") && ability.api == QLatin1String("Draw") &&
-                ability.has(QStringLiteral("ValidTgts"))) ||
-               // DR2c: `Targeted` / `ParentTarget` name the player an earlier link of the chain chose, for every effect
-               // in playerDefinedApis (the resolver reads the same table). `ParentTarget` also needs a lone targeting
-               // link right before this one (checkChain).
-               ((who == QLatin1String("Targeted") || who == QLatin1String("ParentTarget")) && hasTarget &&
-                !ability.has(QStringLiteral("ValidTgts")) && playerDefinedApis().contains(ability.api)) ||
-               (who == QLatin1String("Targeted") && targetAvailable &&
-                ability.api == QLatin1String("TakeInitiative")) ||
-               // L6a: DamageAll's own player target ("target player and each creature that player controls").
-               (who == QLatin1String("Targeted") && ability.api == QLatin1String("DamageAll") &&
-                ability.has(QStringLiteral("ValidTgts"))) ||
                // D4: "the player with the highest life total" (`Player.lifeEQX`, X = the highest life total).
                (who == QLatin1String("Player.lifeEQX") && ability.api == QLatin1String("WinsGame") && svars &&
-                svars->value(QStringLiteral("X")).trimmed() == QLatin1String("PlayerCountPlayers$HighestLifeTotal")) ||
-               // DISCARD-TARGETED-2: a Discard / Sacrifice subability naming the parent link's targeted player, by
-               // any of Forge's spellings (`Targeted`/`TargetedPlayer` the player itself, `TargetedOwner` that
-               // player's owner (a player targets nobody else, so this is itself), `TargetedOrController` that
-               // player or else the targeted card's controller).
-               ((who == QLatin1String("Targeted") || who == QLatin1String("TargetedPlayer") ||
-                 who == QLatin1String("TargetedOwner") || who == QLatin1String("TargetedOrController")) &&
-                hasTarget && !ability.has(QStringLiteral("ValidTgts")) &&
-                (ability.api == QLatin1String("Discard") || ability.api == QLatin1String("Sacrifice")));
+                svars->value(QStringLiteral("X")).trimmed() == QLatin1String("PlayerCountPlayers$HighestLifeTotal"));
     };
     const bool playerProtection = isPlayerProtectionPump(ability) || isPlayerKeywordPump(ability);
     for (const auto &[key, value] : ability.params) {
@@ -1557,9 +1594,12 @@ void checkParams(const ScriptAbility &ability,
         }
         if (ability.api == QLatin1String("GenericChoice") && key == QLatin1String("Defined")) {
             // DR2e: the chooser may also be the player the trigger names (TriggeredPlayer, TriggeredTarget, ...), read
-            // by the resolver from the offer's record. The chain's earlier target is not known when the choice is
-            // asked, so the Targeted forms stay manual.
-            if (!definedPlayerSupported(value.trimmed(), triggerScope)) {
+            // by the resolver from the offer's record, or the target this link or an earlier one took (the choice is
+            // planned with that target in hand).
+            if (!definedPlayerSupported(value.trimmed(), triggerScope) &&
+                !chainTargetPlayerSupported(ability, value.trimmed(), hasTarget) &&
+                !parentTargetPlayerSupported(value.trimmed(), hasTarget, ability.has(QStringLiteral("ValidTgts")),
+                                             loneParentTarget)) {
                 reasons.append(QStringLiteral("defined:GenericChoice.") + value.trimmed());
             }
             continue;
@@ -1969,7 +2009,8 @@ static void settleRegisteredReasons(const ScriptAbility &ability,
                                     bool playerChosen,
                                     const QMap<QString, QString> *svars,
                                     const TriggerScope &triggerScope,
-                                    bool hasTarget)
+                                    bool hasTarget,
+                                    bool loneParentTarget)
 {
     const QString prefix = ability.api + QLatin1Char('.');
     const bool ownTarget = ability.has(QStringLiteral("ValidTgts"));
@@ -2006,18 +2047,14 @@ static void settleRegisteredReasons(const ScriptAbility &ability,
                 }
             }
         } else if (kind == QLatin1String("defined")) {
-            // The player forms the trigger's record or the chain's earlier target supplies (the same
-            // playerDefinedApis table the resolver reads for `Targeted`). A form the card-defined APIs read as a
-            // card (TriggeredTarget: the damaged permanent, not the damaged player) is left to their own judgment.
-            const PlayerSpec spec = PlayerSpec::parse(what);
+            // CT-TARGET-FORMS: the player forms the trigger's record or the chain's target supplies, read the same
+            // way for every family (definedresolver::resolvePlayers). A form the card-defined APIs read as a card
+            // (TriggeredTarget: the damaged permanent, not the damaged player) is left to their own judgment.
             const bool cardForm = DefinedSpec::parse(what).isSupported() && takesDefinedCards(ability.api);
-            if (spec.kind != PlayerSpec::Kind::Unsupported && !cardForm) {
-                const bool targetAvailable = hasTarget || ownTarget;
+            if (!cardForm) {
                 settled = definedPlayerSupported(what, triggerScope) ||
-                          (spec.kind == PlayerSpec::Kind::TargetedController && targetAvailable) ||
-                          (hasTarget && !ownTarget && playerDefinedApis().contains(ability.api) &&
-                           (spec.kind == PlayerSpec::Kind::TargetedPlayer ||
-                            spec.kind == PlayerSpec::Kind::TargetedOwner || what == QLatin1String("ParentTarget")));
+                          chainTargetPlayerSupported(ability, what, hasTarget) ||
+                          parentTargetPlayerSupported(what, hasTarget, ownTarget, loneParentTarget);
             }
         } else if (kind == QLatin1String("param") &&
                    (what == QLatin1String("ConditionCheckSVar") || what == QLatin1String("ConditionSVarCompare") ||
@@ -2290,8 +2327,9 @@ struct ChainFlow
 {
     QString hand;
     QString board;
-    bool parentTargets = false; ///< the link just before this one has its own ValidTgts$ (ParentTarget names it)
-    bool remembers = false;     ///< an earlier link of the chain remembers cards (`Remember...$`)
+    bool parentTargets = false;    ///< an earlier link of the chain has its own ValidTgts$ (ParentTarget names it)
+    bool parentLoneTarget = false; ///< ... and that latest targeted link took one target
+    bool remembers = false;        ///< an earlier link of the chain remembers cards (`Remember...$`)
     bool remembersPlayers =
         false;              ///< an earlier Discard remembers the players who discarded (RememberDiscardingPlayers$)
     bool choseCard = false; ///< an earlier ChooseCard chose a card (`ChosenCard` names it)
@@ -2517,6 +2555,17 @@ static bool drawRememberChainSupported(const CardFace &face, const ScriptAbility
     return true;
 }
 
+/// The flow a branch spliced in after @p ability sees: it runs once the link, and the target it took, have been
+/// planned, so `ParentTarget` inside it names that target like the link's own SubAbility$ does.
+ChainFlow flowAfterLink(ChainFlow base, const ScriptAbility &ability)
+{
+    if (ability.has(QStringLiteral("ValidTgts"))) {
+        base.parentTargets = true;
+        base.parentLoneTarget = !mayTakeSeveralTargets(ability);
+    }
+    return base;
+}
+
 /// Checks one ability and everything it chains into through SubAbility$. @p targeted counts the
 /// links with targets; arrows can only supply one.
 void checkChain(const CardFace &face,
@@ -2541,7 +2590,8 @@ void checkChain(const CardFace &face,
     for (auto it = flow.producedSvars.cbegin(); it != flow.producedSvars.cend(); ++it) {
         chainSvars.insert(it.key(), it.value());
     }
-    reasons.append(checkAbilityLink(ability, playerChosen, &chainSvars, triggerScope, targeted > 0));
+    reasons.append(checkAbilityLinkInChain(ability, playerChosen, &chainSvars, triggerScope, targeted > 0,
+                                           flow.parentTargets && flow.parentLoneTarget));
     if (ability.api == QLatin1String("Draw") && ability.has(QStringLiteral("RememberDrawn")) &&
         (!flow.earlier.isEmpty() || !drawRememberChainSupported(face, ability))) {
         reasons.append(QStringLiteral("param:Draw.RememberDrawn"));
@@ -2844,9 +2894,9 @@ void checkChain(const CardFace &face,
             }
             // P4a: a Clash branch is spliced into the chain after the link, so `Defined$ Targeted` names the target
             // an earlier link of the chain drew (Fistful of Force).
-            int subTargeted = clash ? targeted : 0;
+            int subTargeted = clash ? targeted + (ability.has(QStringLiteral("ValidTgts")) ? 1 : 0) : 0;
             bool subChosen = playerChosen;
-            ChainFlow subFlow = flow;
+            ChainFlow subFlow = flowAfterLink(flow, ability);
             checkChain(face, subLink, reasons, subTargeted, subChosen, subFlow, depth + 1, triggerScope);
             if (flow.hand.isEmpty()) {
                 flow.hand = subFlow.hand;
@@ -2892,7 +2942,7 @@ void checkChain(const CardFace &face,
             }
             int choiceTargeted = 0;
             bool choiceChosen = playerChosen;
-            ChainFlow choiceFlow = oneChoice ? before : flow;
+            ChainFlow choiceFlow = flowAfterLink(oneChoice ? before : flow, ability);
             checkChain(choiceIndex == tiedIndex ? face : votedFace, choiceLink, reasons, choiceTargeted, choiceChosen,
                        choiceFlow, depth + 1, triggerScope);
             if (flow.hand.isEmpty()) {
@@ -2940,7 +2990,7 @@ void checkChain(const CardFace &face,
                 modeTargeted = targeted + (ability.has(QStringLiteral("ValidTgts")) ? 1 : 0);
             }
             bool modeChosen = playerChosen;
-            ChainFlow modeFlow = oneMode ? before : flow;
+            ChainFlow modeFlow = flowAfterLink(oneMode ? before : flow, ability);
             ScriptAbility modeLink = ScriptAbility::parse(face.svars.value(name));
             if (ability.api == QLatin1String("GenericChoice") && ability.has(QStringLiteral("TempRemember"))) {
                 modeLink = bindTempRememberedChooser(modeLink);
@@ -2997,7 +3047,7 @@ void checkChain(const CardFace &face,
             // P4a: so does the chain's earlier target (RollDice result branches).
             int branchTargeted = targeted + (ability.has(QStringLiteral("ValidTgts")) ? 1 : 0);
             bool branchChosen = playerChosen;
-            ChainFlow branchFlow = before;
+            ChainFlow branchFlow = flowAfterLink(before, ability);
             checkChain(face, ScriptAbility::parse(face.svars.value(name)), reasons, branchTargeted, branchChosen,
                        branchFlow, depth + 1, triggerScope);
             if (flow.hand.isEmpty()) {
@@ -3066,7 +3116,7 @@ void checkChain(const CardFace &face,
                 refFlow.remembers = flow.remembers || readsStoredMemory(face);
             }
             if (anyTargeted) {
-                refFlow.remembers = refFlow.remembers || (flow.parentTargets && targeted == 1);
+                refFlow.remembers = refFlow.remembers || (flow.parentTargets && flow.parentLoneTarget);
             }
             if (anyAttacker) {
                 refFlow.remembers = refFlow.remembers || triggerScope.hasTriggeredAttacker;
@@ -3287,12 +3337,12 @@ void checkChain(const CardFace &face,
     }
     if (ability.api == QLatin1String("Token") &&
         ability.param(QStringLiteral("TokenOwner")).trimmed() == QLatin1String("ParentTarget") &&
-        (!flow.parentTargets || targeted != 1 || ability.has(QStringLiteral("ValidTgts")))) {
+        (!flow.parentTargets || !flow.parentLoneTarget || ability.has(QStringLiteral("ValidTgts")))) {
         reasons.append(QStringLiteral("token-owner:ParentTarget")); // only a lone parent target
     }
     if (playerDefinedApis().contains(ability.api) &&
         ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ParentTarget") &&
-        (!flow.parentTargets || targeted != 1 || ability.has(QStringLiteral("ValidTgts")))) {
+        (!flow.parentTargets || !flow.parentLoneTarget || ability.has(QStringLiteral("ValidTgts")))) {
         const QString reason = QStringLiteral("defined:%1.ParentTarget").arg(ability.api); // only a lone parent target
         if (!reasons.contains(reason)) {
             reasons.append(reason);
@@ -3300,9 +3350,9 @@ void checkChain(const CardFace &face,
     }
     if (ability.api == QLatin1String("Animate") &&
         ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ParentTarget") &&
-        (!flow.parentTargets || targeted != 1 || ability.has(QStringLiteral("ValidTgts")))) {
-        // ParentTarget is the parent link's own target: only a lone targeting link right before this one is certain to
-        // be the permanent the animate resolves as its target.
+        (!flow.parentTargets || !flow.parentLoneTarget || ability.has(QStringLiteral("ValidTgts")))) {
+        // ParentTarget is the latest targeted link's own target: only a lone target there is certain to be the
+        // permanent the animate resolves as its target.
         reasons.append(QStringLiteral("defined:Animate.ParentTarget"));
     }
     if (ability.has(QStringLiteral("ValidTgts"))) {
@@ -3310,7 +3360,11 @@ void checkChain(const CardFace &face,
     }
 
     const QString sub = ability.param(QStringLiteral("SubAbility"));
-    flow.parentTargets = ability.has(QStringLiteral("ValidTgts"));
+    if (ability.has(QStringLiteral("ValidTgts"))) {
+        // The latest targeted link, which ParentTarget names even across links that don't target.
+        flow.parentTargets = true;
+        flow.parentLoneTarget = !mayTakeSeveralTargets(ability);
+    }
     if (sub.isEmpty()) {
         return;
     }
@@ -3846,11 +3900,12 @@ bool triggerValuesReadable(const CountExpr &expr, const TriggerScope &scope)
     return triggerValuesAvailable(expr, scope);
 }
 
-QStringList checkAbilityLink(const ScriptAbility &withUnless,
-                             bool playerChosen,
-                             const QMap<QString, QString> *faceSvars,
-                             const TriggerScope &triggerScope,
-                             bool hasTarget)
+static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
+                                           bool playerChosen,
+                                           const QMap<QString, QString> *faceSvars,
+                                           const TriggerScope &triggerScope,
+                                           bool hasTarget,
+                                           bool loneParentTarget)
 {
     // ROLL-RESULT: amounts naming a `RollDice | ResultSVar$` are judged as the numbers the roll will store.
     const QMap<QString, QString> rolledSvars = faceSvars ? withRollResults(*faceSvars) : QMap<QString, QString>();
@@ -3870,7 +3925,7 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
                 param.second = QStringLiteral("You");
             }
         }
-        return checkAbilityLink(asYou, playerChosen, faceSvars, triggerScope, hasTarget);
+        return checkAbilityLinkInChain(asYou, playerChosen, faceSvars, triggerScope, hasTarget, loneParentTarget);
     }
     if (withUnless.kind == QLatin1String("AB") && withUnless.has(QStringLiteral("ReduceCost"))) {
         // REDUCE-COST: the cost is priced where the ability is paid (checkSupport judges the count); not an effect
@@ -3878,7 +3933,7 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
         ScriptAbility stripped = withUnless;
         stripped.params.removeIf(
             [](const QPair<QString, QString> &p) { return p.first == QLatin1String("ReduceCost"); });
-        return checkAbilityLink(stripped, playerChosen, svars, triggerScope, hasTarget);
+        return checkAbilityLinkInChain(stripped, playerChosen, svars, triggerScope, hasTarget, loneParentTarget);
     }
     if (withUnless.kind != QLatin1String("AB")) {
         // Enforced only where a printed activated ability is activated, and (ActivationPhases$ with its
@@ -4042,7 +4097,8 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
             // REG-CONTEXT: the family checked the link without the face's SVars (for `check`), the offered trigger
             // or an earlier link's target. One pass re-judges every family's reasons for those, so a family needs
             // no per-API patch of its own.
-            settleRegisteredReasons(ability, registeredReasons, playerChosen, svars, triggerScope, hasTarget);
+            settleRegisteredReasons(ability, registeredReasons, playerChosen, svars, triggerScope, hasTarget,
+                                    loneParentTarget);
         }
         // F1: an Effect that remembers `Targeted` with no ValidTgts of its own keeps the parent link's target (the
         // handler reads the parent's targets); with no earlier target there is nothing to keep.
@@ -4067,16 +4123,12 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
             }
         }
         // W22-13 DIG-PLAYER: Dig and DigUntil resolve Defined$ player forms through definedresolver::resolvePlayers /
-        // definedChoosers when the trigger's event or an earlier targeted link supplies the named player(s).
+        // definedChoosers when the trigger's event, the link's own player target or an earlier targeted link supplies
+        // the named player(s).
         if ((ability.api == QLatin1String("DigUntil") || ability.api == QLatin1String("Dig")) &&
-            !ability.has(QStringLiteral("ValidTgts")) && ability.has(QStringLiteral("Defined"))) {
+            ability.has(QStringLiteral("Defined"))) {
             const QString who = ability.param(QStringLiteral("Defined")).trimmed();
-            const PlayerSpec::Kind kind = PlayerSpec::parse(who).kind;
-            const bool chainedTarget =
-                hasTarget &&
-                (kind == PlayerSpec::Kind::TargetedController || kind == PlayerSpec::Kind::TargetedOwner ||
-                 kind == PlayerSpec::Kind::TargetedPlayer || kind == PlayerSpec::Kind::TargetedOrController);
-            if (chainedTarget || definedPlayerSupported(who, triggerScope)) {
+            if (definedPlayerSupported(who, triggerScope) || chainTargetPlayerSupported(ability, who, hasTarget)) {
                 registeredReasons.removeAll(QStringLiteral("dig:player"));
                 registeredReasons.removeAll(QStringLiteral("defined:%1.%2").arg(ability.api, who));
             }
@@ -4210,12 +4262,22 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
     if (api == supportedApis().constEnd()) {
         reasons.append(QStringLiteral("api:") + ability.api);
     } else {
-        checkParams(ability, api.value(), reasons, playerChosen, svars, triggerScope, hasTarget);
+        checkParams(ability, api.value(), reasons, playerChosen, svars, triggerScope, hasTarget, loneParentTarget);
         checkTargets(ability, reasons);
         reasons.append(triggeredReasons);
     }
     dropCostAnnounceReasons(ability, reasons, svars, triggerScope, hasTarget);
     return attributedZoneReasons(reasons);
+}
+
+QStringList checkAbilityLink(const ScriptAbility &ability,
+                             bool playerChosen,
+                             const QMap<QString, QString> *svars,
+                             const TriggerScope &triggerScope,
+                             bool hasTarget)
+{
+    // No chain walk: there is no parent link to judge, so a target of any count stands for ParentTarget, as before.
+    return checkAbilityLinkInChain(ability, playerChosen, svars, triggerScope, hasTarget, true);
 }
 
 QStringList checkTriggerLine(const CardFace &face, const ScriptAbility &trigger, bool remembers, bool remembersPlayers)

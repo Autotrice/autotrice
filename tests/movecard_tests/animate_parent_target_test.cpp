@@ -4,6 +4,8 @@
  *  @ingroup Tests
  */
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
+
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
@@ -18,45 +20,44 @@
 
 #include <QList>
 #include <QMap>
-#include <iostream>
 #include <QString>
 #include <gtest/gtest.h>
+#include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
+#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
-#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
-#include <libcockatrice/protocol/pb/response_combat_damage_plan.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
-#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
-#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/response_combat_damage_plan.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
-#include <libcockatrice/rules/script_support.h>
-
 
 namespace
 {
@@ -116,12 +117,12 @@ public:
     }
 };
 
-
 const char *kScripts[][2] = {
     {"boon", "Name:Test Boon\nManaCost:1 G\nTypes:Instant\n"
              "A:SP$ Pump | ValidTgts$ Creature | KW$ Trample | SubAbility$ DBGrant\n"
              "SVar:DBGrant:DB$ Animate | Defined$ ParentTarget | Triggers$ Gasp\n"
-             "SVar:Gasp:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | Execute$ TrigLife\n"
+             "SVar:Gasp:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
+             "Execute$ TrigLife\n"
              "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"grow", "Name:Test Grow\nManaCost:1 G\nTypes:Instant\n"
              "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ 1 | SubAbility$ DBGrow\n"
@@ -137,6 +138,9 @@ const char *kScripts[][2] = {
             "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ 1 | SubAbility$ DBMid\n"
             "SVar:DBMid:DB$ GainLife | LifeAmount$ 1 | SubAbility$ DBFar\n"
             "SVar:DBFar:DB$ Animate | Defined$ ParentTarget | Power$ 5 | Toughness$ 5\n"},
+    {"many", "Name:Test Many\nManaCost:1 G\nTypes:Instant\n"
+             "A:SP$ Draw | ValidTgts$ Player | TargetMax$ 2 | SubAbility$ DBMany\n"
+             "SVar:DBMany:DB$ Animate | Defined$ ParentTarget | Power$ 5 | Toughness$ 5\n"},
     {"none", "Name:Test None\nManaCost:1 G\nTypes:Instant\n"
              "A:SP$ GainLife | LifeAmount$ 1 | SubAbility$ DBNone\n"
              "SVar:DBNone:DB$ Animate | Defined$ ParentTarget | Power$ 5 | Toughness$ 5\n"},
@@ -144,7 +148,6 @@ const char *kScripts[][2] = {
     {"ogre", "Name:Test Ogre\nManaCost:4 G\nTypes:Creature Ogre\nPT:4/4\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
-
 
 std::string makeDeck()
 {
@@ -268,8 +271,8 @@ protected:
     }
 
     /// A client's Command_MoveCard of @p card from @p from to the same player's @p to.
-    Response::ResponseCode moveCmd(Server_Player *player, Server_Card *card, const char *from, const char *to,
-                                   int faceDown = -1)
+    Response::ResponseCode
+    moveCmd(Server_Player *player, Server_Card *card, const char *from, const char *to, int faceDown = -1)
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_MoveCard::ext);
@@ -385,7 +388,6 @@ static Response::ResponseCode aim(Server_Player *player, Server_Card *spell, Ser
     return player->cmdCreateArrow(cmd, rc, ges);
 }
 
-
 static bool supported(ScriptedServer &server, const char *name)
 {
     const auto lookup = server.library.find(name);
@@ -397,8 +399,9 @@ TEST_F(AnimateParentTargetTest, SupportOnlyForALoneTargetingParent)
     EXPECT_TRUE(supported(server, "Test Boon")) << "granting a Card.Self dies trigger is supported";
     EXPECT_TRUE(supported(server, "Test Grow"));
     EXPECT_FALSE(supported(server, "Test Own")) << "an Animate with its own ValidTgts is ambiguous";
-    EXPECT_FALSE(supported(server, "Test Two")) << "two targeting links: which one is the parent's";
-    EXPECT_FALSE(supported(server, "Test Far")) << "the parent link (GainLife) names no target";
+    EXPECT_TRUE(supported(server, "Test Two")) << "the latest targeting link is the parent, not the first";
+    EXPECT_TRUE(supported(server, "Test Far")) << "an untargeted link between doesn't clear the parent";
+    EXPECT_FALSE(supported(server, "Test Many")) << "a parent that may take several targets is ambiguous";
     EXPECT_FALSE(supported(server, "Test None")) << "no earlier targeting link";
 }
 
