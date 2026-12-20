@@ -908,25 +908,17 @@ namespace
 
 QStringList checkChooseCard(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> keys = {"Defined",
-                                       "ChoiceZone",
-                                       "Choices",
-                                       "Amount",
-                                       "MinAmount",
-                                       "Mandatory",
-                                       "ChoiceTitle",
-                                       "ValidTgts",
-                                       "ChooseEach",
-                                       "EachBasicType",
-                                       "RememberChosen",
-                                       "ImprintChosen",
+    static const QSet<QString> keys = {"Defined",          "ChoiceZone",
+                                       "Choices",          "Amount",
+                                       "MinAmount",        "Mandatory",
+                                       "ChoiceTitle",      "ValidTgts",
+                                       "ChooseEach",       "EachBasicType",
+                                       "RememberChosen",   "ImprintChosen",
                                        "Reveal",           // every zone read here is public
                                        "ChoiceController", // written by RepeatEachPlan
                                        "ChoiceGreatest",   // written by RepeatEachPlan
-                                       "AILogic",
-                                       "ForgetOtherRemembered",
-                                       "ForgetChosen",
-                                       "ControlledByPlayer",
+                                       "AILogic",          "ForgetOtherRemembered",
+                                       "ForgetChosen",     "ControlledByPlayer",
                                        "AtRandom"};
     const ChooseCardSpec spec = ChooseCardSpec::parse(ability, svars);
     QSet<QString> allowed = keys;
