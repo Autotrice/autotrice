@@ -2217,6 +2217,12 @@ void offerTriggers(Server_Game *game,
                 fromEffect || granted ? watcher.effectPrep : prepare(watcher.name, watcher.activeFace);
             face = prep.face;
             const rules::TriggerSpec &spec = prep.specs.value(c.trigger);
+            // DamageDoneOnce's DamageAmount judges the batch's total, which only the completed offer knows: the
+            // per-event match left it alone (damage_done.cpp).
+            if (event.kind == rules::TriggerSpec::Event::DamageDone && spec.damageDone.amountJudgedOnTotal() &&
+                !spec.damageDone.amountMatches(event.eventAmount)) {
+                continue;
+            }
             grantSvar = granted ? watcher.grantSvars.value(c.trigger) : QString();
             staticRun = !granted && spec.staticRuns && !spec.staticCleanup;
             // M1-4: a spell cast through several permissions gets an ordinary offer from each; the player keeps the

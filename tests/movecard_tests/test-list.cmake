@@ -709,6 +709,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t5a_tgt_constraints_b_test
   train_t5a_repeateach_remembered_values_b_test
   train_t5a_token_params_test
+  train_t5b_trig_combat_params_damage_done_test
   train_t5b_trig_modes_handler_events_test
   train_t5b_trig_spell_params_ability_cast_test
   train_t5b_trig_central_limits_test
