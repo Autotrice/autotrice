@@ -137,8 +137,9 @@ bool attackedByHandOnly(const Server_Game *game, int phase)
 }
 
 /// The one ActivationPhases$ check: @p restriction's phases (any player's turn) and, with ActivationFirstCombat$, no
-/// attack on record before the declare attackers step and no second combat begun; with ActivationAfterBlockers$, a
-/// combat with attackers, from the declare blockers step to the end of combat. @p unsure is always cleared.
+/// attack on record before the declare attackers step and no second combat begun; with ActivationAfterBlockers$, the
+/// blocks locked (or a combat played by hand), from the declare blockers step to the end of combat. @p unsure is always
+/// cleared.
 QString phaseRefusal(const Server_Game *game,
                      const rules::ActivationRestriction &restriction,
                      const QString &cardName,

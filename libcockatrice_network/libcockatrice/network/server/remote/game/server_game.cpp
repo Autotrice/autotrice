@@ -4001,8 +4001,10 @@ void Server_Game::setActivePhase(int newPhase)
         (newPhase < combat::FIRST_PHASE || newPhase > combat::LAST_PHASE)) {
         runDuties(DutyMoment::EndOfCombat);
     }
-    if (rules->combatState.isActive() && (newPhase < combat::FIRST_PHASE || newPhase > combat::LAST_PHASE)) {
-        // Combat lives from declare attackers to end of combat; leaving that window forgets it.
+    if ((rules->combatState.isActive() || getAutomateCardEffects()) &&
+        (newPhase < combat::FIRST_PHASE || newPhase > combat::LAST_PHASE)) {
+        // Combat lives from declare attackers to end of combat; leaving that window forgets it. With automation an
+        // attacking flag set by hand goes too, so a later turn's gates (ActivationAfterBlockers$) never see it.
         GameEventStorage ges;
         combat::reset(this, ges);
         ges.sendToGame(this);

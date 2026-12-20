@@ -408,7 +408,10 @@ TEST_F(ActivationPhasesRestTest, AfterBlockersNeedsTheBlocksLockedFromDeclareBlo
     bear->setAttacking(true);
     game->setActivePhase(6);
     EXPECT_FALSE(refused());
-    bear->setAttacking(false);
+    // Leaving the combat steps clears that flag too, so a later step into combat with no attack is refused.
+    game->setActivePhase(9);
+    EXPECT_FALSE(bear->getAttacking());
+    game->setActivePhase(6);
     EXPECT_TRUE(refused());
 }
 
