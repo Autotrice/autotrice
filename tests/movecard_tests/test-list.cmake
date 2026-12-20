@@ -256,6 +256,7 @@ set(MOVECARD_STANDARD_TESTS
   counter_remove_up_to_test
   counter_removed_test
   counter_targeting_test
+  craft_keyword_test
   crew_test
   crime_trigger_test
   cumulative_upkeep_test

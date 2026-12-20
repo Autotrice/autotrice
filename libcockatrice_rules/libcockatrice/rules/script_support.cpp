@@ -13,6 +13,7 @@
 #include "cost_modifier.h"
 #include "cost_payment.h"
 #include "count_expr.h"
+#include "craft_spec.h"
 #include "defined_spec.h"
 #include "dice_spec.h"
 #include "effect_registry.h"
@@ -71,6 +72,9 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"DestroyAll", {"ValidCards", "ValidTgts", "NoRegen", "RememberDestroyed", "Zone"}},
         {"Destroy", {"ValidTgts", "Defined", "NoRegen", "TargetMin", "TargetMax", "RememberDestroyed"}},
         {"ChangeZone", {"ValidTgts", "Origin", "Destination", "LibraryPosition", "TargetMin", "TargetMax"}},
+        // KW-CRAFT: the synthetic `AB$ Craft` of a `K:Craft` keyword. Craft$ carries the keyword's
+        // cost/materials text, judged by CraftSpec (craft_spec.h).
+        {"Craft", {"Craft"}},
         // Damage prevention is not modelled, so "can't be prevented" changes nothing.
         // DividedAsYouChoose: the caster divides the damage among the targets through a DIVIDE prompt.
         // EXCESS-DAMAGE: ExcessSVar$ stores the damage beyond lethal in an SVar later links read,
@@ -3962,6 +3966,17 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
         reasons.append(triggeredReasons);
         return attributedZoneReasons(reasons);
     }
+    if (ability.api == QLatin1String("Craft")) {
+        // KW-CRAFT: the materials are read from the Craft$ text by CraftSpec, not by a generic parameter reader.
+        const CraftSpec craft = CraftSpec::parse(ability.param(QStringLiteral("Craft")));
+        if (!craft.present) {
+            reasons.append(QStringLiteral("craft:unparsed"));
+        } else {
+            for (const QString &reason : craft.reasons) {
+                reasons.append(QStringLiteral("craft:") + reason);
+            }
+        }
+    }
     const auto api = supportedApis().constFind(ability.api);
     if (api == supportedApis().constEnd()) {
         reasons.append(QStringLiteral("api:") + ability.api);
@@ -4581,6 +4596,14 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             entry.recognised = true;
             if (!AttachSpec::isStation(line)) {
                 entry.reasons.append(QStringLiteral("keyword:Station.shape"));
+            }
+        } else if (entry.family == QLatin1String("Craft")) {
+            // KW-CRAFT: `K:Craft` is the activated ability `AB$ Craft`; CraftSpec reads its cost and materials.
+            entry.recognised = true;
+            const CraftSpec craft = CraftSpec::parse(line);
+            prefixed(craft.reasons);
+            if (!craft.present) {
+                entry.reasons.append(QStringLiteral("keyword:Craft.shape"));
             }
         } else if (line.trimmed() == QLatin1String("Soulbond")) {
             // E5 KW-SOULBOND: CardScript::parse expands the bare keyword into its two pairing triggers
