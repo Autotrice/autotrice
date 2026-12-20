@@ -80,11 +80,13 @@ struct AttachSpec
         int activationLimit = 0;   ///< `ActivationLimit$`
         bool isCurse = false;      ///< `IsCurse$ True`
 
-        /// Attaches the source card to one target chosen by the controller, nothing else.
+        /// Attaches the source card to one target chosen by the controller, nothing else. `TargetMin$ 0` /
+        /// `TargetMax$ 1` ("up to one target") is the same one-arrow form: the handler reads it.
         [[nodiscard]] bool isSimple() const
         {
+            const bool oneTargetAtMost = (targetMin < 0 || targetMin == 0) && (targetMax < 0 || targetMax == 1);
             return !validTgts.isEmpty() && tgts.isSupported() && object.isEmpty() && choices.isEmpty() && !move &&
-                   !optional && targetMin < 0 && targetMax < 0;
+                   !optional && oneTargetAtMost;
         }
     };
 

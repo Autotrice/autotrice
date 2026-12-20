@@ -222,8 +222,10 @@ bool takesSeveralTargets(const QString &api)
            api == QLatin1String("Phases") || api == QLatin1String("Detain") || api == QLatin1String("ExchangeLife") ||
            api == QLatin1String("Goad") || api == QLatin1String("Protection") ||
            api == QLatin1String("ChangeZoneAll") || api == QLatin1String("Manifest") ||
-           api == QLatin1String("Counter") ||  // S1b: counters every arrowed spell
-           api == QLatin1String("ChooseCard"); // Q3b2: `DefinedCards$ Targeted` over several targeted cards
+           api == QLatin1String("Counter") ||    // S1b: counters every arrowed spell
+           api == QLatin1String("ChooseCard") || // Q3b2: `DefinedCards$ Targeted` over several targeted cards
+           // TGT-COUNT-BOUNDS: their handlers plan one action per arrow (multipleTargets).
+           api == QLatin1String("Effect") || api == QLatin1String("GainControl");
 }
 
 /// A4: the player effects that act on each of several target players, one arrow per player ("two target players each
@@ -596,6 +598,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         case TriggerSpec::Event::SpellCast:
             scope.hasTriggeredCardFacts = true;
             scope.hasTriggeredSpell = true;
+            scope.hasTriggeredSourceSA = true;
             scope.hasTriggeredActivator = true;
             scope.hasStormCount = true;
             break;
@@ -695,6 +698,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredCardController = true;
             scope.hasTriggeredSourceController = true; // who controls the targeting spell or ability
             scope.hasTriggeredTargetCard = true;       // the targeted permanent (a player target names no card)
+            scope.hasTriggeredSourceSA = true;         // the targeting spell or ability
             break;
         case TriggerSpec::Event::DamageDone:
             scope.hasDamageAmount = true;
@@ -747,8 +751,12 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             break;
         case TriggerSpec::Event::SpellCopy:
             scope.hasTriggeredSpell = true;
+            scope.hasTriggeredSourceSA = true;
             scope.hasTriggeredActivator = true;
             scope.hasTriggeredCardFacts = true;
+            break;
+        case TriggerSpec::Event::AbilityActivated:
+            scope.hasTriggeredSourceSA = true; // the activated ability on the stack
             break;
         case TriggerSpec::Event::Proliferate:
         case TriggerSpec::Event::BecomeMonarch:
@@ -1672,10 +1680,24 @@ void checkParams(const ScriptAbility &ability,
             continue;
         }
         if (key == QLatin1String("Defined") && ability.api == QLatin1String("Counter")) {
-            // A2: `Defined$ TriggeredSpellAbility` counters the spell a SpellCast trigger is about; the trigger must
-            // supply it. Any other subject (a remembered or chosen spell, ValidStack, ...) stays manual.
-            if (value.trimmed() != QLatin1String("TriggeredSpellAbility") || !triggerScope.hasTriggeredSpell) {
-                reasons.append(QStringLiteral("defined:Counter.") + value.trimmed());
+            // STACK-OBJECTS: the subject is a spell or ability on a stack. TriggeredSpellAbility / TriggeredSourceSA
+            // need a trigger whose event put one there; Targeted needs an arrow (this link's or an earlier one's);
+            // ValidStack <selector> scans the stacks for the objects the selector names.
+            const QString form = value.trimmed();
+            const DefinedSpec defined = DefinedSpec::parse(form);
+            bool ok = false;
+            if (form == QLatin1String("TriggeredSpellAbility")) {
+                ok = triggerScope.hasTriggeredSpell;
+            } else if (form == QLatin1String("TriggeredSourceSA")) {
+                ok = triggerScope.hasTriggeredSourceSA;
+            } else if (form == QLatin1String("Targeted")) {
+                ok = targetAvailable;
+            } else if (defined.kind == DefinedSpec::StackObject &&
+                       defined.stackRef == DefinedSpec::StackRef::ValidStack) {
+                ok = defined.selectorErrors.isEmpty() && !ability.has(QStringLiteral("ValidTgts"));
+            }
+            if (!ok) {
+                reasons.append(QStringLiteral("defined:Counter.") + form);
             }
             continue;
         }
@@ -2256,6 +2278,14 @@ static void settleRegisteredReasons(const ScriptAbility &ability,
                           parentTargetPlayerSupported(what, hasTarget, ownTarget, loneParentTarget);
             }
         } else if (kind == QLatin1String("param") &&
+                   (what == QLatin1String("TargetMin") || what == QLatin1String("TargetMax")) &&
+                   takesSeveralTargets(ability.api)) {
+            // TGT-COUNT-BOUNDS: a family refused a bound it can't count without the face's SVars (GainControl's
+            // `OneEach`, `MaxTgt`, `X`). The resolve reads the bound as an amount when the effect acts on every arrow.
+            if (svars && ability.has(what)) {
+                settled = targetBoundIsComputable(ability, ability.param(what).trimmed(), svars);
+            }
+        } else if (kind == QLatin1String("param") &&
                    (what == QLatin1String("ConditionCheckSVar") || what == QLatin1String("ConditionSVarCompare") ||
                     what == QLatin1String("CheckSVar") || what == QLatin1String("SVarCompare") ||
                     (what == QLatin1String("TargetsWithDefinedController") &&
@@ -2492,13 +2522,18 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
             reasons.append(QStringLiteral("param:Counter.RememberCounteredCMC"));
         }
         const bool definedSpell = ability.has(QStringLiteral("Defined"));
+        // STACK-OBJECTS: Defined$ Targeted names the same arrows a ValidTgts$ would, so the two can be written
+        // together.
+        const bool definedTargeted =
+            definedSpell && ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Targeted");
         if (definedSpell) {
             // A2: the subject is named, not targeted. Targeting words stay manual (an UnlessCost$ is judged apart:
             // its default payer, the target's controller, needs a ValidTgts$, so only an explicit payer reads).
-            if (ability.has(QStringLiteral("ValidTgts"))) {
+            if (ability.has(QStringLiteral("ValidTgts")) && !definedTargeted) {
                 reasons.append(QStringLiteral("defined:Counter.with-ValidTgts"));
             }
-            if (ability.has(QStringLiteral("TargetType")) || ability.has(QStringLiteral("TargetValidTargeting"))) {
+            if ((ability.has(QStringLiteral("TargetType")) || ability.has(QStringLiteral("TargetValidTargeting"))) &&
+                !definedTargeted) {
                 reasons.append(QStringLiteral("targets:Counter.Defined.TargetType"));
             }
         } else if (!ability.has(QStringLiteral("ValidTgts"))) {
@@ -2525,8 +2560,11 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
             }
         }
         // Spells and (an ability token on the stack) activated or triggered abilities; the dotted forms stay manual.
+        // With Defined$ Targeted an absent TargetType is any target, like the arrow path's default.
         const QString targetType = ability.param(QStringLiteral("TargetType")).trimmed();
-        if (!definedSpell && !CounterKinds::parse(targetType).isSupported()) {
+        const bool targetTypeWritten = ability.has(QStringLiteral("TargetType"));
+        if ((!definedSpell || definedTargeted) && (!definedTargeted || targetTypeWritten) &&
+            !CounterKinds::parse(targetType).isSupported()) {
             reasons.append(QStringLiteral("targets:Counter.TargetType.") + targetType);
         }
         static const QSet<QString> counterDestinations = {"Graveyard", "Exile", "Hand", "Library"};

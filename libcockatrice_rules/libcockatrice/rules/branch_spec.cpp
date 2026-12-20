@@ -135,7 +135,9 @@ BranchPlan BranchPlan::parse(const ScriptAbility &branch,
                                           "FalseSubAbility",
                                           "SubAbility",
                                           "Cost",
-                                          "ValidTgts"};
+                                          "ValidTgts",
+                                          "TargetMin",
+                                          "TargetMax"};
     for (const auto &[key, value] : branch.params) {
         if (key.endsWith(QLatin1String("Description")) || key.startsWith(QLatin1String("AI")) ||
             key == QLatin1String("TgtPrompt")) {
@@ -143,6 +145,17 @@ BranchPlan BranchPlan::parse(const ScriptAbility &branch,
         }
         if (!allowed.contains(key)) {
             r << QStringLiteral("param:Branch.%1").arg(key);
+        }
+    }
+    // One arrow at most: both sides act on the Branch's one target, and a side effect that takes a single
+    // target would ignore the rest.
+    for (const char *key : {"TargetMin", "TargetMax"}) {
+        const QString k = QString::fromLatin1(key);
+        const QString value = branch.param(k).trimmed();
+        if (!value.isEmpty() &&
+            ((k == QLatin1String("TargetMax") && value != QLatin1String("1")) ||
+             (k == QLatin1String("TargetMin") && value != QLatin1String("0") && value != QLatin1String("1")))) {
+            r << QStringLiteral("param:Branch.%1").arg(k);
         }
     }
     QString check = branch.param(QStringLiteral("BranchConditionSVar")).trimmed();
@@ -183,7 +196,9 @@ BranchPlan BranchPlan::parse(const ScriptAbility &branch,
         // its own that does nothing else and carries no condition.
         ScriptAbility carrier = ScriptAbility::parse(QStringLiteral("DB$ TargetOnly"));
         for (const auto &pair : branch.params) {
-            if (pair.first == QLatin1String("ValidTgts") || pair.first == QLatin1String("TgtPrompt")) {
+            if (pair.first == QLatin1String("ValidTgts") || pair.first == QLatin1String("TgtPrompt") ||
+                pair.first == QLatin1String("TargetMin") || pair.first == QLatin1String("TargetMax")) {
+                // The count rides with the target: "up to one" stays optional on the carrier.
                 carrier.params.append(pair);
             }
         }

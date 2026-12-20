@@ -92,6 +92,25 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         spec.kind = TriggeredTarget;
     } else if (v == QLatin1String("TriggeredSource") || v == QLatin1String("TriggeredSourceLKICopy")) {
         spec.kind = TriggeredSource;
+    } else if (v == QLatin1String("TriggeredSpellAbility")) {
+        spec.kind = StackObject;
+        spec.stackRef = StackRef::TriggeredSpellAbility;
+    } else if (v == QLatin1String("TriggeredSourceSA")) {
+        spec.kind = StackObject;
+        spec.stackRef = StackRef::TriggeredSourceSA;
+    } else if (v == QLatin1String("Parent")) {
+        spec.kind = StackObject;
+        spec.stackRef = StackRef::Parent;
+    } else if (v.startsWith(QLatin1String("ValidStack "))) {
+        // STACK-OBJECTS: every stack object the selector names. The Spell and ability bases are allowed: the objects
+        // are on a stack when judged.
+        const QString rest = v.mid(11).trimmed();
+        if (!rest.isEmpty()) {
+            spec.kind = StackObject;
+            spec.stackRef = StackRef::ValidStack;
+            spec.selector = ValidSelector::parse(rest, false, false, false, false, true, true);
+            spec.selectorErrors = spec.selector.unsupported;
+        }
     } else if (v == QLatin1String("ChosenCard")) {
         spec.kind = ChosenCard;
     } else if (v == QLatin1String("ExiledWith")) {
@@ -127,6 +146,21 @@ DefinedSpec DefinedSpec::parse(const QString &value)
 
 QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
 {
+    if (kind == StackObject) {
+        // STACK-OBJECTS: Counter and CopySpellAbility act on a stack object; every other API reads cards in a zone.
+        // Parent names the ability that spawned the link, which only a copy follows.
+        if ((api != QLatin1String("Counter") && api != QLatin1String("CopySpellAbility")) ||
+            (stackRef == StackRef::Parent && api != QLatin1String("CopySpellAbility"))) {
+            return {QStringLiteral("defined:%1.%2").arg(api, form)};
+        }
+        QStringList out;
+        if (stackRef == StackRef::ValidStack) {
+            for (const QString &part : selectorErrors) {
+                out.append(QStringLiteral("valid:") + part);
+            }
+        }
+        return out;
+    }
     if (hasPlayerPart() && api != QLatin1String("Pump")) {
         return {QStringLiteral("defined:%1.%2").arg(api, form)}; // only Pump reads the player parts
     }

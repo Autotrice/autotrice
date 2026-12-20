@@ -1625,6 +1625,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.tapped = card->getTapped();
         facts.onStackZone = card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::STACK); // I-009
         facts.abilityOnStack = facts.onStackZone && card->isOfferedTrigger(); // J5e: an ability token, not a spell
+        facts.activatedAbilityOnStack = facts.abilityOnStack && card->isOfferedAbility(); // STACK-OBJECTS
         for (const Server_Card *attached : card->getAttachedCards()) {
             facts.attachedBy.append(reinterpret_cast<quintptr>(attached)); // identity only, safe after the card is gone
         }

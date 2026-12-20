@@ -326,6 +326,7 @@ inline EffectPlanContext freshContext(const EffectPlanContext &planning)
     fresh.sourcePermanent = planning.sourcePermanent;
     fresh.triggeredCard = planning.triggeredCard;
     fresh.triggeredSpell = planning.triggeredSpell;
+    fresh.triggeredSourceSa = planning.triggeredSourceSa;
     fresh.excludeFromBoard = planning.excludeFromBoard;
     fresh.definedPlayers = planning.definedPlayers;
     fresh.chosenPlayer = planning.chosenPlayer;
