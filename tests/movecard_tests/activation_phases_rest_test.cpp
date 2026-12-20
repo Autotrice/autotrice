@@ -99,6 +99,9 @@ const char *kScripts[][2] = {
              "ActivationFirstCombat$ True\n"},
     {"trap", "Name:Test Trap\nManaCost:no cost\nTypes:Instant\n"
              "A:SP$ GainLife | LifeAmount$ 2 | ActivationAfterBlockers$ True\n"},
+    {"trapMain2", "Name:Test Trap Main2\nManaCost:no cost\nTypes:Instant\n"
+                  "A:SP$ GainLife | LifeAmount$ 2 | ActivationPhases$ Declare Blockers->Main2 | "
+                  "ActivationAfterBlockers$ True\n"},
     {"sorcery", "Name:Test Slow\nManaCost:no cost\nTypes:Sorcery\n"
                 "A:SP$ GainLife | LifeAmount$ 2 | ActivationPhases$ Main2\n"},
 };
@@ -109,7 +112,7 @@ std::string makeDeck()
     for (int i = 0; i < 24; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name : {"Test Ambush", "Test Rush", "Test Slow", "Test Trap"}) {
+    for (const char *name : {"Test Ambush", "Test Rush", "Test Slow", "Test Trap", "Test Trap Main2"}) {
         for (int i = 0; i < 2; ++i) {
             deck.addCard(name, "main");
         }
@@ -413,6 +416,45 @@ TEST_F(ActivationPhasesRestTest, AfterBlockersNeedsTheBlocksLockedFromDeclareBlo
     EXPECT_FALSE(bear->getAttacking());
     game->setActivePhase(6);
     EXPECT_TRUE(refused());
+}
+
+TEST_F(ActivationPhasesRestTest, AfterBlockersIsNotImpliedByAPhaseListReachingMain2)
+{
+    // #1910: a phase list whose every phase is the declare blockers step or later used to imply the restriction, so
+    // the card was allowed in main phase 2 of a turn with no combat. The gate now reads the combat itself.
+    startGame();
+    Server_Player *p = players[0];
+    game->setActivePlayer(p->getPlayerId());
+    Server_Card *trap = put(p, "Test Trap Main2", ZoneNames::STACK);
+    ASSERT_NE(trap, nullptr);
+    Server_Card *bear = put(p, "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    auto refused = [&] {
+        return !serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), trap).isEmpty();
+    };
+    for (int phase : {6, 7, 8, 9}) {
+        game->setActivePhase(phase);
+        EXPECT_TRUE(refused()) << "no combat, phase " << phase;
+    }
+
+    CombatAttack attack;
+    attack.attackerPlayerId = p->getPlayerId();
+    attack.attackerCardId = bear->getId();
+    attack.defenderPlayerId = players[1]->getPlayerId();
+    CombatState &combat = game->getCombat();
+    combat.setAttacks({attack});
+    combat.setAttackersConfirmed(true);
+    combat.setBlockersConfirmed(true);
+    game->setActivePhase(7);
+    EXPECT_FALSE(refused());
+
+    // Main phase 2 stays closed even with the blocks locked: the restriction is combat-only, not just "a combat
+    // happened". Moving there forgets the combat, so it is set up again to show that it would not help.
+    game->setActivePhase(9);
+    combat.setAttacks({attack});
+    combat.setAttackersConfirmed(true);
+    combat.setBlockersConfirmed(true);
+    EXPECT_TRUE(refused()) << "main phase 2 is past the end of combat";
 }
 
 } // namespace
