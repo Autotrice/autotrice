@@ -114,7 +114,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // Until-end-of-turn buffs with fixed amounts and plain keywords; the server keeps them in EndOfTurnBuff.
         {"Pump",
          {"ValidTgts", "Defined", "NumAtt", "NumDef", "KW", "TargetMin", "TargetMax", "Duration", "KWChoice", "AtEOT",
-          "PumpZone"}},
+          "PumpZone", "ReplaceDyingDefined", "LeaveBattlefield"}},
         {"PumpAll", {"ValidCards", "ValidTgts", "NumAtt", "NumDef", "KW", "Duration", "AtEOT", "PumpZone", "KWChoice"}},
         // Clears Forge's remembered/imprinted bookkeeping, which the server does not keep.
         {"Cleanup", {}},
@@ -1801,13 +1801,18 @@ void checkParams(const ScriptAbility &ability,
             }
             continue;
         }
-        if (key == QLatin1String("AtEOT") && allowed.contains(key) &&
-            (ability.api == QLatin1String("Pump") || ability.api == QLatin1String("PumpAll"))) {
-            // PUMP-TAIL: the pumped permanents are exiled, sacrificed or destroyed at the beginning of the next end
-            // step.
-            static const QSet<QString> runs = {"Exile", "Sacrifice", "SacrificeCtrl", "Destroy"};
-            if (!runs.contains(value.trimmed())) {
-                reasons.append(QStringLiteral("param:%1.AtEOT").arg(ability.api)); // Library, ExileCombat, ...
+        if (key == QLatin1String("AtEOT") && allowed.contains(key)) {
+            // The end-step duty a link leaves on a permanent (Server_Game's EndStepDuty): an action the duty runner
+            // knows. Hand, Library, ... stay manual. Pump read this first; ChangeZoneAll reads it too.
+            if (TokenEffect::endStepFromName(value) == TokenEffect::EndStep::None) {
+                reasons.append(QStringLiteral("param:%1.AtEOT").arg(ability.api));
+            }
+            continue;
+        }
+        if (key == QLatin1String("LeaveBattlefield") && allowed.contains(key)) {
+            // "If it would leave the battlefield, exile it instead": the only form the server replaces.
+            if (value.trimmed() != QLatin1String("Exile")) {
+                reasons.append(QStringLiteral("param:%1.LeaveBattlefield").arg(ability.api));
             }
             continue;
         }

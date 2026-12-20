@@ -118,7 +118,13 @@ QString planPumpArm(PlanArmContext &arm,
     }
     // PUMP-HIDDEN-KW: "doesn't untap during its controller's next untap step" is a mark on the card, not a buff.
     const bool noUntap = proto.addKeywords.removeAll(QString::fromLatin1(rules::kPumpNoUntap)) > 0;
-    bool hasBuff = proto.addPower != 0 || proto.addToughness != 0 || !proto.addKeywords.isEmpty();
+    // LEAVE-BATTLEFIELD: "if it would leave the battlefield, exile it instead" (a temporary reanimation's rider)
+    // rides the buff's exileIfLeaves flag, read by effectsupport::exiledIfLeaves.
+    if (link.param(QStringLiteral("LeaveBattlefield")).trimmed() == QLatin1String("Exile")) {
+        proto.exileIfLeaves = true;
+    }
+    bool hasBuff =
+        proto.addPower != 0 || proto.addToughness != 0 || !proto.addKeywords.isEmpty() || proto.exileIfLeaves;
     proto.sourceName = nameOf(card);
     bool durationOver = false; // PUMP-DURATIONS: a "for as long as" condition already false: nothing is given
     {
@@ -169,14 +175,9 @@ QString planPumpArm(PlanArmContext &arm,
     }
     // PUMP-TAIL: `AtEOT$` exiles, sacrifices or destroys the pumped permanents at the beginning of the next end step.
     // Carried in Step::amount (unused by a Pump step) as a rules::TokenEffect::EndStep value, 0 for nothing.
-    using EndStep = rules::TokenEffect::EndStep;
     int endStepAction = 0;
     if (const QString atEot = link.param(QStringLiteral("AtEOT")).trimmed(); !atEot.isEmpty()) {
-        endStepAction = atEot == QLatin1String("Exile") ? int(EndStep::Exile)
-                        : (atEot == QLatin1String("Sacrifice") || atEot == QLatin1String("SacrificeCtrl"))
-                            ? int(EndStep::Sacrifice)
-                        : atEot == QLatin1String("Destroy") ? int(EndStep::Destroy)
-                                                            : 0;
+        endStepAction = int(rules::TokenEffect::endStepFromName(atEot));
         if (endStepAction == 0) {
             return QStringLiteral("this pump ends with an effect the server does not run; resolve it by hand");
         }
@@ -540,8 +541,18 @@ QString planPumpArm(PlanArmContext &arm,
             QStringLiteral("Pump: a non-perpetual pump on a card outside the battlefield ends when it changes zone; "
                            "nothing is recorded"));
     }
+    // DAMAGE-PARAMS: `ReplaceDyingDefined$` marks the pump's targets to be exiled instead of dying this turn, the
+    // same buff and undo the damage arm uses (planDyingExile appends its own Pump step).
+    bool marksDying = false;
+    if (link.has(QStringLiteral("ReplaceDyingDefined"))) {
+        const qsizetype before = steps.size();
+        if (const QString reason = planDyingExile(arm, link); !reason.isEmpty()) {
+            return reason;
+        }
+        marksDying = steps.size() > before;
+    }
     // A pump with something to give counts as done even when nothing matches (PumpAll over no creatures).
-    if (hasBuff || noUntap || !step.buffs.isEmpty() || doubleAtt || doubleDef) {
+    if (hasBuff || noUntap || !step.buffs.isEmpty() || doubleAtt || doubleDef || marksDying) {
         steps.append(step);
         ++supportedEffects;
     }
