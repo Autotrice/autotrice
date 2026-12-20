@@ -72,7 +72,27 @@ struct PlayerSpec
         LostLifeThisTurn,
         /// `Player.withMoreLandsThanYou` / `Opponent.withMoreLandsThanYou` (also `Player.Opponent+...`): the players
         /// who control more lands than the source's controller. `opponentsOnly` keeps it to the caster's opponents.
-        MoreLandsThanYou
+        MoreLandsThanYou,
+        /// `SourceController` / `Player.SourceController`: the controller of the ability's source (a spell: the
+        /// caster).
+        SourceController,
+        /// `CardOwner` / `Player.CardOwner`: the owner of the ability's source card.
+        CardOwner,
+        /// `ActivePlayer` / `Player.ActivePlayer`: the player whose turn it is.
+        ActivePlayer,
+        /// `NextPlayerToYourRight`: the seat to the caster's right (the seat before it in turn order).
+        NextPlayerToYourRight,
+        /// `ChoosingPlayer`: the player making the choice, when the resolve records one; the caster otherwise.
+        ChoosingPlayer,
+        /// `Player.IsCorrupted` / `Opponent.IsCorrupted`: the players with three or more poison counters.
+        IsCorrupted,
+        /// `Player.MaxSpeed` / `Player.!MaxSpeed`: the players at (or not at) the highest speed, 4.
+        AtMaxSpeed,
+        NotAtMaxSpeed,
+        /// `Player.controlsCreature.<selector>`: the players controlling a creature matching `selector`.
+        ControlsCreature,
+        /// `Player.controlsPermanent.<selector>`: the players controlling a permanent matching `selector`.
+        ControlsPermanent
     };
 
     Kind kind = Kind::Unsupported;
@@ -82,6 +102,11 @@ struct PlayerSpec
     QString innerForm;
     /// MoreLandsThanYou: only the caster's opponents (`Opponent.withMoreLandsThanYou`), not every player.
     bool opponentsOnly = false;
+    /// The player base of a property form: `Player.X` is every player, `You.X` you, `Opponent.X` your opponents
+    /// (ControlsCreature / ControlsPermanent / IsCorrupted read it; the other kinds name their player themselves).
+    Kind base = Kind::Each;
+    /// ControlsCreature / ControlsPermanent: the permanent the player must control.
+    ValidSelector selector;
 
     static PlayerSpec parse(const QString &value);
     /// True for the Triggered* kinds, which read the offered trigger's event record.

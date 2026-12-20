@@ -48,11 +48,13 @@ QString castRestriction(Server_Game *game,
 /// FLASH-TIMING: why @p spell, which @p casterId is casting, may not be cast now (it is not an instant, has no Flash
 /// keyword, and no `CastWithFlash` static covers it, yet it is outside the caster's own main phase or the stack holds
 /// something else); empty when the timing is fine. Only the automated pay step asks; moving a card to the stack by
-/// hand is never refused.
+/// hand is never refused. @p payingAltCost: the cast asks for an alternative cost (`alt_cost`), which is what a printed
+/// Sneak needs to use the declare blockers window.
 QString castTimingRefusal(Server_Game *game,
                           const rules::CardScriptLibrary &library,
                           int casterId,
-                          const Server_Card *spell);
+                          const Server_Card *spell,
+                          bool payingAltCost = false);
 
 } // namespace serverrules
 

@@ -6,8 +6,9 @@
 // a targeted player. Other player-target shapes, other new controllers, other durations, ExchangeControl, ControlPlayer
 // and control statics stay manual. GAINCONTROL-DURATION adds `LoseControl$ LeavesPlay / LoseControl / Untap` (until the
 // source leaves, changes controller or untaps) and a new controller named by an earlier link (`NewController$
-// ParentTarget`). GAINCONTROL-NEXTTURN adds `LoseControl$ UntilTheEndOfYourNextTurn`. GAINCONTROL-DIRECTION adds GainControlVariant's `AllValid$ | ChangeController$
-// NextPlayerInChosenDirection` and GAINCONTROL-OWNER its `ChangeController$ CardOwner` form.
+// ParentTarget`). GAINCONTROL-NEXTTURN adds `LoseControl$ UntilTheEndOfYourNextTurn`. GAINCONTROL-DIRECTION adds
+// GainControlVariant's `AllValid$ | ChangeController$ NextPlayerInChosenDirection` and GAINCONTROL-OWNER its
+// `ChangeController$ CardOwner` form.
 
 #include "../control_spec.h"
 #include "../count_expr.h"
@@ -43,16 +44,9 @@ QStringList checkGainControl(const ScriptAbility &ability, bool, const QMap<QStr
     }
     // GAINCONTROL-DURATION: a new controller named by an earlier link's player target or a ChoosePlayer is read at
     // resolve. GAINCONTROL-TRIGGERED: so are the Triggered* players; script_support refuses them where the trigger's
-    // event does not fill the player. Every other player form (TargetedController, ...) stays manual.
-    static const QStringList kControllers = {QStringLiteral("You"),
-                                             QStringLiteral("ParentTarget"),
-                                             QStringLiteral("TargetedPlayer"),
-                                             QStringLiteral("ChosenPlayer"),
-                                             QStringLiteral("Player.Chosen"),
-                                             QStringLiteral("TriggeredPlayer"),
-                                             QStringLiteral("TriggeredTarget"),
-                                             QStringLiteral("TriggeredSourceController")};
-    if (!kControllers.contains(spec.newController)) {
+    // event does not fill the player. isSinglePlayerRef is the parser's own table (ControlSpec::parse), so the two
+    // sides can't disagree.
+    if (!isSinglePlayerRef(spec.newController)) {
         reasons.append(QStringLiteral("newController:") + spec.newController);
     }
     // GAINCONTROL-DURATION: `LoseControl$ LeavesPlay / LoseControl / Untap` ends with the source (the permanent that

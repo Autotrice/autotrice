@@ -275,6 +275,14 @@ TriggerSpec TriggerSpec::parse(const ScriptAbility &trigger)
     if (const TriggerMode *mode = TriggerModeRegistry::instance().find(trigger.api)) {
         mode->parse(trigger, spec);
         parseZonesAndResolve(trigger, spec);
+        // FirstTime$ True: only the first such event this turn. The activation limit counts a watcher's offers per
+        // turn, which is exactly that first one; an explicit smaller ActivationLimit$ still wins. Any other value
+        // stays as the mode left it (LifeGained, BecomesTarget and Cycled read it themselves).
+        if (trigger.param(QStringLiteral("FirstTime")).trimmed() == QLatin1String("True") &&
+            modeListsUnknown(spec, QStringLiteral("FirstTime"))) {
+            spec.activationLimit = spec.activationLimit > 0 ? qMin(spec.activationLimit, 1) : 1;
+            removeUnsupported(spec, {QStringLiteral("FirstTime")});
+        }
         parseGate(trigger, spec);
         // `Static$ True` on any mode whose chain is checked: the trigger resolves without the stack. The server never
         // offers it; checkTrigger lets only a Cleanup-only chain through and keeps the reason otherwise.
@@ -288,6 +296,7 @@ TriggerSpec TriggerSpec::parse(const ScriptAbility &trigger)
                 case TriggerSpec::Event::Phase:
                     spec.staticRuns = spec.phase >= 0; // Untap 0 and Cleanup 11 included (M1-3)
                     break;
+                case TriggerSpec::Event::TurnBegin:
                 case TriggerSpec::Event::SpellCast:
                 case TriggerSpec::Event::LandPlayed:
                 case TriggerSpec::Event::Entered:

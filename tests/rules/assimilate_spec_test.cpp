@@ -38,10 +38,15 @@ TEST(AssimilateSpecTest, ActivatedAbilityIsSupported)
     EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(',').toStdString();
 }
 
-TEST(AssimilateSpecTest, DefinedFormsStayManual)
+TEST(AssimilateSpecTest, DefinedFormsTheMoveReadsAreSupported)
 {
+    // The rewrite to ChangeZone applies its Borg animation and +1/+1 counter to the card itself or a triggered card.
+    EXPECT_TRUE(supported("Assimilate | Defined$ Self"));
+    // A chosen or remembered card is moved by hand: the animation and the counter don't apply to it.
     EXPECT_FALSE(supported("Assimilate | Defined$ ChosenCard"));
     EXPECT_FALSE(supported("Assimilate | Defined$ Remembered"));
+    // A player is not a card to assimilate.
+    EXPECT_FALSE(supported("Assimilate | Defined$ You"));
 }
 
 TEST(AssimilateSpecTest, BattlefieldTargetStaysManual)

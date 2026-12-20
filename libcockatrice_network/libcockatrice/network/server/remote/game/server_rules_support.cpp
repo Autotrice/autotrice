@@ -2750,12 +2750,20 @@ void fillPlayerNumbers(rules::BoardView &board, const QList<Server_Player *> &pl
         board.completedDungeons = controller->getCompletedDungeons();
         board.yourSpeed = controller->getSpeed();
     }
+    const int monarch =
+        controller->getGame() ? controller->getGame()->getDesignationHolder(Command_SetDesignation::MONARCH) : -1;
+    if (controller->getGame()) {
+        board.startingLife = controller->getGame()->getStartingLifeTotal();
+    }
+    board.yourRingLevel = ringLevelOf(controller);
     for (const Server_Player *player : players) {
         if (player->getConceded()) {
             continue; // out of the game (CR 800.4a)
         }
         rules::PlayerStats stats;
         stats.you = player == controller;
+        stats.id = player->getPlayerId();
+        stats.monarch = player->getPlayerId() == monarch;
         const auto size = [player](const char *name) {
             const Server_CardZone *zone = player->getZones().value(name);
             return zone ? static_cast<int>(zone->getCards().size()) : 0;
@@ -2770,6 +2778,24 @@ void fillPlayerNumbers(rules::BoardView &board, const QList<Server_Player *> &pl
             stats.counters.insert(counter->getName().toLower(), counter->getCount());
         }
         board.playerStats.append(stats);
+    }
+    // The seats of the game and who already lost, for `PlayerCountHasLost$Amount` and the Registered* sets (they
+    // include eliminated players, unlike playerStats).
+    if (Server_Game *game = controller->getGame()) {
+        QList<int> registered;
+        QList<int> lost;
+        for (Server_AbstractPlayer *participant : game->getPlayers()) {
+            auto *player = dynamic_cast<Server_Player *>(participant);
+            if (!player) {
+                continue;
+            }
+            registered.append(player->getPlayerId());
+            if (player->getConceded()) {
+                lost.append(player->getPlayerId());
+            }
+        }
+        board.registeredPlayerIds = registered;
+        board.lostPlayerIds = lost;
     }
 }
 
@@ -2993,6 +3019,10 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
     if (source) {
         // The cards imprinted on the source (`Count$ImprintedSize`, `Imprinted$CardManaCost`), read as facts.
         board.imprinted = imprintedFacts(library, source, controller);
+        // The players it remembered, for `PlayerCountRemembered$<prop>`.
+        if (source->isRememberedKnown()) {
+            board.rememberedPlayerIds = source->getRememberedPlayers();
+        }
     }
     if (controller && controller->getGame()) {
         board.yourTurn = controller->getGame()->getActivePlayer() == controller->getPlayerId();

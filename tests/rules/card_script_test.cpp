@@ -17,6 +17,7 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/target_spec.h>
 #include <libcockatrice/rules/token_effect.h>
+#include <libcockatrice/rules/trigger_mode.h>
 #include <libcockatrice/rules/trigger_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 
@@ -644,6 +645,87 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
     EXPECT_EQ(reasons(kSelfEtb, "DB$ Subgame"), QStringList{"api:Subgame"});
     EXPECT_EQ(reasons(kSelfEtb, "DB$ Destroy | ValidTgts$ Creature | SubAbility$ TrigDraw2"),
               QStringList{"svar-missing:TrigDraw2"});
+}
+
+// P5e: trigger modes batch B (LosesGame, FacesDilemma, ChangesController, TurnBegin, Shuffled, DayTimeChanges) and
+// the parameters they share (OptionalDecider$, TriggerController$, FirstCombat$, FirstTime$).
+TEST(ScriptSupport, TriggerModesBatchBAndTheirParams)
+{
+    auto spec = [](const QString &line) { return TriggerSpec::parse(ScriptAbility::parse(line)); };
+    auto reasons = [](const QString &line) { return supportForTrigger(line).abilities[0].reasons; };
+    // A player lost the game: ValidPlayer$ names who.
+    const TriggerSpec loses = spec("Mode$ LosesGame | ValidPlayer$ Opponent | Execute$ TrigDraw");
+    EXPECT_TRUE(loses.supported()) << loses.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(loses.matches(TriggerSpec::Event::LosesGame));
+    EXPECT_EQ(loses.player, TriggerSpec::PlayerFilter::Opponent);
+    // A dilemma is faced when modes are chosen for a spell or ability.
+    EXPECT_TRUE(
+        spec("Mode$ FacesDilemma | ValidPlayer$ You | Execute$ TrigDraw").matches(TriggerSpec::Event::FacesDilemma));
+    // A turn began: a static reset line runs at its start.
+    const TriggerSpec turn = spec("Mode$ TurnBegin | Execute$ TrigDraw | Static$ True");
+    EXPECT_TRUE(turn.supported()) << turn.unsupported.join(", ").toStdString();
+    EXPECT_EQ(turn.event, TriggerSpec::Event::TurnBegin);
+    EXPECT_TRUE(turn.staticRuns);
+    // Shuffled, with the optional decider.
+    const TriggerSpec shuffled = spec("Mode$ Shuffled | ValidPlayer$ You | OptionalDecider$ You | Execute$ TrigDraw");
+    EXPECT_TRUE(shuffled.supported()) << shuffled.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(shuffled.optional);
+    // DayTimeChanges narrows to one direction; an unknown one stays manual.
+    const TriggerSpec day = spec("Mode$ DayTimeChanges | NewDayTime$ Night | Execute$ TrigDraw");
+    EXPECT_TRUE(day.supported()) << day.unsupported.join(", ").toStdString();
+    EXPECT_EQ(day.newDayTime, 2);
+    EXPECT_EQ(reasons("Mode$ DayTimeChanges | NewDayTime$ Twilight | Execute$ TrigDraw"),
+              QStringList{"trigger-param:DayTimeChanges.NewDayTime"});
+    // ChangesController judges the card as it is now and the controller it had. Only the default TriggerController$
+    // (the new controller's trigger) is read.
+    const TriggerSpec changed =
+        spec("Mode$ ChangesController | ValidCard$ Card.Self | ValidOriginalController$ You | Execute$ TrigDraw");
+    EXPECT_TRUE(changed.supported()) << changed.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(changed.selfOnly);
+    EXPECT_EQ(changed.originalController, TriggerSpec::PlayerFilter::You);
+    EXPECT_EQ(reasons("Mode$ ChangesController | ValidCard$ Card.Self | "
+                      "TriggerController$ TriggeredOriginalController | Execute$ TrigDraw"),
+              QStringList{"trigger-param:ChangesController.TriggerController"});
+    // OptionalDecider$ You is declining the offer; another decider stays manual.
+    EXPECT_TRUE(reasons("Mode$ Shuffled | ValidPlayer$ You | OptionalDecider$ You | Execute$ TrigDraw").isEmpty());
+    EXPECT_EQ(reasons("Mode$ Shuffled | ValidPlayer$ You | OptionalDecider$ Opponent | Execute$ TrigDraw"),
+              QStringList{"trigger-param:Shuffled.OptionalDecider"});
+    // FirstTime$ True is one offer a turn, counted like an activation limit; False is no limit; anything else stays.
+    EXPECT_EQ(spec("Mode$ Shuffled | ValidPlayer$ You | FirstTime$ True | Execute$ TrigDraw").activationLimit, 1);
+    EXPECT_EQ(spec("Mode$ Shuffled | ValidPlayer$ You | FirstTime$ False | Execute$ TrigDraw").activationLimit, 0);
+    EXPECT_EQ(spec("Mode$ Shuffled | ValidPlayer$ You | FirstTime$ Later | Execute$ TrigDraw").unsupported,
+              QStringList{"trigger-param:Shuffled.FirstTime"});
+    // FirstCombat$ narrows a Phase trigger to the turn's first combat.
+    const TriggerSpec first = spec("Mode$ Phase | Phase$ BeginCombat | FirstCombat$ True | Execute$ TrigDraw");
+    EXPECT_TRUE(first.supported()) << first.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(first.firstCombat);
+}
+
+// P5e: Discarded ValidCause$ SpellAbility.OppCtrl reads the controller of the spell or ability that discarded.
+TEST(ScriptSupport, DiscardedValidCauseReadsTheDiscardingSpellController)
+{
+    const TriggerSpec spec = TriggerSpec::parse(ScriptAbility::parse(
+        "Mode$ Discarded | ValidCard$ Card.Self | ValidCause$ SpellAbility.OppCtrl | Execute$ TrigDraw"));
+    EXPECT_TRUE(spec.supported()) << spec.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(spec.validCauseSpellAbility);
+    EXPECT_EQ(spec.validCausePlayer, TriggerSpec::PlayerFilter::Opponent);
+    const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Discarded);
+    ASSERT_NE(rule, nullptr);
+    TriggerContext context;
+    context.facts.isSource = true; // the discarded card is the watcher
+    context.facts.youControl = true;
+    context.sourceKnown = true;
+    context.sourceIsController = false; // an opponent's spell made it discard
+    EXPECT_TRUE(rule->matches(spec, context));
+    context.sourceIsController = true; // its controller's own spell is not OppCtrl
+    EXPECT_FALSE(rule->matches(spec, context));
+    context.sourceKnown = false; // an unknown cause never matches
+    EXPECT_FALSE(rule->matches(spec, context));
+    // A cause form the server cannot judge keeps its reason.
+    EXPECT_TRUE(
+        TriggerSpec::parse(
+            ScriptAbility::parse("Mode$ Discarded | ValidCard$ Card.Self | ValidCause$ Spell | Execute$ TrigDraw"))
+            .unsupported.contains(QStringLiteral("trigger-param:Discarded.ValidCause")));
 }
 
 TEST(ScriptSupport, DamageToTheActivatorAndManaValueAtMostX)
@@ -2733,6 +2815,67 @@ TEST(CountExprTail, YourTurnsReadsTheTurnCount)
     EXPECT_EQ(CountExpr::parseAmount("Count$YourTurns/Twice", {}).evaluate(board), 12);
 }
 
+// T5A-COUNT-GAME-STATE-MISC: the operands that read the running game's cast record and RNG.
+TEST(CountExprGameState, RandomRollsBetweenItsTwoOperands)
+{
+    BoardView board;
+    const CountExpr roll = CountExpr::parseAmount("Count$Random.0.4", {});
+    ASSERT_TRUE(roll.isSupported()) << roll.unsupported.join(',').toStdString();
+    EXPECT_EQ(roll.evaluate(board), std::nullopt) << "no game RNG: the amount stays manual";
+
+    int low = -1;
+    int high = -1;
+    board.randomBetween = [&](int min, int max) {
+        low = min;
+        high = max;
+        return 3;
+    };
+    EXPECT_EQ(roll.evaluate(board), 3);
+    EXPECT_EQ(low, 0);
+    EXPECT_EQ(high, 4);
+
+    // The operands are expressions themselves: an SVar may read X.
+    board.xPaid = 7;
+    const CountExpr dynamic = CountExpr::parseAmount("Count$Random.0.X", {{"X", "Count$xPaid"}});
+    ASSERT_TRUE(dynamic.isSupported()) << dynamic.unsupported.join(',').toStdString();
+    EXPECT_EQ(dynamic.evaluate(board), 3);
+    EXPECT_EQ(low, 0);
+    EXPECT_EQ(high, 7);
+
+    // A suffix applies to the rolled number.
+    EXPECT_EQ(CountExpr::parseAmount("Count$Random.0.4/Twice", {}).evaluate(board), 6);
+
+    // A backwards range is no roll, and never reaches the RNG.
+    low = high = -1;
+    const CountExpr backwards = CountExpr::parseAmount("Count$Random.4.0", {});
+    ASSERT_TRUE(backwards.isSupported()) << backwards.unsupported.join(',').toStdString();
+    EXPECT_EQ(backwards.evaluate(board), std::nullopt);
+    EXPECT_EQ(low, -1);
+
+    // A wrong arity keeps the named reason.
+    const CountExpr bad = CountExpr::parseAmount("Count$Random.0", {});
+    EXPECT_FALSE(bad.isSupported());
+    EXPECT_EQ(bad.unsupported, QStringList{"count:Random"});
+}
+
+TEST(CountExprGameState, MadnessPicksItsResultFromTheCastRecord)
+{
+    BoardView board;
+    board.xPaid = 5;
+    const CountExpr madness = CountExpr::parseAmount("Count$Madness.X.2", {{"X", "Count$xPaid"}});
+    ASSERT_TRUE(madness.isSupported()) << madness.unsupported.join(',').toStdString();
+    EXPECT_EQ(madness.evaluate(board), std::nullopt) << "the cast record has not said";
+    board.madnessCast = true;
+    EXPECT_EQ(madness.evaluate(board), 5);
+    board.madnessCast = false;
+    EXPECT_EQ(madness.evaluate(board), 2);
+
+    // A wrong arity keeps the named reason.
+    const CountExpr bad = CountExpr::parseAmount("Count$Madness.X", {{"X", "Count$xPaid"}});
+    EXPECT_FALSE(bad.isSupported());
+    EXPECT_EQ(bad.unsupported, QStringList{"count:Madness"});
+}
+
 namespace
 {
 CardFacts triggeredCard(int power, int toughness, int cmc, const QStringList &types = {})
@@ -2966,6 +3109,9 @@ TEST(ScriptSupport, BuiltinAmountsFromSupportedCountsAreAccepted)
     }
     // Monstrosity's amount is an SVar the counter family can read.
     EXPECT_TRUE(faceReasons("SP$ PutCounter | Monstrosity$ X", {"X:Count$xPaid"}).isEmpty());
+    // T5A-COUNT-GAME-STATE-MISC: turn-history and game-state operands are counts the server evaluates.
+    EXPECT_TRUE(faceReasons("SP$ Token | TokenScript$ a | TokenAmount$ X", {"X:Count$Madness.1.3"}).isEmpty());
+    EXPECT_TRUE(faceReasons("SP$ Token | TokenScript$ a | TokenAmount$ X", {"X:Count$Random.0.4"}).isEmpty());
 }
 
 TEST(ScriptSupport, BuiltinAmountBlockersAreAttributedToTheCountReader)
@@ -2973,7 +3119,7 @@ TEST(ScriptSupport, BuiltinAmountBlockersAreAttributedToTheCountReader)
     // Token reads TokenAmount through the same amountOf as the others: an unread count head is the blocker.
     EXPECT_EQ(faceReasons("SP$ Token | TokenScript$ a | TokenAmount$ X", {"X:Count$Emerged.T.1"}),
               QStringList{"count:Emerged"});
-    EXPECT_EQ(faceReasons("SP$ Token | TokenScript$ a | TokenAmount$ X", {"X:Count$Madness.X.3"}),
+    EXPECT_EQ(faceReasons("SP$ Token | TokenScript$ a | TokenAmount$ X", {"X:Count$Madness.X"}),
               QStringList{"count:Madness"});
     EXPECT_EQ(faceReasons("SP$ Token | TokenScript$ a | TokenAmount$ X",
                           {"X:Count$ValidExile Creature.IsRemembered$GreatestCardPower"}),
