@@ -67,6 +67,7 @@ TEST(CopyCloneSubject, ExiledIsASubject)
 TEST(CopyCloneSubject, ValidIsASubject)
 {
     EXPECT_TRUE(supported("CopyPermanent | Defined$ Valid Creature"));
+    EXPECT_TRUE(supported("CopyPermanent | Defined$ Valid Creature.TargetedPlayerCtrl"));
     EXPECT_TRUE(supported("Clone | Defined$ Valid Creature"));
     EXPECT_TRUE(supported("Clone | ValidTgts$ Creature | Defined$ Targeted | CloneTarget$ Valid Creature.Other"));
     // An unreadable selector part still stays manual.
