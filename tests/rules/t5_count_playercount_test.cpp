@@ -7,7 +7,6 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/count_expr.h>
-
 #include <memory>
 
 using rules::BoardView;
@@ -49,8 +48,7 @@ BoardView board()
     view.opponentCount = 2;
     view.opponentIds = {1, 2};
     view.registeredPlayerIds = QList<int>{0, 1, 2};
-    view.playerStats = {player(0, true, 10, 7, 0, 30), player(1, false, 25, 2, 5, 20),
-                        player(2, false, 15, 6, 1, 10)};
+    view.playerStats = {player(0, true, 10, 7, 0, 30), player(1, false, 25, 2, 5, 20), player(2, false, 15, 6, 1, 10)};
     return view;
 }
 
@@ -114,8 +112,8 @@ TEST(T5CountPlayerCount, TurnHistoryTallies)
     view.turnHistory = history;
     history->lifeLost = {{0, 4}, {1, 2}, {2, 3}};
     history->discarded = {{0, 1}, {2, 2}};
-    EXPECT_EQ(eval("PlayerCountPlayers$LifeLostThisTurn", view), 9);    // Tainted Sigil
-    EXPECT_EQ(eval("PlayerCountOpponents$LifeLostThisTurn", view), 5);  // Azula's condition stat
+    EXPECT_EQ(eval("PlayerCountPlayers$LifeLostThisTurn", view), 9);   // Tainted Sigil
+    EXPECT_EQ(eval("PlayerCountOpponents$LifeLostThisTurn", view), 5); // Azula's condition stat
     EXPECT_EQ(eval("PlayerCountPlayers$ConditionGE1 CardsDiscardedThisTurn", view), 2);
     EXPECT_EQ(eval("PlayerCountDefinedRegistered.Other$HasPropertyLostLifeThisTurn", view), 2);
 }
@@ -179,9 +177,8 @@ TEST(T5CountPlayerCount, CombatDamageBySelector)
     dragon.facts.types.append(QStringLiteral("Dragon"));
     history->attackers.append(dragon);
     // Estinien: opponents dealt combat damage by him or a Dragon this turn.
-    EXPECT_EQ(eval("PlayerCountRegisteredOpponents$HasPropertywasDealtCombatDamageThisTurnBy Card.Self,Dragon GE1",
-                   view),
-              2);
+    EXPECT_EQ(
+        eval("PlayerCountRegisteredOpponents$HasPropertywasDealtCombatDamageThisTurnBy Card.Self,Dragon GE1", view), 2);
 }
 
 TEST(T5CountPlayerCount, TriggeredPlayerSets)
@@ -225,13 +222,11 @@ TEST(T5CountPlayerCount, RingTemptedCount)
 
 TEST(T5CountPlayerCount, UnreadPropertiesStayManual)
 {
-    for (const char *text : {"PlayerCountPropertyYou$AttractionsVisitedThisTurn",
-                             "PlayerCountPropertyYou$StartingLibrarySize",
-                             "PlayerCountOpponents$HasPropertyNotedForIntelligence",
-                             "PlayerCountPlayers$HasPropertyHasCardsInGraveyard_Instant,Sorcery_GE1"}) {
+    for (const char *text :
+         {"PlayerCountPropertyYou$AttractionsVisitedThisTurn", "PlayerCountPropertyYou$StartingLibrarySize",
+          "PlayerCountOpponents$HasPropertyNotedForIntelligence",
+          "PlayerCountPlayers$HasPropertyHasCardsInGraveyard_Instant,Sorcery_GE1"}) {
         const CountExpr expr = CountExpr::parseAmount(QString::fromLatin1(text), {});
         EXPECT_FALSE(expr.isSupported()) << text;
     }
 }
-
-
