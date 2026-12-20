@@ -2093,9 +2093,9 @@ void checkParams(const ScriptAbility &ability,
         if ((key == QLatin1String("ValidCards") || key == QLatin1String("DiscardValid") ||
              key == QLatin1String("SacValid")) &&
             allowed.contains(key)) {
-            // VALID-TAIL: a DestroyAll reads SVar X for `cmcEQX` style tests when the server can compute it.
+            // VALID-TAIL: these group parameters read SVar X for `cmcEQX` style tests when the server can compute
+            // it (the resolve binds X for the handler that picks the cards).
             // D4: a named SVar (`cmcLEFoo`) works the same when the count parser reads it.
-            const bool destroyAll = ability.api == QLatin1String("DestroyAll");
             // J5c: DestroyAll fills `blockingSource` / `blockedBySource` for every permanent it scans.
             // Q3c: a NameCard filter names cards, not permanents; ChooseSpec judges it (nameFilterSupported*).
             const bool nameFilter = ability.api == QLatin1String("NameCard");
@@ -2107,10 +2107,8 @@ void checkParams(const ScriptAbility &ability,
             const bool allSacSource =
                 allCost.contains(QStringLiteral("Sac<")) && allCost.contains(QStringLiteral("CARDNAME"));
             const bool groupCombat = combatGroups.contains(ability.api) && !allSacSource;
-            const QStringList badParts = nameFilter ? QStringList()
-                                         : destroyAll
-                                             ? ValidSelector::unsupportedWithSVars(value, svars, true)
-                                             : ValidSelector::parse(value, false, false, groupCombat).unsupported;
+            const QStringList badParts =
+                nameFilter ? QStringList() : ValidSelector::unsupportedWithSVars(value, svars, groupCombat);
             for (const QString &part : badParts) {
                 reasons.append(QStringLiteral("valid:") + part);
             }

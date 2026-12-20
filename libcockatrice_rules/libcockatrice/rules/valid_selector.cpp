@@ -1303,20 +1303,25 @@ Match ValidSelector::PlayerTerm::moreLands(std::optional<bool> hasMoreLands) con
     return *hasMoreLands ? Match::Yes : Match::No;
 }
 
+ValidSelector
+ValidSelector::parseWithSVars(const QString &text, const QMap<QString, QString> *svars, bool allowCombatRefs)
+{
+    ValidSelector selector = parse(text, true, true, allowCombatRefs, true);
+    if (selector.unsupported.isEmpty() && selector.usesX() &&
+        (!svars || !svars->contains(selector.xVar) || !CountExpr::parseAmount(selector.xVar, *svars).isSupported())) {
+        // Name the stat tests themselves (`cmcLEX`), as without X; a selector with no named reason keeps its text.
+        selector = parse(text, false, false, allowCombatRefs);
+        if (selector.unsupported.isEmpty()) {
+            selector.unsupported.append(text);
+        }
+    }
+    return selector;
+}
+
 QStringList
 ValidSelector::unsupportedWithSVars(const QString &text, const QMap<QString, QString> *svars, bool allowCombatRefs)
 {
-    const ValidSelector selector = parse(text, true, true, allowCombatRefs, true);
-    QStringList out = selector.unsupported;
-    if (out.isEmpty() && selector.usesX() &&
-        (!svars || !svars->contains(selector.xVar) || !CountExpr::parseAmount(selector.xVar, *svars).isSupported())) {
-        out = parse(text, false, false, allowCombatRefs)
-                  .unsupported; // name the stat tests themselves (`cmcLEX`), as without X
-        if (out.isEmpty()) {
-            out.append(text);
-        }
-    }
-    return out;
+    return parseWithSVars(text, svars, allowCombatRefs).unsupported;
 }
 
 /// MEMORY-REFS: Forge fuses a card type onto a zone-edge word (`Card.BottomLibrary_Creature`, the bottom card of a
@@ -1605,8 +1610,8 @@ ValidSelector ValidSelector::parse(const QString &text,
                    (parseAttachmentProp(p, attachKeyword, attachNested) &&
                     attachmentSelectorSupported(attachNested, allowX, allowY, allowCombatRefs, allowNamedVar,
                                                 allowSpellBase)) ||
-                   parseOwnedByProp(p, ownedWho, ownedNegated) || isColorProp(p) || typeProps().contains(p) || subtypeProps().contains(p) ||
-                   parseCounterProp(p, o, n, ck) || parsePowerVsToughness(p, o) ||
+                   parseOwnedByProp(p, ownedWho, ownedNegated) || isColorProp(p) || typeProps().contains(p) ||
+                   subtypeProps().contains(p) || parseCounterProp(p, o, n, ck) || parsePowerVsToughness(p, o) ||
                    parseNumeric(p, s, o, n, ix, xOk && allowX, allowY, allowNamedVar) || parseKeywordProp(p, k, f) ||
                    parseEnteredProp(p, ef, f) || parseNamedProp(p, named) || parseSharesProp(p, sk, sref);
         };

@@ -152,8 +152,14 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                           why, QStringLiteral("resolve"));
         return why;
     }
-    const rules::ValidSelector selector =
-        rules::ValidSelector::parse(valid.isEmpty() || rememberedOnly ? QStringLiteral("Card") : valid);
+    rules::ValidSelector selector = rules::ValidSelector::parse(
+        valid.isEmpty() || rememberedOnly ? QStringLiteral("Card") : valid, true, true, false, true);
+    // VALID-X: a `cmcEQX` style filter reads X from the ability's SVars; bind it now or every card answers Unknown.
+    if (const QString why = effectsupport::bindSelectorX(selector, valid, handlerContext); !why.isEmpty()) {
+        gaplog::recordGap(handlerContext.game, QStringLiteral("refused:resolve"), nameOf(handlerContext.spell), {}, api,
+                          why, QStringLiteral("resolve"));
+        return why;
+    }
     // AnyNumber$ True (Mode$ TgtChoose): the player picks none up to all of the matching cards; NumCards$ is not read.
     const bool anyNumber = discard && link.param(QStringLiteral("AnyNumber")).trimmed() == QLatin1String("True");
     int amount = 0;

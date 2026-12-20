@@ -570,6 +570,13 @@ public:
                                bool allowSpellBase = false,
                                bool allowStackAbilityBase = false);
 
+    /// parse() with X, Y and named SVar tests enabled, for a caller that evaluates xVar as an SVar of @p svars (X or
+    /// any named SVar the count parser reads). A stat test against an SVar that is missing or unreadable lands in
+    /// unsupported, so the caller gets a selector it may keep (to bind xVar later) only when the value is readable.
+    /// @p allowCombatRefs as in parse().
+    static ValidSelector
+    parseWithSVars(const QString &text, const QMap<QString, QString> *svars, bool allowCombatRefs = false);
+
     /// Unsupported parts of @p text for a caller that evaluates xVar as an SVar of @p svars (X or any named SVar the
     /// count parser reads). A stat test against an SVar that is missing or unreadable is reported as unsupported.
     /// @p allowCombatRefs as in parse().
