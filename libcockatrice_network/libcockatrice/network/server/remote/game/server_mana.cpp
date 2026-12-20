@@ -775,20 +775,35 @@ namespace manareplace
 {
 namespace
 {
-/// Whether @p spec (a ProduceMana line held by @p holder; @p holderCard is its card on the battlefield, null for an
-/// Effect) could apply to @p source making @p amount mana for @p activator.
-bool lineMayApply(const rules::ReplacementSpec &spec,
-                  const rules::CardScriptLibrary &library,
-                  Server_Player *holder,
-                  const Server_Card *holderCard,
-                  const Server_Card *effectCard,
-                  const Server_Card *source,
-                  Server_Player *activator,
-                  std::optional<int> amount)
+/// Whether a ProduceMana line could apply to the mana @p source is making for @p activator: No when a filter
+/// certainly rules it out, Unknown when one can't be judged (the tap is then refused).
+enum class Verdict
+{
+    No,
+    Yes,
+    Unknown,
+};
+
+/// Judges @p spec (a ProduceMana line held by @p holder; @p holderCard is its card on the battlefield, null for an
+/// Effect) against @p source making @p amount mana for @p activator.
+Verdict lineVerdict(const rules::ReplacementSpec &spec,
+                    const rules::CardScriptLibrary &library,
+                    Server_Player *holder,
+                    const Server_Card *holderCard,
+                    const Server_Card *effectCard,
+                    const Server_Card *source,
+                    Server_Player *activator,
+                    std::optional<int> amount)
 {
     const rules::ReplacementSpec::ManaProduce &line = spec.manaProduce;
     if (line.spellOnly) {
-        return false; // a spell's mana is not made by a mana ability
+        return Verdict::No; // a spell's mana is not made by a mana ability
+    }
+    if (line.saUnreadable) {
+        return Verdict::Unknown;
+    }
+    if (line.controllerOnly && holder != activator) {
+        return Verdict::No;
     }
     if (line.hasValidCard) {
         const bool attachedTo = holderCard && holderCard->getParentCard() == source;
@@ -796,24 +811,89 @@ bool lineMayApply(const rules::ReplacementSpec &spec,
             line.validCard.matches(serverrules::factsOf(library, source, holder == activator, holderCard == source,
                                                         attachedTo, holderCard ? holderCard : effectCard));
         if (match == rules::Match::No) {
-            return false;
+            return Verdict::No;
+        }
+        if (match == rules::Match::Unknown) {
+            return Verdict::Unknown;
         }
     }
     using Who = rules::ReplacementSpec::ManaProduce;
     if ((line.activator == Who::You && holder != activator) ||
         (line.activator == Who::Opponent && holder == activator)) {
-        return false;
+        return Verdict::No;
     }
-    if (line.hasAmount && !line.unreadable && amount && !line.amount.test(*amount, line.amount.value)) {
-        return false;
+    if (line.activator == Who::Other) {
+        return Verdict::Unknown;
     }
-    return true;
+    if (line.hasAmount) {
+        if (line.unreadable || !line.amount.operandSVar.isEmpty()) {
+            return Verdict::Unknown;
+        }
+        if (!amount) {
+            return Verdict::Unknown;
+        }
+        if (!line.amount.test(*amount, line.amount.value)) {
+            return Verdict::No;
+        }
+    }
+    return Verdict::Yes;
 }
 
 bool activeIn(const rules::ReplacementSpec &spec, const QString &zone)
 {
     const QStringList &zones = spec.manaProduce.activeZones;
     return zones.isEmpty() || zones.contains(zone);
+}
+
+/// A ProduceMana line that could apply, with its holder's name.
+struct MayApply
+{
+    QString holderName;
+    rules::ReplacementSpec::ManaProduce line;
+    Verdict verdict = Verdict::No;
+};
+
+/// Every ProduceMana line on the battlefield or in an active Effect that is not certainly ruled out.
+QList<MayApply> gather(Server_Game *game,
+                       const rules::CardScriptLibrary &library,
+                       const Server_Card *source,
+                       Server_Player *activator,
+                       std::optional<int> amount)
+{
+    QList<MayApply> out;
+    for (Server_Player *holder : serverrules::livePlayers(game)) {
+        const Server_CardZone *table = holder->getZones().value(ZoneNames::TABLE, nullptr);
+        for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+            const rules::CardFace *face = card->getFaceDown() || !serverrules::exists(card) || card->isOfferedTrigger()
+                                              ? nullptr
+                                              : serverrules::faceOf(library, card);
+            for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
+                const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*face, r);
+                if (!spec.manaProduce.present || !activeIn(spec, QStringLiteral("Battlefield"))) {
+                    continue;
+                }
+                const Verdict verdict = lineVerdict(spec, library, holder, card, nullptr, source, activator, amount);
+                if (verdict != Verdict::No) {
+                    out.append({card->getName(), spec.manaProduce, verdict});
+                }
+            }
+        }
+    }
+    for (const serverrules::EffectReplacementSource &effect : serverrules::effectReplacementSources(game, library)) {
+        for (const rules::ScriptAbility &r : effect.lines) {
+            const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*effect.face, r);
+            if (!spec.manaProduce.present || !activeIn(spec, QStringLiteral("Command"))) {
+                continue;
+            }
+            const Verdict verdict = lineVerdict(spec, library, effect.controller, nullptr, effect.card, source,
+                                                activator, amount);
+            if (verdict != Verdict::No) {
+                out.append({effect.card ? effect.card->getName() : QStringLiteral("an effect"), spec.manaProduce,
+                            verdict});
+            }
+        }
+    }
+    return out;
 }
 } // namespace
 
@@ -823,31 +903,77 @@ QString producingReplacer(Server_Game *game,
                           Server_Player *activator,
                           std::optional<int> amount)
 {
-    for (Server_Player *holder : serverrules::livePlayers(game)) {
-        const Server_CardZone *table = holder->getZones().value(ZoneNames::TABLE, nullptr);
-        for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
-            const rules::CardFace *face = card->getFaceDown() || !serverrules::exists(card) || card->isOfferedTrigger()
-                                              ? nullptr
-                                              : serverrules::faceOf(library, card);
-            for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
-                const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*face, r);
-                if (spec.manaProduce.present && activeIn(spec, QStringLiteral("Battlefield")) &&
-                    lineMayApply(spec, library, holder, card, nullptr, source, activator, amount)) {
-                    return card->getName();
-                }
-            }
-        }
-    }
-    for (const serverrules::EffectReplacementSource &effect : serverrules::effectReplacementSources(game, library)) {
-        for (const rules::ScriptAbility &r : effect.lines) {
-            const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*effect.face, r);
-            if (spec.manaProduce.present && activeIn(spec, QStringLiteral("Command")) &&
-                lineMayApply(spec, library, effect.controller, nullptr, effect.card, source, activator, amount)) {
-                return effect.card ? effect.card->getName() : QStringLiteral("an effect");
-            }
-        }
+    for (const MayApply &may : gather(game, library, source, activator, amount)) {
+        return may.holderName;
     }
     return {};
+}
+
+ManaReplacement replaceProduced(Server_Game *game,
+                                const rules::CardScriptLibrary &library,
+                                const Server_Card *source,
+                                Server_Player *activator,
+                                const QString &own,
+                                const QString &bonus,
+                                std::optional<int> amount)
+{
+    ManaReplacement out;
+    out.own = own;
+    out.bonus = bonus;
+    QList<rules::ReplacementSpec::ManaProduce> changes;
+    for (const MayApply &may : gather(game, library, source, activator, amount)) {
+        if (may.verdict == Verdict::Unknown || !may.line.replacesMana()) {
+            out.refuse = QStringLiteral("%1 may change the mana this makes; tap it by hand").arg(may.holderName);
+            return out;
+        }
+        changes.append(may.line);
+    }
+    int multiply = 1;
+    int type = -1;
+    int color = -1;
+    int only = -1;
+    for (const rules::ReplacementSpec::ManaProduce &line : changes) {
+        multiply *= line.amountMultiplier;
+        if (line.type < 0 && line.color < 0) {
+            continue;
+        }
+        if ((type >= 0 || color >= 0) && (line.type != type || line.color != color || line.only != only)) {
+            // Several different type changes: the affected player chooses their order, which the server doesn't ask.
+            out.refuse = QStringLiteral("several mana replacements apply; tap it by hand");
+            return out;
+        }
+        type = line.type;
+        color = line.color;
+        only = line.only;
+    }
+    auto mapAll = [&](const QString &mana) {
+        QString mapped;
+        for (const QChar letter : mana) {
+            int index = rules::ManaPool::indexOf(letter);
+            if (index >= 0 && (only < 0 || index == only)) {
+                if (type >= 0) {
+                    index = type;
+                } else if (color >= 0 && index != 5) {
+                    index = color; // ReplaceColor changes coloured mana only
+                }
+            }
+            mapped.append(index >= 0 ? rules::ManaPool::letter(index) : letter);
+        }
+        return multiply > 1 ? mapped.repeated(multiply) : mapped;
+    };
+    out.own = mapAll(own);
+    out.bonus = mapAll(bonus);
+    return out;
+}
+
+bool canReplaceProduced(Server_Game *game,
+                        const rules::CardScriptLibrary &library,
+                        const Server_Card *source,
+                        Server_Player *activator,
+                        std::optional<int> amount)
+{
+    // Only whether anything would be refused matters: the letters are not used.
+    return replaceProduced(game, library, source, activator, QString(), QString(), amount).refuse.isEmpty();
 }
 } // namespace manareplace
 
@@ -1705,15 +1831,6 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     if (!unreadable.isEmpty()) {
         return refused(QStringLiteral("%1 may add mana when this taps; tap it by hand").arg(unreadable), true);
     }
-    if (ability.taps) {
-        // MANA-PRODUCE-GATE: an `Event$ ProduceMana` line that could apply replaces the mana; nothing is tapped.
-        const QString replacer = manareplace::producingReplacer(
-            game, library, card, player, ability.doublePool ? std::nullopt : std::optional<int>(amount));
-        if (!replacer.isEmpty()) {
-            return refused(QStringLiteral("%1 may change the mana this makes; tap it by hand").arg(replacer), true);
-        }
-    }
-
     QString produced =
         ability.counted && !ability.fixed.isEmpty() ? QString(qMax(0, amount), ability.fixed.at(0)) : ability.fixed;
     if (ability.eachColor) {
@@ -1958,6 +2075,18 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         bonus += kinds;
     }
     produced += bonus;
+    if (ability.taps) {
+        // MANA-PRODUCE-REPLACE: the `Event$ ProduceMana` lines the server read change the mana made (a type, an
+        // amount); one it can't judge refuses the tap.
+        const manareplace::ManaReplacement replaced = manareplace::replaceProduced(
+            game, library, card, player, produced.left(produced.size() - bonus.size()), bonus,
+            ability.doublePool ? std::nullopt : std::optional<int>(amount));
+        if (!replaced.refuse.isEmpty()) {
+            return refused(replaced.refuse, true);
+        }
+        produced = replaced.own + replaced.bonus;
+        bonus = replaced.bonus;
+    }
 
     // MANA-SAC, MANA-TAPX, MANA-COST-PICK: no pick yet: send the candidates (and the option, so a multi-ability
     // prompt can offer it).
@@ -2466,8 +2595,8 @@ QList<ManaSource> ManaTapper::sources(const rules::SpendPurpose *purpose) const
             if (!counted || *counted < 1) {
                 continue; // can't be counted, or adds nothing now
             }
-            if (!manareplace::producingReplacer(game, library, card, player, *counted).isEmpty()) {
-                continue; // MANA-PRODUCE-GATE: a replacement line could change this mana; the auto-payer leaves it
+            if (!manareplace::canReplaceProduced(game, library, card, player, *counted)) {
+                continue; // MANA-PRODUCE-REPLACE: a replacement the server can't apply; check() refuses this source
             }
             source.amount = *counted;
             QString options;

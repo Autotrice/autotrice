@@ -2227,13 +2227,93 @@ bool ReplacementSpec::parseEffectUntapBlock(const ScriptAbility &line, UntapBloc
 
 namespace
 {
-/// MANA-PRODUCE-GATE: reads the filters of a `ProduceMana` line (see ReplacementSpec::ManaProduce).
-ReplacementSpec::ManaProduce parseManaProduce(const ScriptAbility &line)
+/// The ManaPool index (0..5 = WUBRGC) of a `ReplaceType$`/`ReplaceColor$`/`ReplaceOnly$` value: a colour letter or a
+/// colour name, -1 otherwise.
+int manaTypeIndex(const QString &text)
+{
+    const QString value = text.trimmed().toLower();
+    static const QHash<QString, int> indices = {
+        {QStringLiteral("w"), 0},     {QStringLiteral("white"), 0}, {QStringLiteral("u"), 1},
+        {QStringLiteral("blue"), 1},  {QStringLiteral("b"), 2},     {QStringLiteral("black"), 2},
+        {QStringLiteral("r"), 3},     {QStringLiteral("red"), 3},   {QStringLiteral("g"), 4},
+        {QStringLiteral("green"), 4}, {QStringLiteral("c"), 5},     {QStringLiteral("colorless"), 5},
+    };
+    return indices.value(value, -1);
+}
+
+/// MANA-PRODUCE-REPLACE: reads the `ReplaceWith$` body of a `ProduceMana` line (`DB$ ReplaceMana | ReplaceType$ W |
+/// ReplaceColor$ Chosen | ReplaceAmount$ 2 | ReplaceOnly$ W`). A body that is not a ReplaceMana, or a value the
+/// server does not read, leaves @c unreadable (the tap is then refused).
+void parseManaProduceBody(const CardFace &face, const ScriptAbility &line, ReplacementSpec::ManaProduce &out)
+{
+    const QString svar = line.param(QStringLiteral("ReplaceWith")).trimmed();
+    if (svar.isEmpty()) {
+        out.unreadable = true;
+        return;
+    }
+    const ScriptAbility body = ScriptAbility::parse(face.svars.value(svar));
+    static const QSet<QString> bodyKeys = {"ReplaceType", "ReplaceMana", "ReplaceColor", "ReplaceAmount",
+                                          "ReplaceOnly"};
+    if (!body.isValid() || body.kind != QLatin1String("DB") || body.api != QLatin1String("ReplaceMana") ||
+        !onlyKeys(body, bodyKeys)) {
+        out.unreadable = true;
+        return;
+    }
+    out.bodyRead = true;
+    QString typeText = body.param(QStringLiteral("ReplaceType")).trimmed();
+    if (typeText.isEmpty()) {
+        typeText = body.param(QStringLiteral("ReplaceMana")).trimmed();
+    }
+    if (!typeText.isEmpty()) {
+        if (typeText.compare(QLatin1String("Any"), Qt::CaseInsensitive) == 0) {
+            out.needsChoice = true;
+        } else {
+            out.type = manaTypeIndex(typeText);
+            if (out.type < 0) {
+                out.unreadable = true;
+            }
+        }
+    }
+    if (body.has(QStringLiteral("ReplaceColor"))) {
+        const QString text = body.param(QStringLiteral("ReplaceColor")).trimmed();
+        if (text.compare(QLatin1String("Chosen"), Qt::CaseInsensitive) == 0) {
+            out.needsChoice = true;
+        } else {
+            out.color = manaTypeIndex(text);
+            if (out.color < 0) {
+                out.unreadable = true;
+            }
+        }
+    }
+    if (body.has(QStringLiteral("ReplaceAmount"))) {
+        bool ok = false;
+        const int amount = body.param(QStringLiteral("ReplaceAmount")).trimmed().toInt(&ok);
+        if (!ok || amount < 1) {
+            out.unreadable = true;
+        } else {
+            out.amountMultiplier = amount;
+        }
+    }
+    if (body.has(QStringLiteral("ReplaceOnly"))) {
+        out.only = manaTypeIndex(body.param(QStringLiteral("ReplaceOnly")));
+        if (out.only < 0) {
+            out.unreadable = true;
+        }
+    }
+    if (!out.replacesMana()) {
+        out.unreadable = true; // a body that changes nothing, or a colour the server would have to pick
+    }
+}
+
+/// MANA-PRODUCE-GATE: reads the filters (and ReplaceMana body) of a `ProduceMana` line (see
+/// ReplacementSpec::ManaProduce).
+ReplacementSpec::ManaProduce parseManaProduce(const CardFace &face, const ScriptAbility &line)
 {
     ReplacementSpec::ManaProduce out;
     out.present = true;
     static const QSet<QString> known = {"ActiveZones", "ValidCard", "ValidActivator",
-                                        "ManaAmount",  "ValidSA",   "ReplaceWith"};
+                                        "ManaAmount",  "ValidSA",   "ReplaceWith",
+                                        "Secondary"};
     for (const auto &[key, value] : line.params) {
         if (!known.contains(key) && !isIgnoredParam(key)) {
             out.unreadable = true;
@@ -2268,32 +2348,25 @@ ReplacementSpec::ManaProduce parseManaProduce(const ScriptAbility &line)
         out.spellOnly = !alternatives.isEmpty();
         for (const QString &alternative : alternatives) {
             const QString text = alternative.trimmed();
-            if (text != QLatin1String("Spell") && !text.startsWith(QLatin1String("Spell."))) {
+            if (text == QLatin1String("SpellAbility.YouCtrl")) {
+                out.controllerOnly = true;
+                out.spellOnly = false; // an ability is not a spell
+            } else if (text != QLatin1String("Spell") && !text.startsWith(QLatin1String("Spell."))) {
                 out.spellOnly = false;
+                out.saUnreadable = true;
             }
         }
     }
+    parseManaProduceBody(face, line, out);
     return out;
-}
-
-/// The ManaPool index (0..5 = WUBRGC) of a `ReplaceType$` value: a colour letter or a colour name, -1 otherwise.
-int manaTypeIndex(const QString &text)
-{
-    const QString value = text.trimmed().toLower();
-    static const QHash<QString, int> indices = {
-        {QStringLiteral("w"), 0},     {QStringLiteral("white"), 0}, {QStringLiteral("u"), 1},
-        {QStringLiteral("blue"), 1},  {QStringLiteral("b"), 2},     {QStringLiteral("black"), 2},
-        {QStringLiteral("r"), 3},     {QStringLiteral("red"), 3},   {QStringLiteral("g"), 4},
-        {QStringLiteral("green"), 4}, {QStringLiteral("c"), 5},     {QStringLiteral("colorless"), 5},
-    };
-    return indices.value(value, -1);
 }
 
 /// LOSEMANA-CONVERT: a `LoseMana` line whose body is `DB$ ReplaceMana | ReplaceType$ <colour>` (see
 /// ReplacementSpec::LoseManaConvert). `ValidPlayer$` must be absent, `Player` or `You`.
 bool parseLoseManaConvert(const CardFace &face, const ScriptAbility &r, ReplacementSpec::LoseManaConvert &out)
 {
-    static const QSet<QString> lineKeys = {"Event", "ActiveZones", "ValidPlayer", "ReplaceWith", "Secondary"};
+    static const QSet<QString> lineKeys = {"Event",      "ActiveZones",       "ValidPlayer",
+                                          "ReplaceWith", "Secondary",        "ReplacementResult"};
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("LoseMana") || !onlyKeys(r, lineKeys)) {
         return false;
     }
@@ -2613,7 +2686,11 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
     }
 
     if (line.api == QLatin1String("ProduceMana")) {
-        spec.manaProduce = parseManaProduce(line);
+        spec.manaProduce = parseManaProduce(face, line);
+        if (spec.manaProduce.replacesMana()) {
+            spec.kind = ManaProduceLine;
+            return spec;
+        }
     }
 
     if (parseCounterGrant(line, spec.counterGrant)) {

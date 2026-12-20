@@ -135,6 +135,11 @@ struct ReplacementSpec
         /// <colour>>` (Horizon Stone, Kruphix, Omnath, Ozai): unspent mana that would be lost becomes that type
         /// instead. The server applies it in emptyManaPools.
         LoseManaConvertLine,
+        /// MANA-PRODUCE-REPLACE: `Event$ ProduceMana | ... | ReplaceWith$ <SVar: DB$ ReplaceMana | ReplaceType$ B |
+        /// ReplaceColor$ White | ReplaceAmount$ 2 | ReplaceOnly$ W>>` whose body the server applies to the mana a
+        /// mana ability makes (Contamination, Mana Reflection, Nyxbloom Ancient, Quarum Trench Gnomes style). A body
+        /// that needs a colour choice (`Any`, `Chosen`) or a filter the server can't judge stays Unsupported.
+        ManaProduceLine,
         /// S5c: `Event$ GameLoss | ActiveZones$ Battlefield | ValidPlayer$ <You|Opponent|Player> | Layer$ CantHappen`
         /// ("you can't lose the game", "your opponents can't lose the game"). The life-end handler leaves that player
         /// in the game when a `LosesGame` effect would make them lose. A `ValidLoseReason$` narrows it to one cause.
@@ -745,10 +750,10 @@ struct ReplacementSpec
     } rememberedCounters;
 
     /**
-     * MANA-PRODUCE-GATE: the filters of an `Event$ ProduceMana` line ("if a land is tapped for mana, it produces B
-     * instead", Contamination, Mana Reflection, Ritual of Subdual style). The kind stays Unsupported (nothing is
-     * replaced automatically); the server reads these filters only to tell a line that certainly doesn't apply to a
-     * tap (so the mana works as before) from one that could (so automation adds no mana and the player does it).
+     * MANA-PRODUCE-GATE / MANA-PRODUCE-REPLACE: the filters and `ReplaceWith$` body of an `Event$ ProduceMana` line
+     * ("if a land is tapped for mana, it produces B instead", Contamination, Mana Reflection, Ritual of Subdual
+     * style). A line whose filters and body the server reads is applied to the mana a mana ability makes
+     * (@ref ManaProduceLine); one it can't read stays Unsupported and the tap is refused when it could apply.
      * Anything not read sets @c unreadable, which counts as "could apply".
      */
     struct ManaProduce
@@ -767,8 +772,29 @@ struct ReplacementSpec
         bool hasAmount = false;
         ConditionCompare amount; ///< ManaAmount$ (GE2): how much mana the ability makes
         bool spellOnly = false;  ///< ValidSA$ names only spells: mana abilities are not meant
-        bool unreadable = false; ///< a parameter or value the server does not read
-        QStringList activeZones; ///< ActiveZones$; empty = the line works where its card is on the battlefield
+        /// ValidSA$ `SpellAbility.YouCtrl`: only the line controller's spells and abilities, so a mana ability
+        /// tapped by another player is not meant.
+        bool controllerOnly = false;
+        bool saUnreadable = false; ///< a ValidSA$ form the server does not read
+        bool unreadable = false;   ///< a parameter or value the server does not read
+        QStringList activeZones;   ///< ActiveZones$; empty = the line works where its card is on the battlefield
+        /// MANA-PRODUCE-REPLACE: the `ReplaceWith$` body, read so the tap path can apply it instead of refusing.
+        bool bodyRead = false; ///< the body is a `ReplaceMana` the server read
+        int type = -1;         ///< ReplaceType$/ReplaceMana$: WUBRGC index every produced mana becomes, -1 none
+        int color = -1;        ///< ReplaceColor$: WUBRGC index every coloured mana becomes, -1 none
+        int only = -1;         ///< ReplaceOnly$: only produced mana of this type is replaced, -1 every type
+        int amountMultiplier = 1; ///< ReplaceAmount$: the produced amount is multiplied by this
+        bool needsChoice = false; ///< ReplaceType$ Any / ReplaceColor$ Chosen: a colour the server does not pick
+        /// True when the server can apply this line to a tap: a body it read that changes something and needs no
+        /// colour choice, and no filter it could not read.
+        [[nodiscard]] bool replacesMana() const
+        {
+            // A line active only somewhere else (a graveyard) never sees the mana a mana ability makes.
+            const bool activeWhereManaIsMade = activeZones.isEmpty() || activeZones.contains(QStringLiteral("Battlefield")) ||
+                                              activeZones.contains(QStringLiteral("Command"));
+            return present && bodyRead && !unreadable && !needsChoice && activeWhereManaIsMade &&
+                   (type >= 0 || color >= 0 || amountMultiplier > 1);
+        }
     } manaProduce;
 
     /// `Event$ Untap` on a permanent: which permanents (read against the card carrying the line) don't untap.
@@ -862,7 +888,8 @@ struct ReplacementSpec
                kind == RollDiceAdvantageLine || kind == DamageCounterRemovalLine || kind == DrawAmountLine ||
                kind == SelfCantBeCountered || kind == GrantedCantBeCountered || kind == DamageRedirectLine ||
                kind == DamageBodyLine || kind == MoveBodyLine || kind == EnterDayTimeLine ||
-               kind == LoseManaConvertLine || kind == GameLossShieldLine || kind == LifeReducedLine;
+               kind == LoseManaConvertLine || kind == ManaProduceLine || kind == GameLossShieldLine ||
+               kind == LifeReducedLine;
     }
     [[nodiscard]] QString reason() const
     {
