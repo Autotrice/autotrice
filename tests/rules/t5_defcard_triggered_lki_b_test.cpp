@@ -152,6 +152,120 @@ TEST(T5DefcardTriggeredLkiB, DiscardedAllSuppliesTriggeredCards)
                 "ChangeZone of the discarded cards");
 }
 
+/// A creature with one trigger line (with @p triggerParams, if any) whose Execute$ runs @p execute.
+QStringList scripted(const char *trigger, const char *triggerParams, const char *execute)
+{
+    const QString params = QString::fromLatin1(triggerParams);
+    return reasonsOf(QStringLiteral("Name:Test\nManaCost:1 W\nTypes:Creature Human\nPT:1/1\n"
+                                    "T:Mode$ %1 | %2Execute$ Trig | TriggerZones$ Battlefield\n"
+                                    "SVar:Trig:DB$ %3\n")
+                         .arg(QString::fromLatin1(trigger))
+                         .arg(params.isEmpty() ? QString() : params + QStringLiteral(" | "))
+                         .arg(QString::fromLatin1(execute)));
+}
+
+/// Whether @p reasons holds @p reason exactly (reasonsOf prefixes each with its source, `T:0:`).
+bool hasReason(const QStringList &reasons, const QString &reason)
+{
+    for (const QString &each : reasons) {
+        if (each == reason || each.endsWith(QLatin1Char(':') + reason)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Every blocking reason of the slice, one made-up script each, in the trigger context that fills the record
+// field the form reads: the form must no longer be refused. The pairs are the coverage report's list.
+TEST(T5DefcardTriggeredLkiB, EveryListedReasonIsCleared)
+{
+    struct Case
+    {
+        const char *label;
+        const char *trigger;
+        const char *params;
+        const char *execute;
+        const char *reason;
+    };
+    const Case cases[] = {
+        {"Pump.TriggeredCard", "ChangesZone", "Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self",
+         "Pump | Defined$ TriggeredCard | PumpZone$ Graveyard | NumAtt$ +1", "defined:Pump.TriggeredCard"},
+        {"Pump.TriggeredAttackers", "AttackersDeclared", "ValidAttackers$ Creature.YouCtrl | AttackingPlayer$ You",
+         "Pump | Defined$ TriggeredAttackers | NumAtt$ +1", "defined:Pump.TriggeredAttackers"},
+        {"PutCounter.TriggeredSources", "DamageDone", "ValidSource$ Creature.YouCtrl | ValidTarget$ Player",
+         "PutCounter | Defined$ TriggeredSources | CounterType$ P1P1 | CounterNum$ 1",
+         "defined:PutCounter.TriggeredSources"},
+        {"PutCounter.TriggeredTarget", "DamageDone", "ValidSource$ Card.Self | ValidTarget$ Creature",
+         "PutCounter | Defined$ TriggeredTarget | CounterType$ P1P1 | CounterNum$ 1",
+         "defined:PutCounter.TriggeredTarget"},
+        {"Animate.TriggeredCard", "ChangesZone", "Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self",
+         "Animate | Defined$ TriggeredCard | Colors$ Green", "defined:Animate.TriggeredCard"},
+        {"Pump.TriggeredSpellAbilityTargets", "SpellCast", "ValidActivatingPlayer$ You | TargetsValid$ Creature",
+         "Pump | Defined$ TriggeredSpellAbilityTargets | KW$ Flying", "defined:Pump.TriggeredSpellAbilityTargets"},
+        {"PutCounter.TriggeredAttackers", "AttackersDeclared",
+         "ValidAttackers$ Creature.YouCtrl | AttackingPlayer$ You",
+         "PutCounter | Defined$ TriggeredAttackers | CounterType$ P1P1 | CounterNum$ 1",
+         "defined:PutCounter.TriggeredAttackers"},
+        {"ChangeZone.TriggeredCards", "DiscardedAll", "ValidCard$ Card.YouCtrl",
+         "ChangeZone | Defined$ TriggeredCards | Origin$ Graveyard | Destination$ Hand",
+         "defined:ChangeZone.TriggeredCards"},
+        {"DealDamage.TriggeredAttackers", "AttackersDeclared",
+         "ValidAttackers$ Creature.YouCtrl | AttackingPlayer$ You",
+         "DealDamage | Defined$ TriggeredAttackers | NumDmg$ 1", "defined:DealDamage.TriggeredAttackers"},
+        {"DealDamage.TriggeredBlockers", "AttackerBlocked", "ValidCard$ Card.Self | ValidBlocker$ Creature",
+         "DealDamage | Defined$ TriggeredBlockers | NumDmg$ 1", "defined:DealDamage.TriggeredBlockers"},
+        {"Dig.TriggeredTargets", "DamageAll", "ValidSource$ Card.Self | ValidTarget$ Player",
+         "Dig | Defined$ TriggeredTargets | DigNum$ 1 | ChangeNum$ All | DestinationZone$ Exile",
+         "defined:Dig.TriggeredTargets"},
+        {"NameCard.TriggeredTarget", "DamageDone", "ValidSource$ Card.Self | ValidTarget$ Creature",
+         "NameCard | Defined$ TriggeredTarget", "defined:NameCard.TriggeredTarget"},
+        {"Play.TriggeredCard", "ChangesZone", "Origin$ Any | Destination$ Exile | ValidCard$ Card.YouOwn",
+         "Play | Defined$ TriggeredCard", "defined:Play.TriggeredCard"},
+        {"Pump.TriggeredCard & Remembered", "ChangesZone",
+         "Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self",
+         "ChangeZone | Defined$ TriggeredCard | Origin$ Graveyard | Destination$ Exile | RememberChanged$ True | "
+         "SubAbility$ Trig2\nSVar:Trig2:DB$ Pump | Defined$ TriggeredCard & Remembered | NumAtt$ +1",
+         "defined:Pump.TriggeredCard & Remembered"},
+        {"PutCounter.TriggeredCard", "ChangesZone",
+         "Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self",
+         "PutCounter | Defined$ TriggeredCard | CounterType$ P1P1 | CounterNum$ 1", "defined:PutCounter.TriggeredCard"},
+        {"Tap.TriggeredSources", "DamageDone", "ValidSource$ Creature.YouCtrl | ValidTarget$ Player",
+         "Tap | Defined$ TriggeredSources", "defined:Tap.TriggeredSources"},
+        {"Untap.TriggeredSpellAbilityTargets", "SpellCast", "ValidActivatingPlayer$ You | TargetsValid$ Creature",
+         "Untap | Defined$ TriggeredSpellAbilityTargets", "defined:Untap.TriggeredSpellAbilityTargets"},
+        {"Pump.TriggeredBlocker", "AttackerBlockedByCreature", "ValidCard$ Card.Self | ValidBlocker$ Creature",
+         "Pump | Defined$ TriggeredBlocker | NumAtt$ +1", "defined:Pump.TriggeredBlocker"},
+        {"PutCounter.TriggeredSource", "DamageDone", "ValidSource$ Creature | ValidTarget$ Player",
+         "PutCounter | Defined$ TriggeredSource | CounterType$ P1P1 | CounterNum$ 1",
+         "defined:PutCounter.TriggeredSource"},
+    };
+    for (const Case &each : cases) {
+        const QStringList reasons = scripted(each.trigger, each.params, each.execute);
+        EXPECT_FALSE(hasReason(reasons, QString::fromLatin1(each.reason)))
+            << each.label << ": " << reasons.join(QStringLiteral("; ")).toStdString();
+    }
+}
+
+// The spell's targets as a ConditionDefined$ subject: the offer's spell supplies them too.
+TEST(T5DefcardTriggeredLkiB, ConditionDefinedReadsTheSpellTargets)
+{
+    const QStringList reasons =
+        scripted("SpellCast", "ValidActivatingPlayer$ You | TargetsValid$ Creature",
+                 "Pump | Defined$ Self | ConditionDefined$ TriggeredSpellAbilityTargets | ConditionPresent$ Creature");
+    EXPECT_FALSE(hasReason(reasons, QStringLiteral("defined:TriggeredSpellAbilityTargets")))
+        << reasons.join(QStringLiteral("; ")).toStdString();
+}
+
+// GainControl's own card-form list lives in control_spec (owned by another slice): pinned manual here, listed
+// under Still manual in the PR.
+TEST(T5DefcardTriggeredLkiB, GainControlSpellAbilityTargetsStaysManual)
+{
+    const QStringList reasons = scripted("SpellCast", "ValidActivatingPlayer$ You | TargetsValid$ Creature",
+                                         "GainControl | Defined$ TriggeredSpellAbilityTargets | NewController$ You");
+    EXPECT_TRUE(hasReason(reasons, QStringLiteral("defined:TriggeredSpellAbilityTargets")))
+        << reasons.join(QStringLiteral("; ")).toStdString();
+}
+
 // The spawner's objects are not carried by a delayed trigger's offer record yet: pinned so a later change is
 // deliberate (see the PR's Still manual list).
 TEST(T5DefcardTriggeredLkiB, SpawnerTriggeredCardStaysManual)
