@@ -178,7 +178,8 @@ QStringList checkAttach(const ScriptAbility &ability, bool playerChosen)
     if (ability.kind == QLatin1String("DB") || ability.has(QStringLiteral("Choices")) || untargetedAbility) {
         return checkAttachStep(ability, playerChosen);
     }
-    static const QSet<QString> allowed = {"ValidTgts", "SorcerySpeed", "ActivationLimit"};
+    // ATTACH-PARAMS: `TargetMin$ 0` / `TargetMax$ 1` is "up to one target", which the handler reads.
+    static const QSet<QString> allowed = {"ValidTgts", "SorcerySpeed", "ActivationLimit", "TargetMin", "TargetMax"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     if (ability.kind != QLatin1String("SP") && ability.kind != QLatin1String("AB")) {
         reasons.append(QStringLiteral("attach:not-a-spell"));

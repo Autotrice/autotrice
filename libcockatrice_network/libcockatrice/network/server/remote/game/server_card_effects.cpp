@@ -6271,6 +6271,8 @@ QString runResolveSegment(SegmentContext &seg,
     handlerContext.plannedAscend = spellAscends;
     handlerContext.triggeredCard = card->isOfferedTrigger() && !wardOffer ? card->getOfferedEventCard() : nullptr;
     handlerContext.triggeredSpell = card->isOfferedTrigger() && !wardOffer ? card->getOfferedEventSpell() : nullptr;
+    handlerContext.triggeredSourceSa =
+        card->isOfferedTrigger() && !wardOffer ? card->getOfferedEventSourceSa() : nullptr;
     handlerContext.players = players;
     handlerContext.definedPlayers = definedPlayers;
     handlerContext.targetPlayer = target.player;
@@ -7908,36 +7910,131 @@ QString runResolveSegment(SegmentContext &seg,
             // targets were read (CR 608.2b).
             QList<Target> counterSet = allTargets;
             if (!targeted) {
-                // A2: `Defined$ TriggeredSpellAbility` counters the spell the SpellCast trigger is about; no arrow.
-                Server_Card *named = handlerContext.triggeredSpell;
-                if (defined != QLatin1String("TriggeredSpellAbility") || !named || !named->getZone() ||
-                    named->getZone()->getName() != QLatin1String(ZoneNames::STACK)) {
-                    const QString why = QStringLiteral("the spell this counters is no longer on the stack; resolve it "
-                                                       "by hand");
-                    gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, api, why,
-                                      QStringLiteral("resolve"));
-                    return why;
+                // STACK-OBJECTS: the subject is a spell or ability on a stack, named by Defined$.
+                const rules::DefinedSpec definedSpec = rules::DefinedSpec::parse(defined);
+                if (defined == QLatin1String("Targeted")) {
+                    // The targets an earlier link chose are countered, like this link's own arrows. Only stack
+                    // objects: a targeted permanent is not a spell (Forge maps target spells to stack instances).
+                    counterSet.clear();
+                    for (const Target &each : allTargets) {
+                        Server_CardZone *eachZone = each.card ? each.card->getZone() : nullptr;
+                        if (eachZone && eachZone->getName() == QLatin1String(ZoneNames::STACK)) {
+                            counterSet.append(each);
+                        }
+                    }
+                    if (counterSet.isEmpty()) {
+                        ++supportedEffects;
+                        continue; // no earlier target is still a spell on the stack: the counter does nothing (608.2b)
+                    }
+                } else if (definedSpec.kind == rules::DefinedSpec::StackObject &&
+                           definedSpec.stackRef == rules::DefinedSpec::StackRef::ValidStack) {
+                    // Every stack object the selector names, on every player's stack.
+                    counterSet.clear();
+                    std::optional<QList<Server_Card *>> rememberedForSelector;
+                    if (definedSpec.form.contains(QLatin1String("IsRemembered"))) {
+                        if (remembered.produced) {
+                            rememberedForSelector = remembered.cards;
+                        } else if (sourcePermanent) {
+                            rememberedForSelector = sourcePermanent->getRememberedCards();
+                        }
+                    }
+                    for (Server_Player *stackOwner : players) {
+                        Server_CardZone *stackZone = stackOwner->getZones().value(ZoneNames::STACK);
+                        for (Server_Card *object : stackZone ? stackZone->getCards() : QList<Server_Card *>()) {
+                            if (!serverrules::exists(object)) {
+                                continue;
+                            }
+                            rules::CardFacts facts =
+                                serverrules::factsOf(library, object, stackOwner == caster, object == card, false);
+                            if (definedSpec.form.contains(QLatin1String("IsRemembered"))) {
+                                facts.rememberedKnown = rememberedForSelector.has_value();
+                                facts.isRemembered = rememberedForSelector && rememberedForSelector->contains(object);
+                            }
+                            const rules::Match m = definedSpec.selector.matches(facts);
+                            if (m == rules::Match::Unknown) {
+                                const QString why =
+                                    QStringLiteral("can't tell whether %1 matches %2; resolve it by hand")
+                                        .arg(nameOf(object), defined);
+                                gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, api, why,
+                                                  QStringLiteral("resolve"));
+                                return why;
+                            }
+                            if (m != rules::Match::Yes) {
+                                continue;
+                            }
+                            QString why;
+                            Server_Player *objectController = nullptr;
+                            // The selector already told spells and ability tokens apart, so the counter may take
+                            // any of them (an ability on the stack is counterable, CR 701.6a).
+                            const rules::CounterKinds counterKinds =
+                                rules::CounterKinds::parse(QStringLiteral("Spell,Activated,Triggered"));
+                            const Legality legality =
+                                stackTargetLegality(library, caster, rules::TargetSpec::parse(QStringLiteral("Card")),
+                                                    QStringLiteral("Card"), object, card, objectController, why,
+                                                    std::nullopt, &counterKinds);
+                            if (legality == Legality::Unknown) {
+                                gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, api, why,
+                                                  QStringLiteral("resolve"));
+                                return why;
+                            }
+                            if (legality == Legality::Legal) {
+                                Target matched;
+                                matched.card = object;
+                                matched.controller = objectController;
+                                matched.zone = QString::fromLatin1(ZoneNames::STACK);
+                                counterSet.append(matched);
+                            }
+                        }
+                    }
+                    if (counterSet.isEmpty()) {
+                        ++supportedEffects;
+                        continue; // nothing on the stack is counterable: the counter resolves and does nothing
+                    }
+                } else {
+                    // A2: `Defined$ TriggeredSpellAbility` counters the spell the SpellCast trigger is about;
+                    // `TriggeredSourceSA` the source spell ability of the trigger's event. No arrow.
+                    Server_Card *named = defined == QLatin1String("TriggeredSourceSA")
+                                             ? handlerContext.triggeredSourceSa
+                                             : handlerContext.triggeredSpell;
+                    const bool stackForm = defined == QLatin1String("TriggeredSpellAbility") ||
+                                           defined == QLatin1String("TriggeredSourceSA");
+                    if (!stackForm || !named || !named->getZone() ||
+                        named->getZone()->getName() != QLatin1String(ZoneNames::STACK)) {
+                        const QString why = QStringLiteral("the spell this counters is no longer on the stack; resolve "
+                                                           "it by hand");
+                        gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, api, why,
+                                          QStringLiteral("resolve"));
+                        return why;
+                    }
+                    QString why;
+                    Server_Player *namedController = nullptr;
+                    // TriggeredSpellAbility is always the SpellCast trigger's spell, so keep it spell-only. A
+                    // TriggeredSourceSA is the event's source spell ability, which may be an ability (BecomesTarget,
+                    // AbilityActivated): the trigger's own ValidSource$ limits it, so a counter on it may counter
+                    // either.
+                    const rules::CounterKinds counterKinds = rules::CounterKinds::parse(
+                        defined == QLatin1String("TriggeredSpellAbility") ? QStringLiteral("Spell")
+                                                                          : QStringLiteral("Spell,Activated,Triggered"));
+                    const Legality namedLegality =
+                        stackTargetLegality(library, caster, rules::TargetSpec::parse(QStringLiteral("Card")),
+                                            QStringLiteral("Card"), named, card, namedController, why, std::nullopt,
+                                            &counterKinds);
+                    if (namedLegality == Legality::Unknown) {
+                        gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, api, why,
+                                          QStringLiteral("resolve"));
+                        return why;
+                    }
+                    if (namedLegality == Legality::Illegal) {
+                        ++supportedEffects;
+                        continue; // a spell that can't be countered is left alone; the rest of the ability still
+                                  // happens
+                    }
+                    Target namedTarget;
+                    namedTarget.card = named;
+                    namedTarget.controller = namedController;
+                    namedTarget.zone = QString::fromLatin1(ZoneNames::STACK);
+                    counterSet = {namedTarget};
                 }
-                const rules::CounterKinds spellOnly = rules::CounterKinds::parse(QStringLiteral("Spell"));
-                QString why;
-                Server_Player *namedController = nullptr;
-                const Legality namedLegality = stackTargetLegality(
-                    library, caster, rules::TargetSpec::parse(QStringLiteral("Card")), QStringLiteral("Card"), named,
-                    card, namedController, why, std::nullopt, &spellOnly);
-                if (namedLegality == Legality::Unknown) {
-                    gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, api, why,
-                                      QStringLiteral("resolve"));
-                    return why;
-                }
-                if (namedLegality == Legality::Illegal) {
-                    ++supportedEffects;
-                    continue; // a spell that can't be countered is left alone; the rest of the ability still happens
-                }
-                Target namedTarget;
-                namedTarget.card = named;
-                namedTarget.controller = namedController;
-                namedTarget.zone = QString::fromLatin1(ZoneNames::STACK);
-                counterSet = {namedTarget};
             }
             for (const Target &ctr : counterSet) {
                 if (!ctr.card) {

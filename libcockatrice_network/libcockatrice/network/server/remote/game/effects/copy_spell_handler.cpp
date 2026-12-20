@@ -25,6 +25,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/copy_spec.h>
+#include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::findLivePlayer;
@@ -263,48 +264,127 @@ public:
         if (!spec.isSupported()) {
             return QStringLiteral("this copy is made by hand");
         }
-        Server_Card *original = nullptr;
+        QList<Server_Card *> originals;
+        bool copiesParent = false;
         if (!spec.validTgts.isEmpty()) {
             if (!ctx.targeted || !ctx.targetCard || ctx.targetZone != QLatin1String(ZoneNames::STACK)) {
                 return QStringLiteral(
                     "draw an arrow from this to the spell or ability on the stack to copy, then resolve");
             }
-            original = ctx.targetCard;
-            if (!targetTypeAllows(spec.targetType, original, ctx.targetController, ctx.caster)) {
+            if (!targetTypeAllows(spec.targetType, ctx.targetCard, ctx.targetController, ctx.caster)) {
                 return QStringLiteral("%1 is not a legal target (%2)")
-                    .arg(nameOf(original), spec.targetType.isEmpty() ? QStringLiteral("Spell") : spec.targetType);
+                    .arg(nameOf(ctx.targetCard), spec.targetType.isEmpty() ? QStringLiteral("Spell") : spec.targetType);
             }
-        } else if (spec.defined == QLatin1String("TriggeredSpellAbility")) {
-            original = ctx.triggeredSpell;
+            originals.append(ctx.targetCard);
+        } else if (spec.defined == QLatin1String("TriggeredSpellAbility") ||
+                   spec.defined == QLatin1String("TriggeredSourceSA")) {
+            // STACK-OBJECTS: the spell or ability the trigger's event is about.
+            Server_Card *original =
+                spec.defined == QLatin1String("TriggeredSourceSA") ? ctx.triggeredSourceSa : ctx.triggeredSpell;
             if (!original || !original->getZone() ||
                 original->getZone()->getName() != QLatin1String(ZoneNames::STACK)) {
                 return QStringLiteral("the spell to copy is no longer on the stack; move this away");
             }
+            originals.append(original);
+        } else if (spec.defined == QLatin1String("Parent")) {
+            // STACK-OBJECTS: the ability that spawned this link is the spell or copy now resolving.
+            originals.append(ctx.spell);
+            copiesParent = true;
+        } else if (spec.defined == QLatin1String("Remembered")) {
+            // STACK-OBJECTS: the cards an earlier link or the source's stored memory remembered. A remembered card
+            // that left the stack (a countered spell, an imprinted one) is still copied, but only a stack object or
+            // a card that can only have been a spell (an instant or sorcery) is: a remembered permanent would put a
+            // copy of a permanent on the stack.
+            if (ctx.remembered && ctx.remembered->produced) {
+                originals = ctx.remembered->cards;
+            } else if (ctx.sourcePermanent) {
+                originals = ctx.sourcePermanent->getRememberedCards();
+            }
+            if (originals.isEmpty()) {
+                return QStringLiteral("nothing is remembered to copy; copy by hand");
+            }
+            for (const Server_Card *rememberedCard : std::as_const(originals)) {
+                if (!rememberedCard) {
+                    continue; // the null check below reports it
+                }
+                const Server_CardZone *zone = rememberedCard->getZone();
+                if (zone && zone->getName() == QLatin1String(ZoneNames::STACK)) {
+                    continue;
+                }
+                const rules::CardFace *face =
+                    ctx.library ? serverrules::faceOf(*ctx.library, rememberedCard) : nullptr;
+                const QStringList types =
+                    face ? face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts) : QStringList();
+                if (!types.contains(QLatin1String("Instant")) && !types.contains(QLatin1String("Sorcery"))) {
+                    return QStringLiteral("%1 is remembered but is not a spell; copy by hand")
+                        .arg(nameOf(rememberedCard));
+                }
+            }
+        } else if (const rules::DefinedSpec defined = rules::DefinedSpec::parse(spec.defined);
+                   defined.kind == rules::DefinedSpec::StackObject &&
+                   defined.stackRef == rules::DefinedSpec::StackRef::ValidStack) {
+            // STACK-OBJECTS: every stack object the selector names.
+            std::optional<QList<Server_Card *>> rememberedForSelector;
+            if (defined.form.contains(QLatin1String("IsRemembered"))) {
+                if (ctx.remembered && ctx.remembered->produced) {
+                    rememberedForSelector = ctx.remembered->cards;
+                } else if (ctx.sourcePermanent) {
+                    rememberedForSelector = ctx.sourcePermanent->getRememberedCards();
+                }
+            }
+            for (Server_Player *stackOwner : ctx.players) {
+                Server_CardZone *stack = stackOwner->getZones().value(ZoneNames::STACK);
+                for (Server_Card *object : stack ? stack->getCards() : QList<Server_Card *>()) {
+                    rules::CardFacts facts =
+                        serverrules::factsOf(*ctx.library, object, stackOwner == ctx.caster, object == ctx.spell);
+                    if (defined.form.contains(QLatin1String("IsRemembered"))) {
+                        facts.rememberedKnown = rememberedForSelector.has_value();
+                        facts.isRemembered = rememberedForSelector && rememberedForSelector->contains(object);
+                    }
+                    const rules::Match m = defined.selector.matches(facts);
+                    if (m == rules::Match::Unknown) {
+                        return QStringLiteral("can't tell whether %1 matches %2; copy by hand")
+                            .arg(nameOf(object), spec.defined);
+                    }
+                    if (m == rules::Match::Yes) {
+                        originals.append(object);
+                    }
+                }
+            }
+            if (originals.isEmpty()) {
+                return QStringLiteral("no stack object matches %1; copy by hand").arg(spec.defined);
+            }
         } else {
             return QStringLiteral("this copy is made by hand");
-        }
-        if (original == ctx.spell) {
-            return QStringLiteral("%1 can't copy itself").arg(nameOf(original));
-        }
-        if (original->getFaceDown()) {
-            return QStringLiteral("a face-down spell is copied by hand");
         }
         int amount = 1;
         if (!effectsupport::amountOf(link, QStringLiteral("Amount"), ctx, &amount, QStringLiteral("1"))) {
             return QStringLiteral("can't work out how many copies to make; copy by hand");
         }
-        if (amount > kMaxCopies) {
+        if (amount > kMaxCopies || amount * originals.size() > kMaxCopies) {
             return QStringLiteral("this would make more than %1 copies; copy by hand").arg(kMaxCopies);
         }
-        Server_Player *owner = ctx.caster;
-        if (controlledByOriginal) {
-            owner = qobject_cast<Server_Player *>(original->getZone()->getPlayer());
-            if (!owner || !owner->getZones().value(ZoneNames::STACK)) {
-                return QStringLiteral("the spell to copy has no controller; copy by hand");
+        for (Server_Card *original : originals) {
+            if (!original) {
+                return QStringLiteral("the spell to copy can't be found; move this away");
             }
-        }
-        if (amount > 0) {
-            out.effects.append(std::make_shared<CopySpellEffect>(ctx.game, owner, original, ctx.library, amount));
+            if (!copiesParent && original == ctx.spell) {
+                return QStringLiteral("%1 can't copy itself").arg(nameOf(original));
+            }
+            if (original->getFaceDown()) {
+                return QStringLiteral("a face-down spell is copied by hand");
+            }
+            Server_Player *owner = ctx.caster;
+            if (controlledByOriginal) {
+                Server_CardZone *zone = original->getZone();
+                owner = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+                if (!owner || !owner->getZones().value(ZoneNames::STACK)) {
+                    return QStringLiteral("the spell to copy has no controller; copy by hand");
+                }
+            }
+            if (amount > 0) {
+                out.effects.append(std::make_shared<CopySpellEffect>(ctx.game, owner, original, ctx.library, amount));
+            }
         }
         return {};
     }

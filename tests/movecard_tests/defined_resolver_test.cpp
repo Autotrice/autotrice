@@ -1460,6 +1460,46 @@ TEST_F(DefinedResolverTest, ResolvePlayersReadsEachTriggeredNameFromItsOwnRecord
     EXPECT_TRUE(run("TriggeredTarget").isEmpty());
 }
 
+// T5-DEFPLAYER-TRIGGERED: the grouped player words and the target controller, read from the same record.
+TEST_F(DefinedResolverTest, ResolvePlayersReadsTheGroupedTriggeredNames)
+{
+    startGame();
+    Server_Card *offer = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *victim = put(players[1], "Test Bear", ZoneNames::TABLE);
+    TriggerEventRecord record;
+    record.cardController = players[1]->getPlayerId();
+    record.owner = players[1]->getPlayerId();
+    record.defendingPlayer = players[2]->getPlayerId();
+    record.attackerController = players[0]->getPlayerId();
+    record.attacker = offer;
+    record.attackerZoneChanges = offer->getZoneChanges();
+    record.damagedPlayer = -1;
+    record.damagedCard = victim;
+    record.damagedCardZoneChanges = victim->getZoneChanges();
+    offer->setOfferedEvent(record);
+    EffectPlanContext ctx;
+    ctx.game = game;
+    ctx.caster = players[0];
+    ctx.spell = offer;
+    ctx.players = {players[0], players[1], players[2]};
+    auto run = [&](const char *form) {
+        QList<Server_Player *> out;
+        EXPECT_TRUE(definedresolver::resolvePlayers(rules::PlayerSpec::parse(form), ctx, out).isEmpty()) << form;
+        return idsOf(out);
+    };
+    // The controller of the damaged permanent, not of the damage's source.
+    EXPECT_EQ(run("TriggeredTargetController"), QList<int>{players[1]->getPlayerId()});
+    // Every opponent of the triggering card's controller, and every player but it.
+    const QList<int> notTheController{players[0]->getPlayerId(), players[2]->getPlayerId()};
+    EXPECT_EQ(run("TriggeredCardOpponent"), notTheController);
+    EXPECT_EQ(run("NonTriggeredCardController"), notTheController);
+    EXPECT_EQ(run("NonTriggeredCardOwner"), notTheController);
+    // The owner of the attacking creature, the defender, and both parts of `A & You`.
+    EXPECT_EQ(run("TriggeredAttackerOwner"), QList<int>{players[0]->getPlayerId()});
+    EXPECT_EQ(run("TriggeredDefender"), QList<int>{players[2]->getPlayerId()});
+    EXPECT_EQ(run("You & TriggeredDefender"), (QList<int>{players[0]->getPlayerId(), players[2]->getPlayerId()}));
+}
+
 TEST(DefinedSpecSupport, TriggeredPlayerNamesAreGatedByTheFieldsTheModeFills)
 {
     using rules::TriggerSpec;

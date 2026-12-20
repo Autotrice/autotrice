@@ -190,7 +190,9 @@ parseGainControl(const ScriptAbility &line, bool allowX, ControlSpec::Api api = 
                       {QStringLiteral("ValidTgts"), QStringLiteral("Defined"), QStringLiteral("NewController"),
                        QStringLiteral("LoseControl"), QStringLiteral("Untap"), QStringLiteral("AddKWs"),
                        QStringLiteral("TargetMin"), QStringLiteral("TargetMax"), QStringLiteral("TargetingPlayer"),
-                       QStringLiteral("TargetingPlayerControls")},
+                       QStringLiteral("TargetingPlayerControls"),
+                       // The arrow reader takes one target per player (readLinkTargets).
+                       QStringLiteral("TargetsForEachPlayer")},
                       s);
     readValidTgts(line, s, allowX);
     if (s.targetsPlayer && line.has(QStringLiteral("TargetingPlayer"))) {

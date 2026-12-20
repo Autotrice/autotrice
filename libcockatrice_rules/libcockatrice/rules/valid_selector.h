@@ -60,6 +60,9 @@ struct CardFacts
     bool onStackZone = false; ///< I-009: the object is on a stack (`inZoneStack`); a spell or an ability token alike
     /// J5e: with onStackZone, the object is an ability token (activated or triggered), not a spell: the `Spell` base.
     bool abilityOnStack = false;
+    /// STACK-OBJECTS: with abilityOnStack, the token is an activated ability (not a triggered one): the `Activated`
+    /// and `Triggered` bases of a `ValidStack$` selector.
+    bool activatedAbilityOnStack = false;
     bool targetPlayerKnown = false;  ///< controlledByTarget is meaningful (the effect has a player target)
     bool controlledByTarget = false; ///< controlled by the effect's targeted player (`TargetedPlayerCtrl`)
     /// E1: `ControlledBy TargetedController` / `ChosenPlayer` / `ParentTarget`. Each Known flag is true when the
@@ -500,12 +503,15 @@ public:
     /// @p allowSpellBase accepts the `Spell` base (a card spell on the stack): only a caller whose facts are built for
     /// an object that is on the stack when judged may pass it (the target of a link's `ConditionPresent$` gate, which
     /// is planned before any link moves it); a cost-modifier or static caller's card may still be in hand.
+    /// @p allowStackAbilityBase accepts the `Ability`, `Activated` and `Triggered` bases (an ability token on a
+    /// stack): only a caller that scans stack objects may pass it.
     static ValidSelector parse(const QString &text,
                                bool allowX = false,
                                bool allowY = false,
                                bool allowCombatRefs = false,
                                bool allowNamedVar = false,
-                               bool allowSpellBase = false);
+                               bool allowSpellBase = false,
+                               bool allowStackAbilityBase = false);
 
     /// Unsupported parts of @p text for a caller that evaluates xVar as an SVar of @p svars (X or any named SVar the
     /// count parser reads). A stat test against an SVar that is missing or unreadable is reported as unsupported.
@@ -595,6 +601,9 @@ private:
     {
         QString base;
         QStringList props;
+        /// STACK-OBJECTS: the base names a stack ability (`Ability`, `Activated`, `Triggered`), accepted only for a
+        /// ValidStack-style caller.
+        bool stackAbility = false;
     };
     QList<Term> alternatives;
     bool hasX = false;
