@@ -4,6 +4,7 @@
 #include "fixed_tokens.h"
 
 #include "../effect_registry.h"
+#include "../target_spec.h"
 
 namespace rules
 {
@@ -15,11 +16,19 @@ const FixedTokenMaker kMakers[] = {
     {"Investigate", "c_a_clue_draw", "Num"},
 };
 
-/// Only the caster's own tokens, in a plain integer amount. Anything else the script says keeps the link manual.
+/// The caster's own tokens, or one player's when `ValidTgts$` names that player ("target player investigates"),
+/// in a plain integer amount. Anything else the script says keeps the link manual.
 QStringList checkFixedTokens(const ScriptAbility &ability, bool playerChosen)
 {
     const FixedTokenMaker *maker = fixedTokenMaker(ability.api);
-    const QSet<QString> allowed = {QString::fromLatin1(maker ? maker->amountParam : "Num"), "Defined"};
+    // A player target is the token maker (the resolve side hands the tokens to that player).
+    const TargetSpec target = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+    const bool playerTarget = ability.has(QStringLiteral("ValidTgts")) && target.players != TargetSpec::None &&
+                              !target.hasCards && target.isSupported() && !ability.has(QStringLiteral("Defined"));
+    QSet<QString> allowed = {QString::fromLatin1(maker ? maker->amountParam : "Num"), "Defined"};
+    if (playerTarget) {
+        allowed.insert(QStringLiteral("ValidTgts"));
+    }
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
     if (!defined.isEmpty() && defined != QLatin1String("You")) {
@@ -28,14 +37,15 @@ QStringList checkFixedTokens(const ScriptAbility &ability, bool playerChosen)
             reasons.append(reason);
         }
     }
-    if (ability.has(QStringLiteral("ValidTgts"))) {
+    if (ability.has(QStringLiteral("ValidTgts")) && !playerTarget) {
         reasons.append(QStringLiteral("targets:%1").arg(ability.api));
     }
     if (maker && ability.has(QString::fromLatin1(maker->amountParam))) {
         bool ok = false;
         const int amount = ability.param(QString::fromLatin1(maker->amountParam)).trimmed().toInt(&ok);
         if (!ok || amount < 1) {
-            const QString reason = QStringLiteral("expr:%1.%2").arg(ability.api, QString::fromLatin1(maker->amountParam));
+            const QString reason =
+                QStringLiteral("expr:%1.%2").arg(ability.api, QString::fromLatin1(maker->amountParam));
             if (!reasons.contains(reason)) {
                 reasons.append(reason);
             }
