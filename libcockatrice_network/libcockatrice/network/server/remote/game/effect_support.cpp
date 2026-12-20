@@ -258,8 +258,6 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary,
     const bool typesMutable = serverrules::anyTypeChangingStatic(ctx.players, library);
     const Server_Card *source = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
     rules::BoardView board;
-    // Every player's public numbers (and who lost), so the player-count properties can name a set's players.
-    serverrules::fillPlayerNumbers(board, ctx.players, ctx.caster);
     if (ctx.game && ctx.caster) {
         board.yourTurn = ctx.game->getActivePlayer() == ctx.caster->getPlayerId();
         board.commanderCasts = serverrules::commanderCastCount(ctx.caster);
