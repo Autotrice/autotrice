@@ -61,6 +61,8 @@ struct Step
     const Server_Card *source = nullptr;
     /// Discard: the chosen cards in players.first()'s hand
     QList<Server_Card *> discarded = {};
+    /// Discard: who controls the spell or ability that made them discard (ValidCause$); -1 unknown.
+    int causeControllerId = -1;
     /// Discard: F2-5: the owner's answer for a card two replacement lines treat differently, by card id
     QMap<int, DiscardRedirect> discardRedirects = {};
     /// NamedCounter: the counter's name (Forge's or ours) and, in amount, the signed change to make

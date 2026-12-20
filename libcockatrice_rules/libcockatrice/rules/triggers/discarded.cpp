@@ -1,9 +1,10 @@
 // Mode$ Discarded: a card was discarded from a hand. ValidCard$ is judged against the discarded card (with its owner
-// known), ValidPlayer$ against whoever discarded. ValidCause$ (what made them discard) is not tracked and keeps the
-// trigger manual.
+// known), ValidPlayer$ against whoever discarded. ValidCause$ is read for the spell or ability that made them discard
+// (`SpellAbility[.YouCtrl|.OppCtrl]`), whose controller an effect's discard records; any other cause keeps it manual.
 // Mode$ DiscardedAll: the cards one player discarded in one command, as one batch (judged like ChangesZoneAll's).
-// Not judged, so manual: ValidCause$, FirstTime$, Random$, ActivationLimit$; "that many" amounts are not yet read. The server notes the event for the Discard effect and for cycling; a card a player moves from hand
-// to graveyard by hand is not a discard to the server.
+// Not judged, so manual: ValidCause$, Random$; "that many" amounts are not yet read. The server notes the event for
+// the Discard effect and for cycling; a card a player moves from hand to graveyard by hand is not a discard to the
+// server.
 
 #include "../trigger_mode.h"
 #include "event_params.h"
@@ -14,18 +15,39 @@ namespace rules
 namespace
 {
 
+/// `ValidCause$ SpellAbility[.YouCtrl|.OppCtrl]`: the spell or ability that made the discard, judged by its
+/// controller. Any other cause is left unread, keeping the parameter's reason.
+void parseDiscardCause(const ScriptAbility &trigger, TriggerSpec &spec, const QString &mode)
+{
+    if (!trigger.has(QStringLiteral("ValidCause"))) {
+        return;
+    }
+    const QStringList parts = trigger.param(QStringLiteral("ValidCause")).trimmed().split(QLatin1Char('.'));
+    const QString who = parts.size() == 2 ? parts[1] : QString();
+    if (parts.size() > 2 || parts.first() != QLatin1String("SpellAbility") ||
+        (!who.isEmpty() && who != QLatin1String("YouCtrl") && who != QLatin1String("OppCtrl"))) {
+        spec.unsupported.append(QStringLiteral("trigger-param:") + mode + QStringLiteral(".ValidCause"));
+        return;
+    }
+    spec.validCauseSpellAbility = true;
+    spec.validCausePlayer = who == QLatin1String("YouCtrl")   ? TriggerSpec::PlayerFilter::You
+                            : who == QLatin1String("OppCtrl") ? TriggerSpec::PlayerFilter::Opponent
+                                                              : TriggerSpec::PlayerFilter::Any;
+}
+
 void parseDiscarded(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     spec.event = TriggerSpec::Event::Discarded;
     eventparams::checkParams(trigger, spec, QStringLiteral("Discarded"),
-                             {"ValidCard", "ValidPlayer", "Execute", "TriggerZones", "OptionalDecider"});
+                             {"ValidCard", "ValidPlayer", "ValidCause", "Execute", "TriggerZones", "OptionalDecider"});
     if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player)) {
         spec.unsupported.append(QStringLiteral("trigger-param:Discarded.ValidPlayer"));
     }
+    parseDiscardCause(trigger, spec, QStringLiteral("Discarded"));
     const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
     spec.selfOnly = valid == QLatin1String("Card.Self");
-    spec.validCard = eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec,
-                                               QStringLiteral("ValidCard"));
+    spec.validCard =
+        eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec, QStringLiteral("ValidCard"));
 }
 
 bool discardedMatches(const TriggerSpec &spec, const TriggerContext &context)
@@ -33,6 +55,16 @@ bool discardedMatches(const TriggerSpec &spec, const TriggerContext &context)
     if (spec.player != TriggerSpec::PlayerFilter::Any &&
         (spec.player == TriggerSpec::PlayerFilter::You) != context.facts.youControl) {
         return false; // the discarder is the card's owner, which the server records as its controller here
+    }
+    if (spec.validCauseSpellAbility) {
+        // The cause's controller is known only for an effect's discard; an unknown cause never matches (as Forge).
+        if (!context.sourceKnown) {
+            return false;
+        }
+        if (spec.validCausePlayer != TriggerSpec::PlayerFilter::Any &&
+            (spec.validCausePlayer == TriggerSpec::PlayerFilter::You) != context.sourceIsController) {
+            return false;
+        }
     }
     return spec.validCard.matches(context.facts) == Match::Yes;
 }
@@ -46,8 +78,8 @@ void parseDiscardedAll(const ScriptAbility &trigger, TriggerSpec &spec)
         spec.unsupported.append(QStringLiteral("trigger-param:DiscardedAll.ValidPlayer"));
     }
     const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
-    spec.validCard = eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec,
-                                               QStringLiteral("ValidCard"));
+    spec.validCard =
+        eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec, QStringLiteral("ValidCard"));
 }
 
 /// One player's discards of a command are one batch: it fires when the discarder is a player the trigger names and

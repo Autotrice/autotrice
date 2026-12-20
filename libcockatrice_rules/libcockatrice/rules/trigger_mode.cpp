@@ -505,6 +505,220 @@ void registerBecomeRenownedTrigger(TriggerModeRegistry &registry)
     registry.add(mode);
 }
 
+/// The shared shape of a mode whose event happens to a player: ValidPlayer$ into spec.player and OptionalDecider$
+/// into spec.optional (a decider other than You is a reason checkParams already names). @p extra lists the mode's
+/// other parameters.
+void parsePlayerSubject(const ScriptAbility &trigger,
+                        TriggerSpec &spec,
+                        const QString &mode,
+                        const QSet<QString> &extra = {})
+{
+    QSet<QString> known = {"ValidPlayer", "Execute", "TriggerZones", "OptionalDecider"};
+    for (const QString &key : extra) {
+        known.insert(key);
+    }
+    eventparams::checkParams(trigger, spec, mode, known);
+    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player)) {
+        spec.unsupported.append(QStringLiteral("trigger-param:") + mode + QStringLiteral(".ValidPlayer"));
+    }
+    spec.optional = trigger.param(QStringLiteral("OptionalDecider")).trimmed() == QLatin1String("You");
+}
+
+/// Mode$ LosesGame: a player lost the game (conceded). ValidPlayer$ names who (You, Opponent or any player).
+void parseLosesGame(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::LosesGame;
+    parsePlayerSubject(trigger, spec, QStringLiteral("LosesGame"));
+}
+
+/// Mode$ FacesDilemma: a player faced a dilemma, choosing one or more modes for a spell or ability. ValidPlayer$
+/// names who. Random$ True (only the random variants of the choice) is not read: this choice is never random.
+void parseFacesDilemma(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::FacesDilemma;
+    parsePlayerSubject(trigger, spec, QStringLiteral("FacesDilemma"));
+}
+
+/// Mode$ TurnBegin: a turn began. ValidPlayer$ names whose turn (You, Opponent or any player).
+void parseTurnBegin(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::TurnBegin;
+    parsePlayerSubject(trigger, spec, QStringLiteral("TurnBegin"));
+}
+
+/// Mode$ Shuffled: a player shuffled their library. ValidPlayer$ names who.
+void parseShuffled(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::Shuffled;
+    parsePlayerSubject(trigger, spec, QStringLiteral("Shuffled"));
+}
+
+/// Mode$ ChangesController: a permanent on a battlefield changed controller. ValidCard$ judges it as the watcher
+/// sees it now (under the new controller). ValidOriginalController$ judges the controller it had before the change:
+/// for the card's own trigger `You` is the controller that lost it (the trigger belongs to them), otherwise it is the
+/// watcher's controller. TriggerController$ TriggeredCardController is the default; any other form would need the
+/// offer on another player's stack and stays manual.
+void parseChangesController(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::ChangesController;
+    eventparams::checkParams(
+        trigger, spec, QStringLiteral("ChangesController"),
+        {"ValidCard", "ValidOriginalController", "Execute", "TriggerZones", "OptionalDecider", "TriggerController"});
+    const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
+    spec.selfOnly = valid == QLatin1String("Card.Self");
+    spec.validCard =
+        eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec, QStringLiteral("ValidCard"));
+    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidOriginalController")), spec.originalController)) {
+        spec.unsupported.append(QStringLiteral("trigger-param:ChangesController.ValidOriginalController"));
+    }
+    const QString controller = trigger.param(QStringLiteral("TriggerController")).trimmed();
+    if (!controller.isEmpty() && controller != QLatin1String("TriggeredCardController")) {
+        spec.unsupported.append(QStringLiteral("trigger-param:ChangesController.TriggerController"));
+    }
+    spec.optional = trigger.param(QStringLiteral("OptionalDecider")).trimmed() == QLatin1String("You");
+}
+
+bool changesControllerMatches(const TriggerSpec &spec, const TriggerContext &context)
+{
+    if (spec.validCard.matches(context.facts) != Match::Yes) {
+        return false;
+    }
+    if (spec.originalController == TriggerSpec::PlayerFilter::Any) {
+        return true;
+    }
+    if (!context.originalControllerKnown) {
+        return false; // an unknown original controller never matches
+    }
+    // "You" is the trigger's controller. The card's own trigger belongs to the player who lost it (the original
+    // controller); a watcher of another card is its own controller.
+    const bool oldIsYou = context.originalControllerIsYou || context.facts.isSource;
+    if (spec.originalController == TriggerSpec::PlayerFilter::You) {
+        return oldIsYou;
+    }
+    if (spec.originalController == TriggerSpec::PlayerFilter::Opponent) {
+        return !oldIsYou;
+    }
+    return true;
+}
+
+/// Mode$ DayTimeChanges: day became night or night became day (CR 730). NewDayTime$ narrows it to one direction.
+void parseDayTimeChanges(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::DayTimeChanges;
+    eventparams::checkParams(trigger, spec, QStringLiteral("DayTimeChanges"),
+                             {"NewDayTime", "Execute", "TriggerZones", "OptionalDecider"});
+    const QString when = trigger.param(QStringLiteral("NewDayTime")).trimmed();
+    if (when == QLatin1String("Day")) {
+        spec.newDayTime = 1;
+    } else if (when == QLatin1String("Night")) {
+        spec.newDayTime = 2;
+    } else if (!when.isEmpty()) {
+        spec.unsupported.append(QStringLiteral("trigger-param:DayTimeChanges.NewDayTime"));
+    }
+    spec.optional = trigger.param(QStringLiteral("OptionalDecider")).trimmed() == QLatin1String("You");
+}
+
+bool dayTimeChangesMatches(const TriggerSpec &spec, const TriggerContext &context)
+{
+    return spec.newDayTime == 0 || (context.dayTimeKnown && context.dayTime == spec.newDayTime);
+}
+
+void registerLosesGameTrigger(TriggerModeRegistry &registry)
+{
+    TriggerMode mode;
+    mode.name = QStringLiteral("LosesGame");
+    mode.apis = {QStringLiteral("LosesGame")};
+    mode.parse = parseLosesGame;
+    mode.checksChain = true;
+    TriggerEventRule rule;
+    rule.event = TriggerSpec::Event::LosesGame;
+    rule.matches = playerSubjectMatches;
+    rule.subjectIsPlayer = true;
+    rule.defaultText = QStringLiteral("Whenever a player loses the game.");
+    mode.events.append(rule);
+    registry.add(mode);
+}
+
+void registerFacesDilemmaTrigger(TriggerModeRegistry &registry)
+{
+    TriggerMode mode;
+    mode.name = QStringLiteral("FacesDilemma");
+    mode.apis = {QStringLiteral("FacesDilemma")};
+    mode.parse = parseFacesDilemma;
+    mode.checksChain = true;
+    TriggerEventRule rule;
+    rule.event = TriggerSpec::Event::FacesDilemma;
+    rule.matches = playerSubjectMatches;
+    rule.subjectIsPlayer = true;
+    rule.defaultText = QStringLiteral("Whenever a player faces a dilemma.");
+    mode.events.append(rule);
+    registry.add(mode);
+}
+
+void registerTurnBeginTrigger(TriggerModeRegistry &registry)
+{
+    TriggerMode mode;
+    mode.name = QStringLiteral("TurnBegin");
+    mode.apis = {QStringLiteral("TurnBegin")};
+    mode.parse = parseTurnBegin;
+    mode.checksChain = true;
+    TriggerEventRule rule;
+    rule.event = TriggerSpec::Event::TurnBegin;
+    rule.matches = playerSubjectMatches;
+    rule.subjectIsPlayer = true; // the turn player is the subject, so ValidPlayer$ can name whose turn it is
+    rule.defaultText = QStringLiteral("At the beginning of each turn.");
+    mode.events.append(rule);
+    registry.add(mode);
+}
+
+void registerShuffledTrigger(TriggerModeRegistry &registry)
+{
+    TriggerMode mode;
+    mode.name = QStringLiteral("Shuffled");
+    mode.apis = {QStringLiteral("Shuffled")};
+    mode.parse = parseShuffled;
+    mode.checksChain = true;
+    TriggerEventRule rule;
+    rule.event = TriggerSpec::Event::Shuffled;
+    rule.matches = playerSubjectMatches;
+    rule.subjectIsPlayer = true;
+    rule.defaultText = QStringLiteral("Whenever a player shuffles their library.");
+    mode.events.append(rule);
+    registry.add(mode);
+}
+
+void registerChangesControllerTrigger(TriggerModeRegistry &registry)
+{
+    TriggerMode mode;
+    mode.name = QStringLiteral("ChangesController");
+    mode.apis = {QStringLiteral("ChangesController")};
+    mode.parse = parseChangesController;
+    mode.checksChain = true;
+    TriggerEventRule rule;
+    rule.event = TriggerSpec::Event::ChangesController;
+    rule.matches = changesControllerMatches;
+    rule.subjectIsLive = true;
+    rule.defaultText = QStringLiteral("Whenever a permanent changes controller.");
+    mode.events.append(rule);
+    registry.add(mode);
+}
+
+void registerDayTimeChangesTrigger(TriggerModeRegistry &registry)
+{
+    TriggerMode mode;
+    mode.name = QStringLiteral("DayTimeChanges");
+    mode.apis = {QStringLiteral("DayTimeChanges")};
+    mode.parse = parseDayTimeChanges;
+    mode.checksChain = true;
+    TriggerEventRule rule;
+    rule.event = TriggerSpec::Event::DayTimeChanges;
+    rule.matches = dayTimeChangesMatches;
+    rule.subjectless = true;
+    rule.defaultText = QStringLiteral("Whenever day becomes night or night becomes day.");
+    mode.events.append(rule);
+    registry.add(mode);
+}
+
 } // namespace
 
 TriggerModeRegistry::TriggerModeRegistry()
@@ -562,6 +776,12 @@ TriggerModeRegistry::TriggerModeRegistry()
     registerBecomeMonarchTrigger(*this);
     registerAdaptTrigger(*this);
     registerBecomeRenownedTrigger(*this);
+    registerLosesGameTrigger(*this);
+    registerFacesDilemmaTrigger(*this);
+    registerTurnBeginTrigger(*this);
+    registerShuffledTrigger(*this);
+    registerChangesControllerTrigger(*this);
+    registerDayTimeChangesTrigger(*this);
 }
 
 TriggerModeRegistry &TriggerModeRegistry::instance()
