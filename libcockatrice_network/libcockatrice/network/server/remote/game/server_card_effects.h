@@ -199,6 +199,8 @@ struct EndOfTurnBuff
     bool removeCardTypes = false;
     bool removeSubTypes = false;
     bool removeCreatureTypes = false;
+    /// ANIM-SPEC-KEYS: `RemoveTypes$ A,B` from an Animate: exactly the named types go (layer 4) before `addTypes`.
+    QStringList removeTypes;
     /// CONT-GRANTS-4: `RemoveLandTypes$` (land subtypes go, layer 4) and `AddAllCreatureTypes$` (the permanent is every
     /// creature type, read as a changeling by the selectors). `chosenType` is a transient plan-time flag: the source's
     /// chosen type is appended to `addTypes` when the Animate resolves (the buff that is stored never carries it).
@@ -272,8 +274,9 @@ struct EndOfTurnBuff
                addAbilities == o.addAbilities && addStatics == o.addStatics && grantProviderId == o.grantProviderId &&
                removeCardTypes == o.removeCardTypes && removeSubTypes == o.removeSubTypes &&
                removeCreatureTypes == o.removeCreatureTypes && removeLandTypes == o.removeLandTypes &&
-               allCreatureTypes == o.allCreatureTypes && removedAbilityIndex == o.removedAbilityIndex &&
-               revertCost == o.revertCost && enchantKeywords == o.enchantKeywords && changesColors == o.changesColors &&
+               removeTypes == o.removeTypes && allCreatureTypes == o.allCreatureTypes &&
+               removedAbilityIndex == o.removedAbilityIndex && revertCost == o.revertCost &&
+               enchantKeywords == o.enchantKeywords && changesColors == o.changesColors &&
                overwriteColors == o.overwriteColors && colors == o.colors;
     }
 };
