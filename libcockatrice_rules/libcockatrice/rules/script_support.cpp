@@ -4361,6 +4361,12 @@ bool isIgnoredParam(const QString &key)
                                           // activated (server_abilities.cpp); values judged by ActivationRestriction
                                           "ActivationLimit", "SorcerySpeed", "Exhaust", "PowerUp", "Activation",
                                           "Boast", "GameActivationLimit", "ActivationPhases", "ActivationFirstCombat",
+                                          // ABILITY-HEADER: how a spell is cast or an ability activated, not what its
+                                          // effect does. NonBasicSpell marks the alternate (cleave) line of a spell,
+                                          // AlternateCost a second way to pay an activated cost (the printed cost is
+                                          // still paid), and Forecast the hand/upkeep ability (CardScript::parse writes
+                                          // its timing as the activation keys the server enforces).
+                                          "NonBasicSpell", "AlternateCost", "Forecast",
                                           // RING-VENTURE: a dungeon room's name and the rooms it leads to,
                                           // read by the Venture handler from the dungeon token script
                                           "RoomName", "NextRoom"};
