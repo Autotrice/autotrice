@@ -953,17 +953,58 @@ public:
                 moves.append({p, owner, card, card});
             }
         }
-        const QString rememberKey = link.api == QLatin1String("ChangeZoneAll") ? QStringLiteral("RememberChanged")
-                                                                               : QStringLiteral("RememberSacrificed");
-        if (ctx.remembered && link.param(rememberKey).trimmed() == QLatin1String("True")) {
-            // RememberChanged$ / RememberSacrificed$: the cards this link moves (not the capped or Aura ones left
-            // behind), even if none.
+        const bool changeAll = link.api == QLatin1String("ChangeZoneAll");
+        const QString rememberKey =
+            changeAll ? QStringLiteral("RememberChanged") : QStringLiteral("RememberSacrificed");
+        const bool remembersLki =
+            changeAll && link.param(QStringLiteral("RememberLKI")).trimmed() == QLatin1String("True");
+        if (ctx.remembered && changeAll &&
+            link.param(QStringLiteral("ForgetOtherRemembered")).trimmed() == QLatin1String("True")) {
+            // ForgetOtherRemembered$: only the cards this link moves stay remembered (read before the moved ones are
+            // remembered, as ChangeZone's forgetOthers does).
+            ctx.remembered->cards.clear();
+            ctx.remembered->amount.reset();
+            ctx.remembered->pendingTokenGroups.clear();
+            ctx.remembered->produced = true;
+        }
+        if (ctx.remembered && (link.param(rememberKey).trimmed() == QLatin1String("True") || remembersLki)) {
+            // RememberChanged$ / RememberLKI$ / RememberSacrificed$: the cards this link moves (not the capped or Aura
+            // ones left behind), even if none.
             for (const Move &m : moves) {
                 if (!ctx.remembered->cards.contains(m.card)) {
                     ctx.remembered->cards.append(m.card);
                 }
             }
             ctx.remembered->produced = true;
+        }
+        if (ctx.remembered && changeAll &&
+            link.param(QStringLiteral("ForgetChanged")).trimmed() == QLatin1String("True")) {
+            // ForgetChanged$: the moved cards are dropped from the remembered set after they were remembered.
+            for (const Move &m : moves) {
+                ctx.remembered->cards.removeAll(m.card);
+                ctx.remembered->imprinted.removeAll(m.card);
+            }
+        }
+        if (ctx.remembered && changeAll && link.param(QStringLiteral("Imprint")).trimmed() == QLatin1String("True")) {
+            // Imprint$: the moved cards are kept on the source for a later Defined$ Imprinted.
+            QList<Server_Card *> imprinted;
+            for (const Move &m : moves) {
+                imprinted.append(m.card);
+                if (!ctx.remembered->imprinted.contains(m.card)) {
+                    ctx.remembered->imprinted.append(m.card);
+                }
+            }
+            if (!imprinted.isEmpty()) {
+                const bool sourceOnTable = ctx.sourcePermanent && ctx.sourcePermanent->getZone() &&
+                                          ctx.sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+                if (ctx.sourcePermanent && !sourceOnTable) {
+                    return QStringLiteral("this imprints on a permanent the server can't follow; resolve it by hand");
+                }
+                // A spell has no permanent to keep the cards on: this resolve's memory is enough (as in ChangeZone).
+                if (sourceOnTable) {
+                    out.effects.append(effecthandlers::makeImprintEffect(ctx.sourcePermanent, imprinted));
+                }
+            }
         }
         if (bottomRandom) {
             std::shuffle(moves.begin(), moves.end(), *QRandomGenerator::global());

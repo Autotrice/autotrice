@@ -2203,7 +2203,7 @@ public:
                spec.defined == QLatin1String("Imprinted") || spec.defined == QLatin1String("ChosenCard"))))) {
             return QStringLiteral("this ChangeZone's StaticEffect$ is applied by hand");
         }
-        if (spec.rememberTargets && (!ctx.targeted || !ctx.remembered)) {
+        if (spec.rememberTargets && !ctx.remembered) {
             return QStringLiteral("this remembers targets the server can't follow; resolve it by hand");
         }
         if (spec.gainControl &&
@@ -3876,7 +3876,7 @@ private:
         QList<PreMoveEnterItem> enterItems;
         for (Server_Card *card : chosen) {
             --depth;
-            if (spec.rememberChanged && ctx.remembered) {
+            if ((spec.rememberChanged || spec.rememberTargets) && ctx.remembered) {
                 ctx.remembered->cards.append(card);
             }
             if (moved) {
@@ -4090,7 +4090,7 @@ private:
             }
         }
         forgetOthers(spec, ctx);
-        if (spec.rememberChanged && ctx.remembered) {
+        if ((spec.rememberChanged || spec.rememberTargets) && ctx.remembered) {
             for (Server_Card *card : chosen) {
                 if (!ctx.remembered->cards.contains(card)) {
                     ctx.remembered->cards.append(card);
@@ -4188,7 +4188,7 @@ private:
                                   "resolve it by hand");
         }
         forgetOthers(spec, ctx);
-        if (spec.rememberChanged && ctx.remembered) { // the moved cards are (again) the remembered ones
+        if ((spec.rememberChanged || spec.rememberTargets) && ctx.remembered) { // the moved cards are (again) the remembered ones
             for (Server_Card *card : cards) {
                 if (!ctx.remembered->cards.contains(card)) {
                     ctx.remembered->cards.append(card);

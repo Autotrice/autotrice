@@ -382,7 +382,7 @@ QStringList checkChangeZoneRememberedFromLibrary(const ScriptAbility &ability, b
 {
     static const QSet<QString> allowed = {"Origin",           "Destination",      "Defined",          "Tapped",
                                           "ConditionDefined", "ConditionPresent", "ConditionCompare", "ForgetChanged",
-                                          "Shuffle",          "Imprint",          "Mandatory"};
+                                          "Shuffle",          "Imprint",          "Mandatory",        "RememberChanged"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     // Z6: `Mandatory$ True` is the default for a move of known cards (nothing is asked); False would ask.
     if (ability.has(QStringLiteral("Mandatory")) &&
@@ -391,7 +391,7 @@ QStringList checkChangeZoneRememberedFromLibrary(const ScriptAbility &ability, b
     }
     reasons.removeAll(QStringLiteral("defined:ChangeZone.Remembered")); // read here
     reasons.append(LinkCondition::parse(ability).reasons);
-    for (const char *key : {"ForgetChanged", "Imprint"}) {
+    for (const char *key : {"ForgetChanged", "Imprint", "RememberChanged"}) {
         const QString name = QLatin1String(key);
         if (ability.has(name) && ability.param(name).trimmed() != QLatin1String("True")) {
             reasons.append(QStringLiteral("param:ChangeZone.") + name);

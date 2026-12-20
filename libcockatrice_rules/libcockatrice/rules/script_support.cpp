@@ -3314,6 +3314,15 @@ void checkChain(const CardFace &face,
             flow.writes.merge(branchFlow.writes);
         }
     }
+    if (ability.api == QLatin1String("Repeat") || ability.api == QLatin1String("RepeatEach")) {
+        // REPEAT-MEMORY: the subchain runs in this resolve, so what it remembers feeds the links after the Repeat
+        // (Dance with Calamity: exiling cards in a Repeat, then casting them from Remembered).
+        const QString sub = ability.param(QStringLiteral("RepeatSubAbility")).trimmed();
+        const ScriptAbility subLink = ScriptAbility::parse(face.svars.value(sub));
+        if (subLink.isValid() && chainRemembers(face, subLink)) {
+            flow.remembers = true;
+        }
+    }
     if (ability.has(QStringLiteral("ValidTgts"))) {
         const TargetSpec xSpec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")), true);
         if (xSpec.cards.usesX() && face.svars.contains(QStringLiteral("X")) &&
