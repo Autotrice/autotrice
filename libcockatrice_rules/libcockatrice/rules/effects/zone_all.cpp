@@ -28,9 +28,9 @@ bool selectorXReadable(const QMap<QString, QString> *svars)
 /// links that read no library card may follow.
 bool shuffleChainSafe(const ScriptAbility &ability, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> safe = {"Draw",       "GainLife",      "LoseLife",   "Fog",        "Cleanup",
-                                       "Nothing",    "SetLife",       "Untap",      "Tap",        "Effect",
-                                       "PutCounter", "RemoveCounter", "DealDamage", "Bookkeeping"};
+    static const QSet<QString> safe = {"Draw",       "GainLife",      "LoseLife",   "Fog",         "Cleanup",
+                                       "Nothing",    "SetLife",       "Untap",      "Tap",         "Effect",
+                                       "PutCounter", "RemoveCounter", "DealDamage", "Bookkeeping", "EndTurn"};
     QString next = ability.param(QStringLiteral("SubAbility")).trimmed();
     for (int depth = 0; !next.isEmpty(); ++depth) {
         if (!svars || !svars->contains(next) || depth >= 8) {

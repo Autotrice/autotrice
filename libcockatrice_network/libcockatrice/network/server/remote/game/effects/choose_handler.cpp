@@ -425,6 +425,17 @@ public:
                     QStringLiteral("the range %1 to %2 is too long to list").arg(spec.min).arg(spec.max));
             }
         }
+        if (spec.random) {
+            // RANDOM-PICKS: the server draws the number itself, nobody is asked (the range was checked above).
+            if (!rng) {
+                return refuseBounds(QStringLiteral("the server can't draw a random number here"));
+            }
+            const int value = spec.unbounded ? int(rng->rand(0, rules::ChooseNumberSpec::kMaxFree))
+                                             : int(rng->rand(spec.min, spec.max));
+            ctx.remembered->chosenNumber = value;
+            out.counts = false;
+            return {};
+        }
         int value = spec.min;
         if (spec.unbounded) {
             // Q3b2: no bounds: any non-negative whole number, asked as one free amount (a whole number only: the

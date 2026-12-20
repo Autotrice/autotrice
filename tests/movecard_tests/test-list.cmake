@@ -628,6 +628,7 @@ set(MOVECARD_STANDARD_TESTS
   suspend_x_test
   swflash_test
   t5_animate_spec_keys_test
+  t5_etb_modifiers_a_test
   t5_defplayer_selector_forms_test
   t5_flow_condition_after_test
   t5_reblame_dotless_params_test
@@ -681,6 +682,9 @@ set(MOVECARD_STANDARD_TESTS
   train_j5a_valid_targeted_test
   train_q6a_changezone_targets_none_changetype_test
   train_t5a_choices_pick_params_test
+  train_t5a_gate_linkgate_condition_test
+  train_t5a_gate_svar_compare_b_test
+  train_t5a_random_picks_test
   trigger_attacker_dig_test
   trigger_conditions_2_test
   trigger_cost_test

@@ -113,7 +113,9 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
     const bool definedHand = definedMode && definedCards.startsWith(QLatin1String("ValidHand "));
     // Random: the server picks (never the client). RevealYouChoose/LookYouChoose/YouChoose: the effect's
     // controller picks from the affected player's hand instead of that player.
-    const bool randomPick = discardMode == QLatin1String("Random");
+    // Discard's Mode$ Random, or a Sacrifice's `Random$ True`: the cards are drawn from the candidates on the server.
+    const bool randomPick = discardMode == QLatin1String("Random") ||
+                            (!discard && link.param(QStringLiteral("Random")).trimmed() == QLatin1String("True"));
     const bool casterChooses = discardMode == QLatin1String("RevealYouChoose") ||
                                discardMode == QLatin1String("LookYouChoose") ||
                                discardMode == QLatin1String("YouChoose");

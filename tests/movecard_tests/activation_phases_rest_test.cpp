@@ -269,10 +269,10 @@ TEST(ActivationPhasesSpellSupport, UnreadableFormsStayManual)
         ASSERT_FALSE(s.abilities.isEmpty()) << line;
         EXPECT_FALSE(s.abilities[0].supported) << line;
     }
-    // A chained link is never cast on its own, so it stays manual.
+    // A chained link is never activated or cast, so an activation key on it means nothing.
     const auto link =
         rules::ScriptAbility::parse(QStringLiteral("DB$ GainLife | LifeAmount$ 1 | ActivationPhases$ Upkeep"));
-    EXPECT_FALSE(rules::checkAbilityLink(link).isEmpty());
+    EXPECT_TRUE(rules::checkAbilityLink(link).isEmpty()) << rules::checkAbilityLink(link).join(", ").toStdString();
 }
 
 TEST_F(ActivationPhasesRestTest, SpellIsRefusedOutsideItsPhasesAtThePayStep)

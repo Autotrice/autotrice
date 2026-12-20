@@ -81,44 +81,51 @@ QStringList eachChangeTypes(const QString &changeType)
 namespace
 {
 
-/// RAMP-SEARCH: whether a later link of the chain shuffles the library, so a link that says `Shuffle$ False` is safe to
-/// automate. A hidden-origin library move without `Shuffle$ False` shuffles (as a search does), and so does `DB$
-/// Shuffle`.
-bool laterLinkShuffles(const ScriptAbility &ability, const QMap<QString, QString> *svars)
+/// RAMP-SEARCH: whether every path from @p next to the end of the chain shuffles the library, so a link that says
+/// `Shuffle$ False` or `NoShuffle$ True` is safe to automate. A shuffle is `DB$ Shuffle`, a `ChangeZone` /
+/// `ChangeZoneAll` that shuffles a library (`Shuffle$ True` out of or into one), or a plain library search that does
+/// not say `Shuffle$ False` / `NoShuffle$ True` (a search shuffles by default). A `Branch$` shuffles only when both
+/// of its branches do; a gated or optional link may be skipped, and its shuffle with it.
+bool chainShuffles(const QString &next, const QMap<QString, QString> &svars, int depth)
 {
-    if (!svars) {
+    if (next.isEmpty() || depth >= 12 || !svars.contains(next)) {
         return false;
     }
-    QString next = ability.param(QStringLiteral("SubAbility")).trimmed();
-    for (int depth = 0; depth < 12 && !next.isEmpty() && svars->contains(next); ++depth) {
-        const ScriptAbility link = ScriptAbility::parse(svars->value(next));
-        if (!link.isValid()) {
-            return false;
-        }
-        if (link.api == QLatin1String("Shuffle")) {
-            return true;
-        }
-        // "Put it into your hand. Then shuffle.": the link that puts the remembered cards away shuffles when it says
-        // so, even with none left to move. A gated or optional link may be skipped, and its shuffle with it.
-        if (link.api == QLatin1String("ChangeZone") &&
-            link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered") &&
-            link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library") &&
-            link.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("True") &&
-            !link.has(QStringLiteral("Optional")) && !link.has(QStringLiteral("UnlessCost")) &&
-            std::none_of(link.params.cbegin(), link.params.cend(),
-                         [](const auto &pair) { return pair.first.startsWith(QLatin1String("Condition")); })) {
-            return true;
-        }
-        if (link.api == QLatin1String("ChangeZone") && !link.has(QStringLiteral("ValidTgts")) &&
-            !link.has(QStringLiteral("Defined")) &&
-            link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library") &&
-            link.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("False") &&
-            link.param(QStringLiteral("NoShuffle")).trimmed() != QLatin1String("True")) {
-            return true;
-        }
-        next = link.param(QStringLiteral("SubAbility")).trimmed();
+    const ScriptAbility link = ScriptAbility::parse(svars.value(next));
+    if (!link.isValid()) {
+        return false;
     }
-    return false;
+    if (link.has(QStringLiteral("Optional")) || link.has(QStringLiteral("UnlessCost")) ||
+        std::any_of(link.params.cbegin(), link.params.cend(),
+                    [](const auto &pair) { return pair.first.startsWith(QLatin1String("Condition")); })) {
+        return false;
+    }
+    if (link.api == QLatin1String("Shuffle")) {
+        return true;
+    }
+    if (link.api == QLatin1String("Branch")) {
+        return chainShuffles(link.param(QStringLiteral("TrueSubAbility")), svars, depth + 1) &&
+               chainShuffles(link.param(QStringLiteral("FalseSubAbility")), svars, depth + 1);
+    }
+    if ((link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("ChangeZoneAll")) &&
+        link.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("True") &&
+        (link.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Library") ||
+         link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library"))) {
+        return true;
+    }
+    if (link.api == QLatin1String("ChangeZone") && !link.has(QStringLiteral("ValidTgts")) &&
+        !link.has(QStringLiteral("Defined")) &&
+        link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library") &&
+        link.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("False") &&
+        link.param(QStringLiteral("NoShuffle")).trimmed() != QLatin1String("True")) {
+        return true;
+    }
+    return chainShuffles(link.param(QStringLiteral("SubAbility")), svars, depth + 1);
+}
+
+bool laterLinkShuffles(const ScriptAbility &ability, const QMap<QString, QString> *svars)
+{
+    return svars && chainShuffles(ability.param(QStringLiteral("SubAbility")), *svars, 0);
 }
 
 } // namespace
