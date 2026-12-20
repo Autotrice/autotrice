@@ -99,6 +99,20 @@ const char *kScripts[][2] = {
                 "T:Mode$ AttackersDeclared | ValidAttackers$ Creature.YouCtrl | ValidAttackersAmount$ GE2 | "
                 "AttackingPlayer$ You | Execute$ TrigPump | TriggerZones$ Battlefield\n"
                 "SVar:TrigPump:DB$ Pump | Defined$ TriggeredAttackers | NumAtt$ +1\n"},
+    // #1995: AttackedTarget$ You: only the creatures attacking you get -1/-0 (Sabotage Strategist).
+    {"strategist", "Name:Test Strategist\nManaCost:1 U\nTypes:Creature Human\nPT:1/1\n"
+                   "T:Mode$ AttackersDeclared | AttackedTarget$ You | TriggerZones$ Battlefield | Execute$ TrigCurse\n"
+                   "SVar:TrigCurse:DB$ Pump | Defined$ TriggeredAttackers | NumAtt$ -1 | IsCurse$ True\n"},
+    // Isshin-style doubler: an attack trigger of a permanent its controller controls triggers an additional time.
+    {"isshin", "Name:Test Isshin\nManaCost:2 R W\nTypes:Legendary Creature Human\nPT:3/4\n"
+               "S:Mode$ Panharmonicon | ValidMode$ Attacks,AttackersDeclared,AttackersDeclaredOneTarget | "
+               "ValidCard$ Permanent.YouCtrl | ValidCause$ Creature | Description$ Attack triggers trigger again.\n"},
+    // #1995: AttackedTarget$ also limits ValidAttackersAmount$ and TriggerObjectsAttackers$.
+    {"amount_watch", "Name:Test Amount Watch\nManaCost:2\nTypes:Artifact\n"
+                     "T:Mode$ AttackersDeclared | AttackedTarget$ You | ValidAttackers$ Creature | "
+                     "ValidAttackersAmount$ EQ1 | TriggerZones$ Battlefield | Execute$ TrigGain\n"
+                     "SVar:TrigGain:DB$ GainLife | LifeAmount$ X\n"
+                     "SVar:X:TriggerObjectsAttackers$Amount\n"},
     // DamageDoneOnce: a counter on each creature that dealt combat damage (TriggeredSources).
     {"banner", "Name:Test Banner\nManaCost:2\nTypes:Artifact\n"
                "T:Mode$ DamageDoneOnce | ValidSource$ Creature.YouCtrl | ValidTarget$ Player | CombatDamage$ True | "
@@ -146,11 +160,12 @@ const char *kScripts[][2] = {
                   "Execute$ TrigLife | TriggerZones$ Battlefield\n"
                   "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     // DamageDoneOnce: only the Bear among the sources gets the counter (a filtered plural form).
-    {"banner_bear", "Name:Test Bear Banner\nManaCost:2\nTypes:Artifact\n"
-                    "T:Mode$ DamageDoneOnce | ValidSource$ Creature.YouCtrl | ValidTarget$ Player | CombatDamage$ True | "
-                    "TriggerZones$ Battlefield | Execute$ TrigCounter\n"
-                    "SVar:TrigCounter:DB$ PutCounter | Defined$ TriggeredSources.Bear | CounterType$ P1P1 | "
-                    "CounterNum$ 1\n"},
+    {"banner_bear",
+     "Name:Test Bear Banner\nManaCost:2\nTypes:Artifact\n"
+     "T:Mode$ DamageDoneOnce | ValidSource$ Creature.YouCtrl | ValidTarget$ Player | CombatDamage$ True | "
+     "TriggerZones$ Battlefield | Execute$ TrigCounter\n"
+     "SVar:TrigCounter:DB$ PutCounter | Defined$ TriggeredSources.Bear | CounterType$ P1P1 | "
+     "CounterNum$ 1\n"},
     // DamageAll: only the Bear among the damaged cards gets the counter (a filtered plural form).
     {"targetwatch", "Name:Test Target Watch\nManaCost:2\nTypes:Artifact\n"
                     "T:Mode$ DamageAll | ValidSource$ Card | ValidTarget$ Creature | Execute$ TrigCounter | "
@@ -188,10 +203,11 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Captain", "Test Banner", "Test Thorn Wall", "Test Weaver", "Test Warden", "Test Caster",
-          "Test Single Watcher", "Test One Target", "Test Two Targets", "Test Pyromancer", "Test Life Watch",
-          "Test Bear Banner", "Test Target Watch", "Test Bear Weaver", "Test Brute", "Test Sweeper", "Test Reaper",
-          "Test Tally", "Test SA Watch"}) {
+         {"Test Captain",    "Test Banner",         "Test Thorn Wall",   "Test Weaver",      "Test Warden",
+          "Test Caster",     "Test Single Watcher", "Test One Target",   "Test Two Targets", "Test Pyromancer",
+          "Test Life Watch", "Test Bear Banner",    "Test Target Watch", "Test Bear Weaver", "Test Brute",
+          "Test Sweeper",    "Test Reaper",         "Test Tally",        "Test SA Watch",    "Test Strategist",
+          "Test Isshin",     "Test Amount Watch"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -453,6 +469,76 @@ TEST_F(T5DefcardTriggeredLkiBMoveTest, AttackersDeclaredPumpsEveryAttacker)
     EXPECT_EQ(serverrules::factsOf(server.library, bear, true).power, 2);
 }
 
+// #1995: AttackedTarget$ You names only the attackers attacking the watcher's controller, not those attacking
+// another player in the same declaration.
+TEST_F(T5DefcardTriggeredLkiBMoveTest, AttackedTargetYouNamesOnlyTheCreaturesAttackingYou)
+{
+    startGame();
+    place(players[1], "Test Strategist", ZoneNames::TABLE);
+    Server_Card *goblin = place(players[0], "Test Attacker", ZoneNames::TABLE);
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    game->setActivePhase(kDeclareAttackers);
+    ASSERT_EQ(declare(players[0], goblin, players[1]->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(declare(players[0], bear, players[2]->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
+    ASSERT_EQ(offers(players[1]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[1], offers(players[1]).first()), Response::RespOk);
+    EXPECT_EQ(serverrules::factsOf(server.library, goblin, true).power, 2) << "attacks the Strategist's controller";
+    EXPECT_EQ(serverrules::factsOf(server.library, bear, true).power, 2) << "attacks someone else";
+}
+
+// #1995: the doubler's extra trigger names the same attackers as the first one.
+TEST_F(T5DefcardTriggeredLkiBMoveTest, ADoubledAttackedTargetTriggerNamesTheSameAttackers)
+{
+    startGame();
+    place(players[1], "Test Strategist", ZoneNames::TABLE);
+    place(players[1], "Test Isshin", ZoneNames::TABLE);
+    Server_Card *goblin = place(players[0], "Test Attacker", ZoneNames::TABLE);
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    game->setActivePhase(kDeclareAttackers);
+    ASSERT_EQ(declare(players[0], goblin, players[1]->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(declare(players[0], bear, players[2]->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
+    // The two identical triggers share one stack token; its members take its place one resolve at a time.
+    ASSERT_EQ(offers(players[1]).size(), 1);
+    ASSERT_EQ(offers(players[1]).first()->getOfferCount(), 2);
+    ASSERT_EQ(resolveCmd(players[1], offers(players[1]).first()), Response::RespOk);
+    ASSERT_EQ(offers(players[1]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[1], offers(players[1]).first()), Response::RespOk);
+    EXPECT_EQ(serverrules::factsOf(server.library, goblin, true).power, 1) << "-1/-0 twice";
+    EXPECT_EQ(serverrules::factsOf(server.library, bear, true).power, 2);
+}
+
+// Attacking only another player sets nothing off.
+TEST_F(T5DefcardTriggeredLkiBMoveTest, AttackedTargetYouIgnoresAttacksOnOthers)
+{
+    startGame();
+    place(players[1], "Test Strategist", ZoneNames::TABLE);
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    game->setActivePhase(kDeclareAttackers);
+    ASSERT_EQ(declare(players[0], bear, players[2]->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
+    EXPECT_TRUE(offers(players[1]).isEmpty());
+}
+
+// #1995: AttackedTarget$ You also limits ValidAttackersAmount$ and TriggerObjectsAttackers$: of two attackers,
+// only the one attacking the watcher's controller counts (EQ1 matches, and the amount is 1).
+TEST_F(T5DefcardTriggeredLkiBMoveTest, AttackedTargetLimitsValidAttackersAmount)
+{
+    startGame();
+    place(players[1], "Test Amount Watch", ZoneNames::TABLE);
+    Server_Card *goblin = place(players[0], "Test Attacker", ZoneNames::TABLE);
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    game->setActivePhase(kDeclareAttackers);
+    ASSERT_EQ(declare(players[0], goblin, players[1]->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(declare(players[0], bear, players[2]->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
+    ASSERT_EQ(offers(players[1]).size(), 1);
+    const int life = players[1]->getLifeTotal();
+    ASSERT_EQ(resolveCmd(players[1], offers(players[1]).first()), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), life + 1) << "only the attacker at You is counted";
+}
+
 // DamageDoneOnce: TriggeredSources puts a counter on each creature that dealt combat damage, once.
 TEST_F(T5DefcardTriggeredLkiBMoveTest, DamageDoneOnceCountersEverySource)
 {
@@ -629,8 +715,7 @@ TEST_F(T5DefcardTriggeredLkiBMoveTest, TriggeredTargetsSelectorKeepsMatchingCard
     ASSERT_EQ(moveCmd(players[0], sweeper, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
     ASSERT_EQ(resolveCmd(players[0], sweeper), Response::RespOk);
     ASSERT_EQ(offers(players[0]).size(), 1);
-    EXPECT_EQ(offers(players[0]).first()->getOfferedEvent().eventTargets.size(), 2)
-        << "both creatures were damaged";
+    EXPECT_EQ(offers(players[0]).first()->getOfferedEvent().eventTargets.size(), 2) << "both creatures were damaged";
     ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
     EXPECT_EQ(counter(bear), 1);
     EXPECT_EQ(counter(wall), 0) << "the selector drops the Wall";

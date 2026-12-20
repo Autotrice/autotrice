@@ -50,6 +50,7 @@ set(MOVECARD_STANDARD_TESTS
   attached_damage_source_test
   attached_to_monstrous_test
   attack_restrict_test
+  attacked_target_list_test
   attackers_declared_aura_test
   attacks_player_test
   attacks_triggers_test
