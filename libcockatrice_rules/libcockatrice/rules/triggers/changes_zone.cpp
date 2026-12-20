@@ -87,7 +87,8 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     static const QSet<QString> known = {
         "Destination", "ValidCard",         "Origin", "Execute",   "OptionalDecider",      "TriggerZones",
-        "Static",      "TriggerController", "Phase",  "ManaSpent", "ExcludedDestinations", "NotThisAbility"};
+        "Static",      "TriggerController", "Phase",  "ManaSpent", "ExcludedDestinations", "NotThisAbility",
+        "ManaNotSpent"};
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary")) {
@@ -110,6 +111,17 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
             spec.unsupported.append(QStringLiteral("trigger-param:ChangesZone.ManaSpent"));
         } else {
             spec.movedManaSpentColor = color;
+        }
+    }
+    // ManaNotSpent$ <colour>: the inverse (Court Hussar, Plaxmanta: "sacrifice it unless W was spent"). The colour
+    // the card was cast with is read off the permanent as it enters, like ManaSpent$.
+    if (trigger.has(QStringLiteral("ManaNotSpent"))) {
+        const QString text = trigger.param(QStringLiteral("ManaNotSpent")).trimmed();
+        const int color = QStringLiteral("WUBRG").indexOf(text);
+        if (color < 0 || text.size() != 1) {
+            spec.unsupported.append(QStringLiteral("trigger-param:ChangesZone.ManaNotSpent"));
+        } else {
+            spec.movedManaNotSpentColor = color;
         }
     }
     const QString destination = trigger.param(QStringLiteral("Destination")).trimmed();
@@ -162,6 +174,9 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
     // The mana spent is read off the permanent as it enters; a leaver no longer carries it.
     if (spec.movedManaSpentColor >= 0 && spec.event != TriggerSpec::Event::Entered) {
         spec.unsupported.append(QStringLiteral("trigger-param:ChangesZone.ManaSpent"));
+    }
+    if (spec.movedManaNotSpentColor >= 0 && spec.event != TriggerSpec::Event::Entered) {
+        spec.unsupported.append(QStringLiteral("trigger-param:ChangesZone.ManaNotSpent"));
     }
     if (trigger.has(QStringLiteral("Static"))) {
         if (trigger.param(QStringLiteral("Static")).trimmed() == QLatin1String("True")) {
@@ -237,6 +252,11 @@ bool movedCardMatches(const TriggerSpec &spec, const TriggerContext &context)
     if (spec.movedManaSpentColor >= 0 && (context.facts.manaSpent.size() <= spec.movedManaSpentColor ||
                                           context.facts.manaSpent.at(spec.movedManaSpentColor) <= 0)) {
         return false; // no record of mana spent (not cast by the server) or none of that colour
+    }
+    // ManaNotSpent$: the opposite. Neither an uncast permanent nor one cast with other colours fails it.
+    if (spec.movedManaNotSpentColor >= 0 && context.facts.manaSpent.size() > spec.movedManaNotSpentColor &&
+        context.facts.manaSpent.at(spec.movedManaNotSpentColor) > 0) {
+        return false; // that colour was spent
     }
     return spec.validCard.matches(context.facts) == Match::Yes && spec.selfState.matches(context.facts);
 }

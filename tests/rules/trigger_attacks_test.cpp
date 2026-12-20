@@ -47,8 +47,9 @@ TEST(TriggerAttacks, WatcherSelectorIsJudgedAgainstTheAttacker)
     EXPECT_TRUE(spec.attacks.unsupported.isEmpty());
     EXPECT_EQ(spec.attacks.attackers.matches(creature(true, false)), Match::Yes);
     EXPECT_EQ(spec.attacks.attackers.matches(creature(false, false)), Match::No);
-    EXPECT_EQ(specOf("Mode$ Attacks | ValidCard$ Creature.Self | Execute$ X").attacks.attackers.matches(creature(true, true)),
-              Match::Yes);
+    EXPECT_EQ(
+        specOf("Mode$ Attacks | ValidCard$ Creature.Self | Execute$ X").attacks.attackers.matches(creature(true, true)),
+        Match::Yes);
 }
 
 TEST(TriggerAttacks, AttackedAndAloneAreParsed)
@@ -80,8 +81,9 @@ TEST(TriggerAttacks, AttackedAndAloneAreParsed)
 
 TEST(TriggerAttacks, AttackersDeclaredBatch)
 {
-    const TriggerSpec spec = specOf("Mode$ AttackersDeclared | AttackingPlayer$ You | ValidAttackers$ Creature.YouCtrl | "
-                                    "AttackedTarget$ Opponent,Planeswalker.OppCtrl | Execute$ X");
+    const TriggerSpec spec =
+        specOf("Mode$ AttackersDeclared | AttackingPlayer$ You | ValidAttackers$ Creature.YouCtrl | "
+               "AttackedTarget$ Opponent,Planeswalker.OppCtrl | Execute$ X");
     EXPECT_EQ(spec.event, TriggerSpec::Event::AttackersDeclared);
     EXPECT_TRUE(spec.attacks.declaredBatch);
     EXPECT_TRUE(spec.attacks.unsupported.isEmpty());
@@ -109,7 +111,7 @@ TEST(TriggerAttacks, UnsupportedShapesNameTheirReason)
     // ATTACHED-BY-VALID: EquippedBy is judged now.
     EXPECT_TRUE(reasons("Mode$ Attacks | ValidCard$ Card.EquippedBy | Execute$ X").isEmpty());
     EXPECT_EQ(reasons("Mode$ Attacks | Execute$ X"), QStringList{"valid:(none)"});
-    EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self | Attacked$ Player.withMostLife | Execute$ X"),
+    EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self | Attacked$ Player.controlsLand_GE8 | Execute$ X"),
               QStringList{"trigger-param:Attacks.Attacked"});
     EXPECT_TRUE(reasons("Mode$ Attacks | ValidCard$ Card.Self | Attacked$ Battle | Execute$ X").isEmpty());
     EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self | IsPresent$ Creature | Execute$ X"),
@@ -120,8 +122,10 @@ TEST(TriggerAttacks, UnsupportedShapesNameTheirReason)
               QStringList{"trigger-param:Attacks.Alone"});
     EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self | OptionalDecider$ TriggeredAttackingPlayer | Execute$ X"),
               QStringList{"trigger-param:Attacks.OptionalDecider"});
-    EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self | TriggerZones$ Exile | Execute$ X"),
-              QStringList{"trigger-zone:TriggerZones.Exile"});
+    // A watcher may sit in exile too (TriggerZones$ Exile); hand and library stay manual.
+    EXPECT_TRUE(reasons("Mode$ Attacks | ValidCard$ Card.Self | TriggerZones$ Exile | Execute$ X").isEmpty());
+    EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self | TriggerZones$ Hand | Execute$ X"),
+              QStringList{"trigger-zone:TriggerZones.Hand"});
     EXPECT_TRUE(
         reasons("Mode$ Attacks | ValidCard$ Card.IsCommander+YouOwn | TriggerZones$ Graveyard | Execute$ X").isEmpty());
     EXPECT_EQ(reasons("Mode$ AttackersDeclared | ValidAttackers$ Creature | ValidAttackersAmount$ Many | Execute$ X"),

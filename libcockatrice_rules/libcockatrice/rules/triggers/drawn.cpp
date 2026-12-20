@@ -1,6 +1,7 @@
 // Mode$ Drawn: a player drew a card. The card is never named (it is hidden), so ValidCard$ is read only for whose
 // card it is. Number$ N ("your second card each turn") is the Nth card its drawer drew this turn: the server counts
-// draws per player in the turn history and stamps each Drawn event with its ordinal.
+// draws per player in the turn history and stamps each Drawn event with its ordinal. FirstCardInDrawStep$ True / False
+// narrows to the first card its drawer draws in a draw step (Orcish Bowmasters matches every other one).
 
 #include "../trigger_mode.h"
 #include "event_params.h"
@@ -15,10 +16,21 @@ void parseDrawn(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     using Filter = TriggerSpec::PlayerFilter;
     spec.event = TriggerSpec::Event::Drawn;
-    eventparams::checkParams(trigger, spec, QStringLiteral("Drawn"),
-                             {"ValidCard", "ValidPlayer", "Number", "Execute", "TriggerZones", "OptionalDecider"});
+    eventparams::checkParams(
+        trigger, spec, QStringLiteral("Drawn"),
+        {"ValidCard", "ValidPlayer", "Number", "Execute", "TriggerZones", "OptionalDecider", "FirstCardInDrawStep"});
     if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player)) {
         spec.unsupported.append(QStringLiteral("trigger-param:Drawn.ValidPlayer"));
+    }
+    if (trigger.has(QStringLiteral("FirstCardInDrawStep"))) {
+        const QString value = trigger.param(QStringLiteral("FirstCardInDrawStep")).trimmed();
+        if (value == QLatin1String("True")) {
+            spec.drawStep = TriggerSpec::DrawStepFilter::First;
+        } else if (value == QLatin1String("False")) {
+            spec.drawStep = TriggerSpec::DrawStepFilter::NotFirst;
+        } else {
+            spec.unsupported.append(QStringLiteral("trigger-param:Drawn.FirstCardInDrawStep"));
+        }
     }
     if (trigger.has(QStringLiteral("Number"))) {
         bool ok = false;
@@ -44,13 +56,18 @@ void parseDrawn(const ScriptAbility &trigger, TriggerSpec &spec)
 
 bool filterAccepts(TriggerSpec::PlayerFilter filter, bool isController)
 {
-    return filter == TriggerSpec::PlayerFilter::Any ||
-           (filter == TriggerSpec::PlayerFilter::You) == isController;
+    return filter == TriggerSpec::PlayerFilter::Any || (filter == TriggerSpec::PlayerFilter::You) == isController;
 }
 
 bool drawnMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
     // An unknown ordinal (-1) never matches a Number$ trigger: it stays quiet rather than fire on the wrong draw.
+    // FirstCardInDrawStep$ True is only the first card of a draw step; False is every other draw, including draws
+    // outside a draw step (they are never "the first card in the draw step").
+    if ((spec.drawStep == TriggerSpec::DrawStepFilter::First && context.firstCardInDrawStep != 1) ||
+        (spec.drawStep == TriggerSpec::DrawStepFilter::NotFirst && context.firstCardInDrawStep == 1)) {
+        return false;
+    }
     return filterAccepts(spec.player, context.subjectIsController) &&
            filterAccepts(spec.activator, context.subjectIsController) &&
            (spec.drawNumber == 0 || spec.drawNumber == context.drawNumber);

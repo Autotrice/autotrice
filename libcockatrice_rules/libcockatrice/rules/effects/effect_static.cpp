@@ -690,6 +690,7 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
                                         "ValidCard",
                                         "RememberNumber",
                                         "ConditionCompare",
+                                        "DelayedTriggerDefinedPlayer",
                                         "Static"};
     for (const auto &pair : link.params) {
         if (!isIgnoredParam(pair.first) && !known.contains(pair.first)) {
@@ -733,6 +734,16 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
     };
     spec.thisTurn = isTrueParam("ThisTurn");
     spec.nextTurn = isTrueParam("NextTurn");
+    // DelayedTriggerDefinedPlayer$: whose phase the delayed trigger waits for. Only a Phase trigger has a player.
+    if (link.has(QStringLiteral("DelayedTriggerDefinedPlayer"))) {
+        const QString defined = link.param(QStringLiteral("DelayedTriggerDefinedPlayer")).trimmed();
+        if (mode == QLatin1String("Phase") &&
+            (defined == QLatin1String("You") || defined == QLatin1String("Targeted"))) {
+            spec.definedPlayer = defined;
+        } else {
+            r << QStringLiteral("param:DelayedTrigger.DelayedTriggerDefinedPlayer");
+        }
+    }
     spec.rememberNumber = isTrueParam("RememberNumber");
     if (link.has(QStringLiteral("RememberNumber")) && (!spec.rememberNumber || mode != QLatin1String("Phase"))) {
         r << QStringLiteral("param:DelayedTrigger.RememberNumber");
@@ -804,11 +815,15 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
             }
             return parts.join(QStringLiteral(" | "));
         }());
+        // A defined targeted player is carried by the entry like a remembered player, so the Phase filter reads it.
         r.append(checkEffectTriggerLine(scratch, trigger,
-                                        link.has(QStringLiteral("RememberObjects")) || spec.rememberNumber));
+                                        link.has(QStringLiteral("RememberObjects")) || spec.rememberNumber ||
+                                            spec.definedPlayer == QLatin1String("Targeted")));
         // F3-10: a delayed trigger carries cards, a number or (RememberedController) a player; its own
-        // `ValidPlayer$ Remembered` filter is still not read.
-        if (TriggerSpec::parse(trigger).player == TriggerSpec::PlayerFilter::Remembered) {
+        // `ValidPlayer$ Remembered` filter is still not read. DelayedTriggerDefinedPlayer$ Targeted is the exception:
+        // the handler carries the targeted player, which is exactly what the Remembered filter reads.
+        if (TriggerSpec::parse(trigger).player == TriggerSpec::PlayerFilter::Remembered &&
+            spec.definedPlayer != QLatin1String("Targeted")) {
             r << QStringLiteral("delayed:Phase.ValidPlayer");
         }
     }
