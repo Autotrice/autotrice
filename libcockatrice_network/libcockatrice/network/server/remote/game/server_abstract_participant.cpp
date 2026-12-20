@@ -989,10 +989,12 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         Server_AbstractParticipant *const active = g->getParticipants().value(g->getActivePlayer(), nullptr);
         const bool drawHopPending = !handDraw && active && active->pendingDrawHopEpoch == g->getTurnHistoryEpoch() &&
                                     g->getActivePhase() == drawPhase;
-        if (handDraw || combatConfirmed || type == GameCommand::DEAL_COMBAT_DAMAGE ||
-            type == GameCommand::RESOLVE_CARD || type == GameCommand::PROMPT_RESPONSE ||
-            (drawHopPending && type == GameCommand::MOVE_CARD) || g->heldHopReady()) {
-            g->autoPassSteps(ges, handDraw || drawHopPending, combatConfirmed);
+        const bool turnStart = g->takeTurnStart() && type == GameCommand::NEXT_TURN;
+        if (turnStart || type == GameCommand::SET_ACTIVE_PHASE || handDraw || combatConfirmed ||
+            type == GameCommand::DEAL_COMBAT_DAMAGE || type == GameCommand::RESOLVE_CARD ||
+            type == GameCommand::PROMPT_RESPONSE || (drawHopPending && type == GameCommand::MOVE_CARD) ||
+            g->heldHopReady()) {
+            g->autoPassSteps(ges, handDraw || drawHopPending, combatConfirmed, turnStart);
         }
         if (active && (handDraw || drawHopPending || active->pendingDrawHopEpoch >= 0)) {
             const bool stillWaiting = g->getActivePhase() == drawPhase && g->getActivePlayer() >= 0;

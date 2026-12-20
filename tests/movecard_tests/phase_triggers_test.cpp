@@ -739,10 +739,10 @@ TEST_F(PhaseTriggersTest, CheckSVarFalseIsNotOfferedAndTrueIs)
     EXPECT_EQ(noticeCount(Event_GameLogNotice::TRIGGER_OFFERED), 0);
     ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
     ASSERT_EQ(nextTurn(players[1]), Response::RespOk);
+    put(players[0], "Forest"); // two lands before the turn comes round: the turn's own hop to upkeep offers it
     ASSERT_EQ(nextTurn(players[2]), Response::RespOk);
     ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
-    put(players[0], "Forest");
-    ASSERT_EQ(phase(players[0], 1), Response::RespOk); // two lands now
+    ASSERT_EQ(game->getActivePhase(), 1);
     ASSERT_EQ(offers(players[0]).size(), 1);
 }
 
@@ -835,10 +835,10 @@ TEST_F(PhaseTriggersTest, HighestOpponentLandCountGatesTheOffer)
     EXPECT_EQ(noticeCount(Event_GameLogNotice::TRIGGER_OFFERED), 0);
     ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
     ASSERT_EQ(nextTurn(players[1]), Response::RespOk);
-    ASSERT_EQ(nextTurn(players[2]), Response::RespOk);
     put(players[2], "Forest"); // the second opponent now controls more than you
     put(players[2], "Forest");
-    ASSERT_EQ(phase(players[0], 1), Response::RespOk);
+    ASSERT_EQ(nextTurn(players[2]), Response::RespOk); // the turn's own hop to upkeep offers it
+    ASSERT_EQ(game->getActivePhase(), 1);
     const QList<Server_Card *> tokens = offers(players[0]);
     ASSERT_EQ(tokens.size(), 1);
     // The count is read again on resolution: that opponent's lands leave, so nothing happens.
