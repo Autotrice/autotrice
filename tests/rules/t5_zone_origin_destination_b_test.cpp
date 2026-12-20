@@ -36,7 +36,8 @@ TEST(T5ZoneOriginDestinationB, CounterToTopOrBottomOfLibraryIsSupported)
     EXPECT_TRUE(supported("Counter | TargetType$ Spell | ValidTgts$ Card | Destination$ TopOfLibrary"));
     EXPECT_TRUE(supported("Counter | TargetType$ Spell | ValidTgts$ Card | Destination$ BottomOfLibrary"));
     EXPECT_TRUE(supported("Counter | TargetType$ Spell | ValidTgts$ Card | Destination$ Library"));
-    EXPECT_TRUE(supported("Counter | TargetType$ Spell | ValidTgts$ Card | Destination$ Library | LibraryPosition$ -1"));
+    EXPECT_TRUE(
+        supported("Counter | TargetType$ Spell | ValidTgts$ Card | Destination$ Library | LibraryPosition$ -1"));
 }
 
 TEST(T5ZoneOriginDestinationB, HandPickToGraveyardIsSupported)
@@ -73,7 +74,9 @@ TEST(T5ZoneOriginDestinationB, ChangeZoneBattlefieldToCommandStaysManual)
 {
     // Hellkite Courser returns the commander to the command zone; a battlefield permanent leaving for the command zone
     // is not resolved yet.
-    EXPECT_FALSE(supported("ChangeZone | Origin$ Battlefield | Destination$ Command | Defined$ DelayTriggerRememberedLKI"));
-    EXPECT_TRUE(reasonsOf("ChangeZone | Origin$ Battlefield | Destination$ Command | Defined$ DelayTriggerRememberedLKI")
-                    .contains(QStringLiteral("zone:ChangeZone.Destination.Command")));
+    EXPECT_FALSE(
+        supported("ChangeZone | Origin$ Battlefield | Destination$ Command | Defined$ DelayTriggerRememberedLKI"));
+    EXPECT_TRUE(
+        reasonsOf("ChangeZone | Origin$ Battlefield | Destination$ Command | Defined$ DelayTriggerRememberedLKI")
+            .contains(QStringLiteral("zone:ChangeZone.Destination.Command")));
 }

@@ -2717,7 +2717,7 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
         }
         // TopOfLibrary / BottomOfLibrary are the library's top and bottom (the server places them there).
         // Destination$ Battlefield needs the countered card to enter as a permanent, so it stays manual.
-        static const QSet<QString> counterDestinations = {"Graveyard", "Exile",         "Hand",
+        static const QSet<QString> counterDestinations = {"Graveyard", "Exile",        "Hand",
                                                           "Library",   "TopOfLibrary", "BottomOfLibrary"};
         if (ability.has(QStringLiteral("Destination")) &&
             !counterDestinations.contains(ability.param(QStringLiteral("Destination")).trimmed())) {
