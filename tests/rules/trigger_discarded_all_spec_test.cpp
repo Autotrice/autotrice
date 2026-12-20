@@ -64,7 +64,8 @@ TEST(DiscardedAllSpec, AnyPlayerAndCardFilter)
 TEST(DiscardedAllSpec, UntrackedFormsStayManual)
 {
     // FirstTime$ True is read generically as one offer a turn (the activation counter).
-    EXPECT_TRUE(specOf(QStringLiteral("Mode$ DiscardedAll | ValidPlayer$ You | FirstTime$ True | Execute$ X")).supported());
+    EXPECT_TRUE(
+        specOf(QStringLiteral("Mode$ DiscardedAll | ValidPlayer$ You | FirstTime$ True | Execute$ X")).supported());
     EXPECT_FALSE(specOf(QStringLiteral("Mode$ DiscardedAll | ValidPlayer$ You | Random$ True | Execute$ X")).supported());
     EXPECT_FALSE(specOf(QStringLiteral("Mode$ DiscardedAll | ValidCard$ Card.YouCtrl | ValidCause$ SpellAbility.OppCtrl | Execute$ X")).supported());
 }
