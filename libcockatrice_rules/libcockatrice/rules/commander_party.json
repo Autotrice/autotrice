@@ -1,0 +1,897 @@
+{
+  "rulesets": [
+    {
+      "id": "otj",
+      "name": "Commander Party: Outlaws of Thunder Junction",
+      "set": "OTJ",
+      "summary": "Start as an Upstanding Citizen, stack bounty counters on the locales, then rob them and go On the Run.",
+      "board": {
+        "name": "Welcome to the World of Thunder Junction",
+        "positionLabel": "",
+        "position": false,
+        "ring": false,
+        "setup": "Start as an Upstanding Citizen. When that gets boring, seek riches by robbing various locales. After each dastardly act of thievery, you'll have to go On the Run until the heat dies down. Upstanding Citizens will try to bring you in and collect bounties. Yeehaw!"
+      },
+      "spaces": [
+        {
+          "id": "garrison",
+          "name": "Garrison",
+          "text": "Create a 1/1 red Mercenary creature token for each bounty counter you take."
+        },
+        {
+          "id": "saloon",
+          "name": "Saloon",
+          "text": "Untap up to one target permanent for each bounty counter you take."
+        },
+        {
+          "id": "postOffice",
+          "name": "Post Office",
+          "text": "Draw a card for every two bounty counters you take."
+        },
+        {
+          "id": "bank",
+          "name": "Bank",
+          "text": "Create a tapped Treasure token for each bounty counter you take."
+        },
+        {
+          "id": "generalStore",
+          "name": "General Store",
+          "text": "Choose a creature and put a +1/+1 counter on it for each bounty counter removed."
+        }
+      ],
+      "cards": [],
+      "counters": [
+        { "key": "garrison", "label": "Garrison bounty", "movesTo": "bounty" },
+        { "key": "saloon", "label": "Saloon bounty", "movesTo": "bounty" },
+        { "key": "postOffice", "label": "Post Office bounty", "movesTo": "bounty" },
+        { "key": "bank", "label": "Bank bounty", "movesTo": "bounty" },
+        { "key": "generalStore", "label": "General Store bounty", "movesTo": "bounty" },
+        { "key": "bounty", "label": "Bounty on you", "perPlayer": true, "max": 999 }
+      ],
+      "statuses": [
+        {
+          "id": "citizen",
+          "label": "Upstanding Citizen",
+          "text": "At the beginning of your end step, distribute two bounty counters among locales. Whenever one or more creatures you control deal combat damage to a player who's On the Run, draw a card. That player loses 1 life for each bounty counter they have, then they lose all their bounty counters."
+        },
+        {
+          "id": "onTheRun",
+          "label": "On the Run",
+          "text": "At the beginning of your end step, distribute two bounty counters among locales. {X}: You lose X bounty counters. Activate only as a sorcery. When you have no bounty counters, flip this card over. You may not rob a locale while On the Run."
+        }
+      ]
+    },
+    {
+      "id": "blb",
+      "name": "Commander Party: Bloomburrow",
+      "set": "BLB",
+      "summary": "Choose an animalfolk party card and ride the Season Wheel as the Calamity Beasts change the weather around you.",
+      "board": {
+        "name": "Season Wheel",
+        "positionLabel": "Season",
+        "start": 0,
+        "ring": true,
+        "setup": "Place the Season Token on the Pyreswipe Hawk space before the game begins. When the Season Token is put on a Calamity Beast space, its effect triggers immediately. Some spaces have ongoing effects that continue until the Season Token leaves that space."
+      },
+      "spaces": [
+        {
+          "id": "pyreswipe",
+          "name": "Pyreswipe Hawk",
+          "text": "As long as the Season Token is on this space, creatures can't attack."
+        },
+        {
+          "id": "evercoat",
+          "name": "Evercoat Ursine",
+          "text": "When the Season Token is put on this space, each player discards a card. If a player does, they draw a card."
+        },
+        {
+          "id": "rottenmouth",
+          "name": "Rottenmouth Viper",
+          "text": "When the Season Token is put on this space, each player loses 1 life for each nontoken creature they control."
+        },
+        {
+          "id": "galewind",
+          "name": "Galewind Moose",
+          "text": "When the Season Token is put on this space, each player distributes three +1/+1 counters among creatures they control."
+        },
+        {
+          "id": "sunspine",
+          "name": "Sunspine Lynx",
+          "text": "As long as the Season Token is on this space, if a player taps a nonbasic land for mana, it produces colorless mana instead of any other type."
+        },
+        {
+          "id": "eddymurk",
+          "name": "Eddymurk Crab",
+          "text": "When the Season Token is put on this space, each player reveals the top card of their library. If a player reveals a land card this way, they put it onto the battlefield. Otherwise, they put that card into their hand."
+        },
+        {
+          "id": "hivespine",
+          "name": "Hivespine Wolverine",
+          "text": "When the Season Token is put on this space, each player loses 3 life. If a player controls their commander, that player loses 5 life instead."
+        }
+      ],
+      "cards": [
+        {
+          "id": "squirrel",
+          "name": "Squirrel",
+          "subtitle": "Animalfolk",
+          "text": "At the beginning of your upkeep, flip a coin.\nWhen it comes up heads, choose two. You may choose the same mode more than once.\n• Create a Food token.\n• Put a +1/+1 counter on target creature you control.\n• Create a Treasure token.\nIf it comes up tails, move the Season Token two spaces clockwise."
+        },
+        {
+          "id": "bat",
+          "name": "Bat",
+          "subtitle": "Animalfolk",
+          "text": "At the beginning of your upkeep, flip a coin.\nIf it comes up heads, you gain 5 life.\nIf it comes up tails, move the Season Token three spaces clockwise."
+        },
+        {
+          "id": "rabbit",
+          "name": "Rabbit",
+          "subtitle": "Animalfolk",
+          "text": "At the beginning of your upkeep, flip a coin.\nIf it comes up heads, create a 1/1 white Rabbit creature token if you control no Rabbits. Otherwise, create a 1/1 white Rabbit creature token for each Rabbit you control.\nIf it comes up tails, move the Season Token three spaces clockwise."
+        },
+        {
+          "id": "bird",
+          "name": "Bird",
+          "subtitle": "Animalfolk",
+          "text": "At the beginning of your upkeep, flip a coin.\nWhen it comes up heads, choose target creature you control. If it has flying, draw a card. Otherwise, that creature gains flying until end of turn.\nIf it comes up tails, move the Season Token your choice of two or three spaces clockwise."
+        },
+        {
+          "id": "rat",
+          "name": "Rat",
+          "subtitle": "Animalfolk",
+          "text": "At the beginning of your upkeep, flip a coin.\nIf it comes up heads, you may mill four cards.\nIf it comes up tails, move the Season Token your choice of one or two spaces clockwise."
+        },
+        {
+          "id": "frog",
+          "name": "Frog",
+          "subtitle": "Animalfolk",
+          "text": "At the beginning of your upkeep, flip a coin.\nWhen it comes up heads, you may exile target creature you control, then return it to the battlefield under its owner's control.\nIf it comes up tails, move the Season Token two spaces clockwise."
+        },
+        {
+          "id": "otter",
+          "name": "Otter",
+          "subtitle": "Animalfolk",
+          "text": "At the beginning of your upkeep, flip a coin.\nIf it comes up heads, look at the top card of your library. You may reveal that card if it's a noncreature, nonland card. If you do, put it into your hand. If you don't reveal it, put it on the bottom of your library.\nIf it comes up tails, move the Season Token one space clockwise."
+        },
+        {
+          "id": "lizard",
+          "name": "Lizard",
+          "subtitle": "Animalfolk",
+          "text": "At the beginning of your upkeep, flip a coin.\nIf it comes up heads, each opponent loses 3 life and you gain 3 life.\nIf it comes up tails, move the Season Token one space clockwise."
+        },
+        {
+          "id": "mouse",
+          "name": "Mouse",
+          "subtitle": "Animalfolk",
+          "text": "At the beginning of your upkeep, flip a coin.\nWhen it comes up heads, you may put two +1/+1 counters on target creature.\nIf it comes up tails, move the Season Token your choice of one or three spaces clockwise."
+        },
+        {
+          "id": "raccoon",
+          "name": "Raccoon",
+          "subtitle": "Animalfolk",
+          "text": "At the beginning of your upkeep, flip a coin.\nIf it comes up heads, look at the top card of your library. You may reveal that card if it's a land card. If you do, put it into your hand. If you don't reveal it, put it on the bottom of your library.\nIf it comes up tails, move the Season Token two spaces clockwise."
+        }
+      ],
+      "counters": [],
+      "statuses": []
+    },
+    {
+      "id": "woe",
+      "name": "Commander Party: Wilds of Eldraine",
+      "set": "WOE",
+      "summary": "A shared storybook: flip story cards as the game goes on, and the last revealed one applies to everyone.",
+      "board": {
+        "name": "The Realm of Story",
+        "positionLabel": "Story card",
+        "start": 0,
+        "ring": false,
+        "setup": "Shuffle the 10 story cards in a face-down pile on top of \"The End.\" Flip over the first card when the first commander is cast. On your turn, if a commander has been cast this game, you may flip over the next story card as a sorcery. Your first flip each turn is free. Subsequent flips cost {1}. The last revealed story card applies to all players. If you would flip a story card when none are left, reshuffle the story cards, place them here, then flip a story card."
+      },
+      "spaces": [
+        {
+          "id": "frostQueen",
+          "name": "The Frost Queen",
+          "text": "Attacking creatures get +1/+0 for each tapped creature defending player controls."
+        },
+        {
+          "id": "enchantingSlumber",
+          "name": "Enchanting Slumber",
+          "text": "Whenever a player casts their second spell each turn, they create two tapped 1/1 blue and black Faerie Rogue creature tokens with flying."
+        },
+        {
+          "id": "darkPiper",
+          "name": "The Dark Piper",
+          "text": "Whenever a player attacks, they create two tapped and attacking 1/1 black Rat creature tokens with \"This creature can't block.\""
+        },
+        {
+          "id": "rubyAndWolf",
+          "name": "Ruby and the Wolf",
+          "text": "Whenever a creature with power 4 or greater attacks, its controller may discard a card. If they do, they draw two cards."
+        },
+        {
+          "id": "armontAndBeasts",
+          "name": "Armont & the Beasts",
+          "text": "Whenever an enchantment enters the battlefield, its controller may pay {1}. If they do, they draw two cards and their opponents each draw a card."
+        },
+        {
+          "id": "paleAsSnow",
+          "name": "Pale as Snow",
+          "text": "Whenever a player casts a spell, they may sacrifice any number of artifacts, enchantments, and/or tokens. When they do, they gain control of target nonlegendary creature with power less than the number of permanents sacrificed this way."
+        },
+        {
+          "id": "magiciansMisstep",
+          "name": "The Magician's Misstep",
+          "text": "Whenever a player casts an instant or sorcery spell, they create an X/X blue and red Elemental creature token, where X is the mana value of that spell."
+        },
+        {
+          "id": "greta",
+          "name": "Greta, Witch Hunter",
+          "text": "{1}, Sacrifice a non-Food creature: Create a Food token. Any player may activate this ability. As long as you're here, Foods are 4/4 Golem artifact creature tokens with trample and haste in addition to their other types."
+        },
+        {
+          "id": "brawlAtGrandBall",
+          "name": "Brawl at the Grand Ball",
+          "text": "Whenever a player casts their first or second spell on each of their turns, they create a tapped Treasure token."
+        },
+        {
+          "id": "kingdomOfStorms",
+          "name": "The Kingdom of Storms",
+          "text": "Whenever a player casts a spell with mana value 5 or greater, they draw a card. Then they may put a land card from their hand onto the battlefield tapped."
+        }
+      ],
+      "cards": [],
+      "counters": [
+        { "key": "revealed", "label": "Story cards revealed", "max": 10 }
+      ],
+      "statuses": []
+    },
+    {
+      "id": "dsk",
+      "name": "Commander Party: Duskmourn: House of Horror",
+      "set": "DSK",
+      "summary": "Explore the haunted mansion together: each player moves their marker between room tiles, and every room changes the game.",
+      "board": {
+        "name": "The Mansion",
+        "positionLabel": "Room",
+        "start": 0,
+        "ring": false,
+        "perPlayer": true,
+        "setup": "Place the Grand Hall tile in a central location that all players can access. Have each player place a marker on this tile. Shuffle the remaining tiles and set them nearby, backs face up: this becomes the tile deck. On their turn, any time they could cast a sorcery, players may move from the tile they occupy onto another connected by a side, or flip the top tile of the deck, connect it to their tile and move onto it (not if their tile already connects to four others)."
+      },
+      "spaces": [
+        { "id": "grandHall", "name": "Grand Hall", "text": "Players begin the game here." },
+        { "id": "rumpusRoom", "name": "Rumpus Room", "text": "Creatures you control have trample and haste." },
+        { "id": "vault", "name": "Vault", "text": "When you flip this tile and at the beginning of your first main phase, create two Treasure tokens." },
+        { "id": "clockTower", "name": "Clock Tower", "text": "When you flip this tile and at the beginning of your first main phase, you may discard all the cards in your hand, then draw that many cards." },
+        { "id": "seeingRoom", "name": "The Seeing Room", "text": "Once during each of your turns, you may cast an instant or sorcery spell from your graveyard. If you do, exile it as it resolves." },
+        { "id": "forbiddenLibrary", "name": "Forbidden Library", "text": "When you flip this tile and at the beginning of your first main phase, reveal the top card of your library and put that card into your hand. You lose life equal to its mana value." },
+        { "id": "rubbishHeap", "name": "Rubbish Heap", "text": "When you flip this tile, each creature gets -2/-2 until end of turn. Whenever a nontoken creature you control dies during your turn, target opponent loses 2 life." },
+        { "id": "mastermindsLair", "name": "Mastermind's Lair", "text": "When you flip this tile, move each player to any tile. At the beginning of your upkeep, surveil 2." },
+        { "id": "ritualChamber", "name": "The Ritual Chamber", "text": "Spells you cast have convoke. (Each creature you tap while casting that spell pays for {1} or one mana of that creature's color.)" },
+        { "id": "laboratory", "name": "The Laboratory", "text": "Whenever you cast an instant or sorcery spell, proliferate." },
+        { "id": "boilerRoom", "name": "Boiler Room", "text": "When you flip this tile and at the beginning of your first main phase, goad target creature an opponent controls." },
+        { "id": "discoveryRoom", "name": "The Discovery Room", "text": "Whenever you cast a spell with mana value 6 or greater, discover 5." },
+        { "id": "collapsedRoom", "name": "Collapsed Room", "text": "When you flip this tile, place it on top of any other tile and move onto it. The covered tile no longer has an effect. Draw a card." },
+        { "id": "mirroredHallway", "name": "Mirrored Hallway", "text": "If a permanent entering the battlefield causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time." },
+        { "id": "windingStaircase", "name": "Winding Staircase", "text": "At the beginning of your end step, exile up to one target creature you control, then return it to the battlefield under its owner's control." },
+        { "id": "vivarium", "name": "Vivarium", "text": "Nontoken creatures you control enter the battlefield with an additional +1/+1 counter on them." },
+        { "id": "aviary", "name": "Aviary", "text": "When you flip this tile and at the beginning of your first main phase, put a flying counter on target creature you control." },
+        { "id": "darkCloset", "name": "Dark Closet", "text": "When you flip this tile and at the beginning of your first main phase, manifest dread." },
+        { "id": "fortifiedDen", "name": "Fortified Den", "text": "At the beginning of your end step, put three +1/+1 counters on target tapped creature you control." },
+        { "id": "observatory", "name": "Observatory", "text": "At the beginning of your end step, untap all noncreature permanents you control." }
+      ],
+      "cards": [],
+      "counters": [],
+      "statuses": []
+    },
+    {
+      "id": "tdm",
+      "name": "Commander Party: Tarkir: Dragonstorm",
+      "set": "TDM",
+      "summary": "Pick a clan card, earn faction counters on the Dragonstorm, and spend them on your clan's abilities. At 15 counters the storm overflows.",
+      "board": {
+        "name": "The Dragonstorm",
+        "positionLabel": "",
+        "position": false,
+        "ring": false,
+        "setup": "Each player gets a clan card of their choice (more than one player can have the same clan card) and faction counters. Players place one of their faction counters on the Dragonstorm whenever they cast a commander or Dragon spell, deal combat damage to an opponent with one or more creatures, or cast a noncreature spell with mana value 4 or greater from their hand. Once during each player's turn, as a sorcery, they may activate one of the abilities on their faction card by removing a specified number of their counters. At the beginning of each end step, if there are fifteen or more counters on the Dragonstorm, each player who has counters on it activates their last faction ability without paying its cost. Then remove all counters from the Dragonstorm."
+      },
+      "spaces": [],
+      "cards": [
+        {
+          "id": "abzan",
+          "name": "Abzan",
+          "subtitle": "Clan",
+          "text": "Once during each of your turns, as a sorcery, you may activate one ability by removing the specified number of your faction counters from the Dragonstorm.\n1: Add {W}, {B}, or {G}.\n3: Distribute three +1/+1 counters among creatures you control.\n6: Create a 4/4 red Dragon creature token with flying, then it endures 3."
+        },
+        {
+          "id": "jeskai",
+          "name": "Jeskai",
+          "subtitle": "Clan",
+          "text": "Once during each of your turns, as a sorcery, you may activate one ability by removing the specified number of your faction counters from the Dragonstorm.\n1: Add {U}, {R}, or {W}.\n3: The next instant or sorcery spell with mana value 4 or less you cast from your hand this turn has rebound.\n6: Create a 4/4 red Dragon creature token with flying. Discover 3."
+        },
+        {
+          "id": "sultai",
+          "name": "Sultai",
+          "subtitle": "Clan",
+          "text": "Once during each of your turns, as a sorcery, you may activate one ability by removing the specified number of your faction counters from the Dragonstorm.\n1: Add {B}, {G}, or {U}.\n3: Mill three cards. You may put a permanent card from among them into your hand.\n6: You may exile up to one target creature card from your graveyard. If you do, create a token that's a copy of it, except it's a 4/4 red Dragon with flying in addition to its other colors and types. Otherwise, create a 4/4 red Dragon creature token with flying."
+        },
+        {
+          "id": "mardu",
+          "name": "Mardu",
+          "subtitle": "Clan",
+          "text": "Once during each of your turns, as a sorcery, you may activate one ability by removing the specified number of your faction counters from the Dragonstorm.\n1: Add {R}, {W}, or {B}.\n3: Until end of turn, creatures you control get +1/+1 and gain haste.\n6: Create a 4/4 red Dragon creature token with flying. Until your next end step, it gains mobilize 3 and haste."
+        },
+        {
+          "id": "temur",
+          "name": "Temur",
+          "subtitle": "Clan",
+          "text": "Once during each of your turns, as a sorcery, you may activate one ability by removing the specified number of your faction counters from the Dragonstorm.\n1: Add {G}, {U}, or {R}.\n3: Double target creature's power and toughness until end of turn. It gains trample until end of turn.\n6: Create a 4/4 red Dragon creature token with flying. You may cast an instant or sorcery card from your graveyard, and you may tap a creature you control to reduce the cost of that spell by {X}, where X is the creature's power. If that spell would be put into a graveyard, exile it instead."
+        }
+      ],
+      "counters": [
+        { "key": "faction", "label": "Your counters on the Dragonstorm", "perPlayer": true, "max": 99 }
+      ],
+      "statuses": []
+    },
+    {
+      "id": "lci",
+      "name": "Commander Party: The Lost Caverns of Ixalan",
+      "set": "LCI",
+      "summary": "A race to the center of Orazca: move down the map, collect each faction's reward, and reach Chimil to claim a God card.",
+      "board": {
+        "name": "The Race to Orazca",
+        "positionLabel": "Location",
+        "perPlayer": true,
+        "ring": false,
+        "start": 0,
+        "setup": "Each player places a marker in the space labeled Orazca before the game begins. That marker tracks their progress as they approach Chimil, the Inner Sun. At the beginning of your end step, if you've cast a spell with mana value N or greater OR attacked two or more opponents this turn, advance to an UNOCCUPIED location below and get its reward immediately. Each player that reaches Chimil, the Inner Sun may claim an unclaimed God card and gain its effect for the rest of the game. (The exact mana-value thresholds are read from a low-resolution image and are not verified.)"
+      },
+      "spaces": [
+        { "id": "orazca", "name": "Orazca", "text": "Start here." },
+        { "id": "brazenCoalition", "name": "The Brazen Coalition", "text": "Create a Treasure token." },
+        { "id": "duskLegion", "name": "The Dusk Legion", "text": "You draw two cards and you lose 2 life." },
+        { "id": "riverHeralds", "name": "The River Heralds", "text": "Create two 1/1 blue Merfolk creature tokens with hexproof." },
+        { "id": "sunEmpire", "name": "The Sun Empire", "text": "Create a 3/3 green Dinosaur creature token with trample." },
+        { "id": "mycoids", "name": "The Mycoids", "text": "Return a permanent card from your graveyard to the battlefield." },
+        { "id": "balaMast", "name": "The Bala Mast", "text": "Put four +1/+1 counters, a first strike counter, and a trample counter on a creature you control." },
+        { "id": "oltec", "name": "The Oltec", "text": "Create a token that's a copy of an artifact you control." },
+        { "id": "chimil", "name": "Chimil, the Inner Sun", "text": "Claim an unclaimed God card. You gain its effect for the rest of the game." }
+      ],
+      "cards": [
+        { "id": "brazenCoalition", "name": "Brazen Coalition", "subtitle": "Faction", "text": "This faction's card text is not publicly documented.", "documented": false },
+        { "id": "duskLegion", "name": "Dusk Legion", "subtitle": "Faction", "text": "This faction's card text is not publicly documented.", "documented": false },
+        { "id": "riverHeralds", "name": "River Heralds", "subtitle": "Faction", "text": "This faction's card text is not publicly documented.", "documented": false },
+        { "id": "sunEmpire", "name": "Sun Empire", "subtitle": "Faction", "text": "This faction's card text is not publicly documented.", "documented": false },
+        { "id": "mycoids", "name": "Mycoids", "subtitle": "Faction", "text": "This faction's card text is not publicly documented.", "documented": false },
+        { "id": "balaMast", "name": "Bala Mast", "subtitle": "Faction", "text": "This faction's card text is not publicly documented.", "documented": false },
+        { "id": "oltec", "name": "Oltec", "subtitle": "Faction", "text": "This faction's card text is not publicly documented.", "documented": false }
+      ],
+      "counters": [],
+      "statuses": []
+    },
+    {
+      "id": "mom",
+      "name": "Commander Party: March of the Machine",
+      "set": "MOM",
+      "summary": "Each player is a besieged plane. Remove corruption counters from your plane card to flip it Victorious, and cover the Phyrexian symbols on the Terisaire map.",
+      "board": {
+        "name": "Terisaire Region Poster",
+        "positionLabel": "",
+        "position": false,
+        "setup": "Use the same poster as the Dominaria United, The Brothers' War and Phyrexia: All Will Be One events. Note the number of Phyrexian symbols shown on your map in revealed hexagons and ovals; add that many corruption counters to each faction card (if you have not previously run a Commander Party, use 8). Arcavios players add 1 additional corruption counter, Kaladesh and Theros players add 2, Eldraine players add 3, Kaldheim and New Capenna players add or remove none, and Kamigawa players remove 1. Remove corruption counters with your Besieged conditions; opponents may also remove counters from your card when they meet the condition. When the last corruption counter is removed, flip the card to its Victorious side. When a player flips first for a plane, that plane is added to the map and everyone playing with that plane may look at the top 7 cards of their library, put any two into their hand, and the rest on the bottom in a random order. The goal is to cover all the Phyrexian symbols on the map before the event ends."
+      },
+      "spaces": [],
+      "cards": [
+        {
+          "id": "arcavios",
+          "name": "Arcavios",
+          "subtitle": "Plane",
+          "text": "BESIEGED: Whenever you cast an instant or sorcery spell, remove a corruption counter from this card. Whenever an opponent casts an instant or sorcery spell, they may remove a corruption counter from this card and their faction card. When the last corruption counter is removed from this card, flip it over.\nVICTORIOUS: Instant and sorcery spells you cast have demonstrate. (When you cast one, you may copy it. If you do, choose an opponent to also copy it. Players may choose new targets for their copies.)"
+        },
+        {
+          "id": "eldraine",
+          "name": "Eldraine",
+          "subtitle": "Plane",
+          "text": "BESIEGED: Whenever you cast a monocolored spell, remove a corruption counter from this card. Whenever an opponent casts a monocolored spell, they may remove a corruption counter from this card and their faction card. When the last corruption counter is removed from this card, flip it over.\nVICTORIOUS: Adamant - Whenever you cast a spell, if three or more mana of the same color was spent to cast it, put three +1/+1 counters on target creature you control. It gains first strike and becomes a Knight in addition to its other types."
+        },
+        {
+          "id": "kaladesh",
+          "name": "Kaladesh",
+          "subtitle": "Plane",
+          "text": "BESIEGED: Whenever you cast an artifact spell, remove a corruption counter from this card. Whenever an opponent casts an artifact spell, they may remove a corruption counter from this card and their faction card. When the last corruption counter is removed from this card, flip it over.\nVICTORIOUS: Spells you cast have improvise. Whenever you tap one or more artifacts to improvise a spell, create a 1/1 colorless Thopter artifact creature token with flying."
+        },
+        {
+          "id": "kaldheim",
+          "name": "Kaldheim",
+          "subtitle": "Plane",
+          "text": "BESIEGED: Whenever you attack with one or more creatures, remove a corruption counter from this card. Whenever an opponent attacks with one or more creatures, they may remove a corruption counter from this card and their faction card. When the last corruption counter is removed from this card, flip it over.\nVICTORIOUS: Creatures you control have \"Boast - {1}: This creature gets +4/+4 and gains trample until end of turn. Activate only if this creature attacked this turn and only once each turn.\""
+        },
+        {
+          "id": "kamigawa",
+          "name": "Kamigawa",
+          "subtitle": "Plane",
+          "text": "BESIEGED: Whenever you modify a creature, remove a corruption counter from this card. Whenever an opponent modifies a creature, they may remove a corruption counter from this card and their faction card. When the last corruption counter is removed from this card, flip it over.\nVICTORIOUS: Whenever you attack, create X tapped and attacking 1/1 blue Ninja creature tokens with \"This creature can't be blocked,\" where X is the number of modifications among attacking creatures you control."
+        },
+        {
+          "id": "newCapenna",
+          "name": "New Capenna",
+          "subtitle": "Plane",
+          "text": "BESIEGED: Whenever you cast a multicolored spell, remove a corruption counter from this card. Whenever an opponent casts a multicolored spell, they may remove a corruption counter from this card and their faction card. When the last corruption counter is removed from this card, flip it over.\nVICTORIOUS: Whenever you cast a multicolored spell, create two tapped Treasure tokens, then exile the top card of each opponent's library face down. You may look at and cast those cards for as long as they remain exiled."
+        },
+        {
+          "id": "theros",
+          "name": "Theros",
+          "subtitle": "Plane",
+          "text": "BESIEGED: Whenever you cast an enchantment spell, remove a corruption counter from this card. Whenever an opponent casts an enchantment spell, they may remove a corruption counter from this card and their faction card. When the last corruption counter is removed from this card, flip it over.\nVICTORIOUS: Constellation - Whenever an enchantment enters the battlefield under your control, target creature gets +X/+X and gains trample until end of turn, where X is the number of enchantments you control."
+        }
+      ],
+      "counters": [
+        { "key": "corruption", "label": "Corruption counters", "perPlayer": true, "max": 99 },
+        { "key": "phi", "label": "Phyrexian symbols on the map", "max": 99 }
+      ],
+      "statuses": [
+        { "id": "besieged", "label": "Besieged", "text": "Your plane card's Besieged side is up." },
+        { "id": "victorious", "label": "Victorious", "text": "Your plane card has been flipped to its Victorious side." }
+      ]
+    },
+    {
+      "id": "lotr",
+      "name": "Commander Party: The Lord of the Rings: Tales of Middle-earth",
+      "set": "LTR",
+      "summary": "Fill the Rings of Power after your draw step to get their effects. Fill a ring completely and you are tempted: flip your faction card to its Temptation side.",
+      "board": {
+        "name": "The Rings of Power",
+        "positionLabel": "",
+        "position": false,
+        "setup": "Break into tables of 3-4 players. Before the game begins, each player chooses a Faction Card (Dwarves, Elves, Gondor & Rohan, or Hobbits) and places it Temptation side face down. After each player's draw step, if their Faction Card is not on the Temptation side, they must CHOOSE A RING: put a counter on the Elven, Dwarven, Human, or One Ring section of this Play Aid and receive its effect. When a player places the last counter on a type of ring, the ring's effect happens as normal, then they remove all counters from that specific ring and flip their Faction Card to the Temptation side. Placing a counter on One Ring to Rule Them All always flips the card to Temptation and clears the counter. Players do not gain a benefit for commanders entering the battlefield while their Faction Card is on the Temptation side."
+      },
+      "spaces": [
+        { "id": "elven", "name": "Three Rings for the Elven-Kings", "text": "Draw a card. Three counters fill this ring." },
+        { "id": "dwarven", "name": "Seven for the Dwarven-Lords", "text": "Create a tapped Treasure token. Seven counters fill this ring." },
+        { "id": "human", "name": "Nine for Mortal Men", "text": "Create a 2/2 red Human Knight creature token. Nine counters fill this ring." },
+        { "id": "oneRing", "name": "One Ring to Rule Them All", "text": "Creatures you control can't be blocked this turn. Each opponent creates a 3/3 black Wraith creature token with menace. One counter flips the card." }
+      ],
+      "cards": [
+        { "id": "dwarves", "name": "Dwarves", "subtitle": "Faction", "text": "The faction ability text is not publicly documented. Player reports (unverified) say the Temptation side lets you give a creature a shield counter.", "documented": false },
+        { "id": "elves", "name": "Elves", "subtitle": "Faction", "text": "The faction ability text is not publicly documented. Player reports (unverified) say the Temptation side lets you scry 2.", "documented": false },
+        { "id": "gondorRohan", "name": "Gondor & Rohan", "subtitle": "Faction", "text": "The faction ability text is not publicly documented. Player reports (unverified) say the Temptation side lets you put a +1/+1 counter on a creature.", "documented": false },
+        { "id": "hobbits", "name": "Hobbits", "subtitle": "Faction", "text": "The faction ability text is not publicly documented. Player reports (unverified) say the Temptation side gives you a Food token whenever a commander enters the battlefield.", "documented": false }
+      ],
+      "counters": [
+        { "key": "elven", "label": "Elven ring counters", "max": 3 },
+        { "key": "dwarven", "label": "Dwarven ring counters", "max": 7 },
+        { "key": "human", "label": "Human ring counters", "max": 9 },
+        { "key": "oneRing", "label": "One Ring counters", "max": 1 }
+      ],
+      "statuses": [
+        { "id": "temptation", "label": "Temptation", "text": "Your faction card is on its Temptation side: you no longer choose a ring after your draw step. You may pay to flip back (see the play aid)." }
+      ]
+    },
+    {
+      "id": "dft",
+      "name": "Commander Party: Aetherdrift",
+      "set": "DFT",
+      "summary": "Race the Aetherdrift Racetrack: build speed, move up to your speed each turn, and trigger the space you land on.",
+      "board": {
+        "name": "Aetherdrift Racetrack",
+        "positionLabel": "Space",
+        "perPlayer": true,
+        "ring": true,
+        "start": 0,
+        "setup": "Each player chooses a distinct marker and places it on the START space, and gets a dashboard player aid for speed and tools. When a commander spell is cast for the first time this game, all players start their engines: speed starts at 1, increases by 1 once during each player's turn when any opponent loses life, and is capped at 4. Once during each player's turn, as a sorcery, that player may move clockwise along the racetrack up to their speed and trigger the space they end on. Whenever a player moves past the finish line, each of their opponents loses 5 life. Whenever a player moves past a tool icon, if there are no charge counters on their dashboard, they roll a six-sided die and put a charge counter on the rolled tool."
+      },
+      "spaces": [
+        { "id": "start", "name": "Start / Finish", "text": "Whenever you move past the finish line, each opponent loses 5 life." },
+        { "id": "space1", "name": "Space 1", "text": "Draw a card." },
+        { "id": "space2", "name": "Space 2", "text": "Put a +1/+1 counter on up to one target creature." },
+        { "id": "space3", "name": "Space 3", "text": "Create a Treasure token." },
+        { "id": "space4", "name": "Space 4", "text": "Create a 3/3 green Elephant creature token." },
+        { "id": "space5", "name": "Space 5", "text": "Draw a card." },
+        { "id": "space6", "name": "Space 6", "text": "Create a Treasure token." },
+        { "id": "space7", "name": "Space 7", "text": "Create a 1/1 colorless Thopter artifact creature token with flying." },
+        { "id": "space8", "name": "Space 8", "text": "Draw a card." },
+        { "id": "space9", "name": "Space 9", "text": "Put a +1/+1 counter on up to one target creature." },
+        { "id": "space10", "name": "Space 10", "text": "Draw a card." },
+        { "id": "space11", "name": "Space 11", "text": "Return up to one target creature card from your graveyard to your hand." },
+        { "id": "space12", "name": "Space 12", "text": "Put a +1/+1 counter on up to one target creature." },
+        { "id": "space13", "name": "Space 13", "text": "Create a Treasure token." }
+      ],
+      "cards": [],
+      "counters": [
+        { "key": "speed", "label": "Speed", "initial": 1, "perPlayer": true, "max": 4 },
+        { "key": "freshWheels", "label": "Fresh Wheels", "perPlayer": true, "max": 9 },
+        { "key": "sturdyFrame", "label": "Sturdy Frame", "perPlayer": true, "max": 9 },
+        { "key": "boosterEngine", "label": "Booster Engine", "perPlayer": true, "max": 9 },
+        { "key": "fuelInjection", "label": "Fuel Injection", "perPlayer": true, "max": 9 },
+        { "key": "secretShortcut", "label": "Secret Shortcut", "perPlayer": true, "max": 9 },
+        { "key": "tuneUp", "label": "Tune-Up", "perPlayer": true, "max": 9 }
+      ],
+      "statuses": [
+        { "id": "freshWheelsOn", "label": "Fresh Wheels (charged)", "text": "Target creature gains first strike and haste until end of turn." },
+        { "id": "sturdyFrameOn", "label": "Sturdy Frame (charged)", "text": "Target creature gets +3/+3 until end of turn." },
+        { "id": "boosterEngineOn", "label": "Booster Engine (charged)", "text": "Advance one or two spaces, triggering the ability of the space you end on as usual." },
+        { "id": "fuelInjectionOn", "label": "Fuel Injection (charged)", "text": "Add three mana of any one color." },
+        { "id": "secretShortcutOn", "label": "Secret Shortcut (charged)", "text": "Target creature can't be blocked this turn." },
+        { "id": "tuneUpOn", "label": "Tune-Up (charged)", "text": "Put a charge counter on any other tool on your dashboard." }
+      ]
+    },
+    {
+      "id": "fin",
+      "name": "Commander Party: Final Fantasy",
+      "set": "FIN",
+      "summary": "Join the party as a Hero: complete five quests in order, rolling a d6 reward for each, and win the game when all five are done.",
+      "board": {
+        "name": "Hero Quests",
+        "positionLabel": "Quest",
+        "perPlayer": true,
+        "ring": false,
+        "start": 0,
+        "setup": "Each player gets the Hero ability card (\"{2}: If you don't control a Hero token, create a 1/1 colorless Hero creature token. Activate only as a sorcery and only once each turn. Be sure to give them a name!\"), a Hero token card and the five-quest checklist. Place the rewards card in view of all players; they need a six-sided die to roll for a reward each time they complete a quest. At the beginning of your end step, if you control a Hero, you may complete your next unfinished quest and claim a reward. When you finish all 5 quests, you win the game!"
+      },
+      "spaces": [
+        { "id": "quest1", "name": "Quest 1: Combat Tutorial!", "text": "An opponent was dealt combat damage this turn." },
+        { "id": "quest2", "name": "Quest 2: Learn New Magic!", "text": "You cast two or more spells this turn." },
+        { "id": "quest3", "name": "Quest 3: Expand Your Party!", "text": "You control four or more creatures." },
+        { "id": "quest4", "name": "Quest 4: Explore the World!", "text": "You control six or more lands." },
+        { "id": "quest5", "name": "Quest 5: Defeat the Final Boss!", "text": "You control a Hero that dealt combat damage to a player this turn." }
+      ],
+      "cards": [],
+      "counters": [
+        { "key": "quests", "label": "Quests completed", "perPlayer": true, "max": 5 }
+      ],
+      "statuses": [
+        { "id": "gil", "label": "Reward: Gil", "text": "Create a Treasure token." },
+        { "id": "gysahlGreens", "label": "Reward: Gysahl Greens", "text": "Create a Food token." },
+        { "id": "experiencePoints", "label": "Reward: Experience Points", "text": "Put a +1/+1 counter on a creature you control." },
+        { "id": "eyeDrops", "label": "Reward: Eye Drops", "text": "Scry 2." },
+        { "id": "keyItem", "label": "Reward: Key Item", "text": "Draw a card." },
+        { "id": "phoenixDown", "label": "Reward: Phoenix Down", "text": "Return a creature card from your graveyard to your hand." }
+      ]
+    },
+    {
+      "id": "eoe",
+      "name": "Commander Party: Edge of Eternities",
+      "set": "EOE",
+      "summary": "Five worlds sit unclaimed in the command zone. Claim them as opponents lose life, spend orbit counters, and win by controlling all five.",
+      "board": {
+        "name": "Unclaimed Worlds",
+        "positionLabel": "",
+        "position": false,
+        "setup": "Place all five world cards, world side up, in the Unclaimed Worlds space on the play aid. Worlds are special objects in the command zone that players can control; they aren't permanents and can't be targeted, destroyed or exiled. If a player loses the game, any worlds they control return to the Unclaimed Worlds space. Players need a supply of orbit counters. Each player has these abilities: Alternate win condition - At the beginning of your upkeep, if you control all five worlds, you win the game. At the beginning of your end step, if one or more opponents lost 3 or more life this turn, gain control of an unclaimed world or a world controlled by one of those opponents. Whenever you cast your commander, you get an orbit counter. {3}, Pay an orbit counter: Choose left or right. Each player passes control of a world they control to the next player in the chosen direction. Activate only as a sorcery. (World control is kept by hand for now: move the world tokens in your command zone.)"
+      },
+      "spaces": [
+        { "id": "adagia", "name": "Adagia", "text": "During your turn, whenever you gain control of Adagia and at the beginning of your upkeep, return up to one target permanent card with mana value 3 or less from your graveyard to the battlefield with a finality counter on it." },
+        { "id": "evendo", "name": "Evendo", "text": "During your turn, whenever you gain control of Evendo and at the beginning of your upkeep, create a token that's a copy of target land you control, except it's a 3/3 Beast creature with haste in addition to its other types." },
+        { "id": "kavaron", "name": "Kavaron", "text": "During your turn, whenever you gain control of Kavaron and at the beginning of your upkeep, discover 4." },
+        { "id": "susurSecundi", "name": "Susur Secundi", "text": "During your turn, whenever you gain control of Susur Secundi and at the beginning of your upkeep, look at the top two cards of target opponent's library and exile them face down. You may play those cards for as long as they remain exiled, and mana of any type can be spent to cast them." },
+        { "id": "uthros", "name": "Uthros", "text": "During your turn, whenever you gain control of Uthros and at the beginning of your upkeep, create a tapped token that's a copy of target nontoken creature you control." }
+      ],
+      "cards": [],
+      "counters": [
+        { "key": "orbit", "label": "Orbit counters", "perPlayer": true, "max": 99 }
+      ],
+      "statuses": []
+    },
+    {
+      "id": "tla",
+      "name": "Commander Party: Avatar: The Last Airbender",
+      "set": "TLA",
+      "summary": "Master the four elements in turn to enter the Avatar State. Your marker moves clockwise around the play aid as you master each element.",
+      "board": {
+        "name": "Bending and Avatar State",
+        "positionLabel": "Element",
+        "perPlayer": true,
+        "ring": true,
+        "start": 0,
+        "setup": "Set the play aid in the middle of the play area. At the beginning of the first player's third turn, each player puts their marker on the element closest to them. Whenever a player meets the conditions on their element, they master that element and advance their marker clockwise to the next element. If a player would master an element they already mastered this game, they enter the avatar state instead (a triggered ability; the marker still advances). Whenever you enter the avatar state, add {W}{U}{B}{R}{G}, gain 4 life, draw four cards, put four +1/+1 counters on a creature you control, then that creature deals 4 damage to each opponent."
+      },
+      "spaces": [
+        { "id": "air", "name": "Airbending", "text": "At the beginning of your second main phase, airbend up to two target nonland permanents you control. When you next cast a spell from exile this turn, you master airbending. When you do, exile the top two cards of your library. You may play them until the end of your next turn." },
+        { "id": "water", "name": "Waterbending", "text": "At the beginning of your second main phase, you may waterbend 5. If you do, you master waterbending. When you do, you may cast a spell with mana value 3 or less from your hand without paying its mana cost." },
+        { "id": "earth", "name": "Earthbending", "text": "At the beginning of your combat on your turn, you may earthbend 2. At the beginning of your second main phase, if you attacked with a creature with power 3 or greater this turn, you master earthbending. When you do, put three +1/+1 counters on up to one target creature you control." },
+        { "id": "fire", "name": "Firebending", "text": "At the beginning of combat on your turn, until end of turn, target creature you control gains firebending 2 and \"{1}: This creature gets +1/+0 until end of turn.\" At the beginning of your second main phase, if you spent four or more mana during your combat phase this turn, you master firebending. When you do, you may discard your hand, then draw cards equal to the number of cards you discarded this way." }
+      ],
+      "cards": [],
+      "counters": [],
+      "statuses": []
+    },
+    {
+      "id": "ecl",
+      "name": "Commander Party: Lorwyn Eclipsed",
+      "set": "ECL",
+      "summary": "Journey between Lorwyn and Shadowmoor. Each plane has its own d6 table, its own second hand, and its own mood.",
+      "board": {
+        "name": "Lorwyn-Shadowmoor",
+        "positionLabel": "Plane",
+        "ring": true,
+        "start": 0,
+        "setup": "Place the rules sheet in the center of the play area and use the Lorwyn side of the indicator card to cover the Shadowmoor roll table. Each player draws and mulligans an opening hand as normal, then does so again, setting aside the second hand on the corner of the sheet nearest them. Grab a six-sided die. Players start on Lorwyn. After the first player's third turn begins: at the beginning of combat on your turn, roll a d6 and get the bonus listed for the plane you are on. On a 6, after that effect leaves the stack, all players travel to the other plane: flip the indicator card and each player swaps their hand with the hand stored on the sheet (a commander in hand may be revealed and kept instead). Stored cards can't be discarded, exiled, or otherwise interacted with except by the travel swap."
+      },
+      "spaces": [
+        {
+          "id": "lorwyn",
+          "name": "Lorwyn",
+          "text": "1 - Create a 1/1 colorless Shapeshifter creature token with changeling.\n2 - You gain 3 life.\n3 - Put two +1/+1 counters on up to one target creature.\n4 - You draw a card.\n5 - At end of combat, untap all creatures you control. Spells you cast this turn have convoke.\n6 - Your choice of any other Lorwyn effect; then all players travel to Shadowmoor."
+        },
+        {
+          "id": "shadowmoor",
+          "name": "Shadowmoor",
+          "text": "1 - Create a 1/1 colorless Shapeshifter creature token with changeling.\n2 - Each opponent loses 3 life.\n3 - Put a -1/-1 counter on up to one target creature.\n4 - Each opponent discards a card unless they blight 2.\n5 - Until your next turn, creatures you control gain \"When this creature dies, return it to the battlefield under your owner's control with a -1/-1 counter on it.\"\n6 - Your choice of any other Shadowmoor effect; then all players travel to Lorwyn."
+        }
+      ],
+      "cards": [],
+      "counters": [],
+      "statuses": []
+    },
+    {
+      "id": "tmt",
+      "name": "Commander Party: Teenage Mutant Ninja Turtles",
+      "set": "TMT",
+      "summary": "A Mystery Pizza deck: each player gets a Food Equipment pizza, eats it for life or delivers it with combat damage to flip it for a bonus.",
+      "board": {
+        "name": "Mystery Pizza",
+        "positionLabel": "",
+        "position": false,
+        "setup": "Before the game begins, shuffle the Pizza cards together, Mystery Pizza side face up, to create a Mystery Pizza deck. If a Mystery Pizza card would be put anywhere other than the battlefield, put it on the bottom of the Mystery Pizza deck. At the beginning of your end step, if you don't control a Mystery Pizza, put the top card of the Mystery Pizza deck onto the battlefield under your control. It's a Food Equipment artifact with: \"Whenever equipped creature deals combat damage to a player, you may flip this card. If you do, resolve its effects, then put it on the bottom of the Mystery Pizza deck.\" \"{2}, {T}, Put this Food on the bottom of the Mystery Pizza deck: You gain 3 life.\" \"Equip {1}\""
+      },
+      "spaces": [
+        { "id": "flip1", "name": "Pizza flip 1", "text": "Each opponent loses 3 life and discards a card. You draw a card and gain 3 life." },
+        { "id": "flip2", "name": "Pizza flip 2", "text": "Put a shield counter on target creature you control. It becomes a Turtle in addition to its other types for as long as it has a shield counter on it." },
+        { "id": "flip3", "name": "Pizza flip 3", "text": "Create three 1/1 black Ninja creature tokens." },
+        { "id": "flip4", "name": "Pizza flip 4", "text": "Look at the top two cards of your library. Cloak one of them. Then put the other on top of your library or into your graveyard." },
+        { "id": "flip5", "name": "Pizza flip 5", "text": "You and defending player may each search their libraries for a basic land card, put it onto the battlefield under their control tapped, then shuffle." },
+        { "id": "flip6", "name": "Pizza flip 6", "text": "The owner of target creature shuffles it into their library, then reveals cards from the top of their library until they reveal a creature card. They put that card onto the battlefield and the rest on the bottom of their library in a random order." },
+        { "id": "flip7", "name": "Pizza flip 7", "text": "For each opponent, goad up to one target creature that player controls." },
+        { "id": "flip8", "name": "Pizza flip 8", "text": "Mill three cards. Choose up to one permanent card in your graveyard and put it into your hand. Then defending player mills three cards. They choose up to one permanent card in their graveyard and put it into their hand." },
+        { "id": "flip9", "name": "Pizza flip 9", "text": "You and defending player may each discard their hand and draw four cards. If defending player discards their hand this way, this card deals 4 damage to them." },
+        { "id": "flip10", "name": "Pizza flip 10", "text": "Untap all creatures you control." }
+      ],
+      "cards": [],
+      "counters": [],
+      "statuses": []
+    },
+    {
+      "id": "sos",
+      "name": "Commander Party: Secrets of Strixhaven",
+      "set": "SOS",
+      "summary": "Join a college, get prepared, and cast its curriculum spells. Cast all three and the college's thesis turns on for you.",
+      "board": {
+        "name": "Attending Classes",
+        "positionLabel": "",
+        "position": false,
+        "setup": "At the start of the game, each player chooses one of the five colleges to join (multiple players may choose the same; your college is not restricted by your commander's color identity). At the beginning of your end step, you become prepared if one of these happened this turn: you attacked with two or more creatures; you cast two or more non-prepare spells; or an opponent lost 3 or more life. When you become prepared, choose one of your college's spells and create a copy of it in exile. You may cast the copy for as long as you're prepared, and once you do, you stop being prepared. Whenever you cast a prepare spell from your college, mark that you have cast it. Then if each of your college's prepare spells has been marked, that college's thesis is active for you."
+      },
+      "spaces": [],
+      "cards": [
+        {
+          "id": "silverquill",
+          "name": "Silverquill",
+          "subtitle": "College",
+          "text": "BASIC CURRICULUM - ELECTIVES {1}, Sorcery: Search your library for a basic land card, reveal it, put it into your hand, then shuffle.\nINTRO TO WRITING - OPENING STATEMENT {2}, Sorcery: Create a 1/1 white and black Inkling creature token with flying. If this spell is the first spell you've cast this turn, create a tapped Treasure token.\nRHETORIC 301 - PERSUASIVE ARGUMENT {3}, Sorcery: Each player puts two +1/+1 counters on a creature with the greatest power among creatures that player controls. Goad those creatures.\nTHESIS: Whenever you attack with one or more creatures, put a +1/+1 counter on each of them. When you do, untap target attacking creature."
+        },
+        {
+          "id": "prismari",
+          "name": "Prismari",
+          "subtitle": "College",
+          "text": "BASIC CURRICULUM - ELECTIVES {1}, Sorcery: Search your library for a basic land card, reveal it, put it into your hand, then shuffle.\nINTRO TO FINE ARTS - PORTRAITURE {4}, Sorcery: Create a token that's a copy of target creature you control.\nFUNDAMENTALS OF MUSIC - CHORUS COMPOSITION {2}, Sorcery: Target instant or sorcery card in your graveyard gains flashback until end of turn. Its flashback cost is equal to its mana cost.\nTHESIS: At the beginning of your end step, discover 5."
+        },
+        {
+          "id": "witherbloom",
+          "name": "Witherbloom",
+          "subtitle": "College",
+          "text": "BASIC CURRICULUM - ELECTIVES {1}, Sorcery: Search your library for a basic land card, reveal it, put it into your hand, then shuffle.\nINTRO TO BIOLOGY - DISSECTION {2}, Sorcery: Sacrifice a creature. If you do, you draw two cards and gain 2 life.\nADVANCED CHEMISTRY - COLLECT SPECIMENS {5}, Sorcery: You gain 3 life. Then create X 1/1 black and green Pest creature tokens with \"Whenever this token attacks, you gain 1 life,\" where X is the amount of life you gained this turn.\nTHESIS: At the beginning of your end step, you gain 2 life. When you do, put X +1/+1 counters on target creature, where X is the amount of life you gained this turn."
+        },
+        {
+          "id": "lorehold",
+          "name": "Lorehold",
+          "subtitle": "College",
+          "text": "BASIC CURRICULUM - ELECTIVES {1}, Sorcery: Search your library for a basic land card, reveal it, put it into your hand, then shuffle.\nBEST EXCAVATION PRACTICES - EXCAVATE {2}, Sorcery: Mill three cards. Create a tapped Treasure token for each land card milled this way.\nSTRATEGIES OF ANCIENT WAR - ANCIENT COMBAT {3}, Sorcery: Return target nonland permanent card with mana value 3 or less from your graveyard to the battlefield with a finality counter on it. It gains haste until end of turn.\nTHESIS: At the beginning of combat on your turn, target creature you control gains first strike and gets +X/+0 until end of turn, where X is the number of permanent cards in your graveyard."
+        },
+        {
+          "id": "quandrix",
+          "name": "Quandrix",
+          "subtitle": "College",
+          "text": "BASIC CURRICULUM - ELECTIVES {1}, Sorcery: Search your library for a basic land card, reveal it, put it into your hand, then shuffle.\nINTRO TO MATHEMATICS - MAGICAL ADDITION {2}, Sorcery: Put two +1/+1 counters on target creature.\nADVANCED GEOMETRY - FRACTALIZE {3}, Sorcery: Create a 0/0 green and blue Fractal creature token. Put X +1/+1 counters on it, where X is the number of counters among non-Fractal creatures you control.\nTHESIS: At the beginning of combat on your turn, put a +1/+1 counter on target permanent, then double the number of each kind of counter on that permanent."
+        }
+      ],
+      "counters": [
+        { "key": "curriculum", "label": "College spells cast", "perPlayer": true, "max": 3 }
+      ],
+      "statuses": [
+        { "id": "prepared", "label": "Prepared", "text": "You may cast a copy of one of your college's spells from exile; doing so ends prepared." }
+      ]
+    },
+    {
+      "id": "msh",
+      "name": "Commander Party: Marvel Super Heroes",
+      "set": "MSH",
+      "summary": "Pick a Super Hero, roll the Infinity Stones each end step, and collect infinity counters: at three, your hero's Infinity ability turns on.",
+      "board": {
+        "name": "Infinity Stones",
+        "positionLabel": "",
+        "position": false,
+        "setup": "Set the Super Heroes in the middle of the table. Starting with the youngest player and going clockwise, each player chooses a Super Hero and places it in the command zone; the rest are set aside. Put the Infinity Stone chart in the center of the table. Starting on the third turn of the player who goes first, the Stones become active: at the beginning of each player's end step, that player rolls a d6 to determine which Stone's effect happens. Each Stone requires something to reap its reward; if you successfully follow its first instruction, an ability triggers (players may respond). As it resolves, put an infinity counter on your Super Hero and enjoy the Stone's benefit. Super Hero cards aren't permanents and can't be removed, destroyed or otherwise vanquished. Infinity counters are only added by the Stone chart (proliferate won't work). Each Super Hero has a first ability that is always active and an Infinity ability that turns on at three infinity counters."
+      },
+      "spaces": [
+        { "id": "mind", "name": "1 - Mind", "text": "Discard two cards. When you discard one or more cards this way, put an infinity counter on your Super Hero, then draw two cards." },
+        { "id": "reality", "name": "2 - Reality", "text": "Exile a nonland, nontoken, noncommander permanent you control. When you do, put an infinity counter on your Super Hero, then reveal the top card of your library. If it's a permanent card, put it onto the battlefield tapped." },
+        { "id": "space", "name": "3 - Space", "text": "Return a nonland permanent you control to its owner's hand. When you do, put an infinity counter on your Super Hero, then you may put a permanent card with lesser mana value than the permanent returned this way from your hand onto the battlefield." },
+        { "id": "power", "name": "4 - Power", "text": "Tap an untapped creature you control with power 4 or greater. When you do, put an infinity counter on your Super Hero, then put two +1/+1 counters on the creature tapped this way." },
+        { "id": "time", "name": "5 - Time", "text": "Choose a nontoken artifact or nontoken creature you control. Tap it, then put two stun counters on it. When you do, put an infinity counter on your Super Hero and untap up to four other permanents you control." },
+        { "id": "soul", "name": "6 - Soul", "text": "Sacrifice a noncommander creature. When you do, put an infinity counter on your Super Hero, then return another creature card with lesser mana value than the sacrificed creature's from your graveyard to the battlefield." }
+      ],
+      "cards": [
+        { "id": "captainAmerica", "name": "Captain America", "subtitle": "Super Hero", "text": "Whenever you attack, put a shield counter on target attacking creature.\nInfinity - If you would put a shield counter on a creature you control, put an indestructible counter on that creature instead." },
+        { "id": "blackPanther", "name": "Black Panther", "subtitle": "Super Hero", "text": "At the beginning of combat on your turn, put a +1/+1 counter on target creature you control.\nInfinity - Until end of turn, that creature also gains trample and gets +X/+X, where X is its power." },
+        { "id": "blackWidow", "name": "Black Widow", "subtitle": "Super Hero", "text": "Whenever you mill one or more cards, draw a card. This ability triggers only once each turn.\nInfinity - At the beginning of your end step, if you attacked this turn, return target creature card from your graveyard to the battlefield." },
+        { "id": "antMan", "name": "Ant-Man", "subtitle": "Super Hero", "text": "At the beginning of combat on your turn, target creature you control can't be blocked this combat.\nInfinity - {1}: Target creature you control has base power and toughness 5/5 until end of turn. Activate only as a sorcery." },
+        { "id": "ironMan", "name": "Iron Man", "subtitle": "Super Hero", "text": "At the beginning of your end step, draw a card if an artifact entered the battlefield under your control this turn.\nInfinity - At the beginning of combat on your turn, target creature you control gets +1/+1 until end of turn for each artifact you control." },
+        { "id": "hulk", "name": "Hulk", "subtitle": "Super Hero", "text": "Creatures you control get +1/+0.\nInfinity - Creatures you control get an additional +2/+0." }
+      ],
+      "counters": [
+        { "key": "infinity", "label": "Infinity counters", "perPlayer": true, "max": 3 }
+      ],
+      "statuses": []
+    },
+    {
+      "id": "hob",
+      "name": "Commander Party: The Hobbit",
+      "set": "HOB",
+      "summary": "Travel from The Shire to the Lonely Mountain. At each location, each player picks one of its two effects at upkeep; then the group moves on.",
+      "board": {
+        "name": "Travel to Lonely Mountain",
+        "positionLabel": "Location",
+        "ring": false,
+        "start": 0,
+        "setup": "Shuffle the Hoard Deck. Put a marker on The Shire to track the group's progress. At the beginning of each player's upkeep, that player chooses one effect from the current location on the map. Then if every player has started a turn at the current location, move the marker to the next location. Once the group reaches The Lonely Mountain, they stay there until the end of the game."
+      },
+      "spaces": [
+        { "id": "shire", "name": "The Shire - An Unexpected Party", "text": "Choose one:\n• Create a Food token.\n• Create a 1/1 red Dwarf creature token." },
+        { "id": "trollshaws", "name": "The Trollshaws - Cave of Plunder", "text": "Choose one:\n• Create a Treasure token.\n• Create a colorless Equipment artifact token named Sword with \"Equipped creature gets +1/+1\" and equip {1}." },
+        { "id": "rivendell", "name": "Rivendell - Consult the Elves", "text": "Choose one:\n• Target creature gets +2/+2 and gains vigilance until end of turn.\n• Scry 1." },
+        { "id": "mistyMountains", "name": "The Misty Mountains - Above or Below", "text": "Choose one:\n• Create two 1/1 red Goblin creature tokens.\n• Target creature can't be blocked this turn." },
+        { "id": "mirkwood", "name": "Mirkwood - Spiders and Spies", "text": "Choose one:\n• Put two +1/+1 counters, a reach counter, and a deathtouch counter on target creature.\n• Draw a card." },
+        { "id": "lonelyMountain", "name": "The Lonely Mountain - Steal from Smaug", "text": "At the beginning of your upkeep, draw the top card of the Hoard Deck. Then roll a six-sided die.\n• You lose 4 life.\n• Each opponent loses 2 life.\n• Create Smaug, a legendary 4/4 red Dragon creature token with flying and haste.\n(The die-face mapping is not publicly documented.)" }
+      ],
+      "cards": [],
+      "counters": [],
+      "statuses": []
+    },
+    {
+      "id": "dbl",
+      "name": "Commander Party: Innistrad: Double Feature",
+      "set": "DBL",
+      "summary": "The first Commander Party: pick a faction, follow the story board, and advance your faction along a spiral track of bonuses.",
+      "board": {
+        "name": "Hands Across Innistrad",
+        "positionLabel": "",
+        "position": false,
+        "setup": "One dry-erase poster is the event's gameboard: a spiral track winding inward with the four faction names in the corners. Throughout the event a video guiding the players through the story asks the player with the most of a resource to raise their faction card; the faction with the most raised cards moves forward a space, and each space provides an in-game bonus for all players in that faction. The individual resources, exact movement rules, starting positions and ending conditions were explained only in the Event Video and are not publicly documented."
+      },
+      "spaces": [
+        { "id": "pump", "name": "+1/+1", "text": "Put a +1/+1 counter on a creature you control." },
+        { "id": "draw", "name": "+1", "text": "Draw a card." },
+        { "id": "skull", "name": "Skull", "text": "Return a card from your graveyard to your hand." },
+        { "id": "command", "name": "Command", "text": "Gain all three effects." }
+      ],
+      "cards": [
+        { "id": "gavonyCathars", "name": "Gavony Cathars", "subtitle": "Faction", "text": "Full-art faction card with a flavour description only; it carries no rules text.", "documented": false },
+        { "id": "voldarenVampires", "name": "Voldaren Vampires", "subtitle": "Faction", "text": "Full-art faction card with a flavour description only; it carries no rules text.", "documented": false },
+        { "id": "dawnhartCoven", "name": "The Dawnhart Coven", "subtitle": "Faction", "text": "Full-art faction card with a flavour description only; it carries no rules text.", "documented": false },
+        { "id": "tovalarsHowlpack", "name": "Tovalar's Howlpack", "subtitle": "Faction", "text": "Full-art faction card with a flavour description only; it carries no rules text.", "documented": false }
+      ],
+      "counters": [
+        { "key": "track", "label": "Spaces advanced", "max": 99 }
+      ],
+      "statuses": []
+    },
+    {
+      "id": "dmu",
+      "name": "Commander Party: Dominaria United",
+      "set": "DMU",
+      "summary": "The first Terisaire event: fold corners of your party card to pay life instead of coloured mana, and scratch off the map.",
+      "board": {
+        "name": "Terisaire Region Poster",
+        "positionLabel": "",
+        "position": false,
+        "setup": "Each player gets a party card and a promo; display the poster and set a 120-minute timer. You can give in to Phyrexian temptation and use the powers on the party card during your turn as long as you have an unfolded corner left to fold. The first person to lose any game scratches one square; the first person to have all four corners folded scratches another. At the end of the event, tally the corners unfolded at each table and use the chart to reveal A, B and C. Then a party card is added to the map."
+      },
+      "spaces": [
+        { "id": "one", "name": "Square 1", "text": "If you're a player with the lowest life total, you may unfold a corner of your party card." },
+        { "id": "two", "name": "Square 2", "text": "If you're a player who controls the fewest creatures, you may unfold a corner of your party card." },
+        { "id": "three", "name": "Square 3", "text": "If your opponents control 9 or more total creatures, you may unfold a corner of your party card." }
+      ],
+      "cards": [
+        {
+          "id": "partyCard",
+          "name": "Party Card",
+          "subtitle": "Bookmark",
+          "text": "Once each turn, you may fold an unfolded corner of this faction card. If you do, the next time you cast a creature spell from your hand this turn, for each colored mana symbol in its mana cost, pay 2 life rather than pay that mana.\nWhenever a Commander attacks you, you lose 1 life for each folded corner on this faction card."
+        }
+      ],
+      "counters": [
+        { "key": "corners", "label": "Folded corners", "perPlayer": true, "max": 4 }
+      ],
+      "statuses": []
+    },
+    {
+      "id": "bro",
+      "name": "Commander Party: The Brothers' War",
+      "set": "BRO",
+      "summary": "Choose Mishra or Urza, perfect your fighter for +1/+1 counters and perfection counters, and scratch the shared Terisaire poster.",
+      "board": {
+        "name": "Terisaire Region Poster",
+        "positionLabel": "",
+        "position": false,
+        "setup": "Use the poster from the Dominaria United event. If you did not host that event, scratch off 2 of the 3 squares and octagons A and B first. 120-minute timer. Pass out two Mishra and two Urza Faction Cards per table (remove or add one randomly for odd counts) and let players decide who gets which. Each faction can perfect and compare its fighters: perfecting adds a perfection counter to your Faction Card and a +1/+1 counter on a creature you control; comparing lets you draw a card or gain life while an opponent loses life, depending on which brother you align with. 4 perfection counters = one triangle scratch-off."
+      },
+      "spaces": [
+        { "id": "seven", "name": "Triangle 7", "text": "If you're a player allied with Mishra, you may add a perfection counter to your Faction Card." },
+        { "id": "eight", "name": "Triangle 8", "text": "If you're a player allied with Urza, you may add a perfection counter to your Faction Card." }
+      ],
+      "cards": [
+        { "id": "mishra", "name": "Mishra", "subtitle": "Faction", "text": "Faction card text is not publicly documented. Perfect your fighter to gain perfection counters and +1/+1 counters; compare fighters to draw or drain.", "documented": false },
+        { "id": "urza", "name": "Urza", "subtitle": "Faction", "text": "Faction card text is not publicly documented. Perfect your fighter to gain perfection counters and +1/+1 counters; compare fighters to draw or drain.", "documented": false }
+      ],
+      "counters": [
+        { "key": "perfection", "label": "Perfection counters", "perPlayer": true, "max": 99 }
+      ],
+      "statuses": []
+    },
+    {
+      "id": "one",
+      "name": "Commander Party: Phyrexia: All Will Be One",
+      "set": "ONE",
+      "summary": "Choose a Praetor, collect Compleation counters, and scratch the Terisaire poster as the Phyrexian invasion spreads.",
+      "board": {
+        "name": "Terisaire Region Poster",
+        "positionLabel": "",
+        "position": false,
+        "setup": "Each player gets a promo and chooses a Praetor faction card. 120-minute timer. Compleation counters go on your faction card; reaching 9 = one oval scratch-off. The first person to lose any game and the first to 9 Compleation counters each scratch a location; a scratched location may grant bonus Compleation counters. At 45 minutes, conditions from revealed map numbers are announced; for each condition met, draw a card immediately. At the end, tally Praetor winners: 2 or fewer different Praetors with a victory -> G and H; 3-4 -> H and I; all -> G, H and I."
+      },
+      "spaces": [
+        { "id": "twelve", "name": "Oval 12", "text": "If there are two or fewer colors among permanents you control you may add a Compleation counter to your faction card." },
+        { "id": "thirteen", "name": "Oval 13", "text": "If there are three or more colors among permanents you control you may add a Compleation counter to your faction card." },
+        { "id": "fourteen", "name": "Oval 14", "text": "If you have 20 or fewer life, you may add two Compleation counters to your faction card." }
+      ],
+      "cards": [
+        { "id": "eleshNorn", "name": "Elesh Norn", "subtitle": "Praetor", "text": "Praetor faction card text is not publicly documented. Add Compleation counters to unlock new powers and abilities.", "documented": false },
+        { "id": "jinGitaxias", "name": "Jin-Gitaxias", "subtitle": "Praetor", "text": "Praetor faction card text is not publicly documented. Add Compleation counters to unlock new powers and abilities.", "documented": false },
+        { "id": "sheoldred", "name": "Sheoldred", "subtitle": "Praetor", "text": "Praetor faction card text is not publicly documented. Add Compleation counters to unlock new powers and abilities.", "documented": false },
+        { "id": "urabrask", "name": "Urabrask", "subtitle": "Praetor", "text": "Praetor faction card text is not publicly documented. Add Compleation counters to unlock new powers and abilities.", "documented": false },
+        { "id": "vorinclex", "name": "Vorinclex", "subtitle": "Praetor", "text": "Praetor faction card text is not publicly documented. Add Compleation counters to unlock new powers and abilities.", "documented": false }
+      ],
+      "counters": [
+        { "key": "compleation", "label": "Compleation counters", "perPlayer": true, "max": 99 }
+      ],
+      "statuses": []
+    },
+    {
+      "id": "mkm",
+      "name": "Commander Party: Murders at Karlov Manor",
+      "set": "MKM",
+      "summary": "A murder-mystery: each player secretly picks two Ravnica guilds, then asks the player on their left yes/no questions to solve the case.",
+      "board": {
+        "name": "Case File",
+        "positionLabel": "",
+        "position": false,
+        "setup": "Each player folds their Party Card (Case File) along the dotted line and secretly circles two different Ravnica guilds. At the end of each turn, if a commander has been cast this game, ask the opponent to your left a yes-or-no question about their two guilds. If the answer is yes, choose a Retainer. If your question correctly guesses both guilds, instead claim the Reward: you've solved the case and no longer ask questions at the end of your turn."
+      },
+      "spaces": [],
+      "cards": [
+        {
+          "id": "caseFile",
+          "name": "Case File",
+          "subtitle": "Party card",
+          "text": "RAVNICA GUILDS: Circle two different guilds before the game begins (Azorius, Boros, Dimir, Golgari, Gruul, Izzet, Orzhov, Rakdos, Selesnya, Simic).\nINVESTIGATION RULES: At the end of each turn, if a Commander has been cast this game, ask the opponent to your left a yes-or-no question about their two guilds. If the answer is yes, choose a Retainer on the Retainers & Rewards page. If your question correctly guesses both guilds, instead claim the Reward! You've solved the case and no longer ask questions at the end of your turn.\nRETAINERS: Greatest Gumshoe - Investigate. Sly Sleuth - Surveil 1.\nREWARD: Exile cards from the top of your library until you reveal two nonland cards. You may cast spells from among the exiled cards without paying their mana costs. Then put all cards exiled this way that weren't cast into your hand."
+        }
+      ],
+      "counters": [
+        { "key": "retainers", "label": "Retainers taken", "perPlayer": true, "max": 99 },
+        { "key": "solved", "label": "Case solved", "perPlayer": true, "max": 1 }
+      ],
+      "statuses": []
+    }
+  ]
+}

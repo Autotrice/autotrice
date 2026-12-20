@@ -522,6 +522,9 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
             continue; // checked when the targets are read (readLinkTargets)
         } else if (passive.contains(key)) {
             continue;
+        } else if (key == QLatin1String("ConditionCheckSVar") || key == QLatin1String("ConditionSVarCompare") ||
+                   key == QLatin1String("OrOtherConditionSVarCompare")) {
+            continue; // the resolver's generic gate, judged by script_support for every registered family
         } else if (key == QLatin1String("Triggers")) {
             parseTriggers(spec, value, svars);
         } else if (key == QLatin1String("Abilities")) {

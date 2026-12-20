@@ -8,6 +8,7 @@ set(PROTO_FILES
     color.proto
     command_attach_card.proto
     command_change_zone_properties.proto
+    command_commander_party.proto
     command_concede.proto
     command_create_arrow.proto
     command_create_counter.proto
@@ -259,6 +260,7 @@ set(PROTO_FILES
     serverinfo_mana_pool.proto
     serverinfo_cardcounter.proto
     serverinfo_chat_message.proto
+    serverinfo_commander_party.proto
     serverinfo_counter.proto
     serverinfo_deck_share_item.proto
     serverinfo_deck_share_summary.proto

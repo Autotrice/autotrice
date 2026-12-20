@@ -33,6 +33,7 @@ line there when you reserve one.
 | | 1365 | `Command_SetCardPrinting` |
 | | 1366 | `Command_ProposeShortcut` |
 | | 1367 | `Command_StopShortcut` |
+| | 1368 | `Command_CommanderParty` |
 | `extend Response` | 1300 | `Response_ValidTargets` |
 | | 1305 | `Response_CardSupport` |
 | | 1310 | `Response_TapForMana` (`TAP_FOR_MANA`) |
@@ -100,6 +101,7 @@ line there when you reserve one.
 | | 35 | `extra_phases` |
 | `ServerInfo_PlayerProperties` field | 15, 16 | `dungeons_completed_count`, `completed_dungeons` |
 | | 18 | `shared_address_count` (SHARED-IP) |
+| | 40 | `commander_party` |
 | `Command_ResolveCard` field | 2 | `face_name` |
 | `Command_FlipCard` field | 5 | `pay_cost` (KW-MORPH) |
 | `ServerInfo_Game` field | 25 | `rules_capabilities` |
@@ -166,3 +168,4 @@ extendee, so the same number may appear under different extendees.
 - U6S-VALID-MINMAX (train-u6s-validtargets-minmax, 2026-12-18): message-local only: Response_ValidTargets fields 6 `min_targets`, 7 `max_targets`. No global numbers.
 - SHARED-IP (shared-ip, 2026-12-18): message-local only: ServerInfo_PlayerProperties field 18 `shared_address_count`. No global numbers.
 - DRAFT-COMMANDER (draft-commander, 2026-12-18): Command_CreateGame field 19 `draft_event`; ServerInfo_Game field 22 `draft_event`; RoomCommand ext 1007-1010 `Command_DraftStart`/`SubmitPacks`/`Pick`/`Status`; Response ext 1118 `Response_Draft` (DRAFT); GameEvent ext 2055 `Event_DraftStarted`, 2056 `Event_DraftState`. Message-local: the draft messages' fields and `Response_Draft.Status`. No others.
+- COMMANDER-PARTY (commander-party, 2026-12-19): GameCommand ext 1368 `Command_CommanderParty` (COMMANDER_PARTY); Event_GameStateChanged field 40 `commander_party`; Command_CreateGame field 26 `commander_party_ruleset`; ServerInfo_Game field 26 `commander_party_ruleset`; ServerInfo_Room field 13 `commander_party_rulesets`; new serverinfo_commander_party.proto (message-local). No others.

@@ -1,0 +1,36 @@
+syntax = "proto2";
+import "game_commands.proto";
+
+// Commander Party: the table's actions on the party cards and the shared play aid.
+// Every action is refused in a game without a Commander Party ruleset, and each
+// changes only what it names: a counter can't go below its minimum, and a party
+// card can be chosen once.
+message Command_CommanderParty {
+    enum PartyAction {
+        // Pick a party card. The card is dealt to the sender and can be chosen once.
+        CHOOSE_CARD = 1;
+        // Put the play aid's position token on a space (SET_POSITION uses amount).
+        SET_POSITION = 2;
+        // Move the position token by amount spaces, wrapping around the board.
+        ADVANCE_POSITION = 3;
+        // Set a shared counter by delta (SET_COUNTER: counter_key, amount).
+        SET_COUNTER = 4;
+        // Set one player's counter by delta (SET_PLAYER_COUNTER: player_id, counter_key, amount).
+        SET_PLAYER_COUNTER = 5;
+        // Set one player's status (SET_STATUS: player_id, status_id).
+        SET_STATUS = 6;
+        // Move counters from the shared pool to a player's counter (MOVE_COUNTERS:
+        // counter_key, target_counter_key, player_id, amount; a negative amount moves all).
+        MOVE_COUNTERS = 7;
+    }
+    extend GameCommand {
+        optional Command_CommanderParty ext = 1368;
+    }
+    optional PartyAction action = 1;
+    optional string card_id = 2;
+    optional sint32 amount = 3;
+    optional string counter_key = 4;
+    optional string target_counter_key = 5;
+    optional sint32 player_id = 6 [default = -1];
+    optional string status_id = 7;
+}

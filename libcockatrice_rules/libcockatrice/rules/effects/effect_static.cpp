@@ -10,6 +10,7 @@
 
 #include "../ability_grant.h"
 #include "../cant_prevent_static.h"
+#include "../cant_target.h"
 #include "../cast_restriction.h"
 #include "../combat_restriction.h"
 #include "../cost_modifier.h"
@@ -20,6 +21,7 @@
 #include "../keyword_grant.h"
 #include "../land_play_static.h"
 #include "../life_static.h"
+#include "../lose_abilities.h"
 #include "../mana_ability.h"
 #include "../mana_convert_spec.h"
 #include "../play_permission_static.h"
@@ -1453,7 +1455,10 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     }
     // One or several statics, comma separated; the effect runs only when every one of them is evaluable.
     const QStringList staticNames = named.split(QLatin1Char(','), Qt::SkipEmptyParts);
-    if (staticNames.isEmpty() || staticNames.size() > 8) {
+    // An emblem may hold a dozen clauses in one link; the entry keeps them all, so the cap only guards a runaway
+    // script, not a server limit.
+    constexpr int kMaxEffectStatics = 32;
+    if (staticNames.isEmpty() || staticNames.size() > kMaxEffectStatics) {
         spec.reasons.append(QStringLiteral("static:count"));
         return spec;
     }
@@ -1575,7 +1580,8 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         bool usable = false;
         bool anyReason = false;
         const PtStatic pt = PtStatic::parse(ability, svars);
-        if (pt.kind == PtStatic::Additive && !pt.defining && pt.reasons.isEmpty()) {
+        // Additive and Set P/T are both applied by server_pt_statics to an Effect's statics (Set is layer 7b).
+        if ((pt.kind == PtStatic::Additive || pt.kind == PtStatic::Set) && !pt.defining && pt.reasons.isEmpty()) {
             usable = true;
         } else if (pt.kind != PtStatic::None) {
             spec.reasons.append(QStringLiteral("static:pt"));
@@ -1590,7 +1596,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 types.unsupported.removeAll(
                     QStringLiteral("param:Continuous.RemoveLandTypes")); // the server runs it beside AddType
             }
-            if (types.supported() && !types.chosenType && types.station == 0 && !types.condition.conditional &&
+            // A gate is measured by the server when it applies the grant (server_rules_support), so only what the
+            // grant itself can't express stays out; a chosen type or a station count reads the Effect's source card.
+            if (types.supported() && !types.chosenType && types.station == 0 &&
                 !ability.has(QStringLiteral("AffectedDefined"))) {
                 usable = true;
             } else {
@@ -1598,13 +1606,29 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 anyReason = true;
             }
         }
+        // PLAYER-HEXPROOF: `Affected$ You | AddKeyword$ Hexproof|Shroud|Protection:...` is read by the server's
+        // target-legality check for an Effect's statics too (server_cant_target.cpp playerKeywordRefusal).
+        const PlayerKeywordStatic playerKeyword = PlayerKeywordStatic::parse(ability);
+        const bool playerKeywordRead = playerKeyword.supported();
         const KeywordGrant grant = KeywordGrant::parse(ability, svars);
         if (grant.present) {
-            if (grant.supported()) {
-                usable = true;
-            } else {
+            QStringList grantReasons = grant.unsupported;
+            if (playerKeywordRead) {
+                // The `You` part of Affected$ is the player's, and the protection keywords are read above; the
+                // permanent parts (a mixed `You,Creature.YouCtrl`) keep their own reasons.
+                grantReasons.removeAll(QStringLiteral("valid:You"));
+                grantReasons.removeAll(QStringLiteral("valid:Player"));
+                grantReasons.removeIf(
+                    [](const QString &why) { return why.startsWith(QLatin1String("keyword:Protection:")); });
+            }
+            if (!grantReasons.isEmpty() || grant.keywords.isEmpty()) {
                 spec.reasons.append(QStringLiteral("static:keyword"));
+                for (const QString &why : grantReasons) {
+                    spec.reasons.append(QStringLiteral("static:keyword:") + why);
+                }
                 anyReason = true;
+            } else {
+                usable = true;
             }
         }
         const CombatRestriction restriction = CombatRestriction::parse(ability);
@@ -1615,8 +1639,11 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 QStringLiteral("Self|Remembered|Imprinted|Chosen|Target|Triggered|EffectSource"));
             const bool unlessReadable = restriction.unlessDefender.isEmpty() ||
                                         !ability.param(QStringLiteral("UnlessDefender")).contains(needsMore);
+            // A Declares* gate is judged by the declaration override with no face to read its SVars from, so a
+            // conditional one never applies: it stays manual here.
             const bool gateReadable =
-                !restriction.condition.conditional || gateReadsTableOnly(ability, restriction.condition, svars);
+                !restriction.condition.conditional || (restriction.kind != CombatRestriction::Declares &&
+                                                       gateReadsTableOnly(ability, restriction.condition, svars));
             if (restriction.isSupported() && unlessReadable && gateReadable && restriction.manualModes.isEmpty()) {
                 usable = true;
             } else if (!restriction.manualModes.isEmpty()) {
@@ -1723,6 +1750,29 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 }
                 anyReason = true;
             }
+        }
+        // LOSE-ABILITIES: `RemoveAllAbilities$ True` is read from an Effect's statics too (server_lost_abilities).
+        const LoseAbilitiesStatic loseAbilities = LoseAbilitiesStatic::parse(ability, svars);
+        if (loseAbilities.present) {
+            if (loseAbilities.supported()) {
+                usable = true;
+            } else {
+                spec.reasons.append(QStringLiteral("static:lose-abilities"));
+                for (const QString &why : loseAbilities.unsupported) {
+                    spec.reasons.append(QStringLiteral("static:lose-abilities:") + why);
+                }
+                anyReason = true;
+            }
+        }
+        // A Continuous line with only descriptive keys asks for nothing: there is no effect to run.
+        if (!usable && !anyReason && ability.api == QLatin1String("Continuous")) {
+            usable = std::all_of(ability.params.cbegin(), ability.params.cend(), [](const auto &param) {
+                const QString &key = param.first;
+                return key == QLatin1String("Mode") || key == QLatin1String("Description") ||
+                       key == QLatin1String("Secondary") || key == QLatin1String("Affected") ||
+                       key == QLatin1String("AffectedDefined") || key == QLatin1String("AffectedZone") ||
+                       key == QLatin1String("EffectZone") || StaticCondition::isGateKey(key) || isIgnoredParam(key);
+            });
         }
         if (!usable && !anyReason) {
             spec.reasons.append(QStringLiteral("static:mode.") + ability.api);

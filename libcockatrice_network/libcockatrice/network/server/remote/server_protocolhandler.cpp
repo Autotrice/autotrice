@@ -66,6 +66,7 @@ static constexpr qint64 kAuthNonceLifetimeSeconds = 60;
 #include <libcockatrice/protocol/pb/response_login.pb.h>
 #include <libcockatrice/protocol/pb/response_prerelease_pool.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rules/commander_party.h>
 #include <libcockatrice/utility/string_limits.h>
 #include <qlogging.h>
 #include <string>
@@ -275,6 +276,9 @@ Response::ResponseCode Server_ProtocolHandler::processSessionCommandContainer(co
                 case SessionCommand::PRERELEASE_POOL_CLEAR:
                     resp = cmdPrereleasePoolClear(sc.GetExtension(Command_PrereleasePoolClear::ext), rc);
                     break;
+                case SessionCommand::PRERELEASE_POOL_UPDATE:
+                    resp = cmdPrereleasePoolUpdate(sc.GetExtension(Command_PrereleasePoolUpdate::ext), rc);
+                    break;
                 case SessionCommand::QUERY_CARD_SUPPORT_BATCH:
                     resp = cmdQueryCardSupportBatch(sc.GetExtension(Command_QueryCardSupportBatch::ext), rc);
                     break;
@@ -334,6 +338,18 @@ Response::ResponseCode Server_ProtocolHandler::processRoomCommandContainer(const
             case RoomCommand::PRERELEASE_SET_RESULT:
                 resp = cmdPrereleaseSetResult(sc.GetExtension(Command_PrereleaseSetResult::ext), room, rc);
                 break;
+            case RoomCommand::PRERELEASE_TRADING_WINDOW: {
+                const Command_PrereleaseTradingWindow &window = sc.GetExtension(Command_PrereleaseTradingWindow::ext);
+                const QSharedPointer<Server_PrereleaseEvent> event = room->getPrereleaseEvent(window.event_id());
+                if (authState == NotLoggedIn) {
+                    resp = Response::RespLoginNeeded;
+                } else if (!event) {
+                    resp = Response::RespNameNotFound;
+                } else {
+                    resp = event->setTradingWindow(QString::fromStdString(userInfo->name()), window.open());
+                }
+                break;
+            }
             case RoomCommand::DRAFT_START:
                 resp = cmdDraftStart(sc.GetExtension(Command_DraftStart::ext), room, rc);
                 break;
@@ -1242,6 +1258,13 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
     if (automateCardEffects && !server->getCardScriptLibrary()) {
         return Response::RespFunctionNotAllowed; // never silently create a manual game instead
     }
+    const QString commanderPartyRuleset = QString::fromStdString(cmd.commander_party_ruleset());
+    if (!commanderPartyRuleset.isEmpty()) {
+        // Commander Party layers onto Commander rules; an unknown id is refused, never ignored.
+        if (!commanderRules || rules::party::findRuleset(commanderPartyRuleset) == nullptr) {
+            return Response::RespInvalidCommand;
+        }
+    }
     // A draft event is not Commander by itself: Draft Commander sends Commander rules and 40 life, a regular
     // draft does not (Dan 2026-12-19: group Commander draft with sealed, keep regular draft separate).
     int startingLifeTotal =
@@ -1289,7 +1312,8 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
                       .prereleasePodSize = eventPodSize,
                       .prereleaseRoundMinutes = eventRoundMinutes,
                       .prereleaseCode = eventCode,
-                      .commanderLimited = commanderLimited};
+                      .commanderLimited = commanderLimited,
+                      .commanderPartyRuleset = commanderPartyRuleset};
 
     auto *game = new Server_Game(config, room);
 
@@ -1522,6 +1546,10 @@ fillPoolStatus(Response_PrereleasePool *re, Server_PrereleasePools::Status statu
             re->set_status(Response_PrereleasePool::INVALID);
             re->set_message(("The pool was refused: " + why + ".").toStdString());
             return Response::RespContextError;
+        case S::WindowClosed:
+            re->set_status(Response_PrereleasePool::WINDOW_CLOSED);
+            re->set_message("The trading window is closed. The host opens it before pools can be updated.");
+            return Response::RespContextError;
     }
     return Response::RespInternalError;
 }
@@ -1534,6 +1562,28 @@ Response::ResponseCode Server_ProtocolHandler::cmdPrereleasePoolSubmit(const Com
     const QList<PrereleasePoolCard> cards(cmd.card().begin(), cmd.card().end());
     QString why;
     const auto status = server->getPrereleasePools().submit(cmd.event_id(), me, cards, &why);
+    auto *re = new Response_PrereleasePool;
+    re->set_event_id(cmd.event_id());
+    re->set_user_name(me.toStdString());
+    if (status == Server_PrereleasePools::Status::Ok) {
+        re->mutable_card()->CopyFrom(cmd.card());
+        const QString code = server->getPrereleasePools().codeOf(cmd.event_id());
+        if (!code.isEmpty()) {
+            server->getPrereleaseStore().savePools(code, server->getPrereleasePools().poolsByCode().value(code));
+        }
+    }
+    const Response::ResponseCode code = fillPoolStatus(re, status, why);
+    rc.setResponseExtension(re);
+    return code;
+}
+
+Response::ResponseCode Server_ProtocolHandler::cmdPrereleasePoolUpdate(const Command_PrereleasePoolUpdate &cmd,
+                                                                       ResponseContainer &rc)
+{
+    const QString me = QString::fromStdString(userInfo->name());
+    const QList<PrereleasePoolCard> cards(cmd.card().begin(), cmd.card().end());
+    QString why;
+    const auto status = server->getPrereleasePools().update(cmd.event_id(), me, cards, &why);
     auto *re = new Response_PrereleasePool;
     re->set_event_id(cmd.event_id());
     re->set_user_name(me.toStdString());

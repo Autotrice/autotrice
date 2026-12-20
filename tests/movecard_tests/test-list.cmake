@@ -220,6 +220,7 @@ set(MOVECARD_STANDARD_TESTS
   combat_test
   combat_triggers_test
   commander_pairing_notice_test
+  commander_party_test
   commander_rules_test
   condition_gate_test
   condition_x_gate_test
@@ -626,6 +627,7 @@ set(MOVECARD_STANDARD_TESTS
   suspend_x_test
   swflash_test
   t5_reblame_dotless_params_test
+  t5_flow_condition_after_test
   t5_sel_reblame_trigger_valid_test
   taken_card_enters_test
   tap_anynumber_explore_test
