@@ -1678,7 +1678,9 @@ struct BorrowedCast
     int cardIdBefore = -1;
     const Server_CardZone *zone = nullptr; ///< where it was cast from; compared only
     int position = 0;
-    int castsBefore = 0; ///< entries in this turn's cast history before the cast
+    int castsBefore = 0;     ///< entries in this turn's cast history before the cast
+    bool land = false;       ///< a land played onto the battlefield, not a spell cast
+    int landPlaysBefore = 0; ///< the player's land plays this turn before a land play
     /// The stored permissions for the card and those sharing a limit with them, each with its card and that card's
     /// zone-change count.
     struct Grant
@@ -1778,21 +1780,22 @@ Response::ResponseCode Server_AbstractPlayer::playBorrowedCard(const Command_Mov
     if (response != Response::RespOk || card->getZone() != targetZone) {
         return response;
     }
-    if (targetZone->getName() == ZoneNames::STACK) {
-        cast->zoneChanges = card->getZoneChanges();
-        borrowedCasts.removeIf([](const QSharedPointer<BorrowedCast> &old) {
-            const auto *spell = qobject_cast<const Server_Card *>(old->card.data());
-            return !spell || spell->getZoneChanges() != old->zoneChanges;
-        });
-        borrowedCasts.append(cast);
-    } else {
+    cast->zoneChanges = card->getZoneChanges();
+    borrowedCasts.removeIf([](const QSharedPointer<BorrowedCast> &old) {
+        const auto *played = qobject_cast<const Server_Card *>(old->card.data());
+        return !played || played->getZoneChanges() != old->zoneChanges;
+    });
+    if (targetZone->getName() != ZoneNames::STACK) {
         // A land: counted like one played from the player's own zones (beginManualPlay skips other players' cards).
+        cast->land = true;
+        cast->landPlaysBefore = game->getTurnHistory()->landPlays.value(playerId, 0);
         serverrules::PlayCheck check;
         check.relevant = true;
         check.permittedCardIds = {card->getId()};
         check.startZone = startZone->getName();
         serverrules::finishManualPlay(game, playerId, check, ges);
     }
+    borrowedCasts.append(cast);
     return response;
 }
 
@@ -1800,15 +1803,18 @@ QSharedPointer<BorrowedCast> Server_AbstractPlayer::borrowedCastTakenBackBy(cons
                                                                             Server_CardZone *startZone,
                                                                             const Server_CardZone *targetZone) const
 {
-    if (!targetZone || startZone->getPlayer() != this || startZone->getName() != ZoneNames::STACK ||
+    if (!targetZone || startZone->getPlayer() != this ||
+        (startZone->getName() != ZoneNames::STACK && startZone->getName() != ZoneNames::TABLE) ||
         cmd.cards_to_move().card_size() != 1 || cmd.cards_to_move().card(0).face_down() ||
         targetZone->getPlayer()->getConceded()) {
         return {};
     }
+    const bool fromTable = startZone->getName() == ZoneNames::TABLE;
     const Server_Card *card = startZone->getCard(cmd.cards_to_move().card(0).card_id());
+    // Any turn: a spell still on the stack, or a land still on the battlefield, as the object that was played.
     for (const QSharedPointer<BorrowedCast> &cast : borrowedCasts) {
-        if (card && cast->card == card && cast->zoneChanges == card->getZoneChanges() && cast->zone == targetZone &&
-            cast->epoch == game->getTurnHistoryEpoch()) {
+        if (card && cast->card == card && cast->land == fromTable && cast->zoneChanges == card->getZoneChanges() &&
+            cast->zone == targetZone) {
             return cast;
         }
     }
@@ -1822,21 +1828,32 @@ Response::ResponseCode Server_AbstractPlayer::takeBackBorrowedCast(const QShared
 {
     auto *card = qobject_cast<Server_Card *>(cast->card.data());
     const int spellIdBefore = card->getId();
-    // The cast leaves this turn's history with it, when it is the newest entry; a later cast (its storm count was read
-    // from this one) makes an exact take-back impossible, so it is refused before anything changes.
+    // A play from an earlier turn left that turn's history behind with the turn, so only the card, its permissions and
+    // what remembered it come back; this turn's history is not touched.
+    const bool sameTurn = cast->epoch == game->getTurnHistoryEpoch();
     const auto history = game->getTurnHistory();
-    const int castsNow = int(history->casts.size());
-    const bool recorded = castsNow == cast->castsBefore + 1 && !history->castsTruncated;
-    if (castsNow != cast->castsBefore && (!recorded || history->casts.last().casterId != playerId)) {
+    bool recorded = false;
+    if (!cast->land && sameTurn) {
+        // The cast leaves this turn's history with it, when it is the newest entry; a later cast (its storm count was
+        // read from this one) makes an exact take-back impossible, so it is refused before anything changes.
+        const int castsNow = int(history->casts.size());
+        recorded = castsNow == cast->castsBefore + 1 && !history->castsTruncated;
+        if (castsNow != cast->castsBefore && (!recorded || history->casts.last().casterId != playerId)) {
+            return Response::RespContextError;
+        }
+    }
+    // A land play is taken back only while it is the player's latest one this turn, so the count stays exact.
+    if (cast->land && sameTurn && history->landPlays.value(playerId, 0) != cast->landPlaysBefore + 1) {
         return Response::RespContextError;
     }
     auto *payer = qobject_cast<Server_Player *>(this);
-    if (payer && payer->lastPaymentIsFor(card->getId())) {
+    if (!cast->land && payer && payer->lastPaymentIsFor(card->getId())) {
         if (!payer->undoLastPaymentFor(card->getId(), ges)) {
             return Response::RespContextError;
         }
     } else if (!card->getManaSpent().isEmpty()) {
-        return Response::RespContextError; // paid for, but another payment came after it
+        // Paid for (a zero cost too records its payment), but another payment came after it: that one is undone first.
+        return Response::RespContextError;
     }
 
     CardToMove toMove;
@@ -1849,12 +1866,19 @@ Response::ResponseCode Server_AbstractPlayer::takeBackBorrowedCast(const QShared
         return response;
     }
     borrowedCasts.removeOne(cast);
-    serverrules::unbindForgetOnCast(game, card); // CS6: the cast is forgotten, so the effects it bound wait again
-    if (recorded) {
-        game->forgetLastCast(playerId);
+    if (cast->land) {
+        if (sameTurn) {
+            game->forgetLandPlayed(playerId);
+        }
+    } else {
+        serverrules::unbindForgetOnCast(game, card); // CS6: the cast is forgotten, so the effects it bound wait again
+        if (recorded) {
+            game->forgetLastCast(playerId);
+        }
+        // Triggers the cast set off are withdrawn with it (the card's new id was the spell's id when they were
+        // offered).
+        effectsupport::withdrawOffers(game, game->takeCastOffers(playerId, spellIdBefore), ges);
     }
-    // Triggers the cast set off are withdrawn with it (the card's new id was the spell's id when they were offered).
-    effectsupport::withdrawOffers(game, game->takeCastOffers(playerId, spellIdBefore), ges);
 
     // The card is back as the object it was: only its id is new.
     for (const BorrowedCast::Grant &grant : cast->grants) {

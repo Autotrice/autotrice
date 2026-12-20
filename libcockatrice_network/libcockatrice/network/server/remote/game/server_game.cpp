@@ -6091,6 +6091,13 @@ int Server_Game::noteLandPlayed(int playerId)
     return automateCardEffects ? ++editTurnHistory().landPlays[playerId] : 0;
 }
 
+void Server_Game::forgetLandPlayed(int playerId)
+{
+    if (rules->turnHistory->landPlays.value(playerId, 0) > 0) {
+        --editTurnHistory().landPlays[playerId];
+    }
+}
+
 void Server_Game::noteDamagedBy(QPair<quintptr, int> victim, QPair<quintptr, int> source)
 {
     if (!rules->turnHistory->damagedBy.value(victim).contains(source)) {

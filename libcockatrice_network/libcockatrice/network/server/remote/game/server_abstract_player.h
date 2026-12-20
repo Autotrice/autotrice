@@ -88,13 +88,14 @@ private:
                                             Server_CardZone *startZone,
                                             Server_CardZone *targetZone,
                                             GameEventStorage &ges);
-    /// CAST-OTHERS: the cast this turn that @p cmd takes back (the same spell, from this player's stack to the very
-    /// zone it was cast from), or null.
+    /// CAST-OTHERS: the play that @p cmd takes back (the same spell from this player's stack, or the same land from
+    /// their battlefield, to the very zone it was played from), from this turn or an earlier one, or null.
     QSharedPointer<BorrowedCast> borrowedCastTakenBackBy(const Command_MoveCard &cmd,
                                                          Server_CardZone *startZone,
                                                          const Server_CardZone *targetZone) const;
-    /// CAST-OTHERS: returns the card, its payment, the permissions and the effects that remember it, as one unit.
-    /// Refused, changing nothing, while a later payment has to be undone first.
+    /// CAST-OTHERS: returns the card, its payment, the permissions and the effects that remember it, as one unit; a
+    /// land play this turn gives the land play back too. A play from an earlier turn leaves this turn's history alone.
+    /// Refused, changing nothing, while a later payment, cast or land play has to be undone first.
     Response::ResponseCode takeBackBorrowedCast(const QSharedPointer<BorrowedCast> &cast,
                                                 Server_CardZone *startZone,
                                                 Server_CardZone *targetZone,
@@ -105,6 +106,7 @@ private:
     /// Validates the preconditions shared by every reveal and resolves the source zone.
     Response::ResponseCode
     resolveRevealZone(const std::string &zoneName, bool hasRecipient, int recipientId, Server_CardZone *&zone);
+
 public:
     /// Builds the private and public reveal events for an already chosen set of cards and enqueues them.
     Response::ResponseCode revealCards(Server_CardZone *zone,

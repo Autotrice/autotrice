@@ -138,6 +138,7 @@ const char *kScripts[][2] = {
      "T:Mode$ SpellCast | ValidCard$ Instant,Sorcery | ValidActivatingPlayer$ You | TriggerZones$ Battlefield | "
      "Execute$ TrigLife\n"
      "SVar:TrigLife:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"trinket", "Name:Test Trinket\nManaCost:0\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\n"},
     {"vault", "Name:Test Vault\nManaCost:2\nTypes:Artifact\n"
               "S:Mode$ Continuous | Affected$ Card.nonLand | AffectedZone$ Exile | EffectZone$ Battlefield | "
               "MayPlay$ True | MayPlayLimit$ 1 | Description$ x\n"},
@@ -147,7 +148,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Strategy", "Test Hostage", "Test Bear", "Test Bear", "Test Study", "Test Study",
-                             "Test Deny", "Test Slay", "Test Gainer", "Test Vault"}) {
+                             "Test Deny", "Test Slay", "Test Gainer", "Test Vault", "Test Trinket"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 12; ++i) {
@@ -310,7 +311,10 @@ protected:
         return move(caster, owner, ZoneNames::EXILE, card, caster, ZoneNames::STACK);
     }
 
-    serverrules::PlayPermission grant(const Server_Player *to, Server_Card *card, int group = 0)
+    serverrules::PlayPermission grant(const Server_Player *to,
+                                      Server_Card *card,
+                                      int group = 0,
+                                      serverrules::PlayDuration duration = serverrules::PlayDuration::ThisTurn)
     {
         serverrules::PlayPermission p;
         p.playerId = to->getPlayerId();
@@ -318,7 +322,7 @@ protected:
         p.zone = card->getZone()->getName();
         p.cardId = card->getId();
         p.sourcePlayerId = to->getPlayerId();
-        p.duration = serverrules::PlayDuration::ThisTurn;
+        p.duration = duration;
         p.epoch = game->getTurnHistoryEpoch();
         p.limitGroup = group;
         p.card = card;
@@ -731,7 +735,7 @@ TEST_F(CastOthersCardsTest, TakingTheCastBackWithdrawsItsTriggersAndHistory)
     expectStackIs({});
 }
 
-TEST_F(CastOthersCardsTest, APermanentStaticsLimitStaysSpentAfterTheTakeBack)
+TEST_F(CastOthersCardsTest, APermanentStaticsLimitIsGivenBackWithTheTakeBack)
 {
     startGame();
     place(a, "Test Vault", ZoneNames::TABLE);
@@ -763,29 +767,114 @@ TEST_F(CastOthersCardsTest, ALandPlayCanBeTakenBackOrIsRefusedWholly)
     startGame();
     Server_Card *first = place(b, "Forest", ZoneNames::EXILE);
     grant(a, first);
-    ASSERT_EQ(move(a, b, ZoneNames::EXILE, first, a, ZoneNames::TABLE), Response::RespOk);
-    ASSERT_EQ(game->getTurnHistory()->landPlays.value(a->getPlayerId(), 0), 1);
-    const Response::ResponseCode back = move(a, a, ZoneNames::TABLE, first, b, ZoneNames::EXILE);
-    if (back == Response::RespOk) {
+    Server_Card *other = place(b, "Forest", ZoneNames::EXILE);
+    const int position = int(zone(b, ZoneNames::EXILE)->getCards().indexOf(first));
+    for (int round = 0; round < 2; ++round) { // twice: the permission that came back is a real one
+        ASSERT_EQ(move(a, b, ZoneNames::EXILE, first, a, ZoneNames::TABLE), Response::RespOk);
+        ASSERT_EQ(game->getTurnHistory()->landPlays.value(a->getPlayerId(), 0), 1);
+        ASSERT_EQ(move(a, a, ZoneNames::TABLE, first, b, ZoneNames::EXILE), Response::RespOk);
         EXPECT_EQ(first->getZone(), zone(b, ZoneNames::EXILE));
+        EXPECT_EQ(zone(b, ZoneNames::EXILE)->getCards().indexOf(first), position);
         EXPECT_EQ(game->getTurnHistory()->landPlays.value(a->getPlayerId(), 0), 0) << "the land play is given back";
         EXPECT_TRUE(permitted(a).contains(first->getId()));
-    } else {
-        EXPECT_EQ(first->getZone(), zone(a, ZoneNames::TABLE));
     }
+
+    // Only the latest land play is taken back, so the count stays exact.
+    grant(a, other);
+    ASSERT_EQ(move(a, b, ZoneNames::EXILE, first, a, ZoneNames::TABLE), Response::RespOk);
+    ASSERT_EQ(move(a, b, ZoneNames::EXILE, other, a, ZoneNames::TABLE), Response::RespOk);
+    ASSERT_EQ(move(a, a, ZoneNames::TABLE, other, b, ZoneNames::EXILE), Response::RespOk);
+    ASSERT_EQ(move(a, a, ZoneNames::TABLE, first, b, ZoneNames::EXILE), Response::RespOk);
+    EXPECT_EQ(game->getTurnHistory()->landPlays.value(a->getPlayerId(), 0), 0);
+    EXPECT_TRUE(permitted(a).contains(first->getId()));
+
+    // Out of order it is refused, changing nothing: the count would no longer be exact.
+    ASSERT_EQ(move(a, b, ZoneNames::EXILE, first, a, ZoneNames::TABLE), Response::RespOk);
+    ASSERT_EQ(move(a, b, ZoneNames::EXILE, other, a, ZoneNames::TABLE), Response::RespOk);
+    expectRefused(a, moveCommand(a, ZoneNames::TABLE, {first}, b, ZoneNames::EXILE));
+    EXPECT_EQ(first->getZone(), zone(a, ZoneNames::TABLE));
+    EXPECT_EQ(game->getTurnHistory()->landPlays.value(a->getPlayerId(), 0), 2);
 }
 
-TEST_F(CastOthersCardsTest, ACastFromAnEarlierTurnIsNotTakenBack)
+TEST_F(CastOthersCardsTest, ALandFromAnEarlierTurnGoesBackWithItsPermissionButNotThisTurnsCount)
+{
+    startGame();
+    Server_Card *land = place(b, "Forest", ZoneNames::EXILE);
+    Server_Card *brief = place(b, "Forest", ZoneNames::EXILE);
+    grant(a, land, 0, serverrules::PlayDuration::UntilEndOfYourNextTurn); // still running next turn
+    grant(a, brief);                                                      // this turn only
+    ASSERT_EQ(move(a, b, ZoneNames::EXILE, land, a, ZoneNames::TABLE), Response::RespOk);
+    ASSERT_EQ(move(a, b, ZoneNames::EXILE, brief, a, ZoneNames::TABLE), Response::RespOk);
+    GameCommand next;
+    next.MutableExtension(Command_NextTurn::ext);
+    ASSERT_EQ(send(a, next), Response::RespOk);
+    Server_Card *own = place(a, "Forest", ZoneNames::HAND);
+    ASSERT_EQ(move(a, a, ZoneNames::HAND, own, a, ZoneNames::TABLE), Response::RespOk);
+    const int countNow = game->getTurnHistory()->landPlays.value(a->getPlayerId(), 0);
+    ASSERT_EQ(move(a, a, ZoneNames::TABLE, land, b, ZoneNames::EXILE), Response::RespOk);
+    EXPECT_EQ(land->getZone(), zone(b, ZoneNames::EXILE));
+    EXPECT_EQ(game->getTurnHistory()->landPlays.value(a->getPlayerId(), 0), countNow) << "this turn's plays stand";
+    EXPECT_TRUE(permitted(a).contains(land->getId()));
+    ASSERT_EQ(move(a, a, ZoneNames::TABLE, brief, b, ZoneNames::EXILE), Response::RespOk);
+    EXPECT_EQ(brief->getZone(), zone(b, ZoneNames::EXILE));
+    EXPECT_FALSE(permitted(a).contains(brief->getId())) << "a permission that has run out does not come back";
+}
+
+TEST_F(CastOthersCardsTest, ACastFromAnEarlierTurnGoesBackWithItsPermissionButNotThisTurnsHistory)
 {
     startGame();
     Server_Card *study = place(b, "Test Study", ZoneNames::EXILE);
-    grant(a, study);
+    grant(a, study, 0, serverrules::PlayDuration::UntilEndOfYourNextTurn); // still running next turn
+    const int position = int(zone(b, ZoneNames::EXILE)->getCards().indexOf(study));
     ASSERT_EQ(cast(a, b, study), Response::RespOk);
     GameCommand next;
     next.MutableExtension(Command_NextTurn::ext);
     ASSERT_EQ(send(a, next), Response::RespOk);
     ASSERT_EQ(study->getZone(), zone(a, ZoneNames::STACK));
+    Server_Card *own = place(a, "Test Study", ZoneNames::HAND);
+    ASSERT_EQ(move(a, a, ZoneNames::HAND, own, a, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(game->getTurnHistory()->casts.size(), 1);
+
+    ASSERT_EQ(move(a, a, ZoneNames::STACK, study, b, ZoneNames::EXILE), Response::RespOk);
+    EXPECT_EQ(zone(b, ZoneNames::EXILE)->getCards().indexOf(study), position);
+    EXPECT_TRUE(permitted(a).contains(study->getId()));
+    ASSERT_EQ(game->getTurnHistory()->casts.size(), 1) << "this turn's cast stands";
+    EXPECT_EQ(game->getTurnHistory()->casts.first().casterId, a->getPlayerId());
+}
+
+TEST_F(CastOthersCardsTest, APaymentWithoutManaThatIsNoLongerTheLatestIsUndoneFirst)
+{
+    startGame();
+    Server_Card *trinket = place(b, "Test Trinket", ZoneNames::EXILE);
+    grant(a, trinket);
+    Server_Card *own = place(a, "Test Study", ZoneNames::STACK);
+    ASSERT_EQ(cast(a, b, trinket), Response::RespOk);
+    ASSERT_EQ(pay(a, trinket), Response::RespOk) << uis[0]->reasons.toStdString(); // a zero cost, paid
+    counter(a, "u")->setCount(1);
+    ASSERT_EQ(pay(a, own), Response::RespOk);
+    expectRefused(a, moveCommand(a, ZoneNames::STACK, {trinket}, b, ZoneNames::EXILE));
+    EXPECT_EQ(trinket->getZone(), zone(a, ZoneNames::STACK));
+    GameCommand undo;
+    undo.MutableExtension(Command_UndoMana::ext);
+    ASSERT_EQ(send(a, undo), Response::RespOk);
+    ASSERT_EQ(move(a, a, ZoneNames::STACK, trinket, b, ZoneNames::EXILE), Response::RespOk);
+}
+
+TEST_F(CastOthersCardsTest, AnEarlierTurnsCastPaidWithManaThatIsNoLongerTheLatestPaymentIsRefused)
+{
+    startGame();
+    Server_Card *study = place(b, "Test Study", ZoneNames::EXILE);
+    grant(a, study);
+    ASSERT_EQ(cast(a, b, study), Response::RespOk);
+    counter(a, "u")->setCount(2);
+    ASSERT_EQ(pay(a, study), Response::RespOk);
+    GameCommand next;
+    next.MutableExtension(Command_NextTurn::ext);
+    ASSERT_EQ(send(a, next), Response::RespOk);
+    Server_Card *own = place(a, "Test Study", ZoneNames::STACK);
+    ASSERT_EQ(pay(a, own), Response::RespOk);
     expectRefused(a, moveCommand(a, ZoneNames::STACK, {study}, b, ZoneNames::EXILE));
+    EXPECT_EQ(study->getZone(), zone(a, ZoneNames::STACK));
 }
 
 int main(int argc, char **argv)
