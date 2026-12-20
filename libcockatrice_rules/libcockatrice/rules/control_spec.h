@@ -92,6 +92,11 @@ struct ControlSpec
     bool untap = false;      ///< `Untap$ True`: untap the permanent when control changes
     QStringList addKeywords; ///< `AddKWs$ Haste & Flying`, one entry per keyword
 
+    /// `RememberControlled$` / `RememberExchanged$`: the permanents whose control changed are remembered for the
+    /// later links of the resolve (`Defined$ Remembered`).
+    bool rememberControlled = false;
+    bool rememberExchanged = false;
+
     /// Statics: `Affected$` selector and `AffectedDefined$` (`Enchanted`, `Equipped`, `Self`).
     QString affected;
     ValidSelector affectedSelector;

@@ -219,8 +219,10 @@ QString planPumpArm(PlanArmContext &arm,
     // so there is nothing to record for it.
     bool skippedOffBattlefield = false;
     bool offBattlefieldSubject = false;
+    Server_Card *aimedSubject = nullptr; // the card the current buff is aimed at (RememberPumped)
     // Points the buff at @p subject, held by @p holder.
     auto aim = [&](Server_Card *subject, Server_Player *holder) {
+        aimedSubject = subject;
         proto.targetPlayerId = holder->getPlayerId();
         const Server_CardZone *zone = subject->getZone();
         // A card the earlier link is putting onto the battlefield is still in its old zone while this plans.
@@ -268,6 +270,14 @@ QString planPumpArm(PlanArmContext &arm,
         }
         if (hasBuff && !durationOver) {
             step.buffs.append(proto);
+            // RememberPumped$: the cards this link really changed are the chain's Remembered cards (Forge's
+            // PumpEffect adds each card it pumps).
+            if (link.param(QStringLiteral("RememberPumped")).trimmed() == QLatin1String("True") && aimedSubject) {
+                arm.remembered.produced = true;
+                if (!arm.remembered.cards.contains(aimedSubject)) {
+                    arm.remembered.cards.append(aimedSubject);
+                }
+            }
         }
         if (noUntap) {
             step.noUntap.append({proto.targetPlayerId, proto.targetCardId});

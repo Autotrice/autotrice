@@ -242,7 +242,8 @@ public:
                link.param(QStringLiteral("CounterType")).trimmed() == QLatin1String("Any") ||
                num == QLatin1String("All") || num == QLatin1String("Any") ||
                (link.api == QLatin1String("RemoveCounter") &&
-                link.param(QStringLiteral("RememberRemoved")).trimmed() == QLatin1String("True"));
+                (link.param(QStringLiteral("RememberRemoved")).trimmed() == QLatin1String("True") ||
+                 link.param(QStringLiteral("RememberAmount")).trimmed() == QLatin1String("True")));
     }
 
     /// E1: RemoveCounter from the players its `ValidTgts$` targets; `CounterType$ All` takes every counter.
@@ -302,10 +303,11 @@ public:
         const bool nonZero = move && link.param(QStringLiteral("NonZero")).trimmed() == QLatin1String("True");
         // RememberPut$ / RememberAmount$ on a move, RememberRemoved$ on a removal: the count taken off is remembered
         // (Remembered$Amount).
-        const bool rememberPut = move
-                                     ? (link.param(QStringLiteral("RememberPut")).trimmed() == QLatin1String("True") ||
-                                        link.param(QStringLiteral("RememberAmount")).trimmed() == QLatin1String("True"))
-                                     : link.param(QStringLiteral("RememberRemoved")).trimmed() == QLatin1String("True");
+        const bool rememberPut =
+            move ? (link.param(QStringLiteral("RememberPut")).trimmed() == QLatin1String("True") ||
+                    link.param(QStringLiteral("RememberAmount")).trimmed() == QLatin1String("True"))
+                 : (link.param(QStringLiteral("RememberRemoved")).trimmed() == QLatin1String("True") ||
+                    link.param(QStringLiteral("RememberAmount")).trimmed() == QLatin1String("True"));
         if (upTo && (anyNum || allNum || rememberPut ||
                      link.param(QStringLiteral("TargetMax"), QStringLiteral("1")).trimmed() != QLatin1String("1"))) {
             return QStringLiteral("this \"up to\" removal takes a fixed number from one permanent; do it by hand");

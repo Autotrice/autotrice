@@ -2982,6 +2982,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     bool playerWasChosen = false;
     bool expandedHasTarget = false;
     bool choiceResolvedToNoOp = false;
+    // A Remember producer behind an Optional$ "may" (see the optional prompt below): the memory after it is known
+    // even when the player declines.
+    bool optionalRememberCards = false;
+    bool optionalRememberAmount = false;
     int rollsPlanned =
         0; // DICE-AND-COINS: rolls made so far in this plan (their results are kept on the spell by number)
     QMap<QString, QString> expandedSvars = face.svars;
@@ -4249,6 +4253,19 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     } else {
                         spec.responderId = responder->getPlayerId();
                     }
+                }
+                // A declined optional link never becomes its Remember producer: Forge adds nothing, so the memory
+                // stays as the earlier links left it. Note it here so the segment starts with that state known
+                // whether the player says yes or no (a number with no earlier one is a known 0).
+                if (link.param(QStringLiteral("RememberPut")).trimmed() == QLatin1String("True") ||
+                    link.param(QStringLiteral("RememberCards")).trimmed() == QLatin1String("True") ||
+                    link.param(QStringLiteral("RememberRemoved")).trimmed() == QLatin1String("True") ||
+                    link.param(QStringLiteral("RememberControlled")).trimmed() == QLatin1String("True") ||
+                    link.param(QStringLiteral("RememberExchanged")).trimmed() == QLatin1String("True")) {
+                    optionalRememberCards = true;
+                }
+                if (link.param(QStringLiteral("RememberAmount")).trimmed() == QLatin1String("True")) {
+                    optionalRememberAmount = true;
                 }
                 if (run) {
                     QString desc = link.param(QStringLiteral("SpellDescription")).trimmed();
@@ -5656,6 +5673,17 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     seg.remembered.cards = delayedCards;
     seg.remembered.produced = delayedRemembers;
     seg.remembered.amount = delayedAmount;
+    // A Remember producer behind an Optional$ "may" leaves its memory known when declined: the cards stay as they
+    // were (empty when none), and a number keeps its earlier value or is 0.
+    if (optionalRememberCards) {
+        seg.remembered.produced = true;
+    }
+    if (optionalRememberAmount) {
+        seg.remembered.produced = true;
+        if (!seg.remembered.amount) {
+            seg.remembered.amount = 0;
+        }
+    }
     // DR2j: the players and chosen cards a reflexive trigger carried, read by later links as `Remembered` /
     // `ChosenCard`.
     for (const int id : std::as_const(delayedPlayers)) {
@@ -8501,6 +8529,7 @@ QString runResolveSegment(SegmentContext &seg,
                     return reason;
                 }
             }
+            int counterTotal = 0; // counters this link really puts or takes off, for RememberAmount
             auto addCounters = [&](Server_Card *permanent, Server_Player *battlefield, int share = 0) {
                 const int shareSigned = share > 0 ? share : signedCount; // a divided share replaces the whole amount
                 if (leaving.contains(permanent)) {
@@ -8521,6 +8550,7 @@ QString runResolveSegment(SegmentContext &seg,
                 step.controller = battlefield;
                 step.counterType = type;
                 steps.append(step);
+                counterTotal += qMax(0, landing);
                 return QString();
             };
             QString reason;
@@ -8649,6 +8679,11 @@ QString runResolveSegment(SegmentContext &seg,
                     if (Server_Card::normalizeCounterType(type).isEmpty()) {
                         return QStringLiteral("the new tokens can't hold %1 counters; resolve it by hand").arg(type);
                     }
+                    if (link.param(QStringLiteral("RememberAmount")).trimmed() == QLatin1String("True")) {
+                        // The counters land on tokens made later in this resolve; the amount can't be counted now.
+                        return QStringLiteral("this remembers counters put on tokens made earlier in this resolve; "
+                                              "resolve it by hand");
+                    }
                     for (int group : remembered.pendingTokenGroups) {
                         Step step{Step::NamedCounter, {}, signedCount};
                         step.tokenGroup = group;
@@ -8681,6 +8716,16 @@ QString runResolveSegment(SegmentContext &seg,
             }
             if (!reason.isEmpty()) {
                 return reason;
+            }
+            // RememberAmount$: the number of counters this link really placed or removed (Forge's counter-table
+            // total). A link that did none leaves an earlier number, or a known 0 when there is none.
+            if (link.param(QStringLiteral("RememberAmount")).trimmed() == QLatin1String("True")) {
+                remembered.produced = true;
+                if (counterTotal > 0) {
+                    remembered.amount = remembered.amount.value_or(0) + counterTotal;
+                } else if (!remembered.amount) {
+                    remembered.amount = 0;
+                }
             }
             ++supportedEffects;
         } else if (api == QLatin1String("Token") && (!targeted || tokenOwnerReadsTarget(link))) {

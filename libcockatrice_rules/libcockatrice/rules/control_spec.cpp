@@ -190,7 +190,7 @@ parseGainControl(const ScriptAbility &line, bool allowX, ControlSpec::Api api = 
                       {QStringLiteral("ValidTgts"), QStringLiteral("Defined"), QStringLiteral("NewController"),
                        QStringLiteral("LoseControl"), QStringLiteral("Untap"), QStringLiteral("AddKWs"),
                        QStringLiteral("TargetMin"), QStringLiteral("TargetMax"), QStringLiteral("TargetingPlayer"),
-                       QStringLiteral("TargetingPlayerControls"),
+                       QStringLiteral("TargetingPlayerControls"), QStringLiteral("RememberControlled"),
                        // The arrow reader takes one target per player (readLinkTargets).
                        QStringLiteral("TargetsForEachPlayer")},
                       s);
@@ -203,6 +203,7 @@ parseGainControl(const ScriptAbility &line, bool allowX, ControlSpec::Api api = 
     s.defined = line.param(QStringLiteral("Defined")).trimmed();
     readLoseControl(line, s);
     s.untap = isTrue(line, "Untap");
+    s.rememberControlled = isTrue(line, "RememberControlled");
     readKeywords(line, s);
 
     if (line.has(QStringLiteral("NewController"))) {
@@ -252,7 +253,8 @@ ControlSpec parseGainControlMassTake(const ScriptAbility &line)
     s.kind = line.kind;
     flagUnknownParams(line,
                       {QStringLiteral("AllValid"), QStringLiteral("NewController"), QStringLiteral("LoseControl"),
-                       QStringLiteral("Untap"), QStringLiteral("AddKWs"), QStringLiteral("ValidTgts")},
+                       QStringLiteral("Untap"), QStringLiteral("AddKWs"), QStringLiteral("ValidTgts"),
+                       QStringLiteral("RememberControlled")},
                       s);
     s.allValid = line.param(QStringLiteral("AllValid")).trimmed();
     s.allSelector = ValidSelector::parse(s.allValid);
@@ -282,6 +284,7 @@ ControlSpec parseGainControlMassTake(const ScriptAbility &line)
         addReason(s, QStringLiteral("loseControl:") + lose);
     }
     s.untap = isTrue(line, "Untap");
+    s.rememberControlled = isTrue(line, "RememberControlled");
     readKeywords(line, s);
     if (!s.addKeywords.isEmpty() && s.duration != ControlSpec::Duration::UntilEndOfTurn) {
         addReason(s, QStringLiteral("param:GainControl.AddKWs")); // keywords only apply until end of turn
@@ -314,10 +317,12 @@ ControlSpec parseExchangeControl(const ScriptAbility &line)
     flagUnknownParams(line,
                       {QStringLiteral("ValidTgts"), QStringLiteral("Defined"), QStringLiteral("TargetMin"),
                        QStringLiteral("TargetMax"), QStringLiteral("TargetUnique"),
-                       QStringLiteral("TargetsWithSameCardType"), QStringLiteral("TargetsWithDifferentControllers")},
+                       QStringLiteral("TargetsWithSameCardType"), QStringLiteral("TargetsWithDifferentControllers"),
+                       QStringLiteral("RememberExchanged")},
                       s);
     s.sameCardType = isTrue(line, "TargetsWithSameCardType");
     s.differentControllers = isTrue(line, "TargetsWithDifferentControllers");
+    s.rememberExchanged = isTrue(line, "RememberExchanged");
     readValidTgts(line, s);
     readTargetCounts(line, s);
     s.defined = line.param(QStringLiteral("Defined")).trimmed();
