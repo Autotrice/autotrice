@@ -1567,8 +1567,11 @@ void checkParams(const ScriptAbility &ability,
             const bool triggeredTargetForm = ability.api == QLatin1String("PutCounter") &&
                                              named == DefinedSpec::TriggeredTarget &&
                                              triggerScope.hasTriggeredTargetCard;
+            // CHOICES-PICK: ChosenCard is the set a Choices$ pick chose, not a separate subject.
+            const bool pickedForm = ability.api == QLatin1String("PutCounter") && who == QLatin1String("ChosenCard") &&
+                                    ability.has(QStringLiteral("Choices"));
             if (who != QLatin1String("Self") && !triggeredCard && !triggeredSourceForm && !resolverForm &&
-                !triggeredTargetForm) {
+                !triggeredTargetForm && !pickedForm) {
                 reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, value.trimmed()));
             }
             continue;
@@ -1859,8 +1862,12 @@ void checkParams(const ScriptAbility &ability,
         if (key == QLatin1String("TgtZone") && targetZonesSupported(ability)) {
             continue; // L6c: the shared TgtZone$ reader (target_spec.cpp); the server reads the same zones
         }
+        // Divided among the targets, or among the cards a PutCounter's Choices$ picked (the counter pick plans
+        // the split over them).
+        const bool pickedCounterSplit =
+            ability.api == QLatin1String("PutCounter") && ability.has(QStringLiteral("Choices"));
         if (key == QLatin1String("DividedAsYouChoose") && allowed.contains(key) &&
-            !ability.has(QStringLiteral("ValidTgts"))) {
+            !ability.has(QStringLiteral("ValidTgts")) && !pickedCounterSplit) {
             reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key)); // only divided among targets
         } else if (!allowed.contains(key) && !commonParams().contains(key)) {
             reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
