@@ -9,6 +9,8 @@
 // the library and each card's zone are restored. A card the server can't read (no mana value or types known), a
 // replacement that changes where the cards go and a reveal over kMaxRevealed cards stay manual.
 
+#include "../../server.h"
+#include "../../server_room.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../server_card.h"
@@ -17,6 +19,7 @@
 #include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
+#include "../server_trigger_offers.h"
 
 #include <QVariant>
 #include <algorithm>
@@ -155,6 +158,15 @@ public:
             return;
         }
         effectsupport::addRevealedCards(notice, deck, result.revealed); // before anything moves
+        // Mode$ Discover: the discover happens (a skipped one above did not). The player who discovered is the
+        // subject of ValidPlayer$.
+        if (Server_Game *game = player->getGame(); game && game->getAutomateCardEffects()) {
+            TriggerEvent discovered;
+            discovered.kind = rules::TriggerSpec::Event::Discover;
+            discovered.controllerId = player->getPlayerId();
+            discovered.turnPlayerId = game->getActivePlayer();
+            game->noteTriggerEvent(discovered);
+        }
         QList<int> rest = result.revealed;
         if (result.foundId >= 0) {
             rest.removeAll(result.foundId);

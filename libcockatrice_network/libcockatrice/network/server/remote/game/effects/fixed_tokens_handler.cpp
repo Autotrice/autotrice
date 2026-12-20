@@ -3,13 +3,17 @@
 // the same token planner (effectsupport::planTokens), so the missing-script reason and the 100 token cap are the
 // Token effect's own. The undo step is the existing CreateTokens one, undone by the resolver.
 
+#include "../../server.h"
 #include "../../server_response_containers.h"
+#include "../../server_room.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_game.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
+#include "../server_trigger_offers.h"
 #include "token_replace.h"
 
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
@@ -35,13 +39,21 @@ public:
         int amount;
     };
 
-    FixedTokensEffect(Server_Player *_caster, QList<Batch> _batches, bool _tapped)
-        : caster(_caster), batches(std::move(_batches)), tapped(_tapped)
+    FixedTokensEffect(Server_Player *_caster, QList<Batch> _batches, bool _tapped, QString _api)
+        : caster(_caster), batches(std::move(_batches)), tapped(_tapped), api(std::move(_api))
     {
     }
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
+        // Mode$ Investigated: the player investigates, once per instruction (the tokens made are its Clues).
+        if (api == QLatin1String("Investigate") && caster->getGame() && caster->getGame()->getAutomateCardEffects()) {
+            TriggerEvent investigated;
+            investigated.kind = rules::TriggerSpec::Event::Investigated;
+            investigated.controllerId = caster->getPlayerId();
+            investigated.turnPlayerId = caster->getGame()->getActivePlayer();
+            caster->getGame()->noteTriggerEvent(investigated);
+        }
         Server_CardZone *table = caster->getZones().value(ZoneNames::TABLE);
         ResolveUndoStep undoStep;
         undoStep.kind = ResolveUndoStep::CreateTokens;
@@ -68,6 +80,7 @@ private:
     Server_Player *caster;
     QList<Batch> batches;
     bool tapped;
+    QString api;
 };
 
 class FixedTokensHandler : public EffectHandler
@@ -138,7 +151,7 @@ public:
         for (const auto &[script, count] : tokenPlan.tokens) {
             batches.append({script, rules::tokenAppearance(ctx.library->findToken(script)->faces[0]), count});
         }
-        out.effects.append(std::make_shared<FixedTokensEffect>(tokenMaker, batches, tokenPlan.tapped));
+        out.effects.append(std::make_shared<FixedTokensEffect>(tokenMaker, batches, tokenPlan.tapped, link.api));
         return {};
     }
 

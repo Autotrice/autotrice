@@ -100,6 +100,16 @@ struct TriggerSpec
         TurnBegin,         ///< a turn began (trigger_mode.cpp)
         Shuffled,          ///< a player shuffled their library (trigger_mode.cpp)
         DayTimeChanges,    ///< day became night or night became day (trigger_mode.cpp)
+        PhaseIn,           ///< a phased-out permanent phased in (server_phasing.cpp)
+        PhaseOut,          ///< a permanent phased out (server_phasing.cpp)
+        PhaseOutAll,       ///< one or more permanents phased out together, once per watcher (server_phasing.cpp)
+        Unattached,        ///< a card became unattached from a permanent (Server_Card::setParentCard)
+        Fight,             ///< a creature fought (fight_handler.cpp)
+        FightOnce,         ///< one or more creatures fought, once per watcher (fight_handler.cpp)
+        Investigated,      ///< a player investigated (fixed_tokens_handler.cpp)
+        Connives,          ///< a creature connived (connive_handler.cpp)
+        Discover,          ///< a player discovered (discover_handler.cpp)
+        Countered,         ///< a spell or ability was countered (server_card_effects.cpp Step::Counter)
         State,             ///< a state trigger's condition may hold (CR 603.8; triggers/always.cpp)
     };
     enum class PlayerFilter
@@ -233,6 +243,12 @@ struct TriggerSpec
     ValidSelector validSource;
     bool anyAttachedSource = true;
     bool anyAttachedTarget = true;
+    /// Unattached: `ValidAttachment$` (the subject, judged like ValidCard$) and `ValidObject$` (the permanent it
+    /// became unattached from, read as the Attached modes read the host). any* is true when the selector is absent.
+    ValidSelector validAttachment;
+    bool anyAttachment = true;
+    ValidSelector validObject;
+    bool anyObject = true;
     /// Explores: `ValidExplored$`, judged against the card the exploring creature revealed. anyExplored is true when
     /// the trigger names none (every reveal matches, and an explore that revealed nothing still counts).
     ValidSelector validExplored;
