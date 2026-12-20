@@ -92,10 +92,7 @@ inline constexpr const char *kEndsEffectNoopSvar = "EndsEffectNoop";
 struct DelayedTriggerSpec
 {
     QString svar; ///< the SVar of the face that holds this link (the trigger line is read from it)
-    /// `RememberObjects$`: Targeted, ParentTarget, Remembered, RememberedLKI, ImprintedLKI, Self, one of the trigger
-    /// event's cards (see triggeredObject), or empty.
-    QString rememberObjects;
-    /// DELAYED-REFS: the trigger event's card `RememberObjects$` names: the card in its new zone
+    /// DELAYED-REFS: the trigger event's card a `RememberObjects$` part names: the card in its new zone
     /// (`TriggeredNewCardLKICopy`), the triggering card itself (`TriggeredCardLKICopy`), the attacker, the blocker or
     /// the damaged permanent. The line alone doesn't say which event set the outer trigger off, so the server refuses
     /// when that event supplied no such card.
@@ -108,7 +105,25 @@ struct DelayedTriggerSpec
         Blocker,
         Target
     };
+    /// DELAYED-PARTS: one `&` part of a `RememberObjects$` value. The handler reads each part (the cards or the
+    /// player it names) and joins them into the one remembered set the trigger carries.
+    struct RememberPart
+    {
+        /// The part as written, trimmed: `Targeted.Creature` keeps its filter, `Valid <selector>` its text.
+        QString form;
+        bool card = false;                             ///< names cards (the handler gathers them)
+        bool player = false;                           ///< names a player (PlayerSpec reads @ref form), not a card
+        TriggeredObject event = TriggeredObject::None; ///< a card of the outer trigger's event
+    };
+    /// `RememberObjects$`, split into its parts: e.g. `Targeted & SacrificedCards` is two card parts,
+    /// `TargetedOwner & RememberedLKI` a player part and a card part. Empty when the line has none.
+    QList<RememberPart> rememberParts;
+    /// `RememberObjects$` as written (the whole value).
+    QString rememberObjects;
+    /// The first event card part (see RememberPart::event), kept for readers that only know one form.
     TriggeredObject triggeredObject = TriggeredObject::None;
+    [[nodiscard]] bool remembersCards() const;
+    [[nodiscard]] bool remembersPlayers() const;
     bool thisTurn = false; ///< `ThisTurn$ True`: lapses at the end of this turn if it has not fired
     bool nextTurn = false; ///< `NextTurn$ True`: does not fire before the next turn
     /// `DelayedTriggerDefinedPlayer$ You` / `Targeted`: whose turn the delayed Phase trigger waits for (yours, or
@@ -121,6 +136,9 @@ struct DelayedTriggerSpec
         false; ///< `ConditionPresent$ Card` on the remembered cards: nothing is registered without them
     /// `ConditionPresent$ <selector>` on the carried cards: registered only when one of them matches it.
     QString conditionSelector;
+    /// `ConditionZone$`: the zone the carried cards must be in when the link resolves (`Battlefield`, `Exile`...).
+    /// Empty when the condition names none.
+    QString conditionZone;
     /// `ConditionDefined$ Remembered` with no `RememberObjects$` of its own: the condition reads the cards the chain
     /// remembered so far ("if a land was put onto the battlefield this way"); the trigger itself carries none.
     bool conditionOnChain = false;
