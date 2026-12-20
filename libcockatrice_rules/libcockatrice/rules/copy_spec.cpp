@@ -122,13 +122,20 @@ struct Parser
         // remembered, imprinted or chose), and never a batch (`TriggeredCards`).
         static const QSet<QString> clone = {"Self",       "Targeted",      "TriggeredCard", "TriggeredCardLKICopy",
                                             "Remembered", "RememberedLKI", "Imprinted",     "ChosenCard"};
-        // P4b: `Valid <selector>` copies every battlefield permanent the selector names (CopyPermanent only; the
-        // selector's own unsupported parts are reported by the check).
-        const bool validForm =
-            spec.api == CopySpec::Api::CopyPermanent && DefinedSpec::parse(value).kind == DefinedSpec::ValidCards;
+        // T5A-COPY-SUBJECT: the subject forms the two APIs share (Enchanted, Exiled/ExiledWith, Valid <selector>
+        // and Triggered*LKICopy) are read through the shared DefinedSpec reader instead of one list per API. A
+        // Valid selector's own unreadable parts are reported here for every API, the same reasons the support
+        // check in effects/copy_permanent.cpp asks DefinedSpec for.
+        const DefinedSpec subject = DefinedSpec::parse(value);
+        if (subject.kind == DefinedSpec::ValidCards) {
+            for (const QString &reason : subject.reasons(api, true)) {
+                refuse(reason);
+            }
+        }
+        const bool shared = CopySpec::isSubjectForm(value);
         const bool ok = spec.api == CopySpec::Api::CopySpellAbility ? spell.contains(value)
-                        : spec.api == CopySpec::Api::Clone          ? clone.contains(value)
-                                                                    : (permanent.contains(value) || validForm);
+                        : spec.api == CopySpec::Api::Clone          ? (clone.contains(value) || shared)
+                                                                    : (permanent.contains(value) || shared);
         if (!ok) {
             refuse(QStringLiteral("defined:%1.%2").arg(api, value));
         }
@@ -223,7 +230,7 @@ struct Parser
             }
             spec.cloneTargetIsValid = true;
             validOf(text, spec.cloneTargetSelector);
-        } else if (!known.contains(value)) {
+        } else if (!known.contains(value) && !CopySpec::isSubjectForm(value)) {
             refuse(QStringLiteral("clonetarget:") + value.section(QLatin1Char(' '), 0, 0));
         }
     }
@@ -519,6 +526,37 @@ bool CopySpec::isCopyApi(const QString &api)
 {
     return api == QLatin1String("CopyPermanent") || api == QLatin1String("Clone") ||
            api == QLatin1String("CopySpellAbility");
+}
+
+bool CopySpec::isSubjectForm(const QString &value)
+{
+    if (value == QLatin1String("Exiled")) {
+        return true; // Forge's other spelling of ExiledWith
+    }
+    const DefinedSpec subject = DefinedSpec::parse(value);
+    switch (subject.kind) {
+        case DefinedSpec::Enchanted:
+        case DefinedSpec::ExiledWith:
+        case DefinedSpec::ValidCards:
+            return true;
+        default:
+            break;
+    }
+    // Triggered*LKICopy only: the live Triggered* forms belong to the trigger-context slices.
+    if (!value.endsWith(QLatin1String("LKICopy"))) {
+        return false;
+    }
+    switch (subject.kind) {
+        case DefinedSpec::Triggered:
+        case DefinedSpec::TriggeredNew:
+        case DefinedSpec::TriggeredAttacker:
+        case DefinedSpec::TriggeredBlocker:
+        case DefinedSpec::TriggeredTarget:
+        case DefinedSpec::TriggeredSource:
+            return true;
+        default:
+            return false;
+    }
 }
 
 /// What the links after @p line (its `SubAbility$` chain) do with the cards it remembers. Q5b: counters put on the

@@ -168,6 +168,13 @@ struct CopySpec
 
     /// True for the three API names.
     static bool isCopyApi(const QString &api);
+
+    /// T5A-COPY-SUBJECT: true for a `Defined$` / `CloneTarget$` value that names the copy's subject with a form the
+    /// shared DefinedSpec reader knows and a copy can act on: `Enchanted` (the permanent the source is attached to),
+    /// `Exiled` / `ExiledWith` (the cards the source exiled), `Valid <selector>` (every matching permanent) and the
+    /// `Triggered*LKICopy` objects a trigger's event hands over. `Exiled` is Forge's other spelling of `ExiledWith`.
+    /// CopySpec::parse and effects/copy_permanent.cpp's support check both read it, so the two stay one list.
+    static bool isSubjectForm(const QString &value);
 };
 
 /**
