@@ -179,58 +179,12 @@ void parseGate(const ScriptAbility &trigger, TriggerSpec &spec)
     if (!spec.selfZone.isEmpty()) {
         removeUnsupported(spec, {QStringLiteral("IsPresent"), QStringLiteral("PresentZone")});
     }
-    // An effect's `Condition*` parameters stand for the gate's own: `ConditionCheckSVar$` is `CheckSVar$`,
-    // `ConditionPresent$` is `IsPresent$` with its `ConditionZone$` / `ConditionCompare$`, and
-    // `ConditionYouCastThisTurn$` counts the spells you cast. `CheckOnTriggeredCard$ <SVar> <compare>` compares the
-    // count named by the SVar. Each is read only when the mode writes none of its counterparts itself (the gate
-    // holds one condition per kind); the reasons go once the whole gate parses.
+    // Left manual on purpose (#1957): `CheckOnTriggeredCard$ <SVar> <compare>` counts on the triggered card, but the
+    // gate counts with the host as source, so a count such as `ControlledBy CardController` or `Card.StrictlySelf`
+    // would read the wrong card. `ConditionYouCastThisTurn$` ("the second spell you cast") is a fact about one cast,
+    // not a count that may change before the recheck at resolution. `Condition*` on a T: line (ConditionCheckSVar$,
+    // ConditionPresent$) is read by Forge at resolution, not as a gate. All keep their reasons.
     QStringList aliased;
-    const bool noSVar = !trigger.has(QStringLiteral("CheckSVar")) && !trigger.has(QStringLiteral("SVarCompare")) &&
-                        !copy.has(QStringLiteral("CheckSVar")) && !copy.has(QStringLiteral("SVarCompare"));
-    const bool noPresence = !trigger.has(QStringLiteral("IsPresent")) && !trigger.has(QStringLiteral("PresentZone")) &&
-                            !trigger.has(QStringLiteral("PresentCompare")) &&
-                            !trigger.has(QStringLiteral("ConditionDefined")) &&
-                            !copy.has(QStringLiteral("IsPresent")) && !copy.has(QStringLiteral("PresentZone")) &&
-                            !copy.has(QStringLiteral("PresentCompare"));
-    if (noSVar && trigger.has(QStringLiteral("ConditionCheckSVar"))) {
-        copy.params.append({QStringLiteral("CheckSVar"), trigger.param(QStringLiteral("ConditionCheckSVar"))});
-        aliased.append(QStringLiteral("ConditionCheckSVar"));
-        if (trigger.has(QStringLiteral("ConditionSVarCompare"))) {
-            copy.params.append({QStringLiteral("SVarCompare"), trigger.param(QStringLiteral("ConditionSVarCompare"))});
-            aliased.append(QStringLiteral("ConditionSVarCompare"));
-        }
-    }
-    if (noSVar && !copy.has(QStringLiteral("CheckSVar")) && trigger.has(QStringLiteral("ConditionYouCastThisTurn"))) {
-        ConditionCompare compare;
-        if (ConditionCompare::parse(trigger.param(QStringLiteral("ConditionYouCastThisTurn")).trimmed(), compare)) {
-            copy.params.append({QStringLiteral("CheckSVar"), QStringLiteral("Count$ThisTurnCast_Card.YouCtrl")});
-            copy.params.append(
-                {QStringLiteral("SVarCompare"), trigger.param(QStringLiteral("ConditionYouCastThisTurn")).trimmed()});
-            aliased.append(QStringLiteral("ConditionYouCastThisTurn"));
-        }
-    }
-    if (noSVar && !copy.has(QStringLiteral("CheckSVar"))) {
-        const QStringList parts =
-            trigger.param(QStringLiteral("CheckOnTriggeredCard")).trimmed().split(QLatin1Char(' '), Qt::SkipEmptyParts);
-        ConditionCompare compare;
-        if (parts.size() == 2 && ConditionCompare::parse(parts[1], compare)) {
-            copy.params.append({QStringLiteral("CheckSVar"), parts[0]});
-            copy.params.append({QStringLiteral("SVarCompare"), parts[1]});
-            aliased.append(QStringLiteral("CheckOnTriggeredCard"));
-        }
-    }
-    if (noPresence && trigger.has(QStringLiteral("ConditionPresent"))) {
-        copy.params.append({QStringLiteral("IsPresent"), trigger.param(QStringLiteral("ConditionPresent"))});
-        aliased.append(QStringLiteral("ConditionPresent"));
-        if (trigger.has(QStringLiteral("ConditionZone"))) {
-            copy.params.append({QStringLiteral("PresentZone"), trigger.param(QStringLiteral("ConditionZone"))});
-            aliased.append(QStringLiteral("ConditionZone"));
-        }
-        if (trigger.has(QStringLiteral("ConditionCompare"))) {
-            copy.params.append({QStringLiteral("PresentCompare"), trigger.param(QStringLiteral("ConditionCompare"))});
-            aliased.append(QStringLiteral("ConditionCompare"));
-        }
-    }
     // `Delirium$ True` on a Phase trigger is the Delirium condition; a trigger that already has a Condition$ keeps it
     // manual (the gate holds one condition).
     bool hasNamed = copy.has(QStringLiteral("Condition"));
