@@ -14,8 +14,7 @@ namespace
 {
 QStringList reasons(const QString &ability, const QString &extra = {})
 {
-    const QString text =
-        QStringLiteral("Name:Test\nManaCost:1 U\nTypes:Sorcery\nA:%1\n%2").arg(ability, extra);
+    const QString text = QStringLiteral("Name:Test\nManaCost:1 U\nTypes:Sorcery\nA:%1\n%2").arg(ability, extra);
     const FaceSupport s = checkSupport(CardScript::parse(text).faces[0]);
     return s.abilities.size() == 1 ? s.abilities[0].reasons : QStringList{QStringLiteral("no ability")};
 }
@@ -51,8 +50,8 @@ TEST(ChooserPlayerParamsA, DigChoserTargetedNeedsAValidPlayerTarget)
     EXPECT_TRUE(reasons(QStringLiteral("SP$ Dig | DigNum$ 3 | Choser$ Targeted | DestinationZone$ Graveyard"))
                     .contains(kDigChoser));
     // A card target can't be the chooser.
-    EXPECT_TRUE(reasons(QStringLiteral("SP$ Dig | ValidTgts$ Creature | DigNum$ 3 | Choser$ Targeted"))
-                    .contains(kDigChoser));
+    EXPECT_TRUE(
+        reasons(QStringLiteral("SP$ Dig | ValidTgts$ Creature | DigNum$ 3 | Choser$ Targeted")).contains(kDigChoser));
 }
 
 TEST(ChooserPlayerParamsA, DigChoserOfThePlayerAnEarlierChoosePlayerPicked)
@@ -61,8 +60,7 @@ TEST(ChooserPlayerParamsA, DigChoserOfThePlayerAnEarlierChoosePlayerPicked)
                           QStringLiteral("SVar:DBDig:DB$ Dig | DigNum$ 2 | ChangeNum$ 1 | Choser$ ChosenPlayer | "
                                          "DestinationZone$ Exile")));
     // Without that earlier link the chosen player is nobody.
-    EXPECT_TRUE(reasons(QStringLiteral("SP$ Dig | DigNum$ 2 | Choser$ ChosenPlayer"))
-                    .contains(kDigChoser));
+    EXPECT_TRUE(reasons(QStringLiteral("SP$ Dig | DigNum$ 2 | Choser$ ChosenPlayer")).contains(kDigChoser));
 }
 
 TEST(ChooserPlayerParamsA, DigChoserTriggeredPlayerStaysManualWithoutItsTrigger)
@@ -92,8 +90,8 @@ TEST(ChooserPlayerParamsA, GenericChoiceSecretlyStaysManualForSeveralChoosers)
 TEST(ChooserPlayerParamsA, ProtectionChoserControllerIsSupported)
 {
     // The protected permanent's controller picks the colour.
-    EXPECT_TRUE(supported(
-        QStringLiteral("SP$ Protection | ValidTgts$ Creature | Gains$ Choice | Choices$ AnyColor | Choser$ Controller")));
+    EXPECT_TRUE(supported(QStringLiteral(
+        "SP$ Protection | ValidTgts$ Creature | Gains$ Choice | Choices$ AnyColor | Choser$ Controller")));
     EXPECT_TRUE(reasons(QStringLiteral("SP$ Protection | ValidTgts$ Creature | Gains$ Choice | Choices$ AnyColor | "
                                        "Choser$ Opponent"))
                     .contains(QStringLiteral("param:Protection.Choser")));

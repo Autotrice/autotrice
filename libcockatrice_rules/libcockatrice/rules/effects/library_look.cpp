@@ -129,8 +129,8 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
                   choser == QLatin1String("Player.Opponent");
         if (choser == QLatin1String("Targeted") || choser == QLatin1String("TargetedPlayer")) {
             const TargetSpec target = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
-            ok = ability.has(QStringLiteral("ValidTgts")) && target.isSupported() && target.players != TargetSpec::None &&
-                 !target.hasCards;
+            ok = ability.has(QStringLiteral("ValidTgts")) && target.isSupported() &&
+                 target.players != TargetSpec::None && !target.hasCards;
         } else if (!ok) {
             ok = (!defined.isEmpty() && choser == defined) ||
                  (PlayerSpec::parse(choser).kind == PlayerSpec::Kind::ChosenPlayer && playerChosen);
@@ -260,8 +260,8 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
     }
     // A targeted Dig puts the target's cards only into their own exile, graveyard or library (see the server plan).
     // A Choser$ naming a third player is the script's own intent, so only the caster's own pick is held to it.
-    const bool chooserIsCaster =
-        !ability.has(QStringLiteral("Choser")) || ability.param(QStringLiteral("Choser")).trimmed() == QLatin1String("You");
+    const bool chooserIsCaster = !ability.has(QStringLiteral("Choser")) ||
+                                 ability.param(QStringLiteral("Choser")).trimmed() == QLatin1String("You");
     if (targeted && !targetChooses && chooserIsCaster &&
         (destination == QLatin1String("Hand") || destination == QLatin1String("Battlefield") ||
          destination2 == QLatin1String("Hand"))) {
