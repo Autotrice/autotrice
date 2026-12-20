@@ -98,6 +98,7 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
                                             "SecondSVarCompare", "IsPresent", "PresentCompare", "PresentZone"};
     bool conditioned = false;
     QString afterStack; ///< ValidAfterStack$: what the spell must be once it is on the stack (lands are not spells)
+    QString validSA;    ///< ValidSA$: which spell ability the permission is for
     for (const auto &[key, value] : ability.params) {
         Q_UNUSED(value);
         if (isIgnoredParam(key) || allowed.contains(key)) {
@@ -169,7 +170,7 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
         } else if (key == QLatin1String("ValidAfterStack")) {
             afterStack = ability.param(key).trimmed();
         } else if (key == QLatin1String("ValidSA")) {
-            result.reasons.append(QStringLiteral("mayplay:valid-sa"));
+            validSA = ability.param(key).trimmed();
         } else if (key == QLatin1String("MayPlayLimit")) {
             // LIVE-LIMIT: a per-turn count of N plays among whatever Affected$ matches: a remembered/exiled set an
             // Effect is tracking, or (on a card's own static) every card the selector matches in the zone. Either
@@ -306,6 +307,25 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
     }
     // `allowX`: `cmcLEX` names the mana value a remembered/exiled card may be played for, bound by the server from
     // SVar X when this static belongs to an Effect (effect_static_handler.cpp); unbound everywhere else.
+    // ValidSA$: the plain `Spell` form says the permission is for casting the card, so a land alternative is
+    // dropped and the rest must be a nonland card. A named cast mode (`Spell.Mutate`, `Spell.Blitz`, ...) is cast
+    // through an ability the server does not run yet: it stays manual.
+    if (!validSA.isEmpty()) {
+        if (validSA != QLatin1String("Spell")) {
+            result.reasons.append(QStringLiteral("mayplay:valid-sa"));
+        } else {
+            QStringList spells;
+            for (const QString &alt : alternatives) {
+                if (alt.section(QLatin1Char('.'), 0, 0) != QLatin1String("Land")) {
+                    spells.append(alt + QLatin1String("+nonLand"));
+                }
+            }
+            if (spells.isEmpty()) {
+                result.reasons.append(QStringLiteral("mayplay:valid-sa"));
+            }
+            alternatives = spells;
+        }
+    }
     result.affected = ValidSelector::parse(alternatives.join(QLatin1Char(',')), /*allowX=*/true);
     for (const QString &part : result.affected.unsupported) {
         result.reasons.append(QStringLiteral("valid:") + part);
@@ -323,12 +343,46 @@ LookTopStatic LookTopStatic::parse(const ScriptAbility &ability)
     result.present = true;
 
     const QString who = ability.param(QStringLiteral("MayLookAt")).trimmed();
-    if (who == QLatin1String("You")) {
+    if (who == QLatin1String("You") || who == QLatin1String("True")) {
+        // `True` is the plain "you may look at it" (only seen beside MayPlay$ in Forge's scripts).
         result.show = Show::Look;
     } else if (who == QLatin1String("Player")) {
         result.show = Show::Reveal;
     } else {
         result.reasons.append(QStringLiteral("maylookat:who.") + who);
+    }
+
+    // On a line that also says MayPlay$ the selector, condition and price words are the play part's, judged by
+    // PlayPermissionStatic: only the look itself (who sees it, and where) is read here.
+    if (ability.has(QStringLiteral("MayPlay"))) {
+        const QString zone = ability.param(QStringLiteral("AffectedZone")).trimmed();
+        result.zone = zone.isEmpty() ? QStringLiteral("none") : zone;
+        const QString effectZone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
+        // `All` is a host that may sit anywhere (a card that works while it is on top of a library).
+        if (effectZone != QLatin1String("Battlefield") && effectZone != QLatin1String("All")) {
+            result.reasons.append(QStringLiteral("maylookat:effect-zone.") + effectZone);
+        }
+        if (zone == QLatin1String("Exile")) {
+            // A shared look would have to turn the hidden exiled cards face up for everyone.
+            if (result.show != Show::Look) {
+                result.reasons.append(QStringLiteral("maylookat:exile-shared"));
+            }
+            return result;
+        }
+        if (zone != QLatin1String("Library")) {
+            result.reasons.append(QStringLiteral("maylookat:zone.") + result.zone);
+            return result;
+        }
+        const QString selector = ability.param(QStringLiteral("Affected")).trimmed();
+        // A selector naming an owner word (or the host itself) is about one player's library; one without any
+        // could be every player's, and a private look there cannot be shown.
+        result.allLibraries = !selector.contains(QLatin1String("YouCtrl")) &&
+                              !selector.contains(QLatin1String("YouOwn")) &&
+                              !selector.contains(QLatin1String("Self"));
+        if (result.allLibraries && result.show == Show::Look) {
+            result.reasons.append(QStringLiteral("maylookat:look-other-library"));
+        }
+        return result;
     }
 
     // MayPlay$ and its price words belong to PlayPermissionStatic, which judges them on the same line.
