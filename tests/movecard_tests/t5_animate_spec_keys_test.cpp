@@ -287,26 +287,26 @@ TEST(AnimateSpecKeys, AnimateReasonsNameTheApi)
 TEST(AnimateSpecKeys, ContinuousGrantReasonsNameTheApi)
 {
     // KeywordGrant: a key of another Continuous reader is attributed, not dropped.
-    const KeywordGrant grant = KeywordGrant::parse(
-        ScriptAbility::parse(
-            QStringLiteral("Mode$ Continuous | Affected$ Card.Self | AddKeyword$ Flying | CalcKeywordN$ X")),
-        {}, true);
+    const KeywordGrant grant =
+        KeywordGrant::parse(ScriptAbility::parse(QStringLiteral(
+                                "Mode$ Continuous | Affected$ Card.Self | AddKeyword$ Flying | CalcKeywordN$ X")),
+                            {}, true);
     EXPECT_TRUE(grant.unsupported.contains(QStringLiteral("param:Continuous.CalcKeywordN")))
         << grant.unsupported.join(',').toStdString();
     expectNamedParams(grant.unsupported, QStringLiteral("Continuous"));
 
     // AbilityGrant.
-    const AbilityGrant ability = AbilityGrant::parse(
-        ScriptAbility::parse(
-            QStringLiteral("Mode$ Continuous | Affected$ Card.Self | AddAbility$ A | SetName$ Purple")),
-        CardFace{});
+    const AbilityGrant ability =
+        AbilityGrant::parse(ScriptAbility::parse(QStringLiteral(
+                                "Mode$ Continuous | Affected$ Card.Self | AddAbility$ A | SetName$ Purple")),
+                            CardFace{});
     EXPECT_TRUE(ability.unsupported.contains(QStringLiteral("param:Continuous.SetName")))
         << ability.unsupported.join(',').toStdString();
     expectNamedParams(ability.unsupported, QStringLiteral("Continuous"));
 
     // KeywordRemoval.
-    const KeywordRemoval removal = KeywordRemoval::parse(
-        ScriptAbility::parse(QStringLiteral("Mode$ Continuous | Affected$ Creature | RemoveKeyword$ Flying | Goad$ True")));
+    const KeywordRemoval removal = KeywordRemoval::parse(ScriptAbility::parse(
+        QStringLiteral("Mode$ Continuous | Affected$ Creature | RemoveKeyword$ Flying | Goad$ True")));
     EXPECT_TRUE(removal.unsupported.contains(QStringLiteral("param:Continuous.Goad")))
         << removal.unsupported.join(',').toStdString();
     expectNamedParams(removal.unsupported, QStringLiteral("Continuous"));
@@ -317,16 +317,16 @@ TEST(AnimateSpecKeys, ContinuousGrantReasonsNameTheApi)
 TEST(AnimateSpecKeys, CharacteristicDefiningBesideAKeywordGrantIsRead)
 {
     const KeywordGrant grant = KeywordGrant::parse(
-        ScriptAbility::parse(
-            QStringLiteral("Mode$ Continuous | Affected$ Card.Self | AddKeyword$ Flash | CharacteristicDefining$ True")),
+        ScriptAbility::parse(QStringLiteral(
+            "Mode$ Continuous | Affected$ Card.Self | AddKeyword$ Flash | CharacteristicDefining$ True")),
         {}, true);
     EXPECT_TRUE(grant.unsupported.isEmpty()) << grant.unsupported.join(',').toStdString();
     EXPECT_EQ(grant.keywords, QStringList{QStringLiteral("Flash")});
 
     // A CDA line with no Affected$ defines the permanent itself; the keyword parser reads it like PtStatic.
     const KeywordGrant self = KeywordGrant::parse(
-        ScriptAbility::parse(
-            QStringLiteral("Mode$ Continuous | AddKeyword$ Flash | CharacteristicDefining$ True | IsPresent$ Desert.YouCtrl")),
+        ScriptAbility::parse(QStringLiteral(
+            "Mode$ Continuous | AddKeyword$ Flash | CharacteristicDefining$ True | IsPresent$ Desert.YouCtrl")),
         {}, true);
     EXPECT_FALSE(self.unsupported.contains(QStringLiteral("affected:missing")))
         << self.unsupported.join(',').toStdString();
@@ -357,8 +357,7 @@ TEST(AnimateSpecKeys, HiddenKeywordsBecomeReadableKeywords)
 
     // Unreadable hidden text names the keyword instead of the parameter.
     const AnimateSpec odd = AnimateSpec::parse(
-        ScriptAbility::parse(
-            QStringLiteral("AB$ Animate | ValidTgts$ Creature | HiddenKeywords$ CARDNAME is purple.")),
+        ScriptAbility::parse(QStringLiteral("AB$ Animate | ValidTgts$ Creature | HiddenKeywords$ CARDNAME is purple.")),
         {});
     EXPECT_TRUE(odd.unsupported.contains(QStringLiteral("keyword:HIDDEN CARDNAME is purple.")))
         << odd.unsupported.join(',').toStdString();
