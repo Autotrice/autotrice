@@ -249,8 +249,7 @@ bool takesDefinedCards(const QString &api)
 /// they may sit next to `ValidTgts$`; a filtered or parent form would name another set.
 bool namesOwnTargetsExactly(const DefinedSpec &defined)
 {
-    return defined.kind == DefinedSpec::Targeted && !defined.usesParentTarget() &&
-           defined.selector.source.isEmpty();
+    return defined.kind == DefinedSpec::Targeted && !defined.usesParentTarget() && defined.selector.source.isEmpty();
 }
 
 /// `Valid <selector>` forms of Defined$ for the effects that act on any number of permanents.
@@ -1520,9 +1519,9 @@ void checkParams(const ScriptAbility &ability,
             // A target-naming form (`Targeted`, `ParentTarget`, ...) and `ValidTgts$` describe the same arrows, so
             // they combine; a form that names anything else would name two subjects. Only the exact own-target form
             // is read the same by a handler that acts on the link's target.
-            const bool ownTargetIsCard = !ability.has(QStringLiteral("ValidTgts")) ||
-                                         TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players ==
-                                             TargetSpec::None;
+            const bool ownTargetIsCard =
+                !ability.has(QStringLiteral("ValidTgts")) ||
+                TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players == TargetSpec::None;
             if (ability.has(QStringLiteral("ValidTgts")) && ability.api != QLatin1String("Fight") &&
                 !(ability.api == QLatin1String("MoveCounter") && value.trimmed() == QLatin1String("Self")) &&
                 (!namesOwnTargetsExactly(defined) || !ownTargetIsCard)) {
@@ -3162,10 +3161,9 @@ void checkChain(const CardFace &face,
             // A link's own arrow also supplies `Targeted`, but only the exact form: a filtered or parent form would
             // name more (or other) cards than the handler's own-target path.
             const bool ancestorTarget = defined.usesParentTarget() ? flow.parentTargets : targeted > 0;
-            const bool ownTarget = ability.has(QStringLiteral("ValidTgts")) && targeted == 0 &&
-                                   namesOwnTargetsExactly(defined) &&
-                                   TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players ==
-                                       TargetSpec::None;
+            const bool ownTarget =
+                ability.has(QStringLiteral("ValidTgts")) && targeted == 0 && namesOwnTargetsExactly(defined) &&
+                TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players == TargetSpec::None;
             if (!ancestorTarget && !ownTarget) {
                 reasons.append(QStringLiteral("defined:%1.%2-without-target").arg(ability.api, defined.form));
             }

@@ -23,8 +23,8 @@ bool supported(const QString &text)
 
 QString card(const QString &first, const QString &sub = QString())
 {
-    QString text = QStringLiteral("Name:Test Interplay\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ") + first +
-                   QLatin1Char('\n');
+    QString text =
+        QStringLiteral("Name:Test Interplay\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ") + first + QLatin1Char('\n');
     if (!sub.isEmpty()) {
         text += sub + QLatin1Char('\n');
     }
@@ -64,7 +64,7 @@ TEST(DefcardTargetInterplay, AValidTgtsSuppliesTheDefinedTarget)
                .toStdString();
     // A combined or filtered form names more than the link's own target, which the handler's target path ignores.
     EXPECT_TRUE(reasons(card(QStringLiteral("PutCounter | ValidTgts$ Creature | Defined$ Self & Targeted | "
-                                           "CounterType$ P1P1 | CounterNum$ 1")))
+                                            "CounterType$ P1P1 | CounterNum$ 1")))
                     .contains(QStringLiteral("defined:PutCounter.with-ValidTgts")));
     // A form that names something other than the target still names two subjects next to ValidTgts$.
     EXPECT_EQ(reasons(card(QStringLiteral("Pump | ValidTgts$ Creature | Defined$ Self | NumAtt$ 1"))),

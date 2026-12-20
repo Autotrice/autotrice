@@ -124,10 +124,9 @@ rules::Match filterMatch(const rules::DefinedSpec &spec, const EffectPlanContext
     }
     Server_CardZone *cardZone = card ? card->getZone() : nullptr;
     auto *cardHolder = cardZone ? qobject_cast<Server_Player *>(cardZone->getPlayer()) : nullptr;
-    return spec.selector.matches(
-        serverrules::factsOf(*ctx.library, card, cardHolder == ctx.caster,
-                             ctx.sourcePermanent && card == ctx.sourcePermanent,
-                             ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card));
+    return spec.selector.matches(serverrules::factsOf(
+        *ctx.library, card, cardHolder == ctx.caster, ctx.sourcePermanent && card == ctx.sourcePermanent,
+        ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card));
 }
 
 QString resolveCardsIn(const rules::DefinedSpec &spec,

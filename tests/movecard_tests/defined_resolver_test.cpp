@@ -303,9 +303,9 @@ std::string makeDeck()
                              "Test Own Watcher"}) {
         deck.addCard(name, "main");
     }
-    for (const char *name : {"Test Rock", "Test This Pumper", "Test Parent Pumper", "Test Effect Source Pumper",
-                             "Test Chosen Bolt", "Test Chosen Sacrificer", "Test Filter Pumper",
-                             "Test Rock Filter Pumper", "Test Parent Filter Pumper"}) {
+    for (const char *name :
+         {"Test Rock", "Test This Pumper", "Test Parent Pumper", "Test Effect Source Pumper", "Test Chosen Bolt",
+          "Test Chosen Sacrificer", "Test Filter Pumper", "Test Rock Filter Pumper", "Test Parent Filter Pumper"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
