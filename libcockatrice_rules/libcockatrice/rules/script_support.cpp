@@ -4200,6 +4200,28 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
             appendRootCauses(reasons, x.unsupported, QStringLiteral("param:%1.ConditionPresent").arg(ability.api));
         }
     }
+    // T5A: the second presence and the life comparison read their own operands the same way.
+    if (linkGate.present && linkGate.hasSecondPresence) {
+        if (!linkGate.compare2.operandSVar.isEmpty()) {
+            const CountExpr rhs = svars ? CountExpr::parseAmount(linkGate.compare2.operandSVar, *svars) : CountExpr();
+            if (!rhs.isSupported() || !triggerValuesAvailable(rhs, triggerScope) || (rhs.usesTarget() && !hasTarget)) {
+                appendRootCauses(reasons, rhs.unsupported,
+                                 QStringLiteral("param:%1.ConditionCompare2").arg(ability.api));
+            }
+        }
+        if (linkGate.selector2.usesX()) {
+            const CountExpr x = svars ? CountExpr::parseAmount(linkGate.selector2.xVar, *svars) : CountExpr();
+            if (!x.isSupported() || !triggerValuesAvailable(x, triggerScope) || (x.usesTarget() && !hasTarget)) {
+                appendRootCauses(reasons, x.unsupported, QStringLiteral("param:%1.ConditionPresent2").arg(ability.api));
+            }
+        }
+    }
+    if (linkGate.present && !linkGate.lifeAmount.operandSVar.isEmpty()) {
+        const CountExpr rhs = svars ? CountExpr::parseAmount(linkGate.lifeAmount.operandSVar, *svars) : CountExpr();
+        if (!rhs.isSupported() || !triggerValuesAvailable(rhs, triggerScope) || (rhs.usesTarget() && !hasTarget)) {
+            appendRootCauses(reasons, rhs.unsupported, QStringLiteral("param:%1.ConditionLifeAmount").arg(ability.api));
+        }
+    }
     // A leave trigger's TriggeredCard is the card that left; off the battlefield the gate reads what it keeps
     // (types, colours, names), not state it lost, as for Defined$ in the ChangeZone case below.
     const bool leftCardGate = linkGate.defined.kind == DefinedSpec::Triggered && triggerScope.hasTriggeredNewCard &&
