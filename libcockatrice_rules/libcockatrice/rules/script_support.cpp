@@ -787,6 +787,17 @@ const QSet<QString> &computedAmountParams()
     return params;
 }
 
+/// Amount parameters registered effect families read through the same amount reader as the built-in ones, so an
+/// `expr:<api>.<key>` they raise without the face's SVars can be re-judged. A Cost or a gate name is not here: the
+/// resolver does not read those as amounts.
+const QSet<QString> &registeredAmountParams()
+{
+    static const QSet<QString> params = {"Amount",     "MaxRepeat", "Num",       "NumCopies",    "NumTurns",
+                                         "PeekAmount", "ScryNum",   "SetPower",  "SetToughness", "LibraryPosition",
+                                         "ChangeNum",  "NumPhases", "Multiplier"};
+    return params;
+}
+
 /// BLOCKER-ATTRIBUTION: names what really blocks a value (`count:<head>`, `count-math:<op>`, `valid:<part>`) when the
 /// reader knows it, so the audit groups by missing reader and not by API; else @p fallback. `svar-missing:` is no root
 /// cause: a keyword amount (`Double`) reads as one.
@@ -851,15 +862,18 @@ static bool readsComputedAmount(const ScriptAbility &ability, const QString &key
            registeredAmount || tokenAmount;
 }
 
-/// True when the non-integer amount @p value of @p key is one the server computes at resolve time.
+/// True when the non-integer amount @p value of @p key is one the server computes at resolve time. @p keyIsAmount
+/// says the caller already knows @p key is an amount (it re-judges a registered family's `expr:` reason), so the
+/// built-in key list is not consulted.
 bool amountIsComputable(const ScriptAbility &ability,
                         const QString &key,
                         const QString &value,
                         const QMap<QString, QString> *svars,
                         const TriggerScope &triggerScope,
-                        bool hasTarget)
+                        bool hasTarget,
+                        bool keyIsAmount = false)
 {
-    if (!svars || !readsComputedAmount(ability, key)) {
+    if (!svars || (!keyIsAmount && !readsComputedAmount(ability, key))) {
         return false;
     }
     const CountExpr expr = CountExpr::parseAmount(value, *svars);
@@ -3950,6 +3964,23 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
                 }
             }
             checkParams(gateOnly, {}, registeredReasons, playerChosen, svars, triggerScope, hasTarget);
+        }
+        // T5A-EXPR-REGISTERED: a family checks the link without the face's SVars, the trigger's scope or the
+        // chain's target, so it refuses every non-integer amount, and the patches above lift them one API at a
+        // time. Re-judge every `expr:<api>.<key>` it raised with that context, whichever family named it.
+        if (svars) {
+            const QString prefix = QStringLiteral("expr:%1.").arg(ability.api);
+            for (qsizetype i = registeredReasons.size(); i-- > 0;) {
+                const QString &reason = registeredReasons[i];
+                if (!reason.startsWith(prefix)) {
+                    continue;
+                }
+                const QString key = reason.mid(prefix.size());
+                if (registeredAmountParams().contains(key) &&
+                    amountIsComputable(ability, key, ability.param(key), svars, triggerScope, hasTarget, true)) {
+                    registeredReasons.removeAt(i);
+                }
+            }
         }
         reasons.append(registeredReasons);
         reasons.append(triggeredReasons);
