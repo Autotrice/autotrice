@@ -1779,6 +1779,11 @@ Response::ResponseCode Server_Player::cmdSetActivePhase(const Command_SetActiveP
         }
     }
 
+    // Cockatrice phases run from untap (0) to end step (10); anything else would index past the phase tables.
+    if (cmd.phase() > 10) {
+        return Response::RespInvalidData;
+    }
+
     game->setActivePhase(cmd.phase());
 
     return Response::RespOk;

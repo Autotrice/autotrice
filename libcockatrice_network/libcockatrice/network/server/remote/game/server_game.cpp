@@ -4924,7 +4924,22 @@ void Server_Game::nextTurn()
     int listPos = -1;
     if (activePlayer != -1) {
         // The seat order resumes after the last regular turn, not after an extra turn.
-        listPos = keys.indexOf(rules->lastRegularTurnPlayer != -1 ? rules->lastRegularTurnPlayer : activePlayer);
+        const int fromSeat = rules->lastRegularTurnPlayer != -1 ? rules->lastRegularTurnPlayer : activePlayer;
+        listPos = keys.indexOf(fromSeat);
+        if (listPos < 0) {
+            // The seat left the game: continue from the next remaining seat after it, in the turn direction.
+            const int leftAt = seatHistory.indexOf(fromSeat);
+            for (int step = 1; leftAt >= 0 && step < seatHistory.size(); ++step) {
+                const int at = turnOrderReversed ? (leftAt + seatHistory.size() - step) % seatHistory.size()
+                                                 : (leftAt + step) % seatHistory.size();
+                const int target = keys.indexOf(seatHistory.at(at));
+                if (target >= 0) {
+                    // Step from the seat before it so the loop below lands on it.
+                    listPos = target + (turnOrderReversed ? 1 : -1);
+                    break;
+                }
+            }
+        }
     } else if (keys.contains(rolledFirstPlayer)) {
         // Step from the seat before the roll-off winner so the loop below lands on them.
         listPos = keys.indexOf(rolledFirstPlayer) + (turnOrderReversed ? 1 : -1);
