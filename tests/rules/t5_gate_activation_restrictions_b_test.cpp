@@ -109,13 +109,19 @@ TEST(T5GateActivationRestrictionsB, SpellPhasesAreReadWhereTheyAreEnforced)
     expectSupported("A:SP$ FlipCoin | WinSubAbility$ DBGain | LoseSubAbility$ DBLose | "
                     "ActivationPhases$ Declare Blockers->EndCombat\n"
                     "SVar:DBGain:DB$ GainLife | LifeAmount$ 1\nSVar:DBLose:DB$ Draw | NumCards$ 1");
-    // ActivationAfterBlockers$ adds nothing when the phase list already starts at the declare blockers step.
+    // ActivationAfterBlockers$ True is judged at cast time too (a combat with attackers, declare blockers to end of
+    // combat), with or without a phase list (#1910).
     expectSupported("A:SP$ FlipCoin | WinSubAbility$ DBGain | LoseSubAbility$ DBLose | "
                     "ActivationPhases$ Declare Blockers->EndCombat | ActivationAfterBlockers$ True\n"
                     "SVar:DBGain:DB$ GainLife | LifeAmount$ 1\nSVar:DBLose:DB$ Draw | NumCards$ 1");
-    // Without that phase list nothing reads it at cast time.
-    expectManual("A:SP$ FlipCoin | WinSubAbility$ DBGain | LoseSubAbility$ DBLose | ActivationAfterBlockers$ True\n"
+    expectSupported("A:SP$ FlipCoin | WinSubAbility$ DBGain | LoseSubAbility$ DBLose | ActivationAfterBlockers$ True\n"
+                    "SVar:DBGain:DB$ GainLife | LifeAmount$ 1\nSVar:DBLose:DB$ Draw | NumCards$ 1");
+    // A value other than True is not read.
+    expectManual("A:SP$ FlipCoin | WinSubAbility$ DBGain | LoseSubAbility$ DBLose | ActivationAfterBlockers$ Maybe\n"
                  "SVar:DBGain:DB$ GainLife | LifeAmount$ 1\nSVar:DBLose:DB$ Draw | NumCards$ 1");
+    // A spell's ActivationZone$ / Activator$ / ActivationLimit$ / SorcerySpeed$ is not read at cast time: kept manual.
+    expectManual("A:SP$ Draw | NumCards$ 1 | ActivationLimit$ 1");
+    expectManual("A:SP$ Draw | NumCards$ 1 | SorcerySpeed$ True");
     expectManual("A:SP$ FlipCoin | WinSubAbility$ DBGain | LoseSubAbility$ DBLose | ActivationPhases$ Sometime\n"
                  "SVar:DBGain:DB$ GainLife | LifeAmount$ 1\nSVar:DBLose:DB$ Draw | NumCards$ 1");
 }
