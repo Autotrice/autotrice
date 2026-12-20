@@ -801,8 +801,10 @@ QString declareAttacker(Server_Game *game,
     }
 
     for (const CombatAttack &existing : state.getAttacks()) {
-        if (existing.attackerPlayerId == playerId && existing.attackerCardId == card->getId() &&
-            existing.defenderPlayerId != defender->getPlayerId()) {
+        // ATTACKED-BY-SOURCE: setAttack() replaces this attacker's entry, so stand down the old defender first.
+        // Clicking the same defender again, or retargeting to another permanent of the same player, must not
+        // count as a second attack: FirstAttack$ would then never offer for this attacker again this turn.
+        if (existing.attackerPlayerId == playerId && existing.attackerCardId == card->getId()) {
             game->noteAttackedPlayer({quintptr(card), card->getZoneChanges()}, existing.defenderPlayerId, false,
                                      playerId);
             break;
