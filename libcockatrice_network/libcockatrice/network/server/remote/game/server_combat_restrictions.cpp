@@ -990,6 +990,82 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                     }
                     continue;
                 }
+                if (ability.api == QLatin1String("AttackRequirement")) {
+                    // ATTACK-REQUIREMENT: "if a <ValidCard> creature attacks, each <ValidAttacker> creature attacks
+                    // if able" (Ekundu Cyclops, Magnetic Web, Viashino Bey). Advisory like MustAttack: the declared
+                    // attacks are checked and the missing creature is reported.
+                    const rules::AttackRequirement requirement = rules::AttackRequirement::parse(ability);
+                    if (ctx.judge || attacks.isEmpty()) {
+                        continue;
+                    }
+                    if (!requirement.isSupported()) {
+                        ctx.unsure = true;
+                        ctx.add(controllerId, source->getId(),
+                                QStringLiteral("%1 has an AttackRequirement static the server can't evaluate; apply "
+                                               "it by hand")
+                                    .arg(nameOf(source)));
+                        continue;
+                    }
+                    if (controllerId != activePlayer) {
+                        continue; // only the attacking player's own creatures can be made to attack
+                    }
+                    if (requirement.condition.conditional) {
+                        const rules::CardFace *sourceFace =
+                            holder.face ? holder.face : serverrules::faceOf(library, source);
+                        if (!typesMutable) {
+                            typesMutable = serverrules::anyTypeChangingStatic(livePlayers, library);
+                        }
+                        const rules::BoardView board =
+                            serverrules::buildBoard(livePlayers, library, controller, source, *typesMutable);
+                        const rules::Match gate = requirement.condition.evaluate(requirement.condition.measure(
+                            board, sourceFace ? sourceFace->svars : QMap<QString, QString>()));
+                        if (gate == rules::Match::Unknown) {
+                            ctx.unsure = true;
+                            ctx.add(controllerId, source->getId(),
+                                    QStringLiteral("%1 has an AttackRequirement static whose condition can't be "
+                                                   "evaluated now; apply it by hand")
+                                        .arg(nameOf(source)));
+                            continue;
+                        }
+                        if (gate == rules::Match::No) {
+                            continue;
+                        }
+                    }
+                    QSet<QPair<int, int>> declared;
+                    bool triggered = false;
+                    for (const CombatAttack &attack : attacks) {
+                        declared.insert({attack.attackerPlayerId, attack.attackerCardId});
+                        const Server_Card *attacker = cardOf(game, attack.attackerPlayerId, attack.attackerCardId);
+                        triggered =
+                            triggered || (attacker && matches(ctx, requirement.ifAttacks, attacker, source,
+                                                              attack.attackerPlayerId, controllerId, holder.effect));
+                    }
+                    if (!triggered) {
+                        continue;
+                    }
+                    const Server_Player *candidatePlayer =
+                        qobject_cast<Server_Player *>(game->getPlayers().value(activePlayer, nullptr));
+                    const Server_CardZone *candidateTable =
+                        candidatePlayer ? candidatePlayer->getZones().value(ZoneNames::TABLE) : nullptr;
+                    if (!candidateTable) {
+                        continue;
+                    }
+                    for (const Server_Card *candidate : candidateTable->getCards()) {
+                        if (candidate->getTapped() || candidate->getFaceDown() ||
+                            combatKeywordsOf(library, candidate)
+                                .contains(QString::fromLatin1(rules::kPumpCantAttack)) ||
+                            declared.contains({activePlayer, candidate->getId()}) ||
+                            !matches(ctx, requirement.mustAttack, candidate, source, activePlayer, controllerId,
+                                     holder.effect) ||
+                            attackBarredEverywhere(game, library, candidate)) {
+                            continue;
+                        }
+                        ctx.add(activePlayer, candidate->getId(),
+                                QStringLiteral("%1 must also attack if able because of %2")
+                                    .arg(nameOf(candidate), nameOf(source)));
+                    }
+                    continue;
+                }
                 const rules::CardFace *costFace = holder.fromEffect ? nullptr : holder.face;
                 const rules::CombatRestriction restriction =
                     costFace ? rules::CombatRestriction::parse(ability, costFace->svars)
