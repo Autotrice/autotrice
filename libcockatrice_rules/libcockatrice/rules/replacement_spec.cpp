@@ -2176,8 +2176,16 @@ static bool parseDamageBody(const CardFace &face, const ScriptAbility &r, Replac
     }
     out.filter = parsePrevention(filterLine, true);
     const ReplacementSpec::Prevention &f = out.filter;
-    if (!f.permanentSupported() || f.anyTarget || f.hasTargetCard ||
-        !(f.targetYou || f.targetPlayer || f.targetOpponent)) {
+    // t5b-repl-dmg-redirect: an Effect's line (ActiveZones$ Command) may send damage to what the Effect remembers;
+    // the server plans that body for Effect hosts too (hasDamageRedirectBody). A chosen source's card lives on the
+    // Effect, not in the line, so the body scan could never match it: that shape stays manual.
+    if (r.param(QStringLiteral("ValidSource")).contains(QLatin1String("ChosenCard"))) {
+        return false;
+    }
+    const bool effectHost = r.param(QStringLiteral("ActiveZones")).trimmed() == QLatin1String("Command");
+    const bool redirectToRemembered = redirect == QLatin1String("Remembered");
+    if ((!f.permanentSupported() && !(effectHost && redirectToRemembered)) || f.anyTarget ||
+        (f.hasTargetCard && !redirectToRemembered) || !(f.targetYou || f.targetPlayer || f.targetOpponent)) {
         return false;
     }
     if (!redirect.isEmpty()) {
@@ -2286,8 +2294,9 @@ static bool damageBodyAmountOk(const CardFace &face, const QString &raw, bool al
     return suffix.isEmpty() || form.match(suffix).hasMatch();
 }
 
-/// t5b: one link of a DamageDone run chain: a PutCounter / GainLife / Draw / Token / Dig / Mill whose parameters the
-/// planner reads, with no target of its own and no condition.
+/// t5b: one link of a DamageDone run chain: a PutCounter / RemoveCounter / GainLife / Draw / Token / Dig / Mill /
+/// DealDamage / ChangeZone / ImmediateTrigger whose parameters the planner reads, with no target of its own and no
+/// condition.
 static bool damageChainLinkOk(const CardFace &face, const ScriptAbility &link)
 {
     if (!link.isValid() || link.kind != QLatin1String("DB") || link.has(QStringLiteral("ValidTgts")) ||
@@ -2303,6 +2312,44 @@ static bool damageChainLinkOk(const CardFace &face, const ScriptAbility &link)
         const QString type = link.param(QStringLiteral("CounterType")).trimmed();
         return onlyKeys(link, keys) && whoOk(forms) && !type.isEmpty() && !type.contains(QLatin1Char(',')) &&
                damageBodyAmountOk(face, link.param(QStringLiteral("CounterNum"), QStringLiteral("1")), true);
+    }
+    if (link.api == QLatin1String("RemoveCounter")) {
+        // Only one fixed kind of counter: taking "any" needs a choice the body doesn't make.
+        static const QSet<QString> keys = {"Defined",    "CounterType",      "CounterNum",
+                                           "SubAbility", "SpellDescription", "StackDescription"};
+        static const QStringList forms = {"Self", "EffectSource", "Equipped", "Remembered", "Enchanted"};
+        const QString type = link.param(QStringLiteral("CounterType")).trimmed();
+        return onlyKeys(link, keys) && whoOk(forms) && !type.isEmpty() && type != QLatin1String("Any") &&
+               type != QLatin1String("All") && !type.contains(QLatin1Char(',')) &&
+               damageBodyAmountOk(face, link.param(QStringLiteral("CounterNum"), QStringLiteral("1")), true);
+    }
+    if (link.api == QLatin1String("DealDamage")) {
+        // Reflected damage goes to a player the planner can name; a creature's damage has its own replacement path.
+        static const QSet<QString> keys = {"Defined", "NumDmg", "SubAbility", "SpellDescription", "StackDescription"};
+        static const QStringList forms = {"You",      "ReplacedTarget", "ReplacedPlayer", "ReplacedSourceController",
+                                          "Opponent", "Player"};
+        return onlyKeys(link, keys) && forms.contains(who) &&
+               damageBodyAmountOk(face, link.param(QStringLiteral("NumDmg")), true);
+    }
+    if (link.api == QLatin1String("ChangeZone")) {
+        // The move handler judges the parameters; only the card words a DamageDone body can name are allowed here.
+        static const QSet<QString> keys = {"Defined",    "Origin",           "Destination",      "Hidden",
+                                           "Reveal",     "Shuffle",          "NoShuffle",        "LibraryPosition",
+                                           "SubAbility", "SpellDescription", "StackDescription", "RememberChanged"};
+        static const QStringList forms = {"Self", "EffectSource", "Equipped", "Enchanted", "Remembered"};
+        TriggerScope scope;
+        scope.replacementBody = true;
+        return onlyKeys(link, keys) && forms.contains(who) &&
+               checkAbilityLink(link, false, &face.svars, scope).isEmpty();
+    }
+    if (link.api == QLatin1String("ImmediateTrigger")) {
+        // The reflexive trigger runs an SVar of the same face; its amount is the replaced damage when it names one.
+        static const QSet<QString> keys = {"Execute", "TriggerAmount", "SubAbility", "SpellDescription",
+                                           "StackDescription"};
+        const QString execute = link.param(QStringLiteral("Execute")).trimmed();
+        return onlyKeys(link, keys) && !execute.isEmpty() && face.svars.contains(execute) &&
+               (!link.has(QStringLiteral("TriggerAmount")) ||
+                damageBodyAmountOk(face, link.param(QStringLiteral("TriggerAmount")), true));
     }
     if (link.api == QLatin1String("GainLife")) {
         static const QSet<QString> keys = {"Defined", "LifeAmount", "SubAbility", "SpellDescription",

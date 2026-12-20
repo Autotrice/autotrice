@@ -41,6 +41,10 @@ struct AbilityGrant
     /// CONT-GRANTS-2: the AddAbility$ names split by the reader that runs them (mana path, activate path).
     QStringList manaAbilities;
     QStringList activatedAbilities;
+    /// T5b-CONT-ADDABILITY: every AddAbility$ line is run by one of those readers and none of them is refused (the
+    /// granted line's own reasons are empty). The outer line's other keys may still be unsupported: they are the
+    /// line's blockers then, not the grant.
+    bool abilitiesRun = false;
     /// CONT-GRANTS-2: the grant adds only AddSVar$ names the grantor face holds and no line, so it changes nothing the
     /// rules engine reads (AI hints such as `SVar:HasAttackEffect:TRUE`).
     bool hintOnly = false;
