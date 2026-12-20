@@ -391,15 +391,37 @@ TEST_F(DisguiseWardTest, FaceDownMorphHasNoWard)
 
 TEST_F(DisguiseWardTest, ACloakedPermanentHasAnonymousWard)
 {
-    // #1986 (CR 701.58a): a cloaked permanent has ward {2}, whatever its hidden face says.
+    // #1986 (CR 701.58a): a cloaked permanent has ward {2}, whatever its hidden face says (here a vanilla creature).
     startGame();
-    Server_Card *card = place(players[1], "Test Morpher", ZoneNames::TABLE);
+    Server_Card *card = place(players[1], "Test Plain", ZoneNames::TABLE);
     ASSERT_NE(card, nullptr);
     faceDown(players[1], card);
     card->setCloaked(true);
     CAST_AT(players[0], card, bolt);
     ASSERT_EQ(offers(players[1]).size(), 1) << "the cloaked permanent's Ward {2} is offered";
-    EXPECT_NE(offers(players[1])[0]->getName(), QString("Test Morpher")) << "the hidden name must not leak";
+    EXPECT_NE(offers(players[1])[0]->getName(), QString("Test Plain")) << "the hidden name must not leak";
+}
+
+TEST_F(DisguiseWardTest, TurningACloakedPermanentFaceDownByHandAgainGivesNoWard)
+{
+    // #1986: once turned face up, a permanent turned face down again by hand is no longer cloaked.
+    startGame();
+    Server_Card *card = place(players[1], "Test Plain", ZoneNames::TABLE);
+    ASSERT_NE(card, nullptr);
+    faceDown(players[1], card);
+    card->setCloaked(true);
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_FlipCard::ext);
+        cmd->set_zone(ZoneNames::TABLE);
+        cmd->set_card_id(card->getId());
+        cmd->set_face_down(false);
+        ASSERT_EQ(send(players[1], command), Response::RespOk);
+    }
+    faceDown(players[1], card);
+    EXPECT_FALSE(card->isCloaked());
+    CAST_AT(players[0], card, bolt);
+    EXPECT_TRUE(offers(players[1]).isEmpty());
 }
 
 TEST_F(DisguiseWardTest, AnonymousWardOfferRefusesCleanlyWhenSourceLeavesBeforeResolve)

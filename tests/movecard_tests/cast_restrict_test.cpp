@@ -134,6 +134,9 @@ const char *kScripts[][2] = {
     {"rule", "Name:Rule of Law\nManaCost:2 W\nTypes:Enchantment\n"
              "S:Mode$ CantBeCast | ValidCard$ Card | Caster$ Player | NumLimitEachTurn$ 1 | Description$ Each player "
              "can't cast more than one spell each turn.\n"},
+    {"creatureban", "Name:Test Creature Ban\nManaCost:2\nTypes:Enchantment\n"
+                    "S:Mode$ CantBeCast | ValidCard$ Creature | Caster$ Player | Description$ Creature spells can't be "
+                    "cast.\n"},
     {"lock", "Name:Null Lock\nManaCost:2\nTypes:Artifact\n"
              "S:Mode$ CantBeActivated | AffectedZone$ Battlefield | ValidCard$ Artifact | ValidSA$ Activated | "
              "Description$ Activated abilities of artifacts can't be activated.\n"},
@@ -209,6 +212,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name : {"Test Bear",
                              "Test Bear",
+                             "Test Creature Ban",
                              "Rule of Law",
                              "Null Lock",
                              "Test Rock",
@@ -546,6 +550,33 @@ TEST_F(CastRestrictTest, AFaceDownCastsAdvisoryKeepsItsNameHidden)
         for (const QString &text : ui->noticeText) {
             EXPECT_FALSE(text.contains("Flash Walker")) << text.toStdString();
         }
+    }
+}
+
+TEST_F(CastRestrictTest, AFaceDownSpellIsNamelessInTheRestrictionsReasonAndThePayRefusal)
+{
+    // #1986: a face-down spell is a creature spell (CR 708.2), so "can't cast creature spells" catches it; the advisory
+    // and the pay-step refusal call it "a face-down spell", never by its hidden name, for every player.
+    startGame();
+    Server_Player *p = activePlayer();
+    ASSERT_NE(place(p, "Test Creature Ban", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
+    Server_Card *spell = place(p, "Flash Walker", ZoneNames::DECK, ZoneNames::HAND);
+    ASSERT_NE(spell, nullptr);
+    EXPECT_EQ(play(p, ZoneNames::HAND, spell, ZoneNames::STACK, true), Response::RespOk);
+    ASSERT_TRUE(spell->getFaceDown());
+    Command_PayCost pay;
+    pay.set_card_id(spell->getId());
+    GameEventStorage ges;
+    EXPECT_EQ(p->cmdPayCost(pay, rc, ges), Response::RespContextError);
+    ges.sendToGame(game);
+    for (auto *ui : uis) {
+        ASSERT_EQ(castNotices(ui), 1);
+        bool named = false;
+        for (const QString &text : ui->noticeText) {
+            EXPECT_FALSE(text.contains("Flash Walker")) << text.toStdString();
+            named |= text.contains("forbids casting a face-down spell");
+        }
+        EXPECT_TRUE(named);
     }
 }
 
