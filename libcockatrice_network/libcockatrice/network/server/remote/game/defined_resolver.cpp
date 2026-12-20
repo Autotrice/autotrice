@@ -407,6 +407,13 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                                           "resolve it by hand");
                 }
                 for (Server_Card *card : named) {
+                    const std::optional<QString> kept = keep(card);
+                    if (!kept) {
+                        continue;
+                    }
+                    if (!kept->isEmpty()) {
+                        return *kept;
+                    }
                     if (const QString reason = add(card); !reason.isEmpty()) {
                         return reason;
                     }
@@ -439,6 +446,13 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                                           "players); resolve it by hand");
                 }
                 for (Server_Card *card : named) {
+                    const std::optional<QString> kept = keep(card);
+                    if (!kept) {
+                        continue;
+                    }
+                    if (!kept->isEmpty()) {
+                        return *kept;
+                    }
                     if (const QString reason = add(card); !reason.isEmpty()) {
                         return reason;
                     }
@@ -479,6 +493,13 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 auto *card = qobject_cast<Server_Card *>(arrow->getTargetItem());
                 if (!card) {
                     return QStringLiteral("the triggering spell targets a player, not a card; resolve it by hand");
+                }
+                const std::optional<QString> kept = keep(card);
+                if (!kept) {
+                    continue;
+                }
+                if (!kept->isEmpty()) {
+                    return *kept;
                 }
                 if (const QString reason = add(card); !reason.isEmpty()) {
                     return reason;

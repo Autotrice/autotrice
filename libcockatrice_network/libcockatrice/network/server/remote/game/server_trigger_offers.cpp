@@ -280,20 +280,45 @@ TriggerEventRecord eventRecordFor(const TriggerEvent &event,
     return record;
 }
 
+/// Appends the objects of a merged event's record that @p objects does not name yet, keeping @p zoneChanges
+/// parallel: a merged offer names every object once, and the base record already holds the first event's.
+void appendUniqueObjects(QList<QPointer<Server_ArrowTarget>> &objects, QList<int> &zoneChanges,
+                         const QList<QPointer<Server_ArrowTarget>> &extra, const QList<int> &extraZoneChanges)
+{
+    for (int i = 0; i < extra.size(); ++i) {
+        if (objects.contains(extra[i])) {
+            continue;
+        }
+        objects.append(extra[i]);
+        zoneChanges.append(i < extraZoneChanges.size() ? extraZoneChanges[i] : -1);
+    }
+}
+
+/// The player counterpart: each damaged player once.
+void appendUniquePlayers(QList<int> &players, const QList<int> &extra)
+{
+    for (int player : extra) {
+        if (!players.contains(player)) {
+            players.append(player);
+        }
+    }
+}
+
 /// TRIG-CTX: the record an offer carries: the event's own record plus the objects of the events folded into it.
 TriggerEventRecord recordFor(const Candidate &candidate, const TriggerEvent &event)
 {
     TriggerEventRecord record =
         eventRecordFor(event, candidate.matchedBatch, candidate.opponentsAttacked, candidate.attackers);
-    record.eventAttackers += candidate.extraObjects.eventAttackers;
-    record.eventAttackerZoneChanges += candidate.extraObjects.eventAttackerZoneChanges;
-    record.eventBlockers += candidate.extraObjects.eventBlockers;
-    record.eventBlockerZoneChanges += candidate.extraObjects.eventBlockerZoneChanges;
-    record.eventSources += candidate.extraObjects.eventSources;
-    record.eventSourceZoneChanges += candidate.extraObjects.eventSourceZoneChanges;
-    record.eventTargets += candidate.extraObjects.eventTargets;
-    record.eventTargetZoneChanges += candidate.extraObjects.eventTargetZoneChanges;
-    record.eventTargetPlayers += candidate.extraObjects.eventTargetPlayers;
+    const TriggerEventRecord &extra = candidate.extraObjects;
+    appendUniqueObjects(record.eventAttackers, record.eventAttackerZoneChanges, extra.eventAttackers,
+                        extra.eventAttackerZoneChanges);
+    appendUniqueObjects(record.eventBlockers, record.eventBlockerZoneChanges, extra.eventBlockers,
+                        extra.eventBlockerZoneChanges);
+    appendUniqueObjects(record.eventSources, record.eventSourceZoneChanges, extra.eventSources,
+                        extra.eventSourceZoneChanges);
+    appendUniqueObjects(record.eventTargets, record.eventTargetZoneChanges, extra.eventTargets,
+                        extra.eventTargetZoneChanges);
+    appendUniquePlayers(record.eventTargetPlayers, extra.eventTargetPlayers);
     return record;
 }
 

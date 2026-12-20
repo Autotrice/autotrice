@@ -134,6 +134,36 @@ const char *kScripts[][2] = {
     {"attacker", "Name:Test Attacker\nManaCost:1 R\nTypes:Creature Goblin\nPT:3/3\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"ogre", "Name:Test Ogre\nManaCost:4 G\nTypes:Creature Ogre\nPT:4/4\n"},
+    {"brute", "Name:Test Brute\nManaCost:3 G\nTypes:Creature Beast\nPT:5/5\n"},
+    // DamageAll: one counter per source of the batch, each source once (TriggeredSources).
+    {"pyromancer", "Name:Test Pyromancer\nManaCost:1 R\nTypes:Creature Human Shaman\nPT:1/1\n"
+                   "T:Mode$ DamageAll | ValidSource$ Creature.YouCtrl | ValidTarget$ Creature | "
+                   "Execute$ TrigCounter | TriggerZones$ Battlefield\n"
+                   "SVar:TrigCounter:DB$ PutCounter | Defined$ TriggeredSources | CounterType$ P1P1 | CounterNum$ 1\n"},
+    // DamageAll: reads the damaged players, each one once (TriggeredTargets as players).
+    {"lifewatch", "Name:Test Life Watch\nManaCost:2\nTypes:Artifact\n"
+                  "T:Mode$ DamageAll | ValidSource$ Creature.YouCtrl | ValidTarget$ Player | CombatDamage$ True | "
+                  "Execute$ TrigLife | TriggerZones$ Battlefield\n"
+                  "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    // DamageDoneOnce: only the Bear among the sources gets the counter (a filtered plural form).
+    {"banner_bear", "Name:Test Bear Banner\nManaCost:2\nTypes:Artifact\n"
+                    "T:Mode$ DamageDoneOnce | ValidSource$ Creature.YouCtrl | ValidTarget$ Player | CombatDamage$ True | "
+                    "TriggerZones$ Battlefield | Execute$ TrigCounter\n"
+                    "SVar:TrigCounter:DB$ PutCounter | Defined$ TriggeredSources.Bear | CounterType$ P1P1 | "
+                    "CounterNum$ 1\n"},
+    // DamageAll: only the Bear among the damaged cards gets the counter (a filtered plural form).
+    {"targetwatch", "Name:Test Target Watch\nManaCost:2\nTypes:Artifact\n"
+                    "T:Mode$ DamageAll | ValidSource$ Card | ValidTarget$ Creature | Execute$ TrigCounter | "
+                    "TriggerZones$ Battlefield\n"
+                    "SVar:TrigCounter:DB$ PutCounter | Defined$ TriggeredTargets.Bear | CounterType$ P1P1 | "
+                    "CounterNum$ 1\n"},
+    {"sweeper", "Name:Test Sweeper\nManaCost:1 R\nTypes:Sorcery\n"
+                "A:SP$ DamageAll | ValidCards$ Creature | NumDmg$ 1\n"},
+    // SpellCast: only a Bear target of the triggering spell gains flying (a filtered plural form).
+    {"weaver_bear", "Name:Test Bear Weaver\nManaCost:1 U\nTypes:Creature Human Wizard\nPT:1/1\n"
+                    "T:Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ You | IsSingleTarget$ True | "
+                    "TargetsValid$ Creature.YouCtrl | Execute$ TrigPump | TriggerZones$ Battlefield\n"
+                    "SVar:TrigPump:DB$ Pump | Defined$ TriggeredSpellAbilityTargets.Bear | KW$ Flying\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -141,7 +171,9 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Captain", "Test Banner", "Test Thorn Wall", "Test Weaver", "Test Warden",
-                             "Test Caster", "Test Single Watcher", "Test One Target", "Test Two Targets"}) {
+                             "Test Caster", "Test Single Watcher", "Test One Target", "Test Two Targets",
+                             "Test Pyromancer", "Test Life Watch", "Test Bear Banner", "Test Target Watch",
+                             "Test Bear Weaver", "Test Brute", "Test Sweeper"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -255,6 +287,7 @@ protected:
                         static const QMap<QString, QString> pts = {{"Test Bear", "2/2"},
                                                                    {"Test Attacker", "3/3"},
                                                                    {"Test Ogre", "4/4"},
+                                                                   {"Test Brute", "5/5"},
                                                                    {"Test Thorn Wall", "0/4"}};
                         if (pts.contains(name)) {
                             card->setPT(pts.value(name));
@@ -498,6 +531,116 @@ TEST_F(T5DefcardTriggeredLkiBMoveTest, DiscardedAllReturnsEveryCard)
     ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
     EXPECT_TRUE(zone(players[0], ZoneNames::HAND)->getCards().contains(first));
     EXPECT_TRUE(zone(players[0], ZoneNames::HAND)->getCards().contains(second));
+}
+
+// DamageAll: one source damaging two objects is named once, so PutCounter puts one counter on it.
+TEST_F(T5DefcardTriggeredLkiBMoveTest, DamageAllNamesAMergedSourceOnce)
+{
+    startGame();
+    place(players[0], "Test Pyromancer", ZoneNames::TABLE);
+    Server_Card *brute = place(players[0], "Test Brute", ZoneNames::TABLE);
+    Server_Card *first = place(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *second = place(players[1], "Test Bear", ZoneNames::TABLE);
+    game->setActivePhase(kDeclareAttackers);
+    ASSERT_EQ(declare(players[0], brute, players[1]->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
+    game->setActivePhase(kDeclareBlockers);
+    ASSERT_EQ(block(players[1], first, brute), Response::RespOk);
+    ASSERT_EQ(block(players[1], second, brute), Response::RespOk);
+    ASSERT_EQ(confirm(players[1], Command_ConfirmCombat::BLOCKERS), Response::RespOk);
+    ASSERT_EQ(deal(), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    Server_Card *offer = offers(players[0]).first();
+    EXPECT_EQ(offer->getOfferedEvent().eventSources.size(), 1) << "the two hits name their one source once";
+    EXPECT_EQ(offer->getOfferedEvent().eventTargets.size(), 2) << "both blockers were damaged";
+    ASSERT_EQ(resolveCmd(players[0], offer), Response::RespOk);
+    EXPECT_EQ(counter(brute), 1) << "not one counter per hit";
+}
+
+// DamageAll: a player damaged twice in the batch is named once (TriggeredTargets as players).
+TEST_F(T5DefcardTriggeredLkiBMoveTest, DamageAllNamesADamagedPlayerOnce)
+{
+    startGame();
+    place(players[0], "Test Life Watch", ZoneNames::TABLE);
+    Server_Card *goblin = place(players[0], "Test Attacker", ZoneNames::TABLE);
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    game->setActivePhase(kDeclareAttackers);
+    ASSERT_EQ(declare(players[0], goblin, players[1]->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(declare(players[0], bear, players[1]->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
+    game->setActivePhase(kDeclareBlockers);
+    ASSERT_EQ(confirm(players[1], Command_ConfirmCombat::BLOCKERS), Response::RespOk);
+    ASSERT_EQ(deal(), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    EXPECT_EQ(offers(players[0]).first()->getOfferedEventAmount(), 5) << "both attackers' damage is in the offer";
+    const QList<int> damaged = offers(players[0]).first()->getOfferedEvent().eventTargetPlayers;
+    EXPECT_EQ(damaged.size(), 1) << "the player was hit twice but is listed once";
+    EXPECT_EQ(damaged.value(0), players[1]->getPlayerId());
+}
+
+// DamageDoneOnce: TriggeredSources.Bear keeps only the Bear among the merged sources.
+TEST_F(T5DefcardTriggeredLkiBMoveTest, TriggeredSourcesSelectorKeepsMatchingCards)
+{
+    startGame();
+    place(players[0], "Test Bear Banner", ZoneNames::TABLE);
+    Server_Card *goblin = place(players[0], "Test Attacker", ZoneNames::TABLE);
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    game->setActivePhase(kDeclareAttackers);
+    ASSERT_EQ(declare(players[0], goblin, players[1]->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(declare(players[0], bear, players[1]->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
+    game->setActivePhase(kDeclareBlockers);
+    ASSERT_EQ(confirm(players[1], Command_ConfirmCombat::BLOCKERS), Response::RespOk);
+    ASSERT_EQ(deal(), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    EXPECT_EQ(offers(players[0]).first()->getOfferedEvent().eventSources.size(), 2)
+        << "both attackers are sources of the one offer";
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+    EXPECT_EQ(counter(goblin), 0) << "the selector drops the Goblin";
+    EXPECT_EQ(counter(bear), 1);
+}
+
+// DamageAll: TriggeredTargets.Bear keeps only the Bear among the damaged cards.
+TEST_F(T5DefcardTriggeredLkiBMoveTest, TriggeredTargetsSelectorKeepsMatchingCards)
+{
+    startGame();
+    place(players[0], "Test Target Watch", ZoneNames::TABLE);
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *wall = place(players[0], "Test Thorn Wall", ZoneNames::TABLE);
+    Server_Card *sweeper = place(players[0], "Test Sweeper", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], sweeper, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], sweeper), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    EXPECT_EQ(offers(players[0]).first()->getOfferedEvent().eventTargets.size(), 2)
+        << "both creatures were damaged";
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+    EXPECT_EQ(counter(bear), 1);
+    EXPECT_EQ(counter(wall), 0) << "the selector drops the Wall";
+}
+
+// SpellCast: TriggeredSpellAbilityTargets.Bear keeps only a Bear target of the triggering spell.
+TEST_F(T5DefcardTriggeredLkiBMoveTest, TriggeredSpellAbilityTargetsSelectorKeepsMatchingCards)
+{
+    startGame();
+    place(players[0], "Test Bear Weaver", ZoneNames::TABLE);
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *goblin = place(players[0], "Test Attacker", ZoneNames::TABLE);
+
+    Server_Card *boon = place(players[0], "Test Twin Boon", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], boon, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(aim(players[0], boon, goblin), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+    EXPECT_FALSE(serverrules::factsOf(server.library, goblin, true).keywords.contains("Flying"))
+        << "the selector drops the Goblin";
+    ASSERT_EQ(resolveCmd(players[0], boon), Response::RespOk);
+
+    Server_Card *second = place(players[0], "Test Twin Boon", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], second, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(aim(players[0], second, bear), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+    EXPECT_TRUE(serverrules::factsOf(server.library, bear, true).keywords.contains("Flying"));
 }
 
 } // namespace
