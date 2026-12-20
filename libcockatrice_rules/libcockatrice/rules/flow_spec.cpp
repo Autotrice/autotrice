@@ -250,11 +250,19 @@ bool FlowSpec::parse(const CardFace &face, const ScriptAbility &line, FlowSpec &
             for (const QString &name : names) {
                 out.choices.append(resolveAbility(face, name, r));
             }
-            rejectParams(line,
-                         {QStringLiteral("AtRandom"), QStringLiteral("Secretly"), QStringLiteral("Guess"),
-                          QStringLiteral("NumRandomChoices"), QStringLiteral("Pawprint"),
-                          QStringLiteral("FallbackAbility")},
-                         line.api, r);
+            QStringList rejected = {QStringLiteral("AtRandom"), QStringLiteral("Guess"),
+                                    QStringLiteral("NumRandomChoices"), QStringLiteral("Pawprint"),
+                                    QStringLiteral("FallbackAbility")};
+            // Secretly$ hides the choice from the other players. The server's prompt is private to the chooser, so
+            // it changes nothing when the caster alone chooses; several players choosing secretly do not reveal
+            // together, so they stay manual.
+            const QString secretly = p(line, "Secretly");
+            const QString chooser = p(line, "Defined");
+            if (!secretly.isEmpty() &&
+                (secretly != QLatin1String("True") || (!chooser.isEmpty() && chooser != QLatin1String("You")))) {
+                rejected.append(QStringLiteral("Secretly"));
+            }
+            rejectParams(line, rejected, line.api, r);
             break;
         }
         case Kind::FlipCoin: {

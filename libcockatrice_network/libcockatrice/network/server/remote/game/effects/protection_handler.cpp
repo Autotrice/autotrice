@@ -122,6 +122,19 @@ public:
             }
             prompt.text = onlyColors ? QStringLiteral("Choose a color for protection (%1)").arg(who)
                                      : QStringLiteral("Choose a quality for protection (%1)").arg(who);
+            // CHOOSER-PLAYER-PARAMS-A: `Choser$ Controller` asks the protected permanent's controller for the
+            // colour. Several targets with different controllers have no one choice.
+            if (link.param(QStringLiteral("Choser")).trimmed() == QLatin1String("Controller")) {
+                Server_AbstractPlayer *controller = subjects.first().first;
+                for (const auto &subject : subjects) {
+                    if (subject.first != controller) {
+                        return QStringLiteral("the targets have different controllers; give protection by hand");
+                    }
+                }
+                if (controller && (!ctx.caster || controller->getPlayerId() != ctx.caster->getPlayerId())) {
+                    prompt.responderId = controller->getPlayerId();
+                }
+            }
             QStringList keys;
             if (!ctx.ask(prompt, keys)) {
                 return {};

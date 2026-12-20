@@ -125,8 +125,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // GENERIC-CHOICE: the chooser picks one Choices$ SVar; Defined$ names the chooser (You, Opponent, Player).
         {"GenericChoice",
          {"Choices", "Defined", "ShowChoice", "ChoicePrompt", "SetChosenMode", "ValidTgts", "TempRemember",
-          "FallbackAbility"}},
-        {"ChoosePlayer", {"Defined", "Choices", "ChoiceTitle"}},
+          "FallbackAbility", "Secretly"}},
+        {"ChoosePlayer", {"Defined", "Choices", "ChoiceTitle", "Secretly"}},
         // MINIGAMES: each player votes for one Choices$ SVar, starting with the caster; the most-voted one runs (ties
         // run VoteTiedAbility$, or each tied one). StoreVoteNum$ True lets each Choices$ branch read its own vote
         // count as `VoteNum`. Defined$ names who votes (Player, Opponent, You). Secret, card and player votes stay
@@ -243,6 +243,14 @@ bool takesDefinedCards(const QString &api)
            api == QLatin1String("AddOrRemoveCounter") || api == QLatin1String("MoveCounter") ||
            api == QLatin1String("Phases") || api == QLatin1String("Detain") || api == QLatin1String("Explore") ||
            api == QLatin1String("Manifest") || api == QLatin1String("Effect");
+}
+
+/// `Defined$` forms that name exactly this link's own targets: `Targeted` / `ThisTargetedCard` / `TargetedCard` with
+/// no filter and no `ParentTarget`. A handler that reads a link's own arrows as its subject reads these the same, so
+/// they may sit next to `ValidTgts$`; a filtered or parent form would name another set.
+bool namesOwnTargetsExactly(const DefinedSpec &defined)
+{
+    return defined.kind == DefinedSpec::Targeted && !defined.usesParentTarget() && defined.selector.source.isEmpty();
 }
 
 /// `Valid <selector>` forms of Defined$ for the effects that act on any number of permanents.
@@ -1258,6 +1266,17 @@ void checkParams(const ScriptAbility &ability,
             }
             continue;
         }
+        if ((ability.api == QLatin1String("GenericChoice") || ability.api == QLatin1String("ChooseNumber")) &&
+            key == QLatin1String("Secretly")) {
+            // CHOOSER-PLAYER-PARAMS-A: the choice is hidden from the other players. The server's prompt is private
+            // to the chooser, so it changes nothing when the caster alone chooses; several players choosing
+            // secretly do not reveal together (their Defined$ form is refused above or by its own spec).
+            const QString chooser = ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
+            if (value.trimmed() != QLatin1String("True") || chooser != QLatin1String("You")) {
+                reasons.append(QStringLiteral("param:%1.Secretly").arg(ability.api));
+            }
+            continue;
+        }
         if (ability.api == QLatin1String("GenericChoice") && key == QLatin1String("FallbackAbility")) {
             // DR2h: the fallback runs for the remembered chooser when no choice can be done; it is checked as a chain
             // where the choices are (checkChain), and needs the chooser to be remembered.
@@ -1439,6 +1458,14 @@ void checkParams(const ScriptAbility &ability,
             }
             continue;
         }
+        if (key == QLatin1String("Secretly") && ability.api == QLatin1String("ChoosePlayer")) {
+            // CHOOSER-PLAYER-PARAMS-A: the pick is hidden from the other players. The server's prompt is private
+            // to the chooser (Defined$ You), so it changes nothing.
+            if (value.trimmed() != QLatin1String("True")) {
+                reasons.append(QStringLiteral("param:ChoosePlayer.Secretly"));
+            }
+            continue;
+        }
         // The permanent whose entering set a trigger off is read by the counter branch below, not by DefinedSpec.
         const bool triggeredCounterForm = isCounterApi(ability.api) && ability.api == QLatin1String("PutCounter") &&
                                           triggerScope.hasTriggeredCard &&
@@ -1493,12 +1520,15 @@ void checkParams(const ScriptAbility &ability,
             // DEFINED-S1: the subject is a card the server finds from the form (defined_spec.h).
             const DefinedSpec defined = DefinedSpec::parse(value);
             reasons.append(defined.reasons(ability.api, definedAllowsValid(ability.api)));
-            // DEFINED-TARGETED: `Defined$ Targeted` on a link with its own arrow restates that arrow; the
-            // targeted path already acts on it. Another form (ParentTarget, TriggeredCard, ...) names a
-            // different object than the link's target, so the two stay manual together.
+            // A target-naming form (`Targeted`, `ParentTarget`, ...) and `ValidTgts$` describe the same arrows, so
+            // they combine; a form that names anything else would name two subjects. Only the exact own-target form
+            // is read the same by a handler that acts on the link's target.
+            const bool ownTargetIsCard =
+                !ability.has(QStringLiteral("ValidTgts")) ||
+                TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players == TargetSpec::None;
             if (ability.has(QStringLiteral("ValidTgts")) && ability.api != QLatin1String("Fight") &&
                 !(ability.api == QLatin1String("MoveCounter") && value.trimmed() == QLatin1String("Self")) &&
-                !(defined.kind == DefinedSpec::Targeted)) {
+                (!namesOwnTargetsExactly(defined) || !ownTargetIsCard)) {
                 reasons.append(QStringLiteral("defined:%1.with-ValidTgts").arg(ability.api));
             }
             continue;
@@ -1607,8 +1637,11 @@ void checkParams(const ScriptAbility &ability,
             const bool triggeredTargetForm = ability.api == QLatin1String("PutCounter") &&
                                              named == DefinedSpec::TriggeredTarget &&
                                              triggerScope.hasTriggeredTargetCard;
+            // CHOICES-PICK: ChosenCard is the set a Choices$ pick chose, not a separate subject.
+            const bool pickedForm = ability.api == QLatin1String("PutCounter") && who == QLatin1String("ChosenCard") &&
+                                    ability.has(QStringLiteral("Choices"));
             if (who != QLatin1String("Self") && !triggeredCard && !triggeredSourceForm && !resolverForm &&
-                !triggeredTargetForm) {
+                !triggeredTargetForm && !pickedForm) {
                 reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, value.trimmed()));
             }
             continue;
@@ -1899,8 +1932,12 @@ void checkParams(const ScriptAbility &ability,
         if (key == QLatin1String("TgtZone") && targetZonesSupported(ability)) {
             continue; // L6c: the shared TgtZone$ reader (target_spec.cpp); the server reads the same zones
         }
+        // Divided among the targets, or among the cards a PutCounter's Choices$ picked (the counter pick plans
+        // the split over them).
+        const bool pickedCounterSplit =
+            ability.api == QLatin1String("PutCounter") && ability.has(QStringLiteral("Choices"));
         if (key == QLatin1String("DividedAsYouChoose") && allowed.contains(key) &&
-            !ability.has(QStringLiteral("ValidTgts"))) {
+            !ability.has(QStringLiteral("ValidTgts")) && !pickedCounterSplit) {
             reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key)); // only divided among targets
         } else if (!allowed.contains(key) && !commonParams().contains(key)) {
             reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
@@ -3127,12 +3164,20 @@ void checkChain(const CardFace &face,
         reasons.append(QStringLiteral("defined:CopyPermanent.Remembered-without-producer"));
     }
     if (takesDefinedCards(ability.api) && ability.has(QStringLiteral("Defined"))) {
-        // DEFINED-S1: `Targeted` needs an earlier link with an arrow; `Remembered` an earlier link that remembers.
-        // DEFINED-TARGETED: a link with its own arrow already has the target `Targeted` names.
+        // DEFINED-S1: `Targeted` needs an arrow (this link's own `ValidTgts$` or an earlier link's), `ParentTarget`
+        // the targeted link just before this one, `Remembered` an earlier link that remembers.
         const DefinedSpec defined = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
-        const bool ownTarget = defined.kind == DefinedSpec::Targeted && ability.has(QStringLiteral("ValidTgts"));
-        if (defined.needsTarget() && targeted == 0 && !ownTarget) {
-            reasons.append(QStringLiteral("defined:%1.%2-without-target").arg(ability.api, defined.form));
+        if (defined.needsTarget()) {
+            // `Targeted` reads every target the chain chose; `ParentTarget` the targeted link just before this one.
+            // A link's own arrow also supplies `Targeted`, but only the exact form: a filtered or parent form would
+            // name more (or other) cards than the handler's own-target path.
+            const bool ancestorTarget = defined.usesParentTarget() ? flow.parentTargets : targeted > 0;
+            const bool ownTarget =
+                ability.has(QStringLiteral("ValidTgts")) && targeted == 0 && namesOwnTargetsExactly(defined) &&
+                TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players == TargetSpec::None;
+            if (!ancestorTarget && !ownTarget) {
+                reasons.append(QStringLiteral("defined:%1.%2-without-target").arg(ability.api, defined.form));
+            }
         }
         // ChangeZone keeps its own Remembered handling (checkChangeZoneRemembered, refusing at resolve time).
         // F3-5: a chain of another ability remembered it onto this permanent: the resolver reads the stored cards.

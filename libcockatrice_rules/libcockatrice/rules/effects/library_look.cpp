@@ -10,6 +10,7 @@
 
 #include "../count_expr.h"
 #include "../effect_registry.h"
+#include "../player_spec.h"
 #include "../target_spec.h"
 #include "../valid_selector.h"
 
@@ -113,11 +114,30 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
                                           "Imprint",
                                           "Choser"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
-    // Choser$ Targeted: the targeted player, not the caster, picks from their own library (Forge's spelling).
+    // Choser$ names who makes the pick from the looked-at library (Forge's spelling):
+    // - Targeted: the targeted player, who picks from their own library (needs a player target);
+    // - You: the caster;
+    // - Opponent / Player.Opponent: one opponent of the caster (the server asks which when several);
+    // - the player Defined$ already names, who picks from their own library;
+    // - the player an earlier ChoosePlayer link of the chain picked.
     const bool targetChooses = ability.has(QStringLiteral("ValidTgts")) &&
                                ability.param(QStringLiteral("Choser")).trimmed() == QLatin1String("Targeted");
-    if (ability.has(QStringLiteral("Choser")) && !targetChooses) {
-        reasons.append(QStringLiteral("param:Dig.Choser"));
+    if (ability.has(QStringLiteral("Choser"))) {
+        const QString choser = ability.param(QStringLiteral("Choser")).trimmed();
+        const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
+        bool ok = choser == QLatin1String("You") || choser == QLatin1String("Opponent") ||
+                  choser == QLatin1String("Player.Opponent");
+        if (choser == QLatin1String("Targeted") || choser == QLatin1String("TargetedPlayer")) {
+            const TargetSpec target = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+            ok = ability.has(QStringLiteral("ValidTgts")) && target.isSupported() &&
+                 target.players != TargetSpec::None && !target.hasCards;
+        } else if (!ok) {
+            ok = (!defined.isEmpty() && choser == defined) ||
+                 (PlayerSpec::parse(choser).kind == PlayerSpec::Kind::ChosenPlayer && playerChosen);
+        }
+        if (!ok) {
+            reasons.append(QStringLiteral("param:Dig.Choser"));
+        }
     }
     // DIG-PARAMS: a targeted Dig looks at one target player's library (`ValidTgts$ Player` or `Opponent`); the caster
     // still chooses, as in Forge without Choser$. Card targets stay manual.
@@ -239,8 +259,12 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
         }
     }
     // A targeted Dig puts the target's cards only into their own exile, graveyard or library (see the server plan).
-    if (targeted && !targetChooses && (destination == QLatin1String("Hand") || destination == QLatin1String("Battlefield") ||
-                     destination2 == QLatin1String("Hand"))) {
+    // A Choser$ naming a third player is the script's own intent, so only the caster's own pick is held to it.
+    const bool chooserIsCaster = !ability.has(QStringLiteral("Choser")) ||
+                                 ability.param(QStringLiteral("Choser")).trimmed() == QLatin1String("You");
+    if (targeted && !targetChooses && chooserIsCaster &&
+        (destination == QLatin1String("Hand") || destination == QLatin1String("Battlefield") ||
+         destination2 == QLatin1String("Hand"))) {
         reasons.append(QStringLiteral("dig:targeted-destination"));
     }
     return reasons;
