@@ -60,6 +60,23 @@ using serverrules::faceOf;
 namespace effectsupport
 {
 
+void applyRememberedRef(rules::CardFacts &facts, const RememberedCards *remembered)
+{
+    if (!remembered || !remembered->produced) {
+        return; // no memory: sharesNameWith Remembered stays Unknown, never "every card"
+    }
+    facts.rememberedRef.names.known = true;
+    for (const Server_Card *card : remembered->cards) {
+        if (!card || card->getFaceDown()) {
+            continue; // CR 708.2: a face-down card has no name
+        }
+        const QString name = card->getName();
+        if (!name.isEmpty() && !facts.rememberedRef.names.names.contains(name)) {
+            facts.rememberedRef.names.names.append(name);
+        }
+    }
+}
+
 void showHand(Server_AbstractPlayer *owner,
               Server_CardZone *hand,
               const QList<int> &cardIds,
