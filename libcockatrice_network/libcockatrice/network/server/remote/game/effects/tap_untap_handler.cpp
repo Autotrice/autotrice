@@ -29,6 +29,15 @@ namespace
 
 const QString kFamily = QStringLiteral("TapUntap");
 
+bool untapBound(const QString &op, int value, int n)
+{
+    return op == QLatin1String("LE")   ? value <= n
+           : op == QLatin1String("LT") ? value < n
+           : op == QLatin1String("GE") ? value >= n
+           : op == QLatin1String("GT") ? value > n
+                                       : value == n;
+}
+
 } // namespace
 
 namespace effectsupport
@@ -64,10 +73,24 @@ bool untapEffectBlocked(Server_Game *game,
                 if (spec.kind != rules::ReplacementSpec::UntapPrevention || spec.untapBlock.stepOnly) {
                     continue;
                 }
-                if (spec.untapBlock.condition.conditional &&
-                    serverrules::gateConditionHolds(game, library, spec.untapBlock.condition, *face, holderPlayer,
-                                                    holder) != rules::Match::Yes) {
-                    continue;
+                if (spec.untapBlock.hasPresent) {
+                    int present = 0;
+                    for (Server_AbstractPlayer *other : game->getPlayers()) {
+                        auto *player = qobject_cast<Server_Player *>(other);
+                        Server_CardZone *zone =
+                            (player && !player->getConceded()) ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+                        for (const Server_Card *c : zone ? zone->getCards() : QList<Server_Card *>()) {
+                            if (c->getFaceDown() || c->isOfferedTrigger() || !serverrules::exists(c)) {
+                                continue;
+                            }
+                            const rules::CardFacts facts = serverrules::factsOf(
+                                library, c, player == holderPlayer, c == holder, holder->getParentCard() == c, holder);
+                            present += spec.untapBlock.present.matches(facts) == rules::Match::Yes ? 1 : 0;
+                        }
+                    }
+                    if (!untapBound(spec.untapBlock.presentOp, present, spec.untapBlock.presentN)) {
+                        continue;
+                    }
                 }
                 const rules::CardFacts facts =
                     serverrules::factsOf(library, card, holderPlayer == cardController, card == holder,
