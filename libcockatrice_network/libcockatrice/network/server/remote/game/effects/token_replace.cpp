@@ -27,11 +27,15 @@ namespace
 bool unreadTokenLineMayApply(const rules::ScriptAbility &r, bool holderIsOwner, const QList<rules::CardFacts> &tokens)
 {
     if (r.has(QStringLiteral("ValidPlayer"))) {
-        if (r.param(QStringLiteral("ValidPlayer")).trimmed() != QLatin1String("You")) {
-            return true;
-        }
-        if (!holderIsOwner) {
+        const QString who = r.param(QStringLiteral("ValidPlayer")).trimmed();
+        if (who == QLatin1String("You") && !holderIsOwner) {
             return false;
+        }
+        if (who == QLatin1String("Opponent") && holderIsOwner) {
+            return false;
+        }
+        if (who != QLatin1String("You") && who != QLatin1String("Opponent")) {
+            return true;
         }
     }
     const QString subject =
@@ -128,7 +132,7 @@ bool replacedTokenCount(const rules::CardScriptLibrary &library,
                 // The line's `YouCtrl` is its holder's controller: the token is read as that player sees it.
                 rules::CardFacts seen = facts;
                 seen.youControl = owner == p;
-                if (spec.tokenAmount.playerYou && owner != p) {
+                if ((spec.tokenAmount.playerYou && owner != p) || (spec.tokenAmount.playerOpponent && owner == p)) {
                     continue;
                 }
                 switch (spec.tokenAmount.validToken.matches(seen)) {
@@ -236,7 +240,7 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
                 ++index;
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
                 if (spec.kind != rules::ReplacementSpec::TokenAmountLine ||
-                    (spec.tokenAmount.playerYou && owner != p)) {
+                    (spec.tokenAmount.playerYou && owner != p) || (spec.tokenAmount.playerOpponent && owner == p)) {
                     continue;
                 }
                 TokenLine line;
