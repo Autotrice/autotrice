@@ -1,5 +1,7 @@
 #include "cast_restriction.h"
 
+#include "script_support.h"
+
 #include <QSet>
 
 namespace rules
@@ -44,12 +46,12 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
                                         "ValidSA",          "Caster",       "Activator",  "NumLimitEachTurn",
                                         "Origin",           "AffectedZone", "Mode",       "Phases",
                                         "OnlySorcerySpeed", "Twice",        "Additional", "cmcGT"};
-    static const QSet<QString> conditionKeys = {"Condition", "CheckSVar", "SVarCompare", "IsPresent", "PresentCompare",
-                                                "PresentZone"};
+    static const QSet<QString> conditionKeys = {"Condition", "CheckSVar",      "SVarCompare",
+                                                "IsPresent", "PresentCompare", "PresentZone"};
     for (const auto &[key, value] : ability.params) {
         Q_UNUSED(value);
         if (!plain.contains(key) && !conditionKeys.contains(key)) {
-            out.reasons.append(QStringLiteral("param:") + key);
+            out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
         }
     }
 
@@ -86,7 +88,7 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
         if (ability.has(QStringLiteral("Twice"))) {
             out.loyaltyTwice = ability.param(QStringLiteral("Twice")).trimmed() == QLatin1String("True");
             if (!out.loyaltyTwice) {
-                out.reasons.append(QStringLiteral("param:Twice"));
+                out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:Twice")));
             }
         }
         if (ability.has(QStringLiteral("Additional"))) {
@@ -94,31 +96,32 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
             out.loyaltyAdditional = ability.param(QStringLiteral("Additional")).trimmed().toInt(&ok);
             if (!ok || out.loyaltyAdditional < 1) {
                 out.loyaltyAdditional = 0;
-                out.reasons.append(QStringLiteral("param:Additional"));
+                out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:Additional")));
             }
         }
         if (out.loyaltyTwice == (out.loyaltyAdditional > 0)) {
-            out.reasons.append(QStringLiteral("param:Twice|Additional"));
+            out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:Twice|Additional")));
         }
         if (!out.hasCard) {
-            out.reasons.append(QStringLiteral("param:ValidCard"));
+            out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:ValidCard")));
         }
     } else if (ability.has(QStringLiteral("Twice")) || ability.has(QStringLiteral("Additional"))) {
-        out.reasons.append(QStringLiteral("param:Twice|Additional"));
+        out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:Twice|Additional")));
     }
     if (ability.has(QStringLiteral("cmcGT"))) {
         const QString cmc = ability.param(QStringLiteral("cmcGT")).trimmed();
         bool ok = false;
         const int fixed = cmc.toInt(&ok);
         if (out.kind != CantBeCast) {
-            out.reasons.append(QStringLiteral("param:cmcGT"));
+            out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:cmcGT")));
         } else if (cmc == QLatin1String("Land")) {
             out.cmcGreater = CmcGreater::CasterLands;
         } else if (ok && fixed >= 0) {
             out.cmcGreater = CmcGreater::Fixed;
             out.cmcFixed = fixed;
         } else {
-            out.reasons.append(QStringLiteral("param:cmcGT")); // `Turns` and other counts stay manual
+            out.reasons.append(attributedParamReason(
+                ability.api, QStringLiteral("param:cmcGT"))); // `Turns` and other counts stay manual
         }
     }
 
@@ -135,7 +138,8 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
                     out.activeFilter = ActiveFilter::Active;
                 } else if (word == QLatin1String("!Active") && out.activeFilter == ActiveFilter::Any) {
                     out.activeFilter = ActiveFilter::NotActive;
-                } else if (i == 1 && out.who == ValidSelector::PlayerWord::Player && word == QLatin1String("Opponent")) {
+                } else if (i == 1 && out.who == ValidSelector::PlayerWord::Player &&
+                           word == QLatin1String("Opponent")) {
                     out.who = ValidSelector::PlayerWord::Opponent;
                 } else if (i == 1 && out.who == ValidSelector::PlayerWord::Player && word == QLatin1String("Other")) {
                     out.who = ValidSelector::PlayerWord::Opponent;
@@ -166,7 +170,7 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
             }
         }
         if (out.who == ValidSelector::PlayerWord::None) {
-            out.reasons.append(QStringLiteral("param:") + playerKey);
+            out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + playerKey));
         } else if (out.rememberedCaster) {
             out.reasons.append(QStringLiteral("param:Caster.IsRemembered"));
         }
@@ -194,23 +198,25 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
         out.numLimit = ability.param(QStringLiteral("NumLimitEachTurn")).trimmed().toInt(&ok);
         // W23-1: ValidCard$ may be a selector (`Card.nonCreature`): only the caster's earlier matching spells count.
         if (!ok || out.numLimit < 1 || out.kind != CantBeCast) {
-            out.reasons.append(QStringLiteral("param:NumLimitEachTurn"));
+            out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:NumLimitEachTurn")));
         }
     }
     if (ability.has(QStringLiteral("Phases"))) {
         // Only the whole-combat window is read: a spell cast, or (not in a combined mode line) an ability activated,
         // during combat.
-        if ((out.kind == CantBeCast || (out.kind == CantBeActivated && !combined)) && ability.param(QStringLiteral("Phases")).trimmed() == QLatin1String("BeginCombat->EndCombat")) {
+        if ((out.kind == CantBeCast || (out.kind == CantBeActivated && !combined)) &&
+            ability.param(QStringLiteral("Phases")).trimmed() == QLatin1String("BeginCombat->EndCombat")) {
             out.combatOnly = true;
         } else {
-            out.reasons.append(QStringLiteral("param:Phases"));
+            out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:Phases")));
         }
     }
     if (ability.has(QStringLiteral("OnlySorcerySpeed"))) {
-        if (out.kind == CantBeCast && ability.param(QStringLiteral("OnlySorcerySpeed")).trimmed() == QLatin1String("True")) {
+        if (out.kind == CantBeCast &&
+            ability.param(QStringLiteral("OnlySorcerySpeed")).trimmed() == QLatin1String("True")) {
             out.sorcerySpeedOnly = true;
         } else {
-            out.reasons.append(QStringLiteral("param:OnlySorcerySpeed"));
+            out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:OnlySorcerySpeed")));
         }
     }
     if (ability.has(QStringLiteral("Origin"))) {
@@ -222,7 +228,7 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
             }
         }
         if (out.kind != CantBeCast) {
-            out.reasons.append(QStringLiteral("param:Origin"));
+            out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:Origin")));
         }
     }
     out.affectedZones = zoneWords(ability.param(QStringLiteral("AffectedZone"), QStringLiteral("Battlefield")));

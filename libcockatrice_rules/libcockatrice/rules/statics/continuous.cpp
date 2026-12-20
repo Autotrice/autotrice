@@ -233,7 +233,7 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     // refuse the type grant: each reader applies its own layer in order.
     if (abilityGrantRuns) {
         for (const char *key : {"AddAbility", "AddTrigger", "AddSVar", "AddStaticAbility"}) {
-            typeGrant.unsupported.removeAll(QStringLiteral("param:") + QLatin1String(key));
+            typeGrant.unsupported.removeAll(QStringLiteral("param:Continuous.") + QLatin1String(key));
         }
     }
     // A type change whose AffectedZone$ names other zones is applied there by the server's cross-zone reader.
@@ -254,9 +254,9 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     // CONT-GRANTS: `RemoveLandTypes$ True` beside AddType$ (Blood Moon, "enchanted land is an Island"): the server
     // drops the land subtypes (and the intrinsic mana abilities with them) before adding the grant's types.
     const bool removesLandTypes = typeGrant.present && TypeGrant::removesLandTypesOf(ability) &&
-                                  typeGrant.unsupported.contains(QStringLiteral("param:RemoveLandTypes"));
+                                  typeGrant.unsupported.contains(QStringLiteral("param:Continuous.RemoveLandTypes"));
     if (removesLandTypes) {
-        typeGrant.unsupported.removeAll(QStringLiteral("param:RemoveLandTypes"));
+        typeGrant.unsupported.removeAll(QStringLiteral("param:Continuous.RemoveLandTypes"));
     }
     static const QSet<QString> cdaKeys = {"CharacteristicDefining", "EffectZone", "SetPower", "SetToughness"};
     // PLAYER-HEXPROOF: `Affected$ You | AddKeyword$ Hexproof|Shroud|Protection:...` gives the controller the keyword;
@@ -319,12 +319,12 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
         } else if (key == QLatin1String("TopCardOfLibraryIs")) {
             // TOP-CARD-GATE: KeywordGrant and PtStatic read it from the controller's live top card.
             if (!grant.hasTopCard && !pt.hasTopCard) {
-                reasons.append(QStringLiteral("param:TopCardOfLibraryIs"));
+                reasons.append(attributedParamReason(ability.api, QStringLiteral("param:TopCardOfLibraryIs")));
             }
         } else if (key == QLatin1String("SharedKeywordsZone") || key == QLatin1String("SharedRestrictions")) {
             // SHARED-KEYWORDS: KeywordGrant reads these with the grant's keywords.
             if (!grant.shared) {
-                reasons.append(QStringLiteral("param:") + key);
+                reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
             }
         } else if (removalOk && (key == QLatin1String("AffectedDefined") || key == QLatin1String("EffectZone"))) {
             continue; // KeywordRemoval has read the affected set and the zone

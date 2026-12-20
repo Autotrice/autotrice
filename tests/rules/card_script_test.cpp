@@ -1127,7 +1127,7 @@ TEST(TokenEffectParse, TargetedPlayerOwnerReadsValidTgts)
     // ValidTgts alone, with the tokens made for the caster, is still not read.
     const TokenEffect stray =
         TokenEffect::parse(ScriptAbility::parse("DB$ Token | ValidTgts$ Opponent | TokenScript$ c_1_1_spirit"));
-    EXPECT_TRUE(stray.unsupported.contains(QStringLiteral("token-param:ValidTgts")));
+    EXPECT_TRUE(stray.unsupported.contains(QStringLiteral("token-param:Token.ValidTgts")));
 }
 
 TEST(TokenEffectParse, ConditionParamsAreLeftToTheResolveLoop)
@@ -1185,8 +1185,8 @@ TEST(TokenEffectParse, UnsupportedPartsAreNamed)
 {
     auto reasons = [](const char *text) { return TokenEffect::parse(ScriptAbility::parse(text)).unsupported; };
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | RememberTokens$ True | SubAbility$ X"),
-              QStringList{"token-param:RememberTokens"});
-    EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | AtEOT$ Library"), QStringList{"token-param:AtEOT"});
+              QStringList{"token-param:Token.RememberTokens"});
+    EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | AtEOT$ Library"), QStringList{"token-param:Token.AtEOT"});
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenOwner$ BogusOwner"), QStringList{"token-owner:BogusOwner"});
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenAmount$ X"), QStringList{"expr:Token.TokenAmount"});
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenAmount$ 0"), QStringList{"expr:Token.TokenAmount"});
@@ -1194,9 +1194,9 @@ TEST(TokenEffectParse, UnsupportedPartsAreNamed)
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a b!"), QStringList{"token-script:a b!"});
     // EXPR-COUNT-2: integer power and toughness parse; one without the other, or a computed one without SVars, doesn't.
     EXPECT_TRUE(reasons("SP$ Token | TokenScript$ a | TokenPower$ 3 | TokenToughness$ 3").isEmpty());
-    EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenPower$ 3"), QStringList{"token-param:TokenToughness"});
+    EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenPower$ 3"), QStringList{"token-param:Token.TokenToughness"});
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenPower$ X | TokenToughness$ X"),
-              (QStringList{"token-param:TokenPower", "token-param:TokenToughness"}));
+              (QStringList{"token-param:Token.TokenPower", "token-param:Token.TokenToughness"}));
 }
 
 TEST(TokenEffectParse, ComputedPowerAndToughness)
@@ -1211,7 +1211,7 @@ TEST(TokenEffectParse, ComputedPowerAndToughness)
     EXPECT_EQ(xx.powerExpr, QStringLiteral("X"));
     EXPECT_EQ(xx.toughnessExpr, QStringLiteral("X"));
     EXPECT_EQ(parse("SP$ Token | TokenPower$ Y | TokenToughness$ X | TokenScript$ a").unsupported,
-              QStringList{"token-param:TokenPower"});
+              QStringList{"token-param:Token.TokenPower"});
     // S4b1: a count of the target parses (one amount for every token); support checks an earlier link took a target.
     EXPECT_TRUE(
         parse("SP$ Token | TokenPower$ Targeted$CardPower | TokenToughness$ 1 | TokenScript$ a").unsupported.isEmpty());
@@ -1257,7 +1257,7 @@ TEST(ScriptSupport, TokenSpellIsSupportedAloneAndAfterDraw)
     const FaceSupport s = checkSupport(face);
     EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(", ").toStdString();
     EXPECT_TRUE(s.abilities[1].supported) << s.abilities[1].reasons.join(", ").toStdString();
-    EXPECT_EQ(s.abilities[2].reasons, QStringList{"token-param:TokenAttacking"});
+    EXPECT_EQ(s.abilities[2].reasons, QStringList{"token-param:Token.TokenAttacking"});
 }
 
 TEST(ScriptSupport, TokenAttackingFormsAreParsed)
@@ -2595,9 +2595,9 @@ TEST(CardScriptParse, LandTypeRemovalAloneRunsWithoutAddedTypes)
     EXPECT_TRUE(TypeGrant::isOn(face.statics[0]));
     EXPECT_TRUE(TypeGrant::removesLandTypesOf(face.statics[0]));
     TypeGrant types = TypeGrant::parse(face.statics[0], face.svars);
-    EXPECT_TRUE(types.unsupported.contains(QStringLiteral("param:RemoveLandTypes")))
+    EXPECT_TRUE(types.unsupported.contains(QStringLiteral("param:Continuous.RemoveLandTypes")))
         << types.unsupported.join(',').toStdString();
-    types.unsupported.removeAll(QStringLiteral("param:RemoveLandTypes"));
+    types.unsupported.removeAll(QStringLiteral("param:Continuous.RemoveLandTypes"));
     EXPECT_TRUE(types.unsupported.isEmpty()) << types.unsupported.join(',').toStdString();
     EXPECT_FALSE(types.supported()); // nothing for TypeGrant itself: the removal rides the server's flag
     const AbilityGrant grant = AbilityGrant::parse(face.statics[0], face);
@@ -2731,4 +2731,303 @@ TEST(CountExprTail, YourTurnsReadsTheTurnCount)
     board.yourTurns = 6;
     EXPECT_EQ(turns.evaluate(board), 6);
     EXPECT_EQ(CountExpr::parseAmount("Count$YourTurns/Twice", {}).evaluate(board), 12);
+}
+
+namespace
+{
+CardFacts triggeredCard(int power, int toughness, int cmc, const QStringList &types = {})
+{
+    CardFacts card;
+    card.powerKnown = true;
+    card.power = power;
+    card.toughness = toughness;
+    card.cmcKnown = true;
+    card.cmc = cmc;
+    card.typesKnown = true;
+    card.types = types;
+    return card;
+}
+} // namespace
+
+// T5A-COUNT-TRIGGERED: the card objects a trigger carries (blocker, damage source, last-known card, spell) read
+// the same card properties.
+TEST(CountExprTriggeredOperands, BlockerAndSourceReadTheirEventCard)
+{
+    const CountExpr blockerPower = CountExpr::parseAmount("TriggeredBlocker$CardPower", {});
+    const CountExpr sourceToughness = CountExpr::parseAmount("TriggeredSource$CardToughness", {});
+    ASSERT_TRUE(blockerPower.isSupported()) << blockerPower.unsupported.join(',').toStdString();
+    ASSERT_TRUE(sourceToughness.isSupported()) << sourceToughness.unsupported.join(',').toStdString();
+    EXPECT_TRUE(blockerPower.usesTriggeredObjects().contains("TriggeredBlocker"));
+    BoardView board;
+    EXPECT_EQ(blockerPower.evaluate(board), std::nullopt);
+    board.triggeredBlocker = triggeredCard(3, 2, 1);
+    EXPECT_EQ(blockerPower.evaluate(board), 3);
+    board.triggeredSource = triggeredCard(1, 4, 2);
+    EXPECT_EQ(sourceToughness.evaluate(board), 4);
+}
+
+TEST(CountExprTriggeredOperands, BlockerCountNeedsABlockTrigger)
+{
+    CardFace block;
+    block.triggers.append(ScriptAbility::parse("Mode$ AttackerBlockedByCreature | ValidCard$ Creature | "
+                                               "TriggerZones$ Battlefield | Execute$ TrigPump"));
+    block.svars.insert("TrigPump", "DB$ Pump | Defined$ TriggeredBlockerLKICopy | NumAtt$ X");
+    block.svars.insert("X", "TriggeredBlocker$CardPower");
+    EXPECT_TRUE(checkSupport(block).abilities[0].supported)
+        << checkSupport(block).abilities[0].reasons.join(',').toStdString();
+
+    CardFace etb;
+    etb.triggers.append(ScriptAbility::parse("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | "
+                                             "ValidCard$ Creature.YouCtrl | TriggerZones$ Battlefield | "
+                                             "Execute$ TrigPump"));
+    etb.svars.insert("TrigPump", "DB$ Pump | Defined$ Self | NumAtt$ X");
+    etb.svars.insert("X", "TriggeredBlocker$CardPower");
+    EXPECT_FALSE(checkSupport(etb).abilities[0].supported); // no blocker in an enters trigger
+}
+
+TEST(CountExprTriggeredOperands, LastKnownAndSpellObjectsShareTheEventCard)
+{
+    BoardView board;
+    board.triggeredCard = triggeredCard(4, 5, 6);
+    const CountExpr lkiCmc = CountExpr::parseAmount("TriggeredCardLKI$CardManaCost", {});
+    const CountExpr spellPower = CountExpr::parseAmount("TriggeredSpellAbility$CardPower", {});
+    const CountExpr objectColors = CountExpr::parseAmount("TriggeredObject$CardNumColors", {});
+    ASSERT_TRUE(lkiCmc.isSupported()) << lkiCmc.unsupported.join(',').toStdString();
+    ASSERT_TRUE(spellPower.isSupported()) << spellPower.unsupported.join(',').toStdString();
+    ASSERT_TRUE(objectColors.isSupported()) << objectColors.unsupported.join(',').toStdString();
+    EXPECT_TRUE(spellPower.usesTriggeredSpell());
+    EXPECT_TRUE(objectColors.usesTriggeredObjects().contains("TriggeredObject"));
+    EXPECT_EQ(lkiCmc.evaluate(board), 6);
+    EXPECT_EQ(spellPower.evaluate(board), 4);
+    board.triggeredCard->colorsKnown = true;
+    board.triggeredCard->colors = QStringList{"R"};
+    EXPECT_EQ(objectColors.evaluate(board), 1); // the event card
+    board.targetedCard = triggeredCard(4, 5, 6);
+    board.triggeredCard.reset();
+    EXPECT_EQ(objectColors.evaluate(board), std::nullopt); // never the targeted card
+}
+
+TEST(CountExprTriggeredOperands, TriggeredObjectNeedsAnEventCard)
+{
+    CardFace counter;
+    counter.triggers.append(ScriptAbility::parse("Mode$ CounterPlayerAddedAll | ValidObject$ Creature | "
+                                                 "ValidSource$ You | TriggerZones$ Battlefield | Execute$ TrigPump"));
+    counter.svars.insert("TrigPump", "DB$ Pump | Defined$ Self | NumAtt$ X");
+    counter.svars.insert("X", "TriggeredObject$Valid Creature");
+    EXPECT_TRUE(checkSupport(counter).abilities[0].supported)
+        << checkSupport(counter).abilities[0].reasons.join(',').toStdString();
+
+    CardFace phase;
+    phase.triggers.append(ScriptAbility::parse("Mode$ Phase | Phase$ Upkeep | Execute$ TrigPump"));
+    phase.svars.insert("TrigPump", "DB$ Pump | Defined$ Self | NumAtt$ X");
+    phase.svars.insert("X", "TriggeredObject$Valid Creature");
+    EXPECT_FALSE(checkSupport(phase).abilities[0].supported); // a phase event carries no card
+}
+
+TEST(CountExprTriggeredOperands, BatchCardsReadTypesAndGreatestManaCost)
+{
+    const CountExpr types = CountExpr::parseAmount("TriggerObjectsCards$CardTypes", {});
+    const CountExpr greatest = CountExpr::parseAmount("TriggerObjectsCards$GreatestCardManaCost", {});
+    ASSERT_TRUE(types.isSupported() && greatest.isSupported());
+    EXPECT_TRUE(types.usesTriggeredObjects().contains("TriggerObjectsCards"));
+    BoardView board;
+    EXPECT_EQ(types.evaluate(board), std::nullopt);
+    board.triggeredObjectsCards =
+        QList<CardFacts>{triggeredCard(1, 1, 2, {"Creature"}), triggeredCard(1, 1, 5, {"Artifact"})};
+    EXPECT_EQ(types.evaluate(board), 2);
+    EXPECT_EQ(greatest.evaluate(board), 5);
+}
+
+TEST(CountExprTriggeredOperands, CurrentCastSpellsCountTheStack)
+{
+    const CountExpr instants = CountExpr::parseAmount("TriggerObjectsCurrentCastSpells$Valid Sorcery,Instant", {});
+    ASSERT_TRUE(instants.isSupported()) << instants.unsupported.join(',').toStdString();
+    BoardView board;
+    EXPECT_EQ(instants.evaluate(board), 0); // an empty stack is a real zero
+    board.stackCards = QList<CardFacts>{triggeredCard(1, 1, 1, {"Instant"}), triggeredCard(2, 2, 2, {"Creature"})};
+    EXPECT_EQ(instants.evaluate(board), 1);
+}
+
+TEST(CountExprTriggeredOperands, AttackerCountersAndSelector)
+{
+    const CountExpr counters = CountExpr::parseAmount("TriggeredAttacker$CardCounters.ALL", {});
+    const CountExpr small = CountExpr::parseAmount("TriggeredAttacker$Valid Card.powerLE2", {});
+    ASSERT_TRUE(counters.isSupported() && small.isSupported());
+    BoardView board;
+    EXPECT_EQ(counters.evaluate(board), std::nullopt);
+    CardFacts attacker = triggeredCard(2, 2, 3);
+    attacker.countersKnown = true;
+    attacker.counters.insert("P1P1", 2);
+    board.triggeredAttacker = attacker;
+    EXPECT_EQ(counters.evaluate(board), 2);
+    EXPECT_EQ(small.evaluate(board), 1);
+}
+
+TEST(CountExprTriggeredOperands, TriggerRememberedLastKnownManaCost)
+{
+    const CountExpr cmc = CountExpr::parseAmount("TriggerRemembered$CardManaCostLKI", {});
+    ASSERT_TRUE(cmc.isSupported()) << cmc.unsupported.join(',').toStdString();
+    BoardView board;
+    EXPECT_EQ(cmc.evaluate(board), std::nullopt);
+    board.triggerRememberedCards = QList<CardFacts>{triggeredCard(1, 1, 3), triggeredCard(1, 1, 4)};
+    EXPECT_EQ(cmc.evaluate(board), 7);
+}
+
+TEST(CountExprTriggeredOperands, ManaCostDevotionReadsTheTriggeringCard)
+{
+    const CountExpr red = CountExpr::parseAmount("TriggeredManaCostDevotion.Red", {});
+    ASSERT_TRUE(red.isSupported()) << red.unsupported.join(',').toStdString();
+    BoardView board;
+    EXPECT_EQ(red.evaluate(board), std::nullopt);
+    CardFacts card = triggeredCard(1, 1, 3);
+    card.manaCostKnown = true;
+    card.manaCost = "1 R R";
+    board.triggeredCard = card;
+    EXPECT_EQ(red.evaluate(board), 2);
+}
+
+TEST(CountExprTriggeredOperands, PlayerObjectsReadTheirPublicNumbers)
+{
+    BoardView board;
+    board.viewerId = 1;
+    BoardView::TriggeredPlayerView defender;
+    defender.id = 2;
+    defender.life = 17;
+    defender.library = 20;
+    defender.counters.insert("poison", 3);
+    board.triggeredDefender = defender;
+    BoardView::TriggeredPlayerView target;
+    target.id = 3;
+    target.counters.insert("poison", 2);
+    board.triggeredTargetPlayer = target;
+    BoardView::TriggeredPlayerView activator;
+    activator.id = 1;
+    activator.hand = 4;
+    board.triggeredActivator = activator;
+
+    const CountExpr life = CountExpr::parseAmount("TriggeredDefendingPlayer$LifeTotal", {});
+    const CountExpr library = CountExpr::parseAmount("TriggeredDefendingPlayer$CardsInLibrary", {});
+    const CountExpr poison = CountExpr::parseAmount("TriggeredTarget$Counters.Poison", {});
+    const CountExpr hand = CountExpr::parseAmount("TriggeredActivator$CardsInHand", {});
+    ASSERT_TRUE(life.isSupported() && library.isSupported() && poison.isSupported() && hand.isSupported());
+    EXPECT_EQ(life.evaluate(board), 17);
+    EXPECT_EQ(library.evaluate(board), 20);
+    EXPECT_EQ(poison.evaluate(board), 2);
+    EXPECT_EQ(hand.evaluate(board), 4);
+    board.triggeredDefender->counters.insert("poison", 1);
+    EXPECT_EQ(CountExpr::parseAmount("TriggeredDefendingPlayer$Counters.Poison", {}).evaluate(board), 1);
+}
+
+TEST(CountExprTriggeredOperands, ControllerSelectorIsJudgedFromThatPlayersSide)
+{
+    BoardView board;
+    board.viewerId = 1;
+    BoardView::TriggeredPlayerView controller;
+    controller.id = 2;
+    board.triggeredCardController = controller;
+    board.battlefieldControllers = QList<int>{2, 2, 1};
+    board.battlefield = QList<CardFacts>{triggeredCard(1, 1, 1, {"Creature"}), triggeredCard(1, 1, 1, {"Land"}),
+                                         triggeredCard(1, 1, 1, {"Creature"})};
+    const CountExpr creatures = CountExpr::parseAmount("TriggeredCardController$ValidBattlefield Creature.YouCtrl", {});
+    ASSERT_TRUE(creatures.isSupported()) << creatures.unsupported.join(',').toStdString();
+    EXPECT_EQ(creatures.evaluate(board), 1);
+    board.triggeredCardController.reset();
+    EXPECT_EQ(creatures.evaluate(board), std::nullopt);
+}
+
+// T5A-EXPR-BUILTIN-AMOUNTS: the built-in APIs whose amounts the server reads through effectsupport::amountOf. A
+// supported count is accepted; one the server can't read is attributed to the count or selector it really names,
+// not to the API that happened to ask for it.
+namespace
+{
+QStringList faceReasons(const QString &spell, const QStringList &svarLines = {})
+{
+    CardFace face;
+    face.abilities.append(ScriptAbility::parse(spell));
+    for (const QString &line : svarLines) {
+        const qsizetype colon = line.indexOf(QLatin1Char(':'));
+        face.svars.insert(line.left(colon), line.mid(colon + 1));
+    }
+    const FaceSupport support = checkSupport(face);
+    return support.abilities.isEmpty() ? QStringList{QStringLiteral("none")} : support.abilities[0].reasons;
+}
+} // namespace
+
+TEST(ScriptSupport, BuiltinAmountsFromSupportedCountsAreAccepted)
+{
+    // The reasons of this slice's report entries no longer block these: each amount reads a Count$ the server
+    // evaluates (the same X is used everywhere so one SVar serves every link).
+    for (const char *spell : {"SP$ Draw | NumCards$ X", "SP$ GainLife | LifeAmount$ X", "SP$ LoseLife | LifeAmount$ X",
+                              "SP$ Discard | Mode$ TgtChoose | Defined$ You | NumCards$ X",
+                              "SP$ Pump | ValidTgts$ Creature | NumAtt$ X | NumDef$ X",
+                              "SP$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ X",
+                              "SP$ Token | TokenScript$ a | TokenAmount$ X"}) {
+        EXPECT_TRUE(faceReasons(QString::fromLatin1(spell), {"X:Count$Valid Creature.YouCtrl"}).isEmpty()) << spell;
+    }
+    // Monstrosity's amount is an SVar the counter family can read.
+    EXPECT_TRUE(faceReasons("SP$ PutCounter | Monstrosity$ X", {"X:Count$xPaid"}).isEmpty());
+}
+
+TEST(ScriptSupport, BuiltinAmountBlockersAreAttributedToTheCountReader)
+{
+    // Token reads TokenAmount through the same amountOf as the others: an unread count head is the blocker.
+    EXPECT_EQ(faceReasons("SP$ Token | TokenScript$ a | TokenAmount$ X", {"X:Count$Emerged.T.1"}),
+              QStringList{"count:Emerged"});
+    EXPECT_EQ(faceReasons("SP$ Token | TokenScript$ a | TokenAmount$ X", {"X:Count$Madness.X.3"}),
+              QStringList{"count:Madness"});
+    EXPECT_EQ(faceReasons("SP$ Token | TokenScript$ a | TokenAmount$ X",
+                          {"X:Count$ValidExile Creature.IsRemembered$GreatestCardPower"}),
+              QStringList{"valid:$GreatestCardPower"});
+    // The other built-in amounts name the same reader instead of expr:<api>.<key>.
+    EXPECT_EQ(faceReasons("SP$ Draw | NumCards$ X", {"X:Count$NoSuchCount"}), QStringList{"count:NoSuchCount"});
+    EXPECT_EQ(faceReasons("SP$ GainLife | LifeAmount$ X", {"X:Count$NoSuchCount"}), QStringList{"count:NoSuchCount"});
+    EXPECT_EQ(faceReasons("SP$ LoseLife | LifeAmount$ X", {"X:Count$NoSuchCount"}), QStringList{"count:NoSuchCount"});
+    EXPECT_EQ(faceReasons("SP$ Pump | ValidTgts$ Creature | NumAtt$ X | NumDef$ X", {"X:Count$NoSuchCount"}),
+              QStringList{"count:NoSuchCount"});
+    EXPECT_EQ(
+        faceReasons("SP$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ X", {"X:Count$NoSuchCount"}),
+        QStringList{"count:NoSuchCount"});
+    EXPECT_EQ(faceReasons("SP$ Discard | Mode$ TgtChoose | Defined$ You | NumCards$ X", {"X:Count$NoSuchCount"}),
+              QStringList{"count:NoSuchCount"});
+    // Monstrosity is the counter family's own amount: without any SVar it still names the API.
+    EXPECT_EQ(faceReasons("SP$ PutCounter | Monstrosity$ X"), QStringList{"expr:PutCounter.Monstrosity"});
+}
+
+TEST(ScriptSupport, TokenAmountWithoutAReadableValueKeepsItsOwnReason)
+{
+    // A missing SVar is not a count reader: the amount itself is still the named blocker (as for every API).
+    EXPECT_EQ(faceReasons("SP$ Token | TokenScript$ a | TokenAmount$ X"), QStringList{"expr:Token.TokenAmount"});
+    // So is a count of a trigger value when the trigger carries none.
+    EXPECT_EQ(faceReasons("SP$ Token | TokenScript$ a | TokenAmount$ X", {"X:TriggerCount$DamageAmount"}),
+              QStringList{"expr:Token.TokenAmount"});
+    // A zero amount makes no tokens.
+    EXPECT_EQ(faceReasons("SP$ Token | TokenScript$ a | TokenAmount$ 0"), QStringList{"expr:Token.TokenAmount"});
+}
+
+TEST(ScriptSupport, TokenAmountReadingATarget)
+{
+    // Its own arrow is not a target the token amount may read (the token handler runs a targeted link only for the
+    // owner's target reads); a target an earlier link took is.
+    EXPECT_EQ(faceReasons("SP$ Token | ValidTgts$ Player | TokenOwner$ TargetedPlayer | TokenScript$ a | "
+                          "TokenAmount$ TargetedPlayer$CardsInHand"),
+              QStringList{"expr:Token.TokenAmount"});
+    CardFace chain;
+    chain.abilities.append(ScriptAbility::parse("SP$ Destroy | ValidTgts$ Creature | SubAbility$ DBToken"));
+    chain.svars.insert("DBToken", "DB$ Token | TokenScript$ a | TokenAmount$ Targeted$CardPower");
+    EXPECT_TRUE(checkSupport(chain).abilities[0].supported);
+}
+
+// STORE-SVAR: a later amount reads the SVar an earlier link stores; the handler keeps it for the rest of the plan.
+TEST(ScriptSupport, StoredSVarFeedsALaterAmount)
+{
+    CardFace face;
+    face.abilities.append(
+        ScriptAbility::parse("SP$ StoreSVar | SVar$ X | Type$ Number | Expression$ 2 | SubAbility$ DBDraw"));
+    face.svars.insert("DBDraw", "DB$ Draw | NumCards$ X");
+    EXPECT_TRUE(checkSupport(face).abilities[0].supported);
+
+    // Nothing stores it: the amount still names the API.
+    CardFace missing;
+    missing.abilities.append(ScriptAbility::parse("SP$ Draw | NumCards$ X"));
+    EXPECT_EQ(checkSupport(missing).abilities[0].reasons, QStringList{"expr:Draw.NumCards"});
 }

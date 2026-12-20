@@ -261,6 +261,26 @@ struct BoardView
     /// The hand size of the player the trigger's attacker was attacking (`TriggeredDefendingPlayer$CardsInHand`);
     /// unset outside an attack trigger.
     std::optional<int> defendingPlayerHand;
+    /// The card objects of the trigger that set the source off, for `Count$Triggered<Object>$<prop>`; unset when the
+    /// event had none of that kind, so the amount stays manual.
+    std::optional<CardFacts> triggeredBlocker;             ///< TriggeredBlocker$...
+    std::optional<CardFacts> triggeredSource;              ///< TriggeredSource$...
+    std::optional<QList<CardFacts>> triggeredObjectsCards; ///< TriggerObjectsCards$...
+    /// One player the trigger names and their public numbers, for `Triggered<Object>$<prop>`; unset when the
+    /// trigger has no such player.
+    struct TriggeredPlayerView
+    {
+        int id = -1;
+        std::optional<int> life;
+        int hand = 0;
+        int library = 0;
+        int graveyard = 0;
+        QMap<QString, int> counters;
+    };
+    std::optional<TriggeredPlayerView> triggeredDefender;     ///< TriggeredDefendingPlayer$...
+    std::optional<TriggeredPlayerView> triggeredTargetPlayer; ///< TriggeredTarget$... when the damage went to a player
+    std::optional<TriggeredPlayerView> triggeredActivator;    ///< TriggeredActivator$...
+    std::optional<TriggeredPlayerView> triggeredCardController; ///< TriggeredCardController$...
     /// The hand size and life total of the player whose phase began (`TriggeredPlayer$CardsInHand`, `$LifeTotal`);
     /// unset outside a Phase trigger's gate.
     std::optional<int> triggeredPlayerHand;
@@ -398,6 +418,9 @@ public:
     /// The trigger values a `PlayerCount<set>$` set reads (`DefinedTriggeredAttackedTarget` needs the attacked player,
     /// ...), as the TriggerScope names them, for the support check.
     [[nodiscard]] QStringList usesTriggeredPlayerCounts() const;
+    /// The Triggered* objects the expression reads, as their canonical names (`TriggeredBlocker`,
+    /// `TriggeredDefendingPlayer`, ...), for the support check to test against TriggerScope.
+    [[nodiscard]] QStringList usesTriggeredObjects() const;
     /// The expression reads permanents sacrificed this turn (`PlayerCount*$SacrificedThisTurn`).
     [[nodiscard]] bool usesSacrificedThisTurn() const;
     /// The expression looks inside the caster's library (`Count$ValidLibrary <selector>`, `Count$TopOfLibraryCMC`), so

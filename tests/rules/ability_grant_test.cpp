@@ -132,7 +132,7 @@ TEST(AbilityGrant, UnknownParamAndZoneAndKeywordOnlyLines)
                     .present == false);
     const AbilityGrant odd = grantOf(lord("S:Mode$ Continuous | Affected$ Land | AddAbility$ X | Bogus$ 1\n"
                                           "SVar:X:AB$ Mana | Cost$ T | Produced$ G\n"));
-    EXPECT_TRUE(odd.unsupported.contains("param:Bogus"));
+    EXPECT_TRUE(odd.unsupported.contains("param:Continuous.Bogus"));
 }
 
 TEST(AbilityGrant, SelfAndEnchantedSelectors)

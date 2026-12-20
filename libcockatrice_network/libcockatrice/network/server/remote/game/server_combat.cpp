@@ -186,7 +186,8 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
                 isUnknown = true;
             }
             for (const QString &lost : removedKeywordsOf(game, library, card, isUnknown)) {
-                keywords.removeAll(lost);
+                keywords.removeIf(
+                    [&lost](const QString &keyword) { return rules::keywordRemovalMatches(lost, keyword); });
             }
         }
         // API-SMALL-1: Debuff. Keywords lost until end of turn (or until a player's next turn) win over every grant
@@ -195,7 +196,8 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
             if (!buff.removeKeywords.isEmpty() && buff.targetPlayerId == playerId &&
                 buff.targetCardId == card->getId()) {
                 for (const QString &lost : buff.removeKeywords) {
-                    keywords.removeAll(lost);
+                    keywords.removeIf(
+                        [&lost](const QString &keyword) { return rules::keywordRemovalMatches(lost, keyword); });
                 }
             }
         }

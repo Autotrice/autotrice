@@ -43,21 +43,21 @@ TEST(TokenTimedDuty, YourFormsOnlyForTheCastersOwnTokens)
         for (const char *owner : {"Opponent", "TargetedPlayer", "Player"}) {
             const TokenEffect effect =
                 parse(QString::fromLatin1(form), QStringLiteral(" | TokenOwner$ %1").arg(QLatin1String(owner)));
-            EXPECT_TRUE(effect.unsupported.contains(QStringLiteral("token-param:AtEOT"))) << form << " " << owner;
+            EXPECT_TRUE(effect.unsupported.contains(QStringLiteral("token-param:Token.AtEOT"))) << form << " " << owner;
         }
     }
     // The owner given before the duty is read the same.
     const TokenEffect first = TokenEffect::parse(
         ScriptAbility::parse(QStringLiteral("SP$ Token | TokenScript$ a | TokenOwner$ Opponent | AtEOT$ YourExile")));
-    EXPECT_TRUE(first.unsupported.contains(QStringLiteral("token-param:AtEOT")));
+    EXPECT_TRUE(first.unsupported.contains(QStringLiteral("token-param:Token.AtEOT")));
     // The plain forms keep working for another owner.
     EXPECT_TRUE(parse(QStringLiteral("Sacrifice"), QStringLiteral(" | TokenOwner$ Opponent")).unsupported.isEmpty());
 }
 
 TEST(TokenTimedDuty, UnknownValuesStillRefused)
 {
-    EXPECT_EQ(parse(QStringLiteral("Library")).unsupported, QStringList{"token-param:AtEOT"});
-    EXPECT_EQ(parse(QStringLiteral("YourSacrificeLater")).unsupported, QStringList{"token-param:AtEOT"});
+    EXPECT_EQ(parse(QStringLiteral("Library")).unsupported, QStringList{"token-param:Token.AtEOT"});
+    EXPECT_EQ(parse(QStringLiteral("YourSacrificeLater")).unsupported, QStringList{"token-param:Token.AtEOT"});
 }
 
 namespace

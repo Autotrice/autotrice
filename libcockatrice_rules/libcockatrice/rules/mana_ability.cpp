@@ -166,7 +166,7 @@ void parseReflected(const ScriptAbility &ability, ManaAbility &out)
     }
     for (const QString &key : {QStringLiteral("SubAbility"), QStringLiteral("RestrictValid")}) {
         if (ability.has(key)) {
-            out.unsupported << QStringLiteral("param:%1").arg(key);
+            out.unsupported << QStringLiteral("param:%1.%2").arg(ability.api, key);
         }
     }
 }
@@ -702,7 +702,7 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
     }
     for (const QString &key : vetoed) {
         if (ability.has(key)) {
-            mana.unsupported << QStringLiteral("param:%1").arg(key);
+            mana.unsupported << QStringLiteral("param:%1.%2").arg(ability.api, key);
         }
     }
     if (ability.has(QStringLiteral("ActivationLimit"))) {
@@ -712,18 +712,18 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
         if (ok && limit >= 1) {
             mana.activationLimit = limit;
         } else {
-            mana.unsupported << QStringLiteral("param:ActivationLimit");
+            mana.unsupported << attributedParamReason(ability.api, QStringLiteral("param:ActivationLimit"));
         }
         // A limited ability that is also gated by whose turn it is stays manual: the mana path does not read it.
         if (ability.has(QStringLiteral("PlayerTurn"))) {
-            mana.unsupported << QStringLiteral("param:PlayerTurn");
+            mana.unsupported << attributedParamReason(ability.api, QStringLiteral("param:PlayerTurn"));
         }
     }
     if (ability.has(QStringLiteral("Exhaust"))) {
         mana.exhaust =
             ability.param(QStringLiteral("Exhaust")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
         if (!mana.exhaust) {
-            mana.unsupported << QStringLiteral("param:Exhaust");
+            mana.unsupported << attributedParamReason(ability.api, QStringLiteral("param:Exhaust"));
         }
     }
     if (ability.api == QLatin1String("Mana") && ability.has(QStringLiteral("SubAbility"))) {
@@ -742,7 +742,7 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
             if (riderRunnable(face, name, shape.sacSelf)) {
                 mana.riderSvar = name;
             } else {
-                mana.unsupported << QStringLiteral("param:SubAbility");
+                mana.unsupported << attributedParamReason(ability.api, QStringLiteral("param:SubAbility"));
             }
         }
     }
@@ -953,7 +953,7 @@ void parseTypeRemoval(const ScriptAbility &ability,
 {
     if (ability.has(QStringLiteral("RemoveLandTypes"))) {
         // Its own reason: callers that read RemoveLandTypes$ with AddType$ take the `param:` one back.
-        grant.unsupported.append(QStringLiteral("param:RemoveLandTypes"));
+        grant.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:RemoveLandTypes")));
     }
     ScriptAbility rest = ability; // the line without its removals, for the readers of its other parts
     rest.params.clear();
@@ -972,7 +972,7 @@ void parseTypeRemoval(const ScriptAbility &ability,
                 }
             }
         } else if (value != QLatin1String("True")) {
-            grant.unsupported.append(QStringLiteral("param:") + key);
+            grant.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
         } else if (key == QLatin1String("RemoveCardTypes")) {
             grant.removal.cardTypes = true;
         } else if (key == QLatin1String("RemoveCreatureTypes")) {
@@ -986,13 +986,13 @@ void parseTypeRemoval(const ScriptAbility &ability,
     // applied in one layer order.
     for (const char *key : {"AddStaticAbility"}) {
         if (ability.has(QLatin1String(key))) {
-            grant.unsupported.append(QStringLiteral("param:") + QLatin1String(key));
+            grant.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:") + QLatin1String(key)));
         }
     }
     const KeywordGrant keywords = KeywordGrant::parse(rest, svars);
     const PtStatic pt = PtStatic::parse(rest, svars);
     if (keywords.present && !keywords.supported()) {
-        grant.unsupported.append(QStringLiteral("param:AddKeyword"));
+        grant.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:AddKeyword")));
     }
     if (pt.kind == PtStatic::Unsupported) {
         grant.unsupported.append(QStringLiteral("removal:power-toughness"));
@@ -1052,7 +1052,7 @@ TypeGrant TypeGrant::parse(const ScriptAbility &ability, const QMap<QString, QSt
             param.first == QLatin1String("AddStaticAbility") && ability.has(QStringLiteral("Station"));
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
             !StaticCondition::isGateKey(param.first) && !stationGrant && !TypeRemoval::isKey(param.first)) {
-            result.unsupported.append(QStringLiteral("param:") + param.first);
+            result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:") + param.first));
         }
     }
     result.condition = StaticCondition::parseParams(ability);
@@ -1064,13 +1064,13 @@ TypeGrant TypeGrant::parse(const ScriptAbility &ability, const QMap<QString, QSt
     }
     if (ability.has(QStringLiteral("EffectZone")) &&
         ability.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Battlefield")) {
-        result.unsupported.append(QStringLiteral("param:EffectZone"));
+        result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:EffectZone")));
     }
     if (ability.has(QStringLiteral("Station"))) {
         bool ok = false;
         result.station = ability.param(QStringLiteral("Station")).trimmed().toInt(&ok);
         if (!ok || result.station < 1) {
-            result.unsupported.append(QStringLiteral("param:Station"));
+            result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:Station")));
         }
     }
     const bool hasAffected = ability.has(QStringLiteral("Affected"));
@@ -1099,7 +1099,7 @@ TypeGrant TypeGrant::parse(const ScriptAbility &ability, const QMap<QString, QSt
         if (ability.param(QStringLiteral("AddAllCreatureTypes")).trimmed() == QLatin1String("True")) {
             result.allCreatureTypes = true;
         } else {
-            result.unsupported.append(QStringLiteral("param:AddAllCreatureTypes"));
+            result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:AddAllCreatureTypes")));
         }
     }
     for (const QString &raw : ability.param(QStringLiteral("AddType")).split(QLatin1Char('&'))) {
@@ -1143,7 +1143,7 @@ QList<ManaBonus> manaBonuses(const CardFace &face)
                                               "TriggerZones", "Static",    "Produced"};
         for (const auto &param : trigger.params) {
             if (!isIgnoredParam(param.first) && !allowed.contains(param.first)) {
-                bonus.unsupported << QStringLiteral("param:") + param.first;
+                bonus.unsupported << attributedParamReason(trigger.api, QStringLiteral("param:") + param.first);
             }
         }
         const QString triggerProduced = trigger.param(QStringLiteral("Produced")).trimmed();
@@ -1167,7 +1167,8 @@ QList<ManaBonus> manaBonuses(const CardFace &face)
         bonus.activatorYou = activator == QLatin1String("You");
         if (trigger.has(QStringLiteral("TriggerZones")) &&
             trigger.param(QStringLiteral("TriggerZones")).trimmed() != QLatin1String("Battlefield")) {
-            bonus.unsupported << QStringLiteral("param:TriggerZones"); // an Effect object in the command zone
+            bonus.unsupported << attributedParamReason(
+                trigger.api, QStringLiteral("param:TriggerZones")); // an Effect object in the command zone
         }
         bonus.valid = ValidSelector::parse(trigger.param(QStringLiteral("ValidCard")));
         for (const QString &part : bonus.valid.unsupported) {
@@ -1179,7 +1180,7 @@ QList<ManaBonus> manaBonuses(const CardFace &face)
             static const QSet<QString> effectAllowed = {"ColorOrType", "ReflectProperty", "Defined"};
             for (const auto &param : effect.params) {
                 if (!isIgnoredParam(param.first) && !effectAllowed.contains(param.first)) {
-                    bonus.unsupported << QStringLiteral("param:") + param.first;
+                    bonus.unsupported << attributedParamReason(effect.api, QStringLiteral("param:") + param.first);
                 }
             }
             if (effect.param(QStringLiteral("ReflectProperty")).trimmed() != QLatin1String("Produced")) {
@@ -1220,7 +1221,7 @@ QList<ManaBonus> manaBonuses(const CardFace &face)
         }
         for (const QString &key : {QStringLiteral("SubAbility"), QStringLiteral("RestrictValid")}) {
             if (effect.has(key)) {
-                bonus.unsupported << QStringLiteral("param:") + key;
+                bonus.unsupported << attributedParamReason(effect.api, QStringLiteral("param:") + key);
             }
         }
         bonus.fixed = parsed.fixed;

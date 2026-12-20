@@ -269,7 +269,7 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
         return result;
     }
     if (!result.zones.isSupported()) {
-        result.unsupported.append(QStringLiteral("param:AffectedZone"));
+        result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:AffectedZone")));
     }
     result.present = true;
 
@@ -278,6 +278,9 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
                                           "AffectedZone", "EffectZone", "AddType", "SetPower", "SetToughness",
                                           "Station", "CanBlockAmount", "CanBlockAny", "AddAbility", "AddTrigger",
                                           "AddSVar", "Goad", "SetColor",
+                                          // ANIM-SPEC-KEYS: the CDA flag is the P/T reader's (layer 7a); a keyword
+                                          // granted beside it still applies.
+                                          "CharacteristicDefining",
                                           // TOP-CARD-GATE / SHARED-KEYWORDS: read below.
                                           "TopCardOfLibraryIs", "SharedKeywordsZone",
                                           "SharedRestrictions"}; // Goad$: GoadStatic's, SetColor$: ColorStatic's
@@ -298,7 +301,7 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
             !StaticCondition::isGateKey(param.first) && !staticGrant && !typeRemoval && !allCreatureTypes && !marker &&
             !loseAbilities) {
-            result.unsupported.append(QStringLiteral("param:") + param.first);
+            result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:") + param.first));
         }
     }
     result.condition = StaticCondition::parse(ability);
@@ -309,7 +312,7 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
         }
     }
     if (!effectZonesWalked(ability)) {
-        result.unsupported.append(QStringLiteral("param:EffectZone"));
+        result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:EffectZone")));
     }
     // TOP-CARD-GATE: "as long as the top card of your library is a Goblin card" (Conspicuous Snoop, Vampire
     // Nocturnus). The server matches the selector against the controller's live top card on every call.
@@ -317,7 +320,7 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
         result.hasTopCard = true;
         result.topCard = ValidSelector::parse(ability.param(QStringLiteral("TopCardOfLibraryIs")).trimmed());
         if (!result.topCard.unsupported.isEmpty()) {
-            result.unsupported.append(QStringLiteral("param:TopCardOfLibraryIs"));
+            result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:TopCardOfLibraryIs")));
         }
     }
     // SHARED-KEYWORDS: "as long as a creature card with flying is in a graveyard, CARDNAME has flying" (Cairn
@@ -329,7 +332,7 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
         const AffectedZones zones = AffectedZones::parse(zoneLine);
         // The library is hidden and no card shares keywords across it: refuse rather than read a whole deck.
         if (!zones.isSupported() || zones.names(QStringLiteral("Library"))) {
-            result.unsupported.append(QStringLiteral("param:SharedKeywordsZone"));
+            result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:SharedKeywordsZone")));
         } else if (zones.all) {
             result.sharedZones = {QStringLiteral("Battlefield"), QStringLiteral("Graveyard"), QStringLiteral("Exile"),
                                   QStringLiteral("Command"),     QStringLiteral("Stack"),     QStringLiteral("Hand")};
@@ -337,19 +340,27 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
             result.sharedZones = zones.words;
         }
         if (!ability.has(QStringLiteral("SharedRestrictions"))) {
-            result.unsupported.append(QStringLiteral("param:SharedRestrictions"));
+            result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:SharedRestrictions")));
         } else {
             result.sharedRestrictions =
                 ValidSelector::parse(ability.param(QStringLiteral("SharedRestrictions")).trimmed());
             if (!result.sharedRestrictions.unsupported.isEmpty()) {
-                result.unsupported.append(QStringLiteral("param:SharedRestrictions"));
+                result.unsupported.append(
+                    attributedParamReason(ability.api, QStringLiteral("param:SharedRestrictions")));
             }
         }
     } else if (ability.has(QStringLiteral("SharedRestrictions"))) {
-        result.unsupported.append(QStringLiteral("param:SharedRestrictions"));
+        result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:SharedRestrictions")));
     }
 
     QString selector = continuousAffectedSelector(ability, result.unsupported);
+    // ANIM-SPEC-KEYS: a characteristic-defining line has no Affected$: it defines the permanent itself, as PtStatic
+    // reads it. The keyword beside it is the permanent's own too.
+    if (ability.param(QStringLiteral("CharacteristicDefining")).trimmed() == QLatin1String("True") &&
+        !ability.has(QStringLiteral("Affected")) && !ability.has(QStringLiteral("AffectedDefined"))) {
+        result.unsupported.removeAll(QStringLiteral("affected:missing"));
+        selector = QStringLiteral("Card.Self");
+    }
     // PLAYER-KEYWORD-MIXED: in `Affected$ You,Creature.YouCtrl | AddKeyword$ Hexproof` the `You` part is the
     // controller's keyword (PlayerKeywordStatic, read where a player is targeted); only the rest names permanents.
     if (!selector.isEmpty() && !ability.has(QStringLiteral("AffectedDefined")) && selector.contains(QLatin1Char(',')) &&
@@ -385,6 +396,21 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
     return result;
 }
 
+bool keywordRemovalMatches(const QString &lost, const QString &keyword)
+{
+    if (lost == keyword) {
+        return true;
+    }
+    // Forge names the family when the whole family goes: every `Protection from ...` / `Ward:...` form is a match.
+    if (lost == QLatin1String("Protection")) {
+        return keyword.startsWith(QLatin1String("Protection"));
+    }
+    if (lost == QLatin1String("Ward")) {
+        return keyword.startsWith(QLatin1String("Ward"));
+    }
+    return false;
+}
+
 KeywordRemoval KeywordRemoval::parse(const ScriptAbility &ability)
 {
     KeywordRemoval result;
@@ -393,21 +419,23 @@ KeywordRemoval KeywordRemoval::parse(const ScriptAbility &ability)
         return result;
     }
     result.present = true;
-    static const QSet<QString> allowed = {"Affected",        "AffectedDefined", "RemoveKeyword",
-                                          "CantHaveKeyword", "AffectedZone",    "EffectZone"};
+    static const QSet<QString> allowed = {"Affected", "AffectedDefined", "RemoveKeyword", "CantHaveKeyword",
+                                          "AffectedZone", "EffectZone",
+                                          // ANIM-SPEC-KEYS: the P/T reader judges these; the removal is still read.
+                                          "AddPower", "AddToughness"};
     for (const auto &param : ability.params) {
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first)) {
-            result.unsupported.append(QStringLiteral("param:") + param.first);
+            result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:") + param.first));
         }
     }
     // The removal reader works on battlefield permanents; the EffectZone$ is where the line is hosted (an emblem in
     // the command zone works from there), which the walk reads.
     if (ability.has(QStringLiteral("AffectedZone")) &&
         !AffectedZones::parse(ability).names(QStringLiteral("Battlefield"))) {
-        result.unsupported.append(QStringLiteral("param:AffectedZone"));
+        result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:AffectedZone")));
     }
     if (!effectZonesWalked(ability)) {
-        result.unsupported.append(QStringLiteral("param:EffectZone"));
+        result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:EffectZone")));
     }
     const QString selector = continuousAffectedSelector(ability, result.unsupported);
     if (!selector.isEmpty()) {
@@ -465,7 +493,7 @@ ZoneKeywordGrant ZoneKeywordGrant::parse(const ScriptAbility &ability, const QMa
     for (const auto &param : ability.params) {
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
             !(result.stack && StaticCondition::isGateKey(param.first))) {
-            result.unsupported.append(QStringLiteral("param:") + param.first);
+            result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:") + param.first));
         }
     }
     if (result.stack) {
@@ -480,7 +508,7 @@ ZoneKeywordGrant ZoneKeywordGrant::parse(const ScriptAbility &ability, const QMa
     // EffectZone$ hosts the line (an emblem in the command zone grants cycling to cards in hand, a spell's own
     // static works from the stack); AffectedZone$ above names the cards it changes.
     if (!effectZonesWalked(ability)) {
-        result.unsupported.append(QStringLiteral("param:EffectZone"));
+        result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:EffectZone")));
     }
     const QString selector = continuousAffectedSelector(ability, result.unsupported);
     if (!selector.isEmpty()) {

@@ -731,13 +731,60 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary,
         board.targetedControllerGraveyard = sizeOf(ZoneNames::GRAVE);
     }
     if (ctx.spell && ctx.spell->isOfferedTrigger()) {
-        const int defender = ctx.spell->getOfferedEvent().defendingPlayer;
+        const TriggerEventRecord &event = ctx.spell->getOfferedEvent();
+        const int defender = event.defendingPlayer;
         for (const Server_Player *p : ctx.players) {
             const Server_CardZone *hand = p->getPlayerId() == defender ? p->getZones().value(ZoneNames::HAND) : nullptr;
             if (hand) {
                 board.defendingPlayerHand = static_cast<int>(hand->getCards().size());
             }
         }
+        // The other Triggered* objects the event record names, for `Count$Triggered<Object>$<prop>`.
+        board.triggeredBlocker = liveFacts(event.blockerPtr());
+        board.triggeredSource = liveFacts(event.damageSourcePtr());
+        const QList<Server_Card *> batch = event.batchPtrs();
+        if (!event.batch.isEmpty() && batch.size() == event.batch.size()) {
+            // Every batch card is still the object it was when the event fired.
+            QList<rules::CardFacts> cards;
+            for (const Server_Card *card : batch) {
+                const bool mine = card->getZone() && card->getZone()->getPlayer() == ctx.caster;
+                cards.append(serverrules::factsOf(library, card, mine));
+            }
+            board.triggeredObjectsCards = cards;
+        }
+        const auto fillPlayer = [&](std::optional<rules::BoardView::TriggeredPlayerView> &view, int id) {
+            if (id < 0) {
+                return;
+            }
+            for (const Server_Player *p : ctx.players) {
+                if (p->getPlayerId() != id) {
+                    continue;
+                }
+                rules::BoardView::TriggeredPlayerView numbers;
+                numbers.id = id;
+                if (const Server_Counter *life = p->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
+                    numbers.life = life->getCount();
+                }
+                if (const Server_CardZone *hand = p->getZones().value(ZoneNames::HAND)) {
+                    numbers.hand = static_cast<int>(hand->getCards().size());
+                }
+                if (const Server_CardZone *library = p->getZones().value(ZoneNames::DECK)) {
+                    numbers.library = static_cast<int>(library->getCards().size());
+                }
+                if (const Server_CardZone *grave = p->getZones().value(ZoneNames::GRAVE)) {
+                    numbers.graveyard = static_cast<int>(grave->getCards().size());
+                }
+                for (const Server_Counter *counter : p->getCounters()) {
+                    numbers.counters.insert(counter->getName().toLower(), counter->getCount());
+                }
+                view = numbers;
+                return;
+            }
+        };
+        fillPlayer(board.triggeredDefender, event.defendingPlayer);
+        fillPlayer(board.triggeredTargetPlayer, event.damagedPlayer);
+        fillPlayer(board.triggeredActivator, event.activator);
+        fillPlayer(board.triggeredCardController, event.cardController >= 0 ? event.cardController : event.activator);
     }
     if (ctx.remembered && ctx.remembered->chosenNumber) {
         board.chosenNumber = ctx.remembered->chosenNumber;

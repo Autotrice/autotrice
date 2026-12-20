@@ -460,8 +460,8 @@ typeGrantOf(const rules::ScriptAbility &ability, const QMap<QString, QString> &s
     rules::TypeGrant grant = rules::TypeGrant::parse(ability, svars);
     bool remove = false;
     if (grant.present && rules::TypeGrant::removesLandTypesOf(ability) &&
-        grant.unsupported.contains(QStringLiteral("param:RemoveLandTypes"))) {
-        grant.unsupported.removeAll(QStringLiteral("param:RemoveLandTypes"));
+        grant.unsupported.contains(QStringLiteral("param:Continuous.RemoveLandTypes"))) {
+        grant.unsupported.removeAll(QStringLiteral("param:Continuous.RemoveLandTypes"));
         remove = true;
     }
     if (removesLandTypes) {
@@ -475,8 +475,8 @@ rules::TypeGrant typeGrantOf(const rules::CardFace &face, const rules::ScriptAbi
     rules::TypeGrant grant = rules::cachedTypeGrant(face, ability);
     bool remove = false;
     if (grant.present && rules::TypeGrant::removesLandTypesOf(ability) &&
-        grant.unsupported.contains(QStringLiteral("param:RemoveLandTypes"))) {
-        grant.unsupported.removeAll(QStringLiteral("param:RemoveLandTypes"));
+        grant.unsupported.contains(QStringLiteral("param:Continuous.RemoveLandTypes"))) {
+        grant.unsupported.removeAll(QStringLiteral("param:Continuous.RemoveLandTypes"));
         remove = true;
     }
     if (removesLandTypes) {

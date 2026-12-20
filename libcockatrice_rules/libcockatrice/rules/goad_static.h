@@ -3,6 +3,7 @@
 
 #include "card_script.h"
 #include "keyword_grant.h"
+#include "script_support.h"
 #include "static_condition.h"
 #include "valid_selector.h"
 
@@ -48,7 +49,7 @@ struct GoadStatic
         // Only a line hosted on the battlefield (the default) is read.
         if (ability.has(QStringLiteral("EffectZone")) &&
             ability.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Battlefield")) {
-            result.unsupported.append(QStringLiteral("param:EffectZone"));
+            result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:EffectZone")));
         }
         result.condition = StaticCondition::parse(ability);
         if (result.condition.conditional) {
