@@ -787,6 +787,7 @@ public:
             zonePool && (namesTerm(link.param(QStringLiteral("Valid")), QStringLiteral("TargetedPlayerCtrl")) ||
                          namesTerm(link.param(QStringLiteral("Valid")), QStringLiteral("TargetedPlayerOwn")) ||
                          link.param(QStringLiteral("Valid")).contains(QLatin1String("ControlledBy ")));
+        QList<Server_Card *> playedForImprint;
         for (const Candidate &cand : chosen) {
             if (cand.isLand) {
                 return QStringLiteral("playing a land (%1) through Play is resolved by hand").arg(nameOf(cand.card));
@@ -820,6 +821,21 @@ public:
             if (ctx.remembered && link.param(QStringLiteral("ForgetPlayed")).trimmed() == QLatin1String("True")) {
                 ctx.remembered->cards.removeAll(cand.card);
             }
+            // PLAY-IMPRINTED: the cast card is kept on the source for a later `Defined$ Imprinted` / condition gate.
+            if (ctx.remembered && link.param(QStringLiteral("ImprintPlayed")).trimmed() == QLatin1String("True")) {
+                if (!ctx.remembered->imprinted.contains(cand.card)) {
+                    ctx.remembered->imprinted.append(cand.card);
+                }
+                playedForImprint.append(cand.card);
+            }
+            // FORGET-REMEMBERED: the cast card leaves Remembered, like ForgetPlayed.
+            if (ctx.remembered && link.param(QStringLiteral("ForgetRemembered")).trimmed() == QLatin1String("True")) {
+                ctx.remembered->cards.removeAll(cand.card);
+            }
+        }
+        if (!playedForImprint.isEmpty() && ctx.sourcePermanent && ctx.sourcePermanent->getZone() &&
+            ctx.sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+            out.effects.append(effecthandlers::makeImprintEffect(ctx.sourcePermanent, playedForImprint));
         }
         return {};
     }

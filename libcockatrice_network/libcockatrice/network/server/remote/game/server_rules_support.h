@@ -224,6 +224,7 @@ public:
     /// on first use (mutable: the scope is read through a const pointer).
     mutable bool refsBuilt = false;
     mutable rules::CardFacts::CardSetRef triggeredCardRefCache;
+    mutable rules::CardFacts::ColorRef triggeredCardColorRefCache;
     mutable rules::CardFacts::CardSetRef triggeredAttackerRefCache;
     mutable rules::CardFacts::CardSetRef triggeredCardsRefCache;
 

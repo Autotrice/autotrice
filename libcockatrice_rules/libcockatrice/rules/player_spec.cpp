@@ -132,6 +132,11 @@ bool applyPlayerProperty(const QString &property, PlayerSpec &spec)
         spec.kind = K::EnchantedPlayer;
     } else if (prop == QLatin1String("EnchantedController")) {
         spec.kind = K::EnchantedController;
+    } else if (prop == QLatin1String("IsRemembered")) {
+        spec.kind = K::IsRemembered;
+    } else if (prop == QLatin1String("!IsRemembered")) {
+        spec.kind = K::IsRemembered;
+        spec.negated = true;
     } else if (prop == QLatin1String("LostLifeThisTurn")) {
         spec.kind = K::LostLifeThisTurn;
     } else if (prop == QLatin1String("lifeEQX")) {
@@ -181,6 +186,7 @@ bool parsePropertyForm(const QString &form, PlayerSpec &spec)
         spec.kind = parsed.kind;
         spec.selector = parsed.selector;
         spec.base = parsed.base;
+        spec.negated = parsed.negated;
         return true;
     }
     // `.Chosen`: Forge writes the empty base for the plain chosen player.
@@ -190,6 +196,7 @@ bool parsePropertyForm(const QString &form, PlayerSpec &spec)
             spec.kind = parsed.kind;
             spec.selector = parsed.selector;
             spec.base = parsed.base;
+            spec.negated = parsed.negated;
             return true;
         }
     }
@@ -243,6 +250,18 @@ PlayerSpec PlayerSpec::parse(const QString &value)
         spec.kind = K::RememberedOwner;
     } else if (f == QLatin1String("RememberedController")) {
         spec.kind = K::RememberedController;
+    } else if (f == QLatin1String("DelayTriggerRememberedController")) {
+        // A delayed trigger's carried cards are this resolve's remembered set (card_script.cpp DELAY-S1).
+        spec.kind = K::RememberedController;
+    } else if (f == QLatin1String("NonRememberedOwner") || f == QLatin1String("NonRememberedController")) {
+        // The players who are not the owner (controller) of a remembered card: each player who did not sacrifice,
+        // discard and so on (Forge's NonRemembered* complement).
+        spec.kind = f == QLatin1String("NonRememberedOwner") ? K::RememberedOwner : K::RememberedController;
+        spec.negated = true;
+    } else if (f == QLatin1String("OppNonRememberedController")) {
+        spec.kind = K::RememberedController;
+        spec.negated = true;
+        spec.opponentsOnly = true;
     } else if (f == QLatin1String("TriggeredPlayer")) {
         spec.kind = K::TriggeredPlayer;
     } else if (f == QLatin1String("TriggeredActivator")) {
