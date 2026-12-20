@@ -27,6 +27,24 @@ namespace definedresolver
 
 namespace
 {
+/// The server's zone name for a zone word of a `Valid<Zone>` form (`ValidLibrary` reads the deck).
+QString zoneKeyOf(const QString &zoneWord)
+{
+    if (zoneWord == QLatin1String("Exile")) {
+        return QString::fromLatin1(ZoneNames::EXILE);
+    }
+    if (zoneWord == QLatin1String("Hand")) {
+        return QString::fromLatin1(ZoneNames::HAND);
+    }
+    if (zoneWord == QLatin1String("Library")) {
+        return QString::fromLatin1(ZoneNames::DECK);
+    }
+    if (zoneWord == QLatin1String("Graveyard")) {
+        return QString::fromLatin1(ZoneNames::GRAVE);
+    }
+    return {};
+}
+
 /// DELAYED-REFS: whether @p card was remembered on the battlefield by the delayed trigger now resolving and has left it
 /// since, even if it came back (rules 400.7 and 603.7c). A change of controller is no zone change.
 bool leftSinceRemembered(const EffectPlanContext &ctx, const Server_Card *card)
@@ -603,68 +621,88 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             }
             return {};
         }
-        case Kind::ValidCards: {
-            if ((!anywhere && zoneName != QLatin1String(ZoneNames::TABLE)) || !spec.isSupported() || !ctx.library) {
+        case Kind::ValidCards:
+        case Kind::ValidGraveyard:
+        case Kind::ValidZone: {
+            const Kind kind = spec.kind;
+            // The zone the form names. A plain `Valid <sel>` names the battlefield, or the zone the effect works on
+            // when a zone move reads it (ChangeZone from a hand or graveyard names that zone's cards). The
+            // `Valid<Zone>` forms name their zone outright.
+            const QString scanZone = kind == Kind::ValidGraveyard ? QString::fromLatin1(ZoneNames::GRAVE)
+                                     : kind == Kind::ValidZone    ? zoneKeyOf(spec.zone)
+                                     : anywhere                   ? QString::fromLatin1(ZoneNames::TABLE)
+                                                                  : zoneName;
+            if (!spec.isSupported() || !ctx.library || scanZone.isEmpty() ||
+                (kind != Kind::ValidCards && zoneName != scanZone)) {
                 return QStringLiteral("Defined$ %1 is not resolved by the server yet").arg(spec.form);
             }
-            // `IsRemembered` in the selector: the cards this resolve remembered. Tokens an earlier link is about to
-            // make are not on the board yet, so with any pending the answer stays unknown.
+            // The selector's memory references: the cards this resolve remembered, chose or imprinted. Tokens an
+            // earlier link is about to make are not on the board yet, so a memory answer with any pending stays
+            // unknown.
             std::optional<QList<Server_Card *>> remembered;
             if (spec.form.contains(QLatin1String("IsRemembered")) &&
                 !(ctx.remembered && !ctx.remembered->pendingTokenGroups.isEmpty())) {
                 remembered = rememberedCardsOf(ctx);
             }
+            std::optional<QList<Server_Card *>> chosen;
+            if (ctx.remembered && ctx.remembered->chosenProduced) {
+                chosen = ctx.remembered->chosen;
+            } else if (ctx.sourcePermanent) {
+                chosen = ctx.sourcePermanent->getChosenCards();
+            }
+            std::optional<QList<Server_Card *>> imprinted;
+            if (ctx.remembered && !ctx.remembered->imprinted.isEmpty()) {
+                imprinted = ctx.remembered->imprinted;
+            } else if (ctx.sourcePermanent) {
+                imprinted = ctx.sourcePermanent->getImprintedCards();
+            }
+            const bool battlefield = scanZone == QLatin1String(ZoneNames::TABLE);
+            bool zoneKnown = false;
             for (Server_Player *player : ctx.players) {
-                Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-                for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
-                    if (!serverrules::exists(permanent)) {
+                Server_CardZone *zone = player->getZones().value(scanZone);
+                zoneKnown = zoneKnown || zone != nullptr;
+                for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
+                    if (battlefield && !serverrules::exists(card)) {
                         continue;
                     }
-                    rules::CardFacts facts =
-                        serverrules::factsOf(*ctx.library, permanent, player == ctx.caster,
-                                             ctx.sourcePermanent && permanent == ctx.sourcePermanent,
-                                             ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent);
+                    rules::CardFacts facts = serverrules::factsOf(
+                        *ctx.library, card, player == ctx.caster, ctx.sourcePermanent && card == ctx.sourcePermanent,
+                        ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card, ctx.sourcePermanent);
+                    if (battlefield) {
+                        // COMBAT-SELECTOR-PROPS: `blockedBySource` and kin read the current combat and the
+                        // remembered cards.
+                        serverrules::fillCombatRelations(facts, card, ctx.sourcePermanent, nullptr,
+                                                         ctx.game->getCombat(), ctx.caster,
+                                                         remembered ? &*remembered : nullptr);
+                    } else {
+                        // A card outside the battlefield sits in its owner's zone.
+                        facts.ownerKnown = true;
+                        facts.ownerId = player->getPlayerId();
+                        facts.youOwn = player == ctx.caster;
+                        // OWNED-BY: the ids an `OwnedBy <spec>` word can name in this resolve; an id it does not
+                        // have stays -1, which answers Unknown rather than No.
+                        facts.ownedBy.chosen = ctx.chosenPlayer ? ctx.chosenPlayer->getPlayerId() : -1;
+                        facts.ownedBy.targeted = ctx.targetPlayer ? ctx.targetPlayer->getPlayerId() : -1;
+                        facts.ownedBy.parentTarget =
+                            ctx.parentTargetController ? ctx.parentTargetController->getPlayerId() : -1;
+                        if (ctx.spell && ctx.spell->isOfferedTrigger()) {
+                            const TriggerEventRecord &event = ctx.spell->getOfferedEvent();
+                            facts.ownedBy.triggered = event.player;
+                            facts.ownedBy.triggeredTarget = event.damagedPlayer;
+                            facts.ownedBy.triggeredDefender = event.defendingPlayer;
+                        }
+                    }
                     if (remembered) {
                         facts.rememberedKnown = true;
-                        facts.isRemembered = remembered->contains(permanent);
+                        facts.isRemembered = remembered->contains(card);
                     }
-                    const rules::Match m = spec.selector.matches(facts);
-                    if (m == rules::Match::Unknown) {
-                        return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
-                            .arg(nameOf(permanent), spec.form);
+                    if (chosen) {
+                        facts.chosenCardKnown = true;
+                        facts.isChosenCard = chosen->contains(card);
                     }
-                    if (m == rules::Match::Yes && !(ctx.isLeaving && ctx.isLeaving(permanent))) {
-                        out.append({nullptr, permanent, player});
-                    }
-                }
-            }
-            return {};
-        }
-        case Kind::ValidGraveyard: {
-            // Every card in a graveyard that matches the selector as the link resolves (CR 400.7: cards that left by
-            // the time the link resolves are simply not there). Only a graveyard link reads it.
-            if (zoneName != QLatin1String(ZoneNames::GRAVE) || !spec.isSupported() || !ctx.library) {
-                return QStringLiteral("Defined$ %1 is not resolved by the server yet").arg(spec.form);
-            }
-            for (Server_Player *player : ctx.players) {
-                Server_CardZone *grave = player->getZones().value(ZoneNames::GRAVE);
-                for (Server_Card *card : grave ? grave->getCards() : QList<Server_Card *>()) {
-                    rules::CardFacts facts =
-                        serverrules::factsOf(*ctx.library, card, player == ctx.caster, false, false);
-                    facts.ownerKnown = true; // a graveyard belongs to its owner
-                    facts.ownerId = player->getPlayerId();
-                    facts.youOwn = player == ctx.caster;
-                    // OWNED-BY: the ids an `OwnedBy <spec>` word can name in this resolve; an id it does not have
-                    // stays -1, which answers Unknown rather than No.
-                    facts.ownedBy.chosen = ctx.chosenPlayer ? ctx.chosenPlayer->getPlayerId() : -1;
-                    facts.ownedBy.targeted = ctx.targetPlayer ? ctx.targetPlayer->getPlayerId() : -1;
-                    facts.ownedBy.parentTarget =
-                        ctx.parentTargetController ? ctx.parentTargetController->getPlayerId() : -1;
-                    if (ctx.spell && ctx.spell->isOfferedTrigger()) {
-                        const TriggerEventRecord &event = ctx.spell->getOfferedEvent();
-                        facts.ownedBy.triggered = event.player;
-                        facts.ownedBy.triggeredTarget = event.damagedPlayer;
-                        facts.ownedBy.triggeredDefender = event.defendingPlayer;
+                    if (imprinted) {
+                        facts.imprintedKnown = true;
+                        facts.isImprinted = imprinted->contains(card);
                     }
                     const rules::Match m = spec.selector.matches(facts);
                     if (m == rules::Match::Unknown) {
@@ -675,6 +713,9 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                         out.append({nullptr, card, player});
                     }
                 }
+            }
+            if (!zoneKnown) {
+                return QStringLiteral("Defined$ %1 is not resolved by the server yet").arg(spec.form);
             }
             return {};
         }

@@ -2326,12 +2326,19 @@ public:
             const bool libraryDefined =
                 origin == QLatin1String(ZoneNames::DECK) &&
                 (spec.defined == QLatin1String("ChosenCard") || spec.defined == QLatin1String("Imprinted"));
+            const rules::DefinedSpec defined = rules::DefinedSpec::parse(spec.defined);
+            // A zone-scoped `Valid<Zone>` form names the cards of that zone, so the move works from it.
+            const QString originWord = origin == QLatin1String(ZoneNames::HAND)    ? QStringLiteral("Hand")
+                                       : origin == QLatin1String(ZoneNames::EXILE) ? QStringLiteral("Exile")
+                                       : origin == QLatin1String(ZoneNames::DECK)  ? QStringLiteral("Library")
+                                                                                   : QString();
+            const bool zoneDefined =
+                defined.kind == rules::DefinedSpec::ValidZone && !originWord.isEmpty() && defined.zone == originWord;
             if (origin != QLatin1String(ZoneNames::TABLE) && origin != QLatin1String(ZoneNames::GRAVE) && !handSelf &&
-                !exileSelf && !libraryDefined && !definedAnywhere) {
+                !exileSelf && !libraryDefined && !definedAnywhere && !zoneDefined) {
                 return QStringLiteral("ChangeZone from %1 is not resolved by the server yet")
                     .arg(link.param(QStringLiteral("Origin")));
             }
-            const rules::DefinedSpec defined = rules::DefinedSpec::parse(spec.defined);
             if (!defined.reasons(QStringLiteral("ChangeZone"), false).isEmpty()) {
                 return QStringLiteral("Defined$ %1 is not resolved by the server yet").arg(spec.defined);
             }
@@ -2650,8 +2657,9 @@ public:
                     !reason.isEmpty()) {
                     return reason;
                 }
-            } else if (handSelf) {
-                if (each.controller != ctx.caster) {
+            } else if (origin == QLatin1String(ZoneNames::HAND)) {
+                // `Defined$ Self` leaving the hand, or a `ValidHand <selector>` that names hand cards directly.
+                if (handSelf && each.controller != ctx.caster) {
                     return QStringLiteral(
                         "only the card's owner can move it out of their hand here; resolve it by hand");
                 }
@@ -3127,9 +3135,8 @@ private:
             }
         }
         if (spec.attacking) {
-            out.effects.append(std::make_shared<EnterAttackingEffect>(ctx.game, card, owner,
-                                                                      ctx.caster ? ctx.caster->getPlayerId() : -1,
-                                                                      ctx.spell->getId()));
+            out.effects.append(std::make_shared<EnterAttackingEffect>(
+                ctx.game, card, owner, ctx.caster ? ctx.caster->getPlayerId() : -1, ctx.spell->getId()));
         }
         return {};
     }

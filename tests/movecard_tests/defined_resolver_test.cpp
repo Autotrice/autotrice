@@ -109,6 +109,10 @@ const char *kScripts[][2] = {
     {"gravereturn", "Name:Test Grave Returner\nManaCost:G\nTypes:Creature Bear\nPT:1/1\n"
                     "A:AB$ ChangeZone | Cost$ 0 | Origin$ Graveyard | Destination$ Hand | "
                     "Defined$ ValidGraveyard Creature.YouOwn\n"},
+    // A zone-scoped Valid form: every matching card of that zone moves.
+    {"handmover", "Name:Test Hand Mover\nManaCost:G\nTypes:Creature Bear\nPT:1/1\n"
+                  "A:AB$ ChangeZone | Cost$ 0 | Origin$ Hand | Destination$ Exile | "
+                  "Defined$ ValidHand Card.YouOwn\n"},
     // OWNED-BY: a ValidGraveyard picker reads the card's owner against the players the resolve names.
     {"ownreturn", "Name:Test Own Returner\nManaCost:G\nTypes:Creature Bear\nPT:1/1\n"
                   "A:AB$ ChangeZone | Cost$ 0 | Origin$ Graveyard | Destination$ Hand | "
@@ -265,6 +269,7 @@ std::string makeDeck()
                              "Test Self Bouncer",
                              "Test Self Grave",
                              "Test Grave Returner",
+                             "Test Hand Mover",
                              "Test Self Destroyer",
                              "Test Implicit Bouncer",
                              "Test Chainer",
@@ -649,8 +654,9 @@ TEST(DefinedSpecSupport, TheFormsTheResolverReadsAreSupportedAndTheRestNameTheir
     EXPECT_TRUE(reasons("DB$ ChangeZone | Defined$ Imprinted | Origin$ Battlefield | Destination$ Hand").isEmpty());
     // SUSPEND-PREREQ (#434): the source card moves from the hand too.
     EXPECT_TRUE(reasons("DB$ ChangeZone | Defined$ Self | Origin$ Hand | Destination$ Battlefield").isEmpty());
-    EXPECT_TRUE(reasons("DB$ ChangeZone | Defined$ Valid Creature | Origin$ Battlefield | Destination$ Hand")
-                    .contains("defined:ChangeZone.Valid Creature"));
+    // ChangeZone now reads `Valid <selector>`: the resolver scans the zone the move works on.
+    EXPECT_TRUE(
+        reasons("DB$ ChangeZone | Defined$ Valid Creature | Origin$ Battlefield | Destination$ Hand").isEmpty());
     EXPECT_FALSE(reasons("DB$ Pump | Defined$ Self | ValidTgts$ Creature | NumAtt$ 1").isEmpty());
     // Neither reason of the old refusal remains for a Defined$ link.
     for (const QString &reason : reasons("DB$ Pump | Defined$ Self | NumAtt$ 1")) {
@@ -817,6 +823,26 @@ TEST_F(DefinedResolverTest, ValidGraveyardReturnsEveryMatchingCardAndUndoPutsThe
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_TRUE(inZone(players[0], ZoneNames::GRAVE, "Test Bear"));
     EXPECT_FALSE(inZone(players[0], ZoneNames::HAND, "Test Bear"));
+}
+
+// A zone-scoped Valid form reads the zone it names: every matching card of the caster's hand moves, and undo puts
+// them back.
+TEST_F(DefinedResolverTest, ValidHandChangeZoneMovesTheCastersHandAndUndoPutsItBack)
+{
+    startGame();
+    Server_Card *mover = put(players[0], "Test Hand Mover", ZoneNames::TABLE);
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(mine = move(players[0], mine, ZoneNames::HAND), nullptr);
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(theirs = move(players[1], theirs, ZoneNames::HAND), nullptr);
+    const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
+    Server_Card *token = activate(players[0], mover, 0);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(zone(players[0], ZoneNames::HAND)->getCards().isEmpty());
+    EXPECT_TRUE(inZone(players[1], ZoneNames::HAND, "Test Bear")); // not YouOwn
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore);
 }
 
 // Q7a: a negated selector across zones: only the non-white card in the graveyard is returned, and undo puts it back.
