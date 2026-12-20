@@ -287,7 +287,9 @@ TEST(T5RevealVisibilitySupport, ChangeZoneReadsVisibilityParams)
 {
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
-    const auto reasons = [](const char *text) { return checkAbilityLink(ScriptAbility::parse(QString::fromLatin1(text))); };
+    const auto reasons = [](const char *text) {
+        return checkAbilityLink(ScriptAbility::parse(QString::fromLatin1(text)));
+    };
     // A permanent's own move back to hand (Corpses of the Lost, Diabolic Servitude).
     EXPECT_EQ(reasons("SP$ ChangeZone | Defined$ Self | Origin$ Battlefield | Destination$ Hand | Hidden$ True"),
               QStringList{});
@@ -338,7 +340,7 @@ TEST(T5RevealVisibilitySupport, ChangeZoneAllReadsHidden)
                                                     "ChangeType$ Card.ExiledWithSource | Hidden$ True")),
               QStringList{});
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("AB$ ChangeZoneAll | Cost$ 5 | Origin$ Exile | Destination$ Hand "
-                                                     "| ChangeType$ Card.ExiledWithSource | Hidden$ False"))
+                                                      "| ChangeType$ Card.ExiledWithSource | Hidden$ False"))
                     .contains(QStringLiteral("param:ChangeZoneAll.Hidden")));
 }
 
@@ -349,17 +351,20 @@ TEST(T5RevealVisibilitySupport, DigReadsNoLookingAndRevealOptional)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 1 | ChangeNum$ 1 | NoReveal$ True | NoLooking$ "
                                                     "True | DestinationZone$ Library | LibraryPosition$ 0")),
               QStringList{});
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 1 | ChangeNum$ 1 | NoReveal$ True | NoLooking$ "
-                                                      "False | DestinationZone$ Library | LibraryPosition$ 0"))
-                    .contains(QStringLiteral("param:Dig.NoLooking")));
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 1 | ChangeNum$ All | RevealOptional$ True | "
-                                                    "ChangeValid$ Creature | DestinationZone$ Battlefield | Tapped$ True "
-                                                    "| DestinationZone2$ Library | LibraryPosition2$ 0")),
-              QStringList{});
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 1 | ChangeNum$ All | RevealOptional$ False | "
-                                                      "ChangeValid$ Creature | DestinationZone$ Battlefield | Tapped$ True "
-                                                      "| DestinationZone2$ Library | LibraryPosition2$ 0"))
-                    .contains(QStringLiteral("param:Dig.RevealOptional")));
+    EXPECT_TRUE(
+        checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 1 | ChangeNum$ 1 | NoReveal$ True | NoLooking$ "
+                                              "False | DestinationZone$ Library | LibraryPosition$ 0"))
+            .contains(QStringLiteral("param:Dig.NoLooking")));
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 1 | ChangeNum$ All | RevealOptional$ True | "
+                                              "ChangeValid$ Creature | DestinationZone$ Battlefield | Tapped$ True "
+                                              "| DestinationZone2$ Library | LibraryPosition2$ 0")),
+        QStringList{});
+    EXPECT_TRUE(
+        checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 1 | ChangeNum$ All | RevealOptional$ False | "
+                                              "ChangeValid$ Creature | DestinationZone$ Battlefield | Tapped$ True "
+                                              "| DestinationZone2$ Library | LibraryPosition2$ 0"))
+            .contains(QStringLiteral("param:Dig.RevealOptional")));
 }
 
 // The move spec is the resolve side's reader of the same parameters: a visibility parameter never keeps a move
