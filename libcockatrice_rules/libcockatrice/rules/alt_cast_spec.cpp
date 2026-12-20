@@ -75,6 +75,8 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
         spec.kind = Mayhem; // KW-MAYHEM
     } else if (name == QLatin1String("Harmonize")) {
         spec.kind = Harmonize; // KW-HARMONIZE
+    } else if (name == QLatin1String("Sneak")) {
+        spec.kind = Sneak; // KW-SNEAK
     } else {
         return spec;
     }
@@ -124,6 +126,11 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
     // KW-HARMONIZE: only a mana cost; the tap-a-creature reduction is handled by the server when it pays.
     if (spec.kind == Harmonize && !spec.cost.parts.isEmpty()) {
         spec.reasons.append(QStringLiteral("harmonize:cost:") + spec.cost.parts.first().kind);
+    }
+
+    // KW-SNEAK: only a mana cost; returning an unblocked attacker is the server's additional cost.
+    if (spec.kind == Sneak && !spec.cost.parts.isEmpty()) {
+        spec.reasons.append(QStringLiteral("sneak:cost:") + spec.cost.parts.first().kind);
     }
 
     if (spec.kind == Escape) {
@@ -503,12 +510,30 @@ QList<AlternativeCostStatic> AlternativeCostStatic::forSpell(const CardFace &fac
         } else if (spec.kind == AltCastSpec::Harmonize) {
             alt.harmonize = true;
             alt.effectZone = QStringLiteral("Graveyard");
+        } else if (spec.kind == AltCastSpec::Sneak) {
+            // KW-SNEAK: an alternative cost from any zone (like any alternative cost), usable during declare blockers
+            // (checked by the server with the attacker it returns).
+            alt.sneak = true;
         } else {
             continue;
         }
         alt.valid = true;
         alt.cost = spec.cost;
         alt.reasons = spec.reasons;
+        if (alt.sneak) {
+            // The additional cost: return an unblocked attacker you control. Written as a cost part so readPicks
+            // takes it out of the mana the pool pays and into the one pick the payer is asked for; `unblocked` comes
+            // from the combat state.
+            CostPart part;
+            part.kind = QStringLiteral("Return");
+            part.amount = 1;
+            part.amountText = QStringLiteral("1");
+            part.selector = QStringLiteral("Creature.attacking+unblocked");
+            part.description = QStringLiteral("an unblocked attacker you control");
+            part.raw = QStringLiteral("Return<1/Creature.attacking+unblocked/an unblocked attacker you control>");
+            alt.cost.parts.append(part);
+            readPicks(alt);
+        }
         result.append(alt);
     }
     return result;

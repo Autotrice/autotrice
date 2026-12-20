@@ -32,8 +32,8 @@ bool isPhasingSwap(const ScriptAbility &ability)
 
 QStringList checkPhases(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "Defined", "AllValid", "PhaseInOrOut",
-                                          "AnyNumber"};
+    static const QSet<QString> allowed = {"ValidTgts", "TargetMin",    "TargetMax", "Defined",
+                                          "AllValid",  "PhaseInOrOut", "AnyNumber"};
     // TargetMax$ / TargetMin$ may be an amount the server counts ("any number of target permanents you control" is
     // `TargetMax$ MaxTgts`, `Count$Valid Permanent.nonLand+YouCtrl`); with the face's SVars at hand it is judged as
     // one, and a count the server can't read stays `expr:Phases.TargetMax`.
@@ -73,12 +73,21 @@ QStringList checkPhases(const ScriptAbility &ability, bool playerChosen, const Q
     return reasons;
 }
 
-/// `DB$ EndTurn` (Day's Undoing, Discontinuity): exile the stack and end the turn. The bare form only; any parameter
-/// (Defined$, Time Stop's combat handling...) is refused with its own reason.
+/// `DB$ EndTurn` (Day's Undoing, Discontinuity): exile the stack and end the turn. `Defined$ ActivePlayer` is the
+/// player whose turn it ends (the only turn there is to end); any other parameter (a different player, Time Stop's
+/// combat handling...) is refused with its own reason.
 QStringList checkEndTurn(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed;
-    return checkLinkParams(ability, allowed, playerChosen, svars);
+    static const QSet<QString> allowed = {"Defined"};
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
+    if (ability.has(QStringLiteral("Defined"))) {
+        const QString who = ability.param(QStringLiteral("Defined")).trimmed();
+        reasons.removeAll(QStringLiteral("defined:EndTurn.") + who);
+        if (who != QLatin1String("ActivePlayer")) {
+            reasons.append(QStringLiteral("param:EndTurn.Defined"));
+        }
+    }
+    return reasons;
 }
 
 } // namespace

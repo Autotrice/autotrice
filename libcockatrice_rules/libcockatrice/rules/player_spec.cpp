@@ -60,6 +60,117 @@ bool parseMoreLandsForm(const QString &form, PlayerSpec &spec)
     spec.opponentsOnly = base.kind == PlayerSpec::Kind::Opponents;
     return true;
 }
+
+/// The player base a `Player.<property>` form starts with, or Unsupported for any other word.
+PlayerSpec::Kind baseKind(const QString &word)
+{
+    using K = PlayerSpec::Kind;
+    if (word == QLatin1String("Player")) {
+        return K::Each;
+    }
+    if (word == QLatin1String("You") || word == QLatin1String("Player.You")) {
+        return K::You;
+    }
+    if (word == QLatin1String("Opponent") || word == QLatin1String("Player.Opponent") ||
+        word == QLatin1String("Player.Other")) {
+        return K::Opponents;
+    }
+    return K::Unsupported;
+}
+
+/// One property after a player base (`Player.Chosen`, `Opponent.IsCorrupted`, `Player.controlsCreature.MultiColor`).
+/// A property the server does not read leaves the form Unsupported: it never widens to every player.
+bool applyPlayerProperty(const QString &property, PlayerSpec &spec)
+{
+    using K = PlayerSpec::Kind;
+    const QString prop = property.trimmed();
+    if (prop == QLatin1String("Chosen")) {
+        spec.kind = K::ChosenPlayer;
+    } else if (prop == QLatin1String("withMostLife")) {
+        spec.kind = K::HighestLife; // the players tied for the most life, as Player.lifeEQX
+    } else if (prop == QLatin1String("ActivePlayer")) {
+        spec.kind = K::ActivePlayer;
+    } else if (prop == QLatin1String("SourceController")) {
+        spec.kind = K::SourceController;
+    } else if (prop == QLatin1String("CardOwner")) {
+        spec.kind = K::CardOwner;
+    } else if (prop == QLatin1String("NextPlayerToYourRight")) {
+        spec.kind = K::NextPlayerToYourRight;
+    } else if (prop == QLatin1String("ChoosingPlayer")) {
+        spec.kind = K::ChoosingPlayer;
+    } else if (prop == QLatin1String("IsCorrupted")) {
+        spec.kind = K::IsCorrupted;
+    } else if (prop == QLatin1String("MaxSpeed")) {
+        spec.kind = K::AtMaxSpeed;
+    } else if (prop == QLatin1String("!MaxSpeed")) {
+        spec.kind = K::NotAtMaxSpeed;
+    } else if (prop == QLatin1String("EnchantedBy")) {
+        spec.kind = K::EnchantedPlayer;
+    } else if (prop == QLatin1String("EnchantedController")) {
+        spec.kind = K::EnchantedController;
+    } else if (prop == QLatin1String("LostLifeThisTurn")) {
+        spec.kind = K::LostLifeThisTurn;
+    } else if (prop == QLatin1String("lifeEQX")) {
+        spec.kind = K::HighestLife;
+    } else if (prop.startsWith(QLatin1String("controlsCreature."))) {
+        spec.kind = K::ControlsCreature;
+        spec.selector = ValidSelector::parse(prop.mid(17));
+    } else if (prop.startsWith(QLatin1String("controlsPermanent."))) {
+        spec.kind = K::ControlsPermanent;
+        spec.selector = ValidSelector::parse(prop.mid(18));
+    } else {
+        return false;
+    }
+    // A filter the selector parser can't read in full is not one the server can judge.
+    if ((spec.kind == K::ControlsCreature || spec.kind == K::ControlsPermanent) &&
+        !spec.selector.unsupported.isEmpty()) {
+        spec.kind = K::Unsupported;
+        return false;
+    }
+    return true;
+}
+
+/// `Player.<property>`, `You.<property>`, `Opponent.<property>` or `Opponent+<property>`: a player base followed by
+/// one property. The base is read first so every spelling of it works, then the property.
+bool parsePropertyForm(const QString &form, PlayerSpec &spec)
+{
+    static const QStringList bases = {
+        QStringLiteral("Player.Opponent"), QStringLiteral("Player.Other"), QStringLiteral("Player.You"),
+        QStringLiteral("Player"),          QStringLiteral("You"),          QStringLiteral("Opponent")};
+    for (const QString &base : bases) {
+        if (!form.startsWith(base) || form.size() <= base.size()) {
+            continue;
+        }
+        const QChar sep = form.at(base.size());
+        if (sep != QLatin1Char('.') && sep != QLatin1Char('+')) {
+            continue;
+        }
+        const PlayerSpec::Kind kind = baseKind(base);
+        if (kind == PlayerSpec::Kind::Unsupported) {
+            continue;
+        }
+        PlayerSpec parsed;
+        if (!applyPlayerProperty(form.mid(base.size() + 1), parsed)) {
+            continue; // another reader below may know the whole form
+        }
+        parsed.base = kind;
+        spec.kind = parsed.kind;
+        spec.selector = parsed.selector;
+        spec.base = parsed.base;
+        return true;
+    }
+    // `.Chosen`: Forge writes the empty base for the plain chosen player.
+    if (form.startsWith(QLatin1Char('.'))) {
+        PlayerSpec parsed;
+        if (applyPlayerProperty(form.mid(1), parsed)) {
+            spec.kind = parsed.kind;
+            spec.selector = parsed.selector;
+            spec.base = parsed.base;
+            return true;
+        }
+    }
+    return false;
+}
 } // namespace
 
 PlayerSpec PlayerSpec::parse(const QString &value)
@@ -70,6 +181,10 @@ PlayerSpec PlayerSpec::parse(const QString &value)
     using K = Kind;
     if (parseSpawnerForm(f, spec)) {
     } else if (parseMoreLandsForm(f, spec)) {
+    } else if (parsePropertyForm(f, spec)) {
+    } else if (applyPlayerProperty(f, spec)) {
+        // A bare property word (`SourceController`, `CardOwner`, `ActivePlayer`, `Chosen`...): every player base.
+        spec.base = K::Each;
     } else if (isRememberedPlayer(f)) {
         spec.kind = K::RememberedPlayer;
         spec.rememberedId = rememberedPlayerId(f);
