@@ -331,8 +331,7 @@ void parseBecomesSaddled(const ScriptAbility &trigger, TriggerSpec &spec)
 
 bool becomesSaddledMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
-    return spec.validCard.matches(context.facts) == Match::Yes &&
-           (!spec.firstTimeSaddled || context.firstTimeSaddled);
+    return spec.validCard.matches(context.facts) == Match::Yes && (!spec.firstTimeSaddled || context.firstTimeSaddled);
 }
 
 /// Mode$ Stationed: a creature stationed a Spacecraft (CR 702.184). ValidCard$ judges the Spacecraft (the event's
@@ -343,8 +342,8 @@ void parseStationed(const ScriptAbility &trigger, TriggerSpec &spec)
     eventparams::checkParams(trigger, spec, QStringLiteral("Stationed"),
                              {"ValidCard", "ValidCrew", "Execute", "TriggerZones", "OptionalDecider"});
     const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
-    spec.validCard = eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec,
-                                               QStringLiteral("ValidCard"));
+    spec.validCard =
+        eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec, QStringLiteral("ValidCard"));
     const QString crew = trigger.param(QStringLiteral("ValidCrew")).trimmed();
     if (!crew.isEmpty()) {
         spec.anyCrew = false;

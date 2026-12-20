@@ -203,7 +203,9 @@ private:
 class StationedEffect : public PlannedEffect
 {
 public:
-    StationedEffect(Server_Card *_card, Server_Player *_controller, Server_Card *_creature,
+    StationedEffect(Server_Card *_card,
+                    Server_Player *_controller,
+                    Server_Card *_creature,
                     const rules::CardFacts &_creatureFacts)
         : card(_card), controller(_controller), creature(_creature), creatureFacts(_creatureFacts)
     {

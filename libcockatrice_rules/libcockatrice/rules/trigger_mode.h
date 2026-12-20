@@ -32,7 +32,7 @@ struct TriggerContext
     CardFacts crew;
     /// Crewed / BecomesCrewed events: how many creatures crewed the Vehicle.
     int crewCount = 0;
-    bool firstTimeCrewed = false; ///< BecomesCrewed events: the first crew of the turn (FirstTimeCrewed$)
+    bool firstTimeCrewed = false;  ///< BecomesCrewed events: the first crew of the turn (FirstTimeCrewed$)
     bool firstTimeSaddled = false; ///< BecomesSaddled events: the first saddle of the turn (FirstTimeSaddled$)
     /// Explores events: the card the exploring creature revealed (ValidExplored$), and whether one was revealed.
     CardFacts explored;

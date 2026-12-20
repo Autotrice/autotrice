@@ -1634,7 +1634,8 @@ void offerTriggers(Server_Game *game,
                     continue;
                 }
                 if (spec.matches(event.kind) && rule->matches(spec, context) &&
-                    watcher.controller->getZones().value(ZoneNames::STACK)) {                    if (!watcher.granted && watcher.effectId < 0 && watcher.lossUnknown) {
+                    watcher.controller->getZones().value(ZoneNames::STACK)) {
+                    if (!watcher.granted && watcher.effectId < 0 && watcher.lossUnknown) {
                         reportUnknownLoss(unknownLossKey(w, watcher), watcher.name, QStringLiteral("T:%1").arg(i),
                                           spec.mode, watcher.controller->getPlayerId());
                         continue;

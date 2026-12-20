@@ -153,11 +153,11 @@ struct TriggerEvent
     bool firstCombat = false;      ///< Phase events: this is the turn's first combat phase (FirstCombat$)
     int originalControllerId = -1; ///< ChangesController: who controlled the card before the change; -1 unknown
     // Crewed events: the subject is the Vehicle; this is the creature that crewed it (one event per crewer).
-    QPointer<QObject> crewCard;   ///< the crewing Server_Card
-    int crewControllerId = -1;    ///< who controlled it then
-    rules::CardFacts crewFacts;   ///< its facts, captured when the crew cost was paid
-    int crewCount = 0;            ///< Crewed / BecomesCrewed: how many creatures crewed the Vehicle
-    bool firstTimeCrewed = false; ///< BecomesCrewed: the first crew of the turn
+    QPointer<QObject> crewCard;    ///< the crewing Server_Card
+    int crewControllerId = -1;     ///< who controlled it then
+    rules::CardFacts crewFacts;    ///< its facts, captured when the crew cost was paid
+    int crewCount = 0;             ///< Crewed / BecomesCrewed: how many creatures crewed the Vehicle
+    bool firstTimeCrewed = false;  ///< BecomesCrewed: the first crew of the turn
     bool firstTimeSaddled = false; ///< BecomesSaddled: the first saddle of the turn
     // Explores events: the card the exploring creature revealed, captured before it left the library.
     QPointer<QObject> exploredCard; ///< the revealed Server_Card
