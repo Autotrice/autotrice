@@ -3008,6 +3008,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         playersContext.chosenPlayer = chosenPlayer;
         playersContext.targetedController = targetedController;
         playersContext.targetedOwner = targetedOwner;
+        playersContext.library = &library; // the board scans (ControlsCreature, ControlsPermanent) read card scripts
         QList<Server_Player *> result;
         const QString refusal =
             definedresolver::resolvePlayers(rules::PlayerSpec::parse(defined), playersContext, result);
