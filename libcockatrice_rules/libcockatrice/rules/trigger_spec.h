@@ -138,6 +138,15 @@ struct TriggerSpec
     bool validCauseSpellAbility = false;
     PlayerFilter validCausePlayer = PlayerFilter::Any; ///< ... and whose it must be, against the watcher's controller
     int drawNumber = 0; ///< Drawn triggers: only the Nth card its drawer drew this turn (`Number$ N`); 0 for every draw
+    /// Drawn triggers: `FirstCardInDrawStep$ True` (only the first card its drawer draws in a draw step) or `False`
+    /// (every card but that one). The server knows the ordinal within the draw step from the turn history.
+    enum class DrawStepFilter
+    {
+        Any,
+        First,
+        NotFirst
+    };
+    DrawStepFilter drawStep = DrawStepFilter::Any;
     /// Every mode: the intervening-if gate (CR 603.4), parsed once in TriggerSpec::parse from `CheckSVar$` /
     /// `SVarCompare$`, `IsPresent$` / `PresentCompare$` / `PresentZone$` and `Condition$`. `gate.conditional` is false
     /// for an ungated trigger. The server tests it when the offer is made; an unsupported gate adds
@@ -270,10 +279,18 @@ struct TriggerSpec
     /// ChangesZone `ManaSpent$ <colour>` (CS3): the colour index (`WUBRG` = 0..4) of mana that must have been spent to
     /// cast the moved card; -1 when the trigger has none.
     int movedManaSpentColor = -1;
+    /// ChangesZone `ManaNotSpent$ <colour>`: the colour index that must not have been spent to cast the moved card
+    /// (Court Hussar: "sacrifice it unless W was spent"); -1 when the trigger has none.
+    int movedManaNotSpentColor = -1;
     PlayerFilter activator = PlayerFilter::Any; ///< SpellCast triggers: `ValidActivatingPlayer$`, who cast it
     /// SpellCast triggers: `ValidActivatingPlayer$ Player.!Active` / `Opponent.!Active`, the caster is not the player
     /// whose turn it is (TriggerContext::casterIsTurnPlayer); no offer when the turn player is unknown.
     bool activatorNotActive = false;
+    /// SpellCast triggers: `ValidActivatingPlayer$ Player.Active`, the caster is the player whose turn it is.
+    bool activatorActive = false;
+    /// SpellCast triggers: `ValidActivatingPlayer$ Player.EnchantedBy`, the caster is the player the watcher
+    /// (an Aura) enchants.
+    bool activatorEnchantedBy = false;
     /// BecomesTarget triggers: `ValidSource$ Spell[.YouCtrl|.OppCtrl]`, the source must be a spell, not an ability
     /// (TriggerContext::sourceIsSpell).
     bool sourceSpellOnly = false;

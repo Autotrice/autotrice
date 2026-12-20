@@ -112,14 +112,17 @@ struct TurnHistory
     QHash<int, int> lifeGained; ///< by player id
     QHash<int, int> lifeLost;
     QHash<int, int> drawn;
+    /// Each player's `drawn` count as the current draw step began: the first card drawn in the step is the next one
+    /// (`FirstCardInDrawStep$`). Empty outside a draw step.
+    QHash<int, int> drawnAtDrawStepStart;
     QHash<int, int> landPlays; ///< lands each player has played this turn (PLAY-PERMISSION); advisory, see Server_Game
     QHash<int, int> attackersDeclared; ///< creatures declared as attackers by each player
     QHash<int, int> discarded;         ///< cards each player discarded this turn
     /// MAYHEM: the identities (only compared, like `entered`) of the cards discarded this turn, whoever discarded
     /// them. Cleared when a turn begins, restored with the rest of the history when a resolve is undone.
     QSet<quintptr> discardedCards;
-    QHash<int, int> crimes;            ///< crimes each player committed this turn (CR 700.13, `CommittedCrimeThisTurn`)
-    QHash<int, int> surveilled;        ///< cards each player surveilled this turn (`Count$YouSurveilThisTurn`)
+    QHash<int, int> crimes;     ///< crimes each player committed this turn (CR 700.13, `CommittedCrimeThisTurn`)
+    QHash<int, int> surveilled; ///< cards each player surveilled this turn (`Count$YouSurveilThisTurn`)
     /// TokenCreatedOnce (OnlyFirst$): each player's first token-creation batch id this turn (absent if none yet).
     QHash<int, int> firstTokenBatch;
     /// ManaExpend (CR 700.14): total mana each player has spent this turn to cast spells.

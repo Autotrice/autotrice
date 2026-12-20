@@ -31,10 +31,25 @@ inline bool playerFilter(const QString &text, TriggerSpec::PlayerFilter &out)
     return true;
 }
 
+/// True when every zone of a `TriggerZones$` list is one a watcher can sit in (battlefield, graveyard, exile or the
+/// command zone); TriggerSpec::watchZones carries the zones themselves.
+inline bool watchZonesSupported(const QString &triggerZones)
+{
+    for (const QString &raw : triggerZones.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString zone = raw.trimmed();
+        if (zone != QLatin1String("Battlefield") && zone != QLatin1String("Graveyard") &&
+            zone != QLatin1String("Exile") && zone != QLatin1String("Command")) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /// Every parameter outside @p known keeps a `trigger-param:<mode>.<key>` reason; "Secondary" is bookkeeping.
-/// OptionalDecider$ You is declining the offered token, anything else needs a prompt. TriggerZones$ must be the
-/// battlefield (or absent).
-inline void checkParams(const ScriptAbility &trigger, TriggerSpec &spec, const QString &mode, const QSet<QString> &known)
+/// OptionalDecider$ You is declining the offered token, anything else needs a prompt. TriggerZones$ must name zones a
+/// watcher can sit in.
+inline void
+checkParams(const ScriptAbility &trigger, TriggerSpec &spec, const QString &mode, const QSet<QString> &known)
 {
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
@@ -43,25 +58,11 @@ inline void checkParams(const ScriptAbility &trigger, TriggerSpec &spec, const Q
         }
         const bool badDecider =
             key == QLatin1String("OptionalDecider") && param.second.trimmed() != QLatin1String("You");
-        const bool badZones = key == QLatin1String("TriggerZones") && !param.second.trimmed().isEmpty() &&
-                              param.second.trimmed() != QLatin1String("Battlefield");
+        const bool badZones = key == QLatin1String("TriggerZones") && !watchZonesSupported(param.second.trimmed());
         if (!known.contains(key) || badDecider || badZones) {
             spec.unsupported.append(QStringLiteral("trigger-param:") + mode + QLatin1Char('.') + key);
         }
     }
-}
-
-/// True when every zone of a `TriggerZones$` list is one a watcher can sit in (battlefield, graveyard, command zone);
-/// TriggerSpec::watchZones carries the zones themselves.
-inline bool watchZonesSupported(const QString &triggerZones)
-{
-    for (const QString &raw : triggerZones.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-        const QString zone = raw.trimmed();
-        if (zone != QLatin1String("Battlefield") && zone != QLatin1String("Graveyard") && zone != QLatin1String("Command")) {
-            return false;
-        }
-    }
-    return true;
 }
 
 /// Appends the reasons for a card selector to @p out, in the same `valid:<prop>` shape the effect parsers emit: one
@@ -93,9 +94,9 @@ inline ValidSelector cardSelector(const QString &text, TriggerSpec &spec, const 
 /// Forge zone name to the server's zone name; empty for a zone the server has no representation for.
 inline QString serverZone(const QString &forge)
 {
-    static const QHash<QString, QString> zones = {
-        {"Battlefield", "table"}, {"Graveyard", "grave"}, {"Hand", "hand"},    {"Library", "deck"},
-        {"Exile", "rfg"},         {"Stack", "stack"},     {"Command", "command"}};
+    static const QHash<QString, QString> zones = {{"Battlefield", "table"}, {"Graveyard", "grave"}, {"Hand", "hand"},
+                                                  {"Library", "deck"},      {"Exile", "rfg"},       {"Stack", "stack"},
+                                                  {"Command", "command"}};
     return zones.value(forge);
 }
 

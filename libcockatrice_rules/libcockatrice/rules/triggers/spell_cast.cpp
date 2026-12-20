@@ -22,6 +22,14 @@ bool spellMatches(const TriggerSpec &spec, const TriggerContext &context)
     if (spec.activatorNotActive && (!context.turnPlayerKnown || context.casterIsTurnPlayer)) {
         return false;
     }
+    // `Player.Active`: the caster has the turn; same care when the turn player is unknown.
+    if (spec.activatorActive && (!context.turnPlayerKnown || !context.casterIsTurnPlayer)) {
+        return false;
+    }
+    // `Player.EnchantedBy`: only a caster the watcher (an Aura) enchants.
+    if (spec.activatorEnchantedBy && !context.casterIsEnchantedPlayer) {
+        return false;
+    }
     // PlayerTurn$ / OpponentTurn$ are about the watcher's controller, as for Phase triggers.
     if ((spec.turn == TriggerSpec::TurnFilter::YourTurn && !context.controllerIsTurnPlayer) ||
         (spec.turn == TriggerSpec::TurnFilter::OpponentTurn && context.controllerIsTurnPlayer)) {

@@ -1,0 +1,190 @@
+// t5a-repeateach-own-params: the RepeatEach header parameters that don't change what the repeat runs are read,
+// and the ones that pick a different loop set stay manual with their reason. Scripts are made-up cards unless
+// they are the real shapes quoted from Forge.
+
+#include <QMap>
+#include <gtest/gtest.h>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/flow_spec.h>
+#include <libcockatrice/rules/repeat_each.h>
+#include <libcockatrice/rules/script_support.h>
+
+using namespace rules;
+
+namespace
+{
+
+RepeatEachPlan planFor(const QString &header, const QMap<QString, QString> &svars = {})
+{
+    QMap<QString, QString> all{{"DBA", "DB$ Draw | Defined$ You | NumCards$ 1"}};
+    for (auto it = svars.cbegin(); it != svars.cend(); ++it) {
+        all.insert(it.key(), it.value());
+    }
+    return RepeatEachPlan::parse(
+        ScriptAbility::parse(QStringLiteral("DB$ RepeatEach | %1 | RepeatSubAbility$ DBA").arg(header)), all);
+}
+
+bool reasonContains(const QStringList &reasons, const QString &part)
+{
+    for (const QString &reason : reasons) {
+        if (reason.contains(part)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+FaceSupport supportOf(const char *ability, const char *extra = "")
+{
+    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nA:") + QString::fromLatin1(ability) +
+                         QLatin1Char('\n') + QString::fromLatin1(extra);
+    return checkSupport(CardScript::parse(text).faces[0]);
+}
+
+} // namespace
+
+TEST(RepeatEachOwnParams, RepeatCardsReadsTheLibraryAndExile)
+{
+    // Zone$ names server zones: the resolver looks the zone up on each player, so Library and Exile are ordinary
+    // zones once they are spelled as the server names them.
+    const RepeatEachPlan library = planFor(QStringLiteral("RepeatCards$ Creature | Zone$ Library"));
+    EXPECT_TRUE(library.isSupported()) << library.reasons.join(",").toStdString();
+    EXPECT_EQ(library.zone, QStringLiteral("deck"));
+    const RepeatEachPlan exile = planFor(QStringLiteral("RepeatCards$ Creature | Zone$ Exile"));
+    EXPECT_TRUE(exile.isSupported()) << exile.reasons.join(",").toStdString();
+    EXPECT_EQ(exile.zone, QStringLiteral("rfg"));
+    const RepeatEachPlan battlefield = planFor(QStringLiteral("RepeatCards$ Creature"));
+    EXPECT_TRUE(battlefield.isSupported());
+    EXPECT_EQ(battlefield.zone, QStringLiteral("table"));
+}
+
+TEST(RepeatEachOwnParams, UnknownRepeatZoneStaysManual)
+{
+    const RepeatEachPlan plan = planFor(QStringLiteral("RepeatCards$ Creature | Zone$ Sideboard"));
+    EXPECT_FALSE(plan.isSupported());
+    EXPECT_TRUE(reasonContains(plan.reasons, QStringLiteral("param:RepeatEach.Zone:Sideboard")))
+        << plan.reasons.join(",").toStdString();
+}
+
+TEST(RepeatEachOwnParams, SeveralZonesAtOnceStayManual)
+{
+    // Forge reads a comma separated zone list; the resolver repeats over one zone, so a list is not the same loop.
+    const RepeatEachPlan plan =
+        planFor(QStringLiteral("RepeatCards$ Card.Noted | Zone$ Battlefield,Graveyard,Exile,Library,Hand"));
+    EXPECT_FALSE(plan.isSupported());
+    EXPECT_TRUE(reasonContains(plan.reasons, QStringLiteral("param:RepeatEach.Zone:")))
+        << plan.reasons.join(",").toStdString();
+}
+
+TEST(RepeatEachOwnParams, IsCurseAndPrecostDescAreText)
+{
+    // Forge's RepeatEachEffect reads neither: IsCurse is a marker on the card and PrecostDesc is the cost's display
+    // text. They change nothing about the loop.
+    const RepeatEachPlan plan =
+        planFor(QStringLiteral("RepeatPlayers$ Player | IsCurse$ True | PrecostDesc$ Formidable -"));
+    EXPECT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
+}
+
+TEST(RepeatEachOwnParams, RepeatOptionalMessageAloneIsText)
+{
+    const RepeatEachPlan text = planFor(QStringLiteral("RepeatPlayers$ Player | RepeatOptionalMessage$ Pick?"));
+    EXPECT_TRUE(text.isSupported()) << text.reasons.join(",").toStdString();
+    // With the flag the message asks every player in turn, which the resolver does not do.
+    const RepeatEachPlan optional =
+        planFor(QStringLiteral("RepeatPlayers$ Player | RepeatOptionalForEachPlayer$ True | "
+                               "RepeatOptionalMessage$ Pick?"));
+    EXPECT_FALSE(optional.isSupported());
+    EXPECT_TRUE(reasonContains(optional.reasons, QStringLiteral("param:RepeatEach.RepeatOptionalForEachPlayer")))
+        << optional.reasons.join(",").toStdString();
+}
+
+TEST(RepeatEachOwnParams, PrecostDescIsTheOnlyBlockerOfTheShamanScript)
+{
+    // The real card: the gate is a plain CheckSVar and the chain counts each iteration player's creatures.
+    const FaceSupport s =
+        supportOf("AB$ RepeatEach | Cost$ 9 G G T | PrecostDesc$ Formidable - | CheckSVar$ FormidableTest | "
+                  "SVarCompare$ GE8 | RepeatPlayers$ Player | RepeatSubAbility$ DBSetLife",
+                  "SVar:FormidableTest:Count$Valid Creature.YouCtrl$CardPower\n"
+                  "SVar:DBSetLife:DB$ SetLife | Defined$ Player.IsRemembered | LifeAmount$ X\n"
+                  "SVar:X:Count$Valid Creature.RememberedPlayerCtrl\n");
+    ASSERT_EQ(s.abilities.size(), 1);
+    EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(",").toStdString();
+}
+
+TEST(RepeatEachOwnParams, RepeatPlayersFormsOutsideTheTwoGroupsStayManual)
+{
+    // Forge reads RepeatPlayers through its generic defined-player reader; the resolver here repeats over the
+    // table's players (Player) or the caster's opponents (Opponent) only, so every other form names a set the
+    // rules layer can't hand it.
+    for (const char *form : {"You", "NonOpponent", "Player.YourTeam", "Player.Allies", "Targeted", "TargetedController",
+                             "TargetedAndYou", "RememberedController", "ImprintedController", "ImprintedOwner",
+                             ".Chosen", "Opponent.LostLifeThisTurn", "Player.HasCardsInHand_Card_LTX",
+                             "OppNonRememberedController", "OppNonTriggeredDefender", "TriggeredAttackedTarget"}) {
+        const RepeatEachPlan plan = planFor(QStringLiteral("RepeatPlayers$ %1").arg(QString::fromLatin1(form)));
+        EXPECT_FALSE(plan.isSupported()) << form;
+        EXPECT_TRUE(reasonContains(plan.reasons, QStringLiteral("param:RepeatEach.RepeatPlayers:")))
+            << form << ": " << plan.reasons.join(",").toStdString();
+    }
+}
+
+TEST(RepeatEachOwnParams, MissingRepeatPlayersStaysManual)
+{
+    // RepeatTypesFrom is the loop source, not a player group: no player is named.
+    const RepeatEachPlan plan = planFor(QStringLiteral("RepeatTypesFrom$ Card"));
+    EXPECT_FALSE(plan.isSupported());
+    EXPECT_TRUE(reasonContains(plan.reasons, QStringLiteral("param:RepeatEach.RepeatPlayers:missing")))
+        << plan.reasons.join(",").toStdString();
+    EXPECT_TRUE(reasonContains(plan.reasons, QStringLiteral("param:RepeatEach.RepeatTypesFrom")))
+        << plan.reasons.join(",").toStdString();
+}
+
+TEST(RepeatEachOwnParams, LoopChangingHeaderParamsStayManual)
+{
+    for (const char *header :
+         {"RepeatPlayers$ Player | RepeatTypesFrom$ Card", "RepeatPlayers$ Player | RepeatTargeted$ True",
+          "RepeatPlayers$ Player | AmountFromVotes$ True", "RepeatPlayers$ Player | NextTurnForEachPlayer$ True",
+          "RepeatPlayers$ Player | Optional$ True | OptionPrompt$ Clone them?",
+          "RepeatPlayers$ Player | LoseLifeMap$ True", "RepeatPlayers$ Player | RepeatSpellAbilities$ Spell.OppCtrl"}) {
+        const RepeatEachPlan plan = planFor(QString::fromLatin1(header));
+        EXPECT_FALSE(plan.isSupported()) << header;
+    }
+}
+
+TEST(RepeatEachOwnParams, NestedRepeatEachStaysManual)
+{
+    const RepeatEachPlan plan = RepeatEachPlan::parse(
+        ScriptAbility::parse(QStringLiteral("DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBNest")),
+        {{QStringLiteral("DBNest"),
+          QStringLiteral("DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBDraw")},
+         {QStringLiteral("DBDraw"), QStringLiteral("DB$ Draw | Defined$ You | NumCards$ 1")}});
+    EXPECT_FALSE(plan.isSupported());
+    EXPECT_TRUE(plan.reasons.contains(QStringLiteral("param:RepeatEach.nested")))
+        << plan.reasons.join(",").toStdString();
+}
+
+TEST(RepeatEachOwnParams, DefinedCardsFormsTheIterationCanNotNameStayManual)
+{
+    for (const char *defined :
+         {"ChosenCard", "RememberedCard", "RememberedLKI", "Remembered.Plains", "DirectRemembered.Land"}) {
+        const RepeatEachPlan plan = planFor(QStringLiteral("DefinedCards$ %1").arg(QString::fromLatin1(defined)));
+        EXPECT_FALSE(plan.isSupported()) << defined;
+        EXPECT_TRUE(reasonContains(plan.reasons, QStringLiteral("param:RepeatEach.DefinedCards:")))
+            << defined << ": " << plan.reasons.join(",").toStdString();
+    }
+}
+
+TEST(RepeatEachOwnParams, FlowSpecDoesNotRejectFlowNeutralHeaderParams)
+{
+    // UseImprinted changes what the sub-ability reads, and RepeatOptionalMessage is its question's text: neither
+    // changes which sub-abilities run, which is all FlowSpec models.
+    const CardFace face =
+        CardScript::parse(QStringLiteral("Name:Test\nTypes:Sorcery\n"
+                                         "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBDraw | "
+                                         "UseImprinted$ True | RepeatOptionalMessage$ Pick?\n"
+                                         "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"))
+            .faces[0];
+    FlowSpec spec;
+    ASSERT_TRUE(FlowSpec::parse(face, face.abilities.value(0), spec));
+    EXPECT_EQ(spec.kind, FlowSpec::Kind::RepeatEach);
+    EXPECT_TRUE(spec.isSupported()) << spec.reasons.join(",").toStdString();
+}
