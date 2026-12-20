@@ -120,6 +120,18 @@ TEST(T5GateActivationRestrictionsB, SpellPhasesAreReadWhereTheyAreEnforced)
                  "SVar:DBGain:DB$ GainLife | LifeAmount$ 1\nSVar:DBLose:DB$ Draw | NumCards$ 1");
 }
 
+TEST(T5GateActivationRestrictionsB, GateWithACountedConditionIsJudgedAsAWhole)
+{
+    // PlayerTurn$ beside a CheckSVar$ gate: the whole gate must parse and measure.
+    expectSupported("A:AB$ Draw | Cost$ 1 | NumCards$ 1 | PlayerTurn$ True | CheckSVar$ X | SVarCompare$ GE3\n"
+                    "SVar:X:Count$Valid Creature.YouCtrl");
+    expectManual("A:AB$ Draw | Cost$ 1 | NumCards$ 1 | PlayerTurn$ True | CheckSVar$ X | SVarCompare$ GE3\n"
+                 "SVar:X:Count$NoSuchThing");
+    // ConditionCheckSVar$ is the resolver's gate, not the activation's, so the turn gate stays manual beside it.
+    expectManual("A:AB$ Draw | Cost$ 1 | NumCards$ 1 | PlayerTurn$ True | ConditionCheckSVar$ X | "
+                 "ConditionSVarCompare$ GE3\nSVar:X:Count$Valid Creature.YouCtrl");
+}
+
 TEST(T5GateActivationRestrictionsB, ChainedLinksIgnoreActivationKeys)
 {
     // A sub-ability of a chain is neither activated nor cast, so an activation key on it means nothing.

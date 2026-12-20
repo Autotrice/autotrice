@@ -57,6 +57,8 @@ struct AltCastSpec
         Mayhem,      ///< `Mayhem:<cost>`: cast from the graveyard for the cost if the card was discarded this turn
         Harmonize,   ///< `Harmonize:<cost>`: cast from the graveyard for the cost; tap a creature to reduce it by its
                      ///< power, and the spell is exiled instead of going to the graveyard
+        Sneak,       ///< `Sneak:<cost>`: cast during the declare blockers step for the cost, returning an unblocked
+                     ///< attacker you control to hand; a permanent enters tapped and attacking
     };
 
     Kind kind = None;
@@ -198,6 +200,10 @@ struct AlternativeCostStatic
     /// `K:Harmonize:<cost>`: made by forSpell, not a script line. Usable from a graveyard; the payer may tap a creature
     /// to reduce the cost by its power, and the spell is exiled when it leaves the stack.
     bool harmonize = false;
+    /// `K:Sneak:<cost>`: made by forSpell, not a script line. Usable only during the declare blockers step, for this
+    /// cost plus returning an unblocked attacker you control (the one pick): a permanent enters tapped and attacking
+    /// the defender of that attacker.
+    bool sneak = false;
     QString effectZone = QStringLiteral("All"); ///< `EffectZone$`: where the card can be cast from this way
     /// `Announce$ X`: X is announced for the cost. Read when a pick's `cmcEQX` fills it (the Shoals) or when the mana
     /// cost itself has X; the server then records the value as the spell's X.

@@ -81,6 +81,7 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
                                              "EffectZone",
                                              "OptionalDecider",
                                              "PhaseCount",
+                                             "FirstCombat",
                                              "FirstUpkeep",
                                              "FirstUpkeepThisGame",
                                              "CheckSVar",
@@ -156,6 +157,14 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
         }
     } else if (firstUpkeep) {
         spec.phaseCount = 1; // the first time the upkeep began this turn
+    }
+    // FirstCombat$ True: only the turn's first combat phase (an extra combat is the second). Forge leaves Phase$
+    // out when it says this, so the phase list is the combat steps.
+    if (trigger.param(QStringLiteral("FirstCombat")).trimmed() == QLatin1String("True")) {
+        spec.firstCombat = true;
+    } else if (trigger.has(QStringLiteral("FirstCombat"))) {
+        spec.unsupported.append(QStringLiteral("trigger-param:Phase.FirstCombat"));
+        ready = false;
     }
     QString who = trigger.param(QStringLiteral("ValidPlayer")).trimmed();
     if (who == QLatin1String("You.descended")) {
@@ -277,6 +286,9 @@ bool phaseMatches(const TriggerSpec &spec, const TriggerContext &context)
     const bool listed = spec.eventPhases.isEmpty() ? (spec.phase == context.phase || spec.secondPhase == context.phase)
                                                    : spec.eventPhases.contains(context.phase);
     if (context.phase < 0 || !listed) {
+        return false;
+    }
+    if (spec.firstCombat && !context.firstCombat) {
         return false;
     }
     if (spec.phaseCount > 0) {

@@ -1249,6 +1249,7 @@ Server_Player::cmdShuffle(const Command_Shuffle &cmd, ResponseContainer & /*rc*/
     }
 
     zone->shuffle(cmd.start(), cmd.end());
+    game->notePlayerEvent(rules::TriggerSpec::Event::Shuffled, playerId); // Mode$ Shuffled
 
     Event_Shuffle event;
     event.set_zone_name(zone->getName().toStdString());
@@ -3540,7 +3541,7 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
             !spell->getFaceDown() && (castFrom == ZoneNames::HAND || castFrom == ZoneNames::COMMAND);
         QString why = serverrules::castRestriction(game, *library, getPlayerId(), spell, castFrom, alreadyCounted);
         if (why.isEmpty()) {
-            why = serverrules::castTimingRefusal(game, *library, getPlayerId(), spell); // FLASH-TIMING
+            why = serverrules::castTimingRefusal(game, *library, getPlayerId(), spell, request.altCost); // FLASH-TIMING
         }
         if (!why.isEmpty()) {
             Event_GameLogNotice refusal;
