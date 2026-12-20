@@ -78,10 +78,11 @@ public:
                   Server_Player *_caster,
                   QString _spellName,
                   bool _tapped = false,
-                  int _libraryX = -1)
+                  int _libraryX = -1,
+                  rules::TokenEffect::EndStep _atEot = rules::TokenEffect::EndStep::None)
         : moves(std::move(_moves)), origin(std::move(_origin)), gainControl(_gainControl), isSacrifice(_isSacrifice),
           destination(std::move(_destination)), omitted(_omitted), auras(_auras), game(_game), library(_library),
-          caster(_caster), spellName(std::move(_spellName)), tapped(_tapped), libraryX(_libraryX)
+          caster(_caster), spellName(std::move(_spellName)), tapped(_tapped), libraryX(_libraryX), atEot(_atEot)
     {
     }
 
@@ -91,6 +92,9 @@ public:
             leaveBattlefield(ges, undoSteps);
         } else {
             leaveCardZone(ges, undoSteps);
+        }
+        if (atEot != rules::TokenEffect::EndStep::None) {
+            addEndStepDuties(undoSteps);
         }
         if (omitted > 0) {
             rules::reportGap(QStringLiteral("manual:capped"), QString::number(omitted)); // GAP-LOG-2
@@ -119,6 +123,46 @@ public:
     }
 
 private:
+    /// AtEOT$: one end-step duty per moved card that is a permanent on the battlefield now. Undo drops them (the
+    /// EotBuff undo a Pump's duty uses).
+    void addEndStepDuties(QList<ResolveUndoStep> &undoSteps)
+    {
+        for (const Move &m : moves) {
+            Server_Player *controller = nullptr;
+            for (Server_AbstractPlayer *each : game->getPlayers()) {
+                auto *player = qobject_cast<Server_Player *>(each);
+                const Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+                if (table && table->getCards().contains(m.card)) {
+                    controller = player;
+                    break;
+                }
+            }
+            if (!controller) {
+                continue; // it did not arrive, or left again
+            }
+            bool already = false;
+            for (const EndStepDuty &have : game->getEndStepDuties()) {
+                already = already || (have.playerId == controller->getPlayerId() && have.cardId == m.card->getId());
+            }
+            if (already) {
+                continue;
+            }
+            EndStepDuty duty;
+            duty.playerId = controller->getPlayerId();
+            duty.cardId = m.card->getId();
+            duty.card = m.card;
+            duty.action = static_cast<int>(atEot);
+            duty.source = spellName;
+            game->addEndStepDuty(duty);
+            ResolveUndoStep undo;
+            undo.kind = ResolveUndoStep::EotBuff;
+            undo.playerId = controller->getPlayerId();
+            undo.cardId = m.card->getId();
+            undo.data.insert(QStringLiteral("endStepDuty"), true);
+            undoSteps.append(undo);
+        }
+    }
+
     /// Same move as DestroyAll: one snapshot per card, a card controlled by someone else goes back to its owner's
     /// battlefield first, and the undo is the core LeaveBattlefield undo.
     void leaveBattlefield(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps)
@@ -277,6 +321,7 @@ private:
     QString spellName;
     bool tapped;
     int libraryX;
+    rules::TokenEffect::EndStep atEot;
 };
 
 QString zoneNamed(rules::ZoneMoveSpec::Zone zone)
@@ -999,9 +1044,19 @@ public:
                                       "return); resolve it by hand");
             }
         }
+        // AtEOT$: the end-step duty on the moved permanents (only a move onto the battlefield leaves any).
+        const rules::TokenEffect::EndStep atEot =
+            rules::TokenEffect::endStepFromName(link.param(QStringLiteral("AtEOT")));
+        if (link.has(QStringLiteral("AtEOT")) && atEot == rules::TokenEffect::EndStep::None) {
+            const QString reason =
+                QStringLiteral("this ChangeZoneAll ends with an effect the server does not run; resolve it by hand");
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                              QStringLiteral("resolve"));
+            return reason;
+        }
         out.effects.append(std::make_shared<ZoneAllEffect>(
             moves, originZone, gainControl, isSacrifice, destination, omitted, auras, ctx.game, ctx.library, ctx.caster,
-            ctx.spell ? ctx.spell->getName() : QString(), tapped, libraryX));
+            ctx.spell ? ctx.spell->getName() : QString(), tapped, libraryX, atEot));
         if (untilHost) {
             for (const Move &m : moves) {
                 if (m.card != host) {
