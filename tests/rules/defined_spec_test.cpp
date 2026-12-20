@@ -626,8 +626,11 @@ TEST(DefinedSpecTest, ValidGraveyardParsesAndIsReadByChangeZoneOnly)
     EXPECT_EQ(spec.reasons("Pump", true), QStringList{QStringLiteral("defined:Pump.") + spec.form});
     EXPECT_FALSE(DefinedSpec::parse("ValidGraveyard Creature.Bogus$Prop").isSupported());
     EXPECT_FALSE(DefinedSpec::parse("ValidGraveyard ").isSupported());
-    // Never one part of a combined value.
-    EXPECT_FALSE(DefinedSpec::parse("Self & ValidGraveyard Creature").isSupported());
+    // A part of a combined value: judged per API (ChangeZone reads it, Pump refuses the whole form).
+    const DefinedSpec both = DefinedSpec::parse("Self & ValidGraveyard Creature");
+    EXPECT_EQ(both.kind, DefinedSpec::Combined);
+    EXPECT_TRUE(both.reasons("ChangeZone", false).isEmpty());
+    EXPECT_EQ(both.reasons("Pump", true), QStringList{QStringLiteral("defined:Pump.Self & ValidGraveyard Creature")});
 }
 
 TEST(DefinedSpecTest, ChangeZoneValidGraveyardSupportCheck)

@@ -3167,6 +3167,22 @@ rules::Match phaseGateHolds(Server_Game *game,
             return rules::Match::No;
         }
     }
+    return gateConditionHolds(game, library, spec.gate, face, controller, source);
+}
+
+rules::Match gateConditionHolds(Server_Game *game,
+                                const rules::CardScriptLibrary &library,
+                                const rules::StaticCondition &condition,
+                                const rules::CardFace &face,
+                                const Server_Player *controller,
+                                const Server_Card *source)
+{
+    if (!condition.conditional) {
+        return rules::Match::Yes;
+    }
+    if (!controller) {
+        return rules::Match::Unknown;
+    }
     const QList<Server_Player *> players = livePlayers(game);
     rules::BoardView board = buildBoard(players, library, controller, source, anyTypeChangingStatic(players, library));
     if (const Server_Counter *life = controller->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
@@ -3211,7 +3227,7 @@ rules::Match phaseGateHolds(Server_Game *game,
     board.playerCount = static_cast<int>(players.size());
     board.opponentCount =
         static_cast<int>(players.size()) - (players.contains(const_cast<Server_Player *>(controller)) ? 1 : 0);
-    return spec.gate.evaluate(spec.gate.measure(board, face.svars));
+    return condition.evaluate(condition.measure(board, face.svars));
 }
 
 /// True when any face-up permanent has a that adds, removes or sets types. Then no type test

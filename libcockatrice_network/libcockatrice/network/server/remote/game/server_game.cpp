@@ -4007,8 +4007,12 @@ void Server_Game::setActivePhase(int newPhase)
         (newPhase < combat::FIRST_PHASE || newPhase > combat::LAST_PHASE)) {
         runDuties(DutyMoment::EndOfCombat);
     }
-    if (rules->combatState.isActive() && (newPhase < combat::FIRST_PHASE || newPhase > combat::LAST_PHASE)) {
-        // Combat lives from declare attackers to end of combat; leaving that window forgets it.
+    if ((rules->combatState.isActive() ||
+         (getAutomateCardEffects() && activePhase >= combat::FIRST_PHASE && activePhase <= combat::LAST_PHASE)) &&
+        (newPhase < combat::FIRST_PHASE || newPhase > combat::LAST_PHASE)) {
+        // Combat lives from declare attackers to end of combat; leaving that window forgets it. With automation an
+        // attacking flag set by hand goes too when the turn leaves the combat steps (not on the way in, where a flag
+        // set by hand before combat is kept), so a later turn's gates (ActivationAfterBlockers$) never see it.
         GameEventStorage ges;
         combat::reset(this, ges);
         ges.sendToGame(this);
@@ -6164,15 +6168,22 @@ void Server_Game::noteNonCombatDamage(const rules::TurnDamage &damage)
 
 void Server_Game::noteAttackedPlayer(QPair<quintptr, int> source, int playerId, bool attacked, int attackerPlayerId)
 {
+    rules::TurnHistory &history = editTurnHistory();
     if (attacked) {
-        editTurnHistory().attackedPlayersBySource[source].insert(playerId);
+        ++history.attacksDeclaredBySource[source];
+        history.attackedPlayersBySource[source].insert(playerId);
         if (attackerPlayerId >= 0 && attackerPlayerId != playerId) {
-            editTurnHistory().attackedOpponentsByPlayer[attackerPlayerId][playerId].insert(source);
+            history.attackedOpponentsByPlayer[attackerPlayerId][playerId].insert(source);
         }
     } else {
-        editTurnHistory().attackedPlayersBySource[source].remove(playerId);
+        // Taking an attack back lowers the declaration count; the entry goes at zero so a re-declare starts fresh.
+        auto count = history.attacksDeclaredBySource.find(source);
+        if (count != history.attacksDeclaredBySource.end() && --count.value() <= 0) {
+            history.attacksDeclaredBySource.erase(count);
+        }
+        history.attackedPlayersBySource[source].remove(playerId);
         if (attackerPlayerId >= 0) {
-            auto &byDefender = editTurnHistory().attackedOpponentsByPlayer[attackerPlayerId];
+            auto &byDefender = history.attackedOpponentsByPlayer[attackerPlayerId];
             auto it = byDefender.find(playerId);
             if (it != byDefender.end()) {
                 it->remove(source);

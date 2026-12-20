@@ -90,8 +90,10 @@ struct DamageRedirectBodyPlan
 };
 
 /// S2b: plans the `ReplaceEffect | VarName$ Affected` or `ReplaceSplitDamage` body of the permanent-hosted
-/// DamageBodyLine that applies to this damage to a player, through planReplacementBody. A plain redirect to the holder
-/// (C3a) and the Mill/GainLife/PutCounter bodies (C3b) are not planned here: they keep their own paths.
+/// DamageBodyLine that applies to this damage to a player, through planReplacementBody. t5b also plans a run-chain
+/// body (`DamageBody::Chain`) here, with the damage bound as `ReplaceCount$DamageAmount`. A plain redirect to the
+/// holder (C3a) and the Mill/GainLife/PutCounter bodies (C3b) are not planned here: they keep their own paths.
+/// @p combat: the damage is combat damage (the line's `IsCombat$` filter).
 DamageRedirectBodyPlan planDamageRedirectBody(Server_Game *game,
                                               const rules::CardScriptLibrary &library,
                                               const QList<Server_Player *> &players,
@@ -99,7 +101,8 @@ DamageRedirectBodyPlan planDamageRedirectBody(Server_Game *game,
                                               Server_Card *source,
                                               int sourceControllerId,
                                               Server_Player *victim,
-                                              int amount);
+                                              int amount,
+                                              bool combat = false);
 
 /// S2b: true when a permanent holds a redirect DamageBodyLine (and no Effect holds one, which stays manual). Callers
 /// use it to decide whether the damage gate may let the event through to planDamageRedirectBody.

@@ -205,11 +205,24 @@ TEST(T5CountDefinedListProps, ValidZoneHeadsCountTheirZoneLists)
     board.yourLibrary = QList<CardFacts>{card("L1", 1, 1), card("L2", 2, 2)};
     EXPECT_EQ(eval("Count$ValidGraveyard Card", board), 3);
     EXPECT_EQ(eval("Count$ValidExile Card", board), 1);
-    EXPECT_EQ(eval("Count$ValidLibrary Card", board), 2);
+    // The caster's own hand and library are listed with their owner known.
+    for (QList<CardFacts> *zone : {&board.yourGraveyard, &*board.yourLibrary}) {
+        for (CardFacts &c : *zone) {
+            c.ownerKnown = true;
+            c.youOwn = true;
+        }
+    }
+    board.oppGraveyards[0].ownerKnown = true;
+    EXPECT_EQ(eval("Count$ValidLibrary Creature.YouOwn", board), 2);
     EXPECT_EQ(eval("Count$ValidGraveyard,Exile Card", board), 4);
-    // The caster's own hand and library are read together with the graveyard when the selector names them.
+    // The caster's own hand and library are read together with the graveyard when the selector keeps to them.
     board.yourHand = QList<CardFacts>{card("H1", 1, 1)};
-    EXPECT_EQ(eval("Count$ValidGraveyard,Library,Hand Card", board), 6);
+    (*board.yourHand)[0].ownerKnown = true;
+    (*board.yourHand)[0].youOwn = true;
+    EXPECT_EQ(eval("Count$ValidGraveyard,Library,Hand Card.YouOwn", board), 5);
+    // Any owner: the opponents' hands and libraries aren't listed, so it stays manual (#1909).
+    EXPECT_EQ(eval("Count$ValidLibrary Card", board), std::nullopt);
+    EXPECT_EQ(eval("Count$ValidGraveyard,Library,Hand Card", board), std::nullopt);
 }
 
 TEST(T5CountDefinedListProps, HeadsWithADifferentSeamStayManual)
@@ -231,5 +244,40 @@ TEST(T5CountDefinedListProps, HeadsWithADifferentSeamStayManual)
         EXPECT_FALSE(expr.isSupported()) << text.toStdString();
         EXPECT_TRUE(expr.unsupported.contains(reason))
             << text.toStdString() << " -> " << expr.unsupported.join(QLatin1Char(',')).toStdString();
+    }
+}
+
+TEST(T5CountDefinedListProps, OnlyTheTargetedListReadsTheDamageRecord)
+{
+    // #1909: no other list has a branch for it; it stays manual instead of answering a toughness sum.
+    for (const char *text : {"Remembered$TotalDamageReceivedThisTurn", "ParentTargeted$TotalDamageReceivedThisTurn",
+                             "Sacrificed$TotalDamageReceivedThisTurn"}) {
+        EXPECT_FALSE(CountExpr::parseAmount(QString::fromLatin1(text), {}).isSupported()) << text;
+    }
+    EXPECT_FALSE(CountExpr::parseAmount(QStringLiteral("Enchanted$TotalDamageReceivedThisTurn"), {}).isSupported());
+    // The Targeted list still reads the damage record.
+    BoardView board;
+    board.targetedDamageReceivedThisTurn = 4;
+    EXPECT_EQ(eval("Targeted$TotalDamageReceivedThisTurn", board), 4);
+}
+
+TEST(T5CountDefinedListProps, HandAndLibrarySelectorsKeepToTheCastersOwnCards)
+{
+    // #1909: only the caster's hand and library are listed, so a selector another player's cards can match stays
+    // manual instead of counting 0 for them.
+    for (const char *text :
+         {"Count$ValidHand Card.YouOwn", "Count$ValidHand Land.YouOwn", "Count$ValidHand Card.OppOwn",
+          "Count$ValidHand Creature.YouCtrl", "Count$ValidHand Permanent.YouCtrl+cmcGE5",
+          "Count$ValidLibrary Card.YouOwn", "Count$ValidLibrary Creature.Elf+YouCtrl",
+          "Count$ValidLibrary Instant.Red+YouOwn,Sorcery.Red+YouOwn"}) {
+        EXPECT_TRUE(CountExpr::parseAmount(QString::fromLatin1(text), {}).isSupported()) << text;
+    }
+    for (const char *text :
+         {"Count$ValidHand Card", "Count$ValidHand Card.nonLand", "Count$ValidHand Card.TargetedPlayerOwn",
+          "Count$ValidHand Card.RememberedPlayerCtrl", "Count$ValidHand Card.ChosenCtrl",
+          "Count$ValidHand Creature.Legendary+IsRemembered", "Count$ValidLibrary Creature.IsRemembered",
+          "Count$ValidLibrary Land.YourTeamCtrl", "Count$ValidLibrary Creature.YouOwn,Artifact",
+          "Count$ValidHand Card.!YouOwn", "Count$ValidHand Card.YouDontOwn", "Count$ValidHand Card.nonYouOwn"}) {
+        EXPECT_FALSE(CountExpr::parseAmount(QString::fromLatin1(text), {}).isSupported()) << text;
     }
 }

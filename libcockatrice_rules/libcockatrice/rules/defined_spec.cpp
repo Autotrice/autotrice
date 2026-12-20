@@ -1,7 +1,5 @@
 #include "defined_spec.h"
 
-#include <algorithm>
-
 namespace rules
 {
 
@@ -46,6 +44,25 @@ DefinedSpec::Kind triggeredKind(const QString &value, bool &lkiCopy)
     }
     return DefinedSpec::Unsupported;
 }
+
+/// Parses a zone-scoped `Valid<Zone> <selector>` form into @p spec: every card of that zone matching the selector.
+/// @p prefix is the form's lead-in with its trailing space (`ValidExile `). False (leaving @p spec alone) when
+/// nothing follows the prefix.
+bool parseZoneForm(DefinedSpec &spec, const QString &value, const QString &prefix, const QString &zone)
+{
+    if (!value.startsWith(prefix)) {
+        return false;
+    }
+    const QString rest = value.mid(prefix.size()).trimmed();
+    if (rest.isEmpty() || rest.contains(QLatin1Char('&'))) {
+        return false;
+    }
+    spec.kind = DefinedSpec::ValidZone;
+    spec.zone = zone;
+    spec.selector = ValidSelector::parse(rest);
+    spec.selectorErrors = spec.selector.unsupported;
+    return true;
+}
 } // namespace
 
 DefinedSpec DefinedSpec::parse(const QString &value)
@@ -68,13 +85,19 @@ DefinedSpec DefinedSpec::parse(const QString &value)
                     part.player = who;
                 }
             }
-            if (!part.isSupported() || part.kind == Combined || part.kind == ValidGraveyard) {
+            if (!part.isSupported() || part.kind == Combined) {
                 return spec;
             }
             parts.append(part);
         }
         spec.kind = Combined;
         spec.parts = parts;
+        return spec;
+    }
+    // Zone-scoped Valid forms (`ValidExile <sel>`): the cards of that zone, not the battlefield.
+    if (parseZoneForm(spec, v, QStringLiteral("ValidExile "), QStringLiteral("Exile")) ||
+        parseZoneForm(spec, v, QStringLiteral("ValidHand "), QStringLiteral("Hand")) ||
+        parseZoneForm(spec, v, QStringLiteral("ValidLibrary "), QStringLiteral("Library"))) {
         return spec;
     }
     if (v == QLatin1String("Self") || v == QLatin1String("EffectSource")) {
@@ -146,10 +169,11 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         spec.kind = Sacrificed;
     } else if (v.startsWith(QLatin1String("Valid "))) {
         const QString rest = v.mid(6).trimmed();
-        // Combined forms (`A & B`) and zone-scoped forms are not read.
+        // Combined forms (`A & B`) are read as a union of parts by the branch above; a selector's own `&` is not.
         if (!rest.isEmpty() && !rest.contains(QLatin1Char('&'))) {
             spec.kind = ValidCards;
-            spec.selector = ValidSelector::parse(rest);
+            // The cards judged are battlefield permanents, where combat references (`blockedBySource`) apply.
+            spec.selector = ValidSelector::parse(rest, false, false, true);
             spec.selectorErrors = spec.selector.unsupported;
         }
     } else if (v.startsWith(QLatin1String("ValidGraveyard "))) {
@@ -182,6 +206,28 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
     }
     if (hasPlayerPart() && api != QLatin1String("Pump")) {
         return {QStringLiteral("defined:%1.%2").arg(api, form)}; // only Pump reads the player parts
+    }
+    if (kind == Combined) {
+        // A union of parts: each part must be one the API reads. A refusal keeps the whole value's name (it is one
+        // Defined$ form), while a selector's own `valid:` parts are reported as they are.
+        QStringList out;
+        for (const DefinedSpec &part : parts) {
+            if (part.kind == PlayerPart) {
+                continue; // a player among the parts names no card (hasPlayerPart judged the API)
+            }
+            if (part.kind == ExiledWith) {
+                // EXILED-WITH: only the exact `ExiledWith` form has a planned move out of exile; a part of a union
+                // names no single origin the server can plan from, so the whole value stays manual.
+                return {QStringLiteral("defined:%1.%2").arg(api, form)};
+            }
+            for (const QString &reason : part.reasons(api, allowValid)) {
+                if (reason.startsWith(QLatin1String("defined:"))) {
+                    return {QStringLiteral("defined:%1.%2").arg(api, form)};
+                }
+                out.append(reason);
+            }
+        }
+        return out;
     }
     if (kind == ValidCards && allowValid) {
         QStringList out;
@@ -226,19 +272,22 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
         }
         return out;
     }
+    if (kind == ValidZone) {
+        // A card in exile, hand or library is read by the effect that moves it: ChangeZone out of that zone. Play
+        // pools cards with its own `Valid$` / `ValidZone$`, not with `Defined$`.
+        if (api != QLatin1String("ChangeZone")) {
+            return {QStringLiteral("defined:%1.%2").arg(api, form)};
+        }
+        QStringList out;
+        for (const QString &part : selectorErrors) {
+            out.append(QStringLiteral("valid:") + part);
+        }
+        return out;
+    }
     if (kind == DiscardedCards && api != QLatin1String("ChangeZone")) {
         return {QStringLiteral("defined:%1.%2").arg(api, form)}; // the discarded card is read by ChangeZone only
     }
-    if (kind == Combined && !allowValid) {
-        for (const DefinedSpec &part : parts) {
-            if (part.kind == ValidCards) {
-                return {QStringLiteral("defined:%1.%2").arg(api, form)};
-            }
-        }
-    }
-    const bool exiledWithPart =
-        std::any_of(parts.cbegin(), parts.cend(), [](const DefinedSpec &part) { return part.kind == ExiledWith; });
-    if (exiledWithPart || (kind == ExiledWith && api != QLatin1String("ChangeZone"))) {
+    if (kind == ExiledWith && api != QLatin1String("ChangeZone")) {
         return {QStringLiteral("defined:%1.%2").arg(api, form)}; // EXILED-WITH: only ChangeZone reads the record
     }
     // The blocker is read only by Destroy, Pump, PutCounter, Phases, DealDamage and Sacrifice (the server's resolvers

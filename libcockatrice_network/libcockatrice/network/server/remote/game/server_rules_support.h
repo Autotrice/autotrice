@@ -318,6 +318,16 @@ rules::Match phaseGateHolds(Server_Game *game,
                             const Server_Player *controller,
                             const Server_Card *source);
 
+/// Just @p condition (one gate expression), measured from @p controller's side now: what `ResolvingCheck$ <key>`
+/// judges again as the trigger resolves, without the trigger's other gate expressions or its zone/designation
+/// checks. Yes when the condition is not conditional.
+rules::Match gateConditionHolds(Server_Game *game,
+                                const rules::CardScriptLibrary &library,
+                                const rules::StaticCondition &condition,
+                                const rules::CardFace &face,
+                                const Server_Player *controller,
+                                const Server_Card *source);
+
 /// True while a Layer 4/5 type or colour walk is judging a selector (printed types/keywords only).
 bool isGrantingTypes();
 
