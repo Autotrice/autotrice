@@ -337,23 +337,41 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
     } else if (!gate.zone.isEmpty()) {
         // H8: `ConditionZone$ Graveyard|Hand|Exile|Library|Stack`: the matching cards of every player's zone. The
         // resolving spell is itself on the stack and is not counted; a `Self` test on the stack is left to the players.
-        if (gate.zone == QLatin1String("Stack") &&
-            link.param(QStringLiteral("ConditionPresent")).contains(QLatin1String("Self"))) {
+        const QString presence = link.has(QStringLiteral("IsPresent")) ? link.param(QStringLiteral("IsPresent"))
+                                                                       : link.param(QStringLiteral("ConditionPresent"));
+        if (gate.zone == QLatin1String("Stack") && presence.contains(QLatin1String("Self"))) {
             return manual;
         }
-        const char *name = gate.zone == QLatin1String("Graveyard") ? ZoneNames::GRAVE
-                           : gate.zone == QLatin1String("Exile")   ? ZoneNames::EXILE
-                           : gate.zone == QLatin1String("Hand")    ? ZoneNames::HAND
-                           : gate.zone == QLatin1String("Library") ? ZoneNames::DECK
-                                                                   : ZoneNames::STACK;
-        for (Server_Player *player : ctx.players) {
-            Server_CardZone *zone = player->getZones().value(name);
-            for (const Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
-                if (card == ctx.spell || card->isOfferedTrigger()) {
-                    continue;
+        for (const QString &raw : gate.zone.split(QLatin1Char(','))) {
+            const QString zoneName = raw.trimmed();
+            if (zoneName.isEmpty()) {
+                continue;
+            }
+            if (zoneName == QLatin1String("Battlefield")) {
+                for (Server_Player *player : ctx.players) {
+                    Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+                    for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+                        if (!tally(permanent, false)) {
+                            return manual;
+                        }
+                    }
                 }
-                if (!tally(card, false)) {
-                    return manual;
+                continue;
+            }
+            const char *name = zoneName == QLatin1String("Graveyard") ? ZoneNames::GRAVE
+                               : zoneName == QLatin1String("Exile")   ? ZoneNames::EXILE
+                               : zoneName == QLatin1String("Hand")    ? ZoneNames::HAND
+                               : zoneName == QLatin1String("Library") ? ZoneNames::DECK
+                                                                      : ZoneNames::STACK;
+            for (Server_Player *player : ctx.players) {
+                Server_CardZone *cards = player->getZones().value(name);
+                for (const Server_Card *card : cards ? cards->getCards() : QList<Server_Card *>()) {
+                    if (card == ctx.spell || card->isOfferedTrigger()) {
+                        continue;
+                    }
+                    if (!tally(card, false)) {
+                        return manual;
+                    }
                 }
             }
         }

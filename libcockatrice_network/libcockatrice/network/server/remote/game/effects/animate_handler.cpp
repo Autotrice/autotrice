@@ -342,6 +342,8 @@ public:
         buff.removeKeywords = spec.removeKeywords;
         buff.removeAllAbilities = spec.removeAllAbilities;
         buff.revertCost = spec.revertCost;
+        // "If it would leave the battlefield, exile it instead" (a Whip-style reanimation).
+        buff.exileIfLeaves = spec.exileIfLeaves;
         buff.addTypes = spec.types + spec.subTypes;
         if (spec.duration == rules::AnimateSpec::Permanent) {
             buff.duration = serverrules::Duration::permanent();

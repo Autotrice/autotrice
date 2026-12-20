@@ -1,0 +1,235 @@
+// T5A-COUNT-DEFINED-LIST-PROPS: the card lists a Defined-style word names (Remembered, Targeted, Sacrificed,
+// Discarded, Revealed, ChosenCard, ...) resolve through DefinedSpec and share one card-property reader; the
+// Valid<Zone> heads count the zone lists the board carries. Facts are made up; no card names from any set.
+
+#include <gtest/gtest.h>
+#include <libcockatrice/rules/count_expr.h>
+
+using rules::BoardView;
+using rules::CardFacts;
+using rules::CountExpr;
+
+namespace
+{
+
+CardFacts
+card(const char *name, int power, int cmc, QStringList types = {QStringLiteral("Creature")}, QStringList colors = {})
+{
+    CardFacts c;
+    c.nameKnown = true;
+    c.name = QString::fromLatin1(name);
+    c.typesKnown = true;
+    c.types = types;
+    c.powerKnown = true;
+    c.power = power;
+    c.toughness = power;
+    c.cmcKnown = true;
+    c.cmc = cmc;
+    c.colorsKnown = true;
+    c.colors = colors;
+    return c;
+}
+
+std::optional<int> eval(const char *text, const BoardView &board)
+{
+    return CountExpr::parseAmount(QString::fromLatin1(text), {}).evaluate(board);
+}
+
+} // namespace
+
+TEST(T5CountDefinedListProps, EveryDefinedListHeadSharesThePropertyReader)
+{
+    for (const char *form :
+         {"Remembered$CardPower", "Targeted$CardManaCost", "Sacrificed$CardToughness", "Discarded$CardManaCost",
+          "ChosenCard$CardPower", "Revealed$CardPower", "RevealedCards$CardPower", "Imprinted$CardManaCost",
+          "ExiledWith$CardManaCost", "ParentTargeted$CardPower", "Remembered$Valid Card.nonLand"}) {
+        EXPECT_TRUE(CountExpr::parseAmount(QString::fromLatin1(form), {}).isSupported()) << form;
+    }
+}
+
+TEST(T5CountDefinedListProps, DefinedFiltersKeepOnlyMatchingCards)
+{
+    BoardView board;
+    board.remembered = QList<CardFacts>{card("Bear", 2, 2), card("Rock", 0, 3, {QStringLiteral("Artifact")})};
+    EXPECT_EQ(eval("Remembered$Amount", board), 2);
+    EXPECT_EQ(eval("Remembered.Creature$Amount", board), 1);
+    EXPECT_EQ(eval("Remembered.Creature$CardPower", board), 2);
+    // A filter the selector can't read (X without a caller that binds it) keeps the whole form manual.
+    const CountExpr bogus = CountExpr::parseAmount(QStringLiteral("Remembered.Card.cmcEQX$Amount"), {});
+    EXPECT_FALSE(bogus.isSupported());
+}
+
+TEST(T5CountDefinedListProps, ChosenCardReadsTheChosenCards)
+{
+    BoardView board;
+    EXPECT_EQ(eval("ChosenCard$Amount", board), std::nullopt); // nothing said what was chosen
+    board.chosenCards = QList<CardFacts>{card("A", 3, 2), card("B", 4, 5)};
+    EXPECT_EQ(eval("ChosenCard$Amount", board), 2);
+    EXPECT_EQ(eval("ChosenCard$CardPower", board), 7);
+    EXPECT_EQ(eval("ChosenCard$GreatestCardPower", board), 4);
+    EXPECT_EQ(eval("ChosenCard$LeastCardPower", board), 3);
+}
+
+TEST(T5CountDefinedListProps, RevealedReadsTheRevealedCards)
+{
+    BoardView board;
+    EXPECT_EQ(eval("Revealed$CardManaCost", board), std::nullopt);
+    EXPECT_EQ(eval("RevealedCards$CardPower", board), std::nullopt);
+    board.revealedCards = QList<CardFacts>{card("A", 3, 2), card("B", 4, 5)};
+    EXPECT_EQ(eval("Revealed$CardManaCost", board), 7);
+    EXPECT_EQ(eval("RevealedCards$CardPower", board), 7);
+}
+
+TEST(T5CountDefinedListProps, DistinctPropertiesCountOncePerValue)
+{
+    BoardView board;
+    board.remembered = QList<CardFacts>{card("A", 1, 1), card("B", 2, 2), card("A", 1, 2)};
+    EXPECT_EQ(eval("Remembered$DifferentCardNames", board), 2);
+    EXPECT_EQ(eval("Remembered$DifferentCardManaCost", board), 2);
+    // A card whose name can't be read makes the distinct count a guess.
+    board.remembered->last().nameKnown = false;
+    EXPECT_EQ(eval("Remembered$DifferentCardNames", board), std::nullopt);
+    EXPECT_EQ(eval("Remembered$DifferentCardManaCost", board), 2);
+}
+
+TEST(T5CountDefinedListProps, ChromaSourceSumsTheAskedColoursSymbols)
+{
+    BoardView board;
+    CardFacts spell = card("Spell", 0, 2);
+    spell.manaCostKnown = true;
+    spell.manaCost = QStringLiteral("R R G");
+    board.paidSacrificed = QList<CardFacts>{spell};
+    EXPECT_EQ(eval("Sacrificed$ChromaSource.Red", board), 2);
+    EXPECT_EQ(eval("Sacrificed$ChromaSource", board), 3); // no colour named: every colour counts
+    board.paidSacrificed->first().manaCostKnown = false;
+    EXPECT_EQ(eval("Sacrificed$ChromaSource.Red", board), std::nullopt);
+}
+
+TEST(T5CountDefinedListProps, CardMulticolorChoosesTheBranchForEachCard)
+{
+    BoardView board;
+    board.paidDiscarded = QList<CardFacts>{card("Gold", 1, 2, {}, {QStringLiteral("Red"), QStringLiteral("Green")})};
+    EXPECT_EQ(eval("Discarded$CardMulticolor.4.2", board), 4);
+    board.paidDiscarded = QList<CardFacts>{card("Mono", 1, 2, {}, {QStringLiteral("Red")})};
+    EXPECT_EQ(eval("Discarded$CardMulticolor.4.2", board), 2);
+    EXPECT_EQ(eval("Discarded$CardMulticolor", board), 0);
+    board.paidDiscarded->first().colorsKnown = false;
+    EXPECT_EQ(eval("Discarded$CardMulticolor.4.2", board), std::nullopt);
+}
+
+TEST(T5CountDefinedListProps, AllTypesCountsEveryTypeWord)
+{
+    BoardView board;
+    board.targetedCard =
+        card("Bear", 2, 2, {QStringLiteral("Legendary"), QStringLiteral("Creature"), QStringLiteral("Bear")});
+    EXPECT_EQ(eval("Targeted$AllTypes", board), 3);
+    // A static may change the type line, so the count would be a guess.
+    board.targetedCard->typesMutable = true;
+    EXPECT_EQ(eval("Targeted$AllTypes", board), std::nullopt);
+    board.targetedCard->typesMutable = false;
+    board.targetedCard->typesKnown = false;
+    EXPECT_EQ(eval("Targeted$AllTypes", board), std::nullopt);
+}
+
+TEST(T5CountDefinedListProps, CastTotalManaSpentSumsTheCastRecord)
+{
+    BoardView board;
+    CardFacts spell = card("Spell", 0, 3);
+    spell.manaSpent = {1, 0, 2, 0, 0, 0};
+    board.targetedCard = spell;
+    EXPECT_EQ(eval("Targeted$CastTotalManaSpent", board), 3);
+    // A manual cast leaves no record: the amount stays manual.
+    board.targetedCard->manaSpent.clear();
+    EXPECT_EQ(eval("Targeted$CastTotalManaSpent", board), std::nullopt);
+}
+
+TEST(T5CountDefinedListProps, TotalDamageReceivedReadsTheTurnHistory)
+{
+    BoardView board;
+    EXPECT_EQ(eval("Targeted$TotalDamageReceivedThisTurn", board), std::nullopt);
+    board.targetedDamageReceivedThisTurn = 3;
+    EXPECT_EQ(eval("Targeted$TotalDamageReceivedThisTurn", board), 3);
+}
+
+TEST(T5CountDefinedListProps, ListPropertiesShareTheLastKnownManaCost)
+{
+    BoardView board;
+    board.remembered = QList<CardFacts>{card("A", 1, 2), card("B", 2, 5)};
+    EXPECT_EQ(eval("Remembered$CardManaCostLKI", board), 7);
+}
+
+TEST(T5CountDefinedListProps, ColorsCountsTheColoursOfTheList)
+{
+    BoardView board;
+    board.exiledWith = QList<CardFacts>{card("A", 1, 2, {}, {QStringLiteral("Red")}),
+                                        card("B", 2, 5, {}, {QStringLiteral("Red"), QStringLiteral("Blue")})};
+    EXPECT_EQ(eval("ExiledWith$Colors", board), 2);
+    board.exiledWith->last().colorsKnown = false;
+    EXPECT_EQ(eval("ExiledWith$Colors", board), std::nullopt);
+}
+
+TEST(T5CountDefinedListProps, EquippedReadsCountersThroughTheSharedReader)
+{
+    BoardView board;
+    CardFacts host = card("Host", 2, 2);
+    host.countersKnown = true;
+    host.counters.insert(QStringLiteral("P1P1"), 2);
+    board.attachedHostCard = host;
+    EXPECT_EQ(eval("Equipped$CardCounters.P1P1", board), 2);
+    EXPECT_EQ(eval("Equipped$CardPower", board), 2);
+}
+
+TEST(T5CountDefinedListProps, TargetedControllerReadsItsCounters)
+{
+    BoardView board;
+    // Like TargetedPlayer$Counters, a kind the player has none of is 0.
+    EXPECT_EQ(eval("TargetedController$Counters.Poison", board), 0);
+    board.targetedControllerCounters.insert(QStringLiteral("poison"), 2);
+    EXPECT_EQ(eval("TargetedController$Counters.Poison", board), 2);
+    EXPECT_EQ(eval("TargetedController$Speed", board), std::nullopt);
+    board.targetedControllerSpeed = 2;
+    EXPECT_EQ(eval("TargetedController$Speed", board), 2);
+    EXPECT_EQ(eval("TargetedController$LandsInGraveyard", board), std::nullopt);
+    board.targetedControllerGraveyardCards =
+        QList<CardFacts>{card("Land", 0, 0, {QStringLiteral("Land")}), card("Bear", 2, 2)};
+    EXPECT_EQ(eval("TargetedController$LandsInGraveyard", board), 1);
+}
+
+TEST(T5CountDefinedListProps, ValidZoneHeadsCountTheirZoneLists)
+{
+    BoardView board;
+    board.yourGraveyard = QList<CardFacts>{card("G1", 1, 1), card("G2", 2, 2)};
+    board.oppGraveyards = QList<CardFacts>{card("G3", 3, 3)};
+    board.yourExile = QList<CardFacts>{card("E1", 1, 1)};
+    board.exileKnown = true;
+    board.yourLibrary = QList<CardFacts>{card("L1", 1, 1), card("L2", 2, 2)};
+    EXPECT_EQ(eval("Count$ValidGraveyard Card", board), 3);
+    EXPECT_EQ(eval("Count$ValidExile Card", board), 1);
+    EXPECT_EQ(eval("Count$ValidLibrary Card", board), 2);
+    EXPECT_EQ(eval("Count$ValidGraveyard,Exile Card", board), 4);
+    // The caster's own hand and library are read together with the graveyard when the selector names them.
+    board.yourHand = QList<CardFacts>{card("H1", 1, 1)};
+    EXPECT_EQ(eval("Count$ValidGraveyard,Library,Hand Card", board), 6);
+}
+
+TEST(T5CountDefinedListProps, HeadsWithADifferentSeamStayManual)
+{
+    // Owned by other slices or needing records the count context has not: the reason names the form. Bare list
+    // heads reach the parser as SVar values, the way Forge scripts write them (`SVar:X:Tapped$CardPower`).
+    const QList<QPair<QString, QString>> forms = {
+        {QStringLiteral("Count$Devoured Card"), QStringLiteral("count:Devoured")},
+        {QStringLiteral("Tapped$CardPower"), QStringLiteral("count:Tapped")},
+        {QStringLiteral("Collected$Amount"), QStringLiteral("count:Collected")},
+        {QStringLiteral("TargetedObjects$Amount"), QStringLiteral("count:TargetedObjects")},
+        {QStringLiteral("TargetedByTarget$Valid Card"), QStringLiteral("count:TargetedByTarget")},
+        {QStringLiteral("Count$ValidAll Card.YouOwn"), QStringLiteral("count:ValidAll")},
+    };
+    for (const auto &[text, reason] : forms) {
+        const bool headIsCount = text.startsWith(QLatin1String("Count$"));
+        const CountExpr expr = headIsCount ? CountExpr::parseAmount(text, {})
+                                           : CountExpr::parseAmount(QStringLiteral("X"), {{QStringLiteral("X"), text}});
+        EXPECT_FALSE(expr.isSupported()) << text.toStdString();
+        EXPECT_TRUE(expr.unsupported.contains(reason))
+            << text.toStdString() << " -> " << expr.unsupported.join(QLatin1Char(',')).toStdString();
+    }
+}

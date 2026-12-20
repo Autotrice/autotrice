@@ -343,7 +343,9 @@ TEST(ActivationRestrictionSupport, ReadableValuesAreAutomatedOnAPrintedAbility)
 {
     for (const char *param :
          {"Boast$ True", "GameActivationLimit$ 1", "ActivationPhases$ EndCombat", "ActivationPhases$ Declare Attackers",
-          "ActivationPhases$ Upkeep->BeginCombat | ActivationFirstCombat$ True"}) {
+          "ActivationPhases$ Upkeep->BeginCombat | ActivationFirstCombat$ True",
+          // The end step and cleanup share the server's last phase, so the range reads as one phase.
+          "ActivationPhases$ Main2->Cleanup"}) {
         const auto s = supportOf(QStringLiteral("A:AB$ GainLife | Cost$ 1 | LifeAmount$ 1 | %1\n").arg(param));
         ASSERT_EQ(s.abilities.size(), 1);
         EXPECT_TRUE(s.abilities[0].supported) << param << ": " << s.abilities[0].reasons.join(", ").toStdString();
@@ -353,8 +355,8 @@ TEST(ActivationRestrictionSupport, ReadableValuesAreAutomatedOnAPrintedAbility)
 TEST(ActivationRestrictionSupport, UnreadableValuesStayManual)
 {
     for (const char *param :
-         {"Boast$ Maybe", "GameActivationLimit$ 2", "GameActivationLimit$ X", "ActivationPhases$ Main2->Cleanup",
-          "ActivationPhases$ Sometime", "ActivationPhases$ Main2->Upkeep", "ActivationFirstCombat$ True"}) {
+         {"Boast$ Maybe", "GameActivationLimit$ 2", "GameActivationLimit$ X", "ActivationPhases$ Sometime",
+          "ActivationPhases$ Main2->Upkeep", "ActivationFirstCombat$ True"}) {
         const auto s = supportOf(QStringLiteral("A:AB$ GainLife | Cost$ 1 | LifeAmount$ 1 | %1\n").arg(param));
         ASSERT_EQ(s.abilities.size(), 1);
         EXPECT_FALSE(s.abilities[0].supported) << param;

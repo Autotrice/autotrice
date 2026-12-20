@@ -36,8 +36,12 @@ struct TokenEffect
         SacrificeCombat,
         YourSacrifice,
         YourExile,
-        YourSacrificeUpkeep
+        YourSacrificeUpkeep,
+        YourExileUpkeep
     } atEot = EndStep::None;
+    /// The action an `AtEOT$` value names (`SacrificeCtrl` reads as Sacrifice), or None for one no part of the
+    /// server runs (Hand, Library, ...). Shared by every parser that reads the key.
+    static EndStep endStepFromName(const QString &name);
     /// `RememberTokens$ True` (or `RememberOriginalTokens$ True`: this server applies no token-substitution
     /// replacement, so the original token is the token made): later links of the chain read the new tokens as
     /// `Defined$ Remembered`. Parsing accepts it only when every later link that reads them is one the server can run

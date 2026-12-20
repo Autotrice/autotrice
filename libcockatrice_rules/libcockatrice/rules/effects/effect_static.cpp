@@ -673,24 +673,13 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
             r << QStringLiteral("delayed:ability-line");
         }
     }
-    static const QSet<QString> known = {"Mode",
-                                        "Phase",
-                                        "ValidPlayer",
-                                        "ValidActivatingPlayer",
-                                        "Execute",
-                                        "ThisTurn",
-                                        "NextTurn",
-                                        "RememberObjects",
-                                        "ConditionDefined",
-                                        "ConditionPresent",
-                                        "SubAbility",
-                                        "TriggerDescription",
-                                        "Origin",
-                                        "Destination",
-                                        "ValidCard",
-                                        "RememberNumber",
-                                        "ConditionCompare",
-                                        "Static"};
+    static const QSet<QString> known = {"Mode", "Phase", "ValidPlayer", "ValidActivatingPlayer", "Execute", "ThisTurn",
+                                        "NextTurn", "RememberObjects", "ConditionDefined", "ConditionPresent",
+                                        // The trigger's intervening-if, read by TriggerSpec when the
+                                        // delayed trigger is offered (Card.IsTriggerRemembered and kin).
+                                        "IsPresent", "PresentCompare", "PresentZone", "SubAbility",
+                                        "TriggerDescription", "Origin", "Destination", "ValidCard", "RememberNumber",
+                                        "ConditionCompare", "Static"};
     for (const auto &pair : link.params) {
         if (!isIgnoredParam(pair.first) && !known.contains(pair.first)) {
             r << QStringLiteral("param:DelayedTrigger.") + pair.first;

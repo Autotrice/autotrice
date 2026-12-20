@@ -99,7 +99,8 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
     static const QSet<QString> allowed = {
         "ChangeType", "Origin",          "Destination",     "GainControl", "ValidTgts",
         "Shuffle",    "RememberChanged", "LibraryPosition", "RandomOrder", "UseAllOriginZones",
-        "Tapped",     "Defined",         "TargetMin",       "TargetMax",   "Duration"};
+        "Tapped",     "Defined",         "TargetMin",       "TargetMax",   "Duration",
+        "AtEOT"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     // Defined$ You / Opponent / Player: whose zone is acted on (the caster's, each opponent's, every player's).
     // Q2a: the player an earlier link targeted (Targeted / TargetedController / ParentTarget) and the trigger's
@@ -146,6 +147,11 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
             ability.has(QStringLiteral("GainControl"))) {
             reasons.append(QStringLiteral("param:ChangeZoneAll.Duration"));
         }
+    }
+    // AtEOT$: only a move onto the battlefield leaves permanents for the end step to clean up.
+    if (ability.has(QStringLiteral("AtEOT")) &&
+        (!spec.hasDestination || spec.destination != ZoneMoveSpec::Zone::Battlefield)) {
+        reasons.append(QStringLiteral("param:ChangeZoneAll.AtEOT"));
     }
     // Tapped$ True: the cards enter the battlefield tapped, from a graveyard, exile or hand.
     if (ability.has(QStringLiteral("Tapped")) &&

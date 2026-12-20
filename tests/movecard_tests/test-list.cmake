@@ -629,6 +629,7 @@ set(MOVECARD_STANDARD_TESTS
   swflash_test
   t5_animate_spec_keys_test
   t5_defplayer_selector_forms_test
+  t5_etb_modifiers_a_test
   t5_flow_condition_after_test
   t5_reblame_dotless_params_test
   t5_sel_reblame_trigger_valid_test
