@@ -2748,9 +2748,15 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
             }
             // TriggerAmount$: the reflexive trigger's event carries the number its chain reads as
-            // `TriggerCount$Amount`.
+            // `TriggerCount$Amount`. It is not a remembering: the chain's Remembered stays whatever it carried.
             if (card->getOfferedEventAmount() >= 0) {
                 triggerScope.hasTriggerAmount = true;
+            }
+            // RememberSVarAmount$: the carried number is the reflex chain's remembered amount
+            // (`TriggerRememberAmount`), so it alone marks the chain as remembering a number.
+            if (card->getOfferedEventRememberedAmount() >= 0) {
+                delayedRemembers = true;
+                delayedAmount = card->getOfferedEventRememberedAmount();
             }
         } else if (index == rules::kAttackCostOffer) {
             // OPT-ATTACK-COST: exert the attacker (the cost), then run the static's Trigger$ chain ("when you do").
@@ -8704,7 +8710,8 @@ QString runResolveSegment(SegmentContext &seg,
                     return reason;
                 }
             }
-            int counterTotal = 0; // counters this link really puts or takes off, for RememberAmount
+            int counterTotal = 0;                // counters this link really puts or takes off, for RememberAmount
+            QList<Server_Card *> counteredCards; // permanents that really got counters, for RememberPut
             auto addCounters = [&](Server_Card *permanent, Server_Player *battlefield, int share = 0) {
                 const int shareSigned = share > 0 ? share : signedCount; // a divided share replaces the whole amount
                 if (leaving.contains(permanent)) {
@@ -8726,6 +8733,9 @@ QString runResolveSegment(SegmentContext &seg,
                 step.counterType = type;
                 steps.append(step);
                 counterTotal += qMax(0, landing);
+                if (landing > 0 && !counteredCards.contains(permanent)) {
+                    counteredCards.append(permanent);
+                }
                 return QString();
             };
             QString reason;
@@ -8901,6 +8911,17 @@ QString runResolveSegment(SegmentContext &seg,
                 } else if (!remembered.amount) {
                     remembered.amount = 0;
                 }
+            }
+            // RememberPut$: the permanents that really got counters (a counter prevention can cut it to none), for a
+            // later `Defined$ Remembered` (Goad each creature that had counters put on it this way).
+            if (api == QLatin1String("PutCounterAll") &&
+                link.param(QStringLiteral("RememberPut")).trimmed() == QLatin1String("True")) {
+                for (Server_Card *permanent : std::as_const(counteredCards)) {
+                    if (!remembered.cards.contains(permanent)) {
+                        remembered.cards.append(permanent);
+                    }
+                }
+                remembered.produced = true;
             }
             ++supportedEffects;
         } else if (api == QLatin1String("Token") && (!targeted || tokenOwnerReadsTarget(link))) {
@@ -10104,6 +10125,24 @@ QString runResolveSegment(SegmentContext &seg,
                 Server_CardZone *destZone = owner->getZones().value(step.destination);
                 if (!holderStack || !destZone) {
                     break;
+                }
+                // Mode$ Countered: the spell or ability is countered. Noted while it is still on the stack, so its
+                // facts and caster are the ones the trigger judges; the countering player is the resolving caster.
+                if (game->getAutomateCardEffects()) {
+                    TriggerEvent counteredEvent;
+                    counteredEvent.kind = rules::TriggerSpec::Event::Countered;
+                    counteredEvent.subject = countered;
+                    counteredEvent.subjectZoneChanges = countered->getZoneChanges();
+                    counteredEvent.name = nameOf(countered);
+                    counteredEvent.activeFace = countered->getActiveFace();
+                    counteredEvent.providerId = countered->getProviderId();
+                    counteredEvent.faceDown = countered->getFaceDown();
+                    counteredEvent.controllerId = step.controller->getPlayerId();
+                    counteredEvent.sourceControllerId = caster->getPlayerId();
+                    counteredEvent.turnPlayerId = game->getActivePlayer();
+                    counteredEvent.spell = serverrules::spellFactsOf(library, countered, true);
+                    counteredEvent.facts = counteredEvent.spell.card;
+                    game->noteTriggerEvent(counteredEvent);
                 }
                 ResolveUndoStep undoStep;
                 undoStep.kind = ResolveUndoStep::CounterSpell;

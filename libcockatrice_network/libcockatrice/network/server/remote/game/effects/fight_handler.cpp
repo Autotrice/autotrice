@@ -1,5 +1,7 @@
 // Fight: the resolve side. The support side is libcockatrice/rules/effects/fight.cpp.
 
+#include "../../server.h"
+#include "../../server_room.h"
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
@@ -11,6 +13,7 @@
 #include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
+#include "../server_trigger_offers.h"
 #include "damage_counter_removal.h"
 
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
@@ -29,6 +32,34 @@ namespace
 const QString kFamily = QStringLiteral("Fight");
 
 const QString kMinusCounter = QStringLiteral("M1M1");
+
+/// Mode$ Fight / FightOnce: each creature that fought gets an event of its own (a fight is mutual, CR 701.12).
+/// FightOnce groups the events of one command into a single offer per watcher.
+void noteFight(Server_Card *card, Server_Player *controller)
+{
+    Server_Game *game = controller ? controller->getGame() : nullptr;
+    if (!game || !card || !game->getAutomateCardEffects()) {
+        return;
+    }
+    const rules::CardScriptLibrary *library =
+        game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+    TriggerEvent event;
+    event.subject = card;
+    event.subjectZoneChanges = card->getZoneChanges();
+    event.name = card->getName();
+    event.activeFace = card->getActiveFace();
+    event.providerId = card->getProviderId();
+    event.faceDown = card->getFaceDown();
+    event.controllerId = controller->getPlayerId();
+    event.turnPlayerId = game->getActivePlayer();
+    if (library) {
+        event.facts = serverrules::factsOf(*library, card, true);
+    }
+    event.kind = rules::TriggerSpec::Event::Fight;
+    game->noteTriggerEvent(event);
+    event.kind = rules::TriggerSpec::Event::FightOnce;
+    game->noteTriggerEvent(event);
+}
 
 /// Marks each fighter's damage at once. The lethal pass runs after every link (the damage is planned through
 /// EffectPlanContext::markDamaged), and undo takes the damage back through the ordinary Damage step.
@@ -59,6 +90,8 @@ public:
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
+        noteFight(first.card, first.controller);
+        noteFight(second.card, second.controller);
         for (const Fighter *fighter : {&first, &second}) {
             if (fighter->removesCounters) {
                 removeCounters(*fighter, ges, undoSteps);

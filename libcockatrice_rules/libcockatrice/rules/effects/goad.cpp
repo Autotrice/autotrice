@@ -18,12 +18,17 @@ namespace
 
 QStringList checkGoad(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax"};
+    static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "RememberGoaded"};
     ScriptAbility rest = ability;
     rest.params.removeIf([](const QPair<QString, QString> &pair) {
         return pair.first == QLatin1String("Defined") || pair.first == QLatin1String("Duration");
     });
     QStringList reasons = checkLinkParams(rest, allowed, playerChosen, svars);
+    if (ability.has(QStringLiteral("RememberGoaded")) &&
+        ability.param(QStringLiteral("RememberGoaded")).trimmed() != QLatin1String("True") &&
+        ability.param(QStringLiteral("RememberGoaded")).trimmed() != QLatin1String("False")) {
+        reasons.append(QStringLiteral("param:Goad.RememberGoaded")); // a flag: True remembers, False doesn't
+    }
     if (ability.has(QStringLiteral("Duration")) &&
         ability.param(QStringLiteral("Duration")).trimmed() != QLatin1String("Permanent")) {
         reasons.append(QStringLiteral("param:Goad.Duration"));
