@@ -199,13 +199,17 @@ bool isInteger(const QString &value)
     return ok;
 }
 
-/// S1a2: the effects whose targets another player may pick (TargetingPlayer$).
-bool targetingPlayerApi(const QString &api)
-{
-    return api == QLatin1String("TargetOnly") || api == QLatin1String("DealDamage") ||
-           api == QLatin1String("Destroy") || api == QLatin1String("PutCounter") || api == QLatin1String("Tap") ||
-           api == QLatin1String("GainControl");
-}
+/// T5-TARGET-KEYS: the target keys the shared target reader judges for every API, so no effect's own parameter
+/// list decides them: TargetingPlayer$ / TargetingPlayerControls$ (the picker), TargetsWithDefinedController$,
+/// TargetsWithSameController$ / TargetsWithDifferentControllers$ / TargetsForEachPlayer$ (read from the targets'
+/// controllers) and TargetUnique$ ("another target"). @p shared is false when @p key is not one of them, or when
+/// the API's own family judges it (ChangeZone checks its TargetsWithDefinedController in zone.cpp).
+bool sharedTargetKeySupported(const ScriptAbility &ability,
+                              const QString &key,
+                              const TriggerScope &triggerScope,
+                              bool hasTarget,
+                              bool loneParentTarget,
+                              bool &shared);
 
 /// The effects that act on each of several targets, one arrow per target (TargetMin$ / TargetMax$ above 1).
 bool takesSeveralTargets(const QString &api)
@@ -459,6 +463,62 @@ bool chainTargetPlayerSupported(const ScriptAbility &ability, const QString &who
 bool parentTargetPlayerSupported(const QString &who, bool hasTarget, bool ownTarget, bool loneParentTarget)
 {
     return who == QLatin1String("ParentTarget") && hasTarget && !ownTarget && loneParentTarget;
+}
+
+/// T5-TARGET-KEYS: the target keys the shared target reader judges for every API, so no effect's own parameter
+/// list decides them: TargetingPlayer$ / TargetingPlayerControls$ (the picker), TargetsWithDefinedController$,
+/// TargetsWithSameController$ / TargetsWithDifferentControllers$ / TargetsForEachPlayer$ (read from the targets'
+/// controllers) and TargetUnique$ ("another target"). @p shared is false when @p key is not one of them, or when
+/// the API's own family judges it (ChangeZone checks its TargetsWithDefinedController in zone.cpp).
+bool sharedTargetKeySupported(const ScriptAbility &ability,
+                              const QString &key,
+                              const TriggerScope &triggerScope,
+                              bool hasTarget,
+                              bool loneParentTarget,
+                              bool &shared)
+{
+    shared = true;
+    const bool trueFlag = ability.param(key).trimmed() == QLatin1String("True");
+    if (key == QLatin1String("TargetingPlayer") || key == QLatin1String("TargetingPlayerControls")) {
+        // S1a2: another player picks the target. The server asks that player through the pick prompt, whatever
+        // the effect, so the chooser only has to be a player form the resolver reads.
+        const QString who = ability.param(QStringLiteral("TargetingPlayer")).trimmed();
+        bool ok =
+            ability.has(QStringLiteral("ValidTgts")) && !who.isEmpty() &&
+            (definedPlayerSupported(who, triggerScope) || chainTargetPlayerSupported(ability, who, hasTarget) ||
+             parentTargetPlayerSupported(who, hasTarget, ability.has(QStringLiteral("ValidTgts")), loneParentTarget));
+        if (key == QLatin1String("TargetingPlayerControls") &&
+            (!trueFlag || !ability.has(QStringLiteral("TargetingPlayer")))) {
+            ok = false;
+        }
+        return ok;
+    }
+    if (key == QLatin1String("TargetsWithDefinedController")) {
+        if (ability.api == QLatin1String("ChangeZone") || !ability.has(QStringLiteral("ValidTgts"))) {
+            shared = false;
+            return false;
+        }
+        const QString who = ability.param(key).trimmed();
+        return definedPlayerSupported(who, triggerScope) || chainTargetPlayerSupported(ability, who, hasTarget) ||
+               parentTargetPlayerSupported(who, hasTarget, true, loneParentTarget);
+    }
+    if (key == QLatin1String("TargetsForEachPlayer") || key == QLatin1String("TargetsWithSameController") ||
+        key == QLatin1String("TargetsWithDifferentControllers")) {
+        if (!ability.has(QStringLiteral("ValidTgts")) && !takesSeveralTargets(ability.api)) {
+            shared = false;
+            return false;
+        }
+        return trueFlag;
+    }
+    if (key == QLatin1String("TargetUnique")) {
+        if (!ability.has(QStringLiteral("ValidTgts"))) {
+            shared = false;
+            return false;
+        }
+        return trueFlag;
+    }
+    shared = false;
+    return false;
 }
 
 /// Whether the trigger's event carries the object a `Triggered<Object>$` / `TriggerObjects<...>$` count reads.
@@ -1486,63 +1546,12 @@ void checkParams(const ScriptAbility &ability,
             }
             continue;
         }
-        if (key == QLatin1String("TargetUnique") && ability.has(QStringLiteral("ValidTgts"))) {
-            // TARGET-UNIQUE: "another target"; the server leaves out and refuses what an earlier link of the same spell
-            // or ability already targets, when it reads each link's targets.
-            if (value.trimmed() != QLatin1String("True")) {
-                reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
-            }
-            continue;
-        }
-        if (key == QLatin1String("TargetsForEachPlayer") && ability.has(QStringLiteral("ValidTgts")) &&
-            takesSeveralTargets(ability.api)) {
-            // At most one target per player: read like TargetsWithDifferentControllers when the targets are read.
-            if (value.trimmed() != QLatin1String("True")) {
-                reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
-            }
-            continue;
-        }
-        if ((key == QLatin1String("TargetingPlayer") || key == QLatin1String("TargetingPlayerControls")) &&
-            targetingPlayerApi(ability.api)) {
-            // S1a2: another player picks the target. The server asks that player with the pick prompt when the
-            // spell or ability resolves (readLinkTargets); the chooser must be a player form it can name.
-            const QString who = ability.param(QStringLiteral("TargetingPlayer")).trimmed();
-            bool ok = ability.has(QStringLiteral("ValidTgts")) && !who.isEmpty();
-            if (ok) {
-                const PlayerSpec named = PlayerSpec::parse(who);
-                ok = named.kind == PlayerSpec::Kind::Opponents ||
-                     (named.usesTriggered() && definedPlayerSupported(who, triggerScope));
-            }
-            if (key == QLatin1String("TargetingPlayerControls") && value.trimmed() != QLatin1String("True")) {
-                ok = false;
-            }
-            if (key == QLatin1String("TargetingPlayerControls") && !ability.has(QStringLiteral("TargetingPlayer"))) {
-                ok = false;
-            }
-            if (!ok) {
-                reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
-            }
-            continue;
-        }
-        if (key == QLatin1String("TargetsWithDefinedController") && ability.api != QLatin1String("ChangeZone") &&
-            ability.has(QStringLiteral("ValidTgts"))) {
-            // Every target is controlled by the named player. The server resolves the player from the offered
-            // trigger's record when it reads the targets (readLinkTargets), so a form that needs a trigger record is
-            // accepted only where this trigger's event fills it; ChangeZone checks its own (zone_move_spec).
-            const QString who = value.trimmed();
-            const PlayerSpec named = PlayerSpec::parse(who);
-            const bool pure = named.kind == PlayerSpec::Kind::You || named.kind == PlayerSpec::Kind::Opponents ||
-                              named.kind == PlayerSpec::Kind::Each;
-            if (!(pure || (named.usesTriggered() && definedPlayerSupported(who, triggerScope)))) {
-                reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
-            }
-            continue;
-        }
-        if ((key == QLatin1String("TargetsWithSameController") ||
-             key == QLatin1String("TargetsWithDifferentControllers")) &&
-            takesSeveralTargets(ability.api)) {
-            // Checked when the targets are read (findTargets).
-            if (value.trimmed() != QLatin1String("True")) {
+        bool sharedTargetKey = false;
+        const bool sharedTargetKeyOk =
+            sharedTargetKeySupported(ability, key, triggerScope, hasTarget, loneParentTarget, sharedTargetKey);
+        if (sharedTargetKey) {
+            // T5-TARGET-KEYS: judged once for every API by the shared target reader (see the helper).
+            if (!sharedTargetKeyOk) {
                 reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
             }
             continue;
@@ -2276,6 +2285,14 @@ static void settleRegisteredReasons(const ScriptAbility &ability,
             // ACTOR-PARAMS: a family that reads its own parameter loop (dice, delayed triggers) leaves the acting
             // player to the shared reader, which judges it with the chain's context (see actorParamSupported).
             settled = actorParamSupported(ability, what, ability.param(what), playerChosen, triggerScope, hasTarget);
+        }
+        if (!settled) {
+            // T5-TARGET-KEYS: a family's parameter list no longer decides a key the shared target reader judges
+            // (TargetingPlayer$, TargetsForEachPlayer$, ...): its "unknown parameter" reason goes when the shared
+            // judgment reads this form. Keys the shared reader can't read yet keep the family's reason.
+            bool shared = false;
+            settled =
+                sharedTargetKeySupported(ability, what, triggerScope, hasTarget, loneParentTarget, shared) && shared;
         }
         if (settled) {
             reasons.removeAt(i);
