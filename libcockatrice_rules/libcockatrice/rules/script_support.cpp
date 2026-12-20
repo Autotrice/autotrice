@@ -787,6 +787,17 @@ const QSet<QString> &computedAmountParams()
     return params;
 }
 
+/// Amount parameters registered effect families read through the same amount reader as the built-in ones, so an
+/// `expr:<api>.<key>` they raise without the face's SVars can be re-judged. A Cost or a gate name is not here: the
+/// resolver does not read those as amounts.
+const QSet<QString> &registeredAmountParams()
+{
+    static const QSet<QString> params = {"Amount",     "MaxRepeat", "Num",       "NumCopies",    "NumTurns",
+                                         "PeekAmount", "ScryNum",   "SetPower",  "SetToughness", "LibraryPosition",
+                                         "ChangeNum",  "NumPhases", "Multiplier"};
+    return params;
+}
+
 /// BLOCKER-ATTRIBUTION: names what really blocks a value (`count:<head>`, `count-math:<op>`, `valid:<part>`) when the
 /// reader knows it, so the audit groups by missing reader and not by API; else @p fallback. `svar-missing:` is no root
 /// cause: a keyword amount (`Double`) reads as one.
@@ -851,15 +862,18 @@ static bool readsComputedAmount(const ScriptAbility &ability, const QString &key
            registeredAmount || tokenAmount;
 }
 
-/// True when the non-integer amount @p value of @p key is one the server computes at resolve time.
+/// True when the non-integer amount @p value of @p key is one the server computes at resolve time. @p keyIsAmount
+/// says the caller already knows @p key is an amount (it re-judges a registered family's `expr:` reason), so the
+/// built-in key list is not consulted.
 bool amountIsComputable(const ScriptAbility &ability,
                         const QString &key,
                         const QString &value,
                         const QMap<QString, QString> *svars,
                         const TriggerScope &triggerScope,
-                        bool hasTarget)
+                        bool hasTarget,
+                        bool keyIsAmount = false)
 {
-    if (!svars || !readsComputedAmount(ability, key)) {
+    if (!svars || (!keyIsAmount && !readsComputedAmount(ability, key))) {
         return false;
     }
     const CountExpr expr = CountExpr::parseAmount(value, *svars);
@@ -902,6 +916,82 @@ bool targetBoundIsComputable(const ScriptAbility &ability, const QString &value,
     }
     const CountExpr expr = CountExpr::parseAmount(value, *svars);
     return expr.isSupported() && !expr.usesTarget();
+}
+
+/// COST-ANNOUNCE: the X a cost asks for is read from the payment (`Count$xPaid`), so a bound on it changes nothing
+/// the effect does when the server can count it.
+bool xBoundIsReadable(const QString &value,
+                      const QMap<QString, QString> *svars,
+                      const TriggerScope &triggerScope,
+                      bool hasTarget)
+{
+    if (isInteger(value)) {
+        return true;
+    }
+    const CountExpr bound = svars ? CountExpr::parseAmount(value, *svars) : CountExpr();
+    return bound.isSupported() && triggerValuesAvailable(bound, triggerScope) && (!bound.usesTarget() || hasTarget);
+}
+
+/// COST-ANNOUNCE: `Announce$ <names>` names the values the player announces while paying a cost. The effect reads
+/// them through their SVars, which the server resolves: a name is readable when it is the paid `X` or an SVar
+/// holding a real count (not a `Number$0` placeholder only the announce itself fills). The paid X exists only when
+/// the cost charges one: X mana or X life (server_mana); a `Sac<X/...>` or `Exile<...X>` part is not recorded.
+bool announceIsReadable(const ScriptAbility &ability,
+                        const QMap<QString, QString> *svars,
+                        const TriggerScope &triggerScope,
+                        bool hasTarget)
+{
+    if (!svars) {
+        return false;
+    }
+    const QStringList names =
+        ability.param(QStringLiteral("Announce")).split(QRegularExpression(QStringLiteral("[,;]")), Qt::SkipEmptyParts);
+    if (names.isEmpty()) {
+        return false;
+    }
+    for (const QString &raw : names) {
+        const QString name = raw.trimmed();
+        if (name.isEmpty()) {
+            return false;
+        }
+        const CountExpr announced = CountExpr::parseAmount(name, *svars);
+        if (!announced.isSupported() || !triggerValuesAvailable(announced, triggerScope) ||
+            (announced.usesTarget() && !hasTarget)) {
+            return false;
+        }
+        if (name.compare(QLatin1String("X"), Qt::CaseInsensitive) == 0) {
+            if (ability.has(QStringLiteral("Cost"))) {
+                const Cost cost = Cost::parse(ability.param(QStringLiteral("Cost")));
+                if (cost.mana.xCount() == 0 && cost.lifeXCount() == 0) {
+                    return false;
+                }
+            }
+        } else if (announced.usesCastTimeValue()) {
+            return false; // the placeholder is filled by the announce, which the server does not ask for
+        }
+    }
+    return true;
+}
+
+/// COST-ANNOUNCE: `AnnounceType$` says what the announced value is. A type or colour announced for the effect is
+/// read as `ChosenType` / `ChosenColor`, a choice the server cannot ask for while casting; a number is the X the
+/// cost charged when the cost has one; any other hint changes nothing the effect does.
+bool announceTypeIsReadable(const ScriptAbility &ability)
+{
+    const QString type = ability.param(QStringLiteral("AnnounceType")).trimmed();
+    if (type.isEmpty()) {
+        return false;
+    }
+    if (!type.contains(QLatin1String("Type")) && !type.contains(QLatin1String("Color"))) {
+        return type != QLatin1String("ChooseNumber") ||
+               Cost::parse(ability.param(QStringLiteral("Cost"))).mana.xCount() > 0;
+    }
+    for (const auto &pair : ability.params) {
+        if (pair.second.contains(QLatin1String("ChosenType")) || pair.second.contains(QLatin1String("ChosenColor"))) {
+            return false;
+        }
+    }
+    return true;
 }
 
 /// DISCARD-DEFINED: the card set a `Discard | Mode$ Defined` link names, as the server's discard arm reads it.
@@ -1165,12 +1255,9 @@ void checkParams(const ScriptAbility &ability,
             // X-BOUNDS: a bound on the X a cost asks the player to announce. X is read from the payment
             // (Count$xPaid), so a bound the server can count changes nothing the effect does; one it can't read
             // keeps the link manual.
-            if (!isInteger(value)) {
+            if (!xBoundIsReadable(value, svars, triggerScope, hasTarget)) {
                 const CountExpr bound = svars ? CountExpr::parseAmount(value, *svars) : CountExpr();
-                if (!bound.isSupported() || !triggerValuesAvailable(bound, triggerScope) ||
-                    (bound.usesTarget() && !hasTarget)) {
-                    appendRootCauses(reasons, bound.unsupported, QStringLiteral("expr:%1.%2").arg(ability.api, key));
-                }
+                appendRootCauses(reasons, bound.unsupported, QStringLiteral("expr:%1.%2").arg(ability.api, key));
             }
             continue;
         }
@@ -1895,6 +1982,46 @@ static void settleRegisteredReasons(const ScriptAbility &ability,
         if (settled) {
             reasons.removeAt(i);
         }
+    }
+}
+
+/// COST-ANNOUNCE: drops the reasons about the parameters that shape how a cost's value is announced or paid. The
+/// server records the paid X and asks nothing else, so these change nothing an effect does when their value is one
+/// it reads. Reason names end in the key (`param:<api>.Key`, `token-param:Key`, `expr:<api>.Key`).
+void dropCostAnnounceReasons(const ScriptAbility &ability,
+                             QStringList &reasons,
+                             const QMap<QString, QString> *svars,
+                             const TriggerScope &triggerScope,
+                             bool hasTarget)
+{
+    const auto namesKey = [](const QString &reason, const QString &key) {
+        const qsizetype cut = qMax(reason.lastIndexOf(QLatin1Char('.')), reason.lastIndexOf(QLatin1Char(':')));
+        return reason.mid(cut + 1) == key;
+    };
+    const auto drop = [&](const QString &key) {
+        for (qsizetype i = reasons.size() - 1; i >= 0; --i) {
+            if (namesKey(reasons.at(i), key)) {
+                reasons.removeAt(i);
+            }
+        }
+    };
+    if (ability.has(QStringLiteral("XColor"))) {
+        drop(QStringLiteral("XColor")); // only how the X is paid; the effect reads the number
+    }
+    if (ability.param(QStringLiteral("LockInText")).trimmed() == QLatin1String("True")) {
+        drop(QStringLiteral("LockInText")); // the line's text is printed elsewhere
+    }
+    for (const char *key : {"XMin", "XMax"}) {
+        if (ability.has(QLatin1String(key)) &&
+            xBoundIsReadable(ability.param(QLatin1String(key)), svars, triggerScope, hasTarget)) {
+            drop(QLatin1String(key));
+        }
+    }
+    if (ability.has(QStringLiteral("Announce")) && announceIsReadable(ability, svars, triggerScope, hasTarget)) {
+        drop(QStringLiteral("Announce"));
+    }
+    if (ability.has(QStringLiteral("AnnounceType")) && announceTypeIsReadable(ability)) {
+        drop(QStringLiteral("AnnounceType"));
     }
 }
 
@@ -3970,8 +4097,26 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
             }
             checkParams(gateOnly, {}, registeredReasons, playerChosen, svars, triggerScope, hasTarget);
         }
+        // T5A-EXPR-REGISTERED: a family checks the link without the face's SVars, the trigger's scope or the
+        // chain's target, so it refuses every non-integer amount, and the patches above lift them one API at a
+        // time. Re-judge every `expr:<api>.<key>` it raised with that context, whichever family named it.
+        if (svars) {
+            const QString prefix = QStringLiteral("expr:%1.").arg(ability.api);
+            for (qsizetype i = registeredReasons.size(); i-- > 0;) {
+                const QString &reason = registeredReasons[i];
+                if (!reason.startsWith(prefix)) {
+                    continue;
+                }
+                const QString key = reason.mid(prefix.size());
+                if (registeredAmountParams().contains(key) &&
+                    amountIsComputable(ability, key, ability.param(key), svars, triggerScope, hasTarget, true)) {
+                    registeredReasons.removeAt(i);
+                }
+            }
+        }
         reasons.append(registeredReasons);
         reasons.append(triggeredReasons);
+        dropCostAnnounceReasons(ability, reasons, svars, triggerScope, hasTarget);
         return attributedZoneReasons(reasons);
     }
     if (ability.api == QLatin1String("Craft")) {
@@ -3993,6 +4138,7 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
         checkTargets(ability, reasons);
         reasons.append(triggeredReasons);
     }
+    dropCostAnnounceReasons(ability, reasons, svars, triggerScope, hasTarget);
     return attributedZoneReasons(reasons);
 }
 
@@ -4380,6 +4526,12 @@ bool isIgnoredParam(const QString &key)
                                           // activated (server_abilities.cpp); values judged by ActivationRestriction
                                           "ActivationLimit", "SorcerySpeed", "Exhaust", "PowerUp", "Activation",
                                           "Boast", "GameActivationLimit", "ActivationPhases", "ActivationFirstCombat",
+                                          // ABILITY-HEADER: how a spell is cast or an ability activated, not what its
+                                          // effect does. NonBasicSpell marks the alternate (cleave) line of a spell,
+                                          // AlternateCost a second way to pay an activated cost (the printed cost is
+                                          // still paid), and Forecast the hand/upkeep ability (CardScript::parse writes
+                                          // its timing as the activation keys the server enforces).
+                                          "NonBasicSpell", "AlternateCost", "Forecast",
                                           // RING-VENTURE: a dungeon room's name and the rooms it leads to,
                                           // read by the Venture handler from the dungeon token script
                                           "RoomName", "NextRoom"};

@@ -85,6 +85,11 @@ struct KeywordRemoval
     static KeywordRemoval parse(const ScriptAbility &ability);
 };
 
+/// CONT-REMOVE-KEYWORD: whether a `RemoveKeywords$` / Debuff entry @p lost takes @p keyword away. An exact name does;
+/// a bare `Protection` or `Ward` also takes every parameterised form (`Protection from black`, `Ward:2`), because
+/// Forge writes the family name when the whole family goes.
+bool keywordRemovalMatches(const QString &lost, const QString &keyword);
+
 /**
  * ZONE-KEYWORDS: what one `S:Mode$ Continuous | AffectedZone$ Hand | AddKeyword$ Cycling:<cost>` line grants to
  * the cards in a player's hand. Only plain `Cycling:<cost>` and `Miracle:<cost>` are read: the server asks for them
