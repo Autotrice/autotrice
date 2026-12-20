@@ -121,9 +121,24 @@ CarriedObjects carriedObjects(const QString &value)
 
 QStringList checkImmediateTrigger(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"Execute",          "ConditionDefined", "ConditionPresent",
-                                          "ConditionCompare", "RememberObjects",  "TriggerAmount"};
+    static const QSet<QString> allowed = {"Execute",           "ConditionDefined", "ConditionPresent",
+                                          "ConditionCompare",  "RememberObjects",  "TriggerAmount",
+                                          "RememberSVarAmount"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+
+    if (ability.has(QStringLiteral("RememberSVarAmount"))) {
+        // REMEMBER-SVAR: the number an SVar holds is carried into the reflexive trigger as its RememberedNumber
+        // (`Count$TriggerRememberAmount`). Only an amount the server can work out is read, and one number at a time.
+        const QString name = ability.param(QStringLiteral("RememberSVarAmount")).trimmed();
+        bool literal = false;
+        name.toInt(&literal);
+        if (name.isEmpty() || (!literal && (!svars || !CountExpr::parseAmount(name, *svars).isSupported()))) {
+            reasons.append(QStringLiteral("param:ImmediateTrigger.RememberSVarAmount"));
+        }
+        if (ability.has(QStringLiteral("TriggerAmount"))) {
+            reasons.append(QStringLiteral("param:ImmediateTrigger.RememberSVarAmount"));
+        }
+    }
 
     const QString execute = ability.param(QStringLiteral("Execute")).trimmed();
     if (execute.isEmpty()) {

@@ -1224,7 +1224,17 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
         const QString asked = cmd.has_event_resume_code()
                                   ? QString::fromStdString(cmd.event_resume_code()).trimmed().toUpper()
                                   : QString();
-        eventCode = asked.isEmpty() ? Server_PrereleaseStore::generateCode() : asked;
+        if (!asked.isEmpty()) {
+            // Resuming a code a live lobby still uses would fork one event record between two events.
+            if (server->getPrereleasePools().codeInUse(asked)) {
+                return Response::RespContextError;
+            }
+            eventCode = asked;
+        } else {
+            do {
+                eventCode = Server_PrereleaseStore::generateCode();
+            } while (server->getPrereleasePools().codeInUse(eventCode));
+        }
     }
     // The Commander limited preset carries the event's deck construction rules.
     CommanderLimitedConfig commanderLimited;

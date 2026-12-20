@@ -497,8 +497,13 @@ void Server_DraftEvent::storePools()
             Server_PrereleasePools::Status status = pools.submit(gameId, name, pool, &why);
             if (status == Server_PrereleasePools::Status::AlreadySubmitted) {
                 // The draft's pool is authoritative over a pool a player submitted by hand before it finished.
-                pools.clear(gameId, hostName, name);
+                // Clear as the event's actual host: the lobby's host may have changed since it was created.
+                pools.clear(gameId, pools.hostOf(gameId), name);
                 status = pools.submit(gameId, name, pool, &why);
+            }
+            if (status != Server_PrereleasePools::Status::Ok) {
+                qWarning("draft pool for %s not stored (%d): %s", qPrintable(name), static_cast<int>(status),
+                         qPrintable(why));
             }
         }
     }

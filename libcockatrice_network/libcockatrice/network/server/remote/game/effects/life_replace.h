@@ -8,12 +8,14 @@
 
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_counter.h"
 #include "../server_effect_statics.h"
 #include "../server_game.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
 #include "replacement_order.h"
 
+#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
@@ -21,6 +23,30 @@
 
 namespace effectsupport
 {
+
+/// Whether a replacement line's gate (@p condition) holds for @p controller now, judged from the board it sees.
+/// Unconditional lines are Yes. Unknown when it can't be measured: the caller then leaves the change alone.
+inline rules::Match lifeReplacementCondition(const rules::StaticCondition &condition,
+                                             const rules::CardFace &face,
+                                             const QList<Server_Player *> &players,
+                                             const Server_Player *controller,
+                                             const Server_Card *source,
+                                             const rules::CardScriptLibrary &library)
+{
+    if (!condition.conditional) {
+        return rules::Match::Yes;
+    }
+    Server_Game *game = controller ? controller->getGame() : nullptr;
+    if (!game) {
+        return rules::Match::Unknown;
+    }
+    rules::BoardView board = serverrules::buildBoard(players, library, controller, source,
+                                                     serverrules::anyTypeChangingStatic(players, library));
+    if (const Server_Counter *life = controller->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
+        board.yourLife = life->getCount();
+    }
+    return condition.evaluate(condition.measure(board, face.svars));
+}
 
 /// The life @p gainer really gains when @p amount is gained: every face-up, phased-in battlefield permanent's
 /// LifeGainAmountLine about its holder gaining life applies (CR 616.1). When a line the server can't apply (an
@@ -51,6 +77,8 @@ inline int replacedLifeGain(const rules::CardScriptLibrary &library,
         return true;
     };
     QList<Line> lines;
+    const Server_Card *unknown = nullptr;
+    bool prevented = false;
     for (Server_Player *holder : players) {
         const Server_CardZone *table = holder->getZones().value(ZoneNames::TABLE);
         for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
@@ -64,16 +92,26 @@ inline int replacedLifeGain(const rules::CardScriptLibrary &library,
                     continue;
                 }
                 if (spec.kind == rules::ReplacementSpec::LifeGainAmountLine) {
-                    if (holder == gainer) {
-                        lines.append({spec.lifeGain.add, spec.lifeGain.multiplier, 0,
-                                      QStringLiteral("%1x%2+%3").arg(spec.lifeGain.multiplier).arg(spec.lifeGain.add),
-                                      permanent});
+                    const rules::ReplacementSpec::LifeGainAmount &gain = spec.lifeGain;
+                    // A `You` line is about its holder's gain, an `Opponent` line about anyone else's, and a line
+                    // with no player filter about every gain.
+                    if ((gain.you && holder != gainer) || (gain.opponent && holder == gainer)) {
+                        continue;
+                    }
+                    const rules::Match condition =
+                        lifeReplacementCondition(gain.condition, *face, players, holder, permanent, library);
+                    if (condition == rules::Match::Unknown) {
+                        unknown = unknown ? unknown : permanent;
+                    } else if (condition == rules::Match::Yes) {
+                        if (gain.prevent) {
+                            prevented = true;
+                        } else {
+                            lines.append({gain.add, gain.multiplier, 0,
+                                          QStringLiteral("%1x%2+%3").arg(gain.multiplier).arg(gain.add), permanent});
+                        }
                     }
                 } else if (spec.kind == rules::ReplacementSpec::Unsupported && couldNameGainer(r, holder)) {
-                    if (unknownReplacer) {
-                        *unknownReplacer = permanent;
-                    }
-                    return amount;
+                    unknown = unknown ? unknown : permanent;
                 }
             }
         }
@@ -85,13 +123,19 @@ inline int replacedLifeGain(const rules::CardScriptLibrary &library,
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*source.face, r);
                 if ((spec.events & rules::ReplacementSpec::LifeGainEvent) &&
                     spec.kind != rules::ReplacementSpec::Inert && couldNameGainer(r, source.controller)) {
-                    if (unknownReplacer) {
-                        *unknownReplacer = source.card;
-                    }
-                    return amount; // an Effect's line is never applied
+                    unknown = unknown ? unknown : source.card; // an Effect's line is never applied
                 }
             }
         }
+    }
+    if (unknown) {
+        if (unknownReplacer) {
+            *unknownReplacer = unknown;
+        }
+        return amount;
+    }
+    if (prevented) {
+        return 0; // "that player gains no life instead"
     }
     if (lines.isEmpty()) {
         return amount;
@@ -130,19 +174,71 @@ inline int replacedLifeLoss(const rules::CardScriptLibrary &library,
         return amount;
     }
     int floor = 0;
+    int doublers = 0;
     bool any = false;
+    bool prevented = false;
     const Server_Card *unknown = nullptr;
     // Each line applies once and all of them limit the same loss, so the highest floor is the result (the order the
-    // player picks cannot change it).
+    // player picks cannot change it). A doubling line multiplies the loss; the affected player picks the order of the
+    // replacements (CR 616.1), and the one that keeps the most life is every doubling before the floor.
     const auto consider = [&](const rules::CardFace &face, const rules::ScriptAbility &r, const Server_Player *holder,
                               const Server_Card *card) {
         const rules::ReplacementSpec spec = rules::cachedReplacementSpec(face, r);
         if (!(spec.events & rules::ReplacementSpec::LifeLossEvent) || spec.isInert()) {
             return;
         }
+        if (spec.kind == rules::ReplacementSpec::LifeReducedLine && spec.lifeReduced.preventAll) {
+            const Server_Game *game = loser->getGame();
+            if (holder != loser || (spec.lifeReduced.damageOnly && !isDamage) ||
+                (spec.lifeReduced.monarchOnly &&
+                 (!game || game->getDesignationHolder(Command_SetDesignation::MONARCH) != holder->getPlayerId()))) {
+                return;
+            }
+            // #1976: a gated line (IsPresent$, CheckSVar$ ...) applies only while its gate holds.
+            const rules::Match condition =
+                lifeReplacementCondition(spec.lifeReduced.condition, face, players, holder, card, library);
+            if (condition == rules::Match::Unknown) {
+                unknown = unknown ? unknown : card;
+                return;
+            }
+            if (condition != rules::Match::Yes) {
+                return;
+            }
+            prevented = true;
+            return;
+        }
+        if (spec.kind == rules::ReplacementSpec::LifeReducedLine && spec.lifeReduced.doubles) {
+            // "If an opponent would lose life during your turn": the holder is not the loser and it is their turn.
+            const Server_Game *game = loser->getGame();
+            if (holder == loser ||
+                (spec.lifeReduced.yourTurn && (!game || game->getActivePlayer() != holder->getPlayerId()))) {
+                return;
+            }
+            const rules::Match condition =
+                lifeReplacementCondition(spec.lifeReduced.condition, face, players, holder, card, library);
+            if (condition == rules::Match::Unknown) {
+                unknown = unknown ? unknown : card;
+                return;
+            }
+            if (condition != rules::Match::Yes) {
+                return;
+            }
+            ++doublers;
+            return;
+        }
         if (spec.kind == rules::ReplacementSpec::LifeReducedLine) {
             if (holder != loser || (spec.lifeReduced.damageOnly && !isDamage) ||
                 loser->getLifeTotal() < spec.lifeReduced.minLife) {
+                return;
+            }
+            // IsPresent$ and the like: judged from the line holder's side of the board.
+            const rules::Match condition =
+                lifeReplacementCondition(spec.lifeReduced.condition, face, players, holder, card, library);
+            if (condition == rules::Match::Unknown) {
+                unknown = unknown ? unknown : card;
+                return;
+            }
+            if (condition != rules::Match::Yes) {
                 return;
             }
             any = true;
@@ -177,10 +273,17 @@ inline int replacedLifeLoss(const rules::CardScriptLibrary &library,
         }
         return amount;
     }
-    if (!any) {
-        return amount;
+    if (prevented) {
+        return 0; // "damage doesn't cause you to lose life"
     }
-    return qMin(amount, qMax(0, loser->getLifeTotal() - floor));
+    qint64 total = amount;
+    for (int i = 0; i < doublers; ++i) {
+        total = qMin<qint64>(total * 2, 1000000000);
+    }
+    if (!any) {
+        return int(total);
+    }
+    return int(qMin<qint64>(total, qMax(0, loser->getLifeTotal() - floor)));
 }
 
 } // namespace effectsupport

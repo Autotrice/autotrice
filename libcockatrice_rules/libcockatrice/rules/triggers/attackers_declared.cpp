@@ -9,6 +9,7 @@
 // those at the same target); CheckSVar$ / IsPresent$ are the shared gate in trigger_spec.cpp.
 
 #include "../trigger_mode.h"
+#include "event_params.h"
 
 namespace rules
 {
@@ -25,6 +26,7 @@ void parseAttackersDeclared(const ScriptAbility &trigger, TriggerSpec &spec)
     spec.selfOnly = spec.attacks.selfOnly;
     spec.validCard = spec.attacks.attackers;
     spec.unsupported.append(spec.attacks.unsupported);
+    eventparams::readDesignation(trigger, spec);
 }
 
 bool declaredMatches(const TriggerSpec &spec, const TriggerContext &context)
@@ -34,6 +36,9 @@ bool declaredMatches(const TriggerSpec &spec, const TriggerContext &context)
         return false;
     }
     if (attacks.attackingPlayer == AttacksSpec::Who::Opponent && context.facts.youControl) {
+        return false;
+    }
+    if (attacks.attackingPlayer == AttacksSpec::Who::EnchantedBy && !context.attackerControllerIsEnchantedPlayer) {
         return false;
     }
     if (!attacks.attacked.any) {
@@ -47,6 +52,8 @@ bool declaredMatches(const TriggerSpec &spec, const TriggerContext &context)
         facts.hasMoreLifeThanYou = context.attackedHasMoreLifeThanYou;
         facts.enchantedByYou = context.attackedEnchantedByYou;
         facts.isEffectSource = context.attackedIsEffectSource;
+        facts.isPoisoned = context.attackedIsPoisoned;
+        facts.hasInitiative = context.attackedHasInitiative;
         if (!attacks.attacked.accepts(facts)) {
             return false;
         }

@@ -95,7 +95,7 @@ struct CardFacts;
 struct SpellFacts;
 struct TurnCounters;
 struct TurnDamage;
-class TurnHistory;
+struct TurnHistory;
 } // namespace rules
 namespace serverrules
 {
@@ -550,6 +550,8 @@ public:
     /// it resets with the turn). noteLandPlayed returns the new count; it counts nothing with automation off.
     serverrules::PlayPermissionBook &getPlayBook();
     int noteLandPlayed(int playerId);
+    /// Takes back the latest land play noted for @p playerId this turn (a permitted land play taken back).
+    void forgetLandPlayed(int playerId);
     /// DAMAGED-BY: remembers for the rest of the turn that @p source damaged @p victim.
     void noteDamagedBy(QPair<quintptr, int> victim, QPair<quintptr, int> source);
     /// Tallies a DamageDone event for the turn-history damage counts.

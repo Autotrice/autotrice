@@ -1090,6 +1090,48 @@ TEST(ScriptSupport, CardEffectsWithoutArrowOrDefinedActOnSelf)
     EXPECT_TRUE(s.abilities[4].supported) << "Choices$ picks its own subject (COUNTERS-DEFINED)";
 }
 
+TEST(ScriptSupport, ValidTgtsOnEffectsThatActOnAPlayerOrTheirSubjects)
+{
+    // TGT-VALIDTGTS-ON-UNTARGETED: Investigate and Blight name one player with ValidTgts$; that player makes the
+    // token / chooses the creature to blight.
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Investigate | ValidTgts$ Player")).isEmpty());
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Blight | Num$ 2 | ValidTgts$ Opponent")).isEmpty());
+    // A card target, or a Defined$ beside it, is not the same subject.
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Investigate | ValidTgts$ Creature")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ Investigate | ValidTgts$ Player | Defined$ You")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ Blight | Num$ 1 | ValidTgts$ Opponent | Defined$ You")).isEmpty());
+    // SacrificeAll: Defined$ Targeted and a card ValidTgts$ name the same permanent (its controller sacrifices it).
+    EXPECT_TRUE(
+        checkAbilityLink(ScriptAbility::parse("SP$ SacrificeAll | Defined$ Targeted | ValidTgts$ Creature")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ SacrificeAll | Defined$ Targeted | ValidTgts$ Player")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ SacrificeAll | Defined$ ParentTarget | ValidTgts$ Creature"))
+            .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ SacrificeAll | ValidCards$ Creature | ValidTgts$ Creature"))
+                     .isEmpty());
+}
+
+TEST(ScriptSupport, ChangeTextBehindATargetedParentReadsItsTarget)
+{
+    CardFace spray;
+    spray.abilities.append(ScriptAbility::parse("SP$ GenericChoice | ValidTgts$ Card | Choices$ ChangeColor"));
+    spray.svars.insert("ChangeColor", "DB$ ChangeText | Defined$ ParentTarget | ChangeColorWord$ Choose Choose | "
+                                      "Duration$ Permanent");
+    const FaceSupport s = checkSupport(spray);
+    EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(", ").toStdString();
+    // The same link with no targeted parent has nothing to read.
+    CardFace orphan;
+    orphan.abilities.append(ScriptAbility::parse(
+        "SP$ ChangeText | Defined$ ParentTarget | ChangeColorWord$ Choose Choose | Duration$ Permanent"));
+    const FaceSupport o = checkSupport(orphan);
+    EXPECT_FALSE(o.abilities[0].supported);
+    EXPECT_TRUE(o.abilities[0].reasons.contains("defined:ChangeText.ParentTarget-without-target"))
+        << o.abilities[0].reasons.join(", ").toStdString();
+}
+
 namespace
 {
 CardFacts known(const QStringList &types, bool youControl = true)

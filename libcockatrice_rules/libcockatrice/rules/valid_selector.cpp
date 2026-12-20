@@ -171,9 +171,9 @@ const QSet<QString> &subtypeProps()
         "Wizard", "Snake", "Dragon", "Angel", "Demon", "Beast", "Cat", "Rogue", "Cleric", "Dwarf", "Skeleton", "Rat",
         "Insect", "Hydra", "Horror", "Giant", "Eldrazi", "Faerie", "Pirate", "Dog", "Fish", "Illusion", "Ogre", "Orc",
         "Phyrexian", "Plant", "Treefolk", "Vedalken", "Coward", "Glimmer", "Ox", "Scion", "Wall", "Equipment", "Aura",
-        "Vehicle", "Treasure", "Food", "Clue", "Saga", "Shapeshifter", "Druid", "Shaman", "Warlock", "Monk", "Peasant",
-        "Noble", "Scout", "Advisor", "Assassin", "Archer", "Bear", "Boar", "Elephant", "Frog", "Lizard", "Rhino",
-        "Turtle", "Hound", "Devil", "Gnome", "Eye", "Inkling", "Kraken", "Leviathan", "Octopus", "Serpent",
+        "Curse", "Vehicle", "Treasure", "Food", "Clue", "Saga", "Shapeshifter", "Druid", "Shaman", "Warlock", "Monk",
+        "Peasant", "Noble", "Scout", "Advisor", "Assassin", "Archer", "Bear", "Boar", "Elephant", "Frog", "Lizard",
+        "Rhino", "Turtle", "Hound", "Devil", "Gnome", "Eye", "Inkling", "Kraken", "Leviathan", "Octopus", "Serpent",
         // EXPR-AMOUNTS-3: planeswalker subtypes (the "Triumph" cycle counts `Planeswalker.Chandra+YouCtrl`) and
         // Unicorn.
         "Unicorn", "Ajani", "Chandra", "Garruk", "Gideon", "Jace", "Karn", "Liliana", "Nissa", "Sorin", "Teferi",
@@ -281,13 +281,26 @@ bool parseEnteredProp(const QString &prop, QString &from, bool &negated)
 /// parameterised forms (`withCounterP1P1`) are not keywords.
 bool parseKeywordProp(const QString &prop, QString &keyword, bool &negated)
 {
+    // A parameterised `hasKeyword` test: `hasKeywordEnchant:Creature` is the keyword `Enchant:Creature`,
+    // `hasKeywordLandwalk:Island` the keyword `Landwalk:Island`.
+    static const QString enchantPrefix = QStringLiteral("hasKeywordEnchant:");
+    static const QString landwalkPrefix = QStringLiteral("hasKeywordLandwalk:");
+    negated = false;
+    if (prop.startsWith(enchantPrefix) && prop.size() > enchantPrefix.size()) {
+        keyword = QStringLiteral("Enchant:") + prop.mid(enchantPrefix.size());
+        return true;
+    }
+    if (prop.startsWith(landwalkPrefix) && prop.size() > landwalkPrefix.size()) {
+        keyword = QStringLiteral("Landwalk:") + prop.mid(landwalkPrefix.size());
+        return true;
+    }
     // `hasKeywordFlash` is the same test as `withFlash`.
     static const QRegularExpression shape(QStringLiteral("^(?:with(out)?|hasKeyword)([A-Z][A-Za-z]*(?: [A-Za-z]+)?)$"));
     const QRegularExpressionMatch m = shape.match(prop);
     // J5d: the name may have a second word (`withFirst Strike`, `withDouble Strike`). Player and card-set tests that
-    // share the `with` prefix (`withMostLife`, `withTypeCycling`, `withSharedCardType`) are not keywords.
-    static const QStringList notKeywords = {"Counter", "Total", "Lethal", "Most",       "More",
-                                            "Lowest",  "Types", "Shared", "TypeCycling"};
+    // share the `with` prefix (`withMostLife`, `withSharedCardType`) are not keywords. `withTypeCycling` is one after
+    // all: a type cycling ability is a keyword (`K:TypeCycling:Basic:2`), like `withCycling`.
+    static const QStringList notKeywords = {"Counter", "Total", "Lethal", "Most", "More", "Lowest", "Types", "Shared"};
     if (!m.hasMatch() || std::any_of(notKeywords.cbegin(), notKeywords.cend(),
                                      [&m](const QString &prefix) { return m.captured(2).startsWith(prefix); })) {
         return false;
@@ -997,6 +1010,58 @@ bool parseOwnedByProp(const QString &prop, QString &who, bool &negated)
     return !who.isEmpty() && PlayerSpec::parse(who).namesOwner();
 }
 
+/// COMBAT-REFS: `attacking <player spec>` / `!attacking <player spec>`: the attacker is attacking a player the spec
+/// names. @p who is the spec text and @p negated is true for the `!` form. The plain `attacking` property is not this
+/// shape and is left to the caller.
+bool parseAttackingPlayerProp(const QString &prop, QString &who, bool &negated)
+{
+    static const QString name = QStringLiteral("attacking");
+    QString rest = prop;
+    negated = rest.startsWith(QLatin1Char('!'));
+    if (negated) {
+        rest = rest.mid(1);
+    }
+    if (!rest.startsWith(name) || rest.size() <= name.size() || rest[name.size()] != QLatin1Char(' ')) {
+        return false;
+    }
+    who = rest.mid(name.size()).trimmed();
+    return !who.isEmpty();
+}
+
+/// COMBAT-REFS: the player forms `attacking <spec>` answers from the facts: the players OwnedBy knows, plus the
+/// attack's own defender. A form the facts cannot name would answer Unknown forever, so parse() refuses it instead.
+bool answersAttacking(const PlayerSpec &spec)
+{
+    switch (spec.kind) {
+        case PlayerSpec::Kind::You:
+        case PlayerSpec::Kind::Each:
+        case PlayerSpec::Kind::Opponents:
+        case PlayerSpec::Kind::ChosenPlayer:
+        case PlayerSpec::Kind::TargetedPlayer:
+        case PlayerSpec::Kind::TriggeredPlayer:
+        case PlayerSpec::Kind::TriggeredTarget:
+        case PlayerSpec::Kind::TriggeredDefendingPlayer:
+            return true;
+        default:
+            // H10a: ParentTarget is read as the chain's targeted player.
+            return spec.form == QLatin1String("ParentTarget");
+    }
+}
+
+/// COMBAT-REFS: `blockingValid <selector>` / `blockedByValidThisTurn <selector>`: the creature blocks, or is blocked
+/// by, a card matching the nested selector. @p nested is the selector text; empty when @p prop is not this shape.
+bool parseCombatValidProp(const QString &prop, QString &nested)
+{
+    for (const char *head : {"blockingValid", "blockedByValidThisTurn"}) {
+        const QString name = QLatin1String(head);
+        if (prop.startsWith(name) && prop.size() > name.size() && prop[name.size()] == QLatin1Char(' ')) {
+            nested = prop.mid(name.size()).trimmed();
+            return !nested.isEmpty();
+        }
+    }
+    return false;
+}
+
 bool ValidSelector::PlayerTerm::allows(bool isController) const
 {
     switch (base) {
@@ -1179,6 +1244,15 @@ ValidSelector ValidSelector::parse(const QString &text,
     // VALID-SELECTOR-EXT: card-state properties the server reads from the card's facts.
     static const QSet<QString> stateProps = {"wasDealtDamageThisTurn",
                                              "dealtDamageThisTurn",
+                                             "dealtDamagetoAny",
+                                             "Damaged",
+                                             "Party",
+                                             "IsSaddled",
+                                             "DoubleFaced",
+                                             "NoAbilities",
+                                             "IsRenowned",
+                                             "Transformed",
+                                             "milledThisTurn",
                                              "firstTurnControlled",
                                              "CastSaSource",
                                              "CastSaSource$CardManaCost",
@@ -1274,6 +1348,50 @@ ValidSelector ValidSelector::parse(const QString &text,
             !isTypeWord(term.base)) {
             selector.unsupported.append(term.base.isEmpty() ? QStringLiteral("(empty)") : term.base);
         }
+        // A property the server can answer on its own; @p xOk lets an `X` numeric test count.
+        auto known = [&](const QString &p, bool xOk) {
+            QString s, k, o, ck, ef;
+            bool f = false;
+            bool ix = false;
+            int n = 0;
+            const bool negType = p.startsWith(QLatin1String("non")) &&
+                                 (typeProps().contains(p.mid(3)) || subtypeProps().contains(p.mid(3)));
+            QString named;
+            SharesKind sk = SharesKind::None;
+            QString sref;
+            QString mode;
+            QString ownedWho;
+            bool ownedNegated = false;
+            QString bottomZone;
+            QString bottomType;
+            return props.contains(p) || parseChosenModeProp(p, mode) || stateProps.contains(p) ||
+                   parseBottomTypeProp(p, bottomZone, bottomType) || triggerObjectOf(p) != TriggerObject::None ||
+                   !attachedToWord(p).isEmpty() || negType || parseOwnedByProp(p, ownedWho, ownedNegated) ||
+                   isColorProp(p) || typeProps().contains(p) || subtypeProps().contains(p) ||
+                   parseCounterProp(p, o, n, ck) || parsePowerVsToughness(p, o) ||
+                   parseNumeric(p, s, o, n, ix, xOk && allowX, allowY, allowNamedVar) || parseKeywordProp(p, k, f) ||
+                   parseEnteredProp(p, ef, f) || parseNamedProp(p, named) || parseSharesProp(p, sk, sref);
+        };
+        // Forge also separates properties with dots (`Aura.Other.YouOwn`): a compound the server does not know as a
+        // whole is read as its parts when every part is a property it knows. A card name after `named` may hold a dot
+        // itself, so it is never split.
+        {
+            QStringList expanded;
+            for (const QString &prop : std::as_const(term.props)) {
+                if (prop.contains(QLatin1Char('.')) && !prop.startsWith(QLatin1String("named")) &&
+                    !prop.contains(QLatin1Char(' '))) {
+                    const QStringList pieces = prop.split(QLatin1Char('.'));
+                    const bool allKnown = std::all_of(pieces.cbegin(), pieces.cend(),
+                                                      [&known](const QString &piece) { return known(piece, true); });
+                    if (allKnown) {
+                        expanded.append(pieces);
+                        continue;
+                    }
+                }
+                expanded.append(prop);
+            }
+            term.props = expanded;
+        }
         for (const QString &prop : term.props) {
             QString stat;
             bool isX = false;
@@ -1291,40 +1409,54 @@ ValidSelector ValidSelector::parse(const QString &text,
                     selector.unsupported.append(prop); // X and Y in one selector: only one value is read
                 }
             }
-            static const QSet<QString> combatRefProps = {
-                "blockingSource",  "blockedBySource",    "blockedBySourceLKI", "blockingTriggeredAttacker",
-                "blockedThisTurn", "blockingRemembered", "blockedRemembered",  "blockedByRemembered"};
+            static const QSet<QString> combatRefProps = {"blockingSource",
+                                                         "blockedBySource",
+                                                         "blockedBySourceLKI",
+                                                         "blockingTriggeredAttacker",
+                                                         "blockedThisTurn",
+                                                         "blockingRemembered",
+                                                         "blockedRemembered",
+                                                         "blockedByRemembered",
+                                                         "IsGoaded",
+                                                         "enlisted",
+                                                         "enlistedThisCombat",
+                                                         "attackersBandedWith",
+                                                         "attackingAlone",
+                                                         "blockingAlone",
+                                                         "hadToAttackThisCombat",
+                                                         "TriggeredAttackers",
+                                                         "NotDefinedTriggeredAttackers",
+                                                         "attackingSame",
+                                                         "attackingYouOrYourPW",
+                                                         "blockedBySourceThisTurn",
+                                                         "blockedByThisTurn",
+                                                         "gotBlockedThisTurn",
+                                                         "attackedYouThisTurn",
+                                                         "attackedBattleThisTurn"};
+            QString attackingWho;
+            bool attackingNegated = false;
+            QString combatValid;
+            if (allowCombatRefs && parseAttackingPlayerProp(prop, attackingWho, attackingNegated)) {
+                // COMBAT-REFS: the attacker's defender is read from the combat state; a player form the facts
+                // cannot name stays manual rather than answering Unknown forever.
+                if (!answersAttacking(PlayerSpec::parse(attackingWho))) {
+                    selector.unsupported.append(prop);
+                }
+                continue;
+            }
+            if (allowCombatRefs && parseCombatValidProp(prop, combatValid)) {
+                // The nested card selector must itself be readable; it is judged against the combat entries.
+                if (!ValidSelector::parse(combatValid, false, false, true).isSupported()) {
+                    selector.unsupported.append(prop);
+                }
+                continue;
+            }
             if (combatRefProps.contains(prop)) {
                 if (!allowCombatRefs) {
                     selector.unsupported.append(prop);
                 }
                 continue;
             }
-            // A property the server can answer on its own; @p xOk lets an `X` numeric test count.
-            auto known = [&](const QString &p, bool xOk) {
-                QString s, k, o, ck, ef;
-                bool f = false;
-                bool ix = false;
-                int n = 0;
-                const bool negType = p.startsWith(QLatin1String("non")) &&
-                                     (typeProps().contains(p.mid(3)) || subtypeProps().contains(p.mid(3)));
-                QString named;
-                SharesKind sk = SharesKind::None;
-                QString sref;
-                QString mode;
-                QString ownedWho;
-                bool ownedNegated = false;
-                QString bottomZone;
-                QString bottomType;
-                return props.contains(p) || parseChosenModeProp(p, mode) || stateProps.contains(p) ||
-                       parseBottomTypeProp(p, bottomZone, bottomType) || triggerObjectOf(p) != TriggerObject::None ||
-                       !attachedToWord(p).isEmpty() || negType || parseOwnedByProp(p, ownedWho, ownedNegated) ||
-                       isColorProp(p) || typeProps().contains(p) || subtypeProps().contains(p) ||
-                       parseCounterProp(p, o, n, ck) || parsePowerVsToughness(p, o) ||
-                       parseNumeric(p, s, o, n, ix, xOk && allowX, allowY, allowNamedVar) ||
-                       parseKeywordProp(p, k, f) || parseEnteredProp(p, ef, f) || parseNamedProp(p, named) ||
-                       parseSharesProp(p, sk, sref);
-            };
             // The generic `!` prefix negates any such property (an Unknown stays Unknown), `X` tests included (bound
             // above); combat references are not negated, as their bookkeeping is read from the plain form.
             const bool negatedKnown = prop.size() > 1 && prop.startsWith(QLatin1Char('!')) && known(prop.mid(1), true);
@@ -1445,6 +1577,47 @@ Match greatestPowerProp(const QString &prop, const CardFacts &card)
     return Match::Yes;
 }
 
+/// COMBAT-REFS: `attacking <player spec>`: the attacker is attacking a player (or a permanent a player controls) the
+/// spec names. The defender and the players OwnedBy knows are the ids read; a player the facts don't name is
+/// Unknown, never No.
+Match attackingPlayerMatch(const QString &who, const CardFacts &card)
+{
+    const PlayerSpec spec = PlayerSpec::parse(who);
+    auto single = [&card](int id) -> Match {
+        if (!card.attacking) {
+            return Match::No; // no attack, no defender
+        }
+        if (!card.combat.attackingDefenderKnown || id < 0) {
+            return Match::Unknown;
+        }
+        return card.combat.attackingDefenderId == id ? Match::Yes : Match::No;
+    };
+    switch (spec.kind) {
+        case PlayerSpec::Kind::You:
+            return !card.attackingYouKnown ? Match::Unknown : card.attackingYou ? Match::Yes : Match::No;
+        case PlayerSpec::Kind::Opponents:
+            if (!card.attacking) {
+                return Match::No;
+            }
+            return !card.attackingYouKnown ? Match::Unknown : card.attackingYou ? Match::No : Match::Yes;
+        case PlayerSpec::Kind::Each:
+            return card.attacking ? Match::Yes : Match::No;
+        case PlayerSpec::Kind::ChosenPlayer:
+            return single(card.ownedBy.chosen);
+        case PlayerSpec::Kind::TargetedPlayer:
+            return single(card.ownedBy.targeted);
+        case PlayerSpec::Kind::TriggeredPlayer:
+            return single(card.ownedBy.triggered);
+        case PlayerSpec::Kind::TriggeredTarget:
+            return single(card.ownedBy.triggeredTarget);
+        case PlayerSpec::Kind::TriggeredDefendingPlayer:
+            return single(card.ownedBy.triggeredDefender);
+        default:
+            // H10a: ParentTarget is read as the chain's targeted player.
+            return spec.form == QLatin1String("ParentTarget") ? single(card.ownedBy.parentTarget) : Match::Unknown;
+    }
+}
+
 Match ValidSelector::matchTerm(const Term &term, const CardFacts &card, const std::optional<int> &boundX)
 {
     // CR 114.5: an emblem is neither a card nor a permanent, so card/permanent/type bases only match cards,
@@ -1499,6 +1672,8 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
         Match m = Match::Yes;
         bool enteredNegated = false;
         QString chosenMode;
+        QString attackingWho;
+        bool attackingNegated = false;
         // Games here have no teams: your team is you (Forge's `YourTeamCtrl`).
         if (prop.startsWith(QLatin1String("greatestPower"))) {
             m = greatestPowerProp(prop, card);
@@ -1626,6 +1801,28 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
             m = !card.dealtDamageKnown                                       ? Match::Unknown
                 : (card.dealtDamage == (prop == QLatin1String("isDamaged"))) ? Match::Yes
                                                                              : Match::No;
+        } else if (prop == QLatin1String("Damaged")) {
+            // Forge's `Damaged`: damage is marked on the card (the same fact as `isDamaged`).
+            m = !card.dealtDamageKnown ? Match::Unknown : card.dealtDamage ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("dealtDamagetoAny")) {
+            // Damage the card dealt this turn, to any target (the turn history's per-object record).
+            m = !card.dealtDamageByKnown ? Match::Unknown : card.dealtDamageByThisTurn ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("Party")) {
+            // A party card is a Cleric, Rogue, Warrior or Wizard (CR 700.5's party classes).
+            m = Match::No;
+            for (const char *partyClass : {"Cleric", "Rogue", "Warrior", "Wizard"}) {
+                const Match t = hasType(card, QLatin1String(partyClass));
+                if (t == Match::Yes) {
+                    m = Match::Yes;
+                    break;
+                }
+                if (t == Match::Unknown) {
+                    m = Match::Unknown;
+                }
+            }
+        } else if (prop == QLatin1String("IsSaddled")) {
+            // Saddled is a designation that lasts until end of turn, the same turn-epoch record SaddledThisTurn reads.
+            m = !card.saddledThisTurnKnown ? Match::Unknown : card.saddledThisTurn ? Match::Yes : Match::No;
         } else if (QString cmpOp; parsePowerVsToughness(prop, cmpOp)) {
             if (!card.powerKnown) { // powerKnown covers both power and toughness
                 m = Match::Unknown;
@@ -1737,6 +1934,65 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
             m = !card.attackingYouKnown ? Match::Unknown : card.attackingYou ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("!attackingYou")) {
             m = !card.attackingYouKnown ? Match::Unknown : card.attackingYou ? Match::No : Match::Yes;
+        } else if (prop == QLatin1String("!attacking")) {
+            // The negation of the plain property: a card that is not attacking, never "everything" when unread.
+            m = card.attacking ? Match::No : Match::Yes;
+        } else if (parseAttackingPlayerProp(prop, attackingWho, attackingNegated)) {
+            // COMBAT-REFS: `attacking <player spec>` (the plain form above); parse() accepted only the forms facts
+            // name.
+            const Match attack = attackingPlayerMatch(attackingWho, card);
+            m = attackingNegated ? notType(attack) : attack;
+        } else if (prop == QLatin1String("attackingYouOrYourPW")) {
+            // The attack on you or on a planeswalker/battle you control: the same fact attackingYou reads.
+            m = !card.attackingYouKnown ? Match::Unknown : card.attackingYou ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("attackingAlone")) {
+            m = !card.combat.attackingAloneKnown ? Match::Unknown : card.combat.attackingAlone ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("blockingAlone")) {
+            m = !card.combat.blockingAloneKnown ? Match::Unknown : card.combat.blockingAlone ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("IsGoaded")) {
+            m = !card.combat.goadedKnown ? Match::Unknown : card.combat.goaded ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("enlisted") || prop == QLatin1String("enlistedThisCombat")) {
+            m = !card.combat.enlistedKnown ? Match::Unknown : card.combat.enlistedThisCombat ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("attackersBandedWith")) {
+            m = !card.combat.bandedWithSourceKnown ? Match::Unknown
+                : card.combat.bandedWithSource     ? Match::Yes
+                                                   : Match::No;
+        } else if (prop == QLatin1String("hadToAttackThisCombat")) {
+            m = !card.combat.hadToAttackKnown       ? Match::Unknown
+                : card.combat.hadToAttackThisCombat ? Match::Yes
+                                                    : Match::No;
+        } else if (prop == QLatin1String("TriggeredAttackers")) {
+            m = !card.combat.triggeredAttackersKnown ? Match::Unknown
+                : card.combat.isTriggeredAttacker    ? Match::Yes
+                                                     : Match::No;
+        } else if (prop == QLatin1String("NotDefinedTriggeredAttackers")) {
+            m = !card.combat.triggeredAttackersKnown ? Match::Unknown
+                : card.combat.isTriggeredAttacker    ? Match::No
+                                                     : Match::Yes;
+        } else if (prop == QLatin1String("attackedYouThisTurn")) {
+            m = !card.combat.attackedYouThisTurnKnown ? Match::Unknown
+                : card.combat.attackedYouThisTurn     ? Match::Yes
+                                                      : Match::No;
+        } else if (prop == QLatin1String("blockedBySourceThisTurn")) {
+            // The same source-relative block as blockedBySource; the turn-long form keeps no other record.
+            m = !card.blockedBySourceKnown ? Match::Unknown : card.blockedBySource ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("blockedByThisTurn")) {
+            m = !card.blockedThisTurnKnown ? Match::Unknown : card.blockedThisTurn ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("gotBlockedThisTurn")) {
+            // An attacker blockers were declared for (blocked stays set when they leave, CR 509.1h).
+            m = !card.blockedKnown ? Match::Unknown : card.blocked ? Match::Yes : Match::No;
+        } else if (QString nested; parseCombatValidProp(prop, nested)) {
+            // The blocker's own facts are not carried beside the card's: only "not in that role at all" is certain.
+            const bool blockingForm = prop.startsWith(QLatin1String("blockingValid"));
+            m = blockingForm ? (!card.blockingKnown ? Match::Unknown
+                                : !card.blocking    ? Match::No
+                                                    : Match::Unknown)
+                             : (!card.blockedKnown ? Match::Unknown
+                                : !card.blocked    ? Match::No
+                                                   : Match::Unknown);
+        } else if (prop == QLatin1String("attackingSame") || prop == QLatin1String("attackedBattleThisTurn")) {
+            // Accepted where the caller reads combat, but the facts carry no record this form can be judged from.
+            m = Match::Unknown;
         } else if (prop == QLatin1String("blocking")) {
             m = !card.blockingKnown ? Match::Unknown : card.blocking ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("IsCommander")) {
@@ -1881,6 +2137,16 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
         m = !card.exiledWithSourceKnown ? Match::Unknown : card.exiledWithSource ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("!ExiledWithSource")) {
         m = !card.exiledWithSourceKnown ? Match::Unknown : card.exiledWithSource ? Match::No : Match::Yes;
+    } else if (prop == QLatin1String("DoubleFaced")) {
+        m = !card.doubleFacedKnown ? Match::Unknown : card.doubleFaced ? Match::Yes : Match::No;
+    } else if (prop == QLatin1String("Transformed")) {
+        m = !card.transformedKnown ? Match::Unknown : card.transformed ? Match::Yes : Match::No;
+    } else if (prop == QLatin1String("NoAbilities")) {
+        m = !card.noAbilitiesKnown ? Match::Unknown : card.noAbilities ? Match::Yes : Match::No;
+    } else if (prop == QLatin1String("IsRenowned")) {
+        m = !card.renownedKnown ? Match::Unknown : card.renowned ? Match::Yes : Match::No;
+    } else if (prop == QLatin1String("milledThisTurn")) {
+        m = !card.milledThisTurnKnown ? Match::Unknown : card.milledThisTurn ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("DiscardedThisTurn")) {
         // Read from the turn history's discard record, like DrawnThisTurn.
         m = !card.discardedThisTurnKnown ? Match::Unknown : card.discardedThisTurn ? Match::Yes : Match::No;
@@ -2034,6 +2300,10 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
             m = (holds && op == QLatin1String("GE")) ? Match::Yes
                 : card.countersKnown                 ? (holds ? Match::Yes : Match::No)
                                                      : Match::Unknown;
+        } else if (prop == QLatin1String("Adventure")) {
+            // `Card.Adventure`: the spell is the Adventure half of an adventurer card (never a permanent). Not a
+            // subtype test: the word is only ever on the Adventure face's type line.
+            m = !card.adventureSpellKnown ? Match::Unknown : card.adventureSpell ? Match::Yes : Match::No;
         } else if (typeProps().contains(prop) || subtypeProps().contains(prop)) {
             m = hasType(card, prop);
         } else if (prop.startsWith(QLatin1String("non")) &&

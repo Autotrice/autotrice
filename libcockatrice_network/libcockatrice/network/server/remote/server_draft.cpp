@@ -130,7 +130,8 @@ QList<PrereleasePoolCard> Server_Draft::currentPack(const QString &player) const
 bool Server_Draft::hasPickedThisWave(const QString &player) const
 {
     const int seat = seatOf(player);
-    return seat >= 0 && pickedThisWave.at(seat);
+    // Before the first round is dealt, pickedThisWave is empty: no seat has picked yet.
+    return isStarted && seat >= 0 && seat < pickedThisWave.size() && pickedThisWave.at(seat);
 }
 
 QList<PrereleasePoolCard> Server_Draft::pool(const QString &player) const

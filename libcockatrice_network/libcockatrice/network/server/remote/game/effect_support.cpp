@@ -858,6 +858,15 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary,
         board.remembered = list;
         board.rememberedAmount = ctx.remembered->amount;
     }
+    // Imprinted$...: the cards an earlier link of this resolve imprinted (a spell has no permanent to keep them on).
+    if (ctx.remembered && !ctx.remembered->imprinted.isEmpty()) {
+        QList<rules::CardFacts> list = board.imprinted.value_or(QList<rules::CardFacts>());
+        for (const Server_Card *card : ctx.remembered->imprinted) {
+            const bool mine = card->getZone() && card->getZone()->getPlayer() == ctx.caster;
+            list.append(serverrules::factsOf(library, card, mine));
+        }
+        board.imprinted = list;
+    }
     // ChosenCard$...: the cards Defined$ ChosenCard names, resolved by the same reader (a ChooseCard link's picks,
     // else the ones the source permanent keeps). An empty list is a real zero; a refusal leaves it unknown.
     {
@@ -1689,6 +1698,17 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
                         rules::Match::No) {
                     return permanent;
                 }
+                // T5B: a `Layer$ CantHappen` move restriction (cards can't enter from a graveyard, lands can't
+                // enter, ...) refuses the automated move unless its selector certainly rejects the card.
+                if (spec.kind == rules::ReplacementSpec::MovePreventionLine && affected && (spec.events & events) &&
+                    spec.matchesMove(origin, destination) &&
+                    (!spec.movePrevention.excludeHolder || permanent != affected) &&
+                    (!spec.movePrevention.selfOnly || permanent == affected)) {
+                    const rules::CardFacts facts = serverrules::factsOf(library, affected, true, false);
+                    if (spec.movePrevention.validCard.matches(facts) != rules::Match::No) {
+                        return permanent;
+                    }
+                }
                 const bool blocks =
                     spec.kind == rules::ReplacementSpec::Unsupported ||
                     (!appliesPrevention && spec.kind == rules::ReplacementSpec::DamagePrevention) ||
@@ -1735,6 +1755,13 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
                         return source.card;
                     }
                     continue;
+                }
+                if (spec.kind == rules::ReplacementSpec::MovePreventionLine && affected && (spec.events & events) &&
+                    !spec.selfOnly && spec.matchesMove(origin, destination)) {
+                    const rules::CardFacts facts = serverrules::factsOf(library, affected, true, false);
+                    if (spec.movePrevention.validCard.matches(facts) != rules::Match::No) {
+                        return source.card;
+                    }
                 }
                 // FX-PREVENT: only DamagePrevention (when supported and appliesPrevention), GraveyardRedirect (for
                 // moveVerdict), RememberedEntersWithCounters, and Inert lines can avoid blocking from an Effect; every
@@ -2222,6 +2249,35 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                 return true;
             }
             if (match == rules::Match::No) {
+                return false;
+            }
+        }
+        // T5B: `DamagedBy` / `DamagedBy Remembered` is judged against this turn's damage record.
+        const rules::ReplacementSpec::DamagedByFilter &damagedBy =
+            graveyard ? spec.redirect.damagedBy : spec.moveBody.damagedBy;
+        if (damagedBy.present) {
+            Server_Game *game = players.isEmpty() ? nullptr : players.first()->getGame();
+            const auto history = game ? game->getTurnHistory() : nullptr;
+            if (!affected || !history || history->damageTruncated) {
+                verdict.blocker = holder; // the damage record is incomplete: can't tell
+                return true;
+            }
+            const QList<QPair<quintptr, int>> sources =
+                history->damagedBy.value(qMakePair(quintptr(affected), affected->getZoneChanges()));
+            bool matched = false;
+            if (damagedBy.byHolder) {
+                matched = sources.contains(qMakePair(quintptr(holder), holder->getZoneChanges()));
+            }
+            if (!matched && damagedBy.byRemembered) {
+                if (!remembered) {
+                    verdict.blocker = holder;
+                    return true;
+                }
+                for (const Server_Card *each : *remembered) {
+                    matched = matched || sources.contains(qMakePair(quintptr(each), each->getZoneChanges()));
+                }
+            }
+            if (!matched) {
                 return false;
             }
         }

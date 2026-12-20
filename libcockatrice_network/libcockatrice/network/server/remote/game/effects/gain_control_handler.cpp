@@ -381,22 +381,47 @@ public:
         if (cards[0] == cards[1] || holders[0] == holders[1]) {
             return {}; // controlled by the same player: swapping changes nothing
         }
-        if (spec.sameCardType) {
+        // The shared-type keys compare the two permanents: TargetsWithSameCardType$ (both targets),
+        // TargetsWithSharedCardType$ ParentTarget (narrowed by TargetsWithSharedTypes$) and
+        // TargetsWithRelatedProperty$ LEPower|LECMC (the target's power / mana value is at most the parent's).
+        const bool anySharedType = spec.sameCardType || !spec.sharedCardType.isEmpty() || !spec.sharedTypes.isEmpty();
+        rules::CardFacts first;
+        rules::CardFacts second;
+        if (anySharedType || !spec.relatedProperty.isEmpty()) {
+            first = serverrules::factsOf(*ctx.library, cards[0], holders[0] == ctx.caster);
+            second = serverrules::factsOf(*ctx.library, cards[1], holders[1] == ctx.caster);
+        }
+        if (anySharedType) {
             static const QStringList kinds = {QStringLiteral("Artifact"),     QStringLiteral("Creature"),
                                               QStringLiteral("Enchantment"),  QStringLiteral("Land"),
                                               QStringLiteral("Planeswalker"), QStringLiteral("Battle"),
                                               QStringLiteral("Kindred"),      QStringLiteral("Tribal")};
-            const rules::CardFacts first = serverrules::factsOf(*ctx.library, cards[0], holders[0] == ctx.caster);
-            const rules::CardFacts second = serverrules::factsOf(*ctx.library, cards[1], holders[1] == ctx.caster);
             if (!first.typesKnown || !second.typesKnown || first.typesMutable || second.typesMutable) {
                 return QStringLiteral("the card types of the permanents are not known; exchange them by hand");
             }
+            const QStringList wanted = spec.sharedTypes.isEmpty() ? kinds : spec.sharedTypes;
             bool shared = false;
-            for (const QString &kind : kinds) {
+            for (const QString &kind : wanted) {
                 shared = shared || (first.types.contains(kind) && second.types.contains(kind));
             }
             if (!shared) {
-                return {};
+                return QStringLiteral("these permanents must share a card type; exchange them by hand");
+            }
+        }
+        if (!spec.relatedProperty.isEmpty()) {
+            if (spec.relatedProperty == QLatin1String("LEPower")) {
+                if (!first.powerKnown || !second.powerKnown) {
+                    return QStringLiteral("can't compare the permanents' powers; exchange them by hand");
+                }
+                if (second.power > first.power) {
+                    return QStringLiteral("the target's power must be less than or equal to the parent target's; "
+                                          "exchange them by hand");
+                }
+            } else if (!first.cmcKnown || !second.cmcKnown) {
+                return QStringLiteral("can't compare the permanents' mana values; exchange them by hand");
+            } else if (second.cmc > first.cmc) {
+                return QStringLiteral("the target's mana value must be less than or equal to the parent target's; "
+                                      "exchange them by hand");
             }
         }
         const QString sourceName = ctx.spell ? ctx.spell->getName() : QString();
@@ -404,6 +429,15 @@ public:
                                                                QStringList(), sourceName));
         out.effects.append(std::make_shared<GainControlEffect>(ctx.game, holders[0], holders[1], cards[1], false, false,
                                                                QStringList(), sourceName));
+        if (spec.rememberExchanged && ctx.remembered) {
+            // RememberExchanged$: both permanents that swapped controllers are the chain's Remembered cards.
+            ctx.remembered->produced = true;
+            for (Server_Card *each : {cards[0], cards[1]}) {
+                if (!ctx.remembered->cards.contains(each)) {
+                    ctx.remembered->cards.append(each);
+                }
+            }
+        }
         return {};
     }
 
@@ -529,6 +563,11 @@ public:
                 changes[i]->addReattachedChild(reinterpret_cast<quintptr>(child));
             }
             out.effects.append(changes[i]);
+            if (spec.rememberControlled && ctx.remembered && !ctx.remembered->cards.contains(changed[i])) {
+                // RememberControlled$: every permanent whose controller the mass change moved.
+                ctx.remembered->produced = true;
+                ctx.remembered->cards.append(const_cast<Server_Card *>(changed[i]));
+            }
         }
         for (const auto &effect : own) {
             out.effects.append(effect);
@@ -662,6 +701,11 @@ public:
                 }
             }
             out.effects.append(effect);
+            if (spec.rememberControlled && ctx.remembered && !ctx.remembered->cards.contains(card)) {
+                // RememberControlled$: the permanent the control change took is the chain's Remembered card.
+                ctx.remembered->produced = true;
+                ctx.remembered->cards.append(card);
+            }
         }
         return {};
     }

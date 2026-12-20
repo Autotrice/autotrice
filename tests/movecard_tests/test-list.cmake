@@ -634,7 +634,10 @@ set(MOVECARD_STANDARD_TESTS
   t5_flow_condition_after_test
   t5_reblame_dotless_params_test
   t5_repeat_until_loop_test
+  t5_repl_count_events_test
+  t5_repl_dmg_body_a_test
   t5_sel_reblame_trigger_valid_test
+  t5_tgt_validtgts_on_untargeted_apis_a_test
   taken_card_enters_test
   tap_anynumber_explore_test
   tap_defined_controller_test
@@ -684,15 +687,30 @@ set(MOVECARD_STANDARD_TESTS
   train_j5a_valid_targeted_test
   train_q6a_changezone_targets_none_changetype_test
   train_t5a_choices_pick_params_test
+  train_t5a_defcard_memory_zone_forms_b_test
   train_t5a_defcard_stack_objects_test
+  train_t5a_defcard_triggered_lki_a_test
+  train_t5a_defcard_triggered_lki_b_test
   train_t5a_defplayer_remembered_test
   train_t5a_gate_linkgate_condition_test
   train_t5a_gate_svar_compare_b_test
   train_t5a_random_picks_test
+  train_t5a_remember_other_producers_a_test
+  train_t5a_remember_other_producers_b_test
   train_t5a_remember_zone_move_producers_a_test
+  train_t5a_remember_zone_move_producers_b_test
+  train_t5a_sel_combat_refs_test
+  train_t5a_reveal_visibility_test
+  train_t5a_tgt_constraints_a_test
   train_t5a_tgt_constraints_b_test
   train_t5a_repeateach_remembered_values_b_test
   train_t5b_trig_modes_handler_events_test
+  train_t5b_trig_spell_params_ability_cast_test
+  train_t5b_trig_central_limits_test
+  train_t5b_trig_combat_params_attackers_declared_test
+  train_t5b_trig_combat_params_attacks_test
+  train_t5b_trig_spell_params_spell_cast_test
+  train_t5b_trig_static_chain_test
   trigger_attacker_dig_test
   trigger_conditions_2_test
   trigger_cost_test

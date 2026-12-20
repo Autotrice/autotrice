@@ -13,10 +13,17 @@ void parseUntaps(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     spec.event = TriggerSpec::Event::Untaps;
     eventparams::checkParams(trigger, spec, QStringLiteral("Untaps"),
-                             {"ValidCard", "Execute", "TriggerZones", "OptionalDecider"});
+                             {"ValidCard", "Execute", "TriggerZones", "OptionalDecider", "Phase"});
     const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
     spec.selfOnly = valid == QLatin1String("Card.Self");
     spec.validCard = eventparams::cardSelector(valid, spec, QStringLiteral("ValidCard"));
+    // Phase$: only in that step (The Ninth Doctor: "during your untap step"). The offer loop compares it with the
+    // phase the event happened in.
+    if (trigger.has(QStringLiteral("Phase")) &&
+        !eventparams::parsePhaseSteps(trigger.param(QStringLiteral("Phase")), false, spec.eventPhases)) {
+        spec.eventPhases.clear();
+        spec.unsupported.append(QStringLiteral("trigger-param:Untaps.Phase"));
+    }
 }
 
 bool untappedMatches(const TriggerSpec &spec, const TriggerContext &context)

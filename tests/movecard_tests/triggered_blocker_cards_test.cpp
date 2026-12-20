@@ -483,7 +483,7 @@ bool supported(const char *text)
 }
 } // namespace
 
-TEST(TriggeredBlockerCardsSupport, OnlyFourApisOnABlockedByCreatureTriggerAreSupported)
+TEST(TriggeredBlockerCardsSupport, BlockedByCreatureAndBlocksSupplyTheBlocker)
 {
     const char *head = "Name:T\nManaCost:G\nTypes:Creature Wolf\nPT:2/2\n";
     const char *good[] = {"DB$ Destroy | Defined$ TriggeredBlocker", "DB$ Destroy | Defined$ TriggeredBlockerLKICopy",
@@ -496,27 +496,36 @@ TEST(TriggeredBlockerCardsSupport, OnlyFourApisOnABlockedByCreatureTriggerAreSup
                               "Execute$ Eff\nSVar:Eff:" +
                               effect + "\n";
         EXPECT_TRUE(supported(ok.constData())) << effect;
-        for (const char *mode : {"Attacks | ValidCard$ Card.Self", "AttackerBlocked | ValidCard$ Card.Self",
-                                 "Blocks | ValidCard$ Card.Self"}) {
+        // A Blocks event's subject is the blocker too.
+        const QByteArray blocks =
+            QByteArray(head) + "T:Mode$ Blocks | ValidCard$ Card.Self | Execute$ Eff\nSVar:Eff:" + effect + "\n";
+        EXPECT_TRUE(supported(blocks.constData())) << "Blocks " << effect;
+        // The attacker's events name no single blocker for the singular spelling.
+        for (const char *mode : {"Attacks | ValidCard$ Card.Self", "AttackerBlocked | ValidCard$ Card.Self"}) {
             const QByteArray other =
                 QByteArray(head) + "T:Mode$ " + mode + " | Execute$ Eff\nSVar:Eff:" + effect + "\n";
             EXPECT_FALSE(supported(other.constData())) << mode << " " << effect;
         }
     }
-    for (const char *effect :
-         {"DB$ Tap | Defined$ TriggeredBlocker",
-          "DB$ ChangeZone | Defined$ TriggeredBlocker | "
-          "Origin$ Battlefield | Destination$ Hand",
-          "DB$ Debuff | Defined$ TriggeredBlocker | Keywords$ Flying", "DB$ Destroy | Defined$ TriggeredBlockers"}) {
-        const QByteArray bad = QByteArray(head) +
-                               "T:Mode$ AttackerBlockedByCreature | ValidCard$ Card.Self | "
-                               "Execute$ Eff\nSVar:Eff:" +
-                               effect + "\n";
-        EXPECT_FALSE(supported(bad.constData())) << effect;
+    // Every API that can act on a named card reads the blocker now; the resolver refuses what it cannot do.
+    for (const char *effect : {"DB$ Tap | Defined$ TriggeredBlocker",
+                               "DB$ ChangeZone | Defined$ TriggeredBlocker | "
+                               "Origin$ Battlefield | Destination$ Hand",
+                               "DB$ Destroy | Defined$ TriggeredBlockers"}) {
+        const QByteArray ok = QByteArray(head) +
+                              "T:Mode$ AttackerBlockedByCreature | ValidCard$ Card.Self | "
+                              "Execute$ Eff\nSVar:Eff:" +
+                              effect + "\n";
+        EXPECT_TRUE(supported(ok.constData())) << effect;
     }
+    // Debuff reads every card-valued memory form, the blocker included.
+    const QByteArray debuff = QByteArray(head) +
+                              "T:Mode$ AttackerBlockedByCreature | ValidCard$ Card.Self | "
+                              "Execute$ Eff\nSVar:Eff:DB$ Debuff | Defined$ TriggeredBlocker | Keywords$ Flying\n";
+    EXPECT_TRUE(supported(debuff.constData()));
 }
 
-TEST(TriggeredBlockerCardsSupport, TheNameIsReadButOtherApisRefuseItInDefinedSpec)
+TEST(TriggeredBlockerCardsSupport, TheNameIsReadByEveryApiInDefinedSpec)
 {
     using rules::DefinedSpec;
     const DefinedSpec spec = DefinedSpec::parse("TriggeredBlockerLKICopy");
@@ -524,9 +533,12 @@ TEST(TriggeredBlockerCardsSupport, TheNameIsReadButOtherApisRefuseItInDefinedSpe
     EXPECT_TRUE(spec.usesTriggeredBlocker());
     EXPECT_TRUE(spec.reasons("Destroy", true).isEmpty());
     EXPECT_TRUE(spec.reasons("DealDamage", true).isEmpty());
-    EXPECT_FALSE(spec.reasons("Tap", true).isEmpty());
-    EXPECT_FALSE(spec.reasons("Fight", false).isEmpty());
-    EXPECT_EQ(DefinedSpec::parse("TriggeredBlockers").kind, DefinedSpec::Unsupported);
+    EXPECT_TRUE(spec.reasons("Tap", true).isEmpty());
+    EXPECT_TRUE(spec.reasons("Fight", false).isEmpty());
+    // The plural spelling names every blocker of the event.
+    const DefinedSpec plural = DefinedSpec::parse("TriggeredBlockers");
+    EXPECT_EQ(plural.kind, DefinedSpec::TriggeredBlocker);
+    EXPECT_TRUE(plural.plural);
 }
 
 TEST(TriggeredBlockerCardsSupport, RealSampleScripts)
@@ -547,11 +559,9 @@ TEST(TriggeredBlockerCardsSupport, RealSampleScripts)
             line += ability.supported ? " [ok]" : " [manual: " + ability.reasons.join(", ").toStdString() + "]";
         }
         std::cout << line << "\n";
-        const QString name = QString::fromLatin1(path);
         const bool all = std::all_of(support.abilities.cbegin(), support.abilities.cend(),
                                      [](const rules::AbilitySupport &a) { return a.supported; });
-        const bool expectSupported = name != "b/battle_cry" && name != "g/gift_of_the_woods";
-        EXPECT_EQ(!support.vetoed && !support.abilities.isEmpty() && all, expectSupported) << path;
+        EXPECT_TRUE(!support.vetoed && !support.abilities.isEmpty() && all) << path;
     }
 }
 

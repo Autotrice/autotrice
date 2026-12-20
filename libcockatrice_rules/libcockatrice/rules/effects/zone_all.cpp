@@ -115,8 +115,15 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
                                           "ForgetOtherRemembered",
                                           "ForgetChanged",
                                           "RememberLKI",
-                                          "Imprint"};
+                                          "Imprint",
+                                          "Hidden"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    // T5A-REVEAL-VISIBILITY: Hidden$ True keeps the moved cards quiet; a mass move announces nothing, so it changes
+    // nothing. Any other value would name them to the table.
+    if (ability.has(QStringLiteral("Hidden")) &&
+        ability.param(QStringLiteral("Hidden")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:ChangeZoneAll.Hidden"));
+    }
     // Defined$ You / Opponent / Player: whose zone is acted on (the caster's, each opponent's, every player's).
     // Q2a: the player an earlier link targeted (Targeted / TargetedController / ParentTarget) and the trigger's
     // players (TriggeredCardOwner / TriggeredCardController / TriggeredDefendingPlayer) are read at resolve;
@@ -307,11 +314,16 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
 /// Defined$ / Controller$ forms and targets keep the link manual.
 QStringList checkSacrificeAll(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"ValidCards", "Defined", "Controller", "RememberSacrificed"};
+    static const QSet<QString> allowed = {"ValidCards", "Defined", "Controller", "RememberSacrificed",
+                                          "ImprintSacrificed"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     if (ability.has(QStringLiteral("RememberSacrificed")) &&
         ability.param(QStringLiteral("RememberSacrificed")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:SacrificeAll.RememberSacrificed"));
+    }
+    if (ability.has(QStringLiteral("ImprintSacrificed")) &&
+        ability.param(QStringLiteral("ImprintSacrificed")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:SacrificeAll.ImprintSacrificed"));
     }
     const bool hasValid = ability.has(QStringLiteral("ValidCards"));
     const bool hasDefined = ability.has(QStringLiteral("Defined"));
@@ -341,9 +353,20 @@ QStringList checkSacrificeAll(const ScriptAbility &ability, bool playerChosen)
         reasons.append(QStringLiteral("param:SacrificeAll.Controller"));
     }
     // Defined$ Targeted reads the target of an EARLIER link (checkLinkParams keeps a link with its own ValidTgts$
-    // manual, as "defined:SacrificeAll.with-ValidTgts").
+    // manual, as "defined:SacrificeAll.with-ValidTgts"). With a card ValidTgts$ the two name the same subject: the
+    // targeted permanent is the one sacrificed (its controller sacrifices it). A player target, another Defined form
+    // or a ValidCards$ sweep beside it stays manual.
     if (ability.has(QStringLiteral("ValidTgts"))) {
-        reasons.append(QStringLiteral("targets:SacrificeAll"));
+        const DefinedSpec defined = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
+        const TargetSpec target = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+        const bool ownCardTarget = hasDefined && !hasValid && defined.kind == DefinedSpec::Targeted &&
+                                   !defined.usesParentTarget() && target.players == TargetSpec::None &&
+                                   target.isSupported();
+        if (ownCardTarget) {
+            reasons.removeAll(QStringLiteral("param:SacrificeAll.ValidTgts"));
+        } else {
+            reasons.append(QStringLiteral("targets:SacrificeAll"));
+        }
     }
     return reasons;
 }

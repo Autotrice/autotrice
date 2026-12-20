@@ -123,6 +123,10 @@ struct ReplacementSpec
         /// `Shuffle$`, `NoShuffle$`, `LibraryPosition$`) whose `moveBody` is supported. The card goes to that zone
         /// instead; moveVerdict applies it to automated and manual moves alike (a library destination says where).
         MoveBodyLine,
+        /// T5B: `Event$ Moved | ... | Prevent$ True | Layer$ CantHappen` (Grafdigger's Cage, Kunoros, Worms of the
+        /// Earth style "cards can't enter the battlefield"): the move can't happen while the selector matches. The
+        /// server refuses automated moves into it (manual moves stay the player's, principle 1).
+        MovePreventionLine,
         /// S2a2: `Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | DayTime$ Neither | ReplaceWith$
         /// <SVar: DB$ DayTime | Value$ Day|Night>` (Brimstone Vandal, Firmament Sage, The Celestus style): as the card
         /// enters, it becomes day (or night) if it is neither. The server keeps the day/night state.
@@ -217,6 +221,19 @@ struct ReplacementSpec
     } enterTapped;
 
     /**
+     * T5B: `DamagedBy` / `DamagedBy Remembered` lifted out of a Moved subject. ValidSelector knows the shape
+     * but cannot judge it (it needs this turn's damage history), so the server checks it: the card moving must
+     * have been damaged this turn by the line's holder (@ref byHolder) or by one of the remembered cards
+     * (@ref byRemembered, an Effect-held line).
+     */
+    struct DamagedByFilter
+    {
+        bool present = false;
+        bool byHolder = false;
+        bool byRemembered = false;
+    };
+
+    /**
      * Description of a "would go to the graveyard, goes elsewhere instead" line (self "would die ->
      * exile / hand / library", or Rest in Peace / Leyline of the Void style global redirects). When
      * supported() the kind is GraveyardRedirect and the server applies it to automated moves to a
@@ -231,6 +248,7 @@ struct ReplacementSpec
         ValidSelector validCard;          ///< which cards, when not selfOnly
         bool ownerFilterOpponent = false; ///< the selector restricts to cards an opponent owns (`OppOwn`)
         bool excludeHolder = false;       ///< `Other` property: every match except the permanent holding the line
+        DamagedByFilter damagedBy;        ///< `DamagedBy` / `DamagedBy Remembered` on the subject
         /// `Discard$ True | EffectOnly$ True`: only a card discarded by an effect (not a cost, not a state move)
         bool effectDiscardOnly = false;
         /// `Optional$ True`: the card's owner may decline, and the card then goes to the graveyard as usual
@@ -256,6 +274,7 @@ struct ReplacementSpec
         ValidSelector validCard;          ///< which cards, when not selfOnly
         bool ownerFilterOpponent = false; ///< the selector restricts to cards an opponent owns (`OppOwn`)
         bool excludeHolder = false;       ///< `Other` property: every match except the permanent holding the line
+        DamagedByFilter damagedBy;        ///< `DamagedBy` / `DamagedBy Remembered` on the subject
         QString newDestination;           ///< `Exile` or `Library` (Forge names)
         int libraryPosition = 0;          ///< for Library: 0 top, -1 bottom (Forge `LibraryPosition$`)
         bool shuffle = false;             ///< `Shuffle$ True`: the card is shuffled in (no position)
@@ -276,6 +295,20 @@ struct ReplacementSpec
             return present && reasons.isEmpty();
         }
     } moveBody;
+
+    /**
+     * T5B: `Event$ Moved | [ActiveZones$ Battlefield] | [Origin$ ...] | [Destination$ ...] | ValidCard$/ValidLKI$
+     * <selector> | Prevent$ True | Layer$ CantHappen`: the move can't happen while the selector matches (a
+     * graveyard card can't enter the battlefield, lands can't enter, ...). The server refuses automated moves;
+     * a move made by hand still works (principle 1). @ref origins and @ref destinations narrow it.
+     */
+    struct MovePrevention
+    {
+        bool present = false;
+        ValidSelector validCard; ///< ValidCard$/ValidLKI$ with `Other` lifted into @ref excludeHolder
+        bool selfOnly = false;
+        bool excludeHolder = false;
+    } movePrevention;
 
     /**
      * COUNTER-REPLACE: a "that many plus one / twice / half / one fewer counters are put on it instead" line for
@@ -346,6 +379,7 @@ struct ReplacementSpec
         bool effectOnly =
             false; ///< `EffectOnly$ True`: informational, every token the server makes comes from an effect
         bool playerYou = false; ///< `ValidPlayer$ You`: only tokens created under the holder's controller's control
+        bool playerOpponent = false; ///< `ValidPlayer$ Opponent`: only tokens created by the holder's opponents
         /// `Type$ AddToken` (Chatterfang, Peregrin Took, Xorn): the creation also makes @c addAmount tokens of this
         /// script and the count does not change (factor 1). Empty for a multiplying line.
         QString addScript;
@@ -478,7 +512,12 @@ struct ReplacementSpec
             PutCounter, ///< `DB$ PutCounter | Defined$ Self`: counters on the holder (Force Bubble, Nine Lives style)
             /// S2b: `DB$ ReplaceEffect | VarName$ Affected | VarValue$ <where> | VarType$ Card|Player` or
             /// `DB$ ReplaceSplitDamage | DamageTarget$ <where>`: the damage is dealt to `redirectTo` instead.
-            Redirect
+            Redirect,
+            /// t5b: an ordinary handler chain (PutCounter/GainLife/Draw/Token/Dig/Mill links, followed through
+            /// `SubAbility$`) run by planReplacementBody. Its `ReplaceCount$DamageAmount` amounts are bound to the
+            /// damage it replaces, and `Defined$ ReplacedTarget` / `ReplacedSourceController` name the damaged
+            /// player / the controller of the damage's source.
+            Chain
         };
         enum Who
         {
@@ -520,11 +559,19 @@ struct ReplacementSpec
     } damageRemoval;
 
     /// LIFE-GAIN-REPLACE: a `LifeGainAmountLine` makes the life gained `gained * multiplier + add`
-    /// (`Twice`: multiplier 2; `Plus.N`: add N). The line is the gainer's own (`ValidPlayer$ You`).
+    /// (`Twice`: multiplier 2; `Plus.N`: add N). `ValidPlayer$ You` names the holder's own gain, `Opponent` an
+    /// opponent's, and no player filter every gain. A `Prevent$ True` line (Sulfuric Vortex) makes the gain 0
+    /// instead, and a `CheckSVar$`/`SVarCompare$` gate (Phial of Galadriel, on your life total) is measured by the
+    /// server before the line applies.
     struct LifeGainAmount
     {
         int add = 0;
         int multiplier = 1;
+        bool you = false;      ///< `ValidPlayer$ You`
+        bool opponent = false; ///< `ValidPlayer$ Opponent`
+        bool prevent = false;  ///< `Prevent$ True`: the gain becomes 0
+        /// A gate the server measures (`CheckSVar$`/`SVarCompare$`); unconditional when not conditional.
+        StaticCondition condition;
     } lifeGain;
 
     /// F2-8: a `DrawAmountLine` replaces a single draw of its controller with `numCards` draws (and `loseLife` life
@@ -638,6 +685,19 @@ struct ReplacementSpec
         int minLife = 0;
         /// `IsDamage$ True`: only damage causes the loss (every ReduceLoss line names it).
         bool damageOnly = true;
+        /// A gate the server measures before the line applies (`IsPresent$ Creature.YouCtrl` on Worship and Serra
+        /// the Benevolent); unconditional when not conditional.
+        StaticCondition condition;
+        /// `ValidPlayer$ Opponent` (Bloodletter of Aclazotz): an opponent's loss, not the holder's.
+        bool opponent = false;
+        /// `PlayerTurn$ True`: only during the holder's turn.
+        bool yourTurn = false;
+        /// `ReplaceCount$Amount/Twice`: the loss is doubled instead of limited.
+        bool doubles = false;
+        /// `Monarch$ True | Layer$ CantHappen` (Archon of Coronation): damage doesn't cause the holder to lose life.
+        bool monarchOnly = false;
+        /// The loss is prevented entirely (`preventAll`, while @ref monarchOnly holds).
+        bool preventAll = false;
     } lifeReduced;
 
     /// C1-9: a body that is itself `DB$ Draw | Defined$ <You / ReplacedPlayer / both> | NumCards$ <N or

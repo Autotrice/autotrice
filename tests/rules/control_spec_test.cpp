@@ -89,10 +89,12 @@ TEST(ControlSpecGain, NewControllerReferences)
     EXPECT_EQ(a.newController, "TriggeredPlayer");
     const ControlSpec b = ability(QStringLiteral("DB$ GainControl | Defined$ Self | NewController$ Player.Chosen"));
     EXPECT_TRUE(b.isSupported());
+    // Player.<property> forms are read since #1901; a tie names several players and the handler refuses it at
+    // resolve.
     const ControlSpec c =
         ability(QStringLiteral("DB$ GainControl | Defined$ Self | NewController$ Player.withMostLife"));
-    EXPECT_FALSE(c.isSupported());
-    EXPECT_TRUE(c.reasons.contains("newController:Player.withMostLife"));
+    EXPECT_TRUE(c.isSupported());
+    EXPECT_EQ(c.newController, "Player.withMostLife");
 }
 
 TEST(ControlSpecGain, TargetCounts)
@@ -115,8 +117,11 @@ TEST(ControlSpecGain, UnsupportedParamsGetReasons)
     // AllValid with a targeted player is read since M2-2 (#1578).
     EXPECT_FALSE(ability(QStringLiteral("SP$ GainControl | AllValid$ Creature.OppCtrl | ValidTgts$ Player"))
                      .reasons.contains("param:GainControl.AllValid"));
-    EXPECT_TRUE(ability(QStringLiteral("DB$ GainControl | ValidTgts$ Creature | RememberControlled$ True"))
-                    .reasons.contains("param:GainControl.RememberControlled"));
+    // RememberControlled$ is read by the GainControl family (the permanents whose control changed).
+    const ControlSpec remember =
+        ability(QStringLiteral("DB$ GainControl | ValidTgts$ Creature | RememberControlled$ True"));
+    EXPECT_FALSE(remember.reasons.contains("param:GainControl.RememberControlled"));
+    EXPECT_TRUE(remember.rememberControlled);
     EXPECT_TRUE(ability(QStringLiteral("DB$ GainControl | ValidTgts$ Creature | UnlessCost$ 2 | UnlessPayer$ You"))
                     .reasons.contains("param:GainControl.UnlessCost"));
     // The resolver's generic gate reads ConditionCheckSVar$ on the link (t5a-gate-svar-compare-a), so the spec does

@@ -48,7 +48,8 @@ TEST(GainControlMass, OtherShapesStayManual)
     // target, and a selector the engine cannot test.
     EXPECT_FALSE(reasons("SP$ GainControl | AllValid$ Creature | NewController$ Targeted").isEmpty());
     EXPECT_FALSE(reasons("SP$ GainControl | AllValid$ Creature | LoseControl$ LeavesPlay").isEmpty());
-    EXPECT_FALSE(reasons("SP$ GainControl | AllValid$ Creature | RememberControlled$ True").isEmpty());
+    // RememberControlled$ is read: the permanent taken is the chain's Remembered card.
+    EXPECT_TRUE(reasons("SP$ GainControl | AllValid$ Creature | RememberControlled$ True").isEmpty());
     // AllValid with a targeted player is supported since M2-2 (#1578).
     EXPECT_TRUE(reasons("SP$ GainControl | AllValid$ Creature | ValidTgts$ Opponent").isEmpty());
     EXPECT_FALSE(reasons("SP$ GainControl | AllValid$ Creature | Defined$ Self").isEmpty());
@@ -56,7 +57,8 @@ TEST(GainControlMass, OtherShapesStayManual)
     EXPECT_FALSE(reasons("SP$ GainControl | AllValid$ Creature.ControlledBy TriggeredTarget").isEmpty());
     EXPECT_FALSE(reasons("SP$ GainControl | AllValid$ Creature.madeUpTest").isEmpty());
     // Keywords only apply until end of turn, so an indefinite take with AddKWs is refused.
-    EXPECT_TRUE(control("SP$ GainControl | AllValid$ Creature | AddKWs$ Haste").reasons.contains("param:GainControl.AddKWs"));
+    EXPECT_TRUE(
+        control("SP$ GainControl | AllValid$ Creature | AddKWs$ Haste").reasons.contains("param:GainControl.AddKWs"));
     // No subject at all reads Defined$ Self (A1), so it is not a mass take.
     EXPECT_EQ(control("SP$ GainControl | NewController$ You").defined, "Self");
 }

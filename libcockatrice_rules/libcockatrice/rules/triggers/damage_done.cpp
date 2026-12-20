@@ -1,11 +1,11 @@
-// Mode$ DamageDone / DamageDoneOnce / DamageDealtOnce (damage_done.h): offered by the server for combat damage and the Damage
-// effect (TRIG-S7b). Shapes DamageDoneSpec does not parse stay manual with their reasons.
+// Mode$ DamageDone / DamageDoneOnce / DamageDealtOnce (damage_done.h): offered by the server for combat damage and the
+// Damage effect (TRIG-S7b). Shapes DamageDoneSpec does not parse stay manual with their reasons.
 
 #include "damage_done.h"
 
 #include "../script_support.h"
-#include "event_params.h"
 #include "../trigger_mode.h"
+#include "event_params.h"
 
 #include <QRegularExpression>
 #include <QSet>
@@ -89,8 +89,8 @@ DamageDoneSpec DamageDoneSpec::parse(const ScriptAbility &trigger)
     spec.all = trigger.api == QLatin1String("DamageAll");
     const QString prefix = QStringLiteral("trigger-param:") + trigger.api + QLatin1Char('.');
 
-    static const QSet<QString> known = {"Execute",     "OptionalDecider", "TriggerZones",
-                                        "ValidSource", "ValidTarget",     "CombatDamage", "PlayerTurn", "OpponentTurn", "DamageAmount"};
+    static const QSet<QString> known = {"Execute",      "OptionalDecider", "TriggerZones", "ValidSource", "ValidTarget",
+                                        "CombatDamage", "PlayerTurn",      "OpponentTurn", "DamageAmount"};
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary") || key == QLatin1String("Mode") ||
@@ -156,6 +156,7 @@ void parseDamageDone(const ScriptAbility &trigger, TriggerSpec &spec)
     spec.optional = spec.damageDone.optional;
     spec.execute = spec.damageDone.execute;
     spec.unsupported.append(spec.damageDone.unsupported);
+    eventparams::readDesignation(trigger, spec);
 }
 
 /// The source passes ValidSource$ (a clear yes only: Unknown never offers), the target passes ValidTarget$ and

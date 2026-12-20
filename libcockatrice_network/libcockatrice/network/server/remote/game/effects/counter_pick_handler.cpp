@@ -242,7 +242,8 @@ public:
                link.param(QStringLiteral("CounterType")).trimmed() == QLatin1String("Any") ||
                num == QLatin1String("All") || num == QLatin1String("Any") ||
                (link.api == QLatin1String("RemoveCounter") &&
-                link.param(QStringLiteral("RememberRemoved")).trimmed() == QLatin1String("True"));
+                (link.param(QStringLiteral("RememberRemoved")).trimmed() == QLatin1String("True") ||
+                 link.param(QStringLiteral("RememberAmount")).trimmed() == QLatin1String("True")));
     }
 
     /// E1: RemoveCounter from the players its `ValidTgts$` targets; `CounterType$ All` takes every counter.
@@ -302,10 +303,11 @@ public:
         const bool nonZero = move && link.param(QStringLiteral("NonZero")).trimmed() == QLatin1String("True");
         // RememberPut$ / RememberAmount$ on a move, RememberRemoved$ on a removal: the count taken off is remembered
         // (Remembered$Amount).
-        const bool rememberPut = move
-                                     ? (link.param(QStringLiteral("RememberPut")).trimmed() == QLatin1String("True") ||
-                                        link.param(QStringLiteral("RememberAmount")).trimmed() == QLatin1String("True"))
-                                     : link.param(QStringLiteral("RememberRemoved")).trimmed() == QLatin1String("True");
+        const bool rememberPut =
+            move ? (link.param(QStringLiteral("RememberPut")).trimmed() == QLatin1String("True") ||
+                    link.param(QStringLiteral("RememberAmount")).trimmed() == QLatin1String("True"))
+                 : (link.param(QStringLiteral("RememberRemoved")).trimmed() == QLatin1String("True") ||
+                    link.param(QStringLiteral("RememberAmount")).trimmed() == QLatin1String("True"));
         if (upTo && (anyNum || allNum || rememberPut ||
                      link.param(QStringLiteral("TargetMax"), QStringLiteral("1")).trimmed() != QLatin1String("1"))) {
             return QStringLiteral("this \"up to\" removal takes a fixed number from one permanent; do it by hand");
@@ -527,6 +529,14 @@ public:
             }
         }
         if (link.api == QLatin1String("AddOrRemoveCounter")) {
+            // RememberRemovedCards$: the memory this link produces is the cards counters were removed from. It is
+            // answered on every path of the branch (an add, a prevented add, no counter at all): with nothing
+            // removed it is a known empty list, never the source's stored cards from an earlier resolve.
+            const bool rememberRemovedCards =
+                link.param(QStringLiteral("RememberRemovedCards")).trimmed() == QLatin1String("True");
+            if (rememberRemovedCards && ctx.remembered) {
+                ctx.remembered->produced = true;
+            }
             // The player picks the kind (when none is fixed) and then whether to put counters on or take them off.
             QString kind;
             if (!wanted.isEmpty() && wanted != QLatin1String("Any")) {
@@ -595,6 +605,9 @@ public:
             }
             out.effects.append(std::make_shared<CounterPickEffect>(from.controller, from.card, nullptr, nullptr,
                                                                    QMap<QString, int>{{kind, delta}}));
+            if (remove && rememberRemovedCards && ctx.remembered && !ctx.remembered->cards.contains(from.card)) {
+                ctx.remembered->cards.append(from.card); // the permanent the counters were taken from
+            }
             return {};
         }
         if (!move && rememberPut && !anyNum && !allNum) {

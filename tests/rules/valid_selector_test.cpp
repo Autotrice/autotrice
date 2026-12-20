@@ -677,9 +677,11 @@ TEST(ValidSelectorJ5d, KeywordNamesWithASpace)
     EXPECT_EQ(ValidSelector::parse("Creature.withFirst Strike,Creature.withDouble Strike").keywordsRead(),
               (QStringList{"First Strike", "Double Strike"}));
     // Player and card-set tests that share the prefix are not keywords.
-    for (const char *sel : {"Creature.withMostLife", "Land.withTypeCycling", "Creature.withSharedCardType"}) {
+    for (const char *sel : {"Creature.withMostLife", "Creature.withSharedCardType"}) {
         EXPECT_FALSE(ValidSelector::parse(sel).isSupported()) << sel;
     }
+    // Type cycling is a keyword (`K:TypeCycling:Basic:2`), like Cycling.
+    EXPECT_TRUE(ValidSelector::parse("Land.withTypeCycling").isSupported());
 }
 
 TEST(ValidSelectorJ5d, DrawnThisTurnReadsTheTurnHistoryFact)

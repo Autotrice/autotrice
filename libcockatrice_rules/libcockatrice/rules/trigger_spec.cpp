@@ -59,6 +59,45 @@ bool modeListsUnknown(const TriggerSpec &spec, const QString &key)
     return spec.unsupported.contains(QStringLiteral("trigger-param:") + spec.mode + QLatin1Char('.') + key);
 }
 
+/// The per-trigger limits and markers every mode shares: `ResolvingCheck$`, `Mandatory$`, `ForReveal$` and
+/// `Stackable$`. Read after the mode, which may already have judged its own spelling of one.
+void parseCentralLimits(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    // ResolvingCheck$ names the gate expression to judge again as the trigger resolves (`IsPresent`, `IsPresent2`,
+    // `CheckSVar`, ...), or True / False for every gate or none. Only the named expression is judged again (Forge's
+    // intervening "if"), so its key is kept for the resolver; a word the trigger doesn't hold (the mode never made it
+    // a gate) keeps the reason. True leaves noResolvingCheck clear, so the whole gate is rechecked; False sets it.
+    if (trigger.has(QStringLiteral("ResolvingCheck"))) {
+        const QString value = trigger.param(QStringLiteral("ResolvingCheck")).trimmed();
+        const bool named = gateKeys().contains(value) && trigger.has(value);
+        const bool read = value == QLatin1String("True") || value == QLatin1String("False") || named;
+        if (read) {
+            spec.noResolvingCheck = value == QLatin1String("False");
+            if (named) {
+                spec.resolvingCheckKey = value;
+            }
+            removeUnsupported(spec, {QStringLiteral("ResolvingCheck")});
+        } else if (!modeListsUnknown(spec, QStringLiteral("ResolvingCheck"))) {
+            spec.unsupported.append(QStringLiteral("trigger-param:") + spec.mode + QStringLiteral(".ResolvingCheck"));
+        }
+    }
+    // Mandatory$ True: the trigger goes on the stack, which every offer already does (an optional trigger is
+    // OptionalDecider$). ForReveal$ True: the drawn card is revealed by the Execute$ chain; the marker adds nothing.
+    for (const char *raw : {"Mandatory", "ForReveal"}) {
+        const QString key = QString::fromLatin1(raw);
+        if (trigger.has(key) && trigger.param(key).trimmed() == QLatin1String("True")) {
+            removeUnsupported(spec, {key});
+        }
+    }
+    // Stackable$ is the Effect's key (Stackable$ False: a second identical effect is not made), read where the
+    // effect is; the trigger it carries resolves normally either way.
+    if (trigger.has(QStringLiteral("Stackable")) &&
+        (trigger.param(QStringLiteral("Stackable")).trimmed() == QLatin1String("True") ||
+         trigger.param(QStringLiteral("Stackable")).trimmed() == QLatin1String("False"))) {
+        removeUnsupported(spec, {QStringLiteral("Stackable")});
+    }
+}
+
 /// `TriggerZones$` (the zones a watcher may sit in) and `NoResolvingCheck$`, read for every mode.
 void parseZonesAndResolve(const ScriptAbility &trigger, TriggerSpec &spec)
 {
@@ -92,8 +131,11 @@ void parseZonesAndResolve(const ScriptAbility &trigger, TriggerSpec &spec)
     const bool chapter =
         spec.event == TriggerSpec::Event::ChapterResolved || spec.event == TriggerSpec::Event::ChapterTriggered;
     if (trigger.has(QStringLiteral("ActivationLimit")) && !chapter) {
+        // Forge writes reminder text after the number (`ActivationLimit$ 1:Activate only once each turn`); the
+        // number before the colon is the limit. An expression (`X`) is not a count the offers can keep.
         bool ok = false;
-        const int limit = trigger.param(QStringLiteral("ActivationLimit")).trimmed().toInt(&ok);
+        const int limit =
+            trigger.param(QStringLiteral("ActivationLimit")).trimmed().section(QLatin1Char(':'), 0, 0).toInt(&ok);
         const QString reason = QStringLiteral("trigger-param:") + spec.mode + QStringLiteral(".ActivationLimit");
         if (ok && limit > 0) {
             spec.activationLimit = limit;
@@ -102,6 +144,7 @@ void parseZonesAndResolve(const ScriptAbility &trigger, TriggerSpec &spec)
             spec.unsupported.append(reason);
         }
     }
+    parseCentralLimits(trigger, spec);
 }
 
 /// A presence count over a zone the board only knows by size is that player's hand or library size, so it is read as
@@ -149,6 +192,10 @@ void parseGate(const ScriptAbility &trigger, TriggerSpec &spec)
     copy.kind = QStringLiteral("Mode");
     copy.api = QStringLiteral("Continuous");
     QStringList present;
+    // The reason a mode gave for one parameter, dropped once something reads it.
+    const auto dropReason = [&spec](const QString &key) {
+        spec.unsupported.removeAll(QStringLiteral("trigger-param:") + spec.mode + QLatin1Char('.') + key);
+    };
     // A source that waits in the command zone or in exile asks `IsPresent$ Card.Self` (or StrictlySelf) /
     // `PresentZone$`. The board the gate measures has neither zone, so the server compares the source's zone.
     const QString selector = trigger.param(QStringLiteral("IsPresent")).trimmed();
@@ -175,54 +222,72 @@ void parseGate(const ScriptAbility &trigger, TriggerSpec &spec)
     if (!spec.selfZone.isEmpty()) {
         removeUnsupported(spec, {QStringLiteral("IsPresent"), QStringLiteral("PresentZone")});
     }
+    // Left manual on purpose (#1957): `CheckOnTriggeredCard$ <SVar> <compare>` counts on the triggered card, but the
+    // gate counts with the host as source, so a count such as `ControlledBy CardController` or `Card.StrictlySelf`
+    // would read the wrong card. `ConditionYouCastThisTurn$` ("the second spell you cast") is a fact about one cast,
+    // not a count that may change before the recheck at resolution. `Condition*` on a T: line (ConditionCheckSVar$,
+    // ConditionPresent$) is read by Forge at resolution, not as a gate. All keep their reasons.
     // `Delirium$ True` on a Phase trigger is the Delirium condition; a trigger that already has a Condition$ keeps it
     // manual (the gate holds one condition).
+    bool hasNamed = copy.has(QStringLiteral("Condition"));
     if (spec.event == TriggerSpec::Event::Phase &&
-        trigger.param(QStringLiteral("Delirium")).trimmed() == QLatin1String("True") &&
-        !trigger.has(QStringLiteral("Condition"))) {
+        trigger.param(QStringLiteral("Delirium")).trimmed() == QLatin1String("True") && !hasNamed) {
         copy.params.append({QStringLiteral("Condition"), QStringLiteral("Delirium")});
-        present.append(QStringLiteral("Delirium"));
+        hasNamed = true;
     }
-    // `Blessing$ True` on any trigger mode is the City's Blessing condition, and `PlayerTurn$`, `Threshold$`,
-    // `Hellbent$`, `Metalcraft$` and `Delirium$` `True` are the matching named conditions for a mode that left them
-    // listed as unknown (a mode that reads PlayerTurn into spec.turn, or Delirium on Phase, never lists them, so
-    // nothing is gated twice). The gate holds one condition: a second word, or one beside a Condition$, stays manual
-    // with its reasons kept.
-    if (!present.contains(QStringLiteral("Delirium")) && !trigger.has(QStringLiteral("Condition"))) {
-        QStringList words;
+    // `Blessing$ True` on any trigger mode is the City's Blessing condition, and `PlayerTurn$`, `OpponentTurn$`,
+    // `Threshold$`, `Hellbent$`, `Metalcraft$` and `Delirium$` `True` are the matching named conditions for a mode
+    // that left them listed as unknown (a mode that reads PlayerTurn into spec.turn, or Delirium on Phase, never
+    // lists them, so nothing is gated twice). The gate holds one condition: a second word, or one beside a
+    // Condition$, stays manual with its reasons kept.
+    if (!hasNamed) {
+        QList<QPair<QString, QString>> words; // the mode's parameter, the condition it means
         if (trigger.param(QStringLiteral("Blessing")).trimmed() == QLatin1String("True")) {
-            words.append(QStringLiteral("Blessing"));
+            words.append({QStringLiteral("Blessing"), QStringLiteral("Blessing")});
         }
         for (const char *key : {"PlayerTurn", "Threshold", "Hellbent", "Metalcraft", "Delirium"}) {
             const QString name = QString::fromLatin1(key);
             // A Phase trigger's PlayerTurn$ stays manual: its turn player is the one whose phase it is.
             const bool phaseTurn = spec.event == TriggerSpec::Event::Phase && name == QLatin1String("PlayerTurn");
             if (trigger.param(name).trimmed() == QLatin1String("True") && !phaseTurn && modeListsUnknown(spec, name)) {
-                words.append(name);
+                words.append({name, name});
             }
         }
+        // `OpponentTurn$ True` is "not your turn", the same named condition as `Condition$ NotPlayerTurn`.
+        if (trigger.param(QStringLiteral("OpponentTurn")).trimmed() == QLatin1String("True") &&
+            modeListsUnknown(spec, QStringLiteral("OpponentTurn"))) {
+            words.append({QStringLiteral("OpponentTurn"), QStringLiteral("NotPlayerTurn")});
+        }
         if (words.size() == 1) {
-            copy.params.append({QStringLiteral("Condition"), words.first()});
-            present.append(words.first());
+            copy.params.append({QStringLiteral("Condition"), words.first().second});
+            dropReason(words.first().first);
         }
     }
-    // `LifeTotal$ You | LifeAmount$ <op><n>` on a Phase trigger: your life total compared with a number, the same
+    // `LifeTotal$ You | LifeAmount$ <compare>` on any mode: your life total against a number or an SVar, the same
     // count `Count$YourLifeTotal` reads. A gate that already uses its first expression puts it in the second.
-    QString lifeCompare;
-    if (spec.event == TriggerSpec::Event::Phase && lifeGateCompare(trigger, &lifeCompare)) {
-        const bool first = !copy.has(QStringLiteral("CheckSVar")) && !copy.has(QStringLiteral("SVarCompare"));
-        if (first) {
-            copy.params.append({QStringLiteral("CheckSVar"), QStringLiteral("Count$YourLifeTotal")});
-            copy.params.append({QStringLiteral("SVarCompare"), lifeCompare});
-        } else if (!copy.has(QStringLiteral("CheckSecondSVar")) && !copy.has(QStringLiteral("SecondSVarCompare"))) {
-            copy.params.append({QStringLiteral("CheckSecondSVar"), QStringLiteral("Count$YourLifeTotal")});
-            copy.params.append({QStringLiteral("SecondSVarCompare"), lifeCompare});
-        } else {
-            spec.unsupported.append(QStringLiteral("trigger-param:Phase.LifeTotal"));
-            spec.phaseReady = false;
+    if (trigger.param(QStringLiteral("LifeTotal")).trimmed() == QLatin1String("You") &&
+        trigger.has(QStringLiteral("LifeAmount"))) {
+        const QString lifeCompare = trigger.param(QStringLiteral("LifeAmount")).trimmed();
+        ConditionCompare compare;
+        if (ConditionCompare::parse(lifeCompare, compare)) {
+            const bool first = !copy.has(QStringLiteral("CheckSVar")) && !copy.has(QStringLiteral("SVarCompare"));
+            bool read = first;
+            if (first) {
+                copy.params.append({QStringLiteral("CheckSVar"), QStringLiteral("Count$YourLifeTotal")});
+                copy.params.append({QStringLiteral("SVarCompare"), lifeCompare});
+            } else if (!copy.has(QStringLiteral("CheckSecondSVar")) && !copy.has(QStringLiteral("SecondSVarCompare"))) {
+                copy.params.append({QStringLiteral("CheckSecondSVar"), QStringLiteral("Count$YourLifeTotal")});
+                copy.params.append({QStringLiteral("SecondSVarCompare"), lifeCompare});
+                read = true;
+            } else {
+                spec.unsupported.append(QStringLiteral("trigger-param:") + spec.mode + QStringLiteral(".LifeTotal"));
+                spec.phaseReady = false;
+            }
+            if (read) {
+                dropReason(QStringLiteral("LifeTotal"));
+                dropReason(QStringLiteral("LifeAmount"));
+            }
         }
-        present.append(QStringLiteral("LifeTotal"));
-        present.append(QStringLiteral("LifeAmount"));
     }
     // `Revolt$ True`: a permanent its controller had lost this turn, judged where the offer is made. Every event kind
     // reaches that check in the offer loop except a spell's own SpellCast trigger (judged on the stack, with the gate
@@ -232,21 +297,17 @@ void parseGate(const ScriptAbility &trigger, TriggerSpec &spec)
         spec.revolt = true;
         removeUnsupported(spec, {QStringLiteral("Revolt")});
     }
-    if (present.isEmpty()) {
+    readZoneSizeAsCount(copy, spec.event);
+    if (copy.params.isEmpty()) {
         return;
     }
-    readZoneSizeAsCount(copy, spec.event);
     spec.gate = StaticCondition::parseParams(copy);
     const QString prefix = QStringLiteral("trigger-param:");
     if (spec.gate.isSupported()) {
-        // The mode listed these as unknown; the gate now judges them.
-        for (const QString &key : present) {
-            const QString suffix = QLatin1Char('.') + key;
-            for (int i = spec.unsupported.size() - 1; i >= 0; --i) {
-                if (spec.unsupported[i].startsWith(prefix) && spec.unsupported[i].endsWith(suffix)) {
-                    spec.unsupported.removeAt(i);
-                }
-            }
+        // The mode listed these as unknown; the gate now judges them. `(none)` is a mode's complaint that it has
+        // no condition at all, answered by the gate's own.
+        for (const QString &key : present + QStringList{QStringLiteral("(none)")}) {
+            dropReason(key);
         }
         return;
     }
@@ -258,6 +319,64 @@ void parseGate(const ScriptAbility &trigger, TriggerSpec &spec)
         }
     }
     spec.phaseReady = false;
+}
+
+/// The one expression @p key names inside @p gate, for `ResolvingCheck$ <key>`: Forge judges only that intervening
+/// "if" again as the trigger resolves, not the rest of the gate. False when the gate has no such expression.
+bool namedGatePart(const StaticCondition &gate, const QString &key, StaticCondition *part)
+{
+    StaticCondition named;
+    named.conditional = true;
+    if (key == QLatin1String("Condition")) {
+        if (gate.named.isEmpty()) {
+            return false;
+        }
+        named.named = gate.named;
+    } else if (key == QLatin1String("CheckSVar") || key == QLatin1String("SVarCompare")) {
+        if (!gate.hasSVarCheck) {
+            return false;
+        }
+        named.hasSVarCheck = true;
+        named.svarName = gate.svarName;
+        named.svarCompare = gate.svarCompare;
+    } else if (key == QLatin1String("CheckSecondSVar") || key == QLatin1String("SecondSVarCompare")) {
+        if (!gate.hasSecondSVarCheck) {
+            return false;
+        }
+        named.hasSecondSVarCheck = true;
+        named.secondSvarName = gate.secondSvarName;
+        named.secondSvarCompare = gate.secondSvarCompare;
+    } else if (key == QLatin1String("CheckThirdSVar") || key == QLatin1String("ThirdSVarCompare")) {
+        if (!gate.hasThirdSVarCheck) {
+            return false;
+        }
+        named.hasThirdSVarCheck = true;
+        named.thirdSvarName = gate.thirdSvarName;
+        named.thirdSvarCompare = gate.thirdSvarCompare;
+    } else if (key == QLatin1String("IsPresent") || key == QLatin1String("PresentCompare") ||
+               key == QLatin1String("PresentZone") || key == QLatin1String("PresentPlayer") ||
+               key == QLatin1String("PresentDefined")) {
+        if (!gate.hasPresence) {
+            return false;
+        }
+        named.hasPresence = true;
+        named.presentSelector = gate.presentSelector;
+        named.presentCompare = gate.presentCompare;
+        named.presentZone = gate.presentZone;
+        named.presentPlayer = gate.presentPlayer;
+        named.presentSelfOnly = gate.presentSelfOnly;
+    } else if (key == QLatin1String("IsPresent2") || key == QLatin1String("PresentCompare2") ||
+               key == QLatin1String("PresentZone2") || key == QLatin1String("PresentPlayer2")) {
+        if (!gate.secondPresence) {
+            return false;
+        }
+        named = *gate.secondPresence;
+        named.conditional = true;
+    } else {
+        return false;
+    }
+    *part = named;
+    return true;
 }
 
 } // namespace
@@ -284,6 +403,15 @@ TriggerSpec TriggerSpec::parse(const ScriptAbility &trigger)
             removeUnsupported(spec, {QStringLiteral("FirstTime")});
         }
         parseGate(trigger, spec);
+        // ResolvingCheck$ named one expression: the resolver judges only that intervening "if" again. A name the
+        // parsed gate no longer holds (it was rewritten, e.g. a zone size read as a count) stays manual.
+        if (!spec.resolvingCheckKey.isEmpty() &&
+            !namedGatePart(spec.gate, spec.resolvingCheckKey, &spec.resolvingGate)) {
+            const QString reason = QStringLiteral("trigger-param:") + spec.mode + QStringLiteral(".ResolvingCheck");
+            if (!spec.unsupported.contains(reason)) {
+                spec.unsupported.append(reason);
+            }
+        }
         // `Static$ True` on any mode whose chain is checked: the trigger resolves without the stack. The server never
         // offers it; checkTrigger lets only a Cleanup-only chain through and keeps the reason otherwise.
         if (mode->checksChain && modeListsUnknown(spec, QStringLiteral("Static")) &&
@@ -307,6 +435,11 @@ TriggerSpec TriggerSpec::parse(const ScriptAbility &trigger)
                 case TriggerSpec::Event::CounterAddedOnce:
                 case TriggerSpec::Event::CounterRemoved:
                 case TriggerSpec::Event::CounterRemovedOnce:
+                // Notes made while a command runs, offered when it ends: a drawn card and an attachment. The chain
+                // check decides whether the line runs. A state trigger stays manual: its condition is checked again
+                // after the run, so a chain that leaves it true would run once per pass.
+                case TriggerSpec::Event::Drawn:
+                case TriggerSpec::Event::Attached:
                     spec.staticRuns = true;
                     break;
                 default:

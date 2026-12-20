@@ -1282,6 +1282,14 @@ void fillCombatRelations(rules::CardFacts &facts,
         const CombatAttack *attack = combat.findAttack(keyOf(card).first, keyOf(card).second);
         facts.attackingYouKnown = true;
         facts.attackingYou = attack && attack->defenderPlayerId == youPlayer->getPlayerId();
+        // COMBAT-REFS: `attackedYouThisTurn` from the turn history's attack record (the key factsOf reads too).
+        if (Server_Game *game = youPlayer->getGame(); game && game->getTurnHistory()) {
+            facts.combat.attackedYouThisTurnKnown = true;
+            facts.combat.attackedYouThisTurn =
+                game->getTurnHistory()
+                    ->attackedPlayersBySource.value(qMakePair(quintptr(card), card->getZoneChanges()))
+                    .contains(youPlayer->getPlayerId());
+        }
     }
     if (!combat.getBlockersConfirmed() && !combat.getAttacks().isEmpty()) {
         return; // blockers are still being chosen
@@ -1638,6 +1646,18 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     combatState.findAttack(card->getZone()->getPlayer()->getPlayerId(), card->getId())) {
                 facts.unblockedKnown = true;
                 facts.unblocked = !attack->blocked && attack->blockers.isEmpty() && combatState.getBlockersConfirmed();
+                // COMBAT-REFS: the defender of this attack, and whether it is the only attacker of its controller.
+                facts.combat.attackingDefenderKnown = true;
+                facts.combat.attackingDefenderId = attack->defenderPlayerId;
+                facts.combat.attackingAloneKnown = true;
+                facts.combat.attackingAlone = true;
+                for (const CombatAttack &other : combatState.getAttacks()) {
+                    if (other.attackerPlayerId == attack->attackerPlayerId &&
+                        other.attackerCardId != attack->attackerCardId) {
+                        facts.combat.attackingAlone = false;
+                        break;
+                    }
+                }
             }
         }
         if (card->getZone() && card->getZone()->getPlayer() && card->getZone()->getPlayer()->getGame()) {
@@ -1647,12 +1667,20 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             const int controllerId = card->getZone()->getPlayer()->getPlayerId();
             const CombatState &combat = card->getZone()->getPlayer()->getGame()->getCombat();
             facts.blockingKnown = true;
+            const CombatAttack *blocks = nullptr;
+            int blockedAttacks = 0;
             for (const CombatAttack &attack :
                  combat.getBlockersConfirmed() ? combat.getAttacks() : QList<CombatAttack>()) {
                 if (attack.blockers.contains(qMakePair(controllerId, card->getId()))) {
                     facts.blocking = true;
-                    break;
+                    blocks = &attack;
+                    ++blockedAttacks;
                 }
+            }
+            // COMBAT-REFS: `blockingAlone`: it blocks exactly one attacker and is that attack's only blocker.
+            if (combat.getBlockersConfirmed()) {
+                facts.combat.blockingAloneKnown = true;
+                facts.combat.blockingAlone = blocks && blockedAttacks == 1 && blocks->blockers.size() == 1;
             }
         }
         if (card->getZone() && card->getZone()->getPlayer() && card->getZone()->getPlayer()->getGame()) {
@@ -1706,6 +1734,18 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             if (lookup.script) {
                 facts.adventureCardKnown = true;
                 facts.adventureCard = lookup.script->alternateMode == QLatin1String("Adventure");
+                // DoubleFaced: a transform, modal or flip card (the faces have their own names). Adventure, split and
+                // prepare cards have two faces too, but are not double-faced cards.
+                const QString &mode = lookup.script->alternateMode;
+                const bool dfcMode = mode == QLatin1String("DoubleFaced") || mode == QLatin1String("Modal") ||
+                                     mode == QLatin1String("Flip");
+                facts.doubleFacedKnown = true;
+                facts.doubleFaced = lookup.script->faces.size() > 1 && dfcMode;
+                // Transformed: the permanent shows a face other than its front one (the active face is the current
+                // face's name).
+                facts.transformedKnown = true;
+                facts.transformed = facts.doubleFaced && !card->getActiveFace().isEmpty() &&
+                                    card->getActiveFace() != lookup.script->faces[0].name;
             }
         }
         facts.kickedKnown = card->getTimesKicked() >= 0; // recorded by CostPayer when the kicker was paid or declined
@@ -1738,6 +1778,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         }
         facts.monstrousKnown = true;
         facts.monstrous = card->isMonstrous();
+        facts.renownedKnown = true;
+        facts.renowned = card->isRenowned();
         facts.faceDownKnown = true; // FACEDOWN-SELECTOR
         facts.faceDown = card->getFaceDown();
         // `firstTurnControlled`: a permanent is summoning sick until its controller's turn begins (CR 302.6), so one
@@ -1758,6 +1800,15 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             if (history && history->entered.contains(reinterpret_cast<quintptr>(card))) {
                 facts.enteredThisTurn = true;
                 facts.enteredFromZone = history->entered.value(reinterpret_cast<quintptr>(card));
+            }
+            // `milledThisTurn`: it moved from a library to a graveyard this turn and is still in that graveyard. A
+            // truncated history may have lost the move, so it answers nothing then.
+            if (history && !history->movesTruncated) {
+                const Server_CardZone *zone = card->getZone();
+                facts.milledThisTurnKnown = true;
+                facts.milledThisTurn = facts.enteredThisTurn &&
+                                       facts.enteredFromZone == QLatin1String(ZoneNames::DECK) && zone &&
+                                       zone->getName() == ZoneNames::GRAVE;
             }
             // ATTACKED-THIS-TURN: it has a declared attack on record this turn (undeclared attacks leave an empty set).
             facts.attackedKnown = true;
@@ -1938,11 +1989,25 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             facts.types = face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
             card->getCopyMods().applyToTypes(
                 facts.types); // ETB-CLONE-MODS: "except it's also an X", SetCreatureTypes$ ...
+            // `Card.Adventure` on a spell: the face showing is the Adventure half.
+            facts.adventureSpellKnown = true;
+            facts.adventureSpell = facts.types.contains(QStringLiteral("Adventure"));
             const bool creature = facts.types.contains(QStringLiteral("Creature")) ||
                                   facts.types.contains(QStringLiteral("Kindred")) ||
                                   facts.types.contains(QStringLiteral("Tribal"));
             for (const QString &keyword : face->keywords) {
                 facts.changeling = facts.changeling || (creature && keyword.trimmed() == QLatin1String("Changeling"));
+            }
+            // NoAbilities: the face has no abilities and the permanent no keyword (a granted one is in keywords
+            // above). A keyword grant that could not be read leaves it unknown.
+            const bool faceHasAbilities = !face->abilities.isEmpty() || !face->triggers.isEmpty() ||
+                                          !face->statics.isEmpty() || !face->replacements.isEmpty();
+            if (faceHasAbilities || !facts.keywords.isEmpty()) {
+                facts.noAbilitiesKnown = true;
+                facts.noAbilities = false;
+            } else {
+                facts.noAbilitiesKnown = !facts.keywordsIncomplete;
+                facts.noAbilities = facts.noAbilitiesKnown;
             }
         } else if (const auto split = splitAwayFromStack(library, card)) {
             // 709.4: away from the stack (library, hand, graveyard, exile) a split card has both halves'
@@ -3167,6 +3232,22 @@ rules::Match phaseGateHolds(Server_Game *game,
             return rules::Match::No;
         }
     }
+    return gateConditionHolds(game, library, spec.gate, face, controller, source);
+}
+
+rules::Match gateConditionHolds(Server_Game *game,
+                                const rules::CardScriptLibrary &library,
+                                const rules::StaticCondition &condition,
+                                const rules::CardFace &face,
+                                const Server_Player *controller,
+                                const Server_Card *source)
+{
+    if (!condition.conditional) {
+        return rules::Match::Yes;
+    }
+    if (!controller) {
+        return rules::Match::Unknown;
+    }
     const QList<Server_Player *> players = livePlayers(game);
     rules::BoardView board = buildBoard(players, library, controller, source, anyTypeChangingStatic(players, library));
     if (const Server_Counter *life = controller->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
@@ -3211,7 +3292,7 @@ rules::Match phaseGateHolds(Server_Game *game,
     board.playerCount = static_cast<int>(players.size());
     board.opponentCount =
         static_cast<int>(players.size()) - (players.contains(const_cast<Server_Player *>(controller)) ? 1 : 0);
-    return spec.gate.evaluate(spec.gate.measure(board, face.svars));
+    return condition.evaluate(condition.measure(board, face.svars));
 }
 
 /// True when any face-up permanent has a that adds, removes or sets types. Then no type test
