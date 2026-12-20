@@ -7777,8 +7777,8 @@ QString runResolveSegment(SegmentContext &seg,
                         }
                     }
                     if (counterSet.isEmpty()) {
-                        return QStringLiteral("this effect needs the target of an earlier link, and it is not a spell "
-                                              "on the stack; resolve it by hand");
+                        ++supportedEffects;
+                        continue; // no earlier target is still a spell on the stack: the counter does nothing (608.2b)
                     }
                 } else if (definedSpec.kind == rules::DefinedSpec::StackObject &&
                            definedSpec.stackRef == rules::DefinedSpec::StackRef::ValidStack) {
@@ -7857,9 +7857,17 @@ QString runResolveSegment(SegmentContext &seg,
                     }
                     QString why;
                     Server_Player *namedController = nullptr;
+                    // TriggeredSpellAbility is always the SpellCast trigger's spell, so keep it spell-only. A
+                    // TriggeredSourceSA is the event's source spell ability, which may be an ability (BecomesTarget,
+                    // AbilityActivated): the trigger's own ValidSource$ limits it, so a counter on it may counter
+                    // either.
+                    const rules::CounterKinds counterKinds = rules::CounterKinds::parse(
+                        defined == QLatin1String("TriggeredSpellAbility") ? QStringLiteral("Spell")
+                                                                          : QStringLiteral("Spell,Activated,Triggered"));
                     const Legality namedLegality =
                         stackTargetLegality(library, caster, rules::TargetSpec::parse(QStringLiteral("Card")),
-                                            QStringLiteral("Card"), named, card, namedController, why);
+                                            QStringLiteral("Card"), named, card, namedController, why, std::nullopt,
+                                            &counterKinds);
                     if (namedLegality == Legality::Unknown) {
                         gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, api, why,
                                           QStringLiteral("resolve"));

@@ -292,7 +292,9 @@ public:
             copiesParent = true;
         } else if (spec.defined == QLatin1String("Remembered")) {
             // STACK-OBJECTS: the cards an earlier link or the source's stored memory remembered. A remembered card
-            // may have left the stack (a countered spell, an imprinted one): its copy is still made on the stack.
+            // that left the stack (a countered spell, an imprinted one) is still copied, but only a stack object or
+            // a card that can only have been a spell (an instant or sorcery) is: a remembered permanent would put a
+            // copy of a permanent on the stack.
             if (ctx.remembered && ctx.remembered->produced) {
                 originals = ctx.remembered->cards;
             } else if (ctx.sourcePermanent) {
@@ -300,6 +302,23 @@ public:
             }
             if (originals.isEmpty()) {
                 return QStringLiteral("nothing is remembered to copy; copy by hand");
+            }
+            for (const Server_Card *rememberedCard : std::as_const(originals)) {
+                if (!rememberedCard) {
+                    continue; // the null check below reports it
+                }
+                const Server_CardZone *zone = rememberedCard->getZone();
+                if (zone && zone->getName() == QLatin1String(ZoneNames::STACK)) {
+                    continue;
+                }
+                const rules::CardFace *face =
+                    ctx.library ? serverrules::faceOf(*ctx.library, rememberedCard) : nullptr;
+                const QStringList types =
+                    face ? face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts) : QStringList();
+                if (!types.contains(QLatin1String("Instant")) && !types.contains(QLatin1String("Sorcery"))) {
+                    return QStringLiteral("%1 is remembered but is not a spell; copy by hand")
+                        .arg(nameOf(rememberedCard));
+                }
             }
         } else if (const rules::DefinedSpec defined = rules::DefinedSpec::parse(spec.defined);
                    defined.kind == rules::DefinedSpec::StackObject &&

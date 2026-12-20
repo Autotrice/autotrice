@@ -21,6 +21,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -114,6 +115,23 @@ const char *kScripts[][2] = {
     // Copies itself: the resolving spell is the parent of its own sub-ability.
     {"forker", "Name:Test Forker\nManaCost:U\nTypes:Instant\n"
                "A:SP$ CopySpellAbility | Defined$ Parent\n"},
+    // Exiles a permanent it targets, remembering it, then copies the remembered card: a remembered permanent is
+    // not a spell, so the copy is refused.
+    {"exiler", "Name:Test Exiler\nManaCost:U U\nTypes:Instant\n"
+               "A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | "
+               "RememberChanged$ True | SubAbility$ DBCopy\n"
+               "SVar:DBCopy:DB$ CopySpellAbility | Defined$ Remembered\n"},
+    // Hits its target, then counters Defined$ Targeted: a permanent target is no stack object.
+    {"targetedCounter", "Name:Test Targeted Counter\nManaCost:1 R\nTypes:Instant\n"
+                        "A:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 1 | SubAbility$ DBCounter\n"
+                        "SVar:DBCounter:DB$ Counter | Defined$ Targeted\n"},
+    // Watches any activated ability and counters it as Defined$ TriggeredSourceSA.
+    {"abilityCounterer", "Name:Test Ability Counterer\nManaCost:2 U\nTypes:Creature Human Wizard\nPT:1/1\n"
+                         "T:Mode$ AbilityCast | ValidCard$ Card | TriggerZones$ Battlefield | Execute$ TrigCounter\n"
+                         "SVar:TrigCounter:DB$ Counter | Defined$ TriggeredSourceSA\n"},
+    // A plain activated ability for the counter above.
+    {"lifegiver", "Name:Test Lifegiver\nManaCost:1 W\nTypes:Creature Cleric\nPT:1/1\n"
+                  "A:AB$ GainLife | Cost$ T | LifeAmount$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -122,7 +140,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Counterer", "Test Copyer", "Test Stacker", "Test Copier", "Test Retargeter",
-                             "Test Forker", "Test Bear"}) {
+                             "Test Forker", "Test Exiler", "Test Targeted Counter", "Test Ability Counterer",
+                             "Test Lifegiver", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 24; ++i) {
@@ -270,6 +289,15 @@ protected:
         return send(player, command);
     }
 
+    Response::ResponseCode activateCmd(Server_Player *player, Server_Card *card, int index)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_ActivateAbility::ext);
+        cmd->set_card_id(card->getId());
+        cmd->set_ability_index(index);
+        return send(player, command);
+    }
+
     /// An arrow from @p source on @p from's stack to @p target (on whatever zone it is in).
     Response::ResponseCode arrowTo(Server_Player *from, Server_Card *source, Server_Player *to, Server_Card *target)
     {
@@ -403,6 +431,52 @@ TEST_F(T5DefcardStackObjectsMoveTest, CopyOfParentCopiesTheResolvingSpell)
 
     ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
     EXPECT_TRUE(copiesOn(players[0]).isEmpty());
+}
+
+TEST_F(T5DefcardStackObjectsMoveTest, CopyOfRememberedPermanentRefuses)
+{
+    startGame();
+    Server_Card *bear = place(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *exiler = place(players[0], "Test Exiler", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], exiler, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], exiler, players[1], bear), Response::RespOk);
+    // The exiling link remembers the permanent; the copy link refuses it: only a stack object or a card that can
+    // only have been a spell (an instant or sorcery) is copied.
+    EXPECT_EQ(resolveCmd(players[0], exiler), Response::RespContextError);
+    EXPECT_TRUE(copiesOn(players[0]).isEmpty());
+    EXPECT_TRUE(zone(players[1], ZoneNames::TABLE)->getCards().contains(bear)) << "a refusal changes nothing";
+}
+
+TEST_F(T5DefcardStackObjectsMoveTest, CounterOfTargetedDoesNothingForANonStackTarget)
+{
+    startGame();
+    Server_Card *bear = place(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = place(players[0], "Test Targeted Counter", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], spell, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], spell, players[1], bear), Response::RespOk);
+    // The earlier link's target is a permanent, not a spell on the stack: the counter link does nothing (CR
+    // 608.2b) and the damage still happens.
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    EXPECT_EQ(bear->getDamage(), 1);
+}
+
+TEST_F(T5DefcardStackObjectsMoveTest, CounterOfTriggeredSourceSaCountersAnActivatedAbility)
+{
+    startGame();
+    place(players[0], "Test Ability Counterer", ZoneNames::TABLE);
+    Server_Card *lifegiver = place(players[1], "Test Lifegiver", ZoneNames::TABLE);
+    ASSERT_EQ(activateCmd(players[1], lifegiver, 0), Response::RespOk);
+    Server_Card *ability = nullptr;
+    for (Server_Card *card : zone(players[1], ZoneNames::STACK)->getCards()) {
+        if (card->isOfferedAbility()) {
+            ability = card;
+        }
+    }
+    ASSERT_NE(ability, nullptr);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    // TriggeredSourceSA names the activated ability: the counter may counter an ability, not only a spell.
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+    EXPECT_FALSE(onStack(players[1], ability));
 }
 
 } // namespace
