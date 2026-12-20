@@ -59,6 +59,42 @@ bool modeListsUnknown(const TriggerSpec &spec, const QString &key)
     return spec.unsupported.contains(QStringLiteral("trigger-param:") + spec.mode + QLatin1Char('.') + key);
 }
 
+/// The per-trigger limits and markers every mode shares: `ResolvingCheck$`, `Mandatory$`, `ForReveal$` and
+/// `Stackable$`. Read after the mode, which may already have judged its own spelling of one.
+void parseCentralLimits(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    // ResolvingCheck$ names the gate expression to judge again as the trigger resolves (`IsPresent`, `IsPresent2`,
+    // `CheckSVar`, ...), or True / False for every gate or none. The server re-checks the whole gate unless
+    // noResolvingCheck, so a named expression it holds is checked by leaving that flag clear; a word it doesn't
+    // hold (the mode never made it a gate) keeps the reason.
+    if (trigger.has(QStringLiteral("ResolvingCheck"))) {
+        const QString value = trigger.param(QStringLiteral("ResolvingCheck")).trimmed();
+        const bool read = value == QLatin1String("True") || value == QLatin1String("False") ||
+                          (gateKeys().contains(value) && trigger.has(value));
+        if (read) {
+            spec.noResolvingCheck = value == QLatin1String("False");
+            removeUnsupported(spec, {QStringLiteral("ResolvingCheck")});
+        } else if (!modeListsUnknown(spec, QStringLiteral("ResolvingCheck"))) {
+            spec.unsupported.append(QStringLiteral("trigger-param:") + spec.mode + QStringLiteral(".ResolvingCheck"));
+        }
+    }
+    // Mandatory$ True: the trigger goes on the stack, which every offer already does (an optional trigger is
+    // OptionalDecider$). ForReveal$ True: the drawn card is revealed by the Execute$ chain; the marker adds nothing.
+    for (const char *raw : {"Mandatory", "ForReveal"}) {
+        const QString key = QString::fromLatin1(raw);
+        if (trigger.has(key) && trigger.param(key).trimmed() == QLatin1String("True")) {
+            removeUnsupported(spec, {key});
+        }
+    }
+    // Stackable$ is the Effect's key (Stackable$ False: a second identical effect is not made), read where the
+    // effect is; the trigger it carries resolves normally either way.
+    if (trigger.has(QStringLiteral("Stackable")) &&
+        (trigger.param(QStringLiteral("Stackable")).trimmed() == QLatin1String("True") ||
+         trigger.param(QStringLiteral("Stackable")).trimmed() == QLatin1String("False"))) {
+        removeUnsupported(spec, {QStringLiteral("Stackable")});
+    }
+}
+
 /// `TriggerZones$` (the zones a watcher may sit in) and `NoResolvingCheck$`, read for every mode.
 void parseZonesAndResolve(const ScriptAbility &trigger, TriggerSpec &spec)
 {
@@ -92,8 +128,11 @@ void parseZonesAndResolve(const ScriptAbility &trigger, TriggerSpec &spec)
     const bool chapter =
         spec.event == TriggerSpec::Event::ChapterResolved || spec.event == TriggerSpec::Event::ChapterTriggered;
     if (trigger.has(QStringLiteral("ActivationLimit")) && !chapter) {
+        // Forge writes reminder text after the number (`ActivationLimit$ 1:Activate only once each turn`); the
+        // number before the colon is the limit. An expression (`X`) is not a count the offers can keep.
         bool ok = false;
-        const int limit = trigger.param(QStringLiteral("ActivationLimit")).trimmed().toInt(&ok);
+        const int limit =
+            trigger.param(QStringLiteral("ActivationLimit")).trimmed().section(QLatin1Char(':'), 0, 0).toInt(&ok);
         const QString reason = QStringLiteral("trigger-param:") + spec.mode + QStringLiteral(".ActivationLimit");
         if (ok && limit > 0) {
             spec.activationLimit = limit;
@@ -102,6 +141,7 @@ void parseZonesAndResolve(const ScriptAbility &trigger, TriggerSpec &spec)
             spec.unsupported.append(reason);
         }
     }
+    parseCentralLimits(trigger, spec);
 }
 
 /// A presence count over a zone the board only knows by size is that player's hand or library size, so it is read as
