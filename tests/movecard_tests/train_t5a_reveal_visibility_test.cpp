@@ -313,10 +313,16 @@ TEST(T5RevealVisibilitySupport, ChangeZoneReadsVisibilityParams)
     EXPECT_EQ(reasons("SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature | Reveal$ True | "
                       "NoLooking$ True"),
               QStringList{});
-    EXPECT_EQ(reasons("SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature | Reveal$ All"),
-              QStringList{});
+    // The search's resolver reads only Reveal$ True / False; All would be silently dropped.
+    EXPECT_TRUE(reasons("SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature | Reveal$ All")
+                    .contains(QStringLiteral("param:ChangeZone.Reveal")));
     EXPECT_TRUE(reasons("SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature | Reveal$ Maybe")
                     .contains(QStringLiteral("param:ChangeZone.Reveal")));
+    // A search picks privately: Hidden$ True restates it, Hidden$ False would name the found card to the table.
+    EXPECT_EQ(reasons("SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature | Hidden$ True"),
+              QStringList{});
+    EXPECT_TRUE(reasons("SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature | Hidden$ False")
+                    .contains(QStringLiteral("param:ChangeZone.Hidden")));
     // NoReveal$ keeps the finds private; it can't say so beside Reveal$ True.
     EXPECT_EQ(reasons("SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature | NoReveal$ True"),
               QStringList{});

@@ -277,6 +277,12 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
     // B1: `NoReveal$ True` keeps the found cards private (no implicit "reveal them"); it can't say so beside Reveal$
     // True. T5A-REVEAL-VISIBILITY: NoReveal / AlreadyRevealed / NoLooking are read the same way for every move.
     reasons.append(checkVisibilityParams(ability));
+    // A search picks privately: Hidden$ False would name the found card to the table, and planLibrarySearch never
+    // reads Hidden.
+    if (ability.has(QStringLiteral("Hidden")) &&
+        ability.param(QStringLiteral("Hidden")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:ChangeZone.Hidden"));
+    }
     reasons.append(checkChangeNum(ability, svars));
     reasons.append(attachedToSearchReasons(ability, alternatives));
     reasons.append(attachedToPlayerSearchReasons(ability, alternatives));

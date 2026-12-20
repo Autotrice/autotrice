@@ -445,9 +445,9 @@ QStringList checkVisibilityParams(const ScriptAbility &ability)
     QStringList reasons;
     auto refuse = [&](const QString &key) { reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key)); };
     const QString reveal = ability.param(QStringLiteral("Reveal")).trimmed();
-    // Reveal$ True / All show the moved cards, False keeps them private.
-    if (ability.has(QStringLiteral("Reveal")) && reveal != QLatin1String("True") && reveal != QLatin1String("All") &&
-        reveal != QLatin1String("False")) {
+    // Reveal$ True shows the moved cards, False keeps them private. The resolvers read no other value (`All` is
+    // treated as absent), so it stays manual.
+    if (ability.has(QStringLiteral("Reveal")) && reveal != QLatin1String("True") && reveal != QLatin1String("False")) {
         refuse(QStringLiteral("Reveal"));
     }
     // NoReveal$ True keeps them private; it contradicts Reveal$ True.
