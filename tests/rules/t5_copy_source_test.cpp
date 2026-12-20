@@ -20,7 +20,8 @@ QStringList reasons(const char *line, const TriggerScope &scope = {})
 TEST(CopySource, TargetedNamesTheEarlierLinksTarget)
 {
     EXPECT_TRUE(reasons("DB$ CopySpellAbility | Defined$ Targeted | MayChooseTarget$ True").isEmpty());
-    EXPECT_TRUE(reasons("DB$ CopySpellAbility | Defined$ Targeted | Controller$ You | MayChooseTarget$ True").isEmpty());
+    EXPECT_TRUE(
+        reasons("DB$ CopySpellAbility | Defined$ Targeted | Controller$ You | MayChooseTarget$ True").isEmpty());
     // Kimahri's "you may have this become a copy of that creature".
     const QStringList kimahri =
         reasons("DB$ Clone | Defined$ Targeted | Optional$ True | NewName$ Test Name | AddKeywords$ Vigilance");

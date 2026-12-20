@@ -815,10 +815,10 @@ QString planPopulate(const rules::CopySpec &spec, const EffectPlanContext &ctx, 
         int t = 0;
         const QString pt = rules::parsePT(face->pt, p, t) ? face->pt : QString();
         appendTokens(spec, ctx, out,
-                     std::make_shared<CopyTokensEffect>(
-                         ctx.caster, copied->getName(), copied->getProviderId(), copied->getColor(), pt, numCopies,
-                         spec.tapped, rules::tableGridRow(copyFacts.types), QString(), copied->getCopyOf(), QString(),
-                         mods));
+                     std::make_shared<CopyTokensEffect>(ctx.caster, copied->getName(), copied->getProviderId(),
+                                                        copied->getColor(), pt, numCopies, spec.tapped,
+                                                        rules::tableGridRow(copyFacts.types), QString(),
+                                                        copied->getCopyOf(), QString(), mods));
     }
     return {};
 }
@@ -1710,7 +1710,8 @@ public:
             may.kind = PromptSpec::Confirm;
             may.responderId = controller->getPlayerId();
             may.text = QStringLiteral("Do you want %1 to become a copy of %2?").arg(nameOf(source), nameOf(copied));
-            may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")}, {QStringLiteral("no"), QStringLiteral("No")}};
+            may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
+                           {QStringLiteral("no"), QStringLiteral("No")}};
             QStringList keys;
             if (!ctx.ask(may, keys) || keys.value(0) != QLatin1String("yes")) {
                 return {};

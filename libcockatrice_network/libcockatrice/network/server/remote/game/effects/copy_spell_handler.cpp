@@ -293,8 +293,7 @@ public:
         } else if (spec.defined == QLatin1String("Targeted")) {
             // COPY-PARENT-TARGET: what the latest targeted link of the chain targeted (Odds, Wild Ricochet).
             for (const EffectTarget &parent : ctx.parentTargets) {
-                if (!parent.card || !parent.card->getZone() ||
-                    parent.card->getZone()->getName() != ZoneNames::STACK) {
+                if (!parent.card || !parent.card->getZone() || parent.card->getZone()->getName() != ZoneNames::STACK) {
                     return QStringLiteral("the spell or ability an earlier part targeted is no longer on the stack; "
                                           "copy by hand");
                 }

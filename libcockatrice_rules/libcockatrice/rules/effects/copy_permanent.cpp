@@ -93,9 +93,8 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
     }
     // `PumpKeywords$` on tokens that leave at the next end step is applied as keywords on the token (a token made
     // this turn only outlives the pump by an end step it doesn't survive); otherwise it stays manual.
-    const bool pumpAsKeywords =
-        spec.api == CopySpec::Api::CopyPermanent && !spec.pumpKeywords.isEmpty() &&
-        (spec.atEot != TokenEffect::EndStep::None || spec.pumpIsHasteUntilEot());
+    const bool pumpAsKeywords = spec.api == CopySpec::Api::CopyPermanent && !spec.pumpKeywords.isEmpty() &&
+                                (spec.atEot != TokenEffect::EndStep::None || spec.pumpIsHasteUntilEot());
     // A Clone that lasts until end of turn is undone at cleanup (Server_Card::setTempCopy).
     const bool tempClone = spec.api == CopySpec::Api::Clone && (spec.duration == CopySpec::Duration::EndOfTurn ||
                                                                 spec.duration == CopySpec::Duration::UntilYourNextTurn);
