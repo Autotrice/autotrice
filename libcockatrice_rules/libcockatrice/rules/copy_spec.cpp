@@ -118,6 +118,8 @@ struct Parser
         static const QSet<QString> permanent = {"Self",           "Targeted",  "TriggeredCard", "TriggeredCardLKICopy",
                                                 "TriggeredCards", "Remembered"};
         static const QSet<QString> spell = {"TriggeredSpellAbility", "Targeted"};
+        // STACK-OBJECTS: another spell or ability on a stack, a remembering, or the ability that spawned this link.
+        static const QSet<QString> stack = {"TriggeredSourceSA", "Parent", "Remembered"};
         // Q5a: a Clone names the card it copies from more places than a CopyPermanent does (cards an earlier link
         // remembered, imprinted or chose), and never a batch (`TriggeredCards`).
         static const QSet<QString> clone = {"Self",       "Targeted",      "TriggeredCard", "TriggeredCardLKICopy",
@@ -133,9 +135,14 @@ struct Parser
             }
         }
         const bool shared = CopySpec::isSubjectForm(value);
-        const bool ok = spec.api == CopySpec::Api::CopySpellAbility ? spell.contains(value)
-                        : spec.api == CopySpec::Api::Clone          ? (clone.contains(value) || shared)
-                                                                    : (permanent.contains(value) || shared);
+        // STACK-OBJECTS: `ValidStack <selector>` names stack objects; the selector is judged by the resolve.
+        const bool validStackForm =
+            spec.api == CopySpec::Api::CopySpellAbility && subject.kind == DefinedSpec::StackObject &&
+            subject.stackRef == DefinedSpec::StackRef::ValidStack && subject.selectorErrors.isEmpty();
+        const bool ok = spec.api == CopySpec::Api::CopySpellAbility
+                            ? (spell.contains(value) || stack.contains(value) || validStackForm)
+                        : spec.api == CopySpec::Api::Clone ? (clone.contains(value) || shared)
+                                                           : (permanent.contains(value) || shared);
         if (!ok) {
             refuse(QStringLiteral("defined:%1.%2").arg(api, value));
         }

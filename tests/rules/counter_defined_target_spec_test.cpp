@@ -60,9 +60,27 @@ TEST(CounterDefinedTargetSpecTest, DefinedNeedsASpellCastTrigger)
 TEST(CounterDefinedTargetSpecTest, OtherDefinedFormsStayManual)
 {
     EXPECT_FALSE(triggerSupported("DB$ Counter | Defined$ Targeted"));
-    EXPECT_FALSE(triggerSupported("DB$ Counter | Defined$ TriggeredSourceSA"));
     EXPECT_FALSE(triggerSupported("DB$ Counter | Defined$ Remembered"));
-    EXPECT_FALSE(triggerSupported("DB$ Counter | Defined$ ValidStack Spell.Other"));
+    EXPECT_FALSE(triggerSupported("DB$ Counter | Defined$ Parent"));
+}
+
+// STACK-OBJECTS: the triggering spell ability is read from the event that set the trigger off.
+TEST(CounterDefinedTargetSpecTest, TriggeredSourceSAReadsTheTriggeringAbility)
+{
+    EXPECT_TRUE(triggerSupported("DB$ Counter | Defined$ TriggeredSourceSA"));
+    EXPECT_TRUE(triggerSupported("DB$ Counter | Defined$ TriggeredSourceSA",
+                                 "Mode$ BecomesTarget | ValidTarget$ Card.Self | TriggerZones$ Battlefield | "
+                                 "Execute$ TrigCounter"));
+    EXPECT_FALSE(triggerSupported("DB$ Counter | Defined$ TriggeredSourceSA",
+                                  "Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card | "
+                                  "Execute$ TrigCounter"));
+}
+
+TEST(CounterDefinedTargetSpecTest, ValidStackScansTheStacks)
+{
+    EXPECT_TRUE(triggerSupported("DB$ Counter | Defined$ ValidStack Spell.Other"));
+    EXPECT_FALSE(triggerSupported("DB$ Counter | Defined$ ValidStack Spell.sharesNameWith ExiledWithSource"));
+    EXPECT_FALSE(triggerSupported("DB$ Counter | Defined$ ValidStack Spell.Other | ValidTgts$ Card"));
 }
 
 TEST(CounterDefinedTargetSpecTest, DefinedWithTargetingOrUnlessStaysManual)
