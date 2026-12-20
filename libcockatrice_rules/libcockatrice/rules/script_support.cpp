@@ -840,8 +840,11 @@ static bool readsComputedAmount(const ScriptAbility &ability, const QString &key
                                                     "Scry.ScryNum",
                                                     "SkipTurn.NumTurns"};
     const bool registeredAmount = registeredAmounts.contains(ability.api + QLatin1Char('.') + key);
+    // TOKEN-AMOUNT-EXPR: the token planner reads `Token | TokenAmount$` through amountOf as well (planTokens), so its
+    // expression is judged like the other computed amounts even though the token reader owns the parameter.
+    const bool tokenAmount = ability.api == QLatin1String("Token") && key == QLatin1String("TokenAmount");
     return computedAmountParams().contains(key) || sacrificeAmount || untapAmount || fixedTokenAmount || scalarAmount ||
-           registeredAmount;
+           registeredAmount || tokenAmount;
 }
 
 /// True when the non-integer amount @p value of @p key is one the server computes at resolve time.
@@ -869,6 +872,21 @@ bool amountIsComputable(const ScriptAbility &ability,
         return false;
     }
     return !expr.usesTarget() || hasTarget || ability.has(QStringLiteral("ValidTgts"));
+}
+
+/// BLOCKER-ATTRIBUTION: appends the reason for a non-integer amount the link can't work out. When the amount is one
+/// the server reads through an expression, the reason is the count or selector the expression really reads
+/// (`count:<head>`, `count-math:<op>`, `valid:<part>`), so the audit groups by missing reader; else it is @p fallback.
+static void appendAmountReasons(QStringList &reasons,
+                                const ScriptAbility &ability,
+                                const QString &key,
+                                const QString &value,
+                                const QMap<QString, QString> *svars,
+                                const QString &fallback)
+{
+    const QStringList causes =
+        svars && readsComputedAmount(ability, key) ? CountExpr::parseAmount(value, *svars).unsupported : QStringList();
+    appendRootCauses(reasons, causes, fallback);
 }
 
 /// A `TargetMax$` or `TargetMin$` that is not an integer: an amount expression the server evaluates at resolve (`X`,
@@ -981,6 +999,15 @@ void checkParams(const ScriptAbility &ability,
             if (noTarget || !triggerValuesAvailable(amount, triggerScope)) {
                 reasons.append(QStringLiteral("expr:Token.TokenAmount"));
             }
+        }
+        // BLOCKER-ATTRIBUTION: an amount the token reader refused is attributed to the count it reads (the same
+        // root cause the shared amount readers name), so a missing Count$ reader is not blamed on Token.
+        const QString amountValue = ability.param(QStringLiteral("TokenAmount")).trimmed();
+        if (!amountValue.isEmpty() && !isInteger(amountValue) &&
+            reasons.contains(QStringLiteral("expr:Token.TokenAmount"))) {
+            reasons.removeAll(QStringLiteral("expr:Token.TokenAmount"));
+            appendAmountReasons(reasons, ability, QStringLiteral("TokenAmount"), amountValue, svars,
+                                QStringLiteral("expr:Token.TokenAmount"));
         }
         for (const auto &[expr, reason] : {std::pair{token.powerExpr, "token-param:TokenPower"},
                                            std::pair{token.toughnessExpr, "token-param:TokenToughness"}}) {
@@ -1752,10 +1779,8 @@ void checkParams(const ScriptAbility &ability,
                      value.trimmed() ==
                          QLatin1String("Double")) && // EXPR-COUNT-2: each subject's own power (toughness)
                    !amountIsComputable(ability, key, value, svars, triggerScope, hasTarget)) {
-            const QStringList causes = svars && readsComputedAmount(ability, key)
-                                           ? CountExpr::parseAmount(value, *svars).unsupported
-                                           : QStringList();
-            appendRootCauses(reasons, causes, QStringLiteral("expr:%1.%2").arg(ability.api, key));
+            appendAmountReasons(reasons, ability, key, value, svars,
+                                QStringLiteral("expr:%1.%2").arg(ability.api, key));
         }
     }
 }
@@ -2068,10 +2093,12 @@ struct ChainFlow
     bool plain = true;        ///< every earlier link runs straight through (plainBeforePause), so a pick may pause
     linkfacts::Writes writes; ///< what the earlier links write; a condition that reads none of it stands
     bool targetMoved = false; ///< an earlier link does more than pump or add counters, so the target may have left
-    /// H6: every earlier link that remembers cards is a ChangeZone from the graveyard or exile onto the battlefield
-    /// (`RememberChanged$`), so `ConditionDefined$ Remembered` can be read where the move left those cards.
-    bool rememberedByMove = false;
-    bool rememberedOther = false; ///< some other earlier link remembers cards
+    /// H6/T5b: an earlier rememberer plans the cards themselves (the resolver's RememberedCards), so a later
+    /// `ConditionDefined$ Remembered` gate reads the same set when its step is reached.
+    bool rememberedPlanned = false;
+    /// T5b: an earlier rememberer's set may not be there when the gate runs: Token remembers the token groups it
+    /// makes, which do not exist while the chain is planned.
+    bool rememberedPending = false;
     /// DR2g: an earlier `RememberDamaged$ True` link can damage a player. The Remembered list holds permanents only,
     /// so its size (`Remembered$Amount`) would miss them.
     bool rememberedMayMissPlayers = false;
@@ -2079,6 +2106,32 @@ struct ChainFlow
     /// amounts. The value is a placeholder; only its presence matters at check time.
     QMap<QString, QString> producedSvars;
 };
+
+/// T5b: whether the cards @p ability remembers are planned as the cards themselves, so a later guard can read them
+/// wherever they are (RememberedCards in game/effect_handler.h). Only the remember forms whose handler plans the
+/// card list are listed, mirroring the server: a move, dig, mill, reveal, destroy, sacrifice, discard, draw, choose or
+/// counter of cards. Everything else stays manual: Token remembers the token groups it makes (they only exist once
+/// the plan runs), RememberPut/RememberRemoved/RememberAmount remember a number, MakeCard's RememberMade has no card
+/// yet, and RememberObjects on an Effect belongs to that effect's own static, not to this chain.
+static bool plansRememberedCards(const ScriptAbility &ability)
+{
+    static const QSet<QString> planned = {
+        QStringLiteral("RememberChanged"),    QStringLiteral("RememberChosen"), QStringLiteral("RememberDestroyed"),
+        QStringLiteral("RememberDiscarded"),  QStringLiteral("RememberDrawn"),  QStringLiteral("RememberFound"),
+        QStringLiteral("RememberMilled"),     QStringLiteral("RememberPeeked"), QStringLiteral("RememberRevealed"),
+        QStringLiteral("RememberSacrificed"), QStringLiteral("RememberTargets")};
+    bool remembers = false;
+    for (const auto &[key, value] : ability.params) {
+        if (!key.startsWith(QLatin1String("Remember")) || value.trimmed() == QLatin1String("False")) {
+            continue;
+        }
+        remembers = true;
+        if (!planned.contains(key)) {
+            return false;
+        }
+    }
+    return remembers;
+}
 
 /// DR2g: whether a DealDamage / DamageAll link can damage a player (its list of damaged permanents then omits them).
 static bool damageMayHitPlayers(const ScriptAbility &ability)
@@ -2299,9 +2352,11 @@ void checkChain(const CardFace &face,
                 gate.selector.usesX() && !flow.earlier.isEmpty() &&
                 !LinkGate::xStableAfter(face.svars.value(gate.selector.xVar), flow.earlierNotMove.isEmpty());
             const bool remembered = !gate.onBattlefield && gate.defined.needsRemembered();
-            // H6: a gate on the cards an earlier move remembered onto the battlefield: the guard reads them there.
-            const bool rememberedMoveGate = remembered && gate.defined.kind == DefinedSpec::Remembered &&
-                                            !gate.parentTarget && flow.rememberedByMove && !flow.rememberedOther;
+            // H6/T5b: a gate on the cards an earlier link remembered: the guard reads the planned set when the step
+            // is reached (RememberedCards in game/effect_handler.h), so any producer that plans its cards works;
+            // only a set that may still be pending (Token's groups) keeps the gate manual.
+            const bool rememberedGate = remembered && gate.defined.kind == DefinedSpec::Remembered &&
+                                        !gate.parentTarget && flow.rememberedPlanned && !flow.rememberedPending;
             const bool targetMovedGate =
                 !gate.onBattlefield && gate.defined.kind == DefinedSpec::Targeted &&
                 (flow.targetMoved || flow.writes.targetLinks > 1 || ability.has(QStringLiteral("ValidTgts")));
@@ -2313,12 +2368,12 @@ void checkChain(const CardFace &face,
             // earlier links have run (the target is then as it was before it moved, CR 608.2h), and the saved link
             // carries no gate. Only the first pause of a chain does that (flow.plain); a later one stays manual. What
             // the earlier links write still refuses through `disturbed` above.
-            if ((disturbed || xMayChange) && !((guardedWhenReached(face, ability,
-                                                                   !flow.targetMoved && flow.writes.targetLinks <= 1 &&
-                                                                       !ability.has(QStringLiteral("ValidTgts")),
-                                                                   rememberedMoveGate) &&
-                                                (!remembered || rememberedMoveGate) && !targetMovedGate) ||
-                                               pausesConditionHere)) {
+            const bool guardOk = guardedWhenReached(face, ability,
+                                                    !flow.targetMoved && flow.writes.targetLinks <= 1 &&
+                                                        !ability.has(QStringLiteral("ValidTgts")),
+                                                    rememberedGate);
+            if ((disturbed || xMayChange) &&
+                !((guardOk && (!remembered || rememberedGate) && !targetMovedGate) || pausesConditionHere)) {
                 reasons.append(QStringLiteral("condition:after-") + (afterBoard ? flow.board : flow.earlier));
             } else if (targetMovedGate && flow.targetMoved && flow.paused && isPausingLink) {
                 // A second or later pause is a resume-segment link: the server measures no gate there, so it would
@@ -2473,6 +2528,10 @@ void checkChain(const CardFace &face,
     // EXCESS-DAMAGE: the links after this one can read the SVar it stores the excess damage under.
     if (ability.has(QStringLiteral("ExcessSVar"))) {
         flow.producedSvars.insert(ability.param(QStringLiteral("ExcessSVar")).trimmed(), QStringLiteral("Number$0"));
+    }
+    // STORE-SVAR: a later link reads the SVar this link stores; the handler writes it into the plan's SVars.
+    if (ability.api == QLatin1String("StoreSVar") && !ability.param(QStringLiteral("SVar")).trimmed().isEmpty()) {
+        flow.producedSvars.insert(ability.param(QStringLiteral("SVar")).trimmed(), QStringLiteral("Number$0"));
     }
     if (!linkfacts::Writes::isNeutral(ability.api) && ability.api != QLatin1String("Pump") &&
         ability.api != QLatin1String("PutCounter")) {
@@ -2962,16 +3021,12 @@ void checkChain(const CardFace &face,
             if (key == QLatin1String("RememberDamaged") && damageMayHitPlayers(ability)) {
                 flow.rememberedMayMissPlayers = true;
             }
-            // P6a: whatever the origin (a graveyard return, a hand cheat, a library search), a move that remembers
-            // what it puts onto the battlefield leaves those cards there, where a later gate reads them.
-            const bool toBattlefield =
-                ability.api == QLatin1String("ChangeZone") && key == QLatin1String("RememberChanged") &&
-                ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Battlefield") &&
-                !ability.has(QStringLiteral("Hidden"));
-            if (toBattlefield) {
-                flow.rememberedByMove = true;
+            // P6a/T5b: the producer plans the cards it remembers, wherever they end up; a later gate reads that set
+            // when its step is reached. Token's remembered groups are the exception (they do not exist yet).
+            if (plansRememberedCards(ability)) {
+                flow.rememberedPlanned = true;
             } else {
-                flow.rememberedOther = true;
+                flow.rememberedPending = true;
             }
         }
     }
