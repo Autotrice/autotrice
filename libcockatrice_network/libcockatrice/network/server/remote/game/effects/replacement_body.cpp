@@ -15,9 +15,11 @@
 #include "../server_rules_support.h"
 #include "token_replace.h"
 
+#include <QRegularExpression>
 #include <QSet>
 #include <algorithm>
 #include <libcockatrice/protocol/pb/command_shuffle.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>

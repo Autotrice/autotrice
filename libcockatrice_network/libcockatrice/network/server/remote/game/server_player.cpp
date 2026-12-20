@@ -2186,6 +2186,8 @@ Server_Player::mergeOfferGroup(Server_Card *card, const rules::CardScriptLibrary
 {
     // #1748: a player asks for the repeated offers on their stack to become one group; nothing merges on its own.
     const auto refuse = [&](const QString &reason) {
+        gaplog::recordGap(game, QStringLiteral("refused:merge"), card->getName(), {}, {}, reason,
+                          QStringLiteral("resolve"));
         Event_GameLogNotice event;
         event.set_card_name(card->getFaceDown() ? std::string() : card->getName().toStdString());
         event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);

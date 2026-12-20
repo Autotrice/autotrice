@@ -9,6 +9,7 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
+#include "game/server_gap_recorder.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -467,7 +468,9 @@ TEST_F(TriggerMergeFixture, NothingToMergeIsRefusedAndChangesNothing)
     GameEventStorage enterGes;
     ASSERT_EQ(enterMany(players[0], 1, enterGes), Response::RespOk);
     GameEventStorage ges;
+    const int gapsBefore = game->gapRecorder().total();
     EXPECT_EQ(merge(players[0], offers(players[0]).first(), ges), Response::RespContextError);
+    EXPECT_GT(game->gapRecorder().total(), gapsBefore) << "a refused merge is on record";
     EXPECT_EQ(offers(players[0]).size(), 1);
     EXPECT_FALSE(noticeText(ges).isEmpty());
 }
@@ -478,7 +481,9 @@ TEST_F(TriggerMergeFixture, MergeOnANonOfferIsRefused)
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::STACK);
     ASSERT_NE(bear, nullptr);
     GameEventStorage ges;
+    const int gapsBefore = game->gapRecorder().total();
     EXPECT_EQ(merge(players[0], bear, ges), Response::RespContextError);
+    EXPECT_GT(game->gapRecorder().total(), gapsBefore) << "a refused merge is on record";
 }
 
 TEST_F(TriggerMergeFixture, MemberLimitKeepsTheRestApart)
