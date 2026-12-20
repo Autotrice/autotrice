@@ -1,5 +1,6 @@
 // Mode$ AttackerBlocked: an attacker became blocked, once however many creatures block it.
-// ValidCard$ is judged against the attacker and ValidBlocker$ against any one of its blockers.
+// ValidCard$ is judged against the attacker and ValidBlocker$ against any one of its blockers;
+// ValidBlockerAmount$ compares how many of the blockers pass ValidBlocker$.
 
 #include "../trigger_mode.h"
 #include "blocks.h"
@@ -12,13 +13,19 @@ namespace
 
 void parseAttackerBlocked(const ScriptAbility &trigger, TriggerSpec &spec)
 {
-    blockparams::parseBlock(trigger, spec, TriggerSpec::Event::AttackerBlocked, QStringLiteral("AttackerBlocked"), true);
+    blockparams::parseBlock(trigger, spec, TriggerSpec::Event::AttackerBlocked, QStringLiteral("AttackerBlocked"), true,
+                            {QStringLiteral("ValidBlockerAmount")});
+    blockparams::parseBlockerAmount(trigger, spec);
 }
 
 bool matchesAttackerBlocked(const TriggerSpec &spec, const TriggerContext &context)
 {
-    return spec.validCard.matches(context.facts) == Match::Yes &&
-           spec.validBlocker.matches(context.blocker) == Match::Yes;
+    if (spec.validCard.matches(context.facts) != Match::Yes ||
+        spec.validBlocker.matches(context.blocker) != Match::Yes) {
+        return false;
+    }
+    return !spec.hasBlockerAmount ||
+           spec.blockerAmount.test(blockparams::matchingBlockers(spec, context), spec.blockerAmount.value);
 }
 
 } // namespace

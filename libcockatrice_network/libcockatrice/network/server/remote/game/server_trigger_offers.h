@@ -113,6 +113,15 @@ struct TriggerEvent
     // AttackerBlocked / AttackerBlockedByCreature events: the subject is the attacker; this is one of its blockers.
     QPointer<QObject> blockerCard; ///< the blocking Server_Card
     int blockerControllerId = -1;
+    /// AttackerBlocked events: one record per blocker of the attacker, for `ValidBlockerAmount$` (the event itself is
+    /// offered once per pair).
+    struct BlockerRecord
+    {
+        QPointer<QObject> card; ///< the blocking Server_Card
+        rules::CardFacts facts; ///< its facts when the blocks were confirmed
+        int controllerId = -1;
+    };
+    QList<BlockerRecord> blockers;
     // Blocks events: the subject is the blocker; blockerCard / blockerControllerId / blockerFacts describe the attacker
     // it blocks.
     QString produced;              ///< TapsForMana events: the mana letters the tap added

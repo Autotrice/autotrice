@@ -705,10 +705,12 @@ set(MOVECARD_STANDARD_TESTS
   train_t5a_tgt_constraints_a_test
   train_t5a_tgt_constraints_b_test
   train_t5a_repeateach_remembered_values_b_test
+  train_t5b_trig_modes_handler_events_test
   train_t5b_trig_spell_params_ability_cast_test
   train_t5b_trig_central_limits_test
   train_t5b_trig_combat_params_attackers_declared_test
   train_t5b_trig_combat_params_attacks_test
+  train_t5b_trig_combat_params_blocks_test
   train_t5b_trig_spell_params_spell_cast_test
   train_t5b_trig_static_chain_test
   trigger_attacker_dig_test

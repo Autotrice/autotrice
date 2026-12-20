@@ -89,6 +89,9 @@ struct TriggerContext
     QList<CardFacts> declared;
     // AttackerBlocked / AttackerBlockedByCreature events: `facts` is the attacker; this is the blocker.
     CardFacts blocker; ///< the blocker, with youControl / isSource set for the watcher
+    /// AttackerBlocked events: every blocker of the attacker, with youControl / isSource set for the watcher
+    /// (`ValidBlockerAmount$` counts the ones ValidBlocker$ passes).
+    QList<CardFacts> blockers;
     // Blocks events: `facts` is the blocker and `blocker` holds the attacker it blocks (the other party of the pair).
     QString produced; ///< TapsForMana events: the mana letters the tap added
     /// TapsForMana events: the colour the watcher (the trigger's source) chose, for `Produced$ Chosen`.
