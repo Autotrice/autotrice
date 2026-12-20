@@ -87,6 +87,9 @@ struct TriggerContext
     /// AttackersDeclared / AttackersDeclaredOneTarget: every attacker of the same declaration (OneTarget: of the same
     /// attacked target), as the watcher sees them. ValidAttackersAmount$ counts the ones passing ValidAttackers$.
     QList<CardFacts> declared;
+    /// What each of `declared` attacks, as the watcher sees it (same order). AttackedTarget$ keeps only the attackers
+    /// whose target it accepts (#1995).
+    QList<AttackTargets::Facts> declaredAttacked;
     // AttackerBlocked / AttackerBlockedByCreature events: `facts` is the attacker; this is the blocker.
     CardFacts blocker; ///< the blocker, with youControl / isSource set for the watcher
     /// AttackerBlocked events: every blocker of the attacker, with youControl / isSource set for the watcher
@@ -119,6 +122,12 @@ struct TriggerContext
     int dayTime = 0;                      ///< DayTimeChanges events: the new state (1 day, 2 night)
     bool dayTimeKnown = false;            ///< DayTimeChanges events: dayTime is meaningful
 };
+
+/// The attacked-target facts of an Attacks / AttackersDeclared event, as @p context carries them.
+[[nodiscard]] AttackTargets::Facts attackedFactsOf(const TriggerContext &context);
+/// Whether the declaration's attacker at @p index attacks something @p attacks' AttackedTarget$ accepts (always, with
+/// no AttackedTarget$). An attacker whose target the server did not describe is left out.
+[[nodiscard]] bool declaredAttackerCounts(const AttacksSpec &attacks, const TriggerContext &context, int index);
 
 /// How one server event kind is matched against a parsed TriggerSpec of that kind, and how the server gathers the
 /// watchers and subject for it.

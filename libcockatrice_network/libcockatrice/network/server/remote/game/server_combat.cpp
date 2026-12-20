@@ -1171,8 +1171,13 @@ static void offerAttackTriggers(Server_Game *game,
         if (!card || card->getFaceDown()) {
             continue;
         }
-        declared.append({card, attack.attackerPlayerId, attack.defenderPlayerId, attack.defenderCardId,
-                         serverrules::factsOf(library, card, true)});
+        TriggerEvent::DeclaredAttacker entry{card, attack.attackerPlayerId, attack.defenderPlayerId,
+                                             attack.defenderCardId, serverrules::factsOf(library, card, true)};
+        TriggerEvent probe; // what it attacks: a player, a planeswalker or a battle
+        noteDefender(game, library, probe, attack);
+        entry.defenderIsPlaneswalker = probe.defenderIsPlaneswalker;
+        entry.defenderIsBattle = probe.defenderIsBattle;
+        declared.append(entry);
     }
     for (const CombatAttack &attack : state.getAttacks()) {
         if (attack.enteredAttacking) {
