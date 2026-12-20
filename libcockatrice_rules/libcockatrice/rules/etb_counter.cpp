@@ -3,6 +3,7 @@
 #include "animate_spec.h"
 #include "card_script.h"
 #include "count_expr.h"
+#include "replacement_spec.h"
 #include "valid_selector.h"
 
 #include <QRegularExpression>
@@ -172,6 +173,41 @@ EtbDevour EtbDevour::parse(const QString &keyword)
     }
     result.perCreature = n;
     result.selector = type + QStringLiteral(".YouCtrl+Other");
+    return result;
+}
+
+EtbDevour EtbDevour::parseFace(const CardFace &face)
+{
+    EtbDevour result;
+    for (const QString &keyword : face.keywords) {
+        const EtbDevour one = parse(keyword);
+        if (!one.unsupported.isEmpty()) {
+            result.unsupported.append(one.unsupported);
+        } else if (one.isValid()) {
+            if (result.isValid()) {
+                result.unsupported.append(QStringLiteral("etbdevour:several"));
+            } else {
+                result.perCreature = one.perCreature;
+                result.selector = one.selector;
+            }
+        }
+    }
+    for (const ScriptAbility &line : face.replacements) {
+        const ReplacementSpec spec = ReplacementSpec::parse(face, line);
+        if (spec.enterPrompt.kind != ReplacementSpec::EnterPrompt::Kind::Devour) {
+            continue;
+        }
+        if (!spec.enterPrompt.reasons.isEmpty()) {
+            result.unsupported.append(spec.enterPrompt.reasons);
+            continue;
+        }
+        if (result.isValid()) {
+            result.unsupported.append(QStringLiteral("etbdevour:several"));
+            continue;
+        }
+        result.perCreature = spec.enterPrompt.perSacrifice;
+        result.selector = spec.enterPrompt.sacrificeSelector;
+    }
     return result;
 }
 

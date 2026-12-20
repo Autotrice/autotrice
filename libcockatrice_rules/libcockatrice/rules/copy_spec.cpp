@@ -1,6 +1,7 @@
 #include "copy_spec.h"
 
 #include "defined_spec.h"
+#include "replacement_spec.h"
 #include "script_support.h"
 
 #include <QRegularExpression>
@@ -778,6 +779,23 @@ EtbCopySpec EtbCopySpec::parse(const CardFace &face)
             out.unsupported.append(QStringLiteral("etbcopy:variant"));
             return out;
         }
+    }
+    // T5B: an `R:Event$ Moved | Destination$ Battlefield | Layer$ Copy | ReplaceWith$ <Clone>` line asks the same
+    // enters-as-a-copy question as the keyword (Protean Raider).
+    for (const ScriptAbility &r : face.replacements) {
+        const ReplacementSpec spec = ReplacementSpec::parse(face, r);
+        if (spec.enterPrompt.kind != ReplacementSpec::EnterPrompt::Kind::Copy) {
+            continue;
+        }
+        if (out.present) {
+            out.unsupported.append(QStringLiteral("etbcopy:several"));
+            return out;
+        }
+        out.present = true;
+        out.svar = spec.enterPrompt.svar;
+        out.optional = spec.enterPrompt.optional;
+        out.checkSvar = spec.enterPrompt.checkSvar;
+        out.unsupported.append(spec.enterPrompt.reasons);
     }
     if (!out.present) {
         return out;
