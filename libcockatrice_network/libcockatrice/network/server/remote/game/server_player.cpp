@@ -2042,6 +2042,10 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
         return Response::RespNameNotFound;
     }
 
+    if (cmd.merge()) {
+        // #2018: merging resolves nothing, so it leaves an open question (and a paused resolve) as it is.
+        return mergeOfferGroup(card, *library, ges);
+    }
     if (const PendingResolve *pending = game->getPendingResolve()) {
         if (pending->paused) {
             // F1-6: part of that spell has happened; nothing else resolves until its last pick is made or given up.
@@ -2084,9 +2088,6 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
             return Response::RespContextError;
         }
         game->closePrompt(Event_PromptClosed::SUPERSEDED, QStringLiteral("replaced by a new resolve"), ges);
-    }
-    if (cmd.merge()) {
-        return mergeOfferGroup(card, *library, ges);
     }
     const QString faceName = nameFromStdString(cmd.face_name());
     const quint32 count = cmd.has_count() ? cmd.count() : 1;
@@ -2205,10 +2206,36 @@ Server_Player::mergeOfferGroup(Server_Card *card, const rules::CardScriptLibrary
     if (!card->isOfferedTrigger() || card->isOfferedAbility()) {
         return refuse(QStringLiteral("only a trigger offer merges with other offers"));
     }
+    // #2018: an undo still in reach that names an offer token (a member resolved from it, or the resolve that offered
+    // it) would look for a token a merge takes away or changes, so those offers stay apart until it is out of reach.
+    const auto undoReaches = [this](const Server_Card *offer) {
+        const QPair<int, int> key{playerId, offer->getId()};
+        const std::function<bool(const ResolveRecord &)> names = [&](const ResolveRecord &record) {
+            if ((record.casterPlayerId == playerId && record.spellCardId == offer->getId()) ||
+                record.offeredTokens.contains(key)) {
+                return true;
+            }
+            for (const ResolveRecord &member : record.members) {
+                if (names(member)) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        for (int i = 0; i < game->resolveRecordCount(); ++i) {
+            if (names(game->resolveRecordAt(i))) {
+                return true;
+            }
+        }
+        return false;
+    };
+    if (undoReaches(card)) {
+        return refuse(QStringLiteral("an undo can still reach this offer; merge it once that is settled"));
+    }
     const QString name = card->getName();
     const int tokenId = card->getId();
-    const int merged = effectsupport::mergeOffers(this, card, library,
-                                                  game->getRoom()->getServer()->getTriggerOfferMemberLimit(), ges);
+    const int merged = effectsupport::mergeOffers(
+        this, card, library, game->getRoom()->getServer()->getTriggerOfferMemberLimit(), ges, undoReaches);
     if (merged == 0) {
         return refuse(QStringLiteral("there is no other offer of this trigger to merge"));
     }

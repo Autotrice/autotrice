@@ -3895,27 +3895,44 @@ int mergeOffers(Server_Player *owner,
                 Server_Card *survivor,
                 const rules::CardScriptLibrary &library,
                 int memberLimit,
-                GameEventStorage &ges)
+                GameEventStorage &ges,
+                const std::function<bool(const Server_Card *)> &keepApart)
 {
     Server_CardZone *stack = owner->getZones().value(ZoneNames::STACK);
     if (!stack || !mergeableOffer(survivor) || offerNeverMerges(library, survivor)) {
         return 0;
     }
     const bool pinned = offerNeedsSameWatcher(library, survivor);
-    QList<Server_Card *> absorbed;
-    int total = survivor->getOfferCount();
-    for (Server_Card *other : stack->getCards()) {
-        if (other == survivor || !mergeableOffer(other) || other->getName() != survivor->getName() ||
+    const auto sameTrigger = [&](const Server_Card *other) {
+        if (!mergeableOffer(other) || (keepApart && keepApart(other)) || other->getName() != survivor->getName() ||
             other->getProviderId() != survivor->getProviderId() ||
             other->getActiveFace() != survivor->getActiveFace() ||
             other->getOfferedTrigger() != survivor->getOfferedTrigger() ||
             other->getOfferedTriggerSvar() != survivor->getOfferedTriggerSvar()) {
-            continue;
+            return false;
         }
-        if ((pinned || offerNeedsSameWatcher(library, other)) &&
-            other->getOfferedTriggerSource() != survivor->getOfferedTriggerSource()) {
-            continue;
+        return !((pinned || offerNeedsSameWatcher(library, other)) &&
+                 other->getOfferedTriggerSource() != survivor->getOfferedTriggerSource());
+    };
+    // #2018: a merge never moves an offer past a spell or ability on the stack (CR 405.5). It reaches out from the
+    // survivor over the player's other trigger offers (still waiting to be put in order) and stops at the first object
+    // that is not one, either way.
+    const QList<Server_Card *> cards = stack->getCards();
+    const int at = int(cards.indexOf(survivor));
+    QList<Server_Card *> run;
+    for (int i = at - 1; i >= 0 && cards[i]->isOfferedTrigger(); --i) {
+        if (sameTrigger(cards[i])) {
+            run.prepend(cards[i]);
         }
+    }
+    for (int i = at + 1; i < cards.size() && cards[i]->isOfferedTrigger(); ++i) {
+        if (sameTrigger(cards[i])) {
+            run.append(cards[i]);
+        }
+    }
+    QList<Server_Card *> absorbed;
+    int total = survivor->getOfferCount();
+    for (Server_Card *other : run) {
         if (total + other->getOfferCount() > memberLimit) {
             continue;
         }

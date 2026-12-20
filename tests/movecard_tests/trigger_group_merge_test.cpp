@@ -610,3 +610,47 @@ TEST_F(TriggerMergeFixture, WithdrawingAKeptDeclinedOfferRemovesTheWholeToken)
 }
 
 } // namespace
+
+// #2018: a merge never moves an offer past a spell on the stack (CR 405.5).
+TEST_F(TriggerMergeFixture, MergeDoesNotReachPastASpellOnTheStack)
+{
+    startGame();
+    put(players[0], "Test Watcher A");
+    enterSeparately(players[0], 1);
+    ASSERT_NE(put(players[0], "Test Bear", ZoneNames::STACK), nullptr); // a spell between the two offers
+    enterSeparately(players[0], 1);
+    const QList<Server_Card *> tokens = offers(players[0]);
+    ASSERT_EQ(tokens.size(), 2);
+    GameEventStorage below;
+    EXPECT_EQ(merge(players[0], tokens[0], below), Response::RespContextError);
+    GameEventStorage above;
+    EXPECT_EQ(merge(players[0], tokens[1], above), Response::RespContextError);
+    EXPECT_EQ(offers(players[0]).size(), 2) << "both offers keep their places around the spell";
+}
+
+// #2018: an offer an undo can still reach (a member already resolved from it) is not merged, so undoing that resolve
+// still finds its token.
+TEST_F(TriggerMergeFixture, AnOfferAnUndoCanStillReachStaysApart)
+{
+    startGame();
+    put(players[0], "Test Watcher A");
+    enterSeparately(players[0], 1);
+    GameEventStorage enterGes;
+    ASSERT_EQ(enterMany(players[0], 2, enterGes), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 2);
+    Server_Card *group = offers(players[0]).last();
+    ASSERT_EQ(group->getOfferCount(), 2);
+    GameEventStorage r1;
+    ASSERT_EQ(resolve(players[0], group, r1), Response::RespOk);
+    ASSERT_EQ(group->getOfferCount(), 1);
+
+    GameEventStorage onGroup;
+    EXPECT_EQ(merge(players[0], group, onGroup), Response::RespContextError);
+    GameEventStorage onSingle;
+    EXPECT_EQ(merge(players[0], offers(players[0]).first(), onSingle), Response::RespContextError);
+    ASSERT_EQ(offers(players[0]).size(), 2);
+
+    GameEventStorage u1;
+    ASSERT_EQ(undoResolve(players[0], u1), Response::RespOk);
+    EXPECT_EQ(group->getOfferCount(), 2) << "the undo found its token and put the member back";
+}
