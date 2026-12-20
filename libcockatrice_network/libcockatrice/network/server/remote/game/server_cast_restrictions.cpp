@@ -454,8 +454,12 @@ QString castTimingRefusal(Server_Game *game,
             }
         }
         const rules::StaticCondition gate = rules::StaticCondition::parseParams(gateOnly);
-        if (!gate.conditional || !gate.isSupported()) {
+        if (!gate.conditional) {
             continue;
+        }
+        if (!gate.isSupported()) {
+            // A cast restriction the server can't read is never let through silently.
+            return QStringLiteral("Can't read %1's cast condition; cast it by hand").arg(spell->getName());
         }
         Server_Player *caster =
             spell->getZone() ? qobject_cast<Server_Player *>(spell->getZone()->getPlayer()) : nullptr;
