@@ -278,6 +278,9 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
                                           "AffectedZone", "EffectZone", "AddType", "SetPower", "SetToughness",
                                           "Station", "CanBlockAmount", "CanBlockAny", "AddAbility", "AddTrigger",
                                           "AddSVar", "Goad", "SetColor",
+                                          // ANIM-SPEC-KEYS: the CDA flag is the P/T reader's (layer 7a); a keyword
+                                          // granted beside it still applies.
+                                          "CharacteristicDefining",
                                           // TOP-CARD-GATE / SHARED-KEYWORDS: read below.
                                           "TopCardOfLibraryIs", "SharedKeywordsZone",
                                           "SharedRestrictions"}; // Goad$: GoadStatic's, SetColor$: ColorStatic's
@@ -351,6 +354,13 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
     }
 
     QString selector = continuousAffectedSelector(ability, result.unsupported);
+    // ANIM-SPEC-KEYS: a characteristic-defining line has no Affected$: it defines the permanent itself, as PtStatic
+    // reads it. The keyword beside it is the permanent's own too.
+    if (ability.param(QStringLiteral("CharacteristicDefining")).trimmed() == QLatin1String("True") &&
+        !ability.has(QStringLiteral("Affected")) && !ability.has(QStringLiteral("AffectedDefined"))) {
+        result.unsupported.removeAll(QStringLiteral("affected:missing"));
+        selector = QStringLiteral("Card.Self");
+    }
     // PLAYER-KEYWORD-MIXED: in `Affected$ You,Creature.YouCtrl | AddKeyword$ Hexproof` the `You` part is the
     // controller's keyword (PlayerKeywordStatic, read where a player is targeted); only the rest names permanents.
     if (!selector.isEmpty() && !ability.has(QStringLiteral("AffectedDefined")) && selector.contains(QLatin1Char(',')) &&
@@ -386,6 +396,21 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
     return result;
 }
 
+bool keywordRemovalMatches(const QString &lost, const QString &keyword)
+{
+    if (lost == keyword) {
+        return true;
+    }
+    // Forge names the family when the whole family goes: every `Protection from ...` / `Ward:...` form is a match.
+    if (lost == QLatin1String("Protection")) {
+        return keyword.startsWith(QLatin1String("Protection"));
+    }
+    if (lost == QLatin1String("Ward")) {
+        return keyword.startsWith(QLatin1String("Ward"));
+    }
+    return false;
+}
+
 KeywordRemoval KeywordRemoval::parse(const ScriptAbility &ability)
 {
     KeywordRemoval result;
@@ -394,8 +419,10 @@ KeywordRemoval KeywordRemoval::parse(const ScriptAbility &ability)
         return result;
     }
     result.present = true;
-    static const QSet<QString> allowed = {"Affected",        "AffectedDefined", "RemoveKeyword",
-                                          "CantHaveKeyword", "AffectedZone",    "EffectZone"};
+    static const QSet<QString> allowed = {"Affected", "AffectedDefined", "RemoveKeyword", "CantHaveKeyword",
+                                          "AffectedZone", "EffectZone",
+                                          // ANIM-SPEC-KEYS: the P/T reader judges these; the removal is still read.
+                                          "AddPower", "AddToughness"};
     for (const auto &param : ability.params) {
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first)) {
             result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:") + param.first));

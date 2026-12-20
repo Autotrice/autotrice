@@ -85,8 +85,9 @@ TEST(ChooseCardRandomSpecTest, LibraryChoiceOutsideThatPoolStaysManual)
     // another player choosing, or reading another player's library
     EXPECT_TRUE(reasonsOf("DB$ ChooseCard | Defined$ Opponent | Choices$ Card.IsRemembered | ChoiceZone$ Library")
                     .contains(zone));
-    EXPECT_TRUE(reasonsOf("DB$ ChooseCard | ValidTgts$ Opponent | Choices$ Card.IsRemembered | ChoiceZone$ Library")
-                    .contains(zone));
+    // a targeted opponent chooses from the caster's remembered library (Thran Tome), so that shape is read
+    EXPECT_FALSE(reasonsOf("DB$ ChooseCard | ValidTgts$ Opponent | Choices$ Card.IsRemembered | ChoiceZone$ Library")
+                     .contains(zone));
     EXPECT_TRUE(reasonsOf("DB$ ChooseCard | Choices$ Card.IsRemembered | ChoiceZone$ Library | ChoiceController$ "
                           "Remembered")
                     .contains(zone));
@@ -134,7 +135,8 @@ TEST(ChooseCardRandomSpecTest, DefinedCardsFromTargetsAreSupported)
     const ChooseCardSpec spec = ChooseCardSpec::parse(ScriptAbility::parse("DB$ ChooseCard | DefinedCards$ Targeted"));
     EXPECT_EQ(spec.definedCards, QStringLiteral("Targeted"));
     EXPECT_TRUE(spec.reasons.isEmpty());
-    EXPECT_FALSE(ChooseCardSpec::parse(ScriptAbility::parse("DB$ ChooseCard | Mandatory$ True")).reasons.isEmpty());
+    // Q8b: without Choices$ every card in the zone is on offer (Forge's fallback), so a bare ChooseCard is read.
+    EXPECT_TRUE(ChooseCardSpec::parse(ScriptAbility::parse("DB$ ChooseCard | Mandatory$ True")).reasons.isEmpty());
 }
 
 TEST(ChooseCardRandomSpecTest, ATriggersOrTargetsPlayerCanBeTheChooser)

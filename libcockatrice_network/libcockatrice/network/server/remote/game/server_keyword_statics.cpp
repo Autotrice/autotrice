@@ -211,7 +211,7 @@ QStringList keywordsSoFar(Server_Game *game,
     for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
         if (buff.targetPlayerId == playerId && buff.targetCardId == card->getId()) {
             for (const QString &lost : buff.removeKeywords) {
-                list.removeAll(lost);
+                list.removeIf([&lost](const QString &keyword) { return rules::keywordRemovalMatches(lost, keyword); });
             }
         }
     }
@@ -1212,7 +1212,8 @@ TargetKeywordVerdict targetKeywordVerdict(const rules::CardScriptLibrary &librar
             for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
                 if (buff.targetPlayerId == playerId && buff.targetCardId == card->getId()) {
                     for (const QString &lost : buff.removeKeywords) {
-                        uncertain.removeAll(lost);
+                        uncertain.removeIf(
+                            [&lost](const QString &keyword) { return rules::keywordRemovalMatches(lost, keyword); });
                     }
                 }
             }
