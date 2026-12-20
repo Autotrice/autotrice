@@ -215,6 +215,11 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
             if (part.kind == PlayerPart) {
                 continue; // a player among the parts names no card (hasPlayerPart judged the API)
             }
+            if (part.kind == ExiledWith) {
+                // EXILED-WITH: only the exact `ExiledWith` form has a planned move out of exile; a part of a union
+                // names no single origin the server can plan from, so the whole value stays manual.
+                return {QStringLiteral("defined:%1.%2").arg(api, form)};
+            }
             for (const QString &reason : part.reasons(api, allowValid)) {
                 if (reason.startsWith(QLatin1String("defined:"))) {
                     return {QStringLiteral("defined:%1.%2").arg(api, form)};
@@ -268,9 +273,9 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
         return out;
     }
     if (kind == ValidZone) {
-        // A card in exile, hand or library is read by the effects that move or cast it: ChangeZone out of that zone
-        // and Play.
-        if (api != QLatin1String("ChangeZone") && api != QLatin1String("Play")) {
+        // A card in exile, hand or library is read by the effect that moves it: ChangeZone out of that zone. Play
+        // pools cards with its own `Valid$` / `ValidZone$`, not with `Defined$`.
+        if (api != QLatin1String("ChangeZone")) {
             return {QStringLiteral("defined:%1.%2").arg(api, form)};
         }
         QStringList out;

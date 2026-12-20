@@ -1519,6 +1519,12 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
         if (!fromExile.contains(destination)) {
             reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
         }
+    } else if (origin == QLatin1String("Exile") && definedSpec.kind == DefinedSpec::ValidZone &&
+               definedSpec.zone == QLatin1String("Exile")) {
+        // ZONE-SCOPED: `ValidExile <selector>` names the exiled cards itself.
+        if (!fromExile.contains(destination)) {
+            reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
+        }
     } else if (origin == QLatin1String("Hand")) {
         // ZONE-COUNTERS / KW-NINJUTSU: `Defined$ Self` leaves the hand (exile/graveyard with counters, or battlefield).
         // A `ValidHand <selector>` names hand cards directly, so it reads the same origins.
@@ -1549,7 +1555,9 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
         // battlefield. Hidden$ and NoReveal$ only change who is shown the card; the condition gate and the "may"
         // question are read by the resolver.
         const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
-        if (defined != QLatin1String("ChosenCard") && defined != QLatin1String("Imprinted")) {
+        const bool zoneScopedLibrary =
+            definedSpec.kind == DefinedSpec::ValidZone && definedSpec.zone == QLatin1String("Library");
+        if (defined != QLatin1String("ChosenCard") && defined != QLatin1String("Imprinted") && !zoneScopedLibrary) {
             reasons.append(QStringLiteral("zone:ChangeZone.Origin.Library"));
         }
         reasons.removeAll(QStringLiteral("defined:ChangeZone.ChosenCard"));

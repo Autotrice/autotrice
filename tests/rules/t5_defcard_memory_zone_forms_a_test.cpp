@@ -49,11 +49,13 @@ TEST(DefcardMemoryZoneForms, ZoneScopedFormsParse)
     EXPECT_FALSE(DefinedSpec::parse("ValidHand ").isSupported());
 }
 
-TEST(DefcardMemoryZoneForms, ZoneScopedFormsAreReadByZoneMovesAndPlay)
+TEST(DefcardMemoryZoneForms, ZoneScopedFormsAreReadByZoneMovesOnly)
 {
     const DefinedSpec hand = DefinedSpec::parse("ValidHand Card.YouOwn");
     EXPECT_TRUE(hand.reasons("ChangeZone", false).isEmpty());
-    EXPECT_TRUE(DefinedSpec::parse("ValidExile Card").reasons("Play", false).isEmpty());
+    // Play pools cards with its own Valid$/ValidZone$, not with Defined$.
+    EXPECT_EQ(DefinedSpec::parse("ValidExile Card").reasons("Play", false),
+              QStringList{QStringLiteral("defined:Play.ValidExile Card")});
     // Any other effect acts on the battlefield and can't reach a card in that zone.
     EXPECT_EQ(hand.reasons("Pump", true), QStringList{QStringLiteral("defined:Pump.ValidHand Card.YouOwn")});
     EXPECT_EQ(hand.reasons("Destroy", false), QStringList{QStringLiteral("defined:Destroy.ValidHand Card.YouOwn")});
@@ -96,6 +98,12 @@ TEST(DefcardMemoryZoneForms, CombinedFormsJudgeEachPartForTheApi)
     EXPECT_TRUE(zoned.reasons("ChangeZone", false).isEmpty());
     EXPECT_EQ(zoned.reasons("PutCounter", false),
               QStringList{QStringLiteral("defined:PutCounter.Self & ValidHand Card.IsRemembered")});
+
+    // A union with an exiled-with part names no single origin the server can plan from, so it stays manual.
+    const DefinedSpec exiled = DefinedSpec::parse("ExiledWith & Valid Card");
+    EXPECT_EQ(exiled.kind, DefinedSpec::Combined);
+    EXPECT_EQ(exiled.reasons("ChangeZone", true),
+              QStringList{QStringLiteral("defined:ChangeZone.ExiledWith & Valid Card")});
 }
 
 TEST(DefcardMemoryZoneForms, FilteredRememberingMustBeReadable)

@@ -625,15 +625,14 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
         case Kind::ValidGraveyard:
         case Kind::ValidZone: {
             const Kind kind = spec.kind;
-            // The zone the form names. A plain `Valid <sel>` names the battlefield, or the zone the effect works on
-            // when a zone move reads it (ChangeZone from a hand or graveyard names that zone's cards). The
-            // `Valid<Zone>` forms name their zone outright.
+            // The zone the form names. A plain `Valid <sel>` always names battlefield permanents (Forge: Valid is
+            // the battlefield), read only where the effect works on the battlefield. The `Valid<Zone>` forms name
+            // their zone outright.
             const QString scanZone = kind == Kind::ValidGraveyard ? QString::fromLatin1(ZoneNames::GRAVE)
                                      : kind == Kind::ValidZone    ? zoneKeyOf(spec.zone)
-                                     : anywhere                   ? QString::fromLatin1(ZoneNames::TABLE)
-                                                                  : zoneName;
-            if (!spec.isSupported() || !ctx.library || scanZone.isEmpty() ||
-                (kind != Kind::ValidCards && zoneName != scanZone)) {
+                                                                  : QString::fromLatin1(ZoneNames::TABLE);
+            const bool zoneOk = kind == Kind::ValidCards ? anywhere || zoneName == scanZone : zoneName == scanZone;
+            if (!spec.isSupported() || !ctx.library || scanZone.isEmpty() || !zoneOk) {
                 return QStringLiteral("Defined$ %1 is not resolved by the server yet").arg(spec.form);
             }
             // The selector's memory references: the cards this resolve remembered, chose or imprinted. Tokens an

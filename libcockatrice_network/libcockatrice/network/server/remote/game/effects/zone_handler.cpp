@@ -2265,15 +2265,14 @@ public:
             imprintOn = sourceOk ? source : nullptr;
             imprintOnSpell = spellOk;
         }
+        const rules::DefinedSpec defined = rules::DefinedSpec::parse(spec.defined);
         if (!ctx.targeted &&
             (spec.defined == QLatin1String("Imprinted") || spec.defined == QLatin1String("ChosenCard") ||
-             spec.defined == QLatin1String("ExiledWith") ||
-             rules::DefinedSpec::parse(spec.defined).kind == rules::DefinedSpec::ValidGraveyard) &&
+             spec.defined == QLatin1String("ExiledWith") || defined.kind == rules::DefinedSpec::ValidGraveyard ||
+             defined.kind == rules::DefinedSpec::ValidZone) &&
             (origin == QLatin1String(ZoneNames::EXILE) || origin == QLatin1String(ZoneNames::GRAVE))) {
             QList<EffectTarget> named;
-            if (const QString reason =
-                    definedresolver::resolveCards(rules::DefinedSpec::parse(spec.defined), ctx, origin, named);
-                !reason.isEmpty()) {
+            if (const QString reason = definedresolver::resolveCards(defined, ctx, origin, named); !reason.isEmpty()) {
                 return reason;
             }
             QList<Server_Card *> cards;
@@ -2326,7 +2325,6 @@ public:
             const bool libraryDefined =
                 origin == QLatin1String(ZoneNames::DECK) &&
                 (spec.defined == QLatin1String("ChosenCard") || spec.defined == QLatin1String("Imprinted"));
-            const rules::DefinedSpec defined = rules::DefinedSpec::parse(spec.defined);
             // A zone-scoped `Valid<Zone>` form names the cards of that zone, so the move works from it.
             const QString originWord = origin == QLatin1String(ZoneNames::HAND)    ? QStringLiteral("Hand")
                                        : origin == QLatin1String(ZoneNames::EXILE) ? QStringLiteral("Exile")
@@ -2339,7 +2337,7 @@ public:
                 return QStringLiteral("ChangeZone from %1 is not resolved by the server yet")
                     .arg(link.param(QStringLiteral("Origin")));
             }
-            if (!defined.reasons(QStringLiteral("ChangeZone"), false).isEmpty()) {
+            if (!defined.reasons(QStringLiteral("ChangeZone"), true).isEmpty()) {
                 return QStringLiteral("Defined$ %1 is not resolved by the server yet").arg(spec.defined);
             }
             const TriggerEventRecord *event =

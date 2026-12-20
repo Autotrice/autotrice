@@ -27,8 +27,8 @@ namespace rules
  *  - `Sacrificed`: the cards an activated ability's cost sacrificed, or an earlier `RememberSacrificed$` link.
  *  - `Valid <selector>`: every battlefield permanent matching the selector (only where the caller allows it).
  *  - `ValidGraveyard <selector>`: every card in a graveyard matching the selector (ChangeZone from a graveyard only).
- *  - `ValidExile` / `ValidHand` / `ValidLibrary <selector>`: every card in that zone matching the selector; the
- *    effects that move or cast cards out of a zone (ChangeZone, Play) read them.
+ *  - `ValidExile` / `ValidHand` / `ValidLibrary <selector>`: every card in that zone matching the selector;
+ *    ChangeZone out of that zone reads them.
  *
  *  - `TriggeredCard`, `TriggeredCardLKICopy`, `TriggeredNewCard`, `TriggeredNewCardLKICopy` (TRIG-CTX-b: for an
  * entering permanent the card in its new zone is the card itself): the permanent whose entering set the trigger off,
@@ -93,8 +93,8 @@ struct DefinedSpec
         /// resolves. Only `ChangeZone | Origin$ Graveyard` reads it (reasons() refuses it for every other API).
         ValidGraveyard,
         /// `ValidExile` / `ValidHand` / `ValidLibrary <selector>`: every card in that zone matching the selector
-        /// when the link resolves; `zone` names which. The effects that move or cast cards out of a zone
-        /// (ChangeZone, Play) read them (reasons() refuses the rest).
+        /// when the link resolves; `zone` names which. ChangeZone out of that zone reads them (reasons() refuses
+        /// the rest).
         ValidZone,
         /// COST-PAID-LKI: `DiscardedCards`: the cards the activated ability's discard cost paid, as the objects they
         /// became. Only ChangeZone reads it (reasons() refuses it for every other API).
