@@ -336,17 +336,33 @@ bool grantedActivationRuns(const CardFace &grantor, const ScriptAbility &line, b
     return grantedCostPayable(line.param(QStringLiteral("Cost")));
 }
 
+bool GainedAbilities::AbilityFilter::accepts(const ScriptAbility &line) const
+{
+    const bool isMana = line.api == QLatin1String("Mana") || line.api == QLatin1String("ManaReflected");
+    const bool isLoyalty = line.param(QStringLiteral("Planeswalker")).trimmed().compare(QLatin1String("True"),
+                                                                                       Qt::CaseInsensitive) == 0;
+    if (mana && *mana != isMana) {
+        return false;
+    }
+    if (loyalty && *loyalty != isLoyalty) {
+        return false;
+    }
+    return true;
+}
+
 GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardFace &face)
 {
     GainedAbilities result;
     if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous") ||
-        !ability.has(QStringLiteral("GainsAbilitiesOf"))) {
+        (!ability.has(QStringLiteral("GainsAbilitiesOf")) &&
+         !ability.has(QStringLiteral("GainsAbilitiesOfDefined")))) {
         return result;
     }
     result.present = true;
     // Everything else on such a line (a per-turn limit, loyalty-only, spend-any-colour, triggers, P/T) is not read.
-    static const QSet<QString> allowed = {"Affected", "AffectedDefined", "EffectZone", "GainsAbilitiesOf",
-                                          "GainsAbilitiesOfZones"};
+    static const QSet<QString> allowed = {"Affected",           "AffectedDefined",      "EffectZone",
+                                          "GainsAbilitiesOf",   "GainsAbilitiesOfDefined", "GainsAbilitiesOfZones",
+                                          "GainsValidAbilities"};
     for (const auto &param : ability.params) {
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
             !StaticCondition::isGateKey(param.first)) {
@@ -365,15 +381,57 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
         result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:EffectZone")));
     }
     result.affected = ValidSelector::parse(continuousAffectedSelector(ability, result.unsupported));
-    const QString from = ability.param(QStringLiteral("GainsAbilitiesOf")).trimmed();
-    result.from = ValidSelector::parse(from);
-    for (const QString &part : result.affected.unsupported + result.from.unsupported) {
-        result.unsupported.append(QStringLiteral("valid:") + part);
+    // GainsValidAbilities$: Forge's `Activated[.Loyalty|.!Loyalty|.ManaAbility|.!ManaAbility]`. The offer path keeps
+    // exactly these; a category or predicate it doesn't know keeps the line manual.
+    if (ability.has(QStringLiteral("GainsValidAbilities"))) {
+        const QString text = ability.param(QStringLiteral("GainsValidAbilities")).trimmed();
+        const QStringList words = text.split(QLatin1Char('.'));
+        bool read = words.value(0) == QLatin1String("Activated");
+        for (int i = 1; read && i < words.size(); ++i) {
+            const QString &word = words[i];
+            if (word == QLatin1String("Loyalty")) {
+                result.filter.loyalty = true;
+            } else if (word == QLatin1String("!Loyalty")) {
+                result.filter.loyalty = false;
+            } else if (word == QLatin1String("ManaAbility")) {
+                result.filter.mana = true;
+            } else if (word == QLatin1String("!ManaAbility")) {
+                result.filter.mana = false;
+            } else {
+                read = false;
+            }
+        }
+        if (!read) {
+            result.unsupported.append(
+                attributedParamReason(ability.api, QStringLiteral("param:GainsValidAbilities")));
+        }
     }
-    // The links between the source and a card (exiled with it, imprinted, chosen) are not recorded for these statics.
-    for (const char *link : {"ExiledWith", "Imprinted", "Chosen", "Remembered", "TopLibrary"}) {
-        if (from.contains(QLatin1String(link))) {
-            result.unsupported.append(QStringLiteral("valid:") + from);
+    const bool hasFrom = ability.has(QStringLiteral("GainsAbilitiesOf"));
+    const bool hasDefined = ability.has(QStringLiteral("GainsAbilitiesOfDefined"));
+    if (hasFrom && hasDefined) {
+        result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:GainsAbilitiesOfDefined")));
+    } else if (hasDefined) {
+        const QString defined = ability.param(QStringLiteral("GainsAbilitiesOfDefined")).trimmed();
+        if (defined == QLatin1String("Self")) {
+            result.fromDefined = FromDefined::Self;
+        } else if (defined == QLatin1String("ChosenCard")) {
+            result.fromDefined = FromDefined::ChosenCard;
+        } else {
+            result.unsupported.append(
+                attributedParamReason(ability.api, QStringLiteral("param:GainsAbilitiesOfDefined")));
+        }
+    } else {
+        const QString from = ability.param(QStringLiteral("GainsAbilitiesOf")).trimmed();
+        result.from = ValidSelector::parse(from);
+        for (const QString &part : result.affected.unsupported + result.from.unsupported) {
+            result.unsupported.append(QStringLiteral("valid:") + part);
+        }
+        // The links between the source and a card (exiled with it, imprinted, chosen) are not recorded for these
+        // statics.
+        for (const char *link : {"ExiledWith", "Imprinted", "Chosen", "Remembered", "TopLibrary"}) {
+            if (from.contains(QLatin1String(link))) {
+                result.unsupported.append(QStringLiteral("valid:") + from);
+            }
         }
     }
     static const QSet<QString> readable = {"Battlefield", "Graveyard", "Exile"};
