@@ -7818,9 +7818,14 @@ QString runResolveSegment(SegmentContext &seg,
                             }
                             QString why;
                             Server_Player *objectController = nullptr;
+                            // The selector already told spells and ability tokens apart, so the counter may take
+                            // any of them (an ability on the stack is counterable, CR 701.6a).
+                            const rules::CounterKinds counterKinds =
+                                rules::CounterKinds::parse(QStringLiteral("Spell,Activated,Triggered"));
                             const Legality legality =
                                 stackTargetLegality(library, caster, rules::TargetSpec::parse(QStringLiteral("Card")),
-                                                    QStringLiteral("Card"), object, card, objectController, why);
+                                                    QStringLiteral("Card"), object, card, objectController, why,
+                                                    std::nullopt, &counterKinds);
                             if (legality == Legality::Unknown) {
                                 gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, api, why,
                                                   QStringLiteral("resolve"));

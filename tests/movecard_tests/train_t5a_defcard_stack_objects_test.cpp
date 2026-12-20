@@ -105,6 +105,10 @@ const char *kScripts[][2] = {
     {"stacker", "Name:Test Stacker\nManaCost:2 U\nTypes:Creature Human Wizard\nPT:1/1\n"
                 "T:Mode$ SpellCast | ValidCard$ Card | TriggerZones$ Battlefield | Execute$ TrigCounter\n"
                 "SVar:TrigCounter:DB$ Counter | Defined$ ValidStack Spell.Other\n"},
+    // An AbilityCast watcher that counters the activated ability with a ValidStack scan.
+    {"abilityStacker", "Name:Test Ability Stacker\nManaCost:2 U\nTypes:Creature Human Wizard\nPT:1/1\n"
+                       "T:Mode$ AbilityCast | ValidCard$ Card | TriggerZones$ Battlefield | Execute$ TrigCounter\n"
+                       "SVar:TrigCounter:DB$ Counter | Defined$ ValidStack Activated\n"},
     // Counters its target, remembering it, then copies the remembered spell.
     {"copier", "Name:Test Copier\nManaCost:U U\nTypes:Instant\n"
                "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | RememberTargets$ True | SubAbility$ DBCopy\n"
@@ -139,9 +143,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Counterer", "Test Copyer", "Test Stacker", "Test Copier", "Test Retargeter",
-                             "Test Forker", "Test Exiler", "Test Targeted Counter", "Test Ability Counterer",
-                             "Test Lifegiver", "Test Bear"}) {
+    for (const char *name : {"Test Counterer", "Test Copyer", "Test Stacker", "Test Ability Stacker", "Test Copier",
+                             "Test Retargeter", "Test Forker", "Test Exiler", "Test Targeted Counter",
+                             "Test Ability Counterer", "Test Lifegiver", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 24; ++i) {
@@ -477,6 +481,25 @@ TEST_F(T5DefcardStackObjectsMoveTest, CounterOfTriggeredSourceSaCountersAnActiva
     // TriggeredSourceSA names the activated ability: the counter may counter an ability, not only a spell.
     ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
     EXPECT_FALSE(onStack(players[1], ability));
+}
+
+TEST_F(T5DefcardStackObjectsMoveTest, CounterOfValidStackCountersAnActivatedAbility)
+{
+    startGame();
+    place(players[0], "Test Ability Stacker", ZoneNames::TABLE);
+    Server_Card *lifegiver = place(players[1], "Test Lifegiver", ZoneNames::TABLE);
+    ASSERT_EQ(activateCmd(players[1], lifegiver, 0), Response::RespOk);
+    Server_Card *ability = nullptr;
+    for (Server_Card *card : zone(players[1], ZoneNames::STACK)->getCards()) {
+        if (card->isOfferedAbility()) {
+            ability = card;
+        }
+    }
+    ASSERT_NE(ability, nullptr);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    // ValidStack Activated names the ability token: the counter takes it, not only spells.
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+    EXPECT_FALSE(onStack(players[1], ability)) << "the activated ability is countered";
 }
 
 } // namespace
